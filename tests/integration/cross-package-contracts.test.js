@@ -234,6 +234,8 @@ describe("hench → rex gateway contract", () => {
     "findActionableWork",
     "resolveWorkById",
     "openChangeTasks",
+    // the checked-out branch's work set, which v2 autoselection narrows to
+    "currentWorkSet",
     // v2 agent brief
     "buildChangeBrief",
     // the change folder's image attachments the brief lists
@@ -909,7 +911,7 @@ describe("gateway export auto-detection", () => {
         "findItem", "walkTree", "findNextTask", "findActionableTasks",
         "collectCompletedIds", "explainSelection", "matchesAssignee", "traversalBlock",
         "prdLayout", "isChangeLayerStore", "findNextWorkTask", "findActionableWork", "resolveWorkById",
-        "openChangeTasks", "buildChangeBrief", "listAttachments", "completeV2Work",
+        "openChangeTasks", "currentWorkSet", "buildChangeBrief", "completeV2Work",
         "isAppliedChange", "indexTree", "enclosingChangeIds", "awaitsPlacement", "loadPrdModel",
         "openClaimsStore", "resolveClaimHolder",
         "computeTimestampUpdates",
