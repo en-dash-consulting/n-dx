@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -175,6 +175,17 @@ describe("pr-check", () => {
   // ── Rex validation failure ──────────────────────────────────────────────
 
   describe("rex validation failure", () => {
+    it("validates the resolved .ndx/rex PRD instead of skipping it", async () => {
+      await mkdir(join(tmpDir, ".ndx"));
+      await rename(join(tmpDir, ".rex"), join(tmpDir, ".ndx", "rex"));
+      await writeFile(join(tmpDir, ".ndx", "rex", "prd.json"), JSON.stringify({ invalid: true }));
+      const { code, stdout } = runResult([tmpDir, "--format=json"]);
+      expect(code).toBe(1);
+      const step = JSON.parse(stdout).steps.find((s) => s.name === "rex-validate");
+      expect(step.ok).toBe(false);
+      expect(step.detail).not.toContain("Skipped");
+    });
+
     it("exits 1 when rex validate fails (broken schema)", async () => {
       await writeFile(
         join(tmpDir, ".rex", "prd.json"),
