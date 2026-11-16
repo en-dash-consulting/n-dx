@@ -681,7 +681,7 @@ async function dispatchCommand(
         refresh: "ndx refresh",
         config: "ndx config",
       };
-      if (command in NDX_ONLY_COMMANDS) {
+      if (Object.hasOwn(NDX_ONLY_COMMANDS, command)) {
         throw new CLIError(
           `"${command}" is an orchestrator command. Run: ${NDX_ONLY_COMMANDS[command]} .`,
         );
