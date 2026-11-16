@@ -40,6 +40,10 @@ import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { commitGitFixtureBaseline, disableMemoryGuard } from "../helpers/index.js";
 import { initConfig } from "../../src/store/config.js";
+import { loadRun } from "../../src/store/runs.js";
+import * as heartbeatModule from "../../src/agent/lifecycle/heartbeat.js";
+import * as guardModule from "../../src/guard/index.js";
+import * as runLogModule from "../../src/store/run-log.js";
 import { defaultRegistry } from "../../src/prd/llm-gateway.js";
 import type { LLMProvider } from "../../src/prd/llm-gateway.js";
 
@@ -264,6 +268,67 @@ describe("Local (OpenAI-compatible) agentic tool-use loop", () => {
       expect(result.run.status).not.toBe("completed");
     } finally {
       await lease.release();
+    }
+  });
+
+  it.each(["oversized brief", "tool context failure"] as const)("cleans up after %s before the first turn", async (failure) => {
+    mockLocalProvider();
+    const error = failure === "oversized brief"
+      ? "Brief too large for configured context window"
+      : "Tool context setup failed";
+    if (failure === "oversized brief") {
+      await writeLocalSettings({ maxContextTokens: 1 });
+    } else {
+      vi.spyOn(guardModule, "GuardRails").mockImplementationOnce(function () {
+        throw new Error(error);
+      });
+    }
+    stubChatEndpoint([{ content: "This request must never be sent." }]);
+
+    const listeners = process.listeners("SIGINT");
+    const startHeartbeat = heartbeatModule.startHeartbeat;
+    const openRunLog = runLogModule.openRunLog;
+    let heartbeat: heartbeatModule.Heartbeat | undefined;
+    let logWriter: runLogModule.RunLogWriter | undefined;
+    vi.spyOn(runLogModule, "openRunLog").mockImplementation(async (...args) => {
+      logWriter = await openRunLog(...args);
+      vi.spyOn(logWriter, "close");
+      return logWriter;
+    });
+    vi.spyOn(heartbeatModule, "startHeartbeat").mockImplementation((...args) => {
+      heartbeat = startHeartbeat(...args);
+      vi.spyOn(heartbeat, "stop");
+      return heartbeat;
+    });
+
+    try {
+      const { result, store } = await runLoop();
+
+      expect(result.run.status).toBe("failed");
+      expect(result.run.error).toContain(error);
+      expect(result.run.turns).toBe(0);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      const saved = await loadRun(henchDir, result.run.id);
+      expect(saved.status).toBe("failed");
+      expect(saved.error).toBe(result.run.error);
+      expect(saved.finishedAt).toEqual(expect.any(String));
+      expect(saved.eventsPath).toEqual(expect.any(String));
+      const events = (await readFile(saved.eventsPath!, "utf-8")).trim().split("\n").map((line) => JSON.parse(line));
+      expect(events.at(-1)).toMatchObject({ kind: "run_finished", ok: false });
+      expect(saved.logPath).toEqual(expect.any(String));
+      expect(await readFile(saved.logPath!, "utf-8")).toContain("Write the output file");
+      expect(logWriter?.close).toHaveBeenCalled();
+      expect((await store.getItem("task-1"))?.status).toBe("pending");
+      expect(process.listeners("SIGINT")).toEqual(listeners);
+      expect(heartbeat?.stop).toHaveBeenCalled();
+    } finally {
+      // A failing regression must not leave its original leak in the test worker.
+      heartbeat?.stop();
+      await logWriter?.close();
+      for (const listener of process.listeners("SIGINT")) {
+        if (!listeners.includes(listener)) process.removeListener("SIGINT", listener);
+      }
     }
   });
 
