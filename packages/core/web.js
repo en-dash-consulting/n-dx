@@ -854,8 +854,8 @@ export function isProcessRunning(pid) {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    return err?.code === "EPERM";
   }
 }
 
@@ -899,6 +899,18 @@ async function stopServer(dir, label = "n-dx server", gracePeriodMs = Number(pro
 
   if (!isProcessRunning(info.pid)) {
     log("Server process is no longer running (stale PID file).");
+    await removePidFile(dir, files);
+    await removePortFile(dir, files);
+    return true;
+  }
+
+  try {
+    process.kill(info.pid, 0);
+  } catch (err) {
+    if (err?.code === "EPERM") {
+      console.error(`Could not stop ${label} (PID ${info.pid}): permission denied.`);
+      return false;
+    }
     await removePidFile(dir, files);
     await removePortFile(dir, files);
     return true;
