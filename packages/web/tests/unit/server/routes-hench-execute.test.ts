@@ -92,6 +92,17 @@ describe("POST /api/hench/execute", () => {
     expect(body.error).toContain("Invalid JSON");
   });
 
+  it.each([null, false, 0, "", true, "task", []].map((body) => ({ body })))("rejects non-object execute bodies: $body", async ({ body }) => {
+    for (const endpoint of ["execute", "execute/check"]) {
+      const res = await fetch(`http://127.0.0.1:${port}/api/hench/${endpoint}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(1_000),
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("Request body must be a JSON object");
+    }
+  });
+
   it("returns 404 when PRD not found", async () => {
     // No PRD file exists
     const res = await fetch(`http://127.0.0.1:${port}/api/hench/execute`, {

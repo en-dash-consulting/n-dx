@@ -2006,9 +2006,19 @@ async function judgeExecuteRequest(
  * (an older child answers 404 for the path, which the hub reads as "no
  * verdict" and queues as before — never as a start).
  */
-async function handleExecuteCheck(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<boolean> {
+async function readExecuteBody(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
   const body = await readJsonBody(req, res);
-  if (!body) return true;
+  if (body === undefined) return undefined;
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    errorResponse(res, 400, "Request body must be a JSON object");
+    return undefined;
+  }
+  return body;
+}
+
+async function handleExecuteCheck(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<boolean> {
+  const body = await readExecuteBody(req, res);
+  if (body === undefined) return true;
   const verdict = await judgeExecuteRequest(ctx, body);
   if (verdict.kind === "refused") {
     jsonResponse(res, 200, { ...verdict.body, ok: false, status: verdict.status });
@@ -2025,8 +2035,8 @@ async function handleExecute(
   ctx: ServerContext,
   broadcast?: WebSocketBroadcaster,
 ): Promise<boolean> {
-  const body = await readJsonBody(req, res);
-  if (!body) return true;
+  const body = await readExecuteBody(req, res);
+  if (body === undefined) return true;
   const outcome = await reserveAndStart(ctx, body, broadcast);
   if (outcome.kind === "migrate") return await runTreeMigration(res, ctx);
   jsonResponse(res, outcome.status, outcome.body);
