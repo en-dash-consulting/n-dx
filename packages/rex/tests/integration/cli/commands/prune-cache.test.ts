@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { cmdInit } from "../../../../src/cli/commands/init.js";
@@ -11,6 +11,7 @@ import {
   loadPendingSmartPrune,
 } from "../../../../src/core/pending-cache.js";
 import type { PRDItem } from "../../../../src/schema/index.js";
+import { MAX_ARCHIVE_BATCHES } from "../../../../src/core/archive.js";
 
 // ── Mocks ──
 
@@ -129,6 +130,28 @@ describe("smart prune caching integration", () => {
 
   afterEach(async () => {
     await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it.each(["plain", "smart", "consolidate"])("caps archive retention for %s prune", async (mode) => {
+    if (mode === "plain") {
+      await seedPRD(tmpDir, [{ id: "done", title: "Done", level: "epic", status: "completed" }]);
+    } else {
+      const items = structuredClone(sampleItems);
+      items[0].children![0].children![0].status = "pending";
+      await seedPRD(tmpDir, items);
+      mockReasonForReshape.mockResolvedValue(makeReshapeResult([{ id: "merge", action: {
+        action: "merge", survivorId: "task-2", mergedIds: ["task-1"], reason: "Duplicate work",
+      } }]));
+    }
+    const archivePath = join(rexDir, "archive.json");
+    await writeFile(archivePath, JSON.stringify({ schema: "rex/archive/v1", batches: Array.from({ length: MAX_ARCHIVE_BATCHES }, (_, i) => ({
+      timestamp: new Date().toISOString(), source: "prune", items: [], count: 0, reason: String(i),
+    })) }));
+    await cmdPrune(tmpDir, { ...(mode === "smart" ? { smart: "true" } : {}), accept: "true", yes: "true", "no-consolidate": mode === "consolidate" ? "false" : "true", "allow-on-branch": "true" });
+    const archive = JSON.parse(await readFile(archivePath, "utf-8"));
+    expect(archive.batches).toHaveLength(MAX_ARCHIVE_BATCHES);
+    expect(archive.batches[0].reason).toBe("1");
+    expect(archive.batches.at(-1).items.length).toBeGreaterThan(0);
   });
 
   it("writes cache file after LLM generation with correct prdHash", async () => {
