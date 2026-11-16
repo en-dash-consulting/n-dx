@@ -28,6 +28,16 @@ function makeTask(
 
 // ── stripHashSuffix ───────────────────────────────────────────────────────────
 
+describe("oldest hash-suffix survivor", () => {
+  it("keeps the older sibling even when the newer sibling appears first", () => {
+    const newer = makeTask("newer", "Task (abc123)", { createdAt: "2026-02-01T00:00:00Z" });
+    const older = makeTask("older", "Task (def456)", { createdAt: "2026-01-01T00:00:00Z" });
+    const proposals = detectHashSuffixDuplicates([newer, older], "older");
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].action).toMatchObject({ action: "merge", survivorId: "older", mergedIds: ["newer"] });
+  });
+});
+
 describe("stripHashSuffix", () => {
   describe("parenthesized short identifier", () => {
     it("strips lowercase hex token in parentheses", () => {
