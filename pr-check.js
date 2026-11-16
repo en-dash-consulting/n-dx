@@ -16,6 +16,7 @@ import { existsSync } from "fs";
 import { createRequire } from "module";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
+import { resolveLayout } from "./packages/core/layout.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const _require = createRequire(import.meta.url);
@@ -85,7 +86,7 @@ export async function runPRCheck(dir, flags, { rexCli }) {
   // ── Step 2: rex validate ────────────────────────────────────────────────
   // Only run rex validate if .rex directory exists — a project may not have
   // a PRD yet, and build-only validation is still valuable.
-  const hasRex = existsSync(join(dir, ".rex"));
+  const hasRex = existsSync(resolveLayout(dir).rexDir);
 
   if (hasRex) {
     info("── rex validate ──");
