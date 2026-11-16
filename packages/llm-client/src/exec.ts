@@ -802,6 +802,7 @@ export function getCurrentBranch(cwd: string): string | undefined {
     const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd,
       encoding: "utf-8",
+      windowsHide: true,
       // See getCurrentHead — the probe is expected to fail outside a repo, so
       // git's stderr is captured rather than printed.
       stdio: ["ignore", "pipe", "pipe"],
