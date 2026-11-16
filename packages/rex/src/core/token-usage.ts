@@ -204,9 +204,8 @@ function mergeByModel(
 }
 
 /**
- * Every billed token in one usage record. Used wherever a single "how big is
- * this" number is needed — display totals, sort keys, budget checks — so that
- * no call site can quietly go back to counting only input + output.
+ * Every billed token in one usage record, for display totals and sort keys.
+ * Token budget limits follow the separate rule documented in {@link BudgetConfig.tokens}.
  */
 export function totalTokens(usage: {
   inputTokens: number;
@@ -1113,7 +1112,7 @@ function fmt(n: number): string {
 
 /** Configurable budget thresholds. */
 export interface BudgetConfig {
-  /** Maximum total tokens (input + output). 0 = unlimited. */
+  /** Maximum input + output tokens, excluding cache reads and writes. 0 = unlimited. */
   tokens?: number;
   /** Maximum estimated cost in USD. 0 = unlimited. */
   cost?: number;
