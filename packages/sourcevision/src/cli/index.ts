@@ -176,7 +176,7 @@ try {
         export: "ndx export",
         config: "ndx config",
       };
-      if (command && command in NDX_ONLY_COMMANDS) {
+      if (command && Object.hasOwn(NDX_ONLY_COMMANDS, command)) {
         throw new CLIError(
           `"${command}" is an orchestrator command. Run: ${NDX_ONLY_COMMANDS[command]} .`,
         );

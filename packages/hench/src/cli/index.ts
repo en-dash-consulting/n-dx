@@ -110,7 +110,7 @@ async function main(): Promise<void> {
     // Resolve unknown and ndx-only commands before any directory checks so
     // typo hints and redirect messages are shown even without .hench/ present.
     if (!HENCH_COMMANDS.includes(command)) {
-      if (command in NDX_ONLY_COMMANDS) {
+      if (Object.hasOwn(NDX_ONLY_COMMANDS, command)) {
         throw new CLIError(
           `"${command}" is an orchestrator command. Run: ${NDX_ONLY_COMMANDS[command]} .`,
         );
@@ -273,7 +273,7 @@ async function main(): Promise<void> {
           export: "ndx export",
           analyze: "ndx analyze",
         };
-        if (command in NDX_ONLY_COMMANDS) {
+        if (Object.hasOwn(NDX_ONLY_COMMANDS, command)) {
           throw new CLIError(
             `"${command}" is an orchestrator command. Run: ${NDX_ONLY_COMMANDS[command]} .`,
           );
