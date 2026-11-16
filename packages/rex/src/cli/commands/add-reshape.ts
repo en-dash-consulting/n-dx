@@ -168,7 +168,7 @@ export function detectHashSuffixDuplicates(
 
     // Merge strategy: pick survivor, merge losers into it
 
-    // Sort by most children first, then no-suffix, then non-new, then first in sibling order
+    // Sort by most children, no-suffix, oldest creation, non-new, then sibling order.
     const sorted = [...group].sort((a, b) => {
       const aChildren = a.children?.length ?? 0;
       const bChildren = b.children?.length ?? 0;
@@ -177,6 +177,12 @@ export function detectHashSuffixDuplicates(
       const aNoSuffix = stripHashSuffix(a.title) === a.title.trim() ? 0 : 1;
       const bNoSuffix = stripHashSuffix(b.title) === b.title.trim() ? 0 : 1;
       if (aNoSuffix !== bNoSuffix) return aNoSuffix - bNoSuffix; // no-suffix first
+
+      const aCreated = typeof a.createdAt === "string" ? Date.parse(a.createdAt) : NaN;
+      const bCreated = typeof b.createdAt === "string" ? Date.parse(b.createdAt) : NaN;
+      if (Number.isFinite(aCreated) && Number.isFinite(bCreated) && aCreated !== bCreated) {
+        return aCreated - bCreated;
+      }
 
       const aNew = a.id === newItemId ? 1 : 0;
       const bNew = b.id === newItemId ? 1 : 0;
