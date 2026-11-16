@@ -15,6 +15,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bold as brandBold, dim as brandDim, cyan as brandCyan } from "./cli-brand.js";
 
 const REGISTRY_URL = "https://registry.npmjs.org/@n-dx/core/latest";
 
@@ -196,11 +197,10 @@ export async function startUpdateCheck({ currentVersion } = {}) {
  * @returns {string}
  */
 export function formatUpdateNotice({ current, latest, manager }) {
-  // Use plain ANSI without importing cli-brand so this module stays
-  // self-contained and testable without side-effects.
-  const dim = (t) => `\x1b[2m${t}\x1b[22m`;
-  const bold = (t) => `\x1b[1m${t}\x1b[22m`;
-  const cyan = (t) => `\x1b[36m${t}\x1b[39m`;
+  const color = process.stderr.isTTY && !process.env.NO_COLOR;
+  const dim = color ? brandDim : String;
+  const bold = color ? brandBold : String;
+  const cyan = color ? brandCyan : String;
 
   const command = formatUpgradeCommand(manager ?? detectInstallManager());
 
