@@ -15,6 +15,7 @@
  */
 
 import { existsSync } from "node:fs";
+import { bold as brandBold, dim as brandDim, yellow as brandYellow } from "./cli-brand.js";
 
 import { relativeToRoot, resolveLayout } from "./layout.js";
 
@@ -76,9 +77,10 @@ export function checkProjectStaleness(dir) {
  * @returns {string}
  */
 export function formatStalenessNotice(details) {
-  const dim = (t) => `\x1b[2m${t}\x1b[22m`;
-  const bold = (t) => `\x1b[1m${t}\x1b[22m`;
-  const yellow = (t) => `\x1b[33m${t}\x1b[39m`;
+  const color = process.stderr.isTTY && !process.env.NO_COLOR;
+  const dim = color ? brandDim : String;
+  const bold = color ? brandBold : String;
+  const yellow = color ? brandYellow : String;
 
   const missing = details.map((d) => d.dir).join(", ");
   return (
