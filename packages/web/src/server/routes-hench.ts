@@ -3527,18 +3527,9 @@ function handleAudit(res: ServerResponse, runsDir: string): boolean {
 const RECORDED_PID_GRACE_MS = 5_000;
 const RECORDED_PID_POLL_MS = 100;
 
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM: alive, owned by someone else — and so not ours to signal either.
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 function signalPid(pid: unknown, signal: NodeJS.Signals): boolean {
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
+  if (process.platform === "win32" && pid % 4 !== 0) return false;
   try {
     process.kill(pid, signal);
     return true;
@@ -3560,13 +3551,13 @@ async function stopRecordedRunProcess(run: Record<string, unknown>): Promise<boo
   const pid = run.pid;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
   if (typeof run.host === "string" && run.host !== hostname()) return false;
-  if (isRunStale(run.lastActivityAt, Date.now()) || !pidAlive(pid)) return false;
+  if (isRunStale(run.lastActivityAt, Date.now()) || !isPidAlive(pid)) return false;
   if (!signalPid(pid, "SIGTERM")) return false;
   const deadline = Date.now() + RECORDED_PID_GRACE_MS;
-  while (Date.now() < deadline && pidAlive(pid)) {
+  while (Date.now() < deadline && isPidAlive(pid)) {
     await new Promise((resolve) => setTimeout(resolve, RECORDED_PID_POLL_MS));
   }
-  if (pidAlive(pid)) {
+  if (isPidAlive(pid)) {
     signalPid(pid, "SIGKILL");
     signalPid(run.vendorPid, "SIGKILL");
   }

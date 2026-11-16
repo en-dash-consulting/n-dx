@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, writeFile, mkdir, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -224,6 +224,28 @@ describe("POST /api/hench/execute/:taskId/terminate", () => {
     expect(updated.status).toBe("failed");
     expect(updated.error).toContain("Terminated via audit interface");
     expect(updated.finishedAt).toBeTruthy();
+  });
+
+  it.each([4242, 4243])("never signals malformed Windows pid %s", async (pid) => {
+    await writeFile(join(tmpDir, ".hench", "runs", "bad-pid.json"), JSON.stringify({
+      id: "bad-pid", taskId: "bad-pid-task", status: "running", pid,
+      lastActivityAt: new Date().toISOString(),
+    }));
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    const kill = vi.spyOn(process, "kill").mockImplementation((_pid, signal) => {
+      if (signal === 0) return true;
+      throw new Error("Refuse test signals");
+    });
+    Object.defineProperty(process, "platform", { value: "win32" });
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/hench/execute/bad-pid-task/terminate`, { method: "POST" });
+      expect(res.status).toBe(200);
+      expect((await res.json()).method).toBe("disk-mark");
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+      kill.mockRestore();
+    }
   });
 
   it("returns 404 if no running run matches the taskId on disk", async () => {
