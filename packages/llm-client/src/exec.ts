@@ -1529,18 +1529,21 @@ export async function killWithFallback(
     return; // already gone
   }
 
-  let timedOut = false;
-  await Promise.race([
-    handle.done.then(() => {}),
-    new Promise<void>((resolve) => {
-      setTimeout(() => {
-        timedOut = true;
-        resolve();
-      }, gracePeriodMs);
-    }),
-  ]);
+  const waitForExit = async (timeoutMs: number): Promise<boolean> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        handle.done.then(() => true),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
-  if (timedOut) {
+  if (!(await waitForExit(gracePeriodMs))) {
     // Force-kill the unresponsive process
     try {
       handle.kill("SIGKILL");
@@ -1548,12 +1551,7 @@ export async function killWithFallback(
       // Ignore — process may have exited between the timeout check and the kill
     }
     // Give SIGKILL a moment to take effect before returning
-    await Promise.race([
-      handle.done.then(() => {}),
-      new Promise<void>((resolve) =>
-        setTimeout(resolve, SHUTDOWN_KILL_ESCALATION_MS),
-      ),
-    ]);
+    await waitForExit(SHUTDOWN_KILL_ESCALATION_MS);
   }
 }
 
