@@ -18,6 +18,7 @@ import type { ViewId } from "../types.js";
 import { buildShareableUrl } from "./copy-link-button.js";
 import { displayTitle, titleTooltip } from "./impact-tags.js";
 import { itemTypeLabel } from "../external.js";
+import { STATUS_DISPLAY } from "./prd-tree/status-display.js";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -51,17 +52,8 @@ export interface RexTaskLinkProps {
 
 // ── Status config ────────────────────────────────────────────────────
 
-const STATUS_CONFIG: Record<string, { icon: string; label: string; cssClass: string }> = {
-  completed: { icon: "●", label: "Completed", cssClass: "prd-status-completed" },
-  in_progress: { icon: "◐", label: "In Progress", cssClass: "prd-status-in-progress" },
-  pending: { icon: "○", label: "Pending", cssClass: "prd-status-pending" },
-  deferred: { icon: "◌", label: "Deferred", cssClass: "prd-status-deferred" },
-  blocked: { icon: "⊘", label: "Blocked", cssClass: "prd-status-blocked" },
-  deleted: { icon: "✕", label: "Deleted", cssClass: "prd-status-deleted" },
-};
-
 function getStatusConfig(status: string) {
-  return STATUS_CONFIG[status] ?? { icon: "○", label: status, cssClass: "prd-status-pending" };
+  return STATUS_DISPLAY[status as keyof typeof STATUS_DISPLAY] ?? { icon: "○", label: status, cssClass: "prd-status-pending" };
 }
 
 // ── Context menu ─────────────────────────────────────────────────────
