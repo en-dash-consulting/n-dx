@@ -1228,6 +1228,7 @@ describe("killWithFallback", () => {
 
     // SIGKILL should NOT have been sent
     expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
 
     vi.useRealTimers();
   });
@@ -1254,6 +1255,8 @@ describe("killWithFallback", () => {
     // Process finally exits (after SIGKILL)
     child.emit("close", null);
     await shutdownPromise;
+
+    expect(vi.getTimerCount()).toBe(0);
 
     vi.useRealTimers();
   });
