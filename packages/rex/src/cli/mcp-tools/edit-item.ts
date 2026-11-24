@@ -5,7 +5,7 @@ import { validateRunSettings, RunSettingsSchema } from "../../schema/validate.js
 import type { PRDItem, Priority } from "../../schema/index.js";
 import { changeLayerType } from "../../core/layer-projection.js";
 import { prioritizedRefusal, storedPrioritized } from "../../core/prioritized.js";
-import { assertShortTitleAvailable, shortTitleOf } from "../../core/short-title.js";
+import { nameCheckBeforeWrite, shortTitleOf } from "../../core/short-title.js";
 import { scheduleShortTitle } from "../../analyze/short-title-generate.js";
 import { isChangeLayerStore, resolveItemRef, resolveRexPaths, type PRDStore } from "../../store/index.js";
 import { textResult, type McpResult } from "./result.js";
@@ -121,11 +121,11 @@ export async function handleEditItem(
       );
     }
 
-    // Checked under the lock the write holds, so two writers cannot both take a name.
-    const assertBeforeWrite = updates.shortTitle
-      ? (items: readonly PRDItem[]) => assertShortTitleAvailable(items, updates.shortTitle, findItem(items as PRDItem[], args.id)?.item ?? existing)
-      : undefined;
-    await store.updateItem(args.id, updates, { applyAttribution: true, projectDir, assertBeforeWrite });
+    // A new name (a new short title, or a new title on an item whose title is
+    // its name, the dropped short title above included) is refused when an
+    // open item already shows it. Checked under the lock the
+    // write holds, so two writers cannot both take a name.
+    await store.updateItem(args.id, updates, { applyAttribution: true, projectDir, assertBeforeWrite: nameCheckBeforeWrite(args.id, updates) });
 
     if (retitled) void scheduleShortTitle({ store, projectDir, rexDir: resolveRexPaths(projectDir).rexDir, id: args.id, title: args.title! });
 

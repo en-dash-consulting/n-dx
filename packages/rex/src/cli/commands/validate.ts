@@ -20,7 +20,7 @@ import {
 } from "../../store/index.js";
 import { loadItemsPreferFolderTree } from "./folder-tree-sync.js";
 import { checkStaleReleasePlans } from "../../core/health.js";
-import { checkConfigSchema, checkDag, schemaIssueLines, structuralChecks } from "./prd-checks.js";
+import { checkConfigSchema, checkDag, checkSharedNames, schemaIssueLines, structuralChecks } from "./prd-checks.js";
 
 import { info, result } from "../output.js";
 import { green, yellow, red } from "@n-dx/llm-client";
@@ -138,6 +138,7 @@ export async function cmdValidate(
   // DAG validation
   if (doc) {
     checks.push(checkDag(doc.items));
+    checks.push(checkSharedNames(doc.items));
   }
 
   // The change layer's placement rule is changeLayerParentRule, enforced at

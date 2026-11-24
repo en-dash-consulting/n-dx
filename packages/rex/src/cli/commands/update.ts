@@ -11,7 +11,7 @@ import { computeTimestampUpdates } from "../../core/timestamps.js";
 import { cascadeParentCompletion } from "../../core/parent-completion.js";
 import { validateDAG } from "../../core/dag.js";
 import { prioritizedRefusal, storedPrioritized } from "../../core/prioritized.js";
-import { assertShortTitleAvailable, needsShortTitle, shortTitleOf } from "../../core/short-title.js";
+import { nameCheckBeforeWrite, needsShortTitle, shortTitleOf } from "../../core/short-title.js";
 import { findItem, resolveItem } from "../../core/tree.js";
 import { deleteItem, cleanBlockedByRefs } from "../../core/delete.js";
 import { openClaimsStore, resolveClaimHolder } from "../../store/index.js";
@@ -246,14 +246,12 @@ export async function cmdUpdate(
     );
   }
 
-  // Before any write, completion included, so a refused short title writes
-  // nothing; checked again under the lock the field write holds, so two
-  // writers cannot both take a name.
-  const shortTitleSelf = { id: resolvedId, status: updates.status ?? existing.status };
-  if (updates.shortTitle) assertShortTitleAvailable((await store.loadDocument()).items, updates.shortTitle, shortTitleSelf);
-  const assertBeforeWrite = updates.shortTitle
-    ? (items: readonly PRDItem[]) => assertShortTitleAvailable(items, updates.shortTitle, shortTitleSelf)
-    : undefined;
+  // A new name (short title, title, or a cleared short title) or a reopen is
+  // refused when an open item already shows the name. Checked before any
+  // write, completion included, so a refusal writes nothing; checked again
+  // under the lock the field write holds, so two writers cannot both take a name.
+  const assertBeforeWrite = nameCheckBeforeWrite(resolvedId, updates);
+  assertBeforeWrite?.((await store.loadDocument()).items);
 
   // Validate dependencies before persisting
   if (updates.blockedBy && updates.blockedBy.length > 0) {

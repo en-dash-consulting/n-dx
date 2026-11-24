@@ -4,7 +4,7 @@ import { validateStructure } from "../../core/structural.js";
 import { walkTree } from "../../core/tree.js";
 import { computeStats } from "../../core/stats.js";
 import { resolveStore, isChangeLayerStore, resolveRexPaths } from "../../store/index.js";
-import { checkConfigSchema, checkDag, schemaIssueLines, structuralChecks } from "./prd-checks.js";
+import { checkConfigSchema, checkDag, checkSharedNames, schemaIssueLines, structuralChecks } from "./prd-checks.js";
 
 import { result } from "../output.js";
 import type { PRDDocument, PRDItem, ItemLevel } from "../../schema/index.js";
@@ -97,6 +97,7 @@ async function runChecks(dir: string): Promise<{
   // DAG validation
   if (doc) {
     checks.push(checkDag(doc.items));
+    checks.push(checkSharedNames(doc.items));
   }
 
   // Structural validation: orphans, cycles, stuck tasks

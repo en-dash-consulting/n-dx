@@ -17,7 +17,7 @@ import {
 } from "./rex-route-helpers.js";
 import { loadPRDSync, refreshPRDCache, shortTitleField, summaryField } from "../prd-io.js";
 import { nameInBackground } from "./short-titles.js";
-import { resolveStore, isChangeLayerStore, completeV2Work, cascadeParentCompletion, addChangeNode, attachImages, AttachmentError, assertShortTitleAvailable } from "../rex-gateway.js";
+import { resolveStore, isChangeLayerStore, completeV2Work, cascadeParentCompletion, addChangeNode, attachImages, AttachmentError, nameCheckBeforeWrite } from "../rex-gateway.js";
 import { getIndexMarkdown } from "./index-markdown.js";
 
 import {
@@ -42,6 +42,9 @@ import {
 } from "../../shared/index.js";
 
 // Re-import parentIdOf from rex-route-helpers for merge handler
+
+/** The fields of a PATCH that rex's name rule reads: title, shortTitle and status. */
+type NameFields = Parameters<typeof nameCheckBeforeWrite>[1];
 
 /** Item CRUD routes: add, get, patch, bulk update, merge. */
 export function routeItems(
@@ -284,11 +287,6 @@ async function handleItemPatch(
           if (target && !PRIORITIZABLE_TYPES.has(itemTypeOf(target))) {
             throw new Error(`Only a change (an epic on a v1 PRD) can be prioritized; "${target.title}" is a ${itemTypeOf(target)}`);
           }
-          if (typeof fieldUpdates.shortTitle === "string") {
-            const self = findItemById(doc.items, itemId);
-            // Refused naming the open item that already shows the name; checked under the lock the write holds.
-            if (self) assertShortTitleAvailable(doc.items, fieldUpdates.shortTitle, { id: itemId, status: (updates.status as string | undefined) ?? self.status });
-          }
           // A new title with no short title of its own: the stored one named
           // the old title, so it goes, and rex writes another after the save.
           const before = typeof fieldUpdates.title === "string" && !("shortTitle" in updates) ? findItemById(doc.items, itemId) : null;
@@ -299,6 +297,10 @@ async function handleItemPatch(
               droppedShortTitle = true;
             }
           }
+          // A new short title or title (a dropped short title included), or a
+          // reopen, is refused naming the open item that already shows the
+          // name; checked under the lock the write holds.
+          nameCheckBeforeWrite(itemId, { ...fieldUpdates, status: updates.status } as NameFields)?.(doc.items);
           if (!updateInTree(doc.items, itemId, fieldUpdates as Partial<PRDItem>)) {
             throw new ItemNotFoundError(`Item "${itemId}" not found`);
           }
@@ -941,6 +943,14 @@ async function handleBulkUpdate(
     } else {
       updatedDoc = await store.withTransaction(async (doc) => {
         for (const id of input.ids) {
+          // A reopen or new title that would give an item an open item's name
+          // is refused for that id alone, as the single PATCH refuses it.
+          try {
+            nameCheckBeforeWrite(id, fieldUpdates as NameFields)?.(doc.items);
+          } catch (err) {
+            results.push({ id, ok: false, error: errorMessage(err) });
+            continue;
+          }
           // Cloned per item to get independent timestamps
           results.push({ id, ok: updateInTree(doc.items, id, { ...fieldUpdates }) });
         }

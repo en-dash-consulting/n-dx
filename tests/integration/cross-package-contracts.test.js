@@ -584,8 +584,8 @@ describe("web → rex gateway contract", () => {
     // Quick Add's image attachments, stored in the new change's folder
     "attachImages",
     "AttachmentError",
-    // The detail panel's short-title edit, refused by rex's name rule
-    "assertShortTitleAvailable",
+    // The detail panel's edits and status routes, refused by rex's name rule
+    "nameCheckBeforeWrite",
     // A short title rex writes for an item the dashboard created or retitled, and the setting that turns it off
     "scheduleShortTitles",
     "loadGenerateShortTitles",
@@ -1096,8 +1096,8 @@ describe("gateway export auto-detection", () => {
         "findDuplicateItem",
         // Quick Add's image attachments, stored in the new change's folder.
         "attachImages", "AttachmentError",
-        // The detail panel's short-title edit, refused by rex's name rule.
-        "assertShortTitleAvailable",
+        // The detail panel's edits and status routes, refused by rex's name rule.
+        "nameCheckBeforeWrite",
         // Generated short titles: rex's light-tier call and the setting that gates it.
         "scheduleShortTitles", "loadGenerateShortTitles",
         // The assignee filter's "me", resolved as `ndx work --mine` resolves it.

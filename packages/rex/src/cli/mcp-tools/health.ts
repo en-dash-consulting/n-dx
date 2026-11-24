@@ -1,4 +1,5 @@
 import { computeHealthScore } from "../../core/health.js";
+import { describeSharedNames, findSharedNames } from "../../core/short-title.js";
 import { isChangeLayerStore, type PRDStore } from "../../store/index.js";
 import type { StructureHealthThresholds } from "../../schema/index.js";
 import { computeV2Health } from "../commands/health.js";
@@ -20,13 +21,15 @@ async function loadStructureHealth(store: PRDStore): Promise<StructureHealthThre
 }
 
 /**
- * The v1 score, unchanged. On a v2 tree it keeps every field and adds `v2`:
- * the tree rules, reader warnings and landing check `rex health` shows.
+ * The v1 score, plus `sharedNames`: one line per name two or more open items
+ * show, naming each (the `rex validate` "unique open names" check). On a v2
+ * tree it keeps every field and adds `v2`: the tree rules, reader warnings and
+ * landing check `rex health` shows.
  */
 export async function handleHealth(store: PRDStore, projectDir: string, rexDir: string): Promise<McpResult> {
   try {
     const doc = await store.loadDocument();
-    const health = computeHealthScore(doc.items);
+    const health = { ...computeHealthScore(doc.items), sharedNames: describeSharedNames(findSharedNames(doc.items)) };
     const body = isChangeLayerStore(store)
       ? { ...health, v2: await computeV2Health(projectDir, rexDir, await loadStructureHealth(store)) }
       : health;

@@ -5,6 +5,7 @@ import { computeTimestampUpdates } from "../../core/timestamps.js";
 import { cascadeParentCompletion } from "../../core/parent-completion.js";
 import { holdCompletionForRun, describeHeldCompletion } from "../completion-hold.js";
 import { completeV2Work } from "../v2-completion.js";
+import { holdsName, nameCheckBeforeWrite } from "../../core/short-title.js";
 import type { PRDItem, ItemStatus, ResolutionType } from "../../schema/index.js";
 import { isChangeLayerStore, resolveItemRef, type PRDStore, type TaskClaim } from "../../store/index.js";
 import {
@@ -41,6 +42,12 @@ export async function handleUpdateTaskStatus(
         return textResult(`${transition.message} Pass force: true to override.`, true);
       }
     }
+
+    // Reopening (completed or cancelled to an open status) is refused when an
+    // open item already shows this item's name; checked before the claim, and
+    // again under the lock the status write holds.
+    const nameCheck = nameCheckBeforeWrite(id, { status });
+    if (!holdsName(existing.status) && holdsName(status)) nameCheck?.((await store.loadDocument()).items);
 
     // A hench run in this worktree applies the completion itself, after its
     // test gate — see cli/completion-hold.ts. Recorded, not written: no PRD
@@ -148,7 +155,7 @@ export async function handleUpdateTaskStatus(
     if (status === "completed" && resolutionDetail) {
       statusUpdates.resolutionDetail = resolutionDetail;
     }
-    await store.updateItem(id, statusUpdates, { applyAttribution: true, projectDir });
+    await store.updateItem(id, statusUpdates, { applyAttribution: true, projectDir, assertBeforeWrite: nameCheck });
     // The task is no longer being worked here, so the claim must not outlive
     // the run — otherwise the next worktree to ask is told it is taken for the
     // rest of the TTL.

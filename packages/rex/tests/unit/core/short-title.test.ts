@@ -1,7 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  assertNameUpdateAllowed,
   assertShortTitleAvailable,
+  describeSharedNames,
   findNameCollision,
+  findSharedNames,
+  nameCheckBeforeWrite,
   holdsName,
   shownName,
   ShortTitleCollisionError,
@@ -123,5 +127,93 @@ describe("assertShortTitleAvailable", () => {
 
   it("does not hold a completed item's own short title against open items", () => {
     expect(() => assertShortTitleAvailable(items, "Apple Pay", { id: "b", status: "completed" })).not.toThrow();
+  });
+});
+
+describe("assertNameUpdateAllowed", () => {
+  const items: NamedItem[] = [
+    item("a", "Add Apple Pay to checkout", "pending", { shortTitle: "Apple Pay" }),
+    item("b", "Refunds", "pending"),
+    item("c", "Gift cards", "completed"),
+    item("d", "Store credit", "cancelled"),
+  ];
+  const self = (id: string) => items.find((i) => i.id === id)!;
+
+  it("refuses a new title an open item shows, on an item whose title is its name", () => {
+    expect(() => assertNameUpdateAllowed(items, self("b"), { title: "apple pay" })).toThrow(/Title "apple pay".*Apple Pay/);
+  });
+
+  it("accepts a new title on an item whose short title is its name", () => {
+    expect(() => assertNameUpdateAllowed(items, self("a"), { title: "Refunds" })).not.toThrow();
+  });
+
+  it("refuses clearing a short title when the title it falls back to is taken", () => {
+    const withShort = [...items, item("e", "Refunds", "pending", { shortTitle: "Money back" })];
+    expect(() => assertNameUpdateAllowed(withShort, withShort[4], { shortTitle: undefined })).toThrow(ShortTitleCollisionError);
+  });
+
+  it("refuses reopening a completed or cancelled item whose name an open item now shows", () => {
+    const open = [...items, item("g", "Gift cards v2", "pending", { shortTitle: "Gift cards" }), item("s", "Store credit", "pending")];
+    for (const [id, status] of [["c", "pending"], ["c", "failing"], ["d", "pending"]] as const) {
+      let error: unknown;
+      try {
+        assertNameUpdateAllowed(open, open.find((i) => i.id === id)!, { status });
+      } catch (err) {
+        error = err;
+      }
+      expect(error).toBeInstanceOf(ShortTitleCollisionError);
+      expect((error as Error).message).toMatch(/^Reopening this item/);
+      expect((error as Error).message).toContain("new short title");
+    }
+  });
+
+  it("accepts a reopen that brings a new short title, and a reopen with no clash", () => {
+    const open = [...items, item("g", "Gift cards v2", "pending", { shortTitle: "Gift cards" })];
+    expect(() => assertNameUpdateAllowed(open, self("c"), { status: "pending", shortTitle: "Gift cards, first try" })).not.toThrow();
+    expect(() => assertNameUpdateAllowed(items, self("c"), { status: "pending" })).not.toThrow();
+  });
+
+  it("does not check an update that keeps the name of an item that stays open", () => {
+    const dup = [item("x", "Wallets", "pending"), item("y", "Wallets", "pending")];
+    expect(() => assertNameUpdateAllowed(dup, dup[0], { title: "Wallets", status: "in_progress" })).not.toThrow();
+  });
+
+  it("does not check an update that closes the item", () => {
+    expect(() => assertNameUpdateAllowed(items, self("b"), { title: "Apple Pay", status: "completed" })).not.toThrow();
+  });
+});
+
+describe("nameCheckBeforeWrite", () => {
+  it("is undefined for an update that touches no name field or status", () => {
+    expect(nameCheckBeforeWrite("b", { priority: "high" } as never)).toBeUndefined();
+  });
+
+  it("finds the item in the tree it is given and checks it there", () => {
+    const tree: NamedItem[] = [item("p", "Parent", "pending", { children: [item("k", "Kid", "completed"), item("o", "Other", "pending")] })];
+    expect(() => nameCheckBeforeWrite("k", { title: "other", status: "pending" })!(tree)).toThrow(/Other/);
+    expect(() => nameCheckBeforeWrite("k", { title: "other" })!(tree)).not.toThrow();
+  });
+});
+
+describe("findSharedNames", () => {
+  it("groups open items that show one name, ignoring closed ones, and names each in the message", () => {
+    const tree: NamedItem[] = [
+      item("a", "Let shoppers pay by phone", "pending", { shortTitle: "Wallets", type: "change", displayId: "CH-1" }),
+      item("b", "Phone wallets", "in_progress", { shortTitle: "wallets", type: "task" }),
+      item("c", "Wallets", "completed"),
+      item("d", "Refunds", "pending", { children: [item("e", "Refunds", "blocked")] }),
+      item("f", "Gift cards", "pending"),
+    ];
+    const groups = findSharedNames(tree);
+    expect(groups.map((g) => g.map((i) => i.id))).toEqual([["a", "b"], ["d", "e"]]);
+    const [wallets] = describeSharedNames(groups);
+    expect(wallets).toContain('"Wallets"');
+    expect(wallets).toContain("CH-1, a");
+    expect(wallets).toContain('"Phone wallets" [b]');
+    expect(wallets).not.toContain("[c]");
+  });
+
+  it("is empty when every open name is unique", () => {
+    expect(findSharedNames([item("a", "One", "pending"), item("b", "One", "completed")])).toEqual([]);
   });
 });
