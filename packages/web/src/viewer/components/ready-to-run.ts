@@ -205,6 +205,8 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
   /** Whether the retained snapshot includes every row, even after a failed refresh. */
   const complete = useRef(false);
   const loading = useRef(0);
+  /** The latest load's number: a reply from an earlier load is dropped, so a late first page cannot replace a full list. */
+  const latest = useRef(0);
   const [filters, setFilters] = useState<ReadyFilters>(NO_FILTERS);
   const filtering = isFiltering(filters);
   const needAll = expanded || engaged || filtering || !!split;
@@ -218,9 +220,12 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
    */
   const load = useCallback(async () => {
     const all = needAllRef.current;
+    const seq = ++latest.current;
+    const stale = () => seq !== latest.current;
     loading.current++;
     try {
       const res = await fetch(all ? "/api/hench/ready?all=1" : `/api/hench/ready?limit=${READY_PAGE}&offset=0`);
+      if (stale()) return;
       if (!res.ok) {
         complete.current = false;
         setError(res.status === 404 ? null : `Could not load the ready list (${res.status})`);
@@ -229,6 +234,7 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
         return;
       }
       const data = (await res.json()) as ReadyReply;
+      if (stale()) return;
       const rows = Array.isArray(data.tasks) ? data.tasks : [];
       complete.current = rows.length >= (typeof data.total === "number" ? data.total : rows.length);
       setDir(typeof data.dir === "string" ? data.dir : "");
@@ -241,6 +247,7 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
         setAllAttempt((prev) => prev + 1);
       }
     } catch (err) {
+      if (stale()) return;
       setError(err instanceof Error ? err.message : "Could not load the ready list");
       setTasks((prev) => prev ?? []);
     } finally {

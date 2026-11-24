@@ -11,8 +11,13 @@ items:
     lastModified: "2026-11-06T18:52:24.092Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5d477a38-78b5-4e60-8024-b00770b5cb34":
-    lastModified: "2026-11-06T18:51:48.731Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T16:22:40.533Z"
+    completedAt: "2026-11-24T16:25:50.178Z"
+    endedAt: "2026-11-24T16:25:50.178Z"
+    activeIntervals: [{"end":"2026-11-24T16:25:50.178Z","start":"2026-11-24T16:22:40.533Z"}]
+    lastModified: "2026-11-24T16:25:50.178Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "b9f53670-8e31-4f3f-a630-786ca4800d3a":
     status: "completed"
     startedAt: "2026-11-06T18:45:54.036Z"
@@ -34,5 +39,12 @@ items:
     lastModified: "2026-11-06T18:45:44.278Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fab17b38-480a-43f4-97d9-be9b8f77d45a":
-    lastModified: "2026-11-06T18:51:48.731Z"
+    status: "completed"
+    startedAt: "2026-11-24T16:25:50.178Z"
+    completedAt: "2026-11-24T16:25:50.178Z"
+    endedAt: "2026-11-24T16:25:50.178Z"
+    activeIntervals: [{"end":"2026-11-24T16:25:50.178Z","start":"2026-11-24T16:25:50.178Z"}]
+    appliedAt: "2026-11-24T16:25:50.178Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    lastModified: "2026-11-24T16:25:50.178Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -410,6 +410,27 @@ describe("Ready to run: every task, search and filters", () => {
     expect(document.querySelector(".ready-count")!.textContent).toBe("1 of 120 match");
   });
 
+  it("drops a first page that lands after a later full-queue reply", async () => {
+    await mount(MANY);
+    let resolvePage!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { resolvePage = resolve; }));
+    await act(async () => { live.refresh!(); });
+    await flush();
+    await click(byText("Show all 120"));
+    expect(rows()).toHaveLength(120);
+    const readyCalls = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith("/api/hench/ready")).length;
+    const before = readyCalls();
+    // Any later full-queue request stalls, so a list the late page replaced would stay replaced.
+    vi.mocked(fetch).mockImplementation(() => new Promise<Response>(() => {}));
+    await act(async () => { resolvePage(new Response(JSON.stringify(readyPage(MANY, "/api/hench/ready?limit=50&offset=0")))); });
+    await flush();
+    expect(rows()).toHaveLength(120);
+    expect(readyCalls()).toBe(before);
+    expect(titles()).toContain("Task number 119");
+    await type(document.querySelector<HTMLInputElement>(".ready-search")!, "number 119");
+    expect(titles()).toEqual(["Task number 119"]);
+  });
+
   it.each(["expand", "search"])("loads the full queue when a pending page outgrows the cached queue during %s", async (control) => {
     const tasks = MANY.slice(0, 30);
     await mount(tasks);
