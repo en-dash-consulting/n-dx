@@ -740,12 +740,9 @@ export async function analyzeImports(
       ? new Set([...options.changedFiles, ...packFiles.map((f) => f.path)])
       : options?.changedFiles;
   const fileSetChanged = options?.fileSetChanged ?? true;
-  // Opt-in guard (NDX_SV_SAFE_INCREMENTAL=1): fall back to a full re-analysis when a
-  // legacy/partial imports.json has non-array edges/external, instead of throwing
-  // "prev.external is not iterable" in buildIncrementalState. Default off keeps behavior
-  // byte-identical to today.
-  const safeIncremental = process.env.NDX_SV_SAFE_INCREMENTAL === "1";
-  const prevShapeOk = !safeIncremental || (Array.isArray(prev?.edges) && Array.isArray(prev?.external));
+  // A legacy or partial imports.json with non-array edges/external gets a full
+  // re-analysis; buildIncrementalState would throw "prev.external is not iterable".
+  const prevShapeOk = Array.isArray(prev?.edges) && Array.isArray(prev?.external);
   // Incremental path: no adds/deletes, have previous, have change list
   const canIncremental = prev && prevShapeOk && changedFiles && !fileSetChanged;
 
