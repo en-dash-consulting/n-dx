@@ -445,6 +445,7 @@ describe("PR base cache", () => {
     });
     expect(health.stack).toEqual([{ branch: "layer", contained: true }, { branch: "lower", contained: true }]);
     expect(health.githubReason).toContain("error connecting");
+    expect([prBases.get(repo, "feat"), prBases.get(repo, "layer")]).toEqual(["layer", "lower"]);
   });
 
   it("does not use the cached PR base when gh finds no PR for the branch", async () => {
@@ -455,6 +456,40 @@ describe("PR base cache", () => {
     const health = await collectBranchHealth(repo, { githubReads: true, prBases, exec: stubExec(() => noPr).run });
 
     expect(health).toMatchObject({ base: "origin/main", baseSource: "default", stack: [] });
+  });
+
+  // 09c386ce: the no-PR answer skipped the cache on that read, but a later local-only read revived it.
+  it("forgets the branch's cached PR base once gh finds no PR, so a later local-only read does not reuse it", async () => {
+    const prBases = new PrBaseCache();
+    prBases.set(repo, "feat", "layer");
+    const noPr: ExecResult = { stdout: "", stderr: 'no pull requests found for branch "feat"', exitCode: 1, error: new Error("exit"), launched: true };
+    await collectBranchHealth(repo, { githubReads: true, prBases, exec: stubExec(() => noPr).run });
+
+    const after = await collectBranchHealth(repo, { githubReads: true, localOnly: true, prBases, exec: stubExec().run });
+
+    expect(prBases.get(repo, "feat")).toBeUndefined();
+    expect(after).toMatchObject({ base: "origin/main", baseSource: "default", stack: [] });
+  });
+
+  it("forgets a stack layer's cached PR base once gh finds no PR for that layer", async () => {
+    // `lower` has no upstream, so only the cache can name it below `layer`.
+    git("branch", "-q", "lower", "main");
+    const prBases = new PrBaseCache();
+    prBases.set(repo, "layer", "lower");
+    const { run } = stubExec((args) => {
+      if (args[0] === "pr" && args[2] === "layer") {
+        return { stdout: "", stderr: 'no pull requests found for branch "layer"', exitCode: 1, error: new Error("exit"), launched: true };
+      }
+      if (args[0] === "pr") return result(pr("layer"));
+      throw new Error(`unexpected gh call: ${args.join(" ")}`);
+    });
+    const read = await collectBranchHealth(repo, { githubReads: true, prBases, exec: run });
+    expect(read.stack).toEqual([{ branch: "layer", contained: true }]);
+
+    const after = await collectBranchHealth(repo, { githubReads: true, localOnly: true, prBases, exec: stubExec().run });
+
+    expect(prBases.get(repo, "layer")).toBeUndefined();
+    expect(after).toMatchObject({ base: "layer", baseSource: "pr-cached", stack: [{ branch: "layer", contained: true }] });
   });
 
   it("adds no note when GitHub reads are off", async () => {
