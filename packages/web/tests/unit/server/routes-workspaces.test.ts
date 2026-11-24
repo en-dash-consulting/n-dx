@@ -139,6 +139,40 @@ describe("GET /api/workspaces/:key/prd-delta", () => {
     expect(fresh.onlyHere).toEqual(["t3", "t4"]);
   });
 
+  it("waits for a workspace it creates to write its PRD cache before diffing it", async () => {
+    // A worktree whose PRD is only readable once its cache lands — what a v2
+    // folder tree is to loadPRDSync. setup() starts that write and returns it
+    // as `ready`; this request is the one that creates the workspace.
+    const lateDir = join(root, "late");
+    await mkdir(join(lateDir, ".rex"), { recursive: true });
+    const lateRegistry = new WorkspaceRegistry({
+      anchor: { ctx: registry.anchor.ctx, watcher: {} as never, handles: { watchers: [], henchRunsDir: "", monitorIntervals: [] } },
+      hooks: {
+        setup: (ctx: ServerContext) => ({
+          watcher: { ctx } as never,
+          handles: { watchers: [], henchRunsDir: "", monitorIntervals: [] },
+          ready: new Promise<void>((done) => setTimeout(() => {
+            void writePrd(lateDir, [{ id: "t9", title: "Late", level: "task", status: "pending" }]).then(() => done());
+          }, 50)),
+        }),
+        teardown: vi.fn(),
+      },
+      listWorktrees: async () => [
+        { path: anchorDir, branch: "main", head: "a", isMain: true, detached: false, bare: false },
+        { path: lateDir, branch: "late", head: "c", isMain: false, detached: false, bare: false },
+      ],
+      refreshIntervalMs: 0,
+    });
+    await lateRegistry.refresh();
+    const late = await startRouteTestServer((req, res) => handleWorkspacesRoute(req, res, lateRegistry));
+    try {
+      const body = await (await fetch(`http://127.0.0.1:${late.port}/api/workspaces/late/prd-delta`)).json();
+      expect(body).toMatchObject({ workspace: "late", sources: { workspace: true }, onlyHere: ["t9"] });
+    } finally {
+      await closeRouteTestServer(late.server);
+    }
+  });
+
   it("leaves the other workspace routes untouched", async () => {
     const list = await (await get("/api/workspaces")).json();
     expect(list.workspaces.map((w: { key: string }) => w.key)).toEqual(["app", "feature"]);
