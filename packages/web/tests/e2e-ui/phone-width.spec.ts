@@ -84,3 +84,33 @@ for (const density of DENSITIES) for (const stage of STAGES) {
     }
   });
 }
+
+// A stage tab the browser counts as in view can still sit under the pinned
+// Live tab. The current stage's tab, and each tab reached with the keyboard,
+// must be uncovered: the point at its centre hits the tab itself.
+for (const stage of ["analyze", "plan", "work", "tune"] as const) {
+  test(`the ${stage} tab is not hidden under the pinned Live tab at ${WIDTH}px`, async ({ page }) => {
+    await page.setViewportSize({ width: WIDTH, height: 844 });
+    await page.goto(`${dashboard.baseUrl}/${stage}`, { waitUntil: "domcontentloaded" });
+    await expect(page.locator('nav[aria-label="View navigation"]')).toHaveCount(1, { timeout: 15_000 });
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(() => document.fonts.ready);
+
+    const uncovered = (sel: string) => page.locator(sel).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    });
+    const tabs = page.locator('nav[aria-label="View navigation"] button.topnav-tab:not(.topnav-tab-live)');
+    if (await page.locator(`button.topnav-tab[data-stage="${stage}"]`).count() === 0) test.skip(true, `${stage} is not a stage here`);
+    expect(await uncovered(`button.topnav-tab[data-stage="${stage}"]`), "the current stage's tab is covered").toBe(true);
+
+    // Walk the strip with the keyboard, from the first tab.
+    const ids = await tabs.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.stage!));
+    await tabs.first().focus();
+    for (const [i, id] of ids.entries()) {
+      if (i > 0) await page.keyboard.press("Tab");
+      await expect(page.locator(`button.topnav-tab[data-stage="${id}"]`)).toBeFocused();
+      expect(await uncovered(`button.topnav-tab[data-stage="${id}"]`), `the focused ${id} tab is covered`).toBe(true);
+    }
+  });
+}
