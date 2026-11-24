@@ -28,7 +28,7 @@ const MINIFIED_CONTENT_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".css"]);
 /** Bytes of a file's start the content check reads. */
 export const MINIFIED_HEAD_BYTES = 64 * 1024;
 
-/** A line longer than this counts as a long line. */
+/** A line longer than this many characters (the head decoded as UTF-8, not bytes) counts as a long line. */
 export const MINIFIED_LINE_CHARS = 2000;
 
 /**
@@ -46,6 +46,7 @@ export const MINIFIED_RULES = {
   contentExtensions: [...MINIFIED_CONTENT_EXTENSIONS],
   headBytes: MINIFIED_HEAD_BYTES,
   lineChars: MINIFIED_LINE_CHARS,
+  headEncoding: "utf8",
   longLineShare: MINIFIED_LONG_LINE_SHARE,
 } as const;
 
@@ -66,7 +67,9 @@ export function checksMinifiedContent(filePath: string): boolean {
 export function hasMinifiedLine(head: Buffer | string): boolean {
   const text = typeof head === "string"
     ? head.slice(0, MINIFIED_HEAD_BYTES)
-    : head.subarray(0, MINIFIED_HEAD_BYTES).toString("latin1");
+    // Characters, not bytes: one line of 700 CJK characters is over 2,000
+    // bytes. A character cut at the head's end decodes as one replacement.
+    : head.subarray(0, MINIFIED_HEAD_BYTES).toString("utf8");
   let longChars = 0;
   let start = 0;
   while (start < text.length) {
