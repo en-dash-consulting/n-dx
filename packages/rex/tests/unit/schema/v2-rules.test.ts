@@ -1108,6 +1108,18 @@ describe("stale-release-plan", () => {
     expect(findings[0].message).toContain("older than 0.10.0");
   });
 
+  // b91f73b4: the rule read only strict semver, so a name change selection orders as 0.8.0 was never flagged.
+  it("reads a <package>@ release name the way change selection orders it", () => {
+    const old = node("change", { plannedRelease: "pkg@0.8.0" });
+    const scoped = node("change", { plannedRelease: "@n-dx/core@0.9.0" });
+    const current = node("change", { plannedRelease: "@n-dx/core@0.10.0" });
+    const next = node("change", { plannedRelease: "pkg@0.11.0" });
+    const findings = check("stale-release-plan", { changes: [shipped("0.10.0"), old, scoped, current, next] });
+    expect(ids(findings)).toEqual([old.id, scoped.id, current.id]);
+    expect(findings[0].message).toContain("older than 0.10.0");
+    expect(findings[2].message).toContain("has shipped");
+  });
+
   it("orders prerelease identifiers numerically", () => {
     const later = node("change", { plannedRelease: "1.0.0-beta.10" });
     const earlier = node("change", { plannedRelease: "1.0.0-beta.1" });
