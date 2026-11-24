@@ -118,7 +118,7 @@ interface StatusEntry {
 async function listStatusEntries(projectDir: string, timeout: number): Promise<StatusEntry[]> {
   const result = await exec(
     "git",
-    ["status", "--porcelain", "--untracked-files=all"],
+    ["-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=all"],
     { cwd: projectDir, timeout },
   );
   if (result.exitCode !== 0) return [];
@@ -182,7 +182,11 @@ export async function discoverChangedFiles(
   const { projectDir, startingHead, baselineUntracked, timeout = GIT_TIMEOUT } = opts;
   const baseline = startingHead?.trim() || "HEAD";
 
-  const diff = await exec("git", ["diff", "--name-only", baseline], {
+  // `core.quotepath=false`: without it git prints a non-ASCII path C-quoted
+  // ("src/caf\303\251.php"), which names no file, so every consumer that stats
+  // the path skips it. Porcelain lines are unquoted by parsePorcelainPath;
+  // `--name-only` lines are not, so this flag is what keeps them real paths.
+  const diff = await exec("git", ["-c", "core.quotepath=false", "diff", "--name-only", baseline], {
     cwd: projectDir,
     timeout,
   }).catch(() => undefined);
