@@ -477,8 +477,9 @@ is on; the route gate refuses it with 403 while the toggle is off.
   remembers each PR base it finds, per worktree and branch, in the server's
   memory; later local-only answers, and GitHub reads whose `gh pr view` fails
   (offline, an expired token), use it for the base (`baseSource:
-  "pr-cached"`) and each stack layer. A branch gh reports has no PR never uses
-  it, since that PR may have merged or closed. Before any GitHub read, a local-only answer
+  "pr-cached"`) and each stack layer. A branch or stack layer gh reports has no PR
+  never uses it, since that PR may have merged or closed, and its entry is
+  dropped so a later local-only answer does not revive it. Before any GitHub read, a local-only answer
   falls back to upstreams and origin's default branch, and `baseNote` says the
   PR base is not read yet, so a stacked branch's strip does not pass off
   `origin/main` as its base.

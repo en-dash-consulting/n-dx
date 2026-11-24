@@ -87,6 +87,11 @@ export class PrBaseCache {
   set(projectDir: string, branch: string, base: string): void {
     this.bases.set(`${projectDir}\0${branch}`, base);
   }
+
+  /** Forgets a branch's base once gh says it has no PR, so a later local-only read cannot revive it. */
+  delete(projectDir: string, branch: string): void {
+    this.bases.delete(`${projectDir}\0${branch}`);
+  }
 }
 
 const GIT_TIMEOUT_MS = 10_000;
@@ -415,6 +420,8 @@ async function nextLayer(
   if (typeof named === "string" && named) {
     baseRefName = named;
     prBases.cache?.set(prBases.projectDir, branch, named);
+  } else if (found && "reason" in found && found.noPr) {
+    prBases.cache?.delete(prBases.projectDir, branch);
   } else if (mayUseCachedBase(found)) {
     baseRefName = prBases.cache?.get(prBases.projectDir, branch);
   }
@@ -512,6 +519,8 @@ export async function collectBranchHealth(projectDir: string, options: CollectOp
   let baseSource: BaseSource | null = null;
   const prBase = pr && typeof pr.baseRefName === "string" && pr.baseRefName ? pr.baseRefName : null;
   if (prBase && branch) options.prBases?.set(projectDir, branch, prBase);
+  // gh found no PR (merged or closed): forget its base, or a later local-only read would revive it.
+  if (branch && lookup && "reason" in lookup && lookup.noPr) options.prBases?.delete(projectDir, branch);
   // A local-only read, or one whose gh failed, reuses the PR base the last GitHub read found.
   const cachedBase = branch && !pr && mayUseCachedBase(lookup) ? options.prBases?.get(projectDir, branch) ?? null : null;
   const prBaseRef = prBase ? await resolveBranchRef(git, prBase) : null;
