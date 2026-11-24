@@ -31,10 +31,11 @@ function runSummary(over: Record<string, unknown>) {
 
 const item: PRDItemData = { id: "task-1", title: "A task", status: "pending", level: "task" };
 
-async function renderWith(runs: unknown[], verdictToggle: boolean): Promise<HTMLElement> {
+/** `verdictToggle` undefined: /api/features does not list the toggle, so the viewer's own default decides. */
+async function renderWith(runs: unknown[], verdictToggle: boolean | undefined): Promise<HTMLElement> {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const body = url.startsWith("/api/features")
-      ? { toggles: [{ key: "hench.runVerdict", enabled: verdictToggle }] }
+      ? { toggles: verdictToggle === undefined ? [] : [{ key: "hench.runVerdict", enabled: verdictToggle }] }
       : url.startsWith("/api/hench/runs")
         ? { runs, total: runs.length }
         : {};
@@ -103,6 +104,11 @@ describe("run verdict banner", () => {
 
   it("shows an unknown class as its id", () => {
     expect(runVerdictClassLabel("some-new-class")).toBe("some-new-class");
+  });
+
+  it("shows the banner with nothing stored: the toggle is on by default", async () => {
+    const root = await renderWith([runSummary({ diagnosis: DIAGNOSIS })], undefined);
+    expect(root.querySelector(".task-run-verdict")).not.toBeNull();
   });
 
   it("shows nothing when the toggle is off", async () => {

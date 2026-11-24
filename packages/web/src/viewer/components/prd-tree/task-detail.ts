@@ -1219,7 +1219,7 @@ export function TaskDetail({ item, taskUsage, weeklyBudget, showTokenBudget, all
   // Eligibility gates controls, not the history of work already performed.
   const tracksRuns = isWorkItemType(itemType) || itemType === "change";
   const runs = useTaskRuns(tracksRuns ? item.id : null);
-  const verdictEnabled = useFeatureToggle(RUN_VERDICT_FEATURE, false);
+  const verdictEnabled = useFeatureToggle(RUN_VERDICT_FEATURE, true);
 
   // Determine if this item can have children added
   const canAddChild = onAddChild != null && canAddChildType(itemType);

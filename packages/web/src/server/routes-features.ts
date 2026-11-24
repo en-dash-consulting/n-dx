@@ -96,7 +96,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     package: "hench",
     group: "optional",
     stability: "experimental",
-    defaultValue: false,
+    defaultValue: true,
   },
   {
     key: "hench.readyNext",

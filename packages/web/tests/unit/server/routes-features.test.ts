@@ -148,9 +148,13 @@ describe("GET /api/features", () => {
     expect(description).not.toMatch(/\blanes?\b/i);
   });
 
-  it("lists hench.runVerdict as an off-by-default experimental hench toggle", async () => {
-    const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
-    expect(body.toggles.find((t) => t.key === "hench.runVerdict"))
-      .toMatchObject({ package: "hench", stability: "experimental", defaultValue: false, enabled: false });
+  it("lists hench.runVerdict as an on-by-default experimental hench toggle that storing false turns off", async () => {
+    const read = async () => {
+      const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
+      return body.toggles.find((t) => t.key === "hench.runVerdict");
+    };
+    expect(await read()).toMatchObject({ package: "hench", stability: "experimental", defaultValue: true, enabled: true });
+    expect((await put({ "hench.runVerdict": false })).status).toBe(200);
+    expect(await read()).toMatchObject({ enabled: false });
   });
 });

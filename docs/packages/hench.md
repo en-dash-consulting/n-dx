@@ -279,7 +279,7 @@ follow-up fix or a split. The verdict's summary is written as the task's
 `failureReason` when it has none, or when its current one is an earlier run's
 verdict, so the next brief names the latest cause. A reason a person or the
 agent wrote is kept. The dashboard shows the
-verdict on the task page behind the `hench.runVerdict` toggle.
+verdict on the task page behind the `hench.runVerdict` toggle, on by default.
 
 ### Queue plan
 
