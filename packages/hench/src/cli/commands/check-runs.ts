@@ -83,9 +83,14 @@ const VERDICT_ICON: Record<RunLiveness, string> = {
 /** Order runs are printed in within a worktree. */
 const VERDICT_ORDER: RunLiveness[] = ["orphaned", "unknown", "foreign", "live"];
 
+/**
+ * The path as `listWorktrees` spells it: `.native` returns the on-disk case
+ * and long (not 8.3) names, so a mis-cased or short `--worktree` still
+ * matches its listed worktree.
+ */
 function canonical(path: string): string {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch {
     return resolve(path);
   }

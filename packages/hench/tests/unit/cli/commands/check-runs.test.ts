@@ -9,6 +9,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, mkdir, realpath, rm, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir, hostname } from "node:os";
@@ -23,6 +24,17 @@ function deadPid(): number {
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync("git", args, { cwd, stdio: "ignore" });
+}
+
+/** True when the temp filesystem folds case, as macOS and Windows do by default. */
+function caseInsensitiveFs(): boolean {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "hench-case-probe-")));
+  try {
+    writeFileSync(join(root, "probe"), "");
+    return existsSync(join(root, "PROBE"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 describe("hench check-runs", () => {
@@ -134,6 +146,18 @@ describe("hench check-runs", () => {
     await writeRun(feature, "bbbbbbbb", { pid: deadPid() });
 
     await cmdCheckRuns(main, { format: "json", worktree: feature });
+    const report = JSON.parse(printed());
+
+    expect(report.worktrees).toHaveLength(1);
+    expect(report.worktrees[0].path).toBe(feature);
+    expect(report.liveness.total).toBe(1);
+  });
+
+  it.runIf(caseInsensitiveFs())("--worktree accepts a differently cased path to a listed worktree", async () => {
+    await writeRun(main, "aaaaaaaa", { pid: deadPid() });
+    await writeRun(feature, "bbbbbbbb", { pid: deadPid() });
+
+    await cmdCheckRuns(main, { format: "json", worktree: feature.toUpperCase() });
     const report = JSON.parse(printed());
 
     expect(report.worktrees).toHaveLength(1);
