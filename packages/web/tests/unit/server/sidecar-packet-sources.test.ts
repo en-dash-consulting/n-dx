@@ -532,6 +532,31 @@ describe("prepareReads", () => {
     await sources.diagnose("sub", read!.dir);
     expect(diagnosed).toEqual([{ runId: "sub", dir: join(realpathSync.native(sibling), "app") }]);
   });
+
+  it("lists the runs of a project below its repository root, in the served worktree and a sibling", async () => {
+    // `ndx init` in a package directory: hench files runs under that directory, not the worktree root.
+    const TASK = "c0000000-0000-4000-8000-000000000002";
+    const main = join(dir, "main");
+    const sibling = join(dir, "sibling");
+    mkdirSync(main);
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: main, stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "init");
+    git("worktree", "add", "-q", "-b", "feat/x", sibling);
+    for (const [root, id, startedAt] of [[main, "here", "2026-10-01T08:00:00.000Z"], [sibling, "there", "2026-10-20T08:00:00.000Z"]] as const) {
+      mkdirSync(join(root, "app", ".hench", "runs"), { recursive: true });
+      writeFileSync(join(root, "app", ".hench", "runs", `${id}.json`), JSON.stringify({ id, taskId: TASK, status: "completed", startedAt }));
+    }
+
+    const project = join(main, "app");
+    const ctx = contextFor(project, (name) => join(project, `.${name}`));
+    const sources = createPacketSources(ctx, { ...spawned, runTargets: () => resolveRunTargets(ctx) });
+    const read = await sources.runs(TASK);
+    expect(read?.runs.map((r) => [r.id, r.worktree?.name, r.worktree?.own])).toEqual([
+      ["there", "sibling", false],
+      ["here", "main", true],
+    ]);
+  });
 });
 
 describe("sidecarContextOptions packet", () => {
