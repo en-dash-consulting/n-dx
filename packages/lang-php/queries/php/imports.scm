@@ -85,6 +85,18 @@
 (assignment_expression left: (variable_name) @include.reassigned)
 (augmented_assignment_expression left: (variable_name) @include.reassigned)
 
+; Variables a scope takes from outside it (php-assignments.ts readScopeLinks):
+; each `global` variable, a closure's `use` list and an arrow function's
+; parameters (it takes every other variable from the enclosing scope). Never
+; a body, so no long text is copied.
+;
+;   global $host;                            @include.global "$host"
+;   function () use ($host) { … }            @include.closure_use "use ($host)"
+;   fn($x) => …                              @include.arrow_parameters "($x)"
+(global_declaration (variable_name) @include.global)
+(anonymous_function (anonymous_function_use_clause) @include.closure_use)
+(arrow_function parameters: (formal_parameters) @include.arrow_parameters)
+
 ; Autoloaders (php-autoloaders.ts): `spl_autoload_register()` and the
 ; callback it is given first, and the first parameter of every function,
 ; method, closure and arrow function, which is the class name when PHP calls

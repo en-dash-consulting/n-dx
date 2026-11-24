@@ -90,6 +90,7 @@ describe("php dynamic includes", () => {
           "htdocs/index.php",
           "htdocs/lang/en.php",
           "htdocs/lang/fr.php",
+          "htdocs/scoped.php",
           "htdocs/tenant.php",
           "modules/blog/index.php",
           "modules/shop/cart.php",
@@ -105,8 +106,8 @@ describe("php dynamic includes", () => {
     skipUnlessGrammar(ctx, phpGrammarPath());
     const { notices } = await analyze();
     expect(notices).toEqual([
-      "PHP: [php-dynamic-include] 11 includes build their path at run time and give no edge: htdocs/boot.php:3, htdocs/fallback.php:15, htdocs/index.php:4, htdocs/index.php:5, htdocs/index.php:6, and 6 more; 8 with candidate files, never edges.",
-      "PHP: [php-host-include] 7 includes choose their file by the request's host name and give no edge: htdocs/fallback.php:7, htdocs/fallback.php:13, htdocs/index.php:3, htdocs/index.php:9, htdocs/tenant.php:3, and 2 more; 5 with candidate files, never edges.",
+      "PHP: [php-dynamic-include] 14 includes build their path at run time and give no edge: htdocs/boot.php:3, htdocs/fallback.php:15, htdocs/index.php:4, htdocs/index.php:5, htdocs/index.php:6, and 9 more; 11 with candidate files, never edges.",
+      "PHP: [php-host-include] 11 includes choose their file by the request's host name and give no edge: htdocs/fallback.php:7, htdocs/fallback.php:13, htdocs/index.php:3, htdocs/index.php:9, htdocs/scoped.php:4, and 6 more; 9 with candidate files, never edges.",
     ]);
   });
 
@@ -131,6 +132,20 @@ describe("php dynamic includes", () => {
       [7, true], // the host in the if branch, 'localhost' in the else branch
       [13, true], // 'localhost' in the if branch, the host in the else branch
       [15, false], // then reassigned from getenv() outside any branch
+    ]);
+  });
+
+  it("counts an include as host-based through `global`, a closure's `use` and an arrow function", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const flagged = (await hostFlags())("htdocs/scoped.php");
+    expect(flagged).toEqual([
+      [4, true], // `global $host`: bound when the function runs, after the file assigned it
+      [9, true], // `global $host`
+      [12, false], // neither global nor assigned: the function's own $host
+      [15, true], // `use ($host)`
+      [18, false], // a closure without `use`
+      [20, true], // an arrow function takes the enclosing $host
+      [21, false], // ... unless a parameter shadows it
     ]);
   });
 

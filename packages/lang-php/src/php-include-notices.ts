@@ -13,7 +13,7 @@
 
 import type { SourcePosition } from "@n-dx/lang-kit";
 import { innermostEach, type Capture, type PackSourceFile } from "@n-dx/lang-runtime";
-import { before, inside, readAssignments, scopeAt } from "./php-assignments.js";
+import { before, inside, readAssignments, readScopeLinks, scopeAt, type Assignment } from "./php-assignments.js";
 import { MAX_INCLUDE_CANDIDATES, type PhpIncludeCandidates } from "./php-includes.js";
 
 /** The notice code of includes whose path is not computable. */
@@ -47,12 +47,23 @@ const VARIABLE = /\$\{?([A-Za-z_]\w*)/g;
  * another such variable. `.=` keeps what the variable held, and so does an
  * assignment in a conditional region (`guards.scm`) the include is not in,
  * which may not have run: `if (…) { $host = $_SERVER['HTTP_HOST']; } else
- * { $host = 'localhost'; }` reads the host in either order. Another variable
+ * { $host = 'localhost'; }` reads the host in either order.
+ *
+ * A variable can come from outside its scope: `global $host;` takes the
+ * file's `$host` as it stands at the end of the file (PHP binds it when the
+ * function runs, which is unknown here, so the file's last assignment is the
+ * approximation), a closure's `use ($host)` and an arrow function (which
+ * captures every variable that is not its parameter) take the enclosing
+ * scope's `$host` where the closure is written. Otherwise another variable
  * named alike in another scope, or a host read elsewhere in the file, does
  * not count.
  */
 export function hostReader(file: PackSourceFile): (specifier: string, at: SourcePosition) => boolean {
-  const assigned = readAssignments(file);
+  const links = readScopeLinks(file);
+  const assigned: Array<Assignment & { readonly global?: true }> = [
+    ...readAssignments(file),
+    ...links.globals.map((g) => ({ ...g, global: true as const })),
+  ].sort((a, b) => (before(a.start, b.start) ? -1 : before(b.start, a.start) ? 1 : 0));
   const conditional = (file.captures.guards ?? []).filter((c) => c.name === "guard.conditional");
   // Each assignment's innermost conditional region, paired in one sweep.
   const regions = innermostEach(
@@ -60,17 +71,29 @@ export function hostReader(file: PackSourceFile): (specifier: string, at: Source
     assigned.map((a): Capture => ({ name: "", nodeType: "", text: "", start: a.start, end: a.start })),
   );
   const assignments = assigned.map((a, i) => ({ ...a, scope: scopeAt(file, a.start), region: regions[i] }));
+  /** After every position in the file: where `global` reads the file's variables. */
+  const END: SourcePosition = { line: Number.MAX_SAFE_INTEGER, column: 0 };
+  /** What a variable holds as its scope starts: taken by a closure's `use` or an arrow function from the enclosing scope. */
+  const taken = (name: string, scope: Capture | undefined): boolean => {
+    if (scope === undefined) return false;
+    const closure = links.closures.get(scope);
+    const arrow = links.arrows.get(scope);
+    const from = closure?.names.has(name) ? closure.at : arrow !== undefined && !arrow.parameters.has(name) ? arrow.at : undefined;
+    return from !== undefined && variable(name, from, scopeAt(file, from));
+  };
   /** Keyed by name and position, which fix the scope: a variable reassigned from itself is read once per assignment. */
   const memo = new Map<string, boolean>();
   const variable = (name: string, at: SourcePosition, scope: Capture | undefined): boolean => {
     const key = `${name}@${at.line}:${at.column}`;
     const known = memo.get(key);
     if (known !== undefined) return known;
-    let host = false;
+    let host = taken(name, scope);
     for (const a of assignments) {
       if (!before(a.start, at)) break;
       if (a.name !== name || a.scope !== scope) continue;
-      const value = a.value !== undefined && reads(a.value, a.start, scope);
+      // `global` in the file's own scope changes nothing.
+      if (a.global && scope === undefined) continue;
+      const value = a.global ? variable(name, END, undefined) : a.value !== undefined && reads(a.value, a.start, scope);
       // A region holding the assignment but not `at` may have been skipped: what the variable held may survive.
       const maybeSkipped = a.region !== undefined && !inside(a.region, at);
       host = a.operator === undefined && !maybeSkipped ? value : host || value;

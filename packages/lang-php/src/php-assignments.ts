@@ -62,3 +62,53 @@ export function scopeAt(file: PackSourceFile, at: SourcePosition): Capture | und
   }
   return found;
 }
+
+/**
+ * Where a scope takes a variable from outside it, read from the `imports`
+ * captures: `global $x;` (from the file's scope, when the function runs),
+ * a closure's `use ($x)` and an arrow function's implicit capture of every
+ * variable that is not one of its parameters (from the enclosing scope, where
+ * the closure is created).
+ */
+export interface ScopeLinks {
+  /** Each `global $x;` statement's variables, in document order. */
+  readonly globals: ReadonlyArray<{ readonly name: string; readonly start: SourcePosition }>;
+  /** A closure's body, and where its `use` list is written with the names it takes. */
+  readonly closures: ReadonlyMap<Capture, { readonly at: SourcePosition; readonly names: ReadonlySet<string> }>;
+  /** An arrow function's body, and where its parameters are written with their names. */
+  readonly arrows: ReadonlyMap<Capture, { readonly at: SourcePosition; readonly parameters: ReadonlySet<string> }>;
+}
+
+/** The variable names an expression writes, without `$`. */
+const namesIn = (text: string): Set<string> => new Set([...text.matchAll(/\$([A-Za-z_\x80-\uffff][\w\x80-\uffff]*)/g)].map((m) => m[1]!));
+
+export function readScopeLinks(file: PackSourceFile): ScopeLinks {
+  const imports = file.captures.imports ?? [];
+  const bodies = (file.captures.guards ?? [])
+    .filter((c) => c.name === "guard.function")
+    .sort((a, b) => (before(a.start, b.start) ? -1 : before(b.start, a.start) ? 1 : 0));
+  /** The body written right after `at` (a `use` list or parameters; only a return type lies between). */
+  const bodyAfter = (at: SourcePosition): Capture | undefined => {
+    let low = 0;
+    let high = bodies.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (before(bodies[mid]!.start, at)) low = mid + 1;
+      else high = mid;
+    }
+    return bodies[low];
+  };
+  const globals: Array<{ name: string; start: SourcePosition }> = [];
+  const closures = new Map<Capture, { at: SourcePosition; names: Set<string> }>();
+  const arrows = new Map<Capture, { at: SourcePosition; parameters: Set<string> }>();
+  for (const c of imports) {
+    if (c.name === "include.global") globals.push({ name: variableName(c.text), start: c.start });
+    else if (c.name === "include.closure_use" || c.name === "include.arrow_parameters") {
+      const body = bodyAfter(c.end);
+      if (body === undefined) continue;
+      if (c.name === "include.closure_use") closures.set(body, { at: c.start, names: namesIn(c.text) });
+      else arrows.set(body, { at: c.start, parameters: namesIn(c.text) });
+    }
+  }
+  return { globals, closures, arrows };
+}

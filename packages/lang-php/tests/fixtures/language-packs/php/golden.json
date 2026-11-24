@@ -3653,6 +3653,19 @@
             }
           },
           {
+            "name": "include.closure_use",
+            "nodeType": "anonymous_function_use_clause",
+            "text": "use ($invoice)",
+            "start": {
+              "line": 65,
+              "column": 67
+            },
+            "end": {
+              "line": 65,
+              "column": 81
+            }
+          },
+          {
             "name": "autoload.parameter",
             "nodeType": "variable_name",
             "text": "$id",
@@ -5989,6 +6002,19 @@
             "end": {
               "line": 56,
               "column": 13
+            }
+          },
+          {
+            "name": "include.arrow_parameters",
+            "nodeType": "formal_parameters",
+            "text": "(string $id)",
+            "start": {
+              "line": 56,
+              "column": 19
+            },
+            "end": {
+              "line": 56,
+              "column": 31
             }
           },
           {
