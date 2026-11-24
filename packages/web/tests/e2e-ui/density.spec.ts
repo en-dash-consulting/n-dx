@@ -88,3 +88,38 @@ for (const width of [1280, 390]) {
     for (const m of [small, medium, large]) expect(m.overflow, "the page scrolls sideways").toBeLessThanOrEqual(0);
   });
 }
+
+// A tile shorter than its configured size spans just the tracks its content
+// needs (useFitTracks). The track and gap scale with density, so the fit must
+// use the live values: measured with medium's 4px / 20px at small density, a
+// tile comes out short and clips its content; at large, it gapes.
+for (const density of ["small", "large"] as const) {
+  test(`fitted stage tiles hug their content after switching to ${density}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${dashboard.baseUrl}/work`, { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".stage-tile--fit").first()).toBeVisible({ timeout: 15_000 });
+    await page.waitForLoadState("networkidle");
+
+    await page.evaluate((d) => document.documentElement.setAttribute("data-density", d), density);
+    const fits = () => page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>(".stage-tile--fit")).map((tile) => {
+      const body = tile.querySelector<HTMLElement>(".stage-tile-body")!;
+      const style = getComputedStyle(body);
+      let bottom = body.getBoundingClientRect().top + parseFloat(style.paddingTop);
+      for (const child of Array.from(body.children)) {
+        const box = child.getBoundingClientRect();
+        if (box.height > 0) bottom = Math.max(bottom, box.bottom + (parseFloat(getComputedStyle(child).marginBottom) || 0));
+      }
+      return {
+        tile: tile.dataset.tile,
+        // Space between the content's end and the tile's inner bottom edge.
+        slack: tile.getBoundingClientRect().bottom - parseFloat(getComputedStyle(tile).borderBottomWidth) - bottom - parseFloat(style.paddingBottom),
+        unit: parseFloat(getComputedStyle(tile.parentElement!).gridAutoRows),
+      };
+    }));
+    // The fit settles a frame or two after the restyle.
+    await expect.poll(async () => {
+      const all = await fits();
+      return all.length > 0 && all.every((f) => f.slack >= -1 && f.slack <= f.unit + 1);
+    }, { timeout: 5_000 }).toBe(true);
+  });
+}
