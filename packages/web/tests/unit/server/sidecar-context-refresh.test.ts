@@ -306,6 +306,7 @@ describe("checkpoint at the ceiling", () => {
     expect(reported).toHaveLength(1);
     expect(reported[0]).toBe(result.error);
     expect(reported.some((m) => m.includes("Checkpoint failed"))).toBe(false);
+    expect(result.delivered).toBe(true);
     // The answer was delivered; the next turn still starts cold.
     expect(reg.get(id)?.refresh).toBeDefined();
   });
@@ -323,6 +324,8 @@ describe("checkpoint at the ceiling", () => {
     const result = await running;
 
     expect(result.status).toBe("interrupted");
+    // The answer itself completed before the Stop: what its prompt carried was read.
+    expect(result.delivered).toBe(true);
     expect(failures(reg, id)).toEqual([]);
     expect(reg.get(id)?.refresh).toBeDefined();
   });

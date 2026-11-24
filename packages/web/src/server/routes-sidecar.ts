@@ -737,7 +737,9 @@ function startTurn(
     broker.withdraw(id, "The turn ended");
   }).then(
     (result) => {
-      if (result.status === "completed") broker.notesDelivered(id, notes.length);
+      // Delivered, not completed: a Stop during the checkpoint after the
+      // answer reports the turn interrupted, but the agent read the notes.
+      if (result.delivered) broker.notesDelivered(id, notes.length);
       close(result.status, result.error);
     },
     (err: unknown) => {

@@ -313,6 +313,16 @@ export function createHubSidecarRegistry(opts: HubSidecarRegistryOptions): Sidec
   return new SidecarSessionRegistry({ ...rest, dir, connect: sidecarSessionConnect(dir, broker, hostProjectDir, rest.ttlMs) });
 }
 
+/** How a Sidecar turn ended, and whether its answer reached the operator. */
+export interface SidecarTurnResult extends SessionTurnResult {
+  /**
+   * The turn's own answer completed, so the agent read everything its prompt
+   * carried — even when a checkpoint after it was stopped or failed, which
+   * changes `status` but not what the agent already saw.
+   */
+  delivered: boolean;
+}
+
 /** Stops a turn that reaches an MCP server other than the broker; see `SidecarSessionRegistry.mcpGuard`. */
 interface McpGuard {
   /** True once the guard has stopped the turn. */
@@ -490,7 +500,7 @@ export class SidecarSessionRegistry {
     prompt: string,
     onFrame?: (frame: SidecarFrame) => void,
     notes: readonly string[] = [],
-  ): Promise<SessionTurnResult> {
+  ): Promise<SidecarTurnResult> {
     this.sweep();
     const record = this.records.get(id);
     if (!record) throw new Error(`No Sidecar session ${id}`);
@@ -517,7 +527,7 @@ export class SidecarSessionRegistry {
     notes: readonly string[],
     signal: AbortSignal,
     onFrame?: (frame: SidecarFrame) => void,
-  ): Promise<SessionTurnResult> {
+  ): Promise<SidecarTurnResult> {
     // A checkpointed session never resumes: its next turn is a new vendor session.
     const context = this.context;
     const cold = !!context && record.refresh !== undefined;
@@ -531,9 +541,9 @@ export class SidecarSessionRegistry {
     let live: LiveSession | undefined;
     // Capture before asynchronous connection setup: a re-lens applies to the next turn.
     const ranAs = { ...record };
-    const interrupted = (): SessionTurnResult => ({
+    const interrupted = (): SidecarTurnResult => ({
       turn: this.live.get(record.id)?.session.turns ?? 0,
-      status: "interrupted", events: [], tokenUsage: { input: 0, output: 0 }, exitCode: null,
+      status: "interrupted", events: [], tokenUsage: { input: 0, output: 0 }, exitCode: null, delivered: false,
     });
 
     this.reconcileCursor(record);
@@ -641,7 +651,7 @@ export class SidecarSessionRegistry {
         // the turn twice; report it without changing the delivered outcome.
         diagnostic(`Turn spend recorder failed (not retried): ${errorMessage(error)}`);
       }
-      return result;
+      return { ...result, delivered };
     } finally {
       // An opening turn that failed or was stopped may never have reached
       // the model: the next turn carries the packet again.

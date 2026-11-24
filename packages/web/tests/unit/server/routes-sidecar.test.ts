@@ -501,6 +501,28 @@ describe("turns", () => {
     expect((await (await api(`/${id}`)).json()).session.lastTurn).toEqual({ status: "completed" });
   });
 
+  // A Stop during the checkpoint after the answer reports the turn interrupted,
+  // yet the agent already read the notes its prompt carried: drop them by
+  // delivery, not by status, or the next turn repeats them.
+  it.each([
+    ["an answer delivered before a stopped checkpoint", { status: "interrupted" as const, delivered: true }, []],
+    ["a turn stopped before its answer", { status: "interrupted" as const, delivered: false }, ["the approved command failed"]],
+  ])("drops the turn notes after %s only when the answer was delivered", async (_name, outcome, left) => {
+    const id = await createSession();
+    let pending = ["the approved command failed"];
+    broker.notesForNextTurn = () => [...pending];
+    broker.notesDelivered = (_id, count) => { pending = pending.slice(count); };
+    let carried: readonly string[] = [];
+    registry.sendTurn = async (_id, _prompt, _onFrame, notes = []) => {
+      carried = notes;
+      return { turn: 1, events: [], tokenUsage: { input: 1, output: 1 }, exitCode: 0, ...outcome };
+    };
+    await api(`/${id}/turns`, { method: "POST", body: { prompt: "big" } });
+    expect(await turnClosed(id)).toMatchObject({ running: false, status: "interrupted" });
+    expect(carried).toEqual(["the approved command failed"]);
+    expect(pending).toEqual(left);
+  });
+
   it("still closes the turn when saving its outcome fails", async () => {
     const id = await createSession();
     registry.recordTurnEnd = () => { throw new Error("ENOSPC: no space left on device"); };
