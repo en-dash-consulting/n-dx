@@ -98,7 +98,8 @@ directories skipped only when their parent, or the root when the caller passes
 it. A `*.ext` marker means any file with that extension (`markerMatches`;
 PHP's `cache`, `tmp`, `.phpunit.cache` without a `.php` file); `*/<marker>`
 looks one subdirectory down, passing over subdirectories listed as `!<name>`
-(PHP's `cache/drivers/x.php` keeps `cache`, Symfony's `cache/prod/` does not).
+(PHP's `cache/drivers/x.php` keeps `cache`; Symfony's `cache/prod/` and a
+hashed `cache/3f/` do not).
 `.inc`, `.module` and `.install` (`PHP_REPOSITORY_ONLY_EXTENSIONS`) are PHP
 only in a repository detected as PHP, where the PHP pack parses them;
 detection never counts them.

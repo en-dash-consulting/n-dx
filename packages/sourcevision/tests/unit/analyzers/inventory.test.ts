@@ -607,6 +607,18 @@ describe("analyzeInventory", () => {
     expect(inv.files.map((f) => f.path).sort()).toEqual(["app/AppKernel.php", "includes/cache/drivers/file.php", "index.php"]);
   });
 
+  // Twig's and Doctrine's file caches put each compiled file under a two-hex-digit directory.
+  it("skips a hashed PHP cache whose files sit under two-hex-digit directories", async () => {
+    tmpDir = await project("sv-inv-php-cache-hashed-", {
+      "index.php": "<?php\n",
+      "cache/3f/3f2a9c0d1e.php": "<?php\n",
+      "cache/a0/a0b1c2d3e4.php": "<?php\n",
+      "data/cache/5e/5e6f.doctrinecache.php": "<?php\n",
+    });
+    const inv = await analyzeInventory(tmpDir);
+    expect(inv.files.map((f) => f.path).sort()).toEqual(["index.php"]);
+  });
+
   it("skips every vendor directory in a repository with a root composer.json", async () => {
     tmpDir = await project("sv-inv-php-public-vendor-", {
       "composer.json": "{}\n",

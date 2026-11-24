@@ -213,6 +213,17 @@ describe("skipsDirectory — PHP", () => {
     expect(skipsDirectory(phpConfig, "cache", holdsBelow("drivers", "readme.txt"))).toBe(true);
   });
 
+  // Twig and Doctrine file caches: cache/<first two hex digits of the hash>/<hash>.php.
+  it.each(["00", "3f", "a0", "ff"])("does not keep cache by a .php file under the hashed %s/", (dir) => {
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow(dir, "3f2a9c.php"))).toBe(true);
+  });
+
+  // A hex-named source directory (`cache/db/`) is passed over too: a hashed
+  // cache of any size holds letter-only prefixes, so no subset of 00…ff works.
+  it("still keeps cache by a .php file under a two-letter directory that is not hex", () => {
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow("io", "driver.php"))).toBe(false);
+  });
+
   it.each(["tmp", ".phpunit.cache"])("does not look below %s: compiled templates sit in its subdirectories", (name) => {
     expect(skipsDirectory(phpConfig, name, holdsBelow("views", "compiled.php"))).toBe(true);
   });

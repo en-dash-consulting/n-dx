@@ -55,6 +55,13 @@ const PHP_SKIP_DIRECTORIES: ReadonlySet<string> = new Set(
 );
 
 /**
+ * `00` … `ff`: Twig's and Doctrine's file caches put each compiled file under
+ * a directory named for the first two hex digits of its hash
+ * (`cache/3f/3f2a….php`), so such a directory is a hashed cache, not source.
+ */
+const HASH_PREFIX_DIRECTORIES: readonly string[] = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+
+/**
  * Language config for PHP projects.
  *
  * Key PHP-specific behaviors:
@@ -72,8 +79,9 @@ const PHP_SKIP_DIRECTORIES: ReadonlySet<string> = new Set(
  *   hold no `.php` file (`skipUnlessContains`), as Python's `env/` is skipped
  *   only when it is not a package. `cache/` is also kept by a `.php` file one
  *   level down (`includes/cache/drivers/file.php`), except in a subdirectory
- *   named for a Symfony environment (`app/cache/prod/`, generated); `tmp/`
- *   is not, since compiled templates sit in its subdirectories.
+ *   named for a Symfony environment (`app/cache/prod/`) or two hex digits
+ *   (Twig's and Doctrine's hashed `cache/3f/`), both generated; `tmp/` is
+ *   not, since compiled templates sit in its subdirectories.
  * - `*Test.php`, `*_test.php` and `tests/` / `test/` identify test files.
  * - `composer.json` is the module manifest.
  *
@@ -111,7 +119,7 @@ export const phpConfig: LanguageConfig = {
 
   skipUnlessContains: new Map([
     [".phpunit.cache", ["*.php"]],
-    ["cache", ["*.php", "*/*.php", ...SYMFONY_ENVIRONMENTS.map((env) => `!${env}`)]],
+    ["cache", ["*.php", "*/*.php", ...[...SYMFONY_ENVIRONMENTS, ...HASH_PREFIX_DIRECTORIES].map((name) => `!${name}`)]],
     ["tmp", ["*.php"]],
   ]),
 
