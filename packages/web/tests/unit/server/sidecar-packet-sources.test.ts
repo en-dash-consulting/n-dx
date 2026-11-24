@@ -6,7 +6,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -83,8 +83,9 @@ describe("createPacketSources runs", () => {
   }
 
   it("returns plain and gzipped records of the task, newest first", async () => {
-    const runs = await createPacketSources(seedRuns(), spawned).runs(TASK);
-    expect(runs?.map((r) => r.id)).toEqual(["live-run", "old-run"]);
+    const read = await createPacketSources(seedRuns(), spawned).runs(TASK);
+    expect(read?.runs.map((r) => r.id)).toEqual(["live-run", "old-run"]);
+    expect(read?.truncated).toEqual([]);
   });
 
   it("lists a run caught mid-archive once, and skips an entry that vanished before its stat", async () => {
@@ -93,7 +94,29 @@ describe("createPacketSources runs", () => {
     writeFileSync(join(runs, "live-run.json.gz"), gzipSync(JSON.stringify(record("live-run", TASK, "2026-10-10T08:00:00.000Z"))));
     if (process.platform !== "win32") symlinkSync(join(runs, "gone.json"), join(runs, "dangling.json"));
     const listed = await createPacketSources(ctx, spawned).runs(TASK);
-    expect(listed?.map((r) => r.id)).toEqual(["live-run", "old-run"]);
+    expect(listed?.runs.map((r) => r.id)).toEqual(["live-run", "old-run"]);
+  });
+
+  it("says the scan stopped at 200 run files when the task's only run is older than all of them", async () => {
+    const runs = join(dir, ".hench", "runs");
+    mkdirSync(runs, { recursive: true });
+    const ctx = contextFor(dir, (name) => join(dir, `.${name}`));
+    writeFileSync(join(runs, "task-run.json"), JSON.stringify(record("task-run", TASK, "2026-01-01T08:00:00.000Z")));
+    utimesSync(join(runs, "task-run.json"), new Date("2026-01-01T09:00:00Z"), new Date("2026-01-01T09:00:00Z"));
+    for (let i = 0; i < 200; i++) {
+      const id = `other-${String(i).padStart(3, "0")}`;
+      writeFileSync(join(runs, `${id}.json`), JSON.stringify(record(id, "someone-else", "2026-10-01T08:00:00.000Z")));
+    }
+    const sources = createPacketSources(ctx, spawned);
+    expect(await sources.runs(TASK)).toEqual({ runs: [], truncated: [".hench/runs/"], perDirLimit: 200 });
+
+    cpSync(resolve(__dirname, "../../../../rex/tests/fixtures/v2-tree"), join(dir, ".rex"), { recursive: true });
+    const model = await loadPrdModel(join(dir, ".rex"));
+    const packet = await buildDescribePacket({ ...sources, prd: async () => ({ layout: model.layout, tree: model.tree }) }, { ref: TASK }, "2026-10-28T12:00:00.000Z");
+    expect(packet.text).toContain(
+      "No run of this task is among the newest 200 run records read in .hench/runs/; older records were not read, so an older run may exist.",
+    );
+    expect(packet.text).not.toContain("No run of this task is recorded.");
   });
 
   it("lists an archived-only task's run in the Describe packet", async () => {

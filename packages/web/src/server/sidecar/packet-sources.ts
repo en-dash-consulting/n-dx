@@ -125,6 +125,20 @@ export interface RunStatusRead {
   startedAt: string;
 }
 
+/** A task's runs, for the Describe lens. */
+export interface RunsRead {
+  /** Newest start first. */
+  runs: RunStatusRead[];
+  /**
+   * The runs directories holding more than {@link MAX_RUN_FILES} run files,
+   * project-relative, where only the newest were read: an older run of the
+   * task there is not listed.
+   */
+  truncated: string[];
+  /** How many of the newest run files are read per runs directory. */
+  perDirLimit: number;
+}
+
 /** The run classifier's verdict as hench wrote it (`RunRecord.diagnosis`); actions in its rank order. */
 export type RunVerdictRead = RunDiagnosisSummary;
 
@@ -280,7 +294,7 @@ export interface PacketSources {
   resolve(taskId: string, signal?: AbortSignal): Promise<ResolveRead | null>;
   /** `ndx work --task=<id> --dry-run` output: the brief hench would send. */
   preview(taskId: string, signal?: AbortSignal): Promise<string | null>;
-  runs(taskId: string): Promise<RunStatusRead[] | null>;
+  runs(taskId: string): Promise<RunsRead | null>;
   /** The task's newest run in any worktree, with its verdict, gate, review and last events; `null` when no worktree records a run of it. */
   taskRun(taskId: string): Promise<TaskRunRead | null>;
   /** The classifier's verdict for a run whose record carries none, spawned in the worktree `dir`; `null` when that fails. */
@@ -345,7 +359,7 @@ const MAX_EVIDENCE_COMMITS = 40;
 /** Most files, entry points and insights one zone read carries; the packet is a summary, not an inventory. */
 const ZONE_SAMPLE = 20;
 
-/** Most run records parsed for one packet, newest file first; older runs are not read. */
+/** Most run records parsed per runs directory, newest file first; older runs are not read, and {@link RunsRead} says so. */
 const MAX_RUN_FILES = 200;
 
 const RUN_FILE = /^[^.].*\.json(\.gz)?$/;
@@ -368,27 +382,30 @@ function readJson<T>(path: string): T | null {
  * report a task whose runs were all archived as never run. The archiver writes
  * `<id>.json.gz` before unlinking `<id>.json`, so a file can vanish between the
  * listing and its stat, and one run can briefly have both.
+ *
+ * Only the {@link MAX_RUN_FILES} newest files are parsed; `truncated` says
+ * older ones were left unread, so a caller never reads "none" as "never run".
  */
-function taskRunRecords(dir: string, taskId: string): Array<{ record: Record<string, unknown>; path: string }> {
-  if (!existsSync(dir)) return [];
-  const files = readdirSync(dir)
+function taskRunRecords(dir: string, taskId: string): { found: Array<{ record: Record<string, unknown>; path: string }>; truncated: boolean } {
+  if (!existsSync(dir)) return { found: [], truncated: false };
+  const all = readdirSync(dir)
     .filter((name) => RUN_FILE.test(name))
     .flatMap((name) => {
       const stat = statSync(join(dir, name), { throwIfNoEntry: false });
       return stat ? [{ path: join(dir, name), mtime: stat.mtimeMs }] : [];
     })
-    .sort((a, b) => b.mtime - a.mtime)
-    .slice(0, MAX_RUN_FILES);
-  const out: Array<{ record: Record<string, unknown>; path: string }> = [];
+    .sort((a, b) => b.mtime - a.mtime);
+  const found: Array<{ record: Record<string, unknown>; path: string }> = [];
   const seen = new Set<string>();
-  for (const file of files) {
+  for (const file of all.slice(0, MAX_RUN_FILES)) {
     const record = readJson<Record<string, unknown>>(file.path);
     if (record?.taskId === taskId && typeof record.id === "string" && typeof record.startedAt === "string" && !seen.has(record.id)) {
       seen.add(record.id);
-      out.push({ record, path: file.path });
+      found.push({ record, path: file.path });
     }
   }
-  return out.sort((a, b) => String(b.record.startedAt).localeCompare(String(a.record.startedAt)));
+  found.sort((a, b) => String(b.record.startedAt).localeCompare(String(a.record.startedAt)));
+  return { found, truncated: all.length > MAX_RUN_FILES };
 }
 
 function str(value: unknown): string | null {
@@ -583,18 +600,24 @@ export function createPacketSources(ctx: ServerContext, spawned: SpawnedReads): 
     branchHealth: async (workspace, signal) => redactDeep(await spawned.branchHealth(workspace, signal)),
 
     async runs(taskId) {
-      return taskRunRecords(join(layout.henchDir, "runs"), taskId).map(({ record }) => ({
-        id: record.id as string,
-        status: typeof record.status === "string" ? record.status : "unknown",
-        startedAt: record.startedAt as string,
-      }));
+      const runsDir = join(layout.henchDir, "runs");
+      const { found, truncated } = taskRunRecords(runsDir, taskId);
+      return {
+        runs: found.map(({ record }) => ({
+          id: record.id as string,
+          status: typeof record.status === "string" ? record.status : "unknown",
+          startedAt: record.startedAt as string,
+        })),
+        truncated: truncated ? [`${display(runsDir)}/`] : [],
+        perDirLimit: MAX_RUN_FILES,
+      };
     },
 
     async taskRun(taskId) {
       // Every worktree, as Runs and Live read them: a run made in a sibling
       // worktree is the task's newest run as much as one made here.
       const newest = (await spawned.runTargets())
-        .flatMap((target) => taskRunRecords(target.runsDir, taskId).slice(0, 1).map((found) => ({ ...found, target })))
+        .flatMap((target) => taskRunRecords(target.runsDir, taskId).found.slice(0, 1).map((found) => ({ ...found, target })))
         .sort((a, b) => String(b.record.startedAt).localeCompare(String(a.record.startedAt)))[0];
       if (!newest) return null;
       const { target } = newest;
