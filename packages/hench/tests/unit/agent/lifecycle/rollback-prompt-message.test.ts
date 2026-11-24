@@ -92,8 +92,10 @@ describe("promptRollbackConfirm", () => {
       expect(question).toContain("Restore listed tracked paths to HEAD");
       expect(question).toContain("Pre-existing untracked files are preserved");
       expect(question).toContain("without a baseline, all untracked files are preserved");
-      expect(question).toContain("Only the listed paths are in scope; staged cross-boundary renames are preserved.");
-      expect(question).toContain("Unstaged moves made with plain mv are not protected as renames.");
+      expect(question).toContain(
+        "Only the listed paths are in scope; cross-boundary renames are preserved, staged or made with plain mv.",
+      );
+      expect(question).not.toContain("not protected");
       expect(question).toContain("Roll back these PRD paths?");
       expect(question).toContain("[Y/n]");
       // Nothing else was dirty, so no line claims otherwise.

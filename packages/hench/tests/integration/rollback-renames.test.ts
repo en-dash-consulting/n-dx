@@ -198,6 +198,60 @@ for (const layout of [".rex", ".ndx/rex"]) {
   }
 }
 
+// A move made with plain mv: porcelain shows " D source" and "?? target", so
+// the target alone used to read as an agent-created PRD file.
+for (const layout of [".rex", ".ndx/rex"]) {
+  for (const name of ["app.ts", `source${separator}quoted name.ts`]) {
+    const source = `src/${name}`;
+    const target = `${layout}/changes/ch/target${separator}${name}`;
+    const prd = `${layout}/changes/ch/state.yaml`;
+    const scratch = `${layout}/changes/ch/scratch.md`;
+    const moved = "original\n".repeat(20) + "post-move bytes\n";
+    async function plainMove(): Promise<string[]> {
+      put(source, "original\n".repeat(20)); put(prd, "status: pending\n");
+      git("add", "--", "."); git("commit", "-qm", "fixture baseline");
+      const { captureBaselineUntracked } = await import("../../src/agent/lifecycle/shared.js");
+      const baseline = await captureBaselineUntracked(fixture.root);
+      mkdirSync(dirname(join(fixture.root, target)), { recursive: true });
+      renameSync(join(fixture.root, source), join(fixture.root, target));
+      put(target, moved);
+      put(prd, "status: failed\n");
+      put(scratch, "agent scratch\n");
+      const status = git("status", "--porcelain", "--untracked-files=all");
+      expect(status).toMatch(/^ D "?src\//m);
+      expect(status).toMatch(/^\?\? .*target/m);
+      return baseline;
+    }
+
+    it(`partitionDirtyPaths and revertChanges keep a plain-mv move into ${layout} (${name})`, async () => {
+      const baseline = await plainMove();
+      const { partitionDirtyPaths } = await import("../../src/agent/lifecycle/uncommitted-work-gate.js");
+      const { revertChanges } = await import("../../src/agent/analysis/review.js");
+      const { prd: listed, other } = await partitionDirtyPaths(fixture.root);
+      expect(listed.sort()).toEqual([prd, scratch].sort());
+      expect(other).toEqual([target]);
+      await revertChanges(fixture.root, { paths: listed, baselineUntracked: baseline });
+      expect(read(target)).toBe(moved);
+      expect(existsSync(join(fixture.root, source))).toBe(false);
+      expect(read(prd)).toBe("status: pending\n");
+      expect(existsSync(join(fixture.root, scratch))).toBe(false);
+      // The real index was never written.
+      expect(git("diff", "--cached", "--name-only")).toBe("");
+    });
+
+    it(`the rollback prompt neither lists nor removes a plain-mv move into ${layout} (${name})`, async () => {
+      const baseline = await plainMove();
+      await finish(baseline);
+      expect(fixture.questions).toHaveLength(1);
+      expect(fixture.questions[0]).toContain(prd);
+      expect(fixture.questions[0]).not.toContain("target");
+      expect(read(target)).toBe(moved);
+      expect(read(prd)).toBe("status: pending\n");
+      expect(existsSync(join(fixture.root, scratch))).toBe(false);
+    });
+  }
+}
+
 for (const mode of ["no-tty", "yes", "autonomous"]) {
   it(`preserves the entire rename and PRD state in ${mode} mode`, async () => {
     const prd = ".rex/changes/ch/state.yaml";
