@@ -93,3 +93,23 @@ for (const theme of ["light", "dark"] as const) {
     expect(m.cardRight, at).toBeLessThanOrEqual(m.viewport);
   });
 }
+
+// A long description shows two lines in its card and the whole text once the
+// card is being edited, so a keyboard user reaches all of it.
+test("a long field description is clamped to two lines and unclamps while its card has focus", async ({ page }) => {
+  await openWorkflow(page, 1440, 900);
+  const clamped = await page.evaluate(() => {
+    const descs = Array.from(document.querySelectorAll<HTMLElement>(".hench-config-field-desc, .ct-field-desc"));
+    const i = descs.findIndex((d) => d.scrollHeight > d.clientHeight + 1);
+    if (i < 0) return null;
+    descs[i]!.setAttribute("data-probe", "clamped");
+    return { lines: getComputedStyle(descs[i]!).webkitLineClamp };
+  });
+  expect(clamped, "no description is clamped at 1440px").not.toBeNull();
+  expect(clamped!.lines).toBe("2");
+
+  const desc = page.locator('[data-probe="clamped"]');
+  const card = desc.locator("xpath=ancestor::div[contains(@class,'hench-config-field') or contains(@class,'ct-field')][1]");
+  await card.locator("input, select, textarea, button").first().focus();
+  await expect.poll(() => desc.evaluate((d) => d.scrollHeight - d.clientHeight)).toBeLessThanOrEqual(1);
+});
