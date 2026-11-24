@@ -644,11 +644,10 @@ describe("Windows delete-pending lock files", () => {
     // That writer has exited: its PID is dead to every writer after it.
     const others = ["connection:w1", "connection:w2", "connection:w3"];
     const exited = (pid: number): boolean => pid !== process.pid;
-    const budgetMs = 2_000;
+    // Each would throw "Timed out waiting for the credential store lock" if it
+    // waited out its budget instead of taking the lock over.
     for (const name of others) {
-      const started = Date.now();
-      setCredential(name, PLACEHOLDER, win32(flakyLockFs("readFile", "EPERM", () => false).fs, { lockTimeoutMs: budgetMs, pidAlive: exited }));
-      expect(Date.now() - started).toBeLessThan(budgetMs);
+      setCredential(name, PLACEHOLDER, win32(flakyLockFs("readFile", "EPERM", () => false).fs, { lockTimeoutMs: 2_000, pidAlive: exited }));
     }
     for (const name of ["connection:w0", ...others]) {
       expect(resolveCredential(name, { ...options, platform: "win32" })?.value).toBe(PLACEHOLDER);
