@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { indexTree, loadPrdModel, nodeSpec, specHash } from "../../../src/server/rex-gateway.js";
+import { WORKTREE_LANE_NOTE } from "../../../src/shared/index.js";
 import type { QueuePlan } from "../../../src/shared/index.js";
 import { DESCRIBE_INSTRUCTIONS, DIAGNOSE_RUN_INSTRUCTIONS, GUIDE_INSTRUCTIONS } from "../../../src/server/sidecar/lens-instructions.js";
 import { assemblePacket, type PacketSection } from "../../../src/server/sidecar/packet.js";
@@ -989,6 +990,22 @@ describe("lens registry", () => {
       const lane2 = lines.findIndex((l) => l.startsWith("Track 2 (change ch2)"));
       expect(lines[lane2 + 1]).toBe(`  ${note}`);
       expect(result.packet.text.split(note)).toHaveLength(2);
+    });
+
+    it("says a lane whose command adds or reuses its worktree can start beside the others", async () => {
+      const lane = {
+        command: 'git worktree add -b ndx/track-ch2 "/w/track-ch2" && ndx work --task=t5 --auto "/w/track-ch2"',
+        changeId: "ch2",
+        ownWorktree: true,
+        worktree: { path: "/w/track-ch2", branch: "ndx/track-ch2", setup: "new" as const },
+        tasks: [{ id: "t5", title: "Other", reason: "ready" }],
+      };
+      const result = await buildLensPacket("guide", {}, await sourcesFor("v2", { queuePlan: async () => ({ ...PLAN, lanes: [PLAN.lanes[0], lane] }) }), NOW);
+      if (result.status !== "ready") throw new Error(`expected a packet, got ${result.status}`);
+      const lines = result.packet.text.split("\n");
+      const lane2 = lines.findIndex((l) => l.startsWith(`Track 2 (change ch2): ${lane.command}`));
+      expect(lines[lane2 + 1]).toBe(`  ${WORKTREE_LANE_NOTE}`);
+      expect(result.packet.text).not.toContain("its command targets the current checkout");
     });
 
     it("needs no task: an empty ready list says so, and the instructions forbid a run-plan card", async () => {

@@ -1,0 +1,10 @@
+---
+"@n-dx/hench": patch
+"@n-dx/web": patch
+---
+
+`ndx work --plan-queue` gives each track after the first a command that adds its own worktree (or reuses one) and runs there, so tracks can start side by side.
+
+The command is `git worktree add -b ndx/track-<id> "<main>-worktrees/track-<id>"` followed by the track's `ndx work` steps targeting that path; an existing `ndx/track-<id>` branch is checked out instead of created, and a worktree that already has it is reused with no add. This checkout is never reused. Outside a git repository no worktree can be named, and such a track's command still targets `.`.
+
+Live's Ready next and the Sidecar run-plan card say which tracks create or reuse a worktree. Start track on such a track still starts nothing from a card: the agent is told to have the operator run the track's command, which it quotes whole.

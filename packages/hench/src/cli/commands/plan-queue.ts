@@ -10,10 +10,11 @@
  */
 
 import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { findActionableWork, indexTree, resolveStore, validateRunSettings } from "../../prd/rex-gateway.js";
 import type { V2Tree } from "../../prd/rex-gateway.js";
-import { listWorktrees, resolveTaskModel } from "../../prd/llm-gateway.js";
+import { exec, listWorktrees, resolveTaskModel } from "../../prd/llm-gateway.js";
+import type { GitWorktree } from "../../prd/llm-gateway.js";
 import { loadConfig } from "../../store/config.js";
 import { loadLLMConfig, resolveLLMVendor } from "../../store/project-config.js";
 import { resolveHenchPaths, resolveHenchRexDir } from "../../store/paths.js";
@@ -21,8 +22,8 @@ import { loadV2Tree } from "../../agent/planning/work-selection.js";
 import { resolveProjectCliName } from "../../agent/planning/cli-identity.js";
 import { TaskClaims } from "../../process/task-claims.js";
 import { countActiveLocksReadOnly } from "../../process/limiter.js";
-import { OWN_WORKTREE_NOTE, planQueue } from "../../queue/plan-queue.js";
-import type { ActiveRunCount, QueueChange, QueuePlan, QueueTask } from "../../queue/plan-queue.js";
+import { OWN_WORKTREE_NOTE, WORKTREE_LANE_NOTE, planQueue } from "../../queue/plan-queue.js";
+import type { ActiveRunCount, LaneWorktree, QueueChange, QueuePlan, QueueTask } from "../../queue/plan-queue.js";
 import { CLIError } from "../errors.js";
 import { assertPrdFolderExists } from "./prd-folder.js";
 import { result as output, warn } from "../output.js";
@@ -113,24 +114,72 @@ export function queueInputFromTree(
 
 /**
  * The command a lane runs: its tasks one after another, in the current
- * checkout. Every lane's command targets `.`, so a lane after the first must
- * be pasted into a worktree of its own (`PlannedLane.ownWorktree`).
+ * checkout, or in `worktree` for a lane that cannot run here
+ * (`PlannedLane.ownWorktree`): first `git worktree add` when the worktree is
+ * not there yet, then every step targets its path.
  * `&&` alone does not keep dependency order — an explicit `--task` ignores
  * blockers, and a run can exit 0 without completing its task (a transient
  * vendor error) — so a step for a task in `blocked` also passes
  * `--require-unblocked`, which refuses it while a blocker is open.
  */
-export function laneCommand(cliName: string, taskIds: readonly string[], blocked: ReadonlySet<string> = new Set()): string {
-  return taskIds
-    .map((id) => `${cliName} work --task=${id}${blocked.has(id) ? " --require-unblocked" : ""} --auto .`)
-    .join(" && ");
+export function laneCommand(
+  cliName: string,
+  taskIds: readonly string[],
+  blocked: ReadonlySet<string> = new Set(),
+  worktree?: LaneWorktree,
+): string {
+  const target = worktree ? `"${worktree.path}"` : ".";
+  const setup = !worktree || worktree.setup === "reuse"
+    ? []
+    : [worktree.setup === "new"
+      ? `git worktree add -b ${worktree.branch} ${target}`
+      : `git worktree add ${target} ${worktree.branch}`];
+  const steps = taskIds.map((id) => `${cliName} work --task=${id}${blocked.has(id) ? " --require-unblocked" : ""} --auto ${target}`);
+  return [...setup, ...steps].join(" && ");
+}
+
+/** The branch a change's lane runs on in a worktree of its own: one per change, so a later plan finds it again. */
+export function laneBranch(changeId: string): string {
+  return `ndx/track-${changeId.slice(0, 8)}`;
+}
+
+/**
+ * Where each change's lane runs when it cannot run in `self`: the worktree
+ * that already has the lane's branch, else a new one beside the main
+ * checkout, in `<main>-worktrees/track-<id>`, on that branch (`add`) or on a
+ * new one from `self`'s HEAD (`new`). `self` itself is never reused: if it
+ * has the branch checked out, `git worktree add` refuses, and nothing runs
+ * here. Names none outside a repository (`worktrees` empty).
+ */
+export function laneWorktreeFor(
+  worktrees: readonly GitWorktree[],
+  self: string,
+  branches: ReadonlySet<string>,
+): (change: QueueChange) => LaneWorktree | undefined {
+  const main = worktrees.find((wt) => wt.isMain) ?? worktrees[0];
+  if (!main) return () => undefined;
+  const root = join(dirname(main.path), `${basename(main.path)}-worktrees`);
+  const selfKey = canonical(self);
+  return (change) => {
+    const branch = laneBranch(change.id);
+    const existing = worktrees.find((wt) => !wt.bare && wt.branch === branch && canonical(wt.path) !== selfKey);
+    if (existing) return { path: existing.path, branch, setup: "reuse" };
+    return { path: join(root, `track-${change.id.slice(0, 8)}`), branch, setup: branches.has(branch) ? "add" : "new" };
+  };
+}
+
+/** Local branches under `ndx/`, read-only; empty when git does not answer. */
+async function laneBranches(dir: string): Promise<Set<string>> {
+  const result = await exec("git", ["for-each-ref", "--format=%(refname:short)", "refs/heads/ndx/"], { cwd: dir, timeout: 15_000 });
+  if (!result.launched || result.error || result.exitCode !== 0) return new Set();
+  return new Set(result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
 }
 
 export function formatPlan(plan: QueuePlan): string[] {
   const lines = [plan.summary];
   plan.lanes.forEach((lane, i) => {
     lines.push("", `Track ${i + 1} (change ${lane.changeId}):`);
-    if (lane.ownWorktree) lines.push(`  ${OWN_WORKTREE_NOTE}`);
+    if (lane.ownWorktree) lines.push(`  ${lane.worktree ? WORKTREE_LANE_NOTE : OWN_WORKTREE_NOTE}`);
     else if (plan.lanes.length > 1) lines.push("  Runs in this worktree.");
     lines.push(`  ${lane.command}`);
     for (const t of lane.tasks) lines.push(`  • ${t.title} (${t.id}): ${t.reason}`);
@@ -163,9 +212,12 @@ function canonical(path: string): string {
  * The run limiter keeps its per-worktree scope; this count is advisory.
  * Outside a repository, or when git fails, only `dir` is counted.
  */
-export async function countRepositoryActiveRuns(dir: string): Promise<ActiveRunCount> {
+export async function countRepositoryActiveRuns(
+  dir: string,
+  worktrees?: readonly GitWorktree[],
+): Promise<ActiveRunCount> {
   const self = canonical(dir);
-  const listed = (await listWorktrees(dir)).filter((wt) => !wt.bare).map((wt) => wt.path);
+  const listed = (worktrees ?? (await listWorktrees(dir))).filter((wt) => !wt.bare).map((wt) => wt.path);
   const scope = listed.length > 0 ? "repository" : "worktree";
   const paths = listed.length > 0 ? listed : [self];
   if (!paths.includes(self)) paths.unshift(self);
@@ -196,12 +248,14 @@ export async function cmdPlanQueue(dir: string, flags: Record<string, string>): 
   const { tasks, changes } = queueInputFromTree(tree, { excludeIds: new Set(claimed.keys()), defaultTier: tier });
   const cliName = resolveProjectCliName(dir);
   const blocked = new Set(tasks.filter((t) => t.blockedBy.length > 0).map((t) => t.id));
+  const worktrees = await listWorktrees(dir);
   const plan = planQueue({
     tasks,
     changes,
-    activeRuns: await countRepositoryActiveRuns(dir),
+    activeRuns: await countRepositoryActiveRuns(dir, worktrees),
     runLimit: config.guard.maxConcurrentProcesses,
-    command: (ids) => laneCommand(cliName, ids, blocked),
+    command: (ids, worktree) => laneCommand(cliName, ids, blocked, worktree),
+    worktreeFor: laneWorktreeFor(worktrees, dir, worktrees.length > 0 ? await laneBranches(dir) : new Set()),
   });
 
   if (flags.format === "json") {

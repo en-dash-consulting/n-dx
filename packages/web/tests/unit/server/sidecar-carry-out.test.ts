@@ -922,6 +922,25 @@ describe("propose_run_plan", () => {
     await client.close();
   });
 
+  it("names the worktree and the whole command of a lane that adds its own worktree, and starts nothing", async () => {
+    const command = 'git worktree add -b ndx/track-ch2 "/repo-worktrees/track-ch2" && ndx work --task=task-2 --auto "/repo-worktrees/track-ch2"';
+    plan = {
+      ...PLAN,
+      lanes: [PLAN.lanes[0], { ...PLAN.lanes[1], command, ownWorktree: true, worktree: { path: "/repo-worktrees/track-ch2", branch: "ndx/track-ch2", setup: "new" } }],
+    };
+    const client = await brokerClient();
+    const call = client.callTool({ name: "propose_run_plan", arguments: {} });
+    await decide((await cardAnnounced("pending")).cardId, { decision: "approve", lane: 1 });
+    const result = await call;
+    expect(result.isError).toBe(true);
+    const text = resultText(result);
+    expect(text).toContain("runs in a worktree of its own (/repo-worktrees/track-ch2, branch ndx/track-ch2)");
+    expect(text).toContain("it adds that worktree and runs there.");
+    expect(text).toContain(`\`${command}\``);
+    expect(spawnManagedMock).not.toHaveBeenCalled();
+    await client.close();
+  });
+
   it("will not start a lane whose first step carries a flag no run option carries", async () => {
     plan = { ...PLAN, lanes: [{ ...PLAN.lanes[0], command: "ndx work --task=task-1 --mine --auto . && ndx work --task=task-2 --auto ." }] };
     const client = await brokerClient();

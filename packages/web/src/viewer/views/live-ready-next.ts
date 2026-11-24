@@ -13,7 +13,7 @@
 
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { OWN_WORKTREE_NOTE } from "../utils/own-worktree-note.js";
+import { laneWorktreeNote } from "../utils/own-worktree-note.js";
 import type { PlannedTask as PlanTask, QueuePlan } from "../external.js";
 import type { NavigateTo } from "../types.js";
 
@@ -67,9 +67,9 @@ export function ReadyNext({ refreshKey, navigateTo }: { refreshKey: string; navi
             ? h("ol", { key: "l", class: "live-ready-lanes" }, plan.lanes.map((lane, i) =>
               h("li", { key: lane.changeId, class: "live-ready-lane" },
                 h("span", { class: "live-side-title" }, `Track ${i + 1}`),
-                // Every command targets `.`; two runs in one checkout collide.
+                // Two runs in one checkout collide: a later track's command adds or reuses a worktree of its own.
                 lane.ownWorktree
-                  ? h("p", { class: "live-ready-worktree" }, OWN_WORKTREE_NOTE)
+                  ? h("p", { class: "live-ready-worktree" }, laneWorktreeNote(lane))
                   : null,
                 h("code", { class: "live-ready-command" }, lane.command),
                 h("ul", null, lane.tasks.map((t) => h(TaskLine, { key: t.id, task: t, navigateTo }))))))

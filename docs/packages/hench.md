@@ -301,20 +301,28 @@ no run, takes no claim and writes no file.
   git fails, only this worktree is counted and the summary says so. The run
   limiter itself still counts per worktree.
 
-A lane's command runs its tasks one after another in the current checkout
-(`ndx work --task=a --auto . && ndx work --task=b --auto .`). Every lane's
-command targets `.`, so lane 1 runs here and **each later lane must run in its
-own worktree**: two lanes in one checkout collide, the later one meeting the
-earlier one's uncommitted edits. While a run is live in this worktree, lane 1
-needs its own worktree too. The summary, each such lane's text block and Live's
-Ready next say so. An explicit
+A lane's command runs its tasks one after another. Lane 1 runs in the current
+checkout (`ndx work --task=a --auto . && ndx work --task=b --auto .`); **each
+later lane runs in a worktree of its own**, because two lanes in one checkout
+collide, the later one meeting the earlier one's uncommitted edits. Its command
+adds that worktree first and every step targets it:
+`git worktree add -b ndx/track-<id> "<main>-worktrees/track-<id>" && ndx work --task=c --auto "<that path>"`,
+where `<id>` is the first 8 characters of the change id and `<main>` the main
+checkout.
+When the branch already exists the add uses it, and when a worktree already has
+it (a past plan's) the command runs there with no add; this checkout is never
+reused. While a run is live in this worktree, lane 1 gets a worktree of its own
+too. Outside a repository no worktree can be named, so such a lane's command
+targets `.` and must be pasted into a worktree by hand. The summary, each such
+lane's text block and Live's Ready next say which. An explicit
 `--task` ignores blockers, and a run can exit 0 without completing its task (a
 transient vendor error), so the step for a blocked task adds
 `--require-unblocked`: it refuses to start while any blocker is not completed.
 The JSON has
-`lanes [{command, changeId, ownWorktree, tasks [{id, title, reason}]}]`
+`lanes [{command, changeId, ownWorktree, worktree?, tasks [{id, title, reason}]}]`
 (`ownWorktree` is true for every lane after the first, and for lane 1 while a
-run is live in this worktree), `excluded
+run is live in this worktree; such a lane's `worktree` is `{path, branch, setup}`,
+`setup` one of `new`, `add` or `reuse`), `excluded
 [{id, title, reason}]`, `activeRuns`, `activeRunsByWorktree [{path, runs}]`,
 `runLimit` and `summary`; every ready task
 appears once, with its reason. Live shows the plan as Ready next behind the
