@@ -73,7 +73,7 @@ This follows the existing pattern where sourcevision reads overrides from
       "members": [
         { "path": "packages/api", "name": "api", "baseUrl": "https://api.internal:8443" },
         { "path": "packages/web", "name": "web" },
-        { "path": "../external-lib", "name": "external-lib" }
+        { "path": "vendor/external-lib", "name": "external-lib" }
       ]
     }
   }
@@ -85,7 +85,7 @@ This follows the existing pattern where sourcevision reads overrides from
 ```typescript
 /** Workspace configuration stored in .n-dx.json */
 export interface WorkspaceMember {
-  /** Path to the member repo, relative to workspace root. */
+  /** Path to the member repo, relative to workspace root; it must stay inside the root. */
   path: string;
   /** Human-readable name (used as zone prefix). Defaults to directory basename. */
   name?: string;
@@ -347,3 +347,8 @@ changes. Run it as a post-aggregation step.
    package-name resolution but still contributes zones and inventory. Warn once.
 6. **Workspace root is also a member**: Valid. The root's own files (outside
    member paths) become "root zones" alongside promoted member zones.
+7. **Member outside the workspace root**: Refused. A member whose path, or
+   whose analysis directory, resolves outside the root (`../other`, or a
+   symlink pointing out) stops aggregation with an error naming it, and
+   `--status` shows it as refused without reading it. The config is
+   repository content, so it must not widen what n-dx reads.

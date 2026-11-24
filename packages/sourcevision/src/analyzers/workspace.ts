@@ -135,7 +135,7 @@ const SKIP_DIRS: ReadonlySet<string> = new Set([
  * when the path cannot be stat'd. Keeps comparisons total — an unresolvable
  * path is still compared, just literally.
  */
-function realpathOrResolve(p: string): string {
+export function realpathOrResolve(p: string): string {
   try {
     return realpathSync(p);
   } catch {
@@ -153,7 +153,7 @@ function isSymlink(p: string): boolean {
 }
 
 /** Is the resolved path `p` the resolved root `rootReal` or inside it? */
-function isWithin(p: string, rootReal: string): boolean {
+export function isWithin(p: string, rootReal: string): boolean {
   const prefix = rootReal.endsWith(sep) ? rootReal : rootReal + sep;
   return p === rootReal || p.startsWith(prefix);
 }

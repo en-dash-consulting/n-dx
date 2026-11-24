@@ -1096,7 +1096,7 @@ export interface BranchWorkRecord {
 
 /** Workspace member configuration (stored in .n-dx.json). */
 export interface WorkspaceMember {
-  /** Path to the member directory, relative to workspace root. */
+  /** Path to the member directory, relative to workspace root; one resolving outside it is refused. */
   path: string;
   /** Display name and zone prefix. Defaults to directory basename. */
   name?: string;
