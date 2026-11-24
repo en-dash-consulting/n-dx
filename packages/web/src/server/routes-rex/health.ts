@@ -8,7 +8,8 @@ import type { ServerContext } from "../types.js";
 import { jsonResponse, errorResponse, readBody } from "../response-utils.js";
 import type { WebSocketBroadcaster } from "../websocket.js";
 import { refreshPRDCache } from "../prd-io.js";
-import { resolveStore, isChangeLayerStore, prdLayout } from "../rex-gateway.js";
+import { resolveStore, isChangeLayerStore, prdLayout, findItem, type PRDItem } from "../rex-gateway.js";
+import { itemTypeOf } from "../../shared/index.js";
 import { dashboardBranchRefusal, loadPRDOr404 } from "./rex-route-helpers.js";
 
 import {
@@ -18,6 +19,41 @@ import {
   applyReshape,
   type ReshapeProposal,
 } from "../rex-gateway.js";
+
+/**
+ * A move as the Reorganize panel draws it: the item, the parent it leaves and
+ * the parent it joins, by id and title. A null parent is the top level.
+ */
+export interface ProposalMove {
+  itemId: string;
+  itemTitle: string;
+  itemType: string;
+  fromParentId: string | null;
+  fromParentTitle: string | null;
+  toParentId: string | null;
+  toParentTitle: string | null;
+}
+
+/**
+ * Describe moving `itemId` under `toParentId`. The current parent is read from
+ * the tree, so a structural move and an LLM reparent resolve it the same way.
+ * Null when the item is not in the tree.
+ */
+export function describeMove(items: PRDItem[], itemId: string, toParentId: string | null): ProposalMove | null {
+  const entry = findItem(items, itemId);
+  if (!entry) return null;
+  const from = entry.parents[entry.parents.length - 1] ?? null;
+  const to = toParentId ? findItem(items, toParentId)?.item ?? null : null;
+  return {
+    itemId,
+    itemTitle: entry.item.title,
+    itemType: itemTypeOf(entry.item),
+    fromParentId: from?.id ?? null,
+    fromParentTitle: from?.title ?? null,
+    toParentId,
+    toParentTitle: to?.title ?? toParentId,
+  };
+}
 
 /** Health and reorganize routes. */
 export function routeHealthReorganize(
@@ -53,27 +89,40 @@ export function routeHealthReorganize(
       const changeLayer = await prdLayout(ctx.rexDir) === "v2";
       const plan = detectReorganizations(doc.items, { changeLayer });
       const structural = {
-        proposals: plan.proposals.map((p) => ({
-          id: p.id,
-          type: p.type,
-          description: p.description,
-          risk: p.risk,
-          confidence: p.confidence,
-          items: p.items,
-        })),
+        proposals: plan.proposals.map((p) => {
+          const move = p.detail.kind === "move"
+            ? describeMove(doc.items, p.detail.itemId, p.detail.toParentId)
+            : null;
+          return {
+            id: p.id,
+            type: p.type,
+            description: p.description,
+            reason: p.reason,
+            risk: p.risk,
+            confidence: p.confidence,
+            items: p.items,
+            ...(move ? { move } : {}),
+          };
+        }),
         stats: plan.stats,
       };
 
-      let llm: Array<{ id: string; action: string; reason: string }> = [];
+      let llm: Array<{ id: string; action: string; reason: string; move?: ProposalMove }> = [];
       if (mode !== "fast") {
         try {
           const { reasonForReshape } = await import("../rex-gateway.js");
           const { proposals } = await reasonForReshape(doc.items, { dir: ctx.projectDir });
-          llm = proposals.map((p: ReshapeProposal) => ({
-            id: p.id,
-            action: p.action.action,
-            reason: p.action.reason,
-          }));
+          llm = proposals.map((p: ReshapeProposal) => {
+            const move = p.action.action === "reparent"
+              ? describeMove(doc.items, p.action.itemId, p.action.newParentId ?? null)
+              : null;
+            return {
+              id: p.id,
+              action: p.action.action,
+              reason: p.action.reason,
+              ...(move ? { move } : {}),
+            };
+          });
         } catch {
           // LLM unavailable — return structural only
         }

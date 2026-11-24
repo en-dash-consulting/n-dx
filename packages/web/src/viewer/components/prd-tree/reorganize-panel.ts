@@ -3,7 +3,9 @@
  * structural and LLM-powered reorganization proposals.
  *
  * Fetches proposals from /api/rex/reorganize and allows selective
- * or bulk application via /api/rex/reorganize/apply.
+ * or bulk application via /api/rex/reorganize/apply. A move or reparent
+ * draws the placement picture (`placement-preview.ts`): the item, the
+ * parent it leaves, the one it joins, and the action by name.
  */
 
 import { h } from "preact";
@@ -12,22 +14,41 @@ import { useEscapeKey } from "../use-escape-key.js";
 import { useState, useEffect, useCallback } from "preact/hooks";
 import { toggled } from "../set-toggle.js";
 import { stringErrorOf } from "../../utils/response-error.js";
+import { PlacementPreview, movePreview, type PreviewModel } from "../placement-preview.js";
 
 // ── Types ────────────────────────────────────────────────────────
+
+/**
+ * A move's item and parents, as `GET /api/rex/reorganize` sends them. Declared
+ * here because the viewer cannot import `src/server/`; when the server's
+ * `ProposalMove` (routes-rex/health.ts) changes, change this one.
+ */
+export interface ProposalMove {
+  itemId: string;
+  itemTitle: string;
+  itemType: string;
+  fromParentId: string | null;
+  fromParentTitle: string | null;
+  toParentId: string | null;
+  toParentTitle: string | null;
+}
 
 interface ReorganizationProposal {
   id: number;
   type: string;
   description: string;
+  reason?: string;
   risk: "low" | "medium" | "high";
   confidence: number;
   items: string[];
+  move?: ProposalMove;
 }
 
 interface LlmProposal {
   id: string;
   action: string;
   reason: string;
+  move?: ProposalMove;
 }
 
 interface ReorganizePanelProps {
@@ -60,6 +81,32 @@ const RISK_CLASSES: Record<string, string> = {
   medium: "reorg-risk-medium",
   high: "reorg-risk-high",
 };
+
+const TOP_LEVEL = "(top level)";
+
+/**
+ * The placement picture of a proposed move. Null for a proposal that moves
+ * nothing: no move at all, or one with no target yet (an orphan rex found no
+ * parent for stays where it is, and "Move to (top level)" would misstate it).
+ */
+export function proposalMovePreview(move: ProposalMove | undefined, rationale?: string): PreviewModel | null {
+  if (!move || move.toParentId === move.fromParentId) return null;
+  return movePreview({
+    title: move.itemTitle,
+    kind: move.itemType,
+    from: move.fromParentTitle ?? TOP_LEVEL,
+    to: move.toParentTitle ?? TOP_LEVEL,
+    rationale,
+  });
+}
+
+/** The move's action by name, then the picture of what it does. */
+function MoveVisual({ model }: { model: PreviewModel }) {
+  return h("div", { class: "reorg-move" },
+    h("div", { class: "reorg-move-action" }, model.action),
+    h(PlacementPreview, { model }),
+  );
+}
 
 /** What `POST /api/rex/reorganize/apply` reports. */
 interface ApplyResult {
@@ -195,8 +242,9 @@ export function ReorganizePanel({ open, onClose, onApplied }: ReorganizePanelPro
                 hasProposals
                   ? h("div", null,
                       h("div", { class: "reorg-section-header" }, "Structural Proposals"),
-                      proposals.map((p) =>
-                        h("label", {
+                      proposals.map((p) => {
+                        const preview = proposalMovePreview(p.move, p.reason);
+                        return h("label", {
                           key: `s-${p.id}`,
                           class: `reorg-card ${selected.has(p.id) ? "reorg-card-selected" : ""}`,
                         },
@@ -214,14 +262,16 @@ export function ReorganizePanel({ open, onClose, onApplied }: ReorganizePanelPro
                               h("span", { class: "reorg-confidence" }, `${Math.round(p.confidence * 100)}%`),
                             ),
                             h("div", { class: "reorg-description" }, p.description),
-                            p.items.length > 0
-                              ? h("div", { class: "reorg-affected" },
-                                  `Affects: ${p.items.join(", ")}`,
-                                )
-                              : null,
+                            preview
+                              ? h(MoveVisual, { model: preview })
+                              : p.items.length > 0
+                                ? h("div", { class: "reorg-affected" },
+                                    `Affects: ${p.items.join(", ")}`,
+                                  )
+                                : null,
                           ),
-                        ),
-                      ),
+                        );
+                      }),
                     )
                   : null,
 
@@ -229,8 +279,9 @@ export function ReorganizePanel({ open, onClose, onApplied }: ReorganizePanelPro
                 hasLlmProposals
                   ? h("div", null,
                       h("div", { class: "reorg-section-header" }, "LLM Proposals"),
-                      llmProposals.map((p) =>
-                        h("label", {
+                      llmProposals.map((p) => {
+                        const preview = proposalMovePreview(p.move, p.reason);
+                        return h("label", {
                           key: `l-${p.id}`,
                           class: `reorg-card ${selectedLlm.has(p.id) ? "reorg-card-selected" : ""} reorg-card-llm`,
                         },
@@ -246,10 +297,12 @@ export function ReorganizePanel({ open, onClose, onApplied }: ReorganizePanelPro
                               h("span", { class: "reorg-type-label" }, p.action),
                               h("span", { class: "reorg-source-badge" }, "LLM"),
                             ),
-                            h("div", { class: "reorg-description" }, p.reason),
+                            preview
+                              ? h(MoveVisual, { model: preview })
+                              : h("div", { class: "reorg-description" }, p.reason),
                           ),
-                        ),
-                      ),
+                        );
+                      }),
                     )
                   : null,
               ),
