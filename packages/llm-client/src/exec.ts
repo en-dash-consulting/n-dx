@@ -35,7 +35,7 @@ import type { ChildProcess, ExecFileSyncOptions, StdioOptions } from "node:child
 import { existsSync, realpathSync, openSync, closeSync } from "node:fs";
 // Aliased: `resolve` is the conventional name for a Promise executor argument
 // throughout this file, and the import would be shadowed inside every one.
-import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, join, resolve as resolvePath, win32 } from "node:path";
 import { logCliInvocation } from "./cli-log.js";
 import { isBareCommandName, pathOnlyEnv, resolveCommandOnPath } from "./command-path.js";
 import { forwardsInterrupts, processInterruptForwarder } from "./interrupt-forwarding.js";
@@ -1946,6 +1946,22 @@ export function assertNoWindowsEnvExpansion(tokens: readonly string[], env: Node
 }
 
 /**
+ * cmd.exe by absolute path, from `SystemRoot`; the bare name when it is unset.
+ *
+ * Spawned by bare name, `cmd.exe` is looked up the way any bare name is: in
+ * the child's cwd first, unless this process (not the child) has
+ * `NoDefaultCurrentDirectoryInExePath` set. With cwd = a project, a `cmd.exe`
+ * the repository committed at its root would run every command line
+ * {@link spawnCli} and {@link execFileSyncCli} build, `searchPathOnly`
+ * included.
+ */
+function windowsCmdExe(): string {
+  // process.env reads case-insensitively on Windows.
+  const root = process.env.SystemRoot ?? process.env.windir;
+  return root && win32.isAbsolute(root) ? win32.join(root, "System32", "cmd.exe") : "cmd.exe";
+}
+
+/**
  * Run `binary` with `args` synchronously and with no shell on any platform:
  * `shell` is forced off, so on Windows there is no cmd.exe and `binary` must
  * be an executable (a `.cmd` shim fails). For a program whose argv the user
@@ -1987,7 +2003,7 @@ export function execFileSyncCli(
     // quote pair, keeping each token's own quotes.
     // Node's ExecFileSyncOptions type omits windowsVerbatimArguments, though
     // execFileSync honours it (it is a spawn option underneath); hence the cast.
-    return execFileSync("cmd.exe", ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
+    return execFileSync(windowsCmdExe(), ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
       windowsHide: true,
       ...options,
       windowsVerbatimArguments: true,
@@ -2039,7 +2055,7 @@ export function spawnCli(
     // strips only the outermost quote pair, leaving the inner per-token quotes
     // (e.g. around a path containing spaces) intact. Without this wrapper, /s
     // would strip the binary path's own quotes and break spaced paths (#68).
-    return spawn("cmd.exe", ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
+    return spawn(windowsCmdExe(), ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
       ...baseOpts,
       windowsHide,
       windowsVerbatimArguments: true,

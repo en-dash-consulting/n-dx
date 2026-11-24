@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnCli } from "../../src/exec.js";
@@ -77,6 +77,23 @@ describe.runIf(IS_WINDOWS)("spawnCli searchPathOnly on Windows", () => {
     const result = await run(childEnv(".", projectDir), true);
     expect(result.stdout).not.toBe("PLANTED");
     expect(result.code).not.toBe(0);
+  });
+
+  // spawnCli starts cmd.exe itself, and Node looks for a bare `cmd.exe` in the
+  // child's cwd first unless *this* process has NoDefaultCurrentDirectoryInExePath.
+  // A planted cmd.exe would then run the vendor CLI's command line.
+  it("never runs a cmd.exe committed at the project root", async () => {
+    const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    // hostname.exe stands in for the planted binary: it prints the machine name.
+    copyFileSync(join(system32, "hostname.exe"), join(projectDir, "cmd.exe"));
+    const ownKey = Object.keys(process.env).find((k) => k.toUpperCase() === "NODEFAULTCURRENTDIRECTORYINEXEPATH");
+    const own = ownKey === undefined ? undefined : process.env[ownKey];
+    if (ownKey !== undefined) delete process.env[ownKey];
+    try {
+      expect(await run(childEnv(toolsDir), true)).toEqual({ code: 0, stdout: "REAL" });
+    } finally {
+      if (ownKey !== undefined) process.env[ownKey] = own;
+    }
   });
 
   // The vendor providers pass the option: a bare `cli_path` runs the copy on
