@@ -6,10 +6,20 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { vitestConfigTooling } from "./select-suites.mjs";
+
+const VITEST_CONFIG_NAMES = ["vitest.config.ts", "vitest.config.mts", "vitest.config.js", "vitest.config.mjs"];
+
+/** The root `tests/` modules the package's vitest config loads; none without a config. */
+function testToolingOf(pkgDir) {
+  const config = VITEST_CONFIG_NAMES.map((name) => join(pkgDir, name)).find((path) => existsSync(path));
+  return config ? vitestConfigTooling(readFileSync(config, "utf-8")) : [];
+}
 
 /**
  * Every workspace package manifest under `<root>/packages`, in a stable order,
- * with its directory name. A directory without a readable named manifest is skipped.
+ * with its directory name and the shared test tooling its vitest config loads.
+ * A directory without a readable named manifest is skipped.
  *
  * @param {string} root the repository root
  * @returns {import("./select-suites.mjs").Manifest[]}
@@ -37,6 +47,7 @@ export function readWorkspaceManifests(root) {
       hasTest: Boolean(manifest.scripts?.test),
       dependencies: manifest.dependencies,
       devDependencies: manifest.devDependencies,
+      testTooling: testToolingOf(join(packagesDir, entry.name)),
     });
   }
   return manifests;

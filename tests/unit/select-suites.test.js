@@ -16,7 +16,9 @@ import {
   resolveLabels,
   selectAffected,
   validLabels,
+  vitestConfigTooling,
 } from "../../scripts/lib/select-suites.mjs";
+import { readWorkspaceManifests } from "../../scripts/lib/workspace-manifests.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -646,5 +648,41 @@ describe("the real Graview process boundaries", () => {
   });
   it.each(["hub.ts", "home.ts", "routes.ts", "request-guard.ts", "exec-gateway.ts"])("selects the fixture for hub/%s", (file) => {
     expect(selectAffected([`packages/web/src/hub/${file}`], manifests).suites).toContain("root-extensions");
+  });
+});
+
+describe("shared vitest tooling under tests/", () => {
+  it("reads a config's ../../tests/ imports and setupFiles, not its comments", () => {
+    const config = [
+      'import { testMaxWorkers } from "../../tests/test-max-workers.mjs";',
+      "// See tests/vitest-coverage.mjs.",
+      'setupFiles: ["../../tests/setup-color-env.js", \'../../tests/setup-color-env.js\'],',
+    ].join("\n");
+    expect(vitestConfigTooling(config)).toEqual(["tests/test-max-workers.mjs", "tests/setup-color-env.js"]);
+  });
+
+  it("selects every package whose config loads a changed tooling file, and root", () => {
+    const manifests = MANIFESTS.map((m) =>
+      m.dir === "rex" || m.dir === "web" ? { ...m, testTooling: ["tests/test-max-workers.mjs"] } : m,
+    );
+    const { suites, reasons } = selectAffected(["tests/test-max-workers.mjs"], manifests);
+    expect(suites).toEqual(["root", "rex", "web"]);
+    expect(reasons.rex).toBe("tests/test-max-workers.mjs (loaded by its vitest config)");
+  });
+
+  // Against the real workspace: a tests/ module any package's vitest config
+  // loads must select that package, never root alone.
+  const manifests = readWorkspaceManifests(ROOT);
+  const tooling = [...new Set(manifests.flatMap((m) => m.testTooling))].sort();
+
+  it("finds the shared tooling the real package configs load", () => {
+    expect(tooling).toEqual(expect.arrayContaining(["tests/test-max-workers.mjs", "tests/vitest-isolation.mjs"]));
+  });
+
+  it.each(tooling)("%s selects every package suite whose config loads it", (file) => {
+    const loaders = manifests.filter((m) => m.hasTest && m.testTooling.includes(file)).map((m) => m.dir);
+    expect(loaders.length).toBeGreaterThan(0);
+    const { suites } = selectAffected([file], manifests);
+    expect(suites).toEqual(expect.arrayContaining(["root", ...loaders]));
   });
 });
