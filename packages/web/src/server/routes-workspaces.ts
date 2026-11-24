@@ -50,6 +50,7 @@ export async function handleWorkspacesRoute(
       jsonResponse(res, 404, { error: `Unknown workspace "${key}"`, known: registry.keys() });
       return true;
     }
+    await workspace.ready;
     const anchor = registry.anchor;
     const delta = cachedPrdDelta(
       {
