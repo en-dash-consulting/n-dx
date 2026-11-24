@@ -562,11 +562,17 @@ export async function buildDescribePacket(
   return assemblePacket({ lens, cap: DESCRIBE_CAP, header: head, sections });
 }
 
-/** The task's newest runs in every worktree, each naming its worktree; where a read stopped at the run-file cap, it says older runs went unread rather than that none exist. */
+/**
+ * The task's newest runs in every worktree, each naming its worktree; where a
+ * read stopped at the run-file cap, it says the rest went unread rather than
+ * that none exist. The cap keeps the most recently written files, and the
+ * archiver rewrites old runs as `.json.gz`, so an unread run is not
+ * necessarily an older one.
+ */
 function priorRunsBody(read: RunsRead): string {
   const where = read.truncated.join(", ");
   const none = read.truncated.length > 0
-    ? `No run of this task is among the newest ${read.perDirLimit} run records read in ${where}; older records were not read, so an older run may exist.`
+    ? `No run of this task is among the ${read.perDirLimit} most recently written run files read in ${where}; the rest were not read, so a run of this task may be among them.`
     : "No run of this task is recorded in any worktree.";
   const list = bullets(
     read.runs.slice(0, 10).map((r) =>
@@ -575,7 +581,7 @@ function priorRunsBody(read: RunsRead): string {
     none,
   );
   return read.runs.length > 0 && read.truncated.length > 0
-    ? `${list}\nOnly the newest ${read.perDirLimit} run records in ${where} were read; an older run of this task there is not listed.`
+    ? `${list}\nOnly the ${read.perDirLimit} most recently written run files in ${where} were read; a run of this task among the rest is not listed.`
     : list;
 }
 
