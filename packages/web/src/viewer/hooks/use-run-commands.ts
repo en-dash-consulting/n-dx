@@ -39,7 +39,8 @@ export interface RunCommandsState {
   loaded: boolean;
   /** Rejection text from the last start/stop attempt, if any. */
   error: string | null;
-  start: (id: string) => Promise<void>;
+  /** Resolves true once the server accepted the start; a refusal lands in `error` and resolves false. */
+  start: (id: string) => Promise<boolean>;
   stop: () => Promise<void>;
 }
 
@@ -108,8 +109,10 @@ export function useRunCommands(enabled = true): RunCommandsState {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((body as { error?: string }).error || `HTTP ${res.status}`);
       await refreshStatus();
+      return true;
     } catch (err) {
       if (mounted.current) setError(errorMessage(err));
+      return false;
     }
   }, [refreshStatus]);
 

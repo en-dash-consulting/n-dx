@@ -38,8 +38,8 @@ export function RunCommandControl({ enabled = true }: { enabled?: boolean }) {
 
   const handleStart = useCallback(async () => {
     if (!chosen) return;
-    await start(chosen.id);
-    setOpen(false);
+    // A refused start keeps the menu open: its error shows only there.
+    if (await start(chosen.id)) setOpen(false);
   }, [chosen, start]);
 
   // A job survives a reload, so a running one keeps the control usable even

@@ -265,6 +265,29 @@ describe("TopNav", () => {
     expect(root.querySelector(".runcmd-start")?.textContent).toBe("Run npm run dev");
   });
 
+  it("keeps the menu open on a refused start, so its reason is visible after the click", async () => {
+    const fallback = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/run-commands") {
+        return jsonResponse({
+          commands: [{ id: "npm:dev", label: "npm run dev", kind: "run", bin: "npm", args: ["run", "dev"], source: "package.json" }],
+          status: null,
+        });
+      }
+      if (String(input) === "/api/run-commands/start" && init?.method === "POST") {
+        return jsonResponse({ error: "A command is already running" }, 409);
+      }
+      return fallback(input);
+    }));
+    await mount(nav("home"));
+    act(() => { root.querySelector<HTMLButtonElement>(".topnav-run .runcmd-btn")!.click(); });
+    await act(async () => { root.querySelector<HTMLButtonElement>(".runcmd-start")!.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(root.querySelector(".runcmd-menu")).not.toBeNull();
+    expect(root.querySelector(".runcmd-error")?.textContent).toBe("A command is already running");
+    expect(root.querySelector(".topnav-run .runcmd-btn")!.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("marks a failed run on the button and in its title, not only in the label", async () => {
     const fallback = globalThis.fetch;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
