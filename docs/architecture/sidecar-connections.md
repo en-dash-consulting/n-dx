@@ -164,11 +164,12 @@ untracked `.n-dx.local.json` only, as connections do:
   with the reason and is not kept.
 - A refusal logs its problems list and settles the event: it is never planned
   again, with the same arguments or other ones. So do `ok`, `duplicate` and
-  `card`. An unreachable connection, or one that needs sign-in, logs that once
+  `card`, except that a move card waiting on a fact is planned again from its
+  `replay` (see the facts below). An unreachable connection, or one that needs sign-in, logs that once
   (again only when the result changes) and keeps the event queued, unchanged.
   One tick runs per project at a time; a second waits for the first.
 - The log is append-only JSONL, `<henchDir>/sidecar/tracker-activity.jsonl`:
-  `{ at, event, rexId, rule, mode, requestId, call, result, problems?, workItemId? }`,
+  `{ at, event, rexId, rule, mode, requestId, call, result, problems?, workItemId?, replay? }`,
   with `result` one of `would`, `ok`, `duplicate`, `refused`, `card`,
   `dismissed`, `unavailable`, `needs-sign-in`.
 
