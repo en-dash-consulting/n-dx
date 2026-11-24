@@ -93,8 +93,10 @@ the listed packs.
 
 `sv pack` (`src/cli/commands/pack.ts`, reached as `ndx sv pack …`) manages
 the pack directory for every pack in `INSTALLABLE_PACKS` (java, go, terraform,
-python, php, sql; only `KNOWN_PACKS`, all but sql, are analyzed with today, and
-php reports its imports as written but resolves none into edges yet). npm
+python, php, sql; only `KNOWN_PACKS`, all but sql, are analyzed with today;
+php's `use` imports, class references and computable includes resolve into
+`imports.json` edges and `php:<namespace>` externals, as the PHP pack rules
+below describe). npm
 never runs lifecycle scripts: no pack needs one (grammars are prebuilt WASM),
 and a script anywhere in the dependency tree would otherwise run with the
 user's privileges.
