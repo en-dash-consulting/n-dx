@@ -45,7 +45,25 @@ import { join, relative } from "node:path";
 
 const ROOT = join(import.meta.dirname, "../..");
 
-/** Config's four orchestration helpers keep spawn, layout, git and permissions rules shared. */
+/**
+ * config.js' imports that are neither node: builtins nor an allowed helper.
+ *
+ * The helpers are intentional same-package modules. Each lives in the
+ * orchestration tier, imports nothing but node: builtins itself, and exists so
+ * config.js does not restate a rule that has to agree with other files:
+ *
+ *  - win-spawn.js — the cmd.exe verbatim spawn recipe, shared with
+ *    pair-programming.js.
+ *  - layout.js — where n-dx keeps its files. config.js reads and writes
+ *    `.n-dx.json`, `.n-dx.local.json` and the three package config files, so
+ *    exempting it would mean config.js deciding the folder layout on its own
+ *    and disagreeing with every package that asks the resolver.
+ *  - gitignore.js — whether a path is tracked or ignored by git, shared with
+ *    cli.js and export.js. config.js asks it before writing an API key.
+ *  - file-permissions.js — owner-only access to a file that holds API keys
+ *    (mode 0600 on POSIX, an owner-only DACL on Windows), verified rather
+ *    than assumed; config.js applies it when it writes `.n-dx.json`.
+ */
 function configImportViolations(content) {
   const allowed = new Set(["./win-spawn.js", "./layout.js", "./gitignore.js", "./file-permissions.js"]);
   const code = content.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\r\n]/g, " "));
