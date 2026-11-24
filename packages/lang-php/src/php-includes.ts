@@ -1034,7 +1034,9 @@ export class PhpIncludes {
    * Without a prefix the whole repository is searched, but only for a suffix
    * holding a `/` (`/index.php`); a bare extension constrains nothing. There
    * a leading `/` ends the unknown prefix (`DRUPAL_ROOT . '/includes/x.inc'`),
-   * so a file at the repository root matches it too.
+   * so a file at the repository root matches it too. A prefix that locates
+   * to the repository root (`__DIR__ . '/'` in a root file) is a prefix: any
+   * file ending with the suffix matches, a bare extension included.
    * Undefined when nothing matches.
    */
   candidates(file: string, specifier: string): PhpIncludeCandidates | undefined {
@@ -1042,23 +1044,25 @@ export class PhpIncludes {
     if (ends === undefined) return undefined;
     const { suffix } = ends;
     const found = new Set<string>();
-    for (const start of this.candidateStarts(file, ends.prefix)) {
-      if (start === "") {
-        if (!suffix.includes("/")) continue;
-        for (const f of this.files) if (`/${f}`.endsWith(suffix)) found.add(f);
-        continue;
-      }
-      for (const f of this.startingWith(start)) {
-        if (f.length >= start.length + suffix.length && f.endsWith(suffix)) found.add(f);
+    if (ends.prefix === "") {
+      if (!suffix.includes("/")) return undefined;
+      for (const f of this.files) if (`/${f}`.endsWith(suffix)) found.add(f);
+    } else {
+      for (const start of this.candidateStarts(file, ends.prefix)) {
+        for (const f of this.startingWith(start)) {
+          if (f.length >= start.length + suffix.length && f.endsWith(suffix)) found.add(f);
+        }
       }
     }
     if (found.size === 0) return undefined;
     return { files: [...found].sort(compare).slice(0, MAX_INCLUDE_CANDIDATES), total: found.size };
   }
 
-  /** The repository-relative text a candidate starts with, for each place a path with this prefix is looked up. */
+  /**
+   * The repository-relative text a candidate starts with, for each place a
+   * path with this (non-empty) prefix is looked up; `""` for the repository root.
+   */
   private candidateStarts(file: string, prefix: string): string[] {
-    if (prefix === "") return [""];
     const located = locate(prefix);
     if (located === undefined || located.kind === "outside") return [];
     const here = dirOf(file);

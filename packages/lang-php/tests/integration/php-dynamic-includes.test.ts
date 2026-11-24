@@ -17,13 +17,14 @@ const dir = join(import.meta.dirname, "..", "fixtures", "php-dynamic-includes");
 async function analyze(): Promise<{
   index: FileFacts | undefined;
   boot: FileFacts | undefined;
+  run: FileFacts | undefined;
   notices: readonly string[] | undefined;
 }> {
   const files = listFixtureFiles(dir, [...phpPack.config.extensions]);
   const result = await pack.analyzeProject({ projectDir: dir, files, kinds: ["imports"] });
   expect(result.degraded).toBeUndefined();
   const facts = (path: string) => result.facts.find((f) => f.path === path);
-  return { index: facts("htdocs/index.php"), boot: facts("htdocs/boot.php"), notices: result.notices };
+  return { index: facts("htdocs/index.php"), boot: facts("htdocs/boot.php"), run: facts("run.php"), notices: result.notices };
 }
 
 describe("php dynamic includes", () => {
@@ -57,11 +58,35 @@ describe("php dynamic includes", () => {
     expect(boot?.imports?.files ?? []).toEqual([]);
   });
 
+  it("lists every file ending with the suffix for a prefix at the repository root, never as edges", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const { run } = await analyze();
+    expect(run?.imports?.written?.map((w) => [w.specifier, w.candidates ?? null])).toEqual([
+      [
+        "__DIR__ . '/' . $job . '.php'",
+        [
+          "config/a.example.com.php",
+          "config/b.example.com.php",
+          "htdocs/boot.php",
+          "htdocs/index.php",
+          "htdocs/lang/en.php",
+          "htdocs/lang/fr.php",
+          "htdocs/tenant.php",
+          "modules/blog/index.php",
+          "modules/shop/cart.php",
+          "modules/shop/index.php",
+          "run.php",
+        ],
+      ],
+    ]);
+    expect(run?.imports?.files ?? []).toEqual([]);
+  });
+
   it("counts dynamic includes with their lines, host-based ones under their own code", async (ctx) => {
     skipUnlessGrammar(ctx, phpGrammarPath());
     const { notices } = await analyze();
     expect(notices).toEqual([
-      "PHP: [php-dynamic-include] 9 includes build their path at run time and give no edge: htdocs/boot.php:3, htdocs/index.php:4, htdocs/index.php:5, htdocs/index.php:6, htdocs/index.php:7, and 4 more; 6 with candidate files, never edges.",
+      "PHP: [php-dynamic-include] 10 includes build their path at run time and give no edge: htdocs/boot.php:3, htdocs/index.php:4, htdocs/index.php:5, htdocs/index.php:6, htdocs/index.php:7, and 5 more; 7 with candidate files, never edges.",
       "PHP: [php-host-include] 5 includes choose their file by the request's host name and give no edge: htdocs/index.php:3, htdocs/index.php:9, htdocs/tenant.php:3, htdocs/tenant.php:9, htdocs/tenant.php:15; 3 with candidate files, never edges.",
     ]);
   });
@@ -102,6 +127,15 @@ describe("php dynamic includes", () => {
     expect(found?.files).toHaveLength(MAX_INCLUDE_CANDIDATES);
     expect(found?.files[0]).toBe("gen/page00.php");
     expect(found?.files.at(-1)).toBe("gen/page49.php");
+  });
+
+  it("lists files ending with a bare extension for a prefix that locates to the repository root", () => {
+    const includes = new PhpIncludes([], new Set(["index.php", "home.php", "about.php", "pages/x.php", "lib/a.inc"]), []);
+    const all = { files: ["about.php", "home.php", "index.php", "pages/x.php"], total: 4 };
+    expect(includes.candidates("index.php", "__DIR__ . '/' . $page . '.php'")).toEqual(all);
+    expect(includes.candidates("index.php", "'./' . $page . '.php'")).toEqual(all);
+    // No prefix at all: a bare extension still constrains nothing.
+    expect(includes.candidates("index.php", "$name . '.php'")).toBeUndefined();
   });
 
   it("finds no candidates for a prefix outside the repository or a path that is computable", () => {
