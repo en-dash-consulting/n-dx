@@ -78,6 +78,7 @@ import {
   detectPlanOnlyIteration,
   runHasCodeModifications,
   createExecutionReminder,
+  runHasCodeModifications,
 } from "../analysis/plan-only-detection.js";
 
 export interface AgentLoopOptions extends SharedLoopOptions {
@@ -2124,12 +2125,16 @@ export async function agentLoop(opts: AgentLoopOptions): Promise<AgentLoopResult
    * Hold a stop that only described a plan to the re-prompt budget: remind
    * the model to execute while retries remain, then fail the run. Undefined
    * when the stop is not plan-only (or re-prompting is off) and it stands.
+   *
+   * A text-only final turn is how a finished run normally ends, so the stop is
+   * plan-only only when no earlier turn modified code either.
    */
   const gatePlanOnlyStop = async (
     isPlanOnly: boolean,
     assistantContent: Anthropic.ContentBlock[],
   ): Promise<"reprompted" | "failed" | undefined> => {
     if (!(isPlanOnly && planOnlyMaxRetries > 0)) return undefined;
+    if (runHasCodeModifications(run.toolCalls)) return undefined;
     if (planOnlyRetryCount < planOnlyMaxRetries) {
       planOnlyRetryCount++;
       const summary = extractEndTurnSummary(assistantContent);
