@@ -533,21 +533,20 @@ describe("POST /api/sourcevision/ask", () => {
     expect(stub.requests).toHaveLength(0);
   });
 
-  it("refuses on a project with no config at all, because the toggle defaults to off", async () => {
+  it("answers on a project with no config at all, because the toggle defaults to on", async () => {
     await rm(join(tmpDir, ".n-dx.json"), { force: true });
-    const stub = stubClient(answering("should not be called"));
+    const stub = stubClient(answering("An answer."));
     routeOptions = stub.options;
 
     const res = await ask({ prompt: "Anything?" });
 
-    expect(res.status).toBe(403);
-    expect((await res.json()).kind).toBe("disabled");
-    expect(stub.requests).toHaveLength(0);
+    expect(res.status).toBe(200);
+    expect(stub.requests).toHaveLength(1);
   });
 
   it("fails closed when .n-dx.json is unparseable rather than reading past it", async () => {
-    // The config reader swallows a parse error and returns {}. That must reach
-    // the registry default, not an assumed-on feature.
+    // Ask is on by default, but an unparseable config may hold its stored
+    // false, so it reads off rather than falling back to the default.
     await writeFile(join(tmpDir, ".n-dx.json"), "{ not json");
     const stub = stubClient(answering("should not be called"));
     routeOptions = stub.options;

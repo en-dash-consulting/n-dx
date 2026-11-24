@@ -431,6 +431,7 @@ Dashboard features are switched in the dashboard's Features settings page or und
 | Key | What it does | Default | Cost |
 |-----|--------------|---------|------|
 | `web.sidecar` | The Sidecar drawer: conversations with your Claude or Codex CLI from the dashboard, with lenses that attach the page you are on | On | Each turn spends tokens through the vendor CLI, only when you send one |
+| `sourcevision.ask` | The Ask page, which answers questions about the project from the existing analysis, and the **Explain** buttons on Problems and Suggestions | On | Each question is one LLM call, only when you ask one |
 | `rex.placementDraft` | Shows **Draft with the model** in an Inbox change's placement form | Off | Each draft is one LLM call on the `prd.place` model class |
 | `hench.readyNext` | Shows Ready next on Live: tracks of ready tasks that can run side by side, each with its command and a reason for every task in or out | On | None: the plan is `ndx work --plan-queue`, from fixed rules; it starts no run |
 | `git.branchHealth` | Shows a health strip on each Workspaces card: ahead/behind its base, files predicted to conflict, stack containment and failing PR checks, expanding to the full status, with each conflict's class and offered fix. Files a command regenerates are declared as `web.generatedFiles: [{ "paths": [globs], "command": [argv] }]` | On | None: git and, when `web.sidecarGithubReads` is true, gh, by fixed rules; nothing in the worktree changes |

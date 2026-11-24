@@ -36,16 +36,15 @@ export const FAIL_FORWARD_FEATURE = "git.failForward";
  */
 export const FAIL_FORWARD_DEFAULT = false;
 
-/** Read the project config, or an empty object if it is missing or unreadable. */
-function readProjectConfig(projectDir: string): Record<string, unknown> {
+/** Read the project config: an empty object when there is none, null when it cannot be read. */
+function readProjectConfig(projectDir: string): Record<string, unknown> | null {
   try {
     const path = resolveLayout(projectDir).configFile;
     if (!existsSync(path)) return {};
     return JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
   } catch {
-    // A config we cannot read is not a reason to crash a run; every caller
-    // here has a safe default to fall back to.
-    return {};
+    // A config we cannot read is not a reason to crash a run.
+    return null;
   }
 }
 
@@ -67,7 +66,9 @@ function getByPath(obj: Record<string, unknown>, path: string): unknown {
  * obeyed at the next decision point, not after a restart.
  *
  * Anything that is not a stored boolean — absent, null, a string left by a
- * hand edit — falls back, so a malformed config cannot switch a feature on.
+ * hand edit — falls back. A config that exists but cannot be read turns every
+ * feature off, whatever its fallback: it may hold a `false` that cannot be
+ * seen, so a malformed config cannot switch a feature on.
  *
  * @param projectDir Project root.
  * @param key Dotted key under `features`, e.g. {@link FAIL_FORWARD_FEATURE}.
@@ -78,7 +79,9 @@ export function isProjectFeatureEnabled(
   key: string,
   fallback: boolean,
 ): boolean {
-  const features = readProjectConfig(projectDir).features;
+  const config = readProjectConfig(projectDir);
+  if (config === null) return false;
+  const features = config.features;
   if (features == null || typeof features !== "object") return fallback;
   const stored = getByPath(features as Record<string, unknown>, key);
   return typeof stored === "boolean" ? stored : fallback;

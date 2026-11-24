@@ -509,11 +509,11 @@ describe("StagePage", () => {
     expect(root.querySelector('.stage-section[data-view="hench-audit"] .stage-section-expand')).toBeNull();
   });
 
-  it("renders Analysis as a tile dashboard after its lead, with the gated tiles off by default", async () => {
+  it("renders Analysis as a tile dashboard after its lead, with Ask on by default", async () => {
     await mount(page("analyze"));
     expect(sectionViews()).toEqual(["overview"]);
     const tiles = Array.from(root.querySelectorAll<HTMLElement>(".stage-tile")).map((el) => el.dataset.tile);
-    expect(tiles).toEqual(["glance", "recommendations", "map"]);
+    expect(tiles).toEqual(["glance", "recommendations", "map", "ask"]);
     expect(root.querySelector('.stage-tile[data-tile="glance"]')?.className).toContain("stage-tile--c6 stage-tile--r2");
     expect(root.querySelector('.stage-tile[data-tile="recommendations"]')?.className).toContain("stage-tile--c6 stage-tile--r2");
     expect(root.querySelector('.stage-tile[data-tile="map"]')?.className).toContain("stage-tile--c12 stage-tile--r3");

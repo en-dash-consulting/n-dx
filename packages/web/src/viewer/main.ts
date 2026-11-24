@@ -157,7 +157,7 @@ function App({ scope, server = null }: { scope: string | null; server?: ServerId
   // inside one would be a conditional hook in this component. Problems and
   // Suggestions cannot read it themselves either — both return early from an
   // enrichment gate before their hooks run.
-  const askEnabled = useFeatureToggle("sourcevision.ask", false);
+  const askEnabled = useFeatureToggle("sourcevision.ask", servedDefault());
   useAutoCommitGenerated(gitStatus, useFeatureToggle("git.autoCommitGenerated", false), refetchGitStatus);
   // The Product page reports its open capability, which Sidecar attaches.
   const [openCapability, setOpenCapability] = useState<string | null>(null);

@@ -128,6 +128,7 @@ describe("GET /api/features", () => {
   });
 
   it.each([
+    ["sourcevision.ask", "sourcevision"],
     ["web.sidecar", "web"],
     ["hench.readyNext", "hench"],
     ["git.branchHealth", "git"],

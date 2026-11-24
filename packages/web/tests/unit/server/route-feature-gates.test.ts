@@ -77,7 +77,7 @@ const GATED: ReadonlyArray<[path: string, feature: string]> = [
 ];
 
 /** Gated flags that are on with nothing stored, written out for the same reason. */
-const DEFAULT_ON = new Set(["web.sidecar", "hench.readyNext", "git.branchHealth"]);
+const DEFAULT_ON = new Set(["sourcevision.ask", "web.sidecar", "hench.readyNext", "git.branchHealth"]);
 
 /** A server that answers 200 "reached" for anything the gate lets past. */
 function startGateServer(ctx: ServerContext): Promise<{ server: Server; port: number }> {
@@ -199,6 +199,7 @@ describe("route feature gates", () => {
   });
 
   it("gates on the path alone, ignoring the query string", async () => {
+    await setFeatures({ "sourcevision.ask": false });
     const res = await fetch(`http://127.0.0.1:${port}/api/rex/capture-ask?_=1`);
     expect(res.status).toBe(403);
     expect((await res.json()).feature).toBe("sourcevision.ask");

@@ -35,7 +35,7 @@ import {
 } from "./stages.js";
 import { ProductLogoPng, useProjectStatus, type ProjectStatus } from "../components/index.js";
 import { useFeatureToggle, useCliName, useStatusLayout, resolveCliLabel } from "../hooks/index.js";
-import { isDeployedMode } from "../deployed-mode.js";
+import { isDeployedMode, servedDefault } from "../deployed-mode.js";
 import { BADGES, CountPill } from "./stage-badge.js";
 import { TileGrid, tileKey, titleVariesByLayout, type TileGridProps, type RenderPanel, type RenderSummary } from "./stage-tiles.js";
 import { StageSidePanels, type RenderSidePanel, type SidePanelTitle } from "./stage-side-panels.js";
@@ -271,7 +271,7 @@ export function StagePage({ stage, view, validViews, navigateTo, renderView, ren
   const product = stageProduct(stage);
   const cliName = useCliName();
   const gates: Record<string, boolean> = {
-    "sourcevision.ask": useFeatureToggle("sourcevision.ask", false),
+    "sourcevision.ask": useFeatureToggle("sourcevision.ask", servedDefault()),
   };
   const deployed = isDeployedMode();
 

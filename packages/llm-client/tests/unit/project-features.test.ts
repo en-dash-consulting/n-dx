@@ -51,9 +51,11 @@ describe("project feature toggles", () => {
     expect(isFailForwardEnabled(dir)).toBe(FAIL_FORWARD_DEFAULT);
   });
 
-  it("falls back when the config is not valid JSON", () => {
+  it("reads off, whatever the fallback, when the config is not valid JSON", () => {
     writeFileSync(join(dir, ".n-dx.json"), "{ not json", "utf-8");
-    expect(isFailForwardEnabled(dir)).toBe(FAIL_FORWARD_DEFAULT);
+    expect(isFailForwardEnabled(dir)).toBe(false);
+    // An on-by-default feature too: the unreadable file may hold its false.
+    expect(isProjectFeatureEnabled(dir, "web.sidecar", true)).toBe(false);
   });
 
   it("falls back when features is not an object", () => {

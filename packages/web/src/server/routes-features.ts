@@ -63,7 +63,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     group: "optional",
     costsTokens: true,
     stability: "experimental",
-    defaultValue: false,
+    defaultValue: true,
   },
   // ── Rex ────────────────────────────────────────────────────────────
   {
@@ -217,8 +217,9 @@ export function featureRegistryGroups(): FeatureToggle["group"][] {
  * server runs, and a route that answers from a cached value would keep serving
  * a feature the user just turned off.
  *
- * Fails closed in every ambiguous case — unreadable config, malformed config,
- * or a key that is not in the registry all yield the registry default, and an
+ * Fails closed in every ambiguous case: a config file that cannot be parsed
+ * yields `false` even for an on-by-default toggle (it may hold a stored
+ * `false`), a value that is not a boolean yields the registry default, and an
  * unknown key yields `false`. A gate that opens when it cannot tell is not a
  * gate.
  */

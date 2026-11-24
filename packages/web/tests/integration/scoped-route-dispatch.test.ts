@@ -123,6 +123,8 @@ async function runDriver(scope: string, routePath: string): Promise<DriverResult
   // fixtures hide the defect this file exists to catch.
   const dir = await mkdtemp(join(tmpdir(), "ndx-scope-dispatch-"));
   try {
+    // Ask stored off: the in-scope case reads the route's own 403 as proof it was dispatched.
+    await writeFile(join(dir, ".n-dx.json"), JSON.stringify({ features: { sourcevision: { ask: false } } }), "utf-8");
     const scriptPath = join(dir, "driver.mjs");
     await writeFile(scriptPath, driverScript(dir, scope, routePath), "utf-8");
 
@@ -190,7 +192,7 @@ describe("scoped route dispatch", () => {
 
   it("still dispatches the ask route when sourcevision IS in scope", async () => {
     // The guard must not over-block. 403 is the route's own server-side
-    // feature gate declining the request (`sourcevision.ask` is default-off
+    // feature gate declining the request (`sourcevision.ask` is stored off
     // in the fixture) — which means the route was reached and owned the
     // response, rather than falling through to the 404.
     const result = await runDriver("sourcevision", "/api/sourcevision/ask");
