@@ -196,6 +196,24 @@ export interface DepthReport {
   constant(name: string): void;
 }
 
+/**
+ * The functions {@link evaluatePath} computes, lower case; a call to any
+ * other is not computable. `queries/php/imports.scm` keeps the text of an
+ * assignment from a call only for these and `ASSIGNED_CALLS`'s others
+ * (`php-assignments.ts`), so add a function to both.
+ */
+export const EVALUATED_CALLS: ReadonlySet<string> = new Set([
+  "dirname",
+  "get_include_path",
+  "str_replace",
+  "strtolower",
+  "strtoupper",
+  "strtr",
+  "ltrim",
+  "rtrim",
+  "trim",
+]);
+
 /** One escape in a double-quoted string (https://www.php.net/manual/en/language.types.string.php). */
 const DOUBLE_ESCAPES: Readonly<Record<string, string>> = { n: "\n", t: "\t", r: "\r", v: "\v", e: "\u001b", f: "\f", "\\": "\\", $: "$", '"': '"' };
 
@@ -323,6 +341,7 @@ export function evaluatePath(
   };
 
   const call = (lower: string): string => {
+    if (!EVALUATED_CALLS.has(lower)) throw new NotComputable();
     if (lower === "dirname") {
       let value = dirname(expression());
       if (eat(",")) {

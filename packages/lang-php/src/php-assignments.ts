@@ -9,7 +9,17 @@
 
 import type { SourcePosition } from "@n-dx/lang-kit";
 import type { Capture, PackSourceFile } from "@n-dx/lang-runtime";
-import { owned } from "./php-includes.js";
+import { EVALUATED_CALLS, owned } from "./php-includes.js";
+
+/**
+ * The calls whose assignment keeps its right-hand side (`$x = f(…)`), lower
+ * case, as `queries/php/imports.scm`'s function-name predicate lists them:
+ * those `evaluatePath` computes, and `getenv`, which `php-outbound.ts` names
+ * as an environment target. An assignment from any other call (an
+ * `array_merge` of a 5000-line array) keeps only its variable, so its text is
+ * never copied; the variable's value is then unknown.
+ */
+export const ASSIGNED_CALLS: ReadonlySet<string> = new Set([...EVALUATED_CALLS, "getenv"]);
 
 export const before = (a: SourcePosition, b: SourcePosition): boolean => a.line < b.line || (a.line === b.line && a.column < b.column);
 
@@ -22,7 +32,7 @@ export interface Assignment {
   readonly name: string;
   /** A compound operator (`.=`); undefined for `=`. */
   readonly operator?: string;
-  /** The right-hand side as written; undefined when it cannot build a path (an array, a closure, `new`). */
+  /** The right-hand side as written; undefined when it cannot build a path (an array, a closure, `new`, a call not in {@link ASSIGNED_CALLS}). */
   readonly value?: string;
   readonly start: SourcePosition;
 }

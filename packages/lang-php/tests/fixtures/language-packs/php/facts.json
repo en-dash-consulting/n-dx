@@ -404,6 +404,14 @@
               }
             }
           ]
+        },
+        {
+          "callee": "array_merge",
+          "strings": []
+        },
+        {
+          "callee": "strtolower",
+          "strings": []
         }
       ],
       "versionFloor": {

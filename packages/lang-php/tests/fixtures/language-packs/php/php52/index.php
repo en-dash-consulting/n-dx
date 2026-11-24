@@ -61,3 +61,7 @@ $rows = $db->query ($sql);
 <?php
 // An array cannot build a path: only its variable is captured.
 $options = array('debug' => false);
+// A call the include evaluator does not compute: only its variable, never the array.
+$settings = array_merge($options, array('cache' => true, 'ttl' => 300));
+// One it computes keeps its right-hand side.
+$base = strtolower(SHOP_ROOT);

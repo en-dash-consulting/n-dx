@@ -67,21 +67,35 @@
 ;   $file = 'a/' . $c;                       @include.assign, @include.assigned "$file", @include.assign_value
 ;   $file .= '.php';                         ... and @include.assign_operator ".="
 ;   $file = array('a');                      @include.reassigned "$file" only
+;   $c = array_merge($d, array(…));          @include.reassigned "$c" only
+;
+; A call is kept only when it is one php-includes.ts evaluates or getenv
+; (php-outbound.ts): ASSIGNED_CALLS in php-assignments.ts, which
+; tests/unit/php-assignments.test.ts holds this list to.
 (assignment_expression
   left: (variable_name) @include.assigned
   right: [
-    (binary_expression) (string) (encapsed_string) (heredoc) (nowdoc) (function_call_expression)
+    (binary_expression) (string) (encapsed_string) (heredoc) (nowdoc)
     (variable_name) (name) (qualified_name) (parenthesized_expression)
     (class_constant_access_expression) (subscript_expression)
   ] @include.assign_value) @include.assign
+((assignment_expression
+  left: (variable_name) @include.assigned
+  right: (function_call_expression function: [(name) (qualified_name)] @_assign_call) @include.assign_value) @include.assign
+  (#match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$"))
 (augmented_assignment_expression
   left: (variable_name) @include.assigned
   operator: _ @include.assign_operator
   right: [
-    (binary_expression) (string) (encapsed_string) (heredoc) (nowdoc) (function_call_expression)
+    (binary_expression) (string) (encapsed_string) (heredoc) (nowdoc)
     (variable_name) (name) (qualified_name) (parenthesized_expression)
     (class_constant_access_expression) (subscript_expression)
   ] @include.assign_value) @include.assign
+((augmented_assignment_expression
+  left: (variable_name) @include.assigned
+  operator: _ @include.assign_operator
+  right: (function_call_expression function: [(name) (qualified_name)] @_assign_call) @include.assign_value) @include.assign
+  (#match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$"))
 (assignment_expression left: (variable_name) @include.reassigned)
 (augmented_assignment_expression left: (variable_name) @include.reassigned)
 
