@@ -395,8 +395,17 @@ const STALE_CHECK_SKIP_COMMANDS = new Set(["init", "help", "version", "which", "
  */
 const SPAWN_DETACHED = treeKillSpawnOptions();
 
+/**
+ * `windowsHide` unless this process has a terminal. The dashboard spawns
+ * `ndx work` and self-heal detached on Windows (parentWatch), which leaves this
+ * process with no console at all, so a child started without the flag (hench,
+ * with inherited stdio) is handed a new, visible console window that stays up
+ * for the whole run, and closing it kills the run. With the flag that console
+ * is hidden, and everything below it inherits the hidden one. In a terminal the
+ * child shares the operator's console as before. `tests/e2e/watched-child-console.test.js`.
+ */
 function spawnTracked(command, args, options) {
-  return childTracker.register(spawn(command, args, { ...SPAWN_DETACHED, ...options }));
+  return childTracker.register(spawn(command, args, { ...SPAWN_DETACHED, windowsHide: !process.stdout.isTTY, ...options }));
 }
 
 function exitWithCleanup(code = 0) {
