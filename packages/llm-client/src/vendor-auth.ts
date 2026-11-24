@@ -220,8 +220,10 @@ export function missingVendorKeyError(
  * One line describing `decision`, never the value: `claude: cli (store key held, unused)`.
  * `helpersRun: false` says the decision was made with helpers not run, so a
  * key held only behind a helper reads as not run rather than missing.
+ * `storeUnread: true` says the credential store was refused or unreadable, so
+ * a missing key is unknown rather than absent and is not told to be stored.
  */
-export function describeVendorAuth(decision: VendorAuthDecision, envVar: string, helpersRun = true): string {
+export function describeVendorAuth(decision: VendorAuthDecision, envVar: string, helpersRun = true, storeUnread = false): string {
   const parts: string[] = [];
   if (decision.authSource !== "built-in") parts.push(`llm.${decision.vendor}.auth ${decision.auth}`);
   const key = decision.mode === "api" ? decision.key : undefined;
@@ -240,7 +242,7 @@ export function describeVendorAuth(decision: VendorAuthDecision, envVar: string,
     // A held file key always resolves, so this is a helper.
     parts.push(helpersRun ? "the stored key's helper failed" : "key from the credential store's helper, not run (--check runs it)");
   } else if (decision.mode === "api") {
-    parts.push(`no key: store one with ndx config credentials.${decision.vendor}`);
+    parts.push(storeUnread ? "key unknown: the credential store was not read" : `no key: store one with ndx config credentials.${decision.vendor}`);
   }
   if (decision.storedKeyHeld && !fromStore && !(decision.mode === "api" && !key)) parts.push("store key held, unused");
   return `${decision.vendor}: ${decision.mode}${parts.length > 0 ? ` (${parts.join("; ")})` : ""}`;

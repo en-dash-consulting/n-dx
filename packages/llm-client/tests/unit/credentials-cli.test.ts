@@ -225,6 +225,26 @@ describe("status", () => {
     expect(out + err).not.toContain(VALUE);
   });
 
+  it("does not tell an api-mode vendor to store a key when the store was not read", async () => {
+    const project = mkdtempSync(join(tmpdir(), "ndx-cred-cli-project-"));
+    try {
+      writeFileSync(join(project, ".n-dx.local.json"), JSON.stringify({ llm: { claude: { auth: "api" } } }));
+      writeFileSync(join(home, "credentials.json"), "[]", { mode: 0o600 });
+      expect(await run(["status", `--project=${project}`])).toBe(0);
+      expect(out).toContain("claude: unknown, the store was not read");
+      expect(out).toContain("claude: api (llm.claude.auth api; key unknown: the credential store was not read)");
+      expect(out).not.toContain("store one with ndx config credentials.claude");
+
+      // A store that was read and holds no key still gets the hint.
+      writeFileSync(join(home, "credentials.json"), JSON.stringify({ version: 1, entries: {} }), { mode: 0o600 });
+      out = "";
+      expect(await run(["status", `--project=${project}`])).toBe(0);
+      expect(out).toContain("claude: api (llm.claude.auth api; no key: store one with ndx config credentials.claude)");
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+
   it("still names an exported key when the store was not read", async () => {
     writeFileSync(join(home, "credentials.json"), "[]", { mode: 0o600 });
     expect(await run(["status"], null, { TYPESAFE_API_KEY: "placeholder-env-key" })).toBe(0);
