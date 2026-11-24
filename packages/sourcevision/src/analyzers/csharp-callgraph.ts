@@ -114,6 +114,16 @@ const EXPRESSION_WORDS: ReadonlySet<string> = new Set([
   "ascending", "descending", "and", "or", "not",
 ]);
 
+/** Words a pattern follows, never a call: `is Point(…)`, `case Point(…):`, `not Point(…)`. */
+const PATTERN_WORDS: ReadonlySet<string> = new Set(["is", "case", "not", "and", "or"]);
+
+/**
+ * Tokens that open a switch-expression arm: `Name(…) =>` after one is a
+ * positional pattern. After anything else (`when`, `&&`, `!`) the `=>` ends a
+ * guard, and `Name(…)` is a call in it.
+ */
+const ARM_START: ReadonlySet<string> = new Set(["{", ",", "("]);
+
 /** Tokens that may follow a declared type and name: the name is a field, parameter or local. */
 const AFTER_DECLARED_NAME: ReadonlySet<string> = new Set([";", "=", ",", ")", "{", "=>", "in"]);
 
@@ -416,7 +426,8 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
         i = close; // the parameter list
         continue;
       }
-      if (prev === "new" || follow === "=>") continue; // a constructor call; a positional pattern
+      // A constructor call; a positional pattern.
+      if (prev === "new" || PATTERN_WORDS.has(prev ?? "") || (follow === "=>" && (prev === undefined || ARM_START.has(prev)))) continue;
 
       const { line, column } = position(toks[i].pos);
       calls.push({

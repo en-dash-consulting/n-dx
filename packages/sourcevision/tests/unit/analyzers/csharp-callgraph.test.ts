@@ -127,6 +127,19 @@ describe("extractCSharpCalls — calls", () => {
     ]);
   });
 
+  it("tells positional patterns from calls in guards", () => {
+    const src = `class A {
+  int K(object o) {
+    var k = o switch { string s when Check(s) => 1, int n when n > 0 && Valid(n) => 2, Point(var x, _) => 3, _ => 0 };
+    if (o is Point(1, 2)) Act();
+    if (o is not Point(0, 0) and Shape(var w)) Act();
+    switch (o) { case Point(var a, var b): Go(); break; case int i when Ok(i): break; }
+    return k;
+  }
+}`;
+    expect(edges(src)).toEqual(["A.K -> Check", "A.K -> Valid", "A.K -> Act", "A.K -> Act", "A.K -> Go", "A.K -> Ok"]);
+  });
+
   it("maps top-level statements and their local functions", () => {
     const src = `using App;\nvar app = Builder.Create(args);\nvoid Configure(int x) { Setup(x); }\nConfigure(1);\n`;
     expect(names(src)).toEqual(["Configure"]);
