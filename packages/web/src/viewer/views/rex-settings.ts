@@ -140,7 +140,7 @@ function ChoiceField({ fieldKey, title, description, meta, choices, saved, isSet
           : null,
       ),
     ),
-    h("p", { class: "ct-field-desc" }, description),
+    h("p", { class: "ct-field-desc", title: description }, description),
     h("div", { class: "ct-control-row" },
       h("select", {
         class: "ct-select",
