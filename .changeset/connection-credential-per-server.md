@@ -6,4 +6,4 @@ Settings > Connections (experimental, `web.sidecar`) keeps a connection's token 
 
 The per-user store entry is now `connection:<id>:<scheme>:<host>:<port>`, and Settings shows its name. A credential is never found for a server it was not stored for, so a project whose URL changes, or a removed connection whose id returns at another server, asks for a token or sign-in for the new server instead of refusing the old one.
 
-A token an older n-dx stored as `connection:<id>` keeps working: one bound to a server is used only there, and one stored before binding existed is bound on first use to the server configured then. Storing a token or signing in again replaces it with the per-server entry.
+A token an older n-dx stored as `connection:<id>` keeps working: one bound to a server is used only there, and one stored before binding existed is bound on first use to the server configured then (a sign-in to the server it was made for). Storing a token or signing in again replaces it with the per-server entry.
