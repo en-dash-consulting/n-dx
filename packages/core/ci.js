@@ -1201,14 +1201,20 @@ function gitListedFiles(dir) {
   return [...new Set(listed.stdout.split("\0").filter(Boolean))];
 }
 
-/** Every file under `dir`, root-relative, not descending into `skipDirs` or `excludedDirs`. */
-function walkFiles(dir, skipDirs, excludedDirs) {
+/**
+ * Every file under `dir`, root-relative, not descending into `skipDirs` or
+ * `excludedDirs`. A directory it cannot list goes to `onUnreadable` as
+ * `<rel>/` with the error, never skipped silently.
+ */
+function walkFiles(dir, skipDirs, excludedDirs, onUnreadable) {
   const files = [];
   (function walk(d) {
     let entries;
     try {
       entries = readdirSync(d, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      const rel = relative(dir, d).replace(/\\/g, "/");
+      onUnreadable(rel ? `${rel}/` : "./", err);
       return;
     }
     for (const entry of entries) {
@@ -1232,8 +1238,9 @@ function walkFiles(dir, skipDirs, excludedDirs) {
  * `test/`/`tests/` directories are exempt, as are node_modules, dist, .git,
  * n-dx's state directories and every rule's `excludeDirs`.
  *
- * A selected file that cannot be read is reported in `unreadable`, never
- * skipped: an enforced rule must not pass over a file it did not read.
+ * A selected file that cannot be read, or (outside git) a directory the walk
+ * cannot list, is reported in `unreadable`, never skipped: an enforced rule
+ * must not pass over a file it did not read.
  *
  * @returns {{ checked: number, violations: Array<{ file: string, rule: object }>, unreadable: Array<{ file: string, message: string }> }}
  */
@@ -1252,7 +1259,10 @@ function scanRestrictedImports(dir, rules) {
           !rel.split("/").slice(0, -1).some((p) => skipDirs.has(p)) &&
           ![...excludedDirs].some((ex) => rel.startsWith(`${ex}/`)),
       )
-    : walkFiles(dir, skipDirs, excludedDirs);
+    : walkFiles(dir, skipDirs, excludedDirs, (rel, err) => {
+        // A test directory's files are exempt, so not reading it loses nothing.
+        if (!/(?:^|\/)tests?\//.test(rel)) unreadable.push({ file: rel, message: err.message });
+      });
 
   for (const rel of candidates) {
     const name = rel.slice(rel.lastIndexOf("/") + 1);

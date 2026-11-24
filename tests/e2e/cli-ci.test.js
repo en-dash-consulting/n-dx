@@ -430,6 +430,11 @@ describe("n-dx ci", () => {
               await configure(dir, ["src/lib/exec.ts"]);
               await chmod(join(dir, "scripts"), 0o000);
             },
+            // No git, so the scan walks the tree and cannot list scripts/.
+            "unreadable directory outside git": async (dir) => {
+              await configure(dir, ["scripts/release.js"]);
+              await chmod(join(dir, "scripts"), 0o000);
+            },
           }
         : {}),
       "malformed rule": async (dir) => {
@@ -533,6 +538,17 @@ describe("n-dx ci", () => {
         expect(step.ok).toBe(false);
         expect(step.violations).toHaveLength(1);
         expect(step.violations[0]).toMatch(/^cannot read scripts\/release\.js: EACCES/);
+        expect(step.detail).toBe("1 file could not be read");
+      },
+    );
+
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+      "fails outside git on a directory it cannot list, naming the directory and the error",
+      () => {
+        const { code, step } = results.get("unreadable directory outside git");
+        expect(code).toBe(1);
+        expect(step.ok).toBe(false);
+        expect(step.violations).toEqual([expect.stringMatching(/^cannot read scripts\/: EACCES/)]);
         expect(step.detail).toBe("1 file could not be read");
       },
     );
