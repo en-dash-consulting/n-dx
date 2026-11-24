@@ -21,5 +21,10 @@ items:
     lastModified: "2026-11-07T02:12:50.865Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "cb238ec9-5e06-4556-8fc7-2a0ef2d61d63":
-    lastModified: "2026-11-07T02:12:48.353Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T16:19:49.166Z"
+    completedAt: "2026-11-24T16:22:33.398Z"
+    endedAt: "2026-11-24T16:22:33.398Z"
+    activeIntervals: [{"end":"2026-11-24T16:22:33.398Z","start":"2026-11-24T16:19:49.166Z"}]
+    lastModified: "2026-11-24T16:22:33.398Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"

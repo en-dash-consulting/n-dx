@@ -122,9 +122,13 @@ export interface DisallowedToolsOptions {
  *   `Bash(<command>:*)` prefix rules, plus quoted spellings when a token has
  *   whitespace. These are prefix rules on the literal command, so unlike
  *   hench's guard they miss an option before the subcommand (`security -q
- *   find-generic-password`) or an escape sh strips (`find\-generic-password`).
- *   Spellings are unbounded, so no rule list closes that: with `security` in
- *   `guard.allowedCommands`, a Claude run can read the keychain.
+ *   find-generic-password`), an escape sh strips (`find\-generic-password`)
+ *   or an abbreviation (`security find-generic`: `security` runs the first
+ *   subcommand its word is a prefix of, see SECURITY_COMMANDS in the guard).
+ *   A rule per prefix (`security f:*`) would also deny `find-certificate` and
+ *   `find-key`, so the rule stays the one full name and other subcommands stay
+ *   allowed. Spellings are unbounded, so no rule list closes that: with
+ *   `security` in `guard.allowedCommands`, a Claude run can read the keychain.
  *
  * A deny rule outranks the bare grants above, and Claude Code applies
  * `Read(...)` and `Edit(...)` rules to every built-in tool that reads or edits
