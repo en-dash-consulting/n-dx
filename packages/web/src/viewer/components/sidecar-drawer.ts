@@ -418,6 +418,8 @@ export function SidecarDrawer({ sidecar, onClose }: SidecarDrawerProps) {
   const isWide = wide && canWiden;
   const fullWidth = effectiveSidecarWidth(width, wide, viewport);
   const shownWidth = isWide && wideWidth !== null ? Math.min(wideWidth, fullWidth) : fullWidth;
+  // The edge's far end: the full wide width while wide, even when narrowed.
+  const maxWidth = Math.max(SIDECAR_WIDTH_MAX, fullWidth);
 
   // The status dock is fixed to the viewport; it reads the drawer's width.
   useEffect(() => {
@@ -461,7 +463,7 @@ export function SidecarDrawer({ sidecar, onClose }: SidecarDrawerProps) {
     if (e.key === "ArrowLeft") resizeTo(shownWidth + WIDTH_STEP);
     else if (e.key === "ArrowRight") resizeTo(shownWidth - WIDTH_STEP);
     else if (e.key === "Home") resizeTo(SIDECAR_WIDTH_MIN);
-    else if (e.key === "End") resizeTo(Math.max(SIDECAR_WIDTH_MAX, shownWidth));
+    else if (e.key === "End") resizeTo(maxWidth);
     else return;
     e.preventDefault();
   };
@@ -501,7 +503,7 @@ export function SidecarDrawer({ sidecar, onClose }: SidecarDrawerProps) {
       "aria-label": "Resize Sidecar",
       "aria-valuenow": shownWidth,
       "aria-valuemin": SIDECAR_WIDTH_MIN,
-      "aria-valuemax": Math.max(SIDECAR_WIDTH_MAX, shownWidth),
+      "aria-valuemax": maxWidth,
       onPointerDown: onResizeStart,
       onKeyDown: onResizeKey,
     }),
