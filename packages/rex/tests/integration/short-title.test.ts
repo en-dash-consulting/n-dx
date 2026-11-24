@@ -10,6 +10,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { resolveStore, resolveRexPaths } from "../../src/store/index.js";
+import { ChangeLayerStore } from "../../src/store/change-layer-store.js";
 import { handleAddItem, handleEditItem, handleGetItem, handleUpdateTaskStatus } from "../../src/cli/mcp-tools/index.js";
 import { handleHealth } from "../../src/cli/mcp-tools/health.js";
 import { cmdUpdate } from "../../src/cli/commands/update.js";
@@ -178,6 +179,33 @@ describe("shortTitle on a v2 tree", () => {
 
     await cmdUpdate(tmp, FIXTURE_TASK, { status: "pending", force: "true", "short-title": "Button, first try", quiet: "true" });
     expect(await nodeById(FIXTURE_TASK)).toMatchObject({ status: "pending", shortTitle: "Button, first try" });
+  });
+
+  it("refuses a reopen under the write's lock when another writer takes the name after the pre-check", async () => {
+    await completeFixtureTask(rexDir);
+    // Another writer gives an open item this task's name between the
+    // handler's pre-check and its status write.
+    const original = ChangeLayerStore.prototype.updateItem;
+    vi.spyOn(ChangeLayerStore.prototype, "updateItem").mockImplementationOnce(async function (this: ChangeLayerStore, ...args) {
+      // The name collides case- and space-insensitively, as names compare.
+      expect((await add({ type: "task", title: "Wire it again", shortTitle: "wire  the BUTTON", parentId: FIXTURE_CHANGE })).isError).toBeFalsy();
+      return original.apply(this, args);
+    });
+    const viaMcp = await handleUpdateTaskStatus(await resolveStore(rexDir), tmp, { id: FIXTURE_TASK, status: "pending", force: true });
+    expect(viaMcp.isError).toBe(true);
+    expect(text(viaMcp)).toMatch(/^Error: Reopening this item/);
+    expect((await nodeById(FIXTURE_TASK))?.status).toBe("completed");
+  });
+
+  it("rex update refuses a reopen under the write's lock when another writer takes the name after the pre-check", async () => {
+    await completeFixtureTask(rexDir);
+    const original = ChangeLayerStore.prototype.updateItem;
+    vi.spyOn(ChangeLayerStore.prototype, "updateItem").mockImplementationOnce(async function (this: ChangeLayerStore, ...args) {
+      expect((await add({ type: "task", title: "Wire it again", shortTitle: "Wire the button", parentId: FIXTURE_CHANGE })).isError).toBeFalsy();
+      return original.apply(this, args);
+    });
+    await expect(cmdUpdate(tmp, FIXTURE_TASK, { status: "pending", force: "true", quiet: "true" })).rejects.toThrow(/Reopening/);
+    expect((await nodeById(FIXTURE_TASK))?.status).toBe("completed");
   });
 
   it("rex validate and MCP health name open items that a merge left sharing a short title", async () => {
