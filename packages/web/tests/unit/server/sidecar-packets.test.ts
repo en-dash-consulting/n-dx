@@ -90,8 +90,8 @@ async function sourcesFor(layout: "v1" | "v2", overrides: Partial<PacketSources>
     preview: async () => "# Task brief\nbody\n## Acceptance\nmore\n",
     runs: async () => ({
       runs: [
-        { id: "11111111-aaaa", status: "completed", startedAt: "2026-10-10T08:00:00.000Z" },
-        { id: "22222222-bbbb", status: "failed", startedAt: "2026-10-09T08:00:00.000Z" },
+        { id: "11111111-aaaa", status: "completed", startedAt: "2026-10-10T08:00:00.000Z", worktree: null },
+        { id: "22222222-bbbb", status: "failed", startedAt: "2026-10-09T08:00:00.000Z", worktree: null },
       ],
       truncated: [],
       perDirLimit: 200,
