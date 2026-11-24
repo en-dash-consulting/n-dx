@@ -217,10 +217,12 @@ function fieldReader(file: string, notices: string[]) {
       wrong(label, "a string");
       return undefined;
     },
+    /** An object; `[]` is an empty one, as PHP's `json_encode` writes an empty map and Composer reads it. */
     object(obj: JsonObject, key: string, label = key): JsonObject | undefined {
       const v = obj[key];
       if (v === undefined) return undefined;
       if (isObject(v)) return v;
+      if (Array.isArray(v) && v.length === 0) return {};
       wrong(label, "an object");
       return undefined;
     },
