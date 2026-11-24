@@ -55,7 +55,7 @@ import { runCI } from "./ci.js";
 import {
   runWeb,
   runHub,
-  isProcessRunning,
+  probeRecordedServer,
   readPidFile,
   isHubMarker,
   removePidFile,
@@ -961,31 +961,24 @@ async function detectAndCleanConflictingDashboard(absDir) {
     return { status: "hub", pid: info.pid, port: info.port, projectId: info.projectId };
   }
 
-  if (!isProcessRunning(info.pid)) {
-    // Stale PID file from a previously crashed/killed server — clean up silently.
+  // Probe before delegating. The shared primitive reports a boolean, but "not
+  // permitted" is a different user-facing outcome from "stopped", so the
+  // distinction has to be drawn here where the status is decided.
+  const state = await probeRecordedServer(absDir, info);
+  if (state === "gone") {
+    // Stale PID file from a previously crashed/killed server (or its pid since
+    // reused by a process that is not a server) — clean up silently.
     await removePidFile(absDir);
     await removePortFile(absDir);
     return { status: "stale", pid: info.pid, port: info.port };
   }
+  if (state === "foreign") {
+    // Another account's live server: not ours to signal.
+    return { status: "stop-failed", pid: info.pid, port: info.port };
+  }
 
   // Live process — terminate gracefully.
   const gracePeriodMs = Number(process.env.N_DX_STOP_GRACE_MS ?? 2_000);
-
-  // Probe with signal 0 before delegating. The shared primitive reports a boolean,
-  // but "not permitted" is a different user-facing outcome from "stopped", so the
-  // distinction has to be drawn here where the status is decided.
-  try {
-    process.kill(info.pid, 0);
-  } catch (err) {
-    if (err?.code === "EPERM") {
-      // Process exists but is not ours to signal.
-      return { status: "stop-failed", pid: info.pid, port: info.port };
-    }
-    // ESRCH: exited between the running-check and here — treat as stopped.
-    await removePidFile(absDir);
-    await removePortFile(absDir);
-    return { status: "stopped", pid: info.pid, port: info.port };
-  }
 
   // Terminate the server AND its children through the shared contract, so this is
   // not a third copy of the SIGTERM → grace → SIGKILL sequence. On Windows this is
@@ -993,7 +986,7 @@ async function detectAndCleanConflictingDashboard(absDir) {
   //
   // The result is deliberately not consulted — see the contract on
   // terminateTreeByPid. Reporting stop-failed on a signallable pid would be
-  // wrong; the EPERM probe above is where a real failure is detected, and it runs
+  // wrong; the ownership probe above is where a real failure is detected, and it runs
   // BEFORE the kill for exactly that reason.
   await terminateTreeByPid(info.pid, { forceKillTimeoutMs: gracePeriodMs });
 
