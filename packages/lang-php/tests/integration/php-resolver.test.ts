@@ -8,7 +8,8 @@
  * Composer apps mapping the same namespace beside a path repository; and
  * `tests/fixtures/php-composer-required`, packages required by name only; and
  * `tests/fixtures/php-classmap-exclude-slash`, an exclude-from-classmap
- * pattern written with a leading slash. Runs the
+ * pattern written with a leading slash; and `tests/fixtures/php-namespace-use`,
+ * `use` imports of namespaces. Runs the
  * pack entry; skips when the grammar
  * is not built.
  */
@@ -26,6 +27,7 @@ const monorepo = join(import.meta.dirname, "..", "fixtures", "php-composer-monor
 const psr0Boundary = join(import.meta.dirname, "..", "fixtures", "php-psr0-boundary");
 const required = join(import.meta.dirname, "..", "fixtures", "php-composer-required");
 const excludeSlash = join(import.meta.dirname, "..", "fixtures", "php-classmap-exclude-slash");
+const namespaceUse = join(import.meta.dirname, "..", "fixtures", "php-namespace-use");
 const files = (): string[] => listFixtureFiles(dir, [...phpPack.config.extensions]);
 
 async function facts(): Promise<Map<string, FileFacts>> {
@@ -252,5 +254,22 @@ describe("php namespace resolver", () => {
     const result = await pack.analyzeProject({ projectDir: excludeSlash, files: listFixtureFiles(excludeSlash, [...phpPack.config.extensions]), kinds: ["imports"] });
     expect(edges(result.facts.find((f) => f.path === "app.php"))).toEqual(["src/Widget.php Widget"]);
     expect((await outcomesIn(excludeSlash))("app.php")).toEqual(["new Widget classmap"]);
+  });
+
+  it("calls a use of a project namespace a namespace, and a use of a missing project class internal-not-found", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    // App\Entity and App\Service are declared (no class under App\Service is referenced);
+    // no file declares App\Model, but App\Model\Thing resolves through PSR-4.
+    expect((await outcomesIn(namespaceUse))("src/Controller/Home.php")).toEqual([
+      "use App namespace",
+      "use App\\Entity namespace",
+      "use App\\Entity\\Gone internal-not-found",
+      "use App\\Model namespace",
+      "use App\\Nowhere internal-not-found",
+      "use App\\Service namespace",
+      "new App\\Entity\\User psr-4",
+      "new App\\Entity\\Gone internal-not-found",
+      "new App\\Model\\Thing psr-4",
+    ]);
   });
 });

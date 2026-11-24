@@ -58,7 +58,10 @@
  * prefix (`Zend` of `Zend_Gdata_YouTube`) is the first segment of a declared
  * namespace or class or of a project autoload prefix. Sharing only the root
  * namespace is not enough: `Acme\Shared\Money` beside the project's
- * `Acme\Billing` is a library's. Any other name is external, named `php:<first namespace segment>` (`php:Monolog` for
+ * `Acme\Billing` is a library's. A `use` import of such a name that is a
+ * declared namespace or a leading part of one, or under which a class the
+ * file references resolves, is a `namespace` instead: no edge, nothing
+ * missing. Any other name is external, named `php:<first namespace segment>` (`php:Monolog` for
  * `Monolog\Logger`), or for an un-namespaced class its PSR-0 prefix
  * (`php:Zend` for `Zend_Db_Table`). Edge and external symbols are the
  * qualified names.
@@ -180,6 +183,8 @@ export type PhpOutcome =
   | { readonly kind: "global" }
   /** `dependency` is the composer.lock package whose autoload prefix covers the name. */
   | { readonly kind: "external"; readonly package: string; readonly dependency?: string }
+  /** A `use` import of one of the project's namespaces, not a class: no edge, nothing missing. */
+  | { readonly kind: "namespace" }
   | { readonly kind: "unresolved"; readonly reason: "internal-not-found" | "ambiguous" };
 
 export interface ResolvedPhpReference {
@@ -611,6 +616,11 @@ class Index {
       this.ownPrefixes.some((p) => prefixCovers(lower, p))
     );
   }
+
+  /** Whether the name is a namespace the project declares, or a leading part of one. */
+  isNamespace(qualified: string): boolean {
+    return this.ownNamespacePrefixes.has(qualified.toLowerCase());
+  }
 }
 
 // ── Per-file resolution ─────────────────────────────────────────────────────
@@ -682,10 +692,26 @@ function resolveReference(index: Index, ref: PhpReference, fromFile: string, leg
     return ref.kind === "class" ? { kind: "builtin" } : { kind: "global" };
   }
   const module = index.lockModule(qualified, fromFile);
-  if (module === undefined && index.isOwn(qualified)) return { kind: "unresolved", reason: "internal-not-found" };
+  if (module === undefined && index.isOwn(qualified)) {
+    return ref.form === "use" && index.isNamespace(qualified) ? { kind: "namespace" } : { kind: "unresolved", reason: "internal-not-found" };
+  }
   const pkg = `${PHP_EXTERNAL_PREFIX}${headOf(qualified)}`;
   out.externalPackage(pkg, qualified, module);
   return module === undefined ? { kind: "external", package: pkg } : { kind: "external", package: pkg, dependency: module.path };
+}
+
+/**
+ * A `use` import no class answers is a namespace when a class the file
+ * resolves lies under it (`use App\Entity; new Entity\User();`), even when no
+ * parsed file declares that namespace.
+ */
+function namespaceUses(resolved: readonly ResolvedPhpReference[]): ResolvedPhpReference[] {
+  const found = resolved.filter((r) => r.outcome.kind === "internal").map((r) => r.reference.qualified.toLowerCase());
+  return resolved.map((r) => {
+    if (r.reference.form !== "use" || r.outcome.kind !== "unresolved" || r.outcome.reason !== "internal-not-found") return r;
+    const under = `${r.reference.qualified.toLowerCase()}\\`;
+    return found.some((q) => q.startsWith(under)) ? { reference: r.reference, outcome: { kind: "namespace" } } : r;
+  });
 }
 
 // ── Project facts ───────────────────────────────────────────────────────────
@@ -804,7 +830,9 @@ export function preparePhpImports(
       resolvedIncludes.push({ include, outcome, ...(host && { host }) });
       return include;
     });
-    const resolved = readPhpReferences(file, written).map((reference) => ({ reference, outcome: resolveReference(index, reference, file.path, legacy, out) }));
+    const resolved = namespaceUses(
+      readPhpReferences(file, written).map((reference) => ({ reference, outcome: resolveReference(index, reference, file.path, legacy, out) })),
+    );
     refs.set(file.path, out.result(written));
     outcomes.set(file.path, resolved);
     includeOutcomes.set(file.path, resolvedIncludes);

@@ -13,8 +13,9 @@
  * - internal references resolved / internal total, and how they resolved
  *   (PSR-4, PSR-0, classmap, declared). A reference is internal when it
  *   resolved or is the project's own (its namespace declared, or under a
- *   project autoload prefix; see lang-php's php-resolver.ts). A repository without
- *   Composer prints its reference count instead of a rate;
+ *   project autoload prefix; see lang-php's php-resolver.ts). A `use` of a
+ *   project namespace rather than a class counts as resolved (`namespace`).
+ *   A repository without Composer prints its reference count instead of a rate;
  * - externals (matched to a composer.lock package / total), PHP built-ins
  *   and global functions or constants;
  * - the most frequent unresolved names, and the most referenced externals;
@@ -137,7 +138,7 @@ try {
     const prepared = preparePhpImports(projects, parsed, unparsed, facts);
     const resolveSeconds = (performance.now() - t1) / 1000;
 
-    const counts = { references: 0, internal: 0, internalResolved: 0, builtin: 0, global: 0, external: 0, matched: 0 };
+    const counts = { references: 0, internal: 0, internalResolved: 0, namespace: 0, builtin: 0, global: 0, external: 0, matched: 0 };
     const via = {};
     const unresolvedReasons = {};
     const unresolvedNames = new Map();
@@ -154,6 +155,11 @@ try {
             counts.internalResolved++;
             via[outcome.via] = (via[outcome.via] ?? 0) + 1;
             resolvedList.push({ ...at, to: outcome.target, via: outcome.via });
+            break;
+          case "namespace":
+            counts.internal++;
+            counts.internalResolved++;
+            counts.namespace++;
             break;
           case "unresolved":
             counts.internal++;
@@ -249,7 +255,7 @@ if (json) {
     console.log(`  composer.json: ${r.composer.join(" ") || "none"}; with composer.lock: ${r.lockFiles}`);
     console.log(`  PHP files: ${r.files} (unparsed: ${r.unparsed}); references: ${c.references}`);
     console.log(`  internal resolved: ${rateOf(r)}`);
-    console.log(`    by: ${Object.entries(r.via).map(([k, v]) => `${k}=${v}`).join(" ") || "none"}`);
+    console.log(`    by: ${Object.entries(r.via).map(([k, v]) => `${k}=${v}`).join(" ") || "none"}; namespace imports: ${c.namespace}`);
     console.log(`    unresolved: ${Object.entries(r.unresolved).map(([k, v]) => `${k}=${v}`).join(" ") || "none"}`);
     console.log(`  externals: ${c.external}, matched to a composer.lock package: ${pct(c.matched, c.external)}`);
     console.log(`  PHP built-ins: ${c.builtin}; global functions and constants: ${c.global}`);
