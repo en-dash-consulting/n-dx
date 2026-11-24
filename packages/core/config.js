@@ -2329,7 +2329,8 @@ function printSection(label, config, logFn = console.log) {
 
 /**
  * Exported so `tests/e2e/hench-config-gate-contract.test.js` can read the
- * documented `hench.*` keys without spawning the CLI: the help text is the
+ * documented `hench.*` keys, and `tests/e2e/config-help-features.test.js` the
+ * `features.*` keys against the dashboard's registry, without spawning the CLI: the help text is the
  * documented surface of what `ndx config` accepts, and it has to name every key
  * `hench config` and the dashboard offer. Export only — nothing imports it at
  * runtime, so the orchestration tier's spawn-only rule is untouched.
@@ -2888,7 +2889,16 @@ Google preflight error codes:
   NDX_GOOGLE_PREFLIGHT_FAILED           Preflight failed with no more specific cause
 
 Feature toggles (.n-dx.json — managed via web UI or ndx config):
+  features.sourcevision.ask         boolean   Ask page and Explain buttons; each question is one LLM call (default: true)
   features.rex.showTokenBudget      boolean   Show token budget on task items (default: false)
+  features.rex.placementDraft       boolean   "Draft with the model" in an Inbox change's placement form;
+                                              each draft is one LLM call (default: true)
+  features.hench.runVerdict         boolean   Verdict banner on a task whose latest run did not complete (default: true)
+  features.hench.readyNext          boolean   Live's Ready next: tracks of ready tasks that can run side by side (default: true)
+  features.git.failForward          boolean   Commit at the end of every run, loop iteration and settings change (default: false)
+  features.git.autoCommitGenerated  boolean   Commit a tree whose every change came from one tool (default: false)
+  features.git.branchHealth         boolean   Health strip on each Workspaces card (default: true)
+  features.web.sidecar              boolean   The Sidecar drawer: vendor CLI conversations from the dashboard (default: true)
 
 Sourcevision settings (.n-dx.json):
   sourcevision.thirdParty  array     Globs of copied-in third-party code, left out of zones,
@@ -2979,6 +2989,10 @@ Web dashboard settings (.n-dx.json):
                                     Stored in .n-dx.local.json (or set web.auth in
                                     <ndx home>/config.json for every project); a
                                     false in .n-dx.json is ignored with a warning
+  web.sidecarGithubReads   boolean   Let the Sidecar and branch health run gh with your login,
+                                    without a network-read card (default: false).
+                                    Stored in .n-dx.local.json; a true in .n-dx.json
+                                    applies only once the repository is trusted
   web.mode                 string    "here" makes 'ndx start' run the single-project
                                     server that owns the port; "hub" registers with
                                     the per-user hub (served at /p/<id>/) — the
