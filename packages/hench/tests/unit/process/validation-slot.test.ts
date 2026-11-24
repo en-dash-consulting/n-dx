@@ -269,6 +269,54 @@ describe("acquireValidationSlot — stale recovery", () => {
     await lease.release();
   });
 
+  // A newer build's record: this build cannot parse it, but must not take the
+  // slot from its live holder (rule 5).
+  it.each([
+    ["another protocol version", { version: 2 }],
+    ["a field shape this build does not know", { child: "running" }],
+  ])("waits on a record of %s whose holder is alive", async (_name, fields) => {
+    const holder = liveChild();
+    const raw = await writeHolder({ pid: holder.pid!, ...(fields as Partial<ValidationSlotHolder>) });
+    expect(parseValidationSlotHolder(raw)).toBeNull();
+    const { waits, error } = await waitThenAbort();
+    expect(error).toBeInstanceOf(ValidationSlotAbortedError);
+    expect(waits[0]).toMatchObject({ holderAlive: true, holder: { pid: holder.pid, projectDir: "/elsewhere" } });
+    expect(await holderRaw()).toBe(raw);
+  });
+
+  it("reclaims a record of another protocol version whose holder is dead", async () => {
+    await writeHolder({ version: 2 });
+    const lease = await acquireValidationSlot({ slotDir, projectDir: "/proj", env: {}, signal: bounded(), onWait: () => {
+      throw new Error("a dead holder's record must not be waited on");
+    } });
+    expect((await readValidationSlotHolder(slotDir))?.token).toBe(lease.token);
+    await lease.release();
+  });
+
+  it("reclaims a record of another protocol version written before a reboot, even when its pid is in use", async () => {
+    await writeHolder({ version: 2, pid: liveChild().pid!, bootedAt: currentBootTimeMs() - 24 * 60 * 60_000 });
+    const lease = await acquireValidationSlot({ slotDir, projectDir: "/proj", env: {}, signal: bounded(), onWait: () => {
+      throw new Error("a record from a previous boot must not be waited on");
+    } });
+    expect((await readValidationSlotHolder(slotDir))?.token).toBe(lease.token);
+    await lease.release();
+  });
+
+  it("reclaims a record that names no holder pid", async () => {
+    await mkdir(slotDir, { recursive: true });
+    await writeFile(join(slotDir, VALIDATION_SLOT_HOLDER_FILE), JSON.stringify({ version: 2, token: "t" }), "utf-8");
+    const lease = await acquireValidationSlot({ slotDir, projectDir: "/proj", env: {}, signal: bounded() });
+    expect((await readValidationSlotHolder(slotDir))?.token).toBe(lease.token);
+    await lease.release();
+  });
+
+  it("nests on the token of a live holder of another protocol version", async () => {
+    const raw = await writeHolder({ version: 2, pid: liveChild().pid!, token: "newer-build" });
+    const lease = await acquireValidationSlot({ slotDir, projectDir: "/proj", env: { [VALIDATION_SLOT_ENV]: "newer-build" } });
+    expect(lease.nested).toBe(true);
+    expect(await holderRaw()).toBe(raw);
+  });
+
   it("does not reclaim a record whose holder is dead but whose test child is alive", async () => {
     const child = liveChild();
     const raw = await writeHolder({ child: { pid: child.pid!, group: false } });
