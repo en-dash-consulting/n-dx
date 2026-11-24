@@ -36,7 +36,7 @@ interface MinimalPrdNode {
   parentId?: string;
   priority?: string;
   shape?: string;
-  treePath?: string;
+  itemPath?: string;
 }
 
 interface MinimalMergeNode {
@@ -82,7 +82,7 @@ function emptyFilesSummary() {
 /**
  * Build a 4-node PRD subtree with one branching feature so descendant logic
  * can be exercised: epic E1 → feature F1 → task T1 + task T2; epic E2 is
- * unrelated. Each PRD node carries a `treePath` so origin lookups have a
+ * unrelated. Each PRD node carries an `itemPath` so origin lookups have a
  * realistic key.
  */
 function makeGraph(): MinimalGraph {
@@ -93,11 +93,11 @@ function makeGraph(): MinimalGraph {
   return {
     generatedAt: "2026-05-08T00:00:00Z",
     nodes: [
-      { kind: "prd", id: "E1", title: "Epic One", itemType: "epic", status: "in_progress", treePath: "epic-one", shape: "trapezoid" },
-      { kind: "prd", id: "F1", title: "Feature One", itemType: "feature", status: "pending", parentId: "E1", treePath: "epic-one/feature-one", shape: "diamond" },
-      { kind: "prd", id: "T1", title: "Task One", itemType: "task", status: "pending", parentId: "F1", priority: "high", treePath: "epic-one/feature-one/task-one", shape: "triangle" },
-      { kind: "prd", id: "T2", title: "Task Two", itemType: "task", status: "pending", parentId: "F1", treePath: "epic-one/feature-one/task-two", shape: "triangle" },
-      { kind: "prd", id: "E2", title: "Epic Two", itemType: "epic", status: "pending", treePath: "epic-two", shape: "triangle" },
+      { kind: "prd", id: "E1", title: "Epic One", itemType: "epic", status: "in_progress", itemPath: ".rex/prd_tree/epic-one/index.md", shape: "trapezoid" },
+      { kind: "prd", id: "F1", title: "Feature One", itemType: "feature", status: "pending", parentId: "E1", itemPath: ".rex/prd_tree/epic-one/feature-one/index.md", shape: "diamond" },
+      { kind: "prd", id: "T1", title: "Task One", itemType: "task", status: "pending", parentId: "F1", priority: "high", itemPath: ".rex/prd_tree/epic-one/feature-one/task-one.md", shape: "triangle" },
+      { kind: "prd", id: "T2", title: "Task Two", itemType: "task", status: "pending", parentId: "F1", itemPath: ".rex/prd_tree/epic-one/feature-one/task-two.md", shape: "triangle" },
+      { kind: "prd", id: "E2", title: "Epic Two", itemType: "epic", status: "pending", itemPath: ".rex/prd_tree/epic-two.md", shape: "triangle" },
       {
         kind: "merge", id: "M1", sha: "abcdef1", shortSha: "abcdef1",
         subject: "fix: thing", body: "", mergedAt: "2026-05-01T00:00:00Z",
@@ -643,8 +643,8 @@ describe("MergeGraphView", () => {
       ],
       {
         originHandler: (url: string) => {
-          // Path is URL-encoded; verify it carries the correct treePath.
-          expect(url).toContain("path=epic-one%2Ffeature-one%2Ftask-two");
+          // Path is URL-encoded; verify it carries the node's itemPath.
+          expect(url).toContain(`path=${encodeURIComponent(".rex/prd_tree/epic-one/feature-one/task-two.md")}`);
           return Promise.resolve(new Response(JSON.stringify({ origin }), { status: 200 }));
         },
       },

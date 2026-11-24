@@ -37,10 +37,11 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { resolveLayout } from "@n-dx/llm-client";
-import { loadPRDSync, prdMaxMtimeMs } from "./prd-io.js";
+import { V2_CHANGES_DIRNAME, V2_INBOX_DIRNAME, loadPRDSync, prdMaxMtimeMs } from "./prd-io.js";
 import type { PRDDocument, PRDItem } from "./rex-gateway.js";
+import { PRD_TREE_DIRNAME } from "./rex-gateway.js";
 import { itemTypeOf } from "../shared/index.js";
 
 // ---------------------------------------------------------------------------
@@ -89,6 +90,13 @@ export interface PrdNode {
   priority?: string;
   /** Shape classification based on folder structure: diamond, square, trapezoid, triangle, circle. */
   shape?: string;
+  /**
+   * The item's own Markdown file, relative to the project directory with `/`
+   * separators (`.rex/changes/<slug>/index.md`, `.rex/prd_tree/<…>/<slug>.md`).
+   * The detail panel passes it to `/api/prd-origin`. Absent when the item has
+   * no file on disk (a legacy `prd.md` PRD).
+   */
+  itemPath?: string;
 }
 
 /** A merge commit node in the graph. */
@@ -117,7 +125,7 @@ export interface MergeNode {
 
 /**
  * Introducing-commit metadata for a single PRD item — the commit that first
- * added the item's `index.md` to the repo, plus its author and any
+ * added the item's file ({@link PrdNode.itemPath}) to the repo, plus its author and any
  * `Co-Authored-By:` trailers from the commit body.
  *
  * Resolved on-demand via {@link resolveItemOrigin}; surfaced through the
@@ -559,6 +567,85 @@ export function flattenPrdItems(doc: PRDDocument, rexDir?: string): {
   return { nodes, knownIds, shortIdIndex };
 }
 
+/** The id in a PRD item file's frontmatter (`id: "<uuid>"`). */
+const FRONTMATTER_ID_RE = /^id:\s*"?([^"\s]+)"?\s*$/m;
+
+/**
+ * Absolute path of each PRD item's own Markdown file, by item id.
+ *
+ * Walks the item tree and the folder tree together: an item stored as a
+ * folder is `<name>/index.md`, a leaf is `<name>.md`, and an item's children
+ * live in its folder.
+ *
+ * - **v2** — names are the nodes' frozen `slug`s under `changes/`; a
+ *   top-level change may also sit in the reserved `changes/inbox/`.
+ * - **v1** — `prd_tree/` names depend on the siblings (disambiguation), so
+ *   each entry's frontmatter `id` is read instead.
+ *
+ * An item whose file is not found is left out.
+ */
+export function locatePrdItemFiles(rexDir: string, items: PRDItem[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const isV2 = items.some((item) => itemTypeOf(item) === "change");
+  const list = (dir: string): Set<string> => {
+    try {
+      return new Set(readdirSync(dir));
+    } catch {
+      return new Set();
+    }
+  };
+
+  // v2: the entry named by the item's slug in the first directory that holds it.
+  const bySlug = (item: PRDItem, dirs: ReadonlyArray<{ dir: string; names: Set<string> }>): string | undefined => {
+    const slug = (item as { slug?: unknown }).slug;
+    if (typeof slug !== "string" || !slug) return undefined;
+    for (const { dir, names } of dirs) {
+      if (names.has(slug) && existsSync(join(dir, slug, "index.md"))) return join(dir, slug, "index.md");
+      if (names.has(`${slug}.md`)) return join(dir, `${slug}.md`);
+    }
+    return undefined;
+  };
+
+  // v1: every item file in the directories, keyed by its frontmatter id.
+  const byId = (dirs: ReadonlyArray<{ dir: string; names: Set<string> }>): Map<string, string> => {
+    const files = new Map<string, string>();
+    for (const { dir, names } of dirs) {
+      for (const name of names) {
+        const file = name.endsWith(".md")
+          ? (name === "index.md" ? null : join(dir, name))
+          : join(dir, name, "index.md");
+        if (!file) continue;
+        try {
+          const id = FRONTMATTER_ID_RE.exec(readFileSync(file, "utf-8"))?.[1];
+          if (id) files.set(id, file);
+        } catch {
+          // Not an item folder, or unreadable.
+        }
+      }
+    }
+    return files;
+  };
+
+  const walk = (siblings: PRDItem[], dirs: string[]): void => {
+    const listed = dirs.map((dir) => ({ dir, names: list(dir) }));
+    const v1Files = isV2 ? null : byId(listed);
+    for (const item of siblings) {
+      const file = v1Files ? v1Files.get(item.id) : bySlug(item, listed);
+      if (!file) continue;
+      out.set(item.id, file);
+      if (item.children?.length && basename(file) === "index.md") walk(item.children, [dirname(file)]);
+    }
+  };
+
+  walk(
+    items,
+    isV2
+      ? [join(rexDir, V2_CHANGES_DIRNAME), join(rexDir, V2_CHANGES_DIRNAME, V2_INBOX_DIRNAME)]
+      : [join(rexDir, PRD_TREE_DIRNAME)],
+  );
+  return out;
+}
+
 /**
  * Summarize a file list by status bucket (counts only). Useful in payloads
  * when the caller only wants the "shape" of a merge.
@@ -949,6 +1036,16 @@ export function buildMergeGraph(opts: BuildMergeGraphOptions): MergeGraph {
   const { nodes: prdNodes, knownIds, shortIdIndex } = doc
     ? flattenPrdItems(doc, opts.rexDir)
     : { nodes: [] as PrdNode[], knownIds: new Set<string>(), shortIdIndex: new Map<string, string>() };
+  if (doc) {
+    const files = locatePrdItemFiles(opts.rexDir, doc.items);
+    for (const node of prdNodes) {
+      const file = files.get(node.id);
+      if (!file) continue;
+      const rel = relative(opts.projectDir, file);
+      if (!rel || rel.startsWith("..") || isAbsolute(rel)) continue;
+      node.itemPath = rel.split(sep).join("/");
+    }
+  }
 
   // ── 2. Merge enumeration + file changes ─────────────────────────
   let commits: ReturnType<typeof listMergeCommits> = [];
