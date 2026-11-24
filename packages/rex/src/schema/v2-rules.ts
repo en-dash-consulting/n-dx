@@ -18,6 +18,7 @@
 
 import { createHash } from "node:crypto";
 import type { ItemStatus } from "./v1.js";
+import { compareReleases, isVersionRelease, sameRelease } from "./release.js";
 import { validateRunSettings } from "./validate.js";
 import { layerOf, RETIRED_STATE_FIELDS, type AddedNodeType, type Amendment, type Criterion, type Layer, type NodeType, type V2Node } from "./v2.js";
 
@@ -904,58 +905,30 @@ const retiredStateField: Rule = ({ entries }) =>
       ),
   );
 
-type Release = [major: number, minor: number, patch: number, prerelease: string | undefined];
-
-/** A release name as semver, or undefined for a name that is not (`next`). */
-function parseRelease(release: string): Release | undefined {
-  const m = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.]+))?$/.exec(normalizeVersion(release));
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4]] : undefined;
-}
-
-/**
- * Semver order of two parsed releases. A prerelease sorts before its release;
- * prereleases compare identifier by identifier, digits numerically
- * (`beta.2` < `beta.10`), and a shorter list of equal identifiers first.
- */
-function compareReleases(a: Release, b: Release): number {
-  for (const i of [0, 1, 2] as const) if (a[i] !== b[i]) return a[i] - b[i];
-  if (a[3] === b[3]) return 0;
-  if (a[3] === undefined) return 1;
-  if (b[3] === undefined) return -1;
-  const pa = a[3].split(".");
-  const pb = b[3].split(".");
-  for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
-    const diff = pa[i].localeCompare(pb[i], "en", { numeric: true });
-    if (diff !== 0) return diff;
-  }
-  return pa.length - pb.length;
-}
-
 /**
  * An open change planned for a release that has gone: one some change carries
- * as `shippedIn`, or one older by semver than the newest shipped release. A
- * change with no `plannedRelease`, or one that is not semver, is never flagged;
- * nor is one with `shippedIn`, which `applyOn: review` stamps before applying.
+ * as `shippedIn`, or one older than the newest shipped release, both read the
+ * way change selection orders them (`compareReleases`, so `pkg@0.8.0` is
+ * 0.8.0). A change with no `plannedRelease`, or one that is not a version
+ * (`next`), is never flagged; nor is one with `shippedIn`, which
+ * `applyOn: review` stamps before applying.
  */
 const staleReleasePlan: Rule = ({ entries }) => {
   const changes = entries.map(({ node }) => node).filter((node) => node.type === "change");
-  const shipped = new Map<string, string>();
-  for (const node of changes) if (node.shippedIn) shipped.set(normalizeVersion(node.shippedIn), node.shippedIn);
-  let newest: { name: string; version: Release } | undefined;
-  for (const name of shipped.values()) {
-    const version = parseRelease(name);
-    if (version && (!newest || compareReleases(version, newest.version) > 0)) newest = { name, version };
+  const shipped = changes.flatMap((node) => (node.shippedIn ? [node.shippedIn] : []));
+  let newest: string | undefined;
+  for (const name of shipped) {
+    if (isVersionRelease(name) && (newest === undefined || compareReleases(name, newest) > 0)) newest = name;
   }
   return changes.flatMap((node) => {
     const planned = node.plannedRelease;
     if (!planned || node.shippedIn || !isOpenChange(node)) return [];
     const where = `Open change "${node.title}" (${node.id}) is planned for ${planned}`;
-    if (shipped.has(normalizeVersion(planned))) {
+    if (shipped.some((name) => sameRelease(name, planned))) {
       return [finding("stale-release-plan", node, `${where}, which has shipped; plan it for a coming release or clear plannedRelease`)];
     }
-    const version = parseRelease(planned);
-    if (newest && version && compareReleases(version, newest.version) < 0) {
-      return [finding("stale-release-plan", node, `${where}, older than ${newest.name}, the newest shipped release; plan it for a coming release or clear plannedRelease`)];
+    if (newest !== undefined && isVersionRelease(planned) && compareReleases(planned, newest) < 0) {
+      return [finding("stale-release-plan", node, `${where}, older than ${newest}, the newest shipped release; plan it for a coming release or clear plannedRelease`)];
     }
     return [];
   });
