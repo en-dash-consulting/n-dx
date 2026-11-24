@@ -168,6 +168,22 @@ describe("php dynamic includes", () => {
     expect(includes.candidates("index.php", "$name . '.php'")).toBeUndefined();
   });
 
+  it("matches the root as no prefix when it is only a fallback working directory", () => {
+    // The root holds the entry script and is the docroot, so `./` in lib/view.php is
+    // also looked up there; the whole repository would fill the cap before lib/'s own files.
+    const files = new Set(["index.php", "lib/view.php", "lib/home.php", "lib/about.php", "lib/index.inc"]);
+    for (let i = 0; i < MAX_INCLUDE_CANDIDATES + 10; i += 1) files.add(`aaa/gen${String(i).padStart(2, "0")}.php`);
+    const includes = new PhpIncludes([], files, []);
+    expect(includes.candidates("lib/view.php", "'./' . $view . '.php'")).toEqual({
+      files: ["lib/about.php", "lib/home.php", "lib/view.php"],
+      total: 3,
+    });
+    // A suffix holding a `/` still matches across the repository there, as with no prefix.
+    expect(includes.candidates("lib/view.php", "'./' . $dir . '/index.php'")?.files).toEqual(["index.php"]);
+    // `__DIR__ . '/'` in lib/view.php is lib/, never the root.
+    expect(includes.candidates("lib/view.php", "__DIR__ . '/' . $view . '.php'")?.total).toBe(3);
+  });
+
   it("finds no candidates for a prefix outside the repository or a path that is computable", () => {
     const includes = new PhpIncludes([], new Set(["a/b.php"]), []);
     expect(includes.candidates("index.php", "'/usr/share/' . $x . '.php'")).toBeUndefined();

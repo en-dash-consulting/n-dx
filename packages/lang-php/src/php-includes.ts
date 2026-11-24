@@ -1054,8 +1054,12 @@ export class PhpIncludes {
    * holding a `/` (`/index.php`); a bare extension constrains nothing. There
    * a leading `/` ends the unknown prefix (`DRUPAL_ROOT . '/includes/x.inc'`),
    * so a file at the repository root matches it too. A prefix that locates
-   * to the repository root (`__DIR__ . '/'` in a root file) is a prefix: any
-   * file ending with the suffix matches, a bare extension included.
+   * to the repository root (`__DIR__ . '/'` in a root file, `'./'` there) is a
+   * prefix: any file ending with the suffix matches, a bare extension
+   * included. The root reached only as a fallback working directory (an
+   * entry script's or the docroot, for `'./'` in `lib/view.php`) is matched
+   * as no prefix is, or every file in the repository would crowd out the
+   * including directory's own under the cap.
    * Undefined when nothing matches.
    */
   candidates(file: string, specifier: string): PhpIncludeCandidates | undefined {
@@ -1063,11 +1067,17 @@ export class PhpIncludes {
     if (ends === undefined) return undefined;
     const { suffix } = ends;
     const found = new Set<string>();
-    if (ends.prefix === "") {
-      if (!suffix.includes("/")) return undefined;
-      for (const f of this.files) if (`/${f}`.endsWith(suffix)) found.add(f);
-    } else {
-      for (const start of this.candidateStarts(file, ends.prefix)) {
+    /** No prefix: the whole repository, for a suffix holding a `/` only. */
+    const unanchored = (): void => {
+      if (suffix.includes("/")) for (const f of this.files) if (`/${f}`.endsWith(suffix)) found.add(f);
+    };
+    if (ends.prefix === "") unanchored();
+    else {
+      for (const { start, fallback } of this.candidateStarts(file, ends.prefix)) {
+        if (start === "" && fallback) {
+          unanchored();
+          continue;
+        }
         for (const f of this.startingWith(start)) {
           if (f.length >= start.length + suffix.length && f.endsWith(suffix)) found.add(f);
         }
@@ -1079,37 +1089,43 @@ export class PhpIncludes {
 
   /**
    * The repository-relative text a candidate starts with, for each place a
-   * path with this (non-empty) prefix is looked up; `""` for the repository root.
+   * path with this (non-empty) prefix is looked up; `""` for the repository
+   * root. `fallback` marks a start found only through a working directory
+   * other than the including file's own (an entry script's, the docroot).
    */
-  private candidateStarts(file: string, prefix: string): string[] {
+  private candidateStarts(file: string, prefix: string): Array<{ readonly start: string; readonly fallback: boolean }> {
     const located = locate(prefix);
     if (located === undefined || located.kind === "outside") return [];
     const here = dirOf(file);
     let path: string;
-    let bases: Array<string | undefined>;
+    let bases: Array<{ readonly base: string | undefined; readonly fallback: boolean }>;
     if (located.kind === "repo") {
       path = prefix.slice(REPO.length);
-      bases = [""];
+      bases = [{ base: "", fallback: false }];
     } else {
       path = located.path;
-      const working = this.workingDirectories(file);
+      const working = this.workingDirectories(file).map((dir, i) => ({ dir, fallback: i > 0 }));
       bases = /^\.\.?(\/|$)/.test(path)
-        ? [...working]
+        ? working.map(({ dir, fallback }) => ({ base: dir, fallback }))
         : [
             ...this.rootsFor(file).flatMap((root) =>
-              root.kind === "repo" ? [root.path] : working.map((dir) => normalize(dir, root.path)),
+              root.kind === "repo"
+                ? [{ base: root.path, fallback: false }]
+                : working.map(({ dir, fallback }) => ({ base: normalize(dir, root.path), fallback })),
             ),
-            here,
+            { base: here, fallback: false },
           ];
     }
     const slash = path.lastIndexOf("/");
     const name = path.slice(slash + 1);
-    const starts: string[] = [];
-    for (const base of bases) {
+    const starts: Array<{ start: string; fallback: boolean }> = [];
+    for (const { base, fallback } of bases) {
       const dir = base === undefined ? undefined : normalize(base, path.slice(0, slash + 1));
       if (dir === undefined) continue;
       const start = dir === "" ? name : `${dir}/${name}`;
-      if (!starts.includes(start)) starts.push(start);
+      const seen = starts.find((s) => s.start === start);
+      if (seen === undefined) starts.push({ start, fallback });
+      else if (!fallback) seen.fallback = false;
     }
     return starts;
   }
