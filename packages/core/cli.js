@@ -3877,10 +3877,15 @@ async function main() {
   // A top-level flag (--version, --help) is still n-dx's.
   const builtin = builtinCommandNames().includes(command);
   const extension = Boolean(command) && !builtin;
-  // The static-only batch path (`ndx init --no-llm`, `ndx analyze --fast`)
-  // makes no network request, the registry included.
+  // The static-only batch path makes no network request, the registry
+  // included: `ndx init --no-llm`, `ndx analyze --fast`, its delegated form
+  // `ndx sv|sourcevision analyze --fast`, and `ndx plan --no-llm` (which runs
+  // sourcevision with --fast).
   const staticRun =
-    (command === "init" && rest.includes(INIT_NO_LLM_FLAG)) || (command === "analyze" && rest.includes("--fast"));
+    (command === "init" && rest.includes(INIT_NO_LLM_FLAG)) ||
+    (command === "plan" && rest.includes("--no-llm")) ||
+    (command === "analyze" && rest.includes("--fast")) ||
+    ((command === "sv" || command === "sourcevision") && rest[0] === "analyze" && rest.includes("--fast"));
   if (!updateCheckQuiet && !staticRun &&!(extension && !command.startsWith("-"))) {
     try {
       const { version: currentVersion } = JSON.parse(
