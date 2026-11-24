@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import { EventEmitter } from "node:events";
 import type { Readable } from "node:stream";
@@ -1430,6 +1430,14 @@ describe("buildWindowsCliCommandLine", () => {
 // ---------------------------------------------------------------------------
 
 describe("spawnCli", () => {
+  // cmd.exe is spawned from SystemRoot; pin it so the Windows cases read the same on every host.
+  beforeEach(() => {
+    vi.stubEnv("SystemRoot", "C:\\Windows");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("on non-Windows, spawns the binary directly without shell", () => {
     const child = createMockChild();
     mockSpawn.mockReturnValue(child as never);
@@ -1453,7 +1461,7 @@ describe("spawnCli", () => {
     spawnCli("claude.cmd", ["--print", "hi"], { _platform: "win32" });
 
     expect(mockSpawn).toHaveBeenCalledWith(
-      "cmd.exe",
+      "C:\\Windows\\System32\\cmd.exe",
       ["/d", "/v:off", "/s", "/c", '"claude.cmd "--print" "hi""'],
       expect.objectContaining({ windowsVerbatimArguments: true }),
     );
@@ -1468,10 +1476,21 @@ describe("spawnCli", () => {
     spawnCli("C:\\Program Files\\claude\\claude.cmd", ["--print"], { _platform: "win32" });
 
     expect(mockSpawn).toHaveBeenCalledWith(
-      "cmd.exe",
+      "C:\\Windows\\System32\\cmd.exe",
       ["/d", "/v:off", "/s", "/c", '""C:\\Program Files\\claude\\claude.cmd" "--print""'],
       expect.objectContaining({ windowsVerbatimArguments: true }),
     );
+  });
+
+  // Spawned by bare name with cwd = the project, Windows looks for cmd.exe in
+  // the project first: a committed cmd.exe would run every vendor CLI spawn.
+  it("on Windows, runs cmd.exe from SystemRoot, never by bare name", () => {
+    mockSpawn.mockReturnValue(createMockChild() as never);
+    vi.stubEnv("SystemRoot", "D:\\WinRoot");
+
+    spawnCli("claude", ["-p"], { _platform: "win32", cwd: "C:\\project", searchPathOnly: true, env: { PATH: "" } });
+
+    expect(mockSpawn.mock.calls[0][0]).toBe("D:\\WinRoot\\System32\\cmd.exe");
   });
 
   it("returns the live ChildProcess", () => {
