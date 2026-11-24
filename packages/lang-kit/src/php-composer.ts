@@ -332,8 +332,12 @@ function normalize(base: string, path: string): string {
 }
 
 /**
- * An autoload path or exclude pattern: Composer joins it to the package root,
- * so a leading slash (`"/Tests/"`) is that root, not the filesystem's.
+ * An autoload path or exclude pattern, relative to the package root. Composer
+ * trims an exclude pattern's slashes, so `"/Tests/"` is the package root's
+ * `Tests`. A psr-4, psr-0, classmap or files path keeps its slash: in the
+ * root package it is then the filesystem's root, in a dependency the package
+ * root (Composer joins it to the install path). The reader takes the package
+ * root for both, the only reading that names a repository path.
  */
 function autoloadPath(base: string, path: string): string {
   return normalize(base, trimLeading(path.replace(/\\/g, "/"), "/"));
