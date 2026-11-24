@@ -343,6 +343,23 @@ function securitySubcommand(args: readonly string[]): string | null {
 }
 
 /**
+ * Every word `security` runs `subcommand` for: the full name and each shorter
+ * prefix of it that no earlier {@link SECURITY_COMMANDS} entry also starts
+ * with, shortest first. `find-generic-password` gives all 21 of its prefixes,
+ * from `f`; `find-certificate` gives `find-c` onwards. Lower case only, as
+ * `security` compares case-sensitively. Empty for a word not in the table.
+ */
+export function securitySubcommandSpellings(subcommand: string): string[] {
+  if (!SECURITY_COMMANDS.includes(subcommand)) return [];
+  const spellings: string[] = [];
+  for (let end = 1; end <= subcommand.length; end++) {
+    const word = subcommand.slice(0, end);
+    if (SECURITY_COMMANDS.find((name) => name.startsWith(word)) === subcommand) spellings.push(word);
+  }
+  return spellings;
+}
+
+/**
  * Whether `words` (program first) runs a command `prefix` names. The program
  * is compared by name; the rest of `prefix` must appear as a run anywhere among
  * the later words, so a global option cannot slip one past. For `security`,
