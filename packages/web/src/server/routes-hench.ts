@@ -52,7 +52,7 @@
 
 import { readFileSync, readdirSync, writeFileSync, existsSync, realpathSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
-import { join, basename } from "node:path";
+import { join, basename, isAbsolute, relative } from "node:path";
 import { henchDirIn } from "./paths.js";
 import { execFileSync } from "node:child_process";
 import { loadavg, cpus, hostname } from "node:os";
@@ -422,6 +422,8 @@ function readGateVerdict(raw: unknown): RunSummary["gate"] {
 
 /** One worktree's runs directory, with the annotation its runs will carry. */
 interface WorktreeRunsSource {
+  /** The served project's directory in this worktree: its root, or the same subdirectory as the served one. */
+  root: string;
   runsDir: string;
   worktree: RunWorktree;
   /** The worktree this server serves — its runs dir is already watched by start.ts. */
@@ -436,13 +438,35 @@ async function resolveRunSources(ctx: ServerContext): Promise<WorktreeRunsSource
   const worktrees = await listWorktrees(ctx.projectDir);
   if (worktrees.length === 0) return [];
   const servedRoot = getWorktreeRoot(ctx.projectDir);
+  // A project initialised in a subdirectory of its repository (repo/app) keeps
+  // its `.hench` there, in every worktree: apply the same offset to each.
+  const offset = servedRoot === null ? "" : projectOffset(servedRoot, ctx.projectDir);
   return worktrees
     .filter((wt) => !wt.bare)
-    .map((wt) => ({
-      runsDir: join(resolveLayout(wt.path).henchDir, "runs"),
-      worktree: { name: basename(wt.path), path: wt.path, branch: wt.branch },
-      served: servedRoot !== null && wt.path === servedRoot,
-    }));
+    .map((wt) => {
+      const root = offset ? join(wt.path, offset) : wt.path;
+      return {
+        root,
+        runsDir: join(resolveLayout(root).henchDir, "runs"),
+        worktree: { name: basename(wt.path), path: wt.path, branch: wt.branch },
+        served: servedRoot !== null && wt.path === servedRoot,
+      };
+    });
+}
+
+/**
+ * `projectDir` relative to its worktree root, `""` at the root. git reports
+ * the root realpath'd, so the project directory is too before comparing.
+ */
+function projectOffset(worktreeRoot: string, projectDir: string): string {
+  let canonical = projectDir;
+  try {
+    canonical = realpathSync.native(projectDir);
+  } catch {
+    // An unreadable directory compares as given.
+  }
+  const offset = relative(worktreeRoot, canonical);
+  return offset.startsWith("..") || isAbsolute(offset) ? "" : offset;
 }
 
 /**
@@ -2519,6 +2543,7 @@ function computeHeartbeatStatus(
 
 /** One worktree's runs, for the routes that sweep every worktree and the Sidecar Diagnose run lens. */
 export interface RunTarget {
+  /** The project directory in this worktree: its root, or the served project's subdirectory of it. */
   root: string;
   runsDir: string;
   /** Absent outside a git repository, where the served directory is the only target. */
@@ -2531,7 +2556,7 @@ export interface RunTarget {
 export async function resolveRunTargets(ctx: ServerContext): Promise<RunTarget[]> {
   const sources = await resolveRunSources(ctx);
   return sources.length > 0
-    ? sources.map((s) => ({ root: s.worktree.path, runsDir: s.runsDir, worktree: s.worktree, served: s.served }))
+    ? sources.map((s) => ({ root: s.root, runsDir: s.runsDir, worktree: s.worktree, served: s.served }))
     : [{ root: ctx.projectDir, runsDir: runsDirOf(ctx), served: true }];
 }
 
