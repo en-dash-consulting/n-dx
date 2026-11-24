@@ -128,7 +128,7 @@ function showStatus(rootDir: string): void {
   info(`Workspace: ${statuses.length} member(s)\n`);
 
   for (const s of statuses) {
-    const status = s.analyzed ? "✓ analyzed" : "✗ not analyzed";
+    const status = s.refused ? `✗ refused: ${s.refused}` : s.analyzed ? "✓ analyzed" : "✗ not analyzed";
     const details: string[] = [];
     if (s.analyzedAt) details.push(`at ${s.analyzedAt}`);
     if (s.zoneCount != null) details.push(`${s.zoneCount} zones`);
