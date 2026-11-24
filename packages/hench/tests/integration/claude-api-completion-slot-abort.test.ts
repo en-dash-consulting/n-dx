@@ -109,9 +109,6 @@ describe("Claude API completion check inside the validation slot", () => {
     // Isolate the completion check: the finalize gate has its own test.
     config.skipFullTestGate = true;
     config.testGate = { ...config.testGate, hostSlot: true };
-    // The API loop judges plan-only from the final turn alone; this script
-    // writes in earlier turns, so its re-prompt would only add turns.
-    config.planOnlyMaxRetries = 0;
     const store = createStore("file", join(projectDir, ".rex"));
 
     // The slot directory is the per-worker temp ndx home (tests/setup-ndx-home.js).
