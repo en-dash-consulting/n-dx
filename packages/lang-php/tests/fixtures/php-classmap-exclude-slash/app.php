@@ -1,0 +1,3 @@
+<?php
+
+$widget = new Widget();

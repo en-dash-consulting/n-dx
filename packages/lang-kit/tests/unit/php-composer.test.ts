@@ -78,6 +78,13 @@ describe("Composer projects: composer.json", () => {
     expect(p.repositories).toEqual([{ type: "vcs", url: "git@example.com:t.git" }]);
     expect(p.autoload.classmap).toEqual(["app/src/Legacy", "shared"]);
   });
+
+  it("reads an autoload path with a leading slash as relative to the package root, as Composer does", async () => {
+    const autoload = { "psr-4": { "App\\": "/src/" }, classmap: ["/src/"], "exclude-from-classmap": ["/Tests/", "\\**\\Fixtures\\"] };
+    const projects = byDir(await composerProjectsFrom(["composer.json", "pkg/composer.json"], async () => JSON.stringify({ autoload })));
+    expect(projects[""].autoload).toMatchObject({ psr4: [{ prefix: "App\\", paths: ["src"] }], classmap: ["src"], excludeFromClassmap: ["Tests", "**/Fixtures"] });
+    expect(projects["pkg"].autoload).toMatchObject({ classmap: ["pkg/src"], excludeFromClassmap: ["pkg/Tests", "pkg/**/Fixtures"] });
+  });
 });
 
 describe("Composer projects: composer.lock", () => {

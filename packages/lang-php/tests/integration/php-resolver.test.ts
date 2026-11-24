@@ -6,7 +6,9 @@
  * namespaces; and `tests/fixtures/php-shared-root`, a project that shares its
  * root namespace with a library; and `tests/fixtures/php-composer-apps`, two
  * Composer apps mapping the same namespace beside a path repository; and
- * `tests/fixtures/php-composer-required`, packages required by name only. Runs the
+ * `tests/fixtures/php-composer-required`, packages required by name only; and
+ * `tests/fixtures/php-classmap-exclude-slash`, an exclude-from-classmap
+ * pattern written with a leading slash. Runs the
  * pack entry; skips when the grammar
  * is not built.
  */
@@ -23,6 +25,7 @@ const apps = join(import.meta.dirname, "..", "fixtures", "php-composer-apps");
 const monorepo = join(import.meta.dirname, "..", "fixtures", "php-composer-monorepo");
 const psr0Boundary = join(import.meta.dirname, "..", "fixtures", "php-psr0-boundary");
 const required = join(import.meta.dirname, "..", "fixtures", "php-composer-required");
+const excludeSlash = join(import.meta.dirname, "..", "fixtures", "php-classmap-exclude-slash");
 const files = (): string[] => listFixtureFiles(dir, [...phpPack.config.extensions]);
 
 async function facts(): Promise<Map<string, FileFacts>> {
@@ -241,5 +244,13 @@ describe("php namespace resolver", () => {
     expect(edges(byPath.get("site2/misc/typo3/phar-stream-wrapper/src/Manifest.php"))).toEqual([
       "site2/misc/brumann/polyfill-unserialize/src/Unserialize.php Brumann\\Polyfill\\Unserialize",
     ]);
+  });
+
+  it("leaves a class under an exclude-from-classmap directory written with a leading slash out of the classmap", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    // Widget is declared in src/Widget.php and src/Tests/Widget.php; "/src/Tests/" excludes the second.
+    const result = await pack.analyzeProject({ projectDir: excludeSlash, files: listFixtureFiles(excludeSlash, [...phpPack.config.extensions]), kinds: ["imports"] });
+    expect(edges(result.facts.find((f) => f.path === "app.php"))).toEqual(["src/Widget.php Widget"]);
+    expect((await outcomesIn(excludeSlash))("app.php")).toEqual(["new Widget classmap"]);
   });
 });

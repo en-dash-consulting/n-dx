@@ -12,7 +12,7 @@
 
 import { join, posix } from "node:path";
 import { MAX_BUILD_FILE_BYTES, type OversizedBuildFile, oversizedNotice, readBuildFile } from "./build-file.js";
-import { trimTrailing } from "./text-trim.js";
+import { trimLeading, trimTrailing } from "./text-trim.js";
 
 /** One namespace prefix (`App\\`, `Zend_`, or `""` for the fallback) and its directories. */
 export interface ComposerNamespaceMapping {
@@ -261,11 +261,11 @@ function readAutoload(block: JsonObject | undefined, base: string, field: FieldR
     if (!obj) return [];
     return Object.entries(obj).map(([prefix, paths]) => ({
       prefix,
-      paths: field.strings(paths, `${label}.${key}["${prefix}"]`).map((p) => normalize(base, p)),
+      paths: field.strings(paths, `${label}.${key}["${prefix}"]`).map((p) => autoloadPath(base, p)),
     }));
   };
   const list = (key: string): string[] =>
-    block[key] === undefined ? [] : field.strings(block[key], `${label}.${key}`).map((p) => normalize(base, p));
+    block[key] === undefined ? [] : field.strings(block[key], `${label}.${key}`).map((p) => autoloadPath(base, p));
   return {
     psr4: mappings("psr-4"),
     psr0: mappings("psr-0"),
@@ -329,6 +329,14 @@ function normalize(base: string, path: string): string {
   const joined = posix.normalize(posix.join(base, path.replace(/\\/g, "/")));
   const trimmed = trimTrailing(joined, "/");
   return trimmed === "." || trimmed === "" ? "" : trimmed;
+}
+
+/**
+ * An autoload path or exclude pattern: Composer joins it to the package root,
+ * so a leading slash (`"/Tests/"`) is that root, not the filesystem's.
+ */
+function autoloadPath(base: string, path: string): string {
+  return normalize(base, trimLeading(path.replace(/\\/g, "/"), "/"));
 }
 
 function isInside(dir: string, ancestor: string): boolean {
