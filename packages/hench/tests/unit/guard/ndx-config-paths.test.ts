@@ -337,6 +337,22 @@ describe("the agent may not run a command that reads a stored credential", () =>
     expect(rules).toHaveLength(disallowedTools.length);
   });
 
+  it("the Claude CLI's security rule is the full subcommand name: other subcommands pass, and so does the documented abbreviation gap", () => {
+    const { storePath, commandPrefixes } = agentCredentialDenials({ ndxHome });
+    const rules = buildDisallowedTools({ storePath, commandPrefixes, platform: "darwin" });
+    expect(rules.filter((r) => r.startsWith("Bash(security"))).toEqual(["Bash(security find-generic-password:*)"]);
+    // Claude matches a Bash(<prefix>:*) rule against the literal command.
+    const prefixes = rules.flatMap((r) => /^Bash\((.*):\*\)$/.exec(r)?.[1] ?? []);
+    const denied = (command: string) => prefixes.some((p) => command === p || command.startsWith(`${p} `));
+    expect(denied("security find-generic-password -s ndx -w")).toBe(true);
+    for (const command of ["security list-keychains", "security find-certificate -c x", "security find-key"]) {
+      expect(denied(command), command).toBe(false);
+    }
+    // The gap claude-cli-adapter.ts and docs/guide/configuration.md record: hench's guard refuses it, Claude's rule does not.
+    expect(denied("security find-generic -w")).toBe(false);
+    expect(() => widenedGuard().checkCommand("security find-generic -w")).toThrow(/reads a stored credential/);
+  });
+
   describe("an interpreter helper", () => {
     beforeEach(() => {
       setHelperCredential("google", ["node", "/x/get-key.mjs"], { ndxHome });
