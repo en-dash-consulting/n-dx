@@ -630,10 +630,15 @@ describe("n-dx config", () => {
 
     it("lists every NDX_*_PREFLIGHT_* code config.js emits", async () => {
       const source = await readFile(join(import.meta.dirname, "../../packages/core/config.js"), "utf-8");
-      const codes = new Set(source.match(/NDX_[A-Z]+_PREFLIGHT_[A-Z_]+/g));
+      const LITERAL = /NDX_[A-Z]+_PREFLIGHT_[A-Z_]+/g;
+      const VENDOR_TEMPLATE = /NDX_\$\{[^}]+\}_PREFLIGHT_([A-Z_]+)/g;
+      // A code built any other way (a templated suffix, string concatenation)
+      // would slip past both patterns, so it fails here until the test reads it.
+      expect(source.replace(LITERAL, "").replace(VENDOR_TEMPLATE, "")).not.toContain("_PREFLIGHT_");
+      const codes = new Set(source.match(LITERAL));
       // preflightNoKeyCode() builds `NDX_${vendor}_PREFLIGHT_<suffix>` for the
       // CLI vendors, so a templated suffix stands for both of them.
-      for (const [, suffix] of source.matchAll(/NDX_\$\{[^}]+\}_PREFLIGHT_([A-Z_]+)/g)) {
+      for (const [, suffix] of source.matchAll(VENDOR_TEMPLATE)) {
         codes.add(`NDX_CLAUDE_PREFLIGHT_${suffix}`);
         codes.add(`NDX_CODEX_PREFLIGHT_${suffix}`);
       }
