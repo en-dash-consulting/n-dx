@@ -27,9 +27,11 @@ describe("shared search and task-link status display", () => {
     roots.push(overlay);
     const input = overlay.querySelector("input")!;
     act(() => { input.value = "Task"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
-    const badge = overlay.querySelector(".search-result-header .status-badge");
-    expect(badge?.textContent).toContain(display.label);
-    expect(badge?.textContent).toContain(display.icon);
+    // Wait for the debounced search to render its result, not for a fixed delay.
+    await vi.waitFor(() => {
+      const badge = overlay.querySelector(".search-result-header .status-badge");
+      expect(badge?.textContent).toContain(display.label);
+      expect(badge?.textContent).toContain(display.icon);
+    }, { timeout: 5000 });
   });
 });
