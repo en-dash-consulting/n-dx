@@ -30,6 +30,17 @@ const PER_WRITER = 25;
  */
 const TAKEOVER_RUNS = 10;
 const TAKEOVER_WRITERS = 10;
+/**
+ * The dead holder's PID. Not a child that has exited: Windows recycles a freed
+ * PID quickly, and this test spawns over a hundred processes (writers, and an
+ * icacls behind each write) while the same "dead" PID sits in every round's
+ * lock. Once a live process holds it, the lock reads as live and every writer
+ * waits out the lock timeout. That failed two dozen Windows runs (43466965164
+ * among them), always after the first round and never in it. No process
+ * holds this PID: it is above Linux's pid_max ceiling (2^22), macOS's 99999,
+ * and any PID Windows hands out.
+ */
+const DEAD_PID = 2 ** 30;
 
 let home: string;
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), "ndx-cred-e2e-")); });
@@ -41,6 +52,16 @@ function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   delete env.TYPESAFE_API_KEY;
   return env;
 }
+
+/**
+ * How long each writer waits for the lock. These tests are about lost updates,
+ * not lock latency, and the lock is not fair: a writer looping on its own
+ * entries re-takes it the moment it lets go, so its rival can wait out all 25
+ * of them. With an icacls spawn behind every Windows write, that passed the
+ * 10 s default on a loaded runner (CI run 42107705391). Below WRITERS_TIMEOUT_MS,
+ * so a wedged lock still fails as a lock timeout, not a test timeout.
+ */
+const WRITER_LOCK_TIMEOUT_MS = 45_000;
 
 /**
  * Start a writer that loads the module, reports ready, then writes its
@@ -56,7 +77,7 @@ function startWriter(
     process.stdout.write("ready\\n");
     process.stdin.once("data", () => {
       for (let i = 0; i < ${count}; i++) {
-        setCredential("connection:${id}-" + i, "placeholder-${id}-" + i, { ndxHome: ${JSON.stringify(ndxHome)} });
+        setCredential("connection:${id}-" + i, "placeholder-${id}-" + i, { ndxHome: ${JSON.stringify(ndxHome)}, lockTimeoutMs: ${WRITER_LOCK_TIMEOUT_MS} });
       }
       process.exit(0);
     });
@@ -92,11 +113,10 @@ describe("credential store across processes", () => {
   });
 
   it("writers racing to take over a dead holder's lock lose no update", { timeout: WRITERS_TIMEOUT_MS * 2 }, async () => {
-    const dead = spawnSync(process.execPath, ["-e", ""]);
     for (let run = 0; run < TAKEOVER_RUNS; run++) {
       const runHome = join(home, `run-${run}`);
       mkdirSync(runHome);
-      writeFileSync(join(runHome, "credentials.json.lock"), JSON.stringify({ pid: dead.pid, token: "dead", since: "2026-01-01T00:00:00.000Z" }));
+      writeFileSync(join(runHome, "credentials.json.lock"), JSON.stringify({ pid: DEAD_PID, token: "dead", since: "2026-01-01T00:00:00.000Z" }));
       const ids = Array.from({ length: TAKEOVER_WRITERS }, (_, i) => `w${i}`);
       const writers = ids.map((id) => startWriter(id, { count: 1, ndxHome: runHome }));
       await Promise.all(writers.map((w) => w.ready));
