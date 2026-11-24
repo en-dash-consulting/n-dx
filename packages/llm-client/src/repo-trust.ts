@@ -269,7 +269,9 @@ export type DetectedRepoLanguage = "go" | "swift" | "php" | "typescript";
  * `go.mod` → go; `Package.swift` or a top-level `*.xcodeproj` /
  * `*.xcworkspace` directory → swift; a root `composer.json` → php, unless a
  * root `package.json` sits beside it and {@link phpOutnumbersJsTs} says the
- * source is not mostly PHP; otherwise the JS/TS default.
+ * source is not mostly PHP; otherwise the JS/TS default. `composer.json` and
+ * `package.json` count only as regular files: a directory or a symbolic link
+ * of that name (which may point outside the checkout) is not a marker.
  *
  * Mirrors hench init's detection without its config override, because the
  * config is the repository's own claim and this is what checks it.

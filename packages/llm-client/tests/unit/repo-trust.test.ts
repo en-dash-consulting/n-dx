@@ -22,6 +22,20 @@ import {
 let repo: string;
 let home: string;
 
+/** Whether this host lets the test user create file symlinks (Windows needs Developer Mode or elevation). */
+function canSymlinkFiles(): boolean {
+  const dir = mkdtempSync(join(tmpdir(), "repo-trust-symlink-probe-"));
+  try {
+    writeFileSync(join(dir, "target"), "");
+    symlinkSync(join(dir, "target"), join(dir, "link"), "file");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function writeJson(rel: string, data: unknown): void {
   const path = join(repo, rel);
   mkdirSync(join(path, ".."), { recursive: true });
@@ -447,6 +461,26 @@ describe("assessRepoExecutionConfig", () => {
   it("does not count a directory named composer.json as a php marker", () => {
     mkdirSync(join(repo, "composer.json"));
     expect(collectRepoExecutionConfig(repo).detectedLanguage).toBe("typescript");
+  });
+
+  // A symlinked marker is not a marker. hench init's detectProjectLanguage
+  // must give the same answers (hench's php-guards-finalize.test.ts).
+  describe.skipIf(!canSymlinkFiles())("symlinked markers", () => {
+    it("ignores a symlinked package.json beside a regular composer.json", () => {
+      writeJson("shared/package.json", {});
+      writeJson("composer.json", {});
+      symlinkSync(join(repo, "shared", "package.json"), join(repo, "package.json"), "file");
+      writeFileSync(join(repo, "a.ts"), "");
+      writeFileSync(join(repo, "b.ts"), "");
+      expect(collectRepoExecutionConfig(repo).detectedLanguage).toBe("php");
+    });
+
+    it("ignores a symlinked composer.json", () => {
+      writeJson("shared/composer.json", {});
+      symlinkSync(join(repo, "shared", "composer.json"), join(repo, "composer.json"), "file");
+      writeFileSync(join(repo, "index.php"), "");
+      expect(collectRepoExecutionConfig(repo).detectedLanguage).toBe("typescript");
+    });
   });
 
   describe("composer.json beside package.json: source count decides", () => {

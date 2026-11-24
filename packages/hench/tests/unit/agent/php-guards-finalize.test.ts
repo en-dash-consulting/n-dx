@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runPhpGuardsIfNeeded } from "../../../src/agent/lifecycle/shared.js";
@@ -9,6 +9,7 @@ import type { RunRecord } from "../../../src/schema/index.js";
 import { setActiveRunEvents, type RunEvent, type RunEventWriter } from "../../../src/store/run-events.js";
 import type { ExecResult } from "../../../src/process/exec.js";
 import { initGitFixtureRepo } from "../../helpers/index.js";
+import { symlinksSupported } from "../../helpers/symlinks.js";
 
 let projectDir: string;
 
@@ -143,6 +144,29 @@ describe("detectProjectLanguage", () => {
   it("does not read a directory named composer.json as php", async () => {
     await mkdir(join(projectDir, "composer.json"));
     expect(await detectProjectLanguage(projectDir)).toBeUndefined();
+  });
+
+  // A symlinked marker is not a marker, as in detectRepoLanguage: the cases
+  // mirror llm-client's repo-trust.test.ts, which must give the same answers.
+  describe.skipIf(!symlinksSupported())("symlinked markers", () => {
+    it("ignores a symlinked package.json beside a regular composer.json", async () => {
+      await mkdir(join(projectDir, "shared"));
+      await writeFile(join(projectDir, "shared", "package.json"), "{}");
+      await writeFile(join(projectDir, "composer.json"), "{}");
+      await symlink(join(projectDir, "shared", "package.json"), join(projectDir, "package.json"), "file");
+      await mkdir(join(projectDir, "src"));
+      await writeFile(join(projectDir, "src", "a.ts"), "");
+      await writeFile(join(projectDir, "src", "b.ts"), "");
+      expect(await detectProjectLanguage(projectDir)).toBe("php");
+    });
+
+    it("ignores a symlinked composer.json", async () => {
+      await mkdir(join(projectDir, "shared"));
+      await writeFile(join(projectDir, "shared", "composer.json"), "{}");
+      await symlink(join(projectDir, "shared", "composer.json"), join(projectDir, "composer.json"), "file");
+      await writeFile(join(projectDir, "index.php"), "");
+      expect(await detectProjectLanguage(projectDir)).toBeUndefined();
+    });
   });
 
   it("keeps go.mod ahead of composer.json", async () => {
