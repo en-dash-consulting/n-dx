@@ -262,10 +262,15 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
   const impacts = useItemImpacts();
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  // Escape closes an open menu.
+  // Escape closes an open menu, and only the menu: taking it (preventDefault)
+  // keeps the tile or side panel around the list open (useEscapeKey).
   useEffect(() => {
     if (menuFor === null) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuFor(null); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      setMenuFor(null);
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [menuFor]);

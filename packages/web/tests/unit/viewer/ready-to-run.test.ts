@@ -21,6 +21,7 @@ vi.mock("../../../src/viewer/hooks/use-hench-runs-live-refresh.js", () => ({
 }));
 
 import { ReadyToRun, readyCommandLine } from "../../../src/viewer/components/ready-to-run.js";
+import { useEscapeKey } from "../../../src/viewer/components/use-escape-key.js";
 import { resetImpactCacheForTests } from "../../../src/viewer/components/impact-tags.js";
 
 const TASKS = [
@@ -84,6 +85,21 @@ const byText = (text: string) =>
 const openMenu = (row: number) => click(rows()[row].querySelector(".ready-caret")!);
 
 describe("Ready to run", () => {
+  it("closes an open row menu on Escape without closing the tile or panel around the list", async () => {
+    await mount();
+    const outer = vi.fn();
+    // The full-screen tile or side panel the list sits in.
+    const layer = renderToDiv(h(function Layer() { useEscapeKey(true, outer); return null; }, null));
+    await openMenu(0);
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    await act(async () => {
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(outer).not.toHaveBeenCalled();
+    cleanupRenderedDiv(layer);
+  });
+
   it("asks for the first page and lists rows in the order returned, resume rows labelled", async () => {
     await mount();
     expect(calls[0].url).toBe("/api/hench/ready?limit=50&offset=0");
