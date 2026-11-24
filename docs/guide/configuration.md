@@ -436,12 +436,19 @@ Dashboard features are switched in the dashboard's Features settings page or und
 | `hench.readyNext` | Shows Ready next on Live: tracks of ready tasks that can run side by side, each with its command and a reason for every task in or out | On | None: the plan is `ndx work --plan-queue`, from fixed rules; it starts no run |
 | `git.branchHealth` | Shows a health strip on each Workspaces card: ahead/behind its base, files predicted to conflict, stack containment and failing PR checks, expanding to the full status, with each conflict's class and offered fix. Files a command regenerates are declared as `web.generatedFiles: [{ "paths": [globs], "command": [argv] }]` | On | None: git and, when `web.sidecarGithubReads` is true, gh, by fixed rules; nothing in the worktree changes |
 | `hench.runVerdict` | Shows a verdict banner at the top of a task's detail panel when its latest run did not complete: readable class, summary, first next action, attempt n of 2 | On | None: the verdict is the run record's `diagnosis`, from fixed rules (`hench runs diagnose`) |
+| `rex.showTokenBudget` | Shows budget percentage and remaining capacity on task rows and in the detail panel; off, only non-zero usage badges show | Off | None |
+| `git.failForward` | Commits at the end of every run, loop iteration and settings change, staging only the paths that step touched, with a fixed message per kind; never pushes | Off | None |
+| `git.autoCommitGenerated` | Commits the tree automatically when every uncommitted file came from one tool (all PRD files, or all SourceVision output); never pushes | Off | None |
+
+Each key is nested under its package, one object per dot. This turns the token budget on and Ask off:
 
 ```json
-{ "features": { "rex.placementDraft": true } }
+{ "features": { "rex": { "showTokenBudget": true }, "sourcevision": { "ask": false } } }
 ```
 
-The server enforces the toggle: with it off, the draft endpoint refuses. A draft never writes. It fills the form, and nothing is placed or proposed until you press **Place** or **Propose**.
+A flat dotted key such as `{ "features": { "rex.showTokenBudget": true } }` is not read, and the feature keeps its default. `ndx config features.rex.showTokenBudget true .` writes the nested form for you.
+
+The server enforces the toggles that spend tokens: with `sourcevision.ask` off its endpoints refuse, and with `rex.placementDraft` off the draft endpoint refuses. A draft never writes. It fills the form, and nothing is placed or proposed until you press **Place** or **Propose**.
 
 ## CI: Restricted Imports
 

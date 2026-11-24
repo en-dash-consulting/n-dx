@@ -209,6 +209,11 @@ export function featureRegistryGroups(): FeatureToggle["group"][] {
   return [...new Set(FEATURE_REGISTRY.map((d) => d.group))];
 }
 
+/** Every registry key with its built-in default, in registry order. */
+export function featureRegistryDefaults(): Array<{ key: string; defaultValue: boolean }> {
+  return FEATURE_REGISTRY.map(({ key, defaultValue }) => ({ key, defaultValue }));
+}
+
 /**
  * Read one feature toggle's effective value for a project.
  *
