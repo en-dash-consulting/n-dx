@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
 import type { FileFacts } from "@n-dx/lang-kit";
 import { createTreeSitterRunner, listFixtureFiles, skipUnlessGrammar, type PackSourceFile } from "@n-dx/lang-runtime";
 import { MAX_INCLUDE_CANDIDATES, pack, PhpIncludes, phpGrammarPath, phpPack, preparePhpImports, readPhpProjectFacts } from "../../src/index.js";
+import { readAssignments } from "../../src/php-assignments.js";
+import { hostReader } from "../../src/php-include-notices.js";
 
 const dir = join(import.meta.dirname, "..", "fixtures", "php-dynamic-includes");
 
@@ -147,6 +149,32 @@ describe("php dynamic includes", () => {
       [20, true], // an arrow function takes the enclosing $host
       [21, false], // ... unless a parameter shadows it
     ]);
+  });
+
+  it("counts a host name passed through a call the evaluator does not compute, and copies no other such call", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const source = [
+      "<?php",
+      "$host = preg_replace('/^www\\./', '', $_SERVER['HTTP_HOST']);",
+      'include "../config/$host.php";',
+      "$site = array_merge($defaults, array('cache' => true));",
+      'include "../config/$site.php";',
+    ].join("\n");
+    const runner = createTreeSitterRunner();
+    try {
+      const result = await runner.parseSource({ pack: phpPack, grammarPath: phpGrammarPath() }, "x.php", source);
+      if (result.status !== "parsed") throw new Error(result.status);
+      const file: PackSourceFile = { path: "x.php", captures: result.captures };
+      const reads = hostReader(file);
+      expect(reads('"../config/$host.php"', { line: 3, column: 0 })).toBe(true);
+      expect(reads('"../config/$site.php"', { line: 5, column: 0 })).toBe(false);
+      expect(readAssignments(file).map((a) => [a.name, a.value ?? null])).toEqual([
+        ["host", "preg_replace('/^www\\./', '', $_SERVER['HTTP_HOST'])"],
+        ["site", null],
+      ]);
+    } finally {
+      runner.dispose();
+    }
   });
 
   it(`lists at most ${MAX_INCLUDE_CANDIDATES} candidates and counts the rest`, () => {

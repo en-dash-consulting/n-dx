@@ -17,7 +17,10 @@ import { EVALUATED_CALLS, owned } from "./php-includes.js";
  * those `evaluatePath` computes, and `getenv`, which `php-outbound.ts` names
  * as an environment target. An assignment from any other call (an
  * `array_merge` of a 5000-line array) keeps only its variable, so its text is
- * never copied; the variable's value is then unknown.
+ * never copied; the variable's value is then unknown. The exception is a
+ * plain `=` from a call whose text reads the request's host name
+ * (`preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'])`), kept for
+ * `php-include-notices.ts`; nothing evaluates it.
  */
 export const ASSIGNED_CALLS: ReadonlySet<string> = new Set([...EVALUATED_CALLS, "getenv"]);
 
@@ -32,7 +35,7 @@ export interface Assignment {
   readonly name: string;
   /** A compound operator (`.=`); undefined for `=`. */
   readonly operator?: string;
-  /** The right-hand side as written; undefined when it cannot build a path (an array, a closure, `new`, a call not in {@link ASSIGNED_CALLS}). */
+  /** The right-hand side as written; undefined when it cannot build a path (an array, a closure, `new`, a call not in {@link ASSIGNED_CALLS} that reads no host name). */
   readonly value?: string;
   readonly start: SourcePosition;
 }

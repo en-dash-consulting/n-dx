@@ -83,6 +83,14 @@
   left: (variable_name) @include.assigned
   right: (function_call_expression function: [(name) (qualified_name)] @_assign_call) @include.assign_value) @include.assign
   (#match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$"))
+; Any other call is kept when it reads the request's host name, for
+; php-include-notices.ts (`$host = preg_replace('/^www\./', '', $_SERVER['HTTP_HOST']);`):
+; nothing evaluates it, and a large array rarely holds the host.
+((assignment_expression
+  left: (variable_name) @include.assigned
+  right: (function_call_expression function: [(name) (qualified_name)] @_assign_call) @include.assign_value) @include.assign
+  (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$")
+  (#match? @include.assign_value "\\$_SERVER\\s*\\[\\s*['\"]?(HTTP_HOST|SERVER_NAME)"))
 (augmented_assignment_expression
   left: (variable_name) @include.assigned
   operator: _ @include.assign_operator

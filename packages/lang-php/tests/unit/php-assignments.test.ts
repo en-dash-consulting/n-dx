@@ -44,6 +44,12 @@ describe("assignments from calls", () => {
     for (const source of predicates) expect(namesOf(source).sort()).toEqual([...ASSIGNED_CALLS].sort());
   });
 
+  it("keeps any other call reading the host name only past the same list", () => {
+    const excluded = [...query.matchAll(/\(#not-match\? @_assign_call "((?:[^"\\]|\\.)*)"\)/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
+    expect(excluded).toHaveLength(1);
+    expect(namesOf(excluded[0]!).sort()).toEqual([...ASSIGNED_CALLS].sort());
+  });
+
   it("matches each name in any case and with a leading \\, and no other", () => {
     const re = new RegExp(predicates[0]!);
     for (const name of ASSIGNED_CALLS) {
