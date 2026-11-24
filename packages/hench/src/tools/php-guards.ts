@@ -2,8 +2,8 @@
  * PHP guards — the checks hench runs on an agent's changes in a PHP project
  * before the task can be marked done.
  *
- * - `php -l` on each changed `.php` / `.phtml` / `.inc` file, when `php` is
- *   on PATH;
+ * - `php -l` on each changed `.php` / `.phtml` / `.inc` / `.module` /
+ *   `.install` file, when `php` is on PATH;
  * - `composer validate --no-check-publish`, when `composer.json` exists, the
  *   change touched `composer.json` or `composer.lock`, and `composer` is on
  *   PATH. Gated on the change because the command also checks the lock file:
@@ -27,8 +27,12 @@ import { execRepoShellCmd } from "../guard/sandbox.js";
 import { isExecutableOnPath, repoCommandEnv, resolveShellKind } from "../prd/llm-gateway.js";
 import type { ExecOptions, ExecResult } from "../process/exec.js";
 
-/** Extensions `php -l` is run on. */
-export const PHP_LINT_EXTENSIONS: readonly string[] = [".php", ".phtml", ".inc"];
+/**
+ * Extensions `php -l` is run on. `.inc`, `.module` and `.install` are PHP only
+ * in a PHP repository (lang-kit's `PHP_REPOSITORY_ONLY_EXTENSIONS`); the guard
+ * only runs in a project hench detected as PHP.
+ */
+export const PHP_LINT_EXTENSIONS: readonly string[] = [".php", ".phtml", ".inc", ".module", ".install"];
 
 /** PHPUnit config files whose presence enables the PHPUnit test gate. */
 export const PHPUNIT_CONFIG_FILES: readonly string[] = ["phpunit.xml", "phpunit.xml.dist"];

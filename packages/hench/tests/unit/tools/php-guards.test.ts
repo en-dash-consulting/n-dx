@@ -83,6 +83,17 @@ describe("planPhpGuards", () => {
     expect(plan.errors).toEqual([]);
   });
 
+  // Drupal 7 module files: sourcevision parses them as PHP in a PHP repository.
+  it("lints a changed .module or .install file", async () => {
+    await put("modules/field/field.module");
+    await put("modules/field/field.install");
+    const plan = await planPhpGuards(projectDir, ["modules/field/field.module", "modules/field/field.install"], posix);
+    expect(plan.checks.map((c) => c.command)).toEqual([
+      "php -l ./modules/field/field.module",
+      "php -l ./modules/field/field.install",
+    ]);
+  });
+
   it("runs no composer check without composer.json", async () => {
     await put("index.php");
     const plan = await planPhpGuards(projectDir, ["index.php"], posix);
