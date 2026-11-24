@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { getWorktreeRoot, getGitCommonDir, listWorktrees, getCurrentHead } from "../../src/exec.js";
+import { getWorktreeRoot, getGitCommonDir, listWorktrees, getCurrentHead, getCurrentBranch, gitTracksPath } from "../../src/exec.js";
 
 /**
  * getWorktreeRoot / getGitCommonDir against real repositories.
@@ -248,6 +248,19 @@ describe("inherited repository-location variables", () => {
     expect(getGitCommonDir(linked)).toBe(join(repo, ".git"));
     expect((await listWorktrees(repo)).map((w) => w.path).sort()).toEqual([repo, linked, detached].sort());
     expect(getCurrentHead(repo)).toBe(head);
+  });
+
+  it("getCurrentBranch and gitTracksPath answer for cwd", () => {
+    const tracked = join(tmpRoot, "tracked");
+    mkdirSync(tracked);
+    git(tracked, "init", "--quiet", "--initial-branch=trunk");
+    writeFileSync(join(tracked, "kept.txt"), "x");
+    git(tracked, "add", "kept.txt");
+    git(tracked, "commit", "--quiet", "-m", "kept");
+    pointAtOther();
+
+    expect(getCurrentBranch(linked)).toBe("side");
+    expect(gitTracksPath(tracked, "kept.txt")).toEqual({ state: "tracked", paths: ["kept.txt"] });
   });
 
   it("GIT_CONFIG_PARAMETERS still reaches git: safe.bareRepository=explicit refuses a bare repository", async () => {
