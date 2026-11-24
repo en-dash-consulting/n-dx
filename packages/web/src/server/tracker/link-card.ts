@@ -13,6 +13,7 @@
 import type { CarryOutResult } from "../sidecar/carry-out-result.js";
 import { workspaceConnectionService } from "../connections/connection-service.js";
 import { resolveStore } from "../rex-gateway.js";
+import { shortTitleField } from "../prd-io.js";
 import type { SidecarLink } from "../../shared/index.js";
 import type { ServerContext } from "../types.js";
 import { changeItemLink, findItemByRef, linkRefProblem } from "./item-links.js";
@@ -29,7 +30,7 @@ export async function readLinkCall(ctx: Pick<ServerContext, "rexDir" | "projectD
   const item = findItemByRef((await (await resolveStore(ctx.rexDir)).loadDocument()).items, itemId);
   if (!item) return `no item ${itemId}`;
   if (itemLinkRefs(item as { issues?: unknown; links?: unknown }).includes(checked.ref)) return `${itemId} already links to ${checked.ref}`;
-  return { itemId: item.id, title: item.title, ref: checked.ref, label: connectionsTrackerLabel(workspaceConnectionService(ctx.projectDir)) };
+  return { itemId: item.id, title: item.title, ...shortTitleField(item), ref: checked.ref, label: connectionsTrackerLabel(workspaceConnectionService(ctx.projectDir)) };
 }
 
 /** An approved link card's write. Never throws. */

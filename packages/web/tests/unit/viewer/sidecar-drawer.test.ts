@@ -1720,6 +1720,23 @@ describe("permission cards", () => {
     expect(host.querySelector(".sidecar-card-always")).toBeNull();
   });
 
+  it("names a link card's item by its short title, with the full title as the tooltip", async () => {
+    const host = document.createElement("div");
+    await act(async () => {
+      render(h(SidecarCards, {
+        cards: [card("l", 1, {
+          kind: "link", tool: "propose_link", input: { itemId: "t1", ref: "WM-9" },
+          link: { itemId: "t1", title: "Write the cache", shortTitle: "Cache", ref: "WM-9", label: null },
+        })],
+        manifest: { cliNames: ["ndx"], effects: {}, layoutPaths: {} },
+        decide: vi.fn(async () => true),
+      }), host);
+    });
+    const item = host.querySelector(".sidecar-link-item")!;
+    expect(item.textContent).toBe("t1 Cache");
+    expect(item.getAttribute("title")).toBe("Write the cache");
+  });
+
   it("titles a work card from the run options the server attached, not the call's own", async () => {
     const titleOf = async (input: Record<string, unknown>, runOptions: Record<string, unknown>): Promise<string> => {
       const host = document.createElement("div");

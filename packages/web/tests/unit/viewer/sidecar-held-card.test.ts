@@ -50,6 +50,11 @@ describe("held card", () => {
     expect(warning?.getAttribute("title")).toBe("/repo/wt-a");
   });
 
+  it("names the held task by its short title", async () => {
+    const el = await mount(statusCard({ heldBy: { ...HELD, taskShortTitle: "One" } }));
+    expect(el.querySelector(".sidecar-card-held-detail")?.textContent).toBe("Task One (t1)");
+  });
+
   it("names a claim, and an item above the held task", async () => {
     const el = await mount(statusCard({ heldBy: { ...HELD, itemId: "c9", source: "claim" } }));
     const warning = el.querySelector(".sidecar-card-held")!.textContent!;

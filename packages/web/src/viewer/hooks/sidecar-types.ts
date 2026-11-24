@@ -98,7 +98,7 @@ export interface SidecarPlacement {
   check: SidecarPlacementCheck;
 }
 /** A link card's item, tracker ref and the tracker's label; mirrors `SidecarLink` in shared/sidecar-card.ts. */
-export interface SidecarLink { itemId: string; title: string; ref: string; label: string | null }
+export interface SidecarLink { itemId: string; title: string; shortTitle?: string; ref: string; label: string | null }
 /** The fields an item-edit card changes; mirrors `SidecarItemEditFields` in shared/sidecar-card.ts. */
 export interface SidecarItemEditFields {
   title?: string;
@@ -156,6 +156,7 @@ export interface SidecarHeldBy {
   itemId: string;
   taskId: string;
   taskTitle?: string;
+  taskShortTitle?: string;
   worktree: string;
   worktreePath: string;
   runId?: string;

@@ -116,6 +116,13 @@ describe("card items", () => {
     expect(firstHeld(held, ["task-2"])).toBeNull();
     expect(heldByText(held.get("change-1")!)).toBe("held by an active run on task task-1 (Task one) in wt-a — change-1 is above that task");
   });
+
+  it("carries the held task's short title for the card's banner", () => {
+    const named = [item("change-1", "Change one", [{ ...item("task-1", "Task one"), shortTitle: "One" } as PRDItem])];
+    const held = heldItemsOf([{ taskId: "task-1", worktreePath: "/repo/wt-a", source: "run" }], named);
+    expect(held.get("change-1")).toMatchObject({ taskTitle: "Task one", taskShortTitle: "One" });
+    expect(heldItemsOf([{ taskId: "task-1", worktreePath: "/repo/wt-a", source: "run" }], ITEMS).get("task-1")).not.toHaveProperty("taskShortTitle");
+  });
 });
 
 describe("the packet's held section", () => {

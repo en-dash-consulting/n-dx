@@ -20,6 +20,7 @@
 import { basename } from "node:path";
 import { findItem, openClaimsStore, resolveStore, type PRDItem } from "../rex-gateway.js";
 import type { ServerContext } from "../types.js";
+import { shortTitleField } from "../prd-io.js";
 import type {
   SidecarChangeSet,
   SidecarHeldBy,
@@ -102,6 +103,7 @@ export function heldItemsOf(holders: readonly ActiveWorkHolder[], items: readonl
     const base = {
       taskId: holder.taskId,
       ...(entry && { taskTitle: entry.item.title }),
+      ...(entry && shortTitleField(entry.item).shortTitle && { taskShortTitle: shortTitleField(entry.item).shortTitle }),
       worktree: basename(holder.worktreePath) || holder.worktreePath,
       worktreePath: holder.worktreePath,
       ...(holder.runId && { runId: holder.runId }),

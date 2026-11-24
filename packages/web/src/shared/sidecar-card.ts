@@ -91,6 +91,8 @@ export interface SidecarPlacement {
 export interface SidecarLink {
   itemId: string;
   title: string;
+  /** The item's short title: the card names the item by it, the title is the tooltip. */
+  shortTitle?: string;
   ref: string;
   /** The tracker's label ("CAOS"); null while no connection names a tracker profile. */
   label: string | null;
@@ -152,6 +154,8 @@ export interface SidecarHeldBy {
   /** The task the run or claim is on. */
   taskId: string;
   taskTitle?: string;
+  /** The task's short title: the banner names the task by it. */
+  taskShortTitle?: string;
   /** The worktree's directory name, as the dashboard names worktrees. */
   worktree: string;
   /** The worktree's path. */
