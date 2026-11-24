@@ -593,6 +593,12 @@ function withTaskShortTitles(summaries: RunSummary[], rexDir: string): RunSummar
   });
 }
 
+/** One run record (the detail routes) with its task's short title, where the PRD has one. */
+function withTaskShortTitle(run: Record<string, unknown>, rexDir: string): Record<string, unknown> {
+  const taskShortTitle = typeof run.taskId === "string" ? shortTitlesById(rexDir).get(run.taskId) : undefined;
+  return taskShortTitle ? { ...run, taskShortTitle } : run;
+}
+
 /** Read every run summary in one runs directory (missing directory is empty). */
 function loadRunSummaries(runsDir: string, filterTaskId: string | null): RunSummary[] {
   let files: string[];
@@ -681,7 +687,8 @@ async function handleRunDetailRepoScope(rc: RouteContext, runId: string): Promis
   for (const source of candidates) {
     const run = loadRunFile(source.runsDir, runId);
     if (run) {
-      jsonResponse(rc.res, 200, source.worktree ? { ...run, worktree: source.worktree } : run);
+      const named = withTaskShortTitle(run, rc.ctx.rexDir);
+      jsonResponse(rc.res, 200, source.worktree ? { ...named, worktree: source.worktree } : named);
       return true;
     }
   }
@@ -1047,7 +1054,7 @@ function routeRuns(rc: RouteContext): boolean | Promise<boolean> | null {
       errorResponse(rc.res, 404, `Run "${runId}" not found`);
       return true;
     }
-    jsonResponse(rc.res, 200, run);
+    jsonResponse(rc.res, 200, withTaskShortTitle(run, rc.ctx.rexDir));
     return true;
   }
 
@@ -1843,8 +1850,9 @@ export function openTaskBlockers(ctx: ServerContext, taskId: string): BlockerSum
 }
 
 /**
- * What a work card names: the task's title and the change it sits in, or the
- * change's own title when it has no tasks and runs as one task. Null when the
+ * What a work card names: the task's name (short title, else title) and the
+ * change it sits in, or the change's own name when it has no tasks and runs as
+ * one task. Null when the
  * PRD does not know the id. A v1 tree has no change, so only the title.
  */
 export function describeRunnable(ctx: ServerContext, taskId: string): string | null {

@@ -15,7 +15,7 @@
 import type { PRDItem, PRDDocument } from "./rex-gateway.js";
 import { walkTree } from "./rex-gateway.js";
 import { itemTypeOf } from "../shared/index.js";
-import { loadPRDSync, prdMaxMtimeMs } from "./prd-io.js";
+import { loadPRDSync, prdMaxMtimeMs, shortTitleField, shownTitle } from "./prd-io.js";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -23,13 +23,15 @@ import { loadPRDSync, prdMaxMtimeMs } from "./prd-io.js";
 export interface IndexedItem {
   id: string;
   title: string;
+  /** The short name rows show in place of the title, when the item has one. */
+  shortTitle?: string;
   description: string;
   itemType: string;
   status: string;
   tags: string[];
   /** All text from acceptance criteria joined. */
   acceptanceCriteria: string;
-  /** Parent chain titles for breadcrumb display. */
+  /** Parent chain names (short title, else title) for breadcrumb display. */
   parentChain: string[];
 }
 
@@ -37,6 +39,8 @@ export interface IndexedItem {
 export interface SearchResult {
   id: string;
   title: string;
+  /** The short name the result shows in place of the title, when the item has one. */
+  shortTitle?: string;
   description: string | null;
   itemType: string;
   status: string;
@@ -229,6 +233,7 @@ export class SearchIndex {
       results.push({
         id: item.id,
         title: item.title,
+        ...(item.shortTitle ? { shortTitle: item.shortTitle } : {}),
         description: item.description || null,
         itemType: item.itemType,
         status: item.status,
@@ -316,26 +321,29 @@ export class SearchIndex {
     const indexed: IndexedItem = {
       id: item.id,
       title: item.title,
+      ...shortTitleField(item),
       description: item.description ?? "",
       itemType: itemTypeOf(item),
       status: item.status,
       tags: item.tags ?? [],
       acceptanceCriteria: (item.acceptanceCriteria ?? []).join(" "),
-      parentChain: parents.map((p) => p.title),
+      parentChain: parents.map((p) => shownTitle(p)),
     };
 
     this.items.set(item.id, indexed);
 
     // Build per-field lowercased text for phrase matching
     const fields = new Map<string, string>();
-    fields.set("title", indexed.title.toLowerCase());
+    // A short title is searched as part of the title: it is the name rows show.
+    const titleText = indexed.shortTitle ? `${indexed.title} ${indexed.shortTitle}` : indexed.title;
+    fields.set("title", titleText.toLowerCase());
     fields.set("description", indexed.description.toLowerCase());
     fields.set("acceptanceCriteria", indexed.acceptanceCriteria.toLowerCase());
     fields.set("tags", indexed.tags.join(" ").toLowerCase());
     this.fieldText.set(item.id, fields);
 
     // Tokenize and add to inverted index
-    this.addTokens(item.id, "title", tokenize(indexed.title));
+    this.addTokens(item.id, "title", tokenize(titleText));
     this.addTokens(item.id, "description", tokenize(indexed.description));
     this.addTokens(item.id, "acceptanceCriteria", tokenize(indexed.acceptanceCriteria));
     this.addTokens(item.id, "tags", tokenize(indexed.tags.join(" ")));

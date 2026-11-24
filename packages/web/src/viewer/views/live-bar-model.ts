@@ -9,7 +9,7 @@
 import type { ViewId } from "../types.js";
 import { jobTarget, runTarget } from "../components/index.js";
 import { attentionFlag, isAnalysisJob, needsAttention, type LiveSummary, type LiveWorktreeRef } from "../hooks/index.js";
-import { jobLabel } from "./live-model.js";
+import { jobLabel, runTaskName, runTaskTooltip } from "./live-model.js";
 
 /** One item in the bar: a run or a job, reduced to what the bar shows and links to. */
 export interface BarEntry {
@@ -20,6 +20,8 @@ export interface BarEntry {
   subId: string | null;
   worktree: LiveWorktreeRef | null;
   title: string;
+  /** The task's full title, when `title` is its short title. */
+  tooltip?: string;
   branch: string | null;
   /** Current step or phase. */
   step: string | null;
@@ -36,7 +38,7 @@ export function barEntries(live: LiveSummary): BarEntry[] {
     const { view, subId, worktree } = runTarget(run);
     return {
       key: `run:${run.runId}`, kind: "Task", view, subId, worktree,
-      title: run.taskShortTitle ?? run.taskTitle ?? run.runId, branch: run.branch, step: run.lastProgress, stuck: needsAttention(run), flag: attentionFlag(run), finished: false,
+      title: runTaskName(run), tooltip: runTaskTooltip(run), branch: run.branch, step: run.lastProgress, stuck: needsAttention(run), flag: attentionFlag(run), finished: false,
     };
   });
   const jobs = live.jobs.map((job): BarEntry => {

@@ -36,6 +36,8 @@ export interface LiveTaskChainLink {
 export interface LiveTaskItem {
   id: string;
   title: string;
+  /** The page is headed by it in place of the title, which is the tooltip. */
+  shortTitle?: string;
   description: string | null;
   status: string;
   priority: string | null;

@@ -282,7 +282,6 @@ export function RexTaskLink({
         )
       : null,
 
-    // Title
     // The short title when the task has one, else its title; the full title is the tooltip.
     h("span", { class: "rex-task-link-title" }, displayTitle(task)),
 

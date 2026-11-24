@@ -54,6 +54,8 @@ import {
   phaseSegments,
   reconcileNotice,
   runnableRowParts,
+  runTaskName,
+  runTaskTooltip,
   runningItems,
   stopAllPrompt,
   stoppableRuns,
@@ -251,12 +253,12 @@ function RunMeta({ run }: { run: LiveRunFull }) {
 }
 
 function RunCard({ run, navigateTo }: { run: LiveRunFull; navigateTo: NavigateTo }) {
-  const { text, chain } = runnableRowParts(run, run.taskTitle ?? run.runId);
+  const { text, chain } = runnableRowParts(run, runTaskName(run));
   return h("li", { class: "live-card" },
     h(PeekLink, { target: runTarget(run), navigateTo, class: "live-card-link" },
       h("span", { class: "live-tile-kind", "aria-hidden": "true" }, "Task"),
       h("span", { class: "live-card-body" },
-        h("span", { class: "live-card-title" }, text),
+        h("span", { class: "live-card-title", title: runTaskTooltip(run) }, text),
         chain ? h("span", { class: "live-card-chain" }, chain) : null,
         h(RunMeta, { run }),
         run.lastProgress ? h("span", { class: "live-card-step" }, run.lastProgress) : null,
@@ -361,7 +363,7 @@ function AttentionRow({ run, navigateTo, refresh }: { run: LiveRunFull; navigate
   const markable = !endable && run.stale && run.liveness !== "foreign";
   return h("li", { class: "live-attention-row" },
     h("span", { class: "live-attention-text" },
-      h("span", { class: "live-card-title", title: run.taskShortTitle ? run.taskTitle ?? undefined : undefined }, run.taskShortTitle ?? run.taskTitle ?? run.runId),
+      h("span", { class: "live-card-title", title: runTaskTooltip(run) }, runTaskName(run)),
       h("span", { class: "live-card-chain" },
         h(VerdictBadge, { run }), ` ${attentionReason(run)} · `, h(WorktreeChip, { run })),
       error ? h("span", { class: "live-error", role: "alert" }, error) : null,
@@ -473,7 +475,7 @@ function Recent({ snapshot, navigateTo }: { snapshot: LiveSnapshot; navigateTo: 
             navigateTo("hench-runs", { runId: run.runId });
           },
         },
-          h("span", { class: "live-card-title", title: run.taskShortTitle ? run.taskTitle ?? undefined : undefined }, run.taskShortTitle ?? run.taskTitle ?? run.runId),
+          h("span", { class: "live-card-title", title: runTaskTooltip(run) }, runTaskName(run)),
           h("span", { class: "live-card-chain" }, [run.status, formatSince(run.finishedAt)].filter(Boolean).join(" · ")),
         )))),
     h("a", {
@@ -525,8 +527,8 @@ function IdleState({ snapshot, analyzedAt, jobs, refresh, navigateTo }: {
         h("h3", null, "Start the next task"),
         next
           ? [
-            h("p", { key: "t", class: "live-card-title" }, runnableRowParts(next, next.title).text),
-            runnableRowParts(next, next.title).chain ? h("p", { key: "c", class: "live-card-chain" }, runnableRowParts(next, next.title).chain) : null,
+            h("p", { key: "t", class: "live-card-title", title: next.shortTitle ? next.title : undefined }, runnableRowParts(next, next.shortTitle ?? next.title).text),
+            runnableRowParts(next, next.shortTitle ?? next.title).chain ? h("p", { key: "c", class: "live-card-chain" }, runnableRowParts(next, next.shortTitle ?? next.title).chain) : null,
             h(TaskStartControl, { key: "b", task: next, label: "Start working", runModes: true, onStarted: () => { void refresh(); }, navigateTo }),
           ]
           : h("p", { class: "live-muted" }, "Nothing actionable in the PRD."),

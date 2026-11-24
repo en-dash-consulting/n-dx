@@ -69,6 +69,30 @@ describe("SearchOverlay", () => {
     expect(input.getAttribute("aria-autocomplete")).toBe("list");
   });
 
+  it("shows a result's short title in place of its title, with the full title as the tooltip", async () => {
+    const result = {
+      id: "a", title: "Let shoppers pay with a phone wallet", shortTitle: "Wallets", description: null,
+      itemType: "task", status: "pending", parentChain: ["Checkout"], score: 1, matchedFields: ["title"],
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ query: "wallets", count: 1, elapsed_ms: 1, results: [result] }))));
+    try {
+      act(() => {
+        root = renderToDiv(h(SearchOverlay, { visible: true, onClose, navigateTo }));
+      });
+      const input = root.querySelector(".search-overlay-input") as HTMLInputElement;
+      act(() => {
+        input.value = "wallets";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await vi.waitFor(() => expect(root.querySelector(".search-result-title")).not.toBeNull());
+      const title = root.querySelector(".search-result-title")!;
+      expect(title.textContent).toBe("Wallets");
+      expect(title.getAttribute("title")).toBe("Let shoppers pay with a phone wallet");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // ── Keyboard: Escape ───────────────────────────────────────────
 
   it("calls onClose when Escape is pressed", () => {

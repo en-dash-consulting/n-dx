@@ -291,6 +291,22 @@ describe("the rendered page", () => {
     expect(root.querySelector(".live-slots-stepper")!.textContent).toContain("repository limit 3");
   });
 
+  it("names a running task and the next ones by their short titles, with the full title as the tooltip", async () => {
+    body = snapshot({
+      runs: [run({ taskTitle: "Let shoppers pay with a phone wallet", taskShortTitle: "Wallets", epicChain: [{ id: "e", title: "Payments epic", shortTitle: "Payments", itemType: "epic" }] })],
+      queue: { next: [{ id: "n1", title: "Refund a wallet payment in full", shortTitle: "Refunds", status: "pending", priority: null, epicChain: [] }], starting: [] },
+      counts: { running: 1, stale: 0, jobs: 0 },
+    });
+    await mount();
+    const card = root.querySelector(".live-cards .live-card-title")!;
+    expect(card.textContent).toBe("Wallets");
+    expect(card.getAttribute("title")).toBe("Let shoppers pay with a phone wallet");
+    expect(root.querySelector(".live-cards .live-card-chain")!.textContent).toBe("Payments");
+    const queued = root.querySelector(".live-queue .live-card-title")!;
+    expect(queued.textContent).toBe("Refunds");
+    expect(queued.getAttribute("title")).toBe("Refund a wallet payment in full");
+  });
+
   it("shows idle with Start working and both analysis options when nothing runs", async () => {
     await mount();
     expect(root.querySelector(".live-idle")).not.toBeNull();

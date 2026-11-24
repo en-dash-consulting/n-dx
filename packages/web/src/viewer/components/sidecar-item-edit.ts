@@ -8,16 +8,18 @@
 
 import { h } from "preact";
 import type { SidecarCard, SidecarItemEditFields } from "../hooks/sidecar.js";
+import { displayTitle, titleTooltip } from "./impact-tags.js";
 
 type ItemEdit = NonNullable<SidecarCard["itemEdit"]>;
 type Field = keyof SidecarItemEditFields;
 
 /** The fields in the order the card lists them. */
-const FIELDS: readonly Field[] = ["title", "description", "acceptanceCriteria", "tags", "priority"];
+const FIELDS: readonly Field[] = ["title", "shortTitle", "description", "acceptanceCriteria", "tags", "priority"];
 const PRIORITIES = ["critical", "high", "medium", "low"] as const;
 
 const LABELS: Readonly<Record<Field, string>> = {
   title: "Title",
+  shortTitle: "Short title",
   description: "Description",
   acceptanceCriteria: "Done when",
   tags: "Tags",
@@ -90,7 +92,7 @@ function FieldEditor({ field, value, onInput }: { field: Field; value: string; o
     return h("select", { class: "sidecar-item-edit-input", "aria-label": `Proposed ${label}`, value, onChange: set },
       PRIORITIES.map((p) => h("option", { value: p }, p)));
   }
-  if (field === "title") return h("input", { type: "text", class: "sidecar-item-edit-input", "aria-label": `Proposed ${label}`, value, onInput: set });
+  if (field === "title" || field === "shortTitle") return h("input", { type: "text", class: "sidecar-item-edit-input", "aria-label": `Proposed ${label}`, value, onInput: set });
   return h("textarea", { class: "sidecar-item-edit-input", "aria-label": `Proposed ${label}`, rows: field === "tags" ? 2 : 3, value, onInput: set });
 }
 
@@ -105,8 +107,10 @@ export interface ItemEditBodyProps {
 export function ItemEditBody({ card, editable, draft, onDraft }: ItemEditBodyProps) {
   const itemEdit = card.itemEdit!;
   const written = card.carriedOut;
+  // Named as rows name it: its short title, with the full title as the tooltip.
+  const named = { title: itemEdit.itemTitle, shortTitle: itemEdit.itemShortTitle };
   return h("div", { class: "sidecar-item-edit" },
-    h("p", { class: "sidecar-item-edit-item" }, h("strong", null, itemEdit.itemId), " ", itemEdit.itemTitle),
+    h("p", { class: "sidecar-item-edit-item", title: titleTooltip(named) }, h("strong", null, itemEdit.itemId), " ", displayTitle(named)),
     h("dl", { class: "sidecar-item-edit-fields" },
       fieldsOf(itemEdit).flatMap((field) => {
         const before = itemEdit.before[field];

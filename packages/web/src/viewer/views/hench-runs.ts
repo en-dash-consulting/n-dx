@@ -10,7 +10,7 @@
  */
 
 import { h } from "preact";
-import { ActionIcon } from "../components/index.js";
+import { ActionIcon, displayTitle, titleTooltip } from "../components/index.js";
 import { useState, useEffect, useCallback, useMemo, useRef } from "preact/hooks";
 import { replaceAppHistory } from "../base-path.js";
 import { REX_STATE_DIRS, stateDirPrefixes } from "../state-paths.js";
@@ -30,7 +30,7 @@ import {
 } from "../components/index.js";
 import type { RunVerdict } from "../components/prd-tree/run-verdict-banner.js";
 import { CollapsibleSection } from "../components/data-display/collapsible-section.js";
-import type { ActiveRun } from "../components/index.js";
+import type { ActiveRun, TaskRef } from "../components/index.js";
 import { useCliName } from "../hooks/index.js";
 import { usePolling, sharedDataCache } from "../hooks/index.js";
 import { REPO_RUNS_SOURCE } from "./shared-sources.js";
@@ -224,6 +224,19 @@ export interface RunDetail extends RunSummary {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────
+
+/**
+ * The run's task as its link and heading name it: the short title the served
+ * PRD gives it today, else the title the run started with.
+ */
+function runTaskRef(run: RunSummary): TaskRef {
+  return {
+    id: run.taskId,
+    title: run.taskTitle,
+    ...(run.taskShortTitle ? { shortTitle: run.taskShortTitle } : {}),
+    status: run.taskStatus ?? "pending",
+  };
+}
 
 /** Every token a run spent: input, output and both cache figures. */
 function totalTokensOf(usage: RunSummary["tokenUsage"]): number {
@@ -555,18 +568,13 @@ function RunCard({ run, isSelected, isHighlighted, isNewestOfTask, showWorktree,
       ),
       navigateTo && run.taskId
         ? h(RexTaskLink, {
-            task: {
-              id: run.taskId,
-              title: run.taskTitle,
-              shortTitle: run.taskShortTitle,
-              status: run.taskStatus ?? "pending",
-            },
+            task: runTaskRef(run),
             navigateTo,
             compact: true,
             showStatus: false,
             class: "hench-run-task-link",
           })
-        : h("span", { class: "hench-run-title", title: run.taskShortTitle ? run.taskTitle : undefined }, run.taskShortTitle ?? run.taskTitle),
+        : h("span", { class: "hench-run-title", title: titleTooltip(runTaskRef(run)) }, displayTitle(runTaskRef(run))),
       h("span", { class: "hench-run-time" }, fmtTimestamp(run.startedAt)),
     ),
 
@@ -675,7 +683,7 @@ export function RunDetailView({ run, onBack, navigateTo }: { run: RunDetail; onB
           " ",
           status.label,
         ),
-        h("h2", null, run.taskTitle),
+        h("h2", { title: titleTooltip(runTaskRef(run)) }, displayTitle(runTaskRef(run))),
       ),
     ),
 
@@ -685,11 +693,7 @@ export function RunDetailView({ run, onBack, navigateTo }: { run: RunDetail; onB
           h("h3", null, "Rex Task"),
           h("div", { class: "hench-detail-task-card" },
             h(RexTaskLink, {
-              task: {
-                id: run.taskId,
-                title: run.taskTitle,
-                status: run.taskStatus ?? "pending",
-              },
+              task: runTaskRef(run),
               navigateTo,
               showStatus: true,
               showLevel: false,

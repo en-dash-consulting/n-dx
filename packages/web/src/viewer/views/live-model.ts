@@ -8,6 +8,7 @@
  */
 
 import { isDeadRun, livenessBadge, needsAttention } from "../hooks/index.js";
+import { displayTitle, titleTooltip } from "../components/index.js";
 import type {
   LiveAnalyzeProgress,
   LiveChainLink,
@@ -128,9 +129,22 @@ export function phaseSegments(progress: LiveAnalyzeProgress | null): PhaseSegmen
   });
 }
 
-/** "Epic › Feature" — the task's ancestors, root first, or null when the PRD does not know it. */
+/** "Epic › Feature" — the task's ancestors by name (short title, else title), root first, or null when the PRD does not know it. */
 export function chainLabel(chain: readonly LiveChainLink[]): string | null {
-  return chain.length > 0 ? chain.map((c) => c.title).join(" › ") : null;
+  return chain.length > 0 ? chain.map((c) => c.shortTitle ?? c.title).join(" › ") : null;
+}
+
+/** The fields that name a run's task on a Live row. */
+type RunTaskNaming = { runId: string; taskTitle: string | null; taskShortTitle?: string };
+
+/** The name a Live row shows for a run's task: its short title, else its title, else the run id. */
+export function runTaskName(run: RunTaskNaming): string {
+  return run.taskTitle ? displayTitle({ title: run.taskTitle, shortTitle: run.taskShortTitle }) : run.runId;
+}
+
+/** The task's full title, as the row's tooltip, when the row shows its short title instead. */
+export function runTaskTooltip(run: RunTaskNaming): string | undefined {
+  return run.taskTitle ? titleTooltip({ title: run.taskTitle, shortTitle: run.taskShortTitle }) : undefined;
 }
 
 /**

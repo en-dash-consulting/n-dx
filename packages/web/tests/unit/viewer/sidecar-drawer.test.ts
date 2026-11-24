@@ -1509,6 +1509,15 @@ describe("permission cards", () => {
       expect(decisions().map((r) => r.body)).toEqual([{ decision: "approve" }]);
     });
 
+    it("names the item by its short title, with the full title as the tooltip", async () => {
+      const named = status({ allowed: true });
+      named.statusChange!.itemShortTitle = "Cache";
+      await openWith([named]);
+      const item = root.querySelector(".sidecar-status-item")!;
+      expect(item.textContent).toBe("t1 Cache");
+      expect(item.getAttribute("title")).toBe("Write the cache");
+    });
+
     it("quotes rex's refusal on a move rex will not make", async () => {
       await openWith([status({ allowed: false, message: 'Cannot move from "completed" to "pending".' }, "pending")]);
       expect(root.querySelector(".sidecar-status-refused")?.textContent).toBe('Rex refuses this move: Cannot move from "completed" to "pending".');
@@ -1587,6 +1596,25 @@ describe("permission cards", () => {
       await act(async () => { root.querySelector<HTMLButtonElement>(".sidecar-card-approve")!.click(); });
       await settle();
       expect(decisions().map((r) => r.body)).toEqual([{ decision: "approve", edits: { tags: ["ui", "cache"] } }]);
+    });
+
+    it("names the item by its short title with the full title as tooltip, and the short title is set and cleared through its own input", async () => {
+      await openWith([card("e2", 1, {
+        kind: "item-edit", tool: "propose_item_edit", allowListKey: null,
+        input: { id: "t1", shortTitle: "Cache v2" },
+        itemEdit: { itemId: "t1", itemTitle: "Write the cache", itemShortTitle: "Cache", before: { shortTitle: "Cache" }, after: { shortTitle: "Cache v2" } },
+      })]);
+      const named = root.querySelector(".sidecar-item-edit-item")!;
+      expect(named.textContent).toBe("t1 Cache");
+      expect(named.getAttribute("title")).toBe("Write the cache");
+      expect(root.querySelector(".sidecar-item-edit-label")?.textContent).toBe("Short title");
+      const input = field("shortTitle").querySelector<HTMLInputElement>("input")!;
+      expect(input.getAttribute("aria-label")).toBe("Proposed Short title");
+      await act(async () => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(field("shortTitle").querySelector("ins")?.textContent).toBe("(none)");
+      await act(async () => { root.querySelector<HTMLButtonElement>(".sidecar-card-approve")!.click(); });
+      await settle();
+      expect(decisions().map((r) => r.body)).toEqual([{ decision: "approve", edits: { shortTitle: "" } }]);
     });
 
     it("sends no edits with a denial", async () => {

@@ -19,6 +19,7 @@ import type { NavigateTo } from "../api.js";
 import { itemTypeEmoji, itemTypeLabel } from "../external.js";
 import { usePrdLayout } from "../hooks/index.js";
 import { PRIORITY_OPTIONS, STATUS_DISPLAY, statusOptions } from "./prd-tree/status-display.js";
+import { displayTitle, titleTooltip } from "./impact-tags.js";
 
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -26,6 +27,7 @@ import { PRIORITY_OPTIONS, STATUS_DISPLAY, statusOptions } from "./prd-tree/stat
 interface SearchResult {
   id: string;
   title: string;
+  shortTitle?: string;
   description: string | null;
   itemType: string;
   status: string;
@@ -543,8 +545,8 @@ function renderResult(
     // Top row: level icon + highlighted title + status badge
     h("div", { class: "search-result-header" },
       h("span", { class: "search-result-level", title: result.itemType }, levelIcon),
-      h("span", { class: "search-result-title" },
-        ...highlightText(result.title, queryTerms),
+      h("span", { class: "search-result-title", title: titleTooltip(result) },
+        ...highlightText(displayTitle(result), queryTerms),
       ),
       h("span", { class: statusClass }, statusLabel),
     ),

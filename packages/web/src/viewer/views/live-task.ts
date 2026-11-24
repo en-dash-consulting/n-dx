@@ -33,7 +33,7 @@ import {
   type LiveTaskSnapshot,
   type RunEventLine,
 } from "../hooks/index.js";
-import { TrackerLinkList, WorkspaceWriteStrip, useTrackerLabel } from "../components/index.js";
+import { TrackerLinkList, WorkspaceWriteStrip, displayTitle, titleTooltip, useTrackerLabel } from "../components/index.js";
 import { CRITERIA_LABEL } from "../external.js";
 import { fmtDuration, formatSince, formatTokenCount } from "../utils/format.js";
 import { formatUsd } from "./live-model.js";
@@ -146,7 +146,8 @@ function Header({ taskId, snapshot, run, onPick, navigateTo, refresh }: HeaderPr
     }
   }, [run, taskId, refresh]);
 
-  const title = snapshot.task?.title ?? run?.runId ?? taskId;
+  const title = (snapshot.task && displayTitle({ title: snapshot.task.title, shortTitle: snapshot.task.shortTitle })) ?? run?.runId ?? taskId;
+  const tooltip = snapshot.task ? titleTooltip({ title: snapshot.task.title, shortTitle: snapshot.task.shortTitle }) : undefined;
   return h("header", { class: "live-task-header" },
     h("nav", { class: "live-task-route", "aria-label": "Location" },
       h("a", {
@@ -167,7 +168,7 @@ function Header({ taskId, snapshot, run, onPick, navigateTo, refresh }: HeaderPr
         : null,
     ),
     h("div", { class: "live-header" },
-      h("h2", { class: "live-task-title" }, title),
+      h("h2", { class: "live-task-title", title: tooltip }, title),
       h("div", { class: "live-actions" },
         h("button", { type: "button", class: "cmd-btn cmd-btn-secondary", onClick: copyLink }, "Copy link"),
         running && run?.stale ? h("button", {

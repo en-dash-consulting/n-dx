@@ -54,7 +54,7 @@ function EntryLink({ entry, current, navigateTo }: { entry: BarEntry; current: b
   },
     h("span", { class: "live-tile-kind", "aria-hidden": "true" }, entry.kind),
     h("span", { class: `live-bar-dot live-bar-dot-${dot}`, "aria-hidden": "true" }),
-    h("span", { class: "live-bar-title" }, entry.title),
+    h("span", { class: "live-bar-title", title: entry.tooltip }, entry.title),
     h("span", { class: "live-bar-meta" },
       entry.finished ? "finished" : [entry.branch, entry.step].filter(Boolean).join(" · ")),
     entry.stuck ? h("span", { class: "live-bar-flag" }, entry.flag ?? "stuck") : null,

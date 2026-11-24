@@ -205,6 +205,24 @@ describe("SearchIndex", () => {
     expect(index.size).toBe(2);
   });
 
+  it("finds an item by its short title and returns it, with parents named by short title", async () => {
+    const prd = makePrd([
+      makeItem({
+        id: "epic-1",
+        title: "Let shoppers pay by phone",
+        shortTitle: "Phone pay",
+        level: "epic",
+        children: [makeItem({ id: "task-1", title: "Wire the checkout button", shortTitle: "Wallets", level: "task" })],
+      }),
+    ]);
+    await writeFile(join(rexDir, "prd.json"), JSON.stringify(prd));
+    index.rebuild();
+
+    const [hit] = index.search("wallets");
+    expect(hit).toMatchObject({ id: "task-1", title: "Wire the checkout button", shortTitle: "Wallets", parentChain: ["Phone pay"] });
+    expect(hit.matchedFields).toContain("title");
+  });
+
   it("indexes nested items (children)", async () => {
     const prd = makePrd([
       makeItem({

@@ -99,6 +99,8 @@ export interface SidecarLink {
 /** An item's fields an item-edit card can change; a field left out is not edited. */
 export interface SidecarItemEditFields {
   title?: string;
+  /** Empty clears it. */
+  shortTitle?: string;
   description?: string;
   acceptanceCriteria?: string[];
   tags?: string[];
@@ -114,6 +116,8 @@ export interface SidecarItemEdit {
   itemId: string;
   /** The item's title when the card was raised. */
   itemTitle: string;
+  /** The item's short title when the card was raised: the card names the item by it. */
+  itemShortTitle?: string;
   before: SidecarItemEditFields;
   after: SidecarItemEditFields;
 }
@@ -126,6 +130,8 @@ export interface SidecarItemEdit {
 export interface SidecarStatusChange {
   itemId: string;
   itemTitle: string;
+  /** The item's short title: the card names the item by it. */
+  itemShortTitle?: string;
   from: SidecarItemStatus;
   to: SidecarItemStatus;
   /** Conditional policy disclosure, not a dry run or a promise that completion/apply will succeed. */

@@ -102,6 +102,8 @@ export interface SidecarLink { itemId: string; title: string; ref: string; label
 /** The fields an item-edit card changes; mirrors `SidecarItemEditFields` in shared/sidecar-card.ts. */
 export interface SidecarItemEditFields {
   title?: string;
+  /** Empty clears it. */
+  shortTitle?: string;
   description?: string;
   acceptanceCriteria?: string[];
   tags?: string[];
@@ -111,6 +113,7 @@ export interface SidecarItemEditFields {
 export interface SidecarStatusChange {
   itemId: string;
   itemTitle: string;
+  itemShortTitle?: string;
   from: string;
   to: string;
   completionPolicy?: "v2";
@@ -133,6 +136,7 @@ export interface SidecarChoiceAnswer {
 export interface SidecarItemEdit {
   itemId: string;
   itemTitle: string;
+  itemShortTitle?: string;
   before: SidecarItemEditFields;
   after: SidecarItemEditFields;
 }
