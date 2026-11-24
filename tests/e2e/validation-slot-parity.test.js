@@ -562,6 +562,34 @@ describe.each(DIRECTIONS)("validation slot parity: $name", ({ holderModule, cont
     await own.release();
   });
 
+  // Rule 5: a record of another protocol version is judged by the pids it
+  // names, so neither copy takes the slot from a newer build's live holder.
+  describe("a record of another protocol version (rule 5)", () => {
+    beforeEach(() => mkdirSync(slotDir, { recursive: true }));
+
+    it("waits on it while its holder runs", async () => {
+      const live = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", windowsHide: true });
+      try {
+        const raw = holderRecord({ version: 2, pid: live.pid });
+        writeFileSync(join(slotDir, "holder.json"), raw, "utf-8");
+        const wait = await contendUntilWait();
+        expect(wait).toMatchObject({ holderAlive: true, holder: { pid: live.pid, projectDir: "/elsewhere" } });
+        expect(readFileSync(join(slotDir, "holder.json"), "utf-8")).toBe(raw);
+      } finally {
+        live.kill("SIGKILL");
+      }
+    });
+
+    it("reclaims it once its holder is gone", async () => {
+      writeFileSync(join(slotDir, "holder.json"), holderRecord({ version: 2, pid: DEAD_PID }), "utf-8");
+      const lease = await contender.acquireValidationSlot({
+        slotDir, projectDir: "/contender", env: {}, pollIntervalMs: 10, signal: AbortSignal.timeout(10_000),
+      });
+      expect((await hench.readValidationSlotHolder(slotDir))?.token).toBe(lease.token);
+      await lease.release();
+    });
+  });
+
   // Rule 5a: a record or lock naming this process's pid with a token it does
   // not hold was left by an earlier process whose pid this one now has.
   describe("own pid (rule 5a)", () => {

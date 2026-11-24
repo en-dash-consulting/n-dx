@@ -99,11 +99,18 @@
  *    holder that dies while a confined contender already waits beside it is
  *    cleared at hench's next spawn, or by any unconfined acquirer.
  * 5. **Stale recovery.** A record is stale when its `pid` is dead AND its
- *    `child` is absent or dead; a record that does not parse is stale too. A
- *    dead holder whose child still runs is NOT stale: its tests still load
- *    the machine. A record whose `bootedAt` differs from the current boot
- *    time by more than five minutes was written before a reboot and is stale
- *    whatever its pids say: they may since have been reused. To reclaim,
+ *    `child` is absent or dead. A dead holder whose child still runs is NOT
+ *    stale: its tests still load the machine. A record whose `bootedAt`
+ *    differs from the current boot time by more than five minutes was
+ *    written before a reboot and is stale whatever its pids say: they may
+ *    since have been reused. A record of an unknown version, or with a field
+ *    this reader does not understand, is judged by the fields it can read:
+ *    when it is a JSON object with a positive integer `pid`, it is stale
+ *    only by the rules above, taking its `child` when that has a positive
+ *    integer `pid`, its `bootedAt` when that is a number, and its namespace
+ *    fields when they are well formed. So an older build never takes the
+ *    slot from a newer build's live holder. Only a record that is not a JSON
+ *    object, or names no positive integer `pid`, is stale outright. To reclaim,
  *    create `reclaim.lock` as in rule 1 (if it exists and is stale — its pid
  *    dead, or rule 5a — unlink it and retry later), re-read `holder.json`,
  *    unlink it only if its bytes equal the stale bytes observed, then unlink
@@ -488,6 +495,37 @@ export function parseValidationSlotHolder(raw: string): ValidationSlotHolder | n
   };
 }
 
+/**
+ * A record `parseValidationSlotHolder` refuses (another protocol version, or
+ * a field shape it does not know) that still names a holder pid, read as far
+ * as it goes so it is judged like any record (rule 5); null when it is not a
+ * JSON object with a positive integer `pid`. An absent or non-numeric
+ * `bootedAt` reads as this boot's, so only the pids decide.
+ */
+function parseForeignValidationSlotHolder(raw: string): ValidationSlotHolder | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof data !== "object" || data === null) return null;
+  const r = data as Record<string, unknown>;
+  if (!isPositiveInt(r.pid)) return null;
+  const c = r.child as Record<string, unknown> | null | undefined;
+  const child = typeof c === "object" && c !== null && isPositiveInt(c.pid) ? { pid: c.pid, group: c.group === true } : null;
+  return {
+    version: typeof r.version === "number" ? r.version : 0,
+    token: typeof r.token === "string" ? r.token : "",
+    pid: r.pid,
+    child,
+    startedAt: typeof r.startedAt === "string" ? r.startedAt : "(unknown)",
+    bootedAt: typeof r.bootedAt === "number" && Number.isFinite(r.bootedAt) ? r.bootedAt : currentBootTimeMs(),
+    projectDir: typeof r.projectDir === "string" ? r.projectDir : "(unknown)",
+    ...(parsePidNamespacePlace(r) ?? { pidNamespace: null, outerPidNamespaces: [] }),
+  };
+}
+
 /** The namespace fields of a record or lock; absent reads as null and `[]`, malformed as null. */
 function parsePidNamespacePlace(r: Record<string, unknown>): PidNamespacePlace | null {
   const ns = r.pidNamespace ?? null;
@@ -621,14 +659,21 @@ async function replaceAtomically(slotDir: string, target: string, content: strin
   }
 }
 
-/** The current holder, or null when the slot is free. A record that does not parse is returned raw. */
+/**
+ * The current holder, or null when the slot is free. A record of another
+ * version is read as far as it goes (rule 5); one that names no holder pid
+ * is returned raw, with a null holder.
+ */
 async function readHolder(slotDir: string): Promise<{ raw: string; holder: ValidationSlotHolder | null } | null> {
   const raw = await readIfExists(holderPath(slotDir));
   if (raw === null) return null;
-  return { raw, holder: parseValidationSlotHolder(raw) };
+  return { raw, holder: parseValidationSlotHolder(raw) ?? parseForeignValidationSlotHolder(raw) };
 }
 
-/** The slot's current holder, or null when it is free or its record does not parse. */
+/**
+ * The slot's current holder, or null when it is free or its record names no
+ * holder pid. A record of another version is read as far as it goes (rule 5).
+ */
 export async function readValidationSlotHolder(slotDir: string): Promise<ValidationSlotHolder | null> {
   return (await readHolder(slotDir))?.holder ?? null;
 }

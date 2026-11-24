@@ -515,6 +515,37 @@ function parseHolder(raw) {
 }
 
 /**
+ * A record `parseHolder` refuses (another protocol version, or a field shape
+ * it does not know) that still names a holder pid, read as far as it goes so
+ * it is judged like any record (rule 5); null when it is not a JSON object
+ * with a positive integer `pid`. An absent or non-numeric `bootedAt` reads as
+ * this boot's, so only the pids decide.
+ * @returns {ValidationSlotHolder | null}
+ */
+function parseForeignHolder(raw) {
+  let r;
+  try {
+    r = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof r !== "object" || r === null) return null;
+  if (!isPositiveInt(r.pid)) return null;
+  const c = r.child;
+  const child = typeof c === "object" && c !== null && isPositiveInt(c.pid) ? { pid: c.pid, group: c.group === true } : null;
+  return {
+    version: typeof r.version === "number" ? r.version : 0,
+    token: typeof r.token === "string" ? r.token : "",
+    pid: r.pid,
+    child,
+    startedAt: typeof r.startedAt === "string" ? r.startedAt : "(unknown)",
+    bootedAt: typeof r.bootedAt === "number" && Number.isFinite(r.bootedAt) ? r.bootedAt : currentBootTimeMs(),
+    projectDir: typeof r.projectDir === "string" ? r.projectDir : "(unknown)",
+    ...(parsePidNamespacePlace(r) ?? { pidNamespace: null, outerPidNamespaces: [] }),
+  };
+}
+
+/**
  * The namespace fields of a record or lock; absent reads as null and `[]`, malformed as null.
  * @returns {PidNamespacePlace | null}
  */
@@ -604,14 +635,20 @@ async function replaceAtomically(slotDir, target, content) {
   }
 }
 
+/**
+ * The current holder, or null when the slot is free. A record of another
+ * version is read as far as it goes (rule 5); one that names no holder pid
+ * is returned raw, with a null holder.
+ */
 async function readHolder(slotDir) {
   const raw = await readIfExists(holderPath(slotDir));
   if (raw === null) return null;
-  return { raw, holder: parseHolder(raw) };
+  return { raw, holder: parseHolder(raw) ?? parseForeignHolder(raw) };
 }
 
 /**
- * The slot's current holder, or null when it is free or its record does not parse.
+ * The slot's current holder, or null when it is free or its record names no
+ * holder pid. A record of another version is read as far as it goes (rule 5).
  * @returns {Promise<ValidationSlotHolder | null>}
  */
 export async function readValidationSlotHolder(slotDir) {
