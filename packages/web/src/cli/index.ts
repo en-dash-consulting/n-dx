@@ -90,8 +90,8 @@ if (command === "serve") {
   process.once("SIGINT", () => shutdown("SIGINT"));
   process.once("SIGTERM", () => shutdown("SIGTERM"));
 } else if (command === "features") {
-  // `ndx export` and the config-help policy test read the registry here:
-  // packages/core spawns, it never imports the web package.
+  // `ndx export` reads the registry here (tests/e2e/cli-export.test.js checks
+  // the published file against it): packages/core spawns, never imports web.
   const dir = resolve(targetArg || ".");
   process.stdout.write(JSON.stringify(buildFeaturesResponse(dir, { staticExport: args.includes("--static-export") })) + "\n");
 } else {
