@@ -327,7 +327,7 @@ export class SidecarBroker {
     return [...(this.turnNotes.get(sessionId) ?? [])];
   }
 
-  /** Drop the first `count` notes: a completed turn carried them. */
+  /** Drop the first `count` notes: a turn that delivered its answer carried them. */
   notesDelivered(sessionId: string, count: number): void {
     const left = (this.turnNotes.get(sessionId) ?? []).slice(count);
     if (left.length > 0) this.turnNotes.set(sessionId, left);
