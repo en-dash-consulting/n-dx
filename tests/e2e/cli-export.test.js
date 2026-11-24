@@ -190,6 +190,30 @@ describe("ndx export", () => {
     });
   });
 
+  describe("the needs-work set", () => {
+    // Written in step 1, before the viewer assets are needed. The static
+    // dashboard reads its recommended fixes and "!" zones from it.
+    it("is pre-rendered from sourcevision's rule, as /api/sv/needs-work serves it", async () => {
+      const zone = (id, cohesion, coupling) =>
+        ({ id, name: id, description: "", files: [`src/${id}/a.ts`], entryPoints: [], cohesion, coupling });
+      await writeFile(join(dir, ".sourcevision", "zones.json"), JSON.stringify({
+        zones: [zone("loose", 0.2, 0.1), zone("admin", 0.9, 0.1), zone("healthy", 0.9, 0.1)],
+        crossings: [],
+        unzoned: [],
+        findings: [{ type: "anti-pattern", pass: 1, scope: "admin", severity: "critical", text: "admin is broken" }],
+      }));
+      const result = ndx(["export", dir], dir);
+      expect(result.stderr).not.toContain("skipped the needs-work set");
+
+      const set = JSON.parse(await readFile(join(dir, "ndx-export", "api", "sv", "needs-work.json"), "utf-8"));
+      expect(set.zones).toEqual({
+        loose: { mark: "warn", needsWork: false, concerns: ["cohesion"] },
+        admin: { mark: "crit", needsWork: true, recommendation: expect.any(String), concerns: [] },
+      });
+      expect(set.items.map((i) => i.zones)).toContainEqual(["admin"]);
+    });
+  });
+
   describe("output directory hygiene", () => {
     it("says so when it adds the entry, rather than editing .gitignore silently", () => {
       const result = ndx(["export", "--deploy=github", "--yes", dir], dir);

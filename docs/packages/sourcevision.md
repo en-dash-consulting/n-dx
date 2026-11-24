@@ -25,6 +25,8 @@ sourcevision serve .                      # interactive browser viewer
 sourcevision validate .                   # validate analysis output
 sourcevision readiness .                  # SDLC readiness scorecard
 sourcevision readiness --json .           # machine-readable score, evidence and gaps
+sourcevision needs-work .                 # items needing work and the zones they mark "!"
+sourcevision needs-work --json .          # the set the dashboard serves (and ndx export pre-renders)
 sourcevision export-pdf .                 # export analysis as PDF report
 sourcevision pr-markdown .                # regenerate PR markdown summary
 sourcevision git-credential-helper .      # interactive GitHub credential setup

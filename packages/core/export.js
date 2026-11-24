@@ -4,9 +4,8 @@
  * ndx export — generate a static deployable dashboard.
  *
  * Spawn-exempt orchestration script (like config.js). Dynamically imports
- * rex functions from packages/rex/dist/public.js, and sourcevision's
- * needs-work rule from packages/sourcevision/dist/public.js, to pre-render API
- * responses as static JSON files.
+ * rex functions from packages/rex/dist/public.js to pre-render API responses
+ * as static JSON files.
  *
  * The output directory is a self-contained static site that can be deployed
  * to GitHub Pages, Netlify, S3, or any static host. All read-only views
@@ -516,16 +515,13 @@ export async function runExport(args) {
   const rexPublic = await import(
     pathToFileURL(resolvePackagePath("packages/rex", "@n-dx/rex", "dist/public.js")).href
   );
-  const svPublic = await import(
-    pathToFileURL(resolvePackagePath("packages/sourcevision", "@n-dx/sourcevision", "dist/public.js")).href
-  );
 
   // Clean output directory
   ensureDir(outDir);
 
   // ── Step 1: Copy sourcevision data files ───────────────────────────────
   copySourcevisionData(svDir, outDir);
-  prerenderNeedsWork(svDir, outDir, svPublic);
+  prerenderNeedsWork(dir, svDir, outDir);
 
   // ── Step 2: Pre-render PRD data ────────────────────────────────────────
   const prdDoc = prerenderPrdData(dir, rexDir, outDir, rexPublic);
@@ -582,15 +578,23 @@ function copySourcevisionData(svDir, outDir) {
  * Step 1, continued: `api/sv/needs-work.json`, sourcevision's rule for which
  * analysis items need work and which zones that marks. The dashboard asks
  * `/api/sv/needs-work` for its recommended fixes and "!" zones; without this
- * file a static export would list and mark none. `sv` is sourcevision's
- * public module.
+ * file a static export would list and mark none.
+ *
+ * Spawned (`sourcevision needs-work --json`), not imported: the orchestration
+ * tier reaches sourcevision only through its CLI, as Step 2 reaches rex's PRD
+ * through `rex status`.
  */
-function prerenderNeedsWork(svDir, outDir, sv) {
-  const zonesPath = join(svDir, "zones.json");
-  if (!existsSync(zonesPath)) return;
+function prerenderNeedsWork(dir, svDir, outDir) {
+  if (!existsSync(join(svDir, "zones.json"))) return;
   try {
-    const zones = JSON.parse(readFileSync(zonesPath, "utf-8"));
-    writeJSON(join(outDir, "api", "sv", "needs-work.json"), sv.deriveNeedsWork(zones));
+    const svCli = resolvePackagePath("packages/sourcevision", "@n-dx/sourcevision", "dist/cli/index.js");
+    const out = execFileSyncCli(process.execPath, [svCli, "needs-work", "--json", dir], {
+      encoding: "utf-8",
+      stdio: ["pipe", "pipe", "pipe"],
+      // A large analysis's set outgrows execFileSync's 1 MB default.
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    writeJSON(join(outDir, "api", "sv", "needs-work.json"), JSON.parse(out));
   } catch (err) {
     console.warn(`[export] skipped the needs-work set: ${err.message}`);
   }

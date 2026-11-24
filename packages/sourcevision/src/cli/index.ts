@@ -9,6 +9,7 @@
  *   serve [dir]        - Start local viewer server
  *   validate [dir]     - Validate .sourcevision/ output files
  *   readiness [dir]    - Print the SDLC readiness scorecard
+ *   needs-work [dir]   - Print which analysis items need work and the zones they mark
  *   export-pdf [dir]   - Export analysis as a PDF report
  *   iso [dir]          - Render a standalone isometric architecture map
  *   pr-markdown [dir]  - Regenerate PR markdown in .sourcevision/
@@ -25,6 +26,7 @@ import { cmdAnalyze, narrateDeps } from "./commands/analyze.js";
 import { cmdNarrate } from "./commands/narrate.js";
 import { cmdValidate } from "./commands/validate.js";
 import { cmdReadiness } from "./commands/readiness.js";
+import { cmdNeedsWork } from "./commands/needs-work.js";
 import { cmdExportPdf } from "./commands/export-pdf.js";
 import { cmdIso, parseIsoArgs } from "./commands/iso.js";
 import { cmdGitCredentialHelper } from "./commands/git-credential-helper.js";
@@ -104,7 +106,7 @@ async function cmdMcp(dir: string): Promise<void> {
 // Commands that require .sourcevision/ to exist
 // `iso` is absent deliberately: --source=scan derives zones from the file tree
 // and must work on a project that has never been analyzed. cmdIso gates itself.
-const NEEDS_SV_DIR = new Set(["serve", "validate", "reset", "pr-markdown", "mcp", "narrate", "readiness"]);
+const NEEDS_SV_DIR = new Set(["serve", "validate", "reset", "pr-markdown", "mcp", "narrate", "readiness", "needs-work"]);
 
 try {
   // Show help: per-command help when --help/-h is given with a command,
@@ -138,6 +140,9 @@ try {
       break;
     case "readiness":
       cmdReadiness(targetArg || ".", { json });
+      break;
+    case "needs-work":
+      cmdNeedsWork(targetArg || ".", { json });
       break;
     case "reset":
       cmdReset(targetArg || ".");
@@ -187,7 +192,7 @@ try {
         );
       }
 
-      const SV_COMMANDS = ["init", "analyze", "serve", "validate", "readiness", "reset", "export-pdf", "iso", "pr-markdown", "git-credential-helper", "mcp", "workspace", "pack"];
+      const SV_COMMANDS = ["init", "analyze", "serve", "validate", "readiness", "needs-work", "reset", "export-pdf", "iso", "pr-markdown", "git-credential-helper", "mcp", "workspace", "pack"];
       const typoHint = formatTypoSuggestion(command, SV_COMMANDS, "sourcevision ");
       throw new CLIError(
         `Unknown command: ${command}`,

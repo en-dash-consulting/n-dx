@@ -265,7 +265,7 @@ describe("architecture policy: orchestration never imports extension code", () =
   const CORE = "packages/core";
   /** Core modules allowed an `import()` whose specifier is computed, with why. */
   const COMPUTED_IMPORTS = new Map([
-    ["packages/core/export.js", "rex's and sourcevision's public APIs from the installed @n-dx/rex and @n-dx/sourcevision (pathToFileURL of a resolved path)"],
+    ["packages/core/export.js", "rex's public API from the installed @n-dx/rex (pathToFileURL of a resolved path)"],
   ]);
   /** An `import(` not followed by a plain string literal and its closing paren. */
   const COMPUTED_IMPORT = /\bimport\s*\(\s*(?!["'][^"'`$]*["']\s*\))/;
@@ -363,6 +363,16 @@ describe("architecture policy: orchestration never imports extension code", () =
       .filter((rel) => COMPUTED_IMPORT.test(code(rel)))
       .filter((rel) => !COMPUTED_IMPORTS.has(rel));
     expect(violations, "a computed import() in core could load a discovered package").toEqual([]);
+  });
+
+  it("export.js loads rex's public module and no other package's", () => {
+    // The exemption covers rex alone (see COMPUTED_IMPORTS). The orchestration
+    // tier reaches every other package by spawning its CLI — export pre-renders
+    // sourcevision's needs-work set with `sourcevision needs-work --json`.
+    const loaded = [...code("packages/core/export.js").matchAll(
+      /resolvePackagePath\(\s*"[^"]+",\s*"([^"]+)",\s*"dist\/public\.js"\s*\)/g,
+    )].map((m) => m[1]);
+    expect(loaded, "spawn the package's CLI instead of importing its public module").toEqual(["@n-dx/rex"]);
   });
 
   it("COMPUTED_IMPORTS has no stale entries", () => {
@@ -1797,8 +1807,8 @@ const DOCUMENTED_DYNAMIC_IMPORTS = new Map([
   ["packages/core/init-llm.js", "Lazy-loads enquirer for interactive provider/model selection"],
   // Web server — lazy-loads route handlers
   ["packages/web/src/server/routes-rex/health.ts", "Lazy-loads health check analysis on demand"],
-  // Core orchestrator — dynamic import of rex's and sourcevision's public APIs for export pre-rendering
-  ["packages/core/export.js", "Lazy-loads rex functions and sourcevision's needs-work rule for static export pre-rendering"],
+  // Core orchestrator — dynamic import of rex public API for export pre-rendering
+  ["packages/core/export.js", "Lazy-loads rex functions for static export pre-rendering"],
   // Hench agent — deferred node: builtins for lock file and cleanup operations
   ["packages/hench/src/agent/lifecycle/shared.ts", "Lazy-loads node:fs and node:path for lock file cleanup — deferred to avoid import overhead on code paths that never touch the filesystem"],
   ["packages/hench/src/tools/test-command-resolver.ts", "Lazy-loads node:readline only when interactive prompts are needed for test command resolution — avoids import cost in automated/config-resolved paths"],
