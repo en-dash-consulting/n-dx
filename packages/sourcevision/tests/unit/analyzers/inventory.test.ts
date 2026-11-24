@@ -595,6 +595,29 @@ describe("analyzeInventory", () => {
     expect(inv.files.map((f) => f.path).sort()).toEqual(["cache/Cache.php", "index.php"]);
   });
 
+  it("keeps a cache directory whose PHP sits one level down, but not a Symfony environment cache", async () => {
+    tmpDir = await project("sv-inv-php-cache-nested-", {
+      "index.php": "<?php\n",
+      "includes/cache/drivers/file.php": "<?php\n",
+      "app/AppKernel.php": "<?php\n",
+      "app/cache/prod/container.php": "<?php\n",
+      "app/cache/dev/container.php": "<?php\n",
+    });
+    const inv = await analyzeInventory(tmpDir);
+    expect(inv.files.map((f) => f.path).sort()).toEqual(["app/AppKernel.php", "includes/cache/drivers/file.php", "index.php"]);
+  });
+
+  it("skips every vendor directory in a repository with a root composer.json", async () => {
+    tmpDir = await project("sv-inv-php-public-vendor-", {
+      "composer.json": "{}\n",
+      "app/Http/Kernel.php": "<?php\n",
+      "public/index.php": "<?php\n",
+      "public/vendor/horizon/app.js": "console.log(1);\n",
+    });
+    const inv = await analyzeInventory(tmpDir);
+    expect(inv.files.map((f) => f.path).sort()).toEqual(["app/Http/Kernel.php", "public/index.php"]);
+  });
+
   it("keeps a TypeScript cache directory in a repository with composer.json beside package.json", async () => {
     tmpDir = await project("sv-inv-ts-composer-cache-", {
       "package.json": '{ "name": "test" }\n',

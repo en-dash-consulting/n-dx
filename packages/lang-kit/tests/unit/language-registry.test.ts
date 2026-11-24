@@ -184,6 +184,13 @@ describe("skipsDirectory — PHP", () => {
     expect(skipsDirectory(phpConfig, "vendor", holdsNothing, at("lib/vendor", ["index.php"]))).toBe(false);
   });
 
+  // Laravel's public/vendor/ holds published package assets, with no composer.json beside it.
+  it("skips every vendor in a repository whose root holds composer.json", () => {
+    const rootHolds = (file: string) => file === "composer.json";
+    expect(skipsDirectory(phpConfig, "vendor", holdsNothing, { ...at("public/vendor"), rootHolds })).toBe(true);
+    expect(skipsDirectory(phpConfig, "vendor", holdsNothing, { ...at("public/vendor"), rootHolds: () => false })).toBe(false);
+  });
+
   it("without a place, a skipOnlyBeside name is skipped", () => {
     expect(skipsDirectory(phpConfig, "vendor", holdsNothing)).toBe(true);
   });
@@ -192,6 +199,22 @@ describe("skipsDirectory — PHP", () => {
     expect(skipsDirectory(phpConfig, name, holdsNothing)).toBe(true);
     expect(skipsDirectory(phpConfig, name, (marker) => markerMatches("Cache.php", marker))).toBe(false);
     expect(skipsDirectory(phpConfig, name, (marker) => markerMatches("page.html", marker))).toBe(true);
+  });
+
+  // A stand-in for the walk's I/O: `cache/` holding `subdir/file`.
+  const holdsBelow = (subdir: string, file: string) => (marker: string, except: readonly string[]) =>
+    marker.startsWith("*/") && !except.includes(subdir) && markerMatches(file, marker.slice(2));
+
+  it("keeps cache by a .php file one level down, except in a Symfony environment cache", () => {
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow("drivers", "file.php"))).toBe(false);
+    for (const env of ["prod", "dev", "test"]) {
+      expect(skipsDirectory(phpConfig, "cache", holdsBelow(env, "container.php"))).toBe(true);
+    }
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow("drivers", "readme.txt"))).toBe(true);
+  });
+
+  it.each(["tmp", ".phpunit.cache"])("does not look below %s: compiled templates sit in its subdirectories", (name) => {
+    expect(skipsDirectory(phpConfig, name, holdsBelow("views", "compiled.php"))).toBe(true);
   });
 
   it.each(["node_modules", "dist"])("skips a nested %s, as the TypeScript config does", (name) => {
@@ -235,6 +258,9 @@ describe("skipsDirectory — PHP", () => {
       expect(skipsDirectory(merged, name, (marker) => markerMatches("Cache.php", marker))).toBe(false);
       expect(skipsDirectory(merged, name, (marker) => markerMatches("data.json", marker))).toBe(true);
     }
+    // The look-ahead and its exceptions carry over to the merged extensions.
+    expect(skipsDirectory(merged, "cache", holdsBelow("store", "index.ts"))).toBe(false);
+    expect(skipsDirectory(merged, "cache", holdsBelow("prod", "index.ts"))).toBe(true);
   });
 
   it("merged with Python, literal markers gain no extension patterns", () => {

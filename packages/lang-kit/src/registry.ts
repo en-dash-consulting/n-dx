@@ -71,18 +71,25 @@ export interface LanguageConfig {
    * of the listed files, which makes them source: Python's `env/` is a
    * virtualenv, but `env/__init__.py` makes it a package. A listed file of
    * the form `*.ext` stands for any file with that extension (PHP's `cache/`
-   * holding a `.php` file); see {@link markerMatches}. A name in
+   * holding a `.php` file); see {@link markerMatches}. A file of the form
+   * `*\/<marker>` looks one level down: it is held when a direct subdirectory
+   * directly holds `<marker>` (PHP's `includes/cache/drivers/file.php`),
+   * except a subdirectory the list names as `!<name>` (Symfony's
+   * `cache/prod/`, a generated environment cache). A name in
    * `skipDirectories` is always skipped. Read with {@link skipsDirectory}.
    */
   readonly skipUnlessContains?: ReadonlyMap<string, readonly string[]>;
 
   /**
-   * Directories skipped only when their parent directly holds one of the
-   * listed files, wherever they sit: PHP's `vendor/` beside `composer.json`
-   * is Composer's install directory, while a `vendor/` with no Composer file
-   * beside it holds hand-copied libraries that are source. A walk's own
-   * always-skipped names (sourcevision's vendored set) yield to this rule;
-   * a name in `skipDirectories` is always skipped. Read with
+   * Directories skipped only when their parent or the project root directly
+   * holds one of the listed files, wherever they sit: PHP's `vendor/` beside
+   * `composer.json` is Composer's install directory, and in a Composer
+   * project every `vendor/` is dependency output (Laravel's `public/vendor/`
+   * holds published package assets), while a `vendor/` with no Composer file
+   * beside it or at the root holds hand-copied libraries that are source.
+   * The root is consulted only when the caller passes `rootHolds`. A walk's
+   * own always-skipped names (sourcevision's vendored set) yield to this
+   * rule; a name in `skipDirectories` is always skipped. Read with
    * {@link skipsDirectory}.
    */
   readonly skipOnlyBeside?: ReadonlyMap<string, readonly string[]>;
@@ -125,6 +132,8 @@ export interface DirectoryPlace {
   readonly path: string;
   /** Whether the directory's parent directly holds `file`. */
   readonly parentHolds: (file: string) => boolean;
+  /** Whether the project root directly holds `file`; read by `skipOnlyBeside` alone. */
+  readonly rootHolds?: (file: string) => boolean;
 }
 
 /** The skip rules {@link skipsDirectory} reads. */
@@ -135,8 +144,10 @@ export type DirectorySkipRules = Pick<
 
 /**
  * Whether a traversal skips the directory `name` under `config`'s rules.
- * `holds(file)` answers whether the directory directly holds `file` (or, for
- * a `*.ext` marker, any file with that extension), and `place` where it sits;
+ * `holds(file, except)` answers whether the directory directly holds `file`
+ * (or, for a `*.ext` marker, any file with that extension; for a
+ * `*\/<marker>` marker, whether a direct subdirectory not named in `except`
+ * holds `<marker>`), and `place` where it sits;
  * they are asked only for a conditional name, so the caller does the I/O.
  * Without `place`, a `skipBesideMarker` name is taken to sit at the project
  * root, and a `skipOnlyBeside` name beside its marker (both skipped).
@@ -148,7 +159,7 @@ export type DirectorySkipRules = Pick<
 export function skipsDirectory(
   config: DirectorySkipRules,
   name: string,
-  holds: (file: string) => boolean,
+  holds: (file: string, except: readonly string[]) => boolean,
   place?: DirectoryPlace,
 ): boolean {
   if (config.skipDirectories.has(name)) return true;
@@ -156,9 +167,15 @@ export function skipsDirectory(
   const beside = config.skipBesideMarker?.get(name);
   const onlyBeside = config.skipOnlyBeside?.get(name);
   if (unless === undefined && beside === undefined && onlyBeside === undefined) return false;
-  if (unless !== undefined && unless.some(holds)) return false;
+  if (unless !== undefined) {
+    const except = unless.filter((m) => m.startsWith("!")).map((m) => m.slice(1));
+    if (unless.some((m) => !m.startsWith("!") && holds(m, except))) return false;
+  }
   if (beside !== undefined && place !== undefined && !isBuildOutputPlace(place, beside)) return false;
-  if (onlyBeside !== undefined && place !== undefined && !onlyBeside.some(place.parentHolds)) return false;
+  if (onlyBeside !== undefined && place !== undefined) {
+    const { parentHolds, rootHolds } = place;
+    if (!onlyBeside.some((file) => parentHolds(file) || rootHolds?.(file) === true)) return false;
+  }
   return true;
 }
 

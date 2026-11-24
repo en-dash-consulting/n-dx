@@ -92,10 +92,13 @@ hold a marker file (Python's `env`, `build` and `dist` without `__init__.py`).
 project root or a directory holding a marker, never below `src/` (Java's
 `target`, `build`, `out` and `generated` beside `pom.xml` or `build.gradle*`,
 so `src/main/java/…/target/` stays a package). `skipOnlyBeside` names
-directories skipped only when their parent holds a marker (PHP's `vendor`
-beside `composer.json`); sourcevision's always-skipped vendored set yields to
+directories skipped only when their parent, or the root when the caller passes
+`rootHolds`, holds a marker (PHP's `vendor` beside or under a root
+`composer.json`); sourcevision's always-skipped vendored set yields to
 it. A `*.ext` marker means any file with that extension (`markerMatches`;
-PHP's `cache`, `tmp`, `.phpunit.cache` without a `.php` file).
+PHP's `cache`, `tmp`, `.phpunit.cache` without a `.php` file); `*/<marker>`
+looks one subdirectory down, passing over subdirectories listed as `!<name>`
+(PHP's `cache/drivers/x.php` keeps `cache`, Symfony's `cache/prod/` does not).
 `.inc`, `.module` and `.install` (`PHP_REPOSITORY_ONLY_EXTENSIONS`) are PHP
 only in a repository detected as PHP, where the PHP pack parses them;
 detection never counts them.

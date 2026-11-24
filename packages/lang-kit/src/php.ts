@@ -28,6 +28,9 @@ export const PHP_REPOSITORY_ONLY_EXTENSIONS: ReadonlySet<string> = new Set([".in
  */
 export const PHP_DOCROOT_DIRECTORIES: readonly string[] = ["public", "web", "htdocs", "www", "public_html"];
 
+/** Symfony's environment names: `cache/<env>/` is a generated container cache. */
+const SYMFONY_ENVIRONMENTS: readonly string[] = ["prod", "dev", "test"];
+
 /**
  * A docroot directory name, as a regex source: one of
  * {@link PHP_DOCROOT_DIRECTORIES}, Plesk's `httpdocs`, or a prefixed `htdocs`
@@ -60,12 +63,17 @@ const PHP_SKIP_DIRECTORIES: ReadonlySet<string> = new Set(
  * - Skip directories are the TypeScript config's except `build/`
  *   (`node_modules/`, `dist/`), and generated-file patterns are its own
  *   (`*.min.js`): a PHP site's themes ship them.
- * - `vendor/` is skipped only beside a `composer.json` (`skipOnlyBeside`):
- *   legacy repositories commit hand-copied libraries under `vendor/` without
- *   Composer, and those are source to inventory.
+ * - `vendor/` is skipped only beside a `composer.json` or in a repository
+ *   whose root holds one (`skipOnlyBeside`), so a Composer app's
+ *   `public/vendor/` assets are skipped too: legacy repositories without
+ *   Composer commit hand-copied libraries under `vendor/`, and those are
+ *   source to inventory.
  * - `.phpunit.cache/`, `cache/` and `tmp/` are skipped only when they directly
  *   hold no `.php` file (`skipUnlessContains`), as Python's `env/` is skipped
- *   only when it is not a package.
+ *   only when it is not a package. `cache/` is also kept by a `.php` file one
+ *   level down (`includes/cache/drivers/file.php`), except in a subdirectory
+ *   named for a Symfony environment (`app/cache/prod/`, generated); `tmp/`
+ *   is not, since compiled templates sit in its subdirectories.
  * - `*Test.php`, `*_test.php` and `tests/` / `test/` identify test files.
  * - `composer.json` is the module manifest.
  *
@@ -101,7 +109,11 @@ export const phpConfig: LanguageConfig = {
 
   skipDirectories: PHP_SKIP_DIRECTORIES,
 
-  skipUnlessContains: new Map([".phpunit.cache", "cache", "tmp"].map((name) => [name, ["*.php"]])),
+  skipUnlessContains: new Map([
+    [".phpunit.cache", ["*.php"]],
+    ["cache", ["*.php", "*/*.php", ...SYMFONY_ENVIRONMENTS.map((env) => `!${env}`)]],
+    ["tmp", ["*.php"]],
+  ]),
 
   skipOnlyBeside: new Map([["vendor", ["composer.json"]]]),
 

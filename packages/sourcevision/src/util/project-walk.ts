@@ -84,12 +84,18 @@ export function projectSkip(
 
 /**
  * Whether `dir` directly holds the marker `file`: that file, or for a `*.ext`
- * marker any file with the extension (lang-kit's `markerMatches`).
+ * marker any file with the extension (lang-kit's `markerMatches`). A
+ * `*\/<marker>` marker looks one level down: a direct subdirectory not named
+ * in `except` holds `<marker>`.
  */
-function directoryHolds(dir: string, file: string): boolean {
-  if (!file.startsWith("*.")) return existsSync(join(dir, file));
+function directoryHolds(dir: string, file: string, except: readonly string[] = []): boolean {
+  const lookAhead = file.startsWith("*/");
+  if (!lookAhead && !file.startsWith("*.")) return existsSync(join(dir, file));
   try {
-    return readdirSync(dir, { withFileTypes: true }).some((e) => e.isFile() && markerMatches(e.name, file));
+    const entries = readdirSync(dir, { withFileTypes: true });
+    if (!lookAhead) return entries.some((e) => e.isFile() && markerMatches(e.name, file));
+    const inner = file.slice(2);
+    return entries.some((e) => e.isDirectory() && !except.includes(e.name) && directoryHolds(join(dir, e.name), inner));
   } catch {
     return false; // Unreadable — holds nothing, so the directory stays skipped.
   }
@@ -287,6 +293,7 @@ export async function* walkProjectFiles(
 ): AsyncGenerator<string> {
   const entries = await readdir(dir, { withFileTypes: true });
   const parentHolds = (file: string): boolean => directoryHolds(dir, file);
+  const rootHolds = (file: string): boolean => directoryHolds(rootDir, file);
 
   for (const entry of entries) {
     if (entry.name === ".gitkeep") continue;
@@ -295,8 +302,8 @@ export async function* walkProjectFiles(
     const relPath = toPosix(relative(rootDir, fullPath));
 
     if (entry.isDirectory()) {
-      const holds = (file: string): boolean => directoryHolds(fullPath, file);
-      if (skipsDirectory(skip, entry.name, holds, { path: relPath, parentHolds })) continue;
+      const holds = (file: string, except: readonly string[]): boolean => directoryHolds(fullPath, file, except);
+      if (skipsDirectory(skip, entry.name, holds, { path: relPath, parentHolds, rootHolds })) continue;
       if (ig.ignores(relPath + "/")) continue;
       yield* walkProjectFiles(fullPath, rootDir, ig, skip);
     } else if (entry.isFile()) {
