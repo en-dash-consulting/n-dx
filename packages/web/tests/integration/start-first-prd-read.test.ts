@@ -114,7 +114,8 @@ const emit = (value) => writeFileSync(${JSON.stringify(resultPath)}, JSON.string
 const { port } = await startServer(${JSON.stringify(repo)}, 0, {});
 const base = "http://127.0.0.1:" + port;
 const key = ${JSON.stringify(key)};
-const deadline = Date.now() + 20_000;
+// No deadline of its own: the test's execFile timeout ends a driver that
+// never sees the worktree, and the missing result file reports it.
 for (;;) {
   const list = await (await fetch(base + "/api/workspaces")).json();
   const entry = list.workspaces.find((w) => w.key === key);
@@ -122,7 +123,6 @@ for (;;) {
     if (entry.active) { emit({ error: "workspace was created before the first request", list }); process.exit(0); }
     break;
   }
-  if (Date.now() > deadline) { emit({ error: "worktree never listed", list }); process.exit(0); }
   await new Promise((r) => setTimeout(r, 100));
 }
 const cacheBefore = existsSync(join(${JSON.stringify(linked)}, ".rex", ".cache", "prd.json"));
