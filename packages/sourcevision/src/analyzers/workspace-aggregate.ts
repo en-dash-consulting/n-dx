@@ -141,6 +141,17 @@ function memberOutsideRoot(absRoot: string, memberDir: string, svDir: string): s
 }
 
 /**
+ * Why `memberPath` (relative to `rootDir`) cannot be a workspace member, or
+ * undefined when it can. The same rule aggregation applies, so `--add` never
+ * saves a member that `sv workspace` would then refuse.
+ */
+export function workspaceMemberRefusal(rootDir: string, memberPath: string): string | undefined {
+  const absRoot = resolve(rootDir);
+  const memberDir = resolve(absRoot, memberPath);
+  return memberOutsideRoot(absRoot, memberDir, resolveSourcevisionPaths(memberDir).svDir);
+}
+
+/**
  * Resolve workspace members from config into SubAnalysis objects.
  * Validates that each member is inside the project root and has a
  * .sourcevision/ with a manifest.

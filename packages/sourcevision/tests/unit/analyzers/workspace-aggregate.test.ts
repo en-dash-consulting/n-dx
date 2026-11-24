@@ -361,6 +361,18 @@ describe("workspace members outside the project root", () => {
     expect(statuses[1]).toEqual({ name: "other", path: "vendor/other", analyzed: false, refused: "resolves outside the project root" });
   });
 
+  it("refuses to add an outside member with --add, and saves nothing", () => {
+    saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }] });
+    link(outside, join(proj, "vendor", "other"));
+    for (const member of ["../other-project", "vendor/other"]) {
+      expect(() => cmdWorkspace(proj, ["--add", "packages/web", "--add", member]))
+        .toThrow(new RegExp(`Member "${member.replace(/[./]/g, "\\$&")}" resolves outside the project root`));
+      expect(loadWorkspaceConfig(proj)).toEqual({ members: [{ path: "packages/api" }] });
+    }
+    cmdWorkspace(proj, ["--add", "packages/web"]);
+    expect(loadWorkspaceConfig(proj)?.members.map((m) => m.path)).toEqual(["packages/api", "packages/web"]);
+  });
+
   it("still aggregates members inside the root", () => {
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }] });
     cmdWorkspace(proj, []);

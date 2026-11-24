@@ -56,6 +56,7 @@ export {
   writeWorkspaceOutput,
   getWorkspaceStatus,
   getWorkspaceEdgeCounts,
+  workspaceMemberRefusal,
 } from "../analyzers/workspace-aggregate.js";
 export type { WithheldCrossing } from "../analyzers/workspace-crossings.js";
 export { createSnapshot, computeDeltas, loadLatestReport, saveReport, formatDeltaReport } from "../analyzers/convergence.js";
