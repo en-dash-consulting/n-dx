@@ -16,6 +16,7 @@ import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { HENCH_LOCAL_ONLY_SETTINGS, writeHenchLocalSetting } from "../../prd/llm-gateway.js";
 import { loadConfig, saveConfig } from "../../store/config.js";
+import { loadProjectOverrideSources } from "../../store/project-config.js";
 import { resolveHenchPaths } from "../../store/paths.js";
 import { validateConfig, formatValidationErrors } from "../../schema/index.js";
 import { DEFAULT_HENCH_CONFIG, PROJECT_LANGUAGES } from "../../schema/v1.js";
@@ -1006,36 +1007,75 @@ async function promptUser(question: string): Promise<string> {
   return answer.trim();
 }
 
+interface PersistedChange {
+  /** The file that now holds the value. */
+  savedTo: string;
+  /**
+   * The project override file whose `hench` section also sets `path`, so the
+   * effective value still comes from there rather than from `savedTo`.
+   */
+  overriddenBy?: string;
+}
+
 /**
- * Persist `config`, in which `path` was just set to `value`, and return the
- * file that now holds the value. A key in `HENCH_LOCAL_ONLY_SETTINGS` goes to
- * `.n-dx.local.json`: the trust review reads `.hench/config.json` as the
- * repository's credential routing, so the user's own choice there would be
- * ignored until the checkout is trusted. `.hench/config.json` keeps those
- * keys at the value the file itself holds (the loaded config carries the
- * local override, which must not be copied back), or the neutral one when
- * the key just moved out. An `undefined` neutral removes the key.
+ * Set `path` to `value` in `.hench/config.json` as parsed from disk, not in
+ * the loaded config: that one carries the `.n-dx.json` / `.n-dx.local.json`
+ * `hench` overrides, and saving it would copy them into the repository's
+ * file, where deleting the override no longer undoes them.
+ *
+ * A key in `HENCH_LOCAL_ONLY_SETTINGS` goes to `.n-dx.local.json` instead:
+ * the trust review reads `.hench/config.json` as the repository's credential
+ * routing, so the user's own choice there would be ignored until the checkout
+ * is trusted. `.hench/config.json` then holds the neutral value; an
+ * `undefined` neutral removes the key.
  */
 async function persistConfigChange(
   projectDir: string,
   henchDir: string,
-  config: HenchConfig,
   path: string,
   value: unknown,
-): Promise<string> {
-  const onDisk = JSON.parse(await readFile(join(henchDir, "config.json"), "utf-8")) as Record<string, unknown>;
-  const toSave: Record<string, unknown> = { ...config };
-  for (const [key, neutral] of Object.entries(HENCH_LOCAL_ONLY_SETTINGS)) {
-    const kept = key === path || onDisk[key] === undefined ? neutral : onDisk[key];
-    // An `undefined` neutral (optional claudePath) means the key is left out.
-    if (kept === undefined) delete toSave[key];
-    else toSave[key] = kept;
+): Promise<PersistedChange> {
+  const configPath = join(henchDir, "config.json");
+  const onDisk = JSON.parse(await readFile(configPath, "utf-8")) as HenchConfig;
+  const localOnly = Object.hasOwn(HENCH_LOCAL_ONLY_SETTINGS, path);
+  const toSave = localOnly
+    ? withLocalOnlyNeutral(onDisk, path)
+    : setConfigValue(onDisk, path, value);
+
+  const validation = validateConfig(toSave);
+  if (!validation.ok) {
+    throw new CLIError(
+      `Invalid value: ${formatValidationErrors(validation.errors).join(", ")}`,
+      "Check the value and .hench/config.json, and try again.",
+    );
   }
-  const target = Object.hasOwn(HENCH_LOCAL_ONLY_SETTINGS, path)
+
+  const savedTo = localOnly
     ? writeHenchLocalSetting(projectDir, path, value).localFile
-    : join(henchDir, "config.json");
-  await saveConfig(henchDir, toSave as unknown as HenchConfig);
-  return target;
+    : configPath;
+  await saveConfig(henchDir, toSave);
+  if (localOnly) return { savedTo };
+
+  const overriding = (await loadProjectOverrideSources(henchDir, "hench"))
+    .filter((source) => getConfigValue(source.data as unknown as HenchConfig, path) !== undefined)
+    .pop();
+  return overriding ? { savedTo, overriddenBy: overriding.file } : { savedTo };
+}
+
+/** `config` with local-only `key` at its neutral value (removed when that is `undefined`). */
+function withLocalOnlyNeutral(config: HenchConfig, key: string): HenchConfig {
+  const copy: Record<string, unknown> = { ...config };
+  const neutral = HENCH_LOCAL_ONLY_SETTINGS[key];
+  if (neutral === undefined) delete copy[key];
+  else copy[key] = neutral;
+  return copy as unknown as HenchConfig;
+}
+
+/** The note printed when a project override still decides `path`'s effective value. */
+function overrideNote(path: string, change: PersistedChange): string | undefined {
+  return change.overriddenBy
+    ? `Note: ${change.overriddenBy} sets hench.${path}, which overrides this value.`
+    : undefined;
 }
 
 async function runInteractiveMenu(projectDir: string, henchDir: string): Promise<void> {
@@ -1135,8 +1175,10 @@ async function runInteractiveMenu(projectDir: string, henchDir: string): Promise
             info("  Change reverted.");
             config = await loadConfig(henchDir);
           } else {
-            const savedTo = await persistConfigChange(projectDir, henchDir, config, field.path, newValue);
-            info(`  Saved to ${relative(projectDir, savedTo)}.`);
+            const change = await persistConfigChange(projectDir, henchDir, field.path, newValue);
+            info(`  Saved to ${relative(projectDir, change.savedTo)}.`);
+            const note = overrideNote(field.path, change);
+            if (note) info(`  ${note}`);
           }
         } else {
           info("  Change cancelled.");
@@ -1247,11 +1289,13 @@ export async function cmdConfig(
     );
   }
 
-  const savedTo = await persistConfigChange(dir, henchDir, newConfig, key, coerced);
+  const change = await persistConfigChange(dir, henchDir, key, coerced);
 
   info(`${field.label}: ${formatValue(getConfigValue(config, key))} → ${formatValue(coerced)}`);
   if (preview) {
     info(`Impact: ${preview.impact}`);
   }
-  info(`Saved to ${relative(dir, savedTo)}`);
+  info(`Saved to ${relative(dir, change.savedTo)}`);
+  const note = overrideNote(key, change);
+  if (note) info(note);
 }
