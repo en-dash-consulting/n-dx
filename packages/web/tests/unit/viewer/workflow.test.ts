@@ -287,7 +287,9 @@ describe("WorkflowView", () => {
   it("shows the load error and the init hint when the hench config is missing", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/hench/config"
       ? { ok: false, status: 404, json: async () => ({ error: "Hench configuration not found" }) }
-      : { ok: true, status: 200, json: async () => (url === "/api/cli/timeouts" ? TIMEOUTS : TEMPLATES) }));
+      : url === "/api/features"
+        ? { ok: true, status: 200, json: async () => ({ toggles: [{ key: "web.sidecar", enabled: false }] }) }
+        : { ok: true, status: 200, json: async () => (url === "/api/cli/timeouts" ? TIMEOUTS : TEMPLATES) }));
     await mount();
 
     const work = section("Work settings");
