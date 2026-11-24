@@ -12,7 +12,7 @@
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { resolveLayout } from "@n-dx/llm-client";
+import { noteOwnConfigWrite, resolveLayout } from "@n-dx/llm-client";
 
 /** The project config, or an empty object when the file is absent or does not parse. */
 export function readNdxConfig(projectDir: string): Record<string, unknown> {
@@ -25,8 +25,13 @@ export function readNdxConfig(projectDir: string): Record<string, unknown> {
   }
 }
 
-/** Write the project config back whole, preserving every key the caller left in place. */
+/**
+ * Write the project config back whole, preserving every key the caller left
+ * in place. Recorded as n-dx's own write, so the next run does not take it for
+ * one a process outliving the last run made.
+ */
 export function writeNdxConfig(projectDir: string, config: Record<string, unknown>): void {
   const configPath = resolveLayout(projectDir).configFile;
-  writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+  noteOwnConfigWrite(projectDir, [configPath], () =>
+    writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8"));
 }

@@ -315,6 +315,37 @@ async function saveProjectJSON(path, data, { ownerOnly = false } = {}) {
 }
 
 /**
+ * Start a write n-dx makes to its own config files, so the next `ndx work`
+ * does not take it for a write a process outliving the last run made. Only
+ * a file that still matched the last run's record when the write began is
+ * moved forward (`@n-dx/llm-client` protected-config-record). `files` are
+ * absolute; omitted, every file the record names counts. Never throws: a
+ * record that cannot be updated leaves the next run to flag the write.
+ *
+ * @param {string} dir  Project root.
+ * @param {string[]} [files]
+ * @returns {Promise<{ finish(): void }>}
+ */
+export async function beginOwnConfigWrite(dir, files) {
+  let own;
+  try {
+    const { beginOwnConfigWrite: begin } = await import("@n-dx/llm-client");
+    own = begin(dir, files);
+  } catch {
+    return { finish() {} };
+  }
+  return {
+    finish() {
+      try {
+        own.finish();
+      } catch {
+        // The write itself landed; the next run asks the user to review it.
+      }
+    },
+  };
+}
+
+/**
  * Check, before an API key is written to a project file, that git will not
  * commit it. Returns an error message when the file is tracked (the key would
  * land in the next commit) and a warning when it is merely not ignored; null
@@ -4735,6 +4766,61 @@ async function handleCredentials(positional, flags) {
  * @param {string[]} args
  * @param {ConfigCommandDeps} [deps]
  */
+/** SET mode: write one key, routed to the file or store that owns it. */
+async function handleSet(dir, keyArg, valueArg, configs, rawConfigs, flags, deps) {
+  // Special handling for top-level language key (no dot notation needed)
+  if (keyArg === "language") {
+    if (!VALID_LANGUAGES.has(valueArg)) {
+      console.error(
+        `Invalid language "${valueArg}". Valid values: ${[...VALID_LANGUAGES].join(", ")}`,
+      );
+      process.exit(1);
+    }
+    const configPath = projectConfigPath(dir, PROJECT_CONFIG_FILE);
+    const current = await loadProjectConfigFile(dir, PROJECT_CONFIG_FILE);
+    current.language = valueArg;
+    await saveProjectJSON(configPath, current);
+    console.log(`language = ${valueArg}`);
+    return;
+  }
+
+  const dotIdx = keyArg.indexOf(".");
+  if (dotIdx === -1) {
+    console.error(
+      `Invalid key "${keyArg}". Use dot notation: <package>.<setting>`,
+    );
+    process.exit(1);
+  }
+
+  const pkg = keyArg.slice(0, dotIdx);
+  const settingPath = keyArg.slice(dotIdx + 1);
+
+  if (pkg === EXTENSIONS_SECTION) {
+    await handleSetExtensionConfig(dir, settingPath, keyArg, valueArg, flags, deps);
+  } else if (PROJECT_SECTIONS.has(pkg)) {
+    await handleSetProjectSection(
+      dir,
+      pkg,
+      settingPath,
+      keyArg,
+      valueArg,
+      configs,
+      flags,
+    );
+  } else {
+    await handleSetPackageConfig(
+      dir,
+      pkg,
+      settingPath,
+      keyArg,
+      valueArg,
+      configs,
+      rawConfigs,
+      flags,
+    );
+  }
+}
+
 export async function runConfig(args, deps = {}) {
   const { flags, positional } = parseArgs(args);
 
@@ -4779,56 +4865,16 @@ export async function runConfig(args, deps = {}) {
 
   // SET mode: key + value
   if (keyArg && valueArg !== undefined) {
-    // Special handling for top-level language key (no dot notation needed)
-    if (keyArg === "language") {
-      if (!VALID_LANGUAGES.has(valueArg)) {
-        console.error(
-          `Invalid language "${valueArg}". Valid values: ${[...VALID_LANGUAGES].join(", ")}`,
-        );
-        process.exit(1);
-      }
-      const configPath = projectConfigPath(dir, PROJECT_CONFIG_FILE);
-      const current = await loadProjectConfigFile(dir, PROJECT_CONFIG_FILE);
-      current.language = valueArg;
-      await saveProjectJSON(configPath, current);
-      console.log(`language = ${valueArg}`);
-      return;
-    }
-
-    const dotIdx = keyArg.indexOf(".");
-    if (dotIdx === -1) {
-      console.error(
-        `Invalid key "${keyArg}". Use dot notation: <package>.<setting>`,
-      );
-      process.exit(1);
-    }
-
-    const pkg = keyArg.slice(0, dotIdx);
-    const settingPath = keyArg.slice(dotIdx + 1);
-
-    if (pkg === EXTENSIONS_SECTION) {
-      await handleSetExtensionConfig(dir, settingPath, keyArg, valueArg, flags, deps);
-    } else if (PROJECT_SECTIONS.has(pkg)) {
-      await handleSetProjectSection(
-        dir,
-        pkg,
-        settingPath,
-        keyArg,
-        valueArg,
-        configs,
-        flags,
-      );
-    } else {
-      await handleSetPackageConfig(
-        dir,
-        pkg,
-        settingPath,
-        keyArg,
-        valueArg,
-        configs,
-        rawConfigs,
-        flags,
-      );
+    // n-dx's own write: the next run does not take it for a write that landed
+    // after the last run ended.
+    const own = await beginOwnConfigWrite(dir, [
+      projectConfigPath(dir, PROJECT_CONFIG_FILE),
+      projectConfigPath(dir, LOCAL_CONFIG_FILE),
+    ]);
+    try {
+      await handleSet(dir, keyArg, valueArg, configs, rawConfigs, flags, deps);
+    } finally {
+      own.finish();
     }
     return;
   }

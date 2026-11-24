@@ -8,7 +8,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { resolveLayout } from "@n-dx/llm-client";
+import { noteOwnConfigWrite, resolveLayout } from "@n-dx/llm-client";
 import { isRecord } from "../../shared/index.js";
 
 type Json = Record<string, unknown>;
@@ -106,17 +106,20 @@ export function writeWebValues(projectDir: string, changes: readonly WebChange[]
       : owners.find(({ web }) => getAt(web, change.path) !== undefined)?.file ?? configFile;
     byFile.set(owner, [...(byFile.get(owner) ?? []), change]);
   }
-  for (const [file, fileChanges] of byFile) {
-    const config = readJson(file);
-    const web = asRecord(config.web) ?? {};
-    for (const change of fileChanges) {
-      setAt(web, change.path, change.value);
-      if (change.value === undefined) prune(web, change.path);
+  // n-dx's own write: the next run does not take it for a later one.
+  noteOwnConfigWrite(projectDir, [...byFile.keys()], () => {
+    for (const [file, fileChanges] of byFile) {
+      const config = readJson(file);
+      const web = asRecord(config.web) ?? {};
+      for (const change of fileChanges) {
+        setAt(web, change.path, change.value);
+        if (change.value === undefined) prune(web, change.path);
+      }
+      if (Object.keys(web).length > 0) config.web = web;
+      else delete config.web;
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(config, null, 2) + "\n", "utf-8");
     }
-    if (Object.keys(web).length > 0) config.web = web;
-    else delete config.web;
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(config, null, 2) + "\n", "utf-8");
-  }
+  });
   return [...byFile.keys()];
 }

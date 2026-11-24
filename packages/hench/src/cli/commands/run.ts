@@ -51,7 +51,14 @@ const QUEUE_FINAL_STATUSES: ReadonlySet<string> = new Set(["completed", "cancell
 import { applyRepoTrust, formatTrustWarningForRun } from "../../store/trust.js";
 import { evaluateRepoTrust, isFailForwardEnabled } from "../../prd/llm-gateway.js";
 import { section, detail, formatDuration } from "../../types/output.js";
-import { ConfigBackstop, ConfigBackstopError, formatProtectedConfigFinding } from "../../guard/config-backstop.js";
+import {
+  ConfigBackstop,
+  ConfigBackstopError,
+  ConfigChangedSinceRunError,
+  formatProtectedConfigFinding,
+  recordConfigAtRunEnd,
+  refuseConfigChangedSinceRun,
+} from "../../guard/config-backstop.js";
 import { clearSessionCache } from "../../agent/lifecycle/session-cache.js";
 import {
   trimDocument,
@@ -163,6 +170,43 @@ export function captureConfigBackstop(dir: string): ConfigBackstop {
       throw new CLIError(err.message, `Check ${err.path} in ${dir}: it must be a readable file or directory, or absent.`);
     }
     throw err;
+  }
+}
+
+/**
+ * Refuse to start while n-dx's own config differs from what the last run left
+ * and no n-dx command wrote it: a process that run started can have written it
+ * after the run's last restore. `accept` takes the files as they are now as
+ * reviewed. The refusal names the paths, never their content.
+ */
+export function reviewConfigSinceLastRun(dir: string, accept: boolean): void {
+  try {
+    const accepted = refuseConfigChangedSinceRun(dir, accept);
+    if (accepted.length > 0) info(`Accepted n-dx's config as reviewed: ${accepted.join(", ")}.`);
+  } catch (err) {
+    if (err instanceof ConfigChangedSinceRunError) {
+      throw new CLIError(
+        err.message,
+        `Review ${err.paths.join(", ")}. If the change is yours, run again with --accept-config-changes.`,
+      );
+    }
+    throw err;
+  }
+}
+
+/**
+ * Record n-dx's config as the run leaves it, after the backstop's last
+ * restore. A failure is reported, never thrown over the run's own outcome.
+ */
+export function recordConfigAfterRun(dir: string, backstop: ConfigBackstop): void {
+  try {
+    recordConfigAtRunEnd(dir, backstop);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    warn(
+      `Could not record n-dx's config at the end of the run${code ? ` (${code})` : ""}; ` +
+      "the next run cannot tell a later write to it from this run's state.",
+    );
   }
 }
 
@@ -1514,6 +1558,10 @@ async function runOne(
   // have changed since the previous task finished.
   await gateTree();
 
+  // A loop's previous task has ended, and a process it started may have
+  // written n-dx's config since; nothing below reads that config before this.
+  if (!dryRun) reviewConfigSinceLastRun(dir, false);
+
   // Lenient without a warning: cmdRun already loaded the same file leniently
   // and warned once — repeating it per task would spam loop mode.
   const config = await loadConfig(henchDir, { onInvalid: "use-defaults" });
@@ -1801,6 +1849,9 @@ async function runOne(
   } finally {
     const unreported = configBackstop?.restore() ?? [];
     if (unreported.length > 0) warn(formatProtectedConfigFinding(unreported));
+    // After the last restore: what a process outliving the run writes from
+    // here on differs from this record, and the next run refuses to start on it.
+    if (configBackstop) recordConfigAfterRun(dir, configBackstop);
     await claims.releaseAll();
   }
 
@@ -2011,6 +2062,9 @@ export async function cmdRun(
   // Argument errors come before environment errors (config, PRD folder, git
   // config): a contradictory invocation fails on its arguments alone.
   const reviewOpts = validateRunFlags(flags);
+  // Before any of n-dx's config is read: a write that landed after the last
+  // run ended is not applied unreviewed.
+  if (flags["dry-run"] !== "true") reviewConfigSinceLastRun(dir, flags["accept-config-changes"] === "true");
   const henchDir = resolveHenchPaths(dir).henchDir;
   // An invalid field in hench's config.json must not refuse the whole run —
   // fall back to that field's default and say so, so a bad edit (often made

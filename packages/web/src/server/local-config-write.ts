@@ -13,7 +13,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { isLocalConfigTracked, resolveLayout } from "@n-dx/llm-client";
+import { isLocalConfigTracked, noteOwnConfigWrite, resolveLayout } from "@n-dx/llm-client";
 import { isRecord } from "../shared/index.js";
 
 type Json = Record<string, unknown>;
@@ -51,7 +51,10 @@ export function updateLocalConfigBlock(projectDir: string, key: string, update: 
   const next = update(current);
   if (next === undefined || Object.keys(next).length === 0) delete local[key];
   else local[key] = next;
-  mkdirSync(dirname(localConfigFile), { recursive: true });
-  writeFileSync(localConfigFile, JSON.stringify(local, null, 2) + "\n", "utf-8");
+  // n-dx's own write: the next run does not take it for a later one.
+  noteOwnConfigWrite(projectDir, [localConfigFile], () => {
+    mkdirSync(dirname(localConfigFile), { recursive: true });
+    writeFileSync(localConfigFile, JSON.stringify(local, null, 2) + "\n", "utf-8");
+  });
   return localConfigFile;
 }

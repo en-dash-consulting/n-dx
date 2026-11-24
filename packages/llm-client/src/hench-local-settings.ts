@@ -16,6 +16,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolveLayout } from "./layout.js";
 import { DEFAULT_HENCH_API_KEY_ENV } from "./repo-trust.js";
+import { noteOwnConfigWrite } from "./protected-config-record.js";
 
 /**
  * Top-level hench keys stored in `.n-dx.local.json`, each with the value
@@ -73,7 +74,11 @@ export function writeHenchLocalSetting(projectDir: string, key: string, value: u
     throw new Error(`hench.${key} is not stored in the local config`);
   }
   const layout = resolveLayout(projectDir);
+  // n-dx's own write: a run that ends after it does not flag it at the next start.
+  return noteOwnConfigWrite(projectDir, [layout.localConfigFile, layout.configFile], () => writeBoth(layout, key, value));
+}
 
+function writeBoth(layout: ReturnType<typeof resolveLayout>, key: string, value: unknown): HenchLocalSettingWrite {
   const local = readObject(layout.localConfigFile) ?? {};
   local.hench = { ...sectionOf(local, "hench"), [key]: value };
   writeObject(layout.localConfigFile, local);
