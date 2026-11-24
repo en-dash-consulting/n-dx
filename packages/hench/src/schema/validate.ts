@@ -575,6 +575,7 @@ export const RunRecordSchema = z.object({
     })
     .passthrough()
     .optional(),
+  gateFailureReason: z.string().optional(),
 });
 
 export function validateConfig(

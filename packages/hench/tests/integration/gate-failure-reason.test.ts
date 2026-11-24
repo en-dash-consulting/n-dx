@@ -24,6 +24,7 @@ import {
 } from "@n-dx/rex";
 import type { PRDItem, PRDStore } from "@n-dx/rex";
 import { initConfig } from "../../src/store/config.js";
+import { saveRun } from "../../src/store/runs.js";
 import { assembleTaskBrief, formatTaskBrief } from "../../src/agent/planning/brief.js";
 import { NEW_TEST_HINT } from "../../src/agent/analysis/gate-failure-reason.js";
 import type { RunRecord } from "../../src/schema/index.js";
@@ -171,17 +172,65 @@ describe("a gate-failed run", () => {
   });
 
   it("is cleared by a later run that completes the task", async () => {
-    await store.updateItem(TASK, { failureReason: "Test gate failed: an earlier attempt" });
-    const finalizeRun = await finalizeWithGate(true);
+    await agentWritesCodeAndTest();
+    const failed = buildRun();
+    await (await finalizeWithGate(false))({
+      run: failed, henchDir, projectDir, store,
+      autoCommit: false, autonomous: true, rollbackOnFailure: false, startingHead: baseline,
+    });
+    expect(failed.gateFailureReason).toBeTruthy();
+    expect((await freshItem())?.failureReason).toBe(failed.gateFailureReason);
+    await store.updateItem(TASK, { status: "in_progress" });
+    // The retry fixes the test and commits the work.
+    git(projectDir, "add", "-A");
+    git(projectDir, "commit", "-q", "-m", "fix the scan test");
+
     const run = buildRun();
-    await finalizeRun({
+    await (await finalizeWithGate(true))({
       run, henchDir, projectDir, store,
       autoCommit: false, autonomous: true, yes: true, rollbackOnFailure: false, startingHead: baseline,
     });
 
+    expect(run.error).toBeUndefined();
     expect(run.status).toBe("completed");
     const item = await freshItem();
     expect(item?.status).toBe("completed");
     expect(item?.failureReason).toBeUndefined();
+  });
+});
+
+describe("a run that completes the task", () => {
+  async function complete(): Promise<void> {
+    const run = buildRun();
+    await (await finalizeWithGate(true))({
+      run, henchDir, projectDir, store,
+      autoCommit: false, autonomous: true, yes: true, rollbackOnFailure: false, startingHead: baseline,
+    });
+    expect(run.status).toBe("completed");
+  }
+
+  it("clears a failureReason that is an earlier run's verdict summary", async () => {
+    const summary = "Failed the test gate on a test the run wrote.";
+    await saveRun(henchDir, {
+      ...buildRun(),
+      status: "failed",
+      diagnosis: { class: "test-gate-new", summary, evidence: [], actions: [], attempt: { n: 1, of: 2 } },
+    });
+    await store.updateItem(TASK, { failureReason: summary });
+
+    await complete();
+
+    expect((await freshItem())?.failureReason).toBeUndefined();
+  });
+
+  it("keeps a failureReason a person or the agent wrote", async () => {
+    const written = "Blocked until the vendor rotates the sandbox key — ask Ann.";
+    await store.updateItem(TASK, { failureReason: written });
+
+    await complete();
+
+    const item = await freshItem();
+    expect(item?.status).toBe("completed");
+    expect(item?.failureReason).toBe(written);
   });
 });
