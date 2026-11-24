@@ -211,6 +211,21 @@ function exitIfPhaseFailureIsFatal(filter: PhaseFilter, critical: boolean): void
 }
 
 /**
+ * Point the process-wide analysis settings at `absDir`: LLM config, project
+ * dir, the judgment, rerun and rule caches, and the Jev request byte ceiling.
+ * A `--deep` sub-analysis re-points them, so the root calls this again after.
+ */
+function applyProjectSettings(absDir: string, llmConfig: Awaited<ReturnType<typeof loadLLMConfig>>): void {
+  setLLMConfig(llmConfig);
+  setProjectDir(absDir);
+  const cacheOwner = { svDir: resolveSourcevisionPaths(absDir).svDir };
+  configureJudgmentCache(cacheOwner);
+  configureRerunLog(cacheOwner);
+  configureRuleCache(cacheOwner);
+  setJevRequestByteCeiling(loadJevRequestByteCeiling(resolveLayout(absDir).configFile));
+}
+
+/**
  * Ensure the .sourcevision directory exists and load LLM configuration.
  *
  * Returns the loaded LLM config and the resolved svDir path.
@@ -227,13 +242,7 @@ export async function initAndLoadLLMConfig(absDir: string): Promise<{
   }
 
   const llmConfig = await loadLLMConfig(absDir);
-  setLLMConfig(llmConfig);
-  setProjectDir(absDir);
-  const cacheOwner = { svDir: resolveSourcevisionPaths(absDir).svDir };
-  configureJudgmentCache(cacheOwner);
-  configureRerunLog(cacheOwner);
-  configureRuleCache(cacheOwner);
-  setJevRequestByteCeiling(loadJevRequestByteCeiling(resolveLayout(absDir).configFile));
+  applyProjectSettings(absDir, llmConfig);
   // The Jev client is foundation-tier and cannot import the run ledger, so the
   // accounting is handed to it here — once, beside the cache it also owns.
   setJevObserver({ onCall: recordLLMCall, onCacheStats: recordJudgmentCache });
@@ -569,6 +578,8 @@ export async function cmdAnalyze(targetDir: string, extraArgs: string[]): Promis
     }
 
     await runDeepSubAnalyses(absDir, extraArgs);
+    // Each nested cmdAnalyze re-pointed the process-wide settings at its sub-package.
+    applyProjectSettings(absDir, llmConfig);
 
     info(`${bold("Analyzing:")} ${dim(absDir)}`);
     info("");
