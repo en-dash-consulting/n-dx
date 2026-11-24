@@ -58,7 +58,10 @@
  * 2. **Record the child.** The holder rewrites its own record (same token)
  *    through a scratch file and `rename()` over `holder.json`.
  * 3. **Release.** Read `holder.json`; unlink it only when its token is the
- *    releaser's. Never remove another holder's record.
+ *    releaser's. Never remove another holder's record. On Windows a reader
+ *    holding the file open (a scanner, an indexer) fails the unlink with
+ *    `EPERM`, `EBUSY` or `EACCES`; retry those a few times with a short
+ *    backoff, as rule 2's rename does, before giving up (rule 5a).
  * 4. **Liveness.** A pid is alive when `kill(pid, 0)` succeeds or fails with
  *    `EPERM`; a group is alive when `kill(-pid, 0)` does (on Windows, which
  *    has no groups, the pid is checked instead). On Windows a holder's
@@ -187,8 +190,8 @@ const DEFAULT_REPORT_INTERVAL_MS = 30_000;
  */
 const BOOT_TIME_TOLERANCE_MS = 5 * 60_000;
 
-/** Rename retries for Windows, where a reader holding the file open blocks a replace. */
-const RENAME_ATTEMPTS = 5;
+/** Attempts for Windows, where a reader holding the file open blocks a replace or a removal. */
+const SHARING_ATTEMPTS = 5;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -588,23 +591,33 @@ async function createExclusive(slotDir: string, target: string, content: string)
   }
 }
 
+/**
+ * Run `op`, retrying a Windows sharing violation (`EPERM`, `EBUSY`, `EACCES`)
+ * up to `SHARING_ATTEMPTS` times with a backoff of 20 ms × attempt (rules 2
+ * and 3). Any other failure, or the last one, is thrown.
+ */
+async function retrySharingViolation<T>(op: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await op();
+    } catch (err) {
+      const code = errCode(err);
+      const transient = code === "EPERM" || code === "EBUSY" || code === "EACCES";
+      if (!transient || attempt >= SHARING_ATTEMPTS) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
+    }
+  }
+}
+
 /** Replace `target` with `content` atomically (rule 2). */
 async function replaceAtomically(slotDir: string, target: string, content: string): Promise<void> {
   const scratch = scratchPath(slotDir);
   await writeFile(scratch, content, "utf-8");
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await rename(scratch, target);
-      return;
-    } catch (err) {
-      const code = errCode(err);
-      const transient = code === "EPERM" || code === "EBUSY" || code === "EACCES";
-      if (!transient || attempt >= RENAME_ATTEMPTS) {
-        await unlinkIfExists(scratch);
-        throw err;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
-    }
+  try {
+    await retrySharingViolation(() => rename(scratch, target));
+  } catch (err) {
+    await unlinkIfExists(scratch);
+    throw err;
   }
 }
 
@@ -782,7 +795,7 @@ function heldLease(slotDir: string, record: ValidationSlotHolder, queueWaitMs: n
       // is then this process's own to reclaim (rule 5a).
       liveLeaseTokens.delete(record.token);
       const current = await readValidationSlotHolder(slotDir);
-      if (current?.token === record.token) await unlinkIfExists(holderPath(slotDir));
+      if (current?.token === record.token) await retrySharingViolation(() => unlinkIfExists(holderPath(slotDir)));
     },
   };
 }
