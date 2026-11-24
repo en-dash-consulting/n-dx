@@ -78,7 +78,7 @@ import { projectRelativePaths, runPhpGuards, type RunPhpGuardsOptions } from "..
 import { toolRexUpdateStatus, toolRexAppendLog, toolRexSetFailureReason } from "../../tools/rex.js";
 import { buildGateFailureReason } from "../analysis/gate-failure-reason.js";
 import { section, subsection, stream, detail, info, warn, formatDuration, getCapturedLines, resetCapturedLines, setCapturedLineSink } from "../../types/output.js";
-import { recordRunDiagnosis } from "./run-diagnosis.js";
+import { henchWrittenFailureReasons, recordRunDiagnosis } from "./run-diagnosis.js";
 import { formatProtectedConfigFinding } from "../../guard/config-backstop.js";
 import type { ConfigBackstop } from "../../guard/config-backstop.js";
 import { displayTaskInfo } from "./task-display.js";
@@ -2793,6 +2793,10 @@ export async function commitResetDeferredChanges(
  * Returns true if the status was updated, false if already completed.
  * Idempotent: calling multiple times is safe.
  *
+ * `henchReasons` are the failureReasons hench wrote for the task's earlier
+ * runs ({@link henchWrittenFailureReasons}); the task's failureReason is
+ * cleared only when it is one of them.
+ *
  * Exported for testing and for use by finalizeRun (before commit).
  */
 export async function updateCompletedTaskStatus(
@@ -2800,6 +2804,7 @@ export async function updateCompletedTaskStatus(
   taskId: string,
   run: RunRecord,
   resolution?: { resolutionType?: string; resolutionDetail?: string },
+  henchReasons: ReadonlySet<string> = new Set(),
 ): Promise<boolean> {
   if (!taskId) return false;
   if (run.status !== "completed") return false;
@@ -2809,7 +2814,7 @@ export async function updateCompletedTaskStatus(
     const existingItem = await store.getItem(taskId);
     if (existingItem?.status === "completed") {
       // Already completed — no-op, beyond dropping a failure this run fixed.
-      await clearFailureReason(store, taskId);
+      await clearHenchFailureReason(store, taskId, henchReasons);
       return false;
     }
 
@@ -2822,7 +2827,7 @@ export async function updateCompletedTaskStatus(
     });
 
     // A completed task has no previous failure for the next brief to report.
-    await clearFailureReason(store, taskId);
+    await clearHenchFailureReason(store, taskId, henchReasons);
 
     // Log the completion event
     await toolRexAppendLog(store, taskId, {
@@ -2845,11 +2850,19 @@ export async function updateCompletedTaskStatus(
 
 /**
  * Drop the `failureReason` an earlier failed attempt left, once the task has
- * completed. Best-effort: the completion is what matters, and a stale reason
- * is only shown to a run that would never be briefed on a completed task.
+ * completed — only when hench wrote it (`henchReasons`). A reason a person or
+ * the agent wrote is theirs to remove. Best-effort: the completion is what
+ * matters, and a stale reason is only shown to a run that would never be
+ * briefed on a completed task.
  */
-async function clearFailureReason(store: PRDStore, taskId: string): Promise<void> {
+async function clearHenchFailureReason(
+  store: PRDStore,
+  taskId: string,
+  henchReasons: ReadonlySet<string>,
+): Promise<void> {
   try {
+    const current = (await store.getItem(taskId))?.failureReason;
+    if (!current || !henchReasons.has(current)) return;
     await toolRexSetFailureReason(store, taskId, undefined);
   } catch (err) {
     detail(`Warning: could not clear the task's previous failure reason: ${(err as Error).message}`);
@@ -3564,6 +3577,8 @@ async function recordGateFailureReason(opts: FinalizeRunOptions, run: RunRecord)
     headline: run.error,
     redact: redactSecrets,
   });
+  // On the record, so a later completing run knows hench wrote this reason.
+  run.gateFailureReason = reason;
   try {
     if (await toolRexSetFailureReason(opts.store, run.taskId, reason)) {
       detail("Recorded the gate failure on the task for the next attempt's brief.");
@@ -4362,7 +4377,8 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   if (opts.store && run.taskId && run.status === "completed") {
     const held = completionHold?.outcome === "not-applied" ? completionHold : undefined;
     const priorStatus = (await opts.store.getItem(run.taskId))?.status;
-    const updated = await updateCompletedTaskStatus(opts.store, run.taskId, run, held);
+    const henchReasons = await henchWrittenFailureReasons(opts.henchDir, run).catch(() => new Set<string>());
+    const updated = await updateCompletedTaskStatus(opts.store, run.taskId, run, held, henchReasons);
     if (updated) {
       if (priorStatus && priorStatus !== "completed") {
         completionTransition = { from: priorStatus, to: "completed" };

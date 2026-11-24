@@ -2222,6 +2222,15 @@ export interface RunRecord {
    * v1 additive field — old records without this field load normally.
    */
   diagnosis?: RunDiagnosis;
+  /**
+   * The reason hench wrote as the task's failureReason when this run failed
+   * the test gate (`agent/analysis/gate-failure-reason.ts`). Kept so a later
+   * completing run can tell its own earlier write, which it clears, from a
+   * reason a person or the agent wrote, which it keeps.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  gateFailureReason?: string;
 }
 
 /** Failure classes the run classifier can assign. See {@link RunDiagnosis}. */

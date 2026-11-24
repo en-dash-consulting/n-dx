@@ -95,6 +95,22 @@ export function earlierVerdictSummaries(run: RunRecord, runs: readonly RunRecord
 }
 
 /**
+ * Every failureReason hench wrote for the task's other runs: verdict
+ * summaries and test-gate reasons. A completing run clears the task's
+ * failureReason only when it is one of these; any other value was written by
+ * a person or the agent and stays.
+ */
+export async function henchWrittenFailureReasons(henchDir: string, run: RunRecord): Promise<Set<string>> {
+  const runs = await listRuns(henchDir);
+  const reasons = earlierVerdictSummaries(run, runs);
+  for (const r of runs) {
+    if (r.id === run.id || r.taskId !== run.taskId) continue;
+    if (r.gateFailureReason) reasons.add(r.gateFailureReason);
+  }
+  return reasons;
+}
+
+/**
  * Run-end: classify a run that ended in any status other than completed,
  * store the verdict on the record as `diagnosis`, and write its summary as
  * the task's failureReason unless a person or the agent wrote the current
