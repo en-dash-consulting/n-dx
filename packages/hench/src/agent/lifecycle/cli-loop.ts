@@ -1020,6 +1020,8 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       cwd,
       stdio: [stdinMode as "pipe" | "ignore", "pipe", "pipe"],
       env: { ...spawnEnv, ...inv.env, NDX_MANAGED_USAGE: "1" },
+      // A bare `claude`/`codex` runs from PATH, never from the project (Windows cwd search).
+      searchPathOnly: true,
     });
     if (sandbox) proc.once("close", () => sandbox.dispose());
 

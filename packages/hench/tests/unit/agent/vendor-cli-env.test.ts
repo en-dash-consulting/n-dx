@@ -43,6 +43,8 @@ describe("vendor CLI spawn environment", () => {
     expect(env.ANTHROPIC_API_KEY).toBe("fixture-vendor");
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("fixture-oauth");
     expect(process.env.GITHUB_TOKEN).toBe("fixture-token");
+    // A bare vendor name runs from PATH, never a copy the project committed (Windows cwd search).
+    expect(spawnCli.mock.calls[0][2].searchPathOnly).toBe(true);
   });
 });
 

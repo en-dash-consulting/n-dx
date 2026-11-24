@@ -19,6 +19,7 @@ import {
   loadLLMConfig,
   repoEnvPolicy,
   repoTrustRecordPath,
+  resolveCommandOnPath,
   resolveGoogleApiKey,
   resolveVendorAuth,
   resolveVendorCliEnv,
@@ -166,7 +167,12 @@ function codexIdentity(projectDir: string, config: LLMConfig, context: ProbeCont
  * repository's allow only while trusted), so no credential outside the
  * vendor's mode, and none the user denied, reaches the binary or anything it runs.
  */
-async function probeCli(projectDir: string, { binary, env }: ProbeContext): Promise<CliInfo> {
+async function probeCli(projectDir: string, { binary: name, env }: ProbeContext): Promise<CliInfo> {
+  // A bare name is looked up on PATH here rather than by the spawn: on Windows
+  // the spawn would look in projectDir first and run a `claude.exe` the
+  // repository committed. `.com`/`.exe` are what a shell-less spawn can run.
+  const binary = resolveCommandOnPath(name, { projectDir, env, extensions: [".com", ".exe"] });
+  if (!binary) return { found: false, version: null, path: null };
   const result = await exec(binary, ["--version"], { cwd: projectDir, timeout: CLI_PROBE_TIMEOUT_MS, env });
   if (!result.launched || result.exitCode !== 0) return { found: false, version: null, path: null };
   return { found: true, version: parseVersion(result.stdout) ?? parseVersion(result.stderr), path: binary };
@@ -211,7 +217,7 @@ async function probeVendor(
     } else if (context.missingKey) {
       listing = { ok: false, reason: "Codex API authentication is configured without a key; configure the key or select CLI login, then refresh." };
     } else {
-      listing = await listCodexModels({ binary: context.binary, cwd: projectDir, env: context.env });
+      listing = await listCodexModels({ binary: cli.path ?? context.binary, cwd: projectDir, env: context.env });
     }
     return { listing, checkedAt: new Date().toISOString(), cli };
   }

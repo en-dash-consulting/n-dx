@@ -20,6 +20,8 @@ const SECRET_NAME = "NDX_TEST_DOCS_BUILD_TOKEN";
 const STUB = "process.stdout.write(JSON.stringify({ secret: process.env[process.argv[1]] ?? null, path: Boolean(process.env.PATH ?? process.env.Path) }))";
 
 let projectDir;
+/** The environment ci.js handed the docs-build spawn. */
+let docsBuildEnv;
 
 beforeEach(() => {
   projectDir = mkdtempSync(join(tmpdir(), "ndx-ci-docs-env-"));
@@ -38,6 +40,7 @@ async function docsBuildView(name = SECRET_NAME) {
   let seen;
   const spawnTracked = (cmd, args, opts) => {
     if (cmd === "pnpm" && args[0] === "docs:build") {
+      docsBuildEnv = opts.env;
       const { shell: _shell, ...rest } = opts;
       const child = spawn(process.execPath, ["-e", STUB, name], rest);
       let out = "";
@@ -68,6 +71,20 @@ describe("ndx ci docs build environment", () => {
     expect(seen.secret).toBeNull();
     // Sanitized, not emptied: the build still finds its tools.
     expect(seen.path).toBe(true);
+  });
+
+  // cmd.exe (shell: true on Windows) looks in its cwd before PATH, so a
+  // `pnpm.cmd` committed at the checkout root would run as the docs build.
+  it("on Windows, tells cmd.exe not to look for pnpm in the checkout", async () => {
+    // Not inherited: some hosts (Claude Code) already set it.
+    const inherited = process.env.NoDefaultCurrentDirectoryInExePath;
+    delete process.env.NoDefaultCurrentDirectoryInExePath;
+    try {
+      await docsBuildView();
+    } finally {
+      if (inherited !== undefined) process.env.NoDefaultCurrentDirectoryInExePath = inherited;
+    }
+    expect(docsBuildEnv.NoDefaultCurrentDirectoryInExePath).toBe(process.platform === "win32" ? "1" : undefined);
   });
 
   it("ignores the checkout's own guard.env.allow until the checkout is trusted", async () => {

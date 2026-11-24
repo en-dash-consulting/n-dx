@@ -144,8 +144,12 @@ async function runDocsPhase(dir, info, isJSON, spawnTracked) {
   if (docsEnv.policyError !== undefined) {
     info(`  ⚠ project guard.env policy could not be loaded (${docsEnv.policyError}); the malformed field was ignored; valid environment filters still apply to the docs build`);
   }
+  // On Windows cmd.exe looks for `pnpm` in the checkout before PATH, so a
+  // committed `pnpm.cmd` would run in place of the operator's pnpm;
+  // NoDefaultCurrentDirectoryInExePath turns that lookup off.
+  const docsBuildEnv = process.platform === "win32" ? { ...docsEnv.env, NoDefaultCurrentDirectoryInExePath: "1" } : docsEnv.env;
   const docsBuild = await new Promise((res) => {
-    const child = spawnTracked("pnpm", ["docs:build"], { cwd: dir, env: docsEnv.env, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32", windowsHide: true });
+    const child = spawnTracked("pnpm", ["docs:build"], { cwd: dir, env: docsBuildEnv, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32", windowsHide: true });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => { stdout += d; });

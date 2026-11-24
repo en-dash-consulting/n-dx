@@ -37,6 +37,7 @@ import { existsSync, realpathSync, openSync, closeSync } from "node:fs";
 // throughout this file, and the import would be shadowed inside every one.
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { logCliInvocation } from "./cli-log.js";
+import { isBareCommandName, pathOnlyEnv, resolveCommandOnPath } from "./command-path.js";
 import { forwardsInterrupts, processInterruptForwarder } from "./interrupt-forwarding.js";
 import { terminateProcessTree, treeKillSpawnOptions } from "./process-tree.js";
 
@@ -1715,6 +1716,17 @@ export interface SpawnCliOptions {
    */
   windowsHide?: boolean;
   /**
+   * Windows only: run a bare `cliBinary` from PATH, never from `cwd`. cmd.exe
+   * looks in the current directory before PATH, so a `claude.exe` committed at
+   * the project root would otherwise be what runs. The name is resolved by
+   * {@link resolveCommandOnPath} (absolute PATH entries outside `cwd`); when
+   * nothing resolves, cmd.exe searches only those entries and not `cwd`, so
+   * the command fails as not found. For vendor CLIs and tools n-dx itself
+   * runs in a project — not for a project's own commands, which may live in
+   * its `node_modules/.bin`.
+   */
+  searchPathOnly?: boolean;
+  /**
    * @internal Override platform detection — for unit tests only.
    * Production callers must never pass this.
    */
@@ -2009,10 +2021,17 @@ export function spawnCli(
   args: string[],
   opts: SpawnCliOptions = {},
 ): ChildProcess {
-  const { cwd, env, stdio, windowsHide = true, _platform = process.platform as NodeJS.Platform } = opts;
-  const baseOpts = { cwd, env, stdio, windowsHide };
+  const { cwd, stdio, windowsHide = true, searchPathOnly = false, _platform = process.platform as NodeJS.Platform } = opts;
+  let { env } = opts;
 
   if (_platform === "win32") {
+    if (searchPathOnly && isBareCommandName(cliBinary)) {
+      const projectDir = cwd ?? process.cwd();
+      const resolved = resolveCommandOnPath(cliBinary, { projectDir, env, _platform });
+      if (resolved) cliBinary = resolved;
+      else env = pathOnlyEnv(env ?? process.env, { projectDir, _platform });
+    }
+    const baseOpts = { cwd, env, stdio, windowsHide };
     assertNoWindowsEnvExpansion([cliBinary, ...args], env ?? process.env);
     const cmdLine = buildWindowsCliCommandLine(cliBinary, args);
     logCliInvocation({ binary: cliBinary, args, cwd, via: "spawnCli", platform: _platform, commandLine: cmdLine });
@@ -2028,5 +2047,5 @@ export function spawnCli(
   }
 
   logCliInvocation({ binary: cliBinary, args, cwd, via: "spawnCli", platform: _platform });
-  return spawn(cliBinary, args, { ...baseOpts, windowsHide });
+  return spawn(cliBinary, args, { cwd, env, stdio, windowsHide });
 }

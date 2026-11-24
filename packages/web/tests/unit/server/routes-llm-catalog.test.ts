@@ -22,12 +22,15 @@ import { CATALOG_CACHE_TTL_MS } from "../../../src/server/llm-catalog.js";
 
 // The CLI probe spawns `<binary> --version`; stub it so no test depends on a
 // CLI being installed.
+// The PATH lookup is stubbed to hand the name back, for the same reason.
 const execMock = vi.hoisted(() => vi.fn());
 const codexListMock = vi.hoisted(() => vi.fn());
+const resolveCommandMock = vi.hoisted(() => vi.fn());
 vi.mock("@n-dx/llm-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@n-dx/llm-client")>()),
   exec: execMock,
   listCodexModels: codexListMock,
+  resolveCommandOnPath: resolveCommandMock,
 }));
 
 const realFetch = globalThis.fetch;
@@ -46,6 +49,7 @@ beforeEach(async () => {
   vi.stubEnv("CLAUDE_CLI_PATH", "");
   codexListMock.mockReset().mockResolvedValue({ ok: false, reason: "Codex model/list unsupported; update CLI" });
   execMock.mockReset().mockResolvedValue(MISSING_CLI);
+  resolveCommandMock.mockReset().mockImplementation((name: string) => name);
   vendorFetch.mockReset().mockRejectedValue(new Error("unexpected vendor fetch"));
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -388,6 +392,29 @@ describe("GET /api/llm/catalog — installed CLI", () => {
       expect(env?.PATH, cmd).toBeDefined();
       expect(env?.NDX_USER_DENIED_PLAIN, cmd).toBeUndefined();
     }
+  });
+
+  // On Windows a bare-name spawn looks in its cwd first, so the probe would run
+  // a `claude.exe` the repository committed at its root.
+  it("runs the binary PATH resolves outside the project, never the bare name in the project", async () => {
+    resolveCommandMock.mockImplementation((name: string) => `/usr/bin/${name}`);
+    execMock.mockResolvedValue({ stdout: "1.0.0", stderr: "", exitCode: 0, error: null, launched: true });
+
+    const body = await getCatalog();
+
+    expect(resolveCommandMock).toHaveBeenCalledWith("claude", expect.objectContaining({ projectDir }));
+    expect(execMock.mock.calls.map(([cmd]) => cmd).sort()).toEqual(["/usr/bin/claude", "/usr/bin/codex"]);
+    expect(body.claude.cli.path).toBe("/usr/bin/claude");
+  });
+
+  it("reports a CLI found only inside the project as not found, without spawning", async () => {
+    resolveCommandMock.mockReturnValue(null);
+    execMock.mockResolvedValue({ stdout: "1.0.0", stderr: "", exitCode: 0, error: null, launched: true });
+
+    const body = await getCatalog();
+
+    expect(execMock).not.toHaveBeenCalled();
+    expect(body.claude.cli).toEqual({ found: false, version: null, path: null });
   });
 
   it("reports a missing CLI as not found", async () => {
