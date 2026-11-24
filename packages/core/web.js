@@ -848,15 +848,43 @@ export async function removePidFile(dir, files = DASHBOARD_FILES) {
 }
 
 /**
- * Check if a process is still running.
+ * Whether `pid` names a process this user can signal. EPERM — another
+ * account's process — counts as not running: the callers wait on a hub or a
+ * child this ndx started, and a foreign process at that pid means theirs has
+ * exited and the pid was reused. A server recorded in a pid file is judged by
+ * {@link probeRecordedServer} instead, which tells another user's live server
+ * from a reused pid.
  */
 export function isProcessRunning(pid) {
   try {
     process.kill(pid, 0);
     return true;
-  } catch (err) {
-    return err?.code === "EPERM";
+  } catch {
+    return false;
   }
+}
+
+/**
+ * What the server a pid file records is now: "ours" (running, this user's to
+ * stop), "foreign" (running under another account) or "gone".
+ *
+ * EPERM alone does not make a server foreign. A crashed or rebooted-away
+ * server leaves its pid file, and on Windows its pid is soon reused by a
+ * service this user cannot open: reading that as another user's server would
+ * keep `ndx start stop` and `ndx refresh` refusing a stale pid file for as
+ * long as the service runs. Another account's live server still listens on
+ * the port it recorded; a reused pid does not.
+ *
+ * @param {string} dir
+ * @param {{ pid: number, port?: number }} info  The pid file's contents
+ * @param {ServerFiles} [files]
+ * @returns {Promise<"ours" | "foreign" | "gone">}
+ */
+export async function probeRecordedServer(dir, info, files = DASHBOARD_FILES) {
+  const ownership = probeProcessOwnership(info.pid);
+  if (ownership !== "foreign") return ownership;
+  const port = (await readPortFile(dir, files)) ?? info.port;
+  return (await isPortInUse(port)) ? "foreign" : "gone";
 }
 
 // ── Subcommands ──────────────────────────────────────────────────────────────
@@ -897,23 +925,16 @@ async function stopServer(dir, label = "n-dx server", gracePeriodMs = Number(pro
     return unregisterFromHub(dir, info, label, hubPortFlag);
   }
 
-  if (!isProcessRunning(info.pid)) {
+  const state = await probeRecordedServer(dir, info, files);
+  if (state === "gone") {
     log("Server process is no longer running (stale PID file).");
     await removePidFile(dir, files);
     await removePortFile(dir, files);
     return true;
   }
-
-  try {
-    process.kill(info.pid, 0);
-  } catch (err) {
-    if (err?.code === "EPERM") {
-      console.error(`Could not stop ${label} (PID ${info.pid}): permission denied.`);
-      return false;
-    }
-    await removePidFile(dir, files);
-    await removePortFile(dir, files);
-    return true;
+  if (state === "foreign") {
+    console.error(`Could not stop ${label} (PID ${info.pid}): permission denied.`);
+    return false;
   }
 
   // Delegated to child-lifecycle so the SIGTERM → grace → SIGKILL escalation
@@ -970,7 +991,7 @@ async function showStatus(dir, port, label = "n-dx server", files = DASHBOARD_FI
   // The port file reflects the actual port the server bound to (may differ
   // from the PID file's port if dynamic allocation kicked in).
   const actualPort = (await readPortFile(dir, files)) ?? info.port;
-  const running = isProcessRunning(info.pid);
+  const running = (await probeRecordedServer(dir, info, files)) !== "gone";
   const portActive = await isPortInUse(actualPort);
 
   if (running && portActive) {
@@ -2980,7 +3001,7 @@ async function retirePreviousHereServer(absDir, label, files) {
     log(`This directory was registered with the n-dx hub (project "${existing.projectId}"); starting a single-project server here instead.`);
     await removePidFile(absDir, files);
     await removePortFile(absDir, files);
-  } else if (existing && isProcessRunning(existing.pid)) {
+  } else if (existing && (await probeRecordedServer(absDir, existing, files)) !== "gone") {
     // Auto-restart: stop the old server so ndx start is idempotent.
     log(`Stopping previous ${label} (PID ${existing.pid}, port ${existing.port})…`);
     await stopServer(absDir, label, undefined, files);
