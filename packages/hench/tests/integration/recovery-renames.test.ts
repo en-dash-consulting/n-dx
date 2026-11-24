@@ -122,21 +122,48 @@ it("fixture guard rejects a different Git directory with the same worktree root"
 
 const names = process.platform === "win32" ? ["app.ts", "two spaces.ts"]
   : ["app.ts", 'literal "quote".ts', "source -> arrow.ts"];
+
+/** A printed git command as argv, for running it without a shell: splits on spaces outside double or single quotes. */
+function argv(command: string): string[] {
+  const args: string[] = [];
+  for (const match of command.matchAll(/"([^"]*)"|'((?:[^']|'\\'')*)'|(\S+)/g)) {
+    args.push(match[1] ?? (match[2] !== undefined ? match[2].replace(/'\\''/g, "'") : match[3]!));
+  }
+  expect(args[0]).toBe("git");
+  return args.slice(1);
+}
+/** The paths a printed command names, inline or through its pathspec file. */
+function namedPaths(command: string): string[] {
+  const args = argv(command);
+  const file = args.find((a) => a.startsWith("--pathspec-from-file="));
+  if (file) return readFileSync(join(fixture.root, file.slice("--pathspec-from-file=".length)), "utf8").split("\n").filter(Boolean);
+  return args.slice(args.indexOf("--") + 1);
+}
+/** The one commit in `message` that names `source` and `target`. */
+function pairCommit(message: string, source: string, target: string): string {
+  const pairs = commands(message).filter((c) => c.startsWith("git commit") && namedPaths(c).includes(source));
+  expect(pairs).toHaveLength(1);
+  expect(namedPaths(pairs[0]!).sort()).toEqual([source, target].sort());
+  return pairs[0]!;
+}
+
 for (const layout of [".rex", ".ndx/rex"]) for (const state of ["R", "RM"]) for (const name of names) {
-  it(`withholds partial recovery for ${state} into ${layout}: ${name}`, async () => {
+  it(`prints a paired commit for ${state} into ${layout}, beside an unrelated MM path: ${name}`, async () => {
     const source = `src/${name}`, target = `${layout}/changes/ch/${name}`;
+    const moved = "original\n".repeat(20) + (state === "RM" ? "unstaged post-move bytes\n" : "");
     put(source, "original\n".repeat(20)); put(`${layout}/changes/ch/state.yaml`, "pending\n");
     put("unrelated.ts", "original unrelated\n");
     git("add", "--", "."); git("commit", "-qm", "baseline");
     put("baseline-untracked.ts", "user scratch\n");
     git("mv", "--", source, target);
-    if (state === "RM") put(target, "original\n".repeat(20) + "unstaged post-move bytes\n");
+    if (state === "RM") put(target, moved);
     put("unrelated.ts", "staged unrelated\n"); git("add", "--", "unrelated.ts");
     put("unrelated.ts", "unstaged unrelated\n");
     expect(git("status", "--porcelain")).toMatch(state === "RM" ? /^RM /m : /^R  /m);
+    expect(git("status", "--porcelain")).toMatch(/^MM unrelated\.ts$/m);
     const before = snapshot();
     const found = await findUncommittedWork({ projectDir: fixture.root, discountPaths: PRD_COMMIT_PATHS });
-    expect(found.paths).toContain(source);
+    expect(found.paths).toEqual(expect.arrayContaining([source, "unrelated.ts"]));
     expect(found.renames).toEqual([{ source, target }]);
     // The path-only callers (record/reset and baseline-filtered completion)
     // must also discover the pair even if only one endpoint was handed on.
@@ -151,33 +178,86 @@ for (const layout of [".rex", ".ndx/rex"]) for (const state of ["R", "RM"]) for 
         formatAppliedCompletionKept({ cause: "failure", changeId: "change", taskId: "task", paths, deleted, files }),
       ];
       for (const message of messages) {
-        expect(message).toContain("Automatic recovery commands are unavailable");
-        expect(message).toContain(JSON.stringify(source)); expect(message).toContain(JSON.stringify(target));
-        expect(commands(message)).toEqual([]);
+        expect(message).not.toContain("Automatic recovery commands are unavailable");
+        const pair = pairCommit(message, source, target);
+        // Only the other leaked paths keep the ordinary commands (add,
+        // commit, stash); no command but the paired commit names an endpoint.
+        const rest = paths.filter((p) => p !== source && p !== target);
+        const others = commands(message).filter((c) => c !== pair);
+        for (const command of others) expect(rest).toEqual(expect.arrayContaining(namedPaths(command)));
+        if (rest.length > 0) {
+          expect(others.some((c) => c.startsWith("git add"))).toBe(true);
+          expect(others.some((c) => c.startsWith("git commit"))).toBe(true);
+        } else {
+          expect(others).toEqual([]);
+        }
       }
+      expect(snapshot()).toEqual(before);
     }
-    expect(snapshot()).toEqual(before);
+
+    // The paired commit lands the rename, with an RM rename's later edit,
+    // and leaves the unrelated path's staged and unstaged bytes alone.
+    const files = await prepareRecoveryPathspecs(fixture.root, found.paths, deletedAmong(fixture.root, found.paths));
+    const message = formatAppliedCompletionKept({ cause: "failure", changeId: "change", taskId: "task", paths: found.paths, files });
+    git(...argv(pairCommit(message, source, target)));
+    expect(git("show", `HEAD:${target}`)).toBe(moved);
+    expect(git("ls-tree", "--name-only", "HEAD", "--", source)).toBe("");
+    expect(git("show", "HEAD:unrelated.ts")).toBe("original unrelated\n");
+    expect(git("show", ":unrelated.ts")).toBe("staged unrelated\n");
+    expect(readFileSync(join(fixture.root, "unrelated.ts"), "utf8")).toBe("unstaged unrelated\n");
     expect(readFileSync(join(fixture.root, "baseline-untracked.ts"), "utf8")).toBe("user scratch\n");
+    expect(git("status", "--porcelain", "--untracked-files=all").split("\n").filter(Boolean).sort())
+      .toEqual(["?? baseline-untracked.ts", "MM unrelated.ts"]);
   });
 }
 
+it("withholds commands when a listed directory holds a rename's endpoint", async () => {
+  const source = "src/app.ts", target = ".rex/changes/ch/app.ts";
+  put(source, "original\n"); put(".rex/changes/ch/state.yaml", "pending\n");
+  git("add", "--", "."); git("commit", "-qm", "baseline");
+  git("mv", "--", source, target);
+  const files = await prepareRecoveryPathspecs(fixture.root, ["src/"]);
+  const message = formatLoopRefusal(["src/"], new Set(), files);
+  expect(message).toContain("Automatic recovery commands are unavailable");
+  expect(commands(message)).toEqual([]);
+});
+
 for (const state of ["R", "RM"]) {
-  it(`preserves ${state} through completion and the fail-forward loop refusal`, async () => {
+  it(`fail-forward commits an ${state} rename pair and leaves an unrelated MM path alone`, async () => {
+    const source = "src/app.ts", target = ".rex/changes/ch/app.ts";
+    const moved = "original\n".repeat(20) + (state === "RM" ? "unstaged\n" : "");
+    await initConfig(join(fixture.root, ".hench"));
+    put(source, "original\n".repeat(20)); put(".rex/changes/ch/state.yaml", "pending\n");
+    put("unrelated.ts", "original unrelated\n");
+    put(".n-dx.json", JSON.stringify({ features: { git: { failForward: true } } }));
+    git("add", "--", "."); git("commit", "-qm", "baseline");
+    git("mv", "--", source, target);
+    if (state === "RM") put(target, moved);
+    put("unrelated.ts", "staged unrelated\n"); git("add", "--", "unrelated.ts");
+    put("unrelated.ts", "unstaged unrelated\n");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { shouldStopForUncommittedWork } = await import("../../src/cli/commands/run.js");
+    // The MM path is the operator's staged work: fail-forward skips it and
+    // commits the pair, and the loop carries on.
+    expect(await shouldStopForUncommittedWork(fixture.root, true)).toBe(false);
+    expect(git("log", "-1", "--format=%s")).toContain("fail-forward");
+    expect(git("show", `HEAD:${target}`)).toBe(moved);
+    expect(git("ls-tree", "--name-only", "HEAD", "--", source)).toBe("");
+    expect(git("show", "HEAD:unrelated.ts")).toBe("original unrelated\n");
+    expect(git("show", ":unrelated.ts")).toBe("staged unrelated\n");
+    expect(readFileSync(join(fixture.root, "unrelated.ts"), "utf8")).toBe("unstaged unrelated\n");
+    expect(git("status", "--porcelain", "--untracked-files=all").split("\n").filter(Boolean)).toEqual(["MM unrelated.ts"]);
+  });
+
+  it(`prints the paired commit for an ${state} rename when completion is refused`, async () => {
     const source = "src/app.ts", target = ".rex/changes/ch/app.ts";
     const henchDir = join(fixture.root, ".hench");
     await initConfig(henchDir);
     put(source, "original\n".repeat(20)); put(".rex/changes/ch/state.yaml", "pending\n");
-    put(".n-dx.json", JSON.stringify({ features: { git: { failForward: true } } }));
     git("add", "--", "."); git("commit", "-qm", "baseline");
     git("mv", "--", source, target);
     if (state === "RM") put(target, "original\n".repeat(20) + "unstaged\n");
     const before = snapshot();
-    const output = vi.spyOn(console, "log").mockImplementation(() => {});
-    const { shouldStopForUncommittedWork } = await import("../../src/cli/commands/run.js");
-    expect(await shouldStopForUncommittedWork(fixture.root, true)).toBe(true);
-    expect(process.exitCode).toBe(1);
-    expect(output.mock.calls.flat().join("\n")).toContain("Automatic recovery commands are unavailable");
-    expect(snapshot()).toEqual(before);
     const { finalizeRun } = await import("../../src/agent/lifecycle/shared.js");
     const run: RunRecord = {
       id: "recovery-fixture", taskId: "task", taskTitle: "Recovery fixture", status: "completed",
@@ -187,15 +267,14 @@ for (const state of ["R", "RM"]) {
     // Scripted lifecycle fixture; no model, reviewer or test-gate invocation.
     await finalizeRun({ projectDir: fixture.root, henchDir, run, autoCommit: true, autonomous: true, skipFullTestGate: true });
     expect(run.status).toBe("failed");
-    expect(run.error).toContain("Automatic recovery commands are unavailable");
-    expect(run.error).toContain(JSON.stringify(source)); expect(run.error).toContain(JSON.stringify(target));
-    expect(commands(run.error!)).toEqual([]);
+    pairCommit(run.error!, source, target);
+    expect(commands(run.error!).filter((c) => c.startsWith("git stash"))).toEqual([]);
     expect(snapshot()).toEqual(before);
   });
 }
 
 for (const layout of [".rex", ".ndx/rex"]) for (const state of ["R", "RM"]) {
-  it(`retains the discounted source of an outgoing ${state} rename from ${layout}`, async () => {
+  it(`prints a paired commit for the discounted source of an outgoing ${state} rename from ${layout}`, async () => {
     const source = `${layout}/changes/ch/old.ts`, target = "src/new.ts";
     put(source, "original\n".repeat(20)); put("src/kept.ts", "unrelated\n");
     git("add", "--", "."); git("commit", "-qm", "baseline");
@@ -206,9 +285,8 @@ for (const layout of [".rex", ".ndx/rex"]) for (const state of ["R", "RM"]) {
     expect(found.paths).toEqual([target]); expect(found.renames).toEqual([{ source, target }]);
     const files = await prepareRecoveryPathspecs(fixture.root, found.paths, new Set(), found.renames);
     const message = formatLoopRefusal(found.paths, new Set(), files);
-    expect(message).toContain(JSON.stringify(source)); expect(message).toContain(JSON.stringify(target));
-    expect(message).toContain("Automatic recovery commands are unavailable");
-    expect(commands(message)).toEqual([]); expect(snapshot()).toEqual(before);
+    expect(commands(message)).toEqual([pairCommit(message, source, target)]);
+    expect(snapshot()).toEqual(before);
   });
 }
 

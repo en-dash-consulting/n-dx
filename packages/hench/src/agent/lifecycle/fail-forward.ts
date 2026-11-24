@@ -28,7 +28,11 @@
  *   `MM` — belongs to them. `git add` would overwrite the selection with the
  *   whole working-tree file, and a pathspec commit would commit the
  *   working-tree content regardless. Anything with content in the index is
- *   left alone.
+ *   left alone, except a rename pair the caller names: a rename is staged by
+ *   construction, and the only commit that lands it names both endpoints. The
+ *   pair is committed whole (its working-tree bytes, so an `RM` rename's later
+ *   edit lands with it) and never `git add`ed, which fails on a source the
+ *   rename already removed from the index.
  * - **A half-staged index after a failure.** The add loop is not atomic. If a
  *   later path fails, what was already staged is unstaged again, so a failed
  *   fail-forward leaves the index exactly as it found it.
@@ -50,6 +54,7 @@ import { execGitMutation } from "../../process/git-mutation.js";
 import { execStdout } from "../../process/exec.js";
 import { buildCoAuthoredByTrailerLine } from "./shared.js";
 import { operationInProgress } from "./git-operation.js";
+import type { RecoveryRename } from "./uncommitted-work-gate.js";
 
 /** Why a fail-forward commit was made. One constant message per kind. */
 export type FailForwardKind = "loop-leftover";
@@ -141,14 +146,17 @@ async function partitionPaths(
  * @param paths Project-relative paths, as the dirty-work scan reports them.
  * @param kind Which constant message and producer trailer to use.
  * @param itemId PRD item the work belongs to, when it belongs to one.
+ * @param renames Rename pairs among the leftover, each committed with both
+ *   endpoints; a path in `paths` that names an endpoint is taken as its pair.
  */
 export async function commitFailForward(
   projectDir: string,
   paths: string[],
   kind: FailForwardKind,
   itemId?: string,
+  renames: readonly RecoveryRename[] = [],
 ): Promise<FailForwardCommitResult> {
-  if (paths.length === 0) return { committed: false, paths: [], skipped: [] };
+  if (paths.length === 0 && renames.length === 0) return { committed: false, paths: [], skipped: [] };
 
   const operation = await operationInProgress(projectDir);
   if (operation) {
@@ -163,8 +171,9 @@ export async function commitFailForward(
     };
   }
 
-  const { eligible, skipped } = await partitionPaths(projectDir, paths);
-  if (eligible.length === 0) return { committed: false, paths: [], skipped };
+  const endpoints = [...new Set(renames.flatMap(({ source, target }) => [source, target]))];
+  const { eligible, skipped } = await partitionPaths(projectDir, paths.filter((p) => !endpoints.includes(p)));
+  if (eligible.length === 0 && endpoints.length === 0) return { committed: false, paths: [], skipped };
 
   /** Staged so far, so a later failure can put the index back. */
   const staged: string[] = [];
@@ -210,7 +219,7 @@ export async function commitFailForward(
       projectDir,
       [
         "commit", "-m", SUBJECT[kind], "-m", trailers,
-        "--", ...eligible.map((p) => `:(literal)${p}`),
+        "--", ...[...eligible, ...endpoints].map((p) => `:(literal)${p}`),
       ],
       30_000,
     );
@@ -219,7 +228,7 @@ export async function commitFailForward(
     return { committed: false, paths: [], skipped, error: err as Error };
   }
 
-  return { committed: true, paths: eligible, skipped };
+  return { committed: true, paths: [...eligible, ...endpoints], skipped };
 }
 
 /** The subject a given kind commits under. Exported for tests and messages. */

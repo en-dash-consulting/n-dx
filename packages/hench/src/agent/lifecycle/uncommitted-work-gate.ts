@@ -522,23 +522,31 @@ export function formatRecordCommitPending(
   error: string,
   files?: RecoveryPathspecs,
 ): string {
-  const mode = specMode(paths, files);
   const message = `chore(prd): commit PRD tree changes (task ${taskId} completed)`;
-  let commands: string;
-  if (files && "renames" in files) {
-    commands = renameRecoveryNotice(files.renames);
-  } else if (mode.kind === "file") {
-    commands =
-      `Land the record once the cause is fixed (paths listed in ${mode.files.all}):\n` +
-      `  git add --pathspec-from-file=${mode.files.all}\n` +
-      `  git commit -m "${message}" --pathspec-from-file=${mode.files.all}`;
-  } else {
-    const pathspec = paths.map(posixQuote).join(" ");
+  const land = (list: string[], listFiles: RecoveryPathspecFiles | undefined): string => {
+    const mode = specMode(list, listFiles);
+    if (mode.kind === "file") {
+      return `Land the record once the cause is fixed (paths listed in ${mode.files.all}):\n` +
+        `  git add --pathspec-from-file=${mode.files.all}\n` +
+        `  git commit -m "${message}" --pathspec-from-file=${mode.files.all}`;
+    }
+    const pathspec = list.map(posixQuote).join(" ");
     const caveat = mode.kind === "posix" ? ` ${POSIX_ONLY_CAVEAT}` : "";
-    commands =
-      `Land the record once the cause is fixed${caveat}:\n` +
+    return `Land the record once the cause is fixed${caveat}:\n` +
       `  git add -- ${pathspec}\n` +
       `  git commit -m "${message}" -- ${pathspec}`;
+  };
+  let commands: string;
+  if (files && "renames" in files) {
+    if (files.withheld) {
+      commands = renameRecoveryNotice(files.renames);
+    } else {
+      const others = paths.filter((p) => !namesEndpoint(p, renameEndpoints(files.renames)));
+      const pair = renderRenameCommit(files, `git commit -m "${message}"`);
+      commands = others.length === 0 ? pair : `${land(others, files.others)}\n${pair}`;
+    }
+  } else {
+    commands = land(paths, files);
   }
   return (
     `⚠ Work committed; record not committed: the PRD record commit for task ${taskId} failed.\n` +
@@ -586,13 +594,72 @@ interface RecoveryPathspecFiles {
   rm?: string;
 }
 
-export type RecoveryPathspecs = RecoveryPathspecFiles | { renames: RecoveryRename[] };
+/**
+ * Recovery for a group holding renames. A rename lands only in a commit that
+ * names both its endpoints: a one-endpoint commit lands just the deletion, and
+ * `git add`, `git rm --cached` or `git stash` can fail on an endpoint or split
+ * the pair. So each pair gets one pathspec commit naming both (it takes their
+ * working-tree bytes, so an `RM` rename's later edit lands with it, and leaves
+ * every other path's index entry alone), and the group's other paths keep
+ * their ordinary commands.
+ */
+export interface RenameRecovery {
+  renames: RecoveryRename[];
+  /** Pathspec files for the group's other paths, when their names need them. */
+  others?: RecoveryPathspecFiles;
+  /** Pathspec file listing every rename endpoint, when their names need one. */
+  endpoints?: string;
+  /**
+   * A listed path overlaps an endpoint without naming one (a directory around
+   * it), so no pathspec separates the pair from the rest: commands are withheld.
+   */
+  withheld?: boolean;
+}
+
+export type RecoveryPathspecs = RecoveryPathspecFiles | RenameRecovery;
 
 function renameRecoveryNotice(renames: RecoveryRename[]): string {
-  return "Automatic recovery commands are unavailable for this group because it contains a rename.\n" +
+  return "Automatic recovery commands are unavailable for this group because a listed path contains a rename's endpoint.\n" +
     "A one-endpoint commit can land only a deletion; remove/stash commands can fail or split the rename.\n" +
     "Review and recover both endpoints together, preserving unrelated staged and working-tree changes:\n" +
     renames.map(({ source, target }) => `  source: ${JSON.stringify(source)}\n  target: ${JSON.stringify(target)}`).join("\n");
+}
+
+function renameEndpoints(renames: readonly RecoveryRename[]): string[] {
+  return [...new Set(renames.flatMap(({ source, target }) => [source, target]))];
+}
+
+/** Whether `path` names one of `endpoints`, compared without case or a trailing slash. */
+function namesEndpoint(path: string, endpoints: readonly string[]): boolean {
+  const a = path.toLowerCase().replace(/\/$/, "");
+  return endpoints.some((e) => e.toLowerCase() === a);
+}
+
+/** Whether `path` names, contains or lies inside an endpoint. */
+function overlapsEndpoint(path: string, endpoints: readonly string[]): boolean {
+  const a = path.toLowerCase().replace(/\/$/, "");
+  return endpoints.some((e) => {
+    const b = e.toLowerCase();
+    return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  });
+}
+
+/**
+ * The paired commit for a group's renames: one pathspec commit naming every
+ * endpoint, and no `git add`, `git rm --cached` or `git stash` for them.
+ */
+function renderRenameCommit(recovery: RenameRecovery, commit: string): string {
+  const endpoints = renameEndpoints(recovery.renames);
+  const lead = "Commit each rename with both its endpoints in one commit " +
+    "(a one-endpoint commit or a stash would split it)";
+  if (endpoints.every((p) => SHELL_INERT.test(p))) {
+    return `${lead}:\n  ${commit} -- ${endpoints.join(" ")}`;
+  }
+  if (recovery.endpoints) {
+    return `${lead}; the endpoints are listed in ${recovery.endpoints}:\n` +
+      `  ${commit} --pathspec-from-file=${recovery.endpoints}`;
+  }
+  return `${lead} ${POSIX_ONLY_CAVEAT}:\n  ${commit} -- ${endpoints.map(posixQuote).join(" ")}`;
 }
 
 /**
@@ -612,9 +679,10 @@ function pathspecFileEntry(path: string): string {
 }
 
 /**
- * Prepare recovery: retain any selected rename pair as an unavailable action,
- * otherwise write the pathspec files the commands need. A display label alone
- * is never enough to scope a rename's recovery.
+ * Prepare recovery: find every rename pair the listed paths touch, so its
+ * commit names both endpoints ({@link RenameRecovery}), and write the
+ * pathspec files the commands need. A display label alone is never enough to
+ * scope a rename's recovery.
  *
  * Returns `undefined` when every path is {@link SHELL_INERT} (the commands can
  * carry the paths inline, unquoted, safely in every shell), when the file
@@ -638,18 +706,34 @@ export async function prepareRecoveryPathspecs(
   // including when all names are shell-inert. Keep caller metadata too so a
   // later status snapshot cannot silently forget a previously observed pair.
   const renames = [...knownRenames, ...recoveryRenames(await listDirtyPaths(projectDir))]
-    .filter(({ source, target }) => paths.some((path) => [source, target].some((endpoint) => {
-      const a = path.toLowerCase().replace(/\/$/, ""), b = endpoint.toLowerCase();
-      return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
-    })))
+    .filter(({ source, target }) => paths.some((path) => overlapsEndpoint(path, [source, target])))
     .filter((pair, index, pairs) => pairs.findIndex((p) => p.source === pair.source && p.target === pair.target) === index);
-  // Do not infer that paired pathspecs make stash safe. Withhold the entire
-  // group instead of offering a partial recovery of its non-rename paths.
-  if (renames.length > 0) return { renames };
-  if (paths.length === 0 || paths.every((p) => SHELL_INERT.test(p))) return undefined;
+  if (renames.length === 0) return writeRecoveryPathspecs(projectDir, paths, deleted);
 
+  // A stash of a rename's endpoints is never offered: the pair lands in one
+  // commit naming both, and only the other paths keep the ordinary commands.
+  const endpoints = renameEndpoints(renames);
+  const others = paths.filter((p) => !namesEndpoint(p, endpoints));
+  if (others.some((p) => overlapsEndpoint(p, endpoints))) return { renames, withheld: true };
+  const otherFiles = await writeRecoveryPathspecs(projectDir, others, deleted);
+  const endpointFile = endpoints.every((p) => SHELL_INERT.test(p))
+    ? undefined
+    : await writeRecoveryPathspecFile(projectDir, "pathspec-renames.txt", endpoints);
+  return {
+    renames,
+    ...(otherFiles ? { others: otherFiles } : {}),
+    ...(endpointFile ? { endpoints: endpointFile } : {}),
+  };
+}
+
+/**
+ * Where the recovery pathspec files go, and how a command run from the repo
+ * root names one; undefined when that name would not be shell-inert.
+ */
+async function recoveryPathspecDir(
+  projectDir: string,
+): Promise<{ recoveryDir: string; ref: (name: string) => string } | undefined> {
   const recoveryDir = resolveHenchPaths(projectDir).recoveryDir;
-
   // The commands are run from the repo root (the listed paths are
   // repo-root-relative), so the file references must be too. `recoveryRel`
   // is the recovery directory's own location relative to `projectDir` —
@@ -659,12 +743,39 @@ export async function prepareRecoveryPathspecs(
   const repoPrefix = await repoRelativePrefix(projectDir);
   const recoveryRel = relative(projectDir, recoveryDir).split(sep).join("/");
   const ref = (name: string): string => `${repoPrefix}${recoveryRel}/${name}`;
-  if (!SHELL_INERT.test(ref("pathspec.txt"))) return undefined;
+  return SHELL_INERT.test(ref("pathspec.txt")) ? { recoveryDir, ref } : undefined;
+}
+
+const pathspecFileContent = (list: string[]): string => list.map(pathspecFileEntry).join("\n") + "\n";
+
+/** Write one pathspec file; its reference, or undefined when it cannot be written safely. */
+async function writeRecoveryPathspecFile(projectDir: string, name: string, paths: string[]): Promise<string | undefined> {
+  const dir = await recoveryPathspecDir(projectDir);
+  if (!dir) return undefined;
+  try {
+    mkdirSync(dir.recoveryDir, { recursive: true });
+    writeFileSync(join(dir.recoveryDir, name), pathspecFileContent(paths), "utf-8");
+    return dir.ref(name);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The pathspec files for `paths` without renames; see {@link prepareRecoveryPathspecs}. */
+async function writeRecoveryPathspecs(
+  projectDir: string,
+  paths: string[],
+  deleted: ReadonlySet<string>,
+): Promise<RecoveryPathspecFiles | undefined> {
+  if (paths.length === 0 || paths.every((p) => SHELL_INERT.test(p))) return undefined;
+
+  const dir = await recoveryPathspecDir(projectDir);
+  if (!dir) return undefined;
+  const { recoveryDir, ref } = dir;
 
   const existing = paths.filter((p) => !deleted.has(p));
   const gone = paths.filter((p) => deleted.has(p));
-  const content = (list: string[]): string =>
-    list.map(pathspecFileEntry).join("\n") + "\n";
+  const content = pathspecFileContent;
 
   try {
     mkdirSync(recoveryDir, { recursive: true });
@@ -701,9 +812,9 @@ type SpecMode =
   | { kind: "posix" };
 
 /** How this message's commands carry their pathspecs. */
-function specMode(paths: string[], files: RecoveryPathspecs | undefined): SpecMode {
+function specMode(paths: string[], files: RecoveryPathspecFiles | undefined): SpecMode {
   if (paths.every((p) => SHELL_INERT.test(p))) return { kind: "bare" };
-  if (files && "all" in files) return { kind: "file", files };
+  if (files) return { kind: "file", files };
   return { kind: "posix" };
 }
 
@@ -742,13 +853,29 @@ function renderRecoveryCommands(
   files?: RecoveryPathspecs,
   opts: { setAside?: boolean; message?: string[] } = {},
 ): string {
-  if (files && "renames" in files) return renameRecoveryNotice(files.renames);
+  // One `-m` per paragraph. Callers pass only shell-inert text (ids, words), so double quotes hold in every shell.
+  const commit = ["git commit", ...(opts.message ?? []).map((p) => `-m "${p}"`)].join(" ");
+  if (files && "renames" in files) {
+    if (files.withheld) return renameRecoveryNotice(files.renames);
+    const others = paths.filter((p) => !namesEndpoint(p, renameEndpoints(files.renames)));
+    const pair = renderRenameCommit(files, commit);
+    return others.length === 0 ? pair : `${renderPathCommands(others, deleted, files.others, commit, opts)}\n${pair}`;
+  }
+  return renderPathCommands(paths, deleted, files, commit, opts);
+}
+
+/** {@link renderRecoveryCommands} for paths that hold no rename endpoint. */
+function renderPathCommands(
+  paths: string[],
+  deleted: ReadonlySet<string>,
+  files: RecoveryPathspecFiles | undefined,
+  commit: string,
+  opts: { setAside?: boolean },
+): string {
   const { setAside = true } = opts;
   const existing = paths.filter((p) => !deleted.has(p));
   const gone = paths.filter((p) => deleted.has(p));
   const mode = specMode(paths, files);
-  // One `-m` per paragraph. Callers pass only shell-inert text (ids, words), so double quotes hold in every shell.
-  const commit = ["git commit", ...(opts.message ?? []).map((p) => `-m "${p}"`)].join(" ");
 
   const lines: string[] = [];
   if (mode.kind === "file") {
