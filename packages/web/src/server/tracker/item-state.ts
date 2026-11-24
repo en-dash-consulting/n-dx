@@ -173,7 +173,9 @@ export async function refreshTrackerItemStates(options: ItemStateOptions, refs: 
   let reads = 0;
   for (const ref of due) {
     const at = now();
-    const read = await readOnce(options, ref, at);
+    // Any other failure is this item's alone: recorded like a refused read,
+    // so the item goes to the back and never stops every later tick's reads.
+    const read = await readOnce(options, ref, at).catch((err: unknown): Read => ({ ref, state: null, problem: errorMessage(err) }));
     reads += 1;
     if (read.unreachable) break;
     const before = cached[ref] ?? {};
