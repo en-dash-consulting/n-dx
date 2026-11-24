@@ -19,6 +19,7 @@ vi.mock("../../../src/viewer/components/index.js", async (importOriginal) => ({
 import { StagePage } from "../../../src/viewer/views/stage-pages.js";
 import { ProductPage } from "../../../src/viewer/views/product-pages.js";
 import { buildValidViews } from "../../../src/shared/index.js";
+import { tilesForLayout } from "../../../src/viewer/views/stages.js";
 
 const withLayout = (layout: "v1" | "v2") => ({ rex: { layout } }) as unknown as Pick<ProjectStatus, "rex">;
 
@@ -182,5 +183,25 @@ describe("Plan tiles across a failed status poll", () => {
     status = null;
     mount();
     expect(tiles()).toEqual(v2);
+  });
+});
+
+describe("tilesForLayout", () => {
+  // Plan's process band once sat first and was v2-only; the v1 tiles must take
+  // the first v2-only grid tile's slot, not the band's, or they land before
+  // Describe a change (bf824ba4).
+  it("puts the v1 tiles in the first v2-only grid tile's slot, skipping a v2-only band above the grid", () => {
+    const def = {
+      tiles: [
+        { view: "plan", panel: "process", band: true, v2Only: true },
+        { view: "plan", panel: "capture" },
+        { view: "product", v2Only: true },
+        { view: "plan", panel: "plan-health" },
+      ],
+      v1Tiles: [{ view: "prd" }, { view: "product", panel: "requirements" }],
+    } as unknown as Parameters<typeof tilesForLayout>[0];
+    const keys = (layout: "v1" | "v2") => tilesForLayout(def, layout).map((t) => t.panel ?? t.view);
+    expect(keys("v1")).toEqual(["capture", "prd", "requirements", "plan-health"]);
+    expect(keys("v2")).toEqual(["process", "capture", "product", "plan-health"]);
   });
 });
