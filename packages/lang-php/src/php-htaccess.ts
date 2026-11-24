@@ -26,6 +26,10 @@
  *   `<Files ~ "regex">` or `<FilesMatch "regex">` deny the files whose name
  *   matches, in the directory and below. A restriction inside them is not read.
  * - **`RedirectMatch 403 regex`**: denies every URL path the regex matches.
+ * - A `RedirectMatch 403` or `<Files>` regex that could backtrack
+ *   exponentially ({@link mayBacktrack}: `(a+)+`) is not compiled: its rule
+ *   is not applied, noticed with its line, so a crafted pattern cannot stall
+ *   the analysis on a long page name.
  * - **Front controllers**: `RewriteRule pattern target [flags]` whose target,
  *   less its query string and any path info after `.php`, is a literal `.php`
  *   path (`index.php?q=$1`, `index.php/$1`), not a redirect, proxy, forbidden
@@ -231,12 +235,101 @@ function joinAccess(a: HtaccessAccess | undefined, b: HtaccessAccess | undefined
 /** Flags that make a rule something other than an internal rewrite: redirect, forbidden, gone, proxy. */
 const NOT_INTERNAL = /^(r|redirect|f|forbidden|g|gone|p|proxy)(=|$)/i;
 
+/** `{n}`, `{n,}` or `{n,m}` at `lastIndex`; any other `{` is a literal. */
+const BRACE_QUANTIFIER = /\{(\d+)(,(\d*))?\}/y;
+
+/**
+ * The quantifier at `i` of a regex source: its length (a lazy `?` after it
+ * included) and whether it repeats (`*`, `+`, `{n,}`, `{n,m}` with m > 1;
+ * not `?`, `{0,1}` or `{1}`); undefined when none starts there.
+ */
+function quantifierAt(source: string, i: number): { readonly length: number; readonly repeats: boolean } | undefined {
+  const c = source[i];
+  let length: number;
+  let repeats: boolean;
+  if (c === "*" || c === "+" || c === "?") [length, repeats] = [1, c !== "?"];
+  else if (c === "{") {
+    BRACE_QUANTIFIER.lastIndex = i;
+    const brace = BRACE_QUANTIFIER.exec(source);
+    if (brace === null) return undefined;
+    const most = brace[2] === undefined ? Number(brace[1]) : brace[3] === "" ? Infinity : Number(brace[3]);
+    [length, repeats] = [brace[0].length, most > 1];
+  } else return undefined;
+  return { length: source[i + length] === "?" ? length + 1 : length, repeats };
+}
+
+/**
+ * Whether a regex may take exponential time in V8's backtracking engine: a
+ * group it repeats ({@link quantifierAt}) that holds a quantifier or an
+ * alternation (`(a+)+`, `(\w*\s?)*`, `(a|a)+`, `((a+))+`), whose overlapping
+ * ways to match the engine retries one by one when the subject fails. A
+ * single scan of the source, escapes and character classes skipped, groups
+ * on a stack, so it stays linear itself. It errs towards refusing: a
+ * repeated alternation of disjoint words (`(a|b)+`) is refused too.
+ */
+export function mayBacktrack(source: string): boolean {
+  /** Each open group: whether it holds a quantifier or alternation. The root frame is the pattern. */
+  const open: boolean[] = [false];
+  let i = 0;
+  while (i < source.length) {
+    const c = source[i]!;
+    let group: boolean | undefined;
+    if (c === "(") {
+      open.push(false);
+      i += 1;
+      // `(?:`, `(?=`, `(?!`, `(?<=`, `(?<!`, `(?<name>`: the `?` is no quantifier.
+      if (source[i] === "?") {
+        if (source[i + 1] !== "<") i += 2;
+        else if (source[i + 2] === "=" || source[i + 2] === "!") i += 3;
+        else {
+          const close = source.indexOf(">", i);
+          i = close < 0 ? source.length : close + 1;
+        }
+      }
+      continue;
+    }
+    if (c === "|") {
+      open[open.length - 1] = true;
+      i += 1;
+      continue;
+    }
+    if (c === ")" && open.length > 1) {
+      group = open.pop()!;
+      i += 1;
+    } else if (c === "\\") i += 2;
+    else if (c === "[") {
+      // A class is one atom: to its `]`, escapes skipped (`[]` is empty in JavaScript).
+      i += 1;
+      while (i < source.length && source[i] !== "]") i += source[i] === "\\" ? 2 : 1;
+      i += 1;
+    } else i += 1;
+    const quantifier = quantifierAt(source, i);
+    if (quantifier !== undefined) {
+      if (quantifier.repeats && group === true) return true;
+      i += quantifier.length;
+    }
+    if (quantifier !== undefined || group === true) open[open.length - 1] = true;
+  }
+  return false;
+}
+
+/** The sentence naming a pattern {@link mayBacktrack} refuses, `what` being its directive. */
+const backtrackingNotice = (file: string, line: number, what: string, pattern: string): string =>
+  `${file}:${line} ${what} pattern ${pattern} repeats a group holding a quantifier or alternation, which can take exponential time to match;`;
+
+/** The regex of a `<FilesMatch "regex">` or `<Files ~ "regex">` block; undefined for a wildcard name. */
+function filesRegex(args: readonly string[], regex: boolean): string | undefined {
+  const [first, second] = args;
+  if (regex) return first;
+  return first === "~" ? second : undefined;
+}
+
 /** A `<Files>` block's name test: a wildcard name, or a regex with `~`. */
 function filesMatcher(args: readonly string[], regex: boolean): ((name: string) => boolean) | undefined {
-  const [first, second] = args;
+  const [first] = args;
   if (first === undefined) return undefined;
-  if (regex || (first === "~" && second !== undefined)) {
-    const source = regex ? first : second!;
+  const source = filesRegex(args, regex);
+  if (source !== undefined) {
     try {
       const re = new RegExp(source);
       return (name) => re.test(name);
@@ -277,7 +370,14 @@ export function parseHtaccess(file: string, text: string): Htaccess {
     if (open) {
       const name = open[1]!.toLowerCase();
       if (name === "files" || name === "filesmatch") {
-        const matcher = filesMatcher(htaccessWords(open[2]!), name === "filesmatch");
+        const args = htaccessWords(open[2]!);
+        const pattern = filesRegex(args, name === "filesmatch");
+        if (pattern !== undefined && mayBacktrack(pattern)) {
+          notices.push(`${backtrackingNotice(file, line, `<${open[1]}>`, pattern)} its access rules are not applied.`);
+          containers.push("unreadable");
+          continue;
+        }
+        const matcher = filesMatcher(args, name === "filesmatch");
         if (matcher === undefined) notices.push(`${file}:${line} <${open[1]}> has a pattern that could not be read; its access rules are not applied.`);
         containers.push(matcher ?? "unreadable");
       } else if (name === "limit" || name === "limitexcept") {
@@ -316,6 +416,10 @@ export function parseHtaccess(file: string, text: string): Htaccess {
     switch (w[0]) {
       case "redirectmatch": {
         if (raw[1] !== "403" || raw[2] === undefined) break;
+        if (mayBacktrack(raw[2])) {
+          notices.push(`${backtrackingNotice(file, line, "RedirectMatch 403", raw[2])} it is not applied.`);
+          break;
+        }
         try {
           urlDenials.push({ pattern: new RegExp(raw[2]), line });
         } catch {

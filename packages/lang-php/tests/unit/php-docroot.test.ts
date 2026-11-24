@@ -6,7 +6,11 @@
 
 import { describe, expect, it } from "vitest";
 import type { Capture, PackSourceFile } from "@n-dx/lang-runtime";
-import { DOCROOT_QUERY, parseHtaccess, phpDocroots, primaryDocroot, readDocrootRoutes } from "../../src/index.js";
+import { BOUNDED_TEST_TIMEOUT_MS, callWithinBudget } from "../../../lang-kit/tests/helpers/call-within-budget.js";
+import { DOCROOT_QUERY, mayBacktrack, parseHtaccess, phpDocroots, primaryDocroot, readDocrootRoutes } from "../../src/index.js";
+
+const DOCROOT = new URL("../../src/php-docroot.ts", import.meta.url);
+const HTACCESS = new URL("../../src/php-htaccess.ts", import.meta.url);
 
 describe("phpDocroots", () => {
   it("finds a docroot directory per application, at any depth, sorted", () => {
@@ -214,4 +218,57 @@ describe("readDocrootRoutes", () => {
     };
     expect([...readDocrootRoutes([page("index.php"), blank, visible], new Map()).facts.keys()]).toEqual(["index.php", "page.php"]);
   });
+
+  // V8 backtracks exponentially on `(a+)+$` against a run of `a` that then fails: ~2^35 steps here, minutes.
+  it(
+    "refuses a RedirectMatch 403 or FilesMatch pattern that backtracks exponentially, so a 40-character page name cannot stall it",
+    async () => {
+      const name = `${"a".repeat(35)}!.php`;
+      expect(name).toHaveLength(40);
+      const htaccess = new Map([
+        [".htaccess", "RedirectMatch 403 ^/(a+)+$\nRedirectMatch 403 ^/private/\n"],
+        ["shop/.htaccess", '<FilesMatch "^(a|aa)+$">\nRequire all denied\n</FilesMatch>\n<FilesMatch "\\.sql\\.php$">\nRequire all denied\n</FilesMatch>\n'],
+      ]);
+      const pages = [page("index.php"), page(name), page(`shop/${name}`), page("shop/dump.sql.php"), page("private/x.php")];
+      const { facts, notices } = await callWithinBudget<typeof readDocrootRoutes>(DOCROOT, "readDocrootRoutes", pages, htaccess);
+      // The refused patterns deny nothing; the others still do.
+      expect([...facts.keys()]).toEqual(["index.php", name, `shop/${name}`]);
+      expect(notices).toEqual([
+        "PHP: .htaccess:1 RedirectMatch 403 pattern ^/(a+)+$ repeats a group holding a quantifier or alternation, which can take exponential time to match; it is not applied.",
+        "PHP: shop/.htaccess:1 <FilesMatch> pattern ^(a|aa)+$ repeats a group holding a quantifier or alternation, which can take exponential time to match; its access rules are not applied.",
+      ]);
+    },
+    BOUNDED_TEST_TIMEOUT_MS,
+  );
+});
+
+describe("mayBacktrack", () => {
+  it("refuses a repeated group holding a quantifier or alternation, at any depth", () => {
+    for (const source of ["^(a+)+$", "(\\w*)*", "(a|aa)+", "((a+))+", "(?:a+){2,}", "(?<n>[a-z]+\\s?)*x", "((a+)?)+", "(a+){2}"]) {
+      expect(mayBacktrack(source), source).toBe(true);
+    }
+  });
+
+  it("accepts the patterns real .htaccess files carry", () => {
+    for (const source of [
+      "\\.(bak|config|sql|fla|psd|ini|log|sh|inc|swp|dist)$",
+      "^(.*/)?\\.git/",
+      "^(wp-config\\.php|php\\.ini|\\.htaccess|.*\\.log)$",
+      "^/secret/",
+      "(a+)?",
+      "([(]+)",
+      "\\(a+\\)+",
+      "[(a+)]+",
+      "(a+){1}",
+      "a{2,}b*c+",
+      "(?=a+)b",
+    ]) {
+      expect(mayBacktrack(source), source).toBe(false);
+    }
+  });
+
+  it("stays linear on a long source", async () => {
+    const source = `${"(".repeat(100_000)}a${")".repeat(100_000)}${"[\\]".repeat(100_000)}(?<${"n".repeat(100_000)}`;
+    expect(await callWithinBudget<typeof mayBacktrack>(HTACCESS, "mayBacktrack", source)).toBe(false);
+  }, BOUNDED_TEST_TIMEOUT_MS);
 });
