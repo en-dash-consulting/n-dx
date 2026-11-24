@@ -549,6 +549,11 @@ _source: .rex/ (live read) · generated: 2026-10-28T12:00:00.000Z · fresh_
 
 status proposed, health ok (rex's derivation, not stored)
 
+## Linked changes
+_source: .rex/ (live read) · generated: 2026-10-28T12:00:00.000Z · fresh_
+
+No change amends or touches this constraint.
+
 ## Trailer-commit evidence
 _source: git history, N-DX-Item trailers · generated: 2026-10-28T12:00:00.000Z · fresh_
 

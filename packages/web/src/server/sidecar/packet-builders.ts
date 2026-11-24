@@ -277,8 +277,10 @@ function v2ConstraintSections(tree: V2Tree, node: RuleNode, now: string): { sect
       now,
     ),
     statusSection(report, now),
+    linkedChangesSection(report, "constraint", now),
   ];
-  return { sections, ids: [node.id] };
+  // Trailer commits name tasks, not product nodes: a constraint's evidence is in the changes that touch it.
+  return { sections, ids: [node.id, ...linkedChangeIds(tree, report)] };
 }
 
 function v2CapabilitySections(tree: V2Tree, node: RuleNode, now: string): { sections: PacketSection[]; ids: string[] } {
@@ -287,25 +289,34 @@ function v2CapabilitySections(tree: V2Tree, node: RuleNode, now: string): { sect
     prdSection("capability", "Capability", [label(node), `Statement: ${text(node.statement) ?? "(none)"}`].join("\n"), now),
     prdSection("criteria", "Capability criteria (standing requirements)", criteriaBody(node, report), now),
     statusSection(report, now),
-    prdSection(
-      "changes",
-      "Linked changes",
-      bullets(
-        report.changes.map(
-          (c) =>
-            `${c.displayId ?? c.id} ${oneLine(c.title, 100)}: ${c.relation}, ${c.open ? "open" : c.applied ? `applied${c.appliedAt ? ` ${c.appliedAt.slice(0, 10)}` : ""}` : c.status}${c.release ? `, release ${c.release}` : ""}`,
-        ),
-        "No change amends or touches this capability.",
-      ) + (report.changesPage.matched > report.changes.length ? `\n(${report.changesPage.matched - report.changes.length} more not listed)` : ""),
-      now,
-    ),
+    linkedChangesSection(report, "capability", now),
   ];
+  return { sections, ids: linkedChangeIds(tree, report) };
+}
+
+/** The changes that amend or touch a capability or constraint, as rex's report lists them. */
+function linkedChangesSection(report: ReturnType<typeof capabilityReport>, kind: "capability" | "constraint", now: string): PacketSection {
+  return prdSection(
+    "changes",
+    "Linked changes",
+    bullets(
+      report.changes.map(
+        (c) =>
+          `${c.displayId ?? c.id} ${oneLine(c.title, 100)}: ${c.relation}, ${c.open ? "open" : c.applied ? `applied${c.appliedAt ? ` ${c.appliedAt.slice(0, 10)}` : ""}` : c.status}${c.release ? `, release ${c.release}` : ""}`,
+      ),
+      `No change amends or touches this ${kind}.`,
+    ) + (report.changesPage.matched > report.changes.length ? `\n(${report.changesPage.matched - report.changes.length} more not listed)` : ""),
+    now,
+  );
+}
+
+/** Ids of each linked change and its tasks, bounded per change, for the evidence read. */
+function linkedChangeIds(tree: V2Tree, report: ReturnType<typeof capabilityReport>): string[] {
   const index = indexTree(tree);
-  const ids = report.changes.flatMap((c) => {
+  return report.changes.flatMap((c) => {
     const change = index.resolve(c.id);
     return change ? subtreeIds(change, 50) : [c.id];
   });
-  return { sections, ids };
 }
 
 function v1ItemSections(found: Found, now: string): { sections: PacketSection[]; ids: string[] } {
