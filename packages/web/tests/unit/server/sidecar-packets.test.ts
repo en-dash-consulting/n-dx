@@ -465,6 +465,21 @@ describe("Describe", () => {
     expect(text).toContain("## Task");
   });
 
+  it("lists the runs it found and says which runs directories it stopped reading at the cap", async () => {
+    const sources = await sourcesFor("v2", {
+      runs: async () => ({
+        runs: [{ id: "33333333-cccc", status: "failed", startedAt: "2026-10-12T08:00:00.000Z", worktree: { name: "sibling", own: false } }],
+        truncated: [".hench/runs/"],
+        perDirLimit: 200,
+      }),
+    });
+    const body = (await buildDescribePacket(sources, { ref: CHANGE_TASK }, NOW)).sections.find((s) => s.id === "runs")?.body;
+    expect(body).toBe(
+      "- 33333333 2026-10-12T08:00 failed (worktree sibling)\n" +
+        "Only the 200 most recently written run files in .hench/runs/ were read; a run of this task among the rest is not listed.",
+    );
+  });
+
   it("tells the agent to flag vague done-when and propose the tightened wording on an item-edit card, not a change set", async () => {
     const text = (await buildDescribePacket(await sourcesFor("v2"), { ref: CHANGE_TASK }, NOW)).text;
     expect(text).toContain(DESCRIBE_INSTRUCTIONS);

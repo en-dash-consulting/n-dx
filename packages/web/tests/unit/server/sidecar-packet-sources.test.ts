@@ -114,7 +114,7 @@ describe("createPacketSources runs", () => {
     const model = await loadPrdModel(join(dir, ".rex"));
     const packet = await buildDescribePacket({ ...sources, prd: async () => ({ layout: model.layout, tree: model.tree }) }, { ref: TASK }, "2026-10-28T12:00:00.000Z");
     expect(packet.text).toContain(
-      "No run of this task is among the newest 200 run records read in .hench/runs/; older records were not read, so an older run may exist.",
+      "No run of this task is among the 200 most recently written run files read in .hench/runs/; the rest were not read, so a run of this task may be among them.",
     );
     expect(packet.text).not.toContain("No run of this task is recorded.");
   });
