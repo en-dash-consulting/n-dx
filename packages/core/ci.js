@@ -897,8 +897,13 @@ function dynamicImportRegex(pkg) {
   return new RegExp(`\\bimport\\s*\\(\\s*["']${pkg}["']\\s*\\)`);
 }
 
+/** The sources domain-isolation.test.js's walk() scans; .d.ts is excluded apart. */
+const GATED_SOURCE_FILE = /\.(?:ts|js|mjs)$/;
+
 /**
- * Recursively collect all .ts files under a directory.
+ * Recursively collect the .ts, .js and .mjs sources (not .d.ts) under a
+ * directory, so a .js or .mjs file cannot bypass a gateway the policy test
+ * would catch.
  * Skips node_modules and dist directories, and an entry that no longer exists
  * (a dangling symlink, or one deleted mid-scan).
  *
@@ -907,7 +912,7 @@ function dynamicImportRegex(pkg) {
  *   Told about each directory or entry it cannot read, which it never skips silently.
  * @returns {string[]}  Array of relative file paths (from project root)
  */
-function collectTsFiles(dir, onUnreadable) {
+function collectSourceFiles(dir, onUnreadable) {
   const results = [];
 
   function walk(d) {
@@ -931,7 +936,7 @@ function collectTsFiles(dir, onUnreadable) {
       if (!st) continue;
       if (st.isDirectory()) {
         walk(full);
-      } else if (entry.endsWith(".ts") && !entry.endsWith(".d.ts")) {
+      } else if (GATED_SOURCE_FILE.test(entry) && !entry.endsWith(".d.ts")) {
         results.push(full);
       }
     }
@@ -978,7 +983,7 @@ function checkGatewayImports(dir) {
 
     const regex = runtimeImportRegex(rule.externalPkg);
     const dynamicRegex = dynamicImportRegex(rule.externalPkg);
-    const files = collectTsFiles(pkgDir, noteUnreadable);
+    const files = collectSourceFiles(pkgDir, noteUnreadable);
 
     for (const filePath of files) {
       checked++;
@@ -1017,7 +1022,7 @@ function checkGatewayImports(dir) {
     const srcDir = join(dir, rule.sourceDir);
     if (!existsSync(srcDir)) continue;
 
-    const files = collectTsFiles(srcDir, noteUnreadable);
+    const files = collectSourceFiles(srcDir, noteUnreadable);
 
     for (const filePath of files) {
       checked++;

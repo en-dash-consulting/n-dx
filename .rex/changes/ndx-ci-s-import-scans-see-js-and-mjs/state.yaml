@@ -5,9 +5,14 @@ items:
     lastModified: "2026-11-07T02:16:09.758Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4fd16cf1-6586-4904-b86b-20b014162859":
+    status: "completed"
+    startedAt: "2026-11-24T16:17:53.178Z"
+    completedAt: "2026-11-24T16:21:28.294Z"
+    endedAt: "2026-11-24T16:21:28.294Z"
+    activeIntervals: [{"end":"2026-11-24T16:21:28.294Z","start":"2026-11-24T16:17:53.178Z"}]
     assignee: "Ryan Keith <ryan.k@endash.us>"
-    lastModified: "2026-11-07T02:16:07.007Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    lastModified: "2026-11-24T16:21:28.294Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "5d63a742-9729-495e-8a3d-ee541fd0fe25":
     assignee: "Ryan Keith <ryan.k@endash.us>"
     lastModified: "2026-11-07T02:16:09.758Z"

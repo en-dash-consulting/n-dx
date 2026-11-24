@@ -298,6 +298,11 @@ describe("n-dx ci", () => {
       await write("packages/hench/src/agent/ok.ts", '// await import("@n-dx/rex")\nawait import("@n-dx/rex/dist/x.js");\n');
       // No gateway rule covers core, so its dynamic llm-client import stays clean.
       await write("packages/core/src/cfg.ts", 'export const m = () => import("@n-dx/llm-client");\n');
+      // A gated consumer's .mjs and .js sources can bypass the gateway too; a
+      // declaration file carries no runtime import.
+      await write("packages/hench/src/agent/bypass.mjs", 'import { y } from "@n-dx/rex";\n');
+      await write("packages/hench/src/agent/legacy.js", 'export const g = () => import("@n-dx/rex");\n');
+      await write("packages/hench/src/agent/types.d.ts", 'export { Y } from "@n-dx/rex";\n');
       const args = ["--format=json", "--quiet", tmpDir];
       step = parseReport(runResult(args), args).steps.find((s) => s.name === "gateway-imports");
     });
@@ -306,11 +311,18 @@ describe("n-dx ci", () => {
       await removeTmpDir(tmpDir);
     });
 
-    it("reports a dynamic import() outside the gateway, and only that", () => {
+    /** The step's violations as sorted `file:line` strings. */
+    const reported = () => step.violations.map((v) => `${v.file}:${v.line}`).sort();
+    const agentFile = (name) => join("packages", "hench", "src", "agent", name) + ":1";
+
+    it("reports a dynamic import() outside the gateway, and only gateway bypasses", () => {
       expect(step.ok).toBe(false);
-      expect(step.violations.map((v) => `${v.file}:${v.line}`)).toEqual([
-        join("packages", "hench", "src", "agent", "bad.ts") + ":1",
-      ]);
+      expect(reported()).toEqual([agentFile("bad.ts"), agentFile("bypass.mjs"), agentFile("legacy.js")]);
+    });
+
+    it("reports a .mjs or .js file in a gated consumer importing outside the gateway", () => {
+      expect(reported()).toEqual(expect.arrayContaining([agentFile("bypass.mjs"), agentFile("legacy.js")]));
+      expect(reported()).not.toContain(agentFile("types.d.ts"));
     });
   });
 
