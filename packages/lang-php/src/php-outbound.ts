@@ -34,8 +34,8 @@
  *   (`odbc`), and Doctrine DBAL's `DriverManager::getConnection([...])`
  *   (`doctrine-dbal`; its `url`, else `host` and `port`, else `path`).
  *   A DSN or connection string (`key=value` separated by `;` or spaces)
- *   gives its `host`/`server`/`hostaddr` and `port`, else its
- *   `unix_socket`, else its `dbname`; SQLite gives its path; anything else
+ *   gives its `host`/`server`/`hostaddr`/`Data Source` and `port`, else its
+ *   ODBC `DSN`, else its `unix_socket`, else its `dbname`; SQLite gives its path; anything else
  *   is the value as written ({@link connectionTarget}).
  * - `cache` (kind `cache`): `connect`, `pconnect` and `addServer` on a
  *   receiver bound to `new Memcache` (`memcache`), `addServer` on one bound
@@ -359,9 +359,10 @@ const literal = (target: string): Target => (target === "" ? UNKNOWN : { target:
 
 /**
  * The target a computed DSN or connection string names: its host
- * (`host`, `server`, `hostaddr`) with its `port`, else its `unix_socket`,
- * else its `dbname`; an SQLite DSN's path; a string with no `key=value`
- * pairs as written.
+ * (`host`, `server`, `hostaddr`, ADO's `Data Source`) with its `port`, else
+ * its ODBC data source name (`DSN`), else its `unix_socket`, else its
+ * `dbname`; an SQLite DSN's path; a string with no `key=value` pairs as
+ * written. Never a credential key (`UID`, `PWD`, `user`, `password`).
  */
 export function connectionTarget(value: string, form: ConnectionForm): Connection {
   const text = value.trim();
@@ -379,10 +380,10 @@ export function connectionTarget(value: string, form: ConnectionForm): Connectio
   const withDriver = (target: Target): Connection => (driver === undefined ? { target } : { target, driver });
   if (!rest.includes("=")) return withDriver(literal(rest));
   const pairs = connectionKeyValues(rest);
-  const host = pairs.get("host") ?? pairs.get("server") ?? pairs.get("hostaddr");
+  const host = pairs.get("host") ?? pairs.get("server") ?? pairs.get("hostaddr") ?? pairs.get("data source");
   const port = pairs.get("port");
   if (host) return withDriver(literal(port && /^\d+$/.test(port) ? joinPort(host, port) : host));
-  return withDriver(literal(pairs.get("unix_socket") ?? pairs.get("dbname") ?? ""));
+  return withDriver(literal(pairs.get("dsn") ?? pairs.get("unix_socket") ?? pairs.get("dbname") ?? ""));
 }
 
 /**
