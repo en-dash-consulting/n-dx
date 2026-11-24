@@ -480,6 +480,36 @@ describe("wide mode", () => {
     expect((drawer() as HTMLElement).style.width).toBe("360px");
   });
 
+  it("keeps the full wide width as aria-valuemax while a wide drawer is narrowed", async () => {
+    setViewport(1440);
+    localStorage.setItem("ndx-sidecar-wide", "1");
+    await mount();
+    await pressCmdJ();
+    const edge = root.querySelector<HTMLElement>(".sidecar-resize")!;
+    for (let i = 0; i < 2; i++) {
+      await act(async () => { edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    }
+    expect((drawer() as HTMLElement).style.width).toBe("920px");
+    expect(edge.getAttribute("aria-valuenow")).toBe("920");
+    expect(edge.getAttribute("aria-valuemax")).toBe("960");
+  });
+
+  it("restores the full wide width on End from a narrowed wide drawer", async () => {
+    setViewport(1440);
+    localStorage.setItem("ndx-sidecar-wide", "1");
+    await mount();
+    await pressCmdJ();
+    const edge = root.querySelector<HTMLElement>(".sidecar-resize")!;
+    for (let i = 0; i < 2; i++) {
+      await act(async () => { edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    }
+    expect((drawer() as HTMLElement).style.width).toBe("920px");
+    await act(async () => { edge.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
+    expect((drawer() as HTMLElement).style.width).toBe("960px");
+    expect(drawer()!.classList.contains("sidecar-drawer--wide")).toBe(true);
+    expect(edge.getAttribute("aria-valuenow")).toBe("960");
+  });
+
   it("follows the pointer when dragging inward from wide mode, with no jump", async () => {
     setViewport(1440);
     localStorage.setItem("ndx-sidecar-wide", "1");
