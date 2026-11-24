@@ -1,6 +1,26 @@
-import { CREDENTIAL_NAME_PATTERN } from "@n-dx/llm-client";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CREDENTIAL_NAME_PATTERN, setCredential, storedCredential } from "@n-dx/llm-client";
 import { describe, expect, it } from "vitest";
-import { connectionCredentialName } from "../../../../src/server/connections/connection-credentials.js";
+import { connectionCredentialName, connectionCredentialRecord } from "../../../../src/server/connections/connection-credentials.js";
+import { removeTestDir } from "../../../helpers/server-route-test-support.js";
+
+describe("an OAuth record an older n-dx kept unbound as connection:<id>", () => {
+  it("is bound to the server its url names, not to another server that reads it first", async () => {
+    const ndxHome = mkdtempSync(join(tmpdir(), "connection-credentials-"));
+    try {
+      const record = { kind: "oauth", url: "https://a.example/mcp", tokens: { access_token: "access-0123456789" } };
+      setCredential("connection:wiki", JSON.stringify(record), { ndxHome });
+
+      expect(connectionCredentialRecord("wiki", "https://b.example/mcp", { ndxHome })).toBeUndefined();
+      expect(storedCredential("connection-origin:wiki", { ndxHome })?.value).toBe("https://a.example");
+      expect(connectionCredentialRecord("wiki", "https://a.example/mcp", { ndxHome })).toEqual(record);
+    } finally {
+      await removeTestDir(ndxHome);
+    }
+  });
+});
 
 describe("connectionCredentialName", () => {
   it("names the id and the server's origin, with the default port spelled out", () => {

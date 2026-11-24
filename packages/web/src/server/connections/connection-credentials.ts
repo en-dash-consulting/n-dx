@@ -63,25 +63,46 @@ function legacyNames(id: string): { credential: string; origin: string } {
 /**
  * Whether the unscoped entry an older n-dx kept for `id` belongs to `url`'s
  * server: bound to its origin, or stored before binding existed, in which
- * case it is bound here, to the server configured at its first use. One bound
- * to another origin is that server's and is never used for this one.
+ * case it is bound here, to the server configured at its first use — or, for
+ * an OAuth record, to the server its own `url` names. One bound to another
+ * origin is that server's and is never used for this one.
  */
 function legacyEntryIsFor(id: string, url: string, options: CredentialStoreOptions): boolean {
   const names = legacyNames(id);
   if (!hasStoredCredential(names.credential, options)) return false;
   const origin = new URL(url).origin;
+  const owner = legacyOwner(id, options);
+  if (owner.bound) return owner.origin === origin;
+  const bindTo = owner.origin ?? origin;
+  setCredential(names.origin, bindTo, options);
+  return bindTo === origin;
+}
+
+/**
+ * The origin `id`'s unscoped entry belongs to: the one it is bound to, else
+ * the one an OAuth record's `url` names (an OAuth record knows its server, so
+ * it is never bound to whichever server reads it first), else none.
+ */
+function legacyOwner(id: string, options: CredentialStoreOptions): { origin?: string; bound: boolean } {
+  const names = legacyNames(id);
   const bound = storedCredential(names.origin, options)?.value;
-  if (bound) return bound === origin;
-  setCredential(names.origin, origin, options);
-  return true;
+  if (bound) return { origin: bound, bound: true };
+  const value = storedCredential(names.credential, { ...options, runHelpers: false })?.value;
+  if (!value?.startsWith("{")) return { bound: false };
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return isRecord(parsed) && typeof parsed.url === "string" ? { origin: new URL(parsed.url).origin, bound: false } : { bound: false };
+  } catch {
+    return { bound: false };
+  }
 }
 
 /** Drop `id`'s unscoped entry when it belongs to `url`'s server: a scoped one replaces it. */
 function dropLegacyEntry(id: string, url: string, options: CredentialStoreOptions): boolean {
   const names = legacyNames(id);
   if (!hasStoredCredential(names.credential, options)) return false;
-  const bound = storedCredential(names.origin, options)?.value;
-  if (bound && bound !== new URL(url).origin) return false;
+  const owner = legacyOwner(id, options).origin;
+  if (owner && owner !== new URL(url).origin) return false;
   unsetCredential(names.origin, options);
   return unsetCredential(names.credential, options);
 }

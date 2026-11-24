@@ -417,7 +417,8 @@ branch health is on, and saves through `/api/project-settings`.)
   nor after a removed connection's id returns at another server. An entry an
   older n-dx kept as `connection:<id>` is used only for the origin
   `connection-origin:<id>` binds it to; one stored before that binding existed
-  is bound on first use to the server configured then. Storing a token or a
+  is bound on first use to the server configured then, except that an OAuth
+  record is bound to the server its own `url` names. Storing a token or a
   sign-in for that server replaces it with the scoped entry.
 - **One module reads the credential store.** Web reads a connection's entry
   directly through `connection-credentials.ts`, with no gateway and no new
