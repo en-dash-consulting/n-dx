@@ -332,7 +332,7 @@ function isInstructionSurface(file) {
  * @returns {string[]}
  */
 export function vitestConfigTooling(configText) {
-  return [...new Set([...configText.matchAll(/["']\.\.\/\.\.\/(tests\/[^"']+)["']/g)].map((m) => m[1]))];
+  return [...new Set([...configText.matchAll(/["'`]\.\.\/\.\.\/(tests\/[^"'`]+)["'`]/g)].map((m) => m[1]))];
 }
 
 /**
@@ -343,7 +343,7 @@ export function vitestConfigTooling(configText) {
  * @property {Record<string, string>} [dependencies]
  * @property {Record<string, string>} [devDependencies]
  * @property {string[]} [testTooling] root `tests/` modules its vitest config
- *   loads (see vitestConfigTooling)
+ *   loads, directly (see vitestConfigTooling) or through one of them
  */
 
 /**
