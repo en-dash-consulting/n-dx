@@ -168,6 +168,19 @@ describe("extractCSharpCalls — receiver types", () => {
       line: "Line",
     });
   });
+
+  it("records receivers declared with a generic type under the type's name", () => {
+    const src = `class A {
+  private readonly IRepository<Order> _orders;
+  private Cache<string, List<Item>>? _cache;
+  public Task<int> Load(IQueue<Job> queue) { _orders.Save(); return queue.Next(); }
+  bool Less(int a, int b) => a < b;
+}`;
+    const facts = extractCSharpCalls(src, "A.cs");
+    expect(Object.fromEntries(facts.receiverTypes)).toEqual({ _orders: "IRepository", _cache: "Cache", queue: "IQueue" });
+    const imported = new Map([["IRepository", ["Data/IRepository.cs"]], ["IQueue", ["Jobs/IQueue.cs"]]]);
+    expect(facts.calls.map((c) => resolveCSharpCallee(c, "A.cs", facts, imported))).toEqual(["Data/IRepository.cs", "Jobs/IQueue.cs"]);
+  });
 });
 
 describe("resolveCSharpCallee", () => {

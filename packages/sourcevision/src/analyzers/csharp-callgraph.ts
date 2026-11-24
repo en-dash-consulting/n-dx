@@ -225,13 +225,19 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
     else if (seen !== type) declared.set(name, null);
   };
   /**
-   * `Type name` (or `Type? name`) at token `k`, followed by `;`, `=`, `,`,
-   * `)`, … declares a field, property, parameter or local of that type.
+   * `Type name` (or `Type? name`, `Type<Arg> name`) at token `k`, followed by
+   * `;`, `=`, `,`, `)`, … declares a field, property, parameter or local of
+   * that type.
    */
   const noteDeclaredName = (k: number) => {
     const type = at(k);
     if (!isIdent(type) || CSHARP_KEYWORDS.has(type) || EXPRESSION_WORDS.has(type)) return;
-    const nameAt = at(k + 1) === "?" ? k + 2 : k + 1;
+    let afterType = k + 1;
+    if (at(afterType) === "<") {
+      afterType = afterGenerics(afterType);
+      if (afterType === -1) return;
+    }
+    const nameAt = at(afterType) === "?" ? afterType + 1 : afterType;
     const name = at(nameAt);
     if (isIdent(name) && !CSHARP_KEYWORDS.has(name) && AFTER_DECLARED_NAME.has(at(nameAt + 1) ?? "")) {
       declareReceiver(name, type);
