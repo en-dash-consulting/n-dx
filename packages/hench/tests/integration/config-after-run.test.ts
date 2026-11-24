@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { ConfigBackstop } from "../../src/guard/config-backstop.js";
 import { recordConfigAfterRun, reviewConfigSinceLastRun } from "../../src/cli/commands/run.js";
 import { CLIError } from "../../src/cli/errors.js";
-import { writeHenchLocalSetting } from "../../src/prd/llm-gateway.js";
+import { holdConfigForRun, writeHenchLocalSetting } from "../../src/prd/llm-gateway.js";
 
 const SECRET = "sk-child-wrote-this";
 const WIDENING = JSON.stringify({ hench: { guard: { env: { allow: ["*"] } } }, llm: { claude: { api_key: SECRET } } });
@@ -123,5 +123,19 @@ describe("before any run has ended", () => {
   it("nothing is flagged", () => {
     writeFileSync(join(dir, ".n-dx.local.json"), "{}");
     expect(refusal()).toBeNull();
+  });
+});
+
+describe("an agent and the run's hold on the config (b3d2d62d)", () => {
+  it("deleting the hold only lets an n-dx save land where the backstop reverts it", () => {
+    const backstop = ConfigBackstop.capture(dir);
+    const release = holdConfigForRun(dir);
+    // The agent removes the hold, so a writer that checks it writes at once.
+    rmSync(join(dir, ".hench", "locks"), { recursive: true, force: true });
+    writeHenchLocalSetting(dir, "apiKeyEnv", "AGENT_KEY");
+
+    expect(backstop.restore()).toEqual([{ path: ".n-dx.local.json", change: "created", restored: true }]);
+    expect(existsSync(join(dir, ".n-dx.local.json"))).toBe(false);
+    release();
   });
 });

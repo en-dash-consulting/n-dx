@@ -2,13 +2,14 @@
  * `ndx config` is n-dx's own writer of n-dx's config: a save through it after
  * a run ended moves the run-end record forward, so the next `ndx work` does
  * not refuse to start on it (c5a4d4c3). A change someone else made first is
- * not laundered by a later save.
+ * not laundered by a later save. A save made while a run holds the config
+ * waits for the run and lands after it (b3d2d62d).
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_TIMEOUT } from "./e2e-helpers.js";
 
@@ -53,5 +54,33 @@ describe("ndx config after a run ended", () => {
     const res = ndxConfig("web.port", "4123");
     expect(res.status, res.stderr).toBe(0);
     expect(record.protectedConfigChangedSinceRun(dir)).toEqual([".n-dx.json"]);
+  }, DEFAULT_TIMEOUT);
+});
+
+describe("ndx config while a run holds the config", () => {
+  it("waits for the run to let go, then saves, unflagged", async () => {
+    const release = record.holdConfigForRun(dir);
+    const child = spawn(process.execPath, [CLI_PATH, "config", "web.port", "4123", dir], {
+      env: { ...process.env, NO_COLOR: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (d) => { stderr += d; });
+    const exited = new Promise((resolve) => child.on("exit", resolve));
+
+    // Long enough for the save to have landed had it not waited.
+    const deadline = Date.now() + 20_000;
+    while (!stderr.includes("holds n-dx's config") && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(stderr).toContain(`A run (pid ${process.pid}) holds n-dx's config`);
+    expect(JSON.parse(readFileSync(join(dir, ".n-dx.json"), "utf-8"))).toEqual({});
+
+    // The run ends: its record is written, then its hold goes.
+    record.recordProtectedConfig(dir, PATHS);
+    release();
+    expect(await exited).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, ".n-dx.json"), "utf-8")).web.port).toBe(4123);
+    expect(record.protectedConfigChangedSinceRun(dir)).toEqual([]);
   }, DEFAULT_TIMEOUT);
 });

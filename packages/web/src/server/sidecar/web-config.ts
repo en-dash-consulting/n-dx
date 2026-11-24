@@ -8,8 +8,9 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { noteOwnConfigWrite, resolveLayout } from "@n-dx/llm-client";
+import { resolveLayout } from "@n-dx/llm-client";
 import { isRecord } from "../../shared/index.js";
+import { writeOwnConfig } from "../config-write-gate.js";
 
 type Json = Record<string, unknown>;
 
@@ -95,8 +96,8 @@ function prune(root: Json, path: readonly string[]): void {
   }
 }
 
-/** Apply `changes` to the config files that own their keys; returns the files written. */
-export function writeWebValues(projectDir: string, changes: readonly WebChange[]): string[] {
+/** Which config file each change lands in: the one that supplies its key now. */
+function changesByFile(projectDir: string, changes: readonly WebChange[]): Map<string, WebChange[]> {
   const { configFile, localConfigFile } = resolveLayout(projectDir);
   const owners = sources(projectDir);
   const byFile = new Map<string, WebChange[]>();
@@ -106,20 +107,37 @@ export function writeWebValues(projectDir: string, changes: readonly WebChange[]
       : owners.find(({ web }) => getAt(web, change.path) !== undefined)?.file ?? configFile;
     byFile.set(owner, [...(byFile.get(owner) ?? []), change]);
   }
-  // n-dx's own write: the next run does not take it for a later one.
-  noteOwnConfigWrite(projectDir, [...byFile.keys()], () => {
-    for (const [file, fileChanges] of byFile) {
-      const config = readJson(file);
-      const web = asRecord(config.web) ?? {};
-      for (const change of fileChanges) {
-        setAt(web, change.path, change.value);
-        if (change.value === undefined) prune(web, change.path);
-      }
-      if (Object.keys(web).length > 0) config.web = web;
-      else delete config.web;
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify(config, null, 2) + "\n", "utf-8");
+  return byFile;
+}
+
+function saveWebValues(byFile: ReadonlyMap<string, readonly WebChange[]>): void {
+  for (const [file, fileChanges] of byFile) {
+    const config = readJson(file);
+    const web = asRecord(config.web) ?? {};
+    for (const change of fileChanges) {
+      setAt(web, change.path, change.value);
+      if (change.value === undefined) prune(web, change.path);
     }
-  });
+    if (Object.keys(web).length > 0) config.web = web;
+    else delete config.web;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(config, null, 2) + "\n", "utf-8");
+  }
+}
+
+/**
+ * Apply `changes` to the config files that own their keys; returns the files
+ * written. Written as n-dx's own save (config-write-gate.ts): deferred while a
+ * run holds n-dx's config, then redone on the files the run leaves.
+ */
+export function writeWebValues(projectDir: string, changes: readonly WebChange[]): string[] {
+  const byFile = changesByFile(projectDir, changes);
+  const { configFile, localConfigFile } = resolveLayout(projectDir);
+  writeOwnConfig(
+    projectDir,
+    [configFile, localConfigFile],
+    () => saveWebValues(byFile),
+    () => saveWebValues(changesByFile(projectDir, changes)),
+  );
   return [...byFile.keys()];
 }

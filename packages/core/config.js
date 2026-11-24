@@ -345,6 +345,40 @@ export async function beginOwnConfigWrite(dir, files) {
   };
 }
 
+/** How often `ndx config` checks whether the run holding the config has let go. */
+const CONFIG_RUN_POLL_MS = 1000;
+
+/**
+ * Wait while a run holds n-dx's config (its hold file under hench's
+ * `locks/`), so a save lands after the run instead of where its backstop
+ * reverts it and fails the run. Says once what it waits for. A hold whose
+ * process has exited is ignored, so a killed run never blocks a save.
+ * Nothing is queued on disk: the save stays in this process until it runs.
+ *
+ * @param {string} dir  Project root.
+ * @param {{ pollMs?: number }} [options]
+ * @returns {Promise<void>}
+ */
+export async function waitForConfigRun(dir, { pollMs = CONFIG_RUN_POLL_MS } = {}) {
+  let holder;
+  try {
+    ({ configRunHolder: holder } = await import("@n-dx/llm-client"));
+  } catch {
+    return;
+  }
+  let said = false;
+  for (let hold = holder(dir); hold; hold = holder(dir)) {
+    if (!said) {
+      console.error(
+        `A run (pid ${hold.pid}) holds n-dx's config; this save waits for it to end, ` +
+        "or the run's backstop would revert it. Ctrl-C cancels the save.",
+      );
+      said = true;
+    }
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
 /**
  * Check, before an API key is written to a project file, that git will not
  * commit it. Returns an error message when the file is tracked (the key would
@@ -4836,6 +4870,9 @@ export async function runConfig(args, deps = {}) {
   }
 
   const { dir, keyArg, valueArg } = await resolvePositionalArgs(positional);
+  // A save while a run holds the config waits for the run, and is read and
+  // merged against the files as the run leaves them.
+  if (keyArg && valueArg !== undefined) await waitForConfigRun(dir);
   const { configs, rawConfigs } = await loadAllConfigs(dir);
 
   // Every config invocation checks the shared file for keys that predate

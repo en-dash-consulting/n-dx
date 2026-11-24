@@ -477,15 +477,17 @@ function readOrRefuse<T>(rel: string, read: () => T): T {
  * happened to it, never the content.
  *
  * It does not say who wrote the file. The backstop sees only that the file
- * changed while the run held it; a dashboard settings save or another `ndx`
- * command writes the same files, so the user may have been the writer.
+ * changed while the run held it. `ndx config` and the dashboard wait for the
+ * run instead of writing, but a hand edit, an older n-dx or a script writes the
+ * same files, so the user may have been the writer.
  */
 export function formatProtectedConfigFinding(writes: readonly ProtectedConfigWrite[]): string {
   const parts = writes.map((w) => `${w.path} (${w.change}, ${w.restored ? "restored" : "NOT restored"})`);
   const unrestored = writes.some((w) => !w.restored);
   return (
     `n-dx's own config changed during the run, which no run may write: ${parts.join(", ")}. ` +
-    "The agent, a command it ran, or another writer such as a dashboard settings save made the change. " +
+    "The agent, a command it ran, or another writer such as a hand edit made the change " +
+    "(`ndx config` and dashboard saves wait for the run instead). " +
     (unrestored
       ? "Inspect the files not restored before running n-dx again."
       : "The files were put back as they were before the run.") +

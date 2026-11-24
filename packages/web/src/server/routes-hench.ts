@@ -75,6 +75,7 @@ import type { ServerContext } from "./types.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import { jsonResponse, errorResponse, readBody, readJsonBody, errorMessage, pageParams } from "./response-utils.js";
+import { writeOwnConfig } from "./config-write-gate.js";
 import {
   CONFIG_FIELD_META,
   fieldDefaultForProject,
@@ -1311,8 +1312,12 @@ async function handleConfigUpdate(
   // the hench file must not lose its value to the neutral one when the value
   // never reached the local file.
   try {
+    const { configFile, localConfigFile } = resolveLayout(ctx.projectDir);
     for (const [key, value] of Object.entries(localChanges)) {
-      writeHenchLocalSetting(ctx.projectDir, key, value);
+      // Deferred while a run holds n-dx's config, so its backstop does not revert it.
+      writeOwnConfig(ctx.projectDir, [localConfigFile, configFile], () => {
+        writeHenchLocalSetting(ctx.projectDir, key, value);
+      });
     }
     writeFileSync(configPath, JSON.stringify(current, null, 2) + "\n", "utf-8");
   } catch (err) {

@@ -80,12 +80,13 @@ Single writer per file. Hench and web read `.rex/` files but modify PRD state by
 | Command pair | Safe? | Notes |
 |-------------|-------|-------|
 | `start` + `status` | Yes | Status is read-only |
-| `start` + `work` | Yes | Different write targets — except a settings save to n-dx's own config (`.n-dx.json`, `.n-dx.local.json`, `.ndx/config*.json`, `.mcp.json`): the run's config backstop reverts it at its next restore point and fails the run; save again after the run |
+| `start` + `work` | Yes | Different write targets. A dashboard settings save to n-dx's own config (`.n-dx.json`, `.n-dx.local.json`, `.ndx/config*.json`, `.mcp.json`) while a run holds it is kept in the server's memory and applied when the run ends; see [config writes during a run](#config-writes-during-a-run) |
 | `start` + `plan` | Warning | Plan writes PRD roots; restart server to flush in-process caches |
 | `ci` + `work` | No | Both write analysis and PRD roots |
 | `plan` + `work` | No | Both write PRD roots |
 | `refresh` + any writer | No | Refresh can rewrite analysis and PRD state |
 | `config` + `config` | No | Both merge shared config files |
+| `config` + `work` | Yes | A save waits for the run to end, then lands; Ctrl-C cancels it |
 | `extensions add\|remove` + another extension writer | No | Both run npm in the shared per-user extensions folder and rewrite `extensions.json`; serialize them across worktrees. |
 | `work` + `work` in different worktrees | Yes | Each has its own PRD tree. With `hench.testGate.hostSlot`, their test gates, post-task tests and completion test runs queue for one host-wide slot under `<ndx home>/validation-slot/<host>/`; an agent's own shell commands are not covered |
 | `sv pack add\|remove` + another `sv pack add\|remove` | No | Both write the per-user pack directory, shared by every worktree and project on one ndx home; the second fails naming the holder's PID |
@@ -97,3 +98,31 @@ on v1 it is `prd_tree/`. A PRD lock is per workspace, so separate worktrees
 can each write their own tree. A lock around a save alone cannot repair a
 stale snapshot. See [PRD write concurrency](./prd-write-concurrency) and the
 [public contract and merge requirements](./public-surface).
+
+### Config writes during a run
+
+A run's config backstop snapshots n-dx's own config (both layouts' config and
+local config, `.mcp.json`, `.claude/settings*.json`, `.codex/config.toml`) and
+puts it back at every seam where an agent hands control back, failing the run
+on a write. It cannot tell who wrote, so n-dx's own writers stay out of its way:
+
+- **During a run.** `ndx work` keeps a hold file, `<hench dir>/locks/config-run-<pid>.json`,
+  for as long as a task runs. `ndx config` waits while a live hold exists and
+  saves after it goes; the dashboard holds the save in its own memory and
+  applies it then, redone against the files as the run left them. Any other
+  write is reverted as before.
+- **After a run.** The run's end records a fingerprint of each protected path
+  in `<hench dir>/locks/protected-config.json`. The next run refuses to start
+  while a path differs and no n-dx command made the change (a process the run
+  started can outlive it), naming the paths, never their content.
+  `ndx config`, `ndx init`, `hench config` and the dashboard move the record
+  forward for the paths they write, but only for a path that still matched it
+  when they began, so a save never launders someone else's change. After
+  reviewing a hand edit, run `ndx work --accept-config-changes .` once.
+
+The hold only decides whether to wait: forging one delays a save, and deleting
+one lets the save land where the backstop reverts it. Nothing on disk is read
+to accept a save, the dashboard needs the per-user token that the run's sandbox
+denies the agent, and the sandbox keeps `<hench dir>` read-only to it. An
+unsandboxed agent that runs `ndx config` itself, or reads the token, acts as
+the user would; n-dx cannot tell those apart.

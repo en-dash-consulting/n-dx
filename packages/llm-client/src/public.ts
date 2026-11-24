@@ -569,17 +569,19 @@ export { trustedProjectConfig, trustedLocalConfig } from "./credential-routing.j
 // review reads them from the repository's config as credential routing
 export { HENCH_LOCAL_ONLY_SETTINGS, isHenchLocalOnlySetting, writeHenchLocalSetting } from "./hench-local-settings.js";
 export type { HenchLocalSettingWrite } from "./hench-local-settings.js";
-// n-dx's own config between runs: the run-end record and n-dx's own writes to it
+// n-dx's own config between runs: the run-end record, n-dx's own writes to it, and a run's hold on it
 export {
   UNRESTORED_FINGERPRINT,
   beginOwnConfigWrite,
+  configRunHolder,
   fingerprintPath,
+  holdConfigForRun,
   noteOwnConfigWrite,
   protectedConfigChangedSinceRun,
   protectedConfigRecordPath,
   recordProtectedConfig,
 } from "./protected-config-record.js";
-export type { OwnConfigWrite } from "./protected-config-record.js";
+export type { ConfigRunHold, OwnConfigWrite } from "./protected-config-record.js";
 // Credential redaction for persisted or displayed text (run records, logs, live output)
 export {
   REDACTED_TOKEN,

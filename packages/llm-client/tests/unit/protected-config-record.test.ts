@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   beginOwnConfigWrite,
+  configRunHolder,
+  holdConfigForRun,
   noteOwnConfigWrite,
   protectedConfigChangedSinceRun,
   protectedConfigRecordPath,
@@ -49,6 +51,22 @@ describe("protectedConfigChangedSinceRun", () => {
     recordProtectedConfig(dir, PATHS);
     writeFileSync(protectedConfigRecordPath(dir), "not json");
     expect(protectedConfigChangedSinceRun(dir)).toEqual([".hench/locks/protected-config.json"]);
+  });
+});
+
+describe("a run's hold on the config", () => {
+  it("is seen while held and gone once released", () => {
+    expect(configRunHolder(dir)).toBeNull();
+    const release = holdConfigForRun(dir);
+    expect(configRunHolder(dir)?.pid).toBe(process.pid);
+    release();
+    expect(configRunHolder(dir)).toBeNull();
+  });
+
+  it("is ignored once its process has exited", () => {
+    const release = holdConfigForRun(dir);
+    expect(configRunHolder(dir, () => false)).toBeNull();
+    release();
   });
 });
 

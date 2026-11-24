@@ -49,7 +49,7 @@ import { readRunQueue, removeFromRunQueue, takeFromRunQueue } from "../../queue/
 /** Statuses a queued task never leaves by itself: the queue drops it. Blocked and deferred keep it queued. */
 const QUEUE_FINAL_STATUSES: ReadonlySet<string> = new Set(["completed", "cancelled", "deleted"]);
 import { applyRepoTrust, formatTrustWarningForRun } from "../../store/trust.js";
-import { evaluateRepoTrust, isFailForwardEnabled } from "../../prd/llm-gateway.js";
+import { evaluateRepoTrust, holdConfigForRun, isFailForwardEnabled } from "../../prd/llm-gateway.js";
 import { section, detail, formatDuration } from "../../types/output.js";
 import {
   ConfigBackstop,
@@ -1522,7 +1522,25 @@ function printTaskSettings(taskTitle: string, settings: TaskRunSettings): void {
   for (const line of formatTaskSettingsLines(taskTitle, settings)) info(line);
 }
 
-async function runOne(
+/**
+ * Run one task while holding n-dx's config: n-dx's own writers (`ndx config`,
+ * the dashboard) see the hold and wait for it to go rather than write where
+ * the backstop would revert the save and fail the run. Released after
+ * {@link runTask} has restored the config and recorded it, so a save waiting
+ * on the hold lands on what the run left.
+ */
+async function runOne(...args: Parameters<typeof runTask>): ReturnType<typeof runTask> {
+  const [dir, , , , , , dryRun] = args;
+  if (dryRun) return runTask(...args);
+  const release = holdConfigForRun(dir);
+  try {
+    return await runTask(...args);
+  } finally {
+    release();
+  }
+}
+
+async function runTask(
   dir: string,
   henchDir: string,
   rexDir: string,

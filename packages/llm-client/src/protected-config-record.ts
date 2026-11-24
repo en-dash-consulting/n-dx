@@ -15,7 +15,13 @@
  * path still matched the record when the writer began: an n-dx save on top of
  * a change nobody reviewed leaves the path flagged rather than laundering it.
  *
- * The record sits in hench's gitignored `locks/` directory, which the run's
+ * While a run holds the config it keeps a hold file here too, one per process;
+ * n-dx's writers read it to defer a save until the run ends rather than write
+ * it where the backstop would revert it. Forging a hold only delays a save,
+ * and deleting one only lets a save land where the backstop reverts it, so
+ * neither gets a write accepted.
+ *
+ * Both files sit in hench's gitignored `locks/` directory, which the run's
  * OS sandbox keeps read-only to the agent, as it keeps the local config.
  * Fingerprints are content hashes: the record never holds the content.
  *
@@ -26,6 +32,7 @@ import { createHash } from "node:crypto";
 import {
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   renameSync,
@@ -39,6 +46,8 @@ import { resolveLayout } from "./layout.js";
 /** Hench's runtime directory for locks, gitignored by `hench init`. */
 const LOCKS_DIRNAME = "locks";
 const RECORD_FILENAME = "protected-config.json";
+const HOLD_PREFIX = "config-run-";
+const HOLD_SUFFIX = ".json";
 const RECORD_SCHEMA = 1;
 
 /** The fingerprint a run records for a path its backstop could not put back: never matches. */
@@ -49,6 +58,12 @@ interface ProtectedConfigRecord {
   recordedAt: string;
   /** Project-relative path (forward slashes) → fingerprint. */
   files: Record<string, string>;
+}
+
+/** A run holding n-dx's config, as its hold file names it. */
+export interface ConfigRunHold {
+  pid: number;
+  startedAt: string;
 }
 
 function locksDir(projectDir: string): string {
@@ -228,4 +243,56 @@ export function noteOwnConfigWrite<T>(projectDir: string, files: readonly string
   } finally {
     own.finish();
   }
+}
+
+function holdPath(projectDir: string, pid: number): string {
+  return join(locksDir(projectDir), `${HOLD_PREFIX}${pid}${HOLD_SUFFIX}`);
+}
+
+/**
+ * Mark that this process's run holds n-dx's config, until the returned
+ * function is called. n-dx's writers defer a save while a hold is live.
+ */
+export function holdConfigForRun(projectDir: string): () => void {
+  const path = holdPath(projectDir, process.pid);
+  mkdirSync(locksDir(projectDir), { recursive: true });
+  const hold: ConfigRunHold = { pid: process.pid, startedAt: new Date().toISOString() };
+  writeFileSync(path, JSON.stringify(hold) + "\n", "utf-8");
+  return () => rmSync(path, { force: true });
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: the process exists but belongs to someone else.
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * The run holding this project's config, or null. A hold whose process has
+ * exited is ignored: a killed run cannot leave saves deferred forever.
+ */
+export function configRunHolder(
+  projectDir: string,
+  isAlive: (pid: number) => boolean = pidAlive,
+): ConfigRunHold | null {
+  let entries: string[];
+  try {
+    entries = readdirSync(locksDir(projectDir));
+  } catch {
+    return null;
+  }
+  for (const name of entries) {
+    if (!name.startsWith(HOLD_PREFIX) || !name.endsWith(HOLD_SUFFIX)) continue;
+    try {
+      const hold = JSON.parse(readFileSync(join(locksDir(projectDir), name), "utf-8")) as ConfigRunHold;
+      if (typeof hold?.pid === "number" && isAlive(hold.pid)) return hold;
+    } catch {
+      // Vanished or half-written: not evidence of a live run.
+    }
+  }
+  return null;
 }

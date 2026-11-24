@@ -104,8 +104,9 @@ export {
 // reads them from .hench/config.json as the repository's credential routing.
 export { HENCH_LOCAL_ONLY_SETTINGS, writeHenchLocalSetting } from "@n-dx/llm-client";
 // What n-dx's own config looked like when the last run ended, so the next run
-// refuses to start on a write that landed after the backstop's last restore.
-export { recordProtectedConfig, protectedConfigChangedSinceRun } from "@n-dx/llm-client";
+// refuses to start on a write that landed after the backstop's last restore,
+// and the hold n-dx's own writers wait on while a run holds that config.
+export { recordProtectedConfig, protectedConfigChangedSinceRun, holdConfigForRun } from "@n-dx/llm-client";
 export type {
   GuardBaseline,
   RepoTrustEvaluation,
