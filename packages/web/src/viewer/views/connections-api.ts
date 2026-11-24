@@ -25,6 +25,8 @@ export interface ConnectionRow {
   tools: number;
   /** On a token connection: whether a token is stored. */
   tokenStored?: boolean;
+  /** On a token or OAuth connection: the per-user store entry its credential is kept in, for this server. */
+  credentialName?: string;
   profile?: ConnectionProfile;
 }
 

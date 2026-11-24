@@ -322,7 +322,7 @@ export function ConnectionsSection({ navigate = assignLocation }: ConnectionsSec
                       checked: deleteCredential,
                       onChange: (event: Event) => setDeleteCredential((event.target as HTMLInputElement).checked),
                     }),
-                    ` Also delete the stored credential (connection:${row.id})`,
+                    ` Also delete the stored credential (${row.credentialName ?? `connection:${row.id}`})`,
                   )
                   : null,
                 h("div", { class: "connections-actions" },

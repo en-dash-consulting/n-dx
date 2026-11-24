@@ -35,7 +35,7 @@ import {
 import { errorMessage } from "../response-utils.js";
 import { InvalidGrantError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { loadConnections, type ConnectionConfig, type FieldHints, type HttpConnectionConfig } from "./connection-config.js";
-import { connectionCredentialBoundElsewhere, connectionToken, withoutConnectionToken, withoutSecrets } from "./connection-credentials.js";
+import { connectionCredentialName, connectionToken, withoutConnectionToken, withoutSecrets } from "./connection-credentials.js";
 import {
   ConnectionOAuth,
   ConnectionRefreshError,
@@ -255,7 +255,7 @@ export class ConnectionService {
     for (const slot of this.slots.values()) {
       const { config } = slot;
       if (!slot.live || config.transport !== "http" || config.auth !== "oauth") continue;
-      const needed = this.oauth.signInReason(config, this.oauth.storedRecord(config.id));
+      const needed = this.oauth.signInReason(config, this.oauth.storedRecord(config));
       if (needed) this.reset(slot, { state: "needs-sign-in", ...needed });
     }
   }
@@ -483,7 +483,7 @@ export class ConnectionService {
       // Refused on the retry too. When the stored token is the refused one,
       // only a sign-in recovers; when a concurrent refresh rotated in a new
       // one meanwhile, this call lost the race and the next one uses it.
-      if (this.oauth.forgetRefusedTokens(config.id)) return { state: "needs-sign-in", ...SIGN_IN_LOST };
+      if (this.oauth.forgetRefusedTokens(config)) return { state: "needs-sign-in", ...SIGN_IN_LOST };
       return { state: "unavailable", reason: "a concurrent refresh replaced the token; retry" };
     }
     if (err instanceof StreamableHTTPError && err.code === 401) {
@@ -512,7 +512,7 @@ export class ConnectionService {
     const { config } = slot;
     let withoutToken = withoutSecrets(slot.sent, reason);
     if (config.transport === "http" && config.auth === "oauth") {
-      withoutToken = withoutConnectionToken(config.id, withoutToken, this.options.credentials);
+      withoutToken = withoutConnectionToken(config.id, config.url, withoutToken, this.options.credentials);
     }
     const scrubbed = redactSecrets(withoutToken);
     return scrubbed.length > MAX_REASON_LENGTH ? `${scrubbed.slice(0, MAX_REASON_LENGTH)}…` : scrubbed;
@@ -544,18 +544,9 @@ export class ConnectionService {
         stderr: "ignore",
       });
     }
+    // A credential is kept per server (connection-credentials.ts), so one
+    // stored for another server under this id is never found here.
     const url = new URL(config.url);
-    if (config.auth !== "none") {
-      // A credential kept from a removed connection never follows its id to another server.
-      const bound = connectionCredentialBoundElsewhere(config.id, config.url, this.options.credentials);
-      if (bound) {
-        return {
-          state: "needs-sign-in",
-          reason: `a stored credential for ${config.id} was for ${bound}, not this server, and was not used; store a new one`,
-          signIn: "first",
-        };
-      }
-    }
     if (config.auth === "oauth") {
       // Headless: refreshes an expired token, never asks for a sign-in. The
       // transport also refreshes through the provider on a 401.
@@ -564,8 +555,10 @@ export class ConnectionService {
       return new StreamableHTTPClientTransport(url, { authProvider: prepared.provider, fetch: this.recordingFetch(slot, prepared.fetch) });
     }
     if (config.auth === "token") {
-      const token = connectionToken(config.id, this.options.credentials);
-      if (!token) return { state: "needs-sign-in", reason: `no token stored as connection:${config.id}`, signIn: "first" };
+      const token = connectionToken(config.id, config.url, this.options.credentials);
+      if (!token) {
+        return { state: "needs-sign-in", reason: `no token stored for this server as ${connectionCredentialName(config.id, config.url)}`, signIn: "first" };
+      }
       if (!slot.sent.includes(token)) slot.sent.push(token);
       return new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${token}` } } });
     }

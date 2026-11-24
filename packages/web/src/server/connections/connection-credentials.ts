@@ -1,15 +1,17 @@
 /**
  * The one module in the web package that reads or writes the per-user
  * credential store (tests/unit/server/connections/connection-policy.test.ts
- * enforces it). A connection's token is the store entry `connection:<id>`;
- * it is read on every connect and never cached on disk, logged or returned
- * from a route — callers show {@link connectionTokenFingerprint} at most.
+ * enforces it). A connection's token is the store entry
+ * {@link connectionCredentialName} names for its id and server; it is read on
+ * every connect and never cached on disk, logged or returned from a route.
  */
 
+import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import {
   credentialFingerprint,
   credentialStorePath,
+  hasStoredCredential,
   setCredential,
   storedCredential,
   unsetCredential,
@@ -33,27 +35,76 @@ export function credentialStoreRevision(): string {
   }
 }
 
-/** The store entry holding connection `id`'s token. */
-export function connectionCredentialName(id: string): string {
-  return `connection:${id}`;
+/**
+ * The store entry holding the credential connection `id` keeps for the server
+ * at `url`: `connection:<id>:<scheme>:<host>:<port>`. Scoped by origin, so
+ * two projects that declare one id at different servers each keep their own,
+ * and a credential is never found for a server it was not stored for. A host
+ * the name pattern cannot spell is named by a hash of the origin instead.
+ */
+export function connectionCredentialName(id: string, url: string): string {
+  const parsed = new URL(url);
+  const scheme = parsed.protocol.slice(0, -1);
+  const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1");
+  const port = parsed.port || (scheme === "https" ? "443" : "80");
+  if (/^[a-z0-9.:-]+$/.test(host)) return `connection:${id}:${scheme}:${host}:${port}`;
+  return `connection:${id}:${createHash("sha256").update(parsed.origin).digest("hex").slice(0, 16)}`;
 }
 
 /**
- * Connection `id`'s token from the store alone (no environment variable can
- * supply one), or undefined when none is stored or its helper fails.
+ * The entry a connection's credential lived in before it was scoped by
+ * origin, and the entry naming the origin it was bound to (none when it was
+ * stored before binding existed).
  */
-export function connectionToken(id: string, options: CredentialStoreOptions = {}): string | undefined {
-  return storedCredential(connectionCredentialName(id), options)?.value;
+function legacyNames(id: string): { credential: string; origin: string } {
+  return { credential: `connection:${id}`, origin: `connection-origin:${id}` };
 }
 
 /**
- * Connection `id`'s entry parsed as a JSON object (an OAuth connection keeps
- * its client registration and tokens there), or undefined when none is stored
- * or it is not one. Read fresh on every call: another process may have
- * rotated it.
+ * Whether the unscoped entry an older n-dx kept for `id` belongs to `url`'s
+ * server: bound to its origin, or stored before binding existed, in which
+ * case it is bound here, to the server configured at its first use. One bound
+ * to another origin is that server's and is never used for this one.
  */
-export function connectionCredentialRecord(id: string, options: CredentialStoreOptions = {}): Record<string, unknown> | undefined {
-  const value = connectionToken(id, options);
+function legacyEntryIsFor(id: string, url: string, options: CredentialStoreOptions): boolean {
+  const names = legacyNames(id);
+  if (!hasStoredCredential(names.credential, options)) return false;
+  const origin = new URL(url).origin;
+  const bound = storedCredential(names.origin, options)?.value;
+  if (bound) return bound === origin;
+  setCredential(names.origin, origin, options);
+  return true;
+}
+
+/** Drop `id`'s unscoped entry when it belongs to `url`'s server: a scoped one replaces it. */
+function dropLegacyEntry(id: string, url: string, options: CredentialStoreOptions): boolean {
+  const names = legacyNames(id);
+  if (!hasStoredCredential(names.credential, options)) return false;
+  const bound = storedCredential(names.origin, options)?.value;
+  if (bound && bound !== new URL(url).origin) return false;
+  unsetCredential(names.origin, options);
+  return unsetCredential(names.credential, options);
+}
+
+/**
+ * The credential connection `id` keeps for the server at `url`, from the
+ * store alone (no environment variable can supply one), or undefined when none
+ * is stored or its helper fails.
+ */
+export function connectionToken(id: string, url: string, options: CredentialStoreOptions = {}): string | undefined {
+  const scoped = storedCredential(connectionCredentialName(id, url), options);
+  if (scoped) return scoped.value;
+  return legacyEntryIsFor(id, url, options) ? storedCredential(legacyNames(id).credential, options)?.value : undefined;
+}
+
+/**
+ * Connection `id`'s entry for `url` parsed as a JSON object (an OAuth
+ * connection keeps its client registration and tokens there), or undefined
+ * when none is stored or it is not one. Read fresh on every call: another
+ * process may have rotated it.
+ */
+export function connectionCredentialRecord(id: string, url: string, options: CredentialStoreOptions = {}): Record<string, unknown> | undefined {
+  const value = connectionToken(id, url, options);
   if (!value?.startsWith("{")) return undefined;
   try {
     const parsed = JSON.parse(value) as unknown;
@@ -63,64 +114,32 @@ export function connectionCredentialRecord(id: string, options: CredentialStoreO
   }
 }
 
-/** Store `record` as connection `id`'s entry, replacing what was there. */
-export function setConnectionCredentialRecord(id: string, record: Record<string, unknown>, options: CredentialStoreOptions = {}): void {
-  setCredential(connectionCredentialName(id), JSON.stringify(record), options);
+/** Store `record` as connection `id`'s entry for `url`, replacing what was there. */
+export function setConnectionCredentialRecord(id: string, url: string, record: Record<string, unknown>, options: CredentialStoreOptions = {}): void {
+  setConnectionToken(id, url, JSON.stringify(record), options);
 }
 
 /**
- * Store `token` as connection `id`'s entry, replacing what was there. Throws
- * (without the value in the message) for an empty or multi-line token.
+ * Store `token` as connection `id`'s entry for `url`, replacing what was
+ * there. Throws (without the value in the message) for an empty or
+ * multi-line token.
  */
-export function setConnectionToken(id: string, token: string, options: CredentialStoreOptions = {}): void {
-  setCredential(connectionCredentialName(id), token, options);
+export function setConnectionToken(id: string, url: string, token: string, options: CredentialStoreOptions = {}): void {
+  setCredential(connectionCredentialName(id, url), token, options);
+  dropLegacyEntry(id, url, options);
 }
 
-/** Remove connection `id`'s entry (and the origin it was bound to); whether there was one. */
-export function unsetConnectionCredential(id: string, options: CredentialStoreOptions = {}): boolean {
-  unsetCredential(connectionOriginName(id), options);
-  return unsetCredential(connectionCredentialName(id), options);
-}
-
-/** The store entry holding the origin connection `id`'s credential was stored for. */
-function connectionOriginName(id: string): string {
-  return `connection-origin:${id}`;
-}
-
-/** The origin (scheme, host, port) of `url`, or undefined when it is not a URL. */
-function originOf(url: string): string | undefined {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Bind connection `id`'s stored credential to the server at `url`, so it is
- * never sent anywhere else: removing a connection keeps its credential, and
- * the same id may later be declared at another server.
- */
-export function bindConnectionCredential(id: string, url: string, options: CredentialStoreOptions = {}): void {
-  const origin = originOf(url);
-  if (origin) setCredential(connectionOriginName(id), origin, options);
-}
-
-/**
- * The origin the credential kept for `id` was stored for when it is not
- * `url`'s, else undefined. An entry stored before binding existed carries no
- * origin and is used as before.
- */
-export function connectionCredentialBoundElsewhere(id: string, url: string, options: CredentialStoreOptions = {}): string | undefined {
-  const bound = storedCredential(connectionOriginName(id), options)?.value;
-  return bound && bound !== originOf(url) ? bound : undefined;
+/** Remove connection `id`'s entry for `url`; whether there was one. Other servers' entries for the id stay. */
+export function unsetConnectionCredential(id: string, url: string, options: CredentialStoreOptions = {}): boolean {
+  const legacy = dropLegacyEntry(id, url, options);
+  return unsetCredential(connectionCredentialName(id, url), options) || legacy;
 }
 
 /** Every secret an entry holds: the token itself, or an OAuth record's tokens and client secret. */
-function connectionSecrets(id: string, options: CredentialStoreOptions): string[] {
-  const value = connectionToken(id, options);
+function connectionSecrets(id: string, url: string, options: CredentialStoreOptions): string[] {
+  const value = connectionToken(id, url, options);
   if (!value) return [];
-  const record = connectionCredentialRecord(id, options);
+  const record = connectionCredentialRecord(id, url, options);
   if (!record) return [value];
   const secrets: string[] = [];
   const collect = (node: unknown, key: string): void => {
@@ -135,12 +154,12 @@ function connectionSecrets(id: string, options: CredentialStoreOptions): string[
 }
 
 /**
- * `text` with every secret connection `id`'s entry holds replaced by its
- * fingerprint, for text that may echo one (a server's error body) before it
- * is stored or shown.
+ * `text` with every secret connection `id`'s entry for `url` holds replaced
+ * by its fingerprint, for text that may echo one (a server's error body)
+ * before it is stored or shown.
  */
-export function withoutConnectionToken(id: string, text: string, options: CredentialStoreOptions = {}): string {
-  return withoutSecrets(connectionSecrets(id, options), text);
+export function withoutConnectionToken(id: string, url: string, text: string, options: CredentialStoreOptions = {}): string {
+  return withoutSecrets(connectionSecrets(id, url, options), text);
 }
 
 /** `text` with each of `secrets` replaced by its fingerprint. */
@@ -148,10 +167,4 @@ export function withoutSecrets(secrets: Iterable<string>, text: string): string 
   let out = text;
   for (const secret of secrets) out = out.split(secret).join(`[token ${credentialFingerprint(secret)}]`);
   return out;
-}
-
-/** An 8-character fingerprint of connection `id`'s token, or null when none is stored. */
-export function connectionTokenFingerprint(id: string, options: CredentialStoreOptions = {}): string | null {
-  const token = connectionToken(id, options);
-  return token ? credentialFingerprint(token) : null;
 }

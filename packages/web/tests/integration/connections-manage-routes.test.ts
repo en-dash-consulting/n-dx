@@ -3,15 +3,16 @@
  * and the `web.sidecar` route gate: add an HTTP and a stdio server through the
  * form's routes, Test them, store a token, remove, name a profile, set tracker
  * sync rules. Every write lands in `.n-dx.local.json`, never `.n-dx.json`; a
- * token lands in `connection:<id>` of a temp-home store and in no response,
- * project file or log.
+ * token lands in its per-server entry of a temp-home store and in no
+ * response, project file or log.
  */
 
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { storedCredential } from "@n-dx/llm-client";
+import { setCredential, storedCredential } from "@n-dx/llm-client";
+import { connectionCredentialName } from "../../src/server/connections/connection-credentials.js";
 import { ConnectionService } from "../../src/server/connections/connection-service.js";
 import { handleRequestSecurity, isPublicOnlyRequest, refusePublicOnly } from "../../src/server/request-security.js";
 import { enforceRouteFeatureGate } from "../../src/server/route-feature-gates.js";
@@ -25,6 +26,8 @@ const TOKEN = "dashboard-token-0123456789abcdef";
 const SECRET = "tok-9f8e7d6c5b4a39281706";
 const STDIO_SERVER = resolve(import.meta.dirname, "../fixtures/connections/fake-stdio-mcp-server.mjs");
 const auth = { "X-Ndx-Token": TOKEN };
+/** The store entry the `vault` connection keeps its token in for the server at `url`. */
+const vaultAt = (url: string) => connectionCredentialName("vault", url);
 
 let root: string;
 let ndxHome: string;
@@ -160,14 +163,14 @@ describe("a token typed into the form", () => {
     return walk(root).join("\n");
   }
 
-  it("lands in connection:<id> of the store, and in no response, project file or later listing", async () => {
+  it("lands in the store under its id and server, and in no response, project file or later listing", async () => {
     const responses: string[] = [];
     const add = await send("POST", "/api/connections", tokenForm());
     responses.push(await add.text());
     expect(add.status).toBe(201);
     expect(JSON.parse(responses[0]).connection).toMatchObject({ id: "vault", auth: "token", tokenStored: true });
 
-    expect(storedCredential("connection:vault", { ndxHome })?.value).toBe(SECRET);
+    expect(storedCredential(vaultAt(fake.url), { ndxHome })?.value).toBe(SECRET);
     // The server received it as the bearer, from the store.
     expect(fake.authorizations).toContain(`Bearer ${SECRET}`);
 
@@ -178,7 +181,7 @@ describe("a token typed into the form", () => {
     const replaced = await send("PUT", "/api/connections/vault/token", { token: `${SECRET}-2` });
     responses.push(await replaced.text());
     expect(replaced.status).toBe(200);
-    expect(storedCredential("connection:vault", { ndxHome })?.value).toBe(`${SECRET}-2`);
+    expect(storedCredential(vaultAt(fake.url), { ndxHome })?.value).toBe(`${SECRET}-2`);
     responses.push(await (await send("PUT", "/api/connections/vault/token", { token: `a\n${SECRET}` })).text());
     responses.push(await (await send("PUT", "/api/connections/vault/token", { token: 5 })).text());
     responses.push(await (await send("PUT", "/api/connections/vault/token", `{"token": "${SECRET}`)).text());
@@ -192,7 +195,7 @@ describe("a token typed into the form", () => {
     await send("POST", "/api/connections", tokenForm());
     const other = await startFakeMcpHttpServer();
     try {
-      // The stored connection's id, another server: Test must not carry connection:vault there.
+      // The stored connection's id, another server: Test must not carry its token there.
       for (const auth of ["token", "oauth"]) {
         const res = await send("POST", "/api/connections/test", { id: "vault", transport: "http", url: other.url, auth });
         expect(res.status, auth).toBe(400);
@@ -209,7 +212,7 @@ describe("a token typed into the form", () => {
     const res = await send("PUT", "/api/connections/docs/token", { token: SECRET });
     expect(res.status).toBe(400);
     expect(await res.text()).not.toContain(SECRET);
-    expect(storedCredential("connection:docs", { ndxHome })).toBeUndefined();
+    expect(storedCredential(connectionCredentialName("docs", fake.url), { ndxHome })).toBeUndefined();
   });
 
   it("adds a token connection with no token as 'sign in' until one is stored", async () => {
@@ -223,12 +226,12 @@ describe("a token typed into the form", () => {
     await send("POST", "/api/connections", tokenForm());
     const kept = await send("DELETE", "/api/connections/vault");
     expect(await kept.json()).toEqual({ removed: "vault", credentialDeleted: false });
-    expect(storedCredential("connection:vault", { ndxHome })?.value).toBe(SECRET);
+    expect(storedCredential(vaultAt(fake.url), { ndxHome })?.value).toBe(SECRET);
 
     await send("POST", "/api/connections", tokenForm());
     const gone = await send("DELETE", "/api/connections/vault?credential=delete");
     expect(await gone.json()).toEqual({ removed: "vault", credentialDeleted: true });
-    expect(storedCredential("connection:vault", { ndxHome })).toBeUndefined();
+    expect(storedCredential(vaultAt(fake.url), { ndxHome })).toBeUndefined();
     expect(existsSync(localFile()) ? readLocal().connections : undefined).toBeUndefined();
     expect(service.connectionIds()).toEqual([]);
   });
@@ -245,15 +248,17 @@ describe("a token typed into the form", () => {
     });
     afterEach(() => other.close());
 
-    it("is not sent to a different server under the same id, and the row says so", async () => {
+    it("is not sent to a different server under the same id, and the row names the entry that server needs", async () => {
       const res = await send("POST", "/api/connections", readdForm(other.url));
       expect(res.status).toBe(201);
       const { connection } = await res.json();
-      expect(connection).toMatchObject({ id: "vault", state: "needs-sign-in", signIn: "first", tokenStored: true });
-      expect(connection.reason).toContain(new URL(fake.url).origin);
-      expect(connection.reason).toContain("not used");
+      const name = vaultAt(other.url);
+      expect(connection).toMatchObject({ id: "vault", state: "needs-sign-in", signIn: "first", tokenStored: false, credentialName: name });
+      expect(connection.reason).toContain(name);
       expect(other.authorizations.filter(Boolean)).toEqual([]);
       expect(JSON.stringify(connection)).not.toContain(SECRET);
+      // The first server's token stays for it.
+      expect(storedCredential(vaultAt(fake.url), { ndxHome })?.value).toBe(SECRET);
     });
 
     it("still works when the same id returns at the same URL", async () => {
@@ -262,17 +267,109 @@ describe("a token typed into the form", () => {
       expect(fake.authorizations).toContain(`Bearer ${SECRET}`);
     });
 
-    it("is replaced by a token typed for the new server, which then connects", async () => {
+    it("sits beside a token typed for the new server, which then connects", async () => {
       await send("POST", "/api/connections", readdForm(other.url));
       const res = await send("PUT", "/api/connections/vault/token", { token: `${SECRET}-new` });
       expect((await res.json()).connection).toMatchObject({ state: "connected" });
       expect(other.authorizations).toContain(`Bearer ${SECRET}-new`);
+      expect(storedCredential(vaultAt(fake.url), { ndxHome })?.value).toBe(SECRET);
     });
 
-    it("is dropped with its binding when the operator deletes it", async () => {
-      await send("POST", "/api/connections", readdForm(fake.url));
+    it("is dropped for its server alone when the operator deletes it", async () => {
+      await send("POST", "/api/connections", readdForm(other.url));
+      await send("PUT", "/api/connections/vault/token", { token: `${SECRET}-new` });
       await send("DELETE", "/api/connections/vault?credential=delete");
+      expect(storedCredential(vaultAt(other.url), { ndxHome })).toBeUndefined();
+      expect(storedCredential(vaultAt(fake.url), { ndxHome })?.value).toBe(SECRET);
+    });
+  });
+
+  describe("for one id that two projects declare at different servers", () => {
+    let other: FakeMcpHttpServer;
+    let otherRoot: string;
+    let otherService: ConnectionService;
+    let otherServer: RouteTestServer;
+
+    beforeEach(async () => {
+      other = await startFakeMcpHttpServer();
+      otherRoot = mkdtempSync(join(tmpdir(), "connections-manage-other-"));
+      writeFileSync(join(otherRoot, ".n-dx.json"), JSON.stringify({ features: { web: { sidecar: true } } }));
+      // Another project over the same per-user store.
+      otherService = new ConnectionService({ projectDir: otherRoot, credentials: { ndxHome }, warn: () => {} });
+      const ctx: ServerContext = { projectDir: otherRoot, svDir: join(otherRoot, ".sourcevision"), rexDir: join(otherRoot, ".rex"), dev: false };
+      otherServer = await startRouteTestServer(async (req, res) => {
+        if (handleRequestSecurity(req, res, { token: TOKEN })) return true;
+        if (enforceRouteFeatureGate(req, res, ctx)) return true;
+        return handleConnectionsRoute(req, res, ctx, { connectionsFor: () => otherService, credentials: { ndxHome } });
+      });
+    });
+    afterEach(async () => {
+      await otherService.close();
+      await otherServer.close();
+      await other.close();
+      await removeTestDir(otherRoot);
+    });
+
+    const sendOther = (method: string, path: string, body?: unknown) => fetch(`${otherServer.baseUrl}${path}`, {
+      method,
+      headers: { ...auth, "Content-Type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+    it("each project connects with its own credential, and storing one never refuses the other", async () => {
+      await send("POST", "/api/connections", tokenForm());
+      const added = await sendOther("POST", "/api/connections", { id: "vault", transport: "http", url: other.url, auth: "token", token: `${SECRET}-b` });
+      expect((await added.json()).connection).toMatchObject({ state: "connected", tokenStored: true });
+
+      // The first project connects afresh after the second stored its token.
+      const first = await send("POST", "/api/connections/vault/test");
+      expect((await first.json()).connection).toMatchObject({ state: "connected", tokenStored: true });
+      expect(fake.authorizations).toContain(`Bearer ${SECRET}`);
+      expect(fake.authorizations).not.toContain(`Bearer ${SECRET}-b`);
+      expect(other.authorizations).toContain(`Bearer ${SECRET}-b`);
+      expect(other.authorizations).not.toContain(`Bearer ${SECRET}`);
+    });
+  });
+
+  describe("stored by an older n-dx under the bare connection:<id>", () => {
+    let other: FakeMcpHttpServer;
+
+    beforeEach(async () => {
+      other = await startFakeMcpHttpServer();
+    });
+    afterEach(() => other.close());
+
+    it("is bound on first use to the server configured then, and never sent to another after a URL change", async () => {
+      setCredential("connection:vault", SECRET, { ndxHome });
+      const res = await send("POST", "/api/connections", { id: "vault", transport: "http", url: fake.url, auth: "token" });
+      expect((await res.json()).connection).toMatchObject({ state: "connected", tokenStored: true });
+      expect(fake.authorizations).toContain(`Bearer ${SECRET}`);
+      expect(storedCredential("connection-origin:vault", { ndxHome })?.value).toBe(new URL(fake.url).origin);
+
+      // The project's URL changes: the entry is the first server's.
+      await send("DELETE", "/api/connections/vault");
+      const moved = await send("POST", "/api/connections", { id: "vault", transport: "http", url: other.url, auth: "token" });
+      expect((await moved.json()).connection).toMatchObject({ state: "needs-sign-in", tokenStored: false });
+      expect(other.authorizations.filter(Boolean)).toEqual([]);
+    });
+
+    it("is replaced, not kept beside, when a token is stored for its server", async () => {
+      setCredential("connection:vault", SECRET, { ndxHome });
+      await send("POST", "/api/connections", { id: "vault", transport: "http", url: fake.url, auth: "token" });
+      await send("PUT", "/api/connections/vault/token", { token: `${SECRET}-2` });
+      expect(storedCredential("connection:vault", { ndxHome })).toBeUndefined();
       expect(storedCredential("connection-origin:vault", { ndxHome })).toBeUndefined();
+      expect(storedCredential(vaultAt(fake.url), { ndxHome })?.value).toBe(`${SECRET}-2`);
+    });
+
+    it("bound to another server is left for that server, even by a delete", async () => {
+      setCredential("connection:vault", SECRET, { ndxHome });
+      setCredential("connection-origin:vault", new URL(other.url).origin, { ndxHome });
+      const res = await send("POST", "/api/connections", { id: "vault", transport: "http", url: fake.url, auth: "token" });
+      expect((await res.json()).connection).toMatchObject({ state: "needs-sign-in", tokenStored: false });
+      expect(fake.authorizations.filter(Boolean)).toEqual([]);
+      await send("DELETE", "/api/connections/vault?credential=delete");
+      expect(storedCredential("connection:vault", { ndxHome })?.value).toBe(SECRET);
     });
   });
 });
