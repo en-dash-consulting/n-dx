@@ -627,6 +627,21 @@ describe("n-dx config", () => {
       expect(output).toContain("project root");
       expect(output).toContain("precedence");
     });
+
+    it("lists every NDX_*_PREFLIGHT_* code config.js emits", async () => {
+      const source = await readFile(join(import.meta.dirname, "../../packages/core/config.js"), "utf-8");
+      const codes = new Set(source.match(/NDX_[A-Z]+_PREFLIGHT_[A-Z_]+/g));
+      // preflightNoKeyCode() builds `NDX_${vendor}_PREFLIGHT_<suffix>` for the
+      // CLI vendors, so a templated suffix stands for both of them.
+      for (const [, suffix] of source.matchAll(/NDX_\$\{[^}]+\}_PREFLIGHT_([A-Z_]+)/g)) {
+        codes.add(`NDX_CLAUDE_PREFLIGHT_${suffix}`);
+        codes.add(`NDX_CODEX_PREFLIGHT_${suffix}`);
+      }
+      expect(codes).toContain("NDX_CODEX_PREFLIGHT_AUTH_FAILED");
+      expect(codes).toContain("NDX_CODEX_PREFLIGHT_NO_KEY");
+      const missing = [...codes].filter((code) => !new RegExp(`^\\s+${code}\\s+\\S`, "m").test(helpOutput));
+      expect(missing).toEqual([]);
+    });
   });
 
   // ── Project-level .n-dx.json ─────────────────────────────────────────────

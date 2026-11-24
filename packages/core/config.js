@@ -2753,12 +2753,17 @@ Claude preflight error codes:
   NDX_CLAUDE_PREFLIGHT_NO_KEY         llm.claude.auth is "api" and no key may be used (ndx config credentials.claude)
   NDX_CLAUDE_PREFLIGHT_INVOKE_FAILED  Claude appears authenticated/installed, but ndx cannot launch a usable executable
 
+Codex preflight error codes:
+  NDX_CODEX_PREFLIGHT_AUTH_FAILED  Codex CLI rejected the credential (expired or not logged in); run codex login
+  NDX_CODEX_PREFLIGHT_NO_KEY       llm.codex.auth is "api" and no key may be used (ndx config credentials.codex)
+
 Google preflight error codes:
   NDX_GOOGLE_PREFLIGHT_NO_KEY           No GEMINI_API_KEY env var, llm.google.api_key, or stored key (ndx config credentials.google)
   NDX_GOOGLE_PREFLIGHT_INVALID_KEY_FORMAT  Key does not match expected format (starts with "AIza" or "AQ", ≥30 chars)
   NDX_GOOGLE_PREFLIGHT_AUTH_FAILED      Gemini API rejected the key (HTTP 400 or 403)
   NDX_GOOGLE_PREFLIGHT_HTTP_ERROR       Gemini API returned an unexpected HTTP error
   NDX_GOOGLE_PREFLIGHT_CONNECT_ERROR    Could not connect to the Gemini API
+  NDX_GOOGLE_PREFLIGHT_FAILED           Preflight failed with no more specific cause
 
 Feature toggles (.n-dx.json — managed via web UI or ndx config):
   features.rex.showTokenBudget      boolean   Show token budget on task items (default: false)
