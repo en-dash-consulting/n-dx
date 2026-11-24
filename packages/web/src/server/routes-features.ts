@@ -21,7 +21,7 @@ import { commitSettingsChange } from "./settings-commit.js";
 import { readNdxConfig, writeNdxConfig } from "./ndx-config-file.js";
 import { respondIfConfigHeld } from "./config-write-gate.js";
 import { jsonResponse, errorResponse, readBody } from "./response-utils.js";
-import { getConfigValue, setConfigValue } from "./hench-config-fields.js";
+import { setConfigValue } from "./hench-config-fields.js";
 
 // ---------------------------------------------------------------------------
 // Types — canonical definitions in src/shared/features.ts
@@ -180,15 +180,15 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Build toggles list with current values from config. */
+/**
+ * Build toggles list with current values from config. Each value is the route
+ * gate's own read (isProjectFeatureEnabled), so the dashboard never shows a
+ * feature its routes refuse: a config that cannot be parsed reads every toggle
+ * off here too, not the registry default.
+ */
 function buildToggles(projectDir: string): FeatureToggle[] {
-  const config = readNdxConfig(projectDir);
-  const features = (config.features ?? {}) as Record<string, unknown>;
-
   return FEATURE_REGISTRY.map((def) => {
-    // Key in features section is relative (e.g., "rex.showTokenBudget")
-    const stored = getConfigValue(features, def.key);
-    const enabled = typeof stored === "boolean" ? stored : def.defaultValue;
+    const enabled = isProjectFeatureEnabled(projectDir, def.key, def.defaultValue);
 
     return {
       key: def.key,

@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { buildFeaturesResponse, featureRegistryDefaults, handleFeaturesRoute } from "../../../src/server/routes-features.js";
+import { buildFeaturesResponse, featureRegistryDefaults, handleFeaturesRoute, isFeatureEnabled } from "../../../src/server/routes-features.js";
 import { ROUTE_FEATURE_GATES } from "../../../src/server/route-feature-gates.js";
 import { PLACEMENT_DRAFT_FEATURE } from "../../../src/server/routes-rex/placement.js";
 import {
@@ -161,6 +161,17 @@ describe("GET /api/features", () => {
     const description = String(body.toggles.find((t) => t.key === "hench.readyNext")?.description);
     expect(description).toContain("tracks of ready tasks");
     expect(description).not.toMatch(/\blanes?\b/i);
+  });
+
+  it("reads every toggle off when .n-dx.json cannot be parsed, as the route gates do", async () => {
+    // A hand edit left a trailing comma: the file may hold `false` for an on-by-default toggle.
+    await writeFile(join(projectDir, ".n-dx.json"), '{ "features": { "web": { "sidecar": false } }, }');
+    const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<{ key: string; enabled: boolean }> };
+    for (const t of body.toggles) {
+      expect(t.enabled, t.key).toBe(false);
+      expect(t.enabled, `${t.key}: GET /api/features and the route gate disagree`).toBe(isFeatureEnabled(projectDir, t.key));
+    }
+    expect(buildFeaturesResponse(projectDir, { staticExport: true }).toggles.filter((t) => t.enabled)).toEqual([]);
   });
 
   it("lists hench.runVerdict as an on-by-default experimental hench toggle that storing false turns off", async () => {
