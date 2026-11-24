@@ -1,6 +1,7 @@
 import { h, Fragment } from "preact";
 import { ActionIcon } from "./action-icon.js";
 import { useEffect, useRef } from "preact/hooks";
+import { useEscapeKey } from "./use-escape-key.js";
 import type { LoadedData, NavigateTo, DetailItem, FileDetail, ZoneDetail } from "../types.js";
 import { getZoneColorByIndex } from "../visualization/index.js";
 import { ZoneMeter } from "./zone-meter.js";
@@ -18,15 +19,9 @@ interface DetailPanelProps {
 }
 
 export function DetailPanel({ detail, data, navigateTo, onClose, prdDetailContent }: DetailPanelProps) {
-  // Close on Escape
-  useEffect(() => {
-    if (!detail) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) onClose();
-    };
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [detail, onClose]);
+  // Escape closes the panel when it is the topmost layer: a full-screen tile
+  // it opened beside stays until the next Escape.
+  useEscapeKey(detail !== null, onClose);
 
   // Focus management: save trigger element when panel opens, restore it when
   // panel closes. Capture only on the closed→open transition — switching

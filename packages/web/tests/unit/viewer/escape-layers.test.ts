@@ -15,6 +15,9 @@ import { StageSidePanels } from "../../../src/viewer/views/stage-side-panels.js"
 import { TileGrid } from "../../../src/viewer/views/stage-tiles.js";
 import { PrdQuickActions } from "../../../src/viewer/views/rex-dashboard.js";
 import { useEscapeKey } from "../../../src/viewer/components/use-escape-key.js";
+import { DetailPanel } from "../../../src/viewer/components/detail-panel.js";
+import { DeleteConfirmation } from "../../../src/viewer/components/prd-tree/delete-confirmation.js";
+import { ZoneSlideout } from "../../../src/viewer/components/zone-slideout.js";
 import type { StageSidePanel, StageTile } from "../../../src/viewer/views/stages.js";
 
 let root: HTMLElement;
@@ -126,5 +129,80 @@ describe("Escape and nested layers", () => {
     root.querySelector("input")!.focus();
     pressEscape();
     expect(onEscape).not.toHaveBeenCalled();
+  });
+});
+
+describe("Escape and the layers that used to keep their own listeners", () => {
+  const tiles: StageTile[] = [{ view: "prd", panel: "prd-tools", title: "PRD tools" }];
+  /** A full-screen tile whose content opens `layer` from a button, beside an optional page-level layer. */
+  function TileWith({ inner, beside }: { inner: (close: () => void) => preact.ComponentChild; beside?: (close: () => void) => preact.ComponentChild }) {
+    const [innerOpen, setInnerOpen] = useState(false);
+    const [besideOpen, setBesideOpen] = useState(false);
+    return h("div", null,
+      h(TileGrid, {
+        stage: "work",
+        tiles,
+        tabsOf: (t) => [{ view: t.view }],
+        renderView: () => null,
+        renderPanel: (_p, opened) => opened
+          ? h("div", null,
+              h("button", { class: "open-inner", onClick: () => setInnerOpen(true) }, "inner"),
+              h("button", { class: "open-beside", onClick: () => setBesideOpen(true) }, "beside"),
+              innerOpen ? inner(() => setInnerOpen(false)) : null)
+          : h("p", null, "PRD tools"),
+        renderSummary: () => null,
+      }),
+      beside && besideOpen ? beside(() => setBesideOpen(false)) : null,
+    );
+  }
+  const fullScreen = () => root.querySelector(".stage-tile-fullscreen");
+  const openTile = () => act(() => { root.querySelector<HTMLButtonElement>('[data-tile="prd-tools"] .stage-tile-head')!.click(); });
+  const press = (cls: string) => act(() => { root.querySelector<HTMLButtonElement>(cls)!.click(); });
+
+  it("closes the detail panel opened from a full-screen tile first, then the tile", () => {
+    act(() => {
+      render(h(TileWith, {
+        inner: () => null,
+        beside: (close) => h(DetailPanel, { detail: { type: "generic" as const, title: "Task" }, onClose: close }),
+      }), root);
+    });
+    openTile();
+    press(".open-beside");
+    expect(root.querySelector(".detail-panel")).not.toBeNull();
+
+    pressEscape();
+    expect(root.querySelector(".detail-panel")).toBeNull();
+    expect(fullScreen()).not.toBeNull();
+
+    pressEscape();
+    expect(fullScreen()).toBeNull();
+  });
+
+  it("closes a delete confirmation inside a full-screen tile alone", () => {
+    const item = { id: "t1", title: "Task", level: "task", status: "pending" } as unknown as Parameters<typeof DeleteConfirmation>[0]["item"];
+    act(() => {
+      render(h(TileWith, { inner: (close) => h(DeleteConfirmation, { item, onConfirm: async () => {}, onCancel: close }) }), root);
+    });
+    openTile();
+    press(".open-inner");
+    expect(root.querySelector(".delete-modal")).not.toBeNull();
+
+    pressEscape();
+    expect(root.querySelector(".delete-modal")).toBeNull();
+    expect(fullScreen()).not.toBeNull();
+  });
+
+  it("closes a zone slide-out inside a full-screen tile alone", () => {
+    const zone = { id: "z1", name: "Zone", description: "", files: [], entryPoints: [], cohesion: 1, coupling: 0 } as unknown as Parameters<typeof ZoneSlideout>[0]["zone"] & object;
+    act(() => {
+      render(h(TileWith, { inner: (close) => h(ZoneSlideout, { zone, crossings: [], allZones: [zone], onClose: close }) }), root);
+    });
+    openTile();
+    press(".open-inner");
+    expect(root.querySelector(".zone-slideout")).not.toBeNull();
+
+    pressEscape();
+    expect(root.querySelector(".zone-slideout")).toBeNull();
+    expect(fullScreen()).not.toBeNull();
   });
 });

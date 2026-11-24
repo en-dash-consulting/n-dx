@@ -68,10 +68,10 @@ describe("DetailPanel", () => {
   it("closes on Escape unless another handler already took it", () => {
     const onClose = vi.fn();
     const root = renderToDiv(h(DetailPanel, { detail: { type: "generic" as const, title: "T" }, onClose }));
-    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })); });
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    const taken = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    const taken = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     taken.preventDefault();
     act(() => { document.dispatchEvent(taken); });
     expect(onClose).toHaveBeenCalledTimes(1);

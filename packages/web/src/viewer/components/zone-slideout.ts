@@ -2,6 +2,7 @@ import { h, Fragment } from "preact";
 import { ActionIcon } from "./action-icon.js";
 import { useState, useEffect, useRef } from "preact/hooks";
 import { useFocusTrap } from "../hooks/index.js";
+import { useEscapeKey } from "./use-escape-key.js";
 import type { Zone, ZoneCrossing } from "../external.js";
 import { getZoneColorByIndex } from "../visualization/colors.js";
 import { ZoneMeter } from "./zone-meter.js";
@@ -45,15 +46,8 @@ export function ZoneSlideout({
   // Reset file list when zone changes
   useEffect(() => { setShowFiles(false); }, [zone?.id]);
 
-  // Close on Escape
-  useEffect(() => {
-    if (!zone) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [zone, onClose]);
+  // Escape closes the slide-out alone, above the tile or panel it opened in.
+  useEscapeKey(!!zone, onClose);
 
   // Focus management: save trigger on open, restore on close.
   // Note: previousFocus must be captured before the panel focuses itself, so
