@@ -791,6 +791,34 @@ describe("commands route — shared .sourcevision write lock", () => {
       await waitForFinish("refresh");
     });
 
+    // Fail-closed fallback: with no declaration to read, a Sidecar ndx command is a .sourcevision writer.
+    it("refuses a Sidecar ndx analyze while sv-analyze holds the lock when the effects load fails", async () => {
+      invalidateCommandEffectsCache();
+      execMock.mockResolvedValue({ stdout: "", stderr: "ndx: not found", exitCode: null, error: new Error("spawn ENOENT"), started: false });
+      const child = stubManagedChild();
+      expect((await post("sv-analyze", { full: true })).status).toBe(202);
+
+      const started = await startSidecarCommand(ctx, ["ndx", "analyze", "."]);
+      expect(started).toEqual({ started: false, reason: expect.stringContaining("full analysis") });
+      expect(spawnManagedMock).toHaveBeenCalledTimes(1);
+
+      child.finish({ exitCode: 0, stdout: "", stderr: "" });
+      await waitForFinish("sv-analyze");
+    });
+
+    it("takes the lock for a Sidecar ndx subcommand the CLI declares no effects for", async () => {
+      const child = stubManagedChild();
+      const started = await startSidecarCommand(ctx, ["ndx", "undeclared-subcommand", "."]);
+      if (!started.started) throw new Error(started.reason);
+
+      const res = await post("sv-analyze", { full: true });
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { runningJob: string }).runningJob).toBe(`Sidecar command ${started.jobId} (ndx undeclared-subcommand .)`);
+
+      child.finish({ exitCode: 0, stdout: "", stderr: "" });
+      await started.settled;
+    });
+
     it("a Sidecar command that writes nothing to .sourcevision/ leaves the lock free", async () => {
       const child = stubManagedChild();
       const started = await startSidecarCommand(ctx, ["ndx", "status", "."]);

@@ -8,8 +8,13 @@ items:
     lastModified: "2026-11-24T15:39:31.864Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "72d567bc-f501-4819-9a4b-90c58214bcd7":
-    lastModified: "2026-11-04T20:08:53.392Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T16:15:18.704Z"
+    completedAt: "2026-11-24T16:17:53.875Z"
+    endedAt: "2026-11-24T16:17:53.875Z"
+    activeIntervals: [{"end":"2026-11-24T16:17:53.875Z","start":"2026-11-24T16:15:18.704Z"}]
+    lastModified: "2026-11-24T16:17:53.875Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "a8004447-2882-42bc-84e8-13e6fce07c4b":
     status: "completed"
     startedAt: "2026-11-24T16:07:41.158Z"
