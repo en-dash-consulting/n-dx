@@ -2,10 +2,12 @@
  * A change's tracker chip and "Create in tracker" (Sidecar tracker sync, SP8),
  * on Plan's Open changes rows and in the change detail.
  *
- * A linked change shows the tracker's label, the state ndx last put it in
- * (labelled so: someone may have moved it since) or "linked · state unknown",
- * and a link when its ref is a URL. Rows never call the tracker; the change
- * detail reads the item's current state once when it opens. An unlinked one offers "Create in tracker":
+ * A linked change shows the tracker's label, its work item's state with its
+ * age, and a link when its ref is a URL. The state is the one a sync tick
+ * last read from the tracker, or the one ndx set since (labelled so), and
+ * "linked · state unknown" before either. Rows never call the tracker; the
+ * change detail reads the item's current state once when it opens. An
+ * unlinked one offers "Create in tracker":
  * it raises the create card (`POST /api/tracker/changes/:id/create`, which
  * makes no tracker call) and draws the card's form inline; Run sends it, and
  * until then nothing is written but the waiting card, which Live also lists.
@@ -21,12 +23,23 @@ import { useCliName, useFeatureToggle } from "../hooks/index.js";
 import { TrackerCardForm } from "./tracker-card-form.js";
 import { stringErrorOf } from "../utils/response-error.js";
 import { linkHref, linkText } from "./tracker-links.js";
+import { formatSince } from "../utils/format.js";
+
+/** A change's chip: its refs (empty until linked) and its work item's state, when and how it was known. */
+export interface TrackerChipState {
+  refs: string[];
+  state: string | null;
+  /** When the state was read or set (ISO). */
+  stateAt?: string;
+  /** `read`: a sync tick read it from the tracker; `set`: ndx's own call put the item there. */
+  stateFrom?: "read" | "set";
+}
 
 export interface TrackerChipRead {
   /** The tracker's label; null while no connection and profile can sync. */
   label: string | null;
-  /** The linked changes, and those sync created a work item for: refs (empty until linked) and the state sync last set. */
-  changes: Record<string, { refs: string[]; state: string | null }>;
+  /** The linked changes, and those sync created a work item for. */
+  changes: Record<string, TrackerChipState>;
 }
 
 const NONE: TrackerChipRead = { label: null, changes: {} };
@@ -37,11 +50,17 @@ export function asTrackerChipRead(body: unknown): TrackerChipRead {
   const { tracker, changes } = body as { tracker?: { label?: unknown } | null; changes?: unknown };
   if (!tracker || typeof tracker.label !== "string" || !changes || typeof changes !== "object") return NONE;
   const out: TrackerChipRead["changes"] = {};
-  for (const [id, chip] of Object.entries(changes as Record<string, { refs?: unknown; state?: unknown }>)) {
+  for (const [id, chip] of Object.entries(changes as Record<string, { refs?: unknown; state?: unknown; stateAt?: unknown; stateFrom?: unknown }>)) {
     if (!Array.isArray(chip?.refs)) continue;
     const refs = chip.refs.filter((r): r is string => typeof r === "string");
     const state = typeof chip.state === "string" ? chip.state : null;
-    if (refs.length > 0 || state !== null) out[id] = { refs, state };
+    if (refs.length === 0 && state === null) continue;
+    out[id] = {
+      refs,
+      state,
+      ...(state !== null && typeof chip.stateAt === "string" && { stateAt: chip.stateAt }),
+      ...(state !== null && (chip.stateFrom === "read" || chip.stateFrom === "set") && { stateFrom: chip.stateFrom }),
+    };
   }
   return { label: tracker.label, changes: out };
 }
@@ -78,10 +97,22 @@ export function TrackerChip({ changeId, read }: { changeId: string; read: Tracke
         ? h("a", { key: ref, class: "tracker-link", href, target: "_blank", rel: "noopener noreferrer", title: ref }, text)
         : h("span", { key: ref, class: "tracker-link" }, text);
     }),
-    chip.state
-      ? h("span", { class: "tracker-chip-state", title: `The state ${cli} last set; the item may have moved in the tracker since` }, `${chip.state} · set by ${cli}`)
-      : h("span", { class: "tracker-chip-state tracker-chip-unknown" }, "linked · state unknown"),
+    h(ChipState, { chip, label: read.label, cli }),
   );
+}
+
+/** The chip's state and its age, or "linked · state unknown" before any is known. */
+function ChipState({ chip, label, cli }: { chip: TrackerChipState; label: string; cli: string }) {
+  if (chip.state === null) {
+    return h("span", { class: "tracker-chip-state tracker-chip-unknown", title: `Not read from ${label} yet; a sync tick reads it` }, "linked · state unknown");
+  }
+  const age = formatSince(chip.stateAt);
+  const at = chip.stateAt ? ` at ${new Date(chip.stateAt).toLocaleString()}` : "";
+  if (chip.stateFrom === "read") {
+    return h("span", { class: "tracker-chip-state", title: `Read from ${label}${at}` }, age ? `${chip.state} · ${age}` : chip.state);
+  }
+  return h("span", { class: "tracker-chip-state", title: `The state ${cli} set${at}; the item may have moved in the tracker since` },
+    `${chip.state} · set by ${cli}${age ? ` ${age}` : ""}`);
 }
 
 /** What the change detail's live read answered; null while it is on its way. */

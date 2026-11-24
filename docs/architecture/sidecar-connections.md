@@ -114,6 +114,7 @@ untracked `.n-dx.local.json` only, as connections do:
   "project": "n-dx",
   "featureMap": { "0.10.0": "<epic id>" },
   "reviewers": { "@hal": "<tracker user id>" },
+  "stateReadsPerTick": 10,
   "rules": { "run-started": "dry-run", "pr-merged": "on" }
 }
 ```
@@ -140,15 +141,27 @@ untracked `.n-dx.local.json` only, as connections do:
   read back out of the URL. The entry records `workItemId`; a link that cannot
   be written, including an opaque id under a profile with no template, leaves
   the entry `ok` with a problem naming the failure.
+- Each tick, after its events, reads the current state of the open changes'
+  linked work items (each change's first ref) with the profile's `readTool`,
+  its `readStatusProperty` taken from the reply: at most
+  `trackerSync.stateReadsPerTick` (default 10, 0 to 100; 0 reads none), never
+  read first, then the one read longest ago. Each state is kept with the time
+  read in `<henchDir>/sidecar/tracker-item-states.json` (machine local). A
+  failed read keeps the state read before it and records why; an unreachable
+  connection ends the tick's reads and records nothing. The hub ticks only a
+  project with a rule that is not `off`, so with every rule off nothing is
+  read.
 - A change's tracker chip (Plan's Open changes rows, `GET /api/tracker/changes`)
-  never calls the tracker. Its state is the one ndx last set, from the activity
-  log, and reads "set by ndx" because someone may have moved the item since; a
-  linked change sync never moved reads "linked · state unknown". The change
-  detail reads the item's current state once when it opens
-  (`GET /api/tracker/changes/:id/state`): one `readTool` call on the change's
-  first ref, its `readStatusProperty` taken from the reply and kept for a
-  minute. A failed read, an unreachable connection included, answers the state
-  unknown with the reason and is not kept.
+  never calls the tracker. Its state is the newer of the one a tick last read
+  and the one ndx last set (from the activity log), shown with its age; one
+  ndx set reads "set by ndx", because someone may have moved the item since.
+  A linked change neither read nor moved reads "linked · state unknown". So a
+  work item moved in the tracker shows its new state after the next tick that
+  reads it. The change detail reads the item's current state once when it
+  opens (`GET /api/tracker/changes/:id/state`): one `readTool` call on the
+  change's first ref, kept for a minute and in the cache the rows read. A
+  failed read, an unreachable connection included, answers the state unknown
+  with the reason and is not kept.
 - A refusal logs its problems list and settles the event: it is never planned
   again, with the same arguments or other ones. So do `ok`, `duplicate` and
   `card`. An unreachable connection, or one that needs sign-in, logs that once
