@@ -745,6 +745,19 @@
   .stage-section-toggle { flex-basis: 100%; }
   .stage-section-tablist { margin-left: var(--space-4); }
   .stage-section-body { padding-left: var(--space-3); padding-right: var(--space-3); }
+  /* Live stays in view at the end of the tab strip while the stage tabs
+     scroll under it; it carries the divider as its own edge. */
+  .topnav-tabs .topnav-divider { display: none; }
+  .topnav-live { position: sticky; right: 0; z-index: 1; flex: none; background: var(--bg-surface); border-left: 1px solid var(--border); }
+  /* The page actions wrap under the title rather than running off the page. */
+  .stage-page-head { flex-wrap: wrap; }
+  .stage-page-actions { flex-wrap: wrap; max-width: 100%; }
+  /* Bottom bar: Commands keeps its glyph and caret (its name is its aria-label),
+     and the bar's spacing tightens, so the controls fit beside the chip. */
+  .bottombar { gap: var(--space-2); padding: 0 var(--space-2); }
+  .bottombar-controls { gap: var(--space-1); }
+  .bottombar-commands { padding: 4px 8px; }
+  .bottombar-commands-label { display: none; }
 }
 
 /* A body narrowed by the Sidecar drawer: the viewport does not shrink, the body

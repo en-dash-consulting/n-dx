@@ -106,9 +106,11 @@ export function BottomBar({
         onClick: onToggleCommands,
         "aria-expanded": String(commandsOpen),
         "aria-controls": "commands-sheet",
+        // Stated, because the label drops at phone width (shell.css).
+        "aria-label": "Commands",
       },
         h("span", { class: "bottombar-commands-glyph", "aria-hidden": "true" }, "⌘"),
-        "Commands",
+        h("span", { class: "bottombar-commands-label" }, "Commands"),
         h("span", { class: "bottombar-commands-caret", "aria-hidden": "true" }, "▲"),
       ),
     ),
