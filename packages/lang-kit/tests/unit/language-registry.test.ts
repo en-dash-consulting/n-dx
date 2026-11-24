@@ -3,7 +3,7 @@ import { goConfig } from "../../src/go.js";
 import { typescriptConfig } from "../../src/typescript.js";
 import { pythonConfig } from "../../src/python.js";
 import { javaConfig, javaSecondaryConfig } from "../../src/java.js";
-import { phpConfig, PHP_REPOSITORY_ONLY_EXTENSIONS } from "../../src/php.js";
+import { phpConfig, PHP_DOCROOT_DIRECTORIES, PHP_REPOSITORY_ONLY_EXTENSIONS } from "../../src/php.js";
 import { getLanguageConfig, mergeLanguageConfigs } from "../../src/detect.js";
 import { markerMatches, skipsDirectory, type LanguageConfig } from "../../src/registry.js";
 
@@ -274,6 +274,13 @@ describe("phpConfig", () => {
     }
   });
 
+  it("marks the root's index.php and every docroot directory's as an entry point", () => {
+    const entry = (path: string) => phpConfig.entryPointPatterns.some((p) => p.test(path));
+    expect(PHP_DOCROOT_DIRECTORIES).toEqual(expect.arrayContaining(["www", "public_html"]));
+    for (const dir of ["", ...PHP_DOCROOT_DIRECTORIES.map((d) => `${d}/`)]) expect(entry(`${dir}index.php`)).toBe(true);
+    for (const path of ["src/index.php", "www/admin/index.php", "public_htmlx/index.php", "www/index.phpx"]) expect(entry(path)).toBe(false);
+  });
+
   it("no other config claims an extension only PHP repositories own", () => {
     for (const config of [typescriptConfig, goConfig, pythonConfig, javaConfig]) {
       for (const ext of PHP_REPOSITORY_ONLY_EXTENSIONS) expect(config.extensions.has(ext)).toBe(false);
@@ -295,6 +302,8 @@ describe("phpConfig", () => {
     ["public/index.php", true],
     ["web/index.php", true],
     ["htdocs/index.php", true],
+    ["www/index.php", true],
+    ["public_html/index.php", true],
     ["admin/index.php", false],
   ])("treats %s as an entry point: %s", (path, expected) => {
     expect(phpConfig.entryPointPatterns.some((p) => p.test(path))).toBe(expected);

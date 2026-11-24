@@ -93,12 +93,8 @@ export const phpConfig: LanguageConfig = {
 
   generatedFilePatterns: TYPESCRIPT_GENERATED_FILE_PATTERNS,
 
-  entryPointPatterns: [
-    /^index\.php$/,
-    /^public\/index\.php$/,
-    /^web\/index\.php$/,
-    /^htdocs\/index\.php$/,
-  ],
+  // The root's index.php and each docroot's, so detection and entry points cannot drift.
+  entryPointPatterns: [/^index\.php$/, ...PHP_DOCROOT_DIRECTORIES.map((dir) => new RegExp(`^${dir}/index\\.php$`))],
 
   moduleFile: "composer.json",
 };
