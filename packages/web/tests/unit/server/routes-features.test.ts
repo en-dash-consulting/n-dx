@@ -11,7 +11,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleFeaturesRoute } from "../../../src/server/routes-features.js";
+import { buildFeaturesResponse, featureRegistryDefaults, handleFeaturesRoute } from "../../../src/server/routes-features.js";
+import { ROUTE_FEATURE_GATES } from "../../../src/server/route-feature-gates.js";
+import { PLACEMENT_DRAFT_FEATURE } from "../../../src/server/routes-rex/placement.js";
 import {
   startRouteTestServer,
   removeTestDir,
@@ -52,6 +54,26 @@ function put(changes: Record<string, unknown>): Promise<Response> {
     body: JSON.stringify({ changes }),
   });
 }
+
+describe("buildFeaturesResponse for a static export", () => {
+  it("lists every toggle in GET's shape, with every server-gated feature off whatever is stored", async () => {
+    const all = Object.fromEntries(featureRegistryDefaults().map(({ key }) => [key, true]));
+    expect((await put(all)).status).toBe(200);
+    const served = buildFeaturesResponse(projectDir);
+    const exported = buildFeaturesResponse(projectDir, { staticExport: true });
+
+    expect(exported.toggles.map((t) => t.key)).toEqual(served.toggles.map((t) => t.key));
+    expect(served.toggles.every((t) => t.enabled)).toBe(true);
+    const serverGated = new Set([...ROUTE_FEATURE_GATES.map((g) => g.feature), PLACEMENT_DRAFT_FEATURE]);
+    for (const key of serverGated) {
+      expect(exported.toggles.find((t) => t.key === key), key).toMatchObject({ enabled: false });
+    }
+    // Only features that read pre-rendered data keep their stored value.
+    expect(exported.toggles.filter((t) => t.enabled).map((t) => t.key).sort()).toEqual(["hench.runVerdict", "rex.showTokenBudget"]);
+    // Everything but `enabled` is what GET answers.
+    for (const [i, t] of exported.toggles.entries()) expect({ ...t, enabled: true }).toEqual(served.toggles[i]);
+  });
+});
 
 describe("PUT /api/features", () => {
   it("refuses a prototype-chain key as unknown and leaves .n-dx.json unchanged", async () => {

@@ -6,12 +6,14 @@
  * Commands:
  *   serve [dir]     - Start the web dashboard server
  *   hub             - Start the machine-wide hub (registry + one server per repo)
+ *   features [dir]  - Print the feature toggles as GET /api/features returns them
  */
 
 import { resolve } from "node:path";
 import { disableCwdCommandSearch, suppressKnownDeprecations, setVerbose, setDebug } from "@n-dx/llm-client";
 import { startServer } from "../server/start.js";
 import { startHub, DEFAULT_HUB_PORT } from "../hub/index.js";
+import { buildFeaturesResponse } from "../server/routes-features.js";
 import type { ViewerScope } from "../shared/index.js";
 
 suppressKnownDeprecations();
@@ -87,12 +89,19 @@ if (command === "serve") {
   };
   process.once("SIGINT", () => shutdown("SIGINT"));
   process.once("SIGTERM", () => shutdown("SIGTERM"));
+} else if (command === "features") {
+  // `ndx export` and the config-help policy test read the registry here:
+  // packages/core spawns, it never imports the web package.
+  const dir = resolve(targetArg || ".");
+  process.stdout.write(JSON.stringify(buildFeaturesResponse(dir, { staticExport: args.includes("--static-export") })) + "\n");
 } else {
   console.log(`n-dx web dashboard
 
 Commands:
   serve [dir]     Start the web dashboard server
   hub             Start the machine-wide hub: project registry, one dashboard server per repository
+  features [dir]  Print the feature toggles as JSON, as GET /api/features returns them;
+                  --static-export turns off every feature a static export cannot serve
 
 Options:
   --port=N                  Port to listen on (default: 3117)

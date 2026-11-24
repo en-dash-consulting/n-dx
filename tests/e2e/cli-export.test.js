@@ -14,6 +14,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   CLI_PATH,
   DEFAULT_TIMEOUT,
@@ -23,6 +24,7 @@ import {
 } from "./e2e-helpers.js";
 
 const REMOTE = "https://example.invalid/acme/widgets.git";
+const WEB_CLI = fileURLToPath(new URL("../../packages/web/dist/cli/index.js", import.meta.url));
 
 function ndx(args, cwd) {
   return spawnSync("node", [CLI_PATH, ...args], {
@@ -164,6 +166,27 @@ describe("ndx export", () => {
       const index = JSON.parse(await readFile(join(outDir, "runs.json"), "utf-8"));
       expect(index.runs[0].error).toBe(`ENOENT while reading ${SENTINEL}`);
       expect(index.runs[0].transcriptOmitted).toBeUndefined();
+    });
+  });
+
+  describe("published feature toggles", () => {
+    // Written in step 4, before the viewer assets, like the run records.
+    it("are GET /api/features's shape, with no feature on that needs a server", async () => {
+      await writeFile(join(dir, ".n-dx.json"), JSON.stringify({
+        features: { web: { sidecar: true }, sourcevision: { ask: true }, rex: { showTokenBudget: true } },
+      }));
+      const result = ndx(["export", dir], dir);
+      expect(result.status, `ndx export exited ${result.status}\n${result.stderr}`).toBe(0);
+
+      const published = JSON.parse(await readFile(join(dir, "ndx-export", "api", "features.json"), "utf-8"));
+      expect(Object.keys(published)).toEqual(["toggles"]);
+      const served = JSON.parse(execFileSync(process.execPath, [WEB_CLI, "features", dir], { encoding: "utf-8" }));
+      expect(published.toggles.map((t) => t.key)).toEqual(served.toggles.map((t) => t.key));
+      for (const t of published.toggles) {
+        expect(t, t.key).toMatchObject({ label: expect.any(String), package: expect.any(String), defaultValue: expect.any(Boolean), enabled: expect.any(Boolean) });
+      }
+      const on = published.toggles.filter((t) => t.enabled).map((t) => t.key).sort();
+      expect(on).toEqual(["hench.runVerdict", "rex.showTokenBudget"]);
     });
   });
 

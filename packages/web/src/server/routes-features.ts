@@ -46,6 +46,12 @@ interface FeatureDefinition {
   costsTokens?: boolean;
   stability: "experimental" | "stable" | "deprecated";
   defaultValue: boolean;
+  /**
+   * The feature works in a static export (`ndx export`), which has no server:
+   * it only reads data the export pre-renders. Every other toggle is written
+   * off there, whatever the project stores.
+   */
+  servesStatic?: true;
 }
 
 /**
@@ -75,6 +81,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     group: "display",
     stability: "stable",
     defaultValue: false,
+    servesStatic: true,
   },
   {
     key: "rex.placementDraft",
@@ -97,6 +104,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     group: "optional",
     stability: "experimental",
     defaultValue: true,
+    servesStatic: true,
   },
   {
     key: "hench.readyNext",
@@ -209,6 +217,22 @@ export function featureRegistryGroups(): FeatureToggle["group"][] {
   return [...new Set(FEATURE_REGISTRY.map((d) => d.group))];
 }
 
+/**
+ * The toggles a static export publishes as `api/features.json`: the shape
+ * GET /api/features returns, with every feature that needs a server off.
+ * A published dashboard has no routes, so a toggle left on there would show
+ * a page or control whose requests can only fail.
+ */
+function staticExportToggles(projectDir: string): FeatureToggle[] {
+  const servesStatic = new Set(FEATURE_REGISTRY.filter((d) => d.servesStatic).map((d) => d.key));
+  return buildToggles(projectDir).map((t) => (servesStatic.has(t.key) ? t : { ...t, enabled: false }));
+}
+
+/** GET /api/features's body for a project, or with `staticExport` the one a static export publishes. */
+export function buildFeaturesResponse(projectDir: string, opts: { staticExport?: boolean } = {}): FeaturesResponse {
+  return { toggles: opts.staticExport ? staticExportToggles(projectDir) : buildToggles(projectDir) };
+}
+
 /** Every registry key with its built-in default, in registry order. */
 export function featureRegistryDefaults(): Array<{ key: string; defaultValue: boolean }> {
   return FEATURE_REGISTRY.map(({ key, defaultValue }) => ({ key, defaultValue }));
@@ -256,8 +280,7 @@ export async function handleFeaturesRoute(
 
   // GET /api/features — return all toggles with current state
   if (method === "GET" && url === FEATURES_PREFIX) {
-    const toggles = buildToggles(ctx.projectDir);
-    jsonResponse(res, 200, { toggles } satisfies FeaturesResponse);
+    jsonResponse(res, 200, buildFeaturesResponse(ctx.projectDir));
     return true;
   }
 
