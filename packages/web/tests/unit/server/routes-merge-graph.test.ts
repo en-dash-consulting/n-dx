@@ -278,6 +278,23 @@ describe("/api/prd-origin route", () => {
     expect(body.origin).toBeNull();
   });
 
+  it("does not cache a null origin: the item's commit can land while the server runs", async () => {
+    // First lookup: the item file is not committed yet. Then the commit that
+    // adds it lands (an `ndx work` run commits its PRD changes).
+    const committed = `abc${FS}2026-01-01T00:00:00Z${FS}A${FS}a@x${FS}feat: add it${FS}${RS}`;
+    let landed = false;
+    await start((args) => {
+      gitCalls.push(args);
+      return args[0] === "log" && landed ? committed : "";
+    });
+
+    const url = `http://127.0.0.1:${port}/api/prd-origin?path=.rex/changes/foo/index.md`;
+    expect((await (await fetch(url)).json()).origin).toBeNull();
+    landed = true;
+    const after = await (await fetch(url)).json();
+    expect(after.origin).toMatchObject({ sha: "abc", subject: "feat: add it" });
+  });
+
   it("returns 400 for traversal / invalid paths, and for paths outside the rex directory", async () => {
     await start(makeOriginRunner());
 

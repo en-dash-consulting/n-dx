@@ -58,12 +58,14 @@ export function clearMergeGraphCaches(): void {
 //
 // `git log --diff-filter=A --follow` is fast (typically tens of ms) but not
 // free, and the user can click the same node repeatedly. A bounded LRU keyed
-// on `<projectDir>|<itemPath>` caches results within the process. Sentinel
-// `null` is also cached so we don't re-shell-out for items with no commit
-// history (newly-created PRD items).
+// on `<projectDir>|<itemPath>` caches results within the process. A `null`
+// ("no commit added this file yet") is not cached: the item is new, and the
+// commit that adds it usually lands while the server runs (an `ndx work` run
+// commits its PRD changes), so a cached null would hide the origin until a
+// restart. An introducing commit, once found, does not change.
 
 const ORIGIN_LRU_CAP = 256;
-type OriginCacheValue = PrdOrigin | null;
+type OriginCacheValue = PrdOrigin;
 const originLru = new Map<string, OriginCacheValue>();
 
 function originLruGet(key: string): OriginCacheValue | undefined {
@@ -198,7 +200,7 @@ export function handleMergeGraphRoute(
       errorResponse(res, 500, (err as Error).message);
       return true;
     }
-    originLruSet(cacheKey, origin);
+    if (origin) originLruSet(cacheKey, origin);
     jsonResponse(res, 200, { origin });
     return true;
   }
