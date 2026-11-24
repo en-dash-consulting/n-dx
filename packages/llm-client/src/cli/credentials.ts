@@ -98,8 +98,10 @@ export interface VendorAuthStatus {
 /**
  * Each vendor's mode and key source under `config`, never a value. A helper
  * runs only when `store.runHelpers` is not false and the mode uses its key.
+ * `storeUnread` says the store was not read, so no line tells the user to
+ * store a key it may already hold.
  */
-export function vendorAuthStatuses(config: LLMConfig, store: CredentialWriteOptions = {}): VendorAuthStatus[] {
+export function vendorAuthStatuses(config: LLMConfig, store: CredentialWriteOptions = {}, storeUnread = false): VendorAuthStatus[] {
   return KEYED_VENDORS.map((vendor) => {
     const decision = resolveVendorAuth(vendor, config, store);
     const envVar = vendorKeyEnv(vendor, config);
@@ -112,7 +114,7 @@ export function vendorAuthStatuses(config: LLMConfig, store: CredentialWriteOpti
       keySource: used?.source ?? null,
       storedKeyHeld: decision.storedKeyHeld,
       envVar,
-      line: describeVendorAuth(decision, envVar, store.runHelpers !== false),
+      line: describeVendorAuth(decision, envVar, store.runHelpers !== false, storeUnread),
     };
   });
 }
@@ -237,9 +239,9 @@ export async function runCredentialsCli(argv: readonly string[], io: Credentials
             ...(config && name === "google" ? { envVar: vendorKeyEnv("google", config) } : {}),
           }),
         );
-        // Without --check no helper runs, for the vendor lines either.
-        const vendors = config ? vendorAuthStatuses(config, { ...held, runHelpers: check }) : undefined;
         const storeProblem = statuses[0]?.storeProblem;
+        // Without --check no helper runs, for the vendor lines either.
+        const vendors = config ? vendorAuthStatuses(config, { ...held, runHelpers: check }, Boolean(storeProblem)) : undefined;
         for (const warning of warnings) if (warning !== storeProblem) store.warn!(warning);
         if (json) {
           io.stdout(`${JSON.stringify(vendors ? { credentials: statuses, vendors } : statuses, null, 2)}\n`);
