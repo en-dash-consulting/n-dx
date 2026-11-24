@@ -345,6 +345,20 @@ describe("ref-resolves", () => {
     expect(check("ref-resolves", { changes: [change] })).toEqual([]);
   });
 
+  // 040994fb, decided option (b): stacked adds wait for apply (docs/architecture/prd-folder-tree-schema.md).
+  it("fails an added amendment under a node another open change adds, until that change is applied", () => {
+    const parent = node("change", { id: "adds-area", amends: [{ target: "new-area", delta: "added", summary: "s", type: "area", title: "New area" }] });
+    const stacked = node("change", { id: "adds-under", amends: [{ target: "new-cap", delta: "added", summary: "s", under: "new-area", title: "New cap" }] });
+    const findings = check("ref-resolves", { changes: [parent, stacked] });
+    expect(findings.map((f) => [f.nodeId, f.severity, f.message])).toEqual([
+      ["adds-under", "error", `change "${stacked.title}" added amendment under "new-area" names no node`],
+    ]);
+
+    // Once the first change is applied, its area is in the product tree and the second resolves.
+    const applied = { ...parent, appliedAt: "2026-10-05T00:00:00.000Z" };
+    expect(check("ref-resolves", { product: [node("area", { id: "new-area" })], changes: [applied, stacked] })).toEqual([]);
+  });
+
   it("fails an unapplied change adding a target some node already claims by id, display id or alias, live or retired", () => {
     const product = [
       node("area", { id: "area" }, [

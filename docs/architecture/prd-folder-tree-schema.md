@@ -146,6 +146,13 @@ and `title`, and may select `type: capability` or `type: constraint`.
 silently overwriting a revised spec. A fix cannot also be a spike or add or
 remove a product node.
 
+Stacked adds wait for apply. An added amendment's `under` must name a node
+already in the product tree or one the same change adds. A change that adds
+under a node another open change adds is refused with a `ref-resolves`
+error until that change is applied; plan it after the first change's apply,
+or name the first change in `blockedBy`. Relaxing the error later is
+backward-compatible; tightening it after 1.0.0 would not be.
+
 Completing work and applying its amendments are distinct operations.
 `rex.applyOn` chooses automatic apply on completion or an explicit review
 step. Apply stamps `appliedAt` and `appliedAmendsHash`; release stamping
