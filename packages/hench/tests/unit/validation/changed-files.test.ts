@@ -306,6 +306,36 @@ describe("discoverChangedFiles", () => {
     expect(await discoverChangedFiles({ projectDir: repoDir, startingHead })).toEqual([]);
   });
 
+  describe("a non-ASCII file name", () => {
+    // Pinned on, as git's default: a user-level `core.quotepath=false` would
+    // otherwise hide the C-quoted form ("src/caf\303\251.php") this guards.
+    beforeEach(() => {
+      git(repoDir, "config", "core.quotepath", "true");
+    });
+
+    it("is returned unescaped for a tracked change", async () => {
+      await mkdir(join(repoDir, "src"));
+      await writeFile(join(repoDir, "src", "café.php"), "<?php echo 1;\n");
+      git(repoDir, "add", "-A");
+      git(repoDir, "commit", "-m", "add café");
+      const head = git(repoDir, "rev-parse", "HEAD").trim();
+      await writeFile(join(repoDir, "src", "café.php"), "<?php echo 2;\n");
+
+      expect(await discoverChangedFiles({ projectDir: repoDir, startingHead: head })).toEqual([
+        "src/café.php",
+      ]);
+    });
+
+    it("is returned unescaped for an untracked file", async () => {
+      await mkdir(join(repoDir, "src"));
+      await writeFile(join(repoDir, "src", "café.php"), "<?php echo 1;\n");
+
+      expect(await discoverChangedFiles({ projectDir: repoDir, startingHead })).toEqual([
+        "src/café.php",
+      ]);
+    });
+  });
+
   describe("a project nested below the repository root", () => {
     // git reports diff and porcelain paths relative to the REPOSITORY root, so
     // every bookkeeping path arrives as `sub/.rex/…`. A bare prefix test
