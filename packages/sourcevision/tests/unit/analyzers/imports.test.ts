@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { extractImports, extractPackageName, analyzeImports } from "../../../src/analyzers/imports.js";
 import { analyzeInventory } from "../../../src/analyzers/inventory.js";
 import type { InventoryResult } from "../../../src/analyzers/inventory.js";
+import type { Imports } from "../../../src/schema/index.js";
 
 // ── extractImports ────────────────────────────────────────────────────────────
 
@@ -448,6 +449,30 @@ describe("analyzeImports (incremental)", () => {
 
     // Full re-analysis should still find the a→b edge
     expect(imp2.edges.some((e) => e.from === "src/a.ts" && e.to === "src/b.ts")).toBe(true);
+  });
+
+  it("runs a full analysis when the previous imports.json is legacy-shaped", async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), "sv-imp-inc-legacy-"));
+    await mkdir(join(tmpDir, "src"), { recursive: true });
+    await writeFile(join(tmpDir, "src", "a.ts"), `import { b } from "./b.js";\nimport lodash from "lodash";\n`);
+    await writeFile(join(tmpDir, "src", "b.ts"), `export const b = 1;\n`);
+
+    const inv1 = await analyzeInventory(tmpDir) as InventoryResult;
+    await new Promise((r) => setTimeout(r, 50));
+    await writeFile(join(tmpDir, "src", "b.ts"), `export const b = 2;\n`);
+    const inv2 = await analyzeInventory(tmpDir, { previousInventory: inv1 }) as InventoryResult;
+
+    // An older or partial imports.json: edges and external are not arrays.
+    const legacy = { edges: {}, external: null, summary: {} } as unknown as Imports;
+    const imp = await analyzeImports(tmpDir, inv2, {
+      previousImports: legacy,
+      changedFiles: inv2.changedFiles,
+      fileSetChanged: false,
+    });
+
+    expect(imp).toEqual(await analyzeImports(tmpDir, inv2));
+    expect(imp.edges.some((e) => e.from === "src/a.ts" && e.to === "src/b.ts")).toBe(true);
+    expect(imp.external.map((e) => e.package)).toContain("lodash");
   });
 
   it("produces identical output as full run", async () => {
