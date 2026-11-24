@@ -349,6 +349,7 @@ changes. Run it as a post-aggregation step.
    member paths) become "root zones" alongside promoted member zones.
 7. **Member outside the workspace root**: Refused. A member whose path, or
    whose analysis directory, resolves outside the root (`../other`, or a
-   symlink pointing out) stops aggregation with an error naming it, and
-   `--status` shows it as refused without reading it. The config is
-   repository content, so it must not widen what n-dx reads.
+   symlink pointing out) stops aggregation with an error naming it,
+   `--add` refuses to save it, and `--status` shows it as refused without
+   reading it. The config is repository content, so it must not widen what
+   n-dx reads.
