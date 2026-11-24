@@ -322,6 +322,30 @@ describe("Explain", () => {
     expect(packet.text).toMatchSnapshot();
   });
 
+  it("constraint: lists the changes that touch it and reads evidence for their tasks", async () => {
+    const CONSTRAINT = "d0000000-0000-4000-8000-000000000009";
+    const asked: string[][] = [];
+    const sources = await sourcesFor("v2", {
+      evidence: async (ids) => {
+        asked.push(ids);
+        return { commits: [{ hash: "c".repeat(40), subject: "feat(web): tokenise card numbers", timestamp: "2026-10-20T10:00:00.000Z", items: [CHANGE_TASK], files: ["src/pay/button.ts"] }] };
+      },
+    });
+    const index = indexTree((await sources.prd())!.tree);
+    const area = index.resolve(AREA)!;
+    area.children = [
+      ...(area.children ?? []),
+      { id: CONSTRAINT, slug: "no-card-storage", displayId: "K1", type: "constraint", title: "No card storage", statement: "Card numbers are never stored.", appliesTo: "all", requirements: [] } as never,
+    ];
+    index.resolve(CHANGE)!.touches = [CONSTRAINT];
+    const packet = await buildExplainPacket(sources, { ref: CONSTRAINT }, NOW);
+    const linked = packet.sections.find((s) => s.id === "changes");
+    expect(linked?.title).toBe("Linked changes");
+    expect(linked?.body).toContain("CH-1 Add Apple Pay: touches");
+    expect(asked).toEqual([[CONSTRAINT, CHANGE, CHANGE_TASK]]);
+    expect(packet.sections.find((s) => s.id === "evidence")?.body).toContain("feat(web): tokenise card numbers");
+  });
+
   it("zone: carries the zone's summary, metrics, entry points and insights", async () => {
     const packet = await buildExplainPacket(await sourcesFor("v2"), { ref: "pay" }, NOW);
     expect(packet.text).toContain("pay (Payments)");
