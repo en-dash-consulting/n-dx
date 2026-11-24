@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { getWorktreeRoot, getGitCommonDir, listWorktrees } from "../../src/exec.js";
+import { getWorktreeRoot, getGitCommonDir, listWorktrees, getCurrentHead } from "../../src/exec.js";
 
 /**
  * getWorktreeRoot / getGitCommonDir against real repositories.
@@ -205,5 +205,59 @@ describe("getGitCommonDir against real repositories", () => {
 
   it("returns null outside a repository", () => {
     expect(getGitCommonDir(outside)).toBeNull();
+  });
+});
+
+// A process started from a git hook (a hench run, a test run in pre-commit)
+// inherits git's repository-location variables. These helpers take cwd, so
+// they must answer for cwd, not for the repository the variables name.
+describe("inherited repository-location variables", () => {
+  const vars = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] as const;
+  let other: string;
+  const saved: Record<string, string | undefined> = {};
+
+  beforeAll(() => {
+    other = join(tmpRoot, "other");
+    mkdirSync(other);
+    git(other, "init", "--quiet", "--initial-branch=other");
+    git(other, "commit", "--allow-empty", "--quiet", "-m", "other root");
+  });
+
+  function pointAtOther(): void {
+    for (const name of [...vars, "GIT_CONFIG_PARAMETERS"]) saved[name] = process.env[name];
+    process.env.GIT_DIR = join(other, ".git");
+    process.env.GIT_WORK_TREE = other;
+    process.env.GIT_INDEX_FILE = join(other, ".git", "index");
+    process.env.GIT_COMMON_DIR = join(other, ".git");
+  }
+
+  afterEach(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it("listWorktrees, getWorktreeRoot and getGitCommonDir answer for cwd", async () => {
+    const head = git(repo, "rev-parse", "HEAD").trim();
+    pointAtOther();
+    // Sanity: git itself, given this environment, answers for the other repository.
+    expect(realpathSync.native(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: repo, encoding: "utf-8" }).trim())).toBe(other);
+
+    expect(getWorktreeRoot(linked)).toBe(linked);
+    expect(getGitCommonDir(linked)).toBe(join(repo, ".git"));
+    expect((await listWorktrees(repo)).map((w) => w.path).sort()).toEqual([repo, linked, detached].sort());
+    expect(getCurrentHead(repo)).toBe(head);
+  });
+
+  it("GIT_CONFIG_PARAMETERS still reaches git: safe.bareRepository=explicit refuses a bare repository", async () => {
+    const bare = join(tmpRoot, "bare-located.git");
+    mkdirSync(bare);
+    git(bare, "init", "--quiet", "--bare");
+    pointAtOther();
+    process.env.GIT_CONFIG_PARAMETERS = "'safe.bareRepository=explicit'";
+
+    expect(await listWorktrees(bare)).toEqual([]);
+    expect(getGitCommonDir(bare)).toBeNull();
   });
 });

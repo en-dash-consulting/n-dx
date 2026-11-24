@@ -662,6 +662,39 @@ export function execShellCmd(
 }
 
 /**
+ * git's repository-location variables. Any of them makes git answer for the
+ * repository it names instead of the one containing cwd — a process started
+ * from a git hook inherits GIT_DIR and GIT_INDEX_FILE, for one.
+ */
+const REPO_LOCATION_VARS = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_IMPLICIT_WORK_TREE",
+  "GIT_PREFIX",
+] as const;
+
+/**
+ * The environment for a git helper that takes an explicit cwd: the inherited
+ * one minus {@link REPO_LOCATION_VARS} and any `drop` names, so git answers
+ * for cwd. Config variables (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT/KEY/VALUE)
+ * stay: they carry the host's policy, such as safe.bareRepository=explicit.
+ * Names compare case-insensitively on Windows, where the environment does.
+ */
+function cwdGitEnv(drop: readonly string[] = []): NodeJS.ProcessEnv {
+  const names = new Set([...REPO_LOCATION_VARS, ...drop]);
+  const fold = process.platform === "win32";
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (names.has(fold ? key.toUpperCase() : key)) delete env[key];
+  }
+  return env;
+}
+
+/**
  * Synchronous git helper — get the current HEAD commit hash.
  *
  * Returns undefined if git fails (e.g. not a git repo).
@@ -671,6 +704,7 @@ export function getCurrentHead(cwd: string): string | undefined {
     return execFileSync("git", ["rev-parse", "HEAD"], {
       windowsHide: true,
       cwd,
+      env: cwdGitEnv(),
       encoding: "utf-8",
       // Captured, not inherited — same reason as gitRevParsePath: asking a
       // directory that may not be a repository is a normal probe, and letting
@@ -689,13 +723,11 @@ const PATHSPEC_MODE_VARS = ["GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_
 /**
  * `relPath` as a literal pathspec (`icase` with `ignoreCase`), and the
  * environment to run git in without {@link PATHSPEC_MODE_VARS}, which would
- * change how git reads it.
+ * change how git reads it, or the repository-location variables.
  */
 function literalPathspec(relPath: string, ignoreCase: boolean | undefined): { pathspec: string; env: NodeJS.ProcessEnv } {
   const pathspec = `:(literal${ignoreCase ? ",icase" : ""})${relPath}`;
-  const env = { ...process.env };
-  for (const name of PATHSPEC_MODE_VARS) delete env[name];
-  return { pathspec, env };
+  return { pathspec, env: cwdGitEnv(PATHSPEC_MODE_VARS) };
 }
 
 /** Why a git probe gave no answer: git's first stderr line, else the error's message. */
@@ -801,6 +833,7 @@ export function getCurrentBranch(cwd: string): string | undefined {
   try {
     const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd,
+      env: cwdGitEnv(),
       encoding: "utf-8",
       windowsHide: true,
       // See getCurrentHead — the probe is expected to fail outside a repo, so
@@ -836,6 +869,7 @@ function gitRevParsePath(cwd: string, flag: string): string | null {
     output = execFileSync("git", ["rev-parse", flag], {
       windowsHide: true,
       cwd,
+      env: cwdGitEnv(),
       encoding: "utf-8",
       // Capture stderr rather than inheriting it. Asking "is this a git
       // worktree?" about a directory that isn't one is a normal, expected
@@ -993,6 +1027,7 @@ function parseWorktreeList(porcelain: string): Omit<GitWorktree, "isMain">[] {
 export async function listWorktrees(cwd: string): Promise<GitWorktree[]> {
   const result = await exec("git", ["worktree", "list", "--porcelain"], {
     cwd,
+    env: cwdGitEnv(),
     timeout: WORKTREE_LIST_TIMEOUT_MS,
   });
   if (!result.launched || result.error || result.exitCode !== 0) return [];
