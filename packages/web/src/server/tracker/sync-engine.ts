@@ -21,6 +21,9 @@
  * - A refusal logs its problems list as the tracker gave it.
  * - An unreachable connection, or one that needs sign-in, logs that and keeps
  *   the event queued for the next tick, unchanged.
+ * - Last, a tick given the linked work items (`linkedRefs`) reads the current
+ *   state of at most `trackerSync.stateReadsPerTick` of them, oldest read
+ *   first, into the cache Open changes rows show (item-state.ts).
  *
  * See docs/architecture/sidecar-connections.md.
  */
@@ -32,6 +35,7 @@ import { errorMessage } from "../response-utils.js";
 import { callProblems, IDEMPOTENCY_KEY_PROPERTIES, resultData } from "../sidecar/external-call.js";
 import { appendTrackerActivity, pendingCards, readTrackerActivity, SETTLED_RESULTS, type TrackerActivityEntry, type TrackerResult } from "./activity-log.js";
 import { planTrackerEvent, type PlannedCall, type TrackerEventRecord } from "./rules.js";
+import { refreshTrackerItemStates } from "./item-state.js";
 import { changeItemLink } from "./item-links.js";
 import { normalizeWorkRef } from "./link-refs.js";
 import { checkServerProfile, loadServerProfile, trackerItemUrl, type ProfileOptions, type ServerProfile, type TrackerMapping } from "./server-profiles.js";
@@ -48,6 +52,8 @@ export interface TrackerSyncOptions {
   now?: () => Date;
   /** Where user profiles are read from (tests). */
   profiles?: ProfileOptions;
+  /** The work refs whose current state a tick reads (the open changes' links); none read without it. */
+  linkedRefs?: () => Promise<readonly string[]>;
 }
 
 export type TrackerTickResult =
@@ -55,7 +61,8 @@ export type TrackerTickResult =
   | { state: "off" }
   /** The settings or the profile cannot be used; the queue is kept. */
   | { state: "invalid"; problems: string[] }
-  | { state: "ran"; entries: TrackerActivityEntry[]; queued: number };
+  /** `statesRead`: how many linked work items' states the tick read. */
+  | { state: "ran"; entries: TrackerActivityEntry[]; queued: number; statesRead: number };
 
 /** The most events a project holds between ticks; the oldest give way. */
 export const MAX_QUEUED_EVENTS = 500;
@@ -331,7 +338,10 @@ async function tickOnce(options: TrackerSyncOptions): Promise<TrackerTickResult>
     // Whatever was not finished, an unexpected error included, waits for the next tick.
     requeue(projectDir, [...kept, ...pending]);
   }
-  return { state: "ran", entries, queued: queuedTrackerEvents(projectDir).length };
+  const statesRead = options.linkedRefs
+    ? await refreshTrackerItemStates({ projectDir, service, connection: config.connection, mapping, now }, await options.linkedRefs(), config.stateReadsPerTick)
+    : 0;
+  return { state: "ran", entries, queued: queuedTrackerEvents(projectDir).length, statesRead };
 }
 
 export interface CardDecisionOptions extends TrackerSyncOptions {

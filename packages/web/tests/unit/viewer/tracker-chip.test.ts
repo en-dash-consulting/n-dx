@@ -81,6 +81,20 @@ describe("asTrackerChipRead", () => {
     });
     expect(read.changes).toEqual({ a: { refs: ["WM-1"], state: null }, b: { refs: [], state: "backlog" } });
   });
+
+  it("keeps when and how a state was known, and drops a malformed one", () => {
+    const read = asTrackerChipRead({
+      tracker: { label: "CAOS" },
+      changes: {
+        a: { refs: ["WM-1"], state: "inReview", stateAt: "2026-11-05T12:00:00.000Z", stateFrom: "read" },
+        b: { refs: ["WM-2"], state: "done", stateAt: 5, stateFrom: "guessed" },
+      },
+    });
+    expect(read.changes).toEqual({
+      a: { refs: ["WM-1"], state: "inReview", stateAt: "2026-11-05T12:00:00.000Z", stateFrom: "read" },
+      b: { refs: ["WM-2"], state: "done" },
+    });
+  });
 });
 
 describe("TrackerChip on an Open changes row", () => {
@@ -99,6 +113,25 @@ describe("TrackerChip on an Open changes row", () => {
     const state = root.querySelector(".tracker-chip-state");
     expect(state?.textContent).toBe("readyForReview · set by ndx");
     expect(state?.getAttribute("title")).toContain("may have moved");
+  });
+
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+
+  it("shows the state a sync tick read with its age, and never calls the tracker", async () => {
+    const read = { label: "CAOS", changes: { "ch-1": { refs: ["WM-9"], state: "inReview", stateAt: minutesAgo(5), stateFrom: "read" as const } } };
+    act(() => { render(h(TrackerChip, { changeId: "ch-1", read }), root); });
+    await settle();
+    const state = root.querySelector(".tracker-chip-state");
+    expect(state?.textContent).toBe("inReview · 5m ago");
+    expect(state?.getAttribute("title")).toContain("Read from CAOS at ");
+    expect(calls.filter((c) => c.url.startsWith("/api/tracker"))).toEqual([]);
+  });
+
+  it("gives a state ndx set its age too", async () => {
+    const read = { label: "CAOS", changes: { "ch-1": { refs: ["WM-9"], state: "readyForReview", stateAt: minutesAgo(120), stateFrom: "set" as const } } };
+    act(() => { render(h(TrackerChip, { changeId: "ch-1", read }), root); });
+    await settle();
+    expect(root.querySelector(".tracker-chip-state")?.textContent).toBe("readyForReview · set by ndx 2h ago");
   });
 });
 

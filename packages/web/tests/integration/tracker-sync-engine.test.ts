@@ -20,6 +20,7 @@ import { decideTrackerCard, enqueueTrackerEvent, queuedTrackerEvents, runTracker
 import type { TrackerEventRecord } from "../../src/server/tracker/rules.js";
 import { collectTrackerEvents } from "../../src/server/tracker/event-sources.js";
 import { findItemByRef } from "../../src/server/tracker/item-links.js";
+import { readTrackerItemStates } from "../../src/server/tracker/item-state.js";
 import { itemLinkRefs, type LinkFields } from "../../src/server/tracker/link-refs.js";
 import { USER_PROFILES_DIR } from "../../src/server/tracker/server-profiles.js";
 import { addCaosTools, type CaosReply } from "../fixtures/connections/fake-mcp-tools.mjs";
@@ -522,5 +523,75 @@ describe("settings", () => {
       problems: ["trackerSync.rules.run-started must be off, dry-run or on"],
     });
     expect(queuedTrackerEvents(root)).toEqual([runStarted]);
+  });
+});
+
+describe("linked work items' states", () => {
+  const refs = ["WM-1", "WM-2", "WM-3", "WM-4", "WM-5"];
+  const states: Record<string, string> = {};
+  let clock: number;
+  const reads = () => toolCalls().filter((c) => c.name === "get_work_item").map((c) => c.arguments.workItemId);
+
+  beforeEach(() => {
+    clock = Date.parse("2026-11-05T12:00:00.000Z");
+    for (const ref of refs) states[ref] = "inProgress";
+    replies.get_work_item = ({ workItemId }) => ({ content: [{ type: "text", text: JSON.stringify({ id: workItemId, status: states[workItemId as string] }) }] });
+    writeFileSync(join(root, ".n-dx.local.json"), JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", stateReadsPerTick: 2 } }));
+  });
+
+  /** A tick a minute after the last, given `linked` as the open changes' refs. */
+  async function readTick(linked: readonly string[] = refs) {
+    clock += 60_000;
+    const result = await runTrackerSyncTick({
+      projectDir: root, service: connect(), profiles: { ndxHome }, now: () => new Date(clock), linkedRefs: async () => linked,
+    });
+    if (result.state !== "ran") throw new Error(`tick did not run: ${JSON.stringify(result)}`);
+    return result;
+  }
+
+  it("reads at most stateReadsPerTick a tick through the readTool, oldest read first, recording each with the time read", async () => {
+    expect((await readTick()).statesRead).toBe(2);
+    expect(reads()).toEqual(["WM-1", "WM-2"]);
+    const first = readTrackerItemStates(root, "caos");
+    expect(first).toEqual({
+      "WM-1": { state: "inProgress", readAt: "2026-11-05T12:01:00.000Z" },
+      "WM-2": { state: "inProgress", readAt: "2026-11-05T12:01:00.000Z" },
+    });
+
+    await readTick();
+    await readTick();
+    // Never read before all else, then the one read longest ago.
+    expect(reads()).toEqual(["WM-1", "WM-2", "WM-3", "WM-4", "WM-5", "WM-1"]);
+    expect(readTrackerItemStates(root, "caos")["WM-1"]).toEqual({ state: "inProgress", readAt: "2026-11-05T12:03:00.000Z" });
+  });
+
+  it("records a moved work item's new state on the next tick that reads it", async () => {
+    await readTick(["WM-1"]);
+    states["WM-1"] = "done";
+    await readTick(["WM-1"]);
+    expect(readTrackerItemStates(root, "caos")["WM-1"]).toEqual({ state: "done", readAt: "2026-11-05T12:02:00.000Z" });
+  });
+
+  it("keeps the state read before a read that fails, and says why", async () => {
+    await readTick(["WM-1"]);
+    replies.get_work_item = () => ({ isError: true, content: [{ type: "text", text: "not found" }] });
+    await readTick(["WM-1"]);
+    expect(readTrackerItemStates(root, "caos")["WM-1"]).toEqual({
+      state: "inProgress", readAt: "2026-11-05T12:01:00.000Z", problem: "get_work_item could not read WM-1", triedAt: "2026-11-05T12:02:00.000Z",
+    });
+  });
+
+  it("stops reading, and records nothing, while the connection cannot be reached", async () => {
+    await fake.close();
+    expect((await readTick()).statesRead).toBe(1);
+    expect(readTrackerItemStates(root, "caos")).toEqual({});
+  });
+
+  it("reads nothing with stateReadsPerTick 0, or with no linked refs given", async () => {
+    writeFileSync(join(root, ".n-dx.local.json"), JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", stateReadsPerTick: 0 } }));
+    expect((await readTick()).statesRead).toBe(0);
+    settings();
+    expect((await tick()).statesRead).toBe(0);
+    expect(reads()).toEqual([]);
   });
 });

@@ -2,7 +2,9 @@
  * Tracker sync on the project server (tracker/sync-engine.ts):
  *
  *   POST /api/tracker/sync/tick   collect the ndx events since the last tick (tracker/event-sources.ts),
- *                                 run the queue through the rules -> the tick's result and { collected }
+ *                                 run the queue through the rules, then read a bounded number of the
+ *                                 open changes' work item states (tracker/item-state.ts)
+ *                                 -> the tick's result and { collected }
  *   GET  /api/tracker/activity    -> { entries, cards, sources } the activity log, newest last, the request
  *                                 ids of its cards still waiting for a decision, and each
  *                                 event source the last tick could not read ({ event, problem, at }),
@@ -10,8 +12,9 @@
  *   GET  /api/tracker/cards/form?requestId=   -> { externalCall } the form a waiting card's call is drawn from
  *   POST /api/tracker/cards/decide { requestId, action: "dismiss" | "approve", args? }
  *                                 -> { entry } approve makes the call once with the operator's args
- *   GET  /api/tracker/changes     -> { tracker, changes } each change's chip: its refs and the state ndx
- *                                 last set, from the activity log; makes no tracker call
+ *   GET  /api/tracker/changes     -> { tracker, changes } each change's chip: its refs and its state with
+ *                                 when it was known (the newer of the last tick's read and the state
+ *                                 ndx last set); makes no tracker call
  *   GET  /api/tracker/changes/:id/state  -> { ref, state, readAt } | { ref, state: null, problem } the
  *                                 linked work item's current state, one readTool call kept a minute
  *                                 (tracker/item-state.ts); the change detail asks when it opens
@@ -38,9 +41,9 @@ import { readSourceProblems, type SourceProblem } from "./tracker/source-problem
 import { TRACKER_EVENTS } from "./tracker/server-profiles.js";
 import { loadTrackerSync } from "./tracker/sync-config.js";
 import { decideTrackerCard, enqueueTrackerEvent, prepareTrackerSync, raiseCreateCard, runTrackerSyncTick, type CardDecision, type TrackerSyncService } from "./tracker/sync-engine.js";
-import { changeChips } from "./tracker/change-chips.js";
+import { changeChips, openChangeRefs } from "./tracker/change-chips.js";
 import { findItemByRef } from "./tracker/item-links.js";
-import { readTrackerItemState } from "./tracker/item-state.js";
+import { readTrackerItemState, readTrackerItemStates } from "./tracker/item-state.js";
 import { itemLinkRefs, type LinkFields } from "./tracker/link-refs.js";
 import { resolveStore, type PRDItem } from "./rex-gateway.js";
 import type { ServerContext } from "./types.js";
@@ -92,7 +95,11 @@ export async function handleTrackerRoute(
     if (!isPerUserTokenRequest(req)) return refuse(res, 403, "Tracker sync ticks only on the per-user token");
     const collected = await collectSince(ctx, opts);
     const service = (opts.connectionsFor ?? workspaceConnectionService)(ctx.projectDir);
-    jsonResponse(res, 200, { ...(await runTrackerSyncTick({ projectDir: ctx.projectDir, service })), collected });
+    // A PRD that cannot be read leaves the states as they were; the events still run.
+    const linkedRefs = () => resolveStore(ctx.rexDir)
+      .then((store) => store.loadDocument())
+      .then(({ items }) => openChangeRefs(items), () => []);
+    jsonResponse(res, 200, { ...(await runTrackerSyncTick({ projectDir: ctx.projectDir, service, linkedRefs })), collected });
     return true;
   }
 
@@ -159,7 +166,7 @@ export async function handleTrackerRoute(
     const { items } = await store.loadDocument();
     jsonResponse(res, 200, {
       tracker: { label: ready.profile.label },
-      changes: changeChips(items, readTrackerActivity(ctx.projectDir), ready.mapping),
+      changes: changeChips(items, readTrackerActivity(ctx.projectDir), ready.mapping, readTrackerItemStates(ctx.projectDir, ready.config.connection)),
     });
     return true;
   }
