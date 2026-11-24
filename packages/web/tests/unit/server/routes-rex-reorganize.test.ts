@@ -95,6 +95,16 @@ describe("describeMove", () => {
     });
   });
 
+  it("reads an empty target id as the top level, as rex's move does", () => {
+    // An LLM reparent may send `"newParentId": ""`; applying it moves the item
+    // to the root, so the picture must not draw a move to a blank parent.
+    expect(describeMove(items, "feat-session", "")).toMatchObject({
+      fromParentId: "epic-auth",
+      toParentId: null,
+      toParentTitle: null,
+    });
+  });
+
   it("is null for an item that is not in the tree", () => {
     expect(describeMove(items, "missing", "epic-auth")).toBeNull();
   });

@@ -35,14 +35,16 @@ export interface ProposalMove {
 }
 
 /**
- * Describe moving `itemId` under `toParentId`. The current parent is read from
- * the tree, so a structural move and an LLM reparent resolve it the same way.
- * Null when the item is not in the tree.
+ * Describe moving `itemId` under `targetId` (null or empty: the top level).
+ * The current parent is read from the tree, so a structural move and an LLM
+ * reparent resolve it the same way. Null when the item is not in the tree.
  */
-export function describeMove(items: PRDItem[], itemId: string, toParentId: string | null): ProposalMove | null {
+export function describeMove(items: PRDItem[], itemId: string, targetId: string | null): ProposalMove | null {
   const entry = findItem(items, itemId);
   if (!entry) return null;
   const from = entry.parents[entry.parents.length - 1] ?? null;
+  // An empty id is the top level: rex's move treats any falsy parent as root.
+  const toParentId = targetId || null;
   const to = toParentId ? findItem(items, toParentId)?.item ?? null : null;
   return {
     itemId,
