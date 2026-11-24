@@ -171,7 +171,12 @@ async function probeCli(projectDir: string, { binary: name, env }: ProbeContext)
   // A bare name is looked up on PATH here rather than by the spawn: on Windows
   // the spawn would look in projectDir first and run a `claude.exe` the
   // repository committed. `.com`/`.exe` are what a shell-less spawn can run.
-  const binary = resolveCommandOnPath(name, { projectDir, env, extensions: [".com", ".exe"] });
+  // Elsewhere no spawn searches cwd and `ndx work` runs the name from PATH as
+  // it stands, so the probe looks for that same binary: a name only a relative
+  // PATH entry resolves is still spawned bare.
+  const binary = process.platform === "win32"
+    ? resolveCommandOnPath(name, { projectDir, env, extensions: [".com", ".exe"] })
+    : resolveCommandOnPath(name, { env }) ?? name;
   if (!binary) return { found: false, version: null, path: null };
   const result = await exec(binary, ["--version"], { cwd: projectDir, timeout: CLI_PROBE_TIMEOUT_MS, env });
   if (!result.launched || result.exitCode !== 0) return { found: false, version: null, path: null };
