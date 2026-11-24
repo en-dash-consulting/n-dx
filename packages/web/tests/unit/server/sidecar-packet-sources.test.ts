@@ -445,6 +445,41 @@ describe("prepareReads", () => {
     // git lists the worktree by its long path; only .native expands a Windows 8.3 temp dir (RUNNER~1).
     expect(diagnosed).toEqual([{ runId: "stuck", dir: realpathSync.native(sibling) }]);
   });
+  // A project in a subdirectory of its repository keeps `.hench` at
+  // <worktree>/app, and `hench runs diagnose` must be pointed there.
+  it("reads a run of a project in a repository subdirectory and diagnoses it in <worktree>/app", async () => {
+    const TASK = "c0000000-0000-4000-8000-000000000003";
+    const main = join(dir, "main");
+    const sibling = join(dir, "sibling");
+    mkdirSync(join(main, "app"), { recursive: true });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: main, stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "init");
+    git("worktree", "add", "-q", "-b", "feat/y", sibling);
+    const project = join(main, "app");
+    const runsDir = join(sibling, "app", ".hench", "runs");
+    mkdirSync(runsDir, { recursive: true });
+    writeFileSync(join(runsDir, "sub.json"), JSON.stringify({ id: "sub", taskId: TASK, status: "failed", startedAt: "2026-10-21T08:00:00.000Z" }));
+
+    const diagnosed: Array<{ runId: string; dir: string }> = [];
+    const reads = prepareReads(contextFor(project, (name) => join(project, `.${name}`)), {
+      resolve: async () => ({ ok: false, failure: "unused" }),
+      preview: async () => ({ ok: false, failure: "unused" }),
+      queuePlan: async () => ({ ok: false, failure: "unused" }),
+      diagnose: async (_c, runId, at) => {
+        diagnosed.push({ runId, dir: at });
+        return { ok: false, failure: "unused" };
+      },
+      runTargets: resolveRunTargets,
+    });
+    const sources = createPacketSources(contextFor(project, (name) => join(project, `.${name}`)), reads);
+    const read = await sources.taskRun(TASK);
+    expect(read?.run.id).toBe("sub");
+    expect(read?.worktree).toMatchObject({ name: "sibling", branch: "feat/y", own: false });
+
+    await sources.diagnose("sub", read!.dir);
+    expect(diagnosed).toEqual([{ runId: "sub", dir: join(realpathSync.native(sibling), "app") }]);
+  });
 });
 
 describe("sidecarContextOptions packet", () => {
