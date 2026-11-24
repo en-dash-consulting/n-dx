@@ -5,9 +5,9 @@
  * focused class stays unflagged. Fixture: tests/fixtures/csharp-god-method.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { generateCallGraphFindings } from "../../src/analyzers/callgraph-findings.js";
 import { runCallGraphPhase, runImportsPhase, runInventoryPhase, type AnalyzeContext } from "../../src/cli/commands/analyze-phases.js";
@@ -28,9 +28,14 @@ afterEach(() => {
   project = undefined;
 });
 
-async function analyze(): Promise<{ callGraph: CallGraph; inventory: Inventory }> {
+/** Analyze the fixture, with `extra` files (path → content) written over it. */
+async function analyze(extra: Record<string, string> = {}): Promise<{ callGraph: CallGraph; inventory: Inventory }> {
   project = mkdtempSync(join(tmpdir(), "sv-cs-callgraph-"));
   cpSync(FIXTURE, project, { recursive: true });
+  for (const [path, content] of Object.entries(extra)) {
+    mkdirSync(dirname(join(project, path)), { recursive: true });
+    writeFileSync(join(project, path), content);
+  }
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   cmdInit(project);
@@ -71,6 +76,20 @@ describe("call graph on a C# project", () => {
     expect(fromProcess.some((e) => e.callee.includes("InvalidOperationException"))).toBe(false);
 
     expect(callGraph.summary.filesWithCalls).toBeGreaterThanOrEqual(4);
+  });
+
+  it("places a call on a partial type in the part that declares the member", async () => {
+    // `Pricing.Rates.cs` sorts before `Pricing.cs`, so a one-file-per-name
+    // map kept only `Pricing.cs` and sent `Pricing.Rate` there.
+    const { callGraph } = await analyze({
+      "src/Shop/Billing/Pricing.cs": "namespace Shop.Billing;\npublic static partial class Pricing\n{\n    public static decimal Tax(decimal a) => a;\n}\n",
+      "src/Shop/Billing/Pricing.Rates.cs": "namespace Shop.Billing;\npublic static partial class Pricing\n{\n    public static decimal Rate(decimal a) => a;\n}\n",
+      "src/Shop/Orders/Invoice.cs": "using Shop.Billing;\nnamespace Shop.Orders;\npublic class Invoice\n{\n    public decimal Total(decimal a) => Pricing.Tax(a) + Pricing.Rate(a);\n}\n",
+    });
+    const fromTotal = callGraph.edges.filter((e) => e.callerFile === "src/Shop/Orders/Invoice.cs");
+    const target = (callee: string) => fromTotal.find((e) => e.callee === callee)?.calleeFile;
+    expect(target("Pricing.Tax")).toBe("src/Shop/Billing/Pricing.cs");
+    expect(target("Pricing.Rate")).toBe("src/Shop/Billing/Pricing.Rates.cs");
   });
 
   it("reports the god method and leaves the focused class alone", async () => {

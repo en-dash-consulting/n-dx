@@ -458,14 +458,20 @@ interface Declared {
  */
 const declaredByFacts = new WeakMap<CSharpCallFacts, Declared>();
 
+/** `Type.name` of a member function: the last two segments of its qualified name. */
+function memberKey(fn: FunctionNode): string | undefined {
+  const segments = fn.qualifiedName.split(".");
+  return segments.length >= 2 ? segments.slice(-2).join(".") : undefined;
+}
+
 function declaredIn(facts: CSharpCallFacts): Declared {
   let declared = declaredByFacts.get(facts);
   if (!declared) {
     declared = { names: new Set(), members: new Set() };
     for (const f of facts.functions) {
       declared.names.add(f.name);
-      const segments = f.qualifiedName.split(".");
-      if (segments.length >= 2) declared.members.add(segments.slice(-2).join("."));
+      const key = memberKey(f);
+      if (key) declared.members.add(key);
     }
     declaredByFacts.set(facts, declared);
   }
@@ -473,22 +479,43 @@ function declaredIn(facts: CSharpCallFacts): Declared {
 }
 
 /**
+ * `Type.name` of every member each C# file declares, for telling apart the
+ * files one type name maps to (see {@link resolveCSharpCallee}).
+ */
+export function csharpMembersByFile(functions: readonly FunctionNode[]): Map<string, Set<string>> {
+  const byFile = new Map<string, Set<string>>();
+  for (const fn of functions) {
+    const key = memberKey(fn);
+    if (!key) continue;
+    let members = byFile.get(fn.file);
+    if (!members) byFile.set(fn.file, (members = new Set()));
+    members.add(key);
+  }
+  return byFile;
+}
+
+/**
  * The file a call lands in, or null when it cannot be told. `importedSymbols`
- * maps each type name this file's C# import edges carry to the file that
- * declares it (`buildImportSymbolMap` in `callgraph.ts`).
+ * maps each type name this file's C# import edges carry to every file that
+ * declares it (more than one for a `partial` type, or for one short name in
+ * two namespaces). `membersByFile` ({@link csharpMembersByFile}) tells those
+ * apart by the member each declares.
  *
  *   - `Name()` and `this.Name()`: this file, when it declares a function `Name`.
- *   - `Type.Name()`: the file declaring `Type`.
- *   - `receiver.Name()`: the file declaring the receiver's declared type.
+ *   - `Type.Name()`: this file when it declares `Type.Name`, else the file
+ *     declaring `Type` — of several, the one declaring `Type.Name`.
+ *   - `receiver.Name()`: the same, through the receiver's declared type.
  *
  * A receiver's type is known only from this file's declarations, so a call
- * through an inherited member or another file's property stays unresolved.
+ * through an inherited member or another file's property stays unresolved,
+ * as does a type several files declare when none of them declares the member.
  */
 export function resolveCSharpCallee(
   call: { callee: string },
   filePath: string,
   facts: CSharpCallFacts,
-  importedSymbols: ReadonlyMap<string, string> | undefined,
+  importedSymbols: ReadonlyMap<string, readonly string[]> | undefined,
+  membersByFile?: ReadonlyMap<string, ReadonlySet<string>>,
 ): string | null {
   const parts = call.callee.split(".");
   const name = parts[parts.length - 1];
@@ -503,9 +530,13 @@ export function resolveCSharpCallee(
   if (receiver === "base") return null;
   for (const type of [receiver, facts.receiverTypes.get(receiver)]) {
     if (type === undefined) continue;
-    const declaring = importedSymbols?.get(type);
-    if (declaring) return declaring;
+    // This file's own part of a partial type comes first.
     if (declaresHere(type)) return filePath;
+    const declaring = importedSymbols?.get(type) ?? [];
+    if (declaring.length === 1) return declaring[0];
+    const member = `${type}.${name}`;
+    const hit = declaring.find((file) => membersByFile?.get(file)?.has(member));
+    if (hit) return hit;
   }
   return null;
 }

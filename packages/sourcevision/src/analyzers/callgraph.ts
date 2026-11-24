@@ -26,7 +26,7 @@ import { sortCallGraph } from "../util/sort.js";
 import { isMinifiedFile, isMinifiedName, MINIFIED_HEAD_BYTES, UNMAPPED_ROLES } from "./minified.js";
 import { parseJsTsSource } from "./ts-source.js";
 import { isOutsideStructure } from "./third-party.js";
-import { extractCSharpCalls, resolveCSharpCallee } from "./csharp-callgraph.js";
+import { csharpMembersByFile, extractCSharpCalls, resolveCSharpCallee, type CSharpCallFacts } from "./csharp-callgraph.js";
 
 // ── Parseable extensions ─────────────────────────────────────────────────────
 
@@ -479,6 +479,27 @@ function buildImportSymbolMap(
   return map;
 }
 
+/**
+ * C# file → { type name → every file declaring it }, from the C# import
+ * edges. Unlike {@link buildImportSymbolMap}, a name keeps all its files: a
+ * `partial` type's parts all declare it.
+ */
+function buildCSharpSymbolFiles(edges: ImportEdge[]): Map<string, Map<string, string[]>> {
+  const map = new Map<string, Map<string, string[]>>();
+  for (const edge of edges) {
+    if (edge.type === "type" || extname(edge.from).toLowerCase() !== CSHARP_EXTENSION) continue;
+    let fileMap = map.get(edge.from);
+    if (!fileMap) map.set(edge.from, (fileMap = new Map()));
+    for (const sym of edge.symbols) {
+      if (sym === "*") continue;
+      const files = fileMap.get(sym) ?? [];
+      if (!files.includes(edge.to)) files.push(edge.to);
+      fileMap.set(sym, files);
+    }
+  }
+  return map;
+}
+
 // ── Incremental types ────────────────────────────────────────────────────────
 
 export interface CallGraphOptions {
@@ -574,6 +595,7 @@ export async function analyzeCallGraph(
   // Collect functions and calls
   const allFunctions: FunctionNode[] = [];
   const allCalls: CallEdge[] = [];
+  const csharpParsed: Array<{ file: string; facts: CSharpCallFacts }> = [];
 
   if (canIncremental) {
     // Keep functions and edges from unchanged files that are still inventoried
@@ -609,20 +631,10 @@ export async function analyzeCallGraph(
     }
 
     if (extname(file.path).toLowerCase() === CSHARP_EXTENSION) {
+      // Resolved once every file's functions are known (below).
       const facts = extractCSharpCalls(sourceText, file.path);
       allFunctions.push(...facts.functions);
-      const fileImportMap = importSymbolMap.get(file.path);
-      for (const raw of facts.calls) {
-        allCalls.push({
-          callerFile: file.path,
-          caller: raw.caller,
-          calleeFile: resolveCSharpCallee(raw, file.path, facts, fileImportMap),
-          callee: raw.callee,
-          type: raw.type,
-          line: raw.line,
-          column: raw.column,
-        });
-      }
+      csharpParsed.push({ file: file.path, facts });
       continue;
     }
 
@@ -674,6 +686,26 @@ export async function analyzeCallGraph(
         line: raw.line,
         column: raw.column,
       });
+    }
+  }
+
+  // C# calls: a partial type's parts, or one short type name in two
+  // namespaces, map to several files; the one declaring the member wins.
+  if (csharpParsed.length > 0) {
+    const symbolFiles = buildCSharpSymbolFiles(imports.edges);
+    const membersByFile = csharpMembersByFile(allFunctions);
+    for (const { file, facts } of csharpParsed) {
+      for (const raw of facts.calls) {
+        allCalls.push({
+          callerFile: file,
+          caller: raw.caller,
+          calleeFile: resolveCSharpCallee(raw, file, facts, symbolFiles.get(file), membersByFile),
+          callee: raw.callee,
+          type: raw.type,
+          line: raw.line,
+          column: raw.column,
+        });
+      }
     }
   }
 

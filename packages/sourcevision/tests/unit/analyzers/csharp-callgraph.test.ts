@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractCSharpCalls, resolveCSharpCallee } from "../../../src/analyzers/csharp-callgraph.js";
+import { csharpMembersByFile, extractCSharpCalls, resolveCSharpCallee } from "../../../src/analyzers/csharp-callgraph.js";
 
 const names = (src: string) => extractCSharpCalls(src, "A.cs").functions.map((f) => f.qualifiedName);
 const edges = (src: string) => extractCSharpCalls(src, "A.cs").calls.map((c) => `${c.caller} -> ${c.callee}`);
@@ -165,7 +165,7 @@ describe("resolveCSharpCallee", () => {
 }
 class Formatter { public static string Pad() => ""; }`;
   const facts = extractCSharpCalls(src, "Processor.cs");
-  const imported = new Map([["IInventory", "Stock/IInventory.cs"], ["Pricing", "Billing/Pricing.cs"]]);
+  const imported = new Map([["IInventory", ["Stock/IInventory.cs"]], ["Pricing", ["Billing/Pricing.cs"]]]);
   const resolve = (callee: string) => resolveCSharpCallee({ callee }, "Processor.cs", facts, imported);
 
   it("resolves own methods, imported types, declared receivers and same-file types", () => {
@@ -180,6 +180,23 @@ class Formatter { public static string Pad() => ""; }`;
     expect(resolve("base.Run")).toBeNull();
     expect(resolve("unknown.Go")).toBeNull();
     expect(resolve("Missing")).toBeNull();
+  });
+
+  it("picks the part of a partial type that declares the member", () => {
+    const caller = extractCSharpCalls(`partial class Pricing {\n  static int Tax() => 1;\n  void M() { Pricing.Tax(); Pricing.Rate(); Pricing.Round(); Pricing.Gone(); }\n}`, "Billing/Pricing.cs");
+    const parts = ["Billing/Pricing.Rates.cs", "Billing/Pricing.Rounding.cs"];
+    const membersByFile = csharpMembersByFile([
+      { file: "Billing/Pricing.Rates.cs", name: "Rate", qualifiedName: "Pricing.Rate", line: 1, column: 0, isExported: true },
+      { file: "Billing/Pricing.Rounding.cs", name: "Round", qualifiedName: "Pricing.Round", line: 1, column: 0, isExported: true },
+    ]);
+    const at = (callee: string) =>
+      resolveCSharpCallee({ callee }, "Billing/Pricing.cs", caller, new Map([["Pricing", parts]]), membersByFile);
+    // Its own part first, even though the import edges name only the others.
+    expect(at("Pricing.Tax")).toBe("Billing/Pricing.cs");
+    expect(at("Pricing.Rate")).toBe("Billing/Pricing.Rates.cs");
+    expect(at("Pricing.Round")).toBe("Billing/Pricing.Rounding.cs");
+    // No part declares it (an inherited member): not guessed.
+    expect(at("Pricing.Gone")).toBeNull();
   });
 
   it("reads a file's functions once, not once per call", () => {
