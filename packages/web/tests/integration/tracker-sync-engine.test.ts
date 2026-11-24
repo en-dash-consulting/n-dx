@@ -211,6 +211,22 @@ describe("cards", () => {
       expect(moves()).toHaveLength(1);
     });
 
+    it("is not replayed once a later move has been made for the item, so a late fact never moves it back", async () => {
+      settings({ "pr-opened": "on", "pr-merged": "on" });
+      await tick(waiting);
+      const merged = await tick({ event: "pr-merged", rexId: "rex-1", ref: "WM-1" });
+      expect(merged.entries).toEqual([expect.objectContaining({ event: "pr-merged", result: "ok" })]);
+
+      writeFileSync(
+        join(root, ".n-dx.local.json"),
+        JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", rules: { "pr-opened": "on", "pr-merged": "on" }, reviewers: { "@hal": "u-9" } } }),
+      );
+      expect((await tick()).entries).toEqual([]);
+      expect(moves().map((c) => c.arguments.toStatus)).toEqual(["pendingDelivery"]);
+      // It waits for a person instead.
+      expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
+    });
+
     it("is made once by approving its card with the fact in the form, and no tick replays it", async () => {
       settings({ "pr-opened": "on" });
       await tick(waiting);

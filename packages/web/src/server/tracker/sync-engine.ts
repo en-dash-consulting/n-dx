@@ -13,7 +13,9 @@
  *   on the card (`replay`), and each tick plans it again while the card
  *   waits: once the fact is supplied (trackerSync settings), the move is made
  *   once and its result closes the card. Approving the card with the fact in
- *   its form makes the move the same way.
+ *   its form makes the move the same way. A card the log has since moved
+ *   past (a later call ndx made for the same item) is not replayed, so a late
+ *   fact never moves the item back; it waits for a person.
  * - A create or duplicate reply is confirmed with the profile's read tool
  *   before it is logged.
  * - An approved create links the change to the work item it made, so the
@@ -328,8 +330,16 @@ async function tickOnce(options: TrackerSyncOptions): Promise<TrackerTickResult>
     if (isUnreachable(outcome.result) && !replayOf) kept.push(record);
   };
 
+  // Where in the log ndx last made a call that set each item's status: a card
+  // logged before that is stale, and replaying it would move the item back.
+  const lastSet = new Map<string, number>();
+  logged.forEach((e, i) => {
+    if (e.rule !== "create" && (e.result === "ok" || e.result === "duplicate")) lastSet.set(e.rexId, i);
+  });
+  const movedPast = (card: TrackerActivityEntry): boolean => (lastSet.get(card.rexId) ?? -1) > logged.indexOf(card);
+
   try {
-    for (const card of pendingCards(logged)) if (card.replay) await run(card.replay, card.requestId);
+    for (const card of pendingCards(logged)) if (card.replay && !movedPast(card)) await run(card.replay, card.requestId);
     while (pending.length > 0) {
       await run(pending[0]);
       pending.shift();
