@@ -58,8 +58,13 @@ function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
  * not lock latency, and the lock is not fair: a writer looping on its own
  * entries re-takes it the moment it lets go, so its rival can wait out all 25
  * of them. With an icacls spawn behind every Windows write, that passed the
- * 10 s default on a loaded runner (CI run 42107705391). Below WRITERS_TIMEOUT_MS,
- * so a wedged lock still fails as a lock timeout, not a test timeout.
+ * 10 s default on a loaded runner (CI run 42107705391). The takeover test's
+ * writers get it too, since startWriter is shared: ten writers queue on one
+ * lock, each behind an icacls spawn, and a round took about 7 s on a loaded
+ * Windows host, close to that default. A takeover that never happens still
+ * fails, as a lock timeout; a slow one within 45 s does not. Below
+ * WRITERS_TIMEOUT_MS, so a wedged lock still fails as a lock timeout, not a
+ * test timeout.
  */
 const WRITER_LOCK_TIMEOUT_MS = 45_000;
 
