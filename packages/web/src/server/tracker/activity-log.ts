@@ -8,7 +8,8 @@
  * - `would`: a dry-run rule; nothing was called.
  * - `card`: a create or blocked rule, or any rule missing a required fact or
  *   facing a tracker limit (`problems` names it); a person decides, nothing
- *   was called.
+ *   was called. A move that is a card only for a missing fact carries its
+ *   event (`replay`), which each tick plans again until the fact is supplied.
  * - `ok`: called and accepted (a create confirmed by a read).
  * - `duplicate`: the tracker had it already, confirmed by a read.
  * - `refused`: the tracker refused it; `problems` lists why. Never retried.
@@ -24,7 +25,7 @@ import type { SidecarCallProblem } from "../../shared/index.js";
 import { ensureSidecarDir } from "../sidecar/sidecar-dir.js";
 import { worktreeSidecarDir } from "../sidecar/session-registry.js";
 import type { TrackerEvent } from "./server-profiles.js";
-import type { PlannedCall, TrackerRuleKind } from "./rules.js";
+import type { PlannedCall, TrackerEventRecord, TrackerRuleKind } from "./rules.js";
 import type { TrackerRuleMode } from "./sync-config.js";
 
 export const TRACKER_RESULTS = ["would", "ok", "duplicate", "refused", "card", "dismissed", "unavailable", "needs-sign-in"] as const;
@@ -46,6 +47,8 @@ export interface TrackerActivityEntry {
   problems?: SidecarCallProblem[];
   /** The work item an approved create made and the change was linked to; `problems` names a link that failed. */
   workItemId?: string;
+  /** On a move card that waits only on a missing fact: its event, planned again each tick while the card waits. */
+  replay?: TrackerEventRecord;
 }
 
 /** Where `projectDir`'s activity log lives. */

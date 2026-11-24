@@ -9,6 +9,11 @@
  * - An event whose request id the log has settled (ok, duplicate, refused,
  *   card) is never planned again, so a refused call is not retried, with the
  *   same arguments or other ones.
+ * - A move that is a card only because a fact was missing carries its event
+ *   on the card (`replay`), and each tick plans it again while the card
+ *   waits: once the fact is supplied (trackerSync settings), the move is made
+ *   once and its result closes the card. Approving the card with the fact in
+ *   its form makes the move the same way.
  * - A create or duplicate reply is confirmed with the profile's read tool
  *   before it is logged.
  * - An approved create links the change to the work item it made, so the
@@ -269,44 +274,57 @@ async function tickOnce(options: TrackerSyncOptions): Promise<TrackerTickResult>
   const entries: TrackerActivityEntry[] = [];
   let profileProblems: string[] | undefined;
 
-  try {
-    while (pending.length > 0) {
-      const record = pending[0];
-      const plan = planTrackerEvent(record, config, mapping, profile.label);
-      if (plan.action !== "skip" && !settled.has(plan.requestId)) {
-        let outcome: Outcome;
-        if (plan.action !== "call") {
-          outcome = { result: plan.action, ...(plan.missing && { problems: plan.missing.map((message) => ({ message })) }) };
-        } else {
-          // Checked once per tick, before the first call: a profile that no
-          // longer fits its server makes no call.
-          if (profileProblems === undefined) {
-            const tools = await service.listTools([config.connection]);
-            profileProblems = tools.length > 0 ? checkServerProfile(profile, tools) : [];
-          }
-          outcome = profileProblems.length > 0
-            ? { result: "unavailable", problems: profileProblems.map((message) => ({ message })) }
-            : await executeTrackerCall(service, config.connection, mapping, plan.call);
-        }
-        const entry: TrackerActivityEntry = {
-          at: now().toISOString(),
-          event: record.event,
-          rexId: record.rexId,
-          rule: plan.rule,
-          mode: plan.mode,
-          requestId: plan.requestId,
-          call: plan.call,
-          result: outcome.result,
-          ...(outcome.problems && { problems: outcome.problems }),
-        };
-        if (!(isUnreachable(outcome.result) && last.get(plan.requestId) === outcome.result)) {
-          appendTrackerActivity(projectDir, entry);
-          entries.push(entry);
-          last.set(plan.requestId, outcome.result);
-        }
-        if (SETTLED_RESULTS.has(outcome.result)) settled.add(plan.requestId);
-        if (isUnreachable(outcome.result)) kept.push(record);
+  /**
+   * Plan `record` and log what it plans, making the call when its rule is on.
+   * A replay is the event of the waiting card `replayOf`: it runs only once
+   * nothing is missing, and that settled card does not stop it.
+   */
+  const run = async (record: TrackerEventRecord, replayOf?: string): Promise<void> => {
+    const plan = planTrackerEvent(record, config, mapping, profile.label);
+    if (plan.action === "skip") return;
+    // A replay whose request id moved (trackerSync.project changed) would never close its card.
+    if (replayOf ? plan.action === "card" || plan.requestId !== replayOf : settled.has(plan.requestId)) return;
+    let outcome: Outcome;
+    if (plan.action !== "call") {
+      outcome = { result: plan.action, ...(plan.missing && { problems: plan.missing.map((message) => ({ message })) }) };
+    } else {
+      // Checked once per tick, before the first call: a profile that no
+      // longer fits its server makes no call.
+      if (profileProblems === undefined) {
+        const tools = await service.listTools([config.connection]);
+        profileProblems = tools.length > 0 ? checkServerProfile(profile, tools) : [];
       }
+      outcome = profileProblems.length > 0
+        ? { result: "unavailable", problems: profileProblems.map((message) => ({ message })) }
+        : await executeTrackerCall(service, config.connection, mapping, plan.call);
+    }
+    const entry: TrackerActivityEntry = {
+      at: now().toISOString(),
+      event: record.event,
+      rexId: record.rexId,
+      rule: plan.rule,
+      mode: plan.mode,
+      requestId: plan.requestId,
+      call: plan.call,
+      result: outcome.result,
+      ...(outcome.problems && { problems: outcome.problems }),
+      // A move that waits only on a fact is planned again each tick (see the header).
+      ...(outcome.result === "card" && plan.rule === "move" && plan.missing && { replay: record }),
+    };
+    if (!(isUnreachable(outcome.result) && last.get(plan.requestId) === outcome.result)) {
+      appendTrackerActivity(projectDir, entry);
+      entries.push(entry);
+      last.set(plan.requestId, outcome.result);
+    }
+    if (SETTLED_RESULTS.has(outcome.result)) settled.add(plan.requestId);
+    // A replay stays waiting on its card, not in the queue.
+    if (isUnreachable(outcome.result) && !replayOf) kept.push(record);
+  };
+
+  try {
+    for (const card of pendingCards(logged)) if (card.replay) await run(card.replay, card.requestId);
+    while (pending.length > 0) {
+      await run(pending[0]);
       pending.shift();
     }
   } finally {

@@ -177,6 +177,70 @@ describe("cards", () => {
     expect(toolCalls()).toEqual([]);
   });
 
+  describe("a move that waits on a missing fact", () => {
+    const waiting: TrackerEventRecord = { ...prOpened, values: {}, sources: { ...prOpened.sources, codeowners: "@hal" } };
+    const requestId = "ndx:ndx:rex-1:pr-opened";
+    const withReviewers = (reviewers: Record<string, string>) => writeFileSync(
+      join(root, ".n-dx.local.json"),
+      JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", rules: { "pr-opened": "on" }, reviewers } }),
+    );
+    const moves = () => toolCalls().filter((c) => c.name === "move_work_item");
+
+    it("is made once, on the next tick after the settings supply the fact", async () => {
+      settings({ "pr-opened": "on" });
+      const { entries } = await tick(waiting);
+      expect(entries).toEqual([expect.objectContaining({ result: "card", problems: [{ message: expect.stringContaining("trackerSync.reviewers") }] })]);
+
+      // Still missing: the card waits and nothing is logged again.
+      expect((await tick()).entries).toEqual([]);
+      expect(toolCalls()).toEqual([]);
+
+      withReviewers({ "@hal": "u-9" });
+      const replayed = await tick();
+      expect(replayed.entries).toEqual([expect.objectContaining({ requestId, result: "ok" })]);
+      expect(moves()).toEqual([{
+        name: "move_work_item",
+        arguments: expect.objectContaining({ requestId, workItemId: "WM-1", toStatus: "readyForReview", review: expect.objectContaining({ reviewerNotionUserId: "u-9" }) }),
+      }]);
+      expect(pendingCards(readTrackerActivity(root))).toEqual([]);
+
+      // Once: neither a later tick nor the same event queued again moves it twice.
+      await tick(waiting);
+      await tick();
+      expect(moves()).toHaveLength(1);
+    });
+
+    it("is made once by approving its card with the fact in the form, and no tick replays it", async () => {
+      settings({ "pr-opened": "on" });
+      await tick(waiting);
+      const [card] = pendingCards(readTrackerActivity(root));
+      const args = { ...card.call.args, review: { ...(card.call.args.review as object), reviewerNotionUserId: "u-9" } };
+      const decided = await decideTrackerCard(
+        { projectDir: root, rexDir: join(root, ".rex"), service: connect(), now: () => AT, profiles: { ndxHome } },
+        requestId,
+        { action: "approve", args },
+      );
+      expect(decided).toMatchObject({ ok: true, entry: { result: "ok" } });
+
+      withReviewers({ "@hal": "u-9" });
+      await tick();
+      expect(moves()).toHaveLength(1);
+    });
+
+    it("keeps waiting on its card, not the queue, while the connection cannot be reached", async () => {
+      settings({ "pr-opened": "on" });
+      await tick(waiting);
+      withReviewers({ "@hal": "u-9" });
+      await fake.close();
+      const unreachable = await tick();
+      expect(unreachable.entries.map((e) => e.result)).toEqual([expect.stringMatching(/^(unavailable|needs-sign-in)$/)]);
+      expect(unreachable.queued).toBe(0);
+      expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
+      // Logged once while it stays unreachable.
+      expect((await tick()).entries).toEqual([]);
+    });
+  });
+
   it("skips creation for an item that already links to a work item, and a move for one that links to none", async () => {
     settings({ "change-captured": "on", "run-started": "on" });
     const { entries } = await tick({ event: "change-captured", rexId: "rex-2", ref: "WM-9" }, { event: "run-started", rexId: "rex-3" });
