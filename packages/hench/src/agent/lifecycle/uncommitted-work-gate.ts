@@ -519,7 +519,16 @@ async function worktreeRenames(projectDir: string, sources: string[], targets: s
   } catch {
     return [];
   } finally {
-    if (scratch) rmSync(scratch, { recursive: true, force: true });
+    // A scanner holding the scratch index open on Windows fails the removal
+    // (EBUSY, EPERM); a throw here would replace the result and fail the
+    // rollback. A leftover in the temp directory is harmless.
+    if (scratch) {
+      try {
+        rmSync(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+      } catch {
+        // Left for the OS to clean up.
+      }
+    }
   }
 }
 
