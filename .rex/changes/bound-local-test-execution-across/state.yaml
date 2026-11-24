@@ -293,12 +293,17 @@ items:
     lastModified: "2026-11-12T18:27:08.200Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b772b0c5-c910-4e92-83bf-776a266c413a":
+    status: "completed"
+    startedAt: "2026-11-24T15:38:45.848Z"
+    completedAt: "2026-11-24T15:38:45.848Z"
+    endedAt: "2026-11-24T15:38:45.848Z"
+    activeIntervals: [{"end":"2026-11-24T15:38:45.848Z","start":"2026-11-24T15:38:45.848Z"}]
     appliedAt: "2026-11-16T18:26:30.780Z"
     appliedAmendsHash: "de835cabc2e02daf88c8e99dad66dcad4c0031adfa2e7e365e33bdaa7058cc31"
     shippedIn: "0.10.5"
     createdAt: "2026-11-12T17:26:37.734Z"
-    lastModified: "2026-11-16T18:26:30.780Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    lastModified: "2026-11-24T15:38:45.848Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "c1e742ad-552e-47c7-8587-b0d5212cde09":
     status: "completed"
     startedAt: "2026-11-14T05:54:26.229Z"
