@@ -30,6 +30,14 @@
   }
 }
 
+/* The panel lives in the bottom bar's stacking context (z-index 41), so the
+   status dock (--z-tray, root context) painted its notices over the commit
+   controls. While the panel is open the bar stacks one above the dock: the
+   panel the operator opened covers the notices, not the other way round. */
+.bottombar:has(.git-status-panel) {
+  z-index: calc(var(--z-tray) + 1);
+}
+
 .git-status-toggle {
   display: flex;
   align-items: center;

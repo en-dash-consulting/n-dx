@@ -285,3 +285,36 @@ test("the uncommitted-files panel stays inside the viewport at phone width", asy
   expect(box!.y).toBeGreaterThanOrEqual(0);
   expect(box!.y + box!.height).toBeLessThanOrEqual(844);
 });
+
+test("a status-dock notice does not cover the uncommitted-files panel's commit controls at phone width", async ({ page }) => {
+  await writeFile(join(fixture.dir, "uncommitted-panel-probe.txt"), "probe\n");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoView(page, "home");
+  await page.locator(".bottombar .git-status-toggle").click({ timeout: 30_000 });
+  const commit = page.locator(".bottombar .git-status-panel .git-commit-btn");
+  await expect(commit).toBeVisible();
+  // A tall notice, so the dock reaches over the panel's lower part.
+  await page.locator(".status-dock").evaluate((stack) => {
+    const notice = document.createElement("div");
+    notice.className = "refresh-toast";
+    notice.dataset["probe"] = "covering-notice";
+    notice.style.minHeight = "400px";
+    notice.style.width = "340px";
+    notice.textContent = "A status message shown while the panel is open";
+    // The dock stacks upward from its first child: this one sits lowest.
+    stack.prepend(notice);
+  });
+  const hit = await commit.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const notice = document.querySelector('.status-dock > [data-probe="covering-notice"]')!.getBoundingClientRect();
+    return {
+      overlaps: x >= notice.left && x <= notice.right && y >= notice.top && y <= notice.bottom,
+      topmost: document.elementFromPoint(x, y) === button,
+    };
+  });
+  // The notice sits under the button's centre, and the button still paints over it.
+  expect(hit.overlaps).toBe(true);
+  expect(hit.topmost).toBe(true);
+});
