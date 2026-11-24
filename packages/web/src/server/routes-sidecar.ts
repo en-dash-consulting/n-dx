@@ -537,7 +537,7 @@ export function sidecarActions(
       const { inUse, max, holders, here } = await repositoryRunSlotUsage(ctx);
       if (here.length > 0) return { ok: false, text: `Nothing started: ${RUN_HERE_REASON(here)}.` };
       if (inUse >= max) return { ok: false, text: `Nothing started: ${CONCURRENT_LIMIT_REASON(inUse, max, holders)}.` };
-      const answer = await startTaskExecution(ctx, { taskId, ...(options && { options }) }, broadcast, { awaitStart: true, startingPhaseMs });
+      const answer = await startTaskExecution(ctx, { taskId, ...(options && { options }) }, broadcast, { awaitStart: true, startingPhaseMs, exclusiveCheckout: true });
       if (answer.status !== 202) return { ok: false, text: `Nothing started: ${String(answer.body.error ?? `the execute route answered ${answer.status}`)}.` };
       const run = `Run ${String(answer.body.runId)} on task ${taskId} (${String(answer.body.taskTitle)})`;
       if (answer.exited && !answer.exited.ok) return runFailedResult(`${run} did not start`, answer.exited);

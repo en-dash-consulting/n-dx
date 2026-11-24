@@ -16,11 +16,12 @@ import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { execMock, spawnManagedMock } = vi.hoisted(() => ({ execMock: vi.fn(), spawnManagedMock: vi.fn() }));
+const { execMock, spawnManagedMock, listWorktreesMock } = vi.hoisted(() => ({ execMock: vi.fn(), spawnManagedMock: vi.fn(), listWorktreesMock: vi.fn() }));
 vi.mock("@n-dx/llm-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@n-dx/llm-client")>();
   execMock.mockImplementation(actual.exec);
-  return { ...actual, exec: execMock, spawnManaged: spawnManagedMock };
+  listWorktreesMock.mockImplementation(actual.listWorktrees);
+  return { ...actual, exec: execMock, spawnManaged: spawnManagedMock, listWorktrees: listWorktreesMock };
 });
 
 import { recordRepoTrust } from "@n-dx/llm-client";
@@ -654,6 +655,44 @@ describe("work card run slots", () => {
     const result = await second;
     expect(result.isError).toBe(true);
     expect(resultText(result)).toMatch(/Nothing started: task task-1 is already running in this checkout/);
+    expect(spawnManagedMock).toHaveBeenCalledTimes(1);
+    await client.close();
+  });
+
+  it("starts one run when two cards for different tasks are approved at once, and the other names it", async () => {
+    const client = await brokerClient();
+    const calls = [
+      client.callTool({ name: "start_work", arguments: { taskId: "task-1" } }),
+      client.callTool({ name: "start_work", arguments: { taskId: "task-2" } }),
+    ];
+    await vi.waitFor(() => expect(broker.cards(SESSION).filter((c) => c.status === "pending")).toHaveLength(2));
+
+    // Hold both approvals in startWork's worktree read, then release them in
+    // one tick, so each has passed the in-checkout check before either
+    // reaches the execute route.
+    const real = listWorktreesMock.getMockImplementation()!;
+    const held: Array<() => void> = [];
+    listWorktreesMock.mockImplementation(async (cwd: string) => {
+      const listed = await real(cwd);
+      await new Promise<void>((resolve) => { held.push(resolve); });
+      return listed;
+    });
+    try {
+      const decisions = broker.cards(SESSION).map((c) => decide(c.id, { decision: "approve" }));
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      listWorktreesMock.mockImplementation(real);
+      for (const release of held) release();
+      await Promise.all(decisions);
+    } finally {
+      listWorktreesMock.mockImplementation(real);
+    }
+
+    const texts = (await Promise.all(calls)).map(resultText);
+    const started = texts.filter((t) => /Started run exec-\w+ on task task-\d/.test(t));
+    expect(started).toHaveLength(1);
+    const first = started[0].match(/on task (task-\d)/)![1];
+    const refused = texts.find((t) => t !== started[0])!;
+    expect(refused).toMatch(new RegExp(`Nothing started: task ${first} is already (starting|running) in this checkout, and two runs in one checkout collide`));
     expect(spawnManagedMock).toHaveBeenCalledTimes(1);
     await client.close();
   });

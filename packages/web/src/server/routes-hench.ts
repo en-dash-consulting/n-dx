@@ -2338,9 +2338,13 @@ export async function startTaskExecution(
   ctx: ServerContext,
   request: { taskId: string; options?: unknown },
   broadcast?: WebSocketBroadcaster,
-  { awaitStart = false, startingPhaseMs = STARTING_PHASE_MS }: { awaitStart?: boolean; startingPhaseMs?: number } = {},
+  {
+    awaitStart = false,
+    startingPhaseMs = STARTING_PHASE_MS,
+    exclusiveCheckout = false,
+  }: { awaitStart?: boolean; startingPhaseMs?: number; exclusiveCheckout?: boolean } = {},
 ): Promise<ExecutionStart> {
-  const outcome = await reserveAndStart(ctx, { taskId: request.taskId, options: request.options }, broadcast, startingPhaseMs);
+  const outcome = await reserveAndStart(ctx, { taskId: request.taskId, options: request.options }, broadcast, startingPhaseMs, exclusiveCheckout);
   // Unreachable without `migrateSlugs` in the body, which this request never carries.
   if (outcome.kind === "migrate") throw new Error("startTaskExecution never migrates the PRD tree");
   const answer: ExecutionStart = { status: outcome.status, body: outcome.body };
@@ -2354,26 +2358,57 @@ export async function startTaskExecution(
 }
 
 /**
+ * Another task this server is starting or running in this checkout. Read
+ * synchronously, so a caller that checks it and reserves in the same tick
+ * cannot interleave with another start.
+ */
+function checkoutHolder(state: HenchWorkspaceState, taskId: string): { taskId: string; phase: "starting" | "running" } | null {
+  for (const other of state.startingTasks) if (other !== taskId) return { taskId: other, phase: "starting" };
+  for (const other of state.activeExecutions.keys()) if (other !== taskId) return { taskId: other, phase: "running" };
+  return null;
+}
+
+/**
  * Reserve the task before the first await: the checks await claims, the run
  * holder and the context file, and a second request for the same task
  * arriving meanwhile would otherwise pass them too and spawn a second run.
  * Released on every exit; once spawned, activeExecutions holds it.
+ *
+ * Every start reserves in its workspace's `startingTasks`, so the reservation
+ * is per workspace as well as per task. With `exclusiveCheckout` (a Sidecar
+ * work card) the start is refused while any other task is starting or running
+ * from this server in the checkout: the caller's own check awaited the
+ * worktree list, and two cards approved together both passed it.
  */
 async function reserveAndStart(
   ctx: ServerContext,
   body: Record<string, unknown>,
   broadcast?: WebSocketBroadcaster,
   startingPhaseMs = STARTING_PHASE_MS,
+  exclusiveCheckout = false,
 ): Promise<ExecuteOutcome> {
   // Checked before anything is awaited, so a delete that reserved the
   // worktree first is never raced (worktree-removal-guard.ts).
   if (worktreeRemovalInProgress(ctx.projectDir)) {
     return { kind: "answer", status: 409, body: { error: "This worktree is being deleted; a run cannot start in it." } };
   }
-  const { startingTasks } = stateForCtx(ctx);
+  const state = stateForCtx(ctx);
+  const { startingTasks } = state;
   const taskId = typeof body.taskId === "string" && body.taskId ? body.taskId : null;
   if (taskId) {
     if (startingTasks.has(taskId)) return { kind: "answer", status: 409, body: alreadyStarting(taskId) };
+    const holder = exclusiveCheckout ? checkoutHolder(state, taskId) : null;
+    if (holder) {
+      return {
+        kind: "answer",
+        status: 409,
+        body: {
+          error: `task ${holder.taskId} is already ${holder.phase} in this checkout, and two runs in one checkout collide; ` +
+            "run the task in a worktree of its own or wait for that run to end",
+          taskId: holder.taskId,
+        },
+      };
+    }
     startingTasks.add(taskId);
   }
   const runsDir = runsDirOf(ctx);
