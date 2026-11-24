@@ -22,8 +22,9 @@
  * @module hench/agent/lifecycle/uncommitted-work-gate
  */
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, resolve, sep } from "node:path";
 import { execStdout } from "../../process/exec.js";
 import {
   PRD_CACHE_DIRNAME,
@@ -400,13 +401,20 @@ export interface DirtyPathPartition {
  *
  * Hench's own runtime artifacts are excluded, as everywhere else: they are not
  * anyone's work.
+ *
+ * A move made with plain `mv` reads as a deleted path and an untracked one
+ * ({@link foldPlainMoves}); it is classified as the rename it is, so a source
+ * file moved into the PRD tree is never listed or removed as a PRD write.
  */
 export async function partitionDirtyPaths(
   projectDir: string,
   deps: { listDirty?: (dir: string) => Promise<string[]> } = {},
 ): Promise<DirtyPathPartition> {
   const listDirty = deps.listDirty ?? listDirtyPaths;
-  const lines = await excludeHenchRuntimeArtifacts(await listDirty(projectDir), projectDir);
+  const lines = await foldPlainMoves(
+    projectDir,
+    await excludeHenchRuntimeArtifacts(await listDirty(projectDir), projectDir),
+  );
   if (lines.length === 0) return { prd: [], other: [] };
 
   const repoPrefix = await repoRelativePrefix(projectDir);
@@ -449,6 +457,77 @@ export async function partitionDirtyPaths(
     });
   } while (changed);
   return { prd: [...new Set(prdGroups.flat())], other };
+}
+
+/**
+ * `lines` with each move made by plain `mv` (a ` D` source and a `??` target
+ * that git's rename detection pairs) folded into one ` R source -> target`
+ * line, so it is classified like a staged rename.
+ *
+ * Git pairs only paths in the index, so the untracked candidates are added
+ * intent-to-add to a copy of the index and the copy is diffed against the
+ * working tree; the real index is never written. Any failure leaves `lines`
+ * as they are.
+ */
+async function foldPlainMoves(projectDir: string, lines: string[]): Promise<string[]> {
+  const untracked = lines.filter((l) => l.startsWith("?? "));
+  const deleted = lines.filter((l) => l.startsWith(" D "));
+  if (untracked.length === 0 || deleted.length === 0) return lines;
+
+  const pairs = await worktreeRenames(projectDir, deleted.map(parsePorcelainPath), untracked.map(parsePorcelainPath));
+  let folded = lines;
+  for (const { source, target } of pairs) {
+    const from = folded.find((l) => l.startsWith(" D ") && parsePorcelainPath(l) === source);
+    const to = folded.find((l) => l.startsWith("?? ") && parsePorcelainPath(l) === target);
+    if (from === undefined || to === undefined) continue;
+    const move = ` R ${quotePorcelainPath(source)} -> ${quotePorcelainPath(target)}`;
+    folded = folded.filter((l) => l !== to).map((l) => (l === from ? move : l));
+  }
+  return folded;
+}
+
+/** The rename pairs git detects between `sources` (deleted) and `targets` (untracked); see {@link foldPlainMoves}. */
+async function worktreeRenames(projectDir: string, sources: string[], targets: string[]): Promise<RecoveryRename[]> {
+  const timeout = 15_000;
+  const indexPath = (await execStdout("git", ["rev-parse", "--git-path", "index"], { cwd: projectDir, timeout })).trim();
+  if (!indexPath) return [];
+  let scratch: string | undefined;
+  try {
+    scratch = mkdtempSync(join(tmpdir(), "hench-moves-"));
+    const index = join(scratch, "index");
+    copyFileSync(resolve(projectDir, indexPath), index);
+    const env = { ...process.env, GIT_INDEX_FILE: index };
+    const literal = (p: string): string => `:(top,literal)${p}`;
+    await execStdout("git", ["add", "--intent-to-add", "--", ...targets.map(literal)], { cwd: projectDir, timeout, env });
+    const out = await execStdout(
+      "git",
+      ["diff", "--name-status", "-M", "-z", "--", ...[...sources, ...targets].map(literal)],
+      { cwd: projectDir, timeout, env },
+    );
+    const fields = out.split("\0");
+    const pairs: RecoveryRename[] = [];
+    for (let i = 0; i < fields.length; i++) {
+      const status = fields[i]!;
+      if (status.startsWith("R")) {
+        pairs.push({ source: fields[i + 1]!, target: fields[i + 2]! });
+        i += 2;
+      } else if (status !== "") {
+        i += status.startsWith("C") ? 2 : 1;
+      }
+    }
+    return pairs.filter(({ source, target }) => sources.includes(source) && targets.includes(target));
+  } catch {
+    return [];
+  } finally {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/** A path as porcelain v1 writes it, so a synthetic line parses like git's own. */
+function quotePorcelainPath(path: string): string {
+  if (!/[\s"\\\x00-\x1f]/.test(path)) return path;
+  const escapes: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t", '"': '\\"', "\\": "\\\\" };
+  return `"${path.replace(/[\x00-\x1f"\\]/g, (c) => escapes[c] ?? `\\${c.charCodeAt(0).toString(8).padStart(3, "0")}`)}"`;
 }
 
 /**
