@@ -15,9 +15,11 @@ import type { FactKind } from "@n-dx/lang-kit";
 import { SYNTAX_RULES, pack, phpGrammarPath, phpPack } from "../../src/index.js";
 
 const dir = join(import.meta.dirname, "..", "fixtures", "php-compat");
+/** The same type hints in a repository declaring `class String` and `interface Int` (`declared/`) and in one declaring neither (`undeclared/`). */
+const reserved = join(import.meta.dirname, "..", "fixtures", "php-compat-reserved-names");
 
-async function analyze(kinds: readonly FactKind[] = ["versionFloor"]) {
-  const result = await pack.analyzeProject({ projectDir: dir, files: listFixtureFiles(dir, [...phpPack.config.extensions]), kinds });
+async function analyze(kinds: readonly FactKind[] = ["versionFloor"], projectDir = dir) {
+  const result = await pack.analyzeProject({ projectDir, files: listFixtureFiles(projectDir, [...phpPack.config.extensions]), kinds });
   expect(result.degraded).toBeUndefined();
   expect(result.unparsed).toEqual([]);
   return result;
@@ -39,6 +41,21 @@ describe("php version floor", () => {
       .flatMap((version) => readdirSync(join(dir, version)).map((file) => `${version}/${file.replace(/\.php$/, "")}`));
     const rules = Object.entries(SYNTAX_RULES).map(([id, r]) => `${r.version}/${id}`);
     expect(fixtures.sort()).toEqual(rules.sort());
+  });
+
+  it("dates no type hint naming a class, interface or trait the repository declares under a type keyword", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const declared = new Map((await analyze(["versionFloor"], join(reserved, "declared"))).facts.map((f) => [f.path, f.versionFloor]));
+    // `String $s`, `string $s` and `int $n` name the repository's String and Int, as in PHP 5.
+    expect(declared.has("uses.php")).toBe(true);
+    expect(declared.get("uses.php")).toBeUndefined();
+    // `final class Mixed extends Base`, which the grammar recovers around the name, declares Mixed too.
+    expect(declared.has("pick.php")).toBe(true);
+    expect(declared.get("pick.php")).toBeUndefined();
+    // A keyword the repository does not declare still dates the file.
+    expect(declared.get("object.php")).toMatchObject({ version: "7.2", rule: "object-type", position: { line: 3, column: 12 } });
+    const undeclared = (await analyze(["versionFloor"], join(reserved, "undeclared"))).facts.find((f) => f.path === "uses.php");
+    expect(undeclared?.versionFloor).toMatchObject({ version: "7.0", rule: "scalar-type-declarations", position: { line: 2, column: 15 } });
   });
 
   it("gives no floor to a file that uses nothing a rule dates", async (ctx) => {
