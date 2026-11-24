@@ -703,10 +703,14 @@ export function createWorkspaceHooks(
     setup(ctx: ServerContext): WorkspaceResources {
       const watcher = createDataWatcher(ctx);
       const handles = registerWatchers(ctx, watcher, ws, "");
-      if (isInScope(ctx.scope, "rex") && existsSync(ctx.rexDir)) {
-        void refreshPRDCache(ctx.rexDir);
-      }
-      return { watcher, handles };
+      // The anchor writes its cache before listening; a worktree's is written
+      // on the request that creates it, which the dispatcher holds on `ready`.
+      const ready = isInScope(ctx.scope, "rex") && existsSync(ctx.rexDir)
+        ? refreshPRDCache(ctx.rexDir).catch((err: Error) => {
+          console.warn(`[prd-cache] ${ctx.rexDir}: ${err.message}`);
+        })
+        : undefined;
+      return { watcher, handles, ready };
     },
     teardown: closeWatchers,
   };
@@ -1051,6 +1055,8 @@ function createHttpServer(
         workspace = registry.resolveWorkspace(req);
       }
       if (slot.key !== null) req.url = slot.url;
+      // A worktree created by this request has its PRD cache still in flight.
+      await workspace.ready;
       const { ctx, watcher, handles: watcherHandles } = workspace;
       // Frames this request causes are about its workspace.
       const broadcast = tagBroadcaster(ws.broadcast, frameTagOf(workspace));

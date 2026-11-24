@@ -6,11 +6,15 @@
  * fall back to, so a request that beat the boot cache write answered 404 "No
  * PRD data found". Boots the compiled `startServer` in a child and fetches
  * immediately, the way start-v2-stray-legacy-prd.test.ts does.
+ *
+ * The same holds for a linked worktree: the registry creates its workspace on
+ * the first request that names it, and that request must not reach
+ * `loadPRDSync` before the worktree's cache has been written.
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
-import { execFile } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -86,6 +90,48 @@ async function firstPrdRead(dir: string): Promise<FirstRead> {
   return result;
 }
 
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync(
+    "git",
+    ["-c", "user.email=test@example.com", "-c", "user.name=Test", "-c", "commit.gpgsign=false", ...args],
+    { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+}
+
+/**
+ * Boot on `repo`, wait until the registry lists `key` (it refreshes the
+ * worktree list in the background), then make the first request that names
+ * that worktree. The result travels by file: see workspace-slot-dispatch.test.ts
+ * for why stdout is not safe on Windows once the server's watchers are live.
+ */
+function worktreeDriverScript(repo: string, linked: string, key: string, resultPath: string): string {
+  return `
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { startServer } from ${JSON.stringify(SERVER_ENTRY_URL)};
+
+const emit = (value) => writeFileSync(${JSON.stringify(resultPath)}, JSON.stringify(value));
+const { port } = await startServer(${JSON.stringify(repo)}, 0, {});
+const base = "http://127.0.0.1:" + port;
+const key = ${JSON.stringify(key)};
+const deadline = Date.now() + 20_000;
+for (;;) {
+  const list = await (await fetch(base + "/api/workspaces")).json();
+  const entry = list.workspaces.find((w) => w.key === key);
+  if (entry) {
+    if (entry.active) { emit({ error: "workspace was created before the first request", list }); process.exit(0); }
+    break;
+  }
+  if (Date.now() > deadline) { emit({ error: "worktree never listed", list }); process.exit(0); }
+  await new Promise((r) => setTimeout(r, 100));
+}
+const cacheBefore = existsSync(join(${JSON.stringify(linked)}, ".rex", ".cache", "prd.json"));
+const res = await fetch(base + "/api/rex/prd", { headers: { "x-ndx-workspace": key } });
+emit({ status: res.status, body: await res.json(), cacheBefore });
+process.exit(0);
+`;
+}
+
 describe("first /api/rex/prd read after start, no boot cache on disk", () => {
   beforeAll(() => {
     assertFreshServerBuild();
@@ -128,6 +174,37 @@ describe("first /api/rex/prd read after start, no boot cache on disk", () => {
       expect((result.body.items ?? []).length).toBeGreaterThan(0);
     } finally {
       await removeTempDir(dir);
+    }
+  }, 90_000);
+
+  it("answers 200 on a linked worktree's v2 tree, the first request creating its workspace", async () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "ndx-first-read-wt-")));
+    try {
+      const repo = join(root, "app");
+      mkdirSync(join(repo, ".sourcevision"), { recursive: true });
+      cpSync(V2_FIXTURE, join(repo, ".rex"), { recursive: true });
+      git(repo, "init", "--quiet", "--initial-branch=main");
+      git(repo, "add", "-A");
+      git(repo, "commit", "--quiet", "-m", "init");
+      const linked = join(root, "app-feature");
+      git(repo, "worktree", "add", "--quiet", "-b", "feature", linked);
+      rmSync(join(linked, ".rex", ".cache"), { recursive: true, force: true });
+
+      const resultPath = join(root, "result.json");
+      const scriptPath = join(root, "driver.mjs");
+      writeFileSync(scriptPath, worktreeDriverScript(repo, linked, "app-feature", resultPath), "utf-8");
+      await new Promise<void>((done) => {
+        execFile(process.execPath, [scriptPath], { cwd: WEB_PKG, timeout: 60_000 }, () => done());
+      });
+      expect(existsSync(resultPath), "the driver wrote no result").toBe(true);
+      const result = JSON.parse(readFileSync(resultPath, "utf-8")) as FirstRead & { error?: string };
+
+      expect(result.error).toBeUndefined();
+      expect(result.cacheBefore).toBe(false);
+      expect(result.status).toBe(200);
+      expect((result.body.items ?? []).length).toBeGreaterThan(0);
+    } finally {
+      await removeTempDir(root);
     }
   }, 90_000);
 });

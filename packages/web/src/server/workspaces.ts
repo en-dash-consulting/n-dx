@@ -23,7 +23,9 @@
  * Building a workspace's watchers means calling start.ts's registration
  * helpers, and start.ts is what constructs this registry. To avoid the cycle
  * the registry receives {@link WorkspaceHooks} — `setup(ctx)` and
- * `teardown(handles)` — rather than importing them. This seam is listed in
+ * `teardown(handles)` — rather than importing them. `setup` stays synchronous
+ * so {@link WorkspaceRegistry.get} can; the PRD cache it primes comes back as
+ * the `ready` promise, which whoever serves the workspace awaits. This seam is listed in
  * `packages/web/AGENTS.md` under "Web injection seam registry".
  *
  * @module web/server/workspaces
@@ -64,6 +66,14 @@ export interface WatcherHandles {
 export interface WorkspaceResources {
   watcher: DataWatcher;
   handles: WatcherHandles;
+  /**
+   * Settles once the workspace's PRD cache has been written. A folder tree has
+   * no `prd.md` or `prd.json` for `loadPRDSync` to fall back to, so a route
+   * that reads the PRD before then answers 404; the dispatcher awaits this
+   * before serving a request. It never rejects. Absent for the anchor, whose
+   * cache is written before the server listens.
+   */
+  ready?: Promise<void>;
 }
 
 /**
@@ -71,7 +81,7 @@ export interface WorkspaceResources {
  * Provided by start.ts, which owns the watcher registration helpers.
  */
 export interface WorkspaceHooks {
-  /** Build watchers (and prime the PRD cache) for a freshly created context. */
+  /** Build watchers and start priming the PRD cache, returned as `ready`, for a freshly created context. */
   setup(ctx: ServerContext): WorkspaceResources;
   /** Release everything `setup` built, including the PRD cache. */
   teardown(handles: WatcherHandles): void;
