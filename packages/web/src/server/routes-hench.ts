@@ -62,6 +62,7 @@ import {
   exec,
   spawnManaged,
   killWithFallback,
+  terminateManagedTree,
   listWorktrees,
   getWorktreeRoot,
   resolveLayout,
@@ -2304,6 +2305,8 @@ async function startExecution(
     stdio: "pipe",
     windowsHide: true,
     env: { ...process.env },
+    // A server killed outright runs no shutdown; `ndx work` then stops its own tree.
+    parentWatch: true,
     onStdout(text) {
       const entry = activeExecutions.get(taskId);
       if (!entry) return;
@@ -3811,7 +3814,9 @@ export async function shutdownActiveExecutions(
       const pid = entry.handle.pid;
       const pidInfo = pid != null ? ` (pid ${pid})` : "";
       try {
-        await killWithFallback(entry.handle, gracePeriodMs);
+        // The whole tree: on Windows a plain kill is TerminateProcess on `ndx work`
+        // alone, and a vendor CLI behind a shell would keep running.
+        await terminateManagedTree(entry.handle, gracePeriodMs);
         console.log(`[shutdown] execution ${taskId}${pidInfo} terminated`);
         terminated++;
       } catch (err) {

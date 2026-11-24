@@ -327,6 +327,26 @@ When `ndx start` is running, the web server holds in-process caches (aggregation
 
 The folder tree watcher refreshes `.rex/.cache/prd.json` automatically for most PRD mutations; routes that write also call `refreshPRDCache` so their own change is visible to the next read without a restart. Any command that bulk-rewrites `.sourcevision/` (ci, refresh) should be followed by a server restart to flush stale caches.
 
+## Children do not outlive the server
+
+On SIGINT or SIGTERM the server's graceful shutdown (`start.ts`) stops every
+child it started, each with its whole process tree (`terminateManagedTree`):
+`ndx work` runs, the rex execution engine, run commands, and the job-tray jobs
+(`shutdownCommandJobs`: sv analyze, self-heal, refresh, CI and the rest). A kill
+of the child alone is not enough on Windows, where it is TerminateProcess and a
+vendor CLI or test runner behind a shell keeps running.
+
+A server killed outright runs none of that, and on Windows every external kill
+is that. So `ndx work`, a full or targeted `sv analyze` and self-heal are
+spawned with `parentWatch`: the child is told the server's pid
+(`NDX_PARENT_PID`) and polls it, and when it is gone the child stops its own
+tree and exits (`watchParentProcess` in llm-client, and its twin in
+`packages/core/child-lifecycle.js`). On Windows those children are spawned
+outside libuv's job object, or they would die with the server before they could
+look, and leave what they started through a shell with nothing alive above it.
+`tests/integration/server-teardown-children.test.ts` kills a real server both
+ways and checks a shell-started grandchild is gone.
+
 ## Writes are workspace-scoped
 
 Every PRD-writing route resolves its target from `ctx.rexDir` — through

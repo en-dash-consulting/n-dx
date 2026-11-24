@@ -10,7 +10,7 @@ import {
   createUninitializedFixtureProject,
   cleanupFixtureProject,
   startDashboard,
-  stopDashboard,
+  stopDashboardAndWait,
   type RunningDashboard,
 } from "./helpers/fixture-project.js";
 import { trackConsoleErrors } from "./helpers/console-errors.js";
@@ -24,7 +24,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  stopDashboard(dashboard.proc);
+  await stopDashboardAndWait(dashboard.proc);
   await cleanupFixtureProject(projectDir);
 });
 

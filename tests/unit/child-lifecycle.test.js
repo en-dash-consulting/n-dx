@@ -665,3 +665,30 @@ describe("child process lifecycle tracker", () => {
     expect(processRef.exitCalls).toEqual([143]);
   });
 });
+
+describe("watchParentProcess", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const { watchParentProcess, PARENT_PID_ENV } = childLifecycle;
+
+  it("runs onParentGone once its parent stops answering, and hides the variable from its own children", async () => {
+    let alive = true;
+    const onParentGone = vi.fn();
+    const env = { [PARENT_PID_ENV]: "42" };
+    watchParentProcess({ env, onParentGone, ppid: () => 42, isAlive: () => alive, intervalMs: 100 });
+    expect(env[PARENT_PID_ENV]).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(onParentGone).not.toHaveBeenCalled();
+    alive = false;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a pid that is not its parent's", async () => {
+    const onParentGone = vi.fn();
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => false, intervalMs: 100 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+  });
+});

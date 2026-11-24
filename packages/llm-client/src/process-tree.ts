@@ -722,3 +722,64 @@ export async function terminateProcessTree(
     ? terminatePosixTree(child, forceKillTimeoutMs, killGroup, spawnImpl, freeze, scanTimeoutMs)
     : terminateWindowsTree(child, forceKillTimeoutMs, spawnImpl);
 }
+
+/**
+ * Spawn options for a child that watches this process (see `parent-watch.ts`).
+ *
+ * Windows: `detached`, the one way to keep the child out of libuv's job object.
+ * Inside it, the child dies at the instant this process does, before it can
+ * notice, and the descendants it started through a shell outlive both with
+ * nothing alive above them to walk the tree from. Outside it, the child lives to
+ * see its parent gone and kills its own, still intact, tree. POSIX: nothing — a
+ * child there outlives a killed parent anyway, and stays in its group.
+ */
+export function parentWatchSpawnOptions(
+  platform: NodeJS.Platform = process.platform,
+): { detached?: boolean } {
+  return supportsProcessGroups(platform) ? {} : { detached: true };
+}
+
+/** Injectable seams for {@link terminateOwnTree}. */
+export interface TerminateOwnTreeOptions {
+  platform?: NodeJS.Platform;
+  pid?: number;
+  spawnImpl?: typeof spawn;
+  execFileSyncImpl?: typeof execFileSync;
+  killImpl?: (pid: number, signal: NodeJS.Signals | 0) => void;
+  forceKillTimeoutMs?: number;
+}
+
+/**
+ * Terminate every descendant of this process, then this process.
+ *
+ * Windows: `taskkill /T /F` on our own pid — the tree is walked while every link
+ * in it is alive, and the walk ends with this process. POSIX: SIGTERM each
+ * descendant (deepest first), SIGKILL any still there after the grace period,
+ * then SIGTERM ourselves, so the program's own stop handling runs last.
+ */
+export async function terminateOwnTree(opts: TerminateOwnTreeOptions = {}): Promise<void> {
+  const {
+    platform = process.platform,
+    pid = process.pid,
+    spawnImpl = spawn,
+    execFileSyncImpl = execFileSync,
+    killImpl = (p, signal) => { process.kill(p, signal); },
+    forceKillTimeoutMs = DEFAULT_FORCE_KILL_TIMEOUT_MS,
+  } = opts;
+
+  if (!supportsProcessGroups(platform)) {
+    terminateTreeByPidSync(pid, { platform, execFileSyncImpl, killImpl });
+    return;
+  }
+
+  const descendants = await posixDescendants(pid, spawnImpl, forceKillTimeoutMs);
+  const live = [...descendants].reverse().filter((p) => trySignal(killImpl, p, "SIGTERM"));
+  const deadline = Date.now() + forceKillTimeoutMs;
+  while (Date.now() < deadline && live.some((p) => pidIsAlive(p, killImpl))) {
+    await delay(GROUP_POLL_INTERVAL_MS);
+  }
+  for (const p of live) {
+    if (pidIsAlive(p, killImpl)) trySignal(killImpl, p, "SIGKILL");
+  }
+  trySignal(killImpl, pid, "SIGTERM");
+}

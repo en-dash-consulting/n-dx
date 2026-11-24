@@ -383,6 +383,7 @@ export {
   spawnTool,
   spawnManaged,
   killWithFallback,
+  terminateManagedTree,
   ProcessPool,
   ProcessLimitError,
   quoteWindowsToken,
@@ -449,10 +450,16 @@ export type {
 export {
   terminateProcessTree,
   terminateTreeByPidSync,
+  terminateOwnTree,
   treeKillSpawnOptions,
   treeKillCommand,
+  parentWatchSpawnOptions,
 } from "./process-tree.js";
-export type { TerminateTreeOptions, TerminateByPidOptions } from "./process-tree.js";
+export type { TerminateTreeOptions, TerminateByPidOptions, TerminateOwnTreeOptions } from "./process-tree.js";
+
+// A child that terminates its own tree when the process that spawned it is gone.
+export { PARENT_PID_ENV, watchParentProcess } from "./parent-watch.js";
+export type { WatchParentOptions } from "./parent-watch.js";
 
 // Project feature toggles - read by the dashboard and by the run loop alike.
 export {

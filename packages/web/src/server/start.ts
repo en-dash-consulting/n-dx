@@ -57,7 +57,7 @@ import { evaluateRepoTrust, formatRepoTrustReport } from "@n-dx/llm-client";
 import { enforceRouteFeatureGate, featureDisabledUpgradeResponse } from "./route-feature-gates.js";
 import { handleCliTimeoutRoute } from "./routes-cli-timeout.js";
 import { handleAgentPromptRoute } from "./routes-agent-prompt.js";
-import { handleCommandsRoute } from "./routes-commands.js";
+import { handleCommandsRoute, shutdownCommandJobs } from "./routes-commands.js";
 import { handleLlmRoute } from "./routes-llm.js";
 import { handleMergeGraphRoute } from "./routes-merge-graph.js";
 import { handleConnectionsRoute } from "./routes-connections.js";
@@ -186,12 +186,14 @@ export function registerShutdownHandlers(
     // Step 1 — terminate hench child processes (highest priority: avoids orphaned agents)
     // Covers both hench-route executions and the rex epic-by-epic execution engine.
     console.log("[shutdown] step 1/4 — child processes");
-    const [henchResult, rexResult, runCommandResult] = await Promise.all([
+    const [henchResult, rexResult, runCommandResult, commandJobResult] = await Promise.all([
       shutdownActiveExecutions(),
       shutdownRexExecution(),
       // Dev servers started from the run control: no timeout by design, so
       // nothing else would ever stop them.
       shutdownRunCommands(),
+      // sv analyze, self-heal, refresh, CI and the other job-tray jobs.
+      shutdownCommandJobs(),
     ]);
     // Runs that just ended remove their notes file from a `.finally`; wait for it.
     await settleContextNotesRemovals();
@@ -203,6 +205,9 @@ export function registerShutdownHandlers(
     componentStatus.push({ component: "run-commands", ok: true });
     if (runCommandResult.terminated > 0) {
       console.log(`[shutdown] stopped ${runCommandResult.terminated} run command(s)`);
+    }
+    if (commandJobResult.terminated > 0) {
+      console.log(`[shutdown] stopped ${commandJobResult.terminated} background job(s)`);
     }
 
     // Step 2 — close WebSocket connections (sends close frames, frees sockets)
