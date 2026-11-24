@@ -359,6 +359,15 @@ describe("ref-resolves", () => {
     expect(check("ref-resolves", { product: [node("area", { id: "new-area" })], changes: [applied, stacked] })).toEqual([]);
   });
 
+  // The schema doc says blockedBy records the order but does not lift the error: pin that.
+  it("still fails a stacked add that names the first change in blockedBy", () => {
+    const parent = node("change", { id: "adds-area", amends: [{ target: "new-area", delta: "added", summary: "s", type: "area", title: "New area" }] });
+    const stacked = node("change", { id: "adds-under", blockedBy: ["adds-area"], amends: [{ target: "new-cap", delta: "added", summary: "s", under: "new-area", title: "New cap" }] });
+    expect(check("ref-resolves", { changes: [parent, stacked] }).map((f) => [f.nodeId, f.message])).toEqual([
+      ["adds-under", `change "${stacked.title}" added amendment under "new-area" names no node`],
+    ]);
+  });
+
   it("fails an unapplied change adding a target some node already claims by id, display id or alias, live or retired", () => {
     const product = [
       node("area", { id: "area" }, [
