@@ -260,8 +260,12 @@ describe("the Analyze top row", () => {
     vi.unstubAllGlobals();
   });
 
-  async function show(tree: (d: LoadedData) => ReturnType<typeof h>, d: LoadedData = data()): Promise<HTMLElement> {
-    stubFetch(d);
+  async function show(
+    tree: (d: LoadedData) => ReturnType<typeof h>,
+    d: LoadedData = data(),
+    extra?: (url: string, init?: RequestInit) => unknown,
+  ): Promise<HTMLElement> {
+    stubFetch(d, extra);
     root = document.createElement("div");
     document.body.appendChild(root);
     await act(async () => { render(tree(d), root!); });
@@ -375,6 +379,50 @@ describe("the Analyze top row", () => {
     const cohesion = card(left(el), "Avg cohesion");
     expect(cohesion.getAttribute("aria-pressed")).toBeNull();
     act(() => cohesion.click());
+    expect(titles(right(el))).toHaveLength(9);
+    expect(right(el).querySelector(".health-actions-filter")).toBeNull();
+  });
+
+  /** The map's embedded document, so the map draws its frame. */
+  const serveMap = (url: string) => (url.startsWith("/api/iso-map")
+    ? { ok: true, status: 200, headers: { get: () => null }, text: async () => "<!doctype html><title>map</title>" }
+    : undefined);
+  /** The map frame telling the page the user picked a zone; `from` is the window that sends it. */
+  const pickOnMap = (el: HTMLElement, zone: string, from?: Window | null) => {
+    const frame = el.querySelector<HTMLIFrameElement>(".map iframe.iso-hero-frame")!;
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        data: { type: "ndx-iso-select", zone },
+        source: from === undefined ? frame.contentWindow : from,
+      }));
+    });
+  };
+
+  it("filters the fixes to a zone clicked on the map, as its '!' on the left does", async () => {
+    const el = await show(topRow, data(), serveMap);
+    pickOnMap(el, "admin");
+    expect(titles(right(el))).toEqual([
+      "Rename the admin helpers",
+      "web-viewer imports admin/a.ts across a boundary",
+      "Move admin/a.ts into web-viewer",
+    ]);
+    expect(zoneButton(el, "ADMIN").getAttribute("aria-pressed")).toBe("true");
+    // A second click on the same zone (a double-click opens it on the map) keeps the filter.
+    pickOnMap(el, "admin");
+    expect(titles(right(el))).toHaveLength(3);
+    pickOnMap(el, "core");
+    expect(titles(right(el))).toEqual(["Split the god page"]);
+  });
+
+  it("ignores a pick from any window but the map's frame, and a zone no fix touches", async () => {
+    const d = data();
+    d.zones!.zones.push(zone("legacy", 0.2, 0.1));
+    const el = await show(topRow, d, serveMap);
+    pickOnMap(el, "admin", window);
+    pickOnMap(el, "admin", null);
+    expect(titles(right(el))).toHaveLength(9);
+    // Marked, but no fix touches it: filtering would empty the list.
+    pickOnMap(el, "legacy");
     expect(titles(right(el))).toHaveLength(9);
     expect(right(el).querySelector(".health-actions-filter")).toBeNull();
   });

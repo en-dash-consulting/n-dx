@@ -222,6 +222,35 @@ export function useIsoFrameSync(
   }, [send]);
 }
 
+/**
+ * The zone a map frame says the user picked (`ndx-iso-select`), or null. A
+ * message counts only when it comes from that frame's window: the frame is
+ * sandboxed to an opaque origin, so its origin cannot be checked, but no other
+ * window can send as it — not another frame, and not a page that frames the
+ * dashboard.
+ */
+export function isoZoneSelection(ev: MessageEvent, frame: Window | null | undefined): string | null {
+  if (!frame || ev.source !== frame) return null;
+  const d = ev.data as { type?: unknown; zone?: unknown } | null;
+  return d && d.type === "ndx-iso-select" && typeof d.zone === "string" && d.zone !== "" ? d.zone : null;
+}
+
+/** Calls `onSelect` with each zone the user picks on the framed map. */
+export function useIsoZoneSelect(
+  frameRef: { current: HTMLIFrameElement | null },
+  onSelect: ((zone: string) => void) | undefined,
+): void {
+  useEffect(() => {
+    if (!onSelect) return;
+    const onMessage = (ev: MessageEvent) => {
+      const zone = isoZoneSelection(ev, frameRef.current?.contentWindow);
+      if (zone) onSelect(zone);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [frameRef, onSelect]);
+}
+
 export function IsoMapView({ analysisStamp = "" }: { analysisStamp?: string } = {}) {
   const deployed = isDeployedMode();
   const cliName = useCliName();
@@ -435,6 +464,8 @@ export interface IsoMapHeroProps {
   hosted?: boolean;
   /** Issue badges and lit zones, sent to the map whenever they change. */
   marks?: IsoMapMarks;
+  /** A zone the user clicks on the map (its details open in the map as before). */
+  onZoneSelect?: (zone: string) => void;
 }
 
 /**
@@ -451,7 +482,7 @@ export interface IsoMapHeroProps {
  * Renders nothing in deployed mode — the Overview has plenty to show without
  * a card explaining why the map is absent.
  */
-export function IsoMapHero({ analysisStamp = "", onOpenOptions, facts = [], onExpand, hosted = false, marks }: IsoMapHeroProps) {
+export function IsoMapHero({ analysisStamp = "", onOpenOptions, facts = [], onExpand, hosted = false, marks, onZoneSelect }: IsoMapHeroProps) {
   const deployed = isDeployedMode();
   const cliName = useCliName();
   const { state, html, error, applied, generate } = useIsoMapDocument(analysisStamp, deployed, true);
@@ -461,6 +492,7 @@ export function IsoMapHero({ analysisStamp = "", onOpenOptions, facts = [], onEx
   // True when `expanded` is the CSS overlay rather than real full screen.
   const [overlay, setOverlay] = useState(false);
   useIsoFrameSync(frameRef, expanded || hosted, state === "ready" ? html : null, marks);
+  useIsoZoneSelect(frameRef, onZoneSelect);
 
   useEffect(() => {
     const sync = () => {

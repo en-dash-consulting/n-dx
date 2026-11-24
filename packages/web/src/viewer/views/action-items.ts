@@ -318,6 +318,8 @@ export interface RecommendationFocus {
   setHover: (filter: RecommendationFilter | null) => void;
   /** Press an element: filter to it, or clear the filter if it is the one applied. */
   toggle: (filter: RecommendationFilter) => void;
+  /** Filter to it, whatever is applied: a zone picked on the map, where a second click must not clear it. */
+  apply: (filter: RecommendationFilter) => void;
   clear: () => void;
 }
 
@@ -325,8 +327,9 @@ export function useRecommendationFocus(): RecommendationFocus {
   const [hover, setHover] = useState<RecommendationFilter | null>(null);
   const [filter, setFilter] = useState<RecommendationFilter | null>(null);
   const toggle = useCallback((next: RecommendationFilter) => setFilter((f) => (sameFilter(f, next) ? null : next)), []);
+  const apply = useCallback((next: RecommendationFilter) => setFilter((f) => (sameFilter(f, next) ? f : next)), []);
   const clear = useCallback(() => setFilter(null), []);
-  return { hover, filter, setHover, toggle, clear };
+  return { hover, filter, setHover, toggle, apply, clear };
 }
 
 /** What a highlighted element takes to drive the list: press filters, hover highlights. */

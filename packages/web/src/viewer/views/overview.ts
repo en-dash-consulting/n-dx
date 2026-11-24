@@ -476,6 +476,16 @@ export function MapPanel({ data, navigateTo, opened = false, onExpand }: {
 }): ComponentChild {
   const shared = useAnalyzeActions();
   const { zones } = data;
+  // A zone clicked on the map filters the recommended fixes, as its "!" in the
+  // visuals tile does: only a marked zone some fix touches, so the list is never
+  // filtered to nothing, and not from the opened tile, which shows no list.
+  const issues = shared?.issues;
+  const items = shared?.recommendations.items;
+  const apply = shared?.focus.apply;
+  const onZoneSelect = useCallback((id: string) => {
+    if (!apply || !issues?.[id] || !items?.some((a) => a.zones.includes(id))) return;
+    apply({ kind: "zone", zone: id, label: zones?.zones.find((z) => z.id === id)?.name ?? id });
+  }, [apply, issues, items, zones]);
   if (!zones || zones.zones.length === 0) {
     return h("p", { class: "stage-tile-empty" }, "No zones yet — run an analysis to draw the map.");
   }
@@ -490,6 +500,7 @@ export function MapPanel({ data, navigateTo, opened = false, onExpand }: {
       onExpand: opened ? undefined : onExpand,
       hosted: opened,
       marks: shared ? { issues: shared.issues, lit: hovered && hovered.zones.length > 0 ? hovered.zones : null } : undefined,
+      onZoneSelect: shared && !opened ? onZoneSelect : undefined,
     }),
     hovered ? h(MapNote, { zones: hovered.zones, note: hovered.note, names: zones.zones }) : null,
   );
