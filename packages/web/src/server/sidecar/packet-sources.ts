@@ -383,7 +383,8 @@ function readJson<T>(path: string): T | null {
  * Hench retention gzips older records to `<id>.json.gz`; skipping them would
  * report a task whose runs were all archived as never run. The archiver writes
  * `<id>.json.gz` before unlinking `<id>.json`, so a file can vanish between the
- * listing and its stat, and one run can briefly have both.
+ * listing and its stat, and one run can briefly have both. It gives the archive
+ * the source's mtime, so archival does not move a run up this ordering.
  *
  * Only the {@link MAX_RUN_FILES} newest files are parsed; `truncated` says
  * older ones were left unread, so a caller never reads "none" as "never run".
