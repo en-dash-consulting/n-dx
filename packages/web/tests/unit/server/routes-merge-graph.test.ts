@@ -255,7 +255,8 @@ describe("/api/prd-origin route", () => {
       `Co-Authored-By: Claude <noreply@anthropic.com>${RS}`;
     await start(makeOriginRunner({ result }));
 
-    const res = await fetch(`http://127.0.0.1:${port}/api/prd-origin?path=${encodeURIComponent("epic-one/feature-one")}`);
+    const itemPath = ".rex/changes/epic-one/feature-one.md";
+    const res = await fetch(`http://127.0.0.1:${port}/api/prd-origin?path=${encodeURIComponent(itemPath)}`);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.origin.shortSha).toBe("f1f1f1f");
@@ -263,24 +264,24 @@ describe("/api/prd-origin route", () => {
     expect(body.origin.coAuthors).toEqual([
       { name: "Claude", email: "noreply@anthropic.com" },
     ]);
-    // Verify the path passed to git is the .rex/prd_tree/<path>/index.md form.
+    // git is asked about the item file itself, as the graph payload named it.
     const logCall = gitCalls.find((a) => a[0] === "log");
-    expect(logCall?.includes(".rex/prd_tree/epic-one/feature-one/index.md")).toBe(true);
+    expect(logCall?.at(-1)).toBe(itemPath);
   });
 
   it("returns origin: null when git produces no output", async () => {
     await start(makeOriginRunner({ result: "" }));
 
-    const res = await fetch(`http://127.0.0.1:${port}/api/prd-origin?path=foo`);
+    const res = await fetch(`http://127.0.0.1:${port}/api/prd-origin?path=.rex/changes/foo/index.md`);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.origin).toBeNull();
   });
 
-  it("returns 400 for traversal / invalid paths", async () => {
+  it("returns 400 for traversal / invalid paths, and for paths outside the rex directory", async () => {
     await start(makeOriginRunner());
 
-    const cases = ["", "/abs", "..", "foo/../bar", "foo\\bar"];
+    const cases = ["", "/abs", "..", "foo/../bar", "foo\\bar", "foo", "src/a.md", ".rex/config.json", ".rex/../src/a.md"];
     for (const path of cases) {
       const res = await fetch(`http://127.0.0.1:${port}/api/prd-origin?path=${encodeURIComponent(path)}`);
       expect(res.status, `path=${JSON.stringify(path)} should 400`).toBe(400);
@@ -294,7 +295,7 @@ describe("/api/prd-origin route", () => {
       `abc${FS}2026-01-01T00:00:00Z${FS}A${FS}a@x${FS}s${FS}${RS}`;
     await start(makeOriginRunner({ result }));
 
-    const url = `http://127.0.0.1:${port}/api/prd-origin?path=foo`;
+    const url = `http://127.0.0.1:${port}/api/prd-origin?path=.rex/changes/foo/index.md`;
     const r1 = await fetch(url);
     expect(r1.status).toBe(200);
     const r2 = await fetch(url);
@@ -309,7 +310,7 @@ describe("/api/prd-origin route", () => {
   it("rejects non-GET methods with 405", async () => {
     await start(makeOriginRunner());
 
-    const res = await fetch(`http://127.0.0.1:${port}/api/prd-origin?path=foo`, {
+    const res = await fetch(`http://127.0.0.1:${port}/api/prd-origin?path=.rex/changes/foo/index.md`, {
       method: "POST",
     });
     expect(res.status).toBe(405);

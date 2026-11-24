@@ -36,11 +36,14 @@ import { SCHEMA_VERSION, isCompatibleSchema, serializeDocument, parseDocument, P
 
 /**
  * The v2 layer directories under a rexDir. rex's public API does not export
- * its `PRODUCT_DIRNAME` / `CHANGES_DIRNAME`, so these two literals mirror them;
- * `prdLayout` (via the gateway) stays the authority on which layout a tree is.
+ * its `PRODUCT_DIRNAME` / `CHANGES_DIRNAME` / `INBOX_DIRNAME`, so these
+ * literals mirror them; `prdLayout` (via the gateway) stays the authority on
+ * which layout a tree is.
  */
 export const V2_PRODUCT_DIRNAME = "product";
 export const V2_CHANGES_DIRNAME = "changes";
+/** Reserved folder under `changes/` holding unplaced top-level changes. */
+export const V2_INBOX_DIRNAME = "inbox";
 
 /** Whether `rexDir` holds a v2 tree (a `product/` layer). Sync twin of rex's `prdLayout`. */
 export function isV2Tree(rexDir: string): boolean {
