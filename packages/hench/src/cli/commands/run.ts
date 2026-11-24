@@ -2617,10 +2617,10 @@ export async function shouldStopForUncommittedWork(
   // `--allow-dirty` is the operator saying "go, but do not touch my tree".
   // Honour it here as the pre-run gate does, or fail-forward would commit at
   // the first boundary the very work they told it to leave alone.
-  // Display paths cannot scope an automatic commit of a rename. Let the
-  // refusal explain recovery of the pair instead of landing its deletion.
-  if (!allowDirty && !leftover.renames?.length && isFailForwardEnabled(projectDir)) {
-    const result = await commitFailForward(projectDir, leftover.paths, "loop-leftover");
+  // A rename lands only with both endpoints, so its pair is handed on: a
+  // commit of the display path alone would land just the deletion.
+  if (!allowDirty && isFailForwardEnabled(projectDir)) {
+    const result = await commitFailForward(projectDir, leftover.paths, "loop-leftover", undefined, leftover.renames);
     if (result.committed) {
       info(colorSuccess(
         `\nFail-forward: committed ${result.paths.length} leftover `
