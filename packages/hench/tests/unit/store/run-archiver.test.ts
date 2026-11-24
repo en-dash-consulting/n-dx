@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, utimes } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { gzipSync, gunzipSync } from "node:zlib";
@@ -8,8 +8,11 @@ import {
   identifyArchivableRuns,
   compressRunFile,
   readCompressedJSON,
+  readArchivedRun,
+  loadArchiveIndex,
   loadArchivalConfig,
   DEFAULT_ARCHIVAL_CONFIG,
+  ARCHIVE_INDEX_FILENAME,
   type ArchivalConfig,
 } from "../../../src/store/run-archiver.js";
 
@@ -360,6 +363,112 @@ describe("RunArchiver", () => {
       expect(result.filesCompressed).toBe(0);
       expect(result.filesSkipped).toBe(0);
       expect(result.bytesSaved).toBe(0);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Timestamps: the archive keeps the run's age; compression time is kept apart
+  // ---------------------------------------------------------------------------
+
+  describe("archive timestamps", () => {
+    const COMPRESSED_AT = Date.parse("2026-11-20T08:30:00.000Z");
+
+    /** The `n` newest run files by mtime, as the Sidecar's run reader picks them. */
+    async function newestByMtime(n: number): Promise<string[]> {
+      const names = (await readdir(runsDir)).filter((f) => /^[^.].*\.json(\.gz)?$/.test(f));
+      const stamped = await Promise.all(
+        names.map(async (f) => ({ f, mtime: (await stat(join(runsDir, f))).mtimeMs })),
+      );
+      return stamped.sort((a, b) => b.mtime - a.mtime).slice(0, n).map((s) => s.f);
+    }
+
+    it("gives the archive the source file's mtime and atime", async () => {
+      await writeRunFile("aged.json");
+      await setFileAge("aged.json", 60);
+      const source = await stat(join(runsDir, "aged.json"));
+
+      await compressRunFile(runsDir, "aged.json");
+
+      const archived = await stat(join(runsDir, "aged.json.gz"));
+      // Timestamps, not durations: equal to the millisecond (the filesystem
+      // may keep a sub-millisecond remainder the round trip does not).
+      expect(Math.round(archived.mtimeMs)).toBe(Math.round(source.mtimeMs));
+      expect(Math.round(archived.atimeMs)).toBe(Math.round(source.atimeMs));
+    });
+
+    it("keeps the archived bytes identical to the source and adds nothing to the record", async () => {
+      await writeRunFile("exact.json");
+      const sourceBytes = await readFile(join(runsDir, "exact.json"));
+
+      await compressRunFile(runsDir, "exact.json", COMPRESSED_AT);
+
+      const decoded = gunzipSync(await readFile(join(runsDir, "exact.json.gz")));
+      expect(decoded.equals(sourceBytes)).toBe(true);
+      expect(JSON.parse(decoded.toString("utf-8"))).not.toHaveProperty("archivedAt");
+    });
+
+    it("records the compression time in the archive index and reads it back", async () => {
+      await writeRunFile("timed.json");
+      await setFileAge("timed.json", 60);
+
+      const result = await compressRunFile(runsDir, "timed.json", COMPRESSED_AT);
+
+      expect(result.archivedAt).toBe("2026-11-20T08:30:00.000Z");
+      expect(await loadArchiveIndex(runsDir)).toEqual({
+        "timed.json.gz": { archivedAt: "2026-11-20T08:30:00.000Z" },
+      });
+      const read = await readArchivedRun(runsDir, "timed.json.gz");
+      expect(read.archivedAt).toBe("2026-11-20T08:30:00.000Z");
+      expect((read.data as Record<string, unknown>).id).toBe("timed");
+      // The index is dot-named, so a later archival pass never takes it for a run.
+      expect(ARCHIVE_INDEX_FILENAME.startsWith(".")).toBe(true);
+      const past = new Date("2025-01-01T00:00:00Z");
+      await utimes(join(runsDir, ARCHIVE_INDEX_FILENAME), past, past);
+      expect(await identifyArchivableRuns(runsDir, 30)).toEqual([]);
+    });
+
+    it("reads an archive with no index entry as of unknown compression time", async () => {
+      await writeFile(join(runsDir, "legacy.json.gz"), gzipSync(JSON.stringify({ id: "legacy" })));
+
+      const read = await readArchivedRun(runsDir, "legacy.json.gz");
+
+      expect(read.archivedAt).toBeNull();
+      expect(read.data).toEqual({ id: "legacy" });
+    });
+
+    it("archiveOldRuns records every file of the pass and drops entries for deleted archives", async () => {
+      await writeRunFile("a.json");
+      await writeRunFile("b.json");
+      await setFileAge("a.json", 60);
+      await setFileAge("b.json", 45);
+      await writeFile(
+        join(runsDir, ARCHIVE_INDEX_FILENAME),
+        JSON.stringify({ "gone.json.gz": { archivedAt: "2026-01-01T00:00:00.000Z" } }),
+      );
+
+      const result = await archiveOldRuns(runsDir, { maxAgeDays: 30, enabled: true }, COMPRESSED_AT);
+
+      expect(result.errors).toEqual([]);
+      expect(await loadArchiveIndex(runsDir)).toEqual({
+        "a.json.gz": { archivedAt: "2026-11-20T08:30:00.000Z" },
+        "b.json.gz": { archivedAt: "2026-11-20T08:30:00.000Z" },
+      });
+      expect((await readdir(runsDir)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+    });
+
+    it("a newest-N-by-mtime reader does not rank a just-archived old run ahead of a recent one", async () => {
+      await writeRunFile("recent.json");
+      await writeRunFile("old.json");
+      // Last written an hour ago: before the archival below, long after the old run.
+      const anHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      await utimes(join(runsDir, "recent.json"), anHourAgo, anHourAgo);
+      await setFileAge("old.json", 60);
+
+      const result = await archiveOldRuns(runsDir, { maxAgeDays: 30, enabled: true });
+
+      expect(result.filesCompressed).toBe(1);
+      expect(await newestByMtime(1)).toEqual(["recent.json"]);
+      expect(await newestByMtime(2)).toEqual(["recent.json", "old.json.gz"]);
     });
   });
 });
