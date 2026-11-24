@@ -6,10 +6,12 @@
  * checks. Skips when the grammar is not built.
  */
 
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listFixtureFiles, skipUnlessGrammar } from "@n-dx/lang-runtime";
-import { pack, phpGrammarPath, phpPack } from "../../src/index.js";
+import { MAX_INCLUDE_CANDIDATES, pack, phpGrammarPath, phpPack } from "../../src/index.js";
 
 const dir = join(import.meta.dirname, "..", "fixtures", "php-config");
 
@@ -122,6 +124,24 @@ describe("php config reads and flag checks", () => {
     expect((await analyze()).notices).toContain(
       "PHP: [php-host-include] 2 files chosen by the request's host name are tenant config sources: config/tenant-a.example.com.php, config/tenant-b.example.com.php.",
     );
+  });
+
+  it(`says a tenant list cut at ${MAX_INCLUDE_CANDIDATES} files was cut, with how many files matched`, async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const projectDir = await mkdtemp(join(tmpdir(), "lang-php-tenants-"));
+    try {
+      await mkdir(join(projectDir, "config"));
+      await writeFile(join(projectDir, "index.php"), "<?php\ninclude 'config/' . $_SERVER['HTTP_HOST'] . '.php';\n");
+      const tenants = Array.from({ length: 80 }, (_, i) => `config/t${String(i).padStart(2, "0")}.example.com.php`);
+      for (const tenant of tenants) await writeFile(join(projectDir, tenant), "<?php\n$dsn = 'x';\n");
+      const files = listFixtureFiles(projectDir, [...phpPack.config.extensions]);
+      const result = await pack.analyzeProject({ projectDir, files, kinds: ["configReads"] });
+      expect(result.notices).toContain(
+        `PHP: [php-host-include] ${MAX_INCLUDE_CANDIDATES} files chosen by the request's host name are tenant config sources (cut at ${MAX_INCLUDE_CANDIDATES} of the 80 files an include matched): ${tenants.slice(0, 5).join(", ")}, and ${MAX_INCLUDE_CANDIDATES - 5} more.`,
+      );
+    } finally {
+      await rm(projectDir, { recursive: true, force: true });
+    }
   });
 
   it("records no value", async (ctx) => {

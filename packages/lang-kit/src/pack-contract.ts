@@ -126,6 +126,11 @@ export interface WrittenImport {
    * them.
    */
   readonly candidates?: readonly string[];
+  /**
+   * How many files matched when the pack cut {@link candidates} to its cap,
+   * so a consumer can say the list is partial; absent when the list is whole.
+   */
+  readonly candidatesTotal?: number;
 }
 
 /** Everything one file refers to. Both lists are sorted and deduplicated. */

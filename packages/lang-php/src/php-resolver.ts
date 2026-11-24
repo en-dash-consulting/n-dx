@@ -796,7 +796,8 @@ export function preparePhpImports(
         return w;
       }
       const candidates = outcome.candidates;
-      const include = candidates === undefined ? w : { ...w, candidates: candidates.files };
+      const cut = candidates !== undefined && candidates.total > candidates.files.length;
+      const include = candidates === undefined ? w : { ...w, candidates: candidates.files, ...(cut && { candidatesTotal: candidates.total }) };
       readsHost ??= hostReader(file);
       const host = readsHost(w.specifier, w.position);
       dynamic.push({ path: file.path, position: w.position, specifier: w.specifier, host, ...(candidates && { candidates }) });
