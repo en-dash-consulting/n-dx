@@ -1,0 +1,108 @@
+/**
+ * The needs-work set: which analysis items need work and which zones that
+ * marks, as sourcevision's one rule (`deriveNeedsWork`) decides it.
+ * `/api/sv/needs-work` serves it through the server's domain gateway, so the
+ * Analysis page, the Overview and the Graview projection never disagree about
+ * which zones need attention. The viewer keeps no threshold or step limit of
+ * its own.
+ *
+ * Every component that needs it for one load of zones.json shares one
+ * request: the answer is cached by the zones object it was asked for.
+ */
+
+import { useEffect, useState } from "preact/hooks";
+import type { NextStep } from "./next-steps.js";
+
+/** A zone metric that flags a zone. */
+export type ZoneConcern = "cohesion" | "coupling";
+
+/** A "!" on the map: "crit" for critical or high, "warn" for warning, medium or metrics alone. */
+export type ZoneMark = "warn" | "crit";
+
+export type NeedsWorkKind = "step" | "problem" | "suggestion" | "relationship" | "pattern" | "move";
+
+export interface NeedsWorkItem {
+  key: string;
+  kind: NeedsWorkKind;
+  level: string;
+  title: string;
+  detail?: string;
+  /** The zones it touches. */
+  zones: string[];
+  /** The findings it stands for, as indices into zones.json's findings. */
+  findings: number[];
+}
+
+export interface ZoneNeed {
+  mark: ZoneMark;
+  /** An item touches it; otherwise only its metrics mark it. */
+  needsWork: boolean;
+  recommendation?: string;
+  /** Its metrics that flag it. */
+  concerns: ZoneConcern[];
+}
+
+export interface NeedsWork {
+  /** The recommended next steps. */
+  steps: NextStep[];
+  /** Steps, then the findings no step covers, in list order. */
+  items: NeedsWorkItem[];
+  /** The zones each finding touches, by finding index. */
+  findingZones: string[][];
+  /** Every top-level zone marked, by id. */
+  zones: Record<string, ZoneNeed>;
+}
+
+export const NEEDS_WORK_ENDPOINT = "/api/sv/needs-work";
+
+const cache = new WeakMap<object, Promise<NeedsWork | null>>();
+
+async function fetchNeedsWork(): Promise<NeedsWork | null> {
+  try {
+    const res = await fetch(NEEDS_WORK_ENDPOINT);
+    if (!res.ok) return null;
+    const body = await res.json() as Partial<NeedsWork>;
+    return {
+      steps: body.steps ?? [],
+      items: body.items ?? [],
+      findingZones: body.findingZones ?? [],
+      zones: body.zones ?? {},
+    };
+  } catch {
+    // Best-effort: without it nothing is marked and only readiness gaps are listed.
+    return null;
+  }
+}
+
+/**
+ * The needs-work set for the zones loaded, or null while loading and when the
+ * request fails. `key` is the loaded zones object: one request per load,
+ * shared by every caller. `null` means no zones are loaded, so nothing is
+ * asked; `undefined` asks without sharing.
+ */
+export function useNeedsWork(key?: object | null): NeedsWork | null {
+  const [value, setValue] = useState<NeedsWork | null>(null);
+  useEffect(() => {
+    if (key === null) {
+      setValue(null);
+      return;
+    }
+    let cancelled = false;
+    let pending: Promise<NeedsWork | null>;
+    if (key === undefined) {
+      pending = fetchNeedsWork();
+    } else {
+      pending = cache.get(key) ?? fetchNeedsWork();
+      cache.set(key, pending);
+    }
+    void pending.then((v) => { if (!cancelled) setValue(v); });
+    return () => { cancelled = true; };
+  }, [key]);
+  return value;
+}
+
+/** The zones the metrics flag, in the order given: what the health views count as needing attention. */
+export function attentionZones<Z extends { id: string }>(zones: readonly Z[], needsWork: NeedsWork | null): Z[] {
+  if (!needsWork) return [];
+  return zones.filter((z) => (needsWork.zones[z.id]?.concerns.length ?? 0) > 0);
+}

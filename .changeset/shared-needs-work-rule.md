@@ -1,0 +1,11 @@
+---
+"@n-dx/sourcevision": patch
+"@n-dx/web": patch
+"@n-dx/graview": patch
+"@n-dx/graview-face": patch
+"@n-dx/core": patch
+---
+
+The dashboard's Analysis page and the Graview product map now mark the same zones as needing work, so the map no longer misses zones the page flags.
+
+Which analysis items need work, and which zones that marks, is one sourcevision rule (`deriveNeedsWork`). The dashboard reads it from `GET /api/sv/needs-work` for its Recommended fixes, its "!" zones and its "zones needing attention" counts, and `ndx graview` sets each zone's `needsWork` and `highlighted` from it. A zone a recommended fix touches at warning or above needs work on both, including a problem past the five recommended next steps, which Graview used to leave unmarked. `ndx export` writes the same answer to `api/sv/needs-work.json`, so a static dashboard marks the same zones.

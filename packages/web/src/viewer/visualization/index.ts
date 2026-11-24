@@ -31,8 +31,7 @@ export {
 } from "./colors.js";
 
 // ── Foundation: metric helpers ──────────────────────────────────────
-export { meterClass, zoneNeedsAttention, zoneConcerns } from "./metrics.js";
-export type { ZoneConcern } from "./metrics.js";
+export { meterClass } from "./metrics.js";
 
 // ── Foundation: flow-diagram data builders ──────────────────────────
 export {

@@ -6,7 +6,6 @@ import {
   BarChart,
   PatternBadge,
   getZoneColorByIndex,
-  zoneNeedsAttention,
 } from "../visualization/index.js";
 import { basename } from "../utils.js";
 import { formatSince } from "../utils/format.js";
@@ -16,7 +15,8 @@ import { DeliveryPanel, deliveryAnalysisStamp } from "./delivery.js";
 import { isoMapAnalysisStamp } from "./iso-map-url.js";
 import { ActionIcon, AnalyzeControls, BrandedHeader, InfoTip } from "../components/index.js";
 import type { JobTray } from "../hooks/index.js";
-import { NextStepsCapture, copyText, stepsToMarkdown, useNextSteps, type NextStep } from "./next-steps.js";
+import { NextStepsCapture, copyText, stepsToMarkdown, type NextStep } from "./next-steps.js";
+import { attentionZones, useNeedsWork } from "./needs-work.js";
 import { concernCardProps, type ActionItem, type RecommendationFocus } from "./action-items.js";
 import { useAnalyzeActions } from "./analyze-actions-context.js";
 
@@ -68,7 +68,8 @@ function priorityCounts(steps: NextStep[]): [string, number][] {
  * problems and suggestions they do not cover (health-actions.ts).
  */
 export function NextStepsPanel() {
-  const steps = useNextSteps(5);
+  const needsWork = useNeedsWork();
+  const steps = needsWork && needsWork.steps.length > 0 ? needsWork.steps : null;
   const [copied, setCopied] = useState<number | "all" | null>(null);
   const [open, setOpen] = useState<boolean>(() => readNextStepsOpen());
 
@@ -279,10 +280,8 @@ export function Overview({ data, navigateTo, onSelect, jobs, variant = "full", l
   const langChartData = useMemo(() => languageChartData(data), [inventory]);
 
   // Zones needing attention count
-  const attentionCount = useMemo(() => {
-    if (!zones) return 0;
-    return zones.zones.filter(zoneNeedsAttention).length;
-  }, [zones]);
+  const needsWork = useNeedsWork(zones);
+  const attentionCount = useMemo(() => attentionZones(zones?.zones ?? [], needsWork).length, [zones, needsWork]);
 
   if (!manifest && !inventory && !imports && !zones) {
     return h("div", { class: "loading" }, "No data loaded. Use 'sourcevision serve' or drop files.");
@@ -647,10 +646,8 @@ export function CodebaseStats({ data, onStat, focus, extra = [] }: CodebaseStats
     focus ? concernCardProps(focus.focus, focus.items, concern) : { onOpen: open(concern) };
   const { inventory, imports, zones } = data;
   const healthMetrics = useMemo(() => computeHealthMetrics(zones, imports), [zones, imports]);
-  const attentionCount = useMemo(
-    () => (zones ? zones.zones.filter(zoneNeedsAttention).length : 0),
-    [zones],
-  );
+  const needsWork = useNeedsWork(zones);
+  const attentionCount = useMemo(() => attentionZones(zones?.zones ?? [], needsWork).length, [zones, needsWork]);
   return h("div", { class: "overview-stats", role: "list", "aria-label": "Codebase summary" },
       inventory
         ? h(StatTile, {
@@ -789,11 +786,11 @@ interface HealthDetailProps {
 export function HealthDetail({ data, setDetail }: HealthDetailProps): ComponentChild {
   const { zones, imports, inventory } = data;
   const files = useMemo(() => new Map((inventory?.files ?? []).map((f) => [f.path, f])), [inventory]);
+  const needsWork = useNeedsWork(zones);
   const attention = useMemo(
-    () => (zones?.zones ?? [])
-      .filter(zoneNeedsAttention)
+    () => attentionZones(zones?.zones ?? [], needsWork)
       .sort((a, b) => (a.cohesion - a.coupling) - (b.cohesion - b.coupling)),
-    [zones],
+    [zones, needsWork],
   );
   const cycles = imports?.summary.circulars ?? [];
   const hubs = imports?.summary.mostImported.slice(0, 12) ?? [];

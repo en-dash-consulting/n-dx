@@ -70,7 +70,8 @@ describe("NextStepsPanel", () => {
 
   function stubSteps(steps: unknown[] = STEPS) {
     fetchSpy.mockImplementation((url: string) => {
-      if (String(url).startsWith("/api/sv/next-steps")) {
+      // The recommended steps arrive with the needs-work set.
+      if (String(url) === "/api/sv/needs-work") {
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ steps }) });
       }
       return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });

@@ -29,13 +29,13 @@ describe("NextStepsPanel (get_next_steps UI twin)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders prioritized steps from /api/sv/next-steps", async () => {
+  it("renders the recommended steps from /api/sv/needs-work", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, {
       steps: [
         { priority: "high", title: "Fix god file", description: "Split src/index.ts", category: "fix" },
         { priority: "medium", title: "Refactor utils", description: "Extract helpers", category: "refactor" },
       ],
-      total: 2,
+      items: [], findingZones: [], zones: {},
     }));
 
     act(() => {
@@ -44,7 +44,7 @@ describe("NextStepsPanel (get_next_steps UI twin)", () => {
     await new Promise((r) => setTimeout(r, 10));
     await act(async () => {});
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/sv/next-steps?limit=5");
+    expect(fetchMock).toHaveBeenCalledWith("/api/sv/needs-work");
     expect(root.textContent).toContain("Next Steps");
     expect(root.textContent).toContain("Fix god file");
     expect(root.textContent).toContain("Refactor utils");

@@ -1,13 +1,14 @@
 /**
- * Next steps: the prioritized recommendations `/api/sv/next-steps` derives
- * from the zone findings (the UI twin of the MCP `get_next_steps` tool), and
- * the copy and capture-to-PRD helpers the Overview's NextStepsPanel and the
+ * Next steps: the prioritized recommendations sourcevision derives from the
+ * zone findings (the UI twin of the MCP `get_next_steps` tool; the recommended
+ * ones arrive with the needs-work set, needs-work.ts), and the copy and
+ * capture-to-PRD helpers the Overview's NextStepsPanel and the
  * Analyze dashboard's health list share.
  */
 
 import { h } from "preact";
 import type { ComponentChild } from "preact";
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useState } from "preact/hooks";
 import { errorMessage } from "../utils/format.js";
 
 // ── Next steps ─────────────────────────────────────────────────
@@ -50,29 +51,6 @@ export function stepsToMarkdown(steps: readonly NextStep[]): string {
   return steps
     .map((s, i) => `${i + 1}. **[${s.priority}]** ${s.title} — ${s.description}`)
     .join("\n");
-}
-
-/**
- * The top next steps, or null while loading, when there are none, and when the
- * request fails — the list is best-effort and shows the findings without them.
- */
-export function useNextSteps(limit = 5): NextStep[] | null {
-  const [steps, setSteps] = useState<NextStep[] | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`/api/sv/next-steps?limit=${limit}`);
-        if (!res.ok) return;
-        const body = await res.json() as { steps?: NextStep[] };
-        if (!cancelled && body.steps && body.steps.length > 0) setSteps(body.steps);
-      } catch {
-        // Best-effort — stay without steps on failure
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [limit]);
-  return steps;
 }
 
 /**

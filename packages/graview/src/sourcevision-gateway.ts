@@ -13,8 +13,8 @@
  * @see ./llm-gateway.ts — layout and spawning
  */
 export { DATA_FILES } from "@n-dx/sourcevision";
-// The prioritised next steps the Analysis page recommends, derived from the zones' findings.
-export { deriveNextSteps } from "@n-dx/sourcevision";
+// The one rule for which zones need work and which are only highlighted, shared with the Analysis page.
+export { deriveNeedsWork } from "@n-dx/sourcevision";
 // The isometric architecture map, written beside the snapshot for the face's Code map.
 export { loadFromSourcevision, buildIsoModel, renderIsoMap } from "@n-dx/sourcevision";
-export type { Zones, Zone, ZoneCrossing, Components, ComponentDefinition, Inventory, FileEntry, NextStep } from "@n-dx/sourcevision";
+export type { Zones, Zone, ZoneCrossing, Components, ComponentDefinition, Inventory, FileEntry, NeedsWork } from "@n-dx/sourcevision";

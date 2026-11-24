@@ -252,6 +252,22 @@ describe("Sourcevision capability routes (next-steps, classifications, archetype
     expect(res.status).toBe(404);
   });
 
+  it("GET /api/sv/needs-work serves sourcevision's needs-work rule over the zones", async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/sv/needs-work`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.steps[0].priority).toBe("high");
+    expect(body.items[0]).toMatchObject({ kind: "step", zones: ["zone-1"] });
+    expect(body.zones["zone-1"]).toMatchObject({ mark: "crit", needsWork: true });
+    expect(body.findingZones).toEqual([["zone-1"], ["zone-1"]]);
+  });
+
+  it("GET /api/sv/needs-work 404s without zones data", async () => {
+    await rm(join(svDir, "zones.json"));
+    const res = await fetch(`http://127.0.0.1:${port}/api/sv/needs-work`);
+    expect(res.status).toBe(404);
+  });
+
   it("GET /api/sv/classifications serves the classifications file", async () => {
     const res = await fetch(`http://127.0.0.1:${port}/api/sv/classifications`);
     expect(res.status).toBe(200);

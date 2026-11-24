@@ -2,8 +2,8 @@ import { describe, it, expect, afterEach } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { deriveNextSteps } from "../../src/sourcevision-gateway.js";
-import { RECOMMENDED_STEPS, readCode } from "../../src/sources/code.js";
+import { deriveNeedsWork } from "../../src/sourcevision-gateway.js";
+import { readCode } from "../../src/sources/code.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -37,25 +37,21 @@ function read(zones: unknown) {
 }
 
 describe("readCode: the Analysis page's treatments", () => {
-  it("marks needs-work exactly on the zones the recommended next steps name", () => {
+  it("marks needs-work, highlighted and the recommendation exactly as sourcevision's needs-work rule does", () => {
     const zones = read(ZONES).nodes.filter((n) => n.kind === "zone");
-    const recommended = deriveNextSteps(ZONES as Parameters<typeof deriveNextSteps>[0]).slice(0, RECOMMENDED_STEPS);
-    const expected = new Set(recommended.map((s) => s.scope).filter((s) => s !== "global"));
+    const marked = deriveNeedsWork(ZONES as Parameters<typeof deriveNeedsWork>[0]).zones;
 
     // Every zone says both, true or false.
     for (const z of zones) {
       expect(typeof z.needsWork, z.id).toBe("boolean");
       expect(typeof z.highlighted, z.id).toBe("boolean");
+      expect(z.needsWork, z.id).toBe(marked[z.id]?.needsWork ?? false);
+      expect(z.highlighted, z.id).toBe(marked[z.id] ? !marked[z.id]!.needsWork : false);
+      expect(z.recommendation, z.id).toBe(marked[z.id]?.recommendation);
     }
-    const needsWork = new Set(zones.filter((z) => z.needsWork).map((z) => z.id));
-    expect(needsWork).toEqual(expected);
-    // Steps past the tile's five mark nothing, so two of the seven broken zones stay unmarked.
-    expect(needsWork.size).toBe(RECOMMENDED_STEPS);
-    expect(["z0", "z1", "z2", "z3", "z4", "z5", "z6"].filter((id) => !needsWork.has(id))).toHaveLength(2);
-    for (const z of zones.filter((n) => n.needsWork)) {
-      expect(z.recommendation).toBe(recommended.find((s) => s.scope === z.id)!.title);
-      expect(z.highlighted).toBe(false);
-    }
+    // A broken zone past the five recommended steps is still listed as a problem, so all seven need work.
+    expect(zones.filter((z) => z.needsWork).map((z) => z.id)).toEqual(["z0", "z1", "z2", "z3", "z4", "z5", "z6"]);
+    expect(zones.find((z) => z.id === "z6")!.recommendation).toBe("Zone z6 is broken");
   });
 
   it("highlights a zone needing attention that is not recommended, and leaves a healthy one plain", () => {

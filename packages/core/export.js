@@ -4,8 +4,9 @@
  * ndx export — generate a static deployable dashboard.
  *
  * Spawn-exempt orchestration script (like config.js). Dynamically imports
- * rex functions from packages/rex/dist/public.js to pre-render API responses
- * as static JSON files.
+ * rex functions from packages/rex/dist/public.js, and sourcevision's
+ * needs-work rule from packages/sourcevision/dist/public.js, to pre-render API
+ * responses as static JSON files.
  *
  * The output directory is a self-contained static site that can be deployed
  * to GitHub Pages, Netlify, S3, or any static host. All read-only views
@@ -515,12 +516,16 @@ export async function runExport(args) {
   const rexPublic = await import(
     pathToFileURL(resolvePackagePath("packages/rex", "@n-dx/rex", "dist/public.js")).href
   );
+  const svPublic = await import(
+    pathToFileURL(resolvePackagePath("packages/sourcevision", "@n-dx/sourcevision", "dist/public.js")).href
+  );
 
   // Clean output directory
   ensureDir(outDir);
 
   // ── Step 1: Copy sourcevision data files ───────────────────────────────
   copySourcevisionData(svDir, outDir);
+  prerenderNeedsWork(svDir, outDir, svPublic);
 
   // ── Step 2: Pre-render PRD data ────────────────────────────────────────
   const prdDoc = prerenderPrdData(dir, rexDir, outDir, rexPublic);
@@ -571,6 +576,24 @@ function copySourcevisionData(svDir, outDir) {
 
   // Write data/index.json (file listing for mode detection)
   writeJSON(join(outDir, "data", "index.json"), { files: copiedFiles });
+}
+
+/**
+ * Step 1, continued: `api/sv/needs-work.json`, sourcevision's rule for which
+ * analysis items need work and which zones that marks. The dashboard asks
+ * `/api/sv/needs-work` for its recommended fixes and "!" zones; without this
+ * file a static export would list and mark none. `sv` is sourcevision's
+ * public module.
+ */
+function prerenderNeedsWork(svDir, outDir, sv) {
+  const zonesPath = join(svDir, "zones.json");
+  if (!existsSync(zonesPath)) return;
+  try {
+    const zones = JSON.parse(readFileSync(zonesPath, "utf-8"));
+    writeJSON(join(outDir, "api", "sv", "needs-work.json"), sv.deriveNeedsWork(zones));
+  } catch (err) {
+    console.warn(`[export] skipped the needs-work set: ${err.message}`);
+  }
 }
 
 /**

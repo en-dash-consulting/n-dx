@@ -5,19 +5,21 @@
  *
  * It reads only the analysis already loaded into `LoadedData` and uses the
  * selections the Zones and Files views use, so the tile and the views it opens
- * to never disagree about a count. A zone with issues carries the same "!" the
- * codebase map puts on it, when the dashboard's provider has marked it; on the
- * page that "!" is a control that filters the recommended fixes to the zone.
+ * to never disagree about a count. Which zones need attention is sourcevision's
+ * needs-work rule, which the dashboard's provider reads: under it, a zone with
+ * issues carries the same "!" the codebase map puts on it, and on the page that
+ * "!" is a control that filters the recommended fixes to the zone. Without a
+ * provider the panel starts no request, so it marks and counts nothing.
  * Opened, it shows every language and every role.
  */
 
 import { h } from "preact";
 import type { ComponentChild } from "preact";
 import type { LoadedData } from "../types.js";
-import { zoneNeedsAttention } from "../visualization/metrics.js";
 import { LanguagesPanel } from "./overview.js";
 import { useAnalyzeActions, type AnalyzeActions } from "./analyze-actions-context.js";
 import { filterControlProps } from "./action-items.js";
+import { attentionZones } from "./needs-work.js";
 
 function empty(text: string): ComponentChild {
   return h("p", { class: "tile-sum-empty" }, text);
@@ -78,11 +80,11 @@ function zoneFilter(shared: AnalyzeActions, z: { id: string; name: string }): Co
 function zonesSummary(data: LoadedData, shared: AnalyzeActions | null): ComponentChild {
   const zones = data.zones?.zones ?? [];
   if (zones.length === 0) return empty("No zones loaded.");
-  const attention = zones.filter(zoneNeedsAttention).length;
+  const attention = attentionZones(zones, shared?.needsWork ?? null).length;
   const files = zones.reduce((n, z) => n + z.files.length, 0);
   const largest = [...zones].sort((a, b) => b.files.length - a.files.length).slice(0, 4);
   const circular = data.imports?.summary.circularCount ?? 0;
-  const flagged = (z: (typeof zones)[number]) => (shared ? !!shared.issues[z.id] : zoneNeedsAttention(z));
+  const flagged = (z: (typeof zones)[number]) => !!shared?.issues[z.id];
   return h("section", { class: "summary-block summary-block--zones", "aria-label": "Zones" },
     chips([["zones", zones.length], ["need attention", attention, "warning"], ["import cycles", circular, "warning"]]),
     h("ul", { class: "tile-sum-list tile-sum-bars", role: "list", "aria-label": "Largest zones" },

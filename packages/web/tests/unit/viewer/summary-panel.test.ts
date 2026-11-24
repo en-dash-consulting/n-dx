@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { SummaryPanel } from "../../../src/viewer/views/summary-panel.js";
+import { AnalyzeActionsProvider } from "../../../src/viewer/views/analyze-actions-context.js";
 import type { LoadedData } from "../../../src/viewer/types.js";
+import { deriveNeedsWork } from "../../../src/server/domain-gateway.js";
 
 const zone = (id: string, files: number, cohesion = 0.8, coupling = 0.2) => ({
   id, name: id, description: "", files: Array.from({ length: files }, (_, i) => `${id}/f${i}.ts`),
@@ -42,6 +45,17 @@ function show(d: LoadedData, opened = false): HTMLElement {
   return root;
 }
 
+/** Under the dashboard's provider, which reads sourcevision's needs-work rule through the server's gateway. */
+async function showShared(d: LoadedData): Promise<HTMLElement> {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/sv/needs-work"
+    ? { ok: true, json: async () => deriveNeedsWork(d.zones as unknown as Parameters<typeof deriveNeedsWork>[0]) }
+    : { ok: false, json: async () => ({}) })));
+  root = document.createElement("div");
+  await act(async () => { render(h(AnalyzeActionsProvider, { data: d }, h(SummaryPanel, { data: d })), root!); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  return root;
+}
+
 afterEach(() => {
   if (root) render(null, root);
   vi.unstubAllGlobals();
@@ -58,12 +72,18 @@ describe("SummaryPanel", () => {
     expect([...el.querySelectorAll(".lang-pie-legend li")].map((li) => li.textContent)).toEqual(["TypeScript85%", "JavaScript11%", "JSON4%"]);
   });
 
-  it("summarises Zones by count, attention, cycles and the largest zones' share, marking a zone with issues", () => {
-    const el = show(data());
+  it("summarises Zones by count, attention, cycles and the largest zones' share, marking a zone with issues", async () => {
+    const el = await showShared(data());
     expect([...el.querySelectorAll(".tile-sum-chip")].map((c) => c.textContent)).toEqual(["3 zones", "1 need attention", "3 import cycles"]);
     const zones = el.querySelector('[aria-label="Largest zones"]')!;
     expect([...zones.querySelectorAll(".tile-sum-bar-label")].map((l) => l.textContent)).toEqual(["!core", "admin", "reports"]);
     expect(zones.querySelector(".tile-sum-bar-value")?.textContent).toBe("60%");
+  });
+
+  it("without the dashboard's provider, which holds the needs-work rule, marks and counts no zone", () => {
+    const el = show(data());
+    expect([...el.querySelectorAll(".tile-sum-chip")].map((c) => c.textContent)).toEqual(["3 zones", "3 import cycles"]);
+    expect(el.querySelector('[aria-label="Largest zones"] .summary-issue')).toBeNull();
   });
 
   it("summarises files by role", () => {
