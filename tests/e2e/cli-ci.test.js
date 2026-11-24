@@ -434,6 +434,10 @@ describe("n-dx ci", () => {
             "unreadable directory outside git": async (dir) => {
               await configure(dir, ["scripts/release.js"]);
               await chmod(join(dir, "scripts"), 0o000);
+              // A test directory's files are exempt, so an unreadable one costs nothing.
+              await mkdir(join(dir, "tests", "locked"), { recursive: true });
+              await writeFile(join(dir, "tests", "locked", "spawn.js"), RELEASE_SCRIPT);
+              await chmod(join(dir, "tests", "locked"), 0o000);
             },
           }
         : {}),
@@ -460,6 +464,7 @@ describe("n-dx ci", () => {
         const result = runResult(["--format=json", "--quiet", dir]);
         // Undo the unreadable cases' chmod so afterAll can remove the fixture.
         await chmod(join(dir, "scripts"), 0o755);
+        if (existsSync(join(dir, "tests", "locked"))) await chmod(join(dir, "tests", "locked"), 0o755);
         const report = parseReport(result, ["--format=json", "--quiet", name]);
         results.set(name, {
           dir,
@@ -548,6 +553,7 @@ describe("n-dx ci", () => {
         const { code, step } = results.get("unreadable directory outside git");
         expect(code).toBe(1);
         expect(step.ok).toBe(false);
+        // scripts/ only: the unreadable tests/locked/ is exempt, so not reported.
         expect(step.violations).toEqual([expect.stringMatching(/^cannot read scripts\/: EACCES/)]);
         expect(step.detail).toBe("1 file could not be read");
       },
