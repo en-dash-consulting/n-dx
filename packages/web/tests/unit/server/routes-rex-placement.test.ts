@@ -425,7 +425,6 @@ describe("placement routes on a v2 project", () => {
     beforeEach(() => { placeModel.mockReset(); });
 
     it.each([
-      ["absent from .n-dx.json", () => {}],
       ["off", () => enable(false)],
       ["unreadable", () => writeFileSync(join(tmpDir, ".n-dx.json"), "{ not json")],
     ])("refuses 403 naming the toggle when it is %s, and asks no model", async (_label, arrange) => {
@@ -437,6 +436,13 @@ describe("placement routes on a v2 project", () => {
       expect(res.body.error).toContain("rex.placementDraft");
       expect(placeModel).not.toHaveBeenCalled();
       expect(snapshot()).toEqual(before);
+    });
+
+    it("asks the model with nothing stored, since the toggle is on by default", async () => {
+      placeModel.mockResolvedValue(CAPABILITY_ID);
+      const { status } = await json(await draft());
+      expect(status).toBe(200);
+      expect(placeModel).toHaveBeenCalledTimes(1);
     });
 
     it("answers the model's pick with the enriched shortlist when on, writing nothing", async () => {

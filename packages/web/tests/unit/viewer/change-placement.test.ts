@@ -832,15 +832,19 @@ describe("Draft with the model (rex.placementDraft)", () => {
     proposed: "Pay with store credit", criteria: { add: [{ id: "c1", text: "Credit applies" }, { id: "c2", text: "Credit expires" }] },
   };
 
-  it.each([
-    ["off", toggle(false)],
-    ["absent", {}],
-  ])("is hidden from the shortlist and the proposal form with the toggle %s", async (_label, extra) => {
-    serve([change("a")], [placement("a", [candidate("cap-1")])], extra);
+  it("is hidden from the shortlist and the proposal form with the toggle off", async () => {
+    serve([change("a")], [placement("a", [candidate("cap-1")])], toggle(false));
     await mountSection("a");
     expect(button("Draft with the model")).toBeNull();
     await click(button("Nothing fits"));
     expect(button("Draft with the model")).toBeNull();
+  });
+
+  it("shows with nothing stored, since the toggle is on by default", async () => {
+    serve([change("a")], [placement("a", [candidate("cap-1")])], {});
+    await mountSection("a");
+    expect(button("Draft with the model")).not.toBeNull();
+    expect(drafts()).toHaveLength(0);
   });
 
   it("is hidden for an applied change, which takes touches only", async () => {

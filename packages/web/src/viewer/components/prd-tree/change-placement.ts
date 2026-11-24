@@ -50,6 +50,7 @@
 import { Fragment, h, type ComponentChildren } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useCliName, useFeatureToggle, useProductRead } from "../../hooks/index.js";
+import { servedDefault } from "../../deployed-mode.js";
 import type { SidecarPlacementCheck } from "../../hooks/sidecar.js";
 import { CHECK_DEBOUNCE_MS, checkPlacementRequest, dryRunLine } from "../sidecar-placement.js";
 import { isAppliedUnplaced, useInbox, type ShortlistRead } from "../../views/inbox-read.js";
@@ -1143,7 +1144,7 @@ export function ChangePlacementSection({ changeId, changeTitle, onOpenChange, on
   const [removeRefusal, setRemoveRefusal] = useState<Refusal | null>(null);
   // With Sidecar on, "Place with Sidecar" replaces the one-shot draft in both layouts (SP3).
   const sidecarOn = useContext(PlaceWithSidecarContext) !== null;
-  const draftEnabled = useFeatureToggle(PLACEMENT_DRAFT_FEATURE, false) && !sidecarOn;
+  const draftEnabled = useFeatureToggle(PLACEMENT_DRAFT_FEATURE, servedDefault()) && !sidecarOn;
 
   const row = inbox.load.state === "ready" ? inbox.load.data.find((c) => c.id === changeId) : undefined;
   const inInbox = !!row?.awaitsPlacement && !written;
