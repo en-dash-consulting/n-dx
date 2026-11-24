@@ -119,7 +119,8 @@ describe("feature gate enforcement through the real dispatcher", () => {
   });
 
   it("refuses every gated endpoint, naming its flag, when the flags are off", async () => {
-    const probes = await probe({});
+    // Stored false: several of these flags are on by default.
+    const probes = await probe(Object.fromEntries(PROBES.map(([, f]) => [f, false])));
 
     for (const [path, feature] of PROBES) {
       const result = probes.find((p) => p.path === path);

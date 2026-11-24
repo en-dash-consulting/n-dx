@@ -45,7 +45,11 @@ function stubApi(opts: { sidecar?: boolean; connections?: ConnectionRow[]; profi
     const body = init?.body ? JSON.parse(init.body) as Json : null;
     requests.push({ method, url, body });
     if (method === "GET" && url === "/api/features") {
-      return respond({ toggles: [{ key: "web.sidecar", label: "Sidecar", enabled: opts.sidecar ?? true, defaultValue: false, description: "", impact: "", package: "hench", stability: "experimental" }] });
+      // Branch health stored off: its GitHub reads row would open Connections on its own.
+      return respond({ toggles: [
+        { key: "web.sidecar", label: "Sidecar", enabled: opts.sidecar ?? true, defaultValue: true, description: "", impact: "", package: "web", stability: "experimental" },
+        { key: "git.branchHealth", label: "Branch health", enabled: false, defaultValue: true, description: "", impact: "", package: "git", stability: "experimental" },
+      ] });
     }
     if (method === "GET" && url === "/api/project-settings") return respond({ port: null, language: null, sourcevisionMergeThreshold: null, sourcevisionPins: {} });
     if (method === "GET" && url === "/api/connections") return respond({ connections, configFile: ".n-dx.local.json" });

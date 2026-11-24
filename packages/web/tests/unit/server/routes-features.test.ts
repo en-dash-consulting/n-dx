@@ -127,10 +127,18 @@ describe("GET /api/features", () => {
     expect(await read()).toMatchObject({ enabled: true });
   });
 
-  it("lists hench.readyNext as an off-by-default experimental hench toggle", async () => {
-    const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
-    expect(body.toggles.find((t) => t.key === "hench.readyNext"))
-      .toMatchObject({ package: "hench", stability: "experimental", defaultValue: false, enabled: false });
+  it.each([
+    ["web.sidecar", "web"],
+    ["hench.readyNext", "hench"],
+    ["git.branchHealth", "git"],
+  ])("lists %s as an on-by-default %s toggle that storing false turns off", async (key, pkg) => {
+    const read = async () => {
+      const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
+      return body.toggles.find((t) => t.key === key);
+    };
+    expect(await read()).toMatchObject({ package: pkg, stability: "experimental", defaultValue: true, enabled: true });
+    expect((await put({ [key]: false })).status).toBe(200);
+    expect(await read()).toMatchObject({ defaultValue: true, enabled: false });
   });
 
   it("describes hench.readyNext's groups as tracks, never lanes", async () => {
@@ -144,11 +152,5 @@ describe("GET /api/features", () => {
     const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
     expect(body.toggles.find((t) => t.key === "hench.runVerdict"))
       .toMatchObject({ package: "hench", stability: "experimental", defaultValue: false, enabled: false });
-  });
-
-  it("lists git.branchHealth as an off-by-default experimental git toggle", async () => {
-    const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
-    expect(body.toggles.find((t) => t.key === "git.branchHealth"))
-      .toMatchObject({ package: "git", stability: "experimental", defaultValue: false, enabled: false });
   });
 });

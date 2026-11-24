@@ -25,6 +25,7 @@ import { h } from "preact";
 import { useCallback, useState } from "preact/hooks";
 import { PixelIcon, SettingsFrame } from "../components/index.js";
 import { useCliName, useFeatureToggle } from "../hooks/index.js";
+import { servedDefault } from "../deployed-mode.js";
 import type { NavigateTo } from "../types.js";
 import { HenchConfigSection, useHenchConfigForm } from "./hench-config.js";
 import { CliTimeoutsSection, useCliTimeoutsForm } from "./cli-timeout.js";
@@ -38,7 +39,7 @@ export function WorkflowView({ navigateTo }: { navigateTo: NavigateTo }) {
   const work = useHenchConfigForm();
   const prd = useRexSettingsForm();
   const timeouts = useCliTimeoutsForm();
-  const sidecarOn = useFeatureToggle("web.sidecar", false);
+  const sidecarOn = useFeatureToggle("web.sidecar", servedDefault());
   const sidecar = useSidecarSettingsForm();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

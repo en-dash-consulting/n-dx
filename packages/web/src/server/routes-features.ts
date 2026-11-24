@@ -106,7 +106,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     package: "hench",
     group: "connections",
     stability: "experimental",
-    defaultValue: false,
+    defaultValue: true,
   },
   // ── Git ───────────────────────────────────────────────────────────
   {
@@ -152,7 +152,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     package: "git",
     group: "connections",
     stability: "experimental",
-    defaultValue: false,
+    defaultValue: true,
   },
   // ── Web dashboard ──────────────────────────────────────────────────
   {
@@ -164,7 +164,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     group: "connections",
     costsTokens: true,
     stability: "experimental",
-    defaultValue: false,
+    defaultValue: true,
   },
 ];
 

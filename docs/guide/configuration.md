@@ -426,14 +426,15 @@ Those are the defaults. A value that is not a positive integer is ignored.
 
 ## Feature Toggles
 
-Experimental dashboard features are switched in the dashboard's Features settings page or under `features` in `.n-dx.json`. All default off.
+Dashboard features are switched in the dashboard's Features settings page or under `features` in `.n-dx.json`. Storing `false` turns an on-by-default feature off, and its routes then refuse. A static export has no server, so it shows none of the features that need one.
 
-| Key | What it does | Cost |
-|-----|--------------|------|
-| `rex.placementDraft` | Shows **Draft with the model** in an Inbox change's placement form | Each draft is one LLM call on the `prd.place` model class |
-| `hench.readyNext` | Shows Ready next on Live: tracks of ready tasks that can run side by side, each with its command and a reason for every task in or out | None: the plan is `ndx work --plan-queue`, from fixed rules; it starts no run |
-| `git.branchHealth` | Shows a health strip on each Workspaces card: ahead/behind its base, files predicted to conflict, stack containment and failing PR checks, expanding to the full status, with each conflict's class and offered fix. Files a command regenerates are declared as `web.generatedFiles: [{ "paths": [globs], "command": [argv] }]` | None: git and, when `web.sidecarGithubReads` is true, gh, by fixed rules; nothing in the worktree changes |
-| `hench.runVerdict` | Shows a verdict banner at the top of a task's detail panel when its latest run did not complete: readable class, summary, first next action, attempt n of 2 | None: the verdict is the run record's `diagnosis`, from fixed rules (`hench runs diagnose`) |
+| Key | What it does | Default | Cost |
+|-----|--------------|---------|------|
+| `web.sidecar` | The Sidecar drawer: conversations with your Claude or Codex CLI from the dashboard, with lenses that attach the page you are on | On | Each turn spends tokens through the vendor CLI, only when you send one |
+| `rex.placementDraft` | Shows **Draft with the model** in an Inbox change's placement form | Off | Each draft is one LLM call on the `prd.place` model class |
+| `hench.readyNext` | Shows Ready next on Live: tracks of ready tasks that can run side by side, each with its command and a reason for every task in or out | On | None: the plan is `ndx work --plan-queue`, from fixed rules; it starts no run |
+| `git.branchHealth` | Shows a health strip on each Workspaces card: ahead/behind its base, files predicted to conflict, stack containment and failing PR checks, expanding to the full status, with each conflict's class and offered fix. Files a command regenerates are declared as `web.generatedFiles: [{ "paths": [globs], "command": [argv] }]` | On | None: git and, when `web.sidecarGithubReads` is true, gh, by fixed rules; nothing in the worktree changes |
+| `hench.runVerdict` | Shows a verdict banner at the top of a task's detail panel when its latest run did not complete: readable class, summary, first next action, attempt n of 2 | Off | None: the verdict is the run record's `diagnosis`, from fixed rules (`hench runs diagnose`) |
 
 ```json
 { "features": { "rex.placementDraft": true } }

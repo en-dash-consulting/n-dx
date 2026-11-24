@@ -34,6 +34,7 @@ import {
   type LiveSnapshot,
 } from "../hooks/index.js";
 import { useFeatureToggle } from "../hooks/index.js";
+import { servedDefault } from "../deployed-mode.js";
 import type { JobTray } from "../hooks/index.js";
 import { READY_NEXT_FEATURE, ReadyNext } from "./live-ready-next.js";
 import { TrackerActivitySection } from "./live-tracker.js";
@@ -412,7 +413,7 @@ function AttentionSection({ snapshot, navigateTo, refresh }: { snapshot: LiveSna
 // ── Side column ──────────────────────────────────────────────────────
 
 function Queue({ snapshot, navigateTo }: { snapshot: LiveSnapshot; navigateTo: NavigateTo }) {
-  const readyNext = useFeatureToggle(READY_NEXT_FEATURE, false);
+  const readyNext = useFeatureToggle(READY_NEXT_FEATURE, servedDefault());
   const [paused, setPaused] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
 

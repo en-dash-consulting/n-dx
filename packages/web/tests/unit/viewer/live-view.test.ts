@@ -197,6 +197,10 @@ describe("the rendered page", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url: String(url), init });
       if (String(url).includes("/api/live")) return { ok: true, status: 200, json: async () => body };
+      // Ready next and the Tracker section have their own files; here both are stored off.
+      if (String(url).startsWith("/api/features")) {
+        return { ok: true, status: 200, json: async () => ({ toggles: [{ key: "hench.readyNext", enabled: false }, { key: "web.sidecar", enabled: false }] }) };
+      }
       if (String(url).includes("/api/hench/throttle")) {
         if (init?.method === "PUT") {
           const { maxConcurrent } = JSON.parse(String(init.body));

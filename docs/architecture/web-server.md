@@ -436,7 +436,7 @@ to a whole-board reload for a `"*"` frame or an unrecognised key.
 `server/branch-health/`) reports one worktree's branch by fixed rules, with no
 model: the data the Sidecar's Diagnose branch lens and the hub narrate later.
 The Workspaces board asks it once per card, by header, while `git.branchHealth`
-is on; the route gate refuses it with 403 while the toggle is off.
+is on (the default); the route gate refuses it with 403 while the toggle is off.
 
 - **The toggle is per worktree.** The board reads `git.branchHealth` from its
   own workspace, but the gate reads the addressed worktree's `.n-dx.json`,

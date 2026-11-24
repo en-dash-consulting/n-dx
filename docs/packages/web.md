@@ -210,7 +210,7 @@ A save here makes an open Settings page re-read, and a save in Settings makes th
 
 ## Sidecar on Plan and Tune
 
-With `web.sidecar` on, Plan and Tune offer the Sidecar drawer as a second way to do what they already do. With it off, none of the entry points below render and every Plan and Tune element works as before.
+With `web.sidecar` on (the default), Plan and Tune offer the Sidecar drawer as a second way to do what they already do. With it off, none of the entry points below render and every Plan and Tune element works as before.
 
 **Entry points.**
 

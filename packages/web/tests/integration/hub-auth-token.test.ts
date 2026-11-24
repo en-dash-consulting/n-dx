@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -132,9 +132,16 @@ describe("hub with a per-user token", () => {
       expect(res.status, action).toBe(401);
     }
     // With the token the request reaches the project server, whose web.sidecar gate answers.
-    const gated = await fetch(`${base()}/p/alpha/api/connections`, withToken());
-    expect(gated.status).toBe(403);
-    expect(gated.headers.get("x-ndx-feature-disabled")).toBe("web.sidecar");
+    // The gate reads .n-dx.json per call, and web.sidecar is on unless stored false.
+    const config = join(repo, ".n-dx.json");
+    writeFileSync(config, JSON.stringify({ features: { web: { sidecar: false } } }));
+    try {
+      const gated = await fetch(`${base()}/p/alpha/api/connections`, withToken());
+      expect(gated.status).toBe(403);
+      expect(gated.headers.get("x-ndx-feature-disabled")).toBe("web.sidecar");
+    } finally {
+      rmSync(config, { force: true });
+    }
   });
 
   it("relays a sign-in's return at the hub origin to the project's callback page, reading no credential", async () => {

@@ -101,6 +101,9 @@ function stubApi(opts: { fields?: () => Field[]; failures?: Record<string, strin
     if (failure) return respond({ error: failure }, 500);
 
     switch (`${method} ${url}`) {
+      // The Sidecar section has its own file (workflow-sidecar.test.ts); here it is stored off.
+      case "GET /api/features":
+        return respond({ toggles: [{ key: "web.sidecar", enabled: false }] });
       case "GET /api/hench/config":
         return respond({ config: { schema: "hench/v1", maxTurns }, fields: fields() });
       case "PUT /api/hench/config":

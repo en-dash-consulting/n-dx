@@ -318,4 +318,4 @@ run is live in this worktree), `excluded
 [{id, title, reason}]`, `activeRuns`, `activeRunsByWorktree [{path, runs}]`,
 `runLimit` and `summary`; every ready task
 appears once, with its reason. Live shows the plan as Ready next behind the
-`hench.readyNext` toggle.
+`hench.readyNext` toggle, on by default.

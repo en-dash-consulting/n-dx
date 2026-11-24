@@ -906,7 +906,7 @@ describe("propose_run_plan", () => {
   });
 
   it("raises no card, and spawns no planner, while hench.readyNext is off", async () => {
-    writeFileSync(join(root, ".n-dx.json"), JSON.stringify({ llm: { vendor: "claude" } }));
+    writeFileSync(join(root, ".n-dx.json"), JSON.stringify({ llm: { vendor: "claude" }, features: { hench: { readyNext: false } } }));
     const client = await brokerClient();
     const result = await client.callTool({ name: "propose_run_plan", arguments: {} });
     expect(result.isError).toBe(true);

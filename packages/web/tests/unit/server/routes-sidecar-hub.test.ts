@@ -263,7 +263,7 @@ describe("one hub session per machine", () => {
   });
 
   it("is refused whole while the host's web.sidecar is off, and takes no lock", async () => {
-    writeProjectConfig({});
+    writeProjectConfig({ features: { web: { sidecar: false } } });
     const host = await startHost(1001, 4321);
     const res = await hubApi(host, "", { method: "POST", body: { vendor: "claude" } });
     expect(res.status).toBe(403);
@@ -282,7 +282,7 @@ describe("one hub session per machine", () => {
     writeFileSync(join(otherDir, ".n-dx.json"), JSON.stringify({ features: { web: { sidecar: true } } }));
     const other = await startHost(2002, 5555, undefined, otherDir);
 
-    writeProjectConfig({});
+    writeProjectConfig({ features: { web: { sidecar: false } } });
     expect((await hubApi(host, "")).status).toBe(403);
     // The turn still runs on the old host, so the lock stays and nobody else resumes the session.
     expect((await hubApi(other, "")).status).toBe(409);
@@ -355,7 +355,7 @@ describe("one hub session per machine", () => {
     expect((await hubApi(host, `/${session.id}/turns`, { method: "POST", body: { prompt: "HOLD" } })).status).toBe(202);
     await vi.waitFor(() => expect(held).toHaveLength(1));
 
-    writeProjectConfig({});
+    writeProjectConfig({ features: { web: { sidecar: false } } });
     expect((await hubApi(host, "")).status).toBe(403);
     writeProjectConfig({ features: { web: { sidecar: true } } });
     const from = messages.length;

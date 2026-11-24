@@ -20,6 +20,7 @@
 import { h } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { useCliName, useFeatureToggle } from "../hooks/index.js";
+import { servedDefault } from "../deployed-mode.js";
 import { TrackerCardForm } from "./tracker-card-form.js";
 import { stringErrorOf } from "../utils/response-error.js";
 import { linkHref, linkText } from "./tracker-links.js";
@@ -67,7 +68,7 @@ export function asTrackerChipRead(body: unknown): TrackerChipRead {
 
 /** The chips and a way to read them again. Empty while `web.sidecar` is off. */
 export function useTrackerChips(refreshKey?: unknown): { read: TrackerChipRead; reload: () => void } {
-  const enabled = useFeatureToggle("web.sidecar", false);
+  const enabled = useFeatureToggle("web.sidecar", servedDefault());
   const [read, setRead] = useState<TrackerChipRead>(NONE);
   const [reads, setReads] = useState(0);
   useEffect(() => {

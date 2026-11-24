@@ -26,6 +26,15 @@ export function isDeployedMode(): boolean {
   return getDeployedConfig() !== null;
 }
 
+/**
+ * `useFeatureToggle` fallback for a toggle that is on by default but whose
+ * feature calls server routes: on where a server answers, off in a static
+ * export, which has none.
+ */
+export function servedDefault(): boolean {
+  return !isDeployedMode();
+}
+
 /** Return the deployed config, or null if not in deployed mode. */
 export function getDeployedConfig(): DeployedConfig | null {
   if (typeof window === "undefined") return null;
