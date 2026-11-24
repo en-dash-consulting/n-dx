@@ -101,7 +101,7 @@ describe("TileGrid", () => {
 
     // Closing hands focus back to the block without scrolling the page.
     const focus = vi.spyOn(opener, "focus");
-    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(dialog()).toBeNull();
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
@@ -125,7 +125,7 @@ describe("TileGrid", () => {
     expect(dialog()!.querySelector(".view-problems")).not.toBeNull();
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Close Problems");
 
-    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(dialog()).toBeNull();
     expect(document.activeElement).toBe(head("problems"));
   });

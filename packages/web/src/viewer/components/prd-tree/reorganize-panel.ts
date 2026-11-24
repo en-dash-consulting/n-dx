@@ -8,6 +8,7 @@
 
 import { h } from "preact";
 import { ActionIcon } from "../action-icon.js";
+import { useEscapeKey } from "../use-escape-key.js";
 import { useState, useEffect, useCallback } from "preact/hooks";
 import { toggled } from "../set-toggle.js";
 import { stringErrorOf } from "../../utils/response-error.js";
@@ -161,6 +162,9 @@ export function ReorganizePanel({ open, onClose, onApplied }: ReorganizePanelPro
     if (lowRiskIds.length === 0) return;
     await apply({ proposalIds: lowRiskIds }, (data) => `Applied ${data.applied} low-risk proposal(s)`);
   }, [proposals, apply]);
+
+  // Above the side panel or tile that opened it, so Escape closes this alone.
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 

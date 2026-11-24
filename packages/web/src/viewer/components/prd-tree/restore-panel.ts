@@ -9,6 +9,7 @@
 
 import { h } from "preact";
 import { ActionIcon } from "../action-icon.js";
+import { useEscapeKey } from "../use-escape-key.js";
 import { useState, useEffect, useCallback } from "preact/hooks";
 
 // ── Types ────────────────────────────────────────────────────────
@@ -99,6 +100,9 @@ export function RestorePanel({ open, onClose, onRestored }: RestorePanelProps) {
       setRestoring(false);
     }
   }, [selected, onRestored]);
+
+  // Above the side panel or tile that opened it, so Escape closes this alone.
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 

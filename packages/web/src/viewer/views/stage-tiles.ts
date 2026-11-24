@@ -33,7 +33,7 @@ import type { ComponentChild } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { NavigateTo, ViewId } from "../types.js";
 import { viewLabel, viewLabelFor, viewBlurbFor, viewGlyph, type StageId, type StageTile, type StagePanelId, type StageTab } from "./stages.js";
-import { ActionIcon } from "../components/index.js";
+import { ActionIcon, useEscapeKey } from "../components/index.js";
 import { useCliName, useStatusLayout, resolveCliLabel } from "../hooks/index.js";
 import { LiveBadge } from "./stage-badge.js";
 
@@ -153,17 +153,9 @@ interface FullScreenProps extends TileContentProps {
 function FullScreenTile({ stage, tile, onClose, besideDetail, navigateTo, ...content }: FullScreenProps) {
   const focus = content.grid.focus;
   const closeRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEffect(() => { closeRef.current?.focus(); }, [onClose]);
+  // A dialog opened inside the tile takes Escape first.
+  useEscapeKey(true, onClose);
 
   const layout = useStatusLayout();
   const title = tileTitle(tile, layout);
