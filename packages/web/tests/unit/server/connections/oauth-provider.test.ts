@@ -8,7 +8,8 @@
 import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { storedCredential } from "@n-dx/llm-client";
+import { credentialStorePath, storedCredential } from "@n-dx/llm-client";
+import { connectionCredentialName } from "../../../../src/server/connections/connection-credentials.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ConnectionService,
@@ -83,10 +84,22 @@ function service(url: string, sharedOrOptions?: Setup | ServiceOptions): Setup {
   return { svc, projectDir, ndxHome, warnings, clock };
 }
 
-/** The OAuth record in connection:docs, parsed. */
-function stored(ndxHome: string): Record<string, any> | undefined {
-  const value = storedCredential("connection:docs", { ndxHome })?.value;
+/** The OAuth record `docs` keeps for `url`'s server, or for the one server it has a record for, parsed. */
+function stored(ndxHome: string, url?: string): Record<string, any> | undefined {
+  const names = url
+    ? [connectionCredentialName("docs", url)]
+    : Object.keys(storeEntries(ndxHome)).filter((name) => name.startsWith("connection:docs:"));
+  expect(names.length).toBeLessThanOrEqual(1);
+  const value = names[0] && storedCredential(names[0], { ndxHome })?.value;
   return value ? JSON.parse(value) : undefined;
+}
+
+function storeEntries(ndxHome: string): Record<string, unknown> {
+  try {
+    return JSON.parse(readFileSync(credentialStorePath({ ndxHome }), "utf-8")).entries ?? {};
+  } catch {
+    return {};
+  }
 }
 
 async function signIn(svc: ConnectionService, fake: FakeOAuthMcpServer) {
@@ -169,8 +182,7 @@ describe("OAuth connections", () => {
 
     const a = fake.approve(await svc.beginSignIn("docs", REDIRECT));
     await expect(svc.finishSignIn("wiki", a.code, a.state)).rejects.toBeInstanceOf(ConnectionSignInError);
-    expect(storedCredential("connection:wiki", { ndxHome })).toBeUndefined();
-    expect(storedCredential("connection:docs", { ndxHome })).toBeUndefined();
+    expect(storeEntries(ndxHome)).toEqual({});
     expect(fake.grants).toEqual([]);
   });
 
@@ -289,12 +301,19 @@ describe("OAuth connections", () => {
     await signIn(signedIn.svc, first);
     await signedIn.svc.close();
 
+    // Another server under the same id has a credential of its own, none yet;
+    // the first server's record stays for whoever still uses it.
     const moved = await oauthServer();
     const { svc } = service(moved.url, signedIn);
-    expect((await svc.listConnections())[0].status).toEqual({ state: "needs-sign-in", reason: URL_CHANGED, signIn: "again" });
+    expect((await svc.listConnections())[0].status).toEqual({ state: "needs-sign-in", reason: NOT_SIGNED_IN, signIn: "first" });
     await expect(svc.callTool("docs", "read_item", { id: "1" })).rejects.toBeInstanceOf(ConnectionUnavailableError);
     expect(moved.mcp.authorizations).toEqual([]);
     expect(moved.hits).toEqual({});
+    expect(stored(signedIn.ndxHome, first.url)?.tokens?.access_token).toEqual(expect.any(String));
+
+    // Another URL on the same server: the record was issued for the old one.
+    const { svc: rePathed } = service(`${first.url}?moved=1`, signedIn);
+    expect((await rePathed.listConnections())[0].status).toEqual({ state: "needs-sign-in", reason: URL_CHANGED, signIn: "again" });
   });
 
   it("keeps every token and code out of logs, responses, project files and the environment", async () => {

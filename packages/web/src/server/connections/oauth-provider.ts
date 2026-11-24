@@ -10,8 +10,8 @@
  * else dynamic client registration. A connection's `oauth` config overrides
  * it with another document or a pre-registered client id.
  *
- * What persists is one JSON record in the credential store entry
- * `connection:<id>` (connection-credentials.ts): the client, the tokens, and
+ * What persists is one JSON record in the connection's credential store
+ * entry for its server (connection-credentials.ts): the client, the tokens, and
  * the URL, client identity and scopes they were issued for. A record issued
  * for another URL or identity, or for fewer scopes than the connection needs
  * now, is never used; the connection reads needs-sign-in. A sign-in's state
@@ -108,7 +108,7 @@ export class ConnectionSignInError extends Error {
   }
 }
 
-/** The JSON record kept in `connection:<id>`. */
+/** The JSON record kept in the connection's credential store entry. */
 interface OAuthRecord {
   kind: "oauth";
   /** The connection URL the client and tokens were issued for. */
@@ -213,7 +213,7 @@ export class ConnectionOAuth {
    * where a user would sign in, it reads needs-sign-in.
    */
   async prepare(config: HttpConnectionConfig): Promise<PreparedOAuth> {
-    const record = this.storedRecord(config.id);
+    const record = this.storedRecord(config);
     const blocked = this.signInReason(config, record);
     if (blocked) return { needsSignIn: blocked };
     if (!this.expired(record!)) return this.headless(config, record!);
@@ -286,7 +286,7 @@ export class ConnectionOAuth {
       result = await auth(new SignInProvider(this, config, flow), { serverUrl: config.url, authorizationCode: code });
     } catch (err) {
       // The server's message can echo what it was sent.
-      const message = withoutConnectionToken(config.id, errorMessage(err), this.credentials).split(code).join("[code]");
+      const message = withoutConnectionToken(config.id, config.url, errorMessage(err), this.credentials).split(code).join("[code]");
       throw new ConnectionSignInError(`the authorization server refused the sign-in: ${message}`);
     }
     if (result !== "AUTHORIZED") throw new ConnectionSignInError("the authorization server did not issue tokens");
@@ -296,24 +296,24 @@ export class ConnectionOAuth {
   signOut(config: HttpConnectionConfig): void {
     for (const [state, flow] of this.flows) if (flow.connection === config.id) this.flows.delete(state);
     this.refused.delete(config.id);
-    unsetConnectionCredential(config.id, this.credentials);
+    unsetConnectionCredential(config.id, config.url, this.credentials);
   }
 
   /** Drop the connection's tokens, keeping its client registration: the next use reads "sign in again". */
-  forgetTokens(id: string): void {
-    this.refused.delete(id);
-    const record = this.storedRecord(id);
-    if (record?.tokens) this.write(id, { ...record, tokens: undefined, expiresAt: undefined });
+  forgetTokens(config: HttpConnectionConfig): void {
+    this.refused.delete(config.id);
+    const record = this.storedRecord(config);
+    if (record?.tokens) this.write(config, { ...record, tokens: undefined, expiresAt: undefined });
   }
 
   /**
    * Drop the tokens only when the stored refresh token is one the server
    * refused, not one a concurrent refresh has since rotated in; whether it did.
    */
-  forgetRefusedTokens(id: string): boolean {
-    const stored = this.storedRecord(id)?.tokens?.refresh_token;
-    if (!stored || !this.refused.get(id)?.has(stored)) return false;
-    this.forgetTokens(id);
+  forgetRefusedTokens(config: HttpConnectionConfig): boolean {
+    const stored = this.storedRecord(config)?.tokens?.refresh_token;
+    if (!stored || !this.refused.get(config.id)?.has(stored)) return false;
+    this.forgetTokens(config);
     return true;
   }
 
@@ -341,20 +341,20 @@ export class ConnectionOAuth {
     return { provider: new HeadlessProvider(this, config, record.redirectUrl), fetch: this.fetchFor(config.id) };
   }
 
-  /** The stored record for `id`, read fresh, or undefined when there is none (or it is not OAuth). */
-  storedRecord(id: string): OAuthRecord | undefined {
-    const record = connectionCredentialRecord(id, this.credentials);
+  /** The stored record for `config`'s server, read fresh, or undefined when there is none (or it is not OAuth). */
+  storedRecord(config: HttpConnectionConfig): OAuthRecord | undefined {
+    const record = connectionCredentialRecord(config.id, config.url, this.credentials);
     return isRecord(record) ? record : undefined;
   }
 
   /** The record for `config` when it was issued for the connection's current URL. */
   boundRecord(config: HttpConnectionConfig): OAuthRecord | undefined {
-    const record = this.storedRecord(config.id);
+    const record = this.storedRecord(config);
     return record?.url === config.url ? record : undefined;
   }
 
-  write(id: string, record: OAuthRecord): void {
-    setConnectionCredentialRecord(id, record as unknown as Record<string, unknown>, this.credentials);
+  write(config: HttpConnectionConfig, record: OAuthRecord): void {
+    setConnectionCredentialRecord(config.id, config.url, record as unknown as Record<string, unknown>, this.credentials);
   }
 
   /** `tokens` as stored: with the time the access token expires. */
@@ -388,7 +388,7 @@ export class ConnectionOAuth {
   private async refresh(config: HttpConnectionConfig): Promise<PreparedOAuth> {
     let failure: unknown;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const record = this.storedRecord(config.id);
+      const record = this.storedRecord(config);
       const blocked = this.signInReason(config, record);
       if (blocked) return { needsSignIn: blocked };
       const prepared = this.headless(config, record!);
@@ -402,7 +402,7 @@ export class ConnectionOAuth {
         failure = err;
       }
     }
-    if (failure instanceof InvalidGrantError && this.forgetRefusedTokens(config.id)) return { needsSignIn: SIGN_IN_LOST };
+    if (failure instanceof InvalidGrantError && this.forgetRefusedTokens(config)) return { needsSignIn: SIGN_IN_LOST };
     throw new ConnectionRefreshError(`could not refresh the sign-in: ${errorMessage(failure)}`);
   }
 
@@ -434,7 +434,7 @@ class HeadlessProvider implements OAuthClientProvider {
 
   saveClientInformation(client: OAuthClientInformationMixed): void {
     const record = this.owner.boundRecord(this.config);
-    if (record) this.owner.write(this.config.id, { ...record, client });
+    if (record) this.owner.write(this.config, { ...record, client });
   }
 
   tokens(): OAuthTokens | undefined {
@@ -443,7 +443,7 @@ class HeadlessProvider implements OAuthClientProvider {
 
   saveTokens(tokens: OAuthTokens): void {
     const record = this.owner.boundRecord(this.config);
-    if (record) this.owner.write(this.config.id, this.owner.withExpiry(record, tokens));
+    if (record) this.owner.write(this.config, this.owner.withExpiry(record, tokens));
   }
 
   redirectToAuthorization(): never {
@@ -455,8 +455,8 @@ class HeadlessProvider implements OAuthClientProvider {
       throw new ConnectionRefreshError("the authorization server did not refresh the sign-in");
     }
     // An access token with no way to refresh it is spent.
-    this.owner.forgetTokens(this.config.id);
-    const needed = this.owner.signInReason(this.config, this.owner.storedRecord(this.config.id)) ?? SIGN_IN_LOST;
+    this.owner.forgetTokens(this.config);
+    const needed = this.owner.signInReason(this.config, this.owner.storedRecord(this.config)) ?? SIGN_IN_LOST;
     throw new ConnectionSignInRequiredError(needed.reason, needed.signIn);
   }
 
@@ -476,11 +476,11 @@ class HeadlessProvider implements OAuthClientProvider {
     // A token a concurrent request or another process rotated in is kept and
     // tried; only a stored token the server itself refused is dropped.
     if (scope === "tokens") {
-      this.owner.forgetRefusedTokens(this.config.id);
+      this.owner.forgetRefusedTokens(this.config);
       return;
     }
     // The server rejected the client: its tokens go with it, and a sign-in registers anew.
-    unsetConnectionCredential(this.config.id, this.owner.credentials);
+    unsetConnectionCredential(this.config.id, this.config.url, this.owner.credentials);
   }
 }
 
@@ -541,7 +541,7 @@ class SignInProvider implements OAuthClientProvider {
       ...(this.flow.scopes.length > 0 && { scopes: this.flow.scopes }),
       client,
     };
-    this.owner.write(this.config.id, this.owner.withExpiry(record, tokens));
+    this.owner.write(this.config, this.owner.withExpiry(record, tokens));
   }
 
   redirectToAuthorization(authorizationUrl: URL): void {

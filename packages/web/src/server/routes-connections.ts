@@ -8,7 +8,7 @@
  *   GET    /api/connections/profiles             -> { profiles } the built-in server profiles
  *   GET    /api/connections/sync                 -> the tracker sync rules and the connections it may use
  *   PUT    /api/connections/sync                 { rules: { <event>: off | dry-run | on }, connection? } -> the same
- *   DELETE /api/connections/:id[?credential=delete]  remove it; with the query, also connection:<id> from the store
+ *   DELETE /api/connections/:id[?credential=delete]  remove it; with the query, also its credential for that server
  *   POST   /api/connections/:id/test             reconnect and list tools -> { connection, tools }
  *   GET    /api/connections/:id/tools            -> { connection, tools } each with class, policy and where each came from
  *   PUT    /api/connections/:id/tools/:tool      { class?, policy? } (null clears) -> { tool }
@@ -28,8 +28,9 @@
  *
  * Writes go to the untracked `.n-dx.local.json` only (local-config-write.ts)
  * and reload the shared service, so the broker sees them without a restart. A
- * token is accepted by the add and token routes, stored as `connection:<id>`
- * and never returned, logged or written to a file; a response carries no
+ * token is accepted by the add and token routes, stored for the connection's
+ * server (connection-credentials.ts) and never returned, logged or written to
+ * a file; a response carries no
  * token, refresh token or code: a connection is its id, label, transport,
  * auth, state, reason, tool count, whether a token is stored and whether the
  * server profile it names fits the server.
@@ -48,7 +49,7 @@ import {
   setConnectionProfile,
   setToolOverride,
 } from "./connections/connection-writes.js";
-import { bindConnectionCredential, connectionToken, setConnectionToken, unsetConnectionCredential, withoutSecrets } from "./connections/connection-credentials.js";
+import { connectionCredentialName, connectionToken, setConnectionToken, unsetConnectionCredential, withoutSecrets } from "./connections/connection-credentials.js";
 import {
   ConnectionService,
   workspaceConnectionService,
@@ -107,8 +108,10 @@ export interface ConnectionView {
   /** On a needs-sign-in row: a first sign-in, or one that was lost. The badge reads this, not the reason. */
   signIn?: "first" | "again";
   tools: number;
-  /** On a token connection: whether `connection:<id>` holds one. The token itself is never sent. */
+  /** On a token connection: whether {@link credentialName} holds one. The token itself is never sent. */
   tokenStored?: boolean;
+  /** On a token or OAuth connection: the per-user store entry its credential is kept in, for this server. */
+  credentialName?: string;
   /** The server profile it names, if any. An invalid one is not used; the connection still works attended. */
   profile?: ConnectionProfileView;
 }
@@ -144,6 +147,7 @@ function toolView({ tool, description, policy }: ConnectionTool): ToolView {
 async function view(info: ConnectionInfo, service: ConnectionService, credentials?: CredentialStoreOptions): Promise<ConnectionView> {
   const profile = service.callContext(info.id)?.profile;
   const tools = profile && info.tools > 0 ? await service.listTools([info.id]) : [];
+  const url = info.auth === "none" ? undefined : service.connectionUrl(info.id);
   return {
     id: info.id,
     label: info.label,
@@ -153,7 +157,8 @@ async function view(info: ConnectionInfo, service: ConnectionService, credential
     ...("reason" in info.status && { reason: info.status.reason }),
     ...("signIn" in info.status && { signIn: info.status.signIn }),
     tools: info.tools,
-    ...(info.auth === "token" && { tokenStored: connectionToken(info.id, credentials) !== undefined }),
+    ...(url && info.auth === "token" && { tokenStored: connectionToken(info.id, url, credentials) !== undefined }),
+    ...(url && { credentialName: connectionCredentialName(info.id, url) }),
     ...(profile && { profile: profileView(profile, tools) }),
   };
 }
@@ -326,6 +331,7 @@ export async function handleConnectionsRoute(
   if (action === undefined) {
     if (method !== "DELETE") return refuse(res, 405, `${method} is not supported on ${pathname}`);
     if (!known) return refuse(res, 404, `No connection named ${id}`);
+    const serverUrl = service.connectionUrl(id);
     try {
       removeConnection(ctx.projectDir, id);
     } catch (err) {
@@ -333,7 +339,8 @@ export async function handleConnectionsRoute(
     }
     service.reload();
     // The token is the operator's to keep or to delete: removing the server does not decide.
-    const credentialDeleted = url.searchParams.get("credential") === "delete" && unsetConnectionCredential(id, credentials);
+    const credentialDeleted = url.searchParams.get("credential") === "delete" && serverUrl !== undefined
+      && unsetConnectionCredential(id, serverUrl, credentials);
     jsonResponse(res, 200, { removed: id, credentialDeleted });
     return true;
   }
@@ -380,8 +387,7 @@ export async function handleConnectionsRoute(
     const token = tokenFrom(body.token);
     if (typeof token !== "string") return refuse(res, 400, token?.problem ?? `"token" is required`);
     try {
-      setConnectionToken(id, token, credentials);
-      bindConnectionCredential(id, service.connectionUrl(id)!, credentials);
+      setConnectionToken(id, service.connectionUrl(id)!, token, credentials);
     } catch (err) {
       return refuseWrite(res, err, [token]);
     }
@@ -423,8 +429,6 @@ export async function handleConnectionsRoute(
       if (err instanceof ConnectionSignInError) return refuse(res, 400, err.message);
       return refuse(res, 502, `Could not finish the sign-in: ${redactSecrets(errorMessage(err).split(code).join("[code]"))}`);
     }
-    // The record the sign-in stored is for this server.
-    bindConnectionCredential(id, service.connectionUrl(id)!, credentials);
     service.reconnect(id);
     await service.listTools([id]);
     jsonResponse(res, 200, { connection: await viewOf(id) });
@@ -459,8 +463,8 @@ async function addConnectionRoute(
   }
   if (token !== undefined) {
     try {
-      setConnectionToken(config.id, token, credentials);
-      if (config.transport === "http") bindConnectionCredential(config.id, config.url, credentials);
+      // A token is accepted only for auth "token", which only HTTP has.
+      if (config.transport === "http") setConnectionToken(config.id, config.url, token, credentials);
     } catch (err) {
       // No half-added connection.
       removeConnection(ctx.projectDir, config.id);

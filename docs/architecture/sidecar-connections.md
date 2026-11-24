@@ -10,7 +10,7 @@ through its broker, under each server's namespace.
 | Layer | Where | Job |
 |-------|-------|-----|
 | Config | `.n-dx.local.json` → `connections` (`connection-config.ts`) | Which servers exist and how to reach them. No secrets. |
-| Credentials | per-user store entry `connection:<id>` (`connection-credentials.ts`) | The token sent to an HTTP server. Never in a project file. |
+| Credentials | per-user store entry `connection:<id>:<scheme>:<host>:<port>` (`connection-credentials.ts`) | The token sent to an HTTP server, kept per server. Never in a project file. |
 | Gateway | `ConnectionService` (`connection-service.ts`) | One live MCP client per connection; tool listing and calls. |
 
 All three live in `packages/web/src/server/connections/`. The broker
@@ -332,7 +332,7 @@ branch health is on, and saves through `/api/project-settings`.)
 | Route | Answer |
 |-------|--------|
 | `GET /api/connections` | `{ connections }`: id, label, transport, auth, state, reason, tool count, `tokenStored`, profile check |
-| `POST /api/connections` `{ id, label?, transport, auth?, url \| command, args?, env?, profile?, token? }` | `201 { connection }`; writes the declaration, and stores `token` as `connection:<id>` |
+| `POST /api/connections` `{ id, label?, transport, auth?, url \| command, args?, env?, profile?, token? }` | `201 { connection }`; writes the declaration, and stores `token` as the connection's entry for its server |
 | `POST /api/connections/test` (same body, unsaved) | `{ state, reason?, tools }`: a throwaway service connects, lists tools and closes |
 | `DELETE /api/connections/:id[?credential=delete]` | `{ removed, credentialDeleted }`; the token is kept unless asked |
 | `POST /api/connections/:id/test` | `{ connection, tools }` after a fresh connect |
@@ -386,7 +386,17 @@ branch health is on, and saves through `/api/project-settings`.)
   not choose one. A `connections` block in the tracked `.n-dx.json`, or in a
   `.n-dx.local.json` the repository commits, is ignored with one warning. The
   Settings page writes that file and no other; it can also be edited by hand.
-- **One module reads the credential store.** Web reads `connection:<id>`
+- **One credential per id and server.** The entry is named by the id and the
+  server's origin, `connection:<id>:<scheme>:<host>:<port>` (a host the store's
+  name pattern cannot spell is a hash of the origin), so two projects that
+  declare one id at different servers each keep their own, and a credential
+  is never found for a server it was not stored for — not after a URL change,
+  nor after a removed connection's id returns at another server. An entry an
+  older n-dx kept as `connection:<id>` is used only for the origin
+  `connection-origin:<id>` binds it to; one stored before that binding existed
+  is bound on first use to the server configured then. Storing a token or a
+  sign-in for that server replaces it with the scoped entry.
+- **One module reads the credential store.** Web reads a connection's entry
   directly through `connection-credentials.ts`, with no gateway and no new
   llm-client export; a policy test fails any other `src/` file that imports a
   store function. The token is read on every connect and never cached on disk,
@@ -423,7 +433,7 @@ branch health is on, and saves through `/api/project-settings`.)
   finishes the sign-in through an authenticated route.
 - **One record, bound to its URL, client and scopes.** The client, the tokens,
   and the URL, client identity and scopes they were issued for are one JSON
-  value in `connection:<id>`. When the configured URL or client identity no
+  value in the connection's entry for its server. When the configured URL or client identity no
   longer matches, or the connection now needs a scope the record lacks,
   nothing is sent and the connection reads `needs-sign-in` ("sign in again").
   A new client is stored only with the tokens it earns, so a sign-in that is
