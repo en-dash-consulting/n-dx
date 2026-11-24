@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { storedCredential } from "@n-dx/llm-client";
+import { connectionCredentialName } from "../../src/server/connections/connection-credentials.js";
 import { ConnectionService } from "../../src/server/connections/connection-service.js";
 import { CLIENT_METADATA_URL, SCOPES_CHANGED, SIGN_IN_AGAIN } from "../../src/server/connections/oauth-provider.js";
 import { handleRequestSecurity, isPublicOnlyRequest, refusePublicOnly } from "../../src/server/request-security.js";
@@ -143,12 +144,15 @@ describe("connections routes", () => {
     const finishedText = await finished.text();
     expect(finished.status, finishedText).toBe(200);
     expect(JSON.parse(finishedText).connection).toMatchObject({ id: "docs", label: "Docs", state: "connected" });
-    expect(storedCredential("connection:docs", { ndxHome })?.value).toContain("access_token");
+    expect(storedCredential(connectionCredentialName("docs", fake.url), { ndxHome })?.value).toContain("access_token");
 
     const listed = await fetch(`${server.baseUrl}/api/connections`, { headers: auth });
     const text = await listed.text();
     const docs = JSON.parse(text).connections[0];
-    expect(docs).toEqual({ id: "docs", label: "Docs", transport: "http", auth: "oauth", state: "connected", tools: docs.tools });
+    expect(docs).toEqual({
+      id: "docs", label: "Docs", transport: "http", auth: "oauth", state: "connected", tools: docs.tools,
+      credentialName: connectionCredentialName("docs", fake.url),
+    });
     expect(docs.tools).toBeGreaterThan(0);
     expect(fake.issued.length).toBeGreaterThan(0);
     for (const secret of [...fake.issued, code]) {
@@ -164,7 +168,7 @@ describe("connections routes", () => {
     const out = await post("/api/connections/docs/sign-out", {});
     expect(out.status).toBe(200);
     expect((await out.json()).connection).toMatchObject({ state: "needs-sign-in", signIn: "first" });
-    expect(storedCredential("connection:docs", { ndxHome })).toBeUndefined();
+    expect(storedCredential(connectionCredentialName("docs", fake.url), { ndxHome })).toBeUndefined();
   });
 
   it("reads 'sign in again' once the refresh token is revoked", async () => {
@@ -219,7 +223,7 @@ describe("connections routes", () => {
     const refused = await post("/api/connections/docs/oauth/finish", { code, state, iss: "https://evil.example" });
     expect(refused.status).toBe(400);
     expect(await refused.text()).not.toContain(code);
-    expect(storedCredential("connection:docs", { ndxHome })).toBeUndefined();
+    expect(storedCredential(connectionCredentialName("docs", fake.url), { ndxHome })).toBeUndefined();
     expect(fake.grants).toEqual([]);
   });
 });
