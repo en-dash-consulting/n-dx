@@ -95,6 +95,11 @@ describe("promptRollbackConfirm", () => {
       expect(question).toContain(
         "Only the listed paths are in scope; cross-boundary renames are preserved, staged or made with plain mv.",
       );
+      // Rename detection pairs a plain mv only while the moved file still
+      // resembles its source; the prompt must not promise more than that.
+      expect(question).toContain(
+        "A plain mv is kept only while git still pairs the moved file with its source; one edited past that is listed as new.",
+      );
       expect(question).not.toContain("not protected");
       expect(question).toContain("Roll back these PRD paths?");
       expect(question).toContain("[Y/n]");

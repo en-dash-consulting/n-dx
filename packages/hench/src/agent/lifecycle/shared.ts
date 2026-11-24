@@ -1707,6 +1707,7 @@ export async function promptRollbackConfirm(
       `${renderPaths(paths)}\n` +
       others +
       `Only the listed paths are in scope; cross-boundary renames are preserved, staged or made with plain mv.\n` +
+      `A plain mv is kept only while git still pairs the moved file with its source; one edited past that is listed as new.\n` +
       `Restore listed tracked paths to HEAD; remove listed untracked files only if absent from the pre-run baseline.\n` +
       `Pre-existing untracked files are preserved; without a baseline, all untracked files are preserved.\n` +
       `Roll back these PRD paths? [Y/n] `,
