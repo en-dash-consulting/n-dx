@@ -32,7 +32,7 @@ import {
   isPending,
   parseRollup,
 } from "./checks.js";
-import { classifyConflicts, type ConflictSides, type WorktreeChanges } from "./conflicts.js";
+import { classifyConflicts, prdRootCandidates, type ConflictSides, type WorktreeChanges } from "./conflicts.js";
 import { worktreeDiffs, type WorktreeDiffCache } from "./diff-cache.js";
 import type {
   BaseSource,
@@ -304,11 +304,12 @@ async function predictConflicts(
   if (out.exitCode === 0) return { conflicts: [], unavailable: null };
   if (out.exitCode === 1 && out.stdout) {
     const { tree, files } = parseMergeTree(out.stdout);
-    const [sides, driver] = await Promise.all([
+    const [sides, driver, prdRoots] = await Promise.all([
       mapLimit(files, GIT_CONCURRENCY, (file) => readSides(git, tree, file)),
       git.git(["config", "--get", "merge.rex-state.driver"]),
+      readPrdRoots(git, tree, files.map((f) => f.path)),
     ]);
-    const ctx = { generatedFiles, rexStateDriver: driver.ok && driver.stdout.trim() !== "", worktrees: [] };
+    const ctx = { generatedFiles, rexStateDriver: driver.ok && driver.stdout.trim() !== "", worktrees: [], prdRoots };
     const conflicts = classifyConflicts(sides, ctx);
     // Other worktrees only matter to a source conflict, and a repository can
     // have dozens of them: read their changes only when one needs naming.
@@ -316,6 +317,18 @@ async function predictConflicts(
     return { conflicts: classifyConflicts(sides, { ...ctx, worktrees: await readOtherWorktrees(git, base, diffs) }), unavailable: null };
   }
   return { conflicts: [], unavailable: mergeTreeFailure(out) };
+}
+
+/**
+ * The PRD roots beside a conflicted PRD item that the merged tree holds, so a
+ * fix never names one `git add` would refuse. Undefined when none is
+ * conflicted or git cannot list the tree.
+ */
+async function readPrdRoots(git: Runner, tree: string, paths: readonly string[]): Promise<Set<string> | undefined> {
+  const candidates = prdRootCandidates(paths);
+  if (candidates.length === 0) return undefined;
+  const out = await git.git(["ls-tree", "--full-tree", "-d", "--name-only", "-z", tree, "--", ...candidates]);
+  return out.ok ? new Set(out.stdout.split("\0").filter(Boolean)) : undefined;
 }
 
 /** Why merge-tree gave no prediction. The git 2.38 hint only when git says it lacks `--write-tree`. */

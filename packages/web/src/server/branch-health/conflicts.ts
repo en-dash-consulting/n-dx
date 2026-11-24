@@ -60,6 +60,13 @@ export interface ConflictContext {
   rexStateDriver: boolean;
   /** The other local worktrees, for naming who else changed a source file. */
   worktrees: readonly WorktreeChanges[];
+  /**
+   * The PRD roots (`<rexDir>/product`, `/changes`, `/prd_tree`) the merged
+   * tree holds. The duplicate-capture fix stages only roots that exist, since
+   * `git add` refuses a whole step when one pathspec matches nothing. Unknown
+   * (undefined) names every root of the conflict's layout.
+   */
+  prdRoots?: ReadonlySet<string>;
 }
 
 /** What `ndx init` registers for the rex-state driver (packages/core/gitattributes-pins.js). */
@@ -71,6 +78,15 @@ const V2_STATE = new RegExp(`${REX_DIR}(?:product|changes)/(?:.+/)?state\\.yaml$
 const PRD_ITEM = new RegExp(`${REX_DIR}(?:prd_tree|product|changes)/.+\\.md$`);
 /** The rex directory a PRD path sits in, as a repository-relative path. */
 const REX_DIR_OF = /^((?:.*\/)?(?:\.rex|\.ndx\/rex))\//;
+/** The roots a PRD repair writes, by layout: v2's two layers, or v1's tree. */
+const V2_ROOTS = ["product", "changes"] as const;
+const V1_ROOTS = ["prd_tree"] as const;
+
+/** Every PRD root that could sit beside a conflicted PRD item, for the collector to look up in the merged tree. */
+export function prdRootCandidates(paths: readonly string[]): string[] {
+  const rexDirs = new Set(paths.filter((p) => PRD_ITEM.test(p)).map((p) => REX_DIR_OF.exec(p)?.[1]).filter((d): d is string => !!d));
+  return [...rexDirs].flatMap((dir) => [...V2_ROOTS, ...V1_ROOTS].map((root) => `${dir}/${root}`));
+}
 
 /** Classify every conflict; generated files come last, since their fix regenerates over the others. */
 export function classifyConflicts(conflicts: readonly ConflictSides[], ctx: ConflictContext): PredictedConflict[] {
@@ -126,7 +142,7 @@ function decide(c: ConflictSides, ctx: ConflictContext): Verdict {
     return source("The rex-state driver is registered, so this is a state conflict it could not resolve by item id.");
   }
 
-  const duplicate = duplicateCapture(c);
+  const duplicate = duplicateCapture(c, ctx);
   if (duplicate) return duplicate;
 
   const hunks = c.result === null ? null : parseConflictHunks(c.result);
@@ -246,14 +262,20 @@ function sourceReason(c: ConflictSides, hunks: ConflictHunk[] | null): string {
  * Both sides added the same PRD item under different ids: keep the base's.
  * Taking the base's file drops this branch's id, but its state row and any
  * blockedBy naming it survive the merge; `--repair` prunes them, `git add -u`
- * stages what it rewrote, and a last check fails on anything left.
+ * stages what it rewrote, and a last check fails on anything left. Only the
+ * PRD roots the repair writes are staged, so an unrelated edit elsewhere in
+ * the rex directory (its `config.json`) stays out of the merge commit.
  */
-function duplicateCapture(c: ConflictSides): Verdict | null {
+function duplicateCapture(c: ConflictSides, ctx: ConflictContext): Verdict | null {
   const rexDir = REX_DIR_OF.exec(c.path)?.[1];
   if (c.stages.includes(1) || c.base === null || c.branch === null || !rexDir || !PRD_ITEM.test(c.path)) return null;
   const base = frontmatter(c.base);
   const branch = frontmatter(c.branch);
   if (!base.id || !branch.id || base.id === branch.id || !base.title || base.title !== branch.title) return null;
+  const ownRoot = `${rexDir}/${c.path.slice(rexDir.length + 1).split("/")[0]}`;
+  const roots = (ownRoot.endsWith("/prd_tree") ? V1_ROOTS : V2_ROOTS)
+    .map((root) => `${rexDir}/${root}`)
+    .filter((root) => root === ownRoot || !ctx.prdRoots || ctx.prdRoots.has(root));
   return {
     class: "duplicate-capture",
     reason: `Both sides captured "${base.title}": the base as ${base.id}, this branch as ${branch.id}. Keep ${base.id}: take the base's copy, then \`rex validate --post-merge --repair\` prunes the state row and blockedBy references still naming ${branch.id}.`,
@@ -262,7 +284,7 @@ function duplicateCapture(c: ConflictSides): Verdict | null {
         ["git", "checkout", "--theirs", "--", c.path],
         ["git", "add", "--", c.path],
         ["rex", "validate", "--post-merge", "--repair"],
-        ["git", "add", "-u", "--", rexDir],
+        ["git", "add", "-u", "--", ...roots],
         ["rex", "validate", "--post-merge"],
       ],
     },
