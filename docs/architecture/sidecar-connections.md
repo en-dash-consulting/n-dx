@@ -186,7 +186,13 @@ is not off:
 
   A fact no source answers turns the planned call into a `card` (in dry-run
   too) whose `problems` name it (`missing reviewer: …`); nothing stands in for
-  it, no call is made, and the event is settled like any card. A profile's
+  it, no call is made, and the event is settled like any card. A move card
+  carries its event (`replay`), and each tick plans it again while the card
+  waits: once the settings supply the fact (a `trackerSync.reviewers` entry),
+  the move is made once and its result closes the card. Approving the card
+  with the fact typed into its form does the same. A CODEOWNERS owner is read
+  when the event is collected, so a CODEOWNERS line added later reaches the
+  card only through the settings or the form. A profile's
   `limits` name what the tracker cannot do: with `create-feature` (CAOS), an
   unmapped feature's card reads `Create feature 'X' under epic Y in CAOS, then
   map it in trackerSync.featureMap`.
