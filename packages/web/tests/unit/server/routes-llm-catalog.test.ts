@@ -394,27 +394,52 @@ describe("GET /api/llm/catalog — installed CLI", () => {
     }
   });
 
+  /** Run `fn` with `process.platform` reading `platform`: the probe's lookup differs by OS. */
+  async function onPlatform<T>(platform: NodeJS.Platform, fn: () => Promise<T>): Promise<T> {
+    const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...original, value: platform });
+    try {
+      return await fn();
+    } finally {
+      Object.defineProperty(process, "platform", original);
+    }
+  }
+
   // On Windows a bare-name spawn looks in its cwd first, so the probe would run
   // a `claude.exe` the repository committed at its root.
-  it("runs the binary PATH resolves outside the project, never the bare name in the project", async () => {
+  it("on Windows, runs the binary PATH resolves outside the project, never the bare name in the project", async () => {
     resolveCommandMock.mockImplementation((name: string) => `/usr/bin/${name}`);
     execMock.mockResolvedValue({ stdout: "1.0.0", stderr: "", exitCode: 0, error: null, launched: true });
 
-    const body = await getCatalog();
+    const body = await onPlatform("win32", getCatalog);
 
     expect(resolveCommandMock).toHaveBeenCalledWith("claude", expect.objectContaining({ projectDir }));
     expect(execMock.mock.calls.map(([cmd]) => cmd).sort()).toEqual(["/usr/bin/claude", "/usr/bin/codex"]);
     expect(body.claude.cli.path).toBe("/usr/bin/claude");
   });
 
-  it("reports a CLI found only inside the project as not found, without spawning", async () => {
+  it("on Windows, reports a CLI found only inside the project as not found, without spawning", async () => {
     resolveCommandMock.mockReturnValue(null);
     execMock.mockResolvedValue({ stdout: "1.0.0", stderr: "", exitCode: 0, error: null, launched: true });
 
-    const body = await getCatalog();
+    const body = await onPlatform("win32", getCatalog);
 
     expect(execMock).not.toHaveBeenCalled();
     expect(body.claude.cli).toEqual({ found: false, version: null, path: null });
+  });
+
+  // Elsewhere nothing searches cwd and `ndx work` spawns the name from PATH as
+  // it stands, in-project and relative entries included: the probe must find
+  // the binary the run will use, not report it missing.
+  it("off Windows, probes the CLI `ndx work` would run, even from a PATH entry inside the project", async () => {
+    resolveCommandMock.mockReturnValue(null);
+    execMock.mockResolvedValue({ stdout: "1.0.0", stderr: "", exitCode: 0, error: null, launched: true });
+
+    const body = await onPlatform("linux", getCatalog);
+
+    expect(resolveCommandMock).toHaveBeenCalledWith("claude", expect.not.objectContaining({ projectDir }));
+    expect(execMock.mock.calls.map(([cmd]) => cmd).sort()).toEqual(["claude", "codex"]);
+    expect(body.claude.cli).toEqual({ found: true, version: "1.0.0", path: "claude" });
   });
 
   it("reports a missing CLI as not found", async () => {
