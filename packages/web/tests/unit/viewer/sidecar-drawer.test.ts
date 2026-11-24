@@ -1022,6 +1022,35 @@ describe("tool calls", () => {
     expect([...paired].map(([seq, r]) => [seq, r.output]).sort()).toEqual([[1, "A"], [2, "files"]]);
   });
 
+  // Codex numbers items afresh in each turn's process, so ids repeat across turns.
+  const user = (seq: number): SidecarFrame => ({ seq, at: "t", type: "user", text: "go" });
+  const reusedIdTurns = (): SidecarFrame[] => [
+    user(1), call(2, "mcp__ndx-sidecar__run_command", { argv: ["ndx", "status"] }, "item_1"),
+    user(3), call(4, "mcp__ndx-sidecar__run_command", { argv: ["ndx", "usage"] }, "item_1"),
+    result(5, "mcp__ndx-sidecar__run_command", "usage output", "item_1", false, "codex"),
+  ];
+
+  it("pairs a result with the open call of its own turn, not an earlier turn's unanswered call with the same id", () => {
+    const paired = pairToolResults(reusedIdTurns());
+    expect([...paired].map(([seq, r]) => [seq, r.output])).toEqual([[4, "usage output"]]);
+  });
+
+  it("leaves an earlier turn's unanswered call showing No result yet after a later turn's result reuses its id", async () => {
+    server.sessions = [{ session: session(), running: false }];
+    server.frames = reusedIdTurns();
+    await mount();
+    await pressCmdJ();
+    const tools = [...root.querySelectorAll<HTMLElement>(".sidecar-tool")];
+    expect(tools).toHaveLength(2);
+    for (const tool of tools) {
+      await act(async () => { tool.querySelector<HTMLButtonElement>(".sidecar-tool-toggle")!.click(); });
+    }
+    expect(tools[0].querySelector(".sidecar-tool-pending")?.textContent).toBe("No result yet");
+    expect(tools[0].querySelector(".sidecar-tool-output")).toBeNull();
+    expect(tools[1].querySelector(".sidecar-tool-output")!.textContent).toBe("usage output");
+    expect(statuses()[1]).toBe("Done");
+  });
+
   it("summarizes a call to one line and pairs results with their calls in order", () => {
     expect(summarizeToolInput({ command: "ls\n  -la", cwd: "/" })).toBe("ls -la");
     expect(summarizeToolInput({ a: 1 })).toBe('{"a":1}');

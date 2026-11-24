@@ -135,11 +135,16 @@ export function summarizeToolInput(input: Record<string, unknown>): string {
  * id, or to none. A result without one — Codex's — belongs to the earliest
  * still-unanswered call to the same tool when it names one, else to the
  * earliest still-unanswered call: vendor CLIs answer calls in order.
+ * A result pairs only within its own turn: each turn is a new vendor process,
+ * and Codex numbers its items (`item_1`, …) afresh in each, so a call an
+ * interrupted turn left open must not take a later turn's result.
  */
 export function pairToolResults(frames: readonly SidecarFrame[]): Map<number, ToolResult> {
   const open: Array<{ seq: number; tool: string; id?: string }> = [];
   const paired = new Map<number, ToolResult>();
   for (const frame of frames) {
+    // A user frame opens the next turn.
+    if (frame.type === "user") open.length = 0;
     if (frame.type !== "event" || frame.checkpoint) continue;
     const { event } = frame;
     if (event.type === "tool_use" && event.toolCall) {
