@@ -123,16 +123,18 @@ export interface RunStatusRead {
   id: string;
   status: string;
   startedAt: string;
+  /** The worktree the run was made in; null outside a git repository. */
+  worktree: { name: string; own: boolean } | null;
 }
 
-/** A task's runs, for the Describe lens. */
+/** A task's runs in every worktree, for the Describe lens. */
 export interface RunsRead {
-  /** Newest start first. */
+  /** Newest start first, across worktrees. */
   runs: RunStatusRead[];
   /**
    * The runs directories holding more than {@link MAX_RUN_FILES} run files,
-   * project-relative, where only the newest were read: an older run of the
-   * task there is not listed.
+   * relative to the session's worktree, where only the newest were read: an
+   * older run of the task there is not listed.
    */
   truncated: string[];
   /** How many of the newest run files are read per runs directory. */
@@ -600,15 +602,21 @@ export function createPacketSources(ctx: ServerContext, spawned: SpawnedReads): 
     branchHealth: async (workspace, signal) => redactDeep(await spawned.branchHealth(workspace, signal)),
 
     async runs(taskId) {
-      const runsDir = join(layout.henchDir, "runs");
-      const { found, truncated } = taskRunRecords(runsDir, taskId);
+      // Every worktree, as taskRun reads them: Describe and Diagnose run must
+      // agree on whether the task has run.
+      const reads = (await spawned.runTargets()).map((target) => ({ target, ...taskRunRecords(target.runsDir, taskId) }));
       return {
-        runs: found.map(({ record }) => ({
-          id: record.id as string,
-          status: typeof record.status === "string" ? record.status : "unknown",
-          startedAt: record.startedAt as string,
-        })),
-        truncated: truncated ? [`${display(runsDir)}/`] : [],
+        runs: reads
+          .flatMap(({ target, found }) =>
+            found.map(({ record }) => ({
+              id: record.id as string,
+              status: typeof record.status === "string" ? record.status : "unknown",
+              startedAt: record.startedAt as string,
+              worktree: target.worktree ? { name: target.worktree.name, own: target.served } : null,
+            })),
+          )
+          .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+        truncated: reads.filter((r) => r.truncated).map((r) => `${display(r.target.runsDir)}/`),
         perDirLimit: MAX_RUN_FILES,
       };
     },

@@ -133,6 +133,35 @@ describe("createPacketSources runs", () => {
     expect(packet.text).toContain("old-run");
     expect(packet.text).not.toContain("No run of this task is recorded.");
   });
+
+  it("reads every worktree's runs newest first, naming each run's worktree, and Describe lists a sibling's run", async () => {
+    const main = join(dir, "main");
+    const sibling = join(dir, "sibling");
+    for (const [root, id, startedAt] of [[main, "local-older", "2026-10-01T08:00:00.000Z"], [sibling, "sibling-newer", "2026-10-20T08:00:00.000Z"]] as const) {
+      mkdirSync(join(root, ".hench", "runs"), { recursive: true });
+      writeFileSync(join(root, ".hench", "runs", `${id}.json`), JSON.stringify(record(id, TASK, startedAt)));
+    }
+    const sources = createPacketSources(contextFor(main, (name) => join(main, `.${name}`)), {
+      ...spawned,
+      runTargets: async () => [
+        { root: main, runsDir: join(main, ".hench", "runs"), worktree: { name: "main", path: main, branch: "main" }, served: true },
+        { root: sibling, runsDir: join(sibling, ".hench", "runs"), worktree: { name: "sibling", path: sibling, branch: "feat/x" }, served: false },
+      ],
+    });
+    const read = await sources.runs(TASK);
+    expect(read?.runs).toEqual([
+      { id: "sibling-newer", status: "completed", startedAt: "2026-10-20T08:00:00.000Z", worktree: { name: "sibling", own: false } },
+      { id: "local-older", status: "completed", startedAt: "2026-10-01T08:00:00.000Z", worktree: { name: "main", own: true } },
+    ]);
+
+    // Only the sibling has run the task: Describe still lists it, by worktree.
+    rmSync(join(main, ".hench", "runs", "local-older.json"));
+    cpSync(resolve(__dirname, "../../../../rex/tests/fixtures/v2-tree"), join(main, ".rex"), { recursive: true });
+    const model = await loadPrdModel(join(main, ".rex"));
+    const packet = await buildDescribePacket({ ...sources, prd: async () => ({ layout: model.layout, tree: model.tree }) }, { ref: TASK }, "2026-10-28T12:00:00.000Z");
+    expect(packet.text).toContain("- sibling- 2026-10-20T08:00 completed (worktree sibling)");
+    expect(packet.text).not.toContain("No run of this task is recorded");
+  });
 });
 
 describe("createPacketSources taskRun", () => {
