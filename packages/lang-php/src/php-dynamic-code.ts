@@ -25,6 +25,10 @@
  *   static callable is a string without interpolation, a
  *   closure, a name or `X::class`, a first-class callable `f(...)`, or an
  *   array of those and `$this` (`[$this, 'save']`); `[$this, $name]` is not.
+ *
+ *   A rule reads an argument by its PHP 8 parameter name when the call names
+ *   it (`array_filter(callback: 'trim', array: $a)`), else by position before
+ *   the first named argument.
  * - `include`, an include whose path is not computable (`php-includes.ts`),
  *   `host-include` when it reads the request's host name, else
  *   `dynamic-include`. The resolver's `[php-dynamic-include]` and
@@ -104,7 +108,11 @@ const EXEC_FUNCTIONS = new Set(["eval", "assert", "preg_replace", "create_functi
 /** Functions that call their first argument. */
 const CALLERS = new Set(["call_user_func", "call_user_func_array", "forward_static_call", "forward_static_call_array"]);
 
-/** Built-ins that call a callback they are given, by lower-cased name: the callback's argument index. */
+/**
+ * Built-ins that call a callback they are given, by lower-cased name: the
+ * callback's argument index. PHP 8 names that parameter {@link CALLBACK} in
+ * every one of them and in {@link CALLERS}.
+ */
 export const CALLBACK_ARGUMENT: ReadonlyMap<string, number> = new Map([
   ["array_map", 0],
   ["array_filter", 1],
@@ -120,6 +128,9 @@ export const CALLBACK_ARGUMENT: ReadonlyMap<string, number> = new Map([
   ["set_error_handler", 0],
   ["set_exception_handler", 0],
 ]);
+
+/** The callable's parameter name in {@link CALLERS} and {@link CALLBACK_ARGUMENT}'s functions (php.net, PHP 8). */
+const CALLBACK = "callback";
 
 const NAME_TYPES = new Set(["name", "qualified_name", "relative_name"]);
 const STRING_TYPES = new Set(["string", "encapsed_string", "heredoc", "nowdoc"]);
@@ -158,6 +169,8 @@ export class FileCaptures {
   private readonly argumentsOf = new Map<Capture, Capture[]>();
   /** Each argument's value: its last own child. */
   private readonly valueOf = new Map<Capture, Capture>();
+  /** Each named argument's name (`callback` of `callback: 'trim'`). */
+  private readonly nameOf = new Map<Capture, string>();
   /** Each array's elements, keyed by its span: the array reaches a rule as another query capture of the same node. */
   private readonly elementsOf = new Map<string, Capture[]>();
   private readonly listEndingAt = new Map<string, Capture>();
@@ -176,6 +189,10 @@ export class FileCaptures {
     const values = this.get("argument-value");
     innermostEach(args, values).forEach((arg, i) => {
       if (arg !== undefined) this.valueOf.set(arg, values[i]!);
+    });
+    const names = this.get("argument-name");
+    innermostEach(args, names).forEach((arg, i) => {
+      if (arg !== undefined) this.nameOf.set(arg, names[i]!.text);
     });
     const elements = this.get("element");
     const arrays = new Map<Capture, Capture[]>();
@@ -221,8 +238,27 @@ export class FileCaptures {
 
   /** The values of a call's arguments, in order. */
   argumentValues(call: Capture): (Capture | undefined)[] {
+    return this.argumentsOfCall(call).map((a) => this.valueOf.get(a));
+  }
+
+  /**
+   * The value a call passes for the parameter at `index` named `parameter`:
+   * the argument named so, else the positional argument at `index` when it
+   * comes before the first named one (PHP 8 allows positional arguments only
+   * there).
+   */
+  argument(call: Capture, index: number, parameter: string): Capture | undefined {
+    const args = this.argumentsOfCall(call);
+    const named = args.find((a) => this.nameOf.get(a) === parameter);
+    if (named !== undefined) return this.valueOf.get(named);
+    const firstNamed = args.findIndex((a) => this.nameOf.has(a));
+    const arg = firstNamed === -1 || index < firstNamed ? args[index] : undefined;
+    return arg === undefined ? undefined : this.valueOf.get(arg);
+  }
+
+  private argumentsOfCall(call: Capture): readonly Capture[] {
     const list = this.listEndingAt.get(key(call.end));
-    return (list === undefined ? [] : (this.argumentsOf.get(list) ?? [])).map((a) => this.valueOf.get(a));
+    return list === undefined ? [] : (this.argumentsOf.get(list) ?? []);
   }
 
   /** Whether `node` names its target where it is written; see the module comment. */
@@ -277,25 +313,36 @@ interface Site extends FlowSite {
 
 /** The exec or dispatch site a call of global function `name` is, if any. */
 function namedCallSite(name: string, call: Capture, captures: FileCaptures): Site | undefined {
-  const args = captures.argumentValues(call);
+  // Each argument by its position and its PHP 8 parameter name (php.net), so a named argument is read by name.
+  const arg = (index: number, parameter: string) => captures.argument(call, index, parameter);
   const at = { construct: name, expression: call.text, position: call.start };
   const literal = (...nodes: (Capture | undefined)[]) => (nodes.length > 0 && nodes.every(isLiteral) ? { literal: true as const } : {});
   switch (name) {
-    case "eval":
-      return { kind: "exec", ...at, operands: [args[0]], ...literal(args[0]) };
-    case "assert":
-      return args[0] !== undefined && STRING_TYPES.has(args[0].nodeType) ? { kind: "exec", ...at, operands: [args[0]], ...literal(args[0]) } : undefined;
-    case "preg_replace": {
-      const pattern = args[0];
-      if (pattern === undefined || !isLiteral(pattern) || !STRING_TYPES.has(pattern.nodeType) || pattern.nodeType === "heredoc" || pattern.nodeType === "nowdoc") return undefined;
-      return patternModifiers(pattern)?.includes("e") ? { kind: "exec", ...at, operands: [args[1]], ...literal(args[1]) } : undefined;
+    case "eval": {
+      // A language construct: no named argument.
+      const code = captures.argumentValues(call)[0];
+      return { kind: "exec", ...at, operands: [code], ...literal(code) };
     }
-    case "create_function":
-      return { kind: "exec", ...at, operands: [args[0], args[1]], ...literal(args[0], args[1]) };
+    case "assert": {
+      const assertion = arg(0, "assertion");
+      return assertion !== undefined && STRING_TYPES.has(assertion.nodeType) ? { kind: "exec", ...at, operands: [assertion], ...literal(assertion) } : undefined;
+    }
+    case "preg_replace": {
+      const pattern = arg(0, "pattern");
+      if (pattern === undefined || !isLiteral(pattern) || !STRING_TYPES.has(pattern.nodeType) || pattern.nodeType === "heredoc" || pattern.nodeType === "nowdoc") return undefined;
+      const replacement = arg(1, "replacement");
+      return patternModifiers(pattern)?.includes("e") ? { kind: "exec", ...at, operands: [replacement], ...literal(replacement) } : undefined;
+    }
+    case "create_function": {
+      const parameters = arg(0, "args");
+      const code = arg(1, "code");
+      return { kind: "exec", ...at, operands: [parameters, code], ...literal(parameters, code) };
+    }
   }
   const index = CALLERS.has(name) ? 0 : CALLBACK_ARGUMENT.get(name);
-  if (index === undefined || index >= args.length) return undefined;
-  return captures.isStaticCallable(args[index]) ? undefined : { kind: "dispatch", ...at, operands: [args[index]] };
+  const callable = index === undefined ? undefined : arg(index, CALLBACK);
+  if (callable === undefined) return undefined;
+  return captures.isStaticCallable(callable) ? undefined : { kind: "dispatch", ...at, operands: [callable] };
 }
 
 const NOTHING_DECLARED: ReadonlySet<string> = new Set();

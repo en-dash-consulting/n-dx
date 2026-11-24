@@ -4,7 +4,8 @@
  * and `include/`, each beside the near misses that are no site, and under
  * `lib/` files with none (a polyfill among them); and over
  * `php-function-shadowing`, namespaced helpers and a global polyfill named as
- * built-ins. Skips when the grammar is not built.
+ * built-ins; and over `php-dynamic-named-arguments`, PHP 8 named arguments.
+ * Skips when the grammar is not built.
  */
 
 import { join } from "node:path";
@@ -16,6 +17,8 @@ import { PHP_DYNAMIC_DISPATCH, PHP_DYNAMIC_EXEC, pack, phpGrammarPath, phpPack }
 const dir = join(import.meta.dirname, "..", "fixtures", "php-dynamic-code");
 /** Namespaced helpers and a global polyfill named as built-ins. */
 const shadowing = join(import.meta.dirname, "..", "fixtures", "php-function-shadowing");
+/** PHP 8 named arguments written out of order. */
+const namedArguments = join(import.meta.dirname, "..", "fixtures", "php-dynamic-named-arguments");
 
 async function analyze(kinds: readonly FactKind[] = ["dynamicCode"], projectDir = dir) {
   const result = await pack.analyzeProject({ projectDir, files: listFixtureFiles(projectDir, [...phpPack.config.extensions]), kinds });
@@ -60,6 +63,14 @@ describe("php dynamic code", () => {
       "dispatch variable-static-class 7 make",
     ]);
     expect(by.get("dispatch/callbacks.php")).toEqual(["dispatch array_map 2 -", "dispatch array_filter 3 -", "dispatch usort 4 -"]);
+  });
+
+  it("reads a PHP 8 named argument by its parameter name, not its position", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const by = await sites(namedArguments);
+    // `callback: 'trim'` is static wherever it is written; `pattern:` and `callback: $f` are found out of order;
+    // a positional argument before the first named one keeps its index.
+    expect(by.get("named.php")).toEqual(["dispatch array_filter 4 -", "exec preg_replace 5 -", "dispatch array_reduce 8 -"]);
   });
 
   it("keeps the expression as written and its position", async (ctx) => {
