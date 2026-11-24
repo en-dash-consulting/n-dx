@@ -445,6 +445,33 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
 
 // ── Resolution ──────────────────────────────────────────────────────────────
 
+/** What a file's functions declare: bare names, and `Type.name` for each member. */
+interface Declared {
+  names: Set<string>;
+  members: Set<string>;
+}
+
+/**
+ * Built once per file and reused for every call in it: scanning the
+ * functions for each call is quadratic, and a large generated file holds
+ * thousands of both.
+ */
+const declaredByFacts = new WeakMap<CSharpCallFacts, Declared>();
+
+function declaredIn(facts: CSharpCallFacts): Declared {
+  let declared = declaredByFacts.get(facts);
+  if (!declared) {
+    declared = { names: new Set(), members: new Set() };
+    for (const f of facts.functions) {
+      declared.names.add(f.name);
+      const segments = f.qualifiedName.split(".");
+      if (segments.length >= 2) declared.members.add(segments.slice(-2).join("."));
+    }
+    declaredByFacts.set(facts, declared);
+  }
+  return declared;
+}
+
 /**
  * The file a call lands in, or null when it cannot be told. `importedSymbols`
  * maps each type name this file's C# import edges carry to the file that
@@ -465,12 +492,9 @@ export function resolveCSharpCallee(
 ): string | null {
   const parts = call.callee.split(".");
   const name = parts[parts.length - 1];
+  const declared = declaredIn(facts);
   const declaresHere = (type?: string) =>
-    facts.functions.some((f) =>
-      type === undefined
-        ? f.name === name
-        : f.qualifiedName === `${type}.${name}` || f.qualifiedName.endsWith(`.${type}.${name}`),
-    );
+    type === undefined ? declared.names.has(name) : declared.members.has(`${type}.${name}`);
 
   if (parts.length === 1 || (parts.length === 2 && parts[0] === "this")) {
     return declaresHere() ? filePath : null;

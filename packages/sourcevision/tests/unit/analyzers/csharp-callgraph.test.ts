@@ -181,4 +181,25 @@ class Formatter { public static string Pad() => ""; }`;
     expect(resolve("unknown.Go")).toBeNull();
     expect(resolve("Missing")).toBeNull();
   });
+
+  it("reads a file's functions once, not once per call", () => {
+    // A large generated file holds thousands of functions and calls; scanning
+    // the functions for every call took seconds on a 20,000-line file.
+    const methods = Array.from({ length: 300 }, (_, k) => `  void M${k}() { M${(k + 1) % 300}(); this.M${k}(); Self.M${k}(); }`);
+    const big = extractCSharpCalls(`class Self {\n${methods.join("\n")}\n}`, "Self.cs");
+    let reads = 0;
+    const counted = {
+      ...big,
+      functions: new Proxy(big.functions, {
+        get(target, key, receiver) {
+          if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+          return Reflect.get(target, key, receiver);
+        },
+      }),
+    };
+    const targets = counted.calls.map((c) => resolveCSharpCallee(c, "Self.cs", counted, undefined));
+    expect(targets.every((t) => t === "Self.cs")).toBe(true);
+    expect(counted.calls).toHaveLength(900);
+    expect(reads).toBeLessThanOrEqual(big.functions.length);
+  });
 });
