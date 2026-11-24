@@ -172,8 +172,9 @@ async function analyzeProject(options: TreeSitterEntryOptions, request: PackProj
       // Decoding never throws: invalid bytes become U+FFFD and the file is still parsed.
       if (!isUtf8(bytes)) issues.notUtf8.push(path);
       const source = bytes.toString("utf8");
+      // The limit applies to the file's bytes, not its decoded text, which invalid bytes enlarge.
       // A pack may recover a complete import header without parsing the oversized body.
-      let result = await runner.parseSource(target, path, source);
+      let result = await runner.parseSource(target, path, source, bytes.length);
       if (result.status === "skipped" && wantsImports && options.oversizedImportSource) {
         try {
           const prefix = options.oversizedImportSource(source);
@@ -194,7 +195,7 @@ async function analyzeProject(options: TreeSitterEntryOptions, request: PackProj
         try {
           const rewritten = options.legacySyntax(source);
           if (rewritten !== undefined && rewritten.rewrites.length > 0 && rewritten.source.length === source.length) {
-            const reparsed = await runner.parseSource(target, path, rewritten.source);
+            const reparsed = await runner.parseSource(target, path, rewritten.source, bytes.length);
             if (reparsed.status === "parsed") {
               result = reparsed;
               rewrites = rewritten.rewrites;

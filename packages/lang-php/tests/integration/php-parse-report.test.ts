@@ -50,6 +50,27 @@ describe("php parse report", () => {
     expect(result.facts.map((f) => f.path)).toEqual(["broken.php", "bytes.php", "clean.php", "latin1.php"]);
   });
 
+  // Each invalid byte decodes to a 3-byte U+FFFD: the limit is the file's size on disk, not its decoded text's.
+  it("parses a latin-1 file under the size limit whose decoded text is over it", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const line = Buffer.concat([Buffer.from("// "), Buffer.alloc(1000, 0xe9), Buffer.from("\n")]);
+    const lines = Math.ceil(DEFAULT_MAX_FILE_BYTES / 2000) + 10;
+    const bytes = Buffer.concat([
+      Buffer.from("<?php\n"),
+      ...Array.from({ length: lines }, () => line),
+      Buffer.from("function kept_latin1() {}\n"),
+    ]);
+    expect(bytes.length).toBeLessThan(DEFAULT_MAX_FILE_BYTES);
+    expect(Buffer.byteLength(bytes.toString("utf8"))).toBeGreaterThan(DEFAULT_MAX_FILE_BYTES);
+    writeFileSync(join(dir, "legacy.php"), bytes);
+
+    const result = await pack.analyzeProject({ projectDir: dir, files: ["legacy.php"], kinds: ["symbols"] });
+
+    expect(result.parse).toMatchObject({ oversized: [], notUtf8: ["legacy.php"] });
+    expect(result.unparsed).toEqual([]);
+    expect(result.facts.find((f) => f.path === "legacy.php")?.symbols?.map((s) => s.name)).toContain("kept_latin1");
+  });
+
   it("reports PHP 5 brace offsets as legacy syntax and reads whole facts from the rewritten parse", async (ctx) => {
     skipUnlessGrammar(ctx, phpGrammarPath());
     writeFileSync(join(dir, "lib.php"), "<?php\nfunction helper($s) { return $s; }\n");

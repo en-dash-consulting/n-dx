@@ -19,7 +19,7 @@
 
 `createPackEntry` reads each file as bytes and returns lang-kit's `parse`
 report for every file that is not clean: error or missing nodes (facts still
-read), over the size limit (an `oversizedImportSource` recovery included),
+read), over the size limit on disk (the file's bytes, not its decoded text; an `oversizedImportSource` recovery included),
 unreadable, or not valid UTF-8 (decoded with replacement characters and
 parsed). An entry's optional `legacySyntax` rewrites, in place and to the same length, constructs an older language version allowed (PHP's `$s{0}`) in a file that parsed with errors; the rewrite is parsed instead, its rewrites ride on `PackSourceFile.rewrites`, and a clean reparse is listed under `parse.legacySyntax`. sourcevision writes it to imports.json `summary.parseIssues`.
 
