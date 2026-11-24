@@ -684,8 +684,9 @@ describe("ndx init --no-llm", () => {
       [["sv", "analyze", "--fast", "."]],
       [["sourcevision", "analyze", "--fast", "."]],
       [["plan", "--no-llm", "."]],
-    ])("ndx %j makes no update-check request", async (args) => {
-      expect((await fetchedBy(args)).filter((url) => url.startsWith(REGISTRY))).toEqual([]);
+    ])("ndx %j makes no network request, the update check included", async (args) => {
+      // Every fetch, not only the registry's: --fast and --no-llm promise none.
+      expect(await fetchedBy(args)).toEqual([]);
     });
   });
 
