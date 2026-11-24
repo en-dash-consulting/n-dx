@@ -63,7 +63,7 @@ All output is written to `.sourcevision/`:
 | `imports.json` | Import graph edges, externals, circulars |
 | `zones.json` | Architectural zones with metrics and findings |
 | `components.json` | Component definitions, usage graph, route modules |
-| `callgraph.json` | JavaScript and TypeScript functions and call edges; no PHP or other pack call facts yet. Generated files, assets and minified bundles are left out |
+| `callgraph.json` | JavaScript, TypeScript and C# functions and call edges; no PHP or other pack call facts yet. Generated files, assets and minified bundles are left out |
 | `pr-markdown.md` | Regenerated PR-ready markdown based on git diff |
 | `llms.txt` | Structured Markdown summary for LLM consumption |
 | `CONTEXT.md` | Dense summary with XML markers for Claude parsing |

@@ -49,6 +49,9 @@ describe("stripCSharpCommentsAndStrings", () => {
     const out = stripCSharpCommentsAndStrings(src);
     expect(out).not.toContain("Order");
     expect(out.split("\n")).toHaveLength(7);
+    // Blanked, not removed: offsets (and so lines and columns) match the source.
+    expect(out).toHaveLength(src.length);
+    expect(out.indexOf("var f =")).toBe(src.indexOf("var f ="));
     expect(out).toContain("var f =");
   });
 });

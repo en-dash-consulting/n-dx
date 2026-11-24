@@ -1,0 +1,184 @@
+import { describe, it, expect } from "vitest";
+import { extractCSharpCalls, resolveCSharpCallee } from "../../../src/analyzers/csharp-callgraph.js";
+
+const names = (src: string) => extractCSharpCalls(src, "A.cs").functions.map((f) => f.qualifiedName);
+const edges = (src: string) => extractCSharpCalls(src, "A.cs").calls.map((c) => `${c.caller} -> ${c.callee}`);
+
+const WIDGET = `using System;
+namespace App.Core
+{
+    [Serializable]
+    public sealed class Widget<T> : Base, IDisposable where T : class
+    {
+        private static readonly ILogger Log = LogManager.GetLogger(typeof(Widget<T>));
+        private readonly Repo _repo;
+        public delegate void Changed(object sender);
+        public event EventHandler Updated { add { Hook(value); } remove { Unhook(value); } }
+        public int Count => _repo.Count();
+        public string Name { get { return Load("name"); } set { Store(value); } }
+        public int this[int i] => Lookup(i);
+        public Widget(Repo repo) : base(Make(repo)) { _repo = repo; }
+        static Widget() { Init(); }
+        ~Widget() { Dispose(); }
+        public static Widget<T> operator +(Widget<T> a, Widget<T> b) => Combine(a, b);
+        public abstract void Run();
+        void IDisposable.Dispose() { Free(); }
+        public async Task<int?> FetchAsync<TKey>(TKey key, CancellationToken ct = default) where TKey : notnull
+        {
+            // Ignored(); "Ignored()"
+            var other = new Helper(1) { Value = Compute() };
+            int Local(int x) => Square(x);
+            var r = await _repo?.GetAsync<int>(key)!.ConfigureAwait(false);
+            if (Check(r)) { Local(1); }
+            return items.Where(x => Pred(x)).Select(Map).First();
+        }
+        public string Kind(object o) => o switch { Point(0, 0) => "origin", _ => Describe(o) };
+    }
+}
+`;
+
+describe("extractCSharpCalls — functions", () => {
+  it("finds every kind of member, named after its type", () => {
+    expect(names(WIDGET)).toEqual([
+      "Widget.Updated",
+      "Widget.Count",
+      "Widget.Name",
+      "Widget.this[]",
+      "Widget.constructor",
+      "Widget.constructor",
+      "Widget.~Widget",
+      "Widget.operator +",
+      "Widget.Run",
+      "Widget.Dispose",
+      "Widget.FetchAsync",
+      "Widget.FetchAsync.Local",
+      "Widget.Kind",
+    ]);
+  });
+
+  it("reports the name's position and whether the member is public", () => {
+    const fns = extractCSharpCalls(WIDGET, "A.cs").functions;
+    expect(fns.find((f) => f.name === "FetchAsync")).toMatchObject({ file: "A.cs", line: 20, column: 32, isExported: true });
+    expect(fns.find((f) => f.name === "Dispose")!.isExported).toBe(false);
+    expect(fns.find((f) => f.name === "Local")!.isExported).toBe(false);
+  });
+
+  it("treats interface members as public and qualifies nested types", () => {
+    const src = `namespace App;
+public interface IStore { void Save(); int Load(string key); }
+public class Outer { public class Inner { public void Go() { Step(); } } void Step() { } }
+public record Point(int X, int Y) { public double Length() => Math.Sqrt(X * X + Y * Y); }
+`;
+    expect(extractCSharpCalls(src, "A.cs").functions.map((f) => `${f.qualifiedName} ${f.isExported}`)).toEqual([
+      "IStore.Save true",
+      "IStore.Load true",
+      "Outer.Inner.Go true",
+      "Outer.Step false",
+      "Point.Length true",
+    ]);
+    expect(edges(src)).toEqual(["Outer.Inner.Go -> Step", "Point.Length -> Math.Sqrt"]);
+  });
+});
+
+describe("extractCSharpCalls — calls", () => {
+  it("attributes each call to its innermost function", () => {
+    expect(edges(WIDGET)).toEqual([
+      "<module> -> LogManager.GetLogger",
+      "Widget.Updated -> Hook",
+      "Widget.Updated -> Unhook",
+      "Widget.Count -> _repo.Count",
+      "Widget.Name -> Load",
+      "Widget.Name -> Store",
+      "Widget.this[] -> Lookup",
+      "Widget.constructor -> Make",
+      "Widget.constructor -> Init",
+      "Widget.~Widget -> Dispose",
+      "Widget.operator + -> Combine",
+      "Widget.Dispose -> Free",
+      "Widget.FetchAsync -> Compute",
+      "Widget.FetchAsync.Local -> Square",
+      "Widget.FetchAsync -> _repo.GetAsync",
+      "Widget.FetchAsync -> ConfigureAwait",
+      "Widget.FetchAsync -> Check",
+      "Widget.FetchAsync -> Local",
+      "Widget.FetchAsync -> items.Where",
+      "Widget.FetchAsync -> Pred",
+      "Widget.FetchAsync -> Select",
+      "Widget.FetchAsync -> First",
+      "Widget.Kind -> Describe",
+    ]);
+  });
+
+  it("skips constructor calls, comments, strings, keywords, attributes and patterns", () => {
+    const calls = edges(WIDGET).join("\n");
+    for (const absent of ["Helper", "Ignored", "typeof", "Serializable", "Point", "Changed", "Base"]) {
+      expect(calls).not.toContain(absent);
+    }
+  });
+
+  it("types calls like the JS/TS graph and reports their position", () => {
+    const src = `class A {\n  void M() {\n    Run();\n    svc.Run();\n    App.Util.Run();\n    Make().Run();\n  }\n}`;
+    expect(extractCSharpCalls(src, "A.cs").calls.map((c) => `${c.line}:${c.column} ${c.callee} ${c.type}`)).toEqual([
+      "3:4 Run direct",
+      "4:8 svc.Run method",
+      "5:13 App.Util.Run property-chain",
+      "6:4 Make direct",
+      "6:11 Run method",
+    ]);
+  });
+
+  it("maps top-level statements and their local functions", () => {
+    const src = `using App;\nvar app = Builder.Create(args);\nvoid Configure(int x) { Setup(x); }\nConfigure(1);\n`;
+    expect(names(src)).toEqual(["Configure"]);
+    expect(edges(src)).toEqual(["<module> -> Builder.Create", "Configure -> Setup", "<module> -> Configure"]);
+  });
+});
+
+describe("extractCSharpCalls — receiver types", () => {
+  it("records fields, properties, parameters and locals with one declared type", () => {
+    const src = `class A {
+  private readonly IUserService _users;
+  public Mailer Mail { get; }
+  void M(IClock clock, Order? order, Item item) {
+    var repo = new App.Data.Repo();
+    foreach (Line line in order.Lines) { }
+    string text = "";
+  }
+  void N(Other item) { }
+}`;
+    expect(Object.fromEntries(extractCSharpCalls(src, "A.cs").receiverTypes)).toEqual({
+      _users: "IUserService",
+      Mail: "Mailer",
+      clock: "IClock",
+      order: "Order",
+      repo: "Repo",
+      line: "Line",
+    });
+  });
+});
+
+describe("resolveCSharpCallee", () => {
+  const src = `class Processor {
+  private readonly IInventory _inventory;
+  void Run() { Step(); this.Step(); _inventory.Reserve(); Pricing.Tax(); Formatter.Pad(); base.Run(); unknown.Go(); }
+  void Step() { }
+}
+class Formatter { public static string Pad() => ""; }`;
+  const facts = extractCSharpCalls(src, "Processor.cs");
+  const imported = new Map([["IInventory", "Stock/IInventory.cs"], ["Pricing", "Billing/Pricing.cs"]]);
+  const resolve = (callee: string) => resolveCSharpCallee({ callee }, "Processor.cs", facts, imported);
+
+  it("resolves own methods, imported types, declared receivers and same-file types", () => {
+    expect(resolve("Step")).toBe("Processor.cs");
+    expect(resolve("this.Step")).toBe("Processor.cs");
+    expect(resolve("_inventory.Reserve")).toBe("Stock/IInventory.cs");
+    expect(resolve("Pricing.Tax")).toBe("Billing/Pricing.cs");
+    expect(resolve("Formatter.Pad")).toBe("Processor.cs");
+  });
+
+  it("leaves base calls and unknown receivers unresolved", () => {
+    expect(resolve("base.Run")).toBeNull();
+    expect(resolve("unknown.Go")).toBeNull();
+    expect(resolve("Missing")).toBeNull();
+  });
+});

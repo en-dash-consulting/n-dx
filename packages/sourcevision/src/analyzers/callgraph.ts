@@ -1,6 +1,7 @@
 /**
  * Deterministic call graph analyzer.
- * Uses the TypeScript compiler API for AST parsing — no Claude invocation.
+ * Uses the TypeScript compiler API for AST parsing of JS/TS, and the C#
+ * lexer in `csharp-callgraph.ts` for `.cs` files — no Claude invocation.
  *
  * Extracts function/method definitions and call relationships to build
  * a call graph. Integrates with the import graph to resolve cross-file
@@ -25,10 +26,17 @@ import { sortCallGraph } from "../util/sort.js";
 import { isMinifiedFile, isMinifiedName, MINIFIED_HEAD_BYTES, UNMAPPED_ROLES } from "./minified.js";
 import { parseJsTsSource } from "./ts-source.js";
 import { isOutsideStructure } from "./third-party.js";
+import { extractCSharpCalls, resolveCSharpCallee } from "./csharp-callgraph.js";
 
 // ── Parseable extensions ─────────────────────────────────────────────────────
 
 const JS_TS_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
+const CSHARP_EXTENSION = ".cs";
+
+const isCallGraphSource = (path: string) => {
+  const ext = extname(path).toLowerCase();
+  return JS_TS_EXTENSIONS.has(ext) || ext === CSHARP_EXTENSION;
+};
 
 // ── Function extraction ─────────────────────────────────────────────────────
 
@@ -504,7 +512,7 @@ async function isMinifiedOnDisk(targetDir: string, path: string): Promise<boolea
 }
 
 /**
- * JS/TS files the call graph maps: each whose role is not in
+ * JS/TS and C# files the call graph maps: each whose role is not in
  * {@link UNMAPPED_ROLES}, plus minified ones under `includeMinified`.
  * A minified file under a test directory keeps role `test` in the
  * inventory (a vendored `tests/js/jquery.min.js`), so test files are
@@ -520,7 +528,7 @@ export async function selectCallGraphFiles(
   let minifiedLeftOut = 0;
   let thirdPartyLeftOut = 0;
   for (const f of files) {
-    if (!JS_TS_EXTENSIONS.has(extname(f.path).toLowerCase())) continue;
+    if (!isCallGraphSource(f.path)) continue;
     // Third-party and mirror-copy files (third-party.ts) are not the application's calls.
     if (!includeThirdParty && isOutsideStructure(f)) {
       thirdPartyLeftOut++;
@@ -598,6 +606,24 @@ export async function analyzeCallGraph(
       sourceText = await readFile(fullPath, "utf-8");
     } catch {
       continue; // skip unreadable files
+    }
+
+    if (extname(file.path).toLowerCase() === CSHARP_EXTENSION) {
+      const facts = extractCSharpCalls(sourceText, file.path);
+      allFunctions.push(...facts.functions);
+      const fileImportMap = importSymbolMap.get(file.path);
+      for (const raw of facts.calls) {
+        allCalls.push({
+          callerFile: file.path,
+          caller: raw.caller,
+          calleeFile: resolveCSharpCallee(raw, file.path, facts, fileImportMap),
+          callee: raw.callee,
+          type: raw.type,
+          line: raw.line,
+          column: raw.column,
+        });
+      }
+      continue;
     }
 
     const functions = extractFunctions(sourceText, file.path);

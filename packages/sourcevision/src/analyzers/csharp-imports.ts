@@ -52,8 +52,9 @@ export interface CSharpImportResult {
 
 /**
  * Blank out comments, string and char literals so identifiers inside them are
- * not read as references. Newlines are kept so line-anchored patterns
- * (`using` directives) still see line starts.
+ * not read as references. Each blanked character becomes a space and newlines
+ * stay, so offsets match the source: line-anchored patterns (`using`
+ * directives) still see line starts, and the call graph reports positions.
  */
 export function stripCSharpCommentsAndStrings(src: string): string {
   let out = "";
@@ -64,13 +65,15 @@ export function stripCSharpCommentsAndStrings(src: string): string {
     const next = src[i + 1];
     if (c === "/" && next === "/") {
       const eol = src.indexOf("\n", i);
-      i = eol === -1 ? len : eol;
+      const stop = eol === -1 ? len : eol;
+      out += blank(src, i, stop);
+      i = stop;
       continue;
     }
     if (c === "/" && next === "*") {
       const end = src.indexOf("*/", i + 2);
       const stop = end === -1 ? len : end + 2;
-      out += newlinesIn(src, i, stop);
+      out += blank(src, i, stop);
       i = stop;
       continue;
     }
@@ -91,7 +94,7 @@ export function stripCSharpCommentsAndStrings(src: string): string {
         const fence = '"'.repeat(quotes);
         const end = src.indexOf(fence, j + quotes);
         const stop = end === -1 ? len : end + quotes;
-        out += newlinesIn(src, i, stop);
+        out += blank(src, i, stop);
         i = stop;
         continue;
       }
@@ -107,7 +110,7 @@ export function stripCSharpCommentsAndStrings(src: string): string {
         }
         j++;
       }
-      out += newlinesIn(src, i, j);
+      out += blank(src, i, j);
       i = j;
       continue;
     }
@@ -116,6 +119,7 @@ export function stripCSharpCommentsAndStrings(src: string): string {
       // swallow the rest of the file.
       const end = src.indexOf("'", i + (next === "\\" ? 3 : 2));
       if (end !== -1 && end - i <= 10) {
+        out += blank(src, i, end + 1);
         i = end + 1;
         continue;
       }
@@ -126,15 +130,17 @@ export function stripCSharpCommentsAndStrings(src: string): string {
   return out;
 }
 
-function newlinesIn(src: string, from: number, to: number): string {
+/** `src[from, to)` with every character but a newline turned into a space. */
+function blank(src: string, from: number, to: number): string {
   let n = "";
-  for (let k = from; k < to; k++) if (src[k] === "\n") n += "\n";
+  for (let k = from; k < to; k++) n += src[k] === "\n" ? "\n" : " ";
   return n;
 }
 
 // ── Per-file facts ───────────────────────────────────────────────────────────
 
-const KEYWORDS: ReadonlySet<string> = new Set([
+/** C# keywords and contextual keywords: never a type or a callee. */
+export const CSHARP_KEYWORDS: ReadonlySet<string> = new Set([
   "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
   "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
   "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",
@@ -218,7 +224,7 @@ export function extractCSharpFacts(src: string): CSharpFileFacts {
       else stack.push({ name: full, depth: ++depth });
     } else if (m[3] !== undefined || m[4] !== undefined) {
       const name = clean(m[3] ?? m[4]);
-      if (!KEYWORDS.has(name)) types.add(current ? `${current}.${name}` : name);
+      if (!CSHARP_KEYWORDS.has(name)) types.add(current ? `${current}.${name}` : name);
     } else if (m[0] === "{") {
       depth++;
     } else {
@@ -230,7 +236,7 @@ export function extractCSharpFacts(src: string): CSharpFileFacts {
   const references = new Map<string, number>();
   for (const m of body.matchAll(TOKEN_RE)) {
     const token = clean(m[0]);
-    if (KEYWORDS.has(token)) continue;
+    if (CSHARP_KEYWORDS.has(token)) continue;
     references.set(token, (references.get(token) ?? 0) + 1);
   }
 

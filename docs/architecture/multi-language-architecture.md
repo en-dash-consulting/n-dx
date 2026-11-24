@@ -103,6 +103,8 @@ Merge results into unified imports.json
 
 JS/TS and C# are parsed whatever the detected language; Go and Swift only when detected. C# has no file-level imports, so `csharp-imports.ts` indexes every file's namespace-qualified types and resolves each type name the way the compiler looks it up — enclosing namespaces, then `using` / `global using` namespaces, then aliases. WebForms `.aspx`/`.ascx`/`.master`/`.ashx`/`.asmx` files link to their code-behind, master page, registered controls and `Inherits`/`Class` type through their `<%@ … %>` directives.
 
+The call graph (`callgraph.json`) covers JS/TS through the TypeScript compiler API and C# through `csharp-callgraph.ts`, a lexer pass over the same blanked source: methods, constructors, properties, operators and local functions, with each call placed in a file through the C# import edges' type names, the receiver's declared type, or the file's own types. Calls inside interpolated strings are not seen.
+
 All parsers produce the same output types (`ImportEdge[]`, `ExternalImport[]`), so the zone detection algorithm receives a single merged graph regardless of how many languages contributed edges.
 
 ### Cross-Language Isolation
