@@ -15,7 +15,7 @@ import {
   createFixtureProject,
   cleanupFixtureProject,
   startDashboard,
-  stopDashboard,
+  stopDashboardAndWait,
   REX_BIN,
   type FixtureProject,
   type RunningDashboard,
@@ -43,7 +43,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  stopDashboard(dashboard.proc);
+  await stopDashboardAndWait(dashboard.proc);
   await cleanupFixtureProject(fixture.dir);
 });
 

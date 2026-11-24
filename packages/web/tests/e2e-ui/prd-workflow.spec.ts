@@ -11,7 +11,7 @@ import {
   createFixtureProject,
   cleanupFixtureProject,
   startDashboard,
-  stopDashboard,
+  stopDashboardAndWait,
   type FixtureProject,
   type RunningDashboard,
 } from "./helpers/fixture-project.js";
@@ -26,7 +26,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  stopDashboard(dashboard.proc);
+  await stopDashboardAndWait(dashboard.proc);
   await cleanupFixtureProject(fixture.dir);
 });
 

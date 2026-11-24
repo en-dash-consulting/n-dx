@@ -144,6 +144,7 @@ import {
   installTrackedChildProcessHandlers,
   treeKillSpawnOptions,
   terminateTreeByPid,
+  watchParentProcess,
 } from "./child-lifecycle.js";
 import { startUpdateCheck, formatUpdateNotice } from "./update-check.js";
 import { checkProjectStaleness, formatStalenessNotice } from "./stale-check.js";
@@ -3814,6 +3815,11 @@ const signalHandlers = installTrackedChildProcessHandlers({
     await flushAndExit(signalExitCode);
   },
 });
+
+// A dashboard that spawned this command and was then killed outright (on
+// Windows every external kill is TerminateProcess) ran no cleanup: stop as if
+// it had sent SIGTERM, taking every tracked child's tree with us.
+watchParentProcess({ onParentGone: () => signalHandlers.handleSignal("SIGTERM") });
 
 // Windows GitHub Actions runners can launch Node without a console. In that
 // case there is no Ctrl+C event to generate or attach to, even for a detached

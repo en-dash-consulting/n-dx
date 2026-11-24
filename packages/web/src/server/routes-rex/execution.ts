@@ -13,7 +13,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { spawnManaged, killWithFallback, type ManagedChild } from "@n-dx/llm-client";
+import { spawnManaged, terminateManagedTree, type ManagedChild } from "@n-dx/llm-client";
 import type { ServerContext } from "../types.js";
 import { resolveOwnPackageCli } from "../own-cli.js";
 import { refuseWhileRestricted } from "../trust-gate.js";
@@ -483,7 +483,7 @@ export async function shutdownRexExecution(
 
     console.log(`[shutdown] terminating rex epic-by-epic execution${pidInfo}`);
     try {
-      await killWithFallback(handle, gracePeriodMs);
+      await terminateManagedTree(handle, gracePeriodMs);
       console.log(`[shutdown] rex epic-by-epic execution${pidInfo} terminated`);
     } catch (err) {
       const error = err as Error;

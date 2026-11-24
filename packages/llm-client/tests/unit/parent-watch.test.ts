@@ -1,0 +1,75 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PARENT_PID_ENV, watchParentProcess } from "../../src/parent-watch.js";
+import { parentWatchSpawnOptions, terminateOwnTree } from "../../src/process-tree.js";
+
+/**
+ * The watch's decisions, with the parent's pid, its liveness and the clock
+ * injected. That a real child does reap its tree when a real server is killed is
+ * packages/web/tests/integration/server-teardown-children.test.ts.
+ */
+describe("watchParentProcess", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("does nothing without the variable", () => {
+    const onParentGone = vi.fn();
+    watchParentProcess({ env: {}, onParentGone, ppid: () => 42, isAlive: () => false });
+    vi.advanceTimersByTime(5_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+  });
+
+  it("ignores a pid that is not its parent's, and removes the variable either way", () => {
+    const env: NodeJS.ProcessEnv = { [PARENT_PID_ENV]: "41" };
+    const onParentGone = vi.fn();
+    watchParentProcess({ env, onParentGone, ppid: () => 42, isAlive: () => false });
+    vi.advanceTimersByTime(5_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+    expect(env[PARENT_PID_ENV]).toBeUndefined();
+  });
+
+  it("runs onParentGone once, after its parent stops answering", async () => {
+    let alive = true;
+    const onParentGone = vi.fn();
+    const env: NodeJS.ProcessEnv = { [PARENT_PID_ENV]: "42" };
+    watchParentProcess({ env, onParentGone, ppid: () => 42, isAlive: () => alive, intervalMs: 100 });
+    expect(env[PARENT_PID_ENV]).toBeUndefined();
+    vi.advanceTimersByTime(1_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+    alive = false;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats being reparented as the parent gone (POSIX)", async () => {
+    let ppid = 42;
+    const onParentGone = vi.fn();
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "42" }, onParentGone, ppid: () => ppid, isAlive: () => true, intervalMs: 100 });
+    ppid = 1;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops watching when asked", async () => {
+    const onParentGone = vi.fn();
+    const stop = watchParentProcess({ env: { [PARENT_PID_ENV]: "42" }, onParentGone, ppid: () => 42, isAlive: () => false, intervalMs: 100 });
+    stop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+  });
+});
+
+describe("parentWatchSpawnOptions", () => {
+  it("takes the child out of the job object on Windows only", () => {
+    expect(parentWatchSpawnOptions("win32")).toEqual({ detached: true });
+    expect(parentWatchSpawnOptions("linux")).toEqual({});
+    expect(parentWatchSpawnOptions("darwin")).toEqual({});
+  });
+});
+
+describe("terminateOwnTree", () => {
+  it("runs taskkill /T /F on its own pid on Windows", async () => {
+    const execFileSyncImpl = vi.fn();
+    await terminateOwnTree({ platform: "win32", pid: 77, execFileSyncImpl: execFileSyncImpl as never, killImpl: vi.fn() });
+    expect(execFileSyncImpl).toHaveBeenCalledWith("taskkill", ["/PID", "77", "/T", "/F"], expect.anything());
+  });
+});

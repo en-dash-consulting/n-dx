@@ -132,10 +132,13 @@ export async function createFixtureProject(options: FixtureOptions = {}): Promis
   return { dir, epicId, taskId };
 }
 
+/**
+ * Remove the fixture. No EBUSY retries: {@link stopDashboardAndWait} returns
+ * only once the server and every process it started are gone, so nothing holds
+ * a handle in the directory any more.
+ */
 export async function cleanupFixtureProject(dir: string): Promise<void> {
-  // On Windows the just-killed server (or a child it spawned) can still hold
-  // a handle for a moment; EBUSY/EPERM is retried rather than failing the suite.
-  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await rm(dir, { recursive: true, force: true });
 }
 
 export async function getFreePort(): Promise<number> {
@@ -193,12 +196,60 @@ export function stopDashboard(proc: ChildProcess): void {
 }
 
 /**
- * Stop the dashboard and wait for the process to exit, so a cleanup that
- * follows does not race its file handles (Windows reports EBUSY otherwise).
+ * Every live descendant of `root`, read from the OS process table — so the
+ * stop below can wait for the processes a server started, whose pids it never
+ * printed.
  */
-export async function stopDashboardAndWait(proc: ChildProcess, timeoutMs = 5_000): Promise<void> {
+function descendantPids(root: number): number[] {
+  const table = process.platform === "win32"
+    ? execFileSync(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'],
+      { encoding: "utf-8", windowsHide: true },
+    )
+    : execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf-8" });
+  const childrenOf = new Map<number, number[]>();
+  for (const line of table.split(/\r?\n/)) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+    if (!Number.isInteger(pid) || !Number.isInteger(ppid) || pid === ppid) continue;
+    childrenOf.set(ppid, [...(childrenOf.get(ppid) ?? []), pid]);
+  }
+  const found: number[] = [];
+  const queue = [root];
+  while (queue.length > 0) {
+    for (const kid of childrenOf.get(queue.shift()!) ?? []) {
+      if (found.includes(kid)) continue;
+      found.push(kid);
+      queue.push(kid);
+    }
+  }
+  return found;
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * Stop the dashboard the way a test runner or an operator kills it (SIGTERM,
+ * which on Windows is TerminateProcess), then wait for it and for every
+ * process it had started. Those stop on their own once the server is gone —
+ * the `ndx work` and `sv analyze` children watch it — so waiting is all a
+ * cleanup that follows needs to avoid EBUSY.
+ */
+export async function stopDashboardAndWait(proc: ChildProcess, timeoutMs = 20_000): Promise<void> {
   if (proc.exitCode !== null || proc.signalCode !== null) return;
+  const descendants = proc.pid ? descendantPids(proc.pid) : [];
   const exited = new Promise<void>((resolveExit) => proc.once("exit", () => resolveExit()));
   stopDashboard(proc);
+  const deadline = Date.now() + timeoutMs;
   await Promise.race([exited, new Promise<void>((r) => setTimeout(r, timeoutMs))]);
+  while (Date.now() < deadline && descendants.some(pidAlive)) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
 }

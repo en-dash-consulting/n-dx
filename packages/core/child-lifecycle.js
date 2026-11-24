@@ -16,6 +16,7 @@
  * | {@link terminateTreeByPid}                  | same file, plus `tests/e2e/stop-orphan-children.test.js` |
  * | late-arrival kill (post-gate `register`)    | `tests/integration/late-arrival-child-cleanup.test.js` |
  * | Windows `taskkill /T /F`                    | INJECTED ONLY — see below                        |
+ * | {@link watchParentProcess} (parent killed)  | `packages/web/tests/integration/server-teardown-children.test.ts` (shell-backed, so real on Windows too) |
  *
  * THE WINDOWS EXCEPTION IS DELIBERATE, NOT AN OMISSION. libuv assigns every
  * non-detached child it spawns on Windows to a global job object, which reaps a
@@ -778,4 +779,56 @@ export function installTrackedChildProcessHandlers({
     dispose: removeHandlers,
     handleSignal,
   };
+}
+
+/**
+ * The env var a parent sets to its own pid for a child that watches it.
+ * TWIN of `PARENT_PID_ENV` in `packages/llm-client/src/parent-watch.ts`;
+ * `tests/unit/tree-kill-parity.test.js` keeps the two equal.
+ */
+export const PARENT_PID_ENV = "NDX_PARENT_PID";
+
+const DEFAULT_PARENT_POLL_MS = 500;
+
+/**
+ * Run `onParentGone` once when the parent named by {@link PARENT_PID_ENV} is gone.
+ *
+ * The web server sets the variable on the `ndx` children it spawns and, on
+ * Windows, spawns them outside its job object: a server killed outright
+ * (TerminateProcess) runs no cleanup, so the child must notice and stop its own
+ * tree, which on Windows only a still-living child can walk. A no-op unless the
+ * variable names this process's actual parent; removed from `env` once read so
+ * this process's own children do not watch the same pid. The timer is unref'd.
+ * Returns the function that stops watching.
+ *
+ * TWIN of `watchParentProcess` in `packages/llm-client/src/parent-watch.ts` —
+ * this tier cannot import it.
+ *
+ * @param {object} options
+ * @param {() => void | Promise<void>} options.onParentGone
+ * @param {NodeJS.ProcessEnv} [options.env]
+ * @param {number} [options.intervalMs]
+ * @param {() => number} [options.ppid]
+ * @param {(pid: number) => boolean} [options.isAlive]
+ * @returns {() => void}
+ */
+export function watchParentProcess({
+  onParentGone,
+  env = process.env,
+  intervalMs = DEFAULT_PARENT_POLL_MS,
+  ppid = () => process.ppid,
+  isAlive = isPidAlive,
+}) {
+  const raw = env[PARENT_PID_ENV];
+  delete env[PARENT_PID_ENV];
+  const parentPid = Number(raw);
+  if (!raw || !Number.isInteger(parentPid) || parentPid <= 0 || ppid() !== parentPid) return () => {};
+
+  const timer = setInterval(() => {
+    if (ppid() === parentPid && isAlive(parentPid)) return;
+    clearInterval(timer);
+    void Promise.resolve().then(onParentGone).catch(() => {});
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }

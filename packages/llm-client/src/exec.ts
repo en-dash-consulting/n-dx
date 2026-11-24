@@ -39,7 +39,8 @@ import { dirname, isAbsolute, join, resolve as resolvePath, win32 } from "node:p
 import { logCliInvocation } from "./cli-log.js";
 import { isBareCommandName, noCwdSearchEnv, pathOnlyEnv, resolveCommandOnPath } from "./command-path.js";
 import { forwardsInterrupts, processInterruptForwarder } from "./interrupt-forwarding.js";
-import { terminateProcessTree, treeKillSpawnOptions } from "./process-tree.js";
+import { parentWatchSpawnOptions, terminateProcessTree, treeKillSpawnOptions } from "./process-tree.js";
+import { PARENT_PID_ENV } from "./parent-watch.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1300,6 +1301,15 @@ export interface SpawnToolOptions {
   /** Managed children only: keep a stdin pipe open as a parent-lifetime channel. */
   keepStdinOpen?: boolean;
   /**
+   * {@link spawnManaged} only: the child watches this process and, when it is
+   * gone, terminates its own tree (`watchParentProcess`). Sets `NDX_PARENT_PID`
+   * and, on Windows, spawns the child outside libuv's job object so it lives to
+   * do that. Pass it only for a child that installs the watch — an `ndx` or
+   * `sourcevision` CLI — since any other detached child would simply outlive
+   * this process on Windows.
+   */
+  parentWatch?: boolean;
+  /**
    * When true, spawn the process detached and un-ref it so the parent
    * can exit without waiting. Implies `stdio: "ignore"` (overrides
    * the `stdio` option) unless `detachedLogFile` is set. Returns
@@ -1525,11 +1535,13 @@ export function spawnManaged(
   // A log file replaces both stdio modes, so nothing is buffered either.
   const stdio = logFd === undefined ? opts.stdio ?? "inherit" : "inherit";
 
+  const watch = opts.parentWatch === true;
   let child: ChildProcess;
   try {
     child = spawn(cmd, args, {
       cwd,
-      env,
+      env: watch ? { ...(env ?? process.env), [PARENT_PID_ENV]: String(process.pid) } : env,
+      ...(watch ? parentWatchSpawnOptions() : {}),
       stdio: logFd !== undefined ? [opts.keepStdinOpen ? "pipe" : "ignore", logFd, logFd] : stdio === "pipe" ? ["ignore", "pipe", "pipe"] : "inherit",
       windowsHide: opts.windowsHide ?? true,
     });
@@ -1541,7 +1553,7 @@ export function spawnManaged(
   // A child killed by a signal has no exit code; spawnManaged reports null.
   const done = settleChild(child, stdio === "pipe", opts, null);
 
-  return {
+  const handle: ManagedChild = {
     done,
     kill(signal?: NodeJS.Signals): boolean {
       try {
@@ -1554,7 +1566,12 @@ export function spawnManaged(
       return child.pid;
     },
   };
+  managedProcesses.set(handle, child);
+  return handle;
 }
+
+/** The process behind each {@link spawnManaged} handle, for {@link terminateManagedTree}. */
+const managedProcesses = new WeakMap<ManagedChild, ChildProcess>();
 
 // ---------------------------------------------------------------------------
 // Graceful termination with force-kill fallback
@@ -1616,6 +1633,24 @@ export async function killWithFallback(
     // Give SIGKILL a moment to take effect before returning
     await waitForExit(SHUTDOWN_KILL_ESCALATION_MS);
   }
+}
+
+/**
+ * Terminate a managed child and everything beneath it ({@link terminateProcessTree}).
+ *
+ * {@link killWithFallback} signals the child alone. On Windows that signal is
+ * TerminateProcess, so the child's own cleanup never runs, and whatever it
+ * started through a shell or a `.cmd` shim is left running. Shutdown paths that
+ * must leave nothing behind use this instead. A handle this module did not
+ * spawn (a test double) falls back to {@link killWithFallback}. Never rejects.
+ */
+export async function terminateManagedTree(
+  handle: ManagedChild,
+  gracePeriodMs: number = 5_000,
+): Promise<void> {
+  const child = managedProcesses.get(handle);
+  if (!child) return killWithFallback(handle, gracePeriodMs);
+  await terminateProcessTree(child, { forceKillTimeoutMs: gracePeriodMs }).catch(() => {});
 }
 
 // ---------------------------------------------------------------------------
