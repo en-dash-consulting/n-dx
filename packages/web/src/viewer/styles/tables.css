@@ -5,19 +5,21 @@
   -webkit-overflow-scrolling: touch;
 }
 
+/* Type and cell padding come from the shared tokens, so table rows follow
+   the density toggle. */
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .data-table th {
   text-align: left;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border-bottom: 2px solid var(--border);
   color: var(--text-dim);
   font-weight: 500;
-  font-size: 11px;
+  font-size: var(--font-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   cursor: pointer;
@@ -27,7 +29,7 @@
 .data-table th:hover { color: var(--text); }
 
 .data-table td {
-  padding: 6px 12px;
+  padding: var(--space-1-5) var(--space-3);
   border-bottom: 1px solid var(--border);
 }
 

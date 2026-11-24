@@ -214,7 +214,12 @@ function FullScreenTile({ stage, tile, onClose, besideDetail, navigateTo, ...con
 
 // ── Tile ───────────────────────────────────────────────────────
 
-/** The fine grid's track (`--tile-unit`) and the gap each tile keeps below itself, in px. */
+/**
+ * The fine grid's track (`--tile-unit`) and the gap each tile keeps below
+ * itself (`--tile-gap`), in px, at medium density. The density toggle scales
+ * both (tokens.css); {@link useFitTracks} reads the live values and falls back
+ * to these where none can be measured.
+ */
 export const TILE_UNIT_PX = 4;
 export const TILE_GAP_PX = 20;
 /** Tracks one configured row takes: 232px of tile plus the gap. */
@@ -223,11 +228,18 @@ export const TRACKS_PER_ROW = 63;
 /**
  * Tracks a tile needs to show `contentPx` of body content under `chromePx` of
  * header and border, or null when that reaches `maxTracks` (the configured
- * size), which then stands and clips with its fade.
+ * size), which then stands and clips with its fade. `unitPx` and `gapPx` are
+ * the grid's track and gap at the current density.
  */
-export function fitTracks(chromePx: number, contentPx: number, maxTracks: number): number | null {
+export function fitTracks(
+  chromePx: number,
+  contentPx: number,
+  maxTracks: number,
+  unitPx: number = TILE_UNIT_PX,
+  gapPx: number = TILE_GAP_PX,
+): number | null {
   if (contentPx <= 0) return null;
-  const tracks = Math.ceil((chromePx + contentPx + TILE_GAP_PX) / TILE_UNIT_PX);
+  const tracks = Math.ceil((chromePx + contentPx + gapPx) / unitPx);
   return tracks >= maxTracks ? null : tracks;
 }
 
@@ -259,7 +271,10 @@ export function useFitTracks(
       }
       const content = bottom - bodyBox.top + parseFloat(style.paddingBottom);
       const chrome = tile.getBoundingClientRect().height - bodyBox.height;
-      setTracks(fitTracks(chrome, content, maxTracks));
+      // The density toggle scales the track and the gap; measure them.
+      const unit = parseFloat(tile.parentElement ? getComputedStyle(tile.parentElement).gridAutoRows : "");
+      const gap = parseFloat(getComputedStyle(tile).marginBottom);
+      setTracks(fitTracks(chrome, content, maxTracks, unit > 0 ? unit : TILE_UNIT_PX, gap > 0 ? gap : TILE_GAP_PX));
     };
     const schedule = () => {
       cancelAnimationFrame(frame);

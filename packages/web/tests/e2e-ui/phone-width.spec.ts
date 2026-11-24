@@ -7,6 +7,8 @@
  * at the end of the tab strip while the stage tabs scroll beneath it (shell.css,
  * the 560 px tier). `main` clips overflow, so it is measured too: content cut
  * off inside it does not widen the document but is just as unreachable.
+ * Every density (S / M / L, tokens.css) is checked: large spacing must not
+ * push a page wider either.
  */
 
 import { test, expect } from "@playwright/test";
@@ -21,6 +23,7 @@ import {
 
 const WIDTH = 390;
 const STAGES = ["analyze", "plan", "work", "tune", "live"] as const;
+const DENSITIES = ["small", "medium", "large"] as const;
 
 let fixture: FixtureProject;
 let dashboard: RunningDashboard;
@@ -36,12 +39,14 @@ test.afterAll(async () => {
   await cleanupFixtureProject(fixture.dir);
 });
 
-for (const stage of STAGES) {
-  test(`${stage} does not scroll sideways at ${WIDTH}px`, async ({ page }) => {
+for (const density of DENSITIES) for (const stage of STAGES) {
+  test(`${stage} does not scroll sideways at ${WIDTH}px (${density} density)`, async ({ page }) => {
+    await page.addInitScript((d) => localStorage.setItem("ndx.ui.density", d), density);
     await page.setViewportSize({ width: WIDTH, height: 844 });
     await page.goto(`${dashboard.baseUrl}/${stage}`, { waitUntil: "domcontentloaded" });
     await expect(page.locator('nav[aria-label="View navigation"]')).toHaveCount(1, { timeout: 15_000 });
     await expect(page.locator(".bottombar-controls")).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-density", density);
     // The git chip fills in after its fetch and widens the bar; measure after.
     await page.waitForLoadState("networkidle");
     await page.evaluate(() => document.fonts.ready);
