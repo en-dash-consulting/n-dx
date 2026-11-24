@@ -315,6 +315,8 @@ export function createHubSidecarRegistry(opts: HubSidecarRegistryOptions): Sidec
 
 /** Stops a turn that reaches an MCP server other than the broker; see `SidecarSessionRegistry.mcpGuard`. */
 interface McpGuard {
+  /** True once the guard has stopped the turn. */
+  readonly fired: boolean;
   observe(event: RuntimeEvent): void;
   /** The result as the operator should see it: failed with the reason once the guard has fired. */
   settle(result: SessionTurnResult): SessionTurnResult;
@@ -621,7 +623,13 @@ export class SidecarSessionRegistry {
           // fail it nor skip its spend; never resume the oversized context.
           record.refresh ??= { contextTokens: ended };
           delete record.resumeId;
-          diagnostic(`Checkpoint failed; the answer is complete and the next turn will start cold: ${errorMessage(error)}`);
+          // A checkpoint stopped by the MCP guard or the Stop control did not
+          // fail: the guard's reason (settled below) or the stop is the one
+          // outcome the turn reports.
+          if (!guard.fired && signal.aborted) result = { ...result, status: "interrupted" };
+          else if (!guard.fired) {
+            diagnostic(`Checkpoint failed; the answer is complete and the next turn will start cold: ${errorMessage(error)}`);
+          }
         }
         result = guard.settle(result);
       }
@@ -683,6 +691,9 @@ export class SidecarSessionRegistry {
     let stray: { reason: string; vendor: RuntimeEvent["vendor"] } | undefined;
     let recorded = false;
     return {
+      get fired() {
+        return stray !== undefined;
+      },
       observe: (event) => {
         if (stray) return;
         const server = strayMcpServer(event);

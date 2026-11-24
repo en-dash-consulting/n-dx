@@ -53,12 +53,18 @@ let spawns: Spawn[];
 /** Context tokens the next vendor call reports. */
 let contextSize: number;
 let sessionId: string;
+/** The checkpoint turn calls a tool on an MCP server other than the broker. */
+let checkpointStray: boolean;
+/** The checkpoint turn's CLI exits only once this settles. */
+let checkpointHeld: Promise<void> | undefined;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "sidecar-context-"));
   dir = join(root, ".hench", "sidecar");
   spawns = [];
   contextSize = 10;
+  checkpointStray = false;
+  checkpointHeld = undefined;
 });
 
 afterEach(() => {
@@ -95,6 +101,13 @@ const fakeSpawn: NonNullable<VendorSessionOptions["spawn"]> = (_binary, args) =>
       setImmediate(() => child.emit("close", 1));
       return;
     }
+    if (checkpoint && checkpointStray) {
+      stdout.write(JSON.stringify({
+        type: "assistant",
+        session_id: id,
+        message: { id: "m-stray", content: [{ type: "tool_use", id: "t-stray", name: "mcp__other__lookup", input: {} }] },
+      }) + "\n");
+    }
     stdout.write(JSON.stringify({
       type: "assistant",
       session_id: id,
@@ -102,7 +115,8 @@ const fakeSpawn: NonNullable<VendorSessionOptions["spawn"]> = (_binary, args) =>
     }) + "\n");
     stdout.write(JSON.stringify({ type: "result", session_id: id, result: reply }) + "\n");
     stdout.end();
-    setImmediate(() => child.emit("close", 0));
+    const held = checkpoint ? checkpointHeld : undefined;
+    void (held ?? Promise.resolve()).then(() => setImmediate(() => child.emit("close", 0)));
   });
   return child as unknown as ChildProcess;
 };
@@ -271,6 +285,46 @@ describe("checkpoint at the ceiling", () => {
     contextSize = 10;
     await reg.sendTurn(id, "again");
     expect(spawns.at(-1)!.args).not.toContain("--resume");
+  });
+
+  /** The failure events in the transcript, by message. */
+  function failures(reg: SidecarSessionRegistry, id: string): string[] {
+    return reg.readFrames(id).flatMap((f) => (f.type === "event" && f.event.type === "failure" ? [f.event.failure?.message ?? ""] : []));
+  }
+
+  it("reports the MCP guard's reason once, and no failed checkpoint, when the guard stops the checkpoint", async () => {
+    const reg = registry(1000);
+    const id = open(reg);
+    checkpointStray = true;
+    contextSize = 5000;
+    const result = await reg.sendTurn(id, "big");
+
+    expect(spawns).toHaveLength(2);
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain('MCP server "other"');
+    const reported = failures(reg, id);
+    expect(reported).toHaveLength(1);
+    expect(reported[0]).toBe(result.error);
+    expect(reported.some((m) => m.includes("Checkpoint failed"))).toBe(false);
+    // The answer was delivered; the next turn still starts cold.
+    expect(reg.get(id)?.refresh).toBeDefined();
+  });
+
+  it("reports a Stop during the checkpoint as a stop, not a failure", async () => {
+    const reg = registry(1000);
+    const id = open(reg);
+    let release!: () => void;
+    checkpointHeld = new Promise((r) => { release = r; });
+    contextSize = 5000;
+    const running = reg.sendTurn(id, "big");
+    while (spawns.length < 2) await new Promise((r) => setImmediate(r));
+    expect(await reg.interrupt(id)).toBe(true);
+    release();
+    const result = await running;
+
+    expect(result.status).toBe("interrupted");
+    expect(failures(reg, id)).toEqual([]);
+    expect(reg.get(id)?.refresh).toBeDefined();
   });
 
   it("never checkpoints without context options", async () => {
