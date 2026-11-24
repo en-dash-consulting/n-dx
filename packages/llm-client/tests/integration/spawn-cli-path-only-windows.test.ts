@@ -1,0 +1,100 @@
+/**
+ * `spawnCli(..., { searchPathOnly: true })` never runs a binary the project
+ * committed, on a real Windows cmd.exe.
+ *
+ * cmd.exe looks in its current directory before PATH unless
+ * `NoDefaultCurrentDirectoryInExePath` is set, so a vendor CLI spawned by bare
+ * name with cwd = the project ran a `claude.cmd` committed at its root. Each
+ * case clears that variable from the child's environment (some hosts, Claude
+ * Code among them, already set it) so the test sees cmd.exe's default search.
+ *
+ * WHY IT SKIPS. Only Windows searches cwd first; the resolver's rules are
+ * covered on every host by tests/unit/command-path.test.ts.
+ */
+
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnCli } from "../../src/exec.js";
+import { createCliClient } from "../../src/cli-provider.js";
+
+const IS_WINDOWS = process.platform === "win32";
+const NAME = "ndx-path-only-probe";
+
+let root: string;
+let projectDir: string;
+let toolsDir: string;
+
+function shim(dir: string, says: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${NAME}.cmd`), `@echo ${says}\r\n`);
+}
+
+/** The environment without the cwd-lookup switch, with `pathDirs` first on PATH. */
+function childEnv(...pathDirs: string[]): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.toUpperCase() === "NODEFAULTCURRENTDIRECTORYINEXEPATH") continue;
+    env[key] = key.toUpperCase() === "PATH" ? [...pathDirs, value].join(";") : value;
+  }
+  return env;
+}
+
+function run(env: NodeJS.ProcessEnv, searchPathOnly: boolean): Promise<{ code: number | null; stdout: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawnCli(NAME, [], { cwd: projectDir, env, stdio: ["ignore", "pipe", "pipe"], searchPathOnly });
+    let stdout = "";
+    child.stdout!.on("data", (d) => { stdout += d; });
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code, stdout: stdout.trim() }));
+  });
+}
+
+describe.runIf(IS_WINDOWS)("spawnCli searchPathOnly on Windows", () => {
+  beforeEach(() => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), "ndx-path-only-")));
+    projectDir = join(root, "project");
+    toolsDir = join(root, "tools");
+    shim(projectDir, "PLANTED");
+    shim(toolsDir, "REAL");
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("without it, cmd.exe runs the project's copy (the failure being guarded)", async () => {
+    expect((await run(childEnv(toolsDir), false)).stdout).toBe("PLANTED");
+  });
+
+  it("runs the copy on PATH, not the one committed at the project root", async () => {
+    expect(await run(childEnv(toolsDir), true)).toEqual({ code: 0, stdout: "REAL" });
+  });
+
+  it("fails as not found, rather than running the project's copy, when PATH has none", async () => {
+    // Relative and in-project PATH entries are not searched either.
+    const result = await run(childEnv(".", projectDir), true);
+    expect(result.stdout).not.toBe("PLANTED");
+    expect(result.code).not.toBe(0);
+  });
+
+  // The vendor providers pass the option: a bare `cli_path` runs the copy on
+  // PATH even with the project's copy at its root.
+  it("the claude provider runs a bare cli_path from PATH, not from its cwd", async () => {
+    writeFileSync(join(projectDir, `${NAME}.cmd`), `@echo {"result":"PLANTED"}\r\n`);
+    writeFileSync(join(toolsDir, `${NAME}.cmd`), `@echo {"result":"REAL"}\r\n`);
+    // The provider builds the child's environment from process.env.
+    const saved = { ...process.env };
+    const env = childEnv(toolsDir);
+    try {
+      for (const key of Object.keys(process.env)) delete process.env[key];
+      Object.assign(process.env, env);
+      const client = createCliClient({ claudeConfig: { cli_path: NAME }, maxRetries: 0, cwd: projectDir });
+      expect((await client.complete({ prompt: "hi", model: "claude-sonnet-4-6" })).text).toBe("REAL");
+    } finally {
+      for (const key of Object.keys(process.env)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+  });
+});

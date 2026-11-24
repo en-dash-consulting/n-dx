@@ -466,6 +466,7 @@ async function spawnOnce(
       const proc = spawnCli(cliBinary, args, {
         stdio: ["pipe", "pipe", "pipe"],
         env,
+        searchPathOnly: true,
       });
 
       proc.stdout?.setEncoding("utf8");
