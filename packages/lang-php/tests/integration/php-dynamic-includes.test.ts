@@ -27,6 +27,24 @@ async function analyze(): Promise<{
   return { index: facts("htdocs/index.php"), boot: facts("htdocs/boot.php"), run: facts("run.php"), notices: result.notices };
 }
 
+/** Parses the fixture and answers, for a file, each include's line and whether it reads the host. */
+async function hostFlags(): Promise<(path: string) => Array<[number, boolean]>> {
+  const paths = listFixtureFiles(dir, [...phpPack.config.extensions]);
+  const runner = createTreeSitterRunner();
+  const parsed: PackSourceFile[] = [];
+  try {
+    for (const path of paths) {
+      const result = await runner.parseFile({ pack: phpPack, grammarPath: phpGrammarPath() }, join(dir, path));
+      if (result.status === "parsed") parsed.push({ path, captures: result.captures });
+    }
+  } finally {
+    runner.dispose();
+  }
+  const facts = await readPhpProjectFacts(dir, paths);
+  const imports = preparePhpImports(facts.projects, parsed, [], facts);
+  return (path) => imports.includes(path).map(({ include, host }) => [include.position.line, host ?? false]);
+}
+
 describe("php dynamic includes", () => {
   it("fills candidates from the literal prefix and suffix, and never makes them edges", async (ctx) => {
     skipUnlessGrammar(ctx, phpGrammarPath());
@@ -68,6 +86,7 @@ describe("php dynamic includes", () => {
           "config/a.example.com.php",
           "config/b.example.com.php",
           "htdocs/boot.php",
+          "htdocs/fallback.php",
           "htdocs/index.php",
           "htdocs/lang/en.php",
           "htdocs/lang/fr.php",
@@ -86,28 +105,14 @@ describe("php dynamic includes", () => {
     skipUnlessGrammar(ctx, phpGrammarPath());
     const { notices } = await analyze();
     expect(notices).toEqual([
-      "PHP: [php-dynamic-include] 10 includes build their path at run time and give no edge: htdocs/boot.php:3, htdocs/index.php:4, htdocs/index.php:5, htdocs/index.php:6, htdocs/index.php:7, and 5 more; 7 with candidate files, never edges.",
-      "PHP: [php-host-include] 5 includes choose their file by the request's host name and give no edge: htdocs/index.php:3, htdocs/index.php:9, htdocs/tenant.php:3, htdocs/tenant.php:9, htdocs/tenant.php:15; 3 with candidate files, never edges.",
+      "PHP: [php-dynamic-include] 11 includes build their path at run time and give no edge: htdocs/boot.php:3, htdocs/fallback.php:15, htdocs/index.php:4, htdocs/index.php:5, htdocs/index.php:6, and 6 more; 8 with candidate files, never edges.",
+      "PHP: [php-host-include] 7 includes choose their file by the request's host name and give no edge: htdocs/fallback.php:7, htdocs/fallback.php:13, htdocs/index.php:3, htdocs/index.php:9, htdocs/tenant.php:3, and 2 more; 5 with candidate files, never edges.",
     ]);
   });
 
   it("counts an include as host-based through a variable last assigned the host name in its scope", async (ctx) => {
     skipUnlessGrammar(ctx, phpGrammarPath());
-    const paths = listFixtureFiles(dir, [...phpPack.config.extensions]);
-    const runner = createTreeSitterRunner();
-    const parsed: PackSourceFile[] = [];
-    try {
-      for (const path of paths) {
-        const result = await runner.parseFile({ pack: phpPack, grammarPath: phpGrammarPath() }, join(dir, path));
-        if (result.status === "parsed") parsed.push({ path, captures: result.captures });
-      }
-    } finally {
-      runner.dispose();
-    }
-    const facts = await readPhpProjectFacts(dir, paths);
-    const flagged = preparePhpImports(facts.projects, parsed, [], facts)
-      .includes("htdocs/tenant.php")
-      .map(({ include, host }) => [include.position.line, host ?? false]);
+    const flagged = (await hostFlags())("htdocs/tenant.php");
     expect(flagged).toEqual([
       [3, true], // $host = $_SERVER['HTTP_HOST']
       // Inside a function: the file's $host, which holds the host here, is another variable.
@@ -116,6 +121,16 @@ describe("php dynamic includes", () => {
       [11, false], // $host reassigned from getenv()
       [15, true], // assigned the host in the function, then `.=`
       [18, false], // $_GET, not the host
+    ]);
+  });
+
+  it("counts an include as host-based when one branch assigns the host and another a fallback, in either order", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const flagged = (await hostFlags())("htdocs/fallback.php");
+    expect(flagged).toEqual([
+      [7, true], // the host in the if branch, 'localhost' in the else branch
+      [13, true], // 'localhost' in the if branch, the host in the else branch
+      [15, false], // then reassigned from getenv() outside any branch
     ]);
   });
 
