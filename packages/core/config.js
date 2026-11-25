@@ -1287,10 +1287,8 @@ function getValidator(pkg, settingPath) {
   }
   if (pkg === "selfHeal") return SELF_HEAL_VALIDATORS[settingPath] ?? null;
   if (pkg === "hench") return HENCH_VALIDATORS[settingPath] ?? null;
+  if (pkg === "rex") return REX_VALIDATORS[settingPath] ?? null;
   if (pkg === "graview" && settingPath === "allowNpx") return validateBooleanSetting;
-  // Rex reads it only as a boolean (core/short-title-policy.ts): "off" or 0
-  // would be stored and then read as the default, which is on.
-  if (pkg === "rex" && settingPath === "generateShortTitles") return validateBooleanSetting;
   return null;
 }
 
@@ -1409,6 +1407,23 @@ function requirePositiveInteger(key, value) {
     throw new Error(`Invalid ${key} "${value}". Expected a whole number of at least 1.`);
   }
 }
+
+/** Mirrors rex's `ATTRIBUTION_MODES` (core/identity.ts); core imports no package. */
+const REX_ATTRIBUTION_MODES = ["full", "name", "none"];
+/** Mirrors rex's `DEFAULT_ATTRIBUTION`. */
+const DEFAULT_REX_ATTRIBUTION = "full";
+
+/** Validators for specific rex config keys. */
+const REX_VALIDATORS = {
+  // Rex reads it only as a boolean (core/short-title-policy.ts): "off" or 0
+  // would be stored and then read as the default, which is on.
+  generateShortTitles: validateBooleanSetting,
+  attribution: (value) => {
+    if (!REX_ATTRIBUTION_MODES.includes(value)) {
+      throw new Error(`Invalid attribution "${value}". Expected one of: ${REX_ATTRIBUTION_MODES.join(", ")}.`);
+    }
+  },
+};
 
 /**
  * Validators for specific claude config keys.
@@ -2239,6 +2254,11 @@ Rex settings (.rex/config.json):
                                      for a title of ten words or fewer. false turns it
                                      off everywhere, the analyze prompts' request
                                      included (default: true)
+  rex.attribution          string    Who PRD writes stamp as lastModifiedBy: "full"
+                                     (git "Name <email>"), "name" (git user.name
+                                     only) or "none" (no author; lastModified is
+                                     still stamped). Existing stamps are left as
+                                     they are (default: "full")
 
 Rex performance settings (both default false — the previous path stays the
 default until the faster one is chosen deliberately; override either for a
@@ -2984,6 +3004,7 @@ Examples:
   n-dx config rex.budget.tokens 500000         Set token budget to 500k
   n-dx config rex.budget.cost 10               Set cost budget to $10
   n-dx config rex.budget.abort true            Abort operations when exceeded
+  n-dx config rex.attribution none             Stamp PRD writes with no author
   n-dx config claude.cli_path /usr/local/bin/claude
                                                Set Claude CLI binary path (validates path)
   n-dx config claude.cli_path /path --force    Set without validation
@@ -3909,6 +3930,7 @@ function getProjectKeyDefault(pkg, settingPath) {
     return CLI_TIMEOUT_DEFAULTS[settingPath];
   }
   if (pkg === "rex" && settingPath === "generateShortTitles") return true;
+  if (pkg === "rex" && settingPath === "attribution") return DEFAULT_REX_ATTRIBUTION;
   return null;
 }
 

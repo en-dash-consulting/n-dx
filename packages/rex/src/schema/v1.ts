@@ -581,6 +581,13 @@ export interface RexConfig {
    * proposals. On unless false. See `core/short-title-policy.ts`.
    */
   generateShortTitles?: boolean;
+  /**
+   * How much of the acting identity a PRD write stamps as `lastModifiedBy`:
+   * `"full"` (`Name <email>`, the default), `"name"` (the git user name only)
+   * or `"none"` (no author; `lastModified` is still stamped). Existing stamps
+   * are never rewritten. See `resolveStampActor` in core/identity.ts.
+   */
+  attribution?: "full" | "name" | "none";
   future?: Record<string, unknown>;
   [key: string]: unknown;
 }
