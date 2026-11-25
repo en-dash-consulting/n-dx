@@ -392,6 +392,7 @@ export {
   spawnCli,
   execFileSyncCli,
   execCli,
+  execFileSyncNoShell,
   diagnoseCliInvocation,
   isCliNotFoundError,
   diagnoseCliNotFound,
