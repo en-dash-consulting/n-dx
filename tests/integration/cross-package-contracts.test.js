@@ -361,6 +361,7 @@ describe("hench → llm-client gateway contract", () => {
     "recordProtectedConfig",
     "protectedConfigChangedSinceRun",
     "holdConfigForRun",
+    "beginOwnConfigWrite",
     "redactDeep",
     "redactSecrets",
     "createLineRedactor",
@@ -959,6 +960,7 @@ describe("gateway export auto-detection", () => {
         // The run-end record of n-dx's config and the run's hold on it, which
         // ndx config and the dashboard read too.
         "recordProtectedConfig", "protectedConfigChangedSinceRun", "holdConfigForRun",
+        "beginOwnConfigWrite",
         "redactDeep", "redactSecrets", "createLineRedactor",
         // The guard and the Claude CLI deny rules keep the agent out of the
         // store and away from the commands that read a credential.

@@ -115,8 +115,8 @@ on a write. It cannot tell who wrote, so n-dx's own writers stay out of its way:
   in `<hench dir>/locks/protected-config.json`. The next run refuses to start
   while a path differs and no n-dx command made the change (a process the run
   started can outlive it), naming the paths, never their content.
-  `ndx config`, `ndx init`, `hench config` and the dashboard move the record
-  forward for the paths they write, but only for a path that still matched it
+  `ndx config`, `ndx init`, `hench config`, the dashboard and the pre-run
+  gate's stash or discard move the record forward for the paths they write, but only for a path that still matched it
   when they began, so a save never launders someone else's change. After
   reviewing a hand edit, run `ndx work --accept-config-changes .` once.
 

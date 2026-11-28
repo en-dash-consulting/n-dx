@@ -106,7 +106,13 @@ export { HENCH_LOCAL_ONLY_SETTINGS, writeHenchLocalSetting } from "@n-dx/llm-cli
 // What n-dx's own config looked like when the last run ended, so the next run
 // refuses to start on a write that landed after the backstop's last restore,
 // and the hold n-dx's own writers wait on while a run holds that config.
-export { recordProtectedConfig, protectedConfigChangedSinceRun, holdConfigForRun } from "@n-dx/llm-client";
+// beginOwnConfigWrite marks the pre-run gate's stash/discard as n-dx's own.
+export {
+  recordProtectedConfig,
+  protectedConfigChangedSinceRun,
+  holdConfigForRun,
+  beginOwnConfigWrite,
+} from "@n-dx/llm-client";
 export type {
   GuardBaseline,
   RepoTrustEvaluation,

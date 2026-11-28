@@ -15,7 +15,12 @@ import { tmpdir } from "node:os";
 import { ConfigBackstop } from "../../src/guard/config-backstop.js";
 import { recordConfigAfterRun, reviewConfigSinceLastRun } from "../../src/cli/commands/run.js";
 import { CLIError } from "../../src/cli/errors.js";
-import { holdConfigForRun, writeHenchLocalSetting } from "../../src/prd/llm-gateway.js";
+import { beginOwnConfigWrite, holdConfigForRun, writeHenchLocalSetting } from "../../src/prd/llm-gateway.js";
+import {
+  performPreRunCommitGateIfNeeded,
+  type PreRunCommitChoice,
+} from "../../src/agent/lifecycle/pre-run-commit-gate.js";
+import { commitGitFixtureBaseline } from "../helpers/index.js";
 
 const SECRET = "sk-child-wrote-this";
 const WIDENING = JSON.stringify({ hench: { guard: { env: { allow: ["*"] } } }, llm: { claude: { api_key: SECRET } } });
@@ -130,5 +135,58 @@ describe("an agent and the run's hold on the config (b3d2d62d)", () => {
     expect(backstop.restore()).toEqual([{ path: ".n-dx.local.json", change: "created", restored: true }]);
     expect(existsSync(join(dir, ".n-dx.local.json"))).toBe(false);
     release();
+  });
+});
+
+describe("the pre-run gate's stash or discard of a dirty config file", () => {
+  /** A committed `.n-dx.json`, a run that ended, then an `ndx config` save on top. */
+  function savedAfterRun(): void {
+    writeFileSync(join(dir, ".gitignore"), ".hench/\n.n-dx.local.json\n");
+    commitGitFixtureBaseline(dir);
+    runThenEnd();
+    const own = beginOwnConfigWrite(dir, [join(dir, ".n-dx.json")]);
+    writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ web: { port: 4000 } }));
+    own.finish();
+    expect(refusal()).toBeNull();
+    // Work of the operator's own beside it, so the gate asks rather than
+    // committing n-dx's planning files on their own.
+    writeFileSync(join(dir, "work.ts"), "export const a = 1;\n");
+  }
+
+  function gate(choice: PreRunCommitChoice, duringPrompt?: () => void) {
+    return performPreRunCommitGateIfNeeded({
+      projectDir: dir,
+      henchDir: join(dir, ".hench"),
+      deps: {
+        collectDiff: async () => ({ diff: "", stat: " 1 file changed" }),
+        proposeMessage: async () => "chore: before the run",
+        promptChoice: async () => {
+          duringPrompt?.();
+          return choice;
+        },
+        confirmDiscard: async () => true,
+        isTTY: true,
+      },
+    });
+  }
+
+  for (const choice of ["stash", "discard"] as const) {
+    it(`does not refuse the run that follows when the operator answers ${choice}`, async () => {
+      savedAfterRun();
+      expect(await gate(choice)).toBe("proceed");
+      // The operator's answer put the file back to HEAD.
+      expect(readFileSync(join(dir, ".n-dx.json"), "utf-8")).toBe("{}\n");
+      // runOne checks again before the task: n-dx made this change, at the operator's word.
+      expect(refusal()).toBeNull();
+    });
+  }
+
+  it("still flags a write that landed while the operator was answering", async () => {
+    savedAfterRun();
+    const local = join(dir, ".n-dx.local.json");
+    expect(await gate("stash", () => writeFileSync(local, WIDENING))).toBe("proceed");
+    // Ignored, so the stash left it; nothing n-dx did wrote it.
+    expect(readFileSync(local, "utf-8")).toBe(WIDENING);
+    expect(refusal()?.message).toContain(".n-dx.local.json");
   });
 });
