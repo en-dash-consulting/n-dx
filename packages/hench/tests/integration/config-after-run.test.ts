@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { ConfigBackstop } from "../../src/guard/config-backstop.js";
 import { recordConfigAfterRun, reviewConfigSinceLastRun } from "../../src/cli/commands/run.js";
 import { CLIError } from "../../src/cli/errors.js";
+import { cmdConfig, cmdConfigAccept } from "../../src/cli/commands/config.js";
 import { beginOwnConfigWrite, holdConfigForRun, writeHenchLocalSetting } from "../../src/prd/llm-gateway.js";
 import {
   performPreRunCommitGateIfNeeded,
@@ -113,6 +114,42 @@ describe("a protected config write after the run's last restore", () => {
       writes: [{ path: ".mcp.json", change: "modified", restored: false }],
     } as unknown as ConfigBackstop;
     recordConfigAfterRun(dir, backstop);
+    expect(refusal()?.message).toContain(".mcp.json");
+  });
+});
+
+describe("`hench config accept` (decision D2)", () => {
+  it("records the change as accepted without a run, so the next run start passes", async () => {
+    runThenEnd();
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    const before = refusal();
+    // The refusal names both ways past it.
+    expect(before?.suggestion).toContain("--accept-config-changes");
+    expect(before?.suggestion).toContain("ndx config accept .");
+    expect(before?.suggestion).toContain("hench config accept .");
+
+    await cmdConfig(dir, ["accept", dir], {});
+    expect(refusal()).toBeNull();
+    // Accepted, not rewritten.
+    expect(readFileSync(join(dir, ".mcp.json"), "utf-8")).toBe("{}");
+  });
+
+  it("names the accepted paths with --format=json, and accepts nothing when nothing changed", () => {
+    runThenEnd();
+    writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ web: { port: 4000 } }));
+    expect(cmdConfigAccept(dir, { format: "json" })).toEqual([".n-dx.json"]);
+    expect(cmdConfigAccept(dir)).toEqual([]);
+  });
+
+  it("is refused while a run holds the config, and the next run stays refused", () => {
+    runThenEnd();
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    const release = holdConfigForRun(dir);
+    try {
+      expect(() => cmdConfigAccept(dir)).toThrow(/A run is in progress \(pid \d+/);
+    } finally {
+      release();
+    }
     expect(refusal()?.message).toContain(".mcp.json");
   });
 });

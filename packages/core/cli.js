@@ -3134,7 +3134,19 @@ async function handleExport(rest) {
   }
 }
 
+/**
+ * `ndx config accept [dir]` — delegates to `hench config accept`, which takes
+ * n-dx's own config as reviewed (what `ndx work --accept-config-changes` does)
+ * without starting a run. Spawned, as `ndx trust accept` is: the record lives
+ * in hench, and this tier imports no package for it.
+ */
+async function handleConfigAccept(rest) {
+  const code = await run(tools.hench, ["config", "accept", ...extractFlags(rest), resolveTrailingDir(rest)]);
+  exitWithCleanup(code);
+}
+
 async function handleConfig(rest) {
+  if (rest.find((a) => !a.startsWith("-")) === "accept") return handleConfigAccept(rest);
   try {
     await runConfig(rest, {
       extensionConfigChecker: (name, dir, home) =>

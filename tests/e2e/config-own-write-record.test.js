@@ -3,7 +3,8 @@
  * a run ended moves the run-end record forward, so the next `ndx work` does
  * not refuse to start on it (c5a4d4c3). A change someone else made first is
  * not laundered by a later save. A save made while a run holds the config
- * waits for the run and lands after it (b3d2d62d).
+ * waits for the run and lands after it (b3d2d62d). `ndx config accept` takes a
+ * change as reviewed without starting a run (decision D2).
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
@@ -110,5 +111,31 @@ describe("ndx config while a run holds the config", () => {
     expect(await exited).toBe(0);
     expect(JSON.parse(readFileSync(join(dir, ".n-dx.json"), "utf-8")).web.port).toBe(4123);
     expect(record.protectedConfigChangedSinceRun(dir)).toEqual([]);
+  }, DEFAULT_TIMEOUT);
+});
+
+describe("ndx config accept (decision D2)", () => {
+  it("takes a change made between runs as reviewed without starting a run, so the next run does not refuse", () => {
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    expect(record.protectedConfigChangedSinceRun(dir)).toEqual([".mcp.json"]);
+    const res = ndxConfig("accept");
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain("Accepted n-dx's config as reviewed: .mcp.json");
+    expect(record.protectedConfigChangedSinceRun(dir)).toEqual([]);
+    // Accepted, not rewritten.
+    expect(readFileSync(join(dir, ".mcp.json"), "utf-8")).toBe("{}");
+  }, DEFAULT_TIMEOUT);
+
+  it("is refused while a run holds the config, and the change stays flagged", () => {
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    const release = record.holdConfigForRun(dir);
+    try {
+      const res = ndxConfig("accept");
+      expect(res.status).not.toBe(0);
+      expect(`${res.stdout}\n${res.stderr}`).toContain(`A run is in progress (pid ${process.pid}`);
+    } finally {
+      release();
+    }
+    expect(record.protectedConfigChangedSinceRun(dir)).toEqual([".mcp.json"]);
   }, DEFAULT_TIMEOUT);
 });

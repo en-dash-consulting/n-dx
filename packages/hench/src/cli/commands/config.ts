@@ -6,6 +6,8 @@
  *   hench config <key> [dir]        — get a single value
  *   hench config <key> <value> [dir] — set a single value
  *   hench config --interactive [dir] — interactive menu
+ *   hench config accept [dir]        — take n-dx's config as reviewed (as
+ *                                      `hench run --accept-config-changes`)
  *
  * All changes are validated before writing and persist to .hench/config.json,
  * except `apiKeyEnv` and `claudePath`, which go to .n-dx.local.json (see
@@ -14,7 +16,8 @@
 
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { HENCH_LOCAL_ONLY_SETTINGS, writeHenchLocalSetting } from "../../prd/llm-gateway.js";
+import { configRunHolder, HENCH_LOCAL_ONLY_SETTINGS, writeHenchLocalSetting } from "../../prd/llm-gateway.js";
+import { refuseConfigChangedSinceRun } from "../../guard/config-backstop.js";
 import { loadConfig, saveConfig } from "../../store/config.js";
 import { loadProjectOverrideSources } from "../../store/project-config.js";
 import { resolveHenchPaths } from "../../store/paths.js";
@@ -1197,6 +1200,43 @@ async function runInteractiveMenu(projectDir: string, henchDir: string): Promise
   info("\nConfiguration saved.");
 }
 
+// ── Accept n-dx's config as reviewed ────────────────────────────────
+
+/** The subcommand that accepts n-dx's config as reviewed: `hench config accept [dir]`. */
+export const CONFIG_ACCEPT_SUBCOMMAND = "accept";
+
+/**
+ * `hench config accept [dir]` — take n-dx's own config, as it is now, as
+ * reviewed: exactly what `hench run --accept-config-changes` does before a
+ * run, without starting one. The next run then starts on these files instead
+ * of refusing because one changed after the last run ended and no n-dx
+ * command wrote it.
+ *
+ * Refused while a run holds the config: that run records the files as it
+ * leaves them when it ends, and what it holds now is not what the user
+ * reviewed.
+ *
+ * `--format=json` prints `{ accepted: [paths] }`.
+ */
+export function cmdConfigAccept(dir: string, flags: Record<string, string> = {}): string[] {
+  const hold = configRunHolder(dir);
+  if (hold) {
+    throw new CLIError(
+      `A run is in progress (pid ${hold.pid}, started ${hold.startedAt}) and holds n-dx's config, so nothing was accepted.`,
+      "Accept after the run ends; the run records the config as it leaves it.",
+    );
+  }
+  const accepted = refuseConfigChangedSinceRun(dir, true);
+  if (flags.format === "json") {
+    result(JSON.stringify({ accepted }));
+  } else if (accepted.length > 0) {
+    info(`Accepted n-dx's config as reviewed: ${accepted.join(", ")}. The next run starts on it.`);
+  } else {
+    info("n-dx's config matches what the last run left; nothing to accept.");
+  }
+  return accepted;
+}
+
 // ── CLI entry point ─────────────────────────────────────────────────
 
 export async function cmdConfig(
@@ -1204,6 +1244,11 @@ export async function cmdConfig(
   positional: string[],
   flags: Record<string, string>,
 ): Promise<void> {
+  if (positional[0] === CONFIG_ACCEPT_SUBCOMMAND) {
+    cmdConfigAccept(dir, flags);
+    return;
+  }
+
   const { henchDir } = resolveHenchPaths(dir);
 
   // Interactive mode

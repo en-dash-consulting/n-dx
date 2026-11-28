@@ -187,7 +187,8 @@ export function reviewConfigSinceLastRun(dir: string, accept: boolean): void {
     if (err instanceof ConfigChangedSinceRunError) {
       throw new CLIError(
         err.message,
-        `Review ${err.paths.join(", ")}. If the change is yours, run again with --accept-config-changes.`,
+        `Review ${err.paths.join(", ")}. If the change is yours, run again with --accept-config-changes, ` +
+        "or accept it without starting a run: ndx config accept . (or hench config accept .).",
       );
     }
     throw err;

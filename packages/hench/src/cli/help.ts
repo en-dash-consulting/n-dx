@@ -71,7 +71,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       { flag: "--allow-dirty", description: "Start with an uncommitted working tree: autonomous runs (--auto/--loop/--epic-by-epic) prompt to commit/stash/discard on a TTY and abort without one, and this flag also overrides hench.git.requireCleanTree and hench.git.checkpointThreshold escalation" },
       { flag: "--skip-test-gate", description: "Skip the mandatory full test suite gate before commit for this invocation (persistent equivalent: hench.skipFullTestGate config)" },
       { flag: "--no-skip-test-gate", description: "Run the full test suite gate even when the task saved skipTestGate:true or hench.skipFullTestGate is set. Refused with --skip-test-gate" },
-      { flag: "--accept-config-changes", description: "Take n-dx's own config files as reviewed when one changed after the last run ended and no n-dx command wrote it (the run is refused otherwise)" },
+      { flag: "--accept-config-changes", description: "Take n-dx's own config files as reviewed when one changed after the last run ended and no n-dx command wrote it (the run is refused otherwise). `ndx config accept` does the same without starting a run" },
       { flag: "--fresh", description: "Discard the cached orientation session and orient again before forking task spawns (see hench.sessionStrategy)" },
     ],
     sections: [
@@ -422,6 +422,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       "hench config <key> [dir]",
       "hench config <key> <value> [dir]",
       "hench config --interactive [dir]",
+      "hench config accept [dir]",
     ],
     description:
       "Manages .hench/config.json settings including provider, max turns,\n" +
@@ -430,10 +431,16 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       "`model` is deprecated and ignored — it has never been read. To run the\n" +
       "agent on a different model from analyze/plan/Ask, set the per-vendor\n" +
       "override `hench.models.<vendor>` in .n-dx.json. It applies only to the\n" +
-      "active vendor, and --model still wins over it.",
+      "active vendor, and --model still wins over it.\n" +
+      "\n" +
+      "`hench config accept` takes n-dx's own config files (.n-dx.json,\n" +
+      ".n-dx.local.json, .mcp.json, .claude/settings*.json, .codex/config.toml)\n" +
+      "as reviewed, as `hench run --accept-config-changes` does, without starting\n" +
+      "a run. Use it after reviewing a change made between runs that no n-dx\n" +
+      "command wrote, so the next run starts. Refused while a run holds the config.",
     options: [
       { flag: "--interactive", description: "Launch interactive configuration menu" },
-      { flag: "--format=json", description: "Output current config as JSON" },
+      { flag: "--format=json", description: "Output current config as JSON (with accept: the accepted paths)" },
     ],
     examples: [
       { command: "hench config", description: "Display all current settings" },
@@ -444,6 +451,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
         description: "Pin the agent's Claude model (model is deprecated)",
       },
       { command: "hench config --interactive", description: "Interactive menu for all settings" },
+      { command: "hench config accept .", description: "Accept a reviewed change to n-dx's config so the next run starts" },
     ],
     related: ["template"],
   },

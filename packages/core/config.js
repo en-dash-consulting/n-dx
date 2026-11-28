@@ -2287,6 +2287,10 @@ Usage:
   n-dx config [dir]                    Show all package configurations
   n-dx config <key> [dir]              Get a specific value
   n-dx config <key> <value> [dir]      Set a specific value
+  n-dx config accept [dir]             Take n-dx's own config as reviewed, as
+                                       ndx work --accept-config-changes does,
+                                       without starting a run (refused while a
+                                       run holds the config)
 
 Keys use dot notation: <package>.<setting>
 

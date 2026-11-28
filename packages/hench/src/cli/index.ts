@@ -153,6 +153,11 @@ async function main(): Promise<void> {
       return candidate && !candidate.startsWith("-") ? resolve(candidate) : process.cwd();
     };
 
+    // `config accept [dir]`: the subcommand is a positional, so a lone
+    // `accept` is not a path. Every other `config` form keeps resolveDir.
+    const configDir = (): string =>
+      positional[0] === "accept" ? usageDir() : resolveDir();
+
     // Ensure .hench/ exists for all known commands except init and trust
     if (command !== "init" && command !== "trust") {
       const dirFor: Record<string, () => string> = {
@@ -160,6 +165,7 @@ async function main(): Promise<void> {
         review: reviewDir,
         runs: reviewDir,
         cache: cacheDir,
+        config: configDir,
       };
       requireHenchDir((dirFor[command] ?? resolveDir)());
     }
@@ -233,7 +239,7 @@ async function main(): Promise<void> {
       }
       case "config": {
         const { cmdConfig } = await import("./commands/config.js");
-        await cmdConfig(resolveDir(), positional, flags);
+        await cmdConfig(configDir(), positional, flags);
         break;
       }
       case "template": {
