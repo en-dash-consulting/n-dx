@@ -4698,7 +4698,21 @@ async function offerKeyImport(dir, flags) {
     }
     if (!(await confirmOnTerminal(`${label} holds an API key (${names}). Move it to the credential store? [y/N] `))) return;
   }
-  if (!(await importLocalApiKeys(dir, terminal ? confirmOnTerminal : null))) process.exit(1);
+  // Moving a key rewrites n-dx's own config files: wait for a run that holds
+  // them, and record the rewrite as n-dx's, so the next `ndx work` does not
+  // refuse to start on it.
+  await waitForConfigRun(dir);
+  const own = await beginOwnConfigWrite(dir, [
+    projectConfigPath(dir, PROJECT_CONFIG_FILE),
+    projectConfigPath(dir, LOCAL_CONFIG_FILE),
+  ]);
+  let moved;
+  try {
+    moved = await importLocalApiKeys(dir, terminal ? confirmOnTerminal : null);
+  } finally {
+    own.finish();
+  }
+  if (!moved) process.exit(1);
 }
 
 /**

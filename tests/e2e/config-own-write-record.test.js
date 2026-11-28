@@ -57,6 +57,31 @@ describe("ndx config after a run ended", () => {
   }, DEFAULT_TIMEOUT);
 });
 
+describe("ndx config credentials --import after a run ended", () => {
+  it("moves the key out of .n-dx.local.json without the next run refusing on it", () => {
+    const home = mkdtempSync(join(tmpdir(), "ndx-config-own-write-home-"));
+    try {
+      writeFileSync(join(dir, ".n-dx.local.json"), JSON.stringify({ llm: { claude: { api_key: "sk-ant-placeholder-0123456789" } } }));
+      // What the last run left, with the key still in the local file.
+      record.recordProtectedConfig(dir, PATHS);
+      const env = { ...process.env, NO_COLOR: "1", NDX_HOME: join(home, "ndx-home") };
+      delete env.N_DX_HOME;
+      const res = spawnSync(process.execPath, [CLI_PATH, "config", "credentials", "--import", dir], {
+        cwd: dir,
+        encoding: "utf-8",
+        input: "",
+        timeout: DEFAULT_TIMEOUT,
+        env,
+      });
+      expect(res.status, res.stderr).toBe(0);
+      expect(readFileSync(join(dir, ".n-dx.local.json"), "utf-8")).not.toContain("sk-ant-placeholder");
+      expect(record.protectedConfigChangedSinceRun(dir)).toEqual([]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, DEFAULT_TIMEOUT);
+});
+
 describe("ndx config while a run holds the config", () => {
   it("waits for the run to let go, then saves, unflagged", async () => {
     const release = record.holdConfigForRun(dir);
