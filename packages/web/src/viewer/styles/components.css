@@ -355,6 +355,24 @@
   cursor: not-allowed;
 }
 
+/* Accept changes: the changed config files and the button that accepts them,
+   under a run start refused because n-dx's config changed since the last run. */
+.config-changed-accept {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-xs);
+  color: var(--text-dim);
+}
+
+.config-changed-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+
 .start-task-notice {
   font-size: var(--font-xs);
   color: var(--text-dim);

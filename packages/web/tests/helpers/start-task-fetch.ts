@@ -32,6 +32,8 @@ export interface StartFetchOptions {
   execute?: StubReply | StubReply[];
   /** `GET /api/hub/queue`, for a queued start. */
   queue?: unknown;
+  /** `POST /api/hench/config/accept`. Defaults to a 200 that accepted nothing. */
+  accept?: StubReply;
 }
 
 /** A prep answer for a task carrying saved settings. */
@@ -69,6 +71,8 @@ export function stubStartFetch(options: StartFetchOptions = {}) {
     } else if (url === "/api/hench/execute") {
       reply = executeReplies[Math.min(executes, executeReplies.length - 1)];
       executes++;
+    } else if (url === "/api/hench/config/accept" && method === "POST") {
+      reply = options.accept ?? { status: 200, body: { accepted: [], remaining: [] } };
     } else if (url === "/api/hub/queue" && options.queue !== undefined) {
       reply = { status: 200, body: options.queue };
     } else {
@@ -85,5 +89,7 @@ export function stubStartFetch(options: StartFetchOptions = {}) {
     executes: () => calls.filter((c) => c.url === "/api/hench/execute"),
     /** Client-side settings saves (PUTs), in order: none from the one click. */
     saves: () => calls.filter((c) => c.url.startsWith("/api/hench/prep/") && c.method === "PUT"),
+    /** The accept POSTs, in order. */
+    accepts: () => calls.filter((c) => c.url === "/api/hench/config/accept"),
   };
 }

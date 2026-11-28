@@ -118,7 +118,12 @@ on a write. It cannot tell who wrote, so n-dx's own writers stay out of its way:
   `ndx config`, `ndx init`, `hench config`, the dashboard and the pre-run
   gate's stash or discard move the record forward for the paths they write, but only for a path that still matched it
   when they began, so a save never launders someone else's change. After
-  reviewing a hand edit, run `ndx work --accept-config-changes .` once.
+  reviewing a hand edit, accept it once: `ndx config accept .` (no run),
+  `ndx work --accept-config-changes .`, or Accept changes beside the
+  dashboard's refused start, which lists the changed files. The dashboard
+  refuses the start before spawning (409 `configChanged` with `paths`), and
+  its accept (`POST /api/hench/config/accept`, through `ndx config accept`)
+  is refused while a run is active.
 
 The hold only decides whether to wait or refuse: forging one delays or
 refuses a save, and deleting one lets the save land where the backstop

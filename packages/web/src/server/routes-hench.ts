@@ -28,6 +28,8 @@
  *                                            run is stopped by its recorded pid)
  * GET    /api/hench/config                — current workflow configuration with field metadata
  * PUT    /api/hench/config                — update workflow configuration (partial or full)
+ * POST   /api/hench/config/accept         — take n-dx's own config as reviewed, without a run
+ *                                            (`ndx config accept`; 409 while a run is active)
  * GET    /api/hench/templates             — list all workflow templates (built-in + user)
  * GET    /api/hench/templates/:id         — get template details
  * POST   /api/hench/templates             — create/update a user-defined template
@@ -69,6 +71,8 @@ import {
   HENCH_LOCAL_ONLY_SETTINGS,
   isHenchLocalOnlySetting,
   writeHenchLocalSetting,
+  configRunHolder,
+  protectedConfigChangedSinceRun,
   type ManagedChild,
 } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
@@ -1082,7 +1086,86 @@ function routeConfig(rc: RouteContext): boolean | Promise<boolean> | null {
   if (rc.path === "config" && rc.method === "PUT") {
     return handleConfigUpdate(rc.req, rc.res, rc.ctx);
   }
+  if (rc.path === "config/accept" && rc.method === "POST") {
+    return handleConfigAccept(rc.res, rc.ctx);
+  }
   return null;
+}
+
+/** How long `ndx config accept` may take: it fingerprints a handful of config files. */
+const CONFIG_ACCEPT_TIMEOUT_MS = 60_000;
+
+/**
+ * Why a run start is refused while n-dx's config changed after the last run
+ * ended and no n-dx command wrote it, or null when nothing changed. The same
+ * check `ndx work` makes before it reads any config (hench's
+ * reviewConfigSinceLastRun), made here so the refusal reaches the caller with
+ * the paths and the accept action instead of as a run that exits at once.
+ */
+function configChangedRefusal(projectDir: string): Record<string, unknown> | null {
+  const paths = protectedConfigChangedSinceRun(projectDir);
+  if (paths.length === 0) return null;
+  const cli = readCliName(projectDir);
+  return {
+    error:
+      `n-dx's own config changed after the last run ended, and no n-dx command made the change: ${paths.join(", ")}. ` +
+      "A process a run starts can outlive it and write there, so the run was not started on the change unreviewed.",
+    configChanged: true,
+    paths,
+    hint: `Review ${paths.join(", ")}. If the change is yours, accept it (Accept changes, or '${cli} config accept .') and start again.`,
+  };
+}
+
+/**
+ * POST /api/hench/config/accept — take n-dx's own config, as it is now, as
+ * reviewed: what `ndx work --accept-config-changes` does before a run,
+ * without starting one. Runs `ndx config accept`, which hands it to
+ * `hench config accept`, through this server's own `ndx` (as readQueuePlan
+ * does), so the record is written by the code that reads it.
+ *
+ * Refused (409) while a run is starting or running here, or while any run
+ * holds the config: that run records the files as it leaves them, and what it
+ * holds now is not what the user reviewed.
+ *
+ * 200 `{ accepted, remaining }`: the paths taken as reviewed, and any that
+ * still differ (a write that landed after the accept).
+ */
+async function handleConfigAccept(res: ServerResponse, ctx: ServerContext): Promise<boolean> {
+  const { activeExecutions, startingTasks } = stateForCtx(ctx);
+  const hold = configRunHolder(ctx.projectDir);
+  if (hold || startingTasks.size > 0 || countDashboardRunning(activeExecutions) > 0) {
+    const who = hold ? ` (pid ${hold.pid}, started ${hold.startedAt})` : "";
+    jsonResponse(res, 409, {
+      error: `A run is in progress${who}, so nothing was accepted. Accept after the run ends.`,
+      code: "run-in-progress",
+      ...(hold ? { run: { pid: hold.pid, startedAt: hold.startedAt } } : {}),
+    });
+    return true;
+  }
+  const { bin, args: prefixArgs } = resolveNdxBin(ctx);
+  const cli = readCliName(ctx.projectDir);
+  const result = await exec(
+    bin,
+    [...prefixArgs, "config", "accept", "--format=json", ctx.projectDir],
+    { cwd: ctx.projectDir, timeout: CONFIG_ACCEPT_TIMEOUT_MS },
+  );
+  if (!result.launched || result.exitCode !== 0) {
+    const detail = (result.stderr.trim() || result.stdout.trim() || "no output").slice(0, 2000);
+    // hench refuses on its own when a run took the hold after the check above.
+    const status = /A run is in progress/.test(detail) ? 409 : 500;
+    errorResponse(res, status, `'${cli} config accept' did not complete: ${detail}`);
+    return true;
+  }
+  let accepted: string[] = [];
+  try {
+    const line = result.stdout.trim().split(/\r?\n/).reverse().find((l) => l.trim().startsWith("{"));
+    const parsed = line ? JSON.parse(line) as { accepted?: unknown } : {};
+    if (Array.isArray(parsed.accepted)) accepted = parsed.accepted.filter((p): p is string => typeof p === "string");
+  } catch {
+    // The record was written (exit 0); only the list of paths is lost.
+  }
+  jsonResponse(res, 200, { accepted, remaining: protectedConfigChangedSinceRun(ctx.projectDir) });
+  return true;
 }
 
 /** Routes: templates (GET/POST), templates/:id (GET/DELETE), templates/:id/apply */
@@ -2002,6 +2085,13 @@ async function judgeExecuteRequest(
       });
     }
   }
+
+  // n-dx's config changed after the last run ended and no n-dx command wrote
+  // it: `ndx work` would refuse before reading any config. Judged here so the
+  // caller gets the paths and the accept action, and `execute/check` (the hub,
+  // before it queues) answers for it too.
+  const configRefusal = configChangedRefusal(ctx.projectDir);
+  if (configRefusal) return refused(409, configRefusal);
 
   // Last gate: settings the request would save must still be saving over the
   // block it read. Judged read-only here so `execute/check` (and the hub, before
