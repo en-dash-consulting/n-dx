@@ -1522,25 +1522,7 @@ function printTaskSettings(taskTitle: string, settings: TaskRunSettings): void {
   for (const line of formatTaskSettingsLines(taskTitle, settings)) info(line);
 }
 
-/**
- * Run one task while holding n-dx's config: n-dx's own writers (`ndx config`,
- * the dashboard) see the hold and wait for it to go rather than write where
- * the backstop would revert the save and fail the run. Released after
- * {@link runTask} has restored the config and recorded it, so a save waiting
- * on the hold lands on what the run left.
- */
-async function runOne(...args: Parameters<typeof runTask>): ReturnType<typeof runTask> {
-  const [dir, , , , , , dryRun] = args;
-  if (dryRun) return runTask(...args);
-  const release = holdConfigForRun(dir);
-  try {
-    return await runTask(...args);
-  } finally {
-    release();
-  }
-}
-
-async function runTask(
+async function runOne(
   dir: string,
   henchDir: string,
   rexDir: string,
@@ -1601,7 +1583,20 @@ async function runTask(
   // `finally` below covers a loop that throws before it finalizes. Taken
   // before the claims start, so a snapshot that cannot be read refuses the run
   // without leaving a renewal timer behind.
-  const configBackstop = dryRun ? undefined : captureConfigBackstop(dir);
+  //
+  // From the snapshot on, the run holds the config: n-dx's own writers
+  // (`ndx config`, the dashboard) see the hold and wait for it to go rather
+  // than write where the backstop would revert the save and fail the run. It
+  // is released after the last restore and the run-end record below, so a
+  // save waiting on it lands on what the run left.
+  const releaseConfigHold = dryRun ? undefined : holdConfigForRun(dir);
+  let configBackstop: ConfigBackstop | undefined;
+  try {
+    configBackstop = dryRun ? undefined : captureConfigBackstop(dir);
+  } catch (err) {
+    releaseConfigHold?.();
+    throw err;
+  }
 
   // Cross-worktree claims: the loop claims the task it selects (before the
   // brief and any LLM turn) so other worktrees pass over it, refreshes it for
@@ -1870,6 +1865,7 @@ async function runTask(
     // After the last restore: what a process outliving the run writes from
     // here on differs from this record, and the next run refuses to start on it.
     if (configBackstop) recordConfigAfterRun(dir, configBackstop);
+    releaseConfigHold?.();
     await claims.releaseAll();
   }
 

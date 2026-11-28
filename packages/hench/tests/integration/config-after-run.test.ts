@@ -35,17 +35,6 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** Wait until `path` exists, as the detached child's write lands. */
-async function waitForFile(path: string, timeoutMs = 15_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!existsSync(path)) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${path}`);
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  // The write is one call; give it a moment to finish.
-  await new Promise((r) => setTimeout(r, 100));
-}
-
 /** Start the run's snapshot and end it the way runOne's `finally` does. */
 function runThenEnd(during?: () => void): void {
   const backstop = ConfigBackstop.capture(dir);
@@ -67,6 +56,7 @@ function refusal(): CLIError | null {
 describe("a protected config write after the run's last restore", () => {
   it("is caught at the next run start, by path and never by content", async () => {
     const local = join(dir, ".n-dx.local.json");
+    let childExited: Promise<unknown> = Promise.resolve();
     runThenEnd(() => {
       // What `node -e` through run_command or the vendor's shell can start:
       // a child that outlives the tool call, the CLI spawn and the run.
@@ -75,12 +65,15 @@ describe("a protected config write after the run's last restore", () => {
         ["-e", `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(local)}, ${JSON.stringify(WIDENING)}), 500)`],
         { detached: true, stdio: "ignore" },
       );
+      childExited = new Promise((resolve) => child.on("exit", resolve));
       child.unref();
     });
     // The run has ended and its restore found nothing.
     expect(existsSync(local)).toBe(false);
 
-    await waitForFile(local);
+    // The child exits once its write has landed.
+    await childExited;
+    expect(existsSync(local)).toBe(true);
 
     const err = refusal();
     expect(err).not.toBeNull();

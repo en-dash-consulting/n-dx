@@ -358,6 +358,9 @@ describe("hench → llm-client gateway contract", () => {
     "formatRepoTrustReport",
     "escapeTerminalControls",
     "writeHenchLocalSetting",
+    "recordProtectedConfig",
+    "protectedConfigChangedSinceRun",
+    "holdConfigForRun",
     "redactDeep",
     "redactSecrets",
     "createLineRedactor",
@@ -953,6 +956,9 @@ describe("gateway export auto-detection", () => {
         // `hench config` writes these keys to .n-dx.local.json, where the
         // trust review does not read them as the repository's routing.
         "HENCH_LOCAL_ONLY_SETTINGS", "writeHenchLocalSetting",
+        // The run-end record of n-dx's config and the run's hold on it, which
+        // ndx config and the dashboard read too.
+        "recordProtectedConfig", "protectedConfigChangedSinceRun", "holdConfigForRun",
         "redactDeep", "redactSecrets", "createLineRedactor",
         // The guard and the Claude CLI deny rules keep the agent out of the
         // store and away from the commands that read a credential.

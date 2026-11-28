@@ -65,14 +65,17 @@ describe("ndx config while a run holds the config", () => {
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stderr = "";
-    child.stderr.on("data", (d) => { stderr += d; });
     const exited = new Promise((resolve) => child.on("exit", resolve));
-
-    // Long enough for the save to have landed had it not waited.
-    const deadline = Date.now() + 20_000;
-    while (!stderr.includes("holds n-dx's config") && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 100));
-    }
+    // The notice is printed before the wait begins, so once it is out the save
+    // has not happened, however loaded the machine is.
+    const waiting = new Promise((resolve) => {
+      child.stderr.on("data", (d) => {
+        stderr += d;
+        if (stderr.includes("holds n-dx's config")) resolve(undefined);
+      });
+      child.on("exit", () => resolve(undefined));
+    });
+    await waiting;
     expect(stderr).toContain(`A run (pid ${process.pid}) holds n-dx's config`);
     expect(JSON.parse(readFileSync(join(dir, ".n-dx.json"), "utf-8"))).toEqual({});
 
