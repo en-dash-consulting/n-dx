@@ -117,6 +117,10 @@ export function queueInputFromTree(
  * checkout, or in `worktree` for a lane that cannot run here
  * (`PlannedLane.ownWorktree`): first `git worktree add` when the worktree is
  * not there yet, then every step targets its path.
+ * The git step runs in `repoDir` (`git -C`), the checkout the plan was made
+ * in, so the command means the same whichever shell it is pasted into: run
+ * from another worktree or repository, a bare `git worktree add` would branch
+ * from that one's HEAD, or add a worktree of the other repository.
  * `&&` alone does not keep dependency order — an explicit `--task` ignores
  * blockers, and a run can exit 0 without completing its task (a transient
  * vendor error) — so a step for a task in `blocked` also passes
@@ -127,13 +131,15 @@ export function laneCommand(
   taskIds: readonly string[],
   blocked: ReadonlySet<string> = new Set(),
   worktree?: LaneWorktree,
+  repoDir?: string,
 ): string {
   const target = worktree ? `"${worktree.path}"` : ".";
+  const git = repoDir ? `git -C "${repoDir}"` : "git";
   const setup = !worktree || worktree.setup === "reuse"
     ? []
     : [worktree.setup === "new"
-      ? `git worktree add -b ${worktree.branch} ${target}`
-      : `git worktree add ${target} ${worktree.branch}`];
+      ? `${git} worktree add -b ${worktree.branch} ${target}`
+      : `${git} worktree add ${target} ${worktree.branch}`];
   const steps = taskIds.map((id) => `${cliName} work --task=${id}${blocked.has(id) ? " --require-unblocked" : ""} --auto ${target}`);
   return [...setup, ...steps].join(" && ");
 }
@@ -254,7 +260,7 @@ export async function cmdPlanQueue(dir: string, flags: Record<string, string>): 
     changes,
     activeRuns: await countRepositoryActiveRuns(dir, worktrees),
     runLimit: config.guard.maxConcurrentProcesses,
-    command: (ids, worktree) => laneCommand(cliName, ids, blocked, worktree),
+    command: (ids, worktree) => laneCommand(cliName, ids, blocked, worktree, canonical(dir)),
     worktreeFor: laneWorktreeFor(worktrees, dir, worktrees.length > 0 ? await laneBranches(dir) : new Set()),
   });
 

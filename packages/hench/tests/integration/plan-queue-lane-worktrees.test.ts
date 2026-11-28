@@ -41,11 +41,11 @@ function words(step: string): string[] {
   return [...step.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
 }
 
-/** Run a lane's `git worktree add` steps, as a shell would before its first `work` step. */
-function runSetup(lane: PlannedLane): void {
+/** Run a lane's git steps, as a shell in `cwd` would before its first `work` step. */
+function runSetup(lane: PlannedLane, cwd: string = main): void {
   for (const step of lane.command.split(" && ").filter((s) => s.startsWith("git "))) {
     const [, ...args] = words(step);
-    git(main, ...args);
+    git(cwd, ...args);
   }
 }
 
@@ -105,8 +105,22 @@ describe("plan-queue tracks in worktrees of their own", () => {
     const path = join(dirname(main), `${basename(main)}-worktrees`, "track-d0000000");
     expect(second.worktree).toEqual({ path, branch: "ndx/track-d0000000", setup: "new" });
     expect(second.command).toBe(
-      `git worktree add -b ndx/track-d0000000 "${path}" && n-dx work --task=d0000000-0000-4000-8000-000000000002 --auto "${path}"`,
+      `git -C "${main}" worktree add -b ndx/track-d0000000 "${path}" && n-dx work --task=d0000000-0000-4000-8000-000000000002 --auto "${path}"`,
     );
+  });
+
+  it("adds the worktree to this repository, from this checkout's HEAD, whichever shell the command is pasted into", async () => {
+    const second = (await plan(main)).lanes[1];
+    const other = join(base, "other");
+    await mkdir(other);
+    git(other, "init", "--quiet");
+    git(other, "commit", "--quiet", "--allow-empty", "-m", "other repository");
+
+    runSetup(second, other);
+    const [there] = workTargets(second);
+    expect(await realpath(git(there, "rev-parse", "--path-format=absolute", "--git-common-dir").trim()))
+      .toBe(await realpath(join(main, ".git")));
+    expect(git(there, "rev-parse", "HEAD").trim()).toBe(git(main, "rev-parse", "HEAD").trim());
   });
 
   it("starts both tracks at once without either tripping the dirty-tree gate", async () => {

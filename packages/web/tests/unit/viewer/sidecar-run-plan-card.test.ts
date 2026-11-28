@@ -107,7 +107,7 @@ describe("the run-plan card", () => {
 
   it("shows a lane that adds its own worktree with its worktree line and one command per task, the git step only in Copy commands", async () => {
     const path = "/repo-worktrees/track-ch2";
-    const command = `git worktree add -b ndx/track-ch2 "${path}" && ndx work --task=t3 --auto "${path}"`;
+    const command = `git -C "/repo" worktree add -b ndx/track-ch2 "${path}" && ndx work --task=t3 --auto "${path}"`;
     const plan: QueuePlan = { ...PLAN, lanes: [PLAN.lanes[0], { ...PLAN.lanes[1], command, ownWorktree: true, worktree: { path, branch: "ndx/track-ch2", setup: "new" } }] };
     const { el } = await draw(planCard({ runPlan: plan }));
     const lane = el.querySelectorAll(".sidecar-run-plan-lane")[1];

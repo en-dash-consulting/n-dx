@@ -62,11 +62,11 @@ const STEP_SEPARATOR = " && ";
 /**
  * A lane's commands, one per task in order. The planner joins the steps with
  * `&&`, so the steps are exactly what it printed, never rebuilt here. A lane
- * that adds its worktree first leads with `git worktree add`, which runs no
- * task and is left out.
+ * that adds its worktree first leads with git steps (`git -C <checkout>
+ * worktree add …`), which run no task and are left out.
  */
 export function laneSteps(lane: PlannedLane): string[] {
-  return lane.command.split(STEP_SEPARATOR).filter((step) => !step.startsWith("git worktree add "));
+  return lane.command.split(STEP_SEPARATOR).filter((step) => !step.startsWith("git "));
 }
 
 /** A lane step's extra flags as work-card run options, and the flags no run option carries. */

@@ -278,6 +278,15 @@ describe("a later lane's command runs in a worktree of its own", () => {
     );
   });
 
+  it("runs its git step in the checkout the plan was made in, so pasting it elsewhere changes nothing", () => {
+    expect(laneCommand("ndx", ["t-1"], new Set(), { path: "/w/track-x", branch: "ndx/track-x", setup: "new" }, "/src/my shop")).toBe(
+      'git -C "/src/my shop" worktree add -b ndx/track-x "/w/track-x" && ndx work --task=t-1 --auto "/w/track-x"',
+    );
+    expect(laneCommand("ndx", ["t-1"], new Set(), { path: "/w/track-x", branch: "ndx/track-x", setup: "add" }, "/src/shop")).toBe(
+      'git -C "/src/shop" worktree add "/w/track-x" ndx/track-x && ndx work --task=t-1 --auto "/w/track-x"',
+    );
+  });
+
   it("names the worktree that has the lane's branch, else one beside the main checkout", () => {
     const at = laneWorktreeFor(worktrees, "/src/shop", new Set(["ndx/track-C"]));
     const changeOf = (id: string) => ({ id, title: id, touches: [] });

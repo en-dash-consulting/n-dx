@@ -306,9 +306,10 @@ checkout (`ndx work --task=a --auto . && ndx work --task=b --auto .`); **each
 later lane runs in a worktree of its own**, because two lanes in one checkout
 collide, the later one meeting the earlier one's uncommitted edits. Its command
 adds that worktree first and every step targets it:
-`git worktree add -b ndx/track-<id> "<main>-worktrees/track-<id>" && ndx work --task=c --auto "<that path>"`,
-where `<id>` is the first 8 characters of the change id and `<main>` the main
-checkout.
+`git -C "<here>" worktree add -b ndx/track-<id> "<main>-worktrees/track-<id>" && ndx work --task=c --auto "<that path>"`,
+where `<id>` is the first 8 characters of the change id, `<main>` the main
+checkout and `<here>` the checkout the plan was made in, so the command does
+the same whichever terminal it is pasted into.
 When the branch already exists the add uses it, and when a worktree already has
 it (a past plan's) the command runs there with no add; this checkout is never
 reused. While a run is live in this worktree, lane 1 gets a worktree of its own
