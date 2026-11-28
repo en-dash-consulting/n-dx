@@ -1536,9 +1536,15 @@ export function spawnManaged(
   const stdio = logFd === undefined ? opts.stdio ?? "inherit" : "inherit";
 
   const watch = opts.parentWatch === true;
+  // The watch acts only when this process is the child's real parent, so a
+  // bare `node` must not resolve through PATH to a version-manager shim (scoop,
+  // Volta, Chocolatey), which would sit in between: the watch would ignore the
+  // pid, and on Windows the detached shim and its tree would outlive this
+  // process entirely. Run this process's own node instead.
+  const command = watch && cmd === "node" ? process.execPath : cmd;
   let child: ChildProcess;
   try {
-    child = spawn(cmd, args, {
+    child = spawn(command, args, {
       cwd,
       env: watch ? { ...(env ?? process.env), [PARENT_PID_ENV]: String(process.pid) } : env,
       ...(watch ? parentWatchSpawnOptions() : {}),

@@ -833,6 +833,29 @@ describe("spawnTool", () => {
 });
 
 describe("spawnManaged", () => {
+  it("parentWatch: tells the child this pid and runs this process's own node, not a PATH shim", () => {
+    mockSpawn.mockReturnValue(createMockChild({ pipe: true }) as never);
+
+    spawnManaged("node", ["cli.js", "work"], { stdio: "pipe", parentWatch: true, env: { KEEP: "1" } });
+
+    const [cmd, args, options] = mockSpawn.mock.calls.at(-1)!;
+    expect(cmd).toBe(process.execPath);
+    expect(args).toEqual(["cli.js", "work"]);
+    expect(options!.env).toEqual({ KEEP: "1", NDX_PARENT_PID: String(process.pid) });
+    expect(options!.detached).toBe(process.platform === "win32" ? true : undefined);
+  });
+
+  it("without parentWatch: leaves the command and env alone", () => {
+    mockSpawn.mockReturnValue(createMockChild({ pipe: true }) as never);
+
+    spawnManaged("node", ["cli.js"], { stdio: "pipe", env: { KEEP: "1" } });
+
+    const [cmd, , options] = mockSpawn.mock.calls.at(-1)!;
+    expect(cmd).toBe("node");
+    expect(options!.env).toEqual({ KEEP: "1" });
+    expect(options!.detached).toBeUndefined();
+  });
+
   it("resolves done promise when child exits (inherit stdio)", async () => {
     const child = createMockChild();
     mockSpawn.mockReturnValue(child as never);
