@@ -27,9 +27,10 @@
  *   matches, in the directory and below. A restriction inside them is not read.
  * - **`RedirectMatch 403 regex`**: denies every URL path the regex matches.
  * - A `RedirectMatch 403` or `<Files>` regex that could backtrack
- *   exponentially ({@link mayBacktrack}: `(a+)+`) is not compiled: its rule
- *   is not applied, noticed with its line, so a crafted pattern cannot stall
- *   the analysis on a long page name.
+ *   exponentially or to a high polynomial degree ({@link mayBacktrack}:
+ *   `(a+)+`, `.*.*.*.*x`) is not compiled: its rule is not applied, noticed
+ *   with its line, so a crafted pattern cannot stall the analysis on a long
+ *   page name.
  * - **Front controllers**: `RewriteRule pattern target [flags]` whose target,
  *   less its query string and any path info after `.php`, is a literal `.php`
  *   path (`index.php?q=$1`, `index.php/$1`), not a redirect, proxy, forbidden
@@ -240,42 +241,65 @@ const BRACE_QUANTIFIER = /\{(\d+)(,(\d*))?\}/y;
 
 /**
  * The quantifier at `i` of a regex source: its length (a lazy `?` after it
- * included) and whether it repeats (`*`, `+`, `{n,}`, `{n,m}` with m > 1;
- * not `?`, `{0,1}` or `{1}`); undefined when none starts there.
+ * included), whether it repeats (`*`, `+`, `{n,}`, `{n,m}` with m > 1;
+ * not `?`, `{0,1}` or `{1}`) and whether it is unbounded (`*`, `+`,
+ * `{n,}`); undefined when none starts there.
  */
-function quantifierAt(source: string, i: number): { readonly length: number; readonly repeats: boolean } | undefined {
+function quantifierAt(source: string, i: number): { readonly length: number; readonly repeats: boolean; readonly unbounded: boolean } | undefined {
   const c = source[i];
   let length: number;
-  let repeats: boolean;
-  if (c === "*" || c === "+" || c === "?") [length, repeats] = [1, c !== "?"];
+  let most: number;
+  if (c === "*" || c === "+" || c === "?") [length, most] = [1, c === "?" ? 1 : Infinity];
   else if (c === "{") {
     BRACE_QUANTIFIER.lastIndex = i;
     const brace = BRACE_QUANTIFIER.exec(source);
     if (brace === null) return undefined;
-    const most = brace[2] === undefined ? Number(brace[1]) : brace[3] === "" ? Infinity : Number(brace[3]);
-    [length, repeats] = [brace[0].length, most > 1];
+    [length, most] = [brace[0].length, brace[2] === undefined ? Number(brace[1]) : brace[3] === "" ? Infinity : Number(brace[3])];
   } else return undefined;
-  return { length: source[i + length] === "?" ? length + 1 : length, repeats };
+  return { length: source[i + length] === "?" ? length + 1 : length, repeats: most > 1, unbounded: most === Infinity };
 }
 
 /**
- * Whether a regex may take exponential time in V8's backtracking engine: a
- * group it repeats ({@link quantifierAt}) that holds a quantifier or an
- * alternation (`(a+)+`, `(\w*\s?)*`, `(a|a)+`, `((a+))+`), whose overlapping
- * ways to match the engine retries one by one when the subject fails. A
- * single scan of the source, escapes and character classes skipped, groups
- * on a stack, so it stays linear itself. It errs towards refusing: a
- * repeated alternation of disjoint words (`(a|b)+`) is refused too.
+ * Unbounded quantifiers one alternative may hold in a row. A name that fails
+ * `^.*.*.*.*x$` costs the engine a polynomial of degree 4 in its length:
+ * 1.2 s for one 255-character name, minutes at degree 8 on 45 characters;
+ * degree 3 stays near 15 ms there.
  */
-export function mayBacktrack(source: string): boolean {
-  /** Each open group: whether it holds a quantifier or alternation. The root frame is the pattern. */
-  const open: boolean[] = [false];
+const MAX_UNBOUNDED_IN_A_ROW = 3;
+
+/** What {@link backtrackingRisk} found, as the notice says it. */
+const RISKS = {
+  exponential: "repeats a group holding a quantifier or alternation, which can take exponential time to match",
+  polynomial: `holds more than ${MAX_UNBOUNDED_IN_A_ROW} unbounded quantifiers in a row, which can take polynomial time to match`,
+} as const;
+
+/**
+ * Why a regex may take super-linear time in V8's backtracking engine, or
+ * undefined. `exponential`: a group it repeats ({@link quantifierAt}) that
+ * holds a quantifier or an alternation (`(a+)+`, `(\w*\s?)*`, `(a|a)+`,
+ * `((a+))+`), whose overlapping ways to match the engine retries one by one
+ * when the subject fails. `polynomial`: more than
+ * {@link MAX_UNBOUNDED_IN_A_ROW} unbounded quantifiers in one alternative,
+ * a group's counting as many as its own alternative holds
+ * (`.*a.*b.*c.*d`, `(.*)(.*)(.*)(.*)`). A single scan of the source,
+ * escapes and character classes skipped, groups on a stack, so it stays
+ * linear itself. It errs towards refusing: a repeated alternation of
+ * disjoint words (`(a|b)+`), or quantifiers a literal separates
+ * (`^/[^/]+/[^/]+/[^/]+/[^/]+$`), are refused too.
+ */
+function backtrackingRisk(source: string): keyof typeof RISKS | undefined {
+  /**
+   * Each open group, the root frame being the pattern: whether it holds a
+   * quantifier or alternation, the unbounded quantifiers in a row in its
+   * current alternative, and the most in any alternative it closed.
+   */
+  const open: { holds: boolean; run: number; most: number }[] = [{ holds: false, run: 0, most: 0 }];
   let i = 0;
   while (i < source.length) {
     const c = source[i]!;
-    let group: boolean | undefined;
+    let group: { readonly holds: boolean; readonly most: number } | undefined;
     if (c === "(") {
-      open.push(false);
+      open.push({ holds: false, run: 0, most: 0 });
       i += 1;
       // `(?:`, `(?=`, `(?!`, `(?<=`, `(?<!`, `(?<name>`: the `?` is no quantifier.
       if (source[i] === "?") {
@@ -289,12 +313,14 @@ export function mayBacktrack(source: string): boolean {
       continue;
     }
     if (c === "|") {
-      open[open.length - 1] = true;
+      const frame = open[open.length - 1]!;
+      [frame.holds, frame.most, frame.run] = [true, Math.max(frame.most, frame.run), 0];
       i += 1;
       continue;
     }
     if (c === ")" && open.length > 1) {
-      group = open.pop()!;
+      const closed = open.pop()!;
+      group = { holds: closed.holds, most: Math.max(closed.most, closed.run) };
       i += 1;
     } else if (c === "\\") i += 2;
     else if (c === "[") {
@@ -305,17 +331,25 @@ export function mayBacktrack(source: string): boolean {
     } else i += 1;
     const quantifier = quantifierAt(source, i);
     if (quantifier !== undefined) {
-      if (quantifier.repeats && group === true) return true;
+      if (quantifier.repeats && group?.holds === true) return "exponential";
       i += quantifier.length;
     }
-    if (quantifier !== undefined || group === true) open[open.length - 1] = true;
+    const frame = open[open.length - 1]!;
+    if (quantifier !== undefined || group?.holds === true) frame.holds = true;
+    frame.run += (group?.most ?? 0) + (quantifier?.unbounded === true ? 1 : 0);
+    if (frame.run > MAX_UNBOUNDED_IN_A_ROW) return "polynomial";
   }
-  return false;
+  return undefined;
+}
+
+/** Whether a regex may take super-linear time to match; {@link backtrackingRisk} says why. */
+export function mayBacktrack(source: string): boolean {
+  return backtrackingRisk(source) !== undefined;
 }
 
 /** The sentence naming a pattern {@link mayBacktrack} refuses, `what` being its directive. */
 const backtrackingNotice = (file: string, line: number, what: string, pattern: string): string =>
-  `${file}:${line} ${what} pattern ${pattern} repeats a group holding a quantifier or alternation, which can take exponential time to match;`;
+  `${file}:${line} ${what} pattern ${pattern} ${RISKS[backtrackingRisk(pattern) ?? "exponential"]};`;
 
 /** The regex of a `<FilesMatch "regex">` or `<Files ~ "regex">` block; undefined for a wildcard name. */
 function filesRegex(args: readonly string[], regex: boolean): string | undefined {

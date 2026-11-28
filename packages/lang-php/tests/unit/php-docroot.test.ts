@@ -221,12 +221,13 @@ describe("readDocrootRoutes", () => {
 
   // V8 backtracks exponentially on `(a+)+$` against a run of `a` that then fails: ~2^35 steps here, minutes.
   it(
-    "refuses a RedirectMatch 403 or FilesMatch pattern that backtracks exponentially, so a 40-character page name cannot stall it",
+    "refuses a RedirectMatch 403 or FilesMatch pattern that backtracks exponentially or polynomially, so a 40-character page name cannot stall it",
     async () => {
       const name = `${"a".repeat(35)}!.php`;
       expect(name).toHaveLength(40);
       const htaccess = new Map([
-        [".htaccess", "RedirectMatch 403 ^/(a+)+$\nRedirectMatch 403 ^/private/\n"],
+        // Ten `.*` in a row: a polynomial of degree 10 in the name's length, hours on these names.
+        [".htaccess", "RedirectMatch 403 ^/(a+)+$\nRedirectMatch 403 ^/private/\nRedirectMatch 403 ^/.*.*.*.*.*.*.*.*.*.*x$\n"],
         ["shop/.htaccess", '<FilesMatch "^(a|aa)+$">\nRequire all denied\n</FilesMatch>\n<FilesMatch "\\.sql\\.php$">\nRequire all denied\n</FilesMatch>\n'],
       ]);
       const pages = [page("index.php"), page(name), page(`shop/${name}`), page("shop/dump.sql.php"), page("private/x.php")];
@@ -235,6 +236,7 @@ describe("readDocrootRoutes", () => {
       expect([...facts.keys()]).toEqual(["index.php", name, `shop/${name}`]);
       expect(notices).toEqual([
         "PHP: .htaccess:1 RedirectMatch 403 pattern ^/(a+)+$ repeats a group holding a quantifier or alternation, which can take exponential time to match; it is not applied.",
+        "PHP: .htaccess:3 RedirectMatch 403 pattern ^/.*.*.*.*.*.*.*.*.*.*x$ holds more than 3 unbounded quantifiers in a row, which can take polynomial time to match; it is not applied.",
         "PHP: shop/.htaccess:1 <FilesMatch> pattern ^(a|aa)+$ repeats a group holding a quantifier or alternation, which can take exponential time to match; its access rules are not applied.",
       ]);
     },
@@ -249,11 +251,26 @@ describe("mayBacktrack", () => {
     }
   });
 
+  it("refuses more than three unbounded quantifiers in a row in one alternative, a group counting what it holds", () => {
+    for (const source of ["^.*.*.*.*x$", "\\d*\\d*\\d*\\d+", "^(.*)\\.(.*)\\.(.*)\\.(.*)$", "^.*(a.*|b)(.*c.*)$", "a{2,}b*c+d+", "(?:x|.*.*.*.*)"]) {
+      expect(mayBacktrack(source), source).toBe(true);
+    }
+    // Three in a row, or more spread over alternatives, stay a polynomial of degree 3 at most.
+    for (const source of ["^.*.*.*x$", "^.*(a.*|b.*.*)$", ".*a.*|.*b.*|.*c.*", "(.*a)?(.*b)?.*"]) {
+      expect(mayBacktrack(source), source).toBe(false);
+    }
+  });
+
   it("accepts the patterns real .htaccess files carry", () => {
     for (const source of [
       "\\.(bak|config|sql|fla|psd|ini|log|sh|inc|swp|dist)$",
       "^(.*/)?\\.git/",
       "^(wp-config\\.php|php\\.ini|\\.htaccess|.*\\.log)$",
+      "\\.(jpe?g|png|gif)$",
+      "^(.*)$",
+      "^.*(error_log|wp-config\\.php|php.ini|\\.[hH][tT][aApP].*)$",
+      // Drupal 8's FilesMatch.
+      "\\.(engine|inc|install|make|module|profile|po|sh|.*sql|theme|twig|tpl(\\.php)?|xtmpl|yml)(~|\\.sw[op]|\\.bak|\\.orig|\\.save)?$|^(\\.(?!well-known).*|Entries.*|Repository|Root|Tag|Template|composer\\.(json|lock)|web\\.config)$|^#.*#$|\\.php(~|\\.sw[op]|\\.bak|\\.orig|\\.save)$",
       "^/secret/",
       "(a+)?",
       "([(]+)",
