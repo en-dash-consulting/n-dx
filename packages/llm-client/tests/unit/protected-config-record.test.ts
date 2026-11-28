@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -67,6 +67,37 @@ describe("a run's hold on the config", () => {
     const release = holdConfigForRun(dir);
     expect(configRunHolder(dir, () => false)).toBeNull();
     release();
+  });
+
+  it("is removed once its process has exited, so a later process given the same pid does not revive it", () => {
+    const stale = join(dir, ".hench", "locks", "config-run-4242.json");
+    mkdirSync(join(dir, ".hench", "locks"), { recursive: true });
+    writeFileSync(stale, JSON.stringify({ pid: 4242, startedAt: "2026-01-01T00:00:00.000Z" }));
+
+    // The run was killed: pid 4242 is gone.
+    expect(configRunHolder(dir, () => false)).toBeNull();
+    expect(existsSync(stale)).toBe(false);
+    // The OS hands 4242 to an unrelated process: no hold names it any more.
+    expect(configRunHolder(dir, () => true)).toBeNull();
+  });
+
+  it("goes when the process exits without reaching the caller's release", () => {
+    const before = new Set(process.listeners("exit"));
+    holdConfigForRun(dir);
+    const added = process.listeners("exit").filter((l) => !before.has(l));
+    expect(added).toHaveLength(1);
+    expect(configRunHolder(dir)?.pid).toBe(process.pid);
+
+    // What process.exit() runs: a second Ctrl-C exits without unwinding.
+    process.removeListener("exit", added[0]);
+    (added[0] as () => void)();
+    expect(configRunHolder(dir)).toBeNull();
+  });
+
+  it("leaves no exit listener behind once released", () => {
+    const before = process.listeners("exit").length;
+    holdConfigForRun(dir)();
+    expect(process.listeners("exit").length).toBe(before);
   });
 });
 

@@ -252,13 +252,30 @@ function holdPath(projectDir: string, pid: number): string {
 /**
  * Mark that this process's run holds n-dx's config, until the returned
  * function is called. n-dx's writers defer a save while a hold is live.
+ *
+ * The hold also goes when the process exits by a route that skips the
+ * caller's `finally` (`process.exit` from a second Ctrl-C, an uncaught
+ * error). Only a hard kill leaves it behind; the next reader removes it once
+ * its process is gone, so it is not there to match a later process given the
+ * same pid.
  */
 export function holdConfigForRun(projectDir: string): () => void {
   const path = holdPath(projectDir, process.pid);
   mkdirSync(locksDir(projectDir), { recursive: true });
   const hold: ConfigRunHold = { pid: process.pid, startedAt: new Date().toISOString() };
   writeFileSync(path, JSON.stringify(hold) + "\n", "utf-8");
-  return () => rmSync(path, { force: true });
+  const remove = (): void => {
+    try {
+      rmSync(path, { force: true });
+    } catch {
+      // Exiting: a hold left here is removed by the next reader once this process is gone.
+    }
+  };
+  process.once("exit", remove);
+  return () => {
+    process.removeListener("exit", remove);
+    rmSync(path, { force: true });
+  };
 }
 
 function pidAlive(pid: number): boolean {
@@ -273,7 +290,9 @@ function pidAlive(pid: number): boolean {
 
 /**
  * The run holding this project's config, or null. A hold whose process has
- * exited is ignored: a killed run cannot leave saves deferred forever.
+ * exited is ignored and removed: a killed run cannot leave saves deferred
+ * forever, and its file is not left for a later process that the OS gives
+ * the same pid (Windows reuses pids quickly) to make look live.
  */
 export function configRunHolder(
   projectDir: string,
@@ -287,11 +306,21 @@ export function configRunHolder(
   }
   for (const name of entries) {
     if (!name.startsWith(HOLD_PREFIX) || !name.endsWith(HOLD_SUFFIX)) continue;
+    const path = join(locksDir(projectDir), name);
+    let hold: ConfigRunHold;
     try {
-      const hold = JSON.parse(readFileSync(join(locksDir(projectDir), name), "utf-8")) as ConfigRunHold;
-      if (typeof hold?.pid === "number" && isAlive(hold.pid)) return hold;
+      hold = JSON.parse(readFileSync(path, "utf-8")) as ConfigRunHold;
     } catch {
-      // Vanished or half-written: not evidence of a live run.
+      // Vanished or half-written: not evidence of a live run, and a hold
+      // being written now must not be removed under its writer.
+      continue;
+    }
+    if (typeof hold?.pid !== "number") continue;
+    if (isAlive(hold.pid)) return hold;
+    try {
+      rmSync(path, { force: true });
+    } catch {
+      // Left for the next reader; it is ignored either way.
     }
   }
   return null;
