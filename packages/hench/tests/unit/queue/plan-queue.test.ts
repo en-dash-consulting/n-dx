@@ -323,6 +323,24 @@ describe("a later lane's command runs in a worktree of its own", () => {
     expect(at({ id: "C", title: "C", touches: [] })).not.toHaveProperty("prune");
   });
 
+  it("names no worktree a pasted command could not spell, so the lane keeps the command that targets this checkout", () => {
+    const changeOf = (id: string) => ({ id, title: id, touches: [] });
+    // A path with `$` would expand in bash (`"/src/my$HOME"`), `%` in cmd, a backtick in PowerShell.
+    for (const main of ["/src/my$shop", "/src/100%done", "/src/a`b", "/src/wow!", '/src/say"hi']) {
+      expect(laneWorktreeFor([wt(main, "main", true)], main, new Set(), present)(changeOf("C1"))).toBeUndefined();
+    }
+    // This checkout is the `git -C` of every add.
+    expect(laneWorktreeFor(worktrees, "/src/$elf", new Set(), present)(changeOf("C1"))).toBeUndefined();
+    // A reused worktree's path is quoted the same way.
+    expect(laneWorktreeFor([wt("/src/shop", "main", true), wt("/src/$x", "ndx/track-B")], "/src/shop", new Set(), present)(changeOf("B"))).toBeUndefined();
+    // A change id is spelled bare in the branch name.
+    for (const id of [";reboot;", "a b", "../x", "-rf"]) {
+      expect(laneWorktreeFor(worktrees, "/src/shop", new Set(), present)(changeOf(id))).toBeUndefined();
+    }
+    // A UUID's prefix is fine.
+    expect(laneWorktreeFor(worktrees, "/src/shop", new Set(), present)(changeOf("d0000000-0000-4000-8000-000000000001"))).toMatchObject({ setup: "new" });
+  });
+
   it("gives every lane after the first a command that never targets this checkout, and says so in the text plan", () => {
     const changes = [
       change("A", [task("a1")], { touches: ["cap-1"], priority: "high" }),

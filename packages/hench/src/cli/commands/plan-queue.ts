@@ -164,6 +164,12 @@ export function laneBranch(changeId: string): string {
  * rather than with `git worktree remove`) is never reused — its path no
  * longer exists — and while it holds the branch or the path git refuses the
  * add, so the lane is added afresh with `prune` set.
+ *
+ * The command is pasted into whatever shell the operator has, so it names no
+ * worktree it cannot spell there: a path a double-quoted word does not carry
+ * intact (see {@link UNQUOTABLE}), this checkout's included (its `git -C`),
+ * or a change id whose first 8 characters are not a plain branch-name and
+ * shell word. Such a lane keeps the command that targets `.`.
  */
 export function laneWorktreeFor(
   worktrees: readonly GitWorktree[],
@@ -175,18 +181,34 @@ export function laneWorktreeFor(
   if (!main) return () => undefined;
   const root = join(dirname(main.path), `${basename(main.path)}-worktrees`);
   const selfKey = canonical(self);
+  if (UNQUOTABLE.test(selfKey)) return () => undefined;
   const linked = worktrees.filter((wt) => !wt.bare && canonical(wt.path) !== selfKey);
   const live = linked.filter((wt) => exists(wt.path));
   const stale = linked.filter((wt) => !exists(wt.path));
+  const named = (worktree: LaneWorktree): LaneWorktree | undefined => (UNQUOTABLE.test(worktree.path) ? undefined : worktree);
   return (change) => {
+    const id = change.id.slice(0, 8);
+    if (!BRANCH_WORD.test(id)) return undefined;
     const branch = laneBranch(change.id);
     const existing = live.find((wt) => wt.branch === branch);
-    if (existing) return { path: existing.path, branch, setup: "reuse" };
-    const path = join(root, `track-${change.id.slice(0, 8)}`);
+    if (existing) return named({ path: existing.path, branch, setup: "reuse" });
+    const path = join(root, `track-${id}`);
     const blocking = stale.some((wt) => wt.branch === branch || canonical(wt.path) === canonical(path));
-    return { path, branch, setup: branches.has(branch) ? "add" : "new", ...(blocking ? { prune: true as const } : {}) };
+    return named({ path, branch, setup: branches.has(branch) ? "add" : "new", ...(blocking ? { prune: true as const } : {}) });
   };
 }
+
+/**
+ * Characters a double-quoted word does not keep literal in some shell a lane's
+ * command is pasted into: `"` ends it; `$` and a backtick expand in bash and
+ * PowerShell (a backtick is PowerShell's escape); `%` expands in cmd; `!` is
+ * bash's history expansion and cmd's delayed expansion; a control character
+ * breaks the line.
+ */
+const UNQUOTABLE = /["$`%!\p{Cc}]/u;
+
+/** A change id's first 8 characters, usable bare in a branch name and a shell word (a UUID's are hex). */
+const BRANCH_WORD = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /** Local branches under `ndx/`, read-only; empty when git does not answer. */
 async function laneBranches(dir: string): Promise<Set<string>> {
