@@ -158,8 +158,21 @@ describe("plan-queue tracks in worktrees of their own", () => {
     runSetup((await plan(main)).lanes[1]);
     const again = (await plan(main)).lanes[1];
     expect(again.worktree).toMatchObject({ branch: "ndx/track-d0000000", setup: "reuse" });
-    expect(again.command).not.toContain("git worktree add");
+    expect(again.command).not.toContain("worktree add");
     expect(workTargets(again)).toEqual([again.worktree!.path]);
     expect(workTargets(again)).not.toContain(main);
+  });
+
+  it("adds a track worktree that was removed by hand afresh, never reusing its missing directory", async () => {
+    runSetup((await plan(main)).lanes[1]);
+    const added = (await plan(main)).lanes[1].worktree!.path;
+    await rm(added, { recursive: true, force: true, ...RM_RETRY });
+
+    const again = (await plan(main)).lanes[1];
+    expect(again.worktree).toMatchObject({ branch: "ndx/track-d0000000", setup: "add", prune: true });
+    runSetup(again);
+    const [there] = workTargets(again);
+    expect(await gate(there)).toBe("proceed");
+    expect(git(there, "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("ndx/track-d0000000");
   });
 });

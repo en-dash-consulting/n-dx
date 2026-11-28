@@ -102,6 +102,12 @@ export interface LaneWorktree {
    * exists, and `reuse` runs in the worktree that already has the branch.
    */
   setup: "new" | "add" | "reuse";
+  /**
+   * git still lists a worktree whose directory is gone (removed by hand) that
+   * holds the branch or the path, so the add would be refused: the command
+   * runs `git worktree prune` first. Absent otherwise.
+   */
+  prune?: true;
 }
 
 export interface PlannedTask {

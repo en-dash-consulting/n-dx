@@ -312,7 +312,9 @@ checkout and `<here>` the checkout the plan was made in, so the command does
 the same whichever terminal it is pasted into.
 When the branch already exists the add uses it, and when a worktree already has
 it (a past plan's) the command runs there with no add; this checkout is never
-reused. While a run is live in this worktree, lane 1 gets a worktree of its own
+reused. A track worktree deleted by hand rather than with `git worktree remove`
+is not reused: git still lists it, so the command runs `git worktree prune`
+before adding it again. While a run is live in this worktree, lane 1 gets a worktree of its own
 too. Outside a repository no worktree can be named, so such a lane's command
 targets `.` and must be pasted into a worktree by hand. The summary, each such
 lane's text block and Live's Ready next say which. An explicit

@@ -9,7 +9,7 @@
  * @module hench/cli/commands/plan-queue
  */
 
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { findActionableWork, indexTree, resolveStore, validateRunSettings } from "../../prd/rex-gateway.js";
 import type { V2Tree } from "../../prd/rex-gateway.js";
@@ -137,9 +137,12 @@ export function laneCommand(
   const git = repoDir ? `git -C "${repoDir}"` : "git";
   const setup = !worktree || worktree.setup === "reuse"
     ? []
-    : [worktree.setup === "new"
-      ? `${git} worktree add -b ${worktree.branch} ${target}`
-      : `${git} worktree add ${target} ${worktree.branch}`];
+    : [
+      ...(worktree.prune ? [`${git} worktree prune`] : []),
+      worktree.setup === "new"
+        ? `${git} worktree add -b ${worktree.branch} ${target}`
+        : `${git} worktree add ${target} ${worktree.branch}`,
+    ];
   const steps = taskIds.map((id) => `${cliName} work --task=${id}${blocked.has(id) ? " --require-unblocked" : ""} --auto ${target}`);
   return [...setup, ...steps].join(" && ");
 }
@@ -156,21 +159,32 @@ export function laneBranch(changeId: string): string {
  * new one from `self`'s HEAD (`new`). `self` itself is never reused: if it
  * has the branch checked out, `git worktree add` refuses, and nothing runs
  * here. Names none outside a repository (`worktrees` empty).
+ *
+ * A listed worktree whose directory is gone (`prunable`: removed by hand
+ * rather than with `git worktree remove`) is never reused — its path no
+ * longer exists — and while it holds the branch or the path git refuses the
+ * add, so the lane is added afresh with `prune` set.
  */
 export function laneWorktreeFor(
   worktrees: readonly GitWorktree[],
   self: string,
   branches: ReadonlySet<string>,
+  exists: (path: string) => boolean = existsSync,
 ): (change: QueueChange) => LaneWorktree | undefined {
   const main = worktrees.find((wt) => wt.isMain) ?? worktrees[0];
   if (!main) return () => undefined;
   const root = join(dirname(main.path), `${basename(main.path)}-worktrees`);
   const selfKey = canonical(self);
+  const linked = worktrees.filter((wt) => !wt.bare && canonical(wt.path) !== selfKey);
+  const live = linked.filter((wt) => exists(wt.path));
+  const stale = linked.filter((wt) => !exists(wt.path));
   return (change) => {
     const branch = laneBranch(change.id);
-    const existing = worktrees.find((wt) => !wt.bare && wt.branch === branch && canonical(wt.path) !== selfKey);
+    const existing = live.find((wt) => wt.branch === branch);
     if (existing) return { path: existing.path, branch, setup: "reuse" };
-    return { path: join(root, `track-${change.id.slice(0, 8)}`), branch, setup: branches.has(branch) ? "add" : "new" };
+    const path = join(root, `track-${change.id.slice(0, 8)}`);
+    const blocking = stale.some((wt) => wt.branch === branch || canonical(wt.path) === canonical(path));
+    return { path, branch, setup: branches.has(branch) ? "add" : "new", ...(blocking ? { prune: true as const } : {}) };
   };
 }
 

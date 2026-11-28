@@ -265,6 +265,8 @@ describe("a later lane's command runs in a worktree of its own", () => {
   const wt = (path: string, branch: string | null, isMain = false) =>
     ({ path, branch, head: null, detached: false, bare: false, isMain });
   const worktrees = [wt("/src/shop", "main", true), wt("/src/elsewhere", "ndx/track-B")];
+  /** These paths are made up: every one is taken to be on disk. */
+  const present = () => true;
 
   it("adds a missing worktree before its steps, on a new or an existing branch, and reuses one that is there", () => {
     expect(laneCommand("ndx", ["t-1", "t-2"], new Set(["t-2"]), { path: "/w/track-x", branch: "ndx/track-x", setup: "new" })).toBe(
@@ -288,7 +290,7 @@ describe("a later lane's command runs in a worktree of its own", () => {
   });
 
   it("names the worktree that has the lane's branch, else one beside the main checkout", () => {
-    const at = laneWorktreeFor(worktrees, "/src/shop", new Set(["ndx/track-C"]));
+    const at = laneWorktreeFor(worktrees, "/src/shop", new Set(["ndx/track-C"]), present);
     const changeOf = (id: string) => ({ id, title: id, touches: [] });
     expect(at(changeOf("B"))).toEqual({ path: "/src/elsewhere", branch: "ndx/track-B", setup: "reuse" });
     expect(at(changeOf("C"))).toMatchObject({ branch: "ndx/track-C", setup: "add" });
@@ -298,7 +300,7 @@ describe("a later lane's command runs in a worktree of its own", () => {
   });
 
   it("never reuses this checkout, even when it has the lane's branch", () => {
-    const at = laneWorktreeFor(worktrees, "/src/elsewhere", new Set(["ndx/track-B"]));
+    const at = laneWorktreeFor(worktrees, "/src/elsewhere", new Set(["ndx/track-B"]), present);
     const named = at({ id: "B", title: "B", touches: [] })!;
     expect(named.setup).toBe("add");
     expect(named.path).not.toBe("/src/elsewhere");
@@ -306,6 +308,19 @@ describe("a later lane's command runs in a worktree of its own", () => {
 
   it("names none outside a repository", () => {
     expect(laneWorktreeFor([], "/lone", new Set())({ id: "A", title: "A", touches: [] })).toBeUndefined();
+  });
+
+  it("never reuses a listed worktree whose directory is gone, and prunes it before the add", () => {
+    const gone = (path: string) => path !== "/src/elsewhere";
+    const at = laneWorktreeFor(worktrees, "/src/shop", new Set(["ndx/track-B"]), gone);
+    const named = at({ id: "B", title: "B", touches: [] })!;
+    expect(named).toMatchObject({ branch: "ndx/track-B", setup: "add", prune: true });
+    expect(named.path).not.toBe("/src/elsewhere");
+    expect(laneCommand("ndx", ["t-1"], new Set(), named, "/src/shop")).toBe(
+      `git -C "/src/shop" worktree prune && git -C "/src/shop" worktree add "${named.path}" ndx/track-B && ndx work --task=t-1 --auto "${named.path}"`,
+    );
+    // A lane no stale entry is in the way of prunes nothing.
+    expect(at({ id: "C", title: "C", touches: [] })).not.toHaveProperty("prune");
   });
 
   it("gives every lane after the first a command that never targets this checkout, and says so in the text plan", () => {
@@ -319,7 +334,7 @@ describe("a later lane's command runs in a worktree of its own", () => {
       activeRuns: { scope: "repository", worktreePath: "/src/shop", byWorktree: [{ path: "/src/shop", runs: 0 }] },
       runLimit: 3,
       command: (ids, worktree) => laneCommand("ndx", ids, new Set(), worktree),
-      worktreeFor: laneWorktreeFor(worktrees, "/src/shop", new Set()),
+      worktreeFor: laneWorktreeFor(worktrees, "/src/shop", new Set(), present),
     });
     expect(p.lanes[0].worktree).toBeUndefined();
     expect(p.lanes[0].command).toBe("ndx work --task=t-a1 --auto .");
