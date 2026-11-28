@@ -285,6 +285,22 @@ keeps the reason on screen, and a second click on the task, which now carries
 settings, runs with them. Like any save, it writes the PRD, so the run commits
 it first as a planning commit.
 
+**Changed config.** When n-dx's own config (`.n-dx.json`, `.n-dx.local.json`,
+`.mcp.json`, `.claude/settings*.json`, `.codex/config.toml`) changed after the
+last run ended and no n-dx command wrote it, `ndx work` refuses to start, and
+the execute route refuses first, before anything spawns: 409
+`configChanged: true` with the changed `paths` (and from `execute/check`, so
+the hub does not queue it). Start Working and the Prepare task modal show the
+refusal with the files and an **Accept changes** button, which posts
+`POST /api/hench/config/accept` (this server's `ndx config accept`) and then
+asks for Start again; it does not start the run itself. The accept is refused
+with 409 while a run is starting or running, or holds the config.
+
+**Settings saves during a run.** While `ndx work` holds n-dx's config, a
+settings save is refused with 409 `code: "config-held-by-run"`, naming the
+run's pid and start time; the page shows the error and keeps the edit unsaved.
+Save again after the run ends.
+
 ## Prepare task
 
 The Prepare task modal shows every per-task `ndx work` option before a run
