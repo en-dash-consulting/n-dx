@@ -20,6 +20,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ServerContext } from "./types.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import { readNdxConfig, writeNdxConfig } from "./ndx-config-file.js";
+import { respondIfConfigHeld } from "./config-write-gate.js";
 import { isForeignSiteRequest, refuseForeignSite } from "./request-security.js";
 import { isProjectRestricted, refuseWhileRestricted, TRUST_HINT } from "./trust-gate.js";
 import { jsonResponse, errorResponse, readBody, errorMessage } from "./response-utils.js";
@@ -1414,6 +1415,7 @@ export async function handleLlmRoute(
       writeProfilesConfig(ctx.projectDir, profiles);
       jsonResponse(res, 200, { profiles });
     } catch (err) {
+      if (respondIfConfigHeld(res, err)) return true;
       errorResponse(res, 400, err instanceof Error ? err.message : "Invalid request body");
     }
     return true;
@@ -1428,7 +1430,12 @@ export async function handleLlmRoute(
       return true;
     }
     const profiles = readProfiles(ctx.projectDir).filter((p) => p.name !== name);
-    writeProfilesConfig(ctx.projectDir, profiles);
+    try {
+      writeProfilesConfig(ctx.projectDir, profiles);
+    } catch (err) {
+      if (respondIfConfigHeld(res, err)) return true;
+      throw err;
+    }
     jsonResponse(res, 200, { profiles });
     return true;
   }
@@ -1576,6 +1583,7 @@ export async function handleLlmRoute(
       jsonResponse(res, 200, { applied, config: extractLlmConfig(ctx.projectDir) });
       return true;
     } catch (err) {
+      if (respondIfConfigHeld(res, err)) return true;
       errorResponse(res, 400, err instanceof Error ? err.message : "Invalid request body");
       return true;
     }

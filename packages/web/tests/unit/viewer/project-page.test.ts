@@ -43,9 +43,10 @@ function toggle(key: string, label: string, group: FeatureToggle["group"], extra
 
 /**
  * Serves every API the page reads. `failures` turns a write to that URL into a
- * 500 with that message.
+ * 500 with that message; `refusals` answers a write to that URL with that
+ * status and body.
  */
-function stubApi(opts: { failures?: Record<string, string>; sidecar?: boolean; branchHealth?: boolean; pins?: Record<string, string>; githubReadsHeld?: boolean; githubReadsError?: string } = {}) {
+function stubApi(opts: { failures?: Record<string, string>; refusals?: Record<string, { status: number; body: Json }>; sidecar?: boolean; branchHealth?: boolean; pins?: Record<string, string>; githubReadsHeld?: boolean; githubReadsError?: string } = {}) {
   sidecar.on = opts.sidecar ?? false;
   sidecar.branchHealth = opts.branchHealth ?? false;
   const requests: Request[] = [];
@@ -72,6 +73,8 @@ function stubApi(opts: { failures?: Record<string, string>; sidecar?: boolean; b
     requests.push({ method, url, body });
     const failure = method !== "GET" ? opts.failures?.[url] : undefined;
     if (failure) return respond({ error: failure }, 500);
+    const refusal = method !== "GET" ? opts.refusals?.[url] : undefined;
+    if (refusal) return respond(refusal.body, refusal.status);
 
     switch (`${method} ${url}`) {
       case "GET /api/project-settings":
@@ -634,6 +637,32 @@ describe("ProjectView", () => {
     } finally {
       stop();
     }
+  });
+
+  it("shows a save refused because a run holds the config, and stays unsaved rather than saved", async () => {
+    // The server's 409 for a save made while `ndx work` holds n-dx's config (config-write-gate.ts).
+    const message = "A run is in progress (pid 4242, started 2026-11-27T10:00:00.000Z) and holds n-dx's config, " +
+      "so this save was not made: the run would revert it and fail. Save again after the run ends.";
+    const { writes } = stubApi({
+      refusals: {
+        "/api/project-settings": {
+          status: 409,
+          body: { error: message, code: "config-held-by-run", run: { pid: 4242, startedAt: "2026-11-27T10:00:00.000Z" } },
+        },
+      },
+    });
+    await mount();
+    await type(portInput(), "4000");
+
+    await clickSave();
+
+    expect(writes().map((w) => w.url)).toEqual(["/api/project-settings"]);
+    expect(indicator()).toBe("Unsaved changes");
+    expect(indicator()).not.toBe("All changes saved");
+    expect(frameError()).toContain("project settings");
+    expect(root.querySelector('.project-alert[role="alert"]')!.textContent).toBe(`Project settings: ${message}`);
+    // The edit is kept, so Save after the run sends it again.
+    expect(portInput().value).toBe("4000");
   });
 
   it("names every form that failed", async () => {

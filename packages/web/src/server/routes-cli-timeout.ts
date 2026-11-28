@@ -14,6 +14,7 @@ import { relativeToRoot, resolveLayout } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import { readNdxConfig, writeNdxConfig } from "./ndx-config-file.js";
+import { respondIfConfigHeld } from "./config-write-gate.js";
 import { jsonResponse, errorResponse, readBody } from "./response-utils.js";
 
 // ---------------------------------------------------------------------------
@@ -260,6 +261,7 @@ export async function handleCliTimeoutRoute(
       jsonResponse(res, 200, { applied });
       return true;
     } catch (err) {
+      if (respondIfConfigHeld(res, err)) return true;
       errorResponse(res, 400, err instanceof Error ? err.message : "Invalid request body");
       return true;
     }

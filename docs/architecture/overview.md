@@ -80,7 +80,7 @@ Single writer per file. Hench and web read `.rex/` files but modify PRD state by
 | Command pair | Safe? | Notes |
 |-------------|-------|-------|
 | `start` + `status` | Yes | Status is read-only |
-| `start` + `work` | Yes | Different write targets. A dashboard settings save to n-dx's own config (`.n-dx.json`, `.n-dx.local.json`, `.ndx/config*.json`, `.mcp.json`) while a run holds it is kept in the server's memory and applied when the run ends; see [config writes during a run](#config-writes-during-a-run) |
+| `start` + `work` | Yes | Different write targets. A dashboard settings save to n-dx's own config (`.n-dx.json`, `.n-dx.local.json`, `.ndx/config*.json`, `.mcp.json`) while a run holds it is refused with a 409 (save again after the run ends); see [config writes during a run](#config-writes-during-a-run) |
 | `start` + `plan` | Warning | Plan writes PRD roots; restart server to flush in-process caches |
 | `ci` + `work` | No | Both write analysis and PRD roots |
 | `plan` + `work` | No | Both write PRD roots |
@@ -108,9 +108,9 @@ on a write. It cannot tell who wrote, so n-dx's own writers stay out of its way:
 
 - **During a run.** `ndx work` keeps a hold file, `<hench dir>/locks/config-run-<pid>.json`,
   for as long as a task runs. `ndx config` waits while a live hold exists and
-  saves after it goes; the dashboard holds the save in its own memory and
-  applies it then, redone against the files as the run left them. Any other
-  write is reverted as before.
+  saves after it goes. The dashboard refuses the save with a 409 naming the
+  run (its pid and start time), writes nothing and keeps nothing to apply
+  later; save again after the run ends. Any other write is reverted as before.
 - **After a run.** The run's end records a fingerprint of each protected path
   in `<hench dir>/locks/protected-config.json`. The next run refuses to start
   while a path differs and no n-dx command made the change (a process the run
@@ -120,9 +120,10 @@ on a write. It cannot tell who wrote, so n-dx's own writers stay out of its way:
   when they began, so a save never launders someone else's change. After
   reviewing a hand edit, run `ndx work --accept-config-changes .` once.
 
-The hold only decides whether to wait: forging one delays a save, and deleting
-one lets the save land where the backstop reverts it. Nothing on disk is read
-to accept a save, the dashboard needs the per-user token that the run's sandbox
-denies the agent, and the sandbox keeps `<hench dir>` read-only to it. An
-unsandboxed agent that runs `ndx config` itself, or reads the token, acts as
-the user would; n-dx cannot tell those apart.
+The hold only decides whether to wait or refuse: forging one delays or
+refuses a save, and deleting one lets the save land where the backstop
+reverts it. Nothing on disk is read to accept a save, the dashboard needs
+the per-user token that the run's sandbox denies the agent, and the sandbox
+keeps `<hench dir>` read-only to it. An unsandboxed agent that runs
+`ndx config` itself, or reads the token, acts as the user would; n-dx cannot
+tell those apart.

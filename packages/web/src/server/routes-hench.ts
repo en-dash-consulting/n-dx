@@ -75,7 +75,7 @@ import type { ServerContext } from "./types.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import { jsonResponse, errorResponse, readBody, readJsonBody, errorMessage, pageParams } from "./response-utils.js";
-import { writeOwnConfig } from "./config-write-gate.js";
+import { refuseWhileRunHoldsConfig, respondIfConfigHeld, writeOwnConfig } from "./config-write-gate.js";
 import {
   CONFIG_FIELD_META,
   fieldDefaultForProject,
@@ -1313,14 +1313,17 @@ async function handleConfigUpdate(
   // never reached the local file.
   try {
     const { configFile, localConfigFile } = resolveLayout(ctx.projectDir);
+    // Refused (409) while a run holds n-dx's config, before either file is
+    // written, so the save is all or nothing and the run has nothing to revert.
+    if (Object.keys(localChanges).length > 0) refuseWhileRunHoldsConfig(ctx.projectDir);
     for (const [key, value] of Object.entries(localChanges)) {
-      // Deferred while a run holds n-dx's config, so its backstop does not revert it.
       writeOwnConfig(ctx.projectDir, [localConfigFile, configFile], () => {
         writeHenchLocalSetting(ctx.projectDir, key, value);
       });
     }
     writeFileSync(configPath, JSON.stringify(current, null, 2) + "\n", "utf-8");
   } catch (err) {
+    if (respondIfConfigHeld(res, err)) return true;
     errorResponse(res, 500, `Failed to write config: ${errorMessage(err)}`);
     return true;
   }

@@ -61,16 +61,11 @@ function saveLocalConfig({ file, local }: { file: string; local: Json }): void {
  * the block (`{}` when absent) and returns the block to store, or `undefined`
  * to remove the key. Returns the file's path.
  *
- * Written as n-dx's own save (config-write-gate.ts): deferred while a run
- * holds n-dx's config, then redone on the file the run leaves.
+ * Written as n-dx's own save (config-write-gate.ts); refused with
+ * ConfigHeldByRunError, writing nothing, while a run holds n-dx's config.
  */
 export function updateLocalConfigBlock(projectDir: string, key: string, update: (block: Json) => Json | undefined): string {
   const edited = editedLocalConfig(projectDir, key, update);
-  writeOwnConfig(
-    projectDir,
-    [edited.file],
-    () => saveLocalConfig(edited),
-    () => saveLocalConfig(editedLocalConfig(projectDir, key, update)),
-  );
+  writeOwnConfig(projectDir, [edited.file], () => saveLocalConfig(edited));
   return edited.file;
 }

@@ -16,10 +16,11 @@
  * a change nobody reviewed leaves the path flagged rather than laundering it.
  *
  * While a run holds the config it keeps a hold file here too, one per process;
- * n-dx's writers read it to defer a save until the run ends rather than write
- * it where the backstop would revert it. Forging a hold only delays a save,
- * and deleting one only lets a save land where the backstop reverts it, so
- * neither gets a write accepted.
+ * n-dx's writers read it to wait for the run (`ndx config`) or to refuse a
+ * save until it ends (the dashboard) rather than write where the backstop
+ * would revert it. Forging a hold only delays or refuses a save, and deleting
+ * one only lets a save land where the backstop reverts it, so neither gets a
+ * write accepted.
  *
  * Both files sit in hench's gitignored `locks/` directory, which the run's
  * OS sandbox keeps read-only to the agent, as it keeps the local config.
@@ -251,7 +252,8 @@ function holdPath(projectDir: string, pid: number): string {
 
 /**
  * Mark that this process's run holds n-dx's config, until the returned
- * function is called. n-dx's writers defer a save while a hold is live.
+ * function is called. While a hold is live, `ndx config` waits and the
+ * dashboard refuses a save.
  *
  * The hold also goes when the process exits by a route that skips the
  * caller's `finally` (`process.exit` from a second Ctrl-C, an uncaught
@@ -290,9 +292,9 @@ function pidAlive(pid: number): boolean {
 
 /**
  * The run holding this project's config, or null. A hold whose process has
- * exited is ignored and removed: a killed run cannot leave saves deferred
- * forever, and its file is not left for a later process that the OS gives
- * the same pid (Windows reuses pids quickly) to make look live.
+ * exited is ignored and removed: a killed run cannot leave saves waiting or
+ * refused forever, and its file is not left for a later process that the OS
+ * gives the same pid (Windows reuses pids quickly) to make look live.
  */
 export function configRunHolder(
   projectDir: string,

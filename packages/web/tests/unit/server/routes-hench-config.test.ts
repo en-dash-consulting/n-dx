@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, mkdir, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer, type Server } from "node:http";
-import { detectRepoLanguage, evaluateRepoTrust, guardBaselineForLanguage } from "@n-dx/llm-client";
+import { detectRepoLanguage, evaluateRepoTrust, guardBaselineForLanguage, holdConfigForRun } from "@n-dx/llm-client";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleHenchRoute } from "../../../src/server/routes-hench.js";
 import { closeRouteTestServer } from "../../helpers/server-route-test-support.js";
@@ -215,6 +215,28 @@ describe("Hench Config API routes", () => {
 
     const get = await (await fetch(`http://127.0.0.1:${port}/api/hench/config`)).json();
     expect(get.config.apiKeyEnv).toBe("MY_ANTHROPIC_KEY");
+  });
+
+  it("PUT /api/hench/config answers 409 while a run holds n-dx's config, and writes neither file", async () => {
+    const henchBefore = await readFile(join(henchDir, "config.json"), "utf-8");
+    const release = holdConfigForRun(tmpDir);
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/hench/config`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ changes: { apiKeyEnv: "MY_ANTHROPIC_KEY", maxTurns: 12 } }),
+      });
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.code).toBe("config-held-by-run");
+      expect(body.run.pid).toBe(process.pid);
+      expect(body.error).toMatch(/Save again after the run ends/);
+    } finally {
+      release();
+    }
+    // All or nothing: the hench file's maxTurns did not land without the local key.
+    expect(await readFile(join(henchDir, "config.json"), "utf-8")).toBe(henchBefore);
+    await expect(readFile(join(tmpDir, ".n-dx.local.json"), "utf-8")).rejects.toThrow();
   });
 
   it("PUT /api/hench/config writes claudePath to .n-dx.local.json and removes it from .hench/config.json", async () => {

@@ -41,6 +41,7 @@ import {
 import type { ServerContext } from "./types.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import { readNdxConfig, writeNdxConfig } from "./ndx-config-file.js";
+import { respondIfConfigHeld } from "./config-write-gate.js";
 import { jsonResponse, errorResponse, readBody } from "./response-utils.js";
 import { isRecord } from "../shared/index.js";
 
@@ -255,6 +256,7 @@ export async function handleRexSettingsRoute(
     jsonResponse(res, 200, { applied, settings: await extractRexSettings(ctx.projectDir) });
     return true;
   } catch (err) {
+    if (respondIfConfigHeld(res, err)) return true;
     errorResponse(res, 400, err instanceof Error ? err.message : "Invalid request body");
     return true;
   }

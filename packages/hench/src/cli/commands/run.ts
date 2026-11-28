@@ -1584,11 +1584,11 @@ async function runOne(
   // before the claims start, so a snapshot that cannot be read refuses the run
   // without leaving a renewal timer behind.
   //
-  // From the snapshot on, the run holds the config: n-dx's own writers
-  // (`ndx config`, the dashboard) see the hold and wait for it to go rather
-  // than write where the backstop would revert the save and fail the run. It
-  // is released after the last restore and the run-end record below, so a
-  // save waiting on it lands on what the run left.
+  // From the snapshot on, the run holds the config, so n-dx's own writers do
+  // not write where the backstop would revert the save and fail the run:
+  // `ndx config` waits for the hold to go, and a dashboard save is refused
+  // with a 409 until then. It is released after the last restore and the
+  // run-end record below, so a save waiting on it lands on what the run left.
   const releaseConfigHold = dryRun ? undefined : holdConfigForRun(dir);
   let configBackstop: ConfigBackstop | undefined;
   try {

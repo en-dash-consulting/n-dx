@@ -8,6 +8,7 @@ import { writeFile, unlink } from "node:fs/promises";
 import { resolve, join, dirname, basename } from "node:path";
 import { isVerbose, verbose, resolveLayout, ensureAuthToken } from "@n-dx/llm-client";
 import type { ServerContext, ViewerScope } from "./types.js";
+import { respondIfConfigHeld } from "./config-write-gate.js";
 import { ensureLegacyPrdMigrated } from "./rex-gateway.js";
 import { resolveStaticAssets, handleStaticRoute, isProjectInitialized } from "./routes-static.js";
 import { createDataWatcher, handleDataRoute } from "./routes-data.js";
@@ -1071,6 +1072,9 @@ function createHttpServer(
       res.writeHead(404);
       res.end("Not found");
     } catch (err) {
+      // A config save refused because a run holds n-dx's config is the
+      // operator's 409, from whichever route made it.
+      if (respondIfConfigHeld(res, err)) return;
       // An async request handler that throws is an unhandled rejection, and
       // node's default is to take the process down — one malformed request
       // would stop the dashboard for every worktree. Answer 500 instead.

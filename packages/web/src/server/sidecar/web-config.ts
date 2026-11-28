@@ -127,17 +127,11 @@ function saveWebValues(byFile: ReadonlyMap<string, readonly WebChange[]>): void 
 
 /**
  * Apply `changes` to the config files that own their keys; returns the files
- * written. Written as n-dx's own save (config-write-gate.ts): deferred while a
- * run holds n-dx's config, then redone on the files the run leaves.
+ * written. Written as n-dx's own save (config-write-gate.ts); refused with
+ * ConfigHeldByRunError, writing nothing, while a run holds n-dx's config.
  */
 export function writeWebValues(projectDir: string, changes: readonly WebChange[]): string[] {
   const byFile = changesByFile(projectDir, changes);
-  const { configFile, localConfigFile } = resolveLayout(projectDir);
-  writeOwnConfig(
-    projectDir,
-    [configFile, localConfigFile],
-    () => saveWebValues(byFile),
-    () => saveWebValues(changesByFile(projectDir, changes)),
-  );
+  writeOwnConfig(projectDir, [...byFile.keys()], () => saveWebValues(byFile));
   return [...byFile.keys()];
 }

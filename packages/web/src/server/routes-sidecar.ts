@@ -101,6 +101,7 @@ import { diagnoseTaskRun, previewTaskRun, resolveTaskRun } from "./routes-hench-
 import { readDiagnosis } from "./run-diagnosis.js";
 import { HUB_CHECKPOINT_PROMPT, resolveContextCeiling } from "./sidecar/context-refresh.js";
 import { readSidecarSettings, resolveSidecarIdleMs, saveSidecarSettings } from "./sidecar/settings.js";
+import { respondIfConfigHeld } from "./config-write-gate.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import {
   HUB_LEDGER_TYPES,
@@ -1293,7 +1294,13 @@ export async function handleSidecarRoute(
     if (method === "PUT") {
       const body = await readJsonObject(req, res);
       if (typeof body === "string") return refuse(res, 400, body);
-      const saved = saveSidecarSettings(ctx.projectDir, body);
+      let saved: ReturnType<typeof saveSidecarSettings>;
+      try {
+        saved = saveSidecarSettings(ctx.projectDir, body);
+      } catch (err) {
+        if (respondIfConfigHeld(res, err)) return true;
+        throw err;
+      }
       if ("error" in saved) return refuse(res, 400, saved.error);
       for (const file of saved.files) await commitSettingsChange(ctx.projectDir, file, "sidecar");
       jsonResponse(res, 200, readSidecarSettings(ctx.projectDir));

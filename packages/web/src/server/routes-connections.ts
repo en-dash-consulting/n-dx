@@ -79,6 +79,7 @@ import { OAUTH_CALLBACK_PATH, detectViewerBasePath, projectIdFromBasePath, works
 import { loadRegistry, registryPath, resolveHubHome } from "../hub/index.js";
 import type { ToolClass, ToolRunPolicy, ToolSource } from "./connections/tool-policy.js";
 import { LocalConfigError } from "./local-config-write.js";
+import { respondIfConfigHeld } from "./config-write-gate.js";
 import { errorMessage, errorResponse, jsonResponse, readJsonObject } from "./response-utils.js";
 import { builtInProfileNames, loadServerProfile, resolveServerProfile } from "./tracker/server-profiles.js";
 import { readSyncSettings, SyncSettingsError, writeSyncRules } from "./tracker/sync-settings.js";
@@ -222,6 +223,7 @@ function refuse(res: ServerResponse, status: number, message: string): true {
 
 /** A write's failure as the response it deserves. `secrets` are scrubbed from an unexpected one. */
 function refuseWrite(res: ServerResponse, err: unknown, secrets: readonly string[] = []): true {
+  if (respondIfConfigHeld(res, err)) return true;
   if (err instanceof ConnectionWriteError) return refuse(res, err.status, err.message);
   if (err instanceof LocalConfigError) return refuse(res, 409, err.message);
   if (err instanceof SyncSettingsError) return refuse(res, 400, err.message);
