@@ -25,10 +25,11 @@ import {
   RunVerdictChip,
   isFailedRun,
   newestRunIds,
+  ConfigChangedAccept,
+  acceptedNotice,
 } from "../components/index.js";
 import type { RunVerdict } from "../components/prd-tree/run-verdict-banner.js";
 import { CollapsibleSection } from "../components/data-display/collapsible-section.js";
-import { acceptedNotice, ConfigChangedAccept } from "../components/config-changed-accept.js";
 import type { ActiveRun } from "../components/index.js";
 import { useCliName } from "../hooks/index.js";
 import { usePolling, sharedDataCache } from "../hooks/index.js";
