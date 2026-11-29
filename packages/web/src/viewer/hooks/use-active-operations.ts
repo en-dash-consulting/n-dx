@@ -58,6 +58,12 @@ export interface ActiveOperation {
   stopUrl: string;
   /** Where a finished run's output can be seen, and what to call the link. */
   result: { view: ViewId; label: string };
+  /**
+   * A hench run that stopped because n-dx's config changed since the last run:
+   * the changed paths. The entry stays until dismissed, since it carries the
+   * Accept changes action.
+   */
+  configChanged?: { paths: string[] };
 }
 
 /** What the tray and the views that start jobs both read. */
@@ -76,6 +82,11 @@ export interface JobTray {
   refresh: () => Promise<void>;
   /** Interrupt a running job. */
   stop: (op: ActiveOperation) => Promise<void>;
+  /**
+   * Take a finished entry off the tray (one kept past the retention window).
+   * Optional: only the tray calls it, and views that take the tray never do.
+   */
+  dismiss?: (op: ActiveOperation) => void;
 }
 
 /** How long a done/failed entry stays visible after finishing. */
@@ -258,10 +269,16 @@ interface HenchExecutionWire {
   finishedAt?: string;
   lastOutput?: string;
   error?: string;
+  /** Set by the server when hench stopped the run on a config-changed refusal. */
+  configChanged?: { paths?: unknown };
 }
 
-function parseHenchExecution(wire: HenchExecutionWire): ActiveOperation {
+export function parseHenchExecution(wire: HenchExecutionWire): ActiveOperation {
+  const paths = wire.status === "failed" && Array.isArray(wire.configChanged?.paths)
+    ? (wire.configChanged!.paths as unknown[]).filter((p): p is string => typeof p === "string")
+    : null;
   return {
+    ...(paths ? { configChanged: { paths } } : {}),
     id: `hench:${wire.taskId}`,
     kind: "hench",
     label: wire.taskTitle,
@@ -388,7 +405,9 @@ export function useActiveOperations(enabled: Readonly<Record<string, boolean>> =
   useEffect(() => {
     const all = [...bySingleton.values(), ...byHench.values()];
     const timers = all
-      .filter((op) => op.status !== "running" && op.finishedAt)
+      // A run stopped on changed config carries Accept changes: it stays
+      // until accepted or dismissed, not ten seconds.
+      .filter((op) => op.status !== "running" && op.finishedAt && !op.configChanged)
       .map((op) => {
         const elapsed = Date.now() - new Date(op.finishedAt!).getTime();
         const remaining = Math.max(0, FINISHED_RETENTION_MS - elapsed);
@@ -430,6 +449,17 @@ export function useActiveOperations(enabled: Readonly<Record<string, boolean>> =
     await pollSingletons();
   }, [pollSingletons]);
 
+  const dismiss = useCallback((op: ActiveOperation) => {
+    dismissedRef.current.set(op.kind, op.startedAt);
+    const drop = (prev: Map<string, ActiveOperation>) => {
+      const next = new Map(prev);
+      next.delete(op.id);
+      return next;
+    };
+    if (op.kind === "hench") setByHench(drop);
+    else setBySingleton(drop);
+  }, []);
+
   const operations = useMemo(
     () => [...bySingleton.values(), ...byHench.values()].sort(
       (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime(),
@@ -437,5 +467,5 @@ export function useActiveOperations(enabled: Readonly<Record<string, boolean>> =
     [bySingleton, byHench],
   );
 
-  return { operations, refresh: pollSingletons, stop };
+  return { operations, refresh: pollSingletons, stop, dismiss };
 }

@@ -49,7 +49,7 @@ import { readRunQueue, removeFromRunQueue, takeFromRunQueue } from "../../queue/
 /** Statuses a queued task never leaves by itself: the queue drops it. Blocked and deferred keep it queued. */
 const QUEUE_FINAL_STATUSES: ReadonlySet<string> = new Set(["completed", "cancelled", "deleted"]);
 import { applyRepoTrust, formatTrustWarningForRun } from "../../store/trust.js";
-import { evaluateRepoTrust, holdConfigForRun, isFailForwardEnabled } from "../../prd/llm-gateway.js";
+import { CLI_ERROR_CODES, evaluateRepoTrust, holdConfigForRun, isFailForwardEnabled } from "../../prd/llm-gateway.js";
 import { section, detail, formatDuration } from "../../types/output.js";
 import {
   ConfigBackstop,
@@ -178,6 +178,11 @@ export function captureConfigBackstop(dir: string): ConfigBackstop {
  * and no n-dx command wrote it: a process that run started can have written it
  * after the run's last restore. `accept` takes the files as they are now as
  * reviewed. The refusal names the paths, never their content.
+ *
+ * It carries CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN, printed as
+ * `Error: [NDX_CLI_CONFIG_CHANGED_SINCE_RUN] …`, so a caller that only sees
+ * the output (the dashboard, for a refusal inside a run it already started)
+ * can tell it apart and read the paths back from the message.
  */
 export function reviewConfigSinceLastRun(dir: string, accept: boolean): void {
   try {
@@ -189,6 +194,7 @@ export function reviewConfigSinceLastRun(dir: string, accept: boolean): void {
         err.message,
         `Review ${err.paths.join(", ")}. If the change is yours, run again with --accept-config-changes, ` +
         "or accept it without starting a run: ndx config accept . (or hench config accept .).",
+        CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN,
       );
     }
     throw err;

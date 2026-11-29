@@ -513,7 +513,12 @@ export function recordConfigAtRunEnd(projectDir: string, backstop?: ConfigBackst
   recordProtectedConfig(projectDir, RECORDED_CONFIG_PATHS, { unrestored });
 }
 
-/** Thrown when n-dx's own config changed since the last run ended; names the paths only. */
+/**
+ * Thrown when n-dx's own config changed since the last run ended; names the
+ * paths only. The dashboard reads the paths back from a run's output after
+ * the `[NDX_CLI_CONFIG_CHANGED_SINCE_RUN]` code, between "made the change: "
+ * and the first ". " (web's configChangedFromRunOutput): keep that shape.
+ */
 export class ConfigChangedSinceRunError extends Error {
   constructor(readonly paths: readonly string[]) {
     super(

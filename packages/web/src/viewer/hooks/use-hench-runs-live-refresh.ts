@@ -43,6 +43,8 @@ export interface HenchExecutionProgress {
   tokensPerSecond?: number;
   error?: string;
   exitCode?: number | null;
+  /** Set on a failed run hench stopped because n-dx's config changed since the last run. */
+  configChanged?: { paths: string[] };
 }
 
 /**

@@ -18,6 +18,7 @@ import { useState } from "preact/hooks";
 import type { ActiveOperation } from "../hooks/index.js";
 import { useTick } from "../hooks/index.js";
 import { elapsedUntilNow } from "./elapsed-time.js";
+import { ConfigChangedAccept } from "./config-changed-accept.js";
 import type { NavigateTo } from "../types.js";
 
 export interface ActiveOperationsTrayProps {
@@ -25,6 +26,11 @@ export interface ActiveOperationsTrayProps {
   navigateTo?: NavigateTo;
   /** Interrupt a running job. Rows render no Stop without it. */
   onStop?: (op: ActiveOperation) => void;
+  /**
+   * Take a finished entry off the tray: called once a run stopped on changed
+   * config has had its change accepted.
+   */
+  onDismiss?: (op: ActiveOperation) => void;
 }
 
 const STATUS_ICON: Record<ActiveOperation["status"], string> = {
@@ -34,7 +40,12 @@ const STATUS_ICON: Record<ActiveOperation["status"], string> = {
 };
 
 function OperationRow(
-  { op, navigateTo, onStop }: { op: ActiveOperation; navigateTo?: NavigateTo; onStop?: (op: ActiveOperation) => void },
+  { op, navigateTo, onStop, onDismiss }: {
+    op: ActiveOperation;
+    navigateTo?: NavigateTo;
+    onStop?: (op: ActiveOperation) => void;
+    onDismiss?: (op: ActiveOperation) => void;
+  },
 ) {
   const elapsed = useTick(op.startedAt, elapsedUntilNow);
   // The full failure detail (untruncated) is only actually logged to the
@@ -60,6 +71,15 @@ function OperationRow(
       ),
       op.status === "failed" && (op.error || op.detail)
         ? h("span", { class: "active-op-reason", title: op.error || op.detail }, op.error || op.detail)
+        : null,
+      // hench stopped the run because n-dx's config changed since the last
+      // run: the same accept a refused start offers. Accepting does not
+      // restart the run; the entry goes, and the operator starts again.
+      op.status === "failed" && op.configChanged
+        ? h(ConfigChangedAccept, {
+            paths: op.configChanged.paths,
+            onAccepted: () => onDismiss?.(op),
+          })
         : null,
       canViewDetails
         ? h("button", {
@@ -91,7 +111,7 @@ function OperationRow(
   );
 }
 
-export function ActiveOperationsTray({ operations, navigateTo, onStop }: ActiveOperationsTrayProps) {
+export function ActiveOperationsTray({ operations, navigateTo, onStop, onDismiss }: ActiveOperationsTrayProps) {
   const [expanded, setExpanded] = useState(false);
 
   if (operations.length === 0) return null;
@@ -120,7 +140,7 @@ export function ActiveOperationsTray({ operations, navigateTo, onStop }: ActiveO
     ),
     expanded
       ? h("ul", { class: "active-operations-list", "aria-label": "Active and recent operations" },
-          operations.map((op) => h(OperationRow, { key: op.id, op, navigateTo, onStop })),
+          operations.map((op) => h(OperationRow, { key: op.id, op, navigateTo, onStop, onDismiss })),
         )
       : null,
   );

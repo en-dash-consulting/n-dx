@@ -290,11 +290,22 @@ it first as a planning commit.
 last run ended and no n-dx command wrote it, `ndx work` refuses to start, and
 the execute route refuses first, before anything spawns: 409
 `configChanged: true` with the changed `paths` (and from `execute/check`, so
-the hub does not queue it). Start Working and the Prepare task modal show the
-refusal with the files and an **Accept changes** button, which posts
-`POST /api/hench/config/accept` (this server's `ndx config accept`) and then
-asks for Start again; it does not start the run itself. The accept is refused
-with 409 while a run is starting or running, or holds the config.
+the hub does not queue it). Start Working, the Prepare task modal and Ready to
+run's Start now show the refusal with the files and an **Accept changes**
+button, which posts `POST /api/hench/config/accept` (this server's
+`ndx config accept`) and then asks for Start again; it does not start the run
+itself. The accept is refused with 409 while a run is starting or running, or
+holds the config.
+
+A run can also be stopped this way after it started: hench checks again before
+each task, so a later task of a loop (or a write that raced the start check)
+ends the run with `Error: [NDX_CLI_CONFIG_CHANGED_SINCE_RUN] …`. The server
+recognises that code in the run's output and records the paths on the
+execution state (`configChanged: { paths }`, beside `error`); the job tray
+keeps that entry until it is accepted or dismissed, and it and the Runs page's
+first-run view offer the same Accept changes. The output is the only channel
+from the spawned run back to the server, so the paths are read from the
+message text after the code rather than sent as data.
 
 **Settings saves during a run.** While `ndx work` holds n-dx's config, a
 settings save is refused with 409 `code: "config-held-by-run"`, naming the

@@ -28,6 +28,7 @@ import {
 } from "../components/index.js";
 import type { RunVerdict } from "../components/prd-tree/run-verdict-banner.js";
 import { CollapsibleSection } from "../components/data-display/collapsible-section.js";
+import { acceptedNotice, ConfigChangedAccept } from "../components/config-changed-accept.js";
 import type { ActiveRun } from "../components/index.js";
 import { useCliName } from "../hooks/index.js";
 import { usePolling, sharedDataCache } from "../hooks/index.js";
@@ -1128,8 +1129,11 @@ export function HenchRunsView({ navigateTo, initialRunId }: HenchRunsViewProps =
   // written — `fetchRuns()` alone would leave this view stuck on "No runs
   // yet" forever with zero indication anything happened.
   const [liveProgress, setLiveProgress] = useState<HenchExecutionProgress | null>(null);
+  /** Set once a run stopped on changed config has had its change accepted from here. */
+  const [acceptedConfig, setAcceptedConfig] = useState<string | null>(null);
   const onExecutionProgress = useCallback((state: HenchExecutionProgress) => {
     setLiveProgress(state);
+    setAcceptedConfig(null);
   }, []);
 
   // Instant refresh when a run is created/updated on disk, rather than
@@ -1418,8 +1422,21 @@ export function HenchRunsView({ navigateTo, initialRunId }: HenchRunsViewProps =
                     role: liveProgress.status === "failed" ? "alert" : "status",
                   },
                     liveProgress.status === "failed"
-                      ? h("p", { class: "hench-empty-live-error" },
-                          "Failed to start: ", liveProgress.error || "unknown error",
+                      ? h("div", null,
+                          h("p", { class: "hench-empty-live-error" },
+                            "Failed to start: ", liveProgress.error || "unknown error",
+                          ),
+                          // hench stopped the run because n-dx's config changed
+                          // since the last run: offer the accept a refused start offers.
+                          liveProgress.configChanged
+                            ? h(ConfigChangedAccept, {
+                                paths: liveProgress.configChanged.paths,
+                                onAccepted: (accepted: string[]) => {
+                                  setLiveProgress(null);
+                                  setAcceptedConfig(acceptedNotice(accepted));
+                                },
+                              })
+                            : null,
                         )
                       : h("p", { class: "hench-empty-hint" },
                           liveProgress.status === "starting" ? "Starting…" : "Running…",
@@ -1427,6 +1444,7 @@ export function HenchRunsView({ navigateTo, initialRunId }: HenchRunsViewProps =
                         ),
                   )
                 : null,
+              acceptedConfig ? h("p", { class: "hench-empty-hint", role: "status" }, acceptedConfig) : null,
             )
           : h("p", { class: "hench-empty-hint" },
               "Nothing pending. ",

@@ -14,7 +14,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ConfigBackstop } from "../../src/guard/config-backstop.js";
 import { recordConfigAfterRun, reviewConfigSinceLastRun } from "../../src/cli/commands/run.js";
-import { CLIError } from "../../src/cli/errors.js";
+import { CLIError, formatCLIError } from "../../src/cli/errors.js";
+import { CLI_ERROR_CODES } from "../../src/prd/llm-gateway.js";
 import { cmdConfig, cmdConfigAccept } from "../../src/cli/commands/config.js";
 import { beginOwnConfigWrite, holdConfigForRun, writeHenchLocalSetting } from "../../src/prd/llm-gateway.js";
 import {
@@ -115,6 +116,24 @@ describe("a protected config write after the run's last restore", () => {
     } as unknown as ConfigBackstop;
     recordConfigAfterRun(dir, backstop);
     expect(refusal()?.message).toContain(".mcp.json");
+  });
+});
+
+describe("the refusal as a run's output shows it", () => {
+  it("carries a stable code, and names the paths where the dashboard reads them back", () => {
+    runThenEnd();
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ web: { port: 4000 } }));
+    const err = refusal();
+    expect(err?.code).toBe(CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN);
+    // What handleCLIError prints when the refusal ends a loop after its first
+    // task. web's configChangedFromRunOutput reads the paths between
+    // "made the change: " and the first ". " after this code.
+    const printed = formatCLIError(err);
+    const line = printed.split("\n")[0];
+    expect(line.startsWith("Error: [NDX_CLI_CONFIG_CHANGED_SINCE_RUN] ")).toBe(true);
+    const listed = line.slice(line.indexOf("made the change: ") + "made the change: ".length).split(". ")[0];
+    expect(listed.split(", ").sort()).toEqual([".mcp.json", ".n-dx.json"]);
   });
 });
 

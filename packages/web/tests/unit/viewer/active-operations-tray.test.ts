@@ -7,7 +7,7 @@
  * the per-row Stop, and the finished-run result card.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { ActiveOperationsTray } from "../../../src/viewer/components/active-operations-tray.js";
@@ -116,6 +116,45 @@ describe("ActiveOperationsTray", () => {
     expect(row).not.toBeNull();
     expect(row.querySelector(".active-op-detail")!.textContent).toBe("Task failed");
     expect(row.querySelector(".active-op-reason")!.textContent).toBe("build failed");
+  });
+
+  it("offers Accept changes on a run hench stopped because n-dx's config changed, and dismisses it once accepted", async () => {
+    const posted: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      posted.push(`${init.method ?? "GET"} ${url}`);
+      return { ok: true, status: 200, json: async () => ({ accepted: [".mcp.json"], remaining: [] }) };
+    }));
+    const dismissed: ActiveOperation[] = [];
+    const op = makeOp({
+      id: "hench:task-2", kind: "hench", label: "Second task of the loop",
+      status: "failed", finishedAt: "2026-08-26T10:05:00.000Z",
+      error: "n-dx's own config changed after the last run ended, and no n-dx command made the change: .mcp.json.",
+      configChanged: { paths: [".mcp.json"] },
+    });
+    const draw = () => render(h(ActiveOperationsTray, { operations: [op], onDismiss: (o) => dismissed.push(o) }), root);
+    try {
+      act(draw);
+      act(() => { (root.querySelector(".active-operations-toggle") as HTMLButtonElement).click(); });
+      act(draw);
+
+      const row = root.querySelector(".active-op-row-failed")!;
+      expect(Array.from(row.querySelectorAll(".config-changed-list li")).map((li) => li.textContent)).toEqual([".mcp.json"]);
+      await act(async () => { (row.querySelector(".config-changed-accept-btn") as HTMLButtonElement).click(); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+      expect(posted).toEqual(["POST /api/hench/config/accept"]);
+      expect(dismissed).toEqual([op]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("offers no Accept changes on another failed run", () => {
+    const op = makeOp({ id: "hench:task-3", kind: "hench", status: "failed", finishedAt: "2026-08-26T10:05:00.000Z", error: "boom" });
+    act(() => { render(h(ActiveOperationsTray, { operations: [op] }), root); });
+    act(() => { (root.querySelector(".active-operations-toggle") as HTMLButtonElement).click(); });
+    act(() => { render(h(ActiveOperationsTray, { operations: [op] }), root); });
+    expect(root.querySelector(".config-changed-accept-btn")).toBeNull();
   });
 
   it("shows a 'View details' link for a failed hench task execution, and it navigates to Activity", () => {

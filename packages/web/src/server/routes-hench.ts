@@ -73,6 +73,7 @@ import {
   writeHenchLocalSetting,
   configRunHolder,
   protectedConfigChangedSinceRun,
+  CLI_ERROR_CODES,
   type ManagedChild,
 } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
@@ -1465,6 +1466,42 @@ export interface TaskExecutionStatus {
   mode?: RunMode;
   /** Task count for `mode: "iterations"`. Absent for the other modes. */
   iterations?: number;
+  /**
+   * Set on a failed run that hench stopped because n-dx's own config changed
+   * after the last run ended: the changed paths, for the Accept changes action.
+   */
+  configChanged?: { paths: string[] };
+}
+
+/** What a run's output says about a config-changed refusal: the message and the paths. */
+export interface RunConfigChangedRefusal {
+  message: string;
+  paths: string[];
+}
+
+/**
+ * Recognise hench's config-changed refusal in a finished run's output by its
+ * stable code (`Error: [NDX_CLI_CONFIG_CHANGED_SINCE_RUN] …`, printed by
+ * hench's handleCLIError) and read the paths back from the message, between
+ * "made the change: " and the first ". " (ConfigChangedSinceRunError keeps
+ * that shape). Null for any other output.
+ *
+ * The run's output is the only channel from a spawned `ndx work` back to this
+ * server, so the structure is recovered from text keyed on the code rather
+ * than carried as data.
+ */
+export function configChangedFromRunOutput(output: string): RunConfigChangedRefusal | null {
+  const marker = `[${CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN}] `;
+  const at = output.indexOf(marker);
+  if (at < 0) return null;
+  const line = output.slice(at + marker.length).split(/\r?\n/, 1)[0].trim();
+  const lead = "made the change: ";
+  const start = line.indexOf(lead);
+  if (start < 0) return { message: line, paths: [] };
+  const rest = line.slice(start + lead.length);
+  const end = rest.indexOf(". ");
+  const list = end < 0 ? rest.replace(/\.$/, "") : rest.slice(0, end);
+  return { message: line, paths: list.split(", ").map((p) => p.trim()).filter(Boolean) };
 }
 
 /** Regex (global) to find all tok/s metrics in a chunk via matchAll. */
@@ -2542,6 +2579,15 @@ async function startExecution(
                 .join("\n")
             : lastOutLine)
             || "Task run failed";
+          // hench refused inside the run because n-dx's config changed since
+          // the last run (a later task of a loop, or a write that raced the
+          // start check): say so in full, and carry the paths, so the viewer
+          // can offer Accept changes as it does for a refused start.
+          const configChanged = configChangedFromRunOutput(`${result.stderr ?? ""}\n${result.stdout ?? ""}`);
+          if (configChanged) {
+            entry.state.error = configChanged.message;
+            entry.state.configChanged = { paths: configChanged.paths };
+          }
           appendLog(ctx, {
             timestamp: entry.state.finishedAt,
             event: "task_execution_failed",

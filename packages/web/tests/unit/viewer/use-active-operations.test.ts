@@ -264,6 +264,32 @@ describe("useActiveOperations", () => {
     expect(hookResult.some((op) => op.id === "hench:t3")).toBe(false);
   });
 
+  it("keeps a run stopped on changed config past the retention window, with its paths, until dismissed", async () => {
+    act(() => { render(h(TestHarness, null), root); });
+    await settleInAct();
+
+    const finishedAt = new Date(Date.now() - 20_000).toISOString();
+    act(() => {
+      capturedOnMessage!({
+        type: "hench:task-execution-progress",
+        state: {
+          taskId: "t4", taskTitle: "Loop task", status: "failed", startedAt: "2026-08-26T09:00:00.000Z", finishedAt,
+          error: "n-dx's own config changed after the last run ended", configChanged: { paths: [".mcp.json"] },
+        },
+      });
+    });
+    act(() => { render(h(TestHarness, null), root); });
+    await settleInAct();
+
+    const op = hookResult.find((o) => o.id === "hench:t4");
+    expect(op?.status).toBe("failed");
+    expect(op?.configChanged).toEqual({ paths: [".mcp.json"] });
+
+    act(() => { tray!.dismiss!(op!); });
+    await settleInAct();
+    expect(hookResult.some((o) => o.id === "hench:t4")).toBe(false);
+  });
+
   it("reports the self-heal loop's current iteration and phase", async () => {
     // Moved here from self-heal-live.test.ts along with the poll: the tray is
     // now the only reader of this output, and one reader of a stream owns its

@@ -10,8 +10,10 @@
  * not started for the user: once the change is accepted they press Start
  * again, having read what they accepted.
  *
- * Mounted by StartTaskButton and the Prepare task modal, the two places a
- * dashboard start reports its refusal.
+ * Mounted by StartTaskButton, the Prepare task modal and Ready to run, where a
+ * dashboard start reports its refusal, and by the job tray and the Runs empty
+ * state, where a run that hench stopped for the same reason after it started
+ * (a later task of a loop) reports its failure.
  *
  * @see packages/web/src/server/routes-hench.ts — handleConfigAccept
  */
@@ -35,13 +37,27 @@ export function configChangedPaths(data: Record<string, unknown>): string[] | nu
 export interface ConfigChangedAcceptProps {
   /** The changed files, as the refusal named them. */
   paths: readonly string[];
-  /** Sends the accept (workspace-aware where the caller is). */
-  request: (path: string, body?: unknown) => Promise<AcceptReply>;
+  /**
+   * Sends the accept (workspace-aware where the caller is). Defaults to a
+   * plain POST in the viewer's own workspace.
+   */
+  request?: (path: string, body?: unknown) => Promise<AcceptReply>;
   /** Called with the accepted paths once the accept succeeded. */
   onAccepted: (accepted: string[]) => void;
 }
 
-export function ConfigChangedAccept({ paths, request, onAccepted }: ConfigChangedAcceptProps) {
+/** A JSON POST in the viewer's own workspace, read as an {@link AcceptReply}. */
+async function postInOwnWorkspace(path: string, body?: unknown): Promise<AcceptReply> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+  return { ok: res.ok, status: res.status, data: data as Record<string, unknown> };
+}
+
+export function ConfigChangedAccept({ paths, request = postInOwnWorkspace, onAccepted }: ConfigChangedAcceptProps) {
   const [accepting, setAccepting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

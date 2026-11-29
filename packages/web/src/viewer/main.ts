@@ -472,7 +472,7 @@ function App({ scope, server = null }: { scope: string | null; server?: ServerId
         ? h("div", { class: "refresh-toast", role: "status", "aria-live": "polite" }, "Data updated")
         : null,
       h(PollingSuspensionIndicator, { isSuspended: pollingSuspended, suspendedCount: pollingSuspendedCount, onRefresh: handleManualRefresh }),
-      h(ActiveOperationsTray, { operations: jobs.operations, navigateTo, onStop: jobs.stop }),
+      h(ActiveOperationsTray, { operations: jobs.operations, navigateTo, onStop: jobs.stop, onDismiss: jobs.dismiss }),
       h(RefreshQueueStatus, { state: refreshQueueState, visible: !isFeatureDisabled("autoRefresh") }),
     ),
     // A server that answered but would not serve the dashboard is reported as

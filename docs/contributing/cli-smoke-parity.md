@@ -114,6 +114,7 @@ The table below is the maintained reference for exported `CLI_ERROR_CODES`. Test
 | `NDX_CLI_AUTH_FAILED` | LLM API authentication was rejected (401, invalid key, expired token). | Yes | Verify the API key or CLI credentials and rerun. |
 | `NDX_CLI_BUDGET_EXCEEDED` | Execution was rejected because a configured budget limit was exceeded. | Yes | Raise or reset the relevant budget, or reduce the requested work. |
 | `NDX_CLI_CONCURRENCY_LIMIT` | Execution was blocked by a configured concurrency cap. | Yes | Wait for capacity or lower the number of simultaneous jobs. |
+| `NDX_CLI_CONFIG_CHANGED_SINCE_RUN` | `ndx work` refused to start because n-dx's own config changed after the last run ended and no n-dx command wrote it; the message names the paths. | Yes | Review the named files, then accept them with `ndx config accept .` or `--accept-config-changes` and rerun. |
 | `NDX_CLI_CONFIG_NOT_FOUND` | A required config file or config source could not be found. | Yes | Create the missing config or point the command at the correct location. |
 | `NDX_CLI_DIRECTORY_NOT_FOUND` | The requested directory path does not exist. | Yes | Fix the path or create the directory before retrying. |
 | `NDX_CLI_EPIC_NOT_FOUND` | The requested epic identifier does not exist in the PRD tree. | Yes | Verify the epic id or refresh the PRD state before retrying. |
