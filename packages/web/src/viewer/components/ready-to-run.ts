@@ -13,8 +13,11 @@
  * opens the Prepare task modal (the primary button and the title); the split
  * button's menu starts the task at once with no options, or copies the terminal
  * command. A start shows a toast: started (with a link to Live), queued (with its
- * position), or the server's refusal. The list refreshes on the run frames, since
- * a started run takes its task out of the list.
+ * position), or the server's refusal. A refusal because n-dx's config changed
+ * since the last run is not a toast: it stays, with the changed files and the
+ * Accept changes button (ConfigChangedAccept), until accepted or dismissed by
+ * the next start. The list refreshes on the run frames, since a started run
+ * takes its task out of the list.
  */
 
 import { h } from "preact";
@@ -24,6 +27,8 @@ import { appUrl } from "../base-path.js";
 import { itemTypeLabel, workCommandArgs } from "../external.js";
 import { shellWord } from "./prepare-task-model.js";
 import { QueuedNotice } from "./queued-notice.js";
+import { workspaceRequest } from "./prepare-task-modal.js";
+import { acceptedNotice, configChangedPaths, ConfigChangedAccept } from "./config-changed-accept.js";
 import { ImpactTags, displayTitle, titleTooltip, useItemImpacts } from "./impact-tags.js";
 import type { QueuedReply } from "./prepare-task-model.js";
 import { isMine, personLabel } from "./assignee-model.js";
@@ -189,6 +194,8 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
   const [expanded, setExpanded] = useState(false);
   /** Start now runs the hub queued, until dismissed. */
   const [queued, setQueued] = useState<Array<{ taskId: string; reply: QueuedReply }>>([]);
+  /** A start refused because n-dx's config changed since the last run: kept until accepted. */
+  const [configRefusal, setConfigRefusal] = useState<{ error: string; paths: string[] } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const [total, setTotal] = useState(0);
@@ -265,6 +272,7 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
   const startNow = async (task: ReadyTask) => {
     setMenuFor(null);
     setBusyId(task.id);
+    setConfigRefusal(null);
     try {
       const res = await fetch("/api/hench/execute", {
         method: "POST",
@@ -280,7 +288,17 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
       } else if (res.ok) {
         say({ text: `Started “${task.title}”.`, error: false, liveTaskId: task.id });
       } else {
-        say({ text: data.error || `Could not start the task (${res.status})`, error: true });
+        const text = data.error || `Could not start the task (${res.status})`;
+        // A refusal with a fix attached stays on screen with its fix; a toast
+        // would take the Accept changes button away after a few seconds.
+        const paths = configChangedPaths(data as Record<string, unknown>);
+        if (paths) {
+          clearTimeout(toastTimer.current);
+          setToast(null);
+          setConfigRefusal({ error: text, paths });
+        } else {
+          say({ text, error: true });
+        }
       }
     } catch (err) {
       say({ text: err instanceof Error ? err.message : "Could not start the task", error: true });
@@ -525,6 +543,19 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
       onOpenLive,
       onDismiss: () => setQueued((prev) => prev.filter((x) => x.taskId !== q.taskId)),
     })),
+    configRefusal
+      ? h("div", { class: "ready-toast ready-toast-error ready-config-refusal" },
+          h("p", { role: "alert" }, configRefusal.error),
+          h(ConfigChangedAccept, {
+            paths: configRefusal.paths,
+            request: (path: string, body?: unknown) => workspaceRequest(undefined, path, body),
+            onAccepted: (accepted: string[]) => {
+              setConfigRefusal(null);
+              say({ text: acceptedNotice(accepted), error: false });
+            },
+          }),
+        )
+      : null,
     toast
       ? h("div", { class: `ready-toast${toast.error ? " ready-toast-error" : ""}`, role: toast.error ? "alert" : "status" },
           toast.text,
