@@ -63,9 +63,13 @@ describe("ndx config credentials --import after a run ended", () => {
     const home = mkdtempSync(join(tmpdir(), "ndx-config-own-write-home-"));
     try {
       writeFileSync(join(dir, ".n-dx.local.json"), JSON.stringify({ llm: { claude: { api_key: "sk-ant-placeholder-0123456789" } } }));
+      // The run-end record lives under ndx home, so this test reads and
+      // writes it in the home the command is given.
+      const ndxHome = join(home, "ndx-home");
+      process.env.NDX_HOME = ndxHome;
       // What the last run left, with the key still in the local file.
       record.recordProtectedConfig(dir, PATHS);
-      const env = { ...process.env, NO_COLOR: "1", NDX_HOME: join(home, "ndx-home") };
+      const env = { ...process.env, NO_COLOR: "1", NDX_HOME: ndxHome };
       delete env.N_DX_HOME;
       const res = spawnSync(process.execPath, [CLI_PATH, "config", "credentials", "--import", dir], {
         cwd: dir,
@@ -78,6 +82,7 @@ describe("ndx config credentials --import after a run ended", () => {
       expect(readFileSync(join(dir, ".n-dx.local.json"), "utf-8")).not.toContain("sk-ant-placeholder");
       expect(record.protectedConfigChangedSinceRun(dir)).toEqual([]);
     } finally {
+      delete process.env.NDX_HOME;
       rmSync(home, { recursive: true, force: true });
     }
   }, DEFAULT_TIMEOUT);
