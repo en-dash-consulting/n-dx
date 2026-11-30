@@ -108,7 +108,10 @@ function probeEnv(vendor: ListableVendor, projectDir: string, config: LLMConfig)
 }
 
 interface ProbeContext {
+  /** The configured binary: a `cli_path`, or the bare vendor name. */
   binary: string;
+  /** What the probe runs for `binary` (see {@link probeCommand}); null when nothing on PATH matches. */
+  command: string | null;
   env: NodeJS.ProcessEnv;
   missingKey: boolean;
   restricted: boolean;
@@ -125,8 +128,24 @@ function fileRevision(path: string): unknown {
   }
 }
 
+/**
+ * The command the probe runs for `name`, and the one `listCodexModels` then
+ * starts. A bare name is looked up on PATH here rather than by the spawn: on
+ * Windows the spawn would look in projectDir first and run a `claude.exe` the
+ * repository committed. `.com`/`.exe` are what a shell-less spawn can run.
+ * Elsewhere no spawn searches cwd and `ndx work` runs the name from PATH as
+ * it stands, so the probe looks for that same binary: a name only a relative
+ * PATH entry resolves is still spawned bare. A name with a directory part is
+ * returned unchanged.
+ */
+function probeCommand(name: string, projectDir: string, env: NodeJS.ProcessEnv): string | null {
+  return process.platform === "win32"
+    ? resolveCommandOnPath(name, { projectDir, env, extensions: [".com", ".exe"] })
+    : resolveCommandOnPath(name, { env }) ?? name;
+}
+
 function codexIdentity(projectDir: string, config: LLMConfig, context: ProbeContext): string {
-  const { binary, env, restricted, missingKey } = context;
+  const { binary, command, env, restricted, missingKey } = context;
   const windows = process.platform === "win32";
   // resolveVendorCliEnv returns a plain object, without process.env's Windows
   // case folding. Match the first sorted spelling Node passes to the child.
@@ -144,17 +163,24 @@ function codexIdentity(projectDir: string, config: LLMConfig, context: ProbeCont
   }
   // Observe PATH candidates as well as the configured path: installation,
   // replacement, permission changes and symlink retargeting all invalidate.
-  const path = envValue("PATH") ?? (windows ? "" : "/usr/bin:/bin");
-  const dirs = /[/\\]/.test(binary) ? [projectDir] : [
-    ...(windows ? [projectDir] : []), ...path.split(delimiter),
-  ];
-  const extensions = windows ? ["", ...(envValue("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";")] : [""];
-  for (const dir of dirs) {
-    for (const extension of extensions) files.push(resolve(projectDir, dir, binary + extension));
+  const pathBearing = /[/\\]/.test(binary);
+  if (windows && !pathBearing) {
+    // A bare name runs only as probeCommand resolved it, from absolute PATH
+    // entries outside the project, so a codex.exe in the project is never a
+    // candidate. Installing, removing or replacing a binary on PATH changes
+    // the resolved path or its revision.
+    if (command) files.push(command);
+  } else {
+    const path = envValue("PATH") ?? (windows ? "" : "/usr/bin:/bin");
+    const dirs = pathBearing ? [projectDir] : path.split(delimiter);
+    const extensions = windows ? ["", ...(envValue("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";")] : [""];
+    for (const dir of dirs) {
+      for (const extension of extensions) files.push(resolve(projectDir, dir, binary + extension));
+    }
   }
   // Only this digest survives the lookup. Never log secret-bearing config/env.
   return createHash("sha256").update(JSON.stringify([
-    config, binary, restricted, missingKey,
+    config, binary, command, restricted, missingKey,
     Object.keys(env).sort().map((name) => [name, env[name]]),
     files.map(fileRevision),
   ])).digest("hex");
@@ -167,16 +193,7 @@ function codexIdentity(projectDir: string, config: LLMConfig, context: ProbeCont
  * repository's allow only while trusted), so no credential outside the
  * vendor's mode, and none the user denied, reaches the binary or anything it runs.
  */
-async function probeCli(projectDir: string, { binary: name, env }: ProbeContext): Promise<CliInfo> {
-  // A bare name is looked up on PATH here rather than by the spawn: on Windows
-  // the spawn would look in projectDir first and run a `claude.exe` the
-  // repository committed. `.com`/`.exe` are what a shell-less spawn can run.
-  // Elsewhere no spawn searches cwd and `ndx work` runs the name from PATH as
-  // it stands, so the probe looks for that same binary: a name only a relative
-  // PATH entry resolves is still spawned bare.
-  const binary = process.platform === "win32"
-    ? resolveCommandOnPath(name, { projectDir, env, extensions: [".com", ".exe"] })
-    : resolveCommandOnPath(name, { env }) ?? name;
+async function probeCli(projectDir: string, { command: binary, env }: ProbeContext): Promise<CliInfo> {
   if (!binary) return { found: false, version: null, path: null };
   const result = await exec(binary, ["--version"], { cwd: projectDir, timeout: CLI_PROBE_TIMEOUT_MS, env });
   if (!result.launched || result.exitCode !== 0) return { found: false, version: null, path: null };
@@ -260,7 +277,12 @@ export async function getLiveVendorProbe(
   // A slow config read must not restore an identity a newer lookup retired.
   if (cache.get(key) === entry && request < entry.prepared) return getLiveVendorProbe(vendor, projectDir);
   entry.prepared = request;
-  const context = { binary: resolveBinary(vendor, config), ...probeEnv(vendor, projectDir, config), restricted: isProjectRestricted(projectDir) };
+  const binary = resolveBinary(vendor, config);
+  const { env, missingKey } = probeEnv(vendor, projectDir, config);
+  // Resolved once, so the Codex cache identity keys on the binary the probe runs.
+  const context: ProbeContext = {
+    binary, command: probeCommand(binary, projectDir, env), env, missingKey, restricted: isProjectRestricted(projectDir),
+  };
   const identity = vendor === LLM_VENDOR.CODEX ? codexIdentity(projectDir, config, context) : String(context.restricted);
   if (entry.identity !== identity) {
     entry.identity = identity;
