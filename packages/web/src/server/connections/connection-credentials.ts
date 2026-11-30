@@ -97,12 +97,16 @@ function legacyOwner(id: string, options: CredentialStoreOptions): { origin?: st
   }
 }
 
-/** Drop `id`'s unscoped entry when it belongs to `url`'s server: a scoped one replaces it. */
+/**
+ * Drop `id`'s unscoped entry when it belongs to `url`'s server (bound to its
+ * origin, or an OAuth record naming it): a scoped one replaces it. An entry
+ * bound to no server may be another project's, so it is left for the project
+ * that reads it first to bind.
+ */
 function dropLegacyEntry(id: string, url: string, options: CredentialStoreOptions): boolean {
   const names = legacyNames(id);
   if (!hasStoredCredential(names.credential, options)) return false;
-  const owner = legacyOwner(id, options).origin;
-  if (owner && owner !== new URL(url).origin) return false;
+  if (legacyOwner(id, options).origin !== new URL(url).origin) return false;
   unsetCredential(names.origin, options);
   return unsetCredential(names.credential, options);
 }
