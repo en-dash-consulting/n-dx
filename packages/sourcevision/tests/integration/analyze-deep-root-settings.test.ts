@@ -9,7 +9,7 @@
  * `--fast`, so nothing leaves the machine.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -104,5 +104,14 @@ describe("sv analyze --deep", () => {
     });
     expect(rootSettings?.llmConfig).toMatchObject({ claude: { model: "root-model" } });
     expect(subSettings?.llmConfig).not.toMatchObject({ claude: { model: "root-model" } });
+
+    // The root's run record covers the root's own run, started after the
+    // last sub-package's ended, not that sub-package's run with the root's
+    // phases added on top.
+    const lastAnalysis = (dir: string) =>
+      JSON.parse(readFileSync(join(dir, ".sourcevision", "manifest.json"), "utf-8")).lastAnalysis as { at: string; durationMs: number };
+    const subRun = lastAnalysis(sub);
+    const rootRun = lastAnalysis(root);
+    expect(Date.parse(rootRun.at)).toBeGreaterThanOrEqual(Date.parse(subRun.at) + subRun.durationMs);
   }, 120_000);
 });
