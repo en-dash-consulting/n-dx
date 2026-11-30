@@ -377,7 +377,7 @@ export function StagePage({ stage, view, validViews, navigateTo, renderView, ren
   return renderSidePanel && sidePanels.length > 0
     ? h("div", { class: `stage-page stage-page-${product} stage-page--side`, "data-stage": stage },
         h("div", { class: "stage-page-main" }, page),
-        h(StageSidePanels, { stage, panels: sidePanels, openId: openSide, onToggle: setOpenSide, renderPanel: renderSidePanel, navigateTo, titleOf: sidePanelTitle }),
+        h(StageSidePanels, { stage, panels: sidePanels, openId: openSide, onToggle: setOpenSide, renderPanel: renderSidePanel, navigateTo, titleOf: sidePanelTitle, renderView }),
       )
     : h("div", { class: `stage-page stage-page-${product}`, "data-stage": stage }, page);
 }

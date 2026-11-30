@@ -199,11 +199,28 @@ describe("Plan's New change side panel", () => {
     expect(textarea().value).toBe("");
   });
 
-  it("keeps the panel's text through Open ↗ to the Add Items page, and the page's text back on Plan", async () => {
+  it("keeps the panel's text in the full-screen modal, and closing it leaves Plan as it was", async () => {
+    await mountPlan();
+    await openPanel();
+    await type(textarea(), "Redo the checkout header");
+    const open = panel()!.querySelector<HTMLButtonElement>(".stage-side-open")!;
+    await act(async () => { open.click(); });
+    await settle();
+    const modal = root.querySelector<HTMLElement>(".side-view-modal")!;
+    expect(modal.querySelector<HTMLTextAreaElement>(".smart-add-textarea")!.value).toBe("Redo the checkout header");
+    await act(async () => { root.querySelector<HTMLElement>(".side-view-modal-scrim")!.click(); });
+    expect(root.querySelector(".side-view-modal")).toBeNull();
+    expect(panel()).not.toBeNull();
+    expect(document.activeElement).toBe(open);
+  });
+
+  it("keeps the panel's text through the modal's Own page ↗ to the Add Items page, and the page's text back on Plan", async () => {
     await mountPlan();
     await openPanel();
     await type(textarea(), "Redo the checkout header");
     await act(async () => { panel()!.querySelector<HTMLButtonElement>(".stage-side-open")!.click(); });
+    await settle();
+    await act(async () => { root.querySelector<HTMLButtonElement>(".side-view-modal-page")!.click(); });
     await settle();
     expect(root.querySelector(".stage-side-panel")).toBeNull();
     expect(root.querySelector<HTMLTextAreaElement>(".rex-analysis-view .smart-add-textarea")!.value).toBe("Redo the checkout header");

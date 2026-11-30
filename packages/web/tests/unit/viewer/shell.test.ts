@@ -595,11 +595,16 @@ describe("StagePage", () => {
     expect(root.querySelector(".stage-side-panel")).toBeNull();
     expect(document.activeElement).toBe(tab);
 
-    // "Open ↗" closes the panel and goes to the view it belongs to.
+    // "Open ↗" opens the panel's view full-screen over the page, without
+    // navigating; the modal's "Own page ↗" closes everything and goes there.
     act(() => { tab.click(); });
     act(() => { root.querySelector<HTMLButtonElement>(".stage-side-open")!.click(); });
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(document.querySelector('.side-view-modal[data-view="validation"]')).not.toBeNull();
+    act(() => { document.querySelector<HTMLButtonElement>(".side-view-modal-page")!.click(); });
     expect(navigateTo).toHaveBeenCalledWith("validation");
     expect(root.querySelector(".stage-side-panel")).toBeNull();
+    expect(document.querySelector(".side-view-modal")).toBeNull();
   });
 
   it("opens Preparation's Assign and schedule full-screen with List and Tree tabs", async () => {
