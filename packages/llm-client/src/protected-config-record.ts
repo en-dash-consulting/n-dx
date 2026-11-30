@@ -15,10 +15,13 @@
  * path still matched the record when the writer began: an n-dx save on top of
  * a change nobody reviewed leaves the path flagged rather than laundering it.
  *
- * While a run holds the config it keeps a hold file too, one per process;
- * n-dx's writers read it to wait for the run (`ndx config`) or to refuse a
- * save until it ends (the dashboard) rather than write where the backstop
- * would revert it.
+ * While a run holds the config it keeps a hold file too, one per process,
+ * that it touches every few seconds; n-dx's writers read it to wait for the
+ * run (`ndx config`) or to refuse a save until it ends (the dashboard) rather
+ * than write where the backstop would revert it. A hold whose process is
+ * gone, or that has not been touched for {@link CONFIG_RUN_HOLD_STALE_MS}, is
+ * not a run's: a hard-killed run whose pid the OS reused holds saves up for at
+ * most that long, and every message about a hold names the file to remove.
  *
  * Where it lives. The record and the holds sit outside the project, in the
  * per-user ndx home under `config-runs/<project key>/` (the key is the one the
@@ -50,6 +53,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -64,6 +68,11 @@ const HOLD_SUFFIX = ".json";
 /** In hench's gitignored `locks/`: a record has been written for this project. */
 const RECORDED_MARKER = "protected-config.recorded";
 const RECORD_SCHEMA = 1;
+
+/** How often a run touches its hold, so a reader can tell it from one a killed run left. */
+const HOLD_HEARTBEAT_MS = 15_000;
+/** A hold not touched for this long is not a run's, whatever its pid says. */
+export const CONFIG_RUN_HOLD_STALE_MS = 120_000;
 
 /** The fingerprint a run records for a path its backstop could not put back: never matches. */
 export const UNRESTORED_FINGERPRINT = "unrestored";
@@ -81,6 +90,8 @@ interface ProtectedConfigRecord {
 export interface ConfigRunHold {
   pid: number;
   startedAt: string;
+  /** The hold file, to name in a message: removing it ends a hold no run is behind. */
+  path: string;
 }
 
 /** Where this project's record and holds live, under ndx home. */
@@ -192,8 +203,7 @@ function writeRecord(projectDir: string, files: Record<string, string>): void {
   const marker = recordedMarkerPath(projectDir);
   if (!existsSync(marker)) {
     mkdirSync(join(marker, ".."), { recursive: true });
-    writeFileSync(marker, `${path}
-`, "utf-8");
+    writeFileSync(marker, `${path}\n`, "utf-8");
   }
 }
 
@@ -296,28 +306,37 @@ function holdPath(projectDir: string, pid: number): string {
  * function is called. While a hold is live, `ndx config` waits and the
  * dashboard refuses a save.
  *
- * The hold also goes when the process exits by a route that skips the
- * caller's `finally` (`process.exit` from a second Ctrl-C, an uncaught
- * error). Only a hard kill leaves it behind; the next reader removes it once
- * its process is gone, so it is not there to match a later process given the
- * same pid.
+ * The hold is touched every {@link HOLD_HEARTBEAT_MS}; a reader takes one not
+ * touched for {@link CONFIG_RUN_HOLD_STALE_MS} as left by a killed run. It
+ * also goes when the process exits by a route that skips the caller's
+ * `finally` (`process.exit` from a second Ctrl-C, an uncaught error).
  */
 export function holdConfigForRun(projectDir: string): () => void {
   const path = holdPath(projectDir, process.pid);
   mkdirSync(configRunsDir(projectDir), { recursive: true, mode: 0o700 });
-  const hold: ConfigRunHold = { pid: process.pid, startedAt: new Date().toISOString() };
+  const hold = { pid: process.pid, startedAt: new Date().toISOString() };
   writeFileSync(path, JSON.stringify(hold) + "\n", "utf-8");
+  const beat = setInterval(() => {
+    try {
+      const now = new Date();
+      utimesSync(path, now, now);
+    } catch {
+      // Removed under us: a reader already treats the run as gone.
+    }
+  }, HOLD_HEARTBEAT_MS);
+  beat.unref();
   const remove = (): void => {
+    clearInterval(beat);
     try {
       rmSync(path, { force: true });
     } catch {
-      // Exiting: a hold left here is removed by the next reader once this process is gone.
+      // Exiting: a hold left here is removed by the next reader once it is stale.
     }
   };
   process.once("exit", remove);
   return () => {
     process.removeListener("exit", remove);
-    rmSync(path, { force: true });
+    remove();
   };
 }
 
@@ -332,34 +351,42 @@ function pidAlive(pid: number): boolean {
 }
 
 /**
- * The run holding this project's config, or null. A hold whose process has
- * exited is ignored and removed: a killed run cannot leave saves waiting or
- * refused forever, and its file is not left for a later process that the OS
- * gives the same pid (Windows reuses pids quickly) to make look live.
+ * The run holding this project's config, or null. A hold is a run's only
+ * while its process is alive and it was touched within
+ * {@link CONFIG_RUN_HOLD_STALE_MS}. Any other hold is ignored and removed: a
+ * killed run cannot leave saves waiting or refused for longer than that, even
+ * when the OS hands its pid to an unrelated process, or a hold names a pid
+ * this user may not signal (EPERM reads as alive).
  */
 export function configRunHolder(
   projectDir: string,
   isAlive: (pid: number) => boolean = pidAlive,
+  now: number = Date.now(),
 ): ConfigRunHold | null {
+  const dir = configRunsDir(projectDir);
   let entries: string[];
   try {
-    entries = readdirSync(configRunsDir(projectDir));
+    entries = readdirSync(dir);
   } catch {
     return null;
   }
   for (const name of entries) {
     if (!name.startsWith(HOLD_PREFIX) || !name.endsWith(HOLD_SUFFIX)) continue;
-    const path = join(configRunsDir(projectDir), name);
-    let hold: ConfigRunHold;
+    const path = join(dir, name);
+    let hold: Omit<ConfigRunHold, "path">;
+    let touched: number;
     try {
-      hold = JSON.parse(readFileSync(path, "utf-8")) as ConfigRunHold;
+      hold = JSON.parse(readFileSync(path, "utf-8")) as Omit<ConfigRunHold, "path">;
+      touched = statSync(path).mtimeMs;
     } catch {
       // Vanished or half-written: not evidence of a live run, and a hold
       // being written now must not be removed under its writer.
       continue;
     }
     if (typeof hold?.pid !== "number") continue;
-    if (isAlive(hold.pid)) return hold;
+    if (now - touched < CONFIG_RUN_HOLD_STALE_MS && isAlive(hold.pid)) {
+      return { pid: hold.pid, startedAt: String(hold.startedAt), path };
+    }
     try {
       rmSync(path, { force: true });
     } catch {
@@ -367,4 +394,13 @@ export function configRunHolder(
     }
   }
   return null;
+}
+
+/** What a message says about a run's hold: the run, and the file to remove if no run is behind it. */
+export function describeConfigRunHold(hold: ConfigRunHold): string {
+  return (
+    `A run is in progress (pid ${hold.pid}, started ${hold.startedAt}) and holds n-dx's config. ` +
+    `If no run is in progress, remove ${hold.path}; it is ignored anyway once it goes ` +
+    `${CONFIG_RUN_HOLD_STALE_MS / 60_000} minutes without the run touching it.`
+  );
 }

@@ -1136,10 +1136,11 @@ async function handleConfigAccept(res: ServerResponse, ctx: ServerContext): Prom
   const hold = configRunHolder(ctx.projectDir);
   if (hold || startingTasks.size > 0 || countDashboardRunning(activeExecutions) > 0) {
     const who = hold ? ` (pid ${hold.pid}, started ${hold.startedAt})` : "";
+    const stale = hold ? ` If no run is in progress, remove ${hold.path}.` : "";
     jsonResponse(res, 409, {
-      error: `A run is in progress${who}, so nothing was accepted. Accept after the run ends.`,
+      error: `A run is in progress${who}, so nothing was accepted. Accept after the run ends.${stale}`,
       code: "run-in-progress",
-      ...(hold ? { run: { pid: hold.pid, startedAt: hold.startedAt } } : {}),
+      ...(hold ? { run: { pid: hold.pid, startedAt: hold.startedAt, hold: hold.path } } : {}),
     });
     return true;
   }

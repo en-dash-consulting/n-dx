@@ -22,7 +22,7 @@
  */
 
 import type { ServerResponse } from "node:http";
-import { configRunHolder, noteOwnConfigWrite, type ConfigRunHold } from "@n-dx/llm-client";
+import { CONFIG_RUN_HOLD_STALE_MS, configRunHolder, noteOwnConfigWrite, type ConfigRunHold } from "@n-dx/llm-client";
 import { jsonResponse } from "./response-utils.js";
 
 /** The `code` a refused save's 409 body carries, for a client that tells it apart. */
@@ -34,7 +34,9 @@ export class ConfigHeldByRunError extends Error {
   constructor(readonly hold: ConfigRunHold) {
     super(
       `A run is in progress (pid ${hold.pid}, started ${hold.startedAt}) and holds n-dx's config, ` +
-      "so this save was not made: the run would revert it and fail. Save again after the run ends.",
+      "so this save was not made: the run would revert it and fail. Save again after the run ends. " +
+      `If no run is in progress, remove ${hold.path}; it is ignored anyway once the run has not touched it for ` +
+      `${CONFIG_RUN_HOLD_STALE_MS / 60_000} minutes.`,
     );
     this.name = "ConfigHeldByRunError";
   }
@@ -62,7 +64,7 @@ export function configHeldBody(err: ConfigHeldByRunError): Record<string, unknow
   return {
     error: err.message,
     code: CONFIG_HELD_BY_RUN,
-    run: { pid: err.hold.pid, startedAt: err.hold.startedAt },
+    run: { pid: err.hold.pid, startedAt: err.hold.startedAt, hold: err.hold.path },
   };
 }
 

@@ -1223,7 +1223,8 @@ export function cmdConfigAccept(dir: string, flags: Record<string, string> = {})
   if (hold) {
     throw new CLIError(
       `A run is in progress (pid ${hold.pid}, started ${hold.startedAt}) and holds n-dx's config, so nothing was accepted.`,
-      "Accept after the run ends; the run records the config as it leaves it.",
+      "Accept after the run ends; the run records the config as it leaves it. " +
+      `If no run is in progress, remove ${hold.path}.`,
     );
   }
   const accepted = refuseConfigChangedSinceRun(dir, true);

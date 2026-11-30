@@ -351,8 +351,9 @@ const CONFIG_RUN_POLL_MS = 1000;
 /**
  * Wait while a run holds n-dx's config (its hold file under
  * `<ndx home>/config-runs/`), so a save lands after the run instead of where its backstop
- * reverts it and fails the run. Says once what it waits for. A hold whose
- * process has exited is ignored, so a killed run never blocks a save.
+ * reverts it and fails the run. Says once what it waits for, naming the hold
+ * file. A hold whose process has exited, or that its run has not touched for
+ * two minutes, is ignored, so a killed run never blocks a save for long.
  * Nothing is queued on disk: the save stays in this process until it runs.
  *
  * @param {string} dir  Project root.
@@ -371,7 +372,8 @@ export async function waitForConfigRun(dir, { pollMs = CONFIG_RUN_POLL_MS } = {}
     if (!said) {
       console.error(
         `A run (pid ${hold.pid}) holds n-dx's config; this save waits for it to end, ` +
-        "or the run's backstop would revert it. Ctrl-C cancels the save.",
+        "or the run's backstop would revert it. Ctrl-C cancels the save. " +
+        `If no run is in progress, remove ${hold.path}.`,
       );
       said = true;
     }

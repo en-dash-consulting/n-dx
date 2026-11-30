@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import {
+  CONFIG_RUN_HOLD_STALE_MS,
   beginOwnConfigWrite,
   configRunHolder,
   configRunsDir,
+  describeConfigRunHold,
   holdConfigForRun,
   noteOwnConfigWrite,
   protectedConfigChangedSinceRun,
@@ -119,6 +121,53 @@ describe("a run's hold on the config", () => {
     expect(existsSync(stale)).toBe(false);
     // The OS hands 4242 to an unrelated process: no hold names it any more.
     expect(configRunHolder(dir, () => true)).toBeNull();
+  });
+
+  it("is not a run's once its run stops touching it, even while its pid is a live, unrelated process", () => {
+    // A hard-killed run whose pid the OS gave to a long-lived process.
+    const reused = join(configRunsDir(dir), `config-run-${process.pid}.json`);
+    mkdirSync(configRunsDir(dir), { recursive: true });
+    writeFileSync(reused, JSON.stringify({ pid: process.pid, startedAt: "2026-01-01T00:00:00.000Z" }));
+    const old = new Date(Date.now() - CONFIG_RUN_HOLD_STALE_MS - 1000);
+    utimesSync(reused, old, old);
+
+    expect(configRunHolder(dir)).toBeNull();
+    expect(existsSync(reused)).toBe(false);
+  });
+
+  it("is not a run's once stale when its pid cannot be signalled (EPERM reads as alive)", () => {
+    const forged = join(configRunsDir(dir), "config-run-1.json");
+    mkdirSync(configRunsDir(dir), { recursive: true });
+    writeFileSync(forged, JSON.stringify({ pid: 1, startedAt: "2026-01-01T00:00:00.000Z" }));
+    const alive = () => true;
+    expect(configRunHolder(dir, alive)?.pid).toBe(1);
+    expect(configRunHolder(dir, alive, Date.now() + CONFIG_RUN_HOLD_STALE_MS + 1000)).toBeNull();
+  });
+
+  it("is kept a run's by the run touching it", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const release = holdConfigForRun(dir);
+      const hold = configRunHolder(dir)!;
+      const old = new Date(Date.now() - CONFIG_RUN_HOLD_STALE_MS - 1000);
+      utimesSync(hold.path, old, old);
+      vi.advanceTimersByTime(15_000);
+      expect(configRunHolder(dir)?.pid).toBe(process.pid);
+      release();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is described with the file to remove when no run is behind it", () => {
+    const release = holdConfigForRun(dir);
+    try {
+      const hold = configRunHolder(dir)!;
+      expect(hold.path).toBe(join(configRunsDir(dir), `config-run-${process.pid}.json`));
+      expect(describeConfigRunHold(hold)).toContain(`remove ${hold.path}`);
+    } finally {
+      release();
+    }
   });
 
   it("goes when the process exits without reaching the caller's release", () => {

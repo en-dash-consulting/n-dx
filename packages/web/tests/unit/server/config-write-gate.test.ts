@@ -57,6 +57,8 @@ describe("a settings save while a run holds the config", () => {
     expect(err.hold.pid).toBe(process.pid);
     expect(err.message).toContain(`pid ${process.pid}`);
     expect(err.message).toContain("Save again after the run ends");
+    // Names the file to remove when no run is behind the hold.
+    expect(err.message).toContain(`remove ${err.hold.path}`);
     refusal(() => updateLocalConfigBlock(dir, "connections", () => ({ github: { kind: "github" } })));
     refusal(() => writeWebValues(dir, [{ path: ["sidecar", "enabled"], value: true, local: false }]));
 
@@ -111,6 +113,7 @@ describe("PUT /api/features while a run holds the config", () => {
     expect(body.code).toBe(CONFIG_HELD_BY_RUN);
     expect(body.run.pid).toBe(process.pid);
     expect(typeof body.run.startedAt).toBe("string");
+    expect(body.run.hold).toMatch(/config-run-\d+\.json$/);
     expect(body.error).toMatch(/A run is in progress/);
     expect(body.error).toMatch(/Save again after the run ends/);
     expect(shared()).toBe(SHARED);

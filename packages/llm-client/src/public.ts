@@ -571,10 +571,12 @@ export { HENCH_LOCAL_ONLY_SETTINGS, isHenchLocalOnlySetting, writeHenchLocalSett
 export type { HenchLocalSettingWrite } from "./hench-local-settings.js";
 // n-dx's own config between runs: the run-end record, n-dx's own writes to it, and a run's hold on it
 export {
+  CONFIG_RUN_HOLD_STALE_MS,
   UNRESTORED_FINGERPRINT,
   beginOwnConfigWrite,
   configRunHolder,
   configRunsDir,
+  describeConfigRunHold,
   fingerprintPath,
   holdConfigForRun,
   noteOwnConfigWrite,

@@ -110,8 +110,13 @@ on a write. It cannot tell who wrote, so n-dx's own writers stay out of its way:
   `<ndx home>/config-runs/<project key>/config-run-<pid>.json`, for as long
   as a task runs. `ndx config` waits while a live hold exists and
   saves after it goes. The dashboard refuses the save with a 409 naming the
-  run (its pid and start time), writes nothing and keeps nothing to apply
+  run (its pid, start time and hold file), writes nothing and keeps nothing to apply
   later; save again after the run ends. Any other write is reverted as before.
+  The run touches its hold every 15 seconds; a hold whose process is gone, or
+  that has not been touched for two minutes, is ignored and removed, so a
+  hard-killed run whose pid the OS reused holds saves up for two minutes at
+  most. Every message about a hold names its file, to remove by hand when no
+  run is behind it.
 - **After a run.** The run's end records a fingerprint of each protected path
   in `<ndx home>/config-runs/<project key>/record.json`; a marker in
   `<hench dir>/locks/` notes that one exists, so a deleted record counts as
