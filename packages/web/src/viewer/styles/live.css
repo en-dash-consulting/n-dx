@@ -218,8 +218,7 @@
 .live-side-title { margin: 0; }
 
 .live-queue,
-.live-recent,
-.live-worktrees { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.live-recent { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .live-queue { counter-reset: live-queue; }
 
 .live-queue-item {
@@ -231,8 +230,40 @@
   min-width: 0;
 }
 .live-queue-item:hover .live-card-title { text-decoration: underline; }
-.live-worktree { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
 .live-more { font-size: var(--font-sm); color: var(--accent); }
+
+/* ── Worktree list (full width, beneath the body) ────────────────────── */
+
+.live-worktree-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  min-width: 0;
+}
+.live-wt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.live-wt-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2);
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+.live-wt-row:first-child { border-top: none; }
+.live-wt-row-selected { background: var(--bg-active); }
+.live-wt-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.live-wt-path { font-size: var(--font-sm); overflow-wrap: anywhere; }
+.live-wt-activity { font-size: var(--font-sm); white-space: nowrap; }
+.live-wt-error { grid-column: 2 / -1; }
+@media (max-width: 720px) {
+  .live-wt-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .live-wt-activity { grid-column: 2 / 3; white-space: normal; }
+}
 
 /* Ready next (hench.readyNext): lanes from ndx work --plan-queue. */
 .live-ready { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }

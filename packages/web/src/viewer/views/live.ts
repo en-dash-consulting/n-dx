@@ -5,8 +5,10 @@
  *
  * Top to bottom: title with connection state and "updated N s ago"; the
  * machine strip; stuck runs ("Needs attention", never in "Running now");
- * "Running now" cards, each a link to its item's own Live page; and a side
- * column with the queue, worktrees and runs finished in the last hour. With
+ * "Running now" cards, each a link to its item's own Live page; a side
+ * column with the queue and runs finished in the last hour; and, full width
+ * beneath, every worktree of the repository with when work last happened in
+ * it and single or bulk delete (`live-worktrees.ts`). With
  * nothing running the page becomes an idle state that offers the two things
  * worth doing next: start the next task, or refresh the analysis.
  *
@@ -56,8 +58,8 @@ import {
   stopAllPrompt,
   stoppableRuns,
   updatedLabel,
-  worktreeRows,
 } from "./live-model.js";
+import { WorktreeList } from "./live-worktrees.js";
 
 export interface LiveViewProps {
   navigateTo: NavigateTo;
@@ -469,23 +471,6 @@ function Queue({ snapshot, navigateTo }: { snapshot: LiveSnapshot; navigateTo: N
   );
 }
 
-function Worktrees({ snapshot }: { snapshot: LiveSnapshot }) {
-  const { rows, idle } = worktreeRows(snapshot);
-  if (rows.length === 0 && idle === 0) return null;
-  return h("section", { class: "live-side-section", "aria-labelledby": "live-wt-h" },
-    h("h3", { id: "live-wt-h", class: "live-side-title" }, "By worktree"),
-    h("ul", { class: "live-worktrees" },
-      rows.map(({ worktree, runs, stuck, jobs }) => h("li", { key: worktree.key, class: "live-worktree" },
-        h("span", { class: "live-chip live-chip-branch", title: worktree.path }, worktree.branch ?? worktree.name),
-        h("span", { class: "live-muted" },
-          [runs > 0 ? `${runs} run${runs === 1 ? "" : "s"}` : null, jobs > 0 ? `${jobs} job${jobs === 1 ? "" : "s"}` : null,
-            stuck > 0 ? `${stuck} stuck` : null].filter(Boolean).join(" · ")),
-      )),
-      idle > 0 ? h("li", { class: "live-worktree live-muted" }, `${idle} more idle`) : null,
-    ),
-  );
-}
-
 function Recent({ snapshot, navigateTo }: { snapshot: LiveSnapshot; navigateTo: NavigateTo }) {
   return h("section", { class: "live-side-section", "aria-labelledby": "live-recent-h" },
     h("h3", { id: "live-recent-h", class: "live-side-title" }, "Finished in the last hour"),
@@ -607,10 +592,10 @@ export function LiveView({ navigateTo, analyzedAt, jobs }: LiveViewProps) {
           ),
           h("aside", { class: "live-side", "aria-label": "Queue and history" },
             h(Queue, { snapshot, navigateTo }),
-            h(Worktrees, { snapshot }),
             h(Recent, { snapshot, navigateTo }),
           ),
         ),
+        h(WorktreeList, { key: "worktrees", snapshot }),
       ],
   );
 }
