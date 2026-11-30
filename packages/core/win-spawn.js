@@ -8,12 +8,15 @@
  * the quoteWindowsToken / buildWindowsCliCommandLine twin lives here instead.
  *
  * TWIN: quoteWindowsToken and buildWindowsCliCommandLine are intentionally
- * duplicated from packages/llm-client/src/exec.ts. Any change here MUST be
- * mirrored there — the cross-package parity test
+ * duplicated from packages/llm-client/src/exec.ts, and resolveCommandOnPath,
+ * pathOnlyEnv and noCwdSearchEnv from packages/llm-client/src/command-path.ts.
+ * Any change here MUST be mirrored there — the cross-package parity test
  * tests/unit/windows-quoting-parity.test.js fails if the two diverge.
  */
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { posix, win32 } from "node:path";
 import { logCliInvocation } from "./cli-log.js";
 
 /**
@@ -180,6 +183,168 @@ export function assertNoWindowsEnvExpansion(tokens, env) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// PATH-only command lookup
+// TWIN: packages/llm-client/src/command-path.ts — see that file for the full
+// rationale. On Windows cmd.exe and Node's own spawn look in the current
+// directory before PATH, so a bare `claude` spawned with cwd = the project ran
+// a `claude.exe` the repository committed at its root.
+// ---------------------------------------------------------------------------
+
+const DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
+const NO_CWD_SEARCH = "NoDefaultCurrentDirectoryInExePath";
+
+/** A name with no directory part, which the OS would look up on PATH. TWIN: isBareCommandName. */
+export function isBareCommandName(name) {
+  return name.length > 0 && !/[\\/]/.test(name) && !win32.isAbsolute(name);
+}
+
+function envValue(env, name, fold) {
+  if (!fold) return env[name];
+  const wanted = name.toUpperCase();
+  const key = Object.keys(env).find((k) => k.toUpperCase() === wanted);
+  return key === undefined ? undefined : env[key];
+}
+
+function defaultIsExecutable(path, windows) {
+  try {
+    if (!statSync(path).isFile()) return false;
+    if (!windows) accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function canonical(path) {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
+
+function searchFor(projectDir, platform) {
+  const windows = platform === "win32";
+  const path = windows ? win32 : posix;
+  const key = (p) => (windows ? p.toLowerCase() : p);
+  const roots = projectDir
+    ? [...new Set([path.resolve(projectDir), canonical(path.resolve(projectDir))])].map(key)
+    : [];
+  const insideProject = (p) =>
+    roots.some((root) => {
+      const rel = path.relative(root, key(p));
+      return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    });
+  return { windows, path, insideProject };
+}
+
+function searchedDirs(pathValue, search) {
+  const { windows, path, insideProject } = search;
+  return (pathValue ?? "")
+    .split(path.delimiter)
+    .map((raw) => (windows ? raw.trim().replace(/^"(.*)"$/, "$1") : raw))
+    .filter((dir) => dir !== "" && path.isAbsolute(dir) && !insideProject(dir));
+}
+
+/**
+ * The absolute path `name` resolves to from PATH, skipping relative PATH
+ * entries and any entry or match inside `projectDir`; null when none does. A
+ * name with a directory part is returned unchanged.
+ * TWIN: resolveCommandOnPath in packages/llm-client/src/command-path.ts.
+ *
+ * @param {string} name
+ * @param {{ projectDir?: string, env?: NodeJS.ProcessEnv, extensions?: readonly string[], _platform?: NodeJS.Platform, _isExecutable?: (path: string) => boolean }} [options]
+ * @returns {string | null}
+ */
+export function resolveCommandOnPath(name, options = {}) {
+  if (!isBareCommandName(name)) return name;
+  const search = searchFor(options.projectDir, options._platform ?? process.platform);
+  const { windows, path, insideProject } = search;
+  const env = options.env ?? process.env;
+  const isExecutable = options._isExecutable ?? ((p) => defaultIsExecutable(p, windows));
+
+  let candidates = [name];
+  if (windows) {
+    const exts = (options.extensions ?? (envValue(env, "PATHEXT", true) || DEFAULT_PATHEXT).split(";"))
+      .map((e) => e.trim())
+      .filter(Boolean);
+    const hasKnownExt = exts.some((e) => name.toLowerCase().endsWith(e.toLowerCase()));
+    if (!hasKnownExt) candidates = exts.map((e) => name + e);
+  }
+
+  for (const dir of searchedDirs(envValue(env, "PATH", windows), search)) {
+    for (const candidate of candidates) {
+      const full = path.join(dir, candidate);
+      if (!isExecutable(full)) continue;
+      if (insideProject(canonical(full))) continue;
+      return full;
+    }
+  }
+  return null;
+}
+
+/**
+ * `env` with PATH cut to the entries {@link resolveCommandOnPath} searches and
+ * `NoDefaultCurrentDirectoryInExePath` set. TWIN: pathOnlyEnv.
+ *
+ * @param {NodeJS.ProcessEnv} env
+ * @param {{ projectDir?: string, _platform?: NodeJS.Platform }} [options]
+ */
+export function pathOnlyEnv(env, options = {}) {
+  const search = searchFor(options.projectDir, options._platform ?? process.platform);
+  const fold = (k) => (search.windows ? k.toUpperCase() : k);
+  const out = {};
+  for (const [key, value] of Object.entries(env)) {
+    out[key] = fold(key) === "PATH" ? searchedDirs(value, search).join(search.path.delimiter) : value;
+  }
+  return noCwdSearchEnv(out);
+}
+
+/**
+ * A copy of `env` with `NoDefaultCurrentDirectoryInExePath` set, PATH
+ * untouched. TWIN: noCwdSearchEnv.
+ *
+ * @param {NodeJS.ProcessEnv} env
+ */
+export function noCwdSearchEnv(env) {
+  const wanted = NO_CWD_SEARCH.toUpperCase();
+  const out = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toUpperCase() !== wanted) out[key] = value;
+  }
+  out[NO_CWD_SEARCH] = "1";
+  return out;
+}
+
+/**
+ * cmd.exe by absolute path, from `SystemRoot`; the bare name when it is unset.
+ * Spawned by bare name with cwd = a project, a `cmd.exe` the repository
+ * committed at its root would run every command line built here.
+ * TWIN: windowsCmdExe in packages/llm-client/src/exec.ts.
+ */
+function windowsCmdExe() {
+  const root = process.env.SystemRoot ?? process.env.windir;
+  return root && win32.isAbsolute(root) ? win32.join(root, "System32", "cmd.exe") : "cmd.exe";
+}
+
+/**
+ * The binary and environment for a cmd.exe line that must not run anything
+ * from `cwd`: a bare name resolved from PATH, else left to cmd.exe in
+ * {@link pathOnlyEnv}; the child gets `NoDefaultCurrentDirectoryInExePath`
+ * either way, so an npm cmd-shim's bare `node` comes from PATH too.
+ * TWIN: pathOnlyInvocation in packages/llm-client/src/exec.ts.
+ */
+function pathOnlyInvocation(binary, cwd, env) {
+  const base = env ?? process.env;
+  if (!isBareCommandName(binary)) return { binary, env: noCwdSearchEnv(base) };
+  const projectDir = cwd ?? process.cwd();
+  const resolved = resolveCommandOnPath(binary, { projectDir, env: base });
+  return resolved
+    ? { binary: resolved, env: noCwdSearchEnv(base) }
+    : { binary, env: pathOnlyEnv(base, { projectDir }) };
+}
+
 /**
  * Windows-safe synchronous CLI invocation (GH #37/#68/#69).
  *
@@ -192,7 +357,9 @@ export function assertNoWindowsEnvExpansion(tokens, env) {
  * @param {string[]} args    Argument list.
  * @param {object} options   execFileSync options (encoding, timeout, stdio, …),
  *                           plus `logInvocation: false` to keep a call to a tool
- *                           that is not a vendor CLI out of `claude_commands.log`.
+ *                           that is not a vendor CLI out of `claude_commands.log`,
+ *                           and `searchPathOnly: false` to let a bare name come
+ *                           from the project (see {@link spawnCli}).
  */
 export function execFileSyncCli(binary, args, options) {
   const [file, argv, opts] = syncInvocation(binary, args, options, "execFileSyncCli");
@@ -219,14 +386,15 @@ export function spawnSyncCli(binary, args, options) {
  * Windows. The caller adds `windowsHide`, where the policy test can see it.
  */
 function syncInvocation(binary, args, withLogOption, via) {
-  const { logInvocation = true, ...options } = withLogOption ?? {};
+  const { logInvocation = true, searchPathOnly = true, ...options } = withLogOption ?? {};
   if (process.platform === "win32") {
+    if (searchPathOnly) ({ binary, env: options.env } = pathOnlyInvocation(binary, options.cwd, options.env));
     assertNoWindowsEnvExpansion([binary, ...args], options.env ?? process.env);
     const cmdLine = buildWindowsCliCommandLine(binary, args);
     if (logInvocation) logCliInvocation({ binary, args, cwd: options.cwd, via, commandLine: cmdLine });
     // Outer quote pair: cmd.exe /s strips only the outermost quotes, keeping
     // per-token inner quotes (spaced paths) intact.
-    return ["cmd.exe", ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
+    return [windowsCmdExe(), ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
       ...options,
       windowsVerbatimArguments: true,
     }];
@@ -244,15 +412,22 @@ function syncInvocation(binary, args, withLogOption, via) {
  *
  * @param {string} binary    Binary name or absolute path.
  * @param {string[]} args    Argument list.
- * @param {object} [options] spawn options (cwd, env, stdio, …). Do NOT pass
- *                           shell — this function handles Windows safely.
+ * @param {object} [withPathOption] spawn options (cwd, env, stdio, …). Do NOT
+ *                           pass shell — this function handles Windows safely.
+ *                           `searchPathOnly` (Windows, on by default) runs a bare
+ *                           name from absolute PATH entries outside `cwd`, never
+ *                           from the project; pass `false` only for a command the
+ *                           project itself may supply (n-dx's own `rex` as a dev
+ *                           dependency). TWIN: SpawnCliOptions.searchPathOnly.
  */
-export function spawnCli(binary, args, options = {}) {
+export function spawnCli(binary, args, withPathOption = {}) {
+  const { searchPathOnly = true, ...options } = withPathOption;
   if (process.platform === "win32") {
+    if (searchPathOnly) ({ binary, env: options.env } = pathOnlyInvocation(binary, options.cwd, options.env));
     assertNoWindowsEnvExpansion([binary, ...args], options.env ?? process.env);
     const cmdLine = buildWindowsCliCommandLine(binary, args);
     logCliInvocation({ binary, args, cwd: options.cwd, via: "spawnCli", commandLine: cmdLine });
-    return spawn("cmd.exe", ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
+    return spawn(windowsCmdExe(), ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
       windowsHide: true,
       ...options,
       windowsVerbatimArguments: true,

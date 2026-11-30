@@ -63,8 +63,18 @@ import {
   assertNoWindowsEnvExpansion as assertLlm,
 } from "../../packages/llm-client/src/exec.ts";
 import {
+  isBareCommandName as bareLlm,
+  noCwdSearchEnv as noCwdLlm,
+  pathOnlyEnv as pathOnlyLlm,
+  resolveCommandOnPath as resolveLlm,
+} from "../../packages/llm-client/src/command-path.ts";
+import {
   buildWindowsCliCommandLine as buildWinSpawn,
   assertNoWindowsEnvExpansion as assertWinSpawn,
+  isBareCommandName as bareWinSpawn,
+  noCwdSearchEnv as noCwdWinSpawn,
+  pathOnlyEnv as pathOnlyWinSpawn,
+  resolveCommandOnPath as resolveWinSpawn,
 } from "../../packages/core/win-spawn.js";
 import { buildWindowsCliCommandLine as buildConfig } from "../../packages/core/config.js";
 
@@ -216,5 +226,69 @@ describe("Windows guard parity: exec.ts twin === win-spawn.js twin", () => {
     for (const token of ["m%CMDCMDLINE:~-1%", "x%OS:~0,3%y", "m%__APPDIR__%", "a\necho SECOND"]) {
       expect(outcome(assertLlm, token), token).toMatch(/^refuses/);
     }
+  });
+});
+
+/**
+ * The PATH-only lookup is part of the twin too: core's `ndx pair` reviewer and
+ * `claude` checks spawn through win-spawn.js, everything else through
+ * llm-client. A lookup one copy confines to PATH and the other lets reach the
+ * project is a binary the checkout chose, running in one package only. The
+ * file system is stubbed (`_isExecutable`), so every case runs on any host.
+ */
+describe("PATH-only lookup parity: command-path.ts twin === win-spawn.js twin", () => {
+  const FILES = new Set(
+    [
+      "C:\\proj\\claude.exe",
+      "C:\\proj\\node_modules\\.bin\\rex.cmd",
+      "D:\\tools\\claude.cmd",
+      "D:\\tools\\pnpm.CMD",
+      "D:\\tools\\git.exe",
+      "E:\\other\\claude.exe",
+      "/proj/claude",
+      "/usr/bin/claude",
+    ].map((f) => f.toLowerCase()),
+  );
+  const isExecutable = (p) => FILES.has(p.toLowerCase());
+  const WIN_PATHS = [
+    ["C:\\proj", "C:\\proj\\node_modules\\.bin", ".", "D:\\tools", "E:\\other"].join(";"),
+    ['"D:\\tools"', "E:\\other"].join(";"),
+    ["C:\\PROJ", "rel"].join(";"),
+    "",
+  ];
+  const NAMES = ["claude", "pnpm", "git", "rex", "rex.cmd", "claude.exe", "./claude", "C:\\tools\\claude.exe", "/usr/bin/claude", ""];
+  const EXTENSIONS = [undefined, [".com", ".exe"]];
+
+  it("resolves every name to the same path on Windows", () => {
+    for (const PATH of WIN_PATHS) {
+      for (const name of NAMES) {
+        for (const extensions of EXTENSIONS) {
+          const options = { projectDir: "C:\\proj", env: { Path: PATH }, extensions, _platform: "win32", _isExecutable: isExecutable };
+          expect(resolveWinSpawn(name, options), `${name} on ${PATH}`).toBe(resolveLlm(name, options));
+        }
+      }
+    }
+  });
+
+  it("resolves every name to the same path on POSIX", () => {
+    for (const PATH of ["/proj:/usr/bin", "/usr/bin", ".:/proj"]) {
+      for (const name of ["claude", "./claude"]) {
+        const options = { projectDir: "/proj", env: { PATH }, _platform: "linux", _isExecutable: isExecutable };
+        expect(resolveWinSpawn(name, options), `${name} on ${PATH}`).toBe(resolveLlm(name, options));
+      }
+    }
+  });
+
+  it("builds the same child environments", () => {
+    for (const PATH of WIN_PATHS) {
+      const env = { Path: PATH, KEEP: "1", nodefaultcurrentdirectoryinexepath: "0" };
+      const options = { projectDir: "C:\\proj", _platform: "win32" };
+      expect(pathOnlyWinSpawn(env, options)).toEqual(pathOnlyLlm(env, options));
+      expect(noCwdWinSpawn(env)).toEqual(noCwdLlm(env));
+    }
+  });
+
+  it("agrees on which names are bare", () => {
+    for (const name of NAMES) expect(bareWinSpawn(name), name).toBe(bareLlm(name));
   });
 });

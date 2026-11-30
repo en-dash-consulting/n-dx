@@ -11,8 +11,11 @@
  *    platform and that stdin piping works.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   quoteWindowsToken,
   buildWindowsCliCommandLine,
@@ -229,5 +232,99 @@ describe("assertNoWindowsEnvExpansion (core twin)", () => {
     expect(() => assertNoWindowsEnvExpansion(["C:\\Users\\100%cool\\claude.cmd"], { PATH: "" })).not.toThrow();
     expect(() => assertNoWindowsEnvExpansion(["50%undefined_var%x"], { PATH: "" })).not.toThrow();
     expect(() => assertNoWindowsEnvExpansion(["%undefined_var:~1%"], { PATH: "" })).not.toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PATH-only lookup on a real Windows cmd.exe (TWIN of llm-client's
+// spawn-cli-path-only-windows integration test). `ndx pair` runs its reviewer
+// and the `claude` checks through these helpers with cwd = the project.
+// ---------------------------------------------------------------------------
+
+describe.runIf(process.platform === "win32")("PATH-only lookup on Windows (core twin)", () => {
+  const NAME = "ndx-core-path-only-probe";
+  const NO_CWD = "NODEFAULTCURRENTDIRECTORYINEXEPATH";
+  let root;
+  let projectDir;
+  let toolsDir;
+
+  function shim(dir, body) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${NAME}.cmd`), `${body}\r\n`);
+  }
+
+  /** process.env without the cwd-lookup switch (Claude Code sets it), `pathDirs` first on PATH. */
+  function childEnv(...pathDirs) {
+    const env = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (key.toUpperCase() === NO_CWD) continue;
+      env[key] = key.toUpperCase() === "PATH" ? [...pathDirs, value].join(";") : value;
+    }
+    return env;
+  }
+
+  function run(env, options = {}) {
+    return new Promise((resolve, reject) => {
+      const child = spawnCli(NAME, [], { cwd: projectDir, env, stdio: ["ignore", "pipe", "pipe"], ...options });
+      let stdout = "";
+      child.stdout.on("data", (d) => { stdout += d; });
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ code, stdout: stdout.trim() }));
+    });
+  }
+
+  /** Run `fn` with this process's own cwd-lookup switch removed. */
+  async function withoutOwnSwitch(fn) {
+    const key = Object.keys(process.env).find((k) => k.toUpperCase() === NO_CWD);
+    const own = key === undefined ? undefined : process.env[key];
+    if (key !== undefined) delete process.env[key];
+    try {
+      return await fn();
+    } finally {
+      if (key !== undefined) process.env[key] = own;
+    }
+  }
+
+  beforeEach(() => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), "ndx-core-path-only-")));
+    projectDir = join(root, "project");
+    toolsDir = join(root, "tools");
+    shim(projectDir, "@echo PLANTED");
+    shim(toolsDir, "@echo REAL");
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("spawnCli runs the copy on PATH by default, and the project's copy only when opted out", async () => {
+    expect(await run(childEnv(toolsDir))).toEqual({ code: 0, stdout: "REAL" });
+    expect((await run(childEnv(toolsDir), { searchPathOnly: false })).stdout).toBe("PLANTED");
+  });
+
+  it("execFileSyncCli and spawnSyncCli run the copy on PATH by default", () => {
+    const options = { cwd: projectDir, env: childEnv(toolsDir), encoding: "utf-8", logInvocation: false };
+    expect(String(execFileSyncCli(NAME, [], options)).trim()).toBe("REAL");
+    expect(String(spawnSyncCli(NAME, [], options).stdout).trim()).toBe("REAL");
+    expect(String(execFileSyncCli(NAME, [], { ...options, searchPathOnly: false })).trim()).toBe("PLANTED");
+  });
+
+  it("fails as not found, rather than running the project's copy, when PATH has none", async () => {
+    const result = await run(childEnv(".", projectDir));
+    expect(result.stdout).not.toBe("PLANTED");
+    expect(result.code).not.toBe(0);
+  });
+
+  it("never runs a cmd.exe committed at the project root", async () => {
+    const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    copyFileSync(join(system32, "hostname.exe"), join(projectDir, "cmd.exe"));
+    expect(await withoutOwnSwitch(() => run(childEnv(toolsDir)))).toEqual({ code: 0, stdout: "REAL" });
+  });
+
+  it("a resolved cmd-shim's bare `node` runs from PATH, not the project's node.exe", async () => {
+    shim(toolsDir, `@node -e "console.log('REAL-NODE')"`);
+    const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    copyFileSync(join(system32, "hostname.exe"), join(projectDir, "node.exe"));
+    expect(await run(childEnv(toolsDir, dirname(process.execPath)))).toEqual({ code: 0, stdout: "REAL-NODE" });
   });
 });
