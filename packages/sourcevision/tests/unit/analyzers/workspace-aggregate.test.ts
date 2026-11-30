@@ -366,7 +366,7 @@ describe("workspace members outside the project root", () => {
     link(outside, join(proj, "vendor", "other"));
     for (const member of ["../other-project", "vendor/other"]) {
       expect(() => cmdWorkspace(proj, ["--add", "packages/web", "--add", member]))
-        .toThrow(new RegExp(`Member "${member.replace(/[./]/g, "\\$&")}" resolves outside the project root`));
+        .toThrow(`Member "${member}" resolves outside the project root`);
       expect(loadWorkspaceConfig(proj)).toEqual({ members: [{ path: "packages/api" }] });
     }
     cmdWorkspace(proj, ["--add", "packages/web"]);
