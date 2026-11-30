@@ -18,7 +18,7 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { relativeToRoot, repoCommandEnv, resolveLayout, spawnCli, type Layout } from "../llm-gateway.js";
+import { disableCwdCommandSearch, relativeToRoot, repoCommandEnv, resolveLayout, spawnCli, type Layout } from "../llm-gateway.js";
 import { emitProjection, type EmitResult } from "../emit.js";
 import { prepareCommandCwd, readGraviewConfig, resolveGraviewCommand, type GraviewCommand } from "../graview-bin.js";
 import { loadDocument } from "../document.js";
@@ -331,6 +331,9 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
 // This file is the `ndx-graview` bin and what core spawns: it always runs
 // main(). (A guard comparing argv[1] to import.meta.url fails through the
 // bin symlinks npm and pnpm install, and the module is never imported.)
+// Windows: no bare command (git, gh, cmd.exe) is looked up in a project's
+// directory before PATH, in this process or any child it starts.
+disableCwdCommandSearch();
 main().then(
   (code) => {
     process.exitCode = code;

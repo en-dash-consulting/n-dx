@@ -955,7 +955,7 @@ describe("gateway export auto-detection", () => {
         // store and away from the commands that read a credential.
         "agentCredentialDenials",
         "setQuiet", "isQuiet", "setVerbose", "isVerbose", "setDebug", "isDebug",
-        "info", "result", "verbose", "debug", "warn", "suppressKnownDeprecations",
+        "info", "result", "verbose", "debug", "warn", "suppressKnownDeprecations", "disableCwdCommandSearch",
         "printVendorModelHeader", "isColorEnabled", "bold", "dim", "cyan", "carolinaBlue", "yellow",
         "green", "red", "magenta", "colorSuccess", "colorWarn", "colorInfo",
         "colorDim", "colorPending", "colorPink", "STATUS_COLORS", "colorStatus",

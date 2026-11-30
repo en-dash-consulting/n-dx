@@ -20,6 +20,11 @@ import { fakeSpawn } from "../helpers/fake-spawn.js";
 const mockExecFile = vi.mocked(execFile);
 const mockExecFileSync = vi.mocked(execFileSync);
 const mockSpawn = vi.mocked(spawn);
+/**
+ * The git the cwd-taking helpers run: on Windows the absolute path PATH gives
+ * (a bare name would be looked up in the project first), the bare name elsewhere.
+ */
+const GIT = process.platform === "win32" ? expect.stringMatching(/[\\/]git\.(exe|com)$/i) : "git";
 
 /** Create a mock ChildProcess with event emitter and optional pipe streams. */
 function createMockChild(opts?: { pipe?: boolean }) {
@@ -489,7 +494,7 @@ describe("getCurrentHead", () => {
 
     expect(getCurrentHead("/project")).toBe("abc123");
     expect(mockExecFileSync).toHaveBeenCalledWith(
-      "git",
+      GIT,
       ["rev-parse", "HEAD"],
       // stderr is captured, not inherited: probing a directory that may not be
       // a repository must not print `fatal: not a git repository` to the user.
@@ -524,7 +529,7 @@ describe("getWorktreeRoot", () => {
       "/does/not/exist/project",
     );
     expect(mockExecFileSync).toHaveBeenCalledWith(
-      "git",
+      GIT,
       ["rev-parse", "--show-toplevel"],
       {
         cwd: "/does/not/exist/project/src",
@@ -559,7 +564,7 @@ describe("getGitCommonDir", () => {
       "/does/not/exist/project/.git",
     );
     expect(mockExecFileSync).toHaveBeenCalledWith(
-      "git",
+      GIT,
       ["rev-parse", "--git-common-dir"],
       {
         cwd: "/does/not/exist/project",
@@ -611,7 +616,7 @@ describe("listWorktrees", () => {
     await listWorktrees(MAIN);
 
     expect(spawned.calls).toHaveLength(1);
-    expect(spawned.calls[0].cmd).toBe("git");
+    expect(spawned.calls[0].cmd).toEqual(GIT);
     expect(spawned.calls[0].args).toEqual(["worktree", "list", "--porcelain"]);
     expect(spawned.calls[0].opts.cwd).toBe(MAIN);
     // Captured, never inherited: probing a non-repository must not print

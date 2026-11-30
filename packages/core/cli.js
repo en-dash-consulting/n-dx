@@ -37,7 +37,7 @@
 import { spawn, execFileSync } from "child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from "fs";
 import { createRequire } from "module";
-import { execFileSyncCli } from "./win-spawn.js";
+import { disableCwdCommandSearch, execFileSyncCli } from "./win-spawn.js";
 import { ensureSourceBuild } from "./source-build.js";
 import { basename, dirname, isAbsolute, join, resolve } from "path";
 import { fileURLToPath } from "url";
@@ -236,6 +236,9 @@ function suppressKnownDeprecations() {
 }
 
 suppressKnownDeprecations();
+// Windows: no bare command (git, gh, cmd.exe) is looked up in a project's
+// directory before PATH, in this process or any child it starts.
+disableCwdCommandSearch();
 
 /**
  * Resolve a package's CLI entry point.

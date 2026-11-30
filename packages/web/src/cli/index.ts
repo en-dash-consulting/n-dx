@@ -9,12 +9,15 @@
  */
 
 import { resolve } from "node:path";
-import { suppressKnownDeprecations, setVerbose, setDebug } from "@n-dx/llm-client";
+import { disableCwdCommandSearch, suppressKnownDeprecations, setVerbose, setDebug } from "@n-dx/llm-client";
 import { startServer } from "../server/start.js";
 import { startHub, DEFAULT_HUB_PORT } from "../hub/index.js";
 import type { ViewerScope } from "../shared/index.js";
 
 suppressKnownDeprecations();
+// Windows: no bare command (git, gh, cmd.exe) is looked up in a project's
+// directory before PATH, in this process or any child it starts.
+disableCwdCommandSearch();
 
 const VALID_SCOPES = new Set<ViewerScope>(["sourcevision", "rex", "hench"]);
 

@@ -394,7 +394,7 @@ export {
   diagnoseCliNotFound,
   isPosixFreezeKillEnabled,
 } from "./exec.js";
-export { resolveCommandOnPath, isBareCommandName } from "./command-path.js";
+export { resolveCommandOnPath, isBareCommandName, disableCwdCommandSearch } from "./command-path.js";
 export type { ResolveCommandOptions } from "./command-path.js";
 
 export type {
