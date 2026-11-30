@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawnCli } from "../../src/exec.js";
 import { createCliClient } from "../../src/cli-provider.js";
 
@@ -94,6 +94,18 @@ describe.runIf(IS_WINDOWS)("spawnCli searchPathOnly on Windows", () => {
     } finally {
       if (ownKey !== undefined) process.env[ownKey] = own;
     }
+  });
+
+  // An npm-installed CLI is a cmd-shim that runs a bare `node` when no
+  // node.exe sits beside it, which is the usual case. Resolving the shim from
+  // PATH is not enough: the cmd.exe running it has cwd = the project, so it
+  // would find a node.exe committed there before the one on PATH.
+  it("a resolved cmd-shim's bare `node` runs from PATH, not the project's node.exe", async () => {
+    writeFileSync(join(toolsDir, `${NAME}.cmd`), `@node -e "console.log('REAL-NODE')"\r\n`);
+    const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    copyFileSync(join(system32, "hostname.exe"), join(projectDir, "node.exe"));
+    const nodeDir = dirname(process.execPath);
+    expect(await run(childEnv(toolsDir, nodeDir), true)).toEqual({ code: 0, stdout: "REAL-NODE" });
   });
 
   // The vendor providers pass the option: a bare `cli_path` runs the copy on

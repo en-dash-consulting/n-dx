@@ -152,8 +152,23 @@ export function pathOnlyEnv(
   const fold = (k: string) => (search.windows ? k.toUpperCase() : k);
   const out: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(env)) {
-    if (fold(key) === fold(NO_CWD_SEARCH)) continue;
     out[key] = fold(key) === "PATH" ? searchedDirs(value, search).join(search.path.delimiter) : value;
+  }
+  return noCwdSearchEnv(out);
+}
+
+/**
+ * A copy of `env` with `NoDefaultCurrentDirectoryInExePath` set (any other
+ * spelling of the name replaced), PATH untouched. A cmd.exe started in it, and
+ * everything that cmd.exe starts, no longer looks for a bare name in the
+ * current directory: an npm cmd-shim's bare `node`, or a vendor CLI's own
+ * `git`, is then found on PATH rather than in the project the child runs in.
+ */
+export function noCwdSearchEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const wanted = NO_CWD_SEARCH.toUpperCase();
+  const out: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toUpperCase() !== wanted) out[key] = value;
   }
   out[NO_CWD_SEARCH] = "1";
   return out;

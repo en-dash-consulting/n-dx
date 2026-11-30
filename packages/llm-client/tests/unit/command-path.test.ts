@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { isBareCommandName, pathOnlyEnv, resolveCommandOnPath } from "../../src/command-path.js";
+import { isBareCommandName, noCwdSearchEnv, pathOnlyEnv, resolveCommandOnPath } from "../../src/command-path.js";
 
 /**
  * On Windows a bare-name spawn looks in its cwd before PATH, and relative PATH
@@ -111,6 +111,14 @@ describe("pathOnlyEnv", () => {
       { projectDir: "C:\\proj", _platform: "win32" },
     );
     expect(env).toEqual({ Path: "D:\\tools", KEEP: "1", NoDefaultCurrentDirectoryInExePath: "1" });
+  });
+});
+
+describe("noCwdSearchEnv", () => {
+  it("sets the Windows cwd-lookup switch, replacing any spelling of it, and keeps PATH", () => {
+    const input = { Path: ".;C:\proj\bin", nodefaultcurrentdirectoryinexepath: undefined, KEEP: "1" };
+    expect(noCwdSearchEnv(input)).toEqual({ Path: ".;C:\proj\bin", KEEP: "1", NoDefaultCurrentDirectoryInExePath: "1" });
+    expect(input).not.toHaveProperty("NoDefaultCurrentDirectoryInExePath");
   });
 });
 
