@@ -2,32 +2,46 @@
   "model": "claude-sonnet-5",
   "totals": {
     "surfaces": 38,
-    "perCallTokens": 24247,
-    "uniqueTokens": 15200,
+    "perCallTokens": 24246,
+    "uniqueTokens": 15199,
     "skills": 15,
-    "skillTokens": 25685
+    "skillTokens": 26655
   },
   "skills": [
     {
       "name": "ndx-adversarial-review",
       "file": "packages/core/assistant-assets/skills/ndx-adversarial-review.md",
       "shipped": true,
-      "chars": 24117,
-      "tokens": 6030
+      "chars": 24745,
+      "tokens": 6187
     },
     {
       "name": "ndx-reshape",
       "file": "packages/core/assistant-assets/skills/ndx-reshape.md",
       "shipped": true,
-      "chars": 10250,
-      "tokens": 2563
+      "chars": 10897,
+      "tokens": 2725
     },
     {
       "name": "ndx-capture",
       "file": "packages/core/assistant-assets/skills/ndx-capture.md",
       "shipped": true,
-      "chars": 9264,
-      "tokens": 2316
+      "chars": 9911,
+      "tokens": 2478
+    },
+    {
+      "name": "ndx-plan",
+      "file": "packages/core/assistant-assets/skills/ndx-plan.md",
+      "shipped": true,
+      "chars": 8907,
+      "tokens": 2227
+    },
+    {
+      "name": "ndx-work",
+      "file": "packages/core/assistant-assets/skills/ndx-work.md",
+      "shipped": true,
+      "chars": 8647,
+      "tokens": 2162
     },
     {
       "name": "iso-map",
@@ -35,20 +49,6 @@
       "shipped": false,
       "chars": 8285,
       "tokens": 2072
-    },
-    {
-      "name": "ndx-plan",
-      "file": "packages/core/assistant-assets/skills/ndx-plan.md",
-      "shipped": true,
-      "chars": 8260,
-      "tokens": 2065
-    },
-    {
-      "name": "ndx-work",
-      "file": "packages/core/assistant-assets/skills/ndx-work.md",
-      "shipped": true,
-      "chars": 7984,
-      "tokens": 1996
     },
     {
       "name": "ndx-release-notes",
@@ -65,18 +65,18 @@
       "tokens": 1856
     },
     {
+      "name": "ndx-config",
+      "file": "packages/core/assistant-assets/skills/ndx-config.md",
+      "shipped": true,
+      "chars": 5632,
+      "tokens": 1408
+    },
+    {
       "name": "dev-link",
       "file": ".claude/skills/dev-link/SKILL.md",
       "shipped": false,
       "chars": 5054,
       "tokens": 1264
-    },
-    {
-      "name": "ndx-config",
-      "file": "packages/core/assistant-assets/skills/ndx-config.md",
-      "shipped": true,
-      "chars": 4985,
-      "tokens": 1247
     },
     {
       "name": "ndx-graview",
@@ -127,8 +127,8 @@
     },
     "hench": {
       "surfaces": 9,
-      "perCallTokens": 4811,
-      "uniqueTokens": 4810
+      "perCallTokens": 4810,
+      "uniqueTokens": 4809
     },
     "core": {
       "surfaces": 1,
@@ -390,14 +390,6 @@
       "tokens": 5,
       "usedBy": [
         "formatTaskBrief"
-      ]
-    },
-    {
-      "pkg": "hench",
-      "name": "appendAgentPrompt",
-      "tokens": 1,
-      "usedBy": [
-        "buildSystemPrompt"
       ]
     }
   ],
@@ -830,12 +822,10 @@
       "purpose": "The agent's system prompt — role, rules, workflow, error handling.",
       "inline": false,
       "literals": 84,
-      "constants": {
-        "appendAgentPrompt": 1
-      },
+      "constants": {},
       "ownTokens": 1280,
-      "fixedChars": 5122,
-      "fixedTokens": 1281
+      "fixedChars": 5119,
+      "fixedTokens": 1280
     },
     {
       "pkg": "hench",
@@ -1043,9 +1033,9 @@
           "tokens": 167
         }
       ],
-      "fixedTokens": 1580,
+      "fixedTokens": 1579,
       "branchConditional": true,
-      "unreachedTokens": 622
+      "unreachedTokens": 621
     },
     "core": {
       "surface": "buildReviewerPrompt",
@@ -1100,8 +1090,8 @@
       }
     ]
   },
-  "contentHash": "2baa003b3a85433d",
-  "recordedAt": "2026-11-24T00:46:03.374Z",
-  "commit": "cc26ce1e63d3",
+  "contentHash": "3b6f56a675e97830",
+  "recordedAt": "2026-11-16T23:32:43.992Z",
+  "commit": "4ddd1667ae9c",
   "dirty": false
 }
