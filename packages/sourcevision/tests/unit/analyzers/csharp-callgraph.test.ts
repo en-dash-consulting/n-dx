@@ -36,6 +36,10 @@ namespace App.Core
         IEnumerator<T> IEnumerable<T>.GetEnumerator() { return Inner(); }
         bool IEquatable<Widget<T>>.Equals(Widget<T> other) { return Cmp(other); }
         int IFoo<int>.Value => Peek();
+        public Customer? Current => LoadCurrent();
+        [Display(Name = "title")] public string? Title { get { return Fetch(); } }
+        private readonly Func<int, int> _pick = flag ? x => Pick(x) : y => y;
+        private readonly Func<int, Task> _run = async x => Go(x);
     }
 }
 `;
@@ -59,6 +63,8 @@ describe("extractCSharpCalls — functions", () => {
       "Widget.GetEnumerator",
       "Widget.Equals",
       "Widget.Value",
+      "Widget.Current",
+      "Widget.Title",
     ]);
   });
 
@@ -115,6 +121,10 @@ describe("extractCSharpCalls — calls", () => {
       "Widget.GetEnumerator -> Inner",
       "Widget.Equals -> Cmp",
       "Widget.Value -> Peek",
+      "Widget.Current -> LoadCurrent",
+      "Widget.Title -> Fetch",
+      "<module> -> Pick",
+      "<module> -> Go",
     ]);
   });
 

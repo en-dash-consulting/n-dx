@@ -161,15 +161,20 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
     return { line: lo + 1, column: pos - lineStarts[lo] };
   };
 
-  // Index of the token closing each `(` and `[`, matched in one pass.
+  // Index of the token closing each `(` and `[`, and opening each `)` and
+  // `]`, matched in one pass.
   const closer = new Map<number, number>();
+  const opener = new Map<number, number>();
   const opened: Record<string, number[]> = { "(": [], "[": [] };
   for (let k = 0; k < toks.length; k++) {
     const t = toks[k].text;
     if (t === "(" || t === "[") opened[t].push(k);
     else if (t === ")" || t === "]") {
       const from = opened[t === ")" ? "(" : "["].pop();
-      if (from !== undefined) closer.set(from, k);
+      if (from !== undefined) {
+        closer.set(from, k);
+        opener.set(k, from);
+      }
     }
   }
   /** Index of the token closing the bracket opened at `k`, or -1. */
@@ -239,6 +244,22 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
       start = r;
     }
     return { parts, start, partial };
+  };
+
+  /**
+   * Is there an `=` between the statement start and token `k`? Then the name
+   * at `k` sits in an initializer (`Func<int, int> f = flag ? x => …`), not
+   * in a member's declaration. Attribute and parameter brackets are stepped
+   * over, so `[Display(Name = "…")]` does not count.
+   */
+  const assignedBefore = (k: number): boolean => {
+    for (let m = k - 1; m >= 0; m--) {
+      const t = toks[m].text;
+      if (t === ";" || t === "{" || t === "}") return false;
+      if (t === "=") return true;
+      if (t === ")" || t === "]") m = opener.get(m) ?? m;
+    }
+    return false;
   };
 
   const functions: FunctionNode[] = [];
@@ -485,7 +506,7 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
     // implementation (`int IFoo<int>.Value`).
     if (member && (next === "{" || next === "=>")) {
       const { start, partial } = chainAt(i);
-      if (!partial && endsTypeOrModifiers(at(start - 1)) && at(start - 1) !== "?") {
+      if (!partial && endsTypeOrModifiers(at(start - 1)) && !assignedBefore(start)) {
         startBody(declare(t, i, true));
         continue;
       }
