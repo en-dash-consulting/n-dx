@@ -40,6 +40,17 @@ export const MINIFIED_LINE_CHARS = 2000;
  */
 export const MINIFIED_LONG_LINE_SHARE = 0.5;
 
+/**
+ * A long line counts toward {@link MINIFIED_LONG_LINE_SHARE} only while spaces
+ * and tabs are under this share of it. A minifier drops every optional space:
+ * real bundles and minified CSS measure 0.2–2.6%, the rest being the spaces
+ * inside string literals and after keywords. A hand-written data line keeps its
+ * separators (`"FR", "DE"` is one space in eight characters), so a file that is
+ * mostly one array literal stays source. A compact line with no spaces, such as
+ * pasted JSON or a base64 blob, still counts.
+ */
+export const MINIFIED_MAX_SPACE_SHARE = 0.08;
+
 /** Rules that decide minified files, for cache fingerprints. */
 export const MINIFIED_RULES = {
   names: MINIFIED_NAME_PATTERNS.map((p) => p.source),
@@ -48,6 +59,7 @@ export const MINIFIED_RULES = {
   lineChars: MINIFIED_LINE_CHARS,
   headEncoding: "utf8",
   longLineShare: MINIFIED_LONG_LINE_SHARE,
+  maxSpaceShare: MINIFIED_MAX_SPACE_SHARE,
 } as const;
 
 /** True when the name marks `filePath` minified (`*.min.js`, `*-min.js`, `*.bundle.js`, a source map). */
@@ -61,7 +73,8 @@ export function checksMinifiedContent(filePath: string): boolean {
 }
 
 /**
- * True when lines longer than {@link MINIFIED_LINE_CHARS} fill at least
+ * True when lines longer than {@link MINIFIED_LINE_CHARS}, each with spaces and
+ * tabs under {@link MINIFIED_MAX_SPACE_SHARE} of it, fill at least
  * {@link MINIFIED_LONG_LINE_SHARE} of the first {@link MINIFIED_HEAD_BYTES}.
  */
 export function hasMinifiedLine(head: Buffer | string): boolean {
@@ -75,11 +88,24 @@ export function hasMinifiedLine(head: Buffer | string): boolean {
   while (start < text.length) {
     const end = text.indexOf("\n", start);
     const lineEnd = end === -1 ? text.length : end;
-    if (lineEnd - start > MINIFIED_LINE_CHARS) longChars += lineEnd - start;
+    const length = lineEnd - start;
+    if (length > MINIFIED_LINE_CHARS && spaceCount(text, start, lineEnd) < length * MINIFIED_MAX_SPACE_SHARE) {
+      longChars += length;
+    }
     if (end === -1) break;
     start = end + 1;
   }
   return longChars > 0 && longChars >= text.length * MINIFIED_LONG_LINE_SHARE;
+}
+
+/** Spaces and tabs in `text` from `start` up to `end`. */
+function spaceCount(text: string, start: number, end: number): number {
+  let count = 0;
+  for (let i = start; i < end; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 32 || code === 9) count++;
+  }
+  return count;
 }
 
 /** True when `filePath` is minified by content alone: the name does not say, long lines fill `head`. */

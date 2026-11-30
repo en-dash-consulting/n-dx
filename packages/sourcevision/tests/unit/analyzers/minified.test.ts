@@ -104,6 +104,25 @@ describe("hand-written files with one long line", () => {
     const bundle = `!function(e){${"var a=e.x,b=e.y;e.z=a+b;".repeat(400)}}(window);`;
     expect(roleOf("public/js/app.js", bundle)).toBe("generated");
   });
+
+  it("keeps a data file that is mostly one 3,000-character array literal source", () => {
+    // ASCII, so bytes and characters agree, and the line is nearly the whole
+    // file: only the minified shape tells it from a bundle.
+    const countries = Array.from({ length: 380 }, (_, i) => `"C${String(i).padStart(3, "0")}"`).join(", ");
+    const data = `// ISO codes, kept on one line.\nexport const COUNTRIES = [${countries}];\n`;
+    expect(`export const COUNTRIES = [${countries}];`.length).toBeGreaterThan(3000);
+    expect(roleOf("src/data/countries.js", data)).toBe("source");
+  });
+
+  it("still marks a one-line bundle whose string literals carry spaces generated", () => {
+    const bundle = `!function(e){${'e.m("Syntax error, unrecognized expression: "+a);var b=e.x,c=b.y;if(c)return c(a,b);'.repeat(40)}}(window);\n`;
+    expect(roleOf("public/js/vendor.js", bundle)).toBe("generated");
+  });
+
+  it("still marks a compact one-line JSON-like literal generated", () => {
+    const compact = `module.exports=[${Array.from({ length: 500 }, (_, i) => `"C${i}"`).join(",")}];\n`;
+    expect(roleOf("public/js/codes.js", compact)).toBe("generated");
+  });
 });
 
 describe("classifyRole and minified files", () => {
