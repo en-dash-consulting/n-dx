@@ -12,8 +12,8 @@
  * {@link STALE_MS} is also refreshed the next time a row mounts. A refetch that
  * fails keeps the impacts already shown.
  *
- * Also home to {@link displayTitle}: the short title or plain-language summary
- * a row shows in place of an item's full title, and {@link titleTooltip}.
+ * Also home to {@link displayTitle}: the short title (ten words or fewer) a
+ * row shows in place of an item's full title, and {@link titleTooltip}.
  *
  * @module viewer/components/impact-tags
  */
@@ -22,6 +22,7 @@ import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { acceptsFrame } from "../base-path.js";
 import { openFrameSocket } from "../live-feed-socket.js";
+import { deriveShortTitle } from "./short-title.js";
 
 export type FileKind = "code" | "test" | "config" | "docs" | "other";
 
@@ -175,12 +176,15 @@ export interface TitledItem {
 }
 
 /**
- * What a row shows for an item: its short title when it has one, else its
- * plain-language summary, else its title. The full title stays on the item's
- * detail panel and is the row's tooltip ({@link titleTooltip}).
+ * What every surface outside the open detail panel shows for an item: its
+ * stored short title when it has one, else its title cut to ten words
+ * (`short-title.ts`) — never the summary, which is a sentence, not a name.
+ * An item without a short title, and one stored before the ten-word bound,
+ * read without error. The full title stays the detail panel's heading and is
+ * the row's tooltip ({@link titleTooltip}).
  */
 export function displayTitle(item: TitledItem): string {
-  return item.shortTitle?.trim() || item.summary?.trim() || item.title;
+  return deriveShortTitle(item.shortTitle?.trim() || item.title);
 }
 
 /** The full title, as a tooltip, wherever a row shows something else in its place. */

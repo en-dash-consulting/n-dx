@@ -228,10 +228,10 @@ describe("Ready to run", () => {
     expect(calls.length).toBe(before + 1);
   });
 
-  it("leads with the plain-language summary, keeping the technical title as its tooltip", async () => {
-    await mount([{ ...TASKS[0], summary: "Lets team leads see the next work at a glance" }, TASKS[1]]);
+  it("leads with the short title, never the summary, keeping the full title as its tooltip", async () => {
+    await mount([{ ...TASKS[0], summary: "Lets team leads see the next work at a glance", shortTitle: "Next work" }, TASKS[1]]);
     const [first, second] = rows().map((r) => r.querySelector<HTMLButtonElement>(".ready-title")!);
-    expect(first!.textContent).toBe("Lets team leads see the next work at a glance");
+    expect(first!.textContent).toBe("Next work");
     expect(first!.title).toBe("Second by priority");
     expect(second!.textContent).toBe("Stopped halfway");
     expect(second!.title).toBe("");
@@ -449,8 +449,8 @@ describe("Ready to run: every task, search and filters", () => {
     expect(post.body).toEqual({ taskId: "t115" });
   });
 
-  it("searches visible summaries across the full queue and retains technical titles, change identity and impacts", async () => {
-    const tasks = MANY.map((t) => ({ ...t, summary: `Readable work ${t.id}`, change: { ...t.change!, title: "Same change title" } }));
+  it("searches short titles across the full queue and retains technical titles, change identity and impacts", async () => {
+    const tasks = MANY.map((t) => ({ ...t, shortTitle: `Readable work ${t.id}`, change: { ...t.change!, title: "Same change title" } }));
     const impact = {
       t119: { basis: "expected", files: ["config/.env", "core.ts"], fileCount: 2, size: "small", kinds: { config: 1, code: 1 }, security: ["config/.env"], essential: ["core.ts"] },
     };
@@ -473,7 +473,7 @@ describe("Ready to run: every task, search and filters", () => {
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
     await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(document.querySelector('[role="menu"]')).toBeNull();
-    // The technical title remains searchable even though the summary is displayed.
+    // The technical title remains searchable even though the short title is displayed.
     await type(document.querySelector<HTMLInputElement>(".ready-search")!, "Task number 119");
     expect(titles()).toEqual(["Readable work t119"]);
     // Equal change titles still filter by identity, including rows beyond the first page.

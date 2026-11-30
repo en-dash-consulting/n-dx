@@ -172,6 +172,7 @@ export function attachDuplicateReasonsToProposals(
         return {
           title: feature.title,
           source: feature.source,
+          ...(feature.shortTitle ? { shortTitle: feature.shortTitle } : {}),
           ...(feature.summary ? { summary: feature.summary } : {}),
           description: feature.description,
           ...(feature.existingId ? { existingId: feature.existingId } : {}),
@@ -183,6 +184,7 @@ export function attachDuplicateReasonsToProposals(
               title: task.title,
               source: task.source,
               sourceFile: task.sourceFile,
+              ...(task.shortTitle ? { shortTitle: task.shortTitle } : {}),
               ...(task.summary ? { summary: task.summary } : {}),
               description: task.description,
               acceptanceCriteria: task.acceptanceCriteria,

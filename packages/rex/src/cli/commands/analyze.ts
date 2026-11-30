@@ -469,12 +469,14 @@ async function acceptProposalsAsChanges(
     source: p.epic.source,
     children: p.features.map((f) => ({
       title: f.title,
+      shortTitle: f.shortTitle,
       summary: f.summary,
       description: f.description,
       status: f.status,
       source: f.source,
       children: f.tasks.map((t) => ({
         title: t.title,
+        shortTitle: t.shortTitle,
         summary: t.summary,
         description: t.description,
         acceptanceCriteria: t.acceptanceCriteria,

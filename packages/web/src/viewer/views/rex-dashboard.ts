@@ -59,6 +59,7 @@ interface PriorityDistribution {
 interface NextTask {
   id: string;
   title: string;
+  shortTitle?: string;
   type?: string;
   level?: string;
   /** Set once a v2 change is placed; an Inbox change has none. */
@@ -736,7 +737,7 @@ export function RexDashboard({ navigateTo }: RexDashboardProps) {
                   h(TaskStartControl, { task: nextTask, onStarted: fetchDashboard, runModes: true, navigateTo }),
                 ),
                 h(RexTaskLink, {
-                  task: { id: nextTask.id, title: nextTask.title, status: nextTask.status, itemType: nextType, priority: nextTask.priority },
+                  task: { id: nextTask.id, title: nextTask.title, shortTitle: nextTask.shortTitle, status: nextTask.status, itemType: nextType, priority: nextTask.priority },
                   navigateTo,
                   showStatus: false,
                   class: "rex-dash-next-link",

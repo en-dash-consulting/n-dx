@@ -27,6 +27,8 @@ export interface ProposalTask {
   title: string;
   source: string;
   sourceFile: string;
+  /** Ten words or fewer, written by the model when the title runs longer (`core/short-title.ts`). */
+  shortTitle?: string;
   /** Plain-language summary for a non-coder: what the work does and why it is worth doing. */
   summary?: string;
   description?: string;
@@ -83,6 +85,8 @@ export interface TaskDecomposition {
 export interface ProposalFeature {
   title: string;
   source: string;
+  /** Ten words or fewer, written by the model when the title runs longer (`core/short-title.ts`). */
+  shortTitle?: string;
   summary?: string;
   description?: string;
   /** Status override — used in baseline mode to mark existing work as completed. */

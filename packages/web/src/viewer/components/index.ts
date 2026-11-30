@@ -22,6 +22,7 @@ export { PrepareTaskModal } from "./prepare-task-modal.js";
 export type { PrepareTaskModalProps } from "./prepare-task-modal.js";
 export { ReadyToRun } from "./ready-to-run.js";
 export { ImpactFlags, ImpactTags, displayTitle, titleTooltip, sizeCell, useItemImpacts } from "./impact-tags.js";
+export { deriveShortTitle, MAX_SHORT_TITLE_WORDS } from "./short-title.js";
 export type { ItemImpact, ImpactMap } from "./impact-tags.js";
 export type { ReadyToRunProps, ReadyTask, ReadySplit, ReadyGroups, ReadyQueue } from "./ready-to-run.js";
 export { AssigneeFilter, AssigneeFilterPending, AssigneePicker, saveAssignee, useAssigneeFilter, usePeople } from "./assignee.js";

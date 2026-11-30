@@ -16,6 +16,7 @@ import { h } from "preact";
 import { useState, useCallback, useEffect, useRef } from "preact/hooks";
 import type { ViewId } from "../types.js";
 import { buildShareableUrl } from "./copy-link-button.js";
+import { displayTitle } from "./impact-tags.js";
 import { itemTypeLabel } from "../external.js";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -23,6 +24,8 @@ import { itemTypeLabel } from "../external.js";
 export interface TaskRef {
   id: string;
   title: string;
+  /** Shown in place of the title when set; else the title cut to ten words. */
+  shortTitle?: string | null;
   status: string;
   itemType?: string;
   priority?: string;
@@ -288,7 +291,8 @@ export function RexTaskLink({
       : null,
 
     // Title
-    h("span", { class: "rex-task-link-title" }, task.title),
+    // The short title (ten words or fewer); the full title is the tooltip.
+    h("span", { class: "rex-task-link-title" }, displayTitle(task)),
 
     // Priority badge
     showPriority && task.priority

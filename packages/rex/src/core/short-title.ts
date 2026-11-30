@@ -31,6 +31,35 @@ export interface NamedItem {
   children?: readonly NamedItem[];
 }
 
+/** The most words a short title holds. */
+export const MAX_SHORT_TITLE_WORDS = 10;
+
+/**
+ * The deterministic short title: `text` cut to {@link MAX_SHORT_TITLE_WORDS}
+ * words, with an ellipsis when anything was cut. Used where no generated short
+ * title exists (the dashboard computes the same, see the web package's
+ * `components/short-title.ts`) and to bound a generated one. Whitespace runs
+ * collapse; a trailing comma, colon, semicolon or dash before the cut is dropped.
+ */
+export function deriveShortTitle(text: string): string {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= MAX_SHORT_TITLE_WORDS) return words.join(" ");
+  const kept = words.slice(0, MAX_SHORT_TITLE_WORDS).join(" ").replace(/[\s,;:\-–—]+$/u, "");
+  return `${kept}…`;
+}
+
+/**
+ * A short title an LLM proposed, made fit to store: trimmed and bounded to
+ * {@link MAX_SHORT_TITLE_WORDS} words. Undefined when it is empty or just
+ * repeats the title — the dashboard already shows a title that short.
+ */
+export function cleanGeneratedShortTitle(shortTitle: unknown, title: string): string | undefined {
+  if (typeof shortTitle !== "string") return undefined;
+  const cleaned = deriveShortTitle(shortTitle);
+  if (!cleaned || cleaned === title.trim().replace(/\s+/g, " ")) return undefined;
+  return cleaned;
+}
+
 /** The item's short title, trimmed, or undefined when it has none. */
 export function shortTitleOf(item: { shortTitle?: unknown }): string | undefined {
   return typeof item.shortTitle === "string" && item.shortTitle.trim() ? item.shortTitle.trim() : undefined;

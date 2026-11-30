@@ -8,6 +8,7 @@ import { isContainerLevel } from "../schema/index.js";
 import type { ScanResult } from "./scanners.js";
 import type { Proposal } from "./propose.js";
 import { walkTree } from "../core/tree.js";
+import { cleanGeneratedShortTitle } from "../core/short-title.js";
 // Re-export shared utilities for backward compatibility — existing consumers
 // that import from "./reason.js" continue to work without changes.
 export {
@@ -68,6 +69,7 @@ const STATUS_ENUM = z.enum(["pending", "completed"]).optional();
 
 const ProposalTaskSchema = z.object({
   title: z.string(),
+  shortTitle: z.string().optional(),
   summary: z.string().optional(),
   description: z.string().optional(),
   acceptanceCriteria: z.array(z.string()).optional(),
@@ -81,6 +83,7 @@ const ProposalTaskSchema = z.object({
 
 const ProposalFeatureSchema = z.object({
   title: z.string(),
+  shortTitle: z.string().optional(),
   summary: z.string().optional(),
   description: z.string().optional(),
   existingId: z.string().optional(),
@@ -285,6 +288,12 @@ export function parseProposalResponse(raw: string): Proposal[] {
   );
 }
 
+/** `{ shortTitle }` when the model wrote a usable one (`core/short-title.ts`), else nothing. */
+function shortTitleOf(node: { title: string; shortTitle?: string }): { shortTitle?: string } {
+  const shortTitle = cleanGeneratedShortTitle(node.shortTitle, node.title);
+  return shortTitle ? { shortTitle } : {};
+}
+
 /**
  * Convert Zod-validated proposals into the full Proposal shape with source fields.
  */
@@ -296,6 +305,7 @@ function normalizeProposals(
     features: p.features.map((f) => ({
       title: f.title,
       source: "llm",
+      ...shortTitleOf(f),
       summary: f.summary,
       description: f.description,
       existingId: f.existingId,
@@ -304,6 +314,7 @@ function normalizeProposals(
         title: t.title,
         source: "llm",
         sourceFile: "",
+        ...shortTitleOf(t),
         summary: t.summary,
         description: t.description,
         acceptanceCriteria: t.acceptanceCriteria,

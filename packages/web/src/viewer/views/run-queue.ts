@@ -20,6 +20,7 @@ import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { NavigateTo } from "../types.js";
 import { useHenchRunsLiveRefresh } from "../hooks/index.js";
+import { displayTitle } from "../components/index.js";
 
 export interface QueueItem {
   taskId: string;
@@ -151,7 +152,7 @@ function AddPicker({ queued, onDone }: { queued: ReadonlySet<string>; onDone: ()
     void fetch("/api/hench/ready?all=1")
       .then((res) => (res.ok ? res.json() : { tasks: [] }))
       .then((body: { tasks?: Array<{ id: string; title: string; shortTitle?: string }> }) => {
-        if (live) setOptions((body.tasks ?? []).map((t) => ({ id: t.id, title: t.shortTitle || t.title })));
+        if (live) setOptions((body.tasks ?? []).map((t) => ({ id: t.id, title: displayTitle(t) })));
       })
       .catch(() => { if (live) setOptions([]); });
     return () => { live = false; };

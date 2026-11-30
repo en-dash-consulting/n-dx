@@ -5,7 +5,7 @@ exports[`rex prompt text is unchanged by the envelope migration > buildAddPrompt
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -44,6 +44,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -70,7 +71,7 @@ exports[`rex prompt text is unchanged by the envelope migration > buildAddPrompt
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -109,6 +110,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -151,7 +153,7 @@ exports[`rex prompt text is unchanged by the envelope migration > buildAddPrompt
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -190,6 +192,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -333,13 +336,14 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -375,6 +379,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -387,7 +392,7 @@ exports[`rex prompt text is unchanged by the envelope migration > buildDisambigu
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -401,6 +406,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -430,7 +436,7 @@ exports[`rex prompt text is unchanged by the envelope migration > buildDisambigu
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -444,6 +450,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -501,7 +508,7 @@ exports[`rex prompt text is unchanged by the envelope migration > buildIdeasProm
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -544,6 +551,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -593,7 +601,7 @@ Split the conversion job into two tasks.
 ## Output Format
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -620,6 +628,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -651,7 +660,7 @@ Split the conversion job into two tasks.
 ## Output Format
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -678,6 +687,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -694,7 +704,7 @@ exports[`rex prompt text is unchanged by the envelope migration > buildMultiAddP
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -733,6 +743,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -855,7 +866,7 @@ exports[`rex prompts built inline at the call site > buildSpecPrompt — via gen
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -877,6 +888,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -948,7 +960,7 @@ exports[`rex prompts built inline at the call site > reasonFromFile — markdown
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -970,6 +982,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -998,7 +1011,7 @@ exports[`rex prompts built inline at the call site > reasonFromScanResults — b
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -1047,6 +1060,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.
@@ -1086,7 +1100,7 @@ exports[`rex prompts built inline at the call site > reasonFromScanResults — p
 
 Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -1126,6 +1140,7 @@ Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.

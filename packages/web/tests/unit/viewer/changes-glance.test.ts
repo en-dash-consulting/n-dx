@@ -122,10 +122,10 @@ describe("ChangesGlance", () => {
     expect(tag("plain")).toBeNull();
   });
 
-  it("leads a row with the summary, the technical title as its tooltip", async () => {
-    await mount([change("c1", { summary: "Faster checkout for returning shoppers" })]);
+  it("leads a row with the short title, never the summary, with the full title as its tooltip", async () => {
+    await mount([change("c1", { summary: "Faster checkout for returning shoppers", shortTitle: "Faster checkout" })]);
     const open = root.querySelector<HTMLButtonElement>(".cg-open")!;
-    expect(open.textContent).toBe("Faster checkout for returning shoppers");
+    expect(open.textContent).toBe("Faster checkout");
     expect(open.title).toBe("Change c1");
   });
 });

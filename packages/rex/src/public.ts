@@ -373,7 +373,7 @@ export type { DuplicateItemMatch, DuplicateCandidateText } from "./core/duplicat
 
 // ---- Core: short titles -----------------------------------------------------
 
-export { assertShortTitleAvailable, findNameCollision, shownName, ShortTitleCollisionError, NAME_HOLDING_STATUSES } from "./core/short-title.js";
+export { assertShortTitleAvailable, findNameCollision, shownName, ShortTitleCollisionError, NAME_HOLDING_STATUSES, MAX_SHORT_TITLE_WORDS, deriveShortTitle, cleanGeneratedShortTitle } from "./core/short-title.js";
 
 // ---- Core: fix (structural auto-repair) -------------------------------------
 
