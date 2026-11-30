@@ -421,7 +421,9 @@ branch health is on, and saves through `/api/project-settings`.)
   `connection-origin:<id>` binds it to; one stored before that binding existed
   is bound on first use to the server configured then, except that an OAuth
   record is bound to the server its own `url` names. Storing a token or a
-  sign-in for that server replaces it with the scoped entry.
+  sign-in for that server replaces it with the scoped entry; storing or
+  deleting another server's leaves one bound to no server in place, since it
+  may be another project's.
 - **One module reads the credential store.** Web reads a connection's entry
   directly through `connection-credentials.ts`, with no gateway and no new
   llm-client export; a policy test fails any other `src/` file that imports a

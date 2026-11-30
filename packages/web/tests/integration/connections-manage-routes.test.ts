@@ -371,6 +371,23 @@ describe("a token typed into the form", () => {
       await send("DELETE", "/api/connections/vault?credential=delete");
       expect(storedCredential("connection:vault", { ndxHome })?.value).toBe(SECRET);
     });
+
+    // Review of PR #1129: an unbound entry was dropped by any server's store or delete.
+    it("unbound, is left for the project that reads it first when another server's token is stored or deleted", async () => {
+      setCredential("connection:vault", `${SECRET}-legacy`, { ndxHome });
+      const added = await send("POST", "/api/connections", tokenForm());
+      expect((await added.json()).connection).toMatchObject({ state: "connected", tokenStored: true });
+      expect(storedCredential("connection:vault", { ndxHome })?.value).toBe(`${SECRET}-legacy`);
+      await send("DELETE", "/api/connections/vault?credential=delete");
+      expect(storedCredential(vaultAt(fake.url), { ndxHome })).toBeUndefined();
+      expect(storedCredential("connection:vault", { ndxHome })?.value).toBe(`${SECRET}-legacy`);
+      expect(storedCredential("connection-origin:vault", { ndxHome })).toBeUndefined();
+
+      // The project whose token it is binds it on first use, as before.
+      const theirs = await send("POST", "/api/connections", { id: "vault", transport: "http", url: other.url, auth: "token" });
+      expect((await theirs.json()).connection).toMatchObject({ state: "connected", tokenStored: true });
+      expect(other.authorizations).toContain(`Bearer ${SECRET}-legacy`);
+    });
   });
 });
 
