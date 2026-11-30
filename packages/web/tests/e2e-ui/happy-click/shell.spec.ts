@@ -318,3 +318,34 @@ test("a status-dock notice does not cover the uncommitted-files panel's commit c
   expect(hit.overlaps).toBe(true);
   expect(hit.topmost).toBe(true);
 });
+
+test("a zone slideout opened over the open uncommitted-files panel covers it", async ({ page }) => {
+  await writeFile(join(fixture.dir, "uncommitted-panel-probe.txt"), "probe\n");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoView(page, "zones");
+  await page.getByRole("button", { name: "Switch to table view" }).click();
+  const row = page.locator("tr.zone-table-row").first();
+  await expect(row).toBeVisible({ timeout: 10_000 });
+  await page.locator(".bottombar .git-status-toggle").click({ timeout: 30_000 });
+  const panel = page.locator(".bottombar .git-status-panel");
+  await expect(panel).toBeVisible();
+  await row.click();
+  const slideout = page.locator("aside.zone-slideout");
+  await expect(slideout).toBeVisible();
+  // Let the slide-in transition finish, so the slideout sits at its final place.
+  await expect.poll(() => slideout.evaluate((el) => Math.round(el.getBoundingClientRect().right))).toBe(1280);
+  const hit = await panel.evaluate((panelEl) => {
+    const p = panelEl.getBoundingClientRect();
+    const s = document.querySelector("aside.zone-slideout")!.getBoundingClientRect();
+    const left = Math.max(p.left, s.left);
+    const right = Math.min(p.right, s.right);
+    const top = Math.max(p.top, s.top);
+    const bottom = Math.min(p.bottom, s.bottom);
+    if (left >= right || top >= bottom) return { overlaps: false, slideoutOnTop: false };
+    const at = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    return { overlaps: true, slideoutOnTop: !!at?.closest("aside.zone-slideout") };
+  });
+  // The panel and the slideout share an area, and the slideout paints over it there.
+  expect(hit.overlaps).toBe(true);
+  expect(hit.slideoutOnTop).toBe(true);
+});
