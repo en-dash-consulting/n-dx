@@ -14,8 +14,12 @@ import {
   VALIDATION_SLOT_HOLDER_FILE,
 } from "../../../src/process/validation-slot.js";
 
-/** How many more unlinks of holder.json fail, and with which code. */
-let failing: { remaining: number; code: string } | null = null;
+/**
+ * How many more unlinks of holder.json fail, and with which code. `during`
+ * runs inside the first failing unlink, before it throws: whatever else this
+ * process does while the release is in its backoff.
+ */
+let failing: { remaining: number; code: string; during?: () => Promise<void> } | null = null;
 let failures = 0;
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -26,6 +30,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       if (failing && failing.remaining > 0 && String(path).endsWith(VALIDATION_SLOT_HOLDER_FILE)) {
         failing.remaining--;
         failures++;
+        const during = failing.during;
+        if (during) {
+          failing.during = undefined;
+          await during();
+        }
         throw Object.assign(new Error(`${failing.code}: resource busy or locked, unlink '${String(path)}'`), {
           code: failing.code,
         });
@@ -86,6 +95,28 @@ describe("ValidationSlotLease.release — sharing violations (rule 3)", () => {
     expect(next.token).not.toBe(lease.token);
     expect((await readValidationSlotHolder(slotDir))?.token).toBe(next.token);
     await next.release();
+  });
+
+  it("leaves a record a same-process acquire wrote during the backoff", async () => {
+    // The bench's concurrent workers: lease A's release hits EBUSY, and while
+    // it backs off, acquire B in the same process reclaims A's record (its
+    // token is no longer live, rule 5a) and writes its own.
+    const a = await acquireValidationSlot({ slotDir, projectDir: "/proj", env: {} });
+    let b: Awaited<ReturnType<typeof acquireValidationSlot>> | undefined;
+    failing = {
+      remaining: 1,
+      code: "EBUSY",
+      during: async () => {
+        failing!.remaining = 0;
+        b = await acquireValidationSlot({ slotDir, projectDir: "/proj", env: {}, signal: AbortSignal.timeout(10_000) });
+      },
+    };
+
+    await expect(a.release()).resolves.toBeUndefined();
+    expect(b).toBeDefined();
+    expect((await readValidationSlotHolder(slotDir))?.token).toBe(b!.token);
+    await b!.release();
+    expect(await holderExists()).toBe(false);
   });
 
   it("does not retry a failure that is not a sharing violation", async () => {
