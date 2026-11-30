@@ -776,8 +776,14 @@ function heldLease(slotDir, record, queueWaitMs) {
       // No longer live even if the unlink below fails: a record left on disk
       // is then this process's own to reclaim (rule 5a).
       liveLeaseTokens.delete(record.token);
-      const current = await readValidationSlotHolder(slotDir);
-      if (current?.token === record.token) await retrySharingViolation(() => unlinkIfExists(holderPath(slotDir)));
+      // The token is checked on every attempt, not once before them: from the
+      // line above, a same-process acquire may reclaim this record (rule 5a)
+      // during a retry's backoff and write its own, which an unchecked retry
+      // would then delete while that lease's tests run.
+      await retrySharingViolation(async () => {
+        const current = await readValidationSlotHolder(slotDir);
+        if (current?.token === record.token) await unlinkIfExists(holderPath(slotDir));
+      });
     },
   };
 }

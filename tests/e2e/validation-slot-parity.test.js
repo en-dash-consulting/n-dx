@@ -107,7 +107,9 @@ syncBuiltinESMExports();
 /**
  * Preload that fails the next FAIL_UNLINKS unlinks of a holder.json with
  * FAIL_CODE, as a Windows scanner holding the file open does (rule 3).
- * Setting globalThis.failUnlinks to 0 turns it off.
+ * Setting globalThis.failUnlinks to 0 turns it off. With REPLACE_TOKEN set,
+ * the first failure first rewrites holder.json under that token, as a
+ * same-process acquire that reclaims the record during the backoff does.
  */
 const FAIL_HOLDER_UNLINK = `data:text/javascript,${encodeURIComponent(`
 import fsp from "node:fs/promises";
@@ -118,6 +120,10 @@ globalThis.unlinkFailures = 0;
 fsp.unlink = async (path) => {
   if (String(path).endsWith("holder.json") && globalThis.unlinkFailures < globalThis.failUnlinks) {
     globalThis.unlinkFailures++;
+    if (process.env.REPLACE_TOKEN && globalThis.unlinkFailures === 1) {
+      const record = JSON.parse(await fsp.readFile(path, "utf-8"));
+      await fsp.writeFile(path, JSON.stringify({ ...record, token: process.env.REPLACE_TOKEN }), "utf-8");
+    }
     throw Object.assign(new Error(process.env.FAIL_CODE + ": unlink " + path), { code: process.env.FAIL_CODE });
   }
   return unlink(path);
@@ -140,6 +146,10 @@ const out = {};
 try { await lease.release(); out.released = true; } catch (err) { out.error = err.code; }
 out.failures = globalThis.unlinkFailures;
 out.holderLeft = existsSync(join(slotDir, "holder.json"));
+if (process.env.REPLACE_TOKEN) {
+  const { readFileSync } = await import("node:fs");
+  out.holderToken = JSON.parse(readFileSync(join(slotDir, "holder.json"), "utf-8")).token;
+}
 globalThis.failUnlinks = 0;
 const again = await acquireValidationSlot({ slotDir, projectDir: "/releaser", env: {}, signal: AbortSignal.timeout(10_000),
   onWait: () => { throw new Error("waited on this process's own record"); } });
@@ -654,6 +664,12 @@ describe.each(DIRECTIONS)("validation slot parity: $name", ({ holderModule, cont
   it.each([
     ["a transient EBUSY", { FAIL_UNLINKS: "1", FAIL_CODE: "EBUSY" }, { released: true, failures: 1, holderLeft: false, reacquired: true }],
     ["a persistent EPERM", { FAIL_UNLINKS: "1000", FAIL_CODE: "EPERM" }, { error: "EPERM", failures: 5, holderLeft: true, reacquired: true }],
+    // A newer lease's record written during the backoff is not this lease's to remove.
+    [
+      "an EBUSY while another lease takes the slot",
+      { FAIL_UNLINKS: "1", FAIL_CODE: "EBUSY", REPLACE_TOKEN: "newer-lease" },
+      { released: true, failures: 1, holderLeft: true, holderToken: "newer-lease", reacquired: true },
+    ],
   ])("releases through %s on holder.json", (_name, env, expected) => {
     mkdirSync(slotDir, { recursive: true });
     const releaser = spawnSync(
