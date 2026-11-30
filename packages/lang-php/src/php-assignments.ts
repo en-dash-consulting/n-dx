@@ -2,7 +2,9 @@
  * Assignments to plain variables and the scopes they live in, read from the
  * `imports` and `guards` captures (`queries/php/`): what a variable in an
  * include's path held, for autoloader patterns (`php-autoloaders.ts`) and
- * host-based includes (`php-include-notices.ts`).
+ * host-based includes (`php-include-notices.ts`), and what a variable passed
+ * to an outbound call (`php-outbound.ts`) or a database call (`php-sql.ts`)
+ * held.
  *
  * @module lang-php/php-assignments
  */
@@ -20,9 +22,19 @@ import { EVALUATED_CALLS, owned } from "./php-includes.js";
  * never copied; the variable's value is then unknown. The exception is a
  * plain `=` from a call whose text reads the request's host name
  * (`preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'])`), kept for
- * `php-include-notices.ts`; nothing evaluates it.
+ * `php-include-notices.ts`; nothing evaluates it. A `.=` from any other call
+ * still appends: it gets {@link UNKNOWN_CALL} as its value.
  */
 export const ASSIGNED_CALLS: ReadonlySet<string> = new Set([...EVALUATED_CALLS, "getenv"]);
+
+/**
+ * The value of a `.=` from a call not in {@link ASSIGNED_CALLS}
+ * (`$url .= http_build_query($params)`), whose text the query never copies:
+ * a call `evaluatePath` refuses, so the variable's value becomes unknown and
+ * `php-sql.ts` reads a placeholder, while what was assigned before it still
+ * counts (an outbound target's literal prefix, SQL text, a host name).
+ */
+export const UNKNOWN_CALL = "f()";
 
 export const before = (a: SourcePosition, b: SourcePosition): boolean => a.line < b.line || (a.line === b.line && a.column < b.column);
 
@@ -35,7 +47,12 @@ export interface Assignment {
   readonly name: string;
   /** A compound operator (`.=`); undefined for `=`. */
   readonly operator?: string;
-  /** The right-hand side as written; undefined when it cannot build a path (an array, a closure, `new`, a call not in {@link ASSIGNED_CALLS} that reads no host name). */
+  /**
+   * The right-hand side as written; {@link UNKNOWN_CALL} for a `.=` from a
+   * call not in {@link ASSIGNED_CALLS}; undefined when it cannot build a path
+   * (an array, a closure, `new`, an `=` from a call not in
+   * {@link ASSIGNED_CALLS} that reads no host name).
+   */
   readonly value?: string;
   readonly start: SourcePosition;
 }
@@ -54,6 +71,12 @@ export function readAssignments(file: PackSourceFile): Assignment[] {
     const operator = operators.get(assign)?.text;
     valued.add(`${assign.start.line}:${assign.start.column}`);
     assignments.push({ name: variableName(name.text), value: value.text, start: assign.start, ...(operator !== undefined && { operator }) });
+  }
+  // A `.=` from a call the pack does not evaluate (its variable alone, which starts where the assignment does) appends an unknown part.
+  for (const target of imports) {
+    if (target.name !== "include.appended_call") continue;
+    valued.add(`${target.start.line}:${target.start.column}`);
+    assignments.push({ name: variableName(target.text), operator: ".=", value: UNKNOWN_CALL, start: target.start });
   }
   // Any other assignment (its variable alone, which starts where the assignment does) leaves the value unknown.
   for (const target of imports) {

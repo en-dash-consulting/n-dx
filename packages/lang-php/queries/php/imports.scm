@@ -71,7 +71,12 @@
 ;
 ; A call is kept only when it is one php-includes.ts evaluates or getenv
 ; (php-outbound.ts): ASSIGNED_CALLS in php-assignments.ts, which
-; tests/unit/php-assignments.test.ts holds this list to.
+; tests/unit/php-assignments.test.ts holds this list to. A `.=` from any
+; other call still appends to what the variable held, which php-outbound.ts,
+; php-sql.ts and php-include-notices.ts read, so it keeps its variable alone,
+; never its text (php-assignments.ts gives it a stand-in value):
+;
+;   $u .= http_build_query($p);              @include.appended_call "$u"
 (assignment_expression
   left: (variable_name) @include.assigned
   right: [
@@ -88,7 +93,7 @@
 ; nothing evaluates it, and a large array rarely holds the host.
 ((assignment_expression
   left: (variable_name) @include.assigned
-  right: (function_call_expression function: [(name) (qualified_name)] @_assign_call) @include.assign_value) @include.assign
+  right: (function_call_expression function: _ @_assign_call) @include.assign_value) @include.assign
   (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$")
   (#match? @include.assign_value "\\$_SERVER\\s*\\[\\s*['\"]?(HTTP_HOST|SERVER_NAME)"))
 (augmented_assignment_expression
@@ -104,6 +109,20 @@
   operator: _ @include.assign_operator
   right: (function_call_expression function: [(name) (qualified_name)] @_assign_call) @include.assign_value) @include.assign
   (#match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$"))
+; The same two for a compound assignment: another call reading the host name
+; keeps its text, and a `.=` from any other call its variable alone.
+((augmented_assignment_expression
+  left: (variable_name) @include.assigned
+  operator: _ @include.assign_operator
+  right: (function_call_expression function: _ @_assign_call) @include.assign_value) @include.assign
+  (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$")
+  (#match? @include.assign_value "\\$_SERVER\\s*\\[\\s*['\"]?(HTTP_HOST|SERVER_NAME)"))
+((augmented_assignment_expression
+  left: (variable_name) @include.appended_call
+  operator: ".="
+  right: (function_call_expression function: _ @_assign_call) @_assign_value)
+  (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$")
+  (#not-match? @_assign_value "\\$_SERVER\\s*\\[\\s*['\"]?(HTTP_HOST|SERVER_NAME)"))
 (assignment_expression left: (variable_name) @include.reassigned)
 (augmented_assignment_expression left: (variable_name) @include.reassigned)
 

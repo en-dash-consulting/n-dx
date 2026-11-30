@@ -44,10 +44,20 @@ describe("assignments from calls", () => {
     for (const source of predicates) expect(namesOf(source).sort()).toEqual([...ASSIGNED_CALLS].sort());
   });
 
-  it("keeps any other call reading the host name only past the same list", () => {
+  it("keeps any other call reading the host name, and marks a `.=` from any other call, only past the same list", () => {
     const excluded = [...query.matchAll(/\(#not-match\? @_assign_call "((?:[^"\\]|\\.)*)"\)/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
-    expect(excluded).toHaveLength(1);
-    expect(namesOf(excluded[0]!).sort()).toEqual([...ASSIGNED_CALLS].sort());
+    // The host-reading `=` and compound patterns, and the `.=` marker.
+    expect(excluded).toHaveLength(3);
+    for (const source of excluded) expect(namesOf(source).sort()).toEqual([...ASSIGNED_CALLS].sort());
+  });
+
+  it("marks a `.=` exactly when its call reads no host name", () => {
+    const quoted = (re: RegExp): string[] => [...query.matchAll(re)].map((m) => JSON.parse(`"${m[1]}"`) as string);
+    const host = quoted(/\(#match\? @include\.assign_value "((?:[^"\\]|\\.)*)"\)/g);
+    const notHost = quoted(/\(#not-match\? @_assign_value "((?:[^"\\]|\\.)*)"\)/g);
+    expect(host).toHaveLength(2);
+    expect(notHost).toEqual([host[0]]);
+    expect(host[1]).toBe(host[0]);
   });
 
   it("matches each name in any case and with a leading \\, and no other", () => {
