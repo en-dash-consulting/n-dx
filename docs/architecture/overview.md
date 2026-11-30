@@ -108,8 +108,10 @@ on a write. It cannot tell who wrote, so n-dx's own writers stay out of its way:
 
 - **During a run.** `ndx work` keeps a hold file,
   `<ndx home>/config-runs/<project key>/config-run-<pid>.json`, for as long
-  as a task runs. `ndx config` waits while a live hold exists and
-  saves after it goes. The dashboard refuses the save with a 409 naming the
+  as a task runs. `ndx config` and `ndx init` wait while a live hold exists
+  and write after it goes. `hench config` refuses a key it keeps in the local
+  config (`apiKeyEnv`, `claudePath`) and saves nothing. The dashboard refuses
+  the save with a 409 naming the
   run (its pid, start time and hold file), writes nothing and keeps nothing to apply
   later; save again after the run ends. Any other write is reverted as before.
   The run touches its hold every 15 seconds; a hold whose process is gone, or

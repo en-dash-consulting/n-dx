@@ -23,6 +23,7 @@ import {
   type PreRunCommitChoice,
 } from "../../src/agent/lifecycle/pre-run-commit-gate.js";
 import { commitGitFixtureBaseline } from "../helpers/index.js";
+import { DEFAULT_HENCH_CONFIG } from "../../src/schema/v1.js";
 import { protectedConfigRecordPath } from "@n-dx/llm-client";
 
 const SECRET = "sk-child-wrote-this";
@@ -198,17 +199,23 @@ describe("before any run has ended", () => {
   });
 });
 
-describe("an agent and the run's hold on the config (b3d2d62d)", () => {
-  it("deleting the hold only lets an n-dx save land where the backstop reverts it", () => {
-    const backstop = ConfigBackstop.capture(dir);
+describe("`hench config` while a run holds the config (b3d2d62d)", () => {
+  it("refuses a local-only setting and writes nothing to either file", async () => {
+    const henchConfig = join(dir, ".hench", "config.json");
+    writeFileSync(henchConfig, JSON.stringify(DEFAULT_HENCH_CONFIG(), null, 2));
+    const before = readFileSync(henchConfig, "utf-8");
     const release = holdConfigForRun(dir);
-    // The agent removes the hold, so a writer that checks it writes at once.
-    rmSync(join(dir, ".hench", "locks"), { recursive: true, force: true });
-    writeHenchLocalSetting(dir, "apiKeyEnv", "AGENT_KEY");
-
-    expect(backstop.restore()).toEqual([{ path: ".n-dx.local.json", change: "created", restored: true }]);
+    try {
+      await expect(cmdConfig(dir, ["apiKeyEnv", "MY_KEY", dir], {})).rejects.toThrow(/A run is in progress \(pid \d+/);
+    } finally {
+      release();
+    }
     expect(existsSync(join(dir, ".n-dx.local.json"))).toBe(false);
-    release();
+    expect(readFileSync(henchConfig, "utf-8")).toBe(before);
+
+    // Once the run has let go, the same save lands.
+    await cmdConfig(dir, ["apiKeyEnv", "MY_KEY", dir], {});
+    expect(JSON.parse(readFileSync(join(dir, ".n-dx.local.json"), "utf-8")).hench.apiKeyEnv).toBe("MY_KEY");
   });
 });
 

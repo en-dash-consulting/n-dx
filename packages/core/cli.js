@@ -42,7 +42,7 @@ import { ensureSourceBuild } from "./source-build.js";
 import { basename, dirname, isAbsolute, join, resolve } from "path";
 import { fileURLToPath } from "url";
 import { createInterface } from "readline/promises";
-import { runConfig, runAuthCheck, loadProjectConfig, ignoredRootConfigWarning, repairProjectConfig, experimentalEnv, isConfigKey, readReviewerSettings, loadExtensionConfig, beginOwnConfigWrite } from "./config.js";
+import { runConfig, runAuthCheck, loadProjectConfig, ignoredRootConfigWarning, repairProjectConfig, experimentalEnv, isConfigKey, readReviewerSettings, loadExtensionConfig, beginOwnConfigWrite, waitForConfigRun } from "./config.js";
 import {
   parseRecommendationsJson,
   formatQueuedTaskSummary,
@@ -1716,9 +1716,15 @@ async function handleInit(rest) {
   // commits only the paths that changed after this point.
   const gitBefore = commitInit ? snapshotDirtyPaths(dir) : null;
   // Init writes n-dx's own config (.n-dx.json, .mcp.json, the assistant
-  // settings): its writes are n-dx's, not ones a process outliving the last
-  // run made, so the next `ndx work` does not refuse to start on them.
+  // settings). While a run holds that config, wait for it as `ndx config`
+  // does: the run's backstop would revert init's writes and fail the run.
+  await waitForConfigRun(dir);
+  // Its writes are n-dx's, not ones a process outliving the last run made,
+  // so the next `ndx work` does not refuse to start on them. Finished on any
+  // exit too, so a partial init's writes are recorded as n-dx's as well.
   const ownConfigWrite = await beginOwnConfigWrite(dir);
+  const finishOwnConfigWrite = () => ownConfigWrite.finish();
+  process.once("exit", finishOwnConfigWrite);
 
   await repairInitConfig(dir, quiet);
 
@@ -1866,6 +1872,7 @@ async function handleInit(rest) {
   // created, otherwise only the paths init changed — so the first `ndx work`
   // starts on a clean tree. Done AFTER all writes so the snapshot is complete.
   const gitCommitResult = finishInitCommit(dir, { gitResult, before: gitBefore, commit: commitInit });
+  process.removeListener("exit", finishOwnConfigWrite);
   ownConfigWrite.finish();
 
   printStaticInitSummary({

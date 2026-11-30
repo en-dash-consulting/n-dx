@@ -17,8 +17,9 @@
  *
  * While a run holds the config it keeps a hold file too, one per process,
  * that it touches every few seconds; n-dx's writers read it to wait for the
- * run (`ndx config`) or to refuse a save until it ends (the dashboard) rather
- * than write where the backstop would revert it. A hold whose process is
+ * run (`ndx config`, `ndx init`) or to refuse a save until it ends (the
+ * dashboard, `hench config`) rather than write where the backstop would
+ * revert it. A hold whose process is
  * gone, or that has not been touched for {@link CONFIG_RUN_HOLD_STALE_MS}, is
  * not a run's: a hard-killed run whose pid the OS reused holds saves up for at
  * most that long, and every message about a hold names the file to remove.

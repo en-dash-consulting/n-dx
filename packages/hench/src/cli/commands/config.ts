@@ -1010,6 +1010,26 @@ async function promptUser(question: string): Promise<string> {
   return answer.trim();
 }
 
+/** The stable code on the error writeHenchLocalSetting throws while a run holds n-dx's config. */
+const CONFIG_HELD_BY_RUN_CODE = "NDX_CONFIG_HELD_BY_RUN";
+
+/**
+ * Write a local-only key to `.n-dx.local.json` and return that file. While a
+ * run holds n-dx's config the write is refused and nothing is saved, here or
+ * in `.hench/config.json`: the run's backstop would revert it and fail the run.
+ */
+function writeLocalSettingUnlessHeld(projectDir: string, key: string, value: unknown): string {
+  try {
+    return writeHenchLocalSetting(projectDir, key, value).localFile;
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code !== CONFIG_HELD_BY_RUN_CODE) throw err;
+    throw new CLIError(
+      `${(err as Error).message} Nothing was saved: the run would revert the change and fail.`,
+      `Set hench.${key} again after the run ends.`,
+    );
+  }
+}
+
 interface PersistedChange {
   /** The file that now holds the value. */
   savedTo: string;
@@ -1054,7 +1074,7 @@ async function persistConfigChange(
   }
 
   const savedTo = localOnly
-    ? writeHenchLocalSetting(projectDir, path, value).localFile
+    ? writeLocalSettingUnlessHeld(projectDir, path, value)
     : configPath;
   await saveConfig(henchDir, toSave);
   if (localOnly) return { savedTo };

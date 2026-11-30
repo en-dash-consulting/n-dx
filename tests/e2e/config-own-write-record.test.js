@@ -7,7 +7,7 @@
  * change as reviewed without starting a run (decision D2).
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
@@ -84,6 +84,36 @@ describe("ndx config credentials --import after a run ended", () => {
     } finally {
       delete process.env.NDX_HOME;
       rmSync(home, { recursive: true, force: true });
+    }
+  }, DEFAULT_TIMEOUT);
+});
+
+describe("ndx init while a run holds the config", () => {
+  it("waits for the run before it writes any of n-dx's config", async () => {
+    const release = record.holdConfigForRun(dir);
+    const child = spawn(process.execPath, [CLI_PATH, "init", "--no-llm", "--no-git", "--no-commit", "--quiet", dir], {
+      env: { ...process.env, NO_COLOR: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stderr = "";
+    const exited = new Promise((resolve) => child.on("exit", resolve));
+    const waiting = new Promise((resolve) => {
+      child.stderr.on("data", (d) => {
+        stderr += d;
+        if (stderr.includes("holds n-dx's config")) resolve(undefined);
+      });
+      child.on("exit", () => resolve(undefined));
+    });
+    try {
+      await waiting;
+      expect(stderr).toContain(`A run (pid ${process.pid}) holds n-dx's config`);
+      // Nothing init writes has been written: it is still waiting.
+      expect(readFileSync(join(dir, ".n-dx.json"), "utf-8")).toBe("{}\n");
+      expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
+    } finally {
+      child.kill();
+      await exited;
+      release();
     }
   }, DEFAULT_TIMEOUT);
 });
