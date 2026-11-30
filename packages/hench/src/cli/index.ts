@@ -24,13 +24,17 @@ import { usage } from "./commands/constants.js";
 import { showCommandHelp } from "./help.js";
 import { CLIError, handleCLIError, requireHenchDir } from "./errors.js";
 import { setQuiet, setVerbose, setDebug } from "./output.js";
-import { CLI_ERROR_CODES, disableCwdCommandSearch, formatTypoSuggestion, suppressKnownDeprecations } from "../prd/llm-gateway.js";
+import { CLI_ERROR_CODES, disableCwdCommandSearch, formatTypoSuggestion, suppressKnownDeprecations, watchParentProcess } from "../prd/llm-gateway.js";
 import { resolveHenchPaths } from "../store/paths.js";
 
 suppressKnownDeprecations();
 // Windows: no bare command (git, gh, cmd.exe) is looked up in a project's
 // directory before PATH, in this process or any child it starts.
 disableCwdCommandSearch();
+// A no-op unless the dashboard spawned this run with parentWatch (the
+// epic-by-epic engine): then a server killed outright, which runs no shutdown,
+// still takes this run and the vendor CLI under it down.
+watchParentProcess();
 
 function parseArgs(argv: string[]): {
   command: string | undefined;

@@ -143,6 +143,11 @@ export {
 // ---- Deprecation filter and Windows command search (CLI entry points) -------
 export { suppressKnownDeprecations, disableCwdCommandSearch } from "@n-dx/llm-client";
 
+// ---- Parent watch (CLI entry point) -----------------------------------------
+// The dashboard's epic-by-epic engine spawns `hench run` with parentWatch, so a
+// server killed outright leaves no vendor CLI running behind hench.
+export { watchParentProcess } from "@n-dx/llm-client";
+
 // ---- Vendor/model header ----------------------------------------------------
 export { printVendorModelHeader } from "@n-dx/llm-client";
 export type { VendorModelHeaderOptions } from "@n-dx/llm-client";

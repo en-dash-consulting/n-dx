@@ -337,8 +337,9 @@ of the child alone is not enough on Windows, where it is TerminateProcess and a
 vendor CLI or test runner behind a shell keeps running.
 
 A server killed outright runs none of that, and on Windows every external kill
-is that. So `ndx work`, a full or targeted `sv analyze` and self-heal are
-spawned with `parentWatch`: the child is told the server's pid
+is that. So `ndx work`, a full or targeted `sv analyze`, self-heal, the
+`ndx ci`, `ndx refresh` and `ndx init` jobs, a Sidecar `ndx` command, and the
+rex epic-by-epic engine's `hench run --loop` are spawned with `parentWatch`: the child is told the server's pid
 (`NDX_PARENT_PID`) and given an IPC channel, and when the channel closes, or the
 pid stops answering, the child stops its own tree and exits
 (`watchParentProcess` in llm-client, and its twin in

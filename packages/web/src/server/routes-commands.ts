@@ -916,6 +916,8 @@ async function handleInit(
     cwd: ctx.projectDir,
     timeout: initTimeout,
     stdio: "pipe",
+    // A server killed outright runs no shutdown; `ndx init` then stops its own tree.
+    parentWatch: true,
     onStdout: (chunk) => {
       initStatus.output = (initStatus.output + chunk).slice(-5000);
     },
@@ -1201,6 +1203,8 @@ async function handleRefresh(
     cwd: ctx.projectDir,
     timeout: refreshTimeout,
     stdio: "pipe",
+    // A server killed outright runs no shutdown; the refresh then stops its own tree.
+    parentWatch: true,
     onStdout: (chunk) => {
       streamed = (streamed + chunk).slice(-1_000_000);
       refreshStatus.output = streamed.trim().slice(-5000);
@@ -1313,6 +1317,13 @@ export function startAsyncJob(
   broadcastType?: string,
   /** Set when the job writes .sourcevision/ — takes the shared writer lock. */
   svWriteLockLabel?: string,
+  /**
+   * Set for an `ndx` CLI job only: the child watches this server and stops its
+   * own tree when the server is killed outright (`spawnManaged`'s
+   * `parentWatch`). A rex CLI installs no watch, and on Windows a detached
+   * child that does not watch outlives the server.
+   */
+  parentWatch = false,
 ): boolean {
   if (job.status.running) {
     jsonResponse(res, 409, { error: `${label} is already running`, startedAt: job.status.startedAt });
@@ -1326,7 +1337,7 @@ export function startAsyncJob(
     if (broadcast && broadcastType) {
       broadcast({ type: broadcastType, ok: !status.error, timestamp: status.finishedAt });
     }
-  });
+  }, parentWatch);
   jsonResponse(res, 202, {
     ok: true,
     startedAt,
@@ -1348,6 +1359,8 @@ function launchAsyncJob<S extends AsyncJobStatus>(
   ctx: ServerContext,
   timeout: number,
   onSettled?: (status: S, result?: SpawnToolResult) => void,
+  /** See {@link startAsyncJob}: only for a child that installs the watch. */
+  parentWatch = false,
 ): string {
   const status = job.status;
   const startedAt = new Date().toISOString();
@@ -1383,6 +1396,7 @@ function launchAsyncJob<S extends AsyncJobStatus>(
       cwd: ctx.projectDir,
       timeout,
       stdio: "pipe",
+      ...(parentWatch ? { parentWatch: true } : {}),
       onStdout: (chunk) => {
         streamed = (streamed + chunk).slice(-1_000_000);
         status.output = streamed.trim().slice(-5000);
@@ -1496,7 +1510,7 @@ export async function startSidecarCommand(
         error: status.error,
         stopped: status.stopped,
       });
-    });
+    }, isNdx);
     return { started: true, jobId, command, startedAt, settled };
   } catch (err) {
     return { started: false, reason: `the command could not be started: ${errorMessage(err)}` };
@@ -1702,6 +1716,9 @@ function handleCi(
     ctx, 900_000, // 15 minutes — runs the full analysis pipeline
     broadcast, "commands:ci-finished",
     "CI check", // runs the analysis pipeline → writes .sourcevision/
+    // A server killed outright runs no shutdown; `ndx ci` then stops its own
+    // tree, shells included (`pnpm docs:build` runs with `shell: true`).
+    true,
   );
 }
 

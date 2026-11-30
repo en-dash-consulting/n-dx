@@ -463,6 +463,8 @@ describe("commands route — refresh (live-server data refresh)", () => {
     expect(args).toContain("--data-only");
     expect(args).toContain("--live-server");
     expect(args).not.toContain("--fast");
+    // `ndx refresh` watches the server, so a server killed outright takes its tree down.
+    expect(spawnManagedMock.mock.calls[0][2]).toMatchObject({ parentWatch: true });
   });
 
   it("forwards fast mode as --fast", async () => {
@@ -1862,6 +1864,8 @@ describe("commands route — validation actions (fix, ci, reshape)", () => {
     const args = spawnManagedMock.mock.calls[0][1] as string[];
     expect(args).toContain("ci");
     expect(args).toContain("--format=json");
+    // `ndx ci` watches the server, so a server killed outright takes its tree down.
+    expect(spawnManagedMock.mock.calls[0][2]).toMatchObject({ parentWatch: true });
   });
 
   it("ci rejects a concurrent run with 409", async () => {
@@ -1910,6 +1914,8 @@ describe("commands route — validation actions (fix, ci, reshape)", () => {
     expect(args).toContain("reshape");
     expect(args).toContain("--dry-run");
     expect(args).not.toContain("--accept");
+    // The rex CLI installs no watch: detached on Windows it would outlive the server.
+    expect(spawnManagedMock.mock.calls[0][2]).not.toHaveProperty("parentWatch");
   });
 
   it("reshape applies with --accept when confirmed", async () => {
