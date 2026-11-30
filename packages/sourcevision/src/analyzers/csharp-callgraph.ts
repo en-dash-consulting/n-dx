@@ -175,6 +175,10 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
   /** Index of the token closing the bracket opened at `k`, or -1. */
   const closing = (k: number): number => closer.get(k) ?? -1;
 
+  /** Can `t` sit inside a generic argument list? */
+  const inGenerics = (t: string): boolean =>
+    isIdent(t) || t === "," || t === "." || t === "?" || t === "[" || t === "]" || t === "(" || t === ")" || t === "::" || t === "*";
+
   /** Index after a generic argument list opened at `k`, or -1 when `<` is a comparison. */
   const afterGenerics = (k: number): number => {
     let depth = 0;
@@ -183,11 +187,58 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
       if (t === "<") depth++;
       else if (t === ">") {
         if (--depth === 0) return m + 1;
-      } else if (!(isIdent(t) || t === "," || t === "." || t === "?" || t === "[" || t === "]" || t === "(" || t === ")" || t === "::" || t === "*")) {
+      } else if (!inGenerics(t)) {
         return -1;
       }
     }
     return -1;
+  };
+
+  /** Index of the `<` opening a generic argument list closed at `k`, or -1 when none does. */
+  const genericsOpening = (k: number): number => {
+    let depth = 0;
+    for (let m = k; m >= 0 && m > k - 128; m--) {
+      const t = toks[m].text;
+      if (t === ">") depth++;
+      else if (t === "<") {
+        if (--depth === 0) return isIdent(at(m - 1)) ? m : -1;
+      } else if (!inGenerics(t)) {
+        return -1;
+      }
+    }
+    return -1;
+  };
+
+  /**
+   * The name at `i` with its receiver chain (`a.b.Name`, `a?.Name`,
+   * `a!.Name`, `Outer<T>.Name`, generic arguments dropped); for a member, an
+   * explicit interface implementation (`IDisposable.Dispose`,
+   * `IEnumerable<T>.GetEnumerator`). `start` is the chain's first token;
+   * `partial` when the chain starts at something other than a name
+   * (`Make().Run`, `items[0].Run`).
+   */
+  const chainAt = (i: number) => {
+    const parts = [toks[i].text];
+    let start = i;
+    let partial = false;
+    for (;;) {
+      const dot = at(start - 1);
+      if (dot !== "." && dot !== "?." && dot !== "::") break;
+      let r = start - 2;
+      if (at(r) === "!") r--;
+      if (at(r) === ">") {
+        const lt = genericsOpening(r);
+        if (lt !== -1) r = lt - 1;
+      }
+      const head = at(r);
+      if (!isIdent(head)) {
+        partial = true;
+        break;
+      }
+      parts.unshift(head);
+      start = r;
+    }
+    return { parts, start, partial };
   };
 
   const functions: FunctionNode[] = [];
@@ -392,24 +443,7 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
       const close = closing(open);
       const follow = close === -1 ? undefined : at(close + 1);
 
-      // The name's receiver chain (`a.b.Name`, `a?.Name`, `a!.Name`); for a
-      // member, an explicit interface implementation (`IDisposable.Dispose`).
-      const parts = [t];
-      let start = i;
-      let partial = false;
-      for (;;) {
-        const dot = at(start - 1);
-        if (dot !== "." && dot !== "?." && dot !== "::") break;
-        let r = start - 2;
-        if (at(r) === "!") r--;
-        const head = at(r);
-        if (!isIdent(head)) {
-          partial = true; // `Make().Run()`, `items[0].Run()`
-          break;
-        }
-        parts.unshift(head);
-        start = r;
-      }
+      const { parts, start, partial } = chainAt(i);
       const prev = at(start - 1);
 
       const isDeclaration =
@@ -446,10 +480,15 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
       continue;
     }
 
-    // `Type Name {` / `Type Name =>` in a type body: a property or event.
-    if (member && (next === "{" || next === "=>") && endsTypeOrModifiers(at(i - 1)) && at(i - 1) !== "?") {
-      startBody(declare(t, i, true));
-      continue;
+    // `Type Name {` / `Type Name =>` in a type body: a property or event, its
+    // type maybe nullable (`Customer? Name`), maybe an explicit interface
+    // implementation (`int IFoo<int>.Value`).
+    if (member && (next === "{" || next === "=>")) {
+      const { start, partial } = chainAt(i);
+      if (!partial && endsTypeOrModifiers(at(start - 1)) && at(start - 1) !== "?") {
+        startBody(declare(t, i, true));
+        continue;
+      }
     }
 
     noteDeclaredName(i);

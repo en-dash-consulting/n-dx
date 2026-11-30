@@ -33,6 +33,9 @@ namespace App.Core
             return items.Where(x => Pred(x)).Select(Map).First();
         }
         public string Kind(object o) => o switch { Point(0, 0) => "origin", _ => Describe(o) };
+        IEnumerator<T> IEnumerable<T>.GetEnumerator() { return Inner(); }
+        bool IEquatable<Widget<T>>.Equals(Widget<T> other) { return Cmp(other); }
+        int IFoo<int>.Value => Peek();
     }
 }
 `;
@@ -53,6 +56,9 @@ describe("extractCSharpCalls — functions", () => {
       "Widget.FetchAsync",
       "Widget.FetchAsync.Local",
       "Widget.Kind",
+      "Widget.GetEnumerator",
+      "Widget.Equals",
+      "Widget.Value",
     ]);
   });
 
@@ -106,6 +112,9 @@ describe("extractCSharpCalls — calls", () => {
       "Widget.FetchAsync -> Select",
       "Widget.FetchAsync -> First",
       "Widget.Kind -> Describe",
+      "Widget.GetEnumerator -> Inner",
+      "Widget.Equals -> Cmp",
+      "Widget.Value -> Peek",
     ]);
   });
 
@@ -117,13 +126,14 @@ describe("extractCSharpCalls — calls", () => {
   });
 
   it("types calls like the JS/TS graph and reports their position", () => {
-    const src = `class A {\n  void M() {\n    Run();\n    svc.Run();\n    App.Util.Run();\n    Make().Run();\n  }\n}`;
+    const src = `class A {\n  void M() {\n    Run();\n    svc.Run();\n    App.Util.Run();\n    Make().Run();\n    Cache<int>.Clear();\n  }\n}`;
     expect(extractCSharpCalls(src, "A.cs").calls.map((c) => `${c.line}:${c.column} ${c.callee} ${c.type}`)).toEqual([
       "3:4 Run direct",
       "4:8 svc.Run method",
       "5:13 App.Util.Run property-chain",
       "6:4 Make direct",
       "6:11 Run method",
+      "7:15 Cache.Clear method",
     ]);
   });
 
