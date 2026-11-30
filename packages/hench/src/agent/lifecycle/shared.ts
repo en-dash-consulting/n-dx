@@ -16,7 +16,7 @@
 
 import { randomUUID } from "node:crypto";
 import { trustSummaryForRun } from "../../store/trust.js";
-import { evaluateRepoTrust, redactSecrets } from "../../prd/llm-gateway.js";
+import { agentPromptSection, evaluateRepoTrust, redactSecrets } from "../../prd/llm-gateway.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -407,6 +407,13 @@ export async function prepareBrief(
     if (missing.length) {
       warn(`hench.projectSkills: no SKILL.md for ${missing.join(", ")} under ${PROJECT_SKILL_DIRS.join(" or ")}; skipped.`);
     }
+  }
+  if (options?.projectDir) {
+    // The operator's agent prompt file. Both loops read it off brief.project:
+    // the API loop through systemPrompt below, the CLI loop through the envelope.
+    const { text, warnings } = agentPromptSection(options.projectDir);
+    for (const message of warnings) warn(`Agent prompt: ${message}`);
+    if (text) brief.project = { ...brief.project, agentPrompt: text };
   }
   const briefText = formatTaskBrief(brief);
   const systemPrompt = buildSystemPrompt(brief.project, config);
@@ -1248,10 +1255,19 @@ export async function runPhpGuardsIfNeeded(
     ...result.results.filter((r) => !r.passed).map((r) => r.command),
     ...result.errors,
   ];
-  emitRunEvent("gate", result.passed ? "PHP guards passed" : `PHP guards failed — ${failed.length} check(s)`, {
+  // A skipped check is not a pass: say so in the summary and give the reasons,
+  // without failing the run (LS16).
+  const allSkipped = result.results.length === 0 && failed.length === 0;
+  const someSkipped = result.skipped.length > 0;
+  const summary = !result.passed
+    ? `PHP guards failed — ${failed.length} check(s)`
+    : allSkipped ? "PHP guards skipped"
+    : someSkipped ? `PHP guards passed — ${result.skipped.length} check(s) skipped`
+    : "PHP guards passed";
+  emitRunEvent("gate", summary, {
     ok: result.passed,
-    detail: failed.join(", ") || undefined,
-    counts: { checks: result.results.length, failed: failed.length },
+    detail: (result.passed ? result.skipped : failed).join(", ") || undefined,
+    counts: { checks: result.results.length, failed: failed.length, skipped: result.skipped.length },
   });
 
   if (!result.passed) {
