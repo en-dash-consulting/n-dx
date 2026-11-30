@@ -15,15 +15,25 @@
  * path still matched the record when the writer began: an n-dx save on top of
  * a change nobody reviewed leaves the path flagged rather than laundering it.
  *
- * While a run holds the config it keeps a hold file here too, one per process;
+ * While a run holds the config it keeps a hold file too, one per process;
  * n-dx's writers read it to wait for the run (`ndx config`) or to refuse a
  * save until it ends (the dashboard) rather than write where the backstop
- * would revert it. Forging a hold only delays or refuses a save, and deleting
- * one only lets a save land where the backstop reverts it, so neither gets a
- * write accepted.
+ * would revert it.
  *
- * Both files sit in hench's gitignored `locks/` directory, which the run's
- * OS sandbox keeps read-only to the agent, as it keeps the local config.
+ * Where it lives. The record and the holds sit outside the project, in the
+ * per-user ndx home under `config-runs/<project key>/` (the key is the one the
+ * trust store uses). The process this record exists to catch runs inside the
+ * agent's sandbox, which can write the whole project: Codex's
+ * `workspace-write` grants the project root, and the Claude CLI's sandbox
+ * masks only hench's `config.json` there. Neither grants ndx home (only its
+ * `validation-slot/` is writable to a confined process), so a confined
+ * process can neither delete the record nor rewrite a fingerprint or a hold.
+ * A marker in hench's gitignored `locks/` says a record has been written for
+ * this project; once it has, a missing record counts as a change rather than
+ * as a project that has never run. With the sandbox off the agent runs with
+ * the user's permissions and can reach ndx home too; the record then catches
+ * a late write only from a process that does not also rewrite the record.
+ *
  * Fingerprints are content hashes: the record never holds the content.
  *
  * @module llm-client/protected-config-record
@@ -31,6 +41,7 @@
 
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -42,13 +53,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { resolveLayout } from "./layout.js";
+import { resolveLayout, resolveNdxHome } from "./layout.js";
+import { projectKey } from "./repo-trust.js";
 
-/** Hench's runtime directory for locks, gitignored by `hench init`. */
-const LOCKS_DIRNAME = "locks";
-const RECORD_FILENAME = "protected-config.json";
+/** The directory under ndx home that holds every project's record and holds. */
+export const CONFIG_RUNS_DIRNAME = "config-runs";
+const RECORD_FILENAME = "record.json";
 const HOLD_PREFIX = "config-run-";
 const HOLD_SUFFIX = ".json";
+/** In hench's gitignored `locks/`: a record has been written for this project. */
+const RECORDED_MARKER = "protected-config.recorded";
 const RECORD_SCHEMA = 1;
 
 /** The fingerprint a run records for a path its backstop could not put back: never matches. */
@@ -57,6 +71,8 @@ export const UNRESTORED_FINGERPRINT = "unrestored";
 interface ProtectedConfigRecord {
   schema: number;
   recordedAt: string;
+  /** The project the record is for, for a person reading the file. */
+  projectDir?: string;
   /** Project-relative path (forward slashes) → fingerprint. */
   files: Record<string, string>;
 }
@@ -67,13 +83,18 @@ export interface ConfigRunHold {
   startedAt: string;
 }
 
-function locksDir(projectDir: string): string {
-  return join(resolveLayout(projectDir).henchDir, LOCKS_DIRNAME);
+/** Where this project's record and holds live, under ndx home. */
+export function configRunsDir(projectDir: string): string {
+  return join(resolveNdxHome(), CONFIG_RUNS_DIRNAME, projectKey(projectDir));
 }
 
 /** Where the run-end record lives, for a message that names it. */
 export function protectedConfigRecordPath(projectDir: string): string {
-  return join(locksDir(projectDir), RECORD_FILENAME);
+  return join(configRunsDir(projectDir), RECORD_FILENAME);
+}
+
+function recordedMarkerPath(projectDir: string): string {
+  return join(resolveLayout(projectDir).henchDir, "locks", RECORDED_MARKER);
 }
 
 function sha256(data: string | Buffer): string {
@@ -118,14 +139,23 @@ function projectRelative(projectDir: string, abs: string): string | null {
   return rel.split(sep).join("/");
 }
 
-type RecordRead = { kind: "absent" } | { kind: "corrupt" } | { kind: "ok"; record: ProtectedConfigRecord };
+/**
+ * `absent`: no run has recorded yet. `missing`: one has (the project's marker
+ * says so), and the record is gone. `corrupt`: there, and not a record.
+ */
+type RecordRead =
+  | { kind: "absent" }
+  | { kind: "missing" }
+  | { kind: "corrupt" }
+  | { kind: "ok"; record: ProtectedConfigRecord };
 
 function readRecord(projectDir: string): RecordRead {
   let raw: string;
   try {
     raw = readFileSync(protectedConfigRecordPath(projectDir), "utf-8");
   } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "ENOENT" ? { kind: "absent" } : { kind: "corrupt" };
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") return { kind: "corrupt" };
+    return existsSync(recordedMarkerPath(projectDir)) ? { kind: "missing" } : { kind: "absent" };
   }
   try {
     const parsed = JSON.parse(raw) as ProtectedConfigRecord;
@@ -143,8 +173,13 @@ function readRecord(projectDir: string): RecordRead {
 /** Write the record whole, through a temp file, so a reader never sees half of it. */
 function writeRecord(projectDir: string, files: Record<string, string>): void {
   const path = protectedConfigRecordPath(projectDir);
-  mkdirSync(locksDir(projectDir), { recursive: true });
-  const record: ProtectedConfigRecord = { schema: RECORD_SCHEMA, recordedAt: new Date().toISOString(), files };
+  mkdirSync(configRunsDir(projectDir), { recursive: true, mode: 0o700 });
+  const record: ProtectedConfigRecord = {
+    schema: RECORD_SCHEMA,
+    recordedAt: new Date().toISOString(),
+    projectDir,
+    files,
+  };
   const tmp = `${path}.${process.pid}.tmp`;
   try {
     writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n", "utf-8");
@@ -152,6 +187,13 @@ function writeRecord(projectDir: string, files: Record<string, string>): void {
   } catch (err) {
     rmSync(tmp, { force: true });
     throw err;
+  }
+  // From now on a missing record is a change, not a project that never ran.
+  const marker = recordedMarkerPath(projectDir);
+  if (!existsSync(marker)) {
+    mkdirSync(join(marker, ".."), { recursive: true });
+    writeFileSync(marker, `${path}
+`, "utf-8");
   }
 }
 
@@ -177,15 +219,14 @@ export function recordProtectedConfig(
 /**
  * The recorded paths that differ from the record, project-relative: written
  * since the last run ended by something other than an n-dx command. Empty
- * when no run has recorded one yet. A record that cannot be read is itself
- * reported, by its own path, since nothing it held can be trusted.
+ * when no run has recorded one yet. A record that cannot be read, or that is
+ * missing once one was written, is itself reported, by its own (absolute)
+ * path, since nothing it held can be trusted.
  */
 export function protectedConfigChangedSinceRun(projectDir: string): string[] {
   const read = readRecord(projectDir);
   if (read.kind === "absent") return [];
-  if (read.kind === "corrupt") {
-    return [projectRelative(projectDir, protectedConfigRecordPath(projectDir)) ?? protectedConfigRecordPath(projectDir)];
-  }
+  if (read.kind === "missing" || read.kind === "corrupt") return [protectedConfigRecordPath(projectDir)];
   return Object.entries(read.record.files)
     .filter(([rel, fingerprint]) => fingerprintPath(join(projectDir, rel)) !== fingerprint)
     .map(([rel]) => rel);
@@ -247,7 +288,7 @@ export function noteOwnConfigWrite<T>(projectDir: string, files: readonly string
 }
 
 function holdPath(projectDir: string, pid: number): string {
-  return join(locksDir(projectDir), `${HOLD_PREFIX}${pid}${HOLD_SUFFIX}`);
+  return join(configRunsDir(projectDir), `${HOLD_PREFIX}${pid}${HOLD_SUFFIX}`);
 }
 
 /**
@@ -263,7 +304,7 @@ function holdPath(projectDir: string, pid: number): string {
  */
 export function holdConfigForRun(projectDir: string): () => void {
   const path = holdPath(projectDir, process.pid);
-  mkdirSync(locksDir(projectDir), { recursive: true });
+  mkdirSync(configRunsDir(projectDir), { recursive: true, mode: 0o700 });
   const hold: ConfigRunHold = { pid: process.pid, startedAt: new Date().toISOString() };
   writeFileSync(path, JSON.stringify(hold) + "\n", "utf-8");
   const remove = (): void => {
@@ -302,13 +343,13 @@ export function configRunHolder(
 ): ConfigRunHold | null {
   let entries: string[];
   try {
-    entries = readdirSync(locksDir(projectDir));
+    entries = readdirSync(configRunsDir(projectDir));
   } catch {
     return null;
   }
   for (const name of entries) {
     if (!name.startsWith(HOLD_PREFIX) || !name.endsWith(HOLD_SUFFIX)) continue;
-    const path = join(locksDir(projectDir), name);
+    const path = join(configRunsDir(projectDir), name);
     let hold: ConfigRunHold;
     try {
       hold = JSON.parse(readFileSync(path, "utf-8")) as ConfigRunHold;

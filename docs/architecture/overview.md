@@ -106,13 +106,16 @@ local config, `.mcp.json`, `.claude/settings*.json`, `.codex/config.toml`) and
 puts it back at every seam where an agent hands control back, failing the run
 on a write. It cannot tell who wrote, so n-dx's own writers stay out of its way:
 
-- **During a run.** `ndx work` keeps a hold file, `<hench dir>/locks/config-run-<pid>.json`,
-  for as long as a task runs. `ndx config` waits while a live hold exists and
+- **During a run.** `ndx work` keeps a hold file,
+  `<ndx home>/config-runs/<project key>/config-run-<pid>.json`, for as long
+  as a task runs. `ndx config` waits while a live hold exists and
   saves after it goes. The dashboard refuses the save with a 409 naming the
   run (its pid and start time), writes nothing and keeps nothing to apply
   later; save again after the run ends. Any other write is reverted as before.
 - **After a run.** The run's end records a fingerprint of each protected path
-  in `<hench dir>/locks/protected-config.json`. The next run refuses to start
+  in `<ndx home>/config-runs/<project key>/record.json`; a marker in
+  `<hench dir>/locks/` notes that one exists, so a deleted record counts as
+  a change rather than a first run. The next run refuses to start
   while a path differs and no n-dx command made the change (a process the run
   started can outlive it), naming the paths, never their content.
   `ndx config`, `ndx init`, `hench config`, the dashboard and the pre-run
@@ -125,10 +128,14 @@ on a write. It cannot tell who wrote, so n-dx's own writers stay out of its way:
   its accept (`POST /api/hench/config/accept`, through `ndx config accept`)
   is refused while a run is active.
 
-The hold only decides whether to wait or refuse: forging one delays or
-refuses a save, and deleting one lets the save land where the backstop
-reverts it. Nothing on disk is read to accept a save, the dashboard needs
-the per-user token that the run's sandbox denies the agent, and the sandbox
-keeps `<hench dir>` read-only to it. An unsandboxed agent that runs
-`ndx config` itself, or reads the token, acts as the user would; n-dx cannot
-tell those apart.
+The record and the holds live under ndx home, not in the project, because
+the agent's sandbox can write the project: Codex's `workspace-write` grants
+the whole project root, and the Claude CLI's sandbox masks only
+`<hench dir>/config.json` there. Neither grants ndx home (a confined process
+may write only its `validation-slot/`), so the agent and any process it
+leaves behind can neither delete the record, rewrite a fingerprint nor forge
+a hold. The dashboard's accept needs the per-user token, which the sandbox
+also denies. With the sandbox off, the agent runs as the user and can reach
+ndx home and the token too; an agent that runs `ndx config` itself, or
+rewrites the record, then acts as the user would, and n-dx cannot tell those
+apart.

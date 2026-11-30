@@ -349,8 +349,8 @@ export async function beginOwnConfigWrite(dir, files) {
 const CONFIG_RUN_POLL_MS = 1000;
 
 /**
- * Wait while a run holds n-dx's config (its hold file under hench's
- * `locks/`), so a save lands after the run instead of where its backstop
+ * Wait while a run holds n-dx's config (its hold file under
+ * `<ndx home>/config-runs/`), so a save lands after the run instead of where its backstop
  * reverts it and fails the run. Says once what it waits for. A hold whose
  * process has exited is ignored, so a killed run never blocks a save.
  * Nothing is queued on disk: the save stays in this process until it runs.

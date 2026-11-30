@@ -23,6 +23,7 @@ import {
   type PreRunCommitChoice,
 } from "../../src/agent/lifecycle/pre-run-commit-gate.js";
 import { commitGitFixtureBaseline } from "../helpers/index.js";
+import { protectedConfigRecordPath } from "@n-dx/llm-client";
 
 const SECRET = "sk-child-wrote-this";
 const WIDENING = JSON.stringify({ hench: { guard: { env: { allow: ["*"] } } }, llm: { claude: { api_key: SECRET } } });
@@ -67,9 +68,10 @@ describe("a protected config write after the run's last restore", () => {
     runThenEnd(() => {
       // What `node -e` through run_command or the vendor's shell can start:
       // a child that outlives the tool call, the CLI spawn and the run.
+      // The path and content go in as arguments: the script itself is fixed.
       const child = spawn(
         process.execPath,
-        ["-e", `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(local)}, ${JSON.stringify(WIDENING)}), 500)`],
+        ["-e", 'setTimeout(() => require("node:fs").writeFileSync(process.argv[1], process.argv[2]), 500)', local, WIDENING],
         { detached: true, stdio: "ignore" },
       );
       childExited = new Promise((resolve) => child.on("exit", resolve));
@@ -105,6 +107,22 @@ describe("a protected config write after the run's last restore", () => {
   it("is not flagged when an n-dx command made it", () => {
     runThenEnd();
     writeHenchLocalSetting(dir, "apiKeyEnv", "MY_KEY");
+    expect(refusal()).toBeNull();
+  });
+
+  it("still refuses the next run when the record was deleted after the write", () => {
+    // What a detached child can try after the run: write, then remove the
+    // evidence. The record lives under ndx home, out of a confined agent's
+    // reach; deleted anyway, its absence is a change, never a clean start.
+    runThenEnd();
+    writeFileSync(join(dir, ".n-dx.local.json"), WIDENING);
+    rmSync(protectedConfigRecordPath(dir));
+    const err = refusal();
+    expect(err?.code).toBe(CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN);
+    expect(err?.message).toContain(protectedConfigRecordPath(dir));
+
+    // Accepting it records afresh, and the next start passes.
+    reviewConfigSinceLastRun(dir, true);
     expect(refusal()).toBeNull();
   });
 

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import {
   beginOwnConfigWrite,
   configRunHolder,
+  configRunsDir,
   holdConfigForRun,
   noteOwnConfigWrite,
   protectedConfigChangedSinceRun,
@@ -12,6 +13,7 @@ import {
   recordProtectedConfig,
 } from "../../src/protected-config-record.js";
 import { writeHenchLocalSetting } from "../../src/hench-local-settings.js";
+import { resolveNdxHome } from "../../src/layout.js";
 
 const PATHS = [".n-dx.json", ".n-dx.local.json", ".mcp.json"];
 
@@ -50,7 +52,45 @@ describe("protectedConfigChangedSinceRun", () => {
   it("reports an unreadable record by its own path", () => {
     recordProtectedConfig(dir, PATHS);
     writeFileSync(protectedConfigRecordPath(dir), "not json");
-    expect(protectedConfigChangedSinceRun(dir)).toEqual([".hench/locks/protected-config.json"]);
+    expect(protectedConfigChangedSinceRun(dir)).toEqual([protectedConfigRecordPath(dir)]);
+  });
+
+  it("reports a record deleted after one was written as a change, not as a project that never ran", () => {
+    recordProtectedConfig(dir, PATHS);
+    rmSync(protectedConfigRecordPath(dir));
+    expect(protectedConfigChangedSinceRun(dir)).toEqual([protectedConfigRecordPath(dir)]);
+    // Still refused when the project's own state is wiped too, the way a
+    // process inside the project could: the record was never there to delete.
+    recordProtectedConfig(dir, PATHS);
+    rmSync(join(dir, ".hench"), { recursive: true, force: true });
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    expect(protectedConfigChangedSinceRun(dir)).toEqual([".mcp.json"]);
+  });
+});
+
+describe("where the record and the holds live", () => {
+  it("is outside the project, under the per-user ndx home that a confined agent cannot write", () => {
+    recordProtectedConfig(dir, PATHS);
+    const release = holdConfigForRun(dir);
+    try {
+      const store = configRunsDir(dir);
+      expect(relative(resolveNdxHome(), store).startsWith("..")).toBe(false);
+      expect(relative(dir, store).startsWith("..")).toBe(true);
+      expect(readdirSync(store).sort()).toEqual([`config-run-${process.pid}.json`, "record.json"]);
+      // Nothing in the project names a fingerprint or a hold.
+      expect(readdirSync(join(dir, ".hench", "locks"))).toEqual(["protected-config.recorded"]);
+    } finally {
+      release();
+    }
+  });
+
+  it("is a different store for each project", () => {
+    const other = realpathSync.native(mkdtempSync(join(tmpdir(), "protected-config-record-other-")));
+    try {
+      expect(configRunsDir(other)).not.toBe(configRunsDir(dir));
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
   });
 });
 
@@ -70,8 +110,8 @@ describe("a run's hold on the config", () => {
   });
 
   it("is removed once its process has exited, so a later process given the same pid does not revive it", () => {
-    const stale = join(dir, ".hench", "locks", "config-run-4242.json");
-    mkdirSync(join(dir, ".hench", "locks"), { recursive: true });
+    const stale = join(configRunsDir(dir), "config-run-4242.json");
+    mkdirSync(configRunsDir(dir), { recursive: true });
     writeFileSync(stale, JSON.stringify({ pid: 4242, startedAt: "2026-01-01T00:00:00.000Z" }));
 
     // The run was killed: pid 4242 is gone.

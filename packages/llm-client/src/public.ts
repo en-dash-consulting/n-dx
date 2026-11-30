@@ -574,6 +574,7 @@ export {
   UNRESTORED_FINGERPRINT,
   beginOwnConfigWrite,
   configRunHolder,
+  configRunsDir,
   fingerprintPath,
   holdConfigForRun,
   noteOwnConfigWrite,

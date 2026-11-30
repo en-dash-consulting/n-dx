@@ -4,7 +4,7 @@
  * A run's config backstop reverts any change to n-dx's config at its next
  * restore point and fails the run, because it cannot tell the user's save from
  * an agent's write. So while a run holds the config (its hold file under
- * hench's `locks/`), a settings save is refused with a 409 that says a run is
+ * `<ndx home>/config-runs/`), a settings save is refused with a 409 that says a run is
  * in progress and to save again after it ends. Nothing is kept to apply later:
  * a save held in the server's memory would be lost on a restart, could fail
  * with nobody told, and was reported as saved while nothing was on disk. Every

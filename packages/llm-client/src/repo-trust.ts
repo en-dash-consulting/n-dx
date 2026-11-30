@@ -1914,7 +1914,12 @@ function trustDir(options: RepoTrustStoreOptions): string {
   return join(options.ndxHome ?? resolveNdxHome(options), "trust");
 }
 
-function projectKey(projectDir: string): string {
+/**
+ * A project's key in a per-user store under ndx home: a hash of its real
+ * path, so each checkout and worktree has its own entry. Shared by the trust
+ * store and the protected-config record.
+ */
+export function projectKey(projectDir: string): string {
   let real = projectDir;
   try {
     real = realpathSync(projectDir);
