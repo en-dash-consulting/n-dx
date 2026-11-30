@@ -3,7 +3,7 @@ import { goConfig } from "../../src/go.js";
 import { typescriptConfig } from "../../src/typescript.js";
 import { pythonConfig } from "../../src/python.js";
 import { javaConfig, javaSecondaryConfig } from "../../src/java.js";
-import { phpConfig, PHP_DOCROOT_DIRECTORIES, PHP_REPOSITORY_ONLY_EXTENSIONS } from "../../src/php.js";
+import { isPhpDocrootName, phpConfig, PHP_DOCROOT_DIRECTORIES, PHP_REPOSITORY_ONLY_EXTENSIONS } from "../../src/php.js";
 import { getLanguageConfig, mergeLanguageConfigs } from "../../src/detect.js";
 import { markerMatches, skipsDirectory, type LanguageConfig } from "../../src/registry.js";
 
@@ -279,6 +279,19 @@ describe("phpConfig", () => {
     expect(PHP_DOCROOT_DIRECTORIES).toEqual(expect.arrayContaining(["www", "public_html"]));
     for (const dir of ["", ...PHP_DOCROOT_DIRECTORIES.map((d) => `${d}/`)]) expect(entry(`${dir}index.php`)).toBe(true);
     for (const path of ["src/index.php", "www/admin/index.php", "public_htmlx/index.php", "www/index.phpx"]) expect(entry(path)).toBe(false);
+  });
+
+  // Review of PR #1134: entry points read only the five-name list, while lang-php's docroot routes also read httpdocs and *_htdocs.
+  it("marks a top-level index.php an entry point by the same docroot rule lang-php's routes read", () => {
+    const entry = (path: string) => phpConfig.entryPointPatterns.some((p) => p.test(path));
+    for (const dir of ["httpdocs", "default_htdocs", "public-htdocs", ...PHP_DOCROOT_DIRECTORIES]) {
+      expect(isPhpDocrootName(dir)).toBe(true);
+      expect(entry(`${dir}/index.php`)).toBe(true);
+    }
+    for (const dir of ["catalog", "src", "_htdocs", "htdocs_old", "httpdocsx"]) {
+      expect(isPhpDocrootName(dir)).toBe(false);
+      expect(entry(`${dir}/index.php`)).toBe(false);
+    }
   });
 
   it("no other config claims an extension only PHP repositories own", () => {

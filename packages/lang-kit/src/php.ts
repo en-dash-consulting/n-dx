@@ -29,6 +29,20 @@ export const PHP_REPOSITORY_ONLY_EXTENSIONS: ReadonlySet<string> = new Set([".in
 export const PHP_DOCROOT_DIRECTORIES: readonly string[] = ["public", "web", "htdocs", "www", "public_html"];
 
 /**
+ * A docroot directory name, as a regex source: one of
+ * {@link PHP_DOCROOT_DIRECTORIES}, Plesk's `httpdocs`, or a prefixed `htdocs`
+ * (`default_htdocs`, `public-htdocs`), as hosting layouts with several sites
+ * name theirs. lang-php's docroot routes and PHP's entry points both read it.
+ */
+const PHP_DOCROOT_NAME = `(?:${[...PHP_DOCROOT_DIRECTORIES, "httpdocs"].join("|")}|[A-Za-z0-9]+[_-]htdocs)`;
+const PHP_DOCROOT_NAME_PATTERN = new RegExp(`^${PHP_DOCROOT_NAME}$`);
+
+/** Whether a directory name is a PHP document root's (see {@link PHP_DOCROOT_DIRECTORIES}). */
+export function isPhpDocrootName(name: string): boolean {
+  return PHP_DOCROOT_NAME_PATTERN.test(name);
+}
+
+/**
  * The TypeScript config's skip directories without `build`: a PHP site keeps
  * copied-in libraries under `js/build/`, and an unconditional `build` would
  * override Python's and Java's conditional rules for it when configs merge.
@@ -93,8 +107,10 @@ export const phpConfig: LanguageConfig = {
 
   generatedFilePatterns: TYPESCRIPT_GENERATED_FILE_PATTERNS,
 
-  // The root's index.php and each docroot's, so detection and entry points cannot drift.
-  entryPointPatterns: [/^index\.php$/, ...PHP_DOCROOT_DIRECTORIES.map((dir) => new RegExp(`^${dir}/index\\.php$`))],
+  // The root's index.php and each top-level docroot's, by the docroot rule
+  // lang-php's routes read (isPhpDocrootName). Detection is wider: an
+  // index.php in any direct child directory marks a repository PHP.
+  entryPointPatterns: [/^index\.php$/, new RegExp(`^${PHP_DOCROOT_NAME}/index\\.php$`)],
 
   moduleFile: "composer.json",
 };
