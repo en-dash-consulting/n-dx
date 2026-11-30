@@ -416,7 +416,10 @@ branch health is on, and saves through `/api/project-settings`.)
   name pattern cannot spell is a hash of the origin), so two projects that
   declare one id at different servers each keep their own, and a credential
   is never found for a server it was not stored for — not after a URL change,
-  nor after a removed connection's id returns at another server. An entry an
+  nor after a removed connection's id returns at another server. The old
+  server's entry stays after a URL change; nothing lists or deletes it later,
+  so the way to remove it is the Remove form's "Also delete the stored
+  credential" box while the connection still names the old URL. An entry an
   older n-dx kept as `connection:<id>` is used only for the origin
   `connection-origin:<id>` binds it to; one stored before that binding existed
   is bound on first use to the server configured then, except that an OAuth
