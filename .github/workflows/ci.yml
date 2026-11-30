@@ -356,22 +356,24 @@ jobs:
           - os: ubuntu-latest
             runner: Linux
             timeout: 15
-          # macOS gets 20 rather than 15 too: root+llm-client takes 13-15
-          # minutes on most macos-latest runners (6 on a fast one), and on
-          # 2026-11-30 it was killed at 15 on several PRs whose changes did not
-          # touch those suites, with every test passing up to the kill (runs
-          # 46466165916, 46470249944, 46470234554).
+          # macOS gets 20 rather than 15: root+llm-client takes 13-15 minutes on
+          # most macos-latest runners (6 on a fast one), and on 2026-11-30 it
+          # was killed at 15 on several PRs whose changes did not touch those
+          # suites, with every test passing up to the kill (runs 46466165916,
+          # 46470249944, 46470234554).
           - os: macos-latest
             runner: macOS
             timeout: 20
-          # Windows gets 20 rather than 15: the heaviest group measured 10.4
-          # minutes of suite time, 11.9 for the job (run 38274629084), and a
-          # timeout kill presents as a red job. hench alone has since taken
-          # 703-711 s of suite time there (2026-11-13). Lower it once real
-          # runs sit comfortably under 15.
+          # Windows gets 25. It had 20 since the heaviest group measured 10.4
+          # minutes of suite time, 11.9 for the job (run 38274629084); hench
+          # alone has since taken 703-711 s of suite time there (2026-11-13),
+          # and by 2026-11-30 root+llm-client passed in 12.7-19.1 minutes and
+          # was killed at 20 three times (among them run 46501295398). A
+          # timeout kill presents as a red job. Lower it once real runs sit
+          # comfortably under 15.
           - os: windows-latest
             runner: Windows
-            timeout: 20
+            timeout: 25
 
     steps:
       - name: Checkout
