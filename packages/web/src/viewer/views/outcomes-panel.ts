@@ -6,7 +6,9 @@
 
 import { h } from "preact";
 import type { ComponentChild } from "preact";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useMemo } from "preact/hooks";
+import { useSharedFetch } from "../hooks/index.js";
+import { REPO_RUNS_SOURCE } from "./shared-sources.js";
 import { OUTCOMES_WINDOW_DAYS, summarizeOutcomes, type OutcomeRow, type OutcomeRun } from "./outcomes-by-tier.js";
 
 type Load = { state: "loading" } | { state: "error" } | { state: "ready"; runs: OutcomeRun[] };
@@ -41,27 +43,16 @@ function OutcomeBar({ row }: { row: OutcomeRow }): ComponentChild {
 }
 
 export function OutcomesPanel(): ComponentChild {
-  const [load, setLoad] = useState<Load>({ state: "loading" });
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        // scope=repo, as the Runs view reads: every worktree still on this machine.
-        const res = await fetch("/api/hench/runs?scope=repo");
-        if (!res.ok) throw new Error(String(res.status));
-        const body = await res.json() as { runs?: OutcomeRun[] };
-        if (!cancelled) setLoad({ state: "ready", runs: body.runs ?? [] });
-      } catch {
-        if (!cancelled) setLoad({ state: "error" });
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
+  // scope=repo, as the Runs view reads: every worktree still on this machine.
+  // One cached fetch shared with the Runs view (shared-sources.ts).
+  const runs = useSharedFetch(REPO_RUNS_SOURCE);
+  const load: Load = runs.data
+    ? { state: "ready", runs: (runs.data.runs ?? []) as OutcomeRun[] }
+    : runs.loading ? { state: "loading" } : { state: "error" };
 
   const summary = useMemo(
     () => (load.state === "ready" ? summarizeOutcomes(load.runs) : null),
-    [load],
+    [runs.data],
   );
 
   if (load.state === "loading") return h("p", { class: "stage-tile-empty" }, "Loading…");

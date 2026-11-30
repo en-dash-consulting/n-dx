@@ -11,8 +11,8 @@
  */
 
 import { h } from "preact";
-import { useCallback, useEffect, useState } from "preact/hooks";
-import { usePolling } from "../hooks/index.js";
+import { usePolling, useSharedFetch } from "../hooks/index.js";
+import { DAILY_SPEND_SOURCE } from "./shared-sources.js";
 import { USAGE_POLL_INTERVAL_MS } from "../usage/constants.js";
 import { formatTokenCount as fmtTokens } from "../utils/format.js";
 
@@ -79,20 +79,12 @@ export function spendLines(reply: SpendReply): {
 }
 
 export function SpendSummary() {
-  const [reply, setReply] = useState<SpendReply | null>(null);
-  const [failed, setFailed] = useState(false);
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch("/api/token/utilization?period=day");
-      if (!res.ok) throw new Error(String(res.status));
-      setReply((await res.json()) as SpendReply);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
-  usePolling(SPEND_POLL_KEY, load, USAGE_POLL_INTERVAL_MS);
+  // Cached across navigation and refreshed by run changes (shared-sources.ts);
+  // the poll still asks the server, for spend recorded outside a run.
+  const spend = useSharedFetch(DAILY_SPEND_SOURCE);
+  usePolling(SPEND_POLL_KEY, spend.refresh, USAGE_POLL_INTERVAL_MS);
+  const reply = (spend.data as SpendReply | undefined) ?? null;
+  const failed = spend.error !== undefined;
 
   if (!reply) return h("p", { class: "tile-sum-empty" }, failed ? "Could not load spend." : "Loading…");
   const lines = spendLines(reply);
