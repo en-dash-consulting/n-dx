@@ -1157,6 +1157,27 @@ describe("stale-release-plan", () => {
     expect(findings[0].message).not.toContain("older than");
   });
 
+  // Review of PR #1127: one package's shipped release marked another package's plans stale.
+  it("compares only one package's releases when both names carry a <package>@ prefix", () => {
+    const sameVersion = node("change", { plannedRelease: "@acme/ui@2.0.0" });
+    const olderVersion = node("change", { plannedRelease: "@acme/ui@1.5.0" });
+    const staleApi = node("change", { plannedRelease: "@acme/api@1.9.0" });
+    const bare = node("change", { plannedRelease: "1.9.0" });
+    const findings = check("stale-release-plan", {
+      changes: [shipped("@acme/api@2.0.0"), shipped("@acme/ui@1.0.0"), sameVersion, olderVersion, staleApi, bare],
+    });
+    expect(ids(findings)).toEqual([staleApi.id, bare.id]);
+    expect(findings[0].message).toContain("older than @acme/api@2.0.0");
+    expect(findings[1].message).toContain("older than @acme/api@2.0.0");
+  });
+
+  it("matches a bare shipped version to a plan for any package", () => {
+    const scoped = node("change", { plannedRelease: "@acme/ui@2.0.0" });
+    const findings = check("stale-release-plan", { changes: [shipped("2.0.0"), scoped] });
+    expect(ids(findings)).toEqual([scoped.id]);
+    expect(findings[0].message).toContain("has shipped");
+  });
+
   it("orders prerelease identifiers numerically", () => {
     const later = node("change", { plannedRelease: "1.0.0-beta.10" });
     const earlier = node("change", { plannedRelease: "1.0.0-beta.1" });

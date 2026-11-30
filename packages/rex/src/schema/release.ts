@@ -27,12 +27,32 @@ export function isVersionRelease(release: string): boolean {
   return /^\d+(?:\.\d+)+(?:-[0-9A-Za-z.-]+)?$/.test(releaseVersion(release));
 }
 
+/** The package a release name is scoped to: `@n-dx/core@0.8.0` → `@n-dx/core`, lower-cased; `undefined` for a bare version. */
+export function releasePackage(release: string): string | undefined {
+  const name = release.trim();
+  const at = name.lastIndexOf("@");
+  return at > 0 ? name.slice(0, at).toLowerCase() : undefined;
+}
+
 /**
- * Whether two names are the same release, ignoring a `<package>@` or `v` prefix
- * and case. Two versions match when {@link compareReleases} calls them equal,
- * so `0.10` is the release `0.10.0`.
+ * Whether two names can belong to one package's releases: either is bare, or
+ * both name the same package. In a repo whose packages are versioned
+ * independently, `@acme/api@2.0.0` says nothing about `@acme/ui@2.0.0`.
+ */
+export function sameReleaseLine(a: string, b: string): boolean {
+  const packageA = releasePackage(a);
+  const packageB = releasePackage(b);
+  return packageA === undefined || packageB === undefined || packageA === packageB;
+}
+
+/**
+ * Whether two names are the same release, ignoring a `v` prefix and case. A
+ * `<package>@` prefix must match when both names carry one
+ * ({@link sameReleaseLine}). Two versions match when {@link compareReleases}
+ * calls them equal, so `0.10` is the release `0.10.0`.
  */
 export function sameRelease(a: string, b: string): boolean {
+  if (!sameReleaseLine(a, b)) return false;
   const lowerA = a.toLowerCase();
   const lowerB = b.toLowerCase();
   if (isVersionRelease(lowerA) && isVersionRelease(lowerB)) return compareReleases(lowerA, lowerB) === 0;

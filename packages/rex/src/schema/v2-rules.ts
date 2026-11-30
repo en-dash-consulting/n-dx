@@ -18,7 +18,7 @@
 
 import { createHash } from "node:crypto";
 import type { ItemStatus } from "./v1.js";
-import { compareReleases, isVersionRelease, sameRelease } from "./release.js";
+import { compareReleases, isVersionRelease, sameRelease, sameReleaseLine } from "./release.js";
 import { validateRunSettings } from "./validate.js";
 import { layerOf, RETIRED_STATE_FIELDS, type AddedNodeType, type Amendment, type Criterion, type Layer, type NodeType, type V2Node } from "./v2.js";
 
@@ -909,17 +909,16 @@ const retiredStateField: Rule = ({ entries }) =>
  * An open change planned for a release that has gone: one some change carries
  * as `shippedIn`, or one older than the newest shipped release, both read the
  * way change selection orders them (`compareReleases`, so `pkg@0.8.0` is
- * 0.8.0). A change with no `plannedRelease`, or one that is not a version
- * (`next`), is never flagged; nor is one with `shippedIn`, which
- * `applyOn: review` stamps before applying.
+ * 0.8.0). Only one package's releases are compared: when both names carry a
+ * `<package>@` prefix the packages must match (`sameReleaseLine`), and a bare
+ * version matches any package. A change with no `plannedRelease`, or one that
+ * is not a version (`next`), is never flagged; nor is one with `shippedIn`,
+ * which `applyOn: review` stamps before applying.
  */
 const staleReleasePlan: Rule = ({ entries }) => {
   const changes = entries.map(({ node }) => node).filter((node) => node.type === "change");
   const shipped = changes.flatMap((node) => (node.shippedIn ? [node.shippedIn] : []));
-  let newest: string | undefined;
-  for (const name of shipped) {
-    if (isVersionRelease(name) && (newest === undefined || compareReleases(name, newest) > 0)) newest = name;
-  }
+  const shippedVersions = shipped.filter(isVersionRelease);
   return changes.flatMap((node) => {
     const planned = node.plannedRelease;
     if (!planned || node.shippedIn || !isOpenChange(node)) return [];
@@ -927,7 +926,12 @@ const staleReleasePlan: Rule = ({ entries }) => {
     if (shipped.some((name) => sameRelease(name, planned))) {
       return [finding("stale-release-plan", node, `${where}, which has shipped; plan it for a coming release or clear plannedRelease`)];
     }
-    if (newest !== undefined && isVersionRelease(planned) && compareReleases(planned, newest) < 0) {
+    if (!isVersionRelease(planned)) return [];
+    let newest: string | undefined;
+    for (const name of shippedVersions) {
+      if (sameReleaseLine(name, planned) && (newest === undefined || compareReleases(name, newest) > 0)) newest = name;
+    }
+    if (newest !== undefined && compareReleases(planned, newest) < 0) {
       return [finding("stale-release-plan", node, `${where}, older than ${newest}, the newest shipped release; plan it for a coming release or clear plannedRelease`)];
     }
     return [];
