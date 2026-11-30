@@ -373,6 +373,18 @@ describe("workspace members outside the project root", () => {
     expect(loadWorkspaceConfig(proj)?.members.map((m) => m.path)).toEqual(["packages/api", "packages/web"]);
   });
 
+  it("adds a member that does not exist yet when the project is reached through a symlinked parent", () => {
+    // macOS's temp directory is /var/folders/…, really /private/var/folders/…:
+    // the root resolves through the link while a missing member cannot.
+    const viaLink = join(tmpDir, "via-link");
+    link(tmpDir, viaLink);
+    const linkedProj = join(viaLink, "proj");
+    saveWorkspaceConfig(linkedProj, { members: [{ path: "packages/api" }] });
+    cmdWorkspace(linkedProj, ["--add", "packages/not-yet"]);
+    expect(loadWorkspaceConfig(linkedProj)?.members.map((m) => m.path)).toEqual(["packages/api", "packages/not-yet"]);
+    expect(() => cmdWorkspace(linkedProj, ["--add", "../other-project"])).toThrow(/resolves outside the project root/);
+  });
+
   it("still aggregates members inside the root", () => {
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }] });
     cmdWorkspace(proj, []);

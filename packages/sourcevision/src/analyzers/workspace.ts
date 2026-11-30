@@ -8,7 +8,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type {
   Manifest,
   Inventory,
@@ -131,15 +131,32 @@ const SKIP_DIRS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Resolve a path through symlinks, falling back to a plain absolute resolve
- * when the path cannot be stat'd. Keeps comparisons total — an unresolvable
- * path is still compared, just literally.
+ * Resolve a path through symlinks. A path that does not exist yet is resolved
+ * through its deepest existing ancestor, with the missing part appended, so it
+ * compares against a resolved root on the same terms: on macOS the temp
+ * directory `/var/folders/…` is really `/private/var/folders/…`, and a missing
+ * member under a resolved root would otherwise look outside it. Keeps
+ * comparisons total — a path with no resolvable ancestor is compared literally.
  */
 export function realpathOrResolve(p: string): string {
+  const abs = resolve(p);
   try {
-    return realpathSync(p);
+    return realpathSync(abs);
   } catch {
-    return resolve(p);
+    // Not there (yet): resolve the nearest ancestor that is.
+  }
+  const missing: string[] = [];
+  let dir = abs;
+  for (;;) {
+    const parent = dirname(dir);
+    if (parent === dir) return abs;
+    missing.unshift(basename(dir));
+    dir = parent;
+    try {
+      return join(realpathSync(dir), ...missing);
+    } catch {
+      // Keep walking up.
+    }
   }
 }
 
