@@ -113,6 +113,28 @@ describe("promptRollbackConfirm", () => {
     }
   });
 
+  it("says plain-mv moves were not checked when git could not be asked", async () => {
+    const { fakes } = installFakeReadline();
+    vi.resetModules();
+
+    const priorListeners = detachExistingSigintListeners();
+    try {
+      const { promptRollbackConfirm } = await import("../../../../src/agent/lifecycle/shared.js");
+      const pending = promptRollbackConfirm([".rex/changes/ch/app.ts"], 0, "prd", { plainMovesUnchecked: true });
+
+      await waitForFakePrompt(fakes);
+      const question = fakes[0].question;
+      expect(question).toContain("Moves made with plain mv could not be checked");
+      expect(question).toContain("listed above as new");
+      expect(question).not.toContain("staged or made with plain mv");
+
+      fakes[0].answer("n");
+      await pending;
+    } finally {
+      restoreSigintListeners(priorListeners);
+    }
+  });
+
   it("defaults to Yes — a bare Enter resolves to revert", async () => {
     const { fakes } = installFakeReadline();
     vi.resetModules();

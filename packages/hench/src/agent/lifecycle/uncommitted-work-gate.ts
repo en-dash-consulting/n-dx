@@ -25,7 +25,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
-import { execStdout } from "../../process/exec.js";
+import { exec, execStdout } from "../../process/exec.js";
 import {
   PRD_CACHE_DIRNAME,
   PRD_TREE_DIRNAME,
@@ -386,6 +386,12 @@ export interface DirtyPathPartition {
   prd: string[];
   /** Everything else dirty: the agent's work and the operator's own edits. */
   other: string[];
+  /**
+   * Set when git could not be asked which deleted and untracked paths are
+   * plain-mv moves ({@link foldPlainMoves}). A file moved into the PRD tree
+   * with plain mv is then in `prd` as a new file, and the prompt must say so.
+   */
+  plainMovesUnchecked?: true;
 }
 
 /**
@@ -411,11 +417,12 @@ export async function partitionDirtyPaths(
   deps: { listDirty?: (dir: string) => Promise<string[]> } = {},
 ): Promise<DirtyPathPartition> {
   const listDirty = deps.listDirty ?? listDirtyPaths;
-  const lines = await foldPlainMoves(
+  const { lines, unchecked } = await foldPlainMoves(
     projectDir,
     await excludeHenchRuntimeArtifacts(await listDirty(projectDir), projectDir),
   );
   if (lines.length === 0) return { prd: [], other: [] };
+  const flags: Pick<DirtyPathPartition, "plainMovesUnchecked"> = unchecked ? { plainMovesUnchecked: true } : {};
 
   const repoPrefix = await repoRelativePrefix(projectDir);
   let prdGroups: string[][] = [];
@@ -456,7 +463,7 @@ export async function partitionDirtyPaths(
       return false;
     });
   } while (changed);
-  return { prd: [...new Set(prdGroups.flat())], other };
+  return { prd: [...new Set(prdGroups.flat())], other, ...flags };
 }
 
 /**
@@ -466,15 +473,17 @@ export async function partitionDirtyPaths(
  *
  * Git pairs only paths in the index, so the untracked candidates are added
  * intent-to-add to a copy of the index and the copy is diffed against the
- * working tree; the real index is never written. Any failure leaves `lines`
- * as they are.
+ * working tree; the real index is never written. A failure leaves `lines` as
+ * they are and sets `unchecked`, so the caller can say the moves were not
+ * looked for rather than claim they are kept.
  */
-async function foldPlainMoves(projectDir: string, lines: string[]): Promise<string[]> {
+async function foldPlainMoves(projectDir: string, lines: string[]): Promise<{ lines: string[]; unchecked: boolean }> {
   const untracked = lines.filter((l) => l.startsWith("?? "));
   const deleted = lines.filter((l) => l.startsWith(" D "));
-  if (untracked.length === 0 || deleted.length === 0) return lines;
+  if (untracked.length === 0 || deleted.length === 0) return { lines, unchecked: false };
 
   const pairs = await worktreeRenames(projectDir, deleted.map(parsePorcelainPath), untracked.map(parsePorcelainPath));
+  if (pairs === null) return { lines, unchecked: true };
   let folded = lines;
   for (const { source, target } of pairs) {
     const from = folded.find((l) => l.startsWith(" D ") && parsePorcelainPath(l) === source);
@@ -483,28 +492,40 @@ async function foldPlainMoves(projectDir: string, lines: string[]): Promise<stri
     const move = ` R ${quotePorcelainPath(source)} -> ${quotePorcelainPath(target)}`;
     folded = folded.filter((l) => l !== to).map((l) => (l === from ? move : l));
   }
-  return folded;
+  return { lines: folded, unchecked: false };
 }
 
-/** The rename pairs git detects between `sources` (deleted) and `targets` (untracked); see {@link foldPlainMoves}. */
-async function worktreeRenames(projectDir: string, sources: string[], targets: string[]): Promise<RecoveryRename[]> {
+/**
+ * The rename pairs git detects between `sources` (deleted) and `targets`
+ * (untracked), or null when git could not be asked; see {@link foldPlainMoves}.
+ *
+ * No path goes on the command line, which Windows caps at 32,767 characters,
+ * a few hundred repo-relative paths: the targets reach `git add` through a
+ * NUL-separated pathspec file, and the diff takes no pathspec. Only the
+ * intent-to-add entries and the working-tree deletions are rename candidates
+ * in that diff anyway, and the result is filtered to `sources` and `targets`.
+ */
+async function worktreeRenames(projectDir: string, sources: string[], targets: string[]): Promise<RecoveryRename[] | null> {
   const timeout = 15_000;
   const indexPath = (await execStdout("git", ["rev-parse", "--git-path", "index"], { cwd: projectDir, timeout })).trim();
-  if (!indexPath) return [];
+  if (!indexPath) return null;
   let scratch: string | undefined;
   try {
     scratch = mkdtempSync(join(tmpdir(), "hench-moves-"));
     const index = join(scratch, "index");
     copyFileSync(resolve(projectDir, indexPath), index);
     const env = { ...process.env, GIT_INDEX_FILE: index };
-    const literal = (p: string): string => `:(top,literal)${p}`;
-    await execStdout("git", ["add", "--intent-to-add", "--", ...targets.map(literal)], { cwd: projectDir, timeout, env });
-    const out = await execStdout(
+    const pathspecs = join(scratch, "targets");
+    writeFileSync(pathspecs, targets.map((p) => `:(top,literal)${p}\0`).join(""));
+    const added = await exec(
       "git",
-      ["diff", "--name-status", "-M", "-z", "--", ...[...sources, ...targets].map(literal)],
+      ["add", "--intent-to-add", `--pathspec-from-file=${pathspecs}`, "--pathspec-file-nul"],
       { cwd: projectDir, timeout, env },
     );
-    const fields = out.split("\0");
+    if (added.exitCode !== 0) return null;
+    const diff = await exec("git", ["diff", "--name-status", "-M", "-z"], { cwd: projectDir, timeout, env });
+    if (diff.exitCode !== 0) return null;
+    const fields = diff.stdout.split("\0");
     const pairs: RecoveryRename[] = [];
     for (let i = 0; i < fields.length; i++) {
       const status = fields[i]!;
@@ -515,9 +536,10 @@ async function worktreeRenames(projectDir: string, sources: string[], targets: s
         i += status.startsWith("C") ? 2 : 1;
       }
     }
-    return pairs.filter(({ source, target }) => sources.includes(source) && targets.includes(target));
+    const wanted = { sources: new Set(sources), targets: new Set(targets) };
+    return pairs.filter(({ source, target }) => wanted.sources.has(source) && wanted.targets.has(target));
   } catch {
-    return [];
+    return null;
   } finally {
     // A scanner holding the scratch index open on Windows fails the removal
     // (EBUSY, EPERM); a throw here would replace the result and fail the

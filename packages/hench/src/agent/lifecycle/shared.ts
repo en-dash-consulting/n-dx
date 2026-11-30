@@ -1687,6 +1687,7 @@ export async function promptRollbackConfirm(
   paths: string[],
   otherCount = 0,
   scope: RollbackScope = "prd",
+  options: { plainMovesUnchecked?: boolean } = {},
 ): Promise<boolean> {
   if (scope === "all") {
     // The review-rejection path. Here the diff *is* what was just rejected,
@@ -1706,8 +1707,14 @@ export async function promptRollbackConfirm(
     `\n${paths.length} uncommitted PRD file(s) in the rollback scope:\n` +
       `${renderPaths(paths)}\n` +
       others +
-      `Only the listed paths are in scope; cross-boundary renames are preserved, staged or made with plain mv.\n` +
-      `A plain mv is kept only while git still pairs the moved file with its source; one edited past that is listed as new.\n` +
+      (options.plainMovesUnchecked
+        // git could not be asked which deleted and new paths are one move
+        // (partitionDirtyPaths): promising plain-mv moves are kept would be
+        // the claim that let a bare Enter remove a moved source file.
+        ? `Only the listed paths are in scope; staged cross-boundary renames are preserved.\n` +
+          `Moves made with plain mv could not be checked (git did not answer), so a file moved into the PRD tree that way is listed above as new.\n`
+        : `Only the listed paths are in scope; cross-boundary renames are preserved, staged or made with plain mv.\n` +
+          `A plain mv is kept only while git still pairs the moved file with its source; one edited past that is listed as new.\n`) +
       `Restore listed tracked paths to HEAD; remove listed untracked files only if absent from the pre-run baseline.\n` +
       `Pre-existing untracked files are preserved; without a baseline, all untracked files are preserved.\n` +
       `Roll back these PRD paths? [Y/n] `,
@@ -1778,7 +1785,7 @@ async function performRollbackIfNeeded(
   // the agent's work, so they must not make a rollback look necessary. What
   // survives that is then split by author — only hench's half is revertable.
   const scope = options.scope ?? "prd";
-  const { prd, other } = await partitionDirtyPaths(projectDir);
+  const { prd, other, plainMovesUnchecked } = await partitionDirtyPaths(projectDir);
   if (prd.length === 0 && other.length === 0) {
     return;
   }
@@ -1812,6 +1819,7 @@ async function performRollbackIfNeeded(
     candidates,
     scope === "all" ? 0 : other.length,
     scope,
+    { plainMovesUnchecked },
   );
   if (!confirmed) {
     info(`Changes preserved — ${candidates.length} ${label} left unchanged.`);
