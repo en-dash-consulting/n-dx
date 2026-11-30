@@ -213,6 +213,15 @@ export interface GateFailureReasonInput {
 }
 
 /**
+ * The first line of a gate-failed run's reason: its one-line error, redacted
+ * and clipped. A completing run reads it back to recognise a reason hench
+ * wrote before run records kept `gateFailureReason`.
+ */
+export function gateReasonHeadline(headline: string, redact: (text: string) => string = (text) => text): string {
+  return clip(redact(headline).trim(), MAX_REASON_LINE_CHARS);
+}
+
+/**
  * The failure reason for a gate-failed run: the headline, then each failing
  * test with its first error line and, for a test in a file the run changed,
  * {@link NEW_TEST_HINT}. With no recognisable failure lines, the last
@@ -227,7 +236,7 @@ export function buildGateFailureReason(input: GateFailureReasonInput): string {
   const output = redact(input.output);
   const failures = parseGateFailures(output);
   const parts: string[] = [];
-  if (input.headline) parts.push(clip(redact(input.headline).trim(), MAX_REASON_LINE_CHARS));
+  if (input.headline) parts.push(gateReasonHeadline(input.headline, redact));
 
   if (failures.length > 0) {
     const shown = failures.slice(0, MAX_REASON_FAILURES);

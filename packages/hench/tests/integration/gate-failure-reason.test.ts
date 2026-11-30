@@ -26,7 +26,7 @@ import type { PRDItem, PRDStore } from "@n-dx/rex";
 import { initConfig } from "../../src/store/config.js";
 import { saveRun } from "../../src/store/runs.js";
 import { assembleTaskBrief, formatTaskBrief } from "../../src/agent/planning/brief.js";
-import { NEW_TEST_HINT } from "../../src/agent/analysis/gate-failure-reason.js";
+import { NEW_TEST_HINT, buildGateFailureReason } from "../../src/agent/analysis/gate-failure-reason.js";
 import type { RunRecord } from "../../src/schema/index.js";
 import { initGitFixtureRepo, cleanupProjectDir } from "../helpers/index.js";
 
@@ -217,6 +217,21 @@ describe("a run that completes the task", () => {
       diagnosis: { class: "test-gate-new", summary, evidence: [], actions: [], attempt: { n: 1, of: 2 } },
     });
     await store.updateItem(TASK, { failureReason: summary });
+
+    await complete();
+
+    expect((await freshItem())?.failureReason).toBeUndefined();
+  });
+
+  // Review of PR #1120: a gate reason written before run records kept
+  // gateFailureReason was no longer cleared after an upgrade.
+  it("clears a test-gate reason an earlier release wrote, whose run record has no gateFailureReason", async () => {
+    const error = "Test gate failed [command: npm run test]: 1 package failed";
+    const legacy = { ...buildRun(), status: "failed" as const, error, testGate: FAILED_GATE };
+    await saveRun(henchDir, legacy);
+    const reason = buildGateFailureReason({ output: FAILED_GATE.failureDigest, headline: error });
+    expect(reason.startsWith(`${error}\n`)).toBe(true);
+    await store.updateItem(TASK, { failureReason: reason });
 
     await complete();
 
