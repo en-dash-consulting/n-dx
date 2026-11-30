@@ -356,9 +356,14 @@ jobs:
           - os: ubuntu-latest
             runner: Linux
             timeout: 15
+          # macOS gets 20 rather than 15 too: root+llm-client takes 13-15
+          # minutes on most macos-latest runners (6 on a fast one), and on
+          # 2026-11-30 it was killed at 15 on several PRs whose changes did not
+          # touch those suites, with every test passing up to the kill (runs
+          # 46466165916, 46470249944, 46470234554).
           - os: macos-latest
             runner: macOS
-            timeout: 15
+            timeout: 20
           # Windows gets 20 rather than 15: the heaviest group measured 10.4
           # minutes of suite time, 11.9 for the job (run 38274629084), and a
           # timeout kill presents as a red job. hench alone has since taken
