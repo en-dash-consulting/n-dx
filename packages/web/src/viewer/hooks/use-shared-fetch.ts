@@ -128,7 +128,10 @@ function defaultConnect(handlers: CacheConnectionHandlers): () => void {
 /** A data cache; the viewer uses one page-wide instance ({@link sharedDataCache}). */
 export function createDataCache(options: DataCacheOptions = {}): DataCache {
   const connect = options.connect ?? defaultConnect;
-  const registerPoll = options.registerPoll ?? registerPoller;
+  // Looked up when a poll is registered, not when the cache is built: the
+  // page-wide cache is built as this module loads.
+  const registerPoll = options.registerPoll
+    ?? ((key: string, fn: () => void, intervalMs: number) => registerPoller(key, fn, intervalMs));
   const entries = new Map<string, Entry>();
   let disconnect: (() => void) | null = null;
   /** Whether invalidation frames can reach us; without them nothing cached is trusted. */
