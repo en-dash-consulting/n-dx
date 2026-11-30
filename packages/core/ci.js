@@ -23,7 +23,7 @@
 
 import { spawn, spawnSync } from "child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "fs";
-import { dirname, join, resolve, relative, sep } from "path";
+import { dirname, isAbsolute, join, resolve, relative, sep } from "path";
 import { fileURLToPath } from "url";
 import { findSharedSecrets, loadProjectConfigStrict, loadShellTestEnv, LOCAL_CONFIG_FILE, PROJECT_CONFIG_FILE, projectConfigLabel } from "./config.js";
 import { localConfigStatus } from "./local-config-status.js";
@@ -955,7 +955,7 @@ function collectSourceFiles(dir, onUnreadable) {
  * as `cannot read <path>: <error>`, and `unreadable` counts those entries.
  *
  * @param {string} dir  Project root directory
- * @returns {{ ok: boolean, checked: number, violations: Array<{ file: string, line?: number, message: string }>, unreadable: number }}
+ * @returns {{ ok: boolean, checked: number, violations: Array<{ file: string, line?: number, message: string }>, unreadable: number, unlistable: number }}
  */
 function checkGatewayImports(dir) {
   const violations = [];
@@ -964,7 +964,7 @@ function checkGatewayImports(dir) {
   const unreadable = new Map();
   const noteUnreadable = (path, err, isDir) => {
     const file = relative(dir, path) + (isDir ? sep : "");
-    unreadable.set(file, { file, message: describeUnreadable({ file, message: err.message }) });
+    unreadable.set(file, { file, message: describeUnreadable({ file, message: err.message }), ...(isDir ? { dir: true } : {}) });
   };
   /** A source file's lines, or null (noted as unreadable) when it cannot be read. */
   const readLines = (filePath) => {
@@ -1045,8 +1045,9 @@ function checkGatewayImports(dir) {
   return {
     ok: violations.length === 0 && unreadable.size === 0,
     checked,
-    violations: [...violations, ...unreadable.values()],
+    violations: [...violations, ...[...unreadable.values()].map(({ file, message }) => ({ file, message }))],
     unreadable: unreadable.size,
+    unlistable: [...unreadable.values()].filter((entry) => entry.dir).length,
   };
 }
 
@@ -1108,6 +1109,11 @@ function normalizeRel(p) {
  *
  * @param {unknown} value  The configured value (undefined when absent).
  * @param {string} configLabel  Root-relative name of the config file, for messages.
+ * A rule may name `excludeDirs`: root-relative directories the scan does not
+ * enter, for every rule. That is the way out for a directory outside git that
+ * the walk cannot list (a database bind mount, `lost+found`), which otherwise
+ * fails the step.
+ *
  * @returns {{ rules: Array<{ module: string, allow: Set<string>, excludeDirs: string[], entry: string, howToAllow: string }>, errors: string[] }}
  */
 export function parseRestrictedImports(value, configLabel) {
@@ -1125,9 +1131,9 @@ export function parseRestrictedImports(value, configLabel) {
       return;
     }
     const problems = [];
-    const unknown = Object.keys(rule).filter((k) => k !== "module" && k !== "allow");
+    const unknown = Object.keys(rule).filter((k) => !RESTRICTED_IMPORT_RULE_KEYS.includes(k));
     if (unknown.length > 0) {
-      problems.push(`${entry} in ${configLabel} has unknown key(s) ${unknown.join(", ")}; a rule takes only "module" and "allow"`);
+      problems.push(`${entry} in ${configLabel} has unknown key(s) ${unknown.join(", ")}; a rule takes only "module", "allow" and "excludeDirs"`);
     }
     if (typeof rule.module !== "string" || rule.module.trim() === "") {
       problems.push(`${entry}.module in ${configLabel} must name the module to restrict, e.g. "node:child_process"`);
@@ -1136,6 +1142,10 @@ export function parseRestrictedImports(value, configLabel) {
     if (!Array.isArray(allow) || allow.some((p) => typeof p !== "string" || p.trim() === "")) {
       problems.push(`${entry}.allow in ${configLabel} must be a list of file paths relative to the project root`);
     }
+    const excludeDirs = rule.excludeDirs ?? [];
+    if (!Array.isArray(excludeDirs) || excludeDirs.some((p) => !isProjectRelativeDir(p))) {
+      problems.push(`${entry}.excludeDirs in ${configLabel} must be a list of directory paths inside the project, relative to its root`);
+    }
     if (problems.length > 0) {
       errors.push(...problems);
       return;
@@ -1143,12 +1153,23 @@ export function parseRestrictedImports(value, configLabel) {
     rules.push({
       module: rule.module.trim(),
       allow: new Set(allow.map(normalizeRel)),
-      excludeDirs: [],
+      excludeDirs: excludeDirs.map((d) => normalizeRel(d.trim()).replace(/\/+$/, "")),
       entry,
       howToAllow: `add the file to its allow list in ${configLabel}`,
     });
   });
   return errors.length > 0 ? { rules: [], errors } : { rules, errors };
+}
+
+/** The keys a `ci.restrictedImports` rule takes. */
+const RESTRICTED_IMPORT_RULE_KEYS = ["module", "allow", "excludeDirs"];
+
+/** A non-empty, root-relative directory path that stays inside the project. */
+function isProjectRelativeDir(p) {
+  if (typeof p !== "string") return false;
+  const rel = normalizeRel(p.trim()).replace(/\/+$/, "");
+  if (rel === "" || rel === "." || isAbsolute(p) || /^[A-Za-z]:/.test(rel)) return false;
+  return !rel.split("/").includes("..");
 }
 
 function escapeRegExp(s) {
@@ -1240,9 +1261,9 @@ function walkFiles(dir, skipDirs, excludedDirs, onUnreadable) {
  *
  * A selected file that cannot be read, or (outside git) a directory the walk
  * cannot list, is reported in `unreadable`, never skipped: an enforced rule
- * must not pass over a file it did not read.
+ * must not pass over a file it did not read. A directory's entry has `dir`.
  *
- * @returns {{ checked: number, violations: Array<{ file: string, rule: object }>, unreadable: Array<{ file: string, message: string }> }}
+ * @returns {{ checked: number, violations: Array<{ file: string, rule: object }>, unreadable: Array<{ file: string, message: string, dir?: true }> }}
  */
 function scanRestrictedImports(dir, rules) {
   const violations = [];
@@ -1261,7 +1282,7 @@ function scanRestrictedImports(dir, rules) {
       )
     : walkFiles(dir, skipDirs, excludedDirs, (rel, err) => {
         // A test directory's files are exempt, so not reading it loses nothing.
-        if (!/(?:^|\/)tests?\//.test(rel)) unreadable.push({ file: rel, message: err.message });
+        if (!/(?:^|\/)tests?\//.test(rel)) unreadable.push({ file: rel, message: err.message, dir: true });
       });
 
   for (const rel of candidates) {
@@ -1293,20 +1314,32 @@ function scanRestrictedImports(dir, rules) {
 }
 
 /**
- * A failed import step's summary: `found` labels the violation count, and a
- * file it could not read is counted apart, so an EACCES never reads as an import.
+ * A failed import step's summary: `found` labels the violation count, and an
+ * entry it could not read is counted apart, so an EACCES never reads as an
+ * import. `unreadable` counts every such entry; `unlistable` the directories
+ * among them, which are named as directories: one may hold many sources.
  */
-function describeStepFailure({ violations, unreadable }, found) {
+function describeStepFailure({ violations, unreadable, unlistable = 0 }, found) {
   const violated = violations.length - unreadable;
+  const files = unreadable - unlistable;
   return [
     ...(violated > 0 ? [`${violated} ${found}`] : []),
-    ...(unreadable > 0 ? [`${plural(unreadable, "file")} could not be read`] : []),
+    ...(files > 0 ? [`${plural(files, "file")} could not be read`] : []),
+    ...(unlistable > 0 ? [`${unlistable} ${unlistable === 1 ? "directory" : "directories"} could not be listed`] : []),
   ].join(", ");
 }
 
 /** What an unreadable file tells the operator: the file and the read error. */
 function describeUnreadable({ file, message }) {
   return `cannot read ${file}: ${message}`;
+}
+
+/**
+ * What a directory the restricted-import walk (outside git) cannot list tells
+ * the operator: the directory, the error, and the three ways out.
+ */
+function describeUnlistable({ file, message }, configLabel) {
+  return `${describeUnreadable({ file, message })} — make it readable, list it under "excludeDirs" in a ${RESTRICTED_IMPORTS_KEY} rule in ${configLabel}, or run ndx ci inside a git work tree, where only the files git would commit are scanned`;
 }
 
 /** What a violation tells the operator: the file, the module, the rule, and how to allow it. */
@@ -1344,7 +1377,7 @@ export function checkArchitecturePolicy(dir) {
  *
  * Exported for tests.
  *
- * @returns {Promise<{ applies: boolean, ok: boolean, rules: number, checked: number, violations: string[], unreadable: number }>}
+ * @returns {Promise<{ applies: boolean, ok: boolean, rules: number, checked: number, violations: string[], unreadable: number, unlistable?: number }>}
  */
 export async function checkRestrictedImports(dir) {
   // Strict: an unparseable config would otherwise read as "no rules" and skip.
@@ -1367,8 +1400,12 @@ export async function checkRestrictedImports(dir) {
     ok: violations.length === 0 && unreadable.length === 0,
     rules: rules.length,
     checked,
-    violations: [...violations.map(describeViolation), ...unreadable.map(describeUnreadable)],
+    violations: [
+      ...violations.map(describeViolation),
+      ...unreadable.map((entry) => (entry.dir ? describeUnlistable(entry, configLabel) : describeUnreadable(entry))),
+    ],
     unreadable: unreadable.length,
+    unlistable: unreadable.filter((entry) => entry.dir).length,
   };
 }
 

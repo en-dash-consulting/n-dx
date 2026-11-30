@@ -1284,6 +1284,42 @@ describe("architecture policy: process execution", () => {
         rmSync(dir, { recursive: true, force: true });
       }
     });
+
+    // The way out for a directory the walk cannot list outside git (a bind
+    // mount owned by another uid, a lost+found): the project excludes it.
+    it("a configured rule's excludeDirs keeps the scan out of those directories", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "ndx-arch-exclude-"));
+      try {
+        writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "my-app" }));
+        writeFileSync(
+          join(dir, ".n-dx.json"),
+          JSON.stringify({ ci: { restrictedImports: [{ module: "axios", allow: [], excludeDirs: ["data/db/", "./vendor"] }] } }),
+        );
+        for (const sub of ["src", join("data", "db"), "vendor", "data"]) mkdirSync(join(dir, sub), { recursive: true });
+        for (const file of ["src/a.js", "data/db/b.js", "vendor/c.js", "data/d.js"]) {
+          writeFileSync(join(dir, file), 'import a from "axios";\n');
+        }
+        const step = await checkRestrictedImports(dir);
+        expect(step.violations.map((v) => v.split(" ")[0]).sort()).toEqual(["data/d.js", "src/a.js"]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("refuses an excludeDirs entry that leaves the project or is not a path", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "ndx-arch-exclude-bad-"));
+      try {
+        writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "my-app" }));
+        for (const excludeDirs of [["../other"], ["/abs"], [""], ["."], "data", [3]]) {
+          writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ ci: { restrictedImports: [{ module: "axios", excludeDirs }] } }));
+          const step = await checkRestrictedImports(dir);
+          expect(step.ok, JSON.stringify(excludeDirs)).toBe(false);
+          expect(step.violations.join("\n")).toContain("ci.restrictedImports[0].excludeDirs");
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
   });
 });
 
