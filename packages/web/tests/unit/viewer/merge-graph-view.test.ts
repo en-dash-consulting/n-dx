@@ -24,6 +24,7 @@ import {
   collectPrdSubtreeIds,
   resolveMergeMetaForSelection,
 } from "../../../src/viewer/views/merge-graph.js";
+import { useEscapeKey } from "../../../src/viewer/components/use-escape-key.js";
 
 // ── Fixture helpers ───────────────────────────────────────────────────────────
 
@@ -523,6 +524,47 @@ describe("MergeGraphView", () => {
     expect(find("Epic Two").style.opacity || "1").toBe("1");
     expect(find("Epic One").style.opacity).toBe("0.2");
     expect(find("Feature One").style.opacity).toBe("0.2");
+  });
+
+  // Review of PR #1140: a document listener cleared the selection and took
+  // Escape away from an overlay opened over the graph.
+  it("leaves a selected node for the second Escape when an overlay opened above it takes the first", async () => {
+    mountWithPrd([
+      { id: "E1", title: "Epic One", itemType: "epic", status: "in_progress" },
+      { id: "F1", title: "Feature One", itemType: "feature", status: "pending" },
+      { id: "T1", title: "Task One", itemType: "task", status: "pending" },
+      { id: "T2", title: "Task Two", itemType: "task", status: "pending" },
+      { id: "E2", title: "Epic Two", itemType: "epic", status: "pending" },
+    ]);
+    await waitFor(() => {
+      expect(root.querySelectorAll(".mg-prd-node").length).toBe(5);
+    });
+    await clickPrd(root, "Epic One");
+    const dimmed = () => (findPrdNode(root, "Epic Two") as unknown as HTMLElement).style.opacity === "0.2";
+    expect(dimmed()).toBe(true);
+
+    // An overlay (the Guide, Settings, the Commands sheet) opened after the selection.
+    const overlayRoot = document.createElement("div");
+    document.body.appendChild(overlayRoot);
+    const closeOverlay = vi.fn();
+    function Overlay() {
+      useEscapeKey(true, closeOverlay);
+      return null;
+    }
+    act(() => { render(h(Overlay, null), overlayRoot); });
+    const pressEscape = () => act(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    try {
+      pressEscape();
+      expect(closeOverlay).toHaveBeenCalledOnce();
+      expect(dimmed()).toBe(true);
+    } finally {
+      act(() => { render(null, overlayRoot); });
+      overlayRoot.remove();
+    }
+    pressEscape();
+    expect(dimmed()).toBe(false);
   });
 
   // ── Recenter on click ─────────────────────────────────────────────────────

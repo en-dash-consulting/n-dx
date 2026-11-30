@@ -9,6 +9,12 @@
  * every render without moving the layer to the top. An Escape that a handler
  * nearer the target already took (`preventDefault`, as a menu does) closes no
  * layer.
+ *
+ * Document listeners run before this window listener, so a page-level Escape
+ * handler that calls `preventDefault` whatever has focus would take Escape
+ * from an overlay stacked above its page. Page-level Escape handling (the
+ * merge graph's selection) is a layer here instead; only a handler that exists
+ * while its own menu or field is open may take Escape first.
  */
 
 import { useEffect, useRef } from "preact/hooks";

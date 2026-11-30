@@ -33,7 +33,7 @@
  */
 
 import { h, Fragment } from "preact";
-import { ActionIcon } from "../components/index.js";
+import { ActionIcon, useEscapeKey } from "../components/index.js";
 import { useState, useEffect, useMemo, useCallback, useRef } from "preact/hooks";
 import { usePanZoom, useGraphArrowNav } from "../hooks/index.js";
 import type { NavigateTo } from "../types.js";
@@ -1225,17 +1225,9 @@ export function MergeGraphView({ navigateTo }: MergeGraphViewProps) {
   }, []);
 
   // ── Escape key to close detail panel ────────────────────────────────────────
-  useEffect(() => {
-    if (!selected) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        clearSelection();
-      }
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [selected, clearSelection]);
+  // A layer on the Escape stack, so an overlay opened over the graph (Guide,
+  // Settings, the Commands sheet) closes first and the selection after.
+  useEscapeKey(selected !== null, clearSelection);
 
   // ── usePanZoom ─────────────────────────────────────────────────────────────
   const fitVB = layout?.fitVB ?? { x: -50, y: -50, w: 900, h: 600 };
