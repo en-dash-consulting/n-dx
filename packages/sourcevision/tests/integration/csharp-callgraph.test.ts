@@ -92,6 +92,23 @@ describe("call graph on a C# project", () => {
     expect(target("Pricing.Rate")).toBe("src/Shop/Billing/Pricing.Rates.cs");
   });
 
+  it("places a bare or this. call in the part of its own partial type that declares the member", async () => {
+    const SERVICE = "src/Shop/Orders/OrderService.cs";
+    const { callGraph } = await analyze({
+      [SERVICE]: "namespace Shop.Orders;\npublic partial class OrderService\n{\n    public void Place() { Validate(); this.Validate(); Audit(); ToString(); }\n}\n",
+      "src/Shop/Orders/OrderService.Validation.cs": "namespace Shop.Orders;\npublic partial class OrderService\n{\n    private void Validate() { }\n}\n",
+      "src/Shop/Orders/OrderService.Audit.cs": "namespace Shop.Orders;\npublic partial class OrderService\n{\n    private void Audit() { }\n}\n",
+    });
+    const fromPlace = callGraph.edges.filter((e) => e.callerFile === SERVICE && e.caller === "OrderService.Place");
+    expect(fromPlace.map((e) => `${e.callee} ${e.calleeFile}`)).toEqual([
+      "Validate src/Shop/Orders/OrderService.Validation.cs",
+      "this.Validate src/Shop/Orders/OrderService.Validation.cs",
+      "Audit src/Shop/Orders/OrderService.Audit.cs",
+      // Inherited: no part declares it, so it is not guessed.
+      "ToString null",
+    ]);
+  });
+
   it("reports the god method and leaves the focused class alone", async () => {
     const { callGraph, inventory } = await analyze();
     const gods = generateCallGraphFindings(callGraph, { inventory })

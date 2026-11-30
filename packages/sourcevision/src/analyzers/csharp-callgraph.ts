@@ -32,6 +32,8 @@ export interface CSharpRawCall {
   type: CallType;
   line: number;
   column: number;
+  /** Short name of the innermost type the call sits in; absent outside any type. */
+  ownerType?: string;
 }
 
 export interface CSharpCallFacts {
@@ -491,12 +493,14 @@ export function extractCSharpCalls(src: string, filePath: string): CSharpCallFac
       if (prev === "new" || PATTERN_WORDS.has(prev ?? "") || (follow === "=>" && (prev === undefined || ARM_START.has(prev)))) continue;
 
       const { line, column } = position(toks[i].pos);
+      const owner = enclosingType();
       calls.push({
         caller: enclosingFunction()?.qualifiedName ?? "<module>",
         callee: parts.join("."),
         type: parts.length === 1 ? (partial ? "method" : "direct") : parts.length === 2 ? "method" : "property-chain",
         line,
         column,
+        ...(owner?.kind === "type" ? { ownerType: owner.short } : {}),
       });
       continue;
     }
@@ -578,7 +582,9 @@ export function csharpMembersByFile(functions: readonly FunctionNode[]): Map<str
  * two namespaces). `membersByFile` ({@link csharpMembersByFile}) tells those
  * apart by the member each declares.
  *
- *   - `Name()` and `this.Name()`: this file, when it declares a function `Name`.
+ *   - `Name()` and `this.Name()`: this file, when it declares a function
+ *     `Name`; else, for a call inside a `partial` type, the other part
+ *     declaring `Type.Name` (`call.ownerType`).
  *   - A call on a call's result or an element (`Make().Run()`,
  *     `items[0].Run()`, typed `method` with a one-part callee): null, since
  *     the receiver's type is not known.
@@ -591,7 +597,7 @@ export function csharpMembersByFile(functions: readonly FunctionNode[]): Map<str
  * as does a type several files declare when none of them declares the member.
  */
 export function resolveCSharpCallee(
-  call: { callee: string; type?: CallType },
+  call: { callee: string; type?: CallType; ownerType?: string },
   filePath: string,
   facts: CSharpCallFacts,
   importedSymbols: ReadonlyMap<string, readonly string[]> | undefined,
@@ -604,8 +610,18 @@ export function resolveCSharpCallee(
     type === undefined ? declared.names.has(name) : declared.members.has(`${type}.${name}`);
 
   if (parts.length === 1 && call.type === "method") return null;
+  /** Of the files declaring `type`, the one declaring `type.name`. */
+  const partDeclaring = (type: string, declaring: readonly string[]) => {
+    const member = `${type}.${name}`;
+    return declaring.find((file) => membersByFile?.get(file)?.has(member));
+  };
+
   if (parts.length === 1 || (parts.length === 2 && parts[0] === "this")) {
-    return declaresHere() ? filePath : null;
+    if (declaresHere()) return filePath;
+    // Another part of the caller's own partial type. Only a part that
+    // declares the member counts: an inherited one is not guessed.
+    const owner = call.ownerType;
+    return owner === undefined ? null : (partDeclaring(owner, importedSymbols?.get(owner) ?? []) ?? null);
   }
   const receiver = parts[parts.length - 2];
   if (receiver === "base") return null;
@@ -615,8 +631,7 @@ export function resolveCSharpCallee(
     if (declaresHere(type)) return filePath;
     const declaring = importedSymbols?.get(type) ?? [];
     if (declaring.length === 1) return declaring[0];
-    const member = `${type}.${name}`;
-    const hit = declaring.find((file) => membersByFile?.get(file)?.has(member));
+    const hit = partDeclaring(type, declaring);
     if (hit) return hit;
   }
   return null;

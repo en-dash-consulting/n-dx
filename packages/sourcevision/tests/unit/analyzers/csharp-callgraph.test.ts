@@ -263,6 +263,22 @@ class Formatter { public static string Pad() => ""; }`;
     expect(at("Pricing.Gone")).toBeNull();
   });
 
+  it("places a bare or this. call in the part of its own partial type that declares the member", () => {
+    const caller = extractCSharpCalls(`partial class Pricing {\n  void M() { Rate(); this.Round(); Gone(); }\n}\nRate();`, "Billing/Pricing.cs");
+    expect(caller.calls.map((c) => c.ownerType)).toEqual(["Pricing", "Pricing", "Pricing", undefined]);
+    const membersByFile = csharpMembersByFile([
+      { file: "Billing/Pricing.Rates.cs", name: "Rate", qualifiedName: "Pricing.Rate", line: 1, column: 0, isExported: true },
+      { file: "Billing/Pricing.Rounding.cs", name: "Round", qualifiedName: "Pricing.Round", line: 1, column: 0, isExported: true },
+    ]);
+    const imported = new Map([["Pricing", ["Billing/Pricing.Rates.cs", "Billing/Pricing.Rounding.cs"]]]);
+    expect(caller.calls.map((c) => resolveCSharpCallee(c, "Billing/Pricing.cs", caller, imported, membersByFile))).toEqual([
+      "Billing/Pricing.Rates.cs",
+      "Billing/Pricing.Rounding.cs",
+      null, // no part declares it (an inherited member): not guessed
+      null, // a top-level statement belongs to no type
+    ]);
+  });
+
   it("reads a file's functions once, not once per call", () => {
     // A large generated file holds thousands of functions and calls; scanning
     // the functions for every call took seconds on a 20,000-line file.
