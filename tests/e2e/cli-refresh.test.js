@@ -5,6 +5,8 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
+import { createServer } from "node:net";
+import { resolveLayout } from "../../packages/core/layout.js";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 
@@ -353,5 +355,107 @@ describe("n-dx refresh", () => {
 
     // PID file must be cleaned up after stopping.
     expect(existsSync(join(tmpDir, ".n-dx-web.pid"))).toBe(false);
+  });
+
+  // ── A recorded pid this user may not signal (EPERM) ──────────────────────
+  //
+  // The refresh child is started with a preload that makes process.kill throw
+  // EPERM for one pid, standing in for another account's process. Whether the
+  // recorded server is alive then rests on who listens on the recorded port.
+
+  async function withEpermPid(pid) {
+    const preload = join(tmpDir, "eperm-preload.mjs");
+    await writeFile(
+      preload,
+      [
+        "const target = Number(process.env.NDX_TEST_EPERM_PID);",
+        "const kill = process.kill.bind(process);",
+        "process.kill = (pid, signal) => {",
+        "  if (pid === target) throw Object.assign(new Error(`kill EPERM`), { code: 'EPERM' });",
+        "  return kill(pid, signal);",
+        "};",
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
+    return { execArgv: ["--import", pathToFileURL(preload).href], env: { ...process.env, NDX_TEST_EPERM_PID: String(pid) } };
+  }
+
+  function runRefreshAs({ execArgv, env }, args) {
+    try {
+      const stdout = execFileSync("node", [...execArgv, CLI_PATH, "refresh", "--fast", ...args], {
+        encoding: "utf-8",
+        timeout: 60000,
+        stdio: "pipe",
+        env,
+      });
+      return { stdout, stderr: "", code: 0 };
+    } catch (err) {
+      return { stdout: err.stdout || "", stderr: err.stderr || "", code: err.status ?? 1 };
+    }
+  }
+
+  async function listenOnFreePort() {
+    const server = createServer();
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    return { server, port: server.address().port };
+  }
+
+  async function recordServer(pid, port) {
+    const { webPidFile, webPortFile } = resolveLayout(tmpDir);
+    const pidText = JSON.stringify({ pid, port, startedAt: new Date().toISOString() });
+    await writeFile(webPidFile, pidText, "utf-8");
+    await writeFile(webPortFile, String(port), "utf-8");
+    return { webPidFile, webPortFile, pidText };
+  }
+
+  it("exits 1 and keeps the pid and port files when another user's server still listens", async () => {
+    // This test process holds the port, and the pid file names it: the
+    // recorded server is alive, but the refresh child may not signal it.
+    const { server, port } = await listenOnFreePort();
+    try {
+      const { webPidFile, webPortFile, pidText } = await recordServer(process.pid, port);
+      const { stdout, stderr, code } = runRefreshAs(await withEpermPid(process.pid), ["--ui-only", "--no-build", tmpDir]);
+
+      expect(code).toBe(1);
+      expect(stderr).toContain(`Dashboard server (PID ${process.pid}) is running and could not be stopped automatically.`);
+      expect(stdout).not.toContain("[refresh] starting");
+      expect(await readFile(webPidFile, "utf-8")).toBe(pidText);
+      expect(await readFile(webPortFile, "utf-8")).toBe(String(port));
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+
+  it("clears a reused-pid stale file and proceeds when nothing listens on the recorded port", async () => {
+    const { server, port } = await listenOnFreePort();
+    await new Promise((r) => server.close(r));
+    const pid = 4240;
+    const { webPidFile, webPortFile } = await recordServer(pid, port);
+
+    const { stdout, code } = runRefreshAs(await withEpermPid(pid), ["--ui-only", "--no-build", tmpDir]);
+
+    expect(code).toBe(0);
+    expect(stdout).toContain("[refresh] starting");
+    expect(stdout).not.toContain("Pre-refresh: detected running dashboard");
+    expect(existsSync(webPidFile)).toBe(false);
+    expect(existsSync(webPortFile)).toBe(false);
+  });
+
+  it("clears a reused-pid stale file when an unrelated server has taken the recorded port", async () => {
+    const { server, port } = await listenOnFreePort();
+    try {
+      const pid = 4240;
+      const { webPidFile, webPortFile } = await recordServer(pid, port);
+
+      const { stdout, code } = runRefreshAs(await withEpermPid(pid), ["--ui-only", "--no-build", tmpDir]);
+
+      expect(code).toBe(0);
+      expect(stdout).toContain("[refresh] starting");
+      expect(existsSync(webPidFile)).toBe(false);
+      expect(existsSync(webPortFile)).toBe(false);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 });
