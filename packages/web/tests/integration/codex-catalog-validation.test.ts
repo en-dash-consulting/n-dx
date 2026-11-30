@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getLiveVendorProbe } from "../../src/server/llm-catalog.js";
 import { buildLlmCatalog, validateCatalogModel } from "../../src/server/routes-llm.js";
@@ -22,9 +22,16 @@ vi.mock("../../../llm-client/src/process-tree.js", async (original) => ({
 }));
 
 let dir: string;
+let binDir: string;
+/** The selected binary on PATH, where the probe resolves it; Windows' shell-less spawn needs `.exe`. */
+let selectedCodex: string;
 let models: string[];
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "ndx-codex-catalog-validation-"));
+  binDir = await mkdtemp(join(tmpdir(), "ndx-codex-catalog-bin-"));
+  selectedCodex = join(binDir, process.platform === "win32" ? "selected-codex.exe" : "selected-codex");
+  await writeFile(selectedCodex, "fixture codex", { mode: 0o755 });
+  vi.stubEnv("PATH", `${binDir}${delimiter}${process.env.PATH ?? ""}`);
   await writeFile(join(dir, ".n-dx.local.json"), JSON.stringify({
     llm: { vendor: "codex", codex: { cli_path: "selected-codex" } },
   }));
@@ -51,12 +58,15 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   await rm(dir, { recursive: true, force: true });
+  await rm(binDir, { recursive: true, force: true });
 });
 
 it.each([false, true])("excludes unsupported provider IDs across discovery, picker and validation (mixed: %s)", async (mixed) => {
   models = mixed ? ["deployment-prod", "gpt-client-only"] : ["deployment-prod"];
   expect((await getLiveVendorProbe("codex", dir)).listing).toEqual({ ok: true, models });
-  expect(mocks.spawn.mock.calls[0].slice(0, 2)).toEqual(["selected-codex", ["app-server"]]);
+  expect(mocks.exec.mock.calls[0][0]).toBe(selectedCodex);
+  expect(mocks.spawn.mock.calls[0].slice(0, 2)).toEqual([selectedCodex, ["app-server"]]);
+  expect(mocks.spawn.mock.calls[0][2]).toMatchObject({ cwd: dir, searchPathOnly: true });
 
   const catalog = await buildLlmCatalog(dir, false);
   expect(catalog.codex).toMatchObject({

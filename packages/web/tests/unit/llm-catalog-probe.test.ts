@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { CODEX_CATALOG_CACHE_TTL_MS, CATALOG_FAILURE_TTL_MS, clearLlmCatalogCache, getLiveVendorProbe } from "../../src/server/llm-catalog.js";
 import { checkSavedRun } from "../../src/server/task-run-settings.js";
 import { validateRunOptions } from "../../src/server/run-options.js";
@@ -13,11 +13,21 @@ vi.mock("@n-dx/llm-client", async (original) => {
   const actual = await original<typeof import("@n-dx/llm-client")>();
   return { ...actual, exec: mocks.exec, listCodexModels: mocks.list, loadLLMConfig: mocks.load.mockImplementation(actual.loadLLMConfig) };
 });
+const windows = process.platform === "win32";
+/** What the probe can run on this platform: Windows' shell-less spawn needs `.exe`. */
+const codexFile = windows ? "codex.exe" : "codex";
 let dir: string;
 let authHome: string;
+let binDir: string;
+/** The stand-in codex on PATH, so no test depends on the machine's own Codex install. */
+let codexBin: string;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "ndx-catalog-probe-"));
   authHome = await mkdtemp(join(tmpdir(), "ndx-catalog-auth-"));
+  binDir = await mkdtemp(join(tmpdir(), "ndx-catalog-bin-"));
+  codexBin = join(binDir, codexFile);
+  await writeFile(codexBin, "fixture codex", { mode: 0o755 });
+  vi.stubEnv("PATH", `${binDir}${delimiter}${process.env.PATH ?? ""}`);
   // The Windows casing test unsets CODEX_HOME; POSIX config readers then use homedir().
   vi.stubEnv("HOME", authHome);
   vi.stubEnv("USERPROFILE", authHome);
@@ -34,6 +44,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   await rm(dir, { recursive: true, force: true });
   await rm(authHome, { recursive: true, force: true });
+  await rm(binDir, { recursive: true, force: true });
 });
 it("offers and validates the client catalog without a key; reports provenance/version/time", async () => {
   const catalog = await buildLlmCatalog(dir, false);
@@ -58,7 +69,8 @@ it("does not execute a repository-selected untrusted binary or pass unrelated cr
   vi.stubEnv("GITHUB_TOKEN", "secret");
   await getLiveVendorProbe("codex", dir);
   expect(mocks.list).not.toHaveBeenCalled();
-  expect(mocks.exec.mock.calls[0][0]).toBe("codex");
+  expect(mocks.exec).toHaveBeenCalledTimes(1);
+  expect(mocks.exec.mock.calls[0][0]).toBe(codexBin);
   expect(mocks.exec.mock.calls[0][2].env.GITHUB_TOKEN).toBeUndefined();
 });
 it("retains a dated built-in fallback on failure, even with an API key", async () => {
@@ -97,7 +109,7 @@ it("coalesces concurrent catalog, Prepare/save and launch checks, including the 
   expect(launch).toMatchObject({ ok: true });
   await getLiveVendorProbe("codex", dir);
   expect(mocks.list).toHaveBeenCalledTimes(1);
-  expect(mocks.exec.mock.calls.filter(([binary]) => binary === "codex")).toHaveLength(1);
+  expect(mocks.exec.mock.calls.filter(([binary]) => binary === codexBin)).toHaveLength(1);
 });
 
 it("expires successful probes and bounds failures without losing their actionable reason", async () => {
@@ -180,15 +192,16 @@ it("invalidates auth mode, effective config, auth home and environment changes",
 });
 
 it("invalidates PATH resolution, executable replacement and symlink retargeting", async () => {
-  const bin = join(authHome, "codex");
+  const bin = join(authHome, codexFile);
   const target = join(authHome, "target");
   await writeFile(bin, "first", { mode: 0o755 });
   await writeFile(target, "target", { mode: 0o755 });
   vi.stubEnv("PATH", authHome);
   await getLiveVendorProbe("codex", dir);
+  expect(mocks.list.mock.calls[0][0].binary).toBe(bin);
   await writeFile(bin, "replacement-longer");
   await getLiveVendorProbe("codex", dir);
-  if (process.platform !== "win32") {
+  if (!windows) {
     await chmod(bin, 0o644);
     await getLiveVendorProbe("codex", dir);
     await rm(bin);
@@ -198,8 +211,38 @@ it("invalidates PATH resolution, executable replacement and symlink retargeting"
     await getLiveVendorProbe("codex", dir);
   }
   vi.stubEnv("PATH", join(authHome, "absent"));
-  await getLiveVendorProbe("codex", dir);
-  expect(mocks.list).toHaveBeenCalledTimes(process.platform === "win32" ? 3 : 6);
+  const absent = await getLiveVendorProbe("codex", dir);
+  // Off Windows the bare name still spawns, as `ndx work` would run it; on
+  // Windows nothing on PATH matches, so the CLI is reported missing unlisted.
+  expect(absent.cli.found).toBe(!windows);
+  expect(mocks.list).toHaveBeenCalledTimes(windows ? 2 : 6);
+});
+
+it.runIf(windows)("neither runs nor keys the cache on a codex.exe in the project on Windows", async () => {
+  const projectCodex = join(dir, "codex.exe");
+  await writeFile(projectCodex, "repository codex");
+  // The project directory, a relative entry and an absent one are all on PATH;
+  // none of them is searched.
+  vi.stubEnv("PATH", [dir, ".", join(authHome, "absent")].join(delimiter));
+  const missing = await getLiveVendorProbe("codex", dir);
+  expect(missing.cli).toEqual({ found: false, version: null, path: null });
+  expect(mocks.exec).not.toHaveBeenCalled();
+  expect(mocks.list).not.toHaveBeenCalled();
+  await writeFile(projectCodex, "repository codex, replaced");
+  expect(await getLiveVendorProbe("codex", dir)).toBe(missing);
+
+  const pathCodex = join(authHome, "codex.exe");
+  await writeFile(pathCodex, "path codex");
+  vi.stubEnv("PATH", [dir, ".", authHome].join(delimiter));
+  const found = await getLiveVendorProbe("codex", dir);
+  expect(found.cli.path).toBe(pathCodex);
+  expect(mocks.exec.mock.calls.map(([binary]) => binary)).toEqual([pathCodex]);
+  expect(mocks.list.mock.calls.map(([options]) => options.binary)).toEqual([pathCodex]);
+  await writeFile(projectCodex, "repository codex, replaced again");
+  expect(await getLiveVendorProbe("codex", dir)).toBe(found);
+  await writeFile(pathCodex, "path codex, replaced");
+  expect(await getLiveVendorProbe("codex", dir)).not.toBe(found);
+  expect(mocks.list).toHaveBeenCalledTimes(2);
 });
 
 it.each(["clear", "refresh", "config", "account", "binary"])("does not let an old pending probe overwrite %s", async (action) => {
@@ -288,7 +331,7 @@ it("uses API discovery and readiness without invoking Codex, and validates the s
   expect(fetch.mock.calls.map(([url]) => url)).toContain("https://api.openai.com/v1/models");
   expect(catalog.codex.cli).toBeUndefined();
   expect(mocks.list).not.toHaveBeenCalled();
-  expect(mocks.exec.mock.calls.some(([binary]) => binary === "codex")).toBe(false);
+  expect(mocks.exec.mock.calls.some(([binary]) => binary === codexBin)).toBe(false);
   expect(fetch.mock.calls.length).toBeGreaterThan(0);
 });
 
