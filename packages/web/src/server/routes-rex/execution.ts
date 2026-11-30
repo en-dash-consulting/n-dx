@@ -145,6 +145,11 @@ async function runHenchForEpic(ctx: ServerContext, epicId: string): Promise<{ co
     stdio: "pipe",
     windowsHide: true,
     env: { ...process.env },
+    // A server killed outright runs no shutdown; hench then stops its own tree,
+    // the vendor CLI behind its `.cmd` shim included. Only for this server's own
+    // hench run by node, which installs the watch: a `hench` found on PATH may
+    // be a shim between this process and it, and would outlive the server.
+    ...(binPath === "node" ? { parentWatch: true } : {}),
   });
 
   slot.henchProcess = handle;
