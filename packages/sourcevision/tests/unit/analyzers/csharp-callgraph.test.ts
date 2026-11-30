@@ -228,6 +228,24 @@ class Formatter { public static string Pad() => ""; }`;
     expect(resolve("Missing")).toBeNull();
   });
 
+  it("leaves a call on a call's result or an element unresolved", () => {
+    // The file declares ToString and Dispose, but the receivers are unknown.
+    const money = extractCSharpCalls(`class Money {
+  public override string ToString() => "";
+  public void Dispose() { }
+  string Describe() => Load().ToString() + items[0].ToString();
+  void Use() { GetConn().Dispose(); ToString(); }
+}`, "Money.cs");
+    expect(money.calls.map((c) => `${c.callee} ${resolveCSharpCallee(c, "Money.cs", money, undefined)}`)).toEqual([
+      "Load null",
+      "ToString null",
+      "ToString null",
+      "GetConn null",
+      "Dispose null",
+      "ToString Money.cs",
+    ]);
+  });
+
   it("picks the part of a partial type that declares the member", () => {
     const caller = extractCSharpCalls(`partial class Pricing {\n  static int Tax() => 1;\n  void M() { Pricing.Tax(); Pricing.Rate(); Pricing.Round(); Pricing.Gone(); }\n}`, "Billing/Pricing.cs");
     const parts = ["Billing/Pricing.Rates.cs", "Billing/Pricing.Rounding.cs"];

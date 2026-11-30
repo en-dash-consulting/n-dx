@@ -579,6 +579,9 @@ export function csharpMembersByFile(functions: readonly FunctionNode[]): Map<str
  * apart by the member each declares.
  *
  *   - `Name()` and `this.Name()`: this file, when it declares a function `Name`.
+ *   - A call on a call's result or an element (`Make().Run()`,
+ *     `items[0].Run()`, typed `method` with a one-part callee): null, since
+ *     the receiver's type is not known.
  *   - `Type.Name()`: this file when it declares `Type.Name`, else the file
  *     declaring `Type` — of several, the one declaring `Type.Name`.
  *   - `receiver.Name()`: the same, through the receiver's declared type.
@@ -588,7 +591,7 @@ export function csharpMembersByFile(functions: readonly FunctionNode[]): Map<str
  * as does a type several files declare when none of them declares the member.
  */
 export function resolveCSharpCallee(
-  call: { callee: string },
+  call: { callee: string; type?: CallType },
   filePath: string,
   facts: CSharpCallFacts,
   importedSymbols: ReadonlyMap<string, readonly string[]> | undefined,
@@ -600,6 +603,7 @@ export function resolveCSharpCallee(
   const declaresHere = (type?: string) =>
     type === undefined ? declared.names.has(name) : declared.members.has(`${type}.${name}`);
 
+  if (parts.length === 1 && call.type === "method") return null;
   if (parts.length === 1 || (parts.length === 2 && parts[0] === "this")) {
     return declaresHere() ? filePath : null;
   }
