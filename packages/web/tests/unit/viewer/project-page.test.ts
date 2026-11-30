@@ -188,7 +188,7 @@ describe("ProjectView", () => {
 
     expect(titles()).toEqual(["Analysis", "Dashboard", "Git and commits", "Display", "Optional features", "Connections"]);
     expect(keysIn("Analysis")).toEqual(["language", "sourcevision.zones.mergeThreshold", "sourcevision.zones.pins"]);
-    expect(keysIn("Dashboard")).toEqual(["web.port"]);
+    expect(keysIn("Dashboard")).toEqual(["web.port", "web.sprintDays"]);
     expect(keysIn("Git and commits")).toEqual(["features.git.failForward"]);
     expect(keysIn("Display")).toEqual(["features.rex.showTokenBudget"]);
     expect(keysIn("Optional features")).toEqual(["features.sourcevision.ask", "features.rex.placementDraft"]);
@@ -339,6 +339,21 @@ describe("ProjectView", () => {
 
     await clickSave();
     expect(writes()).toEqual([{ method: "PUT", url: "/api/project-settings", body: { port: 4000 } }]);
+  });
+
+  it("offers the sprint length Work's statistics use under Dashboard, validates it and saves it", async () => {
+    const { writes } = stubApi();
+    await mount();
+    expect(keysIn("Dashboard")).toContain("web.sprintDays");
+    const input = root.querySelector<HTMLInputElement>("#ps-sprint-days")!;
+    expect(input.placeholder).toBe("14");
+
+    await type(input, "200");
+    expect(root.querySelector("#ps-sprint-error")?.textContent).toMatch(/between 1 and 90/);
+    await type(input, "10");
+    expect(root.querySelector("#ps-sprint-error")).toBeNull();
+    await clickSave();
+    expect(writes()).toEqual([{ method: "PUT", url: "/api/project-settings", body: { sprintDays: 10 } }]);
   });
 
   it("keeps an open editor open when a search hides it and is cleared", async () => {

@@ -19,6 +19,7 @@ import { asLiveSnapshot, countsAsLive, useLive, useProductRead, useStatusLayout,
 import {
   ElapsedTime,
   PeekLink,
+  StartTaskButton,
   runTarget,
   elapsedUntilNow,
   ReadyToRun,
@@ -35,7 +36,9 @@ import {
 } from "../components/index.js";
 import type { NavigateTo } from "../types.js";
 import type { ProductMap } from "./product-model.js";
-import { addToRunQueue, useRunQueue } from "./run-queue.js";
+import { addToRunQueue, DRAG_TASK, dragSourceProps, queueDropOutProps, useRunQueue } from "./run-queue.js";
+import { runnableRowParts } from "./live-model.js";
+import type { LiveNextTask } from "../hooks/index.js";
 
 /** The agent running a run, as one phrase: "claude · sonnet-4". */
 export function agentLabel(run: Pick<LiveRunFull, "vendor" | "model">): string {
@@ -199,5 +202,50 @@ export function UpNext({ navigateTo }: { navigateTo: NavigateTo }) {
     v2
       ? h(ReadyByArea, { navigateTo, estimates, me })
       : h(ReadyList, { navigateTo, estimates, me, areaOf: v1Section }),
+  );
+}
+
+/** One Up next row: the task, then Start work and Add to queue (or that it is queued). Exported for its tests. */
+export function WorkUpNextRow({ task, queued, navigateTo }: { task: LiveNextTask; queued: boolean; navigateTo: NavigateTo }) {
+  const { text, chain } = runnableRowParts(task, task.title);
+  const [adding, setAdding] = useState(false);
+  return h("li", { class: "wun-item", "data-task-id": task.id, ...dragSourceProps(DRAG_TASK, task.id) },
+    h("div", { class: "wun-main" },
+      h("button", { type: "button", class: "wun-title", onClick: () => navigateTo("prd", { taskId: task.id }) }, text),
+      chain ? h("span", { class: "wun-chain" }, chain) : null,
+    ),
+    h("div", { class: "wun-actions" },
+      // The one-click start every other Start uses (saved settings, the Prepare arrow); a start opens Live.
+      h(StartTaskButton, { taskId: task.id, label: "Start work", ariaLabel: `Start work on ${task.title}`, navigateTo, onStarted: () => {} }),
+      queued
+        ? h("span", { class: "wun-queued", "aria-label": `${task.title} is in the run queue` }, "✓ Queued")
+        : h("button", {
+            type: "button",
+            class: "prep-btn wun-queue",
+            disabled: adding,
+            "aria-label": `Add ${task.title} to the run queue`,
+            onClick: async () => { setAdding(true); await addToRunQueue(task.id); setAdding(false); },
+          }, adding ? "Adding…" : "Add to queue"),
+    ),
+  );
+}
+
+/**
+ * Work › Now's Up next: the same tasks Live lists under "Up next" (`GET
+ * /api/live`'s `queue.next`, the shared live feed), each with Start work and
+ * Add to queue. Rows drag onto the run queue; a queued task dragged here comes
+ * off it.
+ */
+export function WorkUpNext({ navigateTo }: { navigateTo: NavigateTo }) {
+  const live = asLiveSnapshot(useLive());
+  const queue = useRunQueue();
+  const queued = new Set((queue.items ?? []).map((i) => i.taskId));
+  if (!live) return h("p", { class: "wn-empty", role: "status" }, "Loading…");
+  const next = live.queue.next;
+  return h("div", { class: "wun", ...queueDropOutProps() },
+    next.length === 0
+      ? h("p", { class: "wn-empty" }, "Nothing actionable in the PRD.")
+      : h("ul", { class: "wun-list", "aria-label": "Up next" },
+          next.map((task) => h(WorkUpNextRow, { key: task.id, task, queued: queued.has(task.id), navigateTo }))),
   );
 }

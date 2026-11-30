@@ -987,3 +987,75 @@ describe("MergeGraphView", () => {
     expect(e2Shape?.getAttribute("fill")).toBe("var(--brand-rose)");
   });
 });
+
+// ── Shipped tile: Retry after a failed load (regression) ─────────────────────
+
+describe("MergeGraphView: Retry after a failed load", () => {
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+  });
+
+  afterEach(() => {
+    render(null, root);
+    root.remove();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const prdOk = () => Promise.resolve(new Response(JSON.stringify({ items: [] }), { status: 200 }));
+  const graphFails = (status = 500) => Promise.resolve(new Response("nope", { status, statusText: "Server Error" }));
+
+  it("is a focusable button that takes clicks inside a tile preview", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/merge-graph") ? graphFails() : prdOk())));
+    act(() => { render(h(MergeGraphView, {}), root); });
+    await waitFor(() => expect(root.querySelector(".mg-retry")).not.toBeNull());
+    const retry = root.querySelector<HTMLButtonElement>(".mg-retry")!;
+    expect(retry.tagName).toBe("BUTTON");
+    expect(retry.getAttribute("type")).toBe("button");
+    // The preview's click shield (`.stage-tile-body--view`) lets tile actions through.
+    expect(retry.hasAttribute("data-tile-action")).toBe(true);
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+  });
+
+  it("requests the graph again, shows loading, then renders the data on success", async () => {
+    let graphCalls = 0;
+    let release: (() => void) | null = null;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (!url.startsWith("/api/merge-graph")) return prdOk();
+      graphCalls++;
+      if (graphCalls === 1) return graphFails(503);
+      return new Promise<Response>((resolve) => {
+        release = () => resolve(new Response(JSON.stringify(makeGraph()), { status: 200 }));
+      });
+    }));
+    act(() => { render(h(MergeGraphView, {}), root); });
+    await waitFor(() => expect(root.querySelector(".mg-error")?.textContent).toContain("503"));
+
+    await act(async () => { root.querySelector<HTMLButtonElement>(".mg-retry")!.click(); await flush(); });
+    expect(graphCalls).toBe(2);
+    expect(root.querySelector(".mg-loading")).not.toBeNull();
+
+    await act(async () => { release!(); await flush(); });
+    await waitFor(() => expect(root.querySelectorAll(".mg-prd-node").length).toBeGreaterThan(0));
+    expect(root.querySelector(".mg-error")).toBeNull();
+  });
+
+  it("keeps the error and Retry when the retry fails too", async () => {
+    let graphCalls = 0;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (!url.startsWith("/api/merge-graph")) return prdOk();
+      graphCalls++;
+      return graphFails();
+    }));
+    act(() => { render(h(MergeGraphView, {}), root); });
+    await waitFor(() => expect(root.querySelector(".mg-retry")).not.toBeNull());
+    await act(async () => { root.querySelector<HTMLButtonElement>(".mg-retry")!.click(); await flush(); });
+    await waitFor(() => expect(root.querySelector(".mg-retry")).not.toBeNull());
+    expect(graphCalls).toBe(2);
+    expect(root.querySelector(".mg-error")).not.toBeNull();
+  });
+});
