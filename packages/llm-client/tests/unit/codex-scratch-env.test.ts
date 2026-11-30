@@ -66,6 +66,12 @@ describe("Codex effective scratch environment preflight", () => {
     expect(mocks.stop).toHaveBeenCalledTimes(1);
   });
 
+  it("starts app-server from PATH only, so a codex committed in the project never runs on Windows", async () => {
+    fixture({ shell_environment_policy: { set: temp } });
+    await assertCodexScratchEnvironment(options);
+    expect(mocks.spawn.mock.calls[0][2]).toMatchObject({ cwd: "/project", searchPathOnly: true });
+  });
+
   it("preserves profile and configuration overrides in order", async () => {
     fixture({ shell_environment_policy: { set: temp } });
     const flags = ["--profile", "private", "--config=shell_environment_policy.include_only=[]", "-cfoo=true", "--disable", "apps"];

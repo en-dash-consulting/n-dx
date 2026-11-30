@@ -103,7 +103,8 @@ export async function assertCodexScratchEnvironment(options: ScratchEnvironmentO
     const missingBinary = () => finish(new Error(diagnoseCliInvocation(options.binary, "llm.codex.cli_path").message), "not-found");
     const spawnError = (error: NodeJS.ErrnoException) => error.code === "ENOENT" ? missingBinary() : finish(new Error(UNVERIFIED));
     try {
-      child = spawnCli(options.binary, args, { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"] });
+      // A bare `codex` runs from PATH, never from the project (Windows cwd search).
+      child = spawnCli(options.binary, args, { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], searchPathOnly: true });
     } catch (error) {
       spawnError(error as NodeJS.ErrnoException);
       return;

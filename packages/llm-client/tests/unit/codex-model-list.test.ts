@@ -30,7 +30,7 @@ describe("Codex client catalog (simulated protocol)", () => {
     expect(sent[3].params.cursor).toBe("next");
     reply(3, { data: [{ model: "gpt-new" }, { model: "gpt-other" }], nextCursor: null });
     expect(await pending).toEqual({ ok: true, models: ["gpt-new", "gpt-other"] });
-    expect(mocks.spawn).toHaveBeenCalledWith(options.binary, ["app-server"], { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"] });
+    expect(mocks.spawn).toHaveBeenCalledWith(options.binary, ["app-server"], { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], searchPathOnly: true });
     expect(mocks.stop).toHaveBeenCalledTimes(1);
   });
 
