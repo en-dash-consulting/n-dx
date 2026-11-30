@@ -23,6 +23,13 @@
  * not a run's: a hard-killed run whose pid the OS reused holds saves up for at
  * most that long, and every message about a hold names the file to remove.
  *
+ * Checking a hold and writing is not enough on its own: under `ndx work
+ * --loop` the hold drops at the end of one task and comes back at the next
+ * task's snapshot, and a writer that checked in between would land after the
+ * snapshot. So a writer checks the hold and writes under a short per-project
+ * lock ({@link withConfigWriteLock}), and the run writes its hold and
+ * snapshots the config under the same lock ({@link holdConfigForRun}).
+ *
  * Where it lives. The record and the holds sit outside the project, in the
  * per-user ndx home under `config-runs/<project key>/` (the key is the one the
  * trust store uses). The process this record exists to catch runs inside the
@@ -58,11 +65,13 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { resolveLayout, resolveNdxHome } from "./layout.js";
+import { acquireFileLock } from "./credential-store.js";
 import { projectKey } from "./repo-trust.js";
 
-/** The directory under ndx home that holds every project's record and holds. */
+/** The directory under ndx home that holds every project's record, holds and write lock. */
 export const CONFIG_RUNS_DIRNAME = "config-runs";
 const RECORD_FILENAME = "record.json";
+const LOCK_FILENAME = "write.lock";
 const HOLD_PREFIX = "config-run-";
 const HOLD_SUFFIX = ".json";
 /** In hench's gitignored `locks/`: a record has been written for this project. */
@@ -73,6 +82,13 @@ const RECORD_SCHEMA = 1;
 const HOLD_HEARTBEAT_MS = 15_000;
 /** A hold not touched for this long is not a run's, whatever its pid says. */
 export const CONFIG_RUN_HOLD_STALE_MS = 120_000;
+
+/**
+ * How long a writer or a starting run waits for the write lock before it gives
+ * up naming the lock. It is held for milliseconds; a holder that died is
+ * passed over at once (its pid is gone).
+ */
+const LOCK_WAIT_MS = 15_000;
 
 /** The fingerprint a run records for a path its backstop could not put back: never matches. */
 export const UNRESTORED_FINGERPRINT = "unrestored";
@@ -297,6 +313,71 @@ export function noteOwnConfigWrite<T>(projectDir: string, files: readonly string
   }
 }
 
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: the process exists but belongs to someone else.
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+// ── The write lock ──────────────────────────────────────────────────────────
+
+/** Locks this process holds, by path, with their release and depth: a nested take is free. */
+const heldLocks = new Map<string, { depth: number; release: () => void }>();
+
+function takeWriteLock(projectDir: string): () => void {
+  const dir = configRunsDir(projectDir);
+  const path = join(dir, LOCK_FILENAME);
+  const held = heldLocks.get(path);
+  if (held) {
+    held.depth += 1;
+  } else {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const release = acquireFileLock(path, LOCK_WAIT_MS, "n-dx's config write lock");
+    heldLocks.set(path, { depth: 1, release });
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const entry = heldLocks.get(path);
+    if (!entry) return;
+    entry.depth -= 1;
+    if (entry.depth > 0) return;
+    heldLocks.delete(path);
+    entry.release();
+  };
+}
+
+/**
+ * Run `fn` holding this project's config write lock. n-dx's writers check a
+ * run's hold and write under it, and a run writes its hold and snapshots the
+ * config under it, so neither lands between the other's check and write. It
+ * is the credential store's cross-process lock, at
+ * `<ndx home>/config-runs/<project key>/write.lock`, held for milliseconds (a
+ * writer that dies holding it is passed over once its process is gone); a
+ * nested take in the same process is free. A promise
+ * returned by `fn` keeps the lock until it settles.
+ */
+export function withConfigWriteLock<T>(projectDir: string, fn: () => T): T {
+  const release = takeWriteLock(projectDir);
+  let result: T;
+  try {
+    result = fn();
+  } catch (err) {
+    release();
+    throw err;
+  }
+  if (result instanceof Promise) return result.finally(release) as T;
+  release();
+  return result;
+}
+
+// ── A run's hold ────────────────────────────────────────────────────────────
+
 function holdPath(projectDir: string, pid: number): string {
   return join(configRunsDir(projectDir), `${HOLD_PREFIX}${pid}${HOLD_SUFFIX}`);
 }
@@ -306,17 +387,39 @@ function holdPath(projectDir: string, pid: number): string {
  * function is called. While a hold is live, `ndx config` waits and the
  * dashboard refuses a save.
  *
+ * `whileLocked` runs under the config write lock right after the hold is
+ * written: the run snapshots the config there, so an n-dx save that found no
+ * hold has landed before the snapshot, and one that comes later finds the
+ * hold. If it throws, the hold is released and the error rethrown.
+ *
  * The hold is touched every {@link HOLD_HEARTBEAT_MS}; a reader takes one not
  * touched for {@link CONFIG_RUN_HOLD_STALE_MS} as left by a killed run. It
  * also goes when the process exits by a route that skips the caller's
  * `finally` (`process.exit` from a second Ctrl-C, an uncaught error).
  */
-export function holdConfigForRun(projectDir: string): () => void {
+export function holdConfigForRun(projectDir: string, whileLocked?: () => void): () => void {
   const path = holdPath(projectDir, process.pid);
-  mkdirSync(configRunsDir(projectDir), { recursive: true, mode: 0o700 });
-  const hold = { pid: process.pid, startedAt: new Date().toISOString() };
-  writeFileSync(path, JSON.stringify(hold) + "\n", "utf-8");
-  const beat = setInterval(() => {
+  let beat: ReturnType<typeof setInterval> | undefined;
+  const remove = (): void => {
+    if (beat) clearInterval(beat);
+    try {
+      rmSync(path, { force: true });
+    } catch {
+      // Exiting: a hold left here is removed by the next reader once it is stale.
+    }
+  };
+  withConfigWriteLock(projectDir, () => {
+    mkdirSync(configRunsDir(projectDir), { recursive: true, mode: 0o700 });
+    const hold = { pid: process.pid, startedAt: new Date().toISOString() };
+    writeFileSync(path, JSON.stringify(hold) + "\n", "utf-8");
+    try {
+      whileLocked?.();
+    } catch (err) {
+      remove();
+      throw err;
+    }
+  });
+  beat = setInterval(() => {
     try {
       const now = new Date();
       utimesSync(path, now, now);
@@ -325,29 +428,11 @@ export function holdConfigForRun(projectDir: string): () => void {
     }
   }, HOLD_HEARTBEAT_MS);
   beat.unref();
-  const remove = (): void => {
-    clearInterval(beat);
-    try {
-      rmSync(path, { force: true });
-    } catch {
-      // Exiting: a hold left here is removed by the next reader once it is stale.
-    }
-  };
   process.once("exit", remove);
   return () => {
     process.removeListener("exit", remove);
     remove();
   };
-}
-
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM: the process exists but belongs to someone else.
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 /**
@@ -403,4 +488,74 @@ export function describeConfigRunHold(hold: ConfigRunHold): string {
     `If no run is in progress, remove ${hold.path}; it is ignored anyway once it goes ` +
     `${CONFIG_RUN_HOLD_STALE_MS / 60_000} minutes without the run touching it.`
   );
+}
+
+// ── n-dx's writers ──────────────────────────────────────────────────────────
+
+/** Thrown by a writer that refuses while a run holds n-dx's config; nothing was written. */
+export class ConfigHeldError extends Error {
+  /** A stable code a caller can match without the class. */
+  readonly code = "NDX_CONFIG_HELD_BY_RUN";
+  constructor(readonly hold: ConfigRunHold) {
+    super(describeConfigRunHold(hold));
+    this.name = "ConfigHeldError";
+  }
+}
+
+/**
+ * Write n-dx's config as n-dx's own save, or refuse while a run holds it. The
+ * hold is checked and the write made under the write lock.
+ *
+ * @param files  Absolute paths the write touches.
+ * @throws {ConfigHeldError} while a run holds the config; `write` is not called.
+ */
+export function writeConfigUnlessHeld<T>(projectDir: string, files: readonly string[], write: () => T): T {
+  return withConfigWriteLock(projectDir, () => {
+    const hold = configRunHolder(projectDir);
+    if (hold) throw new ConfigHeldError(hold);
+    return noteOwnConfigWrite(projectDir, files, write);
+  });
+}
+
+/**
+ * Write n-dx's config as n-dx's own save once no run holds it, checking every
+ * `pollMs`; `onWait` is told each time the save waits. The hold is checked and
+ * the write made under the write lock, so a loop's next task cannot take its
+ * snapshot between them. `write` must not wait on the user: the lock keeps a
+ * run from starting while it is held.
+ *
+ * @param files  Absolute paths the write touches; omitted, every recorded path.
+ */
+export async function writeConfigWhenFree<T>(
+  projectDir: string,
+  files: readonly string[] | undefined,
+  write: () => T | Promise<T>,
+  options: { pollMs?: number; onWait?: (hold: ConfigRunHold) => void } = {},
+): Promise<T> {
+  const pollMs = options.pollMs ?? 1000;
+  for (;;) {
+    const release = takeWriteLock(projectDir);
+    let hold: ConfigRunHold | null;
+    try {
+      hold = configRunHolder(projectDir);
+    } catch (err) {
+      release();
+      throw err;
+    }
+    if (!hold) {
+      try {
+        const own = beginOwnConfigWrite(projectDir, files);
+        try {
+          return await write();
+        } finally {
+          own.finish();
+        }
+      } finally {
+        release();
+      }
+    }
+    release();
+    options.onWait?.(hold);
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
 }

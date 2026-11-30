@@ -1026,16 +1026,35 @@ function isContention(err: unknown, seams: LockSeams): boolean {
 }
 
 /**
- * Run `fn` holding `<store>.lock`. The lock file records the holder's PID and
- * is created already filled, so it is never seen empty. A lock whose PID is
- * dead, or an empty one an older n-dx left past {@link EMPTY_LOCK_STALE_MS},
- * is taken over. A live holder is waited for up to `timeoutMs` however old
- * its lock, then the call fails naming it. On Windows, a lock-family call
- * that fails because another writer is deleting the file counts as contended
- * and is retried within the same budget; only a successful publication enters.
+ * Run `fn` holding `<store>.lock`; see {@link acquireFileLock}.
  */
 function withStoreLock<T>(storePath: string, timeoutMs: number, seams: LockSeams, fn: () => T): T {
-  const lockPath = `${storePath}.lock`;
+  const release = acquireFileLock(`${storePath}.lock`, timeoutMs, "the credential store lock", seams);
+  try {
+    return fn();
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Take the cross-process lock at `lockPath` and return its release. The lock
+ * file records the holder's PID and is created already filled, so it is
+ * never seen empty. A lock whose PID is dead, or an empty one an older n-dx
+ * left past {@link EMPTY_LOCK_STALE_MS}, is taken over. A live holder is
+ * waited for up to `timeoutMs` however old its lock, then the call fails
+ * naming it (`label` says which lock). On Windows, a lock-family call that
+ * fails because another writer is deleting the file counts as contended and
+ * is retried within the same budget; only a successful publication enters.
+ *
+ * Shared by the credential store and the protected-config record's write lock.
+ */
+export function acquireFileLock(
+  lockPath: string,
+  timeoutMs: number,
+  label: string,
+  seams: LockSeams = defaultLockSeams,
+): () => void {
   const content = holderContent();
   const deadline = Date.now() + timeoutMs;
 
@@ -1052,7 +1071,7 @@ function withStoreLock<T>(storePath: string, timeoutMs: number, seams: LockSeams
     }
     if (Date.now() >= deadline) {
       throw new Error(
-        `Timed out waiting for the credential store lock ${lockPath}` +
+        `Timed out waiting for ${label} ${lockPath}` +
           (holder?.pid !== undefined ? ` (held by PID ${holder.pid} since ${holder.since}).` : ".") +
           ` If no n-dx process is running, delete ${lockPath}.` +
           (contention === undefined ? "" : ` Last error: ${errorMessage(contention)}`),
@@ -1062,12 +1081,16 @@ function withStoreLock<T>(storePath: string, timeoutMs: number, seams: LockSeams
     sleepSync(LOCK_POLL_MS);
   }
 
-  try {
-    return fn();
-  } finally {
-    releaseLock(lockPath, content, seams, timeoutMs);
-    sweepStrandedTemps(seams.fs ?? nodeLockFs);
-  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    try {
+      releaseLock(lockPath, content, seams, timeoutMs);
+    } finally {
+      sweepStrandedTemps(seams.fs ?? nodeLockFs);
+    }
+  };
 }
 
 /**

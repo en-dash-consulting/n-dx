@@ -1596,14 +1596,19 @@ async function runOne(
   // `ndx config` waits for the hold to go, and a dashboard save is refused
   // with a 409 until then. It is released after the last restore and the
   // run-end record below, so a save waiting on it lands on what the run left.
-  const releaseConfigHold = dryRun ? undefined : holdConfigForRun(dir);
+  //
+  // The hold and the snapshot are taken under the config write lock that n-dx's
+  // writers check the hold under, so a save that found no hold (in a loop, in
+  // the gap after the previous task let go) has landed before the snapshot,
+  // never after it. The record is checked again there: a write that is not
+  // n-dx's and landed since the check above must not become the baseline.
   let configBackstop: ConfigBackstop | undefined;
-  try {
-    configBackstop = dryRun ? undefined : captureConfigBackstop(dir);
-  } catch (err) {
-    releaseConfigHold?.();
-    throw err;
-  }
+  const releaseConfigHold = dryRun
+    ? undefined
+    : holdConfigForRun(dir, () => {
+      reviewConfigSinceLastRun(dir, false);
+      configBackstop = captureConfigBackstop(dir);
+    });
 
   // Cross-worktree claims: the loop claims the task it selects (before the
   // brief and any LLM turn) so other worktrees pass over it, refreshes it for

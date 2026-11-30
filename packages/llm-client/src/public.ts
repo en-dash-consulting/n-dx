@@ -572,6 +572,7 @@ export type { HenchLocalSettingWrite } from "./hench-local-settings.js";
 // n-dx's own config between runs: the run-end record, n-dx's own writes to it, and a run's hold on it
 export {
   CONFIG_RUN_HOLD_STALE_MS,
+  ConfigHeldError,
   UNRESTORED_FINGERPRINT,
   beginOwnConfigWrite,
   configRunHolder,
@@ -583,6 +584,9 @@ export {
   protectedConfigChangedSinceRun,
   protectedConfigRecordPath,
   recordProtectedConfig,
+  withConfigWriteLock,
+  writeConfigUnlessHeld,
+  writeConfigWhenFree,
 } from "./protected-config-record.js";
 export type { ConfigRunHold, OwnConfigWrite } from "./protected-config-record.js";
 // Credential redaction for persisted or displayed text (run records, logs, live output)

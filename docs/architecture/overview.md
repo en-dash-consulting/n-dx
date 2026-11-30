@@ -116,7 +116,12 @@ on a write. It cannot tell who wrote, so n-dx's own writers stay out of its way:
   that has not been touched for two minutes, is ignored and removed, so a
   hard-killed run whose pid the OS reused holds saves up for two minutes at
   most. Every message about a hold names its file, to remove by hand when no
-  run is behind it.
+  run is behind it. A writer checks for a hold and writes under a short
+  per-project lock (`write.lock` beside the holds), and the run writes its
+  hold and snapshots the config under the same lock, so under `ndx work
+  --loop` a save that wakes between two tasks lands before the next task's
+  snapshot rather than after it. `ndx config credentials --import` can stop
+  to ask before it moves a key, so it checks for a hold without the lock.
 - **After a run.** The run's end records a fingerprint of each protected path
   in `<ndx home>/config-runs/<project key>/record.json`; a marker in
   `<hench dir>/locks/` notes that one exists, so a deleted record counts as

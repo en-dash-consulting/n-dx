@@ -367,17 +367,68 @@ export async function waitForConfigRun(dir, { pollMs = CONFIG_RUN_POLL_MS } = {}
   } catch {
     return;
   }
-  let said = false;
+  const say = sayOnceWhileHeld();
   for (let hold = holder(dir); hold; hold = holder(dir)) {
-    if (!said) {
-      console.error(
-        `A run (pid ${hold.pid}) holds n-dx's config; this save waits for it to end, ` +
-        "or the run's backstop would revert it. Ctrl-C cancels the save. " +
-        `If no run is in progress, remove ${hold.path}.`,
-      );
-      said = true;
-    }
+    say(hold);
     await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
+/** A function that says, once, what a save waits for. */
+function sayOnceWhileHeld() {
+  let said = false;
+  return (hold) => {
+    if (said) return;
+    said = true;
+    console.error(
+      `A run (pid ${hold.pid}) holds n-dx's config; this save waits for it to end, ` +
+      "or the run's backstop would revert it. Ctrl-C cancels the save. " +
+      `If no run is in progress, remove ${hold.path}.`,
+    );
+  };
+}
+
+/** Errors that mean ndx home cannot hold the write lock, rather than that the save failed. */
+const UNWRITABLE_HOME_CODES = new Set(["EACCES", "EPERM", "EROFS", "ENOSPC"]);
+
+/**
+ * Make `write`, an n-dx save to its own config `files` (absolute), once no
+ * run holds the config, and record it as n-dx's own. The hold is checked and
+ * the save made under the config write lock a starting run takes for its hold
+ * and snapshot (`@n-dx/llm-client` writeConfigWhenFree), so under
+ * `ndx work --loop` a save that wakes between two tasks lands before the next
+ * task's snapshot rather than after it. `write` must not prompt: a run cannot
+ * start while the lock is held.
+ *
+ * When the lock cannot be taken because ndx home is not writable, the save is
+ * made without it, after a warning.
+ *
+ * @template T
+ * @param {string} dir  Project root.
+ * @param {string[]} files
+ * @param {() => Promise<T> | T} write
+ * @returns {Promise<T>}
+ */
+export async function writeOwnConfigWhenFree(dir, files, write) {
+  let api;
+  try {
+    api = await import("@n-dx/llm-client");
+  } catch {
+    return write();
+  }
+  let started = false;
+  try {
+    return await api.writeConfigWhenFree(dir, files, () => {
+      started = true;
+      return write();
+    }, { pollMs: CONFIG_RUN_POLL_MS, onWait: sayOnceWhileHeld() });
+  } catch (err) {
+    if (started || !UNWRITABLE_HOME_CODES.has(err?.code)) throw err;
+    console.error(
+      `Could not take n-dx's config write lock (${err.code}); saving without it. ` +
+      "A run starting at this moment could revert the save.",
+    );
+    return write();
   }
 }
 
@@ -4922,17 +4973,18 @@ export async function runConfig(args, deps = {}) {
 
   // SET mode: key + value
   if (keyArg && valueArg !== undefined) {
-    // n-dx's own write: the next run does not take it for a write that landed
-    // after the last run ended.
-    const own = await beginOwnConfigWrite(dir, [
+    // n-dx's own write, made once no run holds the config and under the lock a
+    // starting run takes, so the next run neither reverts it nor takes it for
+    // a write that landed after the last run ended. Read again there: a run
+    // that started after the wait above has ended, and its files are the ones
+    // the save merges into.
+    await writeOwnConfigWhenFree(dir, [
       projectConfigPath(dir, PROJECT_CONFIG_FILE),
       projectConfigPath(dir, LOCAL_CONFIG_FILE),
-    ]);
-    try {
-      await handleSet(dir, keyArg, valueArg, configs, rawConfigs, flags, deps);
-    } finally {
-      own.finish();
-    }
+    ], async () => {
+      const fresh = await loadAllConfigs(dir);
+      await handleSet(dir, keyArg, valueArg, fresh.configs, fresh.rawConfigs, flags, deps);
+    });
     return;
   }
 

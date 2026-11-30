@@ -22,7 +22,13 @@
  */
 
 import type { ServerResponse } from "node:http";
-import { CONFIG_RUN_HOLD_STALE_MS, configRunHolder, noteOwnConfigWrite, type ConfigRunHold } from "@n-dx/llm-client";
+import {
+  CONFIG_RUN_HOLD_STALE_MS,
+  ConfigHeldError,
+  configRunHolder,
+  writeConfigUnlessHeld,
+  type ConfigRunHold,
+} from "@n-dx/llm-client";
 import { jsonResponse } from "./response-utils.js";
 
 /** The `code` a refused save's 409 body carries, for a client that tells it apart. */
@@ -49,14 +55,21 @@ export function refuseWhileRunHoldsConfig(projectDir: string): void {
 }
 
 /**
- * Write n-dx's config as n-dx's own save, or refuse while a run holds it.
+ * Write n-dx's config as n-dx's own save, or refuse while a run holds it. The
+ * hold is checked and the file written under the config write lock a starting
+ * run takes for its hold and snapshot, so the save cannot land after a
+ * snapshot taken between the check and the write.
  *
  * @param files  Absolute paths the write touches.
  * @throws {ConfigHeldByRunError} while a run holds the config; `write` is not called.
  */
 export function writeOwnConfig<T>(projectDir: string, files: readonly string[], write: () => T): T {
-  refuseWhileRunHoldsConfig(projectDir);
-  return noteOwnConfigWrite(projectDir, files, write);
+  try {
+    return writeConfigUnlessHeld(projectDir, files, write);
+  } catch (err) {
+    if (err instanceof ConfigHeldError) throw new ConfigHeldByRunError(err.hold);
+    throw err;
+  }
 }
 
 /** The 409 body for a save refused because a run holds the config. */

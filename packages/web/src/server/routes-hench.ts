@@ -73,6 +73,7 @@ import {
   writeHenchLocalSetting,
   configRunHolder,
   protectedConfigChangedSinceRun,
+  withConfigWriteLock,
   CLI_ERROR_CODES,
   type ManagedChild,
 } from "@n-dx/llm-client";
@@ -1400,13 +1401,17 @@ async function handleConfigUpdate(
     const { configFile, localConfigFile } = resolveLayout(ctx.projectDir);
     // Refused (409) while a run holds n-dx's config, before either file is
     // written, so the save is all or nothing and the run has nothing to revert.
-    if (Object.keys(localChanges).length > 0) refuseWhileRunHoldsConfig(ctx.projectDir);
-    for (const [key, value] of Object.entries(localChanges)) {
-      writeOwnConfig(ctx.projectDir, [localConfigFile, configFile], () => {
-        writeHenchLocalSetting(ctx.projectDir, key, value);
-      });
-    }
-    writeFileSync(configPath, JSON.stringify(current, null, 2) + "\n", "utf-8");
+    // Under the config write lock throughout, so a run cannot take its hold
+    // and snapshot between the check and the last write.
+    withConfigWriteLock(ctx.projectDir, () => {
+      if (Object.keys(localChanges).length > 0) refuseWhileRunHoldsConfig(ctx.projectDir);
+      for (const [key, value] of Object.entries(localChanges)) {
+        writeOwnConfig(ctx.projectDir, [localConfigFile, configFile], () => {
+          writeHenchLocalSetting(ctx.projectDir, key, value);
+        });
+      }
+      writeFileSync(configPath, JSON.stringify(current, null, 2) + "\n", "utf-8");
+    });
   } catch (err) {
     if (respondIfConfigHeld(res, err)) return true;
     errorResponse(res, 500, `Failed to write config: ${errorMessage(err)}`);

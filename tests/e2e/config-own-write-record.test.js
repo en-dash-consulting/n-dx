@@ -117,6 +117,34 @@ describe("ndx config while a run holds the config", () => {
     expect(JSON.parse(readFileSync(join(dir, ".n-dx.json"), "utf-8")).web.port).toBe(4123);
     expect(record.protectedConfigChangedSinceRun(dir)).toEqual([]);
   }, DEFAULT_TIMEOUT);
+
+  it("saves under the config write lock a starting run takes, never beside it", async () => {
+    // A run taking its hold and snapshot holds the lock; here for 4 s, far
+    // longer than a real one, so the save has time to try to land beside it.
+    const child = spawn(process.execPath, [CLI_PATH, "config", "web.port", "4123", dir], {
+      env: { ...process.env, NO_COLOR: "1" },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (d) => { stderr += d; });
+    let locked = true;
+    let exitedWhileLocked = false;
+    const exited = new Promise((resolve) => child.on("exit", (code) => {
+      if (locked) exitedWhileLocked = true;
+      resolve(code);
+    }));
+    let during;
+    await record.withConfigWriteLock(dir, () => new Promise((resolve) => setTimeout(() => {
+      during = JSON.parse(readFileSync(join(dir, ".n-dx.json"), "utf-8"));
+      locked = false;
+      resolve(undefined);
+    }, 4000)));
+
+    expect(exitedWhileLocked, stderr).toBe(false);
+    expect(during).toEqual({});
+    expect(await exited, stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, ".n-dx.json"), "utf-8")).web.port).toBe(4123);
+  }, DEFAULT_TIMEOUT);
 });
 
 describe("ndx config accept (decision D2)", () => {
