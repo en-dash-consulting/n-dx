@@ -127,16 +127,19 @@ function memberToId(member: WorkspaceMember): string {
 }
 
 /**
- * Why a configured member cannot be read: the member directory, or its
- * analysis directory (`.sourcevision`, or one inside a `.ndx` container),
- * resolves through `..` or a symlink outside the project root. The config is
- * repository content, so it must not widen what is read. Undefined when both
- * are inside.
+ * Why a configured member cannot be read: the member directory, its analysis
+ * directory (`.sourcevision`, or one inside a `.ndx` container), or that
+ * directory's manifest resolves through `..` or a symlink outside the project
+ * root. The config is repository content, so it must not widen what is read.
+ * Undefined when all are inside. The other analysis files are checked one by
+ * one as they are read ({@link readMemberFile}).
  */
-function memberOutsideRoot(absRoot: string, memberDir: string, svDir: string): string | undefined {
-  const rootReal = realpathOrResolve(absRoot);
+function memberOutsideRoot(rootReal: string, memberDir: string, svDir: string): string | undefined {
   if (!isWithin(realpathOrResolve(memberDir), rootReal)) return "resolves outside the project root";
   if (!isWithin(realpathOrResolve(svDir), rootReal)) return "has its analysis directory outside the project root";
+  if (!isWithin(realpathOrResolve(join(svDir, DATA_FILES.manifest)), rootReal)) {
+    return "has its analysis manifest outside the project root";
+  }
   return undefined;
 }
 
@@ -148,7 +151,7 @@ function memberOutsideRoot(absRoot: string, memberDir: string, svDir: string): s
 export function workspaceMemberRefusal(rootDir: string, memberPath: string): string | undefined {
   const absRoot = resolve(rootDir);
   const memberDir = resolve(absRoot, memberPath);
-  return memberOutsideRoot(absRoot, memberDir, resolveSourcevisionPaths(memberDir).svDir);
+  return memberOutsideRoot(realpathOrResolve(absRoot), memberDir, resolveSourcevisionPaths(memberDir).svDir);
 }
 
 /**
@@ -164,6 +167,7 @@ export function resolveWorkspaceMembers(
   config: WorkspaceConfig,
 ): SubAnalysis[] {
   const absRoot = resolve(rootDir);
+  const rootReal = realpathOrResolve(absRoot);
   const results: SubAnalysis[] = [];
 
   for (const member of config.members) {
@@ -171,7 +175,7 @@ export function resolveWorkspaceMembers(
     const svDir = resolveSourcevisionPaths(memberDir).svDir;
     const manifestPath = join(svDir, DATA_FILES.manifest);
 
-    const outside = memberOutsideRoot(absRoot, memberDir, svDir);
+    const outside = memberOutsideRoot(rootReal, memberDir, svDir);
     if (outside) {
       throw new Error(
         `Member "${member.path}" ${outside}. ` +
@@ -204,7 +208,7 @@ export function resolveWorkspaceMembers(
       prefix,
       svDir,
       manifest,
-      ...loadMemberArtifacts(svDir),
+      ...loadMemberArtifacts(svDir, rootReal),
     };
 
     // The address a member serves on is declared, never discovered — carry it
@@ -487,6 +491,7 @@ export function getWorkspaceStatus(
   config: WorkspaceConfig,
 ): WorkspaceMemberStatus[] {
   const absRoot = resolve(rootDir);
+  const rootReal = realpathOrResolve(absRoot);
   const results: WorkspaceMemberStatus[] = [];
 
   for (const member of config.members) {
@@ -495,7 +500,7 @@ export function getWorkspaceStatus(
     const manifestPath = join(svDir, DATA_FILES.manifest);
     const name = member.name ?? basename(member.path);
 
-    const outside = memberOutsideRoot(absRoot, memberDir, svDir);
+    const outside = memberOutsideRoot(rootReal, memberDir, svDir);
     if (outside) {
       results.push({ name, path: member.path, analyzed: false, refused: outside });
       continue;
@@ -509,8 +514,8 @@ export function getWorkspaceStatus(
     try {
       const manifest: Manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
       // Counts are optional: a missing or unreadable file leaves its count out.
-      const zoneCount = readMemberFile<{ zones?: unknown[] }>(svDir, DATA_FILES.zones)?.zones?.length;
-      const fileCount = readMemberFile<{ files?: unknown[] }>(svDir, DATA_FILES.inventory)?.files?.length;
+      const zoneCount = readMemberFile<{ zones?: unknown[] }>(svDir, DATA_FILES.zones, rootReal)?.zones?.length;
+      const fileCount = readMemberFile<{ files?: unknown[] }>(svDir, DATA_FILES.inventory, rootReal)?.files?.length;
 
       results.push({
         name,

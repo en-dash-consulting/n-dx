@@ -65,10 +65,16 @@ export interface SubAnalysis {
  * the aggregator with nothing to read, and failing the whole aggregation over
  * one optional artifact would make a workspace unusable over a single stale
  * member.
+ *
+ * A file that resolves outside `rootReal` (the project root, symlinks
+ * resolved) is not read either. The member and analysis directories are
+ * checked before this, but a committed symlink can be a single file inside a
+ * real `.sourcevision/`, and repository content must not widen what is read.
  */
-export function readMemberFile<T>(svDir: string, fileName: string): T | undefined {
+export function readMemberFile<T>(svDir: string, fileName: string, rootReal: string): T | undefined {
   const path = join(svDir, fileName);
   if (!existsSync(path)) return undefined;
+  if (!isWithin(realpathOrResolve(path), rootReal)) return undefined;
   try {
     return JSON.parse(readFileSync(path, "utf-8")) as T;
   } catch {
@@ -81,22 +87,23 @@ export function readMemberFile<T>(svDir: string, fileName: string): T | undefine
  * two loaders (auto-detection here, config resolution in
  * `workspace-aggregate.ts`) cannot drift into reading different sets.
  */
-export function loadMemberArtifacts(svDir: string): Pick<
+export function loadMemberArtifacts(svDir: string, rootReal: string): Pick<
   SubAnalysis,
   "zones" | "inventory" | "imports" | "components" | "outbound" | "infrastructure"
 > {
+  const read = <T>(fileName: string) => readMemberFile<T>(svDir, fileName, rootReal);
   const artifacts: ReturnType<typeof loadMemberArtifacts> = {};
-  const zones = readMemberFile<Zones>(svDir, DATA_FILES.zones);
+  const zones = read<Zones>(DATA_FILES.zones);
   if (zones) artifacts.zones = zones;
-  const inventory = readMemberFile<Inventory>(svDir, DATA_FILES.inventory);
+  const inventory = read<Inventory>(DATA_FILES.inventory);
   if (inventory) artifacts.inventory = inventory;
-  const imports = readMemberFile<Imports>(svDir, DATA_FILES.imports);
+  const imports = read<Imports>(DATA_FILES.imports);
   if (imports) artifacts.imports = imports;
-  const components = readMemberFile<Components>(svDir, DATA_FILES.components);
+  const components = read<Components>(DATA_FILES.components);
   if (components) artifacts.components = components;
-  const outbound = readMemberFile<OutboundData>(svDir, DATA_FILES.outbound);
+  const outbound = read<OutboundData>(DATA_FILES.outbound);
   if (outbound) artifacts.outbound = outbound;
-  const infrastructure = readMemberFile<InfrastructureData>(svDir, DATA_FILES.infrastructure);
+  const infrastructure = read<InfrastructureData>(DATA_FILES.infrastructure);
   if (infrastructure) artifacts.infrastructure = infrastructure;
   return artifacts;
 }
@@ -304,20 +311,10 @@ function pathToId(relativePath: string): string {
 /**
  * Load a sub-analysis from a directory that has a .sourcevision folder.
  */
-function loadSubAnalysis(rootDir: string, subDir: string): SubAnalysis | null {
+function loadSubAnalysis(rootDir: string, subDir: string, rootReal: string): SubAnalysis | null {
   const svDir = resolveSourcevisionPaths(subDir).svDir;
-  const manifestPath = join(svDir, DATA_FILES.manifest);
-
-  if (!existsSync(manifestPath)) {
-    return null;
-  }
-
-  let manifest: Manifest;
-  try {
-    manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
-  } catch {
-    return null;
-  }
+  const manifest = readMemberFile<Manifest>(svDir, DATA_FILES.manifest, rootReal);
+  if (!manifest) return null;
 
   const prefix = toPosix(relative(rootDir, subDir));
   const id = pathToId(prefix);
@@ -327,7 +324,7 @@ function loadSubAnalysis(rootDir: string, subDir: string): SubAnalysis | null {
     prefix,
     svDir,
     manifest,
-    ...loadMemberArtifacts(svDir),
+    ...loadMemberArtifacts(svDir, rootReal),
   };
 }
 
@@ -349,7 +346,7 @@ export function detectSubAnalyses(rootDir: string): SubAnalysis[] {
   for (const subDir of subDirs) {
     const svReal = realpathOrResolve(resolveSourcevisionPaths(subDir).svDir);
     if (!isWithin(realpathOrResolve(subDir), rootReal) || !isWithin(svReal, rootReal)) continue;
-    const sub = loadSubAnalysis(rootDir, subDir);
+    const sub = loadSubAnalysis(rootDir, subDir, rootReal);
     if (sub) {
       results.push(sub);
     }

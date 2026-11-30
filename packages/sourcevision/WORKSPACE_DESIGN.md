@@ -351,5 +351,8 @@ changes. Run it as a post-aggregation step.
    whose analysis directory, resolves outside the root (`../other`, or a
    symlink pointing out) stops aggregation with an error naming it,
    `--add` refuses to save it, and `--status` shows it as refused without
-   reading it. The config is repository content, so it must not widen what
-   n-dx reads.
+   reading it. A manifest symlinked out of a real analysis directory is
+   refused the same way, and any other analysis file symlinked out of the
+   root (a `zones.json` pointing at another project's) is skipped as if
+   absent, for configured and auto-detected members alike. The config is
+   repository content, so it must not widen what n-dx reads.

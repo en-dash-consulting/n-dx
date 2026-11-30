@@ -15,7 +15,7 @@ import {
   resolveMembers,
 } from "../../../src/analyzers/workspace-aggregate.js";
 import { cmdWorkspace } from "../../../src/cli/commands/workspace.js";
-import type { SubAnalysis } from "../../../src/analyzers/workspace.js";
+import { detectSubAnalyses, type SubAnalysis } from "../../../src/analyzers/workspace.js";
 import type {
   Zone,
   ZoneCrossing,
@@ -389,6 +389,49 @@ describe("workspace members outside the project root", () => {
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }] });
     cmdWorkspace(proj, []);
     expect(readFileSync(join(proj, ".sourcevision", "zones.json"), "utf-8")).toContain("packages/api");
+  });
+
+  // ── a single analysis file symlinked out of a real .sourcevision/ ──────────
+
+  /**
+   * Symlink one file. Windows needs Developer Mode or admin for a file link
+   * (a junction is directories only), so the test skips where it cannot.
+   */
+  function fileLink(target: string, path: string, skip: () => void): void {
+    try {
+      symlinkSync(target, path, "file");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EPERM") skip();
+      throw err;
+    }
+  }
+
+  it("does not read an analysis file that is a symlink pointing out of the root", (ctx) => {
+    setupMemberDir(proj, "packages/inner", undefined, undefined, makeInventory(["src/inner.ts"]));
+    fileLink(join(outside, ".sourcevision", "zones.json"), join(proj, "packages", "inner", ".sourcevision", "zones.json"), () => ctx.skip());
+    saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }, { path: "packages/inner" }] });
+
+    cmdWorkspace(proj, []);
+
+    const zones = readFileSync(join(proj, ".sourcevision", "zones.json"), "utf-8");
+    expect(zones).toContain("packages/api");
+    expect(zones).not.toContain("secretzone");
+    expect(readFileSync(join(proj, ".sourcevision", "inventory.json"), "utf-8")).toContain("packages/inner/src/inner.ts");
+    expect(getWorkspaceStatus(proj, { members: [{ path: "packages/inner" }] })[0].zoneCount).toBeUndefined();
+  });
+
+  it("refuses a member whose manifest is a symlink pointing out of the root", (ctx) => {
+    mkdirSync(join(proj, "packages", "inner", ".sourcevision"), { recursive: true });
+    fileLink(join(outside, ".sourcevision", "manifest.json"), join(proj, "packages", "inner", ".sourcevision", "manifest.json"), () => ctx.skip());
+    expect(aggregateWith("packages/inner").message).toMatch(/Member "packages\/inner" has its analysis manifest outside the project root/);
+  });
+
+  it("leaves a symlinked analysis file out of an auto-detected sub-analysis", (ctx) => {
+    setupMemberDir(proj, "packages/inner", undefined, undefined, makeInventory(["src/inner.ts"]));
+    fileLink(join(outside, ".sourcevision", "zones.json"), join(proj, "packages", "inner", ".sourcevision", "zones.json"), () => ctx.skip());
+    const inner = detectSubAnalyses(proj).find((sub) => sub.prefix === "packages/inner");
+    expect(inner?.inventory?.files.map((f) => f.path)).toEqual(["src/inner.ts"]);
+    expect(inner?.zones).toBeUndefined();
   });
 });
 
