@@ -28,7 +28,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { addTokenUsage, isLLMVendor, resolveLayout, resumeVendorSession, startVendorSession } from "@n-dx/llm-client";
+import { addTokenUsage, agentPromptSection, isLLMVendor, resolveLayout, resumeVendorSession, startVendorSession } from "@n-dx/llm-client";
 import type {
   RuntimeEvent,
   SessionTurnResult,
@@ -258,6 +258,10 @@ export function sidecarSessionConnect(
     if (refusal) throw new Error(refusal);
     const endpoint = broker?.(record.id);
     const isCodex = record.vendor === "codex";
+    // The operator's agent prompt file, as every hench run gets it; a hub
+    // session takes its host project's. Read per connect, so an edit applies
+    // to the next session opened. Absent or empty: no system prompt at all.
+    const agentPrompt = agentPromptSection(envDir ?? record.worktree).text;
     if (hubCodex) {
       if (!endpoint || !envDir || record.worktree !== dir) throw new Error("Codex hub requires its host, broker and dedicated workspace");
       const settings = await admitCodexHub(envDir);
@@ -276,16 +280,17 @@ export function sidecarSessionConnect(
         } },
       };
       if (!previous) admitted.set(record.id, { identity: settings.identity, spawn: profile });
-      return sidecarProviderConnection(settings, spawn, record.worktree, record.scope, record.model);
+      return { ...sidecarProviderConnection(settings, spawn, record.worktree, record.scope, record.model), ...(agentPrompt && { systemPrompt: agentPrompt }) };
     }
     const codex = sidecarCodexSpawn(isCodex ? endpoint : undefined, typeof idleMs === "function" ? idleMs() : idleMs, record.worktree);
     const settings = await resolveSidecarSessionEnv(envDir ?? record.worktree);
     if (isCodex) {
       writeBrokerMcpConfig(dir, record.id);
-      return sidecarProviderConnection(settings, codex, record.worktree, record.scope, record.model);
+      return { ...sidecarProviderConnection(settings, codex, record.worktree, record.scope, record.model), ...(agentPrompt && { systemPrompt: agentPrompt }) };
     }
     return {
       ...settings,
+      ...(agentPrompt && { systemPrompt: agentPrompt }),
       ...sidecarSpawnFlags(writeBrokerMcpConfig(dir, record.id, endpoint), record.scope, codex.codex),
     };
   };
