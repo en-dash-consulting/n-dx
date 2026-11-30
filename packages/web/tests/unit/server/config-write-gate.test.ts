@@ -109,7 +109,7 @@ describe("PUT /api/features while a run holds the config", () => {
     release = holdConfigForRun(dir);
     const res = await put();
     expect(res.status).toBe(409);
-    const body = await res.json() as { error: string; code: string; run: { pid: number; startedAt: string } };
+    const body = await res.json() as { error: string; code: string; run: { pid: number; startedAt: string; hold: string } };
     expect(body.code).toBe(CONFIG_HELD_BY_RUN);
     expect(body.run.pid).toBe(process.pid);
     expect(typeof body.run.startedAt).toBe("string");
