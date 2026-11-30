@@ -227,6 +227,38 @@ describe("cards", () => {
       expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
     });
 
+    // Review of PR #1129: only a later ok/duplicate call made a card stale.
+    it("is not replayed once a later event for the item was only logged in dry-run", async () => {
+      settings({ "pr-opened": "on", "pr-merged": "dry-run" });
+      await tick(waiting);
+      const merged = await tick({ event: "pr-merged", rexId: "rex-1", ref: "WM-1" });
+      expect(merged.entries).toEqual([expect.objectContaining({ event: "pr-merged", result: "would" })]);
+
+      writeFileSync(
+        join(root, ".n-dx.local.json"),
+        JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", rules: { "pr-opened": "on", "pr-merged": "dry-run" }, reviewers: { "@hal": "u-9" } } }),
+      );
+      expect((await tick()).entries).toEqual([]);
+      expect(moves()).toEqual([]);
+      expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
+    });
+
+    it("is not replayed ahead of a newer card for the same item that waits on another fact", async () => {
+      settings({ "pr-opened": "on", "release-published": "on" });
+      await tick(waiting);
+      const released = await tick({ event: "release-published", rexId: "rex-1", ref: "WM-1" });
+      expect(released.entries).toEqual([expect.objectContaining({ event: "release-published", result: "card" })]);
+
+      writeFileSync(
+        join(root, ".n-dx.local.json"),
+        JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", rules: { "pr-opened": "on", "release-published": "on" }, reviewers: { "@hal": "u-9" } } }),
+      );
+      // Supplying the older card's fact does not move the released item back to review.
+      expect((await tick()).entries).toEqual([]);
+      expect(moves()).toEqual([]);
+      expect(pendingCards(readTrackerActivity(root)).map((e) => e.event)).toEqual(["pr-opened", "release-published"]);
+    });
+
     it("is made once by approving its card with the fact in the form, and no tick replays it", async () => {
       settings({ "pr-opened": "on" });
       await tick(waiting);

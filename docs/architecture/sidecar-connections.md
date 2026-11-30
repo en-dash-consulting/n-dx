@@ -204,10 +204,12 @@ is not off:
   carries its event (`replay`), and each tick plans it again while the card
   waits: once the settings supply the fact (a `trackerSync.reviewers` entry),
   the move is made once and its result closes the card. Approving the card
-  with the fact typed into its form does the same. Once ndx has made a later
-  call for the same item (a `pr-merged` move after a waiting `pr-opened`
-  card), the card is no longer replayed, so a late fact never moves the item
-  back; it waits for a person to approve or dismiss. A CODEOWNERS owner is read
+  with the fact typed into its form does the same. Once the log holds any
+  later move or blocked entry for the same item, whatever its result (a
+  `pr-merged` move after a waiting `pr-opened` card, its dry-run `would`, or
+  a newer card), the card is no longer replayed, so a late fact never moves
+  the item back; it waits for a person to approve or dismiss. An event whose
+  rule is `off` logs nothing, so it does not stop a replay. A CODEOWNERS owner is read
   when the event is collected, so a CODEOWNERS line added later reaches the
   card only through the settings or the form. A profile's
   `limits` name what the tracker cannot do: with `create-feature` (CAOS), an
