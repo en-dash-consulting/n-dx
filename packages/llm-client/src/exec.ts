@@ -696,13 +696,33 @@ function cwdGitEnv(drop: readonly string[] = []): NodeJS.ProcessEnv {
 }
 
 /**
+ * The git a helper with an explicit cwd runs: on Windows the absolute path
+ * PATH gives, from entries outside cwd; the bare name elsewhere.
+ *
+ * Node's spawn of a bare `git` on Windows looks in the child's cwd before PATH
+ * unless this process has `NoDefaultCurrentDirectoryInExePath` set, so a
+ * `git.exe` committed at a project's root would run on `ndx start`
+ * (listWorktrees) and every hench run (getCurrentHead). n-dx's entry points
+ * set that variable (disableCwdCommandSearch); this keeps the helpers safe for
+ * any other host. Only `.com` and `.exe` are tried, the extensions Node's
+ * shell-less spawn can run. Throws when PATH has no git outside cwd, which
+ * every caller already answers as "git failed".
+ */
+function gitBinary(cwd: string): string {
+  if (process.platform !== "win32") return "git";
+  const resolved = resolveCommandOnPath("git", { projectDir: cwd, extensions: [".com", ".exe"] });
+  if (!resolved) throw new Error("git was not found on PATH outside the project");
+  return resolved;
+}
+
+/**
  * Synchronous git helper — get the current HEAD commit hash.
  *
  * Returns undefined if git fails (e.g. not a git repo).
  */
 export function getCurrentHead(cwd: string): string | undefined {
   try {
-    return execFileSync("git", ["rev-parse", "HEAD"], {
+    return execFileSync(gitBinary(cwd), ["rev-parse", "HEAD"], {
       windowsHide: true,
       cwd,
       env: cwdGitEnv(),
@@ -764,7 +784,7 @@ export function gitTracksPath(cwd: string, relPath: string, options: { ignoreCas
   const { pathspec, env } = literalPathspec(relPath, options.ignoreCase);
   try {
     // -z: raw names, not git's octal quoting of non-ASCII paths.
-    const out = execFileSync("git", ["ls-files", "-z", "--error-unmatch", "--", pathspec], {
+    const out = execFileSync(gitBinary(cwd), ["ls-files", "-z", "--error-unmatch", "--", pathspec], {
       windowsHide: true,
       cwd,
       env,
@@ -797,7 +817,7 @@ export function gitlinkAt(cwd: string, relPath: string, options: { ignoreCase?: 
   const same = (a: string) => (options.ignoreCase ? a.toLowerCase() === relPath.toLowerCase() : a === relPath);
   try {
     // -s: `<mode> <object> <stage>\t<path>`; -z: raw names, NUL-terminated.
-    const out = execFileSync("git", ["ls-files", "-s", "-z", "--", pathspec], {
+    const out = execFileSync(gitBinary(cwd), ["ls-files", "-s", "-z", "--", pathspec], {
       windowsHide: true,
       cwd,
       env,
@@ -832,7 +852,7 @@ export function insideGitWorkTree(dir: string): boolean {
  */
 export function getCurrentBranch(cwd: string): string | undefined {
   try {
-    const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+    const branch = execFileSync(gitBinary(cwd), ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd,
       env: cwdGitEnv(),
       encoding: "utf-8",
@@ -867,7 +887,7 @@ export function getCurrentBranch(cwd: string): string | undefined {
 function gitRevParsePath(cwd: string, flag: string): string | null {
   let output: string;
   try {
-    output = execFileSync("git", ["rev-parse", flag], {
+    output = execFileSync(gitBinary(cwd), ["rev-parse", flag], {
       windowsHide: true,
       cwd,
       env: cwdGitEnv(),
@@ -1026,7 +1046,13 @@ function parseWorktreeList(porcelain: string): Omit<GitWorktree, "isMain">[] {
  * reason in reverse — its scan is synchronous throughout.
  */
 export async function listWorktrees(cwd: string): Promise<GitWorktree[]> {
-  const result = await exec("git", ["worktree", "list", "--porcelain"], {
+  let git: string;
+  try {
+    git = gitBinary(cwd);
+  } catch {
+    return [];
+  }
+  const result = await exec(git, ["worktree", "list", "--porcelain"], {
     cwd,
     env: cwdGitEnv(),
     timeout: WORKTREE_LIST_TIMEOUT_MS,

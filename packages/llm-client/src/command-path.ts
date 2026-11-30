@@ -173,3 +173,28 @@ export function noCwdSearchEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   out[NO_CWD_SEARCH] = "1";
   return out;
 }
+
+/**
+ * Turn off Windows' current-directory command search for this process and
+ * every child it starts. A no-op elsewhere, and when the variable is already
+ * set (Windows reads only whether it exists, not its value).
+ *
+ * Node's own spawn of a bare name (`execFileSync("git", …, { cwd })`) checks
+ * this process's environment, not the child's: without the variable it runs a
+ * `git.exe` committed at the root of whatever `cwd` names. Children inherit
+ * it, so a cmd.exe or a vendor CLI started later skips its cwd too. Each n-dx
+ * CLI entry point calls this first, which covers every bare `git` / `gh`
+ * spawn in the process at once.
+ *
+ * A project command that names a script in its own root (`gradlew`,
+ * `build.bat`) then needs a `.\` prefix, as it already does in PowerShell.
+ */
+export function disableCwdCommandSearch(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  if (platform !== "win32") return;
+  const wanted = NO_CWD_SEARCH.toUpperCase();
+  if (Object.keys(env).some((key) => key.toUpperCase() === wanted)) return;
+  env[NO_CWD_SEARCH] = "1";
+}

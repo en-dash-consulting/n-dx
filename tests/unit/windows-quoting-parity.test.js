@@ -63,6 +63,7 @@ import {
   assertNoWindowsEnvExpansion as assertLlm,
 } from "../../packages/llm-client/src/exec.ts";
 import {
+  disableCwdCommandSearch as disableLlm,
   isBareCommandName as bareLlm,
   noCwdSearchEnv as noCwdLlm,
   pathOnlyEnv as pathOnlyLlm,
@@ -71,6 +72,7 @@ import {
 import {
   buildWindowsCliCommandLine as buildWinSpawn,
   assertNoWindowsEnvExpansion as assertWinSpawn,
+  disableCwdCommandSearch as disableWinSpawn,
   isBareCommandName as bareWinSpawn,
   noCwdSearchEnv as noCwdWinSpawn,
   pathOnlyEnv as pathOnlyWinSpawn,
@@ -290,5 +292,17 @@ describe("PATH-only lookup parity: command-path.ts twin === win-spawn.js twin", 
 
   it("agrees on which names are bare", () => {
     for (const name of NAMES) expect(bareWinSpawn(name), name).toBe(bareLlm(name));
+  });
+
+  it("turns the process-wide switch on the same way", () => {
+    for (const platform of ["win32", "linux"]) {
+      for (const start of [{}, { nodefaultcurrentdirectoryinexepath: "0" }, { NoDefaultCurrentDirectoryInExePath: "1" }]) {
+        const a = { ...start };
+        const b = { ...start };
+        disableWinSpawn(a, platform);
+        disableLlm(b, platform);
+        expect(a).toEqual(b);
+      }
+    }
   });
 });

@@ -19,6 +19,8 @@ import { exec, execStdout, execShellCmd, getCurrentHead } from "../../../src/pro
 const mockExecFile = vi.mocked(execFile);
 const mockExecFileSync = vi.mocked(execFileSync);
 const mockSpawn = vi.mocked(spawn);
+/** On Windows the git helpers run git by the absolute path PATH gives, never by bare name. */
+const GIT = process.platform === "win32" ? expect.stringMatching(/[\\/]git\.(exe|com)$/i) : "git";
 
 /**
  * Minimal spawn stand-in: emits stream data, then `close`.
@@ -191,7 +193,7 @@ describe("getCurrentHead", () => {
 
     expect(getCurrentHead("/project")).toBe("abc123");
     expect(mockExecFileSync).toHaveBeenCalledWith(
-      "git",
+      GIT,
       ["rev-parse", "HEAD"],
       // stderr is captured, not inherited: probing a directory that may not be
       // a repository must not print `fatal: not a git repository` to the user.

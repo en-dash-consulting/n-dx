@@ -318,6 +318,23 @@ export function noCwdSearchEnv(env) {
 }
 
 /**
+ * Turn off Windows' current-directory command search for this process and
+ * every child it starts; a no-op elsewhere and when already set. Node's spawn
+ * of a bare name checks this process's environment, so without it a `git.exe`
+ * committed at a project's root runs in place of git.
+ * TWIN: disableCwdCommandSearch in packages/llm-client/src/command-path.ts.
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {NodeJS.Platform} [platform]
+ */
+export function disableCwdCommandSearch(env = process.env, platform = process.platform) {
+  if (platform !== "win32") return;
+  const wanted = NO_CWD_SEARCH.toUpperCase();
+  if (Object.keys(env).some((key) => key.toUpperCase() === wanted)) return;
+  env[NO_CWD_SEARCH] = "1";
+}
+
+/**
  * cmd.exe by absolute path, from `SystemRoot`; the bare name when it is unset.
  * Spawned by bare name with cwd = a project, a `cmd.exe` the repository
  * committed at its root would run every command line built here.

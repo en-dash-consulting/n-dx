@@ -20,6 +20,7 @@ export {
   relativeToRoot,
   resolveNdxHome,
   spawnCli,
+  disableCwdCommandSearch,
   repoCommandEnv,
   execStdout,
   trustedProjectConfig,

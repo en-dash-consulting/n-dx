@@ -140,8 +140,8 @@ export {
   createSpinner,
 } from "@n-dx/llm-client";
 
-// ---- Deprecation filter (CLI entry points) ----------------------------------
-export { suppressKnownDeprecations } from "@n-dx/llm-client";
+// ---- Deprecation filter and Windows command search (CLI entry points) -------
+export { suppressKnownDeprecations, disableCwdCommandSearch } from "@n-dx/llm-client";
 
 // ---- Vendor/model header ----------------------------------------------------
 export { printVendorModelHeader } from "@n-dx/llm-client";

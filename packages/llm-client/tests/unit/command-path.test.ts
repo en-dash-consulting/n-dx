@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { isBareCommandName, noCwdSearchEnv, pathOnlyEnv, resolveCommandOnPath } from "../../src/command-path.js";
+import { disableCwdCommandSearch, isBareCommandName, noCwdSearchEnv, pathOnlyEnv, resolveCommandOnPath } from "../../src/command-path.js";
 
 /**
  * On Windows a bare-name spawn looks in its cwd before PATH, and relative PATH
@@ -119,6 +119,26 @@ describe("noCwdSearchEnv", () => {
     const input = { Path: ".;C:\proj\bin", nodefaultcurrentdirectoryinexepath: undefined, KEEP: "1" };
     expect(noCwdSearchEnv(input)).toEqual({ Path: ".;C:\proj\bin", KEEP: "1", NoDefaultCurrentDirectoryInExePath: "1" });
     expect(input).not.toHaveProperty("NoDefaultCurrentDirectoryInExePath");
+  });
+});
+
+describe("disableCwdCommandSearch", () => {
+  it("sets the switch on Windows when no spelling of it is present", () => {
+    const env: NodeJS.ProcessEnv = { Path: "C:\\tools" };
+    disableCwdCommandSearch(env, "win32");
+    expect(env).toEqual({ Path: "C:\\tools", NoDefaultCurrentDirectoryInExePath: "1" });
+  });
+
+  it("leaves an existing value alone: Windows reads only that the variable exists", () => {
+    const env: NodeJS.ProcessEnv = { nodefaultcurrentdirectoryinexepath: "0" };
+    disableCwdCommandSearch(env, "win32");
+    expect(env).toEqual({ nodefaultcurrentdirectoryinexepath: "0" });
+  });
+
+  it("changes nothing off Windows", () => {
+    const env: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
+    disableCwdCommandSearch(env, "linux");
+    expect(env).toEqual({ PATH: "/usr/bin" });
   });
 });
 
