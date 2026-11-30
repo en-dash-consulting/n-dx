@@ -11,8 +11,18 @@
  * leaves the same tree reparented to init.
  *
  * The fix without a native job object: the parent spawns the child with
- * {@link PARENT_PID_ENV} naming itself, and the child polls that pid. When it is
- * gone, the child terminates its own descendants and exits. On Windows the
+ * {@link PARENT_PID_ENV} naming itself and, for a node child, an IPC channel.
+ * The child takes the channel closing as its parent's death, and polls the pid
+ * as a backup. When either says the parent is gone, the child terminates its
+ * own descendants and exits.
+ *
+ * The channel is the signal that counts on Windows. There `process.ppid` never
+ * changes, so the poll can only ask whether something answers at the parent's
+ * pid, and Windows hands a freed pid to the next process quickly: once a
+ * long-lived process (a browser tab, a service) takes it, the poll reads the
+ * parent as alive for as long as that process runs. The operating system closes
+ * a dead process's end of the channel whatever its pid becomes, so the child
+ * sees the death at once. On Windows the
  * child must be spawned outside the parent's job object
  * ({@link parentWatchSpawnOptions}), or it dies with the parent before it can
  * look — and its descendants behind a shell are left unreachable.
@@ -45,6 +55,29 @@ export interface WatchParentOptions {
   ppid?: () => number;
   /** Defaults to a signal-0 probe. */
   isAlive?: (pid: number) => boolean;
+  /**
+   * The parent-lifetime channel: `disconnect` fires when the parent's end
+   * closes. Defaults to this process's IPC channel when it has one (a
+   * `parentWatch` spawn of node gives it one), else none. The watch unrefs it,
+   * so the channel never keeps this process alive.
+   */
+  channel?: ParentChannel | null;
+}
+
+/** What the watch needs of an IPC channel: its close, and not to be kept alive by it. */
+export interface ParentChannel {
+  once(event: "disconnect", listener: () => void): unknown;
+  unref(): void;
+}
+
+/** This process's IPC channel, or null when it was spawned without one. */
+function processChannel(): ParentChannel | null {
+  const channel = process.channel;
+  if (!channel) return null;
+  return {
+    once: (event, listener) => process.once(event, listener),
+    unref: () => channel.unref(),
+  };
 }
 
 function signalZero(pid: number): boolean {
@@ -62,10 +95,14 @@ function signalZero(pid: number): boolean {
  * stops watching. A no-op unless the variable names this process's actual
  * parent, so a value inherited from further up (or exported by hand) is ignored.
  *
- * The parent is gone when its pid stops answering, or when this process was
- * reparented (POSIX). The timer is unref'd: watching never keeps a process
- * alive. A recycled pid can hide the parent's death until the next poll after
- * the recycler exits; that is the price of a pid, and the poll is short.
+ * The parent is gone when the IPC channel to it closes, when its pid stops
+ * answering, or when this process was reparented (POSIX). Neither the channel
+ * nor the timer keeps this process alive.
+ *
+ * Without a channel, the pid is all there is, and on Windows a recycled pid
+ * hides the parent's death for as long as the process that took it runs: a
+ * minute, or the rest of the day. A `parentWatch` spawn of node always gets
+ * one; only a child spawned some other way is left with the pid alone.
  */
 export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   const env = opts.env ?? process.env;
@@ -77,11 +114,25 @@ export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
 
   const isAlive = opts.isAlive ?? signalZero;
   const onParentGone = opts.onParentGone ?? (() => terminateOwnTree());
-  const timer = setInterval(() => {
-    if (ppid() === parentPid && isAlive(parentPid)) return;
+  let watching = true;
+  const gone = (): void => {
+    if (!watching) return;
+    watching = false;
     clearInterval(timer);
     void Promise.resolve().then(onParentGone).catch(() => {});
+  };
+  const timer = setInterval(() => {
+    if (ppid() === parentPid && isAlive(parentPid)) return;
+    gone();
   }, opts.intervalMs ?? DEFAULT_PARENT_POLL_MS);
   timer.unref();
-  return () => clearInterval(timer);
+  const channel = opts.channel === undefined ? processChannel() : opts.channel;
+  if (channel) {
+    channel.unref();
+    channel.once("disconnect", gone);
+  }
+  return () => {
+    watching = false;
+    clearInterval(timer);
+  };
 }

@@ -676,12 +676,26 @@ describe("watchParentProcess", () => {
     let alive = true;
     const onParentGone = vi.fn();
     const env = { [PARENT_PID_ENV]: "42" };
-    watchParentProcess({ env, onParentGone, ppid: () => 42, isAlive: () => alive, intervalMs: 100 });
+    watchParentProcess({ env, onParentGone, ppid: () => 42, isAlive: () => alive, intervalMs: 100, channel: null });
     expect(env[PARENT_PID_ENV]).toBeUndefined();
     await vi.advanceTimersByTimeAsync(500);
     expect(onParentGone).not.toHaveBeenCalled();
     alive = false;
     await vi.advanceTimersByTimeAsync(500);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes its IPC channel closing as the parent gone, while a reused pid still answers (Windows)", async () => {
+    const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const onParentGone = vi.fn();
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "42" }, onParentGone, ppid: () => 42, isAlive: () => true, intervalMs: 100, channel });
+    expect(channel.unref).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+    channel.emit("disconnect");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(onParentGone).toHaveBeenCalledTimes(1);
   });
 

@@ -843,6 +843,20 @@ describe("spawnManaged", () => {
     expect(args).toEqual(["cli.js", "work"]);
     expect(options!.env).toEqual({ KEEP: "1", NDX_PARENT_PID: String(process.pid) });
     expect(options!.detached).toBe(process.platform === "win32" ? true : undefined);
+    // An IPC channel: its close is the death signal a recycled pid cannot fake.
+    expect(options!.stdio).toEqual(["ignore", "pipe", "pipe", "ipc"]);
+  });
+
+  it("parentWatch: offers the IPC channel to node only, and unrefs this end", () => {
+    const child = Object.assign(createMockChild({ pipe: true }), { channel: { unref: vi.fn() } });
+    mockSpawn.mockReturnValue(child as never);
+    spawnManaged("node", ["cli.js"], { parentWatch: true });
+    expect(mockSpawn.mock.calls.at(-1)![2]!.stdio).toEqual(["inherit", "inherit", "inherit", "ipc"]);
+    expect(child.channel.unref).toHaveBeenCalledTimes(1);
+
+    mockSpawn.mockReturnValue(createMockChild({ pipe: true }) as never);
+    spawnManaged("ndx", ["work"], { stdio: "pipe", parentWatch: true });
+    expect(mockSpawn.mock.calls.at(-1)![2]!.stdio).toEqual(["ignore", "pipe", "pipe"]);
   });
 
   it("without parentWatch: leaves the command and env alone", () => {
@@ -854,6 +868,7 @@ describe("spawnManaged", () => {
     expect(cmd).toBe("node");
     expect(options!.env).toEqual({ KEEP: "1" });
     expect(options!.detached).toBeUndefined();
+    expect(options!.stdio).toEqual(["ignore", "pipe", "pipe"]);
   });
 
   it("resolves done promise when child exits (inherit stdio)", async () => {

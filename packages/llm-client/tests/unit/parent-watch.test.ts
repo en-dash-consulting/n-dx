@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PARENT_PID_ENV, watchParentProcess } from "../../src/parent-watch.js";
 import { parentWatchSpawnOptions, terminateOwnTree } from "../../src/process-tree.js";
@@ -31,7 +32,7 @@ describe("watchParentProcess", () => {
     let alive = true;
     const onParentGone = vi.fn();
     const env: NodeJS.ProcessEnv = { [PARENT_PID_ENV]: "42" };
-    watchParentProcess({ env, onParentGone, ppid: () => 42, isAlive: () => alive, intervalMs: 100 });
+    watchParentProcess({ env, onParentGone, ppid: () => 42, isAlive: () => alive, intervalMs: 100, channel: null });
     expect(env[PARENT_PID_ENV]).toBeUndefined();
     vi.advanceTimersByTime(1_000);
     expect(onParentGone).not.toHaveBeenCalled();
@@ -43,15 +44,32 @@ describe("watchParentProcess", () => {
   it("treats being reparented as the parent gone (POSIX)", async () => {
     let ppid = 42;
     const onParentGone = vi.fn();
-    watchParentProcess({ env: { [PARENT_PID_ENV]: "42" }, onParentGone, ppid: () => ppid, isAlive: () => true, intervalMs: 100 });
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "42" }, onParentGone, ppid: () => ppid, isAlive: () => true, intervalMs: 100, channel: null });
     ppid = 1;
     await vi.advanceTimersByTimeAsync(200);
     expect(onParentGone).toHaveBeenCalledTimes(1);
   });
 
+  it("takes its IPC channel closing as the parent gone, while a reused pid still answers (Windows)", async () => {
+    // Windows: ppid never changes and the server's pid now names another
+    // process, so the poll alone would wait for as long as that one runs.
+    const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const onParentGone = vi.fn();
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "42" }, onParentGone, ppid: () => 42, isAlive: () => true, intervalMs: 100, channel });
+    expect(channel.unref).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+    channel.emit("disconnect");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+    // The poll does not fire it a second time.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+  });
+
   it("stops watching when asked", async () => {
     const onParentGone = vi.fn();
-    const stop = watchParentProcess({ env: { [PARENT_PID_ENV]: "42" }, onParentGone, ppid: () => 42, isAlive: () => false, intervalMs: 100 });
+    const stop = watchParentProcess({ env: { [PARENT_PID_ENV]: "42" }, onParentGone, ppid: () => 42, isAlive: () => false, intervalMs: 100, channel: null });
     stop();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(onParentGone).not.toHaveBeenCalled();

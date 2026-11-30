@@ -801,6 +801,13 @@ const DEFAULT_PARENT_POLL_MS = 500;
  * this process's own children do not watch the same pid. The timer is unref'd.
  * Returns the function that stops watching.
  *
+ * The parent is also gone when this process's IPC channel closes: the server
+ * gives a node child one for that reason. On Windows `process.ppid` never
+ * changes and a freed pid is soon reused, so a long-lived process that takes
+ * the server's pid would make the poll read it as alive indefinitely; the
+ * channel closes with the server whatever its pid becomes. Unref'd here, so it
+ * never keeps this process alive.
+ *
  * TWIN of `watchParentProcess` in `packages/llm-client/src/parent-watch.ts` —
  * this tier cannot import it.
  *
@@ -810,6 +817,8 @@ const DEFAULT_PARENT_POLL_MS = 500;
  * @param {number} [options.intervalMs]
  * @param {() => number} [options.ppid]
  * @param {(pid: number) => boolean} [options.isAlive]
+ * @param {{ once(event: "disconnect", listener: () => void): unknown, unref(): void } | null} [options.channel]
+ *   The parent-lifetime channel; defaults to this process's IPC channel, if any.
  * @returns {() => void}
  */
 export function watchParentProcess({
@@ -818,17 +827,41 @@ export function watchParentProcess({
   intervalMs = DEFAULT_PARENT_POLL_MS,
   ppid = () => process.ppid,
   isAlive = isPidAlive,
+  channel = processChannel(),
 }) {
   const raw = env[PARENT_PID_ENV];
   delete env[PARENT_PID_ENV];
   const parentPid = Number(raw);
   if (!raw || !Number.isInteger(parentPid) || parentPid <= 0 || ppid() !== parentPid) return () => {};
 
-  const timer = setInterval(() => {
-    if (ppid() === parentPid && isAlive(parentPid)) return;
+  let watching = true;
+  const gone = () => {
+    if (!watching) return;
+    watching = false;
     clearInterval(timer);
     void Promise.resolve().then(onParentGone).catch(() => {});
+  };
+  const timer = setInterval(() => {
+    if (ppid() === parentPid && isAlive(parentPid)) return;
+    gone();
   }, intervalMs);
   timer.unref();
-  return () => clearInterval(timer);
+  if (channel) {
+    channel.unref();
+    channel.once("disconnect", gone);
+  }
+  return () => {
+    watching = false;
+    clearInterval(timer);
+  };
+}
+
+/** This process's IPC channel as {@link watchParentProcess} uses it, or null without one. */
+function processChannel() {
+  const channel = process.channel;
+  if (!channel) return null;
+  return {
+    once: (event, listener) => process.once(event, listener),
+    unref: () => channel.unref(),
+  };
 }

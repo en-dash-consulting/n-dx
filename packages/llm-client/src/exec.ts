@@ -1302,9 +1302,10 @@ export interface SpawnToolOptions {
   keepStdinOpen?: boolean;
   /**
    * {@link spawnManaged} only: the child watches this process and, when it is
-   * gone, terminates its own tree (`watchParentProcess`). Sets `NDX_PARENT_PID`
-   * and, on Windows, spawns the child outside libuv's job object so it lives to
-   * do that. Pass it only for a child that installs the watch — an `ndx` or
+   * gone, terminates its own tree (`watchParentProcess`). Sets `NDX_PARENT_PID`,
+   * gives a node child an IPC channel whose close is the death signal a reused
+   * pid cannot fake, and, on Windows, spawns the child outside libuv's job
+   * object so it lives to act on it. Pass it only for a child that installs the watch — an `ndx` or
    * `sourcevision` CLI — since any other detached child would simply outlive
    * this process on Windows.
    */
@@ -1542,19 +1543,32 @@ export function spawnManaged(
   // pid, and on Windows the detached shim and its tree would outlive this
   // process entirely. Run this process's own node instead.
   const command = watch && cmd === "node" ? process.execPath : cmd;
+  // A node child gets an IPC channel as well: its watch takes the channel
+  // closing as this process's death, which a recycled pid cannot hide (see
+  // parent-watch.ts). Any other program would ignore the channel, so it is
+  // offered to node only, and the child unrefs its end.
+  const ipc = watch && command === process.execPath;
+  const streams: StdioOptions =
+    logFd !== undefined
+      ? [opts.keepStdinOpen ? "pipe" : "ignore", logFd, logFd]
+      : stdio === "pipe"
+        ? ["ignore", "pipe", "pipe"]
+        : ipc ? ["inherit", "inherit", "inherit"] : "inherit";
   let child: ChildProcess;
   try {
     child = spawn(command, args, {
       cwd,
       env: watch ? { ...(env ?? process.env), [PARENT_PID_ENV]: String(process.pid) } : env,
       ...(watch ? parentWatchSpawnOptions() : {}),
-      stdio: logFd !== undefined ? [opts.keepStdinOpen ? "pipe" : "ignore", logFd, logFd] : stdio === "pipe" ? ["ignore", "pipe", "pipe"] : "inherit",
+      stdio: ipc && Array.isArray(streams) ? [...streams, "ipc"] : streams,
       windowsHide: opts.windowsHide ?? true,
     });
   } finally {
     // The child holds its own copy of the descriptor once spawned.
     if (logFd !== undefined) closeSync(logFd);
   }
+  // Nothing is sent over the channel; it must not keep this process alive.
+  if (ipc) (child.channel as { unref?: () => void } | null | undefined)?.unref?.();
 
   // A child killed by a signal has no exit code; spawnManaged reports null.
   const done = settleChild(child, stdio === "pipe", opts, null);
