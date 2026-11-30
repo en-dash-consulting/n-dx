@@ -37,7 +37,7 @@ import { existsSync, realpathSync, openSync, closeSync } from "node:fs";
 // throughout this file, and the import would be shadowed inside every one.
 import { dirname, isAbsolute, join, resolve as resolvePath, win32 } from "node:path";
 import { logCliInvocation } from "./cli-log.js";
-import { isBareCommandName, pathOnlyEnv, resolveCommandOnPath } from "./command-path.js";
+import { isBareCommandName, noCwdSearchEnv, pathOnlyEnv, resolveCommandOnPath } from "./command-path.js";
 import { forwardsInterrupts, processInterruptForwarder } from "./interrupt-forwarding.js";
 import { terminateProcessTree, treeKillSpawnOptions } from "./process-tree.js";
 
@@ -1962,6 +1962,31 @@ function windowsCmdExe(): string {
 }
 
 /**
+ * The binary and environment for a Windows cmd.exe line that must not run
+ * anything from `cwd`. A bare name resolves through
+ * {@link resolveCommandOnPath}; one that does not resolve keeps its name and
+ * runs in {@link pathOnlyEnv}, so cmd.exe reports it as not found rather than
+ * running the project's copy. Either way the child gets
+ * `NoDefaultCurrentDirectoryInExePath`: the resolved binary may be an npm
+ * cmd-shim that runs a bare `node`, and the cmd.exe running it would otherwise
+ * find a `node.exe` committed at the project root before the one on PATH.
+ */
+function pathOnlyInvocation(
+  binary: string,
+  cwd: string | undefined,
+  env: NodeJS.ProcessEnv | undefined,
+  _platform: NodeJS.Platform,
+): { binary: string; env: NodeJS.ProcessEnv } {
+  const base = env ?? process.env;
+  if (!isBareCommandName(binary)) return { binary, env: noCwdSearchEnv(base) };
+  const projectDir = cwd ?? process.cwd();
+  const resolved = resolveCommandOnPath(binary, { projectDir, env: base, _platform });
+  return resolved
+    ? { binary: resolved, env: noCwdSearchEnv(base) }
+    : { binary, env: pathOnlyEnv(base, { projectDir, _platform }) };
+}
+
+/**
  * Run `binary` with `args` synchronously and with no shell on any platform:
  * `shell` is forced off, so on Windows there is no cmd.exe and `binary` must
  * be an executable (a `.cmd` shim fails). For a program whose argv the user
@@ -2041,12 +2066,7 @@ export function spawnCli(
   let { env } = opts;
 
   if (_platform === "win32") {
-    if (searchPathOnly && isBareCommandName(cliBinary)) {
-      const projectDir = cwd ?? process.cwd();
-      const resolved = resolveCommandOnPath(cliBinary, { projectDir, env, _platform });
-      if (resolved) cliBinary = resolved;
-      else env = pathOnlyEnv(env ?? process.env, { projectDir, _platform });
-    }
+    if (searchPathOnly) ({ binary: cliBinary, env } = pathOnlyInvocation(cliBinary, cwd, env, _platform));
     const baseOpts = { cwd, env, stdio, windowsHide };
     assertNoWindowsEnvExpansion([cliBinary, ...args], env ?? process.env);
     const cmdLine = buildWindowsCliCommandLine(cliBinary, args);
