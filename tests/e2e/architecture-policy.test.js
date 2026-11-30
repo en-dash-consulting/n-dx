@@ -719,6 +719,16 @@ describe("architecture policy: packs are loaded, never imported", () => {
       .map((e) => e.name);
     expect(dependents).toEqual(["lang-runtime"]);
   });
+
+  // sourcevision is a language-neutral engine; a call-graph lexer built into
+  // it is an exception its AGENTS.md names, so the next language produces
+  // pack `calls` facts rather than copying one.
+  it("sourcevision's AGENTS.md names every built-in call-graph lexer as an exception", () => {
+    const agents = readFileSync(join(ROOT, "packages/sourcevision/AGENTS.md"), "utf-8");
+    const lexers = readdirSync(join(ROOT, "packages/sourcevision/src/analyzers")).filter((f) => /^[a-z]+-callgraph\.ts$/.test(f));
+    expect(lexers.length, "no built-in call-graph lexer found: update this test").toBeGreaterThan(0);
+    expect(lexers.filter((f) => !agents.includes(`src/analyzers/${f}`)), "undocumented built-in call-graph lexers").toEqual([]);
+  });
 });
 
 describe("architecture policy: CLAUDE.md coverage cross-reference", () => {
