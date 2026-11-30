@@ -439,6 +439,14 @@ describe("n-dx ci", () => {
               await writeFile(join(dir, "tests", "locked", "spawn.js"), RELEASE_SCRIPT);
               await chmod(join(dir, "tests", "locked"), 0o000);
             },
+            // The same unreadable scripts/, excluded by the rule: the way out.
+            "unreadable directory excluded outside git": async (dir) => {
+              await writeFile(
+                join(dir, ".n-dx.json"),
+                JSON.stringify({ ci: { restrictedImports: [{ module: "node:child_process", allow: [], excludeDirs: ["scripts/"] }] } }) + "\n",
+              );
+              await chmod(join(dir, "scripts"), 0o000);
+            },
           }
         : {}),
       "malformed rule": async (dir) => {
@@ -555,7 +563,21 @@ describe("n-dx ci", () => {
         expect(step.ok).toBe(false);
         // scripts/ only: the unreadable tests/locked/ is exempt, so not reported.
         expect(step.violations).toEqual([expect.stringMatching(/^cannot read scripts\/: EACCES/)]);
-        expect(step.detail).toBe("1 file could not be read");
+        // Counted as a directory, and the message names the ways out.
+        expect(step.detail).toBe("1 directory could not be listed");
+        expect(step.violations[0]).toContain('"excludeDirs"');
+        expect(step.violations[0]).toContain("ci.restrictedImports");
+        expect(step.violations[0]).toContain("git work tree");
+      },
+    );
+
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+      "passes outside git when the directory it cannot list is in a rule's excludeDirs",
+      () => {
+        const { code, step } = results.get("unreadable directory excluded outside git");
+        expect(step.violations).toBeUndefined();
+        expect(step.ok).toBe(true);
+        expect(code).toBe(0);
       },
     );
 

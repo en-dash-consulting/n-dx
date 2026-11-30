@@ -459,6 +459,7 @@ process spawning through one wrapper. Add rules under `ci.restrictedImports` in
 
 - `module` — the import specifier to restrict. `child_process` and `node:child_process` are one module.
 - `allow` — file paths, relative to the project root, that may import it. Omit it to allow none.
+- `excludeDirs` — optional directories, relative to the project root, that the step never scans, for every rule.
 
 The architecture-policy step fails on any other file that imports the module
 (`import … from` or `require()`), naming the file, the module and the rule
@@ -467,7 +468,11 @@ list. In a git repository the step scans the files git would commit — tracked
 and untracked, never gitignored — so build output and agent worktrees
 (`.claude/worktrees/`) are left out; outside git it walks the directory. Test
 files and `test/` / `tests/` directories are exempt, as are `node_modules`,
-`dist` and `.git`. A rule ndx cannot read — a missing `module`,
+`dist`, `.git` and every rule's `excludeDirs`. Outside git, a directory the
+walk cannot list (a database bind mount owned by another user, a
+`lost+found`) fails the step, since its sources went unread: make it
+readable, add it to a rule's `excludeDirs`, or run `ndx ci` inside a git work
+tree. A rule ndx cannot read — a missing `module`,
 an unknown key — fails the step rather than being skipped, and so does a
 `.n-dx.json` or `.n-dx.local.json` that is not valid JSON: the step names the
 file and the parse error. With no rule configured the step reports `skipped`.
