@@ -575,6 +575,12 @@ export interface RexConfig {
   titleCollisionSimilarityThreshold?: number;
   /** Opt in to `rex codeowners`: CODEOWNERS files generated from the product layer's stewards. Off unless true. */
   codeOwners?: boolean;
+  /**
+   * Have the model write a short title (ten words or fewer) for a new or
+   * retitled item whose title runs longer, and ask for one in analyze
+   * proposals. On unless false. See `core/short-title-policy.ts`.
+   */
+  generateShortTitles?: boolean;
   future?: Record<string, unknown>;
   [key: string]: unknown;
 }

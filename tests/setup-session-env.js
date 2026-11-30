@@ -59,6 +59,14 @@ delete process.env.NDX_CLI_PATH;
 // packages/rex/src/cli/commands/init.ts.
 process.env.NDX_INIT_LAYOUT = "v1";
 
+// Creating or retitling an item whose title runs past ten words asks the
+// project's light-tier model for a short title. Fixtures do that constantly,
+// and on a developer's machine the vendor CLI is installed and logged in, so
+// each would start a real model call. Tests of generation inject a completer
+// (setShortTitleCompleterFactory), which this does not gate. See
+// packages/rex/src/analyze/short-title-generate.ts.
+process.env.NDX_TEST_NO_SHORT_TITLE_CALLS = "1";
+
 // ---------------------------------------------------------------------------
 // One git config for every fixture repository
 // ---------------------------------------------------------------------------

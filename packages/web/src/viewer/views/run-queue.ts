@@ -20,12 +20,14 @@ import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { NavigateTo } from "../types.js";
 import { useHenchRunsLiveRefresh } from "../hooks/index.js";
-import { displayTitle } from "../components/index.js";
+import { displayTitle, titleTooltip } from "../components/index.js";
 
 export interface QueueItem {
   taskId: string;
   addedAt: string;
   title?: string;
+  /** Shown in place of the title when set; else the title is shown. */
+  shortTitle?: string;
   status?: string;
   priority?: string | null;
   /** No longer in the PRD: `ndx work` will drop it. */
@@ -201,7 +203,7 @@ export function RunQueuePanel({ navigateTo }: { navigateTo: NavigateTo }) {
               h("div", { class: "rq-main" },
                 item.missing
                   ? h("span", { class: "rq-title" }, item.taskId)
-                  : h("button", { type: "button", class: "rq-title", onClick: () => navigateTo("prd", { taskId: item.taskId }) }, item.title),
+                  : h("button", { type: "button", class: "rq-title", title: item.title && titleTooltip({ ...item, title: item.title }), onClick: () => navigateTo("prd", { taskId: item.taskId }) }, item.title ? displayTitle({ ...item, title: item.title }) : item.taskId),
                 h("span", { class: "rq-meta" },
                   item.missing
                     ? "No longer in the PRD; the next run drops it"

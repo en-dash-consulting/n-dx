@@ -5,8 +5,9 @@ import { validateRunSettings, RunSettingsSchema } from "../../schema/validate.js
 import type { PRDItem, Priority } from "../../schema/index.js";
 import { changeLayerType } from "../../core/layer-projection.js";
 import { prioritizedRefusal, storedPrioritized } from "../../core/prioritized.js";
-import { assertShortTitleAvailable } from "../../core/short-title.js";
-import { isChangeLayerStore, resolveItemRef, type PRDStore } from "../../store/index.js";
+import { assertShortTitleAvailable, shortTitleOf } from "../../core/short-title.js";
+import { scheduleShortTitle } from "../../analyze/short-title-generate.js";
+import { isChangeLayerStore, resolveItemRef, resolveRexPaths, type PRDStore } from "../../store/index.js";
 import { textResult, type McpResult } from "./result.js";
 import { defineTool } from "./tool.js";
 import { runBlockRefusalInsideAgentRun } from "../run-block-guard.js";
@@ -50,6 +51,10 @@ export async function handleEditItem(
     const updates: Partial<PRDItem> = {};
     if (args.title !== undefined) updates.title = args.title;
     if (args.shortTitle !== undefined) updates.shortTitle = args.shortTitle.trim() || undefined;
+    // A new title with no short title of its own: the stored one named the old
+    // title, so it goes, and a fresh one is written after the save.
+    const retitled = args.title !== undefined && args.title !== existing.title && args.shortTitle === undefined;
+    if (retitled && shortTitleOf(existing)) updates.shortTitle = undefined;
     // Empty clears it, as assignee does.
     if (args.summary !== undefined) updates.summary = args.summary.trim() || undefined;
     if (args.description !== undefined) updates.description = args.description;
@@ -122,6 +127,8 @@ export async function handleEditItem(
       : undefined;
     await store.updateItem(args.id, updates, { applyAttribution: true, projectDir, assertBeforeWrite });
 
+    if (retitled) void scheduleShortTitle({ store, projectDir, rexDir: resolveRexPaths(projectDir).rexDir, id: args.id, title: args.title! });
+
     const changedFields = Object.keys(updates);
     await store.appendLog({
       timestamp: new Date().toISOString(),
@@ -149,7 +156,7 @@ export const editItemTool = defineTool({
   schema: {
     id: z.string().describe("Item ID"),
     title: z.string().optional().describe("New title"),
-    shortTitle: z.string().optional().describe("New short name the dashboard shows in place of the title. Refused when an open item (pending, in_progress, failing, blocked, deferred) already shows that name; completed items may share it. An empty string removes it."),
+    shortTitle: z.string().optional().describe("New short name (ten words or fewer) the dashboard shows in place of the title. A new title without one drops the stored short title and, when the title runs past ten words, has the model write another unless rex.generateShortTitles is off. Refused when an open item (pending, in_progress, failing, blocked, deferred) already shows that name; completed items may share it. An empty string removes it."),
     summary: z.string().optional().describe("New plain-language summary: 1-2 sentences for a non-coder on what the work does and why it is worth doing. An empty string removes it."),
     description: z.string().optional().describe("New description"),
     acceptanceCriteria: z.array(z.string()).optional().describe("New acceptance criteria (done when) for this item's own work, changes included; replaces the list. Distinct from a capability's capability criteria"),

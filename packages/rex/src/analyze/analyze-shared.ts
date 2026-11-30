@@ -415,6 +415,25 @@ export const TASK_QUALITY_RULES = `Task quality:
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.`;
 
+/** The proposal schema's short-title field, exactly as {@link PRD_SCHEMA} writes it (twice). */
+export const SHORT_TITLE_SCHEMA_FIELD = `"shortTitle"?: string, `;
+
+/** The short-title rule, exactly as {@link TASK_QUALITY_RULES} writes it. */
+export const SHORT_TITLE_RULE = `- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.\n`;
+
+/**
+ * `prompt` without its request for a short title, for a project with
+ * `rex.generateShortTitles` off: the schema field and the quality rule are
+ * taken out, so no output tokens are spent on a value nothing stores.
+ *
+ * The two constants stay literals inside {@link PRD_SCHEMA} and
+ * {@link TASK_QUALITY_RULES} so the prompt census measures the default prompt
+ * as it is sent; a unit test holds these fragments to that text.
+ */
+export function withoutShortTitleRequest(prompt: string): string {
+  return prompt.split(SHORT_TITLE_SCHEMA_FIELD).join("").split(SHORT_TITLE_RULE).join("");
+}
+
 /**
  * Strict output format instruction shared by all PRD prompts.
  *

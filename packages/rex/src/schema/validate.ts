@@ -283,6 +283,7 @@ export const RexConfigSchema = z
     }).optional(),
     titleCollisionSimilarityThreshold: z.number().min(0).max(1).optional(),
     codeOwners: z.boolean().optional(),
+    generateShortTitles: z.boolean().optional(),
     future: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough();

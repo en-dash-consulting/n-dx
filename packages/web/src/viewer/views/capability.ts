@@ -19,7 +19,7 @@
 
 import { h } from "preact";
 import { useCallback, useMemo, useState } from "preact/hooks";
-import { AskInSidecarButton, BrandedHeader } from "../components/index.js";
+import { AskInSidecarButton, BrandedHeader, displayTitle, titleTooltip } from "../components/index.js";
 import { CRITERIA_LABEL } from "../external.js";
 import {
   CAPABILITY_HEALTH_LABELS,
@@ -347,8 +347,8 @@ function WaitingInInbox({ changes, onOpenChange }: {
           h("span", { class: "pm-overlay-id" }, change.displayId ?? change.id),
           " ",
           onOpenChange
-            ? h("button", { type: "button", class: "ch-change-link", onClick: () => onOpenChange(change.id) }, change.title)
-            : h("span", { class: "pm-overlay-title" }, change.title),
+            ? h("button", { type: "button", class: "ch-change-link", title: titleTooltip(change), onClick: () => onOpenChange(change.id) }, displayTitle(change))
+            : h("span", { class: "pm-overlay-title", title: titleTooltip(change) }, displayTitle(change)),
         ),
       ),
     ),
@@ -427,7 +427,7 @@ export function CapabilityPage({ capability, onBack, onEdit, onOpenChange }: {
               h("li", { key: change.id, class: "pm-overlay", "data-stage": change.stage },
                 h("span", { class: "pm-overlay-id" }, change.displayId ?? change.id),
                 " ",
-                h("span", { class: "pm-overlay-title" }, change.title),
+                h("span", { class: "pm-overlay-title", title: titleTooltip(change) }, displayTitle(change)),
                 " ",
                 h("span", { class: "pm-overlay-stage" }, CHANGE_STAGE_LABELS[change.stage]),
               ),

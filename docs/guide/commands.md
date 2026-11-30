@@ -171,7 +171,7 @@ ndx add "Request A" "Request B" .     # multiple requests
 ndx add --file=ideas.txt .            # import from file
 ```
 
-Each description becomes one change in the Inbox, with no LLM call. The output names the change and the rules' suggested placement, which `rex change place` records. `--criterion="…"` (repeatable) sets the change's acceptance criteria, its "done when"; a capability's capability criteria are edited with `rex product edit`, never here.
+Each description becomes one change in the Inbox, with no LLM decomposition. A title past ten words gets a short title from the light-tier model after the add, unless `rex.generateShortTitles` is off or `--no-short-title` is passed. The output names the change and the rules' suggested placement, which `rex change place` records. `--criterion="…"` (repeatable) sets the change's acceptance criteria, its "done when"; a capability's capability criteria are edited with `rex product edit`, never here.
 
 ::: info v1 projects
 On a v1 PRD (`.rex/prd_tree/`, a project that has not yet run `ndx migrate`), `ndx add` uses an LLM to decompose the descriptions into a proposal of epics, features and tasks, detects duplicates, and offers merge, cancel or proceed.

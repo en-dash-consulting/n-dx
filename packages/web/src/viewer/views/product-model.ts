@@ -131,6 +131,8 @@ export interface OpenChangeOverlay {
   id: string;
   displayId?: string;
   title: string;
+  /** Short name, shown in place of the title when present. */
+  shortTitle?: string;
   stage: ChangeStage;
   /** Absent when the change only touches the capability without amending it. */
   delta?: AmendmentDelta;
@@ -583,6 +585,8 @@ export interface AreaAppliedChange {
   id: string;
   displayId?: string;
   title: string;
+  /** Short name, shown in place of the title when present. */
+  shortTitle?: string;
   appliedAt?: string;
   shippedIn?: string;
 }

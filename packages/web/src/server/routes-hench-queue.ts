@@ -26,7 +26,7 @@ import { resolveLayout } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { errorMessage, errorResponse, jsonResponse, readJsonBody } from "./response-utils.js";
 import { isForeignSiteRequest, refuseForeignSite } from "./request-security.js";
-import { loadPRDSync } from "./prd-io.js";
+import { loadPRDSync, shortTitleField } from "./prd-io.js";
 import { walkTree } from "./rex-gateway.js";
 
 const QUEUE_PATH = "/api/hench/queue";
@@ -40,6 +40,8 @@ export interface QueueItemWire {
   taskId: string;
   addedAt: string;
   title?: string;
+  /** Short name shown in place of the title, when the task has one. */
+  shortTitle?: string;
   status?: string;
   priority?: string | null;
   /** Not in the PRD any more: `ndx work` will drop it. */
@@ -143,7 +145,7 @@ function describe(ctx: ServerContext, items: readonly QueueFileItem[]): QueueIte
   return items.map(({ taskId, addedAt }) => {
     const item = byId.get(taskId);
     return item
-      ? { taskId, addedAt, title: item.title, status: item.status, priority: item.priority ?? null }
+      ? { taskId, addedAt, title: item.title, ...shortTitleField(item), status: item.status, priority: item.priority ?? null }
       : { taskId, addedAt, missing: true as const };
   });
 }

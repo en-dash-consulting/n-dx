@@ -849,6 +849,38 @@ describe("n-dx config", () => {
       }
     });
 
+    it("sets rex.generateShortTitles as a boolean in rex's config, and reports true while it is unset", async () => {
+      expect(run(["rex.generateShortTitles", tmpDir])).toContain("true");
+      expect(run(["rex.generateShortTitles", tmpDir])).toContain("default");
+      expect(run(["rex.generateShortTitles", "false", tmpDir])).toContain("rex.generateShortTitles = false");
+      const rex = JSON.parse(await readFile(join(tmpDir, ".rex", "config.json"), "utf-8"));
+      expect(rex.generateShortTitles).toBe(false);
+      expect(run(["rex.generateShortTitles", tmpDir]).trim()).toBe("false");
+      expect(run(["--help"])).toContain("rex.generateShortTitles");
+    });
+
+    it("refuses a rex.generateShortTitles that is not true or false, which rex would read as on", async () => {
+      for (const value of ["off", "0", "no"]) {
+        const result = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", value, tmpDir], { encoding: "utf-8", env: isolatedEnv(), timeout: DEFAULT_TIMEOUT });
+        expect(result.status, value).not.toBe(0);
+        expect(result.stderr, value).toContain("expected true or false");
+      }
+      const rex = JSON.parse(await readFile(join(tmpDir, ".rex", "config.json"), "utf-8"));
+      expect(rex).not.toHaveProperty("generateShortTitles");
+    });
+
+    it("says so when the project config holds a different value for a rex setting, since that one wins", async () => {
+      // The dashboard saves rex settings to .n-dx.json, which is merged over rex's own file.
+      await writeFile(SHARED_CONFIG_PATH(tmpDir), JSON.stringify({ rex: { generateShortTitles: true } }, null, 2) + "\n");
+      const result = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", "false", tmpDir], { encoding: "utf-8", env: isolatedEnv(), timeout: DEFAULT_TIMEOUT });
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain(".n-dx.json");
+      expect(result.stderr).toContain("wins");
+      // Agreeing values need no note.
+      const same = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", "true", tmpDir], { encoding: "utf-8", env: isolatedEnv(), timeout: DEFAULT_TIMEOUT });
+      expect(same.stderr).not.toContain("wins");
+    });
+
     it("sets hench.apiKeyEnv in .n-dx.local.json, so the checkout stays at baseline", async () => {
       // The trust review reads a non-default apiKeyEnv in .hench/config.json
       // or .n-dx.json as the repository's credential routing: written there,

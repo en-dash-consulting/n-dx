@@ -11,6 +11,7 @@ import { isItemLevel } from "../schema/index.js";
 import { resolveDir, resolveDirAfter } from "./resolve-dir.js";
 import { resolveRexPaths } from "../store/index.js";
 import { noteLegacyLayout } from "./legacy-layout-notice.js";
+import { whenBackgroundWorkSettles } from "../core/background-work.js";
 
 suppressKnownDeprecations();
 
@@ -728,6 +729,8 @@ async function main(): Promise<void> {
   try {
     noteLegacyLayout(command, positional);
     await dispatchCommand(command, positional, flags, multiFlags);
+    // Work a command left running after its write (a generated short title).
+    await whenBackgroundWorkSettles();
   } catch (err) {
     handleCLIError(err, flags.debug === "true");
   }

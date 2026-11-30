@@ -1,5 +1,7 @@
 import { join, resolve } from "node:path";
 import { access, readFile, unlink } from "node:fs/promises";
+import { cleanGeneratedShortTitle, dropClashingShortTitles } from "../../core/short-title.js";
+import { scheduleShortTitles } from "../../analyze/index.js";
 import { atomicWriteJSON } from "../../store/atomic-write.js";
 import { randomUUID } from "node:crypto";
 // withSelfHealTag comes through the store barrel rather than
@@ -276,6 +278,12 @@ async function checkSentinel(dir: string): Promise<boolean> {
  * Exported for tests: the nesting is the property that prevents the churn, and
  * it is worth asserting directly rather than through timing.
  */
+/** `{ shortTitle }` when the proposal's node carries a usable generated one, else nothing. */
+function generatedShortTitle(node: { title: string; shortTitle?: string }): { shortTitle?: string } {
+  const shortTitle = cleanGeneratedShortTitle(node.shortTitle, node.title);
+  return shortTitle ? { shortTitle } : {};
+}
+
 export async function buildAcceptedItems(proposals: Proposal[]): Promise<{
   items: PRDItem[];
   addedCount: number;
@@ -311,6 +319,7 @@ export async function buildAcceptedItems(proposals: Proposal[]): Promise<{
           level: "task",
           status: taskStatus,
           source: t.source,
+          ...generatedShortTitle(t),
           ...(t.summary ? { summary: t.summary } : {}),
           description: t.description,
           acceptanceCriteria: t.acceptanceCriteria,
@@ -329,6 +338,7 @@ export async function buildAcceptedItems(proposals: Proposal[]): Promise<{
         level: "feature",
         status: featureStatus,
         source: f.source,
+        ...generatedShortTitle(f),
         ...(f.summary ? { summary: f.summary } : {}),
         description: f.description,
         ...(featureStatus === "completed" && { completedAt: new Date().toISOString() }),
@@ -405,8 +415,18 @@ async function acceptProposals(
   // was its own. Inserting the finished tree once emits the final shape
   // directly, so no leaf is ever written and there is nothing to weigh.
   await store.withTransaction(async (doc) => {
+    // A short title the model wrote that an open item already shows is dropped, not refused.
+    dropClashingShortTitles(doc.items, items);
     doc.items.push(...items);
   });
+  // Whatever the proposal call left unnamed is named after the write, in one call.
+  const unnamed: Array<{ id: string; title: string }> = [];
+  const collect = (item: PRDItem): void => {
+    if (!item.shortTitle) unnamed.push({ id: item.id, title: item.title });
+    for (const child of item.children ?? []) collect(child);
+  };
+  for (const item of items) collect(item);
+  void scheduleShortTitles({ store, projectDir: dir, rexDir, items: unnamed });
 
   // Log batch acceptance with detailed record when available
   const logDetail = batchRecord

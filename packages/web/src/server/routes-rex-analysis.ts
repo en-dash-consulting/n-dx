@@ -15,7 +15,8 @@ import type { ServerContext } from "./types.js";
 import { jsonResponse, errorResponse, errorMessage, readBody } from "./response-utils.js";
 import type { WebSocketBroadcaster } from "./websocket.js";
 import { appendLog, loadPRDOr404, broadcastPrdChanged } from "./routes-rex/rex-route-helpers.js";
-import { loadPRDSync, refreshPRDCache, summaryField } from "./prd-io.js";
+import { loadPRDSync, refreshPRDCache, shortTitleField, summaryField } from "./prd-io.js";
+import { nameInBackground } from "./routes-rex/short-titles.js";
 import { resolveEffectiveCliTimeoutMs } from "./routes-cli-timeout.js";
 import { resolveOwnPackageCli } from "./own-cli.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
@@ -89,6 +90,8 @@ interface RexChangeRow {
   title: string;
   /** The plain-language summary the preview drafted (`--summarize`). */
   summary?: string;
+  /** The short title the same call drafted, for a title past ten words. */
+  shortTitle?: string;
   needsPlacement?: boolean;
   placement?: unknown;
 }
@@ -1058,6 +1061,8 @@ function handleGetProposals(
 interface ProposalTaskFields {
   title: string;
   source?: string;
+  /** The short title the proposal call wrote; rex bounds it and drops it on a name clash. */
+  shortTitle?: string;
   summary?: string;
   description?: string;
   acceptanceCriteria?: string[];
@@ -1072,6 +1077,7 @@ function proposedTask(t: ProposalTaskFields, source?: string): ProposedWork {
   const subtasks = t.decomposition?.children?.map((c) => proposedTask(c, c.source ?? source));
   return {
     title: t.title,
+    ...shortTitleField(t),
     ...summaryField(t),
     ...(t.description ? { description: t.description } : {}),
     ...(t.acceptanceCriteria?.length ? { acceptanceCriteria: t.acceptanceCriteria } : {}),
@@ -1104,16 +1110,20 @@ async function acceptAsChanges(
   ctx: ServerContext,
   store: PRDStore,
   work: ProposedWork[],
+  broadcast?: WebSocketBroadcaster,
 ): Promise<V2AcceptOutcome> {
   const inputs = changeInputsFromProposals(work);
   const taskCount = inputs.reduce((n, input) => n + (input.tasks?.length ?? 0), 0);
   const skippedCount = countLeaves(work) - inputs.length;
   if (inputs.length > 0 && isChangeLayerStore(store)) {
-    await store.withModelTransaction((model) => {
+    const { result: nodes } = await store.withModelTransaction((model) => {
       const out = addProposedChanges(model.tree, inputs, { now: new Date() });
       return { tree: out.tree, result: out.nodes };
     });
     refreshPRDCache(ctx.rexDir, await store.loadDocument());
+    // What the proposal call left unnamed, rex names after the write in one call.
+    const unnamed = nodes.filter((node) => !shortTitleField(node).shortTitle).map((node) => ({ id: node.id, title: node.title }));
+    void nameInBackground(ctx, unnamed, broadcast, store);
   }
   return { changeCount: inputs.length, taskCount, skippedCount };
 }
@@ -1203,12 +1213,13 @@ async function handleAcceptProposals(
         status: p.epic.status,
         children: p.features.map((f) => ({
           title: f.title,
+          ...shortTitleField(f),
           ...summaryField(f),
           source: f.source,
           status: f.status,
           children: f.tasks.map((t) => proposedTask(t)),
         })),
-      })));
+      })), broadcast);
       addedCount = outcome.changeCount + outcome.taskCount;
       v2Outcome = outcome;
     } else {
@@ -1498,7 +1509,7 @@ async function acceptEditedAsChanges(
   for (const epic of work) {
     epic.children = epic.children?.filter((f) => f.children?.length);
   }
-  const outcome = await acceptAsChanges(ctx, store, work.filter((e) => e.children?.length));
+  const outcome = await acceptAsChanges(ctx, store, work.filter((e) => e.children?.length), broadcast);
   // Selected baseline proposals are an accept that adds nothing, answered
   // with its counts as Accept does; only an empty selection is refused.
   if (outcome.changeCount === 0 && outcome.skippedCount === 0) {
@@ -1678,11 +1689,14 @@ async function handleSmartAddAccept(
 ): Promise<boolean> {
   try {
     const body = await readBody(req, res);
-    const input = JSON.parse(body) as { text: string; parentId?: string; summary?: string };
+    const input = JSON.parse(body) as { text: string; parentId?: string; summary?: string; shortTitle?: string };
 
     const description = typeof input.text === "string" ? input.text.trim() : "";
     // The preview's summary, as the card showed it: one line, capped like rex caps it.
     const summary = typeof input.summary === "string" ? input.summary.replace(/\s+/g, " ").trim().slice(0, 400) : "";
+    // The short title the preview's call drafted. Rex bounds it to ten words
+    // and drops it, rather than refusing the add, when an open item shows it.
+    const shortTitle = typeof input.shortTitle === "string" ? input.shortTitle.replace(/\s+/g, " ").trim().slice(0, 200) : "";
     if (!description) {
       errorResponse(res, 400, "Text is required");
       return true;
@@ -1701,9 +1715,12 @@ async function handleSmartAddAccept(
       const descriptionFile = join(tmpDir, "description.txt");
       writeFileSync(descriptionFile, description, "utf-8");
 
-      const args = ["add", "--format=json", "--accept", `--file=${descriptionFile}`];
+      // `--no-short-title`: the child must not wait on a model to name the
+      // change; this process does that after answering (nameInBackground).
+      const args = ["add", "--format=json", "--accept", "--no-short-title", `--file=${descriptionFile}`];
       // `--key=value` in one token: a summary starting with "-" stays a value.
       if (summary) args.push(`--summary=${summary}`);
+      if (shortTitle) args.push(`--generated-short-title=${shortTitle}`);
       if (parentId !== undefined) args.push("--parent", parentId);
       args.push(ctx.projectDir);
 
@@ -1740,6 +1757,7 @@ async function handleSmartAddAccept(
       });
 
       broadcastPrdChanged(broadcast);
+      void nameInBackground(ctx, changes.filter((c) => !c.shortTitle).map((c) => ({ id: c.id, title: c.title })), broadcast);
 
       jsonResponse(res, 200, { ok: true, changes });
     } finally {

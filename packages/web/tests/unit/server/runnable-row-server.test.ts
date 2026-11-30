@@ -58,6 +58,22 @@ describe("describeRunnable", () => {
   it("returns null for an id the PRD does not know", () => {
     expect(describeRunnable(ctx, "nope")).toBeNull();
   });
+
+  it("names a task and its change by short title where they have one, else by title", () => {
+    writeFileSync(join(root, ".rex", ".cache", "prd.json"), JSON.stringify({
+      schema: "rex/v1",
+      title: "v2 fixture",
+      items: [{
+        id: "change-a", type: "change", title: "Add the Apple Pay button to the Safari checkout page for returning shoppers", shortTitle: "Apple Pay", status: "pending",
+        children: [
+          { id: "task-a", type: "task", title: "Wire the Apple Pay SDK into the checkout page and handle a declined card", shortTitle: "Wire the SDK", status: "pending" },
+          { id: "task-b", type: "task", title: "Style the button", status: "pending" },
+        ],
+      }],
+    }));
+    expect(describeRunnable(ctx, "task-a")).toBe("Wire the SDK · in Apple Pay");
+    expect(describeRunnable(ctx, "task-b")).toBe("Style the button · in Apple Pay");
+  });
 });
 
 describe("readQueuePlan", () => {

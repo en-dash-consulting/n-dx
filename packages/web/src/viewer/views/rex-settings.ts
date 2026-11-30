@@ -1,9 +1,10 @@
 /**
  * Rex settings — the PRD section of the Workflow page.
  *
- * Two settings: when a completed change's amendments reach the product layer
- * (`rex.applyOn`), and when a placement is accepted without a human
- * (`rex.placement.autoAccept`). Both are stored in `.n-dx.json`, which is the
+ * Three settings: when a completed change's amendments reach the product
+ * layer (`rex.applyOn`), when a placement is accepted without a human
+ * (`rex.placement.autoAccept`), and whether the model writes short titles
+ * (`rex.generateShortTitles`). All are saved to `.n-dx.json`, which is the
  * file `rex` itself reads, so what is saved here is what the CLI acts on.
  *
  * The *choices* are not declared here. They arrive in the GET response, which
@@ -31,8 +32,11 @@ interface RexSettingsResponse {
   applyOnSet: boolean;
   placementAutoAccept: string;
   placementAutoAcceptSet: boolean;
+  /** Absent from a server that predates the setting; read as on, its default. */
+  generateShortTitles?: boolean;
+  generateShortTitlesSet?: boolean;
   choices: { applyOn: string[]; placementAutoAccept: string[] };
-  defaults: { applyOn: string; placementAutoAccept: string };
+  defaults: { applyOn: string; placementAutoAccept: string; generateShortTitles?: boolean };
   /** Rex's complaints about stored values it had to fall back from. */
   warnings: string[];
   /** The file the settings live in, relative to the project root. */
@@ -75,6 +79,22 @@ const AUTO_ACCEPT_META: Record<string, ChoiceMeta> = {
     description: "A pick is taken when the judge is confident enough, even without a second opinion.",
   },
 };
+
+/** `rex.generateShortTitles` is a boolean; the chooser offers it as these two values. */
+const SHORT_TITLE_CHOICES = ["on", "off"];
+
+const SHORT_TITLES_META: Record<string, ChoiceMeta> = {
+  on: {
+    label: "On",
+    description: "A new or retitled item whose title runs past ten words gets a short title from the model: one small call on the light tier, made after the item is saved. Lists show it in place of the title.",
+  },
+  off: {
+    label: "Off",
+    description: "No short titles are written and analysis stops asking for them. Lists show each item's full title unless you give it a short title yourself.",
+  },
+};
+
+const shortTitleChoice = (enabled: boolean | undefined): string => (enabled === false ? "off" : "on");
 
 /** The label for a value, or the value itself when it is newer than this table. */
 function metaFor(table: Record<string, ChoiceMeta>, value: string): ChoiceMeta {
@@ -156,12 +176,16 @@ export interface RexSettingsForm {
   /** Raw edits, or null when untouched. */
   applyOnEdit: string | null;
   autoAcceptEdit: string | null;
-  /** True while either value differs from what is saved. */
+  /** "on" or "off", or null when untouched. */
+  shortTitlesEdit: string | null;
+  /** True while any value differs from what is saved. */
   dirty: boolean;
   onApplyOnChange: (value: string) => void;
   onApplyOnReset: () => void;
   onAutoAcceptChange: (value: string) => void;
   onAutoAcceptReset: () => void;
+  onShortTitlesChange: (value: string) => void;
+  onShortTitlesReset: () => void;
   /**
    * PUT the changed values. Resolves true once saved (or when nothing is
    * dirty); false leaves the edits in place with `saveError` set.
@@ -180,6 +204,7 @@ export function useRexSettingsForm(): RexSettingsForm {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [applyOnEdit, setApplyOnEdit] = useState<string | null>(null);
   const [autoAcceptEdit, setAutoAcceptEdit] = useState<string | null>(null);
+  const [shortTitlesEdit, setShortTitlesEdit] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -200,6 +225,7 @@ export function useRexSettingsForm(): RexSettingsForm {
       setLoadError(null);
       setApplyOnEdit(null);
       setAutoAcceptEdit(null);
+      setShortTitlesEdit(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Failed to load rex settings");
     } finally {
@@ -210,14 +236,17 @@ export function useRexSettingsForm(): RexSettingsForm {
   useEffect(() => { void reload(); }, [reload]);
 
   const pendingBody = useMemo(() => {
-    const body: { applyOn?: string; placementAutoAccept?: string } = {};
+    const body: { applyOn?: string; placementAutoAccept?: string; generateShortTitles?: boolean } = {};
     if (!data) return body;
     if (applyOnEdit !== null && applyOnEdit !== data.applyOn) body.applyOn = applyOnEdit;
     if (autoAcceptEdit !== null && autoAcceptEdit !== data.placementAutoAccept) {
       body.placementAutoAccept = autoAcceptEdit;
     }
+    if (shortTitlesEdit !== null && shortTitlesEdit !== shortTitleChoice(data.generateShortTitles)) {
+      body.generateShortTitles = shortTitlesEdit === "on";
+    }
     return body;
-  }, [data, applyOnEdit, autoAcceptEdit]);
+  }, [data, applyOnEdit, autoAcceptEdit, shortTitlesEdit]);
 
   const dirty = Object.keys(pendingBody).length > 0;
 
@@ -245,6 +274,7 @@ export function useRexSettingsForm(): RexSettingsForm {
   const discard = useCallback(() => {
     setApplyOnEdit(null);
     setAutoAcceptEdit(null);
+    setShortTitlesEdit(null);
     setSaveError(null);
   }, []);
 
@@ -255,11 +285,14 @@ export function useRexSettingsForm(): RexSettingsForm {
     saveError,
     applyOnEdit,
     autoAcceptEdit,
+    shortTitlesEdit,
     dirty,
     onApplyOnChange: setApplyOnEdit,
     onApplyOnReset: () => setApplyOnEdit(null),
     onAutoAcceptChange: setAutoAcceptEdit,
     onAutoAcceptReset: () => setAutoAcceptEdit(null),
+    onShortTitlesChange: setShortTitlesEdit,
+    onShortTitlesReset: () => setShortTitlesEdit(null),
     save,
     discard,
     reload,
@@ -283,7 +316,7 @@ export function RexSettingsSection({ form }: { form: RexSettingsForm }) {
 
   return h("div", { class: "ct-container rex-settings" },
     h("p", { class: "ct-header-subtitle" },
-      "When a finished change reaches the product map, and when a change is filed without being asked. " +
+      "When a finished change reaches the product map, when a change is filed without being asked, and whether long titles get a short one. " +
       "Saved to ",
       h("code", null, data.configFile),
       " — the same file ",
@@ -327,6 +360,19 @@ export function RexSettingsSection({ form }: { form: RexSettingsForm }) {
         editValue: form.autoAcceptEdit ?? data.placementAutoAccept,
         onchange: form.onAutoAcceptChange,
         onReset: form.onAutoAcceptReset,
+      }),
+      h(ChoiceField, {
+        fieldKey: "rex.generateShortTitles",
+        title: "Short titles",
+        description: "Lists show an item by a short title of ten words or fewer when it has one. This decides whether the model writes that short title for you.",
+        meta: SHORT_TITLES_META,
+        choices: SHORT_TITLE_CHOICES,
+        saved: shortTitleChoice(data.generateShortTitles),
+        isSet: data.generateShortTitlesSet === true,
+        defaultValue: shortTitleChoice(data.defaults.generateShortTitles),
+        editValue: form.shortTitlesEdit ?? shortTitleChoice(data.generateShortTitles),
+        onchange: form.onShortTitlesChange,
+        onReset: form.onShortTitlesReset,
       }),
     ),
   );

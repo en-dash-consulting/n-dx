@@ -330,6 +330,18 @@ describe("v2 next work", () => {
         const change = [...item.epicChain].reverse().find((l) => l.itemType === "change")!;
         expect(item.rowText).toBe(`${item.title} · in ${change.title}`);
       }
+
+      // A card names work by its short title; an item without one keeps its title, whole.
+      const LONG = "Add the Apple Pay button to the Safari checkout page for returning shoppers on mobile";
+      doc.items.push(
+        { ...pending("named", LONG, "critical"), shortTitle: "Apple Pay on Safari" } as never,
+        pending("unnamed", `${LONG} again`, "critical") as never,
+      );
+      writeFileSync(join(rexDir, ".cache/prd.json"), JSON.stringify({ ...doc, product: (await loadPrdModel(rexDir)).tree.product }));
+      clearLiveCaches();
+      const renamed = buildLiveSnapshot(ctxFor(root), { listWorkspaces: () => [], memoryFloorBytes: () => null });
+      expect(renamed.queue.next.find((item) => item.id === "named")).toMatchObject({ title: LONG, rowText: "Apple Pay on Safari · runs as one task" });
+      expect(renamed.queue.next.find((item) => item.id === "unnamed")?.rowText).toBe(`${LONG} again · runs as one task`);
     } finally {
       clearLiveCaches();
       await removeTempDir(root);

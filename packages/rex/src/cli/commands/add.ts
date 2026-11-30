@@ -15,7 +15,7 @@ import { migrateToFolderPerTask } from "../../core/folder-per-task-migration.js"
 import { ensureSnapshot, formatRecoveryHint } from "../snapshot-guard.js";
 
 import { cascadeParentReset } from "../../core/parent-reset.js";
-import { assertShortTitleAvailable } from "../../core/short-title.js";
+import { assertShortTitleAvailable, needsShortTitle } from "../../core/short-title.js";
 import { parseCsvList } from "../parse-utils.js";
 import { CLIError } from "../errors.js";
 import { info, result, warn } from "../output.js";
@@ -204,6 +204,14 @@ export async function cmdAdd(
     applyAttribution: true,
     projectDir: dir,
   });
+
+  // A title past ten words with no --short-title: the light-tier model names
+  // it after the command has reported; the CLI waits for that before exiting.
+  // Loaded only when there is a title to name: the analyze modules bring the LLM client with them.
+  if (!item.shortTitle && flags["no-short-title"] !== "true" && needsShortTitle(title)) {
+    const { scheduleShortTitle } = await import("../../analyze/index.js");
+    void scheduleShortTitle({ store, projectDir: dir, rexDir, id, title });
+  }
 
   // Log the addition with migration details
   await store.appendLog({

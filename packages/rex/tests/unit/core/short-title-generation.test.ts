@@ -1,14 +1,27 @@
 /**
- * Short titles of ten words or fewer: the deterministic truncation, the
- * clean-up of one a model proposed, and how a proposal's short title reaches
- * the change made from it.
+ * Short titles of ten words or fewer: the ten-word bound, what a list shows
+ * for an item, the clean-up of one a model proposed, how a proposal's short
+ * title reaches the change made from it, the light-tier call that names an
+ * item with no proposal call to ride on, and the setting that turns it off.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   MAX_SHORT_TITLE_WORDS,
   cleanGeneratedShortTitle,
   deriveShortTitle,
+  displayTitle,
+  dropClashingShortTitles,
+  needsShortTitle,
 } from "../../../src/core/short-title.js";
+import { parseGenerateShortTitles } from "../../../src/core/short-title-policy.js";
+import { PRD_SCHEMA, SHORT_TITLE_RULE, SHORT_TITLE_SCHEMA_FIELD, TASK_QUALITY_RULES, withoutShortTitleRequest } from "../../../src/analyze/analyze-shared.js";
+import {
+  cleanShortTitleAnswer,
+  generateShortTitlesWith,
+  parseShortTitlesAnswer,
+  shortTitlePrompt,
+  shortTitlesPrompt,
+} from "../../../src/analyze/short-title-generate.js";
 import { parseProposalResponse } from "../../../src/analyze/reason.js";
 import { addProposedChanges, changeInputsFromProposals } from "../../../src/recommend/changes-from-proposals.js";
 import type { RuleNode, V2Tree } from "../../../src/schema/v2-rules.js";
@@ -90,5 +103,100 @@ describe("a proposal's generated short title", () => {
     expect(nodes).toHaveLength(2);
     expect(nodes[0]).not.toHaveProperty("shortTitle");
     expect(nodes[1]).toMatchObject({ shortTitle: "Another proposal" });
+  });
+});
+
+describe("displayTitle", () => {
+  it("shows the stored short title, bounded to ten words", () => {
+    expect(displayTitle({ title: LONG, shortTitle: " Apple Pay on Safari " })).toBe("Apple Pay on Safari");
+    expect(displayTitle({ title: "T", shortTitle: LONG })).toBe(deriveShortTitle(LONG));
+  });
+
+  it("falls back to the whole title, never a ten-word cut of it", () => {
+    expect(displayTitle({ title: LONG })).toBe(LONG);
+    expect(displayTitle({ title: LONG, shortTitle: "  " })).toBe(LONG);
+    expect(displayTitle({ title: LONG, shortTitle: null })).toBe(LONG);
+  });
+});
+
+describe("needsShortTitle", () => {
+  it("is true only past ten words", () => {
+    expect(needsShortTitle("one two three four five six seven eight nine ten")).toBe(false);
+    expect(needsShortTitle("  one two   three ")).toBe(false);
+    expect(needsShortTitle("one two three four five six seven eight nine ten eleven")).toBe(true);
+  });
+});
+
+describe("dropClashingShortTitles", () => {
+  it("takes a generated short title off an item when an open item, or an earlier added one, shows it", () => {
+    const existing = [{ id: "old", title: "Wallets", status: "pending" }, { id: "done", title: "Refunds", status: "completed" }];
+    const added = [
+      { id: "a", title: LONG, shortTitle: "wallets", status: "pending" },
+      { id: "b", title: LONG, shortTitle: "Refunds", status: "pending", children: [{ id: "c", title: "Other long title", shortTitle: "refunds", status: "pending" }] },
+    ];
+    dropClashingShortTitles(existing, added);
+    expect(added[0]).not.toHaveProperty("shortTitle");
+    // A completed item does not hold its name.
+    expect(added[1].shortTitle).toBe("Refunds");
+    expect(added[1].children![0]).not.toHaveProperty("shortTitle");
+  });
+});
+
+describe("rex.generateShortTitles", () => {
+  it("is on unless a config says false; anything but a boolean is reported and read as on", () => {
+    expect(parseGenerateShortTitles({})).toEqual({ enabled: true, warnings: [] });
+    expect(parseGenerateShortTitles({ generateShortTitles: false })).toEqual({ enabled: false, warnings: [] });
+    expect(parseGenerateShortTitles({ generateShortTitles: true }).enabled).toBe(true);
+    const odd = parseGenerateShortTitles({ generateShortTitles: "off" });
+    expect(odd.enabled).toBe(true);
+    expect(odd.warnings[0]).toContain("rex.generateShortTitles");
+  });
+});
+
+describe("the analyze prompts' short-title request", () => {
+  it("is exactly the fragments withoutShortTitleRequest removes", () => {
+    expect(PRD_SCHEMA.split(SHORT_TITLE_SCHEMA_FIELD)).toHaveLength(3);
+    expect(TASK_QUALITY_RULES).toContain(SHORT_TITLE_RULE);
+    const stripped = withoutShortTitleRequest(`${PRD_SCHEMA}\n\n${TASK_QUALITY_RULES}`);
+    expect(stripped).not.toMatch(/short ?title/i);
+    expect(stripped).toContain('"summary"?: string');
+    expect(stripped).toContain("- Descriptions explain");
+  });
+});
+
+describe("generateShortTitlesWith", () => {
+  const TEN = "one two three four five six seven eight nine ten";
+
+  it("makes no call for titles of ten words or fewer", async () => {
+    const complete = vi.fn(async () => "x");
+    expect(await generateShortTitlesWith(["Fix login", TEN], complete)).toEqual([undefined, undefined]);
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("names one long title with one call", async () => {
+    const complete = vi.fn(async (_prompt: string) => '"Apple Pay on Safari."\n');
+    expect(await generateShortTitlesWith([LONG], complete)).toEqual(["Apple Pay on Safari"]);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(complete.mock.calls[0][0]).toBe(shortTitlePrompt(LONG));
+  });
+
+  it("names several long titles in one call and leaves the short ones out of it", async () => {
+    const other = "Rework the nightly export so that finance can reconcile refunds against the ledger";
+    const complete = vi.fn(async (_prompt: string) => "1. Apple Pay on Safari\n2) Nightly export for finance\n3. Not asked for");
+    expect(await generateShortTitlesWith([LONG, "Fix login", other], complete)).toEqual(["Apple Pay on Safari", undefined, "Nightly export for finance"]);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(complete.mock.calls[0][0]).toBe(shortTitlesPrompt([LONG, other]));
+    expect(complete.mock.calls[0][0]).not.toContain("Fix login");
+  });
+
+  it("leaves a title unnamed when the call fails, answers nothing, runs long or repeats the title", async () => {
+    expect(await generateShortTitlesWith([LONG], async () => { throw new Error("no vendor"); })).toEqual([undefined]);
+    expect(await generateShortTitlesWith([LONG], async () => "  \n")).toEqual([undefined]);
+    expect(await generateShortTitlesWith([LONG], async () => `${LONG} and then some more words`)).toEqual([undefined]);
+    expect(parseShortTitlesAnswer("1. Apple Pay\nnonsense", [LONG, LONG])).toEqual(["Apple Pay", undefined]);
+  });
+
+  it("cleans a labelled, quoted answer", () => {
+    expect(cleanShortTitleAnswer("Short title: “Apple Pay on Safari”", LONG)).toBe("Apple Pay on Safari");
   });
 });

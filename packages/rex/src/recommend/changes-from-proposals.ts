@@ -128,16 +128,19 @@ function shortTitleFor(node: ProposedWork, title: string): { shortTitle?: string
   return shortTitle ? { shortTitle } : {};
 }
 
-/** Record that `input`'s short title, if any, was generated. */
-function markGenerated<T extends AddChangeNodeInput>(input: T): T {
+/**
+ * Record that `input`'s short title, if any, was generated: on a name clash
+ * {@link addProposedChanges} drops it rather than refusing the add.
+ */
+export function markGenerated<T extends AddChangeNodeInput>(input: T): T {
   if (input.shortTitle) GENERATED_SHORT_TITLE.add(input);
   return input;
 }
 
 /**
  * `input` without a generated short title an open item in `tree` already
- * shows: a name clash must not refuse proposed work, so the item falls back
- * to the dashboard's truncation of its title instead. `generated` is false
+ * shows: a name clash must not refuse proposed work, so the item shows its
+ * title instead. `generated` is false
  * for a short title a person gave, which {@link addChangeNode} still refuses.
  */
 function withoutClashingShortTitle<T extends AddChangeNodeInput>(tree: V2Tree, input: T, generated: boolean): T {

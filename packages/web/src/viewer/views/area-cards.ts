@@ -15,7 +15,7 @@
 
 import { h, Fragment } from "preact";
 import type { ComponentChildren } from "preact";
-import { StrengthChip } from "../components/index.js";
+import { StrengthChip, displayTitle, titleTooltip } from "../components/index.js";
 import { placementDraftNote } from "../components/prd-tree/placement-draft.js";
 import type {
   AreaAppliedChange,
@@ -79,8 +79,8 @@ function MovingNow({ changes, onOpenChange, onOpenAll }: {
             h("li", { key: c.id, class: "area-card-row", "data-change-id": c.id },
               h("span", { class: "ch-display-id" }, shortChangeId(c)),
               onOpenChange
-                ? h("button", { type: "button", class: "ch-change-link", onClick: () => onOpenChange(c.id) }, c.title)
-                : h("span", null, c.title),
+                ? h("button", { type: "button", class: "ch-change-link", title: titleTooltip(c), onClick: () => onOpenChange(c.id) }, displayTitle(c))
+                : h("span", { title: titleTooltip(c) }, displayTitle(c)),
               h("span", { class: `tag area-stage area-stage-${c.stage}` }, CHANGE_STAGE_LABELS[c.stage]),
               c.delta ? h("span", { class: "tag" }, c.delta) : null)))));
 }
@@ -118,7 +118,7 @@ function RecentlyApplied({ changes }: { changes: readonly AreaAppliedChange[] })
           changes.map((c) =>
             h("li", { key: c.id, class: "area-card-row", "data-change-id": c.id },
               h("span", { class: "ch-display-id" }, shortChangeId(c)),
-              h("span", { class: "area-card-title-text" }, c.title),
+              h("span", { class: "area-card-title-text", title: titleTooltip(c) }, displayTitle(c)),
               c.appliedAt ? h("span", { class: "tag" }, `applied ${day(c.appliedAt)}`) : null,
               c.shippedIn ? h("span", { class: "tag" }, `shipped in ${c.shippedIn}`) : null))));
 }

@@ -18,7 +18,7 @@ import {
   checkStaleReleasePlans,
 } from "./rex-gateway.js";
 import { type ItemType, TYPE_PARENTS, isItemType, itemTypeOf } from "../shared/index.js";
-import { loadPRDSync } from "./prd-io.js";
+import { loadPRDSync, shortTitleField } from "./prd-io.js";
 import { findItemById } from "./routes-rex/rex-route-helpers.js";
 
 const VALIDATION_PREFIX = "/api/rex/validate";
@@ -308,6 +308,8 @@ function runValidation(items: PRDItem[], extraChecks: CheckResult[] = []): {
 interface GraphNode {
   id: string;
   title: string;
+  /** Short name the graph labels the node by, when the item has one. */
+  shortTitle?: string;
   itemType: string;
   status: string;
   /** IDs this node depends on (is blocked by). */
@@ -365,6 +367,7 @@ function buildDependencyGraph(items: PRDItem[]): DependencyGraph {
         nodes.push({
           id: item.id,
           title: item.title,
+          ...shortTitleField(item),
           itemType: itemTypeOf(item),
           status: item.status,
           blockedBy: validDeps,
@@ -380,6 +383,7 @@ function buildDependencyGraph(items: PRDItem[]): DependencyGraph {
             nodes.push({
               id: depItem.id,
               title: depItem.title,
+              ...shortTitleField(depItem),
               itemType: itemTypeOf(depItem),
               status: depItem.status,
               blockedBy: depItem.blockedBy?.filter((d) => allIds.has(d)) ?? [],

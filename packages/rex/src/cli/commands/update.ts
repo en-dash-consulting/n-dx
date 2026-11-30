@@ -11,7 +11,7 @@ import { computeTimestampUpdates } from "../../core/timestamps.js";
 import { cascadeParentCompletion } from "../../core/parent-completion.js";
 import { validateDAG } from "../../core/dag.js";
 import { prioritizedRefusal, storedPrioritized } from "../../core/prioritized.js";
-import { assertShortTitleAvailable } from "../../core/short-title.js";
+import { assertShortTitleAvailable, needsShortTitle, shortTitleOf } from "../../core/short-title.js";
 import { findItem, resolveItem } from "../../core/tree.js";
 import { deleteItem, cleanBlockedByRefs } from "../../core/delete.js";
 import { openClaimsStore, resolveClaimHolder } from "../../store/index.js";
@@ -169,6 +169,10 @@ export async function cmdUpdate(
   // Empty removes it (undefined is not serialized).
   if (flags.summary !== undefined) updates.summary = flags.summary.trim() || undefined;
   if (flags["short-title"] !== undefined) updates.shortTitle = flags["short-title"].trim() || undefined;
+  // A new title with no --short-title: the stored one named the old title, so
+  // it goes, and the model writes another after the save (past ten words only).
+  const retitled = updates.title !== undefined && updates.title !== existing.title && flags["short-title"] === undefined;
+  if (retitled && shortTitleOf(existing)) updates.shortTitle = undefined;
 
   if (flags.blockedBy !== undefined) {
     const raw = flags.blockedBy.trim();
@@ -286,6 +290,12 @@ export async function cmdUpdate(
   }
   if (Object.keys(fieldUpdates).length > 0) {
     await store.updateItem(resolvedId, fieldUpdates, { applyAttribution: true, projectDir: dir, assertBeforeWrite });
+  }
+
+  // Loaded only when there is a title to name: the analyze modules bring the LLM client with them.
+  if (retitled && flags["no-short-title"] !== "true" && needsShortTitle(updates.title!)) {
+    const { scheduleShortTitle } = await import("../../analyze/index.js");
+    void scheduleShortTitle({ store, projectDir: dir, rexDir: resolveRexPaths(dir).rexDir, id: resolvedId, title: updates.title! });
   }
 
   // Log the update

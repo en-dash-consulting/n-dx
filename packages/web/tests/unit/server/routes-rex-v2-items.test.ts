@@ -3,7 +3,7 @@
  * PATCH goes through rex's v2 completion. v1 is covered by routes-rex.test.ts.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ import { handleRexRoute } from "../../../src/server/routes-rex/index.js";
 import { refreshPRDCache } from "../../../src/server/prd-io.js";
 import { REFINEMENT_FENCE_TAG, itemFingerprint, parseAnswerRefinements, type RefinementProposal } from "../../../src/server/prd-refinement.js";
 import { itemTypeOf } from "../../../src/shared/index.js";
-import { resolveStore, findItem, detectReorganizations, type PRDItem } from "@n-dx/rex";
+import { resolveStore, findItem, detectReorganizations, setShortTitleCompleterFactory, whenShortTitlesSettle, type PRDItem } from "@n-dx/rex";
 import { closeRouteTestServer } from "../../helpers/server-route-test-support.js";
 
 const FIXTURE = resolve(__dirname, "../../../../rex/tests/fixtures/v2-tree");
@@ -457,6 +457,108 @@ describe("Rex item routes on a v2 project", () => {
   it("PATCH of an unknown id on v2 is a 404", async () => {
     const res = await send("PATCH", "items/nope", { status: "in_progress" });
     expect(res.status).toBe(404);
+  });
+
+  describe("generated short titles", () => {
+    const LONG = "Add the Apple Pay button to the Safari checkout page for returning shoppers on mobile";
+    let complete: ReturnType<typeof vi.fn>;
+    let factory: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      complete = vi.fn(async () => "Apple Pay on Safari");
+      factory = vi.fn(async () => complete);
+      setShortTitleCompleterFactory(factory as never);
+    });
+    afterEach(async () => {
+      await whenShortTitlesSettle();
+      setShortTitleCompleterFactory(undefined);
+    });
+
+    const stored = async (id: string) => (await resolveStore(rexDir)).getItem(id);
+    const prdChangedFrames = () => frames.filter((f) => (f as { type?: string }).type === "rex:prd-changed").length;
+
+    it("POST /items answers before the model does, then stores the short title and tells open viewers", async () => {
+      let release!: () => void;
+      complete.mockImplementationOnce(() => new Promise<string>((done) => { release = () => done("Apple Pay on Safari"); }));
+      const res = await send("POST", "items", { title: LONG });
+      expect(res.status).toBe(201);
+      const { id } = await res.json();
+      expect(await stored(id)).not.toHaveProperty("shortTitle");
+      const before = prdChangedFrames();
+      await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+      release();
+      await vi.waitFor(async () => expect((await stored(id))?.shortTitle).toBe("Apple Pay on Safari"));
+      await vi.waitFor(() => expect(prdChangedFrames()).toBeGreaterThan(before));
+      // The served PRD carries it too, so a reload shows the short title.
+      const doc = await (await fetch(`${base}/prd`)).json();
+      expect(findItem(doc.items, id)?.item.shortTitle).toBe("Apple Pay on Safari");
+    });
+
+    it("POST /items names a task added under a change, and a placed change", async () => {
+      const task = await (await send("POST", "items", { title: LONG, parentId: CHANGE_ID })).json();
+      await vi.waitFor(async () => expect((await stored(task.id))?.shortTitle).toBe("Apple Pay on Safari"));
+      complete.mockResolvedValueOnce("Returning shoppers pay by phone");
+      const placed = await (await send("POST", "items", { title: `${LONG} too`, touches: [CAPABILITY_ID] })).json();
+      await vi.waitFor(async () => expect((await stored(placed.id))?.shortTitle).toBe("Returning shoppers pay by phone"));
+    });
+
+    it("POST /items makes no call for a title of ten words or fewer", async () => {
+      const res = await send("POST", "items", { title: "Support gift cards" });
+      expect(res.status).toBe(201);
+      await whenShortTitlesSettle();
+      expect(factory).not.toHaveBeenCalled();
+    });
+
+    it("POST /items creates the item when no model is configured or the call fails", async () => {
+      factory.mockResolvedValueOnce(undefined);
+      const noModel = await send("POST", "items", { title: LONG });
+      expect(noModel.status).toBe(201);
+      complete.mockRejectedValueOnce(new Error("not logged in"));
+      const failed = await send("POST", "items", { title: `${LONG} again` });
+      expect(failed.status).toBe(201);
+      await whenShortTitlesSettle();
+      for (const res of [noModel, failed]) {
+        const item = await stored((await res.json()).id);
+        expect(item).toBeTruthy();
+        expect(item).not.toHaveProperty("shortTitle");
+      }
+    });
+
+    it("makes no call once rex.generateShortTitles is false", async () => {
+      writeFileSync(join(tmpDir, ".n-dx.json"), JSON.stringify({ rex: { generateShortTitles: false } }));
+      const res = await send("POST", "items", { title: LONG });
+      expect(res.status).toBe(201);
+      await send("PATCH", `items/${CHANGE_ID}`, { title: `${LONG} soon` });
+      await whenShortTitlesSettle();
+      expect(factory).not.toHaveBeenCalled();
+    });
+
+    it("PATCH with a new title drops the stored short title and writes another", async () => {
+      await send("PATCH", `items/${CHANGE_ID}`, { shortTitle: "Old name" });
+      const res = await send("PATCH", `items/${CHANGE_ID}`, { title: LONG });
+      expect(res.status).toBe(200);
+      await vi.waitFor(async () => expect(await stored(CHANGE_ID)).toMatchObject({ title: LONG, shortTitle: "Apple Pay on Safari" }));
+      expect(complete).toHaveBeenCalledTimes(1);
+    });
+
+    it("PATCH with a new short title only clears the stale one, and a whole-tree refresh says so", async () => {
+      await send("PATCH", `items/${CHANGE_ID}`, { shortTitle: "Old name" });
+      const before = prdChangedFrames();
+      await send("PATCH", `items/${CHANGE_ID}`, { title: "Add Apple Pay to checkout" });
+      await whenShortTitlesSettle();
+      expect(await stored(CHANGE_ID)).not.toHaveProperty("shortTitle");
+      expect(prdChangedFrames()).toBeGreaterThan(before);
+      expect(factory).not.toHaveBeenCalled();
+    });
+
+    it("PATCH keeps a short title sent with the new title, and one an edit of other fields leaves alone", async () => {
+      await send("PATCH", `items/${CHANGE_ID}`, { title: LONG, shortTitle: "Wallets" });
+      await send("PATCH", `items/${CHANGE_ID}`, { summary: "Pay by phone." });
+      await send("PATCH", `items/${CHANGE_ID}`, { title: LONG });
+      await whenShortTitlesSettle();
+      expect((await stored(CHANGE_ID))?.shortTitle).toBe("Wallets");
+      expect(factory).not.toHaveBeenCalled();
+    });
   });
 
   describe("merge follows the change-layer rule", () => {

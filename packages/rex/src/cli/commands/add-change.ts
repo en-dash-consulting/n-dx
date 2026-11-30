@@ -11,6 +11,13 @@
  *   plain-language summary; the JSON preview with `--summarize` drafts one per
  *   change with the light-tier model (the dashboard's capture bar shows it, and
  *   its accept passes it back as `--summary`). A draft that fails is left out.
+ *   The same call drafts a short title when the title runs past ten words
+ *   (`rex.generateShortTitles`); the preview row carries it and the accept
+ *   passes it back as `--generated-short-title`.
+ *
+ * A node created without a short title whose title runs past ten words is
+ * named by the light-tier model after the write
+ * (`analyze/short-title-generate.ts`); `--no-short-title` skips that.
  *
  * A new change lands in the Inbox with `needsPlacement`; the output names it
  * and the placement rules' shortlist, and `rex change place` records one.
@@ -28,10 +35,12 @@ import { withPrdModelTransaction } from "../../store/prd-model-transaction.js";
 import { CLIError } from "../errors.js";
 import { info, result } from "../output.js";
 import { parseCsvList } from "../parse-utils.js";
-import { addProposedChanges, type ProposedChangeInput } from "../../recommend/changes-from-proposals.js";
+import { addProposedChanges, markGenerated, type ProposedChangeInput } from "../../recommend/changes-from-proposals.js";
 import { CAPABILITY_CRITERION_FLAG, REMOVE_CAPABILITY_CRITERION_FLAG, formatPlacementSuggestion, nodeLabel } from "./v2-cli.js";
 import { initializeSmartAddLLM, resolveLightSmartAddModel } from "./smart-add.js";
-import { spawnClaude } from "../../analyze/index.js";
+import { cleanShortTitleAnswer, scheduleShortTitles, spawnClaude } from "../../analyze/index.js";
+import { cleanGeneratedShortTitle, needsShortTitle } from "../../core/short-title.js";
+import { loadGenerateShortTitles } from "../../core/short-title-policy.js";
 
 export const CHANGE_NODE_TYPES: readonly ChangeNodeType[] = ["change", "task", "subtask"];
 
@@ -83,7 +92,7 @@ export async function cmdAddChange(
     ...(flags.prioritized === "true" ? { prioritized: true } : {}),
     ...(flags.blockedBy ? { blockedBy: parseCsvList(flags.blockedBy) } : {}),
   };
-  const [added] = await addChanges(dir, [input], flags.area?.trim() || undefined);
+  const [added] = await addChanges(dir, [input], flags.area?.trim() || undefined, { shortTitles: flags["no-short-title"] !== "true" });
   report([added], flags.format === "json");
 }
 
@@ -111,20 +120,30 @@ export async function cmdAddChangesFromDescriptions(
       "Add one description with --summary, or leave it out and draft one per change with --summarize.",
     );
   }
-  const drafted = preview && flags.summarize === "true" && !given
-    ? await draftSummaries(dir, texts, flags.model)
-    : texts.map(() => undefined);
+  // A short title the preview drafted, passed back by its accept: generated, so a name clash drops it.
+  const passedBack = flags["generated-short-title"]?.trim();
+  if (passedBack && texts.length > 1) {
+    throw new CLIError(
+      "--generated-short-title names one change's short title, but this adds " + texts.length + " changes.",
+      "Add one description with it, or leave it out.",
+    );
+  }
+  const drafted: ChangeDraft[] = preview && flags.summarize === "true" && !given
+    ? await draftChanges(dir, texts, flags.model)
+    : texts.map(() => ({}));
   const inputs = texts.map((text, i): AddChangeNodeInput => {
     const title = titleFrom(text);
-    const summary = given ?? drafted[i];
-    return {
+    const summary = given ?? drafted[i].summary;
+    const shortTitle = cleanGeneratedShortTitle(passedBack, title) ?? drafted[i].shortTitle;
+    return markGenerated({
       type: "change",
       title,
+      ...(shortTitle ? { shortTitle } : {}),
       ...(summary ? { summary } : {}),
       ...(text !== title ? { description: text } : {}),
       ...(flags.parent ? { parentId: flags.parent } : {}),
       ...(flags.priority ? { priority: flags.priority as Priority } : {}),
-    };
+    });
   });
   // `--format=json` without `--accept` is smart-add's preview contract (the
   // dashboard's Quick Add relies on it): report what would be created, write nothing.
@@ -134,7 +153,7 @@ export async function cmdAddChangesFromDescriptions(
     // `proposals` and `qualityIssues` keep smart-add's preview keys, so a v1-shaped reader sees an empty preview, not a parse error.
     return result(JSON.stringify({ preview: true, changes: rows, proposals: [], qualityIssues: [] }, null, 2));
   }
-  report(await addChanges(dir, inputs, area), flags.format === "json");
+  report(await addChanges(dir, inputs, area, { shortTitles: flags["no-short-title"] !== "true" }), flags.format === "json");
 }
 
 /** Longest summary kept: one or two sentences, not a description. */
@@ -163,16 +182,71 @@ export function cleanSummary(raw: string | undefined, maxChars = SUMMARY_MAX_CHA
   return text.length > maxChars ? `${text.slice(0, maxChars - 1).trimEnd()}…` : text;
 }
 
-/** The prompt that drafts a change's plain-language summary from the text that describes it. */
-export function summaryPrompt(text: string): string {
+/**
+ * The prompt that drafts a change's plain-language summary from the text that
+ * describes it; with `withShortTitle`, the same call also names the change in
+ * ten words or fewer on a last `Short title:` line.
+ */
+export function summaryPrompt(text: string, withShortTitle = false): string {
   return [
     "Write one or two plain sentences for a product owner or team lead who does not write code,",
     "saying what this change does and why it is worth doing.",
-    "No file paths, code identifiers or jargon. Reply with the sentences only.",
+    withShortTitle
+      ? "No file paths, code identifiers or jargon. Reply with the sentences, then one last line `Short title: <the change named in ten words or fewer>`."
+      : "No file paths, code identifiers or jargon. Reply with the sentences only.",
     "",
     "Change:",
     text,
   ].join("\n");
+}
+
+/** What one drafting call wrote for a change. */
+export interface ChangeDraft {
+  summary?: string;
+  /** Present only when one was asked for and the answer carried a usable one. */
+  shortTitle?: string;
+}
+
+const SHORT_TITLE_LINE = /^\s*short title:\s*(.*)$/i;
+
+/** A drafting answer split into its summary and, when a `Short title:` line was asked for, its short title for `title`. */
+export function parseChangeDraft(answer: string, title: string, withShortTitle: boolean): ChangeDraft {
+  if (!withShortTitle) return definedOnly({ summary: cleanSummary(answer) });
+  const lines = answer.split(/\r?\n/);
+  const at = lines.findIndex((line) => SHORT_TITLE_LINE.test(line));
+  if (at < 0) return definedOnly({ summary: cleanSummary(answer) });
+  const named = SHORT_TITLE_LINE.exec(lines[at])![1];
+  return definedOnly({
+    summary: cleanSummary(lines.filter((_, i) => i !== at).join("\n")),
+    shortTitle: cleanShortTitleAnswer(named, title),
+  });
+}
+
+function definedOnly(draft: ChangeDraft): ChangeDraft {
+  return { ...(draft.summary ? { summary: draft.summary } : {}), ...(draft.shortTitle ? { shortTitle: draft.shortTitle } : {}) };
+}
+
+/**
+ * Draft a summary per text with `complete` (one call each, in order), and in
+ * the same call a short title for each text `wantsShortTitle` names. A call
+ * that fails or answers nothing leaves that text without either.
+ */
+export async function draftChangesWith(
+  texts: readonly string[],
+  complete: (prompt: string) => Promise<string>,
+  wantsShortTitle: (text: string) => boolean = () => false,
+): Promise<ChangeDraft[]> {
+  const out: ChangeDraft[] = [];
+  for (const text of texts) {
+    const withShortTitle = wantsShortTitle(text);
+    try {
+      out.push(parseChangeDraft(await complete(summaryPrompt(text, withShortTitle)), titleFrom(text), withShortTitle));
+    } catch (err) {
+      process.stderr.write(`rex: could not draft a summary: ${err instanceof Error ? err.message : String(err)}\n`);
+      out.push({});
+    }
+  }
+  return out;
 }
 
 /**
@@ -183,23 +257,23 @@ export async function draftSummariesWith(
   texts: readonly string[],
   complete: (prompt: string) => Promise<string>,
 ): Promise<Array<string | undefined>> {
-  const out: Array<string | undefined> = [];
-  for (const text of texts) {
-    try {
-      out.push(cleanSummary(await complete(summaryPrompt(text))));
-    } catch (err) {
-      process.stderr.write(`rex: could not draft a summary: ${err instanceof Error ? err.message : String(err)}\n`);
-      out.push(undefined);
-    }
-  }
-  return out;
+  return (await draftChangesWith(texts, complete)).map((draft) => draft.summary);
 }
 
-/** {@link draftSummariesWith} on the project's light-tier model (an explicit `--model` wins). */
-async function draftSummaries(dir: string, texts: readonly string[], model?: string): Promise<Array<string | undefined>> {
+/**
+ * {@link draftChangesWith} on the project's light-tier model (an explicit
+ * `--model` wins). The call that drafts a summary also drafts the short title
+ * of a change whose title runs past ten words, unless `rex.generateShortTitles` is off.
+ */
+async function draftChanges(dir: string, texts: readonly string[], model?: string): Promise<ChangeDraft[]> {
   await initializeSmartAddLLM(dir, "json", model);
   const chosen = model ?? (await resolveLightSmartAddModel(dir));
-  return draftSummariesWith(texts, async (prompt) => (await spawnClaude(prompt, chosen, undefined, "light")).text);
+  const generate = await loadGenerateShortTitles(resolveRexPaths(dir).rexDir);
+  return draftChangesWith(
+    texts,
+    async (prompt) => (await spawnClaude(prompt, chosen, undefined, "light")).text,
+    (text) => generate && needsShortTitle(titleFrom(text)),
+  );
 }
 
 /**
@@ -241,7 +315,12 @@ function suggestInArea(tree: V2Tree, id: string, area: string | undefined): Plac
  * door rather than a second creation pipeline that could place changes
  * differently. See `recommend/changes-from-proposals.ts`.
  */
-export async function addChanges(dir: string, inputs: ProposedChangeInput[], area?: string): Promise<Added[]> {
+export async function addChanges(
+  dir: string,
+  inputs: ProposedChangeInput[],
+  area?: string,
+  options: { /** False skips the generated short titles (`--no-short-title`). */ shortTitles?: boolean } = {},
+): Promise<Added[]> {
   const rexDir = resolveRexPaths(dir).rexDir;
   let now!: Date;
   const { result: added } = await withPrdModelTransaction(rexDir, (model) => {
@@ -253,6 +332,13 @@ export async function addChanges(dir: string, inputs: ProposedChangeInput[], are
   for (const { node } of added) {
     await store.appendLog({ timestamp: now.toISOString(), event: "item_added", itemId: node.id, detail: `Added ${node.type}: ${node.title}` });
   }
+  // Each node this created without a short title whose title runs past ten
+  // words is named by the light-tier model in one call, after the write. Not
+  // awaited: the command reports first and the CLI waits for it before exiting.
+  if (options.shortTitles !== false) {
+    const unnamed = added.map(({ node }) => node).filter((node) => !(node as { shortTitle?: string }).shortTitle);
+    void scheduleShortTitles({ store, projectDir: dir, rexDir, items: unnamed.map((node) => ({ id: node.id, title: node.title })) });
+  }
   return added;
 }
 
@@ -261,6 +347,7 @@ function jsonRows(added: Added[]) {
     id: node.id,
     type: node.type,
     title: node.title,
+    ...((node as { shortTitle?: string }).shortTitle ? { shortTitle: (node as { shortTitle?: string }).shortTitle } : {}),
     ...((node as { summary?: string }).summary ? { summary: (node as { summary?: string }).summary } : {}),
     // The text the title was cut from, so a preview can show it is kept.
     ...descriptionOf(node),

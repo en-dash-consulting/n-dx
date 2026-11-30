@@ -40,7 +40,7 @@ beforeEach(async () => {
       id: "e", title: "Epic", level: "epic", status: "pending",
       children: [
         { id: "t1", title: "First task", level: "task", status: "pending", priority: "high" },
-        { id: "t2", title: "Second task", level: "task", status: "pending" },
+        { id: "t2", title: "Second task", shortTitle: "Second", level: "task", status: "pending" },
       ],
     }],
   }));
@@ -65,6 +65,9 @@ describe("the run queue routes", () => {
     expect(saved.status).toBe(200);
     expect(saved.body.items.map((i: { taskId: string; title: string }) => [i.taskId, i.title])).toEqual([["t2", "Second task"], ["t1", "First task"]]);
     expect(saved.body.items[1]).toMatchObject({ status: "pending", priority: "high" });
+    // A task's short title rides along; one without it carries no field.
+    expect(saved.body.items[0].shortTitle).toBe("Second");
+    expect("shortTitle" in saved.body.items[1]).toBe(false);
     const firstAdded = saved.body.items[0].addedAt;
 
     // The file is the one ndx work reads.

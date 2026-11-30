@@ -16,7 +16,7 @@ import { h } from "preact";
 import { useState, useCallback, useEffect, useRef } from "preact/hooks";
 import type { ViewId } from "../types.js";
 import { buildShareableUrl } from "./copy-link-button.js";
-import { displayTitle } from "./impact-tags.js";
+import { displayTitle, titleTooltip } from "./impact-tags.js";
 import { itemTypeLabel } from "../external.js";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -24,7 +24,7 @@ import { itemTypeLabel } from "../external.js";
 export interface TaskRef {
   id: string;
   title: string;
-  /** Shown in place of the title when set; else the title cut to ten words. */
+  /** Shown in place of the title when set; else the title is shown. */
   shortTitle?: string | null;
   status: string;
   itemType?: string;
@@ -173,7 +173,7 @@ function TaskContextMenu({ task, x, y, onClose, navigateTo, onStatusChange }: Co
   return h("div", { ref, class: "rex-context-menu", style, role: "menu" },
     // Header
     h("div", { class: "rex-context-menu-header" },
-      h("span", { class: "rex-context-menu-title" }, task.title),
+      h("span", { class: "rex-context-menu-title", title: titleTooltip(task) }, displayTitle(task)),
     ),
 
     h("div", { class: "rex-context-menu-divider" }),
@@ -291,7 +291,7 @@ export function RexTaskLink({
       : null,
 
     // Title
-    // The short title (ten words or fewer); the full title is the tooltip.
+    // The short title when the task has one, else its title; the full title is the tooltip.
     h("span", { class: "rex-task-link-title" }, displayTitle(task)),
 
     // Priority badge

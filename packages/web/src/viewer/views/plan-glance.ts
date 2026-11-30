@@ -93,7 +93,7 @@ export function PlanGlance({ navigateTo }: { navigateTo: NavigateTo }) {
             h(ChangeTitle, { key: "t", change: model.mine.change, onOpen: () => openChange(model.mine!.change) }),
             h(ChangeLine, { key: "m", change: model.mine.change }),
             model.next && model.next.changeId === model.mine.change.id && model.next.type !== "change"
-              ? h("p", { key: "n", class: "plan-glance-note" }, `Next task: ${model.next.title}`)
+              ? h("p", { key: "n", class: "plan-glance-note" }, `Next task: ${displayTitle(model.next)}`)
               : null,
           ]
         : h("p", { class: "plan-glance-note" },

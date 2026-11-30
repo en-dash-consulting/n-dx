@@ -13,7 +13,7 @@
  */
 
 import { h, Fragment } from "preact";
-import { BrandedHeader } from "../components/index.js";
+import { BrandedHeader, displayTitle, titleTooltip } from "../components/index.js";
 import {
   CAPABILITY_HEALTH_LABELS,
   CAPABILITY_STATUS_LABELS,
@@ -55,7 +55,7 @@ function OverlayList({ changes }: { changes: OpenChangeOverlay[] }) {
       h("li", { key: change.id, class: "pm-overlay", "data-stage": change.stage },
         h("span", { class: "pm-overlay-id" }, change.displayId ?? change.id),
         " ",
-        h("span", { class: "pm-overlay-title" }, change.title),
+        h("span", { class: "pm-overlay-title", title: titleTooltip(change) }, displayTitle(change)),
         " ",
         h("span", { class: "pm-overlay-stage" }, CHANGE_STAGE_LABELS[change.stage]),
         change.delta

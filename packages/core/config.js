@@ -1288,6 +1288,9 @@ function getValidator(pkg, settingPath) {
   if (pkg === "selfHeal") return SELF_HEAL_VALIDATORS[settingPath] ?? null;
   if (pkg === "hench") return HENCH_VALIDATORS[settingPath] ?? null;
   if (pkg === "graview" && settingPath === "allowNpx") return validateBooleanSetting;
+  // Rex reads it only as a boolean (core/short-title-policy.ts): "off" or 0
+  // would be stored and then read as the default, which is on.
+  if (pkg === "rex" && settingPath === "generateShortTitles") return validateBooleanSetting;
   return null;
 }
 
@@ -2229,6 +2232,13 @@ Rex settings (.rex/config.json):
   rex.test                 string    Test command to run (optional)
   rex.sourcevision         string    Sourcevision integration mode (default: "auto")
   rex.model                string    LLM model for analysis (optional)
+  rex.generateShortTitles  boolean   Have the model write a short title (ten words or
+                                     fewer) for a new or retitled item whose title runs
+                                     longer; the dashboard lists show it in place of the
+                                     title. One light-tier call per add or retitle, none
+                                     for a title of ten words or fewer. false turns it
+                                     off everywhere, the analyze prompts' request
+                                     included (default: true)
 
 Rex performance settings (both default false — the previous path stays the
 default until the faster one is chosen deliberately; override either for a
@@ -3776,6 +3786,17 @@ async function handleSetPackageConfig(
   await saveJSON(configPath, rawConfigs[pkg]);
 
   console.log(`${keyArg} = ${formatValue(coerced)}`);
+
+  // The project config's `<pkg>` section is merged over the package file, so a
+  // value it holds for this key still wins (the dashboard saves rex settings
+  // there). Say so, or the set looks like it did nothing.
+  const projectSection = (await loadProjectConfig(dir))?.[pkg];
+  const shadow = projectSection && typeof projectSection === "object" ? getByPath(projectSection, settingPath, pkg) : undefined;
+  if (shadow !== undefined && JSON.stringify(shadow) !== JSON.stringify(coerced)) {
+    console.error(
+      `Note: the project config (${projectConfigLabel(dir, PROJECT_CONFIG_FILE)} or its machine-local overlay) sets ${keyArg} = ${formatValue(shadow)}, and it wins over the ${pkg} config file. Remove it there for this value to apply.`,
+    );
+  }
 }
 
 /**
@@ -3887,6 +3908,7 @@ function getProjectKeyDefault(pkg, settingPath) {
   if (pkg === "cli" && settingPath in CLI_TIMEOUT_DEFAULTS) {
     return CLI_TIMEOUT_DEFAULTS[settingPath];
   }
+  if (pkg === "rex" && settingPath === "generateShortTitles") return true;
   return null;
 }
 

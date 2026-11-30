@@ -137,7 +137,7 @@ import type {
   ItemTokenTotals,
   ItemDurationTotals,
 } from "./rex-gateway.js";
-import { loadPRDSync, refreshPRDCache } from "./prd-io.js";
+import { loadPRDSync, refreshPRDCache, shownTitle } from "./prd-io.js";
 import { resolveNdxBin } from "./routes-commands.js";
 import { readCliName } from "./cli-name.js";
 import { appendLog } from "./routes-rex/rex-route-helpers.js";
@@ -1623,9 +1623,10 @@ export function describeRunnable(ctx: ServerContext, taskId: string): string | n
   if (!items) return null;
   for (const { item, parents } of walkTree(items)) {
     if (item.id !== taskId) continue;
+    // The task and its change are named by short title, where they have one.
     return runnableRowText({
-      title: item.title,
-      chain: parents.map((p) => ({ title: p.title, itemType: itemTypeOf(p) })),
+      title: shownTitle(item),
+      chain: parents.map((p) => ({ title: shownTitle(p), itemType: itemTypeOf(p) })),
       runsAsOneTask: runsAsOneTask(item),
     });
   }

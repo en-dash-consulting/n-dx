@@ -31,7 +31,8 @@ import {
 } from "@n-dx/llm-client";
 import { resolveStore, resolveRexPaths } from "../store/index.js";
 import type { LogEntry } from "../schema/index.js";
-import type { ClaudeResult } from "./analyze-shared.js";
+import { SHORT_TITLE_SCHEMA_FIELD, withoutShortTitleRequest, type ClaudeResult } from "./analyze-shared.js";
+import { loadGenerateShortTitles } from "../core/short-title-policy.js";
 
 // ── Module-level LLM state ──
 
@@ -192,6 +193,14 @@ async function recordUsageEntry(projectDir: string, entry: LogEntry): Promise<vo
   }
 }
 
+/**
+ * Whether proposal prompts ask for a short title: `rex.generateShortTitles`
+ * for the project set through {@link setProjectDir}, on when none is set.
+ */
+async function shortTitlesRequested(projectDir: string | undefined): Promise<boolean> {
+  return loadGenerateShortTitles(resolveRexPaths(projectDir ?? process.cwd()).rexDir);
+}
+
 // ── LLM interaction ──
 
 /**
@@ -234,6 +243,10 @@ export async function spawnClaude(
 
   const resolution = resolveRoute(model, route);
   const projectDir = _projectDir;
+  // `rex.generateShortTitles` off: the proposal prompts stop asking for one.
+  if (prompt.includes(SHORT_TITLE_SCHEMA_FIELD) && !(await shortTitlesRequested(projectDir))) {
+    prompt = withoutShortTitleRequest(prompt);
+  }
   const command = _usageCommand;
   const usageScope = _usageScope;
   const vendor = resolveVendor();

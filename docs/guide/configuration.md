@@ -391,6 +391,22 @@ ndx config agent.promptFile docs/agent-instructions.md .   # use another file, r
 
 The path must stay inside the project; one that escapes it (`..`, an absolute path, a symlink out) is ignored with a warning and the default is used. Agents receive at most 32 KB of the file: a longer one is truncated and `ndx work` warns. Edit it from the dashboard under Settings › Workflow › Agent prompt, which reads and writes `GET`/`PUT /api/agent-prompt`. rex and sourcevision's one-shot model calls (`ndx plan`, `ndx analyze`) do not read it: they have no system prompt, and their output is a fixed JSON shape.
 
+## Short titles
+
+Outside an item's open detail panel the dashboard shows its short title (ten words or fewer) when it has one, and its full title when it does not. Rex has the model write the short title, so long titles stay readable in lists:
+
+- `rex analyze` and `ndx plan` get it from the call that proposes the work.
+- `rex add`, `ndx add`, Quick Add, MCP `add_item` and the dashboard's add forms ask the light-tier model once, after the item is saved, and only when the title runs past ten words. Quick Add's preview drafts it in the call that drafts the summary.
+- A title edit (`rex update --title`, MCP `edit_item`, the detail panel) removes the stored short title and asks for a new one the same way. A short title given in the same edit is kept instead.
+
+The add or edit never waits on the model and never fails because of it: with no vendor configured, a failed call, or a name another open item already shows, the item has no short title and shows its title. A short title you give yourself (`--short-title`, `shortTitle`) is always stored as given.
+
+```sh
+ndx config rex.generateShortTitles false .   # stop writing them (default: true)
+```
+
+Off, no create or title edit calls the model for a short title and the analyze prompts stop asking for one. Existing short titles stay. `ndx config` writes the key to rex's `config.json`; the dashboard's Settings › Workflow › PRD writes it to the `rex` section of `.n-dx.json`, which wins when both set it. The value must be `true` or `false`.
+
 ## Web Server
 
 ```sh
