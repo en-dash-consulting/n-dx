@@ -441,6 +441,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
     options: [
       { flag: "--interactive", description: "Launch interactive configuration menu" },
       { flag: "--format=json", description: "Output current config as JSON (with accept: the accepted paths)" },
+      { flag: "--expect=<token>", description: "With accept: accept only if the changes are still the ones the token was computed from (the dashboard passes the token of the list it showed)" },
     ],
     examples: [
       { command: "hench config", description: "Display all current settings" },

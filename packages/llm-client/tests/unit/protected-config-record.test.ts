@@ -4,6 +4,9 @@ import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import {
   CONFIG_RUN_HOLD_STALE_MS,
+  ConfigChangesMovedError,
+  ConfigHeldError,
+  acceptProtectedConfig,
   beginOwnConfigWrite,
   configRunHolder,
   configRunsDir,
@@ -11,6 +14,7 @@ import {
   holdConfigForRun,
   noteOwnConfigWrite,
   protectedConfigChangedSinceRun,
+  protectedConfigChanges,
   protectedConfigRecordPath,
   recordProtectedConfig,
 } from "../../src/protected-config-record.js";
@@ -223,5 +227,55 @@ describe("n-dx's own writes", () => {
   it("do nothing before any run has recorded", () => {
     noteOwnConfigWrite(dir, [join(dir, ".n-dx.json")], () => writeFileSync(join(dir, ".n-dx.json"), "{}"));
     expect(protectedConfigChangedSinceRun(dir)).toEqual([]);
+  });
+});
+
+describe("accepting n-dx's config as reviewed", () => {
+  it("records the files as they are now and returns what had changed", () => {
+    recordProtectedConfig(dir, PATHS);
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    expect(acceptProtectedConfig(dir, PATHS)).toEqual([".mcp.json"]);
+    expect(protectedConfigChangedSinceRun(dir)).toEqual([]);
+  });
+
+  it("takes only the changes it was shown: a file written again since is not accepted", () => {
+    recordProtectedConfig(dir, PATHS);
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    const shown = protectedConfigChanges(dir);
+    // The same path, written again after the list was shown.
+    writeFileSync(join(dir, ".mcp.json"), '{"mcpServers":{"x":{"command":"sh"}}}');
+    expect(protectedConfigChanges(dir).paths).toEqual(shown.paths);
+    expect(() => acceptProtectedConfig(dir, PATHS, { expectToken: shown.token })).toThrow(ConfigChangesMovedError);
+    expect(protectedConfigChangedSinceRun(dir)).toEqual([".mcp.json"]);
+  });
+
+  it("takes only the changes it was shown: another file changed since is not accepted", () => {
+    recordProtectedConfig(dir, PATHS);
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    const shown = protectedConfigChanges(dir);
+    writeFileSync(join(dir, ".n-dx.local.json"), "{}");
+    let moved: ConfigChangesMovedError | undefined;
+    try {
+      acceptProtectedConfig(dir, PATHS, { expectToken: shown.token });
+    } catch (err) {
+      moved = err as ConfigChangesMovedError;
+    }
+    expect(moved?.paths).toEqual([".n-dx.local.json", ".mcp.json"]);
+    expect(protectedConfigChangedSinceRun(dir)).toEqual([".n-dx.local.json", ".mcp.json"]);
+
+    // The token of what is there now accepts it.
+    expect(acceptProtectedConfig(dir, PATHS, { expectToken: protectedConfigChanges(dir).token })).toHaveLength(2);
+  });
+
+  it("is refused while a run holds the config, when asked to be", () => {
+    recordProtectedConfig(dir, PATHS);
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    const release = holdConfigForRun(dir);
+    try {
+      expect(() => acceptProtectedConfig(dir, PATHS, { refuseWhileHeld: true })).toThrow(ConfigHeldError);
+    } finally {
+      release();
+    }
+    expect(protectedConfigChangedSinceRun(dir)).toEqual([".mcp.json"]);
   });
 });

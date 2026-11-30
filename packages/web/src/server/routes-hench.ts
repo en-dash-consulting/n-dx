@@ -73,6 +73,7 @@ import {
   writeHenchLocalSetting,
   configRunHolder,
   protectedConfigChangedSinceRun,
+  protectedConfigChanges,
   withConfigWriteLock,
   CLI_ERROR_CODES,
   type ManagedChild,
@@ -1089,7 +1090,7 @@ function routeConfig(rc: RouteContext): boolean | Promise<boolean> | null {
     return handleConfigUpdate(rc.req, rc.res, rc.ctx);
   }
   if (rc.path === "config/accept" && rc.method === "POST") {
-    return handleConfigAccept(rc.res, rc.ctx);
+    return handleConfigAccept(rc.req, rc.res, rc.ctx);
   }
   return null;
 }
@@ -1129,10 +1130,21 @@ function configChangedRefusal(projectDir: string): Record<string, unknown> | nul
  * holds the config: that run records the files as it leaves them, and what it
  * holds now is not what the user reviewed.
  *
+ * Body `{ paths }`: the changed files the user was shown. Only those are
+ * accepted: when the files that changed now are not the same set, nothing is
+ * accepted and the 409 (`configChanged: true`, `code: "config-changed-again"`)
+ * carries the new list to show instead. The accept itself is passed the
+ * changes' token (`--expect`), so a shown file written again between this
+ * check and hench's accept is refused the same way. Without `paths` (an older
+ * client) whatever changed is accepted, as before.
+ *
  * 200 `{ accepted, remaining }`: the paths taken as reviewed, and any that
  * still differ (a write that landed after the accept).
  */
-async function handleConfigAccept(res: ServerResponse, ctx: ServerContext): Promise<boolean> {
+async function handleConfigAccept(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<boolean> {
+  const body = await readJsonBody(req, res);
+  if (!body) return true;
+  const shown = Array.isArray(body.paths) ? body.paths.filter((p): p is string => typeof p === "string") : null;
   const { activeExecutions, startingTasks } = stateForCtx(ctx);
   const hold = configRunHolder(ctx.projectDir);
   if (hold || startingTasks.size > 0 || countDashboardRunning(activeExecutions) > 0) {
@@ -1145,15 +1157,27 @@ async function handleConfigAccept(res: ServerResponse, ctx: ServerContext): Prom
     });
     return true;
   }
+  const current = protectedConfigChanges(ctx.projectDir);
+  if (shown && !samePathSet(shown, current.paths)) {
+    jsonResponse(res, 409, changedAgainBody(current.paths));
+    return true;
+  }
   const { bin, args: prefixArgs } = resolveNdxBin(ctx);
   const cli = readCliName(ctx.projectDir);
+  const expect = shown ? [`--expect=${current.token}`] : [];
   const result = await exec(
     bin,
-    [...prefixArgs, "config", "accept", "--format=json", ctx.projectDir],
+    [...prefixArgs, "config", "accept", "--format=json", ...expect, ctx.projectDir],
     { cwd: ctx.projectDir, timeout: CONFIG_ACCEPT_TIMEOUT_MS },
   );
   if (!result.launched || result.exitCode !== 0) {
     const detail = (result.stderr.trim() || result.stdout.trim() || "no output").slice(0, 2000);
+    // hench refuses when the changes moved after the check above: show the new list.
+    const moved = configChangedFromRunOutput(`${result.stderr}\n${result.stdout}`);
+    if (moved) {
+      jsonResponse(res, 409, changedAgainBody(moved.paths));
+      return true;
+    }
     // hench refuses on its own when a run took the hold after the check above.
     const status = /A run is in progress/.test(detail) ? 409 : 500;
     errorResponse(res, status, `'${cli} config accept' did not complete: ${detail}`);
@@ -1169,6 +1193,24 @@ async function handleConfigAccept(res: ServerResponse, ctx: ServerContext): Prom
   }
   jsonResponse(res, 200, { accepted, remaining: protectedConfigChangedSinceRun(ctx.projectDir) });
   return true;
+}
+
+function samePathSet(a: readonly string[], b: readonly string[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((p) => right.has(p));
+}
+
+/** The 409 for an accept whose shown changes are not the ones on disk now. */
+function changedAgainBody(paths: readonly string[]): Record<string, unknown> {
+  return {
+    error:
+      "n-dx's config changed again since these changes were shown, so nothing was accepted. " +
+      "Review the files listed now, then accept again.",
+    code: "config-changed-again",
+    configChanged: true,
+    paths,
+  };
 }
 
 /** Routes: templates (GET/POST), templates/:id (GET/DELETE), templates/:id/apply */

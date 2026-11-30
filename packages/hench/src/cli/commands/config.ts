@@ -16,7 +16,7 @@
 
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { configRunHolder, HENCH_LOCAL_ONLY_SETTINGS, writeHenchLocalSetting } from "../../prd/llm-gateway.js";
+import { CLI_ERROR_CODES, HENCH_LOCAL_ONLY_SETTINGS, writeHenchLocalSetting } from "../../prd/llm-gateway.js";
 import { refuseConfigChangedSinceRun } from "../../guard/config-backstop.js";
 import { loadConfig, saveConfig } from "../../store/config.js";
 import { loadProjectOverrideSources } from "../../store/project-config.js";
@@ -1234,20 +1234,20 @@ export const CONFIG_ACCEPT_SUBCOMMAND = "accept";
  *
  * Refused while a run holds the config: that run records the files as it
  * leaves them when it ends, and what it holds now is not what the user
- * reviewed.
+ * reviewed. With `--expect=<token>` (the dashboard passes the token of the
+ * list it showed), refused when the changes are no longer those: the refusal
+ * carries CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN and names the paths changed
+ * now where the dashboard reads them back, so it shows the new list instead.
  *
  * `--format=json` prints `{ accepted: [paths] }`.
  */
 export function cmdConfigAccept(dir: string, flags: Record<string, string> = {}): string[] {
-  const hold = configRunHolder(dir);
-  if (hold) {
-    throw new CLIError(
-      `A run is in progress (pid ${hold.pid}, started ${hold.startedAt}) and holds n-dx's config, so nothing was accepted.`,
-      "Accept after the run ends; the run records the config as it leaves it. " +
-      `If no run is in progress, remove ${hold.path}.`,
-    );
+  let accepted: string[];
+  try {
+    accepted = refuseConfigChangedSinceRun(dir, true, { refuseWhileHeld: true, expectToken: flags.expect });
+  } catch (err) {
+    throw acceptRefusal(err);
   }
-  const accepted = refuseConfigChangedSinceRun(dir, true);
   if (flags.format === "json") {
     result(JSON.stringify({ accepted }));
   } else if (accepted.length > 0) {
@@ -1256,6 +1256,29 @@ export function cmdConfigAccept(dir: string, flags: Record<string, string> = {})
     info("n-dx's config matches what the last run left; nothing to accept.");
   }
   return accepted;
+}
+
+/** The CLI error for an accept llm-client refused, or `err` itself when it is another failure. */
+function acceptRefusal(err: unknown): unknown {
+  const e = err as { code?: unknown; name?: unknown; hold?: { pid: number; startedAt: string; path: string }; paths?: readonly string[] } | null;
+  if (e?.code === CONFIG_HELD_BY_RUN_CODE && e.hold) {
+    return new CLIError(
+      `A run is in progress (pid ${e.hold.pid}, started ${e.hold.startedAt}) and holds n-dx's config, so nothing was accepted.`,
+      "Accept after the run ends; the run records the config as it leaves it. " +
+      `If no run is in progress, remove ${e.hold.path}.`,
+    );
+  }
+  if (e?.name === "ConfigChangesMovedError" && Array.isArray(e.paths)) {
+    // Shaped like ConfigChangedSinceRunError ("made the change: " and the
+    // list up to the first ". "), so the dashboard reads the new list back.
+    return new CLIError(
+      "n-dx's config changed again since the changes were shown, so nothing was accepted. " +
+      `Changed now, and no n-dx command made the change: ${e.paths.join(", ")}. Review them and accept again.`,
+      "Review the files listed, then accept again.",
+      CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN,
+    );
+  }
+  return err;
 }
 
 // ── CLI entry point ─────────────────────────────────────────────────

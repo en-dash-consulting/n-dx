@@ -6,9 +6,12 @@
  * it. In a terminal the way past is `ndx work --accept-config-changes` or
  * `ndx config accept`; no dashboard start passes either, so this sits next to
  * the refusal: it lists the changed files and offers one button that posts
- * `POST /api/hench/config/accept` (the same accept, without a run). The run is
- * not started for the user: once the change is accepted they press Start
- * again, having read what they accepted.
+ * `POST /api/hench/config/accept` (the same accept, without a run) with the
+ * files it lists. Only those are accepted: when the files changed now are not
+ * the ones listed (a process that outlived the run wrote another, or wrote a
+ * listed one again), nothing is accepted and the list is replaced with the
+ * current one to review. The run is not started for the user: once the change
+ * is accepted they press Start again, having read what they accepted.
  *
  * Mounted by StartTaskButton, the Prepare task modal and Ready to run, where a
  * dashboard start reports its refusal, and by the job tray and the Runs empty
@@ -19,7 +22,7 @@
  */
 
 import { h } from "preact";
-import { useState, useCallback } from "preact/hooks";
+import { useState, useCallback, useEffect } from "preact/hooks";
 
 /** A reply as the start surfaces' request helpers return it. */
 export interface AcceptReply {
@@ -60,33 +63,40 @@ async function postInOwnWorkspace(path: string, body?: unknown): Promise<AcceptR
 export function ConfigChangedAccept({ paths, request = postInOwnWorkspace, onAccepted }: ConfigChangedAcceptProps) {
   const [accepting, setAccepting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The files on screen, which the accept names. Replaced by the server's
+  // list when the files changed now are not these.
+  const [shown, setShown] = useState<string[]>(() => [...paths]);
+  const pathsKey = JSON.stringify(paths);
+  useEffect(() => setShown([...paths]), [pathsKey]);
 
   const accept = useCallback(async (e: Event) => {
     e.stopPropagation();
     setAccepting(true);
     setError(null);
     try {
-      const reply = await request("/api/hench/config/accept", {});
+      const reply = await request("/api/hench/config/accept", { paths: shown });
       if (!reply.ok) {
+        const now = configChangedPaths(reply.data);
+        if (now) setShown(now);
         setError((reply.data.error as string) || `Could not accept the changes (HTTP ${reply.status})`);
         return;
       }
       const accepted = Array.isArray(reply.data.accepted)
         ? reply.data.accepted.filter((p): p is string => typeof p === "string")
-        : [...paths];
+        : [...shown];
       onAccepted(accepted);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not accept the changes");
     } finally {
       setAccepting(false);
     }
-  }, [request, paths, onAccepted]);
+  }, [request, shown, onAccepted]);
 
   return h("div", { class: "config-changed-accept" },
-    paths.length > 0
+    shown.length > 0
       ? h("div", { class: "config-changed-files" },
           h("span", null, "Changed since the last run: "),
-          h("ul", { class: "config-changed-list" }, paths.map((p) => h("li", { key: p }, h("code", null, p)))),
+          h("ul", { class: "config-changed-list" }, shown.map((p) => h("li", { key: p }, h("code", null, p)))),
         )
       : null,
     h("button", {

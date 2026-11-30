@@ -45,6 +45,7 @@ import { dirname, join } from "node:path";
 import {
   NDX_CONFIG_BLOCKED_PATHS,
   NDX_CONTAINER_DIRNAME,
+  acceptProtectedConfig,
   protectedConfigChangedSinceRun,
   recordProtectedConfig,
 } from "../prd/llm-gateway.js";
@@ -532,14 +533,20 @@ export class ConfigChangedSinceRunError extends Error {
 /**
  * Refuse to start a run while a protected path differs from what the last
  * run left. With `accept`, the paths as they are now become the record instead
- * (the user reviewed them) and the accepted paths are returned.
+ * (the user reviewed them) and the accepted paths are returned; `options`
+ * pass to llm-client's acceptProtectedConfig (`expectToken`: accept only the
+ * changes that were shown; `refuseWhileHeld`: refuse while a run holds the
+ * config).
  *
  * @throws {ConfigChangedSinceRunError} when a path changed and `accept` is false.
  */
-export function refuseConfigChangedSinceRun(projectDir: string, accept = false): string[] {
+export function refuseConfigChangedSinceRun(
+  projectDir: string,
+  accept = false,
+  options: { expectToken?: string; refuseWhileHeld?: boolean } = {},
+): string[] {
+  if (accept) return acceptProtectedConfig(projectDir, RECORDED_CONFIG_PATHS, options);
   const changed = protectedConfigChangedSinceRun(projectDir);
-  if (changed.length === 0) return [];
-  if (!accept) throw new ConfigChangedSinceRunError(changed);
-  recordConfigAtRunEnd(projectDir);
-  return changed;
+  if (changed.length > 0) throw new ConfigChangedSinceRunError(changed);
+  return [];
 }

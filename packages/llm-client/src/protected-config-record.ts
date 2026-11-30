@@ -251,12 +251,34 @@ export function recordProtectedConfig(
  * path, since nothing it held can be trusted.
  */
 export function protectedConfigChangedSinceRun(projectDir: string): string[] {
+  return protectedConfigChanges(projectDir).paths;
+}
+
+/** The changed paths, and a token that changes when any of them changes again. */
+export interface ProtectedConfigChanges {
+  /** As {@link protectedConfigChangedSinceRun} returns them. */
+  paths: string[];
+  /**
+   * A digest of the changed paths and what is at each now. An accept that
+   * names the token of the changes it showed takes nothing that changed after.
+   * It says nothing about the content beyond whether it moved.
+   */
+  token: string;
+}
+
+/** {@link protectedConfigChangedSinceRun}, with the token an accept can name. */
+export function protectedConfigChanges(projectDir: string): ProtectedConfigChanges {
   const read = readRecord(projectDir);
-  if (read.kind === "absent") return [];
-  if (read.kind === "missing" || read.kind === "corrupt") return [protectedConfigRecordPath(projectDir)];
-  return Object.entries(read.record.files)
-    .filter(([rel, fingerprint]) => fingerprintPath(join(projectDir, rel)) !== fingerprint)
-    .map(([rel]) => rel);
+  const changed: Array<[string, string]> = [];
+  if (read.kind === "missing" || read.kind === "corrupt") {
+    changed.push([protectedConfigRecordPath(projectDir), read.kind]);
+  } else if (read.kind === "ok") {
+    for (const [rel, fingerprint] of Object.entries(read.record.files)) {
+      const now = fingerprintPath(join(projectDir, rel));
+      if (now !== fingerprint) changed.push([rel, now]);
+    }
+  }
+  return { paths: changed.map(([path]) => path), token: sha256(JSON.stringify(changed)).slice(0, 32) };
 }
 
 /** A write in progress by an n-dx command; see {@link beginOwnConfigWrite}. */
@@ -559,4 +581,50 @@ export async function writeConfigWhenFree<T>(
     options.onWait?.(hold);
     await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
+}
+
+/** Thrown by {@link acceptProtectedConfig} when what changed is not what the caller showed. */
+export class ConfigChangesMovedError extends Error {
+  constructor(readonly paths: readonly string[]) {
+    super(
+      "n-dx's config changed again since the changes were shown, so nothing was accepted. " +
+      `Changed now: ${paths.join(", ")}.`,
+    );
+    this.name = "ConfigChangesMovedError";
+  }
+}
+
+/**
+ * Take n-dx's config, as it is now, as reviewed: record `recordedPaths`
+ * afresh and return the paths that had changed (none: nothing is written).
+ *
+ * - `expectToken`: the {@link ProtectedConfigChanges.token} of the changes the
+ *   user was shown. When the changes differ from it now (another path, or a
+ *   shown one written again), nothing is accepted.
+ * - `refuseWhileHeld`: refuse while a run holds the config; that run records
+ *   the files as it leaves them, and what it holds now was not reviewed.
+ *
+ * Under the write lock, so a run cannot take its hold between the check and
+ * the record.
+ *
+ * @throws {ConfigHeldError} with `refuseWhileHeld`, while a run holds the config.
+ * @throws {ConfigChangesMovedError} when the changes are not the expected ones.
+ */
+export function acceptProtectedConfig(
+  projectDir: string,
+  recordedPaths: readonly string[],
+  options: { expectToken?: string; refuseWhileHeld?: boolean } = {},
+): string[] {
+  return withConfigWriteLock(projectDir, () => {
+    if (options.refuseWhileHeld) {
+      const hold = configRunHolder(projectDir);
+      if (hold) throw new ConfigHeldError(hold);
+    }
+    const { paths, token } = protectedConfigChanges(projectDir);
+    // Nothing changed now: nothing to accept, whatever was shown.
+    if (paths.length === 0) return [];
+    if (options.expectToken !== undefined && options.expectToken !== token) throw new ConfigChangesMovedError(paths);
+    recordProtectedConfig(projectDir, recordedPaths);
+    return paths;
+  });
 }

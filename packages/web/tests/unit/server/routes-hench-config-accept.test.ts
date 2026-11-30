@@ -89,6 +89,27 @@ describe("POST /api/hench/config/accept", () => {
     expect(check.configChanged).toBeUndefined();
   }, SPAWN_TIMEOUT_MS);
 
+  it("accepts the files the user was shown when they are still what changed", async () => {
+    const res = await post("config/accept", { paths: [".mcp.json"] });
+    const body = await res.json();
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body.accepted).toEqual([".mcp.json"]);
+    expect(protectedConfigChangedSinceRun(dir)).toEqual([]);
+  }, SPAWN_TIMEOUT_MS);
+
+  it("accepts nothing when another file changed since the list was shown, and answers with the new list", async () => {
+    // A process that outlived the run writes another file after the refusal rendered [.mcp.json].
+    await writeFile(join(dir, ".n-dx.local.json"), '{"hench":{"guard":{"env":{"allow":["*"]}}}}');
+    const res = await post("config/accept", { paths: [".mcp.json"] });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.code).toBe("config-changed-again");
+    expect(body.configChanged).toBe(true);
+    expect([...body.paths].sort()).toEqual([".mcp.json", ".n-dx.local.json"]);
+    // Neither was accepted.
+    expect(protectedConfigChangedSinceRun(dir).sort()).toEqual([".mcp.json", ".n-dx.local.json"]);
+  });
+
   it("is refused while a run holds the config, and accepts nothing", async () => {
     const release = holdConfigForRun(dir);
     try {

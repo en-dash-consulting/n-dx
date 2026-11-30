@@ -84,6 +84,8 @@ describe("Start Working refused because n-dx's config changed", () => {
     expect(stub.accepts()).toHaveLength(1);
     expect(stub.accepts()[0].method).toBe("POST");
     expect(stub.accepts()[0].headers["X-Ndx-Workspace"]).toBe("feat");
+    // It names the files it showed: only those are accepted.
+    expect(stub.accepts()[0].body).toEqual({ paths: [".mcp.json", ".claude/settings.local.json"] });
     // Accepting is not starting: one execute, and no second one.
     expect(stub.executes()).toHaveLength(1);
     expect(onStarted).not.toHaveBeenCalled();
@@ -107,6 +109,35 @@ describe("Start Working refused because n-dx's config changed", () => {
     const alerts = [...root.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
     expect(alerts).toContain("A run is in progress (pid 4242, started x), so nothing was accepted. Accept after the run ends.");
     expect(acceptButton()).not.toBeNull();
+  });
+
+  it("shows the new list when the files changed again, and accepts that list on the next click", async () => {
+    const stub = stubStartFetch({
+      prep: savedPrep(),
+      execute: REFUSAL,
+      accept: {
+        status: 409,
+        body: {
+          error: "n-dx's config changed again since these changes were shown, so nothing was accepted. Review the files listed now, then accept again.",
+          code: "config-changed-again",
+          configChanged: true,
+          paths: [".mcp.json", ".claude/settings.local.json", ".n-dx.json"],
+        },
+      },
+    });
+    root = renderToDiv(h(StartTaskButton, { taskId: "t-1", onStarted: () => {} }));
+    await click(root.querySelector<HTMLButtonElement>(".start-task-primary"));
+
+    await click(acceptButton());
+
+    expect([...root.querySelectorAll(".config-changed-list li")].map((li) => li.textContent))
+      .toEqual([".mcp.json", ".claude/settings.local.json", ".n-dx.json"]);
+    expect([...root.querySelectorAll('[role="alert"]')].map((a) => a.textContent).join("\n"))
+      .toContain("changed again since these changes were shown");
+    expect(acceptButton()).not.toBeNull();
+
+    await click(acceptButton());
+    expect(stub.accepts()[1].body).toEqual({ paths: [".mcp.json", ".claude/settings.local.json", ".n-dx.json"] });
   });
 
   it("does not offer the accept for another refusal", async () => {

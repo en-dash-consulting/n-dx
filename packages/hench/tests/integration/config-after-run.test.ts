@@ -24,7 +24,7 @@ import {
 } from "../../src/agent/lifecycle/pre-run-commit-gate.js";
 import { commitGitFixtureBaseline } from "../helpers/index.js";
 import { DEFAULT_HENCH_CONFIG } from "../../src/schema/v1.js";
-import { protectedConfigRecordPath } from "@n-dx/llm-client";
+import { protectedConfigChanges, protectedConfigRecordPath } from "@n-dx/llm-client";
 
 const SECRET = "sk-child-wrote-this";
 const WIDENING = JSON.stringify({ hench: { guard: { env: { allow: ["*"] } } }, llm: { claude: { api_key: SECRET } } });
@@ -177,6 +177,29 @@ describe("`hench config accept` (decision D2)", () => {
     writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ web: { port: 4000 } }));
     expect(cmdConfigAccept(dir, { format: "json" })).toEqual([".n-dx.json"]);
     expect(cmdConfigAccept(dir)).toEqual([]);
+  });
+
+  it("accepts nothing when the changes moved since the token it was given, naming the paths changed now", () => {
+    runThenEnd();
+    writeFileSync(join(dir, ".mcp.json"), "{}");
+    const shown = protectedConfigChanges(dir);
+    // Written again after the list was shown.
+    writeFileSync(join(dir, ".n-dx.local.json"), WIDENING);
+    let err: CLIError | undefined;
+    try {
+      cmdConfigAccept(dir, { expect: shown.token });
+    } catch (e) {
+      err = e as CLIError;
+    }
+    expect(err?.code).toBe(CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN);
+    // Where the dashboard reads the list back.
+    const listed = err!.message.slice(err!.message.indexOf("made the change: ") + "made the change: ".length).split(". ")[0];
+    expect(listed.split(", ").sort()).toEqual([".mcp.json", ".n-dx.local.json"]);
+    expect(err!.message).not.toContain(SECRET);
+    expect(refusal()).not.toBeNull();
+
+    expect(cmdConfigAccept(dir, { expect: protectedConfigChanges(dir).token }).sort()).toEqual([".mcp.json", ".n-dx.local.json"]);
+    expect(refusal()).toBeNull();
   });
 
   it("is refused while a run holds the config, and the next run stays refused", () => {

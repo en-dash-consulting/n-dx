@@ -293,9 +293,13 @@ the execute route refuses first, before anything spawns: 409
 the hub does not queue it). Start Working, the Prepare task modal and Ready to
 run's Start now show the refusal with the files and an **Accept changes**
 button, which posts `POST /api/hench/config/accept` (this server's
-`ndx config accept`) and then asks for Start again; it does not start the run
-itself. The accept is refused with 409 while a run is starting or running, or
-holds the config.
+`ndx config accept`) with the `paths` it lists and then asks for Start again;
+it does not start the run itself. The accept is refused with 409 while a run
+is starting or running, or holds the config. Only the listed files are
+accepted: when the files changed now are not those (another file, or a listed
+one written again after the check), nothing is accepted and the 409
+(`code: "config-changed-again"`, `configChanged: true`) carries the current
+list, which replaces the one on screen.
 
 A run can also be stopped this way after it started: hench checks again before
 each task, so a later task of a loop (or a write that raced the start check)
