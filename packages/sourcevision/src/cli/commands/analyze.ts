@@ -526,9 +526,8 @@ export async function cmdAnalyze(targetDir: string, extraArgs: string[]): Promis
   const { svDir, llmConfig } = await initAndLoadLLMConfig(absDir);
   const filter = parsePhaseFilter(extraArgs);
 
-  startRunLedger(
-    fastMode ? "fast" : extraArgs.includes("--narrate") ? "narrate" : "generative",
-  );
+  const ledgerMode = fastMode ? "fast" : extraArgs.includes("--narrate") ? "narrate" : "generative";
+  startRunLedger(ledgerMode);
   const ctx: AnalyzeContext = {
     absDir,
     svDir,
@@ -580,6 +579,11 @@ export async function cmdAnalyze(targetDir: string, extraArgs: string[]): Promis
     await runDeepSubAnalyses(absDir, extraArgs);
     // Each nested cmdAnalyze re-pointed the process-wide settings at its sub-package.
     applyProjectSettings(absDir, llmConfig);
+    // ...and reset the run ledger for its own run, so it now holds the last
+    // sub-package's start time, phases and tokens. The root records its own
+    // run only: each sub-package's manifest already carries its share, and
+    // `tokenUsage` is summed across packages.
+    startRunLedger(ledgerMode);
 
     info(`${bold("Analyzing:")} ${dim(absDir)}`);
     info("");
