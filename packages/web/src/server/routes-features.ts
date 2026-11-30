@@ -100,7 +100,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
   {
     key: "hench.readyNext",
     label: "Ready next",
-    description: "Replace Live's Up next list with Ready next: tracks of ready tasks that can run side by side, each with its command and the reason for every task in or out.",
+    description: "Show Ready next on Live: tracks of ready tasks that can run side by side, each with its command and the reason for every task in or out.",
     impact: "Read-only. The plan comes from fixed rules (ndx work --plan-queue), with no model call; it starts no run and claims nothing.",
     package: "hench",
     group: "connections",

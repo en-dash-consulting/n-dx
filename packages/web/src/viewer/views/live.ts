@@ -30,7 +30,6 @@ import {
   useTick,
   type LiveConnection,
   type LiveJobFull,
-  type LiveNextTask,
   type LiveRunFull,
   type LiveSnapshot,
 } from "../hooks/index.js";
@@ -441,29 +440,14 @@ function Queue({ snapshot, navigateTo }: { snapshot: LiveSnapshot; navigateTo: N
     }
   }, [paused]);
 
-  const { next } = snapshot.queue;
-  // Ready next takes the Up next list's place; the loop control stays.
-  const readyKey = [...next.map((t) => t.id), ...snapshot.runs.map((r) => r.runId)].join(",");
-  const list = readyNext
-    ? h(ReadyNext, { refreshKey: readyKey, navigateTo })
-    : [
-      h("h3", { key: "h", id: "live-queue-h", class: "live-side-title" }, "Up next"),
-      next.length === 0
-        ? h("p", { key: "l", class: "live-muted" }, "Nothing actionable in the PRD.")
-        : h("ol", { key: "l", class: "live-queue" }, next.map((t: LiveNextTask) =>
-        h("li", { key: t.id }, (() => {
-          const { text, chain } = runnableRowParts(t, t.title);
-          return h("a", {
-            class: "live-queue-item",
-            href: "#",
-            onClick: (e: MouseEvent) => { e.preventDefault(); navigateTo("prd", { taskId: t.id }); },
-          }, h("span", { class: "live-card-title" }, text),
-            chain ? h("span", { class: "live-card-chain" }, chain) : null);
-        })(),
-        ))),
-    ];
-  return h("section", { class: "live-side-section", "aria-labelledby": readyNext ? "live-ready-h" : "live-queue-h" },
-    list,
+  // Up next lives on Work › Now. Live keeps the loop control, and Ready next
+  // when that feature is on.
+  if (!readyNext && paused === null) return null;
+  const readyKey = [...snapshot.queue.next.map((t) => t.id), ...snapshot.runs.map((r) => r.runId)].join(",");
+  return h("section", { class: "live-side-section", "aria-labelledby": readyNext ? "live-ready-h" : "live-loop-h" },
+    readyNext
+      ? h(ReadyNext, { refreshKey: readyKey, navigateTo })
+      : h("h3", { id: "live-loop-h", class: "live-side-title" }, "Work loop"),
     paused === null ? null : h("button", { type: "button", class: "cmd-btn cmd-btn-secondary", onClick: toggle },
       paused ? "Resume loop" : "Pause loop after current"),
     paused ? h("p", { class: "live-muted" }, "New tasks are paused; running ones finish.") : null,
@@ -590,7 +574,7 @@ export function LiveView({ navigateTo, analyzedAt, jobs }: LiveViewProps) {
                 : null,
             h(TrackerActivitySection, { refreshKey: snapshot.generatedAt, navigateTo }),
           ),
-          h("aside", { class: "live-side", "aria-label": "Queue and history" },
+          h("aside", { class: "live-side", "aria-label": "Loop and history" },
             h(Queue, { snapshot, navigateTo }),
             h(Recent, { snapshot, navigateTo }),
           ),

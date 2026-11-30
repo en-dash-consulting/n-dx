@@ -473,7 +473,7 @@ describe("the rendered page", () => {
     expect(root.textContent).toContain("running lint");
   });
 
-  it("lists the queue in the side column and every worktree full width beneath the body", async () => {
+  it("keeps the loop control but no Up next list in the side column, and lists every worktree full width beneath the body", async () => {
     body = snapshot({ runs: [run()] });
     const worktrees = [
       { path: "/repo", branch: "main", head: "a", isAnchor: true, isServed: true, detached: false, bare: false, dirty: false, dirtyFiles: 0,
@@ -494,7 +494,11 @@ describe("the rendered page", () => {
     expect(list?.querySelectorAll(".live-wt-row")).toHaveLength(2);
     // The live snapshot's counts sit on the worktree's row.
     expect(list?.textContent).toContain("1 run");
-    expect(root.textContent).toContain("Next up");
-    expect(root.textContent).toContain("Pause loop after current");
+    // Up next lives on Work › Now; Live keeps only the loop control.
+    const side = root.querySelector(".live-side")!;
+    expect(side.textContent).not.toContain("Up next");
+    expect(side.textContent).not.toContain("Next up");
+    expect(side.querySelector(".live-queue")).toBeNull();
+    expect(side.textContent).toContain("Pause loop after current");
   });
 });
