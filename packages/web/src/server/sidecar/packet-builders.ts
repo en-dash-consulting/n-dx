@@ -565,10 +565,9 @@ export async function buildDescribePacket(
 /**
  * The task's newest runs in every worktree, each naming its worktree; where a
  * read stopped at the run-file cap, it says the rest went unread rather than
- * that none exist. The cap keeps the most recently written files. The archiver
- * now gives a `.json.gz` its source's mtime, but an archive written before it
- * did carries the time it was compressed, so an unread run is still not
- * necessarily an older one.
+ * that none exist. The cap keeps the most recently written files, ordered by
+ * when each file was last written rather than when its run started, so an
+ * unread run is not necessarily an older one.
  */
 function priorRunsBody(read: RunsRead): string {
   const where = read.truncated.join(", ");

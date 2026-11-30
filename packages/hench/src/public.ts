@@ -259,18 +259,13 @@ export {
   identifyArchivableRuns,
   compressRunFile,
   readCompressedJSON,
-  readArchivedRun,
-  loadArchiveIndex,
   loadArchivalConfig,
   DEFAULT_ARCHIVAL_CONFIG,
-  ARCHIVE_INDEX_FILENAME,
 } from "./store/run-archiver.js";
 
 export type {
   ArchivalConfig,
   ArchivalResult,
-  ArchiveIndex,
-  ArchivedRunRead,
   CompressedFileResult,
 } from "./store/run-archiver.js";
 
