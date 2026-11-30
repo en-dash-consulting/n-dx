@@ -18,6 +18,13 @@ describe("release names", () => {
     expect(sameRelease("0.10.0", "0.10.1")).toBe(false);
   });
 
+  it("reads a two-part name as its .0 release, after that release's prereleases", () => {
+    expect(compareReleases("0.10", "0.10.0")).toBe(0);
+    expect(sameRelease("0.10", "@n-dx/core@v0.10.0")).toBe(true);
+    expect(compareReleases("1.0", "1.0.0-rc.1")).toBeGreaterThan(0);
+    expect(compareReleases("1.0", "1.0.1")).toBeLessThan(0);
+  });
+
   it("orders semver by precedence, prereleases numerically and before their release", () => {
     const sorted = ["1.0.0", "1.0.0-beta.10", "0.10.0", "1.0.0-beta.2", "0.9.0", "pkg@0.8.0"].sort(compareReleases);
     expect(sorted).toEqual(["pkg@0.8.0", "0.9.0", "0.10.0", "1.0.0-beta.2", "1.0.0-beta.10", "1.0.0"]);

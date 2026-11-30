@@ -250,7 +250,8 @@ describe("an excluded change covers the work inside it", () => {
 
 describe("compareReleases", () => {
   it("orders numerically, prerelease first, absent last", () => {
+    // "1.2" is 1.2.0: after its own prerelease, level with "v1.2.0" (stable sort keeps input order).
     const sorted = ["1.10.0", undefined, "v1.2.0", "1.2.0-rc.1", "@n-dx/core@0.9.0", "1.2"].sort(compareReleases);
-    expect(sorted).toEqual(["@n-dx/core@0.9.0", "1.2", "1.2.0-rc.1", "v1.2.0", "1.10.0", undefined]);
+    expect(sorted).toEqual(["@n-dx/core@0.9.0", "1.2.0-rc.1", "v1.2.0", "1.2", "1.10.0", undefined]);
   });
 });

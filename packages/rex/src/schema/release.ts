@@ -27,15 +27,24 @@ export function isVersionRelease(release: string): boolean {
   return /^\d+(?:\.\d+)+(?:-[0-9A-Za-z.-]+)?$/.test(releaseVersion(release));
 }
 
-/** Whether two names are the same release, ignoring a `<package>@` or `v` prefix and case. */
+/**
+ * Whether two names are the same release, ignoring a `<package>@` or `v` prefix
+ * and case. Two versions match when {@link compareReleases} calls them equal,
+ * so `0.10` is the release `0.10.0`.
+ */
 export function sameRelease(a: string, b: string): boolean {
-  return releaseVersion(a).toLowerCase() === releaseVersion(b).toLowerCase();
+  const lowerA = a.toLowerCase();
+  const lowerB = b.toLowerCase();
+  if (isVersionRelease(lowerA) && isVersionRelease(lowerB)) return compareReleases(lowerA, lowerB) === 0;
+  return releaseVersion(lowerA) === releaseVersion(lowerB);
 }
 
 /**
  * Nearest release first; absent last. Compares dot-separated parts numerically
  * where both are numbers, ignores a leading `v` or `<package>@`, and orders a
- * prerelease (`1.0.0-rc.1`) before its release.
+ * prerelease (`1.0.0-rc.1`) before its release. A numeric core missing parts
+ * reads them as 0, so `1.2` is `1.2.0` and comes after `1.2.0-rc.1`, as the
+ * web viewer's copy orders them.
  */
 export function compareReleases(a: string | undefined, b: string | undefined): number {
   if (a === b) return 0;
@@ -43,8 +52,12 @@ export function compareReleases(a: string | undefined, b: string | undefined): n
   if (b === undefined) return -1;
   const [coreA, preA] = splitRelease(a);
   const [coreB, preB] = splitRelease(b);
-  return compareParts(coreA, coreB) || (preA === preB ? 0 : !preA ? 1 : !preB ? -1 : compareParts(preA, preB));
+  const padCore = NUMERIC_CORE.test(coreA) && NUMERIC_CORE.test(coreB);
+  return compareParts(coreA, coreB, padCore) || (preA === preB ? 0 : !preA ? 1 : !preB ? -1 : compareParts(preA, preB, false));
 }
+
+/** A version core: dotted numbers and nothing else. */
+const NUMERIC_CORE = /^\d+(?:\.\d+)*$/;
 
 function splitRelease(release: string): [string, string] {
   const bare = releaseVersion(release);
@@ -52,10 +65,20 @@ function splitRelease(release: string): [string, string] {
   return dash < 0 ? [bare, ""] : [bare.slice(0, dash), bare.slice(dash + 1)];
 }
 
-function compareParts(a: string, b: string): number {
+/**
+ * Compare dot-separated parts. With `pad`, a missing part reads as `0` (a
+ * version core); without it, the shorter list sorts first (a prerelease, where
+ * semver ranks fewer identifiers lower).
+ */
+function compareParts(a: string, b: string, pad: boolean): number {
   const pa = a.split(".");
   const pb = b.split(".");
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if (pad) {
+      const diff = Number(pa[i] ?? 0) - Number(pb[i] ?? 0);
+      if (diff !== 0) return diff;
+      continue;
+    }
     if (pa[i] === undefined) return -1;
     if (pb[i] === undefined) return 1;
     const diff = pa[i].localeCompare(pb[i], undefined, { numeric: true });
