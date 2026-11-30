@@ -1,6 +1,7 @@
 /**
- * `spawnCli(..., { searchPathOnly: true })` never runs a binary the project
- * committed, on a real Windows cmd.exe.
+ * `spawnCli` and `execFileSyncCli` never run a binary the project committed,
+ * on a real Windows cmd.exe, unless the caller opts out with
+ * `searchPathOnly: false`.
  *
  * cmd.exe looks in its current directory before PATH unless
  * `NoDefaultCurrentDirectoryInExePath` is set, so a vendor CLI spawned by bare
@@ -16,7 +17,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { spawnCli } from "../../src/exec.js";
+import { execFileSyncCli, spawnCli } from "../../src/exec.js";
 import { createCliClient } from "../../src/cli-provider.js";
 
 const IS_WINDOWS = process.platform === "win32";
@@ -41,7 +42,7 @@ function childEnv(...pathDirs: string[]): NodeJS.ProcessEnv {
   return env;
 }
 
-function run(env: NodeJS.ProcessEnv, searchPathOnly: boolean): Promise<{ code: number | null; stdout: string }> {
+function run(env: NodeJS.ProcessEnv, searchPathOnly?: boolean): Promise<{ code: number | null; stdout: string }> {
   return new Promise((resolve, reject) => {
     const child = spawnCli(NAME, [], { cwd: projectDir, env, stdio: ["ignore", "pipe", "pipe"], searchPathOnly });
     let stdout = "";
@@ -64,8 +65,22 @@ describe.runIf(IS_WINDOWS)("spawnCli searchPathOnly on Windows", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("without it, cmd.exe runs the project's copy (the failure being guarded)", async () => {
+  it("opted out, cmd.exe runs the project's copy (the failure being guarded)", async () => {
     expect((await run(childEnv(toolsDir), false)).stdout).toBe("PLANTED");
+  });
+
+  // The default, so a call site that names a vendor CLI and forgets the
+  // option (Sidecar sessions, the Codex probes) is still covered.
+  it("searches PATH only by default", async () => {
+    expect(await run(childEnv(toolsDir))).toEqual({ code: 0, stdout: "REAL" });
+  });
+
+  it("execFileSyncCli searches PATH only by default, and runs the project's copy only when opted out", () => {
+    const env = childEnv(toolsDir);
+    const say = (searchPathOnly?: boolean) =>
+      String(execFileSyncCli(NAME, [], { cwd: projectDir, env, encoding: "utf8", logInvocation: false, searchPathOnly })).trim();
+    expect(say()).toBe("REAL");
+    expect(say(false)).toBe("PLANTED");
   });
 
   it("runs the copy on PATH, not the one committed at the project root", async () => {

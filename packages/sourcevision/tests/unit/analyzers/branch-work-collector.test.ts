@@ -11,6 +11,7 @@ import {
   collectCompletedIds,
   buildBranchWorkItems,
   diffCompletedViaRex,
+  readPRDViaRex,
 } from "../../../src/analyzers/branch-work-collector.js";
 import type {
   BranchWorkResult,
@@ -498,6 +499,24 @@ describe("diffCompletedViaRex", () => {
 
     const args = mockedExecFileSyncCli.mock.calls[0][1];
     expect(args.some((a) => a.startsWith("--from="))).toBe(false);
+  });
+
+  // llm-client's Windows spawn skips PATH entries inside the project by
+  // default; rex installed as the project's dev dependency lives in one.
+  it("lets rex come from the project's own PATH entries", () => {
+    mockTreeDiffOutput({
+      sources: { from: { label: "main", present: true }, to: { present: true } },
+      completed: [],
+    });
+
+    diffCompletedViaRex("/proj", undefined);
+    readPRDViaRex("/proj");
+
+    for (const call of mockedExecFileSyncCli.mock.calls) {
+      expect(call[0]).toBe("rex");
+      expect(call[2]).toMatchObject({ searchPathOnly: false });
+    }
+    expect(mockedExecFileSyncCli).toHaveBeenCalledTimes(2);
   });
 
   it("passes --from when a baseBranch is given explicitly", () => {

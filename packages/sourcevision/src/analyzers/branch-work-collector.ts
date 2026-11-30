@@ -228,6 +228,9 @@ export function readPRDViaRex(dir: string): PRDDocumentShape | null {
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: REX_STDOUT_MAX_BUFFER,
       logInvocation: false,
+      // rex may be the project's own dev dependency, on PATH through its
+      // node_modules/.bin; the Windows PATH-only lookup would skip it.
+      searchPathOnly: false,
     });
     const parsed = JSON.parse(out as string);
     if (!parsed || !Array.isArray(parsed.items)) return null;
@@ -280,6 +283,7 @@ export function diffCompletedViaRex(
         stdio: ["pipe", "pipe", "pipe"],
         maxBuffer: REX_STDOUT_MAX_BUFFER,
         logInvocation: false,
+        searchPathOnly: false, // See readPRDViaRex.
       },
     );
     const parsed = JSON.parse(out as string) as TreeDiffOutput;
