@@ -78,7 +78,6 @@ import {
   detectPlanOnlyIteration,
   runHasCodeModifications,
   createExecutionReminder,
-  runHasCodeModifications,
 } from "../analysis/plan-only-detection.js";
 
 export interface AgentLoopOptions extends SharedLoopOptions {
