@@ -10,13 +10,13 @@ rather than original. The epic started from **22,670 per-call / 13,630 unique** 
 epic's overall reduction should be measured against. Use `--compare` for the delta
 since whatever is recorded here now.
 
-- **Recorded at** — 2026-11-30T14:24:42.128Z
-- **Commit** — `46c3f988bcff`
-- **Content hash** — `87056e7a7b919cad` (identifies the measurement itself; `tests/e2e/prompt-census.test.js` fails when the repo no longer matches it)
+- **Recorded at** — 2026-11-30T19:58:42.937Z
+- **Commit** — `8e06dc197822`
+- **Content hash** — `f2dc949f651cf35a` (identifies the measurement itself; `tests/e2e/prompt-census.test.js` fails when the repo no longer matches it)
 - **Model for cost/context figures** — `claude-sonnet-5`
 - **Surfaces** — 38
-- **Per-call total** — 24,247 tokens (what every surface costs, summed)
-- **Unique fixed text** — 15,200 tokens (distinct text a rewrite has to edit)
+- **Per-call total** — 24,480 tokens (what every surface costs, summed)
+- **Unique fixed text** — 15,238 tokens (distinct text a rewrite has to edit)
 
 ## How to reproduce
 
@@ -77,21 +77,21 @@ so a jump is never mistaken for a regression or a win.
   same prompt already gave elsewhere and resolving a task-size contradiction (hours vs
   engineer-weeks). No instruction was removed from a prompt that did not still state it.
 
-## rex — 16,433 per-call / 7,868 unique, 21 surfaces
+## rex — 16,666 per-call / 7,906 unique, 21 surfaces
 
 | Builder | File | Purpose | Literals | Own | Shared | Per-call |
 |---|---|---|---:|---:|---:|---:|
-| `buildFileImportEnvelope` | `packages/rex/src/analyze/reason.ts` | Propose PRD items from a single source document. | 18 | 123 | 1,128 | 1,251 |
-| `buildScanImportEnvelope` | `packages/rex/src/analyze/reason.ts` | Propose PRD items from a batch of scanner findings. | 40 | 400 | 1,343 | 1,743 |
-| `buildAddEnvelope` | `packages/rex/src/analyze/reason.ts` | Propose new PRD items from a natural-language description. | 25 | 210 | 1,516 | 1,726 |
-| `buildMultiAddEnvelope` | `packages/rex/src/analyze/reason.ts` | Propose items for several scan targets in one call. | 27 | 195 | 1,516 | 1,711 |
+| `buildFileImportEnvelope` | `packages/rex/src/analyze/reason.ts` | Propose PRD items from a single source document. | 18 | 123 | 1,167 | 1,290 |
+| `buildScanImportEnvelope` | `packages/rex/src/analyze/reason.ts` | Propose PRD items from a batch of scanner findings. | 40 | 400 | 1,381 | 1,781 |
+| `buildAddEnvelope` | `packages/rex/src/analyze/reason.ts` | Propose new PRD items from a natural-language description. | 25 | 210 | 1,555 | 1,765 |
+| `buildMultiAddEnvelope` | `packages/rex/src/analyze/reason.ts` | Propose items for several scan targets in one call. | 27 | 195 | 1,555 | 1,750 |
 | `buildBreakdownEnvelope` | `packages/rex/src/analyze/reason.ts` | Split proposals judged too large into child tasks. | 17 | 200 | 512 | 712 |
 | `buildConsolidateEnvelope` | `packages/rex/src/analyze/reason.ts` | Merge overlapping proposals before they enter the PRD. | 19 | 234 | 512 | 746 |
 | `buildAssessmentEnvelope` | `packages/rex/src/analyze/reason.ts` | Assess whether proposal tasks are at the right granularity. | 40 | 497 | — | 497 |
-| `buildIdeasEnvelope` | `packages/rex/src/analyze/reason.ts` | Extract proposals from free-form notes that local parsing missed. | 28 | 358 | 1,516 | 1,874 |
+| `buildIdeasEnvelope` | `packages/rex/src/analyze/reason.ts` | Extract proposals from free-form notes that local parsing missed. | 28 | 358 | 1,555 | 1,913 |
 | `buildConsolidationGuardEnvelope` | `packages/rex/src/analyze/consolidation-guard.ts` | Second-opinion check before a consolidation is applied. | 21 | 273 | 460 | 733 |
 | `buildDecompositionEnvelope` | `packages/rex/src/analyze/decompose.ts` | Decompose a task whose level-of-effort exceeds the threshold. | 23 | 270 | — | 270 |
-| `buildDisambiguationEnvelope` | `packages/rex/src/analyze/extract.ts` | Resolve an ambiguous extraction against existing PRD items. | 21 | 186 | 599 | 785 |
+| `buildDisambiguationEnvelope` | `packages/rex/src/analyze/extract.ts` | Resolve an ambiguous extraction against existing PRD items. | 21 | 186 | 638 | 824 |
 | `buildClarifyEnvelope` | `packages/rex/src/analyze/guided.ts` | Ask clarifying questions during guided PRD authoring. | 33 | 309 | — | 309 |
 | `buildSpecEnvelope` | `packages/rex/src/analyze/guided.ts` | Turn guided answers into a structured spec. | 22 | 150 | 460 | 610 |
 | `buildModifyEnvelope` | `packages/rex/src/analyze/modify-reason.ts` | Apply a natural-language edit to an existing PRD item. | 29 | 295 | 520 | 815 |
@@ -143,8 +143,8 @@ it. This is the leverage ordering for a rewrite.
 | Constant | Package | Tokens | Used by | Per-call total |
 |---|---|---:|---:|---:|
 | `FEW_SHOT_EXAMPLE` | rex | 460 | 10 | 4,600 |
-| `PRD_SCHEMA` | rex | 343 | 6 | 2,058 |
-| `TASK_QUALITY_RULES` | rex | 204 | 6 | 1,224 |
+| `PRD_SCHEMA` | rex | 354 | 6 | 2,124 |
+| `TASK_QUALITY_RULES` | rex | 231 | 6 | 1,386 |
 | `reshapeRoleContent` | rex | 1,054 | 1 | 1,054 |
 | `CONSOLIDATION_INSTRUCTION` | rex | 223 | 4 | 892 |
 | `formatProjectShape` | sourcevision | 393 | 2 | 786 |
