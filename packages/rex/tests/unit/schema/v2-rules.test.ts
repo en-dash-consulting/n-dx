@@ -1143,6 +1143,20 @@ describe("stale-release-plan", () => {
     expect(findings[2].message).toContain("has shipped");
   });
 
+  // Review of PR #1127: a two-part name compared as older than its own .0 release and its prereleases.
+  it("does not call a two-part plan older than a prerelease of itself", () => {
+    const planned = node("change", { plannedRelease: "1.0" });
+    expect(check("stale-release-plan", { changes: [shipped("1.0.0-rc.1"), planned] })).toEqual([]);
+  });
+
+  it("reads a two-part plan as the same release as its shipped .0", () => {
+    const planned = node("change", { plannedRelease: "0.10" });
+    const findings = check("stale-release-plan", { changes: [shipped("0.10.0"), planned] });
+    expect(ids(findings)).toEqual([planned.id]);
+    expect(findings[0].message).toContain("has shipped");
+    expect(findings[0].message).not.toContain("older than");
+  });
+
   it("orders prerelease identifiers numerically", () => {
     const later = node("change", { plannedRelease: "1.0.0-beta.10" });
     const earlier = node("change", { plannedRelease: "1.0.0-beta.1" });
