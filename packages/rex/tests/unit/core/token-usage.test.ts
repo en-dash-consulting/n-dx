@@ -1095,6 +1095,17 @@ describe("estimateCost prices each model at its own rates", () => {
 // ---------------------------------------------------------------------------
 
 describe("extractRexTokenEvents", () => {
+  it("counts malformed string token fields as zero in headline and command totals", () => {
+    const entries = [{
+      timestamp: "2026-01-15T10:00:00.000Z", event: "analyze_token_usage",
+      detail: JSON.stringify({ inputTokens: "100", outputTokens: "20", cacheCreationInputTokens: "3", cacheReadInputTokens: "4", calls: "1" }),
+    }];
+    const events = extractRexTokenEvents(entries);
+    expect(events[0]).toMatchObject({ inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, calls: 0 });
+    expect(extractRexTokenUsage(entries)).toMatchObject({ inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 });
+    expect(groupByCommand(events)[0]).toMatchObject({ inputTokens: 0, outputTokens: 0 });
+  });
+
   it("returns token events from analyze_token_usage entries with vendor/model", () => {
     const entries: TokenUsageLogEntry[] = [
       {
