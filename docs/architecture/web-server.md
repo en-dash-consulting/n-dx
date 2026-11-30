@@ -339,9 +339,14 @@ vendor CLI or test runner behind a shell keeps running.
 A server killed outright runs none of that, and on Windows every external kill
 is that. So `ndx work`, a full or targeted `sv analyze` and self-heal are
 spawned with `parentWatch`: the child is told the server's pid
-(`NDX_PARENT_PID`) and polls it, and when it is gone the child stops its own
-tree and exits (`watchParentProcess` in llm-client, and its twin in
-`packages/core/child-lifecycle.js`). On Windows those children are spawned
+(`NDX_PARENT_PID`) and given an IPC channel, and when the channel closes, or the
+pid stops answering, the child stops its own tree and exits
+(`watchParentProcess` in llm-client, and its twin in
+`packages/core/child-lifecycle.js`). The channel is what counts on Windows,
+where `process.ppid` never changes and a freed pid is soon reused: a long-lived
+process that takes the server's pid would keep the poll reading it as alive,
+but the server's end of the channel closes when it dies whatever its pid
+becomes. Both ends are unref'd, so the channel keeps neither process alive. On Windows those children are spawned
 outside libuv's job object, or they would die with the server before they could
 look, and leave what they started through a shell with nothing alive above it.
 `tests/integration/server-teardown-children.test.ts` kills a real server both
