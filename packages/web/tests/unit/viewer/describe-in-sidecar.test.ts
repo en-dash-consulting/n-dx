@@ -5,7 +5,6 @@ import { act } from "preact/test-utils";
 import { DescribeInSidecarButton, DescribeInSidecarContext } from "../../../src/viewer/components/describe-in-sidecar.js";
 import { ChangesGlance } from "../../../src/viewer/views/changes-glance.js";
 import { ChangesSummaryProvider } from "../../../src/viewer/views/changes-summary-context.js";
-import { specGaps } from "../../../src/viewer/views/spec-gaps.js";
 import { pageItemFor, resolveLens, wantedLensFor } from "../../../src/viewer/hooks/use-sidecar-attachment.js";
 import type { ChangeSummary, GlanceChange } from "../../../src/viewer/views/product-model.js";
 
@@ -20,7 +19,6 @@ function summary(open: GlanceChange[], over: Partial<ChangeSummary> = {}): Chang
     stages: { proposed: 0, ready: 0, "in-progress": 0, "awaiting-apply": 0 },
     open,
     next: null,
-    requirements: { total: 1, uncovered: 0 },
     ...over,
   };
 }
@@ -56,13 +54,6 @@ describe("Describe in Sidecar", () => {
     expect(resolveLens("describe", [{ id: "describe", available: true }], item).running).toBe("describe");
   });
 
-  it("points each Specs to tighten line at the first change it counts", () => {
-    const { rows } = specGaps(summary(
-      [change("a"), change("b", { criteriaGap: true }), change("c", { criteriaGap: true }), change("d", { stage: "awaiting-apply" })],
-      { stages: { proposed: 0, ready: 0, "in-progress": 0, "awaiting-apply": 1 } },
-    ));
-    expect(rows.map((r) => [r.key, r.changeId])).toEqual([["no-criteria", "b"], ["review", "d"]]);
-  });
 
   it("offers Describe on each Open changes row only with the Sidecar on", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({

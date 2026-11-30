@@ -9,7 +9,23 @@
  */
 
 import { h } from "preact";
+import { useEffect, useState } from "preact/hooks";
+import { PLAN_DRAG_EVENT, carriesPlanItem, type PlanDragKind } from "./plan-placement.js";
 import { setPlanView, usePlanView, type PlanStage } from "./plan-view-state.js";
+
+/** What is being dragged on the page, or null while nothing is. */
+export function usePlanDragKind(): PlanDragKind | null {
+  const [kind, setKind] = useState<PlanDragKind | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const detail = (e as CustomEvent<{ active: boolean; kind?: PlanDragKind | null }>).detail;
+      setKind(detail?.active ? detail.kind ?? "inbox" : null);
+    };
+    window.addEventListener(PLAN_DRAG_EVENT, on);
+    return () => window.removeEventListener(PLAN_DRAG_EVENT, on);
+  }, []);
+  return kind;
+}
 
 export interface FlowStage {
   stage: PlanStage;
@@ -63,11 +79,36 @@ export function ShowAll() {
 /**
  * How work moves: one button per stage with its count, an arrow between each;
  * pressing one focuses the areas and the Inbox panel on it, and pressing it
- * again, or Show all, clears the focus.
+ * again, or Show all, clears the focus. With `onDropStage`, each stage is
+ * also a drop target for a placed change dragged from an area box.
  */
-export function HowWorkMoves({ counts, error }: { counts: Readonly<Record<PlanStage, number>> | null; error?: string | null }) {
+export function HowWorkMoves({ counts, error, note, onDropStage }: {
+  counts: Readonly<Record<PlanStage, number>> | null;
+  error?: string | null;
+  /** What the last drop on a stage did, or why it was refused. */
+  note?: { text: string; error: boolean } | null;
+  onDropStage?: (stage: PlanStage) => void;
+}) {
   const view = usePlanView();
   const solo = view.mode === "solo";
+  const dragging = usePlanDragKind();
+  const [over, setOver] = useState<PlanStage | null>(null);
+  const dropProps = (stage: PlanStage) => onDropStage
+    ? {
+        onDragOver: (e: DragEvent) => {
+          if (!carriesPlanItem(e)) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+          if (over !== stage) setOver(stage);
+        },
+        onDragLeave: () => setOver(null),
+        onDrop: (e: DragEvent) => {
+          e.preventDefault();
+          setOver(null);
+          onDropStage(stage);
+        },
+      }
+    : {};
   return h("div", { class: "plan-flow" },
     h("div", { class: "plan-flow-head" },
       h("h3", { class: "plan-flow-title", id: "plan-flow-title" }, "How work moves"),
@@ -79,10 +120,12 @@ export function HowWorkMoves({ counts, error }: { counts: Readonly<Record<PlanSt
     h("ol", { class: "plan-flow-stages", "aria-labelledby": "plan-flow-title" },
       FLOW_STAGES.map(({ stage, label, sub, soloSub }, i) => {
         const on = view.stage === stage;
-        return h("li", { key: stage, class: "plan-flow-step" },
+        const classes = ["plan-flow-stage", on ? "plan-flow-stage--on" : "", dragging && onDropStage ? "plan-flow-stage--target" : "", over === stage ? "plan-flow-stage--over" : ""]
+          .filter(Boolean).join(" ");
+        return h("li", { key: stage, class: "plan-flow-step", ...dropProps(stage) },
           h("button", {
             type: "button",
-            class: on ? "plan-flow-stage plan-flow-stage--on" : "plan-flow-stage",
+            class: classes,
             "aria-pressed": String(on),
             "data-stage": stage,
             onClick: () => setPlanView({ stage: on ? null : stage }),
@@ -98,5 +141,6 @@ export function HowWorkMoves({ counts, error }: { counts: Readonly<Record<PlanSt
       }),
     ),
     error ? h("p", { class: "plan-flow-error", role: "alert" }, error) : null,
+    note ? h("p", { class: note.error ? "plan-flow-note plan-flow-note--error" : "plan-flow-note", role: note.error ? "alert" : "status" }, note.text) : null,
   );
 }

@@ -1352,6 +1352,8 @@
 .cg-name { width: 100%; min-width: 0; }
 .cg-name .cg-open { display: inline; }
 .cg-name .cg-title { font-weight: 600; overflow-wrap: anywhere; }
+/* The one line under the name: summary, else the intent's first line. */
+.cg-name .cg-desc { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60ch; color: var(--text-dim); font-size: 12px; }
 .cg-name .impact-tags { margin-left: var(--space-2); }
 .cg-size, .cg-pct, .cg-status { white-space: nowrap; color: var(--text-muted); cursor: default; }
 .cg-pct { font-variant-numeric: tabular-nums; text-align: right; }
@@ -1364,6 +1366,14 @@
 .cg-actions > * + * { margin-left: var(--space-3); }
 .cg-row:hover .cg-actions, .cg-row:focus-within .cg-actions { opacity: 1; }
 @media (hover: none) { .cg-actions { opacity: 1; } }
+/* The row's primary action shows always; the rest of the column on hover or focus. */
+.cg-row .cg-actions { opacity: 1; }
+.cg-actions > :not(.cg-primary) { opacity: 0; transition: opacity 0.12s; }
+.cg-row:hover .cg-actions > *, .cg-row:focus-within .cg-actions > * { opacity: 1; }
+@media (hover: none) { .cg-actions > :not(.cg-primary) { opacity: 1; } }
+.cg-primary { padding: 2px var(--space-2); border: 1px solid var(--accent); border-radius: var(--radius-md); background: none; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.cg-primary:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cg-primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cg-open {
   flex: 1 1 200px; min-width: 0; padding: 0; border: none; background: none;
   color: var(--accent); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere;
@@ -1402,20 +1412,10 @@
 .ph-btn:disabled { opacity: 0.6; cursor: default; }
 .ph-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* Specs to tighten: a count and a label per gap, each a link; zero rows are not drawn. */
-.spec-gaps { padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
-.sg-rows { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
-.sg-link, .sg-ready { padding: 0; border: none; background: none; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
-.sg-link { display: flex; align-items: baseline; gap: var(--space-3); }
-.sg-count { min-width: 2ch; font-weight: 600; text-align: right; }
-.sg-link:hover .sg-label, .sg-ready:hover { text-decoration: underline; }
-.sg-link:focus-visible, .sg-ready:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sg-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
-.sg-tighten, .cg-describe { padding: 0; border: none; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
-.sg-tighten:hover, .cg-describe:hover { text-decoration: underline; }
-.sg-tighten:focus-visible, .cg-describe:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sg-empty { margin: 0; color: var(--text-muted); }
-.sg-ready { color: var(--text-muted); font-size: 12px; }
+/* Open changes: the Describe in Sidecar link on a row. */
+.cg-describe { padding: 0; border: none; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
+.cg-describe:hover { text-decoration: underline; }
+.cg-describe:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Sidecar ghosts (SP5): changes a waiting card proposes — dashed, dimmed, never counted. */
 .cg-ghost { opacity: 0.6; font-style: italic; }
@@ -1945,6 +1945,55 @@ a.wn-run-title:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .plan-area-who { flex-shrink: 0; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
 .plan-area-change-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); font-size: 12px; color: var(--text-dim); }
 .plan-area-empty, .plan-areas-empty { margin: 0; color: var(--text-muted); font-size: 13px; }
+/*
+ * Under a tag filter: an area holding a tagged change takes a light accent
+ * tint; the rest sit recessed on the page background with their title in the
+ * dim text tone. Neither lowers opacity, so every text keeps its token's
+ * contrast (PALETTE.md) in both themes. A tagged change is tinted too.
+ */
+.plan-area--tag { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, var(--bg-surface)); }
+.plan-area--tag.plan-area--link:hover { background: color-mix(in srgb, var(--accent) 12%, var(--bg-surface)); }
+.plan-area--dim { background: var(--bg); border-style: dashed; }
+.plan-area--dim .plan-area-title { color: var(--text-dim); font-weight: 500; }
+.plan-area-change--tag { background: color-mix(in srgb, var(--accent) 8%, var(--bg-surface)); }
+/* Top three, then Expand / Collapse. */
+.plan-area-expand { all: unset; align-self: flex-start; cursor: pointer; color: var(--accent); font-size: var(--font-base); font-weight: 600; }
+.plan-area-expand:hover, .plan-area-expand:focus-visible { text-decoration: underline; }
+.plan-area-expand:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.plan-area-change[draggable="true"], .plan-inbox-top-row { cursor: grab; }
+.plan-area-change[draggable="true"]:active, .plan-inbox-top-row:active { cursor: grabbing; }
+/* The tag filter. */
+.plan-tag-filter { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-dim); font-size: var(--font-base); font-weight: 600; }
+.plan-tag-filter-select { min-height: 30px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text); font: inherit; }
+.plan-tag-filter-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Move to…: every drag's keyboard twin. */
+.plan-move { position: relative; margin-left: auto; }
+.plan-move-open { all: unset; cursor: pointer; color: var(--accent); font-size: 12px; font-weight: 600; }
+.plan-move-open:hover, .plan-move-open:focus-visible { text-decoration: underline; }
+.plan-move-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.plan-move-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: var(--z-dropdown, 20); min-width: 180px;
+  display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2);
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, .2);
+}
+.plan-move-group { display: flex; flex-direction: column; gap: 2px; }
+.plan-move-group-label { padding: 0 var(--space-2); font-size: var(--font-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
+.plan-move-item { all: unset; cursor: pointer; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm, 3px); color: var(--text); font-size: 13px; }
+.plan-move-item:hover, .plan-move-item:focus-visible { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.plan-move-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Focused on the Inbox: its changes above the areas. */
+.plan-inbox-top { display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--text) 4%, var(--bg-surface)); }
+.plan-inbox-top-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.plan-inbox-top-title { margin: 0; font-size: var(--font-lg); font-weight: 600; color: var(--text); }
+.plan-inbox-top-hint { color: var(--text-dim); font-size: var(--font-base); }
+.plan-inbox-top-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-2); }
+.plan-inbox-top-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-2); padding: var(--space-2) var(--space-2-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); font-size: 12px; color: var(--text-dim); }
+.plan-inbox-top-row .plan-area-change-title { flex: 1 1 100%; }
+/* A stage of How work moves while a placed change is dragged: a drop target. */
+.plan-flow-stage--target { border-style: dashed; }
+.plan-flow-stage--over { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--bg-surface)); }
+.plan-flow-note { margin: 0; color: var(--text-dim); font-size: var(--font-base); }
+.plan-flow-note--error { color: var(--red); }
 
 /* ── Work › Now: Statistics (work-stats.ts) ─────────────────────── */
 

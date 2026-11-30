@@ -38,7 +38,6 @@ const SUMMARY: ChangeSummary = {
   inboxInStage: 0,
   stages: { proposed: 4, ready: 0, "in-progress": 2, "awaiting-apply": 1 },
   open: [],
-  requirements: { total: 0, uncovered: 0 },
   next: null,
 } as unknown as ChangeSummary;
 

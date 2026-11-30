@@ -248,7 +248,7 @@ export function stageFilter(stage: OpenChangeStage): string {
   return `${STAGE_PREFIX}${stage}`;
 }
 
-/** The gaps Plan's Specs to tighten tile counts; each opens this page on its changes. */
+/** The gaps this page filters on; a stored filter opens it on one. */
 export type GapKind = "no-criteria" | "task-criteria" | "blocked";
 
 export const GAP_LABELS: Readonly<Record<GapKind, string>> = {

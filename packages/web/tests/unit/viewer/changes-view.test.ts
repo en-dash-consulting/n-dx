@@ -325,7 +325,7 @@ describe("ChangesView filters", () => {
     expect(el.querySelector(".ch-applied-toggle")!.textContent).toBe("2 applied ▸");
   });
 
-  it("a gap filter, as Specs to tighten stores it, shows only the placed open changes with that gap", () => {
+  it("a stored gap filter shows only the placed open changes with that gap", () => {
     const gaps = [
       { ...row("bare", "proposed"), criteriaGap: true },
       { ...row("tasks", "in-progress"), criteriaGap: true, taskCount: 2 },
