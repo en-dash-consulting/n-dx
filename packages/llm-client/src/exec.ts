@@ -1716,14 +1716,18 @@ export interface SpawnCliOptions {
    */
   windowsHide?: boolean;
   /**
-   * Windows only: run a bare `cliBinary` from PATH, never from `cwd`. cmd.exe
-   * looks in the current directory before PATH, so a `claude.exe` committed at
-   * the project root would otherwise be what runs. The name is resolved by
-   * {@link resolveCommandOnPath} (absolute PATH entries outside `cwd`); when
-   * nothing resolves, cmd.exe searches only those entries and not `cwd`, so
-   * the command fails as not found. For vendor CLIs and tools n-dx itself
-   * runs in a project — not for a project's own commands, which may live in
-   * its `node_modules/.bin`.
+   * Windows only, on by default: run a bare `cliBinary` from PATH, never from
+   * `cwd`. cmd.exe looks in the current directory before PATH, so a
+   * `claude.exe` committed at the project root would otherwise be what runs.
+   * The name is resolved by {@link resolveCommandOnPath} (absolute PATH
+   * entries outside `cwd`); when nothing resolves, cmd.exe searches only those
+   * entries and not `cwd`, so the command fails as not found. The child runs
+   * with `NoDefaultCurrentDirectoryInExePath` set either way.
+   *
+   * Pass `false` only for a command the project itself supplies, which may
+   * live in a PATH entry inside it (its `node_modules/.bin`) — n-dx's own
+   * `rex` installed as a dev dependency, say. Vendor CLIs and global tools
+   * keep the default.
    */
   searchPathOnly?: boolean;
   /**
@@ -1952,8 +1956,7 @@ export function assertNoWindowsEnvExpansion(tokens: readonly string[], env: Node
  * the child's cwd first, unless this process (not the child) has
  * `NoDefaultCurrentDirectoryInExePath` set. With cwd = a project, a `cmd.exe`
  * the repository committed at its root would run every command line
- * {@link spawnCli} and {@link execFileSyncCli} build, `searchPathOnly`
- * included.
+ * {@link spawnCli} and {@link execFileSyncCli} build, path-only or not.
  */
 function windowsCmdExe(): string {
   // process.env reads case-insensitively on Windows.
@@ -2009,17 +2012,23 @@ export function execFileSyncNoShell(
  * Options are `execFileSync`'s; `windowsHide` defaults on, as everywhere else.
  * `logInvocation: false` keeps the call out of `claude_commands.log`, for a
  * tool that is not a vendor CLI (sourcevision's `rex` reads).
+ * `searchPathOnly` is {@link SpawnCliOptions.searchPathOnly}: on by default.
  *
  * TWIN: packages/core/win-spawn.js execFileSyncCli.
  */
 export function execFileSyncCli(
   binary: string,
   args: string[],
-  { logInvocation = true, ...options }: ExecFileSyncOptions & { logInvocation?: boolean } = {},
+  {
+    logInvocation = true,
+    searchPathOnly = true,
+    ...options
+  }: ExecFileSyncOptions & { logInvocation?: boolean; searchPathOnly?: boolean } = {},
   _platform: NodeJS.Platform = process.platform,
 ): string | Buffer {
   const cwd = typeof options.cwd === "string" ? options.cwd : undefined;
   if (_platform === "win32") {
+    if (searchPathOnly) ({ binary, env: options.env } = pathOnlyInvocation(binary, cwd, options.env, _platform));
     assertNoWindowsEnvExpansion([binary, ...args], options.env ?? process.env);
     const cmdLine = buildWindowsCliCommandLine(binary, args);
     if (logInvocation) logCliInvocation({ binary, args, cwd, via: "execFileSyncCli", platform: _platform, commandLine: cmdLine });
@@ -2062,7 +2071,7 @@ export function spawnCli(
   args: string[],
   opts: SpawnCliOptions = {},
 ): ChildProcess {
-  const { cwd, stdio, windowsHide = true, searchPathOnly = false, _platform = process.platform as NodeJS.Platform } = opts;
+  const { cwd, stdio, windowsHide = true, searchPathOnly = true, _platform = process.platform as NodeJS.Platform } = opts;
   let { env } = opts;
 
   if (_platform === "win32") {

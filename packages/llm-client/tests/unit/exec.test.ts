@@ -1493,6 +1493,20 @@ describe("spawnCli", () => {
     expect(mockSpawn.mock.calls[0][0]).toBe("D:\\WinRoot\\System32\\cmd.exe");
   });
 
+  // Path-only is the default: a vendor spawn that does not ask for it (Sidecar
+  // sessions) still keeps cmd.exe, and everything it starts, out of the project.
+  it("on Windows, keeps the child out of cwd by default, and only an explicit false opts out", () => {
+    mockSpawn.mockReturnValue(createMockChild() as never);
+    const env = { PATH: "", KEEP: "1" };
+
+    spawnCli("claude", ["-p"], { _platform: "win32", cwd: "C:\\project", env });
+    spawnCli("rex", ["status"], { _platform: "win32", cwd: "C:\\project", env, searchPathOnly: false });
+
+    const [byDefault, optedOut] = mockSpawn.mock.calls.map((call) => (call[2] as { env?: NodeJS.ProcessEnv }).env);
+    expect(byDefault).toMatchObject({ KEEP: "1", NoDefaultCurrentDirectoryInExePath: "1" });
+    expect(optedOut).toBe(env);
+  });
+
   it("returns the live ChildProcess", () => {
     const child = createMockChild();
     mockSpawn.mockReturnValue(child as never);
