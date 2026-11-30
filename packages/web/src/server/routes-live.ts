@@ -111,6 +111,8 @@ export interface LiveRun {
   runId: string;
   taskId: string | null;
   taskTitle: string | null;
+  /** The task's short title in its worktree's PRD; absent when it has none. Rows show it in place of `taskTitle`. */
+  taskShortTitle?: string;
   /** The task's ancestors in its worktree's PRD, epic first; empty when the PRD does not know it. */
   epicChain: LiveChainLink[];
   /** The row's words on a v2 tree: "<task> · in <change>", or "<change> · runs as one task". Absent when the PRD does not know the task. */
@@ -218,6 +220,8 @@ export interface LiveQueuedRequest {
   taskId: string;
   /** From the PRD when it knows the task, else null. */
   taskTitle: string | null;
+  /** The task's short title, when it has one. */
+  taskShortTitle?: string;
   epicChain: LiveChainLink[];
   /** Worktree key the request addressed, or null for the anchor. */
   workspace: string | null;
@@ -421,6 +425,13 @@ function runningRowText(index: PrdIndex, taskId: string, recordedTitle: string):
     chain: index.shownChains.get(taskId) ?? [],
     runsAsOneTask: index.units.has(taskId),
   });
+}
+
+/** `{ taskShortTitle }` when the PRD holds a short title for the task, else nothing — for spreading into a wire row. */
+function taskShortTitleField(index: PrdIndex, taskId: string | null | undefined): { taskShortTitle?: string } {
+  if (!taskId) return {};
+  const shown = index.shown.get(taskId);
+  return shown !== undefined && shown !== index.titles.get(taskId) ? { taskShortTitle: shown } : {};
 }
 
 function prdIndexFor(rexDir: string): PrdIndex {
@@ -646,6 +657,7 @@ export function buildLiveSnapshot(ctx: ServerContext, sources: LiveSources, now 
         runId: digest.id,
         taskId: digest.taskId,
         taskTitle: digest.taskTitle,
+        ...taskShortTitleField(prdIndexFor(layout.rexDir), digest.taskId),
         epicChain: chains(digest.taskId),
         ...(digest.taskId && digest.taskTitle
           ? { rowText: runningRowText(prdIndexFor(layout.rexDir), digest.taskId, digest.taskTitle) }
@@ -820,6 +832,7 @@ function queuedRequests(entries: readonly HubQueuedRequest[], rexDir: string): L
   return entries.map((entry) => ({
     taskId: entry.taskId,
     taskTitle: index.titles.get(entry.taskId) ?? null,
+    ...taskShortTitleField(index, entry.taskId),
     epicChain: index.chains.get(entry.taskId) ?? [],
     workspace: entry.workspace,
     enqueuedAt: entry.enqueuedAt,

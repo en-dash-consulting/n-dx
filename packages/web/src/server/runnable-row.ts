@@ -43,16 +43,28 @@ export function runnableRowText(row: RunnableRow): string {
  * says "runs as one task" when the task is the change itself. The server does
  * this once, so every surface that draws the plan reads the same words. A
  * planner that predates `changeTitle` leaves the bare title.
+ *
+ * `shownTitleOf` answers an item's short title, else its title, or undefined
+ * for an id the PRD does not know; the planner's own titles stand in then. A
+ * task left out of every track gets `rowText` only when it has a short title.
  */
-export function withPlannedRowText(plan: QueuePlan): QueuePlan {
+export function withPlannedRowText(plan: QueuePlan, shownTitleOf: (id: string) => string | undefined = () => undefined): QueuePlan {
   return {
     ...plan,
     lanes: plan.lanes.map((lane) => ({
       ...lane,
       tasks: lane.tasks.map((task) => ({
         ...task,
-        rowText: runnableRowText({ title: task.title, changeTitle: lane.changeTitle, runsAsOneTask: task.id === lane.changeId }),
+        rowText: runnableRowText({
+          title: shownTitleOf(task.id) ?? task.title,
+          changeTitle: shownTitleOf(lane.changeId) ?? lane.changeTitle,
+          runsAsOneTask: task.id === lane.changeId,
+        }),
       })),
     })),
+    excluded: plan.excluded.map((task) => {
+      const shown = shownTitleOf(task.id);
+      return shown !== undefined && shown !== task.title ? { ...task, rowText: shown } : task;
+    }),
   };
 }

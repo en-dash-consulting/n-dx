@@ -16,7 +16,7 @@ import { jsonResponse, errorResponse, errorMessage, readBody } from "./response-
 import type { WebSocketBroadcaster } from "./websocket.js";
 import { appendLog, loadPRDOr404, broadcastPrdChanged } from "./routes-rex/rex-route-helpers.js";
 import { loadPRDSync, refreshPRDCache, shortTitleField, summaryField } from "./prd-io.js";
-import { nameInBackground } from "./routes-rex/short-titles.js";
+import { nameInBackground, type UnnamedItem } from "./routes-rex/short-titles.js";
 import { resolveEffectiveCliTimeoutMs } from "./routes-cli-timeout.js";
 import { resolveOwnPackageCli } from "./own-cli.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
@@ -491,6 +491,7 @@ async function handleCaptureNextSteps(
     const doc = await store.loadDocument();
     const existingTitles = collectNormalizedTitles(doc.items, new Set<string>());
 
+    const captured: UnnamedItem[] = [];
     let created = 0;
     let skipped = 0;
     let epic = doc.items.find((i) => isRootType(itemTypeOf(i)) && i.title === CAPTURE_EPIC_TITLE);
@@ -531,12 +532,14 @@ async function handleCaptureNextSteps(
       if (step.description) item.description = step.description;
       if (step.priority && isPriority(step.priority)) item.priority = step.priority;
       await store.addItem(item, epicId);
+      captured.push({ id: item.id, title: item.title });
       created++;
     }
 
     // Refresh the cache from the store so the dashboard sees the new items
     // immediately (same pattern as proposal acceptance).
     refreshPRDCache(ctx.rexDir, await store.loadDocument());
+    void nameInBackground(ctx, captured, broadcast, store);
 
     appendLog(ctx, {
       timestamp: new Date().toISOString(),
@@ -916,6 +919,7 @@ async function handleCaptureAsk(
     // Refresh the cache from the store so the dashboard sees the new item
     // immediately (same pattern as capture-next-steps and proposal acceptance).
     refreshPRDCache(ctx.rexDir, await store.loadDocument());
+    void nameInBackground(ctx, [{ id: item.id, title: item.title }], broadcast, store);
 
     appendLog(ctx, {
       timestamp: new Date().toISOString(),
@@ -1204,6 +1208,7 @@ async function handleAcceptProposals(
     // the legacy prd.md that the watcher overwrites.
     const store = await resolveStore(ctx.rexDir);
     let addedCount = 0;
+    const v1Unnamed: UnnamedItem[] = [];
     let v2Outcome: V2AcceptOutcome | undefined;
 
     if (isChangeLayerStore(store)) {
@@ -1234,6 +1239,7 @@ async function handleAcceptProposals(
         };
         if (p.epic.description) epicItem.description = p.epic.description;
         await store.addItem(epicItem);
+        v1Unnamed.push({ id: epicItem.id, title: epicItem.title });
         addedCount++;
 
         for (const f of p.features) {
@@ -1248,6 +1254,7 @@ async function handleAcceptProposals(
           Object.assign(featureItem, summaryField(f));
           if (f.description) featureItem.description = f.description;
           await store.addItem(featureItem, epicId);
+          v1Unnamed.push({ id: featureItem.id, title: featureItem.title });
           addedCount++;
 
           for (const t of f.tasks) {
@@ -1266,6 +1273,7 @@ async function handleAcceptProposals(
             if (t.tags) taskItem.tags = t.tags;
             Object.assign(taskItem, pickLoEFields(t));
             await store.addItem(taskItem, featureId);
+            v1Unnamed.push({ id: taskItem.id, title: taskItem.title });
             addedCount++;
           }
         }
@@ -1275,6 +1283,7 @@ async function handleAcceptProposals(
     // Refresh the cache from the store so the dashboard sees the new items
     // immediately (see handleAcceptEditedProposals for context).
     refreshPRDCache(ctx.rexDir, await store.loadDocument());
+    void nameInBackground(ctx, v1Unnamed, broadcast, store);
 
     // Remove accepted proposals from pending (keep remaining)
     if (input.indices && input.indices.length < allProposals.length) {
@@ -1367,6 +1376,8 @@ async function handleAcceptEditedProposals(
     let addedCount = 0;
     const selectedProposals = input.proposals.filter((p) => p.selected);
 
+    // Rex names the new items after the write, in one call (nameInBackground).
+    const unnamed: UnnamedItem[] = [];
     for (const p of selectedProposals) {
       let epicId: string;
       if (p.epic.existingId && knownIds.has(p.epic.existingId)) {
@@ -1390,6 +1401,7 @@ async function handleAcceptEditedProposals(
         };
         if (p.epic.description?.trim()) epicItem.description = p.epic.description.trim();
         await store.addItem(epicItem);
+        unnamed.push({ id: epicItem.id, title: epicItem.title });
         knownIds.add(epicId);
         addedCount++;
       }
@@ -1412,6 +1424,7 @@ async function handleAcceptEditedProposals(
           Object.assign(featureItem, summaryField(f));
           if (f.description?.trim()) featureItem.description = f.description.trim();
           await store.addItem(featureItem, epicId);
+          unnamed.push({ id: featureItem.id, title: featureItem.title });
           knownIds.add(featureId);
           addedCount++;
         }
@@ -1433,6 +1446,7 @@ async function handleAcceptEditedProposals(
           if (t.tags?.length) taskItem.tags = t.tags;
           Object.assign(taskItem, pickLoEFields(t));
           await store.addItem(taskItem, featureId);
+          unnamed.push({ id: taskItem.id, title: taskItem.title });
           knownIds.add(taskId);
           parentsToCascade.add(featureId);
           addedCount++;
@@ -1458,6 +1472,7 @@ async function handleAcceptEditedProposals(
     // same tick sees the new items (the folder-tree watcher would catch up
     // eventually, but we want immediate visibility for the dashboard).
     refreshPRDCache(ctx.rexDir, await store.loadDocument());
+    void nameInBackground(ctx, unnamed, broadcast, store);
 
     clearPendingProposals(ctx);
 

@@ -43,6 +43,8 @@ interface RunSummary {
   id: string;
   taskId: string;
   taskTitle: string;
+  /** The task's short title; list rows show it in place of the title. */
+  taskShortTitle?: string;
   taskStatus?: string;
   startedAt: string;
   finishedAt?: string;
@@ -554,6 +556,7 @@ function RunCard({ run, isSelected, isHighlighted, isNewestOfTask, showWorktree,
             task: {
               id: run.taskId,
               title: run.taskTitle,
+              shortTitle: run.taskShortTitle,
               status: run.taskStatus ?? "pending",
             },
             navigateTo,
@@ -561,7 +564,7 @@ function RunCard({ run, isSelected, isHighlighted, isNewestOfTask, showWorktree,
             showStatus: false,
             class: "hench-run-task-link",
           })
-        : h("span", { class: "hench-run-title" }, run.taskTitle),
+        : h("span", { class: "hench-run-title", title: run.taskShortTitle ? run.taskTitle : undefined }, run.taskShortTitle ?? run.taskTitle),
       h("span", { class: "hench-run-time" }, fmtTimestamp(run.startedAt)),
     ),
 
@@ -1361,6 +1364,7 @@ export function HenchRunsView({ navigateTo, initialRunId }: HenchRunsViewProps =
         id: r.id,
         taskId: r.taskId,
         taskTitle: r.taskTitle,
+        taskShortTitle: r.taskShortTitle,
         taskStatus: r.taskStatus,
         startedAt: r.startedAt,
         lastActivityAt: r.lastActivityAt,

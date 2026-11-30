@@ -107,4 +107,42 @@ describe("readQueuePlan", () => {
     expect(read.plan.lanes[0].tasks[0].rowText).toBe("Wire the SDK · in Add Apple Pay");
     expect(read.plan.lanes[1].tasks[0].rowText).toBe("Refund flow · runs as one task");
   });
+
+  it("names planned tasks and their change by short title where the PRD has one", async () => {
+    writeFileSync(join(root, ".rex", ".cache", "prd.json"), JSON.stringify({
+      schema: "rex/v1",
+      title: "v2 fixture",
+      items: [{
+        id: "change-a", type: "change", title: "Add the Apple Pay button to the Safari checkout page for returning shoppers", shortTitle: "Apple Pay", status: "pending",
+        children: [
+          { id: "task-a", type: "task", title: "Wire the Apple Pay SDK into the checkout page and handle a declined card", shortTitle: "Wire the SDK", status: "pending" },
+          { id: "task-b", type: "task", title: "Style the button", status: "pending" },
+          { id: "task-c", type: "task", title: "Migrate every saved card token to the new vault before the cutover date", shortTitle: "Migrate tokens", status: "pending" },
+        ],
+      }],
+    }));
+    const full = (id: string) => ({ "task-a": "Wire the Apple Pay SDK into the checkout page and handle a declined card", "task-b": "Style the button", "task-c": "Migrate every saved card token to the new vault before the cutover date" })[id]!;
+    const plan = {
+      lanes: [{
+        command: "ndx work --task=task-a --auto .",
+        changeId: "change-a",
+        changeTitle: "Add the Apple Pay button to the Safari checkout page for returning shoppers",
+        tasks: [{ id: "task-a", title: full("task-a"), reason: "ready" }, { id: "task-b", title: full("task-b"), reason: "ready" }],
+      }],
+      excluded: [{ id: "task-c", title: full("task-c"), reason: "cold-only" }, { id: "gone", title: "Not in the PRD", reason: "cold-only" }],
+      activeRuns: 0,
+      runLimit: 3,
+      summary: "1 lane.",
+    };
+    execMock.mockResolvedValue({ launched: true, exitCode: 0, stdout: JSON.stringify(plan), stderr: "" });
+
+    const read = await readQueuePlan(ctx);
+
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.plan.lanes[0].tasks.map((t) => t.rowText)).toEqual(["Wire the SDK · in Apple Pay", "Style the button · in Apple Pay"]);
+    // The full title stays on the wire beside the row text.
+    expect(read.plan.lanes[0].tasks[0].title).toBe(full("task-a"));
+    expect(read.plan.excluded.map((t) => t.rowText)).toEqual(["Migrate tokens", undefined]);
+  });
 });

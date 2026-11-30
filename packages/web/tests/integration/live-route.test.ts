@@ -691,6 +691,31 @@ describe("PRD index cache", () => {
   });
 });
 
+describe("task short titles", () => {
+  let root: string;
+  afterEach(async () => {
+    if (root) await removeTempDir(root);
+  });
+
+  it("carries a run's task short title beside its recorded title, and nothing for a task without one", () => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), "ndx-live-short-")));
+    const now = Date.now();
+    writeRun(root, { id: "named", status: "running", taskId: "task-a", startedAt: now - MINUTE, lastActivityAt: now - 1_000 });
+    writeRun(root, { id: "plain", status: "running", taskId: "task-b", startedAt: now - MINUTE, lastActivityAt: now - 1_000 });
+    writeRun(root, { id: "gone", status: "running", taskId: "not-in-prd", startedAt: now - MINUTE, lastActivityAt: now - 1_000 });
+    writePrd(root, ["task-a", "task-b"]);
+    const prdPath = join(root, ".rex", ".cache", "prd.json");
+    writeFileSync(prdPath, readFileSync(prdPath, "utf-8").replace('"title":"task task-a"', '"title":"task task-a","shortTitle":"Short A"'));
+    const src: LiveSources = { listWorkspaces: () => [{ key: "solo", path: root, branch: "main", isAnchor: true }], memoryFloorBytes: () => null };
+
+    const runs = new Map(buildLiveSnapshot(ctxFor(root, "solo"), src, now).runs.map((run) => [run.runId, run]));
+
+    expect(runs.get("named")).toMatchObject({ taskTitle: "title named", taskShortTitle: "Short A" });
+    expect(runs.get("plain")?.taskShortTitle).toBeUndefined();
+    expect(runs.get("gone")?.taskShortTitle).toBeUndefined();
+  });
+});
+
 describe("live:changed frames", () => {
   afterEach(() => {
     vi.useRealTimers();

@@ -5,6 +5,7 @@ import { resolveLayout } from "@n-dx/llm-client";
 import { resolveStore, resolveRexPaths } from "../../store/index.js";
 import { CODE_HEALTH_TAG } from "../../core/placement.js";
 import { isV2Dir } from "./v2-cli.js";
+import { scheduleShortTitles } from "../../analyze/index.js";
 import { addChanges, report } from "./add-change.js";
 import { changeInputsFromRecommendations } from "../../recommend/changes-from-proposals.js";
 
@@ -780,6 +781,10 @@ async function acceptRecommendations(
     result(`\n  0/${selectedTasks} selected recommendation${selectedTasks === 1 ? "" : "s"} created.`);
     throw err;
   }
+
+  // A recommendation carries no short title; the new items are named after
+  // the write, in one call. The CLI waits for it before it exits.
+  void scheduleShortTitles({ store, projectDir: dir, rexDir, items: creationResult.created.map(({ id, title }) => ({ id, title })) });
 
   reportCreationResults(creationResult, selectedTasks, conflictStrategy);
 }

@@ -46,6 +46,8 @@ export interface LiveRunSummary {
   runId: string;
   taskId: string | null;
   taskTitle: string | null;
+  /** The task's short title; rows show it in place of `taskTitle`. */
+  taskShortTitle?: string;
   branch: string | null;
   worktree: LiveWorktreeRef;
   startedAt: string | null;
@@ -149,6 +151,7 @@ export interface LiveQueuedRequest {
   taskId: string;
   /** From the PRD when it knows the task, else null. */
   taskTitle: string | null;
+  taskShortTitle?: string;
   epicChain: LiveChainLink[];
   /** Worktree key the request addressed, or null for the anchor. */
   workspace: string | null;

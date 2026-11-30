@@ -36,7 +36,7 @@ export function barEntries(live: LiveSummary): BarEntry[] {
     const { view, subId, worktree } = runTarget(run);
     return {
       key: `run:${run.runId}`, kind: "Task", view, subId, worktree,
-      title: run.taskTitle ?? run.runId, branch: run.branch, step: run.lastProgress, stuck: needsAttention(run), flag: attentionFlag(run), finished: false,
+      title: run.taskShortTitle ?? run.taskTitle ?? run.runId, branch: run.branch, step: run.lastProgress, stuck: needsAttention(run), flag: attentionFlag(run), finished: false,
     };
   });
   const jobs = live.jobs.map((job): BarEntry => {

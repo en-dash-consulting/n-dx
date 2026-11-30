@@ -459,6 +459,24 @@ describe("the rendered page", () => {
     expect(hrefs.find((x) => x?.endsWith("/hench-runs/other"))).toContain("/w/feat/hench-runs/other");
   });
 
+  it("names a stuck or finished run by its task's short title, with the full title as the tooltip", async () => {
+    const long = "Wire the Apple Pay SDK into the checkout page and handle a declined card";
+    body = snapshot({
+      runs: [run({ runId: "r2", taskTitle: long, taskShortTitle: "Wire the SDK", stale: true })],
+      recent: [
+        run({ runId: "named", taskTitle: long, taskShortTitle: "Wire the SDK", status: "completed", finishedAt: "2026-10-01T10:30:00.000Z" }),
+        run({ runId: "plain", status: "completed", finishedAt: "2026-10-01T10:31:00.000Z" }),
+      ],
+    });
+    await mount();
+    const stuck = root.querySelector(".live-attention .live-card-title")!;
+    expect(stuck.textContent).toBe("Wire the SDK");
+    expect(stuck.getAttribute("title")).toBe(long);
+    const recent = [...root.querySelectorAll(".live-recent .live-card-title")];
+    expect(recent.map((el) => el.textContent)).toEqual(["Wire the SDK", "Fix the thing"]);
+    expect(recent.map((el) => el.getAttribute("title"))).toEqual([long, null]);
+  });
+
   it("shows a six-segment bar for a sourcevision analysis and the last output line for other jobs", async () => {
     body = snapshot({
       jobs: [

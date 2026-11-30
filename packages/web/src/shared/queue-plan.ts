@@ -10,7 +10,7 @@ export interface PlannedTask {
   id: string;
   title: string;
   reason: string;
-  /** The row's words on a v2 tree ("<task> · in <change>"); set by the server, absent on an excluded task. */
+  /** The row's words on a v2 tree ("<task> · in <change>"); set by the server. On an excluded task it is the short title, present only when the task has one. */
   rowText?: string;
 }
 
