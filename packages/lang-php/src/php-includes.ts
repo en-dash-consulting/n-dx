@@ -558,6 +558,21 @@ function literalEnds(text: string, file: string, constant: ConstantLookup): Lite
   };
 }
 
+/**
+ * Whether a dynamic include written in `file` may load any file in the
+ * repository with its suffix: its computable prefix names the repository
+ * root itself (`__DIR__ . '/'` or `'./'` in a root file) and its suffix holds
+ * no `/` (a bare extension). {@link PhpIncludes.candidates} still lists
+ * them; `php-config.ts` takes none as a tenant settings file.
+ */
+export function matchesRepositoryWide(text: string, file: string, constant: ConstantLookup): boolean {
+  const ends = literalEnds(text, file, constant);
+  if (ends === undefined || ends.prefix === "" || ends.suffix.includes("/")) return false;
+  const located = locate(ends.prefix);
+  if (located === undefined || located.kind === "outside") return false;
+  return (located.kind === "repo" ? located.path : normalize(dirOf(file), located.path)) === "";
+}
+
 /** How many candidate files a dynamic include lists; the rest are counted in `total`. */
 export const MAX_INCLUDE_CANDIDATES = 50;
 

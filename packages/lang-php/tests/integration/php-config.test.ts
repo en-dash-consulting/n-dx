@@ -144,6 +144,43 @@ describe("php config reads and flag checks", () => {
     }
   });
 
+  it("takes no tenant config source from a host-selected include that any file at the repository root could match", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const projectDir = await mkdtemp(join(tmpdir(), "lang-php-root-tenants-"));
+    try {
+      await mkdir(join(projectDir, "lib"));
+      await mkdir(join(projectDir, "config"));
+      await writeFile(
+        join(projectDir, "index.php"),
+        [
+          "<?php",
+          "include __DIR__ . '/' . $_SERVER['HTTP_HOST'] . '.php';",
+          "include './' . $_SERVER['SERVER_NAME'] . '.php';",
+          "include __DIR__ . '/config/' . $_SERVER['HTTP_HOST'] . '.php';",
+          "",
+        ].join("\n"),
+      );
+      await writeFile(join(projectDir, "a.example.com.php"), "<?php\n$dsn = 'x';\n");
+      await writeFile(join(projectDir, "lib", "db.php"), "<?php\n$dsn = 'y';\n");
+      await writeFile(join(projectDir, "lib", "view.php"), "<?php\nfunction render() {}\n");
+      await writeFile(join(projectDir, "config", "b.example.com.php"), "<?php\n$dsn = 'z';\n");
+      const files = listFixtureFiles(projectDir, [...phpPack.config.extensions]);
+      const result = await pack.analyzeProject({ projectDir, files, kinds: ["imports", "configReads"] });
+      // The root-anchored includes still list their candidates, but only the config/ one names tenants.
+      const index = result.facts.find((f) => f.path === "index.php");
+      expect(index?.imports?.written?.map((w) => w.candidates?.length ?? 0)).toEqual([5, 5, 1]);
+      expect(index?.configReads?.map((r) => `${r.position.line} ${r.key} ${r.source} ${r.sourceFile ?? ""}`)).toEqual([
+        "4 * file config/b.example.com.php",
+      ]);
+      expect(result.facts.find((f) => f.path === "lib/view.php")?.configReads ?? []).toEqual([]);
+      expect(result.notices).toContain(
+        "PHP: [php-host-include] 1 file chosen by the request's host name is a tenant config source: config/b.example.com.php.",
+      );
+    } finally {
+      await rm(projectDir, { recursive: true, force: true });
+    }
+  });
+
   it("records no value", async (ctx) => {
     skipUnlessGrammar(ctx, phpGrammarPath());
     const json = JSON.stringify((await analyze()).facts.map(({ path, configReads, flagChecks }) => ({ path, configReads, flagChecks })));

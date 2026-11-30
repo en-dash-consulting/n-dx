@@ -82,7 +82,7 @@ import { innermostEach, type Capture, type FrameworkContext, type FrameworkFacts
 import { PHP_PACKAGE } from "./package-paths.js";
 import { before, scopeAt } from "./php-assignments.js";
 import { hostReader, PHP_HOST_INCLUDE } from "./php-include-notices.js";
-import { evaluatePath, isInclude, MAX_INCLUDE_CANDIDATES, owned, repositoryConstants, repositoryPath, type ConstantLookup } from "./php-includes.js";
+import { evaluatePath, isInclude, matchesRepositoryWide, MAX_INCLUDE_CANDIDATES, owned, repositoryConstants, repositoryPath, type ConstantLookup } from "./php-includes.js";
 import { CONFIG_NAMES, configSubscript, envKey } from "./php-outbound.js";
 import { readPhpReferences } from "./php-resolver.js";
 
@@ -608,6 +608,8 @@ export function readConfigFacts(
       if (!isInclude(w) || !w.candidates?.length) continue;
       readsHost ??= hostReader(file);
       if (!readsHost(w.specifier, w.position)) continue;
+      // Anchored at the repository root with a bare extension, it matches every file there (libraries, the includer): none is a tenant's.
+      if (matchesRepositoryWide(w.specifier, file.path, constant)) continue;
       const list = hostIncludes.get(file.path) ?? [];
       list.push({ candidates: w.candidates, position: w.position });
       hostIncludes.set(file.path, list);

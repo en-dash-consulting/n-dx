@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { FileFacts } from "@n-dx/lang-kit";
 import { createTreeSitterRunner, listFixtureFiles, skipUnlessGrammar, type PackSourceFile } from "@n-dx/lang-runtime";
-import { MAX_INCLUDE_CANDIDATES, pack, PhpIncludes, phpGrammarPath, phpPack, preparePhpImports, readPhpProjectFacts } from "../../src/index.js";
+import { matchesRepositoryWide, MAX_INCLUDE_CANDIDATES, pack, PhpIncludes, phpGrammarPath, phpPack, preparePhpImports, readPhpProjectFacts } from "../../src/index.js";
 import { readAssignments } from "../../src/php-assignments.js";
 import { hostReader } from "../../src/php-include-notices.js";
 
@@ -194,6 +194,27 @@ describe("php dynamic includes", () => {
     expect(includes.candidates("index.php", "'./' . $page . '.php'")).toEqual(all);
     // No prefix at all: a bare extension still constrains nothing.
     expect(includes.candidates("index.php", "$name . '.php'")).toBeUndefined();
+  });
+
+  it("tells an include that matches the whole repository from one its prefix or suffix narrows", () => {
+    const none = () => undefined;
+    for (const [file, specifier] of [
+      ["index.php", "__DIR__ . '/' . $host . '.php'"],
+      ["index.php", "'./' . $host . '.php'"],
+      ["lib/boot.php", "__DIR__ . '/../' . $host . '.php'"],
+    ] as const) {
+      expect(matchesRepositoryWide(specifier, file, none), `${file}: ${specifier}`).toBe(true);
+    }
+    for (const [file, specifier] of [
+      ["index.php", "__DIR__ . '/config/' . $host . '.php'"],
+      ["index.php", "__DIR__ . '/tenant-' . $host . '.php'"],
+      ["index.php", "__DIR__ . '/' . $host . '/settings.php'"],
+      ["lib/view.php", "'./' . $host . '.php'"],
+      ["index.php", "$host . '.php'"],
+      ["index.php", "__DIR__ . '/config.php'"],
+    ] as const) {
+      expect(matchesRepositoryWide(specifier, file, none), `${file}: ${specifier}`).toBe(false);
+    }
   });
 
   it("matches the root as no prefix when it is only a fallback working directory", () => {
