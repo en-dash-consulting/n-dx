@@ -875,16 +875,35 @@ export function isProcessRunning(pid) {
  * long as the service runs. Another account's live server still listens on
  * the port it recorded; a reused pid does not.
  *
+ * Something listening on that port is not enough, though: the port is freed
+ * with the crash and the next `ndx start` elsewhere often takes it. So the
+ * listener has to be the recorded pid. A listener attributed to another pid
+ * means the recorded server is gone; one this user cannot attribute at all
+ * (an `ss` line with no owner, or a port that accepts a connection while the
+ * query names nobody, as lsof does for another account on macOS) could be
+ * the recorded server and keeps the files. No recorded port means nothing
+ * can show the server is alive, so the file is stale.
+ *
  * @param {string} dir
  * @param {{ pid: number, port?: number }} info  The pid file's contents
  * @param {ServerFiles} [files]
+ * @param {{ queryListeners?: typeof queryPortListeners, portInUse?: typeof isPortInUse }} [deps]
  * @returns {Promise<"ours" | "foreign" | "gone">}
  */
-export async function probeRecordedServer(dir, info, files = DASHBOARD_FILES) {
+export async function probeRecordedServer(
+  dir,
+  info,
+  files = DASHBOARD_FILES,
+  { queryListeners = queryPortListeners, portInUse = isPortInUse } = {},
+) {
   const ownership = probeProcessOwnership(info.pid);
   if (ownership !== "foreign") return ownership;
   const port = (await readPortFile(dir, files)) ?? info.port;
-  return (await isPortInUse(port)) ? "foreign" : "gone";
+  if (!Number.isInteger(port) || port <= 0 || port > MAX_PORT) return "gone";
+  const listeners = queryListeners(port);
+  if (listeners.pids.includes(info.pid) || listeners.unattributed) return "foreign";
+  if (listeners.pids.length > 0) return "gone";
+  return (await portInUse(port)) ? "foreign" : "gone";
 }
 
 // ── Subcommands ──────────────────────────────────────────────────────────────
