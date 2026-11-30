@@ -11,8 +11,8 @@
  * than leaving the gap unmarked.
  */
 
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { redactDeep, resolveLayout } from "@n-dx/llm-client";
 import { DATA_FILES } from "../../shared/index.js";
@@ -411,26 +411,6 @@ function taskRunRecords(dir: string, taskId: string): { found: Array<{ record: R
   return { found, truncated: all.length > MAX_RUN_FILES };
 }
 
-/**
- * Where the served project sits below its worktree's root (`ndx init` in a
- * package directory), relative to it; `""` at the root or outside a git
- * repository. Hench files runs under the project, so each worktree's runs are
- * at the same place inside it.
- */
-function projectBelowRoot(targets: readonly RunTargetRead[], projectDir: string): string {
-  const served = targets.find((t) => t.served);
-  if (!served) return "";
-  let here = projectDir;
-  try {
-    // Git lists worktrees by realpath (a Windows 8.3 temp dir expanded).
-    here = realpathSync.native(projectDir);
-  } catch {
-    // Unresolvable: compare as given.
-  }
-  const below = relative(served.root, here);
-  return below && !isAbsolute(below) && !/^\.\.(?:[\\/]|$)/.test(below) ? below : "";
-}
-
 function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
@@ -626,10 +606,9 @@ export function createPacketSources(ctx: ServerContext, spawned: SpawnedReads): 
       // Every worktree, as taskRun reads them: Describe and Diagnose run must
       // agree on whether the task has run.
       const targets = await spawned.runTargets();
-      const below = projectBelowRoot(targets, ctx.projectDir);
       const reads = targets.map((target) => {
-        // Targets name each worktree's root; a project below it files its runs under its own directory.
-        const runsDir = target.served ? join(layout.henchDir, "runs") : below ? join(resolveLayout(join(target.root, below)).henchDir, "runs") : target.runsDir;
+        // Each target is the project directory in its worktree (its root, or the served project's subdirectory of it).
+        const runsDir = target.served ? join(layout.henchDir, "runs") : target.runsDir;
         return { target, runsDir, ...taskRunRecords(runsDir, taskId) };
       });
       return {
