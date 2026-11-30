@@ -10,6 +10,8 @@
 
 import { readFile } from "node:fs/promises";
 import type { PRDStore } from "../../prd/rex-gateway.js";
+import { redactSecrets } from "../../prd/llm-gateway.js";
+import { gateReasonHeadline } from "../analysis/gate-failure-reason.js";
 import type { RunDiagnosis, RunRecord } from "../../schema/index.js";
 import { listRuns } from "../../store/runs.js";
 import { runEventsPath, type RunEvent } from "../../store/run-events.js";
@@ -94,20 +96,33 @@ export function earlierVerdictSummaries(run: RunRecord, runs: readonly RunRecord
   return summaries;
 }
 
+/** Which failureReasons hench wrote; a `Set` of the exact strings is one. */
+export interface HenchFailureReasons {
+  has(reason: string): boolean;
+}
+
 /**
  * Every failureReason hench wrote for the task's other runs: verdict
  * summaries and test-gate reasons. A completing run clears the task's
  * failureReason only when it is one of these; any other value was written by
  * a person or the agent and stays.
+ *
+ * A gate-failed run recorded before run records kept `gateFailureReason` has
+ * only its `error`: its reason is recognised by the first line
+ * `buildGateFailureReason` gave it, that error redacted and clipped.
  */
-export async function henchWrittenFailureReasons(henchDir: string, run: RunRecord): Promise<Set<string>> {
+export async function henchWrittenFailureReasons(henchDir: string, run: RunRecord): Promise<HenchFailureReasons> {
   const runs = await listRuns(henchDir);
   const reasons = earlierVerdictSummaries(run, runs);
+  const legacyHeadlines: string[] = [];
   for (const r of runs) {
     if (r.id === run.id || r.taskId !== run.taskId) continue;
     if (r.gateFailureReason) reasons.add(r.gateFailureReason);
+    else if (r.testGate?.ran && !r.testGate.passed && r.error) legacyHeadlines.push(gateReasonHeadline(r.error, redactSecrets));
   }
-  return reasons;
+  return {
+    has: (reason) => reasons.has(reason) || legacyHeadlines.some((h) => reason === h || reason.startsWith(`${h}\n`)),
+  };
 }
 
 /**

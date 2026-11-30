@@ -78,7 +78,7 @@ import { projectRelativePaths, runPhpGuards, type RunPhpGuardsOptions } from "..
 import { toolRexUpdateStatus, toolRexAppendLog, toolRexSetFailureReason } from "../../tools/rex.js";
 import { buildGateFailureReason } from "../analysis/gate-failure-reason.js";
 import { section, subsection, stream, detail, info, warn, formatDuration, getCapturedLines, resetCapturedLines, setCapturedLineSink } from "../../types/output.js";
-import { henchWrittenFailureReasons, recordRunDiagnosis } from "./run-diagnosis.js";
+import { henchWrittenFailureReasons, recordRunDiagnosis, type HenchFailureReasons } from "./run-diagnosis.js";
 import { formatProtectedConfigFinding } from "../../guard/config-backstop.js";
 import type { ConfigBackstop } from "../../guard/config-backstop.js";
 import { displayTaskInfo } from "./task-display.js";
@@ -2804,7 +2804,7 @@ export async function updateCompletedTaskStatus(
   taskId: string,
   run: RunRecord,
   resolution?: { resolutionType?: string; resolutionDetail?: string },
-  henchReasons: ReadonlySet<string> = new Set(),
+  henchReasons: HenchFailureReasons = new Set<string>(),
 ): Promise<boolean> {
   if (!taskId) return false;
   if (run.status !== "completed") return false;
@@ -2858,7 +2858,7 @@ export async function updateCompletedTaskStatus(
 async function clearHenchFailureReason(
   store: PRDStore,
   taskId: string,
-  henchReasons: ReadonlySet<string>,
+  henchReasons: HenchFailureReasons,
 ): Promise<void> {
   try {
     const current = (await store.getItem(taskId))?.failureReason;
