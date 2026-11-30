@@ -1,5 +1,6 @@
 ---
 "@n-dx/rex": patch
+"@n-dx/web": patch
 ---
 
-`rex prune` retains the newest 100 archive batches, matching the retention limit used by other archive writers.
+`rex prune` and the dashboard's prune action keep only the newest 100 archive batches in `archive.json`, the same limit the other archive writers use.

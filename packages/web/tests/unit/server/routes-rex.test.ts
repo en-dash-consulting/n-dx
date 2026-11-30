@@ -782,6 +782,29 @@ describe("Rex API routes", () => {
       expect(archive.batches[0].count).toBe(1);
     });
 
+    it("keeps only the newest 100 archive batches, like rex's own archive writers", async () => {
+      const old = Array.from({ length: 100 }, (_, i) => ({
+        timestamp: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+        source: "prune",
+        items: [],
+        count: 0,
+        reason: `old-${i}`,
+      }));
+      await writeFile(join(rexDir, "archive.json"), JSON.stringify({ schema: "rex/archive/v1", batches: old }));
+
+      const res = await fetch(`http://127.0.0.1:${port}/api/rex/prune`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmCount: 1 }),
+      });
+      expect(res.status).toBe(200);
+
+      const archive = JSON.parse(readFileSync(join(rexDir, "archive.json"), "utf-8"));
+      expect(archive.batches).toHaveLength(100);
+      expect(archive.batches[0].reason).toBe("old-1");
+      expect(archive.batches[99].count).toBe(1);
+    });
+
     it("creates a backup when requested", async () => {
       const res = await fetch(`http://127.0.0.1:${port}/api/rex/prune`, {
         method: "POST",
