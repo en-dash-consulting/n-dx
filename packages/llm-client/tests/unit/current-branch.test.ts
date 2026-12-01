@@ -9,7 +9,9 @@ describe("getCurrentBranch", () => {
   it("hides the git console while returning the trimmed branch", () => {
     vi.mocked(execFileSync).mockReturnValue("feature/review\n");
     expect(getCurrentBranch("/project")).toBe("feature/review");
-    expect(execFileSync).toHaveBeenCalledWith("git", ["rev-parse", "--abbrev-ref", "HEAD"], expect.objectContaining({ cwd: "/project", windowsHide: true }));
+    // On Windows the helper runs git by its PATH-resolved full path, never a bare
+    // name a project-root git.exe could shadow.
+    expect(execFileSync).toHaveBeenCalledWith(expect.stringMatching(/(^|[\\/])git(\.exe)?$/i), ["rev-parse", "--abbrev-ref", "HEAD"], expect.objectContaining({ cwd: "/project", windowsHide: true }));
   });
   it("still returns undefined outside a repository", () => {
     vi.mocked(execFileSync).mockImplementationOnce(() => { throw new Error("not a repository"); });
