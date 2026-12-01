@@ -1,6 +1,6 @@
 /**
- * Live's Ready next section: the queue planner's lanes, shown in place of the
- * Up next list while `hench.readyNext` is on.
+ * Live's Ready next section: the queue planner's lanes, shown in Live's
+ * side column while `hench.readyNext` is on.
  *
  * The plan is `GET /api/hench/plan-queue`, which spawns
  * `ndx work --plan-queue --format=json`; this file only lays it out. Each lane
@@ -20,7 +20,7 @@ import type { NavigateTo } from "../types.js";
 /** The registry key in routes-features.ts. */
 export const READY_NEXT_FEATURE = "hench.readyNext";
 
-/** A planned task: its title opens the task, as an Up next item does. */
+/** A planned task: its title opens the task, as Work › Now's Up next rows do. */
 function TaskLine({ task, navigateTo }: { task: PlanTask; navigateTo: NavigateTo }) {
   return h("li", { class: "live-ready-task" },
     h("a", {
