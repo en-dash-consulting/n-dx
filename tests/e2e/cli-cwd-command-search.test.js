@@ -44,11 +44,14 @@ let probe;
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "ndx-cwd-search-"));
   probe = join(dir, "probe.mjs");
+  // fd 2, not process.stderr: ndx ends the stderr stream before it exits, and
+  // a stream write after that is dropped on POSIX.
   writeFileSync(
     probe,
-    `process.on("exit", () => {
+    `import { writeSync } from "node:fs";
+process.on("exit", () => {
   const key = Object.keys(process.env).find((k) => k.toUpperCase() === ${JSON.stringify(NO_CWD)});
-  process.stderr.write("\\nNDX_CWD_SEARCH_PROBE=" + (key === undefined ? "unset" : process.env[key]) + "\\n");
+  writeSync(2, "\\nNDX_CWD_SEARCH_PROBE=" + (key === undefined ? "unset" : process.env[key]) + "\\n");
 });
 `,
   );
