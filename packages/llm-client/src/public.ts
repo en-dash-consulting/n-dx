@@ -601,6 +601,7 @@ export {
   credentialStatus,
   jevAvailability,
   storedCredential,
+  storedCredentialNames,
   hasStoredCredential,
   agentCredentialDenials,
 } from "./credential-store.js";

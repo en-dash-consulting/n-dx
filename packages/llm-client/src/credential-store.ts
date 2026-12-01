@@ -589,6 +589,20 @@ export function hasStoredCredential(name: string, options: CredentialStoreOption
   return fileValue(entry) !== undefined || helperArgv(entry) !== undefined;
 }
 
+/**
+ * The names of the store's entries, sorted, optionally only those starting
+ * with `prefix` (`connection:`). Names only: no value is read, no helper is
+ * run, and an entry is listed whatever its backend, so a caller can offer to
+ * remove one it no longer uses. Empty when the store is missing or not read.
+ */
+export function storedCredentialNames(options: CredentialStoreOptions & { prefix?: string } = {}): string[] {
+  const entries = readStore(credentialStorePath(options), options)?.entries ?? {};
+  const prefix = options.prefix ?? "";
+  return Object.keys(entries)
+    .filter((name) => name.startsWith(prefix) && CREDENTIAL_NAME_PATTERN.test(name))
+    .sort();
+}
+
 export interface CredentialStatusOptions extends CredentialStoreOptions {
   /**
    * Run a helper entry to fingerprint its value. Off: a helper is reported,

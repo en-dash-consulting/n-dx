@@ -23,6 +23,8 @@ import {
   resolveCredential,
   restrictToOwnerWindows,
   setCredential,
+  setHelperCredential,
+  storedCredentialNames,
   unsetCredential,
   type CredentialWriteOptions,
   type LockFs,
@@ -201,6 +203,25 @@ describe("unsetCredential", () => {
   it("does not create a store when there is nothing to remove", () => {
     expect(unsetCredential("typesafe", options)).toBe(false);
     expect(existsSync(storePath())).toBe(false);
+  });
+});
+
+describe("storedCredentialNames", () => {
+  it("lists every entry's name, sorted, whatever its backend, and only those with a prefix when given one", () => {
+    const run = vi.fn(() => "never-run");
+    setCredential("typesafe", PLACEHOLDER, options);
+    setCredential("connection:b:https:b.example:443", "b-placeholder", options);
+    setHelperCredential("connection:a", ["op", "read", "op://vault/a"], options);
+    setCredential("connection-origin:a", "https://a.example", options);
+    expect(storedCredentialNames({ ...options, helperExec: run })).toEqual([
+      "connection-origin:a", "connection:a", "connection:b:https:b.example:443", "typesafe",
+    ]);
+    expect(storedCredentialNames({ ...options, prefix: "connection:", helperExec: run })).toEqual(["connection:a", "connection:b:https:b.example:443"]);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("is empty when there is no store", () => {
+    expect(storedCredentialNames(options)).toEqual([]);
   });
 });
 
