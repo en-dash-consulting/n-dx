@@ -64,9 +64,33 @@ describe("createDataCache", () => {
     const again = vi.fn();
     cache.subscribe(source(fetchFn), again);
     await flush();
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
     expect(again).toHaveBeenCalledWith({ data: "data", error: undefined, loading: false });
     expect(cache.snapshot("stats").data).toBe("data");
+  });
+
+  // In each test below the first open costs one request: the answer fetched
+  // while the socket was connecting is reconciled once it opens.
+  it("reconciles on the first socket open, so a change made while it was connecting shows", async () => {
+    const { cache, socket } = harness();
+    let value = "old";
+    const fetchFn = vi.fn(async () => value);
+    const listener = vi.fn();
+    const off = cache.subscribe(source(fetchFn, { invalidateOn: [] }), listener);
+    await flush();
+    expect(listener).toHaveBeenLastCalledWith({ data: "old", error: undefined, loading: false });
+    // Changed before the socket opened: no frame for it ever arrives.
+    value = "new";
+    socket().onOpen(false);
+    await flush();
+    expect(listener).toHaveBeenLastCalledWith({ data: "new", error: undefined, loading: false });
+    // The reconciled answer is then reused across navigation.
+    off();
+    const again = vi.fn();
+    cache.subscribe(source(fetchFn, { invalidateOn: [] }), again);
+    await flush();
+    expect(again).toHaveBeenLastCalledWith({ data: "new", error: undefined, loading: false });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
   it("refetches on mount when no socket can tell it about changes", async () => {
@@ -90,11 +114,11 @@ describe("createDataCache", () => {
     await flush();
     socket().onTypes(new Set(["hench:heartbeat-alert"]));
     await flush();
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
     socket().onTypes(new Set(["rex:prd-changed"]));
     await flush();
-    expect(fetchFn).toHaveBeenCalledTimes(2);
-    expect(listener).toHaveBeenLastCalledWith({ data: 2, error: undefined, loading: false });
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+    expect(listener).toHaveBeenLastCalledWith({ data: 3, error: undefined, loading: false });
   });
 
   it("a frame while nobody reads marks the answer stale for the next reader", async () => {
@@ -106,10 +130,10 @@ describe("createDataCache", () => {
     off();
     socket().onTypes(new Set(["rex:prd-changed"]));
     await flush();
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
     cache.subscribe(source(fetchFn), () => {});
     await flush();
-    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
   });
 
   it("a reconnect and an explicit refresh invalidate everything", async () => {
@@ -120,10 +144,10 @@ describe("createDataCache", () => {
     await flush();
     socket().onOpen(true);
     await flush();
-    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
     cache.invalidateAll();
     await flush();
-    expect(fetchFn).toHaveBeenCalledTimes(3);
+    expect(fetchFn).toHaveBeenCalledTimes(4);
   });
 
   it("refetches when invalidated while a request is out", async () => {
@@ -173,9 +197,9 @@ describe("createDataCache", () => {
     socket().onOpen(false);
     await flush();
     expect(await cache.load(source(fetchFn))).toBe("v");
-    expect(fetchFn).toHaveBeenCalledTimes(1);
-    await cache.load(source(fetchFn), { force: true });
     expect(fetchFn).toHaveBeenCalledTimes(2);
+    await cache.load(source(fetchFn), { force: true });
+    expect(fetchFn).toHaveBeenCalledTimes(3);
   });
 });
 

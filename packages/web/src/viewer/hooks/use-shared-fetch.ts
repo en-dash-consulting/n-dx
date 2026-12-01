@@ -143,9 +143,12 @@ export function createDataCache(options: DataCacheOptions = {}): DataCache {
     // while no view reads it stays trustworthy only while frames still arrive.
     disconnect = connect({
       onTypes: (types) => invalidateTypes(types),
-      onOpen: (isReconnect) => {
+      // Every open reconciles, the first included: an answer fetched while
+      // the socket was still connecting may predate a change whose frame
+      // never reached us.
+      onOpen: () => {
         socketOpen = true;
-        if (isReconnect) invalidateAll();
+        invalidateAll();
       },
       onClose: () => { socketOpen = false; },
     });
