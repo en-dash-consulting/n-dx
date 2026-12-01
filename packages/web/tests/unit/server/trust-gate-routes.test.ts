@@ -23,7 +23,7 @@ const { spawnManagedMock, execMock, spawnCliMock } = vi.hoisted(() => ({
 vi.mock("@n-dx/llm-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@n-dx/llm-client")>();
   // The catalog's PATH lookup hands the name back, so no case depends on an installed CLI.
-  return { ...actual, spawnManaged: spawnManagedMock, exec: execMock, spawnCli: spawnCliMock, resolveCommandOnPath: (name: string) => name };
+  return { ...actual, spawnManaged: spawnManagedMock, exec: execMock, execCli: execMock, spawnCli: spawnCliMock, resolveCommandOnPath: (name: string) => name };
 });
 
 import { recordRepoTrust } from "@n-dx/llm-client";

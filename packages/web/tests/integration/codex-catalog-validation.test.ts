@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({ exec: vi.fn(), spawn: vi.fn(), stop: vi.fn() }
 vi.mock("../../../llm-client/src/exec.js", async (original) => ({
   ...await original<typeof import("../../../llm-client/src/exec.js")>(),
   exec: mocks.exec,
+  execCli: mocks.exec,
   spawnCli: mocks.spawn,
 }));
 vi.mock("../../../llm-client/src/process-tree.js", async (original) => ({
@@ -23,7 +24,7 @@ vi.mock("../../../llm-client/src/process-tree.js", async (original) => ({
 
 let dir: string;
 let binDir: string;
-/** The selected binary on PATH, where the probe resolves it; Windows' shell-less spawn needs `.exe`. */
+/** The selected binary on PATH, where the probe resolves it. */
 let selectedCodex: string;
 let models: string[];
 beforeEach(async () => {

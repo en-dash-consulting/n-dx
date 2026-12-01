@@ -11,10 +11,10 @@ import { buildLlmCatalog, validateCatalogModel } from "../../src/server/routes-l
 const mocks = vi.hoisted(() => ({ exec: vi.fn(), list: vi.fn(), load: vi.fn() }));
 vi.mock("@n-dx/llm-client", async (original) => {
   const actual = await original<typeof import("@n-dx/llm-client")>();
-  return { ...actual, exec: mocks.exec, listCodexModels: mocks.list, loadLLMConfig: mocks.load.mockImplementation(actual.loadLLMConfig) };
+  return { ...actual, execCli: mocks.exec, listCodexModels: mocks.list, loadLLMConfig: mocks.load.mockImplementation(actual.loadLLMConfig) };
 });
 const windows = process.platform === "win32";
-/** What the probe can run on this platform: Windows' shell-less spawn needs `.exe`. */
+/** A stand-in the probe resolves on this platform (on Windows any of `.com`, `.exe`, `.bat`, `.cmd`). */
 const codexFile = windows ? "codex.exe" : "codex";
 let dir: string;
 let authHome: string;

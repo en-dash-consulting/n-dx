@@ -29,6 +29,7 @@ const resolveCommandMock = vi.hoisted(() => vi.fn());
 vi.mock("@n-dx/llm-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@n-dx/llm-client")>()),
   exec: execMock,
+  execCli: execMock,
   listCodexModels: codexListMock,
   resolveCommandOnPath: resolveCommandMock,
 }));
