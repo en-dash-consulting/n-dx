@@ -164,6 +164,10 @@ it("observes a case-insensitive Windows auth-home variable", async () => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   vi.stubEnv("CODEX_HOME", undefined);
   vi.stubEnv("codex_home", authHome);
+  // A faked win32 resolves PATH with Windows rules (PATHEXT, `;`), which finds
+  // nothing on a POSIX runner; name the stand-in so this test is about the
+  // auth-home variable alone.
+  await writeFile(join(dir, ".n-dx.local.json"), JSON.stringify({ llm: { codex: { cli_path: codexBin } } }));
   Object.defineProperty(process, "platform", { ...platform, value: "win32" });
   try {
     await getLiveVendorProbe("codex", dir);
