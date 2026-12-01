@@ -205,29 +205,47 @@ export async function readyTasksOfChange(changeId: string): Promise<string[]> {
 // ── Run ────────────────────────────────────────────────────────────
 
 /**
- * Start the queue in order: `ndx work --task=<first> --auto --iterations=<n>`
- * through the same execute route as every dashboard start. The first item runs
- * by id; each later iteration autoselects, and autoselection takes the queue's
- * next runnable item before rex's own pick (hench `run.ts`). The queue is not
- * cleared here: `ndx work` takes each item off as it runs it.
+ * Start the queue in order: `ndx work --task=<first> --auto --queue-only
+ * [--iterations=<n>]` through the same execute route as every dashboard start.
+ *
+ * `--queue-only` is what makes this the queue's run and not a general one:
+ * hench takes the first task off the queue as it starts it, takes each later
+ * task from the queue, and ends the run when nothing queued can run, never
+ * falling back to the PRD's own next task. An item that cannot run now
+ * (blocked, deferred, held elsewhere) stays queued.
+ *
+ * The first task is started as hench's own queue pick would be, refusing one
+ * that is still blocked. When the server refuses an item the next is tried,
+ * so one waiting item at the head does not hold the rest; nothing is taken
+ * off the queue by a refusal.
  */
 export async function startRunQueue(items: readonly QueueItem[]): Promise<{ ok: true } | { ok: false; error: string }> {
   const runnable = items.filter((i) => !i.missing);
-  const first = runnable[0];
-  if (!first) return { ok: false, error: "Nothing in the queue can run: every item is gone from the PRD." };
+  if (runnable.length === 0) return { ok: false, error: "Nothing in the queue can run: every item is gone from the PRD." };
   const count = Math.min(runnable.length, MAX_QUEUE_ITERATIONS);
-  try {
-    const res = await fetch("/api/hench/execute", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(count > 1 ? { taskId: first.taskId, mode: "iterations", iterations: count } : { taskId: first.taskId }),
-    });
-    if (res.ok) return { ok: true };
-    const body = await res.json().catch(() => null) as { error?: string } | null;
-    return { ok: false, error: body?.error ?? `Could not start the queue (HTTP ${res.status})` };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Could not start the queue" };
+  let lastError = "Could not start the queue";
+  for (const item of runnable) {
+    try {
+      const res = await fetch("/api/hench/execute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskId: item.taskId,
+          queueOnly: true,
+          options: { requireUnblocked: true },
+          ...(count > 1 ? { mode: "iterations", iterations: count } : {}),
+        }),
+      });
+      if (res.ok) return { ok: true };
+      const body = await res.json().catch(() => null) as { error?: string } | null;
+      lastError = body?.error ?? `Could not start the queue (HTTP ${res.status})`;
+      // Only a refusal of this item moves on; a server fault would repeat.
+      if (res.status !== 409 && res.status !== 400 && res.status !== 404) break;
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "Could not start the queue" };
+    }
   }
+  return { ok: false, error: lastError };
 }
 
 /** The most tasks one Run click commits to: the dashboard's iterations cap. */

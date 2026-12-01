@@ -28,6 +28,8 @@ let queue: Item[];
 let puts: string[][];
 let executes: Array<Record<string, unknown>>;
 let executeStatus: number;
+/** Task ids the execute stub refuses with 409, whatever `executeStatus` says. */
+let refusedTasks: Set<string>;
 
 const item = (taskId: string): Item => ({ taskId, addedAt: "2026-11-23T00:00:00Z", title: `Task ${taskId}`, status: "pending", priority: null });
 
@@ -69,6 +71,7 @@ beforeEach(() => {
   puts = [];
   executes = [];
   executeStatus = 200;
+  refusedTasks = new Set();
   root = document.createElement("div");
   document.body.appendChild(root);
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -88,8 +91,10 @@ beforeEach(() => {
       ] }) } as Response;
     }
     if (url === "/api/hench/execute") {
-      executes.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return { ok: executeStatus < 400, status: executeStatus, json: async () => (executeStatus < 400 ? { ok: true } : { error: "Paused" }) } as Response;
+      const sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      executes.push(sent);
+      const status = refusedTasks.has(String(sent.taskId)) ? 409 : executeStatus;
+      return { ok: status < 400, status, json: async () => (status < 400 ? { ok: true } : { error: "Paused" }) } as Response;
     }
     return { ok: true, status: 200, json: async () => ({}) } as Response;
   }));
@@ -221,7 +226,8 @@ describe("the Run button", () => {
     const navigateTo = await mountQueue();
     await act(async () => { runButton()!.click(); });
     await flush();
-    expect(executes).toEqual([{ taskId: "a", mode: "iterations", iterations: 3 }]);
+    // queueOnly confines the run to the queue; the first task starts as a queue pick does.
+    expect(executes).toEqual([{ taskId: "a", queueOnly: true, options: { requireUnblocked: true }, mode: "iterations", iterations: 3 }]);
     expect(navigateTo).toHaveBeenCalledWith("live");
     // The panel never rewrites the queue to start it.
     expect(puts).toEqual([]);
@@ -233,7 +239,18 @@ describe("the Run button", () => {
     await mountQueue();
     await act(async () => { runButton()!.click(); });
     await flush();
-    expect(executes).toEqual([{ taskId: "b" }]);
+    expect(executes).toEqual([{ taskId: "b", queueOnly: true, options: { requireUnblocked: true } }]);
+  });
+
+  it("starts from the next item when the server refuses the first, so one waiting item does not hold the queue", async () => {
+    refusedTasks = new Set(["a"]);
+    const navigateTo = await mountQueue();
+    await act(async () => { runButton()!.click(); });
+    await flush();
+    expect(executes.map((e) => e.taskId)).toEqual(["a", "b"]);
+    expect(executes.every((e) => e.queueOnly === true)).toBe(true);
+    expect(navigateTo).toHaveBeenCalledWith("live");
+    expect(puts).toEqual([]);
   });
 
   it("stays on the page and says why when the start is refused", async () => {
@@ -241,6 +258,9 @@ describe("the Run button", () => {
     const navigateTo = await mountQueue();
     await act(async () => { runButton()!.click(); });
     await flush();
+    // Every item was offered and refused; none was taken off the queue.
+    expect(executes.map((e) => e.taskId)).toEqual(["a", "b", "c"]);
+    expect(puts).toEqual([]);
     expect(navigateTo).not.toHaveBeenCalled();
     expect(root.querySelector(".rq-error")?.textContent).toBe("Paused");
   });
