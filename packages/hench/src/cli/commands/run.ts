@@ -44,7 +44,7 @@ import { ConsecutiveFailureCounter, isFailureStatus } from "./consecutive-failur
 import { CLIError, EpicNotFoundError, requireLLMCLI } from "../errors.js";
 import { offerSlugMigration } from "../slug-migration-offer.js";
 import { info, result as output, setQuiet, warn } from "../output.js";
-import { readRunQueue, takeFromRunQueue } from "../../queue/run-queue.js";
+import { readRunQueue, removeFromRunQueue, takeFromRunQueue } from "../../queue/run-queue.js";
 
 /** Statuses a queued task never leaves by itself: the queue drops it. Blocked and deferred keep it queued. */
 const QUEUE_FINAL_STATUSES: ReadonlySet<string> = new Set(["completed", "cancelled", "deleted"]);
@@ -1569,7 +1569,14 @@ async function runOne(
   // Inbox or held by another worktree may run later, so it is passed over and
   // kept. The PRD is read once, before the queue is touched: a read that fails
   // throws here, as rex's own pick would, and leaves the queue as it was.
-  if (!taskId && !epicId && !tags?.length && !assignee && (await readRunQueue(henchDir)).length > 0) {
+  //
+  // `--queue-only` (the dashboard's Run button on the queue) confines the run
+  // to the queue: an autoselected task comes from it or the run ends
+  // (RunQueueDrainedError), and an explicit --task that is on it is taken off
+  // as it starts, exactly as an autoselected item is.
+  const queueOnly = settingsCtx?.flags["queue-only"] === "true";
+  let queuedPick = false;
+  if (!taskId && (queueOnly || (!epicId && !tags?.length && !assignee && (await readRunQueue(henchDir)).length > 0))) {
     const queueItems = (await store.loadDocument()).items;
     const queued = await takeFromRunQueue(
       henchDir,
@@ -1596,8 +1603,12 @@ async function runOne(
     if (queued.picked) {
       info(`Run queue: running ${queued.picked.taskId}, next in the queue.`);
       taskId = queued.picked.value.item.id;
+      queuedPick = true;
+    } else if (queueOnly) {
+      throw new RunQueueDrainedError(queued.skipped.filter((s) => !s.dropped).length);
     }
   }
+  const explicitQueued = queueOnly && !dryRun && taskId !== undefined && !queuedPick ? taskId : undefined;
   const selected = await selectTaskEntry((await store.loadDocument()).items, {
     ...(selectionTree ? { tree: selectionTree } : {}),
     ...(taskId ? { taskId } : {}),
@@ -1611,6 +1622,15 @@ async function runOne(
     ...(taskId && settingsCtx?.flags["require-unblocked"] === "true" ? { requireUnblocked: true } : {}),
     claims,
   });
+  // --queue-only with an explicit task: it starts, so it leaves the queue, as
+  // an autoselected item does. A task the selection above refused stays on it.
+  if (explicitQueued) {
+    try {
+      await removeFromRunQueue(henchDir, [explicitQueued]);
+    } catch (err) {
+      warn(`Run queue: could not update the queue (${err instanceof Error ? err.message : String(err)}); it is tidied on a later run.`);
+    }
+  }
 
   // The task's own settings, resolved by the same function `cmdRun` resolved
   // the invocation's defaults with. Without a context (a caller that has not
@@ -1875,6 +1895,19 @@ export async function refuseEpicFlagsOnV2(
 // ---------------------------------------------------------------------------
 
 const NO_TASKS_MSG = "No actionable tasks found in PRD";
+
+/**
+ * `--queue-only`: no item on the planned run queue can run now. The run ends
+ * here rather than falling back to rex's own pick, and the items stay queued.
+ */
+export class RunQueueDrainedError extends Error {
+  constructor(waiting: number) {
+    super(waiting > 0
+      ? `Run queue: none of the ${waiting} queued ${waiting === 1 ? "item" : "items"} can run now; ${waiting === 1 ? "it stays" : "they stay"} queued. --queue-only runs nothing else.`
+      : "Run queue: the queue is empty. --queue-only runs nothing else.");
+    this.name = "RunQueueDrainedError";
+  }
+}
 
 function isNoTasksError(err: unknown): boolean {
   return err instanceof Error && err.message.includes(NO_TASKS_MSG);
@@ -2681,7 +2714,7 @@ async function runIterations(
       ? new Set([...stuckIds, ...forcedExclusionIds])
       : forcedExclusionIds;
 
-    const { status, selectedTaskId } = await runOne(
+    const outcome = await runOne(
       dir, henchDir, rexDir, gateTree, provider,
       // Only use the explicit taskId for the first iteration;
       // subsequent iterations autoselect the next task
@@ -2706,7 +2739,16 @@ async function runIterations(
       wouldResetIds,
       settingsCtx,
       interrupt.signal,
-    );
+    ).catch((err: unknown) => {
+      // --queue-only: nothing queued can run. A clean end, not a failure.
+      if (err instanceof RunQueueDrainedError) return err;
+      throw err;
+    });
+    if (outcome instanceof RunQueueDrainedError) {
+      info(`\n${outcome.message}`);
+      break;
+    }
+    const { status, selectedTaskId } = outcome;
 
     if (interrupt.stopping) {
       info(`\nRun stopped by interrupt after ${i + 1} iteration(s).`);

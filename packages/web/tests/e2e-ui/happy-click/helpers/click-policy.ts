@@ -126,6 +126,8 @@ export const DENY_CLASS: string[] = [
   "cp-place",
   "cp-propose-btn",
   "cp-propose-next",
+  // Plan's "Move to…" menu: an item places a change or writes its status.
+  "plan-move-item",
   "prd-status-picker-option",
 ];
 

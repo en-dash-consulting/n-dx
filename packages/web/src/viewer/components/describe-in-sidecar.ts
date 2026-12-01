@@ -1,6 +1,6 @@
 /**
- * "Describe in Sidecar" / "Tighten with Sidecar": the controls an open change
- * offers on Plan (Open changes rows, Specs to tighten lines). Each attaches the
+ * "Describe in Sidecar": the control an open change offers on Plan's Open
+ * changes rows (a caller may relabel it). Each attaches the
  * change to the drawer with the Describe lens, which flags vague criteria and
  * proposes tighter ones, and opens the drawer.
  *

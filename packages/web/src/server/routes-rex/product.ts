@@ -195,6 +195,24 @@ export interface GlanceChangeWire {
   /** As on `ChangeRowWire`: the glance's gap chips read these two. */
   criteriaGap: boolean;
   openBlockers: number;
+  /** The change's tags; Plan's tag filter reads them. Absent when it has none. */
+  tags?: string[];
+  /**
+   * The first line of the change's intent, cut to {@link GLANCE_DESCRIPTION_MAX}
+   * characters: the one-line description Open changes shows when the change
+   * has no summary to say it. Absent when it has no intent.
+   */
+  description?: string;
+}
+
+/** The longest description a glance row carries, so the read stays small. */
+export const GLANCE_DESCRIPTION_MAX = 140;
+
+/** The first non-empty line of `text`, cut to `max` characters with an ellipsis. */
+export function oneLineDescription(text: string | undefined, max: number = GLANCE_DESCRIPTION_MAX): string | undefined {
+  const line = (text ?? "").split("\n").map((l) => l.trim()).find((l) => l.length > 0);
+  if (!line) return undefined;
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
 /** The unit `ndx work` would run next, and why rex picked it. */
@@ -226,8 +244,6 @@ export interface ChangeSummaryWire {
   open: GlanceChangeWire[];
   /** `null` when nothing is actionable outside another worktree's claims. */
   next: NextPickWire | null;
-  /** Automated and metric requirements on open changes and their tasks, where `rex ready` reads them, and the open changes that hold none. */
-  requirements: { total: number; uncovered: number };
   /**
    * The project's `rex.applyOn`: whether an Awaiting apply change waits for a
    * steward (`complete`, where only a refused apply leaves one, and `review`)
@@ -556,37 +572,6 @@ export function buildProductMap(tree: V2Tree, header: Record<string, unknown> | 
   return { ...(body ? { statement: body } : {}), areas, constraints };
 }
 
-/** Statuses `rex ready` never evaluates (`core/ready.ts`). */
-const READY_TERMINAL = new Set(["completed", "deferred", "cancelled", "deleted"]);
-
-/** A node's automated and metric requirements: the kinds `rex ready` counts. */
-const readyRequirementCount = (node: RuleNode): number =>
-  node.type === "change" || node.type === "task"
-    ? (node.requirements ?? []).filter((r) => r.validationType === "automated" || r.validationType === "metric").length
-    : 0;
-
-/**
- * Automated and metric requirements where `rex ready` reads them, and how many
- * open changes hold none. On v2 ready evaluates the change layer only
- * (`store/change-layer-store.ts`), so this counts open changes and their tasks
- * that ready does not treat as terminal (a completed change awaiting apply is); subtasks carry none of their own and inherit. Product-layer
- * requirements are left out: ready never sees them. Manual ones are left out:
- * ready does not count them.
- */
-function requirementCoverage(index: TreeIndex): { total: number; uncovered: number } {
-  let total = 0;
-  let uncovered = 0;
-  for (const change of changesOf(index)) {
-    // Open but terminal to ready: a completed change awaiting apply, or a deferred one.
-    if (!isOpenChange(change) || READY_TERMINAL.has(change.status ?? "")) continue;
-    const live = tasksOf(change).filter((t) => !READY_TERMINAL.has(t.status ?? ""));
-    const count = readyRequirementCount(change) + live.reduce((n, t) => n + readyRequirementCount(t), 0);
-    total += count;
-    if (count === 0) uncovered++;
-  }
-  return { total, uncovered };
-}
-
 /** A change's live tasks. */
 const tasksOf = (change: ChangeRuleNode): RuleNode[] =>
   (change.children ?? []).filter((c) => c.type === "task" && c.status !== "deleted");
@@ -629,6 +614,8 @@ export function buildChangeSummary(tree: V2Tree, excludeIds: ReadonlySet<string>
       taskCount: tasks.length,
       completedTaskCount: tasks.filter((t) => t.status === "completed").length,
       ...gapOf(index, change, tasks),
+      ...(change.tags?.length ? { tags: [...change.tags] } : {}),
+      ...descriptionField(change.intent),
     });
   }
 
@@ -646,7 +633,12 @@ export function buildChangeSummary(tree: V2Tree, excludeIds: ReadonlySet<string>
       summary: pick.explanation.summary,
     }
     : null;
-  return { inbox, inboxInStage, stages, open, next, requirements: requirementCoverage(index), applyOn };
+  return { inbox, inboxInStage, stages, open, next, applyOn };
+}
+
+function descriptionField(intent: string | undefined): { description?: string } {
+  const description = oneLineDescription(intent);
+  return description ? { description } : {};
 }
 
 /** `rex.applyOn` as the Workflow page reads it from the project config: unset or invalid is the default. */

@@ -34,7 +34,15 @@ export interface WorktreeRunsSummary {
   total: number;
   running: number;
   lastFinishedAt: string | null;
+  /** Latest activity any run recorded; absent from servers older than the field. */
+  lastActivityAt?: string | null;
   latest: WorktreeLatestRun | null;
+}
+
+/** Mirrors WorktreeLastActivity in server/routes-worktrees.ts. */
+export interface WorktreeLastActivity {
+  at: string;
+  source: "run" | "git";
 }
 
 /** Mirrors WorktreeEntry in server/routes-worktrees.ts. */
@@ -50,6 +58,8 @@ export interface WorktreeEntry {
   dirtyFiles: number | null;
   runs: WorktreeRunsSummary;
   server: { pidFile: boolean; pid: number | null; port: number | null };
+  /** When work last happened there; absent from servers older than the field. */
+  lastActivity?: WorktreeLastActivity | null;
 }
 
 /** Matches the git-status tray — both are repository facts, not hot data. */

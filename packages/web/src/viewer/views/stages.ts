@@ -97,8 +97,8 @@ export type StageSectionBadge = "inbox";
  * and recommended fixes, Plan's strips and glances.
  */
 export type StagePanelId =
-  | "capture" | "map" | "glance" | "recommendations" | "changes-glance" | "plan-health" | "spec-gaps"
-  | "outcomes" | "running" | "up-next" | "run-queue" | "agent-settings"
+  | "capture" | "map" | "glance" | "recommendations" | "changes-glance" | "plan-health"
+  | "outcomes" | "running" | "up-next" | "work-up-next" | "run-queue" | "agent-settings"
   | "plan-glance" | "plan-flow" | "plan-areas" | "inbox" | "work-stats" | "prd-tools";
 
 /**
@@ -125,7 +125,7 @@ export interface StageSidePanel {
   requiresServer?: boolean;
   /**
    * A part of the page the redesign has no place for yet, kept here rather
-   * than removed (Plan's Open changes, Plan health, Specs to tighten). Grouped
+   * than removed (Plan's Open changes, Plan health). Grouped
    * after the panels the layout names, under a divider.
    */
   transitional?: boolean;
@@ -385,7 +385,6 @@ export const STAGES: Readonly<Record<StageId, StageDef>> = {
       // Create's tiles the new layout does not place yet, kept rather than removed.
       { id: "open-changes", label: "Open changes", title: "Open changes", blurb: "Placed open changes by stage, with their gaps.", view: "changes", panel: "changes-glance", v2Only: true, requiresServer: true, transitional: true },
       { id: "plan-health", label: "Plan health", title: "Plan health", blurb: "The last validation of the PRD, as lights.", view: "validation", panel: "plan-health", transitional: true },
-      { id: "spec-gaps", label: "Specs to tighten", title: "Specs to tighten", blurb: "Open changes missing criteria or blocked.", view: "changes", panel: "spec-gaps", v2Only: true, requiresServer: true, transitional: true },
     ],
     sideAction: { label: "Add to the plan", panel: "new-change" },
   },
@@ -404,7 +403,11 @@ export const STAGES: Readonly<Record<StageId, StageDef>> = {
         view: "work",
         tiles: [
           { view: "hench-runs", panel: "running", title: "Running now", cols: 8, rows: 2, grow: true, requiresServer: true },
-          { view: "hench-runs", panel: "run-queue", title: "Run queue", cols: 4, rows: 2, grow: true, requiresServer: true },
+          // The queue stands beside both Running now and Up next, so a task
+          // drags straight from Up next into it.
+          { view: "hench-runs", panel: "run-queue", title: "Run queue", cols: 4, rows: 3, grow: true, requiresServer: true },
+          // What Live lists as Up next, each startable or queueable here.
+          { view: "hench-runs", panel: "work-up-next", title: "Up next", cols: 8, rows: 2, grow: true, requiresServer: true },
           // Totals, status, priority and structure health, from the Rex
           // dashboard. No change progress: that is Plan's to show.
           { view: "rex-dashboard", panel: "work-stats", title: "Statistics", embedsView: true, cols: 12, rows: 2, grow: true },

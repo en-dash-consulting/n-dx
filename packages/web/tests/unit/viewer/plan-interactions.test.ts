@@ -42,7 +42,7 @@ const OPEN: GlanceChange[] = [
 const SUMMARY: ChangeSummary = {
   inbox: 0, inboxInStage: 0,
   stages: { proposed: 1, ready: 1, "in-progress": 1, "awaiting-apply": 0 },
-  open: OPEN, next: null, requirements: { total: 0, uncovered: 0 },
+  open: OPEN, next: null,
 };
 
 const LONG = "Line one of a long summary. ".repeat(30);
@@ -205,11 +205,12 @@ describe("How work moves", () => {
     expect(root.querySelector(".plan-show-all")).toBeNull();
   });
 
-  it("focused on the Inbox, every area is empty", async () => {
+  it("focused on the Inbox, the Inbox leads the page and the areas keep their work", async () => {
     await mountFlowAndAreas();
     act(() => { stage("inbox").click(); });
-    expect(boxIds("checkout")).toEqual([]);
-    expect(boxIds("search")).toEqual([]);
+    expect([...root.querySelectorAll<HTMLElement>(".plan-inbox-top-row")].map((e) => e.dataset.change)).toEqual(["in-mine", "in-theirs"]);
+    expect(boxIds("checkout")).toEqual(["mine-ready", "bo-working"]);
+    expect(boxIds("search")).toEqual(["loose"]);
   });
 });
 
@@ -392,9 +393,9 @@ describe("planning from the Inbox", () => {
     const row = inboxRow("i1", [candidate("cap-search", "Search"), candidate("cap-checkout", "Checkout")]);
     act(() => { startPlanDrag(row, new Event("dragstart") as DragEvent); });
     const box = root.querySelector<HTMLElement>('.plan-area[data-area="checkout"]')!;
-    expect(box.querySelector(".plan-area-drop")?.textContent).toBe("Drop an Inbox item here to accept it into this area");
+    expect(box.querySelector(".plan-area-drop")?.textContent).toBe("Drop here to accept it into this area");
     act(() => { setPlanView({ mode: "solo" }); });
-    expect(box.querySelector(".plan-area-drop")?.textContent).toBe("Drop an Inbox item here to plan it in this area");
+    expect(box.querySelector(".plan-area-drop")?.textContent).toBe("Drop here to plan it in this area");
     await act(async () => { box.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true })); });
     await flush(2);
     const place = fetchSpy.mock.calls.find(([url]) => String(url) === "/api/rex/changes/i1/place")!;

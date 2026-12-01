@@ -131,6 +131,7 @@ import { summarizeEstimates, type EstimateRun } from "./run-estimates.js";
 import type { V2Tree } from "./rex-gateway.js";
 import { runsAsOneTask, unitRefusal } from "./runnable-units.js";
 import { runnableRowText, withPlannedRowText } from "./runnable-row.js";
+import { worktreeRemovalInProgress } from "./worktree-removal-guard.js";
 import type {
   PRDItem,
   PRDDocument,
@@ -1745,6 +1746,8 @@ type ExecuteVerdict =
     mode: RunMode;
     /** Task count for `mode: "iterations"`, already range-checked. */
     iterations?: number;
+    /** The request is the queue's Run button: the run is confined to the planned queue (`--queue-only`). */
+    queueOnly?: true;
     /**
      * Run settings to save on the task before it starts (`saveRun`), checked
      * against the same validator and version as `PUT /api/hench/prep`. Saved
@@ -1795,6 +1798,9 @@ async function judgeExecuteRequest(
   // as a single task — the drift this function's docblock exists to prevent.
   const checkedMode = checkRunMode(body);
   if (!checkedMode.ok) return refused(400, { error: checkedMode.error });
+  if (body.queueOnly !== undefined && typeof body.queueOnly !== "boolean") {
+    return refused(400, { error: "queueOnly must be true or false" });
+  }
 
   // Settings to save on the task when it starts (Start Working's one click on
   // a task with none). Shape and values are checked here, as a PUT would check
@@ -1954,6 +1960,7 @@ async function judgeExecuteRequest(
     options,
     mode: checkedMode.mode,
     ...(checkedMode.iterations !== undefined ? { iterations: checkedMode.iterations } : {}),
+    ...(body.queueOnly === true ? { queueOnly: true as const } : {}),
     ...(saveRun ? { saveRun } : {}),
   };
 }
@@ -2114,17 +2121,41 @@ async function reserveAndStart(
   broadcast?: WebSocketBroadcaster,
   startingPhaseMs = STARTING_PHASE_MS,
 ): Promise<ExecuteOutcome> {
+  // Checked before anything is awaited, so a delete that reserved the
+  // worktree first is never raced (worktree-removal-guard.ts).
+  if (worktreeRemovalInProgress(ctx.projectDir)) {
+    return { kind: "answer", status: 409, body: { error: "This worktree is being deleted; a run cannot start in it." } };
+  }
   const { startingTasks } = stateForCtx(ctx);
   const taskId = typeof body.taskId === "string" && body.taskId ? body.taskId : null;
   if (taskId) {
     if (startingTasks.has(taskId)) return { kind: "answer", status: 409, body: alreadyStarting(taskId) };
     startingTasks.add(taskId);
   }
+  const runsDir = runsDirOf(ctx);
+  startsInFlight.set(runsDir, (startsInFlight.get(runsDir) ?? 0) + 1);
   try {
     return await startExecution(ctx, body, broadcast, startingPhaseMs);
   } finally {
     if (taskId) startingTasks.delete(taskId);
+    const left = (startsInFlight.get(runsDir) ?? 1) - 1;
+    if (left > 0) startsInFlight.set(runsDir, left);
+    else startsInFlight.delete(runsDir);
   }
+}
+
+/** Execute requests between their first check and their spawn, by runs directory. */
+const startsInFlight = new Map<string, number>();
+
+/**
+ * Whether this server is starting or running a task in the project at
+ * `projectDir`. Covers the window before a run's record is on disk, which a
+ * read of the runs directory cannot see.
+ */
+export function hasExecutionInFlight(projectDir: string): boolean {
+  const runsDir = runsDirOf({ projectDir });
+  if ((startsInFlight.get(runsDir) ?? 0) > 0) return true;
+  return (workspaceStates.get(runsDir)?.activeExecutions.size ?? 0) > 0;
 }
 
 /** Remove a run's context-notes file in the background, warning when it cannot be. */
@@ -2170,7 +2201,7 @@ async function startExecution(
   // How many tasks this one request works through, judged above with the rest
   // of the request so `execute/check` answers for it too. Every mode starts on
   // this task; the modes that continue past it autoselect from there.
-  const { taskId, task, status, options, mode, iterations, saveRun } = verdict;
+  const { taskId, task, status, options, mode, iterations, queueOnly, saveRun } = verdict;
 
   // Go through the `ndx` orchestrator's `work` command rather than spawning
   // hench directly. `ndx work` forwards flags straight to `hench run` (see
@@ -2203,6 +2234,7 @@ async function startExecution(
     taskStatus: status,
     mode,
     iterations,
+    ...(queueOnly ? { queueOnly } : {}),
   });
   const binArgs = [...prefixArgs, ...workArgs];
 

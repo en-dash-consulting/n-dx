@@ -2,7 +2,8 @@
  * Plan › Create's How work moves band: the Inbox, then the stages a placed
  * open change moves through, each with its count under For me / Everyone, and
  * each a button that focuses the product areas and the Inbox panel on it
- * (`plan-controls.ts`, `plan-view-state.ts`).
+ * (`plan-controls.ts`, `plan-view-state.ts`), and a drop target that moves a
+ * placed change dragged onto it to that stage (`plan-moves.ts`).
  *
  * The stage counts come from Plan's one change summary; the Inbox count from
  * the change list, whose rows carry the assignees For me needs. An applied
@@ -13,25 +14,19 @@
  */
 
 import { h } from "preact";
-import { isMine, usePeople } from "../components/index.js";
+import { useState } from "preact/hooks";
+import { usePeople } from "../components/index.js";
 import { useProductRead } from "../hooks/index.js";
 import { useChangesSummary } from "./changes-summary-context.js";
-import { isAppliedUnplaced } from "./inbox-read.js";
 import { HowWorkMoves } from "./plan-controls.js";
-import { filterForView, stageCounts } from "./plan-areas.js";
-import { usePlanView, type PlanStage, type PlanViewState } from "./plan-view-state.js";
-import { changeAssignees, type ChangeRow } from "./product-model.js";
+import { moveToStage } from "./plan-moves.js";
+import { draggedItem, endPlanDrag } from "./plan-placement.js";
+import { filterForView, inboxInScope, stageCounts } from "./plan-areas.js";
+import { usePlanView, type PlanStage } from "./plan-view-state.js";
+import type { ChangeRow } from "./product-model.js";
 
-/** Open Inbox changes the view lets through: yours under For me (Team), all of them otherwise. */
-export function inboxInScope(
-  changes: readonly ChangeRow[],
-  view: Pick<PlanViewState, "scope" | "mode">,
-  me: string | null,
-): ChangeRow[] {
-  return changes.filter((c) =>
-    c.inbox && !isAppliedUnplaced(c)
-    && (view.mode === "solo" || view.scope !== "me" || changeAssignees(c).some((a) => isMine(a, me))));
-}
+/** Re-exported: the Inbox section on the areas tile reads the same rule. */
+export { inboxInScope };
 
 export function PlanFlow() {
   const summary = useChangesSummary();
@@ -39,6 +34,16 @@ export function PlanFlow() {
   const view = usePlanView();
   const people = usePeople();
   const me = people?.me ?? null;
+  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
+  // A placed change dropped on a stage moves there, or says why it cannot.
+  const dropOn = async (stage: PlanStage) => {
+    const item = draggedItem();
+    endPlanDrag();
+    if (!item) return;
+    const answer = await moveToStage(item, stage);
+    if ("choose" in answer) return;
+    setNote({ text: answer.message, error: !answer.ok });
+  };
   // The tile is v2-only; a v1 answer is a race with a migration.
   if (summary.state === "v1" || changes.state === "v1") return null;
   const counts: Record<PlanStage, number> | null = summary.state === "ready" && changes.state === "ready"
@@ -53,5 +58,5 @@ export function PlanFlow() {
     : changes.state === "error"
       ? `Could not read the Inbox count: ${changes.message}`
       : null;
-  return h(HowWorkMoves, { counts, error });
+  return h(HowWorkMoves, { counts, error, note, onDropStage: (stage) => void dropOn(stage) });
 }

@@ -3,6 +3,7 @@
  *
  * Reads and writes project-level settings from `.n-dx.json`:
  * - web.port (dashboard server port)
+ * - web.sprintDays (sprint length in days, for Work's per-sprint statistics)
  * - language (project language override)
  * - sourcevision.zones.mergeThreshold (small-zone merge threshold, in files)
  * - sourcevision.zones.pins (file → zone override map)
@@ -32,6 +33,8 @@ export interface ProjectSettingsResponse {
   port: number | null;
   /** Project language override (null = auto-detect). */
   language: string | null;
+  /** Sprint length in days for Work's statistics (null = default, {@link DEFAULT_SPRINT_DAYS}). */
+  sprintDays: number | null;
   /** Sourcevision small-zone merge threshold — minimum zone size in files (null = default 3). */
   sourcevisionMergeThreshold: number | null;
   /** Sourcevision zone pin overrides: file path → zone ID. */
@@ -53,6 +56,7 @@ export interface ProjectSettingsResponse {
 /** Shape expected by PUT /api/project-settings. */
 interface ProjectSettingsPutBody {
   port?: number | null;
+  sprintDays?: number | null;
   language?: string | null;
   sourcevisionMergeThreshold?: number | null;
   /** Per-pin updates: file path → zone ID (or null to remove). */
@@ -67,6 +71,16 @@ interface ProjectSettingsPutBody {
 
 const MIN_PORT = 1;
 const MAX_PORT = 65535;
+/** Work's statistics fold days into sprints of this many days when `web.sprintDays` is unset. */
+export const DEFAULT_SPRINT_DAYS = 14;
+export const MIN_SPRINT_DAYS = 1;
+export const MAX_SPRINT_DAYS = 90;
+
+/** `web.sprintDays` from a parsed `.n-dx.json`: a whole number of days in range, else null. */
+export function sprintDaysOf(config: Record<string, unknown>): number | null {
+  const raw = ((config["web"] ?? {}) as Record<string, unknown>)["sprintDays"];
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= MIN_SPRINT_DAYS && raw <= MAX_SPRINT_DAYS ? raw : null;
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -101,7 +115,7 @@ function extractProjectSettings(projectDir: string): ProjectSettingsResponse {
     if (typeof v === "string") sourcevisionPins[k] = v;
   }
 
-  return { port, language, sourcevisionMergeThreshold, sourcevisionPins, ...readGithubReads(projectDir) };
+  return { port, language, sprintDays: sprintDaysOf(config), sourcevisionMergeThreshold, sourcevisionPins, ...readGithubReads(projectDir) };
 }
 
 /**
@@ -128,6 +142,13 @@ function projectSettingsProblem(parsed: ProjectSettingsPutBody): string | null {
       if (!Number.isInteger(v) || v < MIN_PORT || v > MAX_PORT) {
         return `port must be an integer between ${MIN_PORT} and ${MAX_PORT}`;
       }
+    }
+  }
+
+  if ("sprintDays" in parsed) {
+    const v = parsed.sprintDays;
+    if (v !== null && v !== undefined && (typeof v !== "number" || !Number.isInteger(v) || v < MIN_SPRINT_DAYS || v > MAX_SPRINT_DAYS)) {
+      return `sprintDays must be an integer between ${MIN_SPRINT_DAYS} and ${MAX_SPRINT_DAYS}`;
     }
   }
 
@@ -183,6 +204,16 @@ function applyProjectSettings(config: Record<string, unknown>, parsed: ProjectSe
       web["port"] = parsed.port;
     }
     applied.push("web.port");
+  }
+
+  if ("sprintDays" in parsed) {
+    const web = childObject(config, "web");
+    if (parsed.sprintDays === null || parsed.sprintDays === undefined) {
+      delete web["sprintDays"];
+    } else {
+      web["sprintDays"] = parsed.sprintDays;
+    }
+    applied.push("web.sprintDays");
   }
 
   if ("language" in parsed) {
