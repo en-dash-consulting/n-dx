@@ -9,5 +9,7 @@ acceptanceCriteria:
   - "C# call edges and imports come from a language pack's facts, not built-in lexers in sourcevision"
   - "The C# call-graph and import tests (generic explicit interface implementations, nullable properties, partial classes, chained calls) pass unchanged against the pack"
   - "packages/sourcevision/AGENTS.md no longer lists a C# exception, and architecture-policy finds no built-in *-callgraph.ts"
+touches:
+  - "2bc7ded9-e12e-4297-bdca-42355e4c7645"
 source: "ndx-capture"
 ---
