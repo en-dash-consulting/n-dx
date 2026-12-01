@@ -17,10 +17,11 @@
  */
 
 import { h } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import type { NavigateTo } from "../types.js";
 import { useHenchRunsLiveRefresh } from "../hooks/index.js";
 import { displayTitle, titleTooltip } from "../components/index.js";
+import { MAX_DASHBOARD_ITERATIONS } from "../external.js";
 
 export interface QueueItem {
   taskId: string;
@@ -123,6 +124,136 @@ export function removeFromRunQueue(taskId: string): Promise<boolean> {
   return changeRunQueue((order) => (order.includes(taskId) ? order.filter((id) => id !== taskId) : null));
 }
 
+/**
+ * The order with `taskIds` placed at `index` (the end when omitted): ones not
+ * yet queued are inserted there, ones already queued move there. Null when the
+ * order would not change. `index` counts positions in `order` as it was.
+ */
+export function placeInOrder(order: readonly string[], taskIds: readonly string[], index?: number): string[] | null {
+  const moving = new Set(taskIds);
+  if (moving.size === 0) return null;
+  const at = Math.max(0, Math.min(index ?? order.length, order.length));
+  // Positions before the insertion point that the moving items vacate.
+  const shift = order.slice(0, at).filter((id) => moving.has(id)).length;
+  const rest = order.filter((id) => !moving.has(id));
+  const next = [...rest.slice(0, at - shift), ...moving, ...rest.slice(at - shift)];
+  return next.join("\n") === order.join("\n") ? null : next;
+}
+
+/** Put `taskIds` at `index` in the queue (the end when omitted), moving any already on it. */
+export function placeInRunQueue(taskIds: readonly string[], index?: number): Promise<boolean> {
+  return changeRunQueue((order) => placeInOrder(order, taskIds, index));
+}
+
+// ── Drag and drop ──────────────────────────────────────────────────
+//
+// Native HTML5 drag and drop. Three payloads: a task to add (Up next, Ready
+// to run), a change whose ready tasks to add (Assign and schedule), and an
+// item already queued (to reorder it, or to drop it out of the queue). Every
+// drag has a keyboard twin: Add to queue, the ↑ ↓ buttons and ✕.
+
+export const DRAG_TASK = "application/x-ndx-task";
+export const DRAG_CHANGE = "application/x-ndx-change";
+export const DRAG_QUEUED = "application/x-ndx-queued";
+
+/** Whether a drag carries `type` (types are readable during dragover; data is not). */
+export function dragHas(e: DragEvent, type: string): boolean {
+  return Array.from(e.dataTransfer?.types ?? []).includes(type);
+}
+
+/** Start a drag carrying one payload (plus its id as plain text). */
+export function startDrag(e: DragEvent, type: string, id: string): void {
+  if (!e.dataTransfer) return;
+  e.dataTransfer.setData(type, id);
+  e.dataTransfer.setData("text/plain", id);
+  e.dataTransfer.effectAllowed = type === DRAG_QUEUED ? "move" : "copyMove";
+}
+
+/** Props that make an element draggable with one payload. */
+export function dragSourceProps(type: string, id: string): { draggable: true; onDragStart: (e: DragEvent) => void } {
+  return { draggable: true, onDragStart: (e: DragEvent) => startDrag(e, type, id) };
+}
+
+/** Accept a queued item dragged over an area outside the queue. */
+function allowDropOut(e: DragEvent): void {
+  if (!dragHas(e, DRAG_QUEUED)) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+}
+
+/** Take a queued item dropped outside the queue off it. */
+function dropOut(e: DragEvent): void {
+  const id = e.dataTransfer?.getData(DRAG_QUEUED);
+  if (!id) return;
+  e.preventDefault();
+  void removeFromRunQueue(id);
+}
+
+/**
+ * Props for an area outside the queue that takes a queued item dropped on it
+ * off the queue (Assign and schedule, Up next): dragging out of the queue.
+ */
+export function queueDropOutProps(): { onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void } {
+  return { onDragOver: allowDropOut, onDrop: dropOut };
+}
+
+/** The ready tasks of one change, in the order the ready list gives them. */
+export async function readyTasksOfChange(changeId: string): Promise<string[]> {
+  const res = await fetch("/api/hench/ready?all=1");
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body = await res.json() as { tasks?: Array<{ id: string; change?: { id: string } | null }> };
+  return (body.tasks ?? []).filter((t) => t.change?.id === changeId).map((t) => t.id);
+}
+
+// ── Run ────────────────────────────────────────────────────────────
+
+/**
+ * Start the queue in order: `ndx work --task=<first> --auto --queue-only
+ * [--iterations=<n>]` through the same execute route as every dashboard start.
+ *
+ * `--queue-only` is what makes this the queue's run and not a general one:
+ * hench takes the first task off the queue as it starts it, takes each later
+ * task from the queue, and ends the run when nothing queued can run, never
+ * falling back to the PRD's own next task. An item that cannot run now
+ * (blocked, deferred, held elsewhere) stays queued.
+ *
+ * The first task is started as hench's own queue pick would be, refusing one
+ * that is still blocked. When the server refuses an item the next is tried,
+ * so one waiting item at the head does not hold the rest; nothing is taken
+ * off the queue by a refusal.
+ */
+export async function startRunQueue(items: readonly QueueItem[]): Promise<{ ok: true } | { ok: false; error: string }> {
+  const runnable = items.filter((i) => !i.missing);
+  if (runnable.length === 0) return { ok: false, error: "Nothing in the queue can run: every item is gone from the PRD." };
+  const count = Math.min(runnable.length, MAX_QUEUE_ITERATIONS);
+  let lastError = "Could not start the queue";
+  for (const item of runnable) {
+    try {
+      const res = await fetch("/api/hench/execute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskId: item.taskId,
+          queueOnly: true,
+          options: { requireUnblocked: true },
+          ...(count > 1 ? { mode: "iterations", iterations: count } : {}),
+        }),
+      });
+      if (res.ok) return { ok: true };
+      const body = await res.json().catch(() => null) as { error?: string } | null;
+      lastError = body?.error ?? `Could not start the queue (HTTP ${res.status})`;
+      // Only a refusal of this item moves on; a server fault would repeat.
+      if (res.status !== 409 && res.status !== 400 && res.status !== 404) break;
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "Could not start the queue" };
+    }
+  }
+  return { ok: false, error: lastError };
+}
+
+/** The most tasks one Run click commits to: the dashboard's iterations cap. */
+export const MAX_QUEUE_ITERATIONS = MAX_DASHBOARD_ITERATIONS;
+
 /** The queue, read once per page and kept current across its panels. */
 export function useRunQueue(): QueueState {
   const [view, setView] = useState<QueueState>(state);
@@ -185,20 +316,113 @@ function AddPicker({ queued, onDone }: { queued: ReadonlySet<string>; onDone: ()
   );
 }
 
-/** The Queue panel: the lined-up tasks, reorderable, with an add picker. */
+/**
+ * Where a drop over the list lands: before the row under the pointer, or after
+ * it when the pointer is in the row's lower half; the end below every row.
+ */
+function dropIndex(e: DragEvent, count: number): number {
+  const row = (e.target as Element | null)?.closest?.("[data-queue-index]");
+  if (!row) return count;
+  const index = Number(row.getAttribute("data-queue-index"));
+  const box = row.getBoundingClientRect();
+  return box.height > 0 && e.clientY > box.top + box.height / 2 ? index + 1 : index;
+}
+
+/** The Queue panel: the lined-up tasks, reorderable by drag or buttons, with an add picker and Run. */
 export function RunQueuePanel({ navigateTo }: { navigateTo: NavigateTo }) {
   const { items, error } = useRunQueue();
   const [adding, setAdding] = useState(false);
+  const [dropAt, setDropAt] = useState<number | null>(null);
+  const [draggingQueued, setDraggingQueued] = useState(false);
+  const [dropError, setDropError] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  // The panel can show twice at once (a tile and its full-screen copy): ids stay unique.
+  const introId = useId();
   const queued = new Set((items ?? []).map((i) => i.taskId));
-  return h("div", { class: "rq" },
-    h("p", { class: "rq-intro" }, "The agent runs these next, top first, before its own pick."),
+  const count = items?.length ?? 0;
+  const accepts = (e: DragEvent) => dragHas(e, DRAG_TASK) || dragHas(e, DRAG_CHANGE) || dragHas(e, DRAG_QUEUED);
+
+  const onDragOver = (e: DragEvent) => {
+    if (items === null || !accepts(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = dragHas(e, DRAG_QUEUED) ? "move" : "copy";
+    const at = dropIndex(e, count);
+    if (at !== dropAt) setDropAt(at);
+  };
+  const onDrop = async (e: DragEvent) => {
+    if (items === null || !accepts(e)) return;
+    e.preventDefault();
+    const at = dropIndex(e, count);
+    setDropAt(null);
+    setDraggingQueued(false);
+    setDropError(null);
+    const task = e.dataTransfer?.getData(DRAG_QUEUED) || e.dataTransfer?.getData(DRAG_TASK);
+    if (task) { await placeInRunQueue([task], at); return; }
+    const change = e.dataTransfer?.getData(DRAG_CHANGE);
+    if (!change) return;
+    try {
+      const tasks = await readyTasksOfChange(change);
+      if (tasks.length === 0) setDropError("That change has no task ready to run yet.");
+      else await placeInRunQueue(tasks, at);
+    } catch (err) {
+      setDropError(`Could not read the change's ready tasks: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const onDragLeave = (e: DragEvent) => {
+    // Leaving for a child is not leaving the panel.
+    if (!(e.currentTarget as Element).contains(e.relatedTarget as Node | null)) setDropAt(null);
+  };
+
+  const run = async () => {
+    if (!items || items.length === 0) return;
+    setRunning(true);
+    setRunError(null);
+    const started = await startRunQueue(items);
+    setRunning(false);
+    if (started.ok) navigateTo("live");
+    else setRunError(started.error);
+  };
+
+  return h("div", {
+    class: dropAt !== null ? "rq rq--drop" : "rq",
+    onDragOver, onDrop, onDragLeave,
+  },
+    h("div", { class: "rq-head" },
+      h("p", { class: "rq-intro", id: introId }, "The agent runs these next, top first, before its own pick. Drag tasks in, out or into order."),
+      // Shown only while there is something to run; Run hands off to Live and leaves the queue as it is.
+      count > 0
+        ? h("button", {
+            type: "button",
+            class: "prep-btn prep-btn-primary rq-run",
+            disabled: running,
+            onClick: run,
+            title: `Run the ${count === 1 ? "queued task" : `${count} queued tasks`} in order`,
+          }, running ? "Starting…" : "Run")
+        : null,
+    ),
     error ? h("p", { class: "rq-error", role: "alert" }, error) : null,
+    dropError ? h("p", { class: "rq-error", role: "alert" }, dropError) : null,
+    runError ? h("p", { class: "rq-error", role: "alert" }, runError) : null,
     items === null
       ? (error ? null : h("p", { class: "rq-note", role: "status" }, "Loading…"))
       : items.length === 0
-        ? h("p", { class: "rq-note" }, "Nothing queued. Add a ready task here, or from Ready to run on Work › Tune.")
-        : h("ol", { class: "rq-list", "aria-label": "Run queue" },
-            items.map((item, index) => h("li", { key: item.taskId, class: item.missing ? "rq-item rq-item--missing" : "rq-item", "data-task-id": item.taskId },
+        ? h("p", { class: dropAt !== null ? "rq-note rq-drop-target" : "rq-note" }, "Nothing queued. Drag a task or change here, add a ready task below, or use Add to queue in Up next.")
+        : h("ol", { class: "rq-list", "aria-label": "Run queue", "aria-describedby": introId },
+            items.map((item, index) => h("li", {
+              key: item.taskId,
+              class: [
+                "rq-item",
+                item.missing ? "rq-item--missing" : "",
+                dropAt === index ? "rq-item--drop-before" : "",
+                dropAt === items.length && index === items.length - 1 ? "rq-item--drop-after" : "",
+              ].filter(Boolean).join(" "),
+              "data-task-id": item.taskId,
+              "data-queue-index": index,
+              draggable: true,
+              onDragStart: (e: DragEvent) => { startDrag(e, DRAG_QUEUED, item.taskId); setDraggingQueued(true); },
+              onDragEnd: () => { setDraggingQueued(false); setDropAt(null); },
+            },
               h("span", { class: "rq-pos", "aria-hidden": "true" }, String(index + 1)),
               h("div", { class: "rq-main" },
                 item.missing
@@ -216,6 +440,15 @@ export function RunQueuePanel({ navigateTo }: { navigateTo: NavigateTo }) {
               ),
             )),
           ),
+    // Dragging out: drop a queued item here (or on Up next, or Assign and schedule) to take it off.
+    draggingQueued
+      ? h("div", {
+          class: "rq-drop-out",
+          // Its own handlers, not the panel's: a drop here takes the item off rather than placing it.
+          onDragOver: (e: DragEvent) => { e.stopPropagation(); allowDropOut(e); setDropAt(null); },
+          onDrop: (e: DragEvent) => { e.stopPropagation(); dropOut(e); setDraggingQueued(false); setDropAt(null); },
+        }, "Drop here to take it off the queue")
+      : null,
     adding
       ? h(AddPicker, { queued, onDone: () => setAdding(false) })
       : h("button", { type: "button", class: "prep-btn rq-add-open", onClick: () => setAdding(true) }, "+ Add a ready task"),

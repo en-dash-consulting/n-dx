@@ -122,8 +122,8 @@ describe("stages.ts", () => {
   });
 
   it("opens Work on what is running, what is next and the PRD's numbers; its old sections moved", () => {
-    // Running now beside the run queue; Ready to run moved to the top of Tune.
-    expect(STAGES.work.modes?.[0]?.tiles.map((t) => t.panel)).toEqual(["running", "run-queue", "work-stats"]);
+    // Running now beside the run queue, Live's Up next under it; Ready to run moved to the top of Tune.
+    expect(STAGES.work.modes?.[0]?.tiles.map((t) => t.panel)).toEqual(["running", "run-queue", "work-up-next", "work-stats"]);
     expect(STAGES.work.modes?.[1]?.tiles[0]?.panel).toBe("up-next");
     // The dashboard's numbers are the Statistics tile; the audit is a Tune tile.
     expect(STAGES.work.modes![0]!.tiles.find((t) => t.panel === "work-stats")?.view).toBe("rex-dashboard");
@@ -645,7 +645,7 @@ describe("StagePage", () => {
     expect(sectionViews()).toEqual([]);
     expect(modeTabs().map((t) => t.querySelector(".stage-mode-label")?.textContent)).toEqual(["Now", "Tune"]);
     expect(modeTabs()[0]!.getAttribute("aria-selected")).toBe("true");
-    expect(tileKeys()).toEqual(["running", "run-queue", "work-stats"]);
+    expect(tileKeys()).toEqual(["running", "run-queue", "work-up-next", "work-stats"]);
   });
 
   it("opens Work on Tune from the tune route, and the toggle navigates between the two", async () => {

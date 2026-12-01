@@ -4,6 +4,7 @@
  *
  * Surfaces the following fields from `.n-dx.json`:
  * - web.port           — dashboard server port (numeric, 1–65535)
+ * - web.sprintDays     — sprint length in days for Work's statistics (1–90)
  * - language           — project language override (select)
  * - sourcevision.zones.mergeThreshold — small-zone merge threshold (min zone size in files)
  * - sourcevision.zones.pins           — file → zone override map (key-value)
@@ -29,6 +30,8 @@ import { responseError } from "../utils/response-error.js";
 interface ProjectSettingsResponse {
   port: number | null;
   language: string | null;
+  /** `web.sprintDays`; null uses the default. Absent from an older server. */
+  sprintDays?: number | null;
   sourcevisionMergeThreshold: number | null;
   sourcevisionPins: Record<string, string>;
   /** `web.sidecarGithubReads` in force; false when it could not be read. */
@@ -48,6 +51,16 @@ interface PinRow {
 
 
 const DEFAULT_PORT = 3117;
+/** Work's statistics fold days into sprints this long when `web.sprintDays` is unset (the server's default). */
+export const DEFAULT_SPRINT_DAYS = 14;
+
+/** A sprint length is a whole number of days, 1 to 90; empty uses the default. */
+export function validateSprintDays(raw: string): string | null {
+  if (raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 90) return "Must be a whole number of days between 1 and 90";
+  return null;
+}
 
 function validatePort(raw: string): string | null {
   if (raw === "") return null;
@@ -104,13 +117,16 @@ export interface ProjectSettingsForm {
   /** Something the last save could not do although it succeeded. Cleared like saveError. */
   notice: string | null;
   portRaw: string;
+  sprintRaw: string;
   language: string;
   mergeThreshold: string;
   pinRows: PinRow[];
   githubReads: boolean;
   portError: string | null;
+  sprintError: string | null;
   mergeError: string | null;
   portDirty: boolean;
+  sprintDirty: boolean;
   langDirty: boolean;
   mergeDirty: boolean;
   pinsDirty: boolean;
@@ -118,6 +134,7 @@ export interface ProjectSettingsForm {
   /** True while any field differs from its saved value. */
   dirty: boolean;
   setPortRaw: (raw: string) => void;
+  setSprintRaw: (raw: string) => void;
   setLanguage: (value: string) => void;
   setMergeThreshold: (raw: string) => void;
   setGithubReads: (on: boolean) => void;
@@ -142,6 +159,7 @@ export function useProjectSettingsForm(): ProjectSettingsForm {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [portRaw, setPortRaw] = useState("");
+  const [sprintRaw, setSprintRaw] = useState("");
   const [githubReads, setGithubReads] = useState(false);
   const [language, setLanguage] = useState("auto");
   const [mergeThreshold, setMergeThreshold] = useState("");
@@ -152,6 +170,7 @@ export function useProjectSettingsForm(): ProjectSettingsForm {
   const adopt = useCallback((s: ProjectSettingsResponse) => {
     setData(s);
     setPortRaw(asText(s.port));
+    setSprintRaw(asText(s.sprintDays ?? null));
     setLanguage(s.language ?? "auto");
     setMergeThreshold(asText(s.sourcevisionMergeThreshold));
     setGithubReads(s.githubReads === true);
@@ -179,6 +198,7 @@ export function useProjectSettingsForm(): ProjectSettingsForm {
   useEffect(() => { void fetchSettings(); }, [fetchSettings]);
 
   const portError = validatePort(portRaw);
+  const sprintError = validateSprintDays(sprintRaw);
   const mergeError = validateMerge(mergeThreshold);
 
   const savedPins = data?.sourcevisionPins;
@@ -188,12 +208,13 @@ export function useProjectSettingsForm(): ProjectSettingsForm {
   );
 
   const portDirty = data != null && portRaw !== asText(data.port);
+  const sprintDirty = data != null && sprintRaw !== asText(data.sprintDays ?? null);
   const langDirty = data != null && language !== (data.language ?? "auto");
   const mergeDirty = data != null && mergeThreshold !== asText(data.sourcevisionMergeThreshold);
   const pinsDirty = Object.keys(pinUpdates).length > 0;
   const githubReadsDirty = data != null && githubReads !== (data.githubReads === true);
-  const dirty = portDirty || langDirty || mergeDirty || pinsDirty || githubReadsDirty;
-  const hasErrors = portError != null || mergeError != null;
+  const dirty = portDirty || sprintDirty || langDirty || mergeDirty || pinsDirty || githubReadsDirty;
+  const hasErrors = portError != null || sprintError != null || mergeError != null;
 
   const addPin = useCallback(() => {
     setPinRows((prev) => [...prev, { id: nextPinId, filePath: "", zoneId: "" }]);
@@ -218,6 +239,7 @@ export function useProjectSettingsForm(): ProjectSettingsForm {
     }
     const body: Record<string, unknown> = {};
     if (portDirty) body["port"] = portRaw === "" ? null : parseInt(portRaw, 10);
+    if (sprintDirty) body["sprintDays"] = sprintRaw === "" ? null : parseInt(sprintRaw, 10);
     if (langDirty) body["language"] = language === "auto" ? null : language;
     if (mergeDirty) {
       body["sourcevisionMergeThreshold"] =
@@ -249,7 +271,7 @@ export function useProjectSettingsForm(): ProjectSettingsForm {
       return false;
     }
   }, [
-    dirty, hasErrors, portDirty, portRaw, langDirty, language,
+    dirty, hasErrors, portDirty, portRaw, sprintDirty, sprintRaw, langDirty, language,
     mergeDirty, mergeThreshold, pinsDirty, pinUpdates, githubReadsDirty, githubReads, adopt,
   ]);
 
@@ -261,10 +283,10 @@ export function useProjectSettingsForm(): ProjectSettingsForm {
 
   return {
     data, loading, loadError, saveError, notice,
-    portRaw, language, mergeThreshold, pinRows, githubReads,
-    portError, mergeError,
-    portDirty, langDirty, mergeDirty, pinsDirty, githubReadsDirty, dirty,
-    setPortRaw, setLanguage, setMergeThreshold, setGithubReads,
+    portRaw, sprintRaw, language, mergeThreshold, pinRows, githubReads,
+    portError, sprintError, mergeError,
+    portDirty, sprintDirty, langDirty, mergeDirty, pinsDirty, githubReadsDirty, dirty,
+    setPortRaw, setSprintRaw, setLanguage, setMergeThreshold, setGithubReads,
     addPin, updatePin, removePin,
     save, discard,
   };
@@ -380,6 +402,8 @@ export function projectSettingRows(
   const languageDesc = `The project's language, when auto-detection gets it wrong. Analysis, hench's guard defaults and ${cliName} init use it.`;
   const mergeDesc = "Zones with fewer files than this merge into their closest neighbour. Higher means fewer, larger zones.";
   const portDesc = `The port ${cliName} start serves the dashboard on.`;
+  const sprintDesc = "How many days a sprint is. Work's Statistics shows task completion per sprint of this length.";
+  const { sprintRaw, sprintError } = form;
 
   return [
     spec("analysis", "language", "Project language", languageDesc, h(SettingRow, {
@@ -445,6 +469,28 @@ export function projectSettingRows(
         onInput: (e: Event) => form.setPortRaw((e.target as HTMLInputElement).value),
       }),
     }, portError ? h("p", { id: "ps-port-error", class: "ps-field-error" }, portError) : null)),
+    spec("dashboard", "web.sprintDays", "Sprint length", sprintDesc, h(SettingRow, {
+      key: "sprint",
+      configKey: "web.sprintDays",
+      label: "Sprint length",
+      description: sprintDesc,
+      info: h("p", null, `In days. Empty uses ${DEFAULT_SPRINT_DAYS}. Sprints end today and count back from it.`),
+      controlId: "ps-sprint-days",
+      unsaved: form.sprintDirty,
+      onReset: sprintRaw !== "" ? () => form.setSprintRaw("") : undefined,
+      control: h("input", {
+        id: "ps-sprint-days",
+        type: "number",
+        class: `ps-number-input${sprintError ? " ps-input-error" : ""}`,
+        value: sprintRaw,
+        min: 1,
+        max: 90,
+        step: 1,
+        placeholder: String(DEFAULT_SPRINT_DAYS),
+        "aria-describedby": sprintError ? "ps-sprint-error" : undefined,
+        onInput: (e: Event) => form.setSprintRaw((e.target as HTMLInputElement).value),
+      }),
+    }, sprintError ? h("p", { id: "ps-sprint-error", class: "ps-field-error" }, sprintError) : null)),
     ...(githubReadsUsed || form.githubReadsDirty
       ? [spec("connections", GITHUB_READS_KEY, "GitHub reads", GITHUB_READS_DESC, h(SettingRow, {
           key: "github-reads",

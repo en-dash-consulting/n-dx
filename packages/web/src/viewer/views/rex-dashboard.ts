@@ -211,15 +211,40 @@ export function StatsRow({ stats }: { stats: TreeStats }) {
 
 export { StatusProgressBar };
 
-/** Priority distribution over the status breakdown, one panel. */
-export function BreakdownPanel({ stats, priorities }: { stats: TreeStats; priorities: PriorityDistribution }) {
+/**
+ * The priority distribution: one bar per priority in use, against every item
+ * (unset included). Null when no item has a priority.
+ */
+export function PriorityDistributionPart({ priorities }: { priorities: PriorityDistribution }) {
   const priorityEntries = [
     { label: "Critical", count: priorities.critical, cls: "critical" },
     { label: "High", count: priorities.high, cls: "high" },
     { label: "Medium", count: priorities.medium, cls: "medium" },
     { label: "Low", count: priorities.low, cls: "low" },
   ].filter((p) => p.count > 0);
-  const totalPrioritized = priorityEntries.reduce((s, p) => s + p.count, 0) + priorities.unset;
+  if (priorityEntries.length === 0) return null;
+  const totalPrioritized = priorityEntries.reduce((s, p) => s + p.count, 0) + (priorities.unset ?? 0);
+  return h("div", { class: "rex-dash-breakdown-part" },
+    h("h3", { class: "rex-dash-panel-title" }, "Priority Distribution"),
+    h("div", { class: "rex-dash-priority-bars" },
+      priorityEntries.map((p) =>
+        h("div", { key: p.label, class: "rex-dash-priority-row" },
+          h("span", { class: `rex-dash-priority-label rex-dash-priority-${p.cls}` }, p.label),
+          h("div", { class: "rex-dash-priority-track" },
+            h("div", {
+              class: `rex-dash-priority-fill rex-dash-priority-fill-${p.cls}`,
+              style: `width: ${totalPrioritized > 0 ? (p.count / totalPrioritized) * 100 : 0}%`,
+            }),
+          ),
+          h("span", { class: "rex-dash-priority-count" }, String(p.count)),
+        ),
+      ),
+    ),
+  );
+}
+
+/** Priority distribution over the status breakdown, one panel. */
+export function BreakdownPanel({ stats, priorities }: { stats: TreeStats; priorities: PriorityDistribution }) {
   const status = (key: string, label: string, count: number) =>
     h("div", { class: "rex-dash-status-item" },
       h("span", { class: `prd-status-dot prd-status-${key}` }),
@@ -227,25 +252,7 @@ export function BreakdownPanel({ stats, priorities }: { stats: TreeStats; priori
       h("span", { class: "rex-dash-status-count" }, String(count)),
     );
   return h("div", { class: "rex-dash-panel rex-dash-panel-breakdown" },
-    priorityEntries.length > 0
-      ? h("div", { class: "rex-dash-breakdown-part" },
-          h("h3", { class: "rex-dash-panel-title" }, "Priority Distribution"),
-          h("div", { class: "rex-dash-priority-bars" },
-            priorityEntries.map((p) =>
-              h("div", { key: p.label, class: "rex-dash-priority-row" },
-                h("span", { class: `rex-dash-priority-label rex-dash-priority-${p.cls}` }, p.label),
-                h("div", { class: "rex-dash-priority-track" },
-                  h("div", {
-                    class: `rex-dash-priority-fill rex-dash-priority-fill-${p.cls}`,
-                    style: `width: ${totalPrioritized > 0 ? (p.count / totalPrioritized) * 100 : 0}%`,
-                  }),
-                ),
-                h("span", { class: "rex-dash-priority-count" }, String(p.count)),
-              ),
-            ),
-          ),
-        )
-      : null,
+    h(PriorityDistributionPart, { priorities }),
     h("div", { class: "rex-dash-breakdown-part" },
       h("h3", { class: "rex-dash-panel-title" }, "Status Breakdown"),
       h("div", { class: "rex-dash-status-grid" },
