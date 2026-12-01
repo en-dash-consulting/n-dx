@@ -9,5 +9,7 @@ acceptanceCriteria:
   - "A lock whose recorded holder PID now belongs to a different process (start time differs) is taken over without waiting out the timeout"
   - "Locks written by older versions (PID only) are still read and handled as today"
   - "The Windows identity check runs at most once per lock wait, and a test covers a reused PID on each platform it can run on"
+touches:
+  - "2c0a3e60-2840-4695-8aee-fb720b6f9a1e"
 source: "ndx-capture"
 ---
