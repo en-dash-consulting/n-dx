@@ -28,7 +28,7 @@ const change = (id: string, extra: Partial<GlanceChange> = {}): GlanceChange => 
 
 const summary = (open: GlanceChange[], next: ChangeSummary["next"] = null): ChangeSummary => ({
   inbox: 0, inboxInStage: 0, stages: { proposed: 0, ready: open.length, "in-progress": 0, "awaiting-apply": 0 },
-  open, next, requirements: { total: 0, uncovered: 0 },
+  open, next,
 });
 
 const ME = "Ann <ann@x.io>";

@@ -567,7 +567,7 @@ describe("StagePage", () => {
     expect(root.querySelector('.stage-tile[data-tile="plan-areas"]')?.className).toContain("stage-tile--c12 stage-tile--r3");
     expect(root.querySelector('.stage-tile[data-tile="plan-areas"] .stage-tile-title')?.textContent).toBe("Product areas");
     // The design's panels lead; the tiles Create no longer places follow a divider.
-    expect(sideTabs()).toEqual(["New change", "From analysis", "Inbox", "Open changes", "Plan health", "Specs to tighten"]);
+    expect(sideTabs()).toEqual(["New change", "From analysis", "Inbox", "Open changes", "Plan health"]);
     expect(root.querySelectorAll(".stage-side-divider")).toHaveLength(1);
     // "Add to the plan" in the head opens New change.
     const add = root.querySelector<HTMLButtonElement>(".stage-side-action")!;
