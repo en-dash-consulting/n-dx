@@ -1102,6 +1102,13 @@ function normalizeRel(p) {
   return p.replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
+/** `p` without trailing `/`s. A loop, not a `/+$` regex, which backtracks on a long run of `/`. */
+function trimTrailingSlashes(p) {
+  let end = p.length;
+  while (end > 0 && p[end - 1] === "/") end--;
+  return p.slice(0, end);
+}
+
 /**
  * Read `ci.restrictedImports` from the project config into rules, or the
  * reasons it cannot be read. A malformed rule is an error, never skipped: a
@@ -1153,7 +1160,7 @@ export function parseRestrictedImports(value, configLabel) {
     rules.push({
       module: rule.module.trim(),
       allow: new Set(allow.map(normalizeRel)),
-      excludeDirs: excludeDirs.map((d) => normalizeRel(d.trim()).replace(/\/+$/, "")),
+      excludeDirs: excludeDirs.map((d) => trimTrailingSlashes(normalizeRel(d.trim()))),
       entry,
       howToAllow: `add the file to its allow list in ${configLabel}`,
     });
@@ -1167,7 +1174,7 @@ const RESTRICTED_IMPORT_RULE_KEYS = ["module", "allow", "excludeDirs"];
 /** A non-empty, root-relative directory path that stays inside the project. */
 function isProjectRelativeDir(p) {
   if (typeof p !== "string") return false;
-  const rel = normalizeRel(p.trim()).replace(/\/+$/, "");
+  const rel = trimTrailingSlashes(normalizeRel(p.trim()));
   if (rel === "" || rel === "." || isAbsolute(p) || /^[A-Za-z]:/.test(rel)) return false;
   return !rel.split("/").includes("..");
 }
