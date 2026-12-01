@@ -169,7 +169,7 @@ untracked `.n-dx.local.json` only, as connections do:
   (again only when the result changes) and keeps the event queued, unchanged.
   One tick runs per project at a time; a second waits for the first.
 - The log is append-only JSONL, `<henchDir>/sidecar/tracker-activity.jsonl`:
-  `{ at, event, rexId, rule, mode, requestId, call, result, problems?, workItemId?, replay? }`,
+  `{ at, event, rexId, rule, mode, requestId, call, result, problems?, workItemId?, replay?, itemState? }`,
   with `result` one of `would`, `ok`, `duplicate`, `refused`, `card`,
   `dismissed`, `unavailable`, `needs-sign-in`.
 
@@ -204,12 +204,25 @@ is not off:
   carries its event (`replay`), and each tick plans it again while the card
   waits: once the settings supply the fact (a `trackerSync.reviewers` entry),
   the move is made once and its result closes the card. Approving the card
-  with the fact typed into its form does the same. Once the log holds any
-  later move or blocked entry for the same item, whatever its result (a
-  `pr-merged` move after a waiting `pr-opened` card, its dry-run `would`, or
-  a newer card), the card is no longer replayed, so a late fact never moves
-  the item back; it waits for a person to approve or dismiss. An event whose
-  rule is `off` logs nothing, so it does not stop a replay. A CODEOWNERS owner is read
+  with the fact typed into its form does the same. A stale card is no longer
+  replayed, so a late fact never moves the item back; it waits for a person
+  to approve or dismiss. A card is stale once any of these holds:
+  - the log holds a later move or blocked entry for the same item, whatever
+    its result (a `pr-merged` move after a waiting `pr-opened` card, its
+    dry-run `would`, or a newer card);
+  - the work item's cached state is not the one the card recorded when it
+    was raised (`itemState`, null when none was cached, so a state first
+    read after the card counts as a change): an event whose rule
+    is `off` logs nothing, so this is what catches a person moving the item,
+    as long as the tick still reads it (an open change's link). A card
+    written before `itemState` existed skips this check;
+  - the card is more than 30 days old (`MAX_REPLAY_CARD_AGE_MS`), a backstop
+    for what neither the log nor the cache sees. Nothing in the tracker code
+    already had a natural limit, so it is set wide: long enough for someone
+    to get round to adding a reviewer mapping, short enough that a card from
+    another quarter cannot move an item.
+
+  A CODEOWNERS owner is read
   when the event is collected, so a CODEOWNERS line added later reaches the
   card only through the settings or the form. A profile's
   `limits` name what the tracker cannot do: with `create-feature` (CAOS), an

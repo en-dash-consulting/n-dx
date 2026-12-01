@@ -9,7 +9,8 @@
  * - `card`: a create or blocked rule, or any rule missing a required fact or
  *   facing a tracker limit (`problems` names it); a person decides, nothing
  *   was called. A move that is a card only for a missing fact carries its
- *   event (`replay`), which each tick plans again until the fact is supplied.
+ *   event (`replay`), which each tick plans again until the fact is supplied,
+ *   and its work item's cached state then (`itemState`).
  * - `ok`: called and accepted (a create confirmed by a read).
  * - `duplicate`: the tracker had it already, confirmed by a read.
  * - `refused`: the tracker refused it; `problems` lists why. Never retried.
@@ -49,6 +50,12 @@ export interface TrackerActivityEntry {
   workItemId?: string;
   /** On a move card that waits only on a missing fact: its event, planned again each tick while the card waits. */
   replay?: TrackerEventRecord;
+  /**
+   * On a card with `replay`: its work item's cached state (item-state.ts)
+   * when the card was raised, null when none was cached. Once the cached
+   * state differs, the card is stale and is no longer replayed.
+   */
+  itemState?: string | null;
 }
 
 /** Where `projectDir`'s activity log lives. */

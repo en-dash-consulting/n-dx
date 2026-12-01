@@ -13,10 +13,12 @@
  *   on the card (`replay`), and each tick plans it again while the card
  *   waits: once the fact is supplied (trackerSync settings), the move is made
  *   once and its result closes the card. Approving the card with the fact in
- *   its form makes the move the same way. A card the log has since moved
- *   past (any later move or blocked entry for the same item, whatever its
- *   result) is not replayed, so a late fact never moves the item back; it
- *   waits for a person.
+ *   its form makes the move the same way. A stale card is not replayed, so a
+ *   late fact never moves the item back; it waits for a person. A card is
+ *   stale once the log has moved past it (any later move or blocked entry
+ *   for the same item, whatever its result), once the work item's cached
+ *   state (item-state.ts) is no longer the one it recorded when raised
+ *   (`itemState`), or once it is older than {@link MAX_REPLAY_CARD_AGE_MS}.
  * - A create or duplicate reply is confirmed with the profile's read tool
  *   before it is logged.
  * - An approved create links the change to the work item it made, so the
@@ -38,10 +40,10 @@ import { errorMessage } from "../response-utils.js";
 import { callProblems, IDEMPOTENCY_KEY_PROPERTIES, resultData } from "../sidecar/external-call.js";
 import { appendTrackerActivity, pendingCards, readTrackerActivity, SETTLED_RESULTS, type TrackerActivityEntry, type TrackerResult } from "./activity-log.js";
 import { planTrackerEvent, type PlannedCall, type TrackerEventRecord } from "./rules.js";
-import { refreshTrackerItemStates } from "./item-state.js";
+import { readTrackerItemStates, refreshTrackerItemStates, type CachedItemState } from "./item-state.js";
 import { changeItemLink } from "./item-links.js";
 import { normalizeWorkRef } from "./link-refs.js";
-import { checkServerProfile, loadServerProfile, trackerItemUrl, type ProfileOptions, type ServerProfile, type TrackerMapping } from "./server-profiles.js";
+import { checkServerProfile, loadServerProfile, trackerItemIdOfRef, trackerItemUrl, type ProfileOptions, type ServerProfile, type TrackerMapping } from "./server-profiles.js";
 import { loadTrackerSync, type TrackerSyncConfig } from "./sync-config.js";
 import { isRecord } from "../../shared/index.js";
 
@@ -69,6 +71,14 @@ export type TrackerTickResult =
 
 /** The most events a project holds between ticks; the oldest give way. */
 export const MAX_QUEUED_EVENTS = 500;
+
+/**
+ * How old a waiting move card may be and still be replayed: 30 days. Wide on
+ * purpose: a backstop for what the log and the state cache cannot see (an
+ * event whose rule is off logs nothing, and a closed change's item is no
+ * longer read), not a deadline for supplying a fact.
+ */
+export const MAX_REPLAY_CARD_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 const queues = new Map<string, TrackerEventRecord[]>();
 
@@ -265,6 +275,19 @@ export function runTrackerSyncTick(options: TrackerSyncOptions): Promise<Tracker
 /** Whether `result` means the connection could not be used, so the event stays queued. */
 const isUnreachable = (result: TrackerResult): boolean => result === "unavailable" || result === "needs-sign-in";
 
+/**
+ * The cached state of the work item `ref` names, or null when none is cached.
+ * Matched by the ref, else by the work item id it names, so two spellings of
+ * one item's link agree.
+ */
+function cachedStateOf(cached: Readonly<Record<string, CachedItemState>>, mapping: TrackerMapping, ref: string): string | null {
+  const exact = cached[ref]?.state;
+  if (exact !== undefined) return exact;
+  const id = trackerItemIdOfRef(mapping, ref);
+  for (const [key, item] of Object.entries(cached)) if (item.state !== undefined && trackerItemIdOfRef(mapping, key) === id) return item.state;
+  return null;
+}
+
 async function tickOnce(options: TrackerSyncOptions): Promise<TrackerTickResult> {
   const { projectDir, service } = options;
   const ready = prepare(options);
@@ -279,6 +302,8 @@ async function tickOnce(options: TrackerSyncOptions): Promise<TrackerTickResult>
   // The last result per request id: an event that stays unreachable tick after
   // tick is logged once, not once per tick.
   const last = new Map(logged.map((e) => [e.requestId, e.result]));
+  // As of the tick's start: a card raised this tick records it, and a waiting one is checked against it.
+  const cachedStates = readTrackerItemStates(projectDir, config.connection);
   const pending = takeQueue(projectDir);
   const kept: TrackerEventRecord[] = [];
   const entries: TrackerActivityEntry[] = [];
@@ -308,6 +333,9 @@ async function tickOnce(options: TrackerSyncOptions): Promise<TrackerTickResult>
         ? { result: "unavailable", problems: profileProblems.map((message) => ({ message })) }
         : await executeTrackerCall(service, config.connection, mapping, plan.call);
     }
+    // A move that waits only on a fact is planned again each tick (see the
+    // header), while its work item's cached state is still the one recorded here.
+    const replayable = outcome.result === "card" && plan.rule === "move" && plan.missing !== undefined;
     const entry: TrackerActivityEntry = {
       at: now().toISOString(),
       event: record.event,
@@ -318,8 +346,7 @@ async function tickOnce(options: TrackerSyncOptions): Promise<TrackerTickResult>
       call: plan.call,
       result: outcome.result,
       ...(outcome.problems && { problems: outcome.problems }),
-      // A move that waits only on a fact is planned again each tick (see the header).
-      ...(outcome.result === "card" && plan.rule === "move" && plan.missing && { replay: record }),
+      ...(replayable && { replay: record, itemState: cachedStateOf(cachedStates, mapping, record.ref!) }),
     };
     if (!(isUnreachable(outcome.result) && last.get(plan.requestId) === outcome.result)) {
       appendTrackerActivity(projectDir, entry);
@@ -331,18 +358,29 @@ async function tickOnce(options: TrackerSyncOptions): Promise<TrackerTickResult>
     if (isUnreachable(outcome.result) && !replayOf) kept.push(record);
   };
 
-  // A card is stale once the log holds any later status event for its item
-  // (a move or blocked rule, another request id), whatever that entry's
-  // result: a call ndx made, a dry-run `would`, another card, an unreachable
-  // try. Replaying it would move the item back past that event, and replaying
-  // an older card ahead of a newer one would leave the newer one stale.
-  const movedPast = (card: TrackerActivityEntry): boolean => {
+  /**
+   * Whether the waiting card is stale, so a late fact must not replay it:
+   * - the log holds a later status event for its item (a move or blocked
+   *   rule, another request id), whatever that entry's result: a call ndx
+   *   made, a dry-run `would`, another card, an unreachable try. Replaying it
+   *   would move the item back past that event, and replaying an older card
+   *   ahead of a newer one would leave the newer one stale;
+   * - its work item's cached state is not the one the card recorded (a card
+   *   from before `itemState` was recorded skips this check): something the
+   *   log cannot show moved it, such as a person, or an event whose rule is
+   *   off, which logs nothing;
+   * - it is older than {@link MAX_REPLAY_CARD_AGE_MS}.
+   */
+  const stale = (card: TrackerActivityEntry): boolean => {
     const at = logged.indexOf(card);
-    return logged.some((e, i) => i > at && e.rexId === card.rexId && e.rule !== "create" && e.requestId !== card.requestId);
+    if (logged.some((e, i) => i > at && e.rexId === card.rexId && e.rule !== "create" && e.requestId !== card.requestId)) return true;
+    if (card.itemState !== undefined && card.replay?.ref && cachedStateOf(cachedStates, mapping, card.replay.ref) !== card.itemState) return true;
+    const raised = Date.parse(card.at);
+    return !Number.isFinite(raised) || now().getTime() - raised > MAX_REPLAY_CARD_AGE_MS;
   };
 
   try {
-    for (const card of pendingCards(logged)) if (card.replay && !movedPast(card)) await run(card.replay, card.requestId);
+    for (const card of pendingCards(logged)) if (card.replay && !stale(card)) await run(card.replay, card.requestId);
     while (pending.length > 0) {
       await run(pending[0]);
       pending.shift();
