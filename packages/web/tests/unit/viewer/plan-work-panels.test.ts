@@ -135,7 +135,7 @@ describe("Work's Statistics", () => {
     vi.unstubAllGlobals();
   });
 
-  it("puts the totals, progress and structure health in one section, with no status breakdown and no change progress", async () => {
+  it("puts the totals, progress and structure health in one section, with the priority distribution but no status breakdown and no change progress", async () => {
     await act(async () => { render(h(WorkStats, null), root); });
     for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const stats = [...root.querySelectorAll(".rex-dash-stat")].map((s) => [s.querySelector(".rex-dash-stat-label")?.textContent, s.querySelector(".rex-dash-stat-value")?.textContent]);
@@ -143,7 +143,7 @@ describe("Work's Statistics", () => {
     expect(root.querySelector(".rex-dash-progress-pct")?.textContent).toBe("40%");
     const titles = [...root.querySelectorAll(".rex-dash-panel-title")].map((t) => t.textContent);
     // The overview stands where the status breakdown was; the breakdown is the full Rex dashboard's.
-    expect(titles).toEqual(["Structure Health"]);
+    expect(titles).toEqual(["Priority Distribution", "Structure Health"]);
     expect(root.querySelector(".work-stats-overview .rex-dash-stats")).not.toBeNull();
     expect(root.querySelector(".rex-dash-health-suggestions")?.textContent).toContain("Split the big change");
     // Change progress is Plan's to show, not Work's.

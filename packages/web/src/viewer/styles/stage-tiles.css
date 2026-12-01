@@ -1959,6 +1959,9 @@ a.wn-run-title:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .work-stats-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-4); margin-top: var(--space-4); }
 .work-stats-empty { margin: 0; color: var(--text-muted); }
 .work-stats-overview { min-width: 0; }
+/* Inside the overview panel the parts' dividers space them; drop the dashboard's own margins. */
+.work-stats-overview .rex-dash-stats,
+.work-stats-overview .rex-dash-progress { margin-bottom: 0; }
 
 /* The trends carousel (work-trends.ts): panels in a sideways track, a panel at a time. */
 .wt { position: relative; display: flex; flex-direction: column; gap: var(--space-2); }

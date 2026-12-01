@@ -149,14 +149,22 @@ describe("the carousel", () => {
 });
 
 describe("Work's Statistics", () => {
-  it("puts the overview where the status breakdown was, and removes the breakdown", async () => {
+  it("keeps the priority distribution, puts the overview where the status breakdown was, and the progress bar under both", async () => {
     await act(async () => { render(h(WorkStats, null), root); });
     await flush();
     const top = root.querySelector(".work-stats")!.firstElementChild!;
     expect(top.classList.contains("wt")).toBe(true);
     const panels = root.querySelector(".work-stats-panels")!;
-    expect(panels.querySelector(".work-stats-overview")).not.toBeNull();
+    const overview = panels.querySelector(".work-stats-overview")!;
+    expect(overview).not.toBeNull();
+    // Priority distribution, then the overview figures, then overall progress, in that order.
+    const order = [".rex-dash-priority-bars", ".rex-dash-stats", ".rex-dash-progress"]
+      .map((sel) => overview.querySelector(sel)!);
+    expect(order.every(Boolean)).toBe(true);
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
     expect(root.querySelector(".rex-dash-status-item")).toBeNull();
-    expect(root.textContent).not.toMatch(/Status breakdown|Priority distribution/i);
+    expect(root.textContent).not.toMatch(/Status breakdown/i);
   });
 });
