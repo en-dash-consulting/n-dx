@@ -341,8 +341,10 @@ describe("Open changes rows", () => {
 
   it("describe a change by its summary, else its intent's line, else not at all", () => {
     expect(rowDescription({ title: "T", shortTitle: "Short", summary: "What it does" })).toBe("What it does");
-    // The summary is already the name: the intent's line says more.
-    expect(rowDescription({ title: "T", summary: "What it does", description: "Why we do it" })).toBe("Why we do it");
+    // A row is named by its short title, else its title, never its summary.
+    expect(rowDescription({ title: "T", summary: "What it does", description: "Why we do it" })).toBe("What it does");
+    // The summary only repeats the name: the intent's line says more.
+    expect(rowDescription({ title: "T", summary: "T", description: "Why we do it" })).toBe("Why we do it");
     expect(rowDescription({ title: "T" })).toBeNull();
   });
 
