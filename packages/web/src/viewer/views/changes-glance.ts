@@ -1,11 +1,12 @@
 /**
  * Plan's open-changes glance: a short table of the first few placed open
  * changes (newest planned release first, Unscheduled last) and a link to the
- * full Open changes list. Columns: the change (its plain-language summary, with
- * Security and Essential flags), its size in one word, progress as a
- * percentage and a one-word status; counts and full labels are in tooltips and
- * the detail panel. Tracker and Describe actions sit in a last column that
- * shows on hover or focus. A row opens the change's detail panel. Inbox
+ * full Open changes list. Columns: the change (its short title or summary,
+ * with Security and Essential flags, and under it a one-line description), its
+ * size in one word, progress as a percentage and a one-word status; counts and
+ * full labels are in tooltips and the detail panel. The last column leads with
+ * the one action that fits the change's stage (`primaryAction`), always shown;
+ * Tracker and Describe follow it on hover or focus. A row opens the change's detail panel. Inbox
  * changes are not here — the summary counts them apart.
  *
  * Reads the summary the Plan grid's `ChangesSummaryProvider` loaded once, shared
@@ -71,6 +72,43 @@ export function shortStatus(change: GlanceChange): { label: string; tone: string
   };
 }
 
+/**
+ * The one line under a row's name: the change's summary when the name is not
+ * already it, else the first line of its intent (cut short by the server).
+ * Null when it has neither, and the row shows its name alone.
+ */
+export function rowDescription(change: Pick<GlanceChange, "title" | "shortTitle" | "summary" | "description">): string | null {
+  const shown = displayTitle(change);
+  const summary = change.summary?.trim();
+  if (summary && summary !== shown) return summary;
+  const description = change.description?.trim();
+  return description && description !== shown ? description : null;
+}
+
+/** A row's primary action: a label and where it goes. */
+export interface PrimaryAction {
+  label: string;
+  /** What the button does, as its tooltip. */
+  title: string;
+  go: (navigateTo: NavigateTo, id: string) => void;
+}
+
+/**
+ * The action that fits a change's stage. Proposed: review it. Ready: start
+ * work, on Tune's Ready to run list, where it joins the run queue. In
+ * progress: watch it on Live. Awaiting apply: review and apply it in its
+ * detail panel.
+ */
+export function primaryAction(stage: GlanceChange["stage"]): PrimaryAction {
+  const detail = (navigateTo: NavigateTo, id: string) => navigateTo("prd", { taskId: id });
+  switch (stage) {
+    case "proposed": return { label: "Review", title: "Open the change to review and accept it", go: detail };
+    case "ready": return { label: "Start work", title: "Open Ready to run, where you add it to the run queue", go: (navigateTo) => navigateTo("tune") };
+    case "in-progress": return { label: "Watch", title: "Follow the run on Live", go: (navigateTo) => navigateTo("live") };
+    case "awaiting-apply": return { label: "Review & apply", title: "Open the change to review and apply it", go: detail };
+  }
+}
+
 /** Progress as a whole percentage of tasks done, or null for a task-less change. */
 export function progressPercent(change: Pick<GlanceChange, "taskCount" | "completedTaskCount">): number | null {
   return change.taskCount === 0 ? null : Math.round((change.completedTaskCount / change.taskCount) * 100);
@@ -94,12 +132,15 @@ function Row({ change, navigateTo, tracker, onTrackerChanged, impact }: { change
   const pct = progressPercent(change);
   const status = shortStatus(change);
   const size = sizeCell(impact);
+  const description = rowDescription(change);
+  const action = primaryAction(change.stage);
   return h("tr", { class: "cg-row", "data-change": change.id },
     h("td", { class: "cg-name" },
       // The short title or plain-language summary leads; the full title is the tooltip and the detail panel's heading.
       h("button", { type: "button", class: "cg-open", title: titleTooltip(change), onClick: () => navigateTo("prd", { taskId: change.id }) },
         h("span", { class: "cg-title" }, displayTitle(change)),
       ),
+      description ? h("span", { class: "cg-desc", title: description }, description) : null,
       h(PrioritizedTag, { prioritized: change.prioritized }),
       h(ImpactFlags, { impact }),
     ),
@@ -108,6 +149,13 @@ function Row({ change, navigateTo, tracker, onTrackerChanged, impact }: { change
       pct === null ? "—" : `${pct}%`),
     h("td", { class: `cg-status cg-status-${status.tone}`, title: status.title }, status.label),
     h("td", { class: "cg-actions" },
+      h("button", {
+        type: "button",
+        class: "cg-primary",
+        "data-action": action.label,
+        title: action.title,
+        onClick: () => action.go(navigateTo, change.id),
+      }, action.label),
       h(TrackerChip, { changeId: change.id, read: tracker }),
       h(DescribeInSidecarButton, { changeId: change.id, class: "cg-describe" }),
       h(CreateInTrackerButton, { changeId: change.id, read: tracker, onCreated: onTrackerChanged }),

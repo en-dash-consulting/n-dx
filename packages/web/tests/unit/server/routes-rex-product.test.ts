@@ -11,7 +11,7 @@ import { createServer, type Server } from "node:http";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleRexRoute } from "../../../src/server/routes-rex/index.js";
 import type { RuleNode } from "../../../src/server/rex-gateway.js";
-import { buildChangeSummary } from "../../../src/server/routes-rex/product.js";
+import { GLANCE_DESCRIPTION_MAX, buildChangeSummary, oneLineDescription } from "../../../src/server/routes-rex/product.js";
 import type {
   AreaDetailWire,
   CapabilityDetailWire,
@@ -473,6 +473,8 @@ describe("v2 product reads", () => {
             completedTaskCount: 0,
             criteriaGap: false,
             openBlockers: 0,
+            // The intent's first line: Open changes' fallback description.
+            description: "Shoppers on iPhone abandon at the card form.",
           }],
           next: {
             id: TASK_ID,
@@ -484,8 +486,6 @@ describe("v2 product reads", () => {
             reason: expect.any(String),
             summary: expect.any(String),
           },
-          // The fixture's one open change and its task hold no requirement.
-          requirements: { total: 0, uncovered: 1 },
           // No rex.applyOn in the project config: the default.
           applyOn: "complete",
         },
@@ -509,47 +509,22 @@ describe("v2 product reads", () => {
       expect(summary.open.map((c) => c.id)).toEqual([CHANGE_ID]);
     });
 
-    describe("requirement coverage reads the change layer, as rex ready does on v2", () => {
-      const req = (id: string, validationType: string) =>
-        `{"id":"${id}","title":"${id}","category":"technical","validationType":"${validationType}","acceptanceCriteria":["x"]}`;
-      /** Put a requirements line just before a node file's closing frontmatter fence. */
-      const withReqs = (file: string, reqs: string[]): void => {
-        const original = readFileSync(file, "utf8");
-        writeFileSync(file, original.replace(/\n---\n/, `\nrequirements: [${reqs.join(",")}]\n---\n`));
-      };
-      const coverage = async () => ((await get("changes/summary")).body.summary as ChangeSummary).requirements;
-      const changeDir = () => join(rexDir, "changes", "add-apple-pay");
+    it("carries a change's tags, and its intent's first line cut short as its description", async () => {
+      const file = join(rexDir, "changes", "add-apple-pay", "index.md");
+      const long = "x".repeat(GLANCE_DESCRIPTION_MAX + 20);
+      writeFileSync(file, readFileSync(file, "utf8")
+        .replace(/\nintent: [^\n]*\n/, `\nintent: "${long}"\n`)
+        .replace(/\n---\n/, '\ntags: ["checkout", "mobile"]\n---\n'));
+      const [row] = ((await get("changes/summary")).body.summary as ChangeSummary).open;
+      expect(row!.tags).toEqual(["checkout", "mobile"]);
+      expect(row!.description).toHaveLength(GLANCE_DESCRIPTION_MAX);
+      expect(row!.description!.endsWith("…")).toBe(true);
+    });
 
-      it("ignores product-layer requirements, which rex ready never reads", async () => {
-        withReqs(join(rexDir, "product", "checkout", "pay-by-card.md"), [req("r1", "automated")]);
-        expect(await coverage()).toEqual({ total: 0, uncovered: 1 });
-      });
-
-      it("counts automated and metric requirements on a task, not manual ones", async () => {
-        withReqs(join(changeDir(), "wire-the-button.md"), [req("r1", "manual"), req("r2", "automated"), req("r3", "metric")]);
-        expect(await coverage()).toEqual({ total: 2, uncovered: 0 });
-      });
-
-      it("counts a requirement on the change itself", async () => {
-        withReqs(join(changeDir(), "index.md"), [req("r1", "automated")]);
-        expect(await coverage()).toEqual({ total: 1, uncovered: 0 });
-      });
-
-      it("leaves out a completed task and an applied change", async () => {
-        withReqs(join(changeDir(), "wire-the-button.md"), [req("r1", "automated")]);
-        const statePath = join(changeDir(), "state.yaml");
-        writeFileSync(statePath, `${readFileSync(statePath, "utf8")}  "${TASK_ID}":\n    status: "completed"\n`);
-        expect(await coverage()).toEqual({ total: 0, uncovered: 1 });
-        applyChange();
-        expect(await coverage()).toEqual({ total: 0, uncovered: 0 });
-      });
-
-      it("leaves out a completed change awaiting apply, which ready treats as terminal", async () => {
-        withReqs(join(changeDir(), "index.md"), [req("r1", "automated")]);
-        const statePath = join(changeDir(), "state.yaml");
-        writeFileSync(statePath, readFileSync(statePath, "utf8").replace('    status: "in_progress"\n', '    status: "completed"\n'));
-        expect(await coverage()).toEqual({ total: 0, uncovered: 0 });
-      });
+    it("cuts a description to one line, and gives none for an empty intent", () => {
+      expect(oneLineDescription("  \n First line \nSecond")).toBe("First line");
+      expect(oneLineDescription("   ")).toBeUndefined();
+      expect(oneLineDescription(undefined)).toBeUndefined();
     });
 
     it("counts a change whose task is in_progress under in-progress, not proposed", async () => {

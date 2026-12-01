@@ -97,7 +97,7 @@ export type StageSectionBadge = "inbox";
  * and recommended fixes, Plan's strips and glances.
  */
 export type StagePanelId =
-  | "capture" | "map" | "glance" | "recommendations" | "changes-glance" | "plan-health" | "spec-gaps"
+  | "capture" | "map" | "glance" | "recommendations" | "changes-glance" | "plan-health"
   | "outcomes" | "running" | "up-next" | "work-up-next" | "run-queue" | "agent-settings"
   | "plan-glance" | "plan-flow" | "plan-areas" | "inbox" | "work-stats" | "prd-tools";
 
@@ -125,7 +125,7 @@ export interface StageSidePanel {
   requiresServer?: boolean;
   /**
    * A part of the page the redesign has no place for yet, kept here rather
-   * than removed (Plan's Open changes, Plan health, Specs to tighten). Grouped
+   * than removed (Plan's Open changes, Plan health). Grouped
    * after the panels the layout names, under a divider.
    */
   transitional?: boolean;
@@ -385,7 +385,6 @@ export const STAGES: Readonly<Record<StageId, StageDef>> = {
       // Create's tiles the new layout does not place yet, kept rather than removed.
       { id: "open-changes", label: "Open changes", title: "Open changes", blurb: "Placed open changes by stage, with their gaps.", view: "changes", panel: "changes-glance", v2Only: true, requiresServer: true, transitional: true },
       { id: "plan-health", label: "Plan health", title: "Plan health", blurb: "The last validation of the PRD, as lights.", view: "validation", panel: "plan-health", transitional: true },
-      { id: "spec-gaps", label: "Specs to tighten", title: "Specs to tighten", blurb: "Open changes missing criteria or blocked.", view: "changes", panel: "spec-gaps", v2Only: true, requiresServer: true, transitional: true },
     ],
     sideAction: { label: "Add to the plan", panel: "new-change" },
   },

@@ -290,6 +290,10 @@ export interface GlanceChange {
   completedTaskCount: number;
   criteriaGap: boolean;
   openBlockers: number;
+  /** The change's tags, for Plan's tag filter. Absent from an older server, and when it has none. */
+  tags?: string[];
+  /** The first line of its intent, cut short: Open changes' fallback description. Absent when it has no intent. */
+  description?: string;
 }
 
 /** The unit `ndx work` would run next, and why rex picked it. */
@@ -318,8 +322,6 @@ export interface ChangeSummary {
   stages: Record<OpenChangeStage, number>;
   open: GlanceChange[];
   next: NextPick | null;
-  /** Automated and metric requirements on open changes and their tasks, where `rex ready` reads them, and the open changes that hold none. */
-  requirements: { total: number; uncovered: number };
   /**
    * The project's `rex.applyOn`: under `release` an Awaiting apply change waits
    * for the next `rex release`, not a steward. Absent reads as the default,

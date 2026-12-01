@@ -2,11 +2,11 @@
  * What narrows the Plan page, shared by its parts: whose work it shows (For me
  * or Everyone), which stage How work moves focuses on (the Inbox or a placed
  * change's stage), and whether the project is worked
- * Solo or as a Team. The product areas, the Inbox side panel and the head's
+ * Solo or as a Team, and which tag the product areas spotlight. The product areas, the Inbox side panel and the head's
  * controls each read and set it, so one module-level store keeps them in step.
  *
  * Scope and mode are remembered in the browser (`ndx.plan-view`); the stage
- * focus is not, so the page opens unfiltered by stage. Storage failures are
+ * focus and the tag are not, so the page opens unfiltered by either. Storage failures are
  * ignored: the choice then lasts for the page.
  *
  * @module viewer/views/plan-view-state
@@ -24,10 +24,12 @@ export interface PlanViewState {
   scope: PlanScope;
   stage: PlanStage | null;
   mode: PlanMode;
+  /** The tag whose areas the product areas spotlight; null for none. */
+  tag: string | null;
 }
 
 const KEY = "ndx.plan-view";
-const DEFAULTS: PlanViewState = { scope: "all", stage: null, mode: "team" };
+const DEFAULTS: PlanViewState = { scope: "all", stage: null, mode: "team", tag: null };
 
 function readStored(): Pick<PlanViewState, "scope" | "mode"> {
   try {
