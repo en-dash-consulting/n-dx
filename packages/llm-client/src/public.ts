@@ -389,6 +389,7 @@ export {
   buildWindowsCliCommandLine,
   spawnCli,
   execFileSyncCli,
+  execCli,
   diagnoseCliInvocation,
   isCliNotFoundError,
   diagnoseCliNotFound,

@@ -17,7 +17,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { execFileSyncCli, spawnCli } from "../../src/exec.js";
+import { execCli, execFileSyncCli, spawnCli } from "../../src/exec.js";
 import { createCliClient } from "../../src/cli-provider.js";
 
 const IS_WINDOWS = process.platform === "win32";
@@ -81,6 +81,16 @@ describe.runIf(IS_WINDOWS)("spawnCli searchPathOnly on Windows", () => {
       String(execFileSyncCli(NAME, [], { cwd: projectDir, env, encoding: "utf8", logInvocation: false, searchPathOnly })).trim();
     expect(say()).toBe("REAL");
     expect(say(false)).toBe("PLANTED");
+  });
+
+  // The dashboard's `--version` probe needs exec's result shape (timeout,
+  // launched) and must run an npm `.cmd` shim, which shell-less exec cannot.
+  it("execCli runs a .cmd shim from PATH, not the project's copy", async () => {
+    const result = await execCli(NAME, [], { cwd: projectDir, env: childEnv(toolsDir), timeout: 10_000, logInvocation: false });
+    expect({ launched: result.launched, exitCode: result.exitCode, stdout: result.stdout.trim() }).toEqual({ launched: true, exitCode: 0, stdout: "REAL" });
+    const missing = await execCli(NAME, [], { cwd: projectDir, env: childEnv(".", projectDir), timeout: 10_000, logInvocation: false });
+    expect(missing.stdout.trim()).not.toBe("PLANTED");
+    expect(missing.exitCode).not.toBe(0);
   });
 
   it("runs the copy on PATH, not the one committed at the project root", async () => {

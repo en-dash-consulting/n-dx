@@ -2074,6 +2074,44 @@ export function execFileSyncCli(
 }
 
 /**
+ * {@link exec} for a CLI binary, with {@link spawnCli}'s Windows recipe: a
+ * bare name resolves from absolute PATH entries outside `cwd`, the command
+ * line runs under the system directory's cmd.exe, and the child has
+ * `NoDefaultCurrentDirectoryInExePath` set. So an npm-installed `claude.cmd`
+ * runs, which a shell-less {@link exec} cannot start, and nothing runs from
+ * `cwd`. Resolves (never rejects) like {@link exec}; a token cmd.exe would
+ * expand is refused as a command that did not launch. Elsewhere it is
+ * {@link exec}. `logInvocation: false` keeps the call out of
+ * `claude_commands.log`.
+ */
+export function execCli(
+  binary: string,
+  args: string[],
+  { logInvocation = true, ...opts }: ExecOptions & { logInvocation?: boolean },
+): Promise<ExecResult> {
+  const platform = opts._platform ?? (process.platform as NodeJS.Platform);
+  if (platform !== "win32") {
+    if (logInvocation) logCliInvocation({ binary, args, cwd: opts.cwd, via: "execCli", platform });
+    return exec(binary, args, opts);
+  }
+  const invocation = pathOnlyInvocation(binary, opts.cwd, opts.env, platform);
+  try {
+    assertNoWindowsEnvExpansion([invocation.binary, ...args], invocation.env);
+  } catch (error) {
+    return Promise.resolve({ stdout: "", stderr: "", exitCode: 1, error: error as Error, launched: false });
+  }
+  const cmdLine = buildWindowsCliCommandLine(invocation.binary, args);
+  if (logInvocation) logCliInvocation({ binary: invocation.binary, args, cwd: opts.cwd, via: "execCli", platform, commandLine: cmdLine });
+  // The same `/d /v:off /s /c "<line>"` shape as spawnCli, verbatim so Node
+  // does not re-quote the outer pair `/s` strips.
+  return exec(windowsCmdExe(), ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
+    ...opts,
+    env: invocation.env,
+    _windowsVerbatimArguments: true,
+  });
+}
+
+/**
  * Spawn a CLI binary (e.g. `claude`, `codex`) and return the live ChildProcess.
  *
  * ## Windows-safe spawn — fixes GH #37, #68, #69

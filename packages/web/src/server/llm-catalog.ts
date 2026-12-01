@@ -13,7 +13,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import {
   ClaudeClientError,
   LLM_VENDOR,
-  exec,
+  execCli,
   listVendorModels,
   listCodexModels,
   loadLLMConfig,
@@ -128,11 +128,33 @@ function fileRevision(path: string): unknown {
   }
 }
 
+/** The extensions cmd.exe runs itself, without a file association. */
+const CMD_RUNNABLE = new Set([".com", ".exe", ".bat", ".cmd"]);
+
+/**
+ * The extensions the Windows probe tries: PATHEXT's own entries, in its
+ * order, that cmd.exe runs itself (`.com`, `.exe`, `.bat`, `.cmd`), so an
+ * npm-installed `claude.cmd` or `codex.cmd` is found. A `.js` or `.vbs`
+ * PATHEXT names would run through a file association, never a vendor CLI, and
+ * is not probed. PATHEXT unset or naming none of the four: `.com;.exe;.bat;.cmd`.
+ * Lower-cased, so the reported path spells the extension as installers do.
+ */
+function probeExtensions(env: NodeJS.ProcessEnv): string[] {
+  const key = Object.keys(env).sort().find((name) => name.toUpperCase() === "PATHEXT");
+  const listed = (key === undefined ? "" : env[key] ?? "")
+    .split(";")
+    .map((extension) => extension.trim().toLowerCase())
+    .filter((extension) => CMD_RUNNABLE.has(extension));
+  return listed.length > 0 ? [...new Set(listed)] : [...CMD_RUNNABLE];
+}
+
 /**
  * The command the probe runs for `name`, and the one `listCodexModels` then
  * starts. A bare name is looked up on PATH here rather than by the spawn: on
- * Windows the spawn would look in projectDir first and run a `claude.exe` the
- * repository committed. `.com`/`.exe` are what a shell-less spawn can run.
+ * Windows a cwd search would look in projectDir first and run a `claude.exe`
+ * the repository committed. Only absolute PATH entries outside the project are
+ * searched, with {@link probeExtensions}; the probe runs the result through
+ * cmd.exe (`execCli`), as `ndx work` does, so a `.cmd` shim runs too.
  * Elsewhere no spawn searches cwd and `ndx work` runs the name from PATH as
  * it stands, so the probe looks for that same binary: a name only a relative
  * PATH entry resolves is still spawned bare. A name with a directory part is
@@ -140,7 +162,7 @@ function fileRevision(path: string): unknown {
  */
 function probeCommand(name: string, projectDir: string, env: NodeJS.ProcessEnv): string | null {
   return process.platform === "win32"
-    ? resolveCommandOnPath(name, { projectDir, env, extensions: [".com", ".exe"] })
+    ? resolveCommandOnPath(name, { projectDir, env, extensions: probeExtensions(env) })
     : resolveCommandOnPath(name, { env }) ?? name;
 }
 
@@ -166,9 +188,12 @@ function codexIdentity(projectDir: string, config: LLMConfig, context: ProbeCont
   const pathBearing = /[/\\]/.test(binary);
   if (windows && !pathBearing) {
     // A bare name runs only as probeCommand resolved it, from absolute PATH
-    // entries outside the project, so a codex.exe in the project is never a
-    // candidate. Installing, removing or replacing a binary on PATH changes
-    // the resolved path or its revision.
+    // entries outside the project, so a codex.exe or codex.cmd in the project
+    // is never a candidate. Installing, removing or replacing a binary or an
+    // npm `.cmd` shim on PATH changes the resolved path or its revision (npm
+    // rewrites the shim on every install). What a shim launches is read
+    // through PATH and the environment, both in this key, and the short Codex
+    // TTL bounds the rest.
     if (command) files.push(command);
   } else {
     const path = envValue("PATH") ?? (windows ? "" : "/usr/bin:/bin");
@@ -192,10 +217,14 @@ function codexIdentity(projectDir: string, config: LLMConfig, context: ProbeCont
  * `guard.env` policy from `repoEnvPolicy` (the user's own deny entries, the
  * repository's allow only while trusted), so no credential outside the
  * vendor's mode, and none the user denied, reaches the binary or anything it runs.
+ * `execCli` runs it as `ndx work` runs a vendor CLI: on Windows through the
+ * system directory's cmd.exe with `NoDefaultCurrentDirectoryInExePath` set,
+ * so an npm `.cmd` shim runs and the `node` it starts comes from PATH, not
+ * the project. The probe's `--version` stays out of `claude_commands.log`.
  */
 async function probeCli(projectDir: string, { command: binary, env }: ProbeContext): Promise<CliInfo> {
   if (!binary) return { found: false, version: null, path: null };
-  const result = await exec(binary, ["--version"], { cwd: projectDir, timeout: CLI_PROBE_TIMEOUT_MS, env });
+  const result = await execCli(binary, ["--version"], { cwd: projectDir, timeout: CLI_PROBE_TIMEOUT_MS, env, logInvocation: false });
   if (!result.launched || result.exitCode !== 0) return { found: false, version: null, path: null };
   return { found: true, version: parseVersion(result.stdout) ?? parseVersion(result.stderr), path: binary };
 }
