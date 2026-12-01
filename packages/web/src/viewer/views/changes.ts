@@ -35,6 +35,7 @@ import {
   type StageGroup,
 } from "./product-model.js";
 import { PrioritizedTag } from "./prioritized-tag.js";
+import { DRAG_CHANGE, dragSourceProps, queueDropOutProps } from "./run-queue.js";
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -144,6 +145,8 @@ function Change({ change, onSelect, impact, assigning }: {
     class: "ch-change",
     "data-change-id": change.id,
     "data-stage": change.stage,
+    // An open change drags onto the run queue, which lines up its ready tasks.
+    ...(isAppliedStage(change.stage) ? {} : dragSourceProps(DRAG_CHANGE, change.id)),
   },
     h("div", { class: "ch-change-head" },
       change.displayId ? h("span", { class: "ch-display-id" }, change.displayId) : null,
@@ -287,11 +290,22 @@ function filterOf(group: ReleaseGroup): string {
   return group.release ? `${RELEASE_PREFIX}${group.release}` : UNSCHEDULED_FILTER;
 }
 
-function readStoredFilter(): string {
+/** The filter a page opens on when nothing else is chosen. */
+const DEFAULT_FILTER = "open";
+
+/**
+ * The filter the page opens on. A stored stage or gap filter is a one-shot
+ * hand-off: it is read once and the
+ * remembered value goes back to Open, so the page is not locked to "Waiting on
+ * a blocker" on every later visit. Releases, Open and Applied stay remembered.
+ */
+export function readStoredFilter(): string {
   try {
-    return localStorage.getItem(FILTER_STORAGE_KEY) ?? "open";
+    const stored = localStorage.getItem(FILTER_STORAGE_KEY) ?? DEFAULT_FILTER;
+    if (stageOfFilter(stored) || gapOfFilter(stored)) localStorage.setItem(FILTER_STORAGE_KEY, DEFAULT_FILTER);
+    return stored;
   } catch {
-    return "open";
+    return DEFAULT_FILTER;
   }
 }
 
@@ -304,6 +318,11 @@ export function storeFilter(value: string): void {
   }
 }
 
+/**
+ * One filter chip. Picking an inactive chip applies it; picking the active one
+ * removes it (back to Open), so every filter can be cleared from its own chip.
+ * Open is the default and stays pressed when picked again.
+ */
 function FilterChip({ value, label, count, active, onPick }: {
   value: string;
   label: string;
@@ -311,13 +330,25 @@ function FilterChip({ value, label, count, active, onPick }: {
   active: boolean;
   onPick: (value: string) => void;
 }) {
+  const removable = active && value !== DEFAULT_FILTER;
   return h("button", {
     type: "button",
     class: active ? "ch-filter ch-filter-active" : "ch-filter",
     "data-filter": value,
     "aria-pressed": active ? "true" : "false",
-    onClick: () => onPick(value),
+    title: removable ? `Remove the ${label} filter` : undefined,
+    onClick: () => onPick(removable ? DEFAULT_FILTER : value),
   }, label, h("span", { class: "ch-filter-count" }, `${count}`));
+}
+
+/** Placed open changes at one stage: what a stage filter lists. */
+function atStage(changes: readonly ChangeRow[], stage: OpenChangeStage): ChangeRow[] {
+  return changes.filter((c) => c.stage === stage && !c.awaitsPlacement);
+}
+
+/** Placed open changes with one gap: what a gap filter lists. */
+function withGap(changes: readonly ChangeRow[], gap: GapKind): ChangeRow[] {
+  return changes.filter((c) => !isAppliedStage(c.stage) && !c.awaitsPlacement && hasGap(c, gap));
 }
 
 /** The open changes the map counts on the area `slug`: its badge's `openChangeIds`. */
@@ -392,8 +423,8 @@ export function ChangesView({ changes: allChanges, onSelectChange, area = null, 
 
   // A stage counts placed changes only: one rex holds for placement is the Inbox's.
   const staged = inArea ? inArea
-    : stage ? changes.filter((c) => c.stage === stage && !c.awaitsPlacement)
-    : gap ? changes.filter((c) => !isAppliedStage(c.stage) && !c.awaitsPlacement && hasGap(c, gap))
+    : stage ? atStage(changes, stage)
+    : gap ? withGap(changes, gap)
     : null;
   const mode: GroupMode = inArea || stage || gap || filter === "open" ? "open" : filter === "applied" ? "applied" : "all";
   const shown = (staged ? groupChangesByRelease(staged) : groups).filter((g) =>
@@ -401,7 +432,11 @@ export function ChangesView({ changes: allChanges, onSelectChange, area = null, 
     : mode === "applied" ? g.appliedCount > 0
     : filterOf(g) === filter);
 
-  return h("div", { class: "ch-container" },
+  // A queued task dragged out of the run queue onto this list comes off the queue.
+  // A tile action: in Plan's Assign and schedule tile the list is worked in
+  // place (filters picked and cleared, rows dragged to the queue) without
+  // opening the tile first, so the preview's click shield lets it through.
+  return h("div", { class: "ch-container", "data-tile-action": "", ...queueDropOutProps() },
     h("div", { class: "view-header" },
       h(BrandedHeader, { product: "rex", title: "Rex", class: "branded-header-rex" }),
       h("h2", { class: "view-title" }, "Changes"),
@@ -426,13 +461,25 @@ export function ChangesView({ changes: allChanges, onSelectChange, area = null, 
             h(FilterChip, { value: "open", label: "Open", count: openTotal, active: filter === "open", onPick: pick }),
             h(FilterChip, { value: "applied", label: "Applied", count: appliedTotal, active: filter === "applied", onPick: pick }),
             inArea && areaTitle ? h(AreaChip, { title: areaTitle, count: inArea.length, onRemove: removeArea }) : null,
-            (stage || gap) && staged
-              ? h(FilterChip, { value: filter, label: stage ? CHANGE_STAGE_LABELS[stage] : GAP_LABELS[gap!], count: staged.length, active: true, onPick: pick })
-              : null,
             groups.map((g) => h(FilterChip, {
               key: filterOf(g), value: filterOf(g), label: g.label, count: g.changeCount,
               active: filter === filterOf(g), onPick: pick,
             })),
+          ),
+          // Every stage and gap is a chip of its own, not only the one a link
+          // opened the page on: each can be chosen here and removed again.
+          h("div", { class: "ch-filters ch-filters-secondary", role: "group", "aria-label": "Filter by stage or gap" },
+            OPEN_STAGES.map((s) => h(FilterChip, {
+              key: stageFilter(s), value: stageFilter(s), label: CHANGE_STAGE_LABELS[s],
+              count: atStage(changes, s).length, active: filter === stageFilter(s), onPick: pick,
+            })),
+            GAP_KINDS.map((g) => h(FilterChip, {
+              key: gapFilter(g), value: gapFilter(g), label: GAP_LABELS[g],
+              count: withGap(changes, g).length, active: filter === gapFilter(g), onPick: pick,
+            })),
+            filter !== DEFAULT_FILTER
+              ? h("button", { type: "button", class: "ch-filter-clear", onClick: () => pick(DEFAULT_FILTER) }, "Clear filter")
+              : null,
           ),
           shown.length === 0
             ? h("div", { class: "empty-state", role: "status" }, "Nothing matches this filter.")

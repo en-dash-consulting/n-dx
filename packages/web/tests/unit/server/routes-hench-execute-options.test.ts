@@ -175,6 +175,22 @@ describe("POST /api/hench/execute — run options", () => {
     expect(args.slice(args.indexOf("work"))).toEqual(expected);
   });
 
+  it("passes --queue-only for the queue's Run button, and never otherwise", async () => {
+    expect((await execute({ taskId: "task-1", queueOnly: true, mode: "iterations", iterations: 2 })).status).toBe(202);
+    const [, args] = spawnManagedMock.mock.calls[0] as [string, string[], unknown];
+    expect(args.slice(args.indexOf("work"))).toEqual(
+      workCommandArgs({ taskId: "task-1", options: {}, dir: tmpDir, mode: "iterations", iterations: 2, queueOnly: true }),
+    );
+    expect(args).toContain("--queue-only");
+    expect(workCommandArgs({ taskId: "task-1", options: {}, dir: tmpDir })).not.toContain("--queue-only");
+  });
+
+  it("answers 400 when queueOnly is not a boolean", async () => {
+    const res = await execute({ taskId: "task-1", queueOnly: "yes" });
+    expect(res.status).toBe(400);
+    expect(spawnManagedMock).not.toHaveBeenCalled();
+  });
+
   it("serializes every integer option as plain decimal digits", () => {
     const largest = { maxTurns: 500, tokenBudget: Number.MAX_SAFE_INTEGER };
     for (const options of [largest, { maxTurns: 1, tokenBudget: 0 }, { tokenBudget: 1e15 }]) {

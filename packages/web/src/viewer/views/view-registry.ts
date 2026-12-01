@@ -62,7 +62,7 @@ import { WorkspacesView } from "./domain-workspaces.js";
 import { LiveView, LiveTaskView, LiveAnalyzeView } from "./domain-live.js";
 import { isoMapAnalysisStamp } from "./iso-map-url.js";
 import { HomeView, StagePage, type StagePageProps } from "./stage-pages.js";
-import { RunningNow, UpNext } from "./work-now.js";
+import { RunningNow, UpNext, WorkUpNext } from "./work-now.js";
 import { RunQueuePanel } from "./run-queue.js";
 import { AgentSettingsPanel } from "./agent-settings.js";
 import { ChangesGlance } from "./changes-glance.js";
@@ -237,6 +237,7 @@ function renderPanel(panel: StagePanelId, opened: boolean, grid: TileGridApi, ct
     case "outcomes": return h(OutcomesPanel, null);
     case "running": return h(RunningNow, { navigateTo: ctx.navigateTo });
     case "up-next": return h(UpNext, { navigateTo: ctx.navigateTo });
+    case "work-up-next": return h(WorkUpNext, { navigateTo: ctx.navigateTo });
     case "run-queue": return h(RunQueuePanel, { navigateTo: ctx.navigateTo });
     case "agent-settings": return h(AgentSettingsPanel, { navigateTo: ctx.navigateTo });
     case "plan-glance": return h(PlanGlance, { navigateTo: ctx.navigateTo });

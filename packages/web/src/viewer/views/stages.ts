@@ -98,7 +98,7 @@ export type StageSectionBadge = "inbox";
  */
 export type StagePanelId =
   | "capture" | "map" | "glance" | "recommendations" | "changes-glance" | "plan-health"
-  | "outcomes" | "running" | "up-next" | "run-queue" | "agent-settings"
+  | "outcomes" | "running" | "up-next" | "work-up-next" | "run-queue" | "agent-settings"
   | "plan-glance" | "plan-flow" | "plan-areas" | "inbox" | "work-stats" | "prd-tools";
 
 /**
@@ -403,7 +403,11 @@ export const STAGES: Readonly<Record<StageId, StageDef>> = {
         view: "work",
         tiles: [
           { view: "hench-runs", panel: "running", title: "Running now", cols: 8, rows: 2, grow: true, requiresServer: true },
-          { view: "hench-runs", panel: "run-queue", title: "Run queue", cols: 4, rows: 2, grow: true, requiresServer: true },
+          // The queue stands beside both Running now and Up next, so a task
+          // drags straight from Up next into it.
+          { view: "hench-runs", panel: "run-queue", title: "Run queue", cols: 4, rows: 3, grow: true, requiresServer: true },
+          // What Live lists as Up next, each startable or queueable here.
+          { view: "hench-runs", panel: "work-up-next", title: "Up next", cols: 8, rows: 2, grow: true, requiresServer: true },
           // Totals, status, priority and structure health, from the Rex
           // dashboard. No change progress: that is Plan's to show.
           { view: "rex-dashboard", panel: "work-stats", title: "Statistics", embedsView: true, cols: 12, rows: 2, grow: true },

@@ -348,6 +348,81 @@ describe("ChangesView filters", () => {
     }
   });
 
+  describe("Assign and schedule: every filter selectable and removable (regression)", () => {
+    const gaps = [
+      { ...row("bare", "proposed"), criteriaGap: true },
+      { ...row("tasks", "in-progress"), criteriaGap: true, taskCount: 2 },
+      { ...row("blocked", "ready"), openBlockers: 1 },
+      row("waiting", "awaiting-apply"),
+      row("done", "applied"),
+    ];
+
+    it("offers every open stage and every gap as a chip, not only the one stored", () => {
+      const el = mount(h(ChangesView, { changes: gaps }));
+      for (const value of [
+        "stage:proposed", "stage:ready", "stage:in-progress", "stage:awaiting-apply",
+        "gap:no-criteria", "gap:task-criteria", "gap:blocked",
+      ]) {
+        expect(chip(el, value), value).not.toBeNull();
+      }
+    });
+
+    it("selecting each option filters the list", () => {
+      const el = mount(h(ChangesView, { changes: gaps }));
+      const cases: Array<[string, string[]]> = [
+        ["stage:proposed", ["bare"]],
+        ["stage:ready", ["blocked"]],
+        ["stage:in-progress", ["tasks"]],
+        ["stage:awaiting-apply", ["waiting"]],
+        ["gap:no-criteria", ["bare"]],
+        ["gap:task-criteria", ["tasks"]],
+        ["gap:blocked", ["blocked"]],
+      ];
+      for (const [filter, expected] of cases) {
+        pick(el, filter);
+        expect(chip(el, filter).getAttribute("aria-pressed"), filter).toBe("true");
+        expect(ids(el), filter).toEqual(expected);
+      }
+    });
+
+    it("picking the active chip removes the filter and returns the unfiltered list", () => {
+      const el = mount(h(ChangesView, { changes: gaps }));
+      const unfiltered = ids(el);
+      pick(el, "gap:blocked");
+      expect(ids(el)).toEqual(["blocked"]);
+      pick(el, "gap:blocked");
+      expect(chip(el, "gap:blocked").getAttribute("aria-pressed")).toBe("false");
+      expect(chip(el, "open").getAttribute("aria-pressed")).toBe("true");
+      expect(ids(el)).toEqual(unfiltered);
+    });
+
+    it("takes clicks inside Plan's folded Assign and schedule tile, not only once it is opened", () => {
+      const el = mount(h(ChangesView, { changes: gaps }));
+      // `.stage-tile-body--view [data-tile-action]` lets the list through the preview's click shield.
+      expect(el.querySelector(".ch-container")!.hasAttribute("data-tile-action")).toBe(true);
+    });
+
+    it("Clear filter removes an active filter", () => {
+      const el = mount(h(ChangesView, { changes: gaps }));
+      expect(el.querySelector(".ch-filter-clear")).toBeNull();
+      pick(el, "stage:ready");
+      act(() => { el.querySelector<HTMLButtonElement>(".ch-filter-clear")!.click(); });
+      expect(chip(el, "open").getAttribute("aria-pressed")).toBe("true");
+      expect(el.querySelector(".ch-filter-clear")).toBeNull();
+    });
+
+    it("does not lock the default view to Waiting on a blocker after Specs to tighten opened it", () => {
+      localStorage.setItem("ndx.changes.filter", "gap:blocked");
+      const first = mount(h(ChangesView, { changes: gaps }));
+      expect(chip(first, "gap:blocked").getAttribute("aria-pressed")).toBe("true");
+      cleanupRenderedDiv(first);
+
+      const again = mount(h(ChangesView, { changes: gaps }));
+      expect(chip(again, "open").getAttribute("aria-pressed")).toBe("true");
+      expect(chip(again, "gap:blocked").getAttribute("aria-pressed")).toBe("false");
+    });
+  });
+
   it("remembers the choice per viewer in localStorage", () => {
     const first = mount(h(ChangesView, { changes: MIXED }));
     pick(first, "release:1.0.0");

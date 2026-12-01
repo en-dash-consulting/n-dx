@@ -260,6 +260,11 @@ export interface WorkCommand {
   mode?: RunMode;
   /** Task count for `mode: "iterations"`; ignored in every other mode. */
   iterations?: number;
+  /**
+   * Confine the run to the planned run queue (`--queue-only`): tasks after the
+   * first come from the queue or the run ends, and the first is taken off it.
+   */
+  queueOnly?: boolean;
 }
 
 /** A run mode read off a request body, or the refusal it earns. */
@@ -344,6 +349,7 @@ export function workCommandArgs(command: WorkCommand): string[] {
     `--task=${command.taskId}`,
     "--auto",
     ...runModeArgs(command.mode, command.iterations),
+    ...(command.queueOnly ? ["--queue-only"] : []),
     ...runOptionArgs(command.options, command.contextFile),
     ...(resetsDeferred(command.taskStatus) ? ["--reset-deferred"] : []),
     command.dir,
