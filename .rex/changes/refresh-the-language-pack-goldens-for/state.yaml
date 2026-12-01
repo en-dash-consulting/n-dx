@@ -1,9 +1,23 @@
 schema: "rex/v2"
 items:
   "47163cb6-ef87-4692-bd14-bb2d4436c575":
+    status: "completed"
+    startedAt: "2026-12-01T20:58:41.422Z"
+    completedAt: "2026-12-01T20:58:41.422Z"
+    endedAt: "2026-12-01T20:58:41.422Z"
+    activeIntervals: [{"end":"2026-12-01T20:58:41.422Z","start":"2026-12-01T20:58:41.422Z"}]
+    appliedAt: "2026-12-01T20:58:41.422Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-01T20:54:52.130Z"
-    lastModified: "2026-12-01T20:55:09.611Z"
+    lastModified: "2026-12-01T20:58:41.422Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8a2ac2c1-08fa-422e-a389-45435d508f66":
-    lastModified: "2026-12-01T20:55:09.611Z"
+    status: "completed"
+    startedAt: "2026-12-01T20:55:31.873Z"
+    completedAt: "2026-12-01T20:58:41.422Z"
+    endedAt: "2026-12-01T20:58:41.422Z"
+    activeIntervals: [{"end":"2026-12-01T20:58:41.422Z","start":"2026-12-01T20:55:31.873Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Regenerated lang-php and lang-python goldens; only diff is the parse block. go/java/terraform already passed; lang-sql has no golden test."
+    lastModified: "2026-12-01T20:58:41.422Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
