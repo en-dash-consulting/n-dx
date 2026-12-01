@@ -395,6 +395,7 @@ The path must stay inside the project; one that escapes it (`..`, an absolute pa
 
 ```sh
 ndx config web.port 8080 .         # dashboard port (default: 3117)
+ndx config web.sprintDays 10 .     # sprint length, in days, for Work's statistics (default: 14; 1-90)
 ```
 
 Stored in `.n-dx.json` at the project root.
