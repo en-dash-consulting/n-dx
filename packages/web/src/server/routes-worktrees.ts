@@ -40,7 +40,8 @@ import type { ServerContext } from "./types.js";
 import { jsonResponse, readJsonObject, errorResponse } from "./response-utils.js";
 import { readDiagnosis } from "./run-diagnosis.js";
 import { resolveWebPaths } from "./paths.js";
-import { ensureWorktreeRunWatcher, pruneWorktreeRunWatchers } from "./routes-hench.js";
+import { ensureWorktreeRunWatcher, hasExecutionInFlight, pruneWorktreeRunWatchers } from "./routes-hench.js";
+import { reserveWorktreeRemoval } from "./worktree-removal-guard.js";
 import type { WebSocketBroadcaster } from "./websocket.js";
 
 // ---------------------------------------------------------------------------
@@ -605,37 +606,49 @@ export function removalRefusal(entry: WorktreeEntry): string | null {
  * and untracked files go with it. Not twice — a *locked* worktree stays put
  * and its lock reason comes back as the error. The branch is never deleted,
  * so committed work survives.
+ *
+ * Each worktree's state is read again just before its own delete, never once
+ * for the batch: an earlier delete can take minutes, and a task or server
+ * that started in a later worktree meanwhile must still refuse it. The
+ * worktree is reserved before that read and until git answers, so this
+ * server's execute route cannot start a run in it in between.
  */
 export async function removeWorktrees(projectDir: string, paths: readonly string[]): Promise<WorktreeRemovalResult[]> {
-  const entries = await collectWorktrees(projectDir);
-  const byPath = new Map(entries.map((e) => [e.path, e]));
-  const anchor = entries.find((e) => e.isAnchor)?.path ?? projectDir;
   const results: WorktreeRemovalResult[] = [];
   for (const path of [...new Set(paths)]) {
-    const entry = byPath.get(path) ?? byPath.get(canonical(path));
-    if (!entry) {
-      results.push({ path, branch: null, removed: false, refused: true, error: "Not a worktree of this repository." });
-      continue;
+    const release = reserveWorktreeRemoval(path);
+    try {
+      results.push(await removeOneWorktree(projectDir, path));
+    } finally {
+      release();
     }
-    const refusal = removalRefusal(entry);
-    if (refusal) {
-      results.push({ path, branch: entry.branch, removed: false, refused: true, error: refusal });
-      continue;
-    }
-    const result = await exec("git", ["worktree", "remove", "--force", entry.path], {
-      cwd: anchor,
-      timeout: GIT_REMOVE_TIMEOUT_MS,
-    });
-    const ok = result.launched && !result.error && result.exitCode === 0;
-    results.push({
-      path,
-      branch: entry.branch,
-      removed: ok,
-      refused: false,
-      error: ok ? null : (result.stderr.trim().split("\n")[0] || result.error?.message || `git exited with ${result.exitCode}`),
-    });
   }
   return results;
+}
+
+async function removeOneWorktree(projectDir: string, path: string): Promise<WorktreeRemovalResult> {
+  const entries = await collectWorktrees(projectDir);
+  const entry = entries.find((e) => e.path === path) ?? entries.find((e) => e.path === canonical(path));
+  if (!entry) {
+    return { path, branch: null, removed: false, refused: true, error: "Not a worktree of this repository." };
+  }
+  // A start this server has accepted but whose run record is not written yet.
+  const refusal = removalRefusal(entry)
+    ?? (hasExecutionInFlight(entry.path) ? "A task is starting in this worktree; stop it before deleting." : null);
+  if (refusal) return { path, branch: entry.branch, removed: false, refused: true, error: refusal };
+  const anchor = entries.find((e) => e.isAnchor)?.path ?? projectDir;
+  const result = await exec("git", ["worktree", "remove", "--force", entry.path], {
+    cwd: anchor,
+    timeout: GIT_REMOVE_TIMEOUT_MS,
+  });
+  const ok = result.launched && !result.error && result.exitCode === 0;
+  return {
+    path,
+    branch: entry.branch,
+    removed: ok,
+    refused: false,
+    error: ok ? null : (result.stderr.trim().split("\n")[0] || result.error?.message || `git exited with ${result.exitCode}`),
+  };
 }
 
 // ---------------------------------------------------------------------------
