@@ -491,13 +491,32 @@ describe("the rendered page", () => {
     expect(root.textContent).toContain("running lint");
   });
 
-  it("collapses idle worktrees and lists the queue", async () => {
+  it("keeps the loop control but no Up next list in the side column, and lists every worktree full width beneath the body", async () => {
     body = snapshot({ runs: [run()] });
+    const worktrees = [
+      { path: "/repo", branch: "main", head: "a", isAnchor: true, isServed: true, detached: false, bare: false, dirty: false, dirtyFiles: 0,
+        runs: { total: 1, running: 1, lastFinishedAt: null, latest: null }, server: { pidFile: false, pid: null, port: null }, lastActivity: null },
+      { path: "/repo-idle", branch: "idle", head: "a", isAnchor: false, isServed: false, detached: false, bare: false, dirty: false, dirtyFiles: 0,
+        runs: { total: 0, running: 0, lastFinishedAt: null, latest: null }, server: { pidFile: false, pid: null, port: null }, lastActivity: null },
+    ];
+    const base = globalThis.fetch as (url: string, init?: RequestInit) => Promise<unknown>;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => String(url).endsWith("/api/worktrees")
+      ? { ok: true, status: 200, json: async () => worktrees }
+      : base(url, init)));
     await mount();
     // The pause control appears once the throttle state has been read.
     await act(async () => { await flush(); });
-    expect(root.textContent).toContain("3 more idle");
-    expect(root.textContent).toContain("Next up");
-    expect(root.textContent).toContain("Pause loop after current");
+    expect(root.querySelector(".live-side")?.textContent).not.toContain("By worktree");
+    const list = root.querySelector(".live-worktree-list");
+    expect(list?.closest(".live-body")).toBeNull();
+    expect(list?.querySelectorAll(".live-wt-row")).toHaveLength(2);
+    // The live snapshot's counts sit on the worktree's row.
+    expect(list?.textContent).toContain("1 run");
+    // Up next lives on Work › Now; Live keeps only the loop control.
+    const side = root.querySelector(".live-side")!;
+    expect(side.textContent).not.toContain("Up next");
+    expect(side.textContent).not.toContain("Next up");
+    expect(side.querySelector(".live-queue")).toBeNull();
+    expect(side.textContent).toContain("Pause loop after current");
   });
 });

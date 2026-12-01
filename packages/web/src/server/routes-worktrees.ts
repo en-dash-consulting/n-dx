@@ -22,19 +22,26 @@
  * The whole answer is cached for {@link WORKTREES_CACHE_TTL_MS} per served
  * project: it shells out once per worktree, and the Sessions panel polls.
  *
+ * POST /api/worktrees/remove — the one write here: `git worktree remove` for
+ * each path the Live page's worktree list asked to delete, answered per
+ * worktree. The main checkout, a bare entry, the worktree this request is
+ * served from and a worktree with a running hench run are refused with a
+ * reason, never attempted; see {@link removeWorktrees}.
+ *
  * @module web/server/routes-worktrees
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { exec, getWorktreeRoot, listWorktrees, resolveLayout } from "@n-dx/llm-client";
 import type { GitWorktree } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
-import { jsonResponse } from "./response-utils.js";
+import { jsonResponse, readJsonObject, errorResponse } from "./response-utils.js";
 import { readDiagnosis } from "./run-diagnosis.js";
 import { resolveWebPaths } from "./paths.js";
-import { ensureWorktreeRunWatcher, pruneWorktreeRunWatchers } from "./routes-hench.js";
+import { ensureWorktreeRunWatcher, hasExecutionInFlight, pruneWorktreeRunWatchers } from "./routes-hench.js";
+import { reserveWorktreeRemoval } from "./worktree-removal-guard.js";
 import type { WebSocketBroadcaster } from "./websocket.js";
 
 // ---------------------------------------------------------------------------
@@ -75,6 +82,11 @@ export interface WorktreeRunsSummary {
   /** Latest `finishedAt` across finished runs, or null when none has finished. */
   lastFinishedAt: string | null;
   /**
+   * Latest moment any run recorded activity — its `lastActivityAt`, else its
+   * `finishedAt`, else its `startedAt` — or null when there is no run.
+   */
+  lastActivityAt: string | null;
+  /**
    * The running run that started most recently, or — when none is running —
    * the run that finished (or failing that, started) most recently. Null when
    * the worktree has no parseable run.
@@ -111,6 +123,20 @@ export interface WorktreeEntry {
   dirtyFiles: number | null;
   runs: WorktreeRunsSummary;
   server: WorktreeServerPresence;
+  /**
+   * When work last happened in this worktree: the later of its newest hench
+   * run activity and its HEAD reflog's last write (a commit, checkout, reset
+   * or rebase there). Null when neither is known.
+   */
+  lastActivity: WorktreeLastActivity | null;
+}
+
+/** When, and from which signal, a worktree last saw work. */
+export interface WorktreeLastActivity {
+  /** ISO-8601 timestamp. */
+  at: string;
+  /** `run` — a hench run's record; `git` — the worktree's HEAD reflog. */
+  source: "run" | "git";
 }
 
 // ---------------------------------------------------------------------------
@@ -382,9 +408,14 @@ function summariseRuns(worktreePath: string): WorktreeRunsSummary {
   let total = 0;
   let running = 0;
   let lastFinishedAt: string | null = null;
+  let lastActivityAt: string | null = null;
   let best: RunDigest | null = null;
   for (const digest of readRunDigests(worktreePath)) {
     total++;
+    const activity = digest.lastActivityAt ?? digest.finishedAt ?? digest.startedAt;
+    if (activity && (lastActivityAt === null || Date.parse(activity) > Date.parse(lastActivityAt))) {
+      lastActivityAt = activity;
+    }
     if (digest.status === "running") running++;
     if (digest.finishedAt && (lastFinishedAt === null || digest.finishedAt > lastFinishedAt)) {
       lastFinishedAt = digest.finishedAt;
@@ -408,7 +439,7 @@ function summariseRuns(worktreePath: string): WorktreeRunsSummary {
         claimLostTo: best.claimLostTo,
         diagnosisClass: best.diagnosisClass,
       };
-  return { total, running, lastFinishedAt, latest };
+  return { total, running, lastFinishedAt, lastActivityAt, latest };
 }
 
 /**
@@ -444,8 +475,49 @@ function readServerPresence(worktreePath: string): WorktreeServerPresence {
   return { pidFile, pid, port };
 }
 
+/**
+ * The worktree's own git directory: `<root>/.git` for the main checkout, the
+ * `gitdir:` a linked worktree's `.git` file points at otherwise. Null when
+ * neither can be read.
+ */
+function worktreeGitDir(worktreePath: string): string | null {
+  const dotGit = join(worktreePath, ".git");
+  try {
+    if (statSync(dotGit).isDirectory()) return dotGit;
+    const match = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf-8"));
+    return match ? resolve(worktreePath, match[1].trim()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Last write to the worktree's HEAD reflog — git appends to it on every
+ * commit, checkout, reset, merge and rebase made in that worktree, and
+ * nothing else touches it, so its mtime is when git work last happened there.
+ * A file stat, not a spawn.
+ */
+function headReflogTime(worktreePath: string): string | null {
+  const gitDir = worktreeGitDir(worktreePath);
+  if (!gitDir) return null;
+  try {
+    return new Date(statSync(join(gitDir, "logs", "HEAD")).mtimeMs).toISOString();
+  } catch {
+    return null;
+  }
+}
+
+/** The later of the run signal and the git signal; ties go to the run, which says more. */
+export function pickLastActivity(runAt: string | null, gitAt: string | null): WorktreeLastActivity | null {
+  const run = runAt && Number.isFinite(Date.parse(runAt)) ? runAt : null;
+  const git = gitAt && Number.isFinite(Date.parse(gitAt)) ? gitAt : null;
+  if (run && (!git || Date.parse(run) >= Date.parse(git))) return { at: run, source: "run" };
+  return git ? { at: git, source: "git" } : null;
+}
+
 async function describeWorktree(worktree: GitWorktree, servedRoot: string | null): Promise<WorktreeEntry> {
   const dirtyFiles = await countDirtyFiles(worktree);
+  const runs = summariseRuns(worktree.path);
   return {
     path: worktree.path,
     branch: worktree.branch,
@@ -456,8 +528,9 @@ async function describeWorktree(worktree: GitWorktree, servedRoot: string | null
     bare: worktree.bare,
     dirty: dirtyFiles === null ? null : dirtyFiles > 0,
     dirtyFiles,
-    runs: summariseRuns(worktree.path),
+    runs,
     server: readServerPresence(worktree.path),
+    lastActivity: pickLastActivity(runs.lastActivityAt, worktree.bare ? null : headReflogTime(worktree.path)),
   };
 }
 
@@ -470,10 +543,138 @@ export async function collectWorktrees(projectDir: string): Promise<WorktreeEntr
 }
 
 // ---------------------------------------------------------------------------
+// Removal
+// ---------------------------------------------------------------------------
+
+/** One worktree's answer to a removal request. */
+export interface WorktreeRemovalResult {
+  /** The path as the request named it. */
+  path: string;
+  branch: string | null;
+  removed: boolean;
+  /** Refused before git was asked — the reason is the server's, not git's. */
+  refused: boolean;
+  /** Why it was not removed; null when it was. */
+  error: string | null;
+}
+
+/** `git worktree remove` deletes the working files; a large checkout takes a while. */
+const GIT_REMOVE_TIMEOUT_MS = 120_000;
+
+/** Whether a pid names a process that exists. EPERM means it exists under another user. */
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function canonical(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * Why a worktree must not be removed, or null when it may be. Checked against
+ * a fresh read of the registry, never the cached answer: a run that started
+ * since the page last polled still refuses.
+ */
+export function removalRefusal(entry: WorktreeEntry): string | null {
+  if (entry.isAnchor) return "The main checkout cannot be deleted.";
+  if (entry.bare) return "A bare repository entry cannot be deleted.";
+  if (entry.isServed) return "This dashboard is serving this worktree; switch to another worktree first.";
+  if (entry.runs.running > 0) {
+    const title = entry.runs.latest?.status === "running" ? entry.runs.latest.taskTitle : null;
+    return `A task is running in this worktree${title ? ` (${title})` : ""}; stop it before deleting.`;
+  }
+  if (entry.server.pid !== null && pidAlive(entry.server.pid)) {
+    return "An n-dx server is running from this worktree; stop it before deleting.";
+  }
+  return null;
+}
+
+/**
+ * Remove each named worktree with `git worktree remove --force`, one at a
+ * time (git serialises on the shared `.git` anyway), and answer per path.
+ *
+ * `--force` once: the operator confirmed a permanent delete, so uncommitted
+ * and untracked files go with it. Not twice — a *locked* worktree stays put
+ * and its lock reason comes back as the error. The branch is never deleted,
+ * so committed work survives.
+ *
+ * Each worktree's state is read again just before its own delete, never once
+ * for the batch: an earlier delete can take minutes, and a task or server
+ * that started in a later worktree meanwhile must still refuse it. The
+ * worktree is reserved before that read and until git answers, so this
+ * server's execute route cannot start a run in it in between.
+ */
+export async function removeWorktrees(projectDir: string, paths: readonly string[]): Promise<WorktreeRemovalResult[]> {
+  const results: WorktreeRemovalResult[] = [];
+  for (const path of [...new Set(paths)]) {
+    const release = reserveWorktreeRemoval(path);
+    try {
+      results.push(await removeOneWorktree(projectDir, path));
+    } finally {
+      release();
+    }
+  }
+  return results;
+}
+
+async function removeOneWorktree(projectDir: string, path: string): Promise<WorktreeRemovalResult> {
+  const entries = await collectWorktrees(projectDir);
+  const entry = entries.find((e) => e.path === path) ?? entries.find((e) => e.path === canonical(path));
+  if (!entry) {
+    return { path, branch: null, removed: false, refused: true, error: "Not a worktree of this repository." };
+  }
+  // A start this server has accepted but whose run record is not written yet.
+  const refusal = removalRefusal(entry)
+    ?? (hasExecutionInFlight(entry.path) ? "A task is starting in this worktree; stop it before deleting." : null);
+  if (refusal) return { path, branch: entry.branch, removed: false, refused: true, error: refusal };
+  const anchor = entries.find((e) => e.isAnchor)?.path ?? projectDir;
+  const result = await exec("git", ["worktree", "remove", "--force", entry.path], {
+    cwd: anchor,
+    timeout: GIT_REMOVE_TIMEOUT_MS,
+  });
+  const ok = result.launched && !result.error && result.exitCode === 0;
+  return {
+    path,
+    branch: entry.branch,
+    removed: ok,
+    refused: false,
+    error: ok ? null : (result.stderr.trim().split("\n")[0] || result.error?.message || `git exited with ${result.exitCode}`),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Route handler
 // ---------------------------------------------------------------------------
 
 const WORKTREES_PATH = "/api/worktrees";
+const WORKTREES_REMOVE_PATH = "/api/worktrees/remove";
+
+/** Handle POST /api/worktrees/remove — `{ paths: string[] }` → `{ results }`. */
+async function handleRemove(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<void> {
+  const body = await readJsonObject(req, res);
+  if (typeof body === "string") {
+    errorResponse(res, 400, body);
+    return;
+  }
+  const paths = body.paths;
+  if (!Array.isArray(paths) || paths.length === 0 || !paths.every((p) => typeof p === "string" && p.length > 0)) {
+    errorResponse(res, 400, "paths must be a non-empty array of worktree paths");
+    return;
+  }
+  const results = await removeWorktrees(ctx.projectDir, paths as string[]);
+  // The next read must not be served the list from before the removal.
+  invalidateWorktreesAnswer();
+  jsonResponse(res, 200, { results });
+}
 
 export interface WorktreesRouteOptions {
   /** Where a change to another worktree's runs is announced as `hench:run-changed`. */
@@ -507,6 +708,10 @@ export async function handleWorktreesRoute(
   options: WorktreesRouteOptions = {},
 ): Promise<boolean> {
   const url = (req.url || "/").split("?")[0];
+  if (url === WORKTREES_REMOVE_PATH && req.method === "POST") {
+    await handleRemove(req, res, ctx);
+    return true;
+  }
   if (url !== WORKTREES_PATH || (req.method || "GET") !== "GET") return false;
 
   const now = Date.now();

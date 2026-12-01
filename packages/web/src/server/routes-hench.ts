@@ -131,6 +131,7 @@ import { summarizeEstimates, type EstimateRun } from "./run-estimates.js";
 import type { V2Tree } from "./rex-gateway.js";
 import { runsAsOneTask, unitRefusal } from "./runnable-units.js";
 import { runnableRowText, withPlannedRowText } from "./runnable-row.js";
+import { worktreeRemovalInProgress } from "./worktree-removal-guard.js";
 import type {
   PRDItem,
   PRDDocument,
@@ -2138,17 +2139,41 @@ async function reserveAndStart(
   broadcast?: WebSocketBroadcaster,
   startingPhaseMs = STARTING_PHASE_MS,
 ): Promise<ExecuteOutcome> {
+  // Checked before anything is awaited, so a delete that reserved the
+  // worktree first is never raced (worktree-removal-guard.ts).
+  if (worktreeRemovalInProgress(ctx.projectDir)) {
+    return { kind: "answer", status: 409, body: { error: "This worktree is being deleted; a run cannot start in it." } };
+  }
   const { startingTasks } = stateForCtx(ctx);
   const taskId = typeof body.taskId === "string" && body.taskId ? body.taskId : null;
   if (taskId) {
     if (startingTasks.has(taskId)) return { kind: "answer", status: 409, body: alreadyStarting(taskId) };
     startingTasks.add(taskId);
   }
+  const runsDir = runsDirOf(ctx);
+  startsInFlight.set(runsDir, (startsInFlight.get(runsDir) ?? 0) + 1);
   try {
     return await startExecution(ctx, body, broadcast, startingPhaseMs);
   } finally {
     if (taskId) startingTasks.delete(taskId);
+    const left = (startsInFlight.get(runsDir) ?? 1) - 1;
+    if (left > 0) startsInFlight.set(runsDir, left);
+    else startsInFlight.delete(runsDir);
   }
+}
+
+/** Execute requests between their first check and their spawn, by runs directory. */
+const startsInFlight = new Map<string, number>();
+
+/**
+ * Whether this server is starting or running a task in the project at
+ * `projectDir`. Covers the window before a run's record is on disk, which a
+ * read of the runs directory cannot see.
+ */
+export function hasExecutionInFlight(projectDir: string): boolean {
+  const runsDir = runsDirOf({ projectDir });
+  if ((startsInFlight.get(runsDir) ?? 0) > 0) return true;
+  return (workspaceStates.get(runsDir)?.activeExecutions.size ?? 0) > 0;
 }
 
 /** Remove a run's context-notes file in the background, warning when it cannot be. */

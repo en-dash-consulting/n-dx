@@ -5,8 +5,10 @@
  *
  * Top to bottom: title with connection state and "updated N s ago"; the
  * machine strip; stuck runs ("Needs attention", never in "Running now");
- * "Running now" cards, each a link to its item's own Live page; and a side
- * column with the queue, worktrees and runs finished in the last hour. With
+ * "Running now" cards, each a link to its item's own Live page; a side
+ * column with the queue and runs finished in the last hour; and, full width
+ * beneath, every worktree of the repository with when work last happened in
+ * it and single or bulk delete (`live-worktrees.ts`). With
  * nothing running the page becomes an idle state that offers the two things
  * worth doing next: start the next task, or refresh the analysis.
  *
@@ -28,7 +30,6 @@ import {
   useTick,
   type LiveConnection,
   type LiveJobFull,
-  type LiveNextTask,
   type LiveRunFull,
   type LiveSnapshot,
 } from "../hooks/index.js";
@@ -56,8 +57,8 @@ import {
   stopAllPrompt,
   stoppableRuns,
   updatedLabel,
-  worktreeRows,
 } from "./live-model.js";
+import { WorktreeList } from "./live-worktrees.js";
 
 export interface LiveViewProps {
   navigateTo: NavigateTo;
@@ -439,50 +440,18 @@ function Queue({ snapshot, navigateTo }: { snapshot: LiveSnapshot; navigateTo: N
     }
   }, [paused]);
 
-  const { next } = snapshot.queue;
-  // Ready next takes the Up next list's place; the loop control stays.
-  const readyKey = [...next.map((t) => t.id), ...snapshot.runs.map((r) => r.runId)].join(",");
-  const list = readyNext
-    ? h(ReadyNext, { refreshKey: readyKey, navigateTo })
-    : [
-      h("h3", { key: "h", id: "live-queue-h", class: "live-side-title" }, "Up next"),
-      next.length === 0
-        ? h("p", { key: "l", class: "live-muted" }, "Nothing actionable in the PRD.")
-        : h("ol", { key: "l", class: "live-queue" }, next.map((t: LiveNextTask) =>
-        h("li", { key: t.id }, (() => {
-          const { text, chain } = runnableRowParts(t, t.title);
-          return h("a", {
-            class: "live-queue-item",
-            href: "#",
-            onClick: (e: MouseEvent) => { e.preventDefault(); navigateTo("prd", { taskId: t.id }); },
-          }, h("span", { class: "live-card-title" }, text),
-            chain ? h("span", { class: "live-card-chain" }, chain) : null);
-        })(),
-        ))),
-    ];
-  return h("section", { class: "live-side-section", "aria-labelledby": readyNext ? "live-ready-h" : "live-queue-h" },
-    list,
+  // Up next lives on Work › Now. Live keeps the loop control, and Ready next
+  // when that feature is on.
+  if (!readyNext && paused === null) return null;
+  const readyKey = [...snapshot.queue.next.map((t) => t.id), ...snapshot.runs.map((r) => r.runId)].join(",");
+  return h("section", { class: "live-side-section", "aria-labelledby": readyNext ? "live-ready-h" : "live-loop-h" },
+    readyNext
+      ? h(ReadyNext, { refreshKey: readyKey, navigateTo })
+      : h("h3", { id: "live-loop-h", class: "live-side-title" }, "Work loop"),
     paused === null ? null : h("button", { type: "button", class: "cmd-btn cmd-btn-secondary", onClick: toggle },
       paused ? "Resume loop" : "Pause loop after current"),
     paused ? h("p", { class: "live-muted" }, "New tasks are paused; running ones finish.") : null,
     error ? h("p", { class: "live-error", role: "alert" }, error) : null,
-  );
-}
-
-function Worktrees({ snapshot }: { snapshot: LiveSnapshot }) {
-  const { rows, idle } = worktreeRows(snapshot);
-  if (rows.length === 0 && idle === 0) return null;
-  return h("section", { class: "live-side-section", "aria-labelledby": "live-wt-h" },
-    h("h3", { id: "live-wt-h", class: "live-side-title" }, "By worktree"),
-    h("ul", { class: "live-worktrees" },
-      rows.map(({ worktree, runs, stuck, jobs }) => h("li", { key: worktree.key, class: "live-worktree" },
-        h("span", { class: "live-chip live-chip-branch", title: worktree.path }, worktree.branch ?? worktree.name),
-        h("span", { class: "live-muted" },
-          [runs > 0 ? `${runs} run${runs === 1 ? "" : "s"}` : null, jobs > 0 ? `${jobs} job${jobs === 1 ? "" : "s"}` : null,
-            stuck > 0 ? `${stuck} stuck` : null].filter(Boolean).join(" · ")),
-      )),
-      idle > 0 ? h("li", { class: "live-worktree live-muted" }, `${idle} more idle`) : null,
-    ),
   );
 }
 
@@ -605,12 +574,12 @@ export function LiveView({ navigateTo, analyzedAt, jobs }: LiveViewProps) {
                 : null,
             h(TrackerActivitySection, { refreshKey: snapshot.generatedAt, navigateTo }),
           ),
-          h("aside", { class: "live-side", "aria-label": "Queue and history" },
+          h("aside", { class: "live-side", "aria-label": "Loop and history" },
             h(Queue, { snapshot, navigateTo }),
-            h(Worktrees, { snapshot }),
             h(Recent, { snapshot, navigateTo }),
           ),
         ),
+        h(WorktreeList, { key: "worktrees", snapshot }),
       ],
   );
 }
