@@ -90,6 +90,9 @@ describe("run-all-tests.mjs affected gate on a stale build", () => {
     "packages/core/cli-log.js",
   ];
   let root;
+  // The repository sits one level down so fakebin/ can be its sibling: the
+  // runner's PATH-only lookup skips every PATH entry inside the project.
+  let tmp;
 
   const write = (rel, content, secondsAgo) => {
     const full = join(root, rel);
@@ -101,7 +104,9 @@ describe("run-all-tests.mjs affected gate on a stale build", () => {
   const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "stale-gate-"));
+    tmp = mkdtempSync(join(tmpdir(), "stale-gate-"));
+    root = join(tmp, "repo");
+    mkdirSync(root);
     for (const rel of RUNNER_FILES) write(rel, readFileSync(join(REPO, rel), "utf-8"), 0);
     write(
       "packages/llm-client/package.json",
@@ -115,20 +120,20 @@ describe("run-all-tests.mjs affected gate on a stale build", () => {
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base");
   });
   afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
+    rmSync(tmp, { recursive: true, force: true });
   });
 
   /**
-   * A stand-in `pnpm` first on PATH. It logs its arguments; with FAKE_PNPM=build it
+   * A stand-in `pnpm` first on PATH, outside the repository. It logs its arguments; with FAKE_PNPM=build it
    * stamps each --filter package's dist/ as a full build, with fail it exits 1 after
    * printing, with noop it does nothing. Suites (`run test`) are not exercised: the
    * gate either stops before them or the fake exits 0 for them.
    */
   const installFakePnpm = () => {
-    const bin = join(root, "fakebin");
+    const bin = join(tmp, "fakebin");
     const impl = join(bin, "pnpm-impl.mjs");
     write(
-      "fakebin/pnpm-impl.mjs",
+      "../fakebin/pnpm-impl.mjs",
       `import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { writeBuildStamp } from ${JSON.stringify(pathToFileURL(join(root, "scripts/lib/stale-dist.mjs")).href)};
@@ -154,9 +159,9 @@ if (process.env.FAKE_PNPM === "build") {
 `,
       0,
     );
-    write("fakebin/pnpm", `#!/bin/sh\nexec "${process.execPath}" "${impl}" "$@"\n`, 0);
+    write("../fakebin/pnpm", `#!/bin/sh\nexec "${process.execPath}" "${impl}" "$@"\n`, 0);
     chmodSync(join(bin, "pnpm"), 0o755);
-    write("fakebin/pnpm.cmd", `@"${process.execPath}" "${impl}" %*\r\n`, 0);
+    write("../fakebin/pnpm.cmd", `@"${process.execPath}" "${impl}" %*\r\n`, 0);
     return bin;
   };
   const pnpmCalls = () => {
@@ -346,8 +351,8 @@ if (process.env.FAKE_PNPM === "build") {
     describe.runIf(process.platform === "darwin")("under a failing machine-id lookup", () => {
       // fakebin/ comes first on the runner's PATH (gateEnv).
       beforeEach(() => {
-        write("fakebin/ioreg", "#!/bin/sh\nexit 1\n", 0);
-        chmodSync(join(root, "fakebin/ioreg"), 0o755);
+        write("../fakebin/ioreg", "#!/bin/sh\nexit 1\n", 0);
+        chmodSync(join(tmp, "fakebin/ioreg"), 0o755);
       });
 
       it("runs unslotted with a warning when it has to look the directory up", () => {
