@@ -259,6 +259,71 @@ describe("cards", () => {
       expect(pendingCards(readTrackerActivity(root)).map((e) => e.event)).toEqual(["pr-opened", "release-published"]);
     });
 
+    // Review of PR #1129: an event whose rule is off logs nothing, so only the
+    // card's own record of the item's state, and its age, can make it stale.
+    describe("checked against the item's cached state and the card's age", () => {
+      let state: string;
+      let clock: number;
+      const DAY = 24 * 60 * 60 * 1000;
+
+      beforeEach(() => {
+        state = "inProgress";
+        clock = AT.getTime();
+        replies.get_work_item = ({ workItemId }) => ({ content: [{ type: "text", text: JSON.stringify({ id: workItemId, status: state }) }] });
+      });
+
+      /** A tick at `clock` that reads WM-1's state last, as the hub's tick does for an open change. */
+      async function readingTick(...records: TrackerEventRecord[]) {
+        for (const record of records) enqueueTrackerEvent(root, record);
+        const result = await runTrackerSyncTick({
+          projectDir: root, service: connect(), profiles: { ndxHome }, now: () => new Date(clock), linkedRefs: async () => ["WM-1"],
+        });
+        if (result.state !== "ran") throw new Error(`tick did not run: ${JSON.stringify(result)}`);
+        return result;
+      }
+
+      /** The card raised for `waiting` while WM-1 reads `inProgress`. */
+      async function raiseCard() {
+        settings({ "pr-opened": "on" });
+        await readingTick();
+        await readingTick(waiting);
+        expect(pendingCards(readTrackerActivity(root))).toEqual([expect.objectContaining({ requestId, itemState: "inProgress" })]);
+      }
+
+      it("is not replayed once the item's state changed under an event whose rule is off", async () => {
+        await raiseCard();
+        // A person moves the merged item on; pr-merged is off, so the log holds nothing for it.
+        state = "done";
+        const merged = await readingTick({ event: "pr-merged", rexId: "rex-1", ref: "WM-1" });
+        expect(merged.entries).toEqual([]);
+        expect(readTrackerItemStates(root, "caos")["WM-1"]?.state).toBe("done");
+
+        withReviewers({ "@hal": "u-9" });
+        expect((await readingTick()).entries).toEqual([]);
+        expect(moves()).toEqual([]);
+        expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
+      });
+
+      it("is not replayed once it is older than 30 days", async () => {
+        await raiseCard();
+        clock += 31 * DAY;
+        withReviewers({ "@hal": "u-9" });
+        expect((await readingTick()).entries).toEqual([]);
+        expect(moves()).toEqual([]);
+        expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
+      });
+
+      it("is still replayed while the item's state is unchanged and the card is recent", async () => {
+        await raiseCard();
+        clock += 29 * DAY;
+        await readingTick();
+        withReviewers({ "@hal": "u-9" });
+        expect((await readingTick()).entries).toEqual([expect.objectContaining({ requestId, result: "ok" })]);
+        expect(moves()).toEqual([expect.objectContaining({ arguments: expect.objectContaining({ requestId, toStatus: "readyForReview" }) })]);
+        expect(pendingCards(readTrackerActivity(root))).toEqual([]);
+      });
+    });
+
     it("is made once by approving its card with the fact in the form, and no tick replays it", async () => {
       settings({ "pr-opened": "on" });
       await tick(waiting);
