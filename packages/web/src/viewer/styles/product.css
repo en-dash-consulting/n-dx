@@ -1076,3 +1076,19 @@
   font-weight: 600;
   text-align: center;
 }
+
+/* Stage and gap chips: a second, quieter row under the release chips. */
+.ch-filters-secondary { margin-top: calc(-1 * var(--space-1)); }
+.ch-filters-secondary .ch-filter:not(.ch-filter-active) { color: var(--text-muted); }
+.ch-filter-clear {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--font-sm);
+  color: var(--accent);
+  cursor: pointer;
+  padding: var(--space-1) var(--space-2);
+}
+.ch-filter-clear:hover { text-decoration: underline; }
+.ch-filter:focus-visible,
+.ch-filter-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

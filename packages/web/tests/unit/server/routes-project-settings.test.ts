@@ -124,3 +124,34 @@ describe("GitHub reads through /api/project-settings", () => {
     expect((await readJson(configFile)).web).toMatchObject({ port: 4000 });
   });
 });
+
+describe("sprint length (web.sprintDays)", () => {
+  it("is unset by default", async () => {
+    expect(await get()).toMatchObject({ sprintDays: null });
+  });
+
+  it("saves to the shared config and reads back", async () => {
+    const { configFile } = resolveLayout(projectDir);
+    const res = await put({ sprintDays: 10 });
+    expect(res.status).toBe(200);
+    const body = await res.json() as { applied: string[]; settings: Record<string, unknown> };
+    expect(body.applied).toEqual(["web.sprintDays"]);
+    expect(body.settings).toMatchObject({ sprintDays: 10 });
+    expect((await readJson(configFile)).web).toMatchObject({ sprintDays: 10 });
+  });
+
+  it("clears with null", async () => {
+    const { configFile } = resolveLayout(projectDir);
+    await put({ sprintDays: 7 });
+    expect((await put({ sprintDays: null })).status).toBe(200);
+    expect((await readJson(configFile)).web?.sprintDays).toBeUndefined();
+  });
+
+  it.each([0, 91, 2.5, "14"])("refuses %s and writes nothing", async (sprintDays) => {
+    const { configFile } = resolveLayout(projectDir);
+    const res = await put({ sprintDays });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("sprintDays must be an integer between 1 and 90");
+    expect(existsSync(configFile)).toBe(false);
+  });
+});

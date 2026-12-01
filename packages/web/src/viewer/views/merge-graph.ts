@@ -1074,6 +1074,8 @@ export function MergeGraphView({ navigateTo }: MergeGraphViewProps) {
   const [graph, setGraph] = useState<MergeGraph | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Bumped by Retry: the graph request below runs again on every change.
+  const [reloadKey, setReloadKey] = useState(0);
   const [selected, setSelected] = useState<SelectedNode | null>(null);
   const [prdData, setPrdData] = useState<PRDItemData[] | null>(null);
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
@@ -1120,7 +1122,7 @@ export function MergeGraphView({ navigateTo }: MergeGraphViewProps) {
       });
 
     return () => ctrl.abort();
-  }, []);
+  }, [reloadKey]);
 
   // ── Fetch PRD data (used for detail panel) ─────────────────────────────────
   useEffect(() => {
@@ -1394,9 +1396,13 @@ export function MergeGraphView({ navigateTo }: MergeGraphViewProps) {
   if (error) {
     return h("div", { class: "mg-error" },
       h("p", null, `Failed to load merge graph: ${error}`),
+      // Retry runs the request again (not only the loading flag), and is a
+      // tile action: it takes clicks even inside the Shipped tile's preview.
       h("button", {
+        type: "button",
         class: "mg-retry",
-        onClick: () => { setLoading(true); setError(null); },
+        "data-tile-action": "",
+        onClick: () => setReloadKey((k) => k + 1),
       }, "Retry"),
     );
   }
