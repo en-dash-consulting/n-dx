@@ -382,12 +382,15 @@ branch health is on, and saves through `/api/project-settings`.)
 | `POST /api/connections/:id/oauth/start` `{ redirectUrl, basePath? }` | `{ authorizationUrl }` |
 | `POST /api/connections/:id/oauth/finish` `{ code, state, iss? }` | `{ connection }` |
 | `POST /api/connections/:id/sign-out` | `{ connection }` |
+| `GET /api/connections/credentials` | `{ credentials }`: each stored `connection:` entry no connection uses, as `{ name, id, origin?, legacy }`, never its value |
+| `DELETE /api/connections/credentials/:name` | `{ deleted }`; 409 unless the name is such an entry, 400 for a name outside `connection:` |
+| `POST /api/connections/credentials/delete-unused` `{ names }` | `{ deleted }`; deletes the names listed, or none of them when any is not such an entry (409) |
 
 - **Writes land in `.n-dx.local.json` only.** `local-config-write.ts` edits one
   top-level key (`connections`, `trackerSync`) in place and refuses, with 409,
   a local file the repository commits or one that does not parse. The tracked
-  `.n-dx.json` is never touched. The ids `test`, `sync`, `tracker` and
-  `profiles` are reserved because they are fixed paths. An env value typed into
+  `.n-dx.json` is never touched. The ids `test`, `sync`, `tracker`,
+  `profiles` and `credentials` are reserved because they are fixed paths. An env value typed into
   the add form is written to that file as typed, as hand-editing would; a token
   never is.
 - **A token is accepted, never returned.** The add and token routes store it
@@ -430,9 +433,18 @@ branch health is on, and saves through `/api/project-settings`.)
   declare one id at different servers each keep their own, and a credential
   is never found for a server it was not stored for — not after a URL change,
   nor after a removed connection's id returns at another server. The old
-  server's entry stays after a URL change; nothing lists or deletes it later,
-  so the way to remove it is the Remove form's "Also delete the stored
-  credential" box while the connection still names the old URL. An entry an
+  server's entry stays after a URL change, and Settings lists it under
+  "Stored credentials no connection uses" with Unset on each row and Delete
+  all behind a confirmation naming the count. A row names the entry, the
+  connection id and the origin (read from the name, or for a hashed name from
+  the OAuth record that names its server), never the value. "No connection
+  uses" counts this project's token and OAuth connections and those every
+  worktree the per-user hub registers declares in its local config, since the
+  store is shared; a legacy entry counts as used while a connection with its
+  id would still read it (bound to that connection's origin, or to none yet).
+  A project the hub has never registered is not seen, which the section says.
+  The routes recompute the list and refuse, all or nothing, any name that is
+  not on it. An entry an
   older n-dx kept as `connection:<id>` is used only for the origin
   `connection-origin:<id>` binds it to; one stored before that binding existed
   is bound on first use to the server configured then, except that an OAuth
@@ -441,9 +453,18 @@ branch health is on, and saves through `/api/project-settings`.)
   deleting another server's leaves one bound to no server in place, since it
   may be another project's.
 - **One module reads the credential store.** Web reads a connection's entry
-  directly through `connection-credentials.ts`, with no gateway and no new
-  llm-client export; a policy test fails any other `src/` file that imports a
-  store function. The token is read on every connect and never cached on disk,
+  directly through `connection-credentials.ts`, which acts as web's gateway to
+  the store: a policy test (`connection-policy.test.ts`) fails any other
+  `src/` file that imports a store function. It uses one llm-client export
+  added for connections, `storedCredentialNames` (entry names, optionally by
+  prefix; no value read, no helper run). The rule here used to be "no new
+  llm-client export", but leftover per-server entries cannot be listed
+  without one: the store's file format belongs to llm-client alone, and
+  parsing `credentials.json` in web would make a second reader of it. The
+  export returns names only, so the store still hands web no secret it did
+  not ask for by name. llm-client is foundation tier, which web imports
+  without a cross-package gateway (`domain-isolation.test.js`), so the
+  export adds to no gateway ceiling. The token is read on every connect and never cached on disk,
   logged or returned; status shows a fingerprint at most. No token stored reads
   `needs-sign-in`, and nothing is sent. A 401 for a stored token reads the same.
 - **A stdio server never sees a secret.** Its environment is the MCP SDK's

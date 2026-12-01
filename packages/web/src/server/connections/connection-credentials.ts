@@ -4,6 +4,8 @@
  * enforces it). A connection's token is the store entry
  * {@link connectionCredentialName} names for its id and server; it is read on
  * every connect and never cached on disk, logged or returned from a route.
+ * Settings lists the `connection:` entries no connection uses, by name and
+ * origin, and deletes them ({@link unusedConnectionCredentials}).
  */
 
 import { createHash } from "node:crypto";
@@ -14,6 +16,7 @@ import {
   hasStoredCredential,
   setCredential,
   storedCredential,
+  storedCredentialNames,
   unsetCredential,
   type CredentialStoreOptions,
 } from "@n-dx/llm-client";
@@ -158,6 +161,119 @@ export function setConnectionToken(id: string, url: string, token: string, optio
 export function unsetConnectionCredential(id: string, url: string, options: CredentialStoreOptions = {}): boolean {
   const legacy = dropLegacyEntry(id, url, options);
   return unsetCredential(connectionCredentialName(id, url), options) || legacy;
+}
+
+/** A connection that keeps a credential (auth `token` or `oauth`): its id and its server's URL. */
+export interface ConnectionServer {
+  id: string;
+  url: string;
+}
+
+/** A stored connection credential no current connection uses, as Settings lists it. Never its value. */
+export interface UnusedConnectionCredential {
+  /** The store entry's name. */
+  name: string;
+  /** The connection id it was stored for. */
+  id: string;
+  /**
+   * The server it was stored for, as an origin. Absent when the name keeps
+   * only a hash of the origin and no OAuth record in it names one, and on a
+   * legacy entry bound to no server.
+   */
+  origin?: string;
+  /** An entry an older n-dx kept as `connection:<id>`, before credentials were kept per server. */
+  legacy: boolean;
+}
+
+const CONNECTION_PREFIX = "connection:";
+
+/** The id and, for a scoped name, what follows it in a `connection:` entry's name. */
+function splitConnectionName(name: string): { id: string; scope?: string } {
+  const rest = name.slice(CONNECTION_PREFIX.length);
+  const colon = rest.indexOf(":");
+  return colon === -1 ? { id: rest } : { id: rest.slice(0, colon), scope: rest.slice(colon + 1) };
+}
+
+/**
+ * The store entries `servers` use: each one's scoped entry, and an id's
+ * legacy entry while one of them would still read it (bound to its origin,
+ * or bound to none yet, which its first read binds).
+ */
+function connectionCredentialsInUse(servers: readonly ConnectionServer[], options: CredentialStoreOptions): Set<string> {
+  const used = new Set<string>();
+  for (const { id, url } of servers) {
+    used.add(connectionCredentialName(id, url));
+    const owner = legacyOwner(id, options).origin;
+    if (owner === undefined || owner === new URL(url).origin) used.add(legacyNames(id).credential);
+  }
+  return used;
+}
+
+/** The origin `name` was stored for, read from the name, else from the OAuth record it holds. */
+function storedOrigin(name: string, id: string, scope: string, options: CredentialStoreOptions): string | undefined {
+  const spelled = /^(https?):(.+):(\d+)$/.exec(scope);
+  if (spelled) {
+    const [, scheme, host, port] = spelled;
+    try {
+      return new URL(`${scheme}://${host.includes(":") ? `[${host}]` : host}:${port}`).origin;
+    } catch {
+      return undefined;
+    }
+  }
+  const value = storedCredential(name, { ...options, runHelpers: false })?.value;
+  if (!value?.startsWith("{")) return undefined;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!isRecord(parsed) || typeof parsed.url !== "string") return undefined;
+    // Only when the record's own URL hashes to this name: the record says which server it is for.
+    return connectionCredentialName(id, parsed.url) === name ? new URL(parsed.url).origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The stored `connection:` entries none of `servers` uses: entries for an
+ * origin a connection has moved away from, for a connection no longer
+ * declared, and legacy entries no connection would read. `servers` must be
+ * every connection that may use the store, since it is shared by every
+ * project of this user. Reads names and, for a hashed name, the OAuth record
+ * that names its server; never runs a helper and never returns a value.
+ */
+export function unusedConnectionCredentials(
+  servers: readonly ConnectionServer[],
+  options: CredentialStoreOptions = {},
+): UnusedConnectionCredential[] {
+  const used = connectionCredentialsInUse(servers, options);
+  return storedCredentialNames({ ...options, prefix: CONNECTION_PREFIX })
+    .filter((name) => !used.has(name))
+    .map((name) => {
+      const { id, scope } = splitConnectionName(name);
+      const origin = scope === undefined ? legacyOwner(id, options).origin : storedOrigin(name, id, scope, options);
+      return { name, id, ...(origin && { origin }), legacy: scope === undefined };
+    });
+}
+
+/**
+ * Delete each of `names` when every one is a stored `connection:` entry none
+ * of `servers` uses, with a legacy entry's origin binding; otherwise delete
+ * nothing and answer the names refused.
+ */
+export function deleteUnusedConnectionCredentials(
+  names: readonly string[],
+  servers: readonly ConnectionServer[],
+  options: CredentialStoreOptions = {},
+): { deleted: string[] } | { refused: string[] } {
+  const unused = new Set(unusedConnectionCredentials(servers, options).map((entry) => entry.name));
+  const refused = names.filter((name) => !unused.has(name));
+  if (refused.length > 0) return { refused };
+  const deleted: string[] = [];
+  for (const name of new Set(names)) {
+    const { id, scope } = splitConnectionName(name);
+    if (scope === undefined) unsetCredential(legacyNames(id).origin, options);
+    if (unsetCredential(name, options)) deleted.push(name);
+  }
+  return { deleted };
 }
 
 /** Every secret an entry holds: the token itself, or an OAuth record's tokens and client secret. */

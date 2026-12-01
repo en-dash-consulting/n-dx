@@ -8,6 +8,9 @@
  *   GET    /api/connections/profiles             -> { profiles } the built-in server profiles
  *   GET    /api/connections/sync                 -> the tracker sync rules and the connections it may use
  *   PUT    /api/connections/sync                 { rules: { <event>: off | dry-run | on }, connection? } -> the same
+ *   GET    /api/connections/credentials          -> { credentials } the stored connection credentials no connection uses
+ *   DELETE /api/connections/credentials/:name    delete one of them -> { deleted }
+ *   POST   /api/connections/credentials/delete-unused  { names } delete those listed, all or none -> { deleted }
  *   DELETE /api/connections/:id[?credential=delete]  remove it; with the query, also its credential for that server
  *   POST   /api/connections/:id/test             reconnect and list tools -> { connection, tools }
  *   GET    /api/connections/:id/tools            -> { connection, tools } each with class, policy and where each came from
@@ -33,13 +36,18 @@
  * a file; a response carries no
  * token, refresh token or code: a connection is its id, label, transport,
  * auth, state, reason, tool count, whether a token is stored and whether the
- * server profile it names fits the server.
+ * server profile it names fits the server. A stored credential is listed by
+ * its entry's name, connection id and origin, never its value.
+ *
+ * "No connection uses" counts every project the per-user hub registers (each
+ * worktree's local config), since the store is shared by all of them; a
+ * project the hub has never registered is not seen.
  *
  * See docs/architecture/sidecar-connections.md.
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { basename } from "node:path";
+import { basename, resolve } from "node:path";
 import { redactSecrets, resolveLayout, type CredentialStoreOptions } from "@n-dx/llm-client";
 import {
   addConnection,
@@ -49,7 +57,17 @@ import {
   setConnectionProfile,
   setToolOverride,
 } from "./connections/connection-writes.js";
-import { connectionCredentialName, connectionToken, setConnectionToken, unsetConnectionCredential, withoutSecrets } from "./connections/connection-credentials.js";
+import {
+  connectionCredentialName,
+  connectionToken,
+  deleteUnusedConnectionCredentials,
+  setConnectionToken,
+  unsetConnectionCredential,
+  unusedConnectionCredentials,
+  withoutSecrets,
+  type ConnectionServer,
+} from "./connections/connection-credentials.js";
+import { loadConnections } from "./connections/connection-config.js";
 import {
   ConnectionService,
   workspaceConnectionService,
@@ -58,6 +76,7 @@ import {
 } from "./connections/connection-service.js";
 import { ConnectionSignInError, type SignInRoute } from "./connections/oauth-provider.js";
 import { OAUTH_CALLBACK_PATH, detectViewerBasePath, projectIdFromBasePath, workspaceKeyFromBasePath } from "../shared/index.js";
+import { loadRegistry, registryPath, resolveHubHome } from "../hub/index.js";
 import type { ToolClass, ToolRunPolicy, ToolSource } from "./connections/tool-policy.js";
 import { LocalConfigError } from "./local-config-write.js";
 import { errorMessage, errorResponse, jsonResponse, readJsonObject } from "./response-utils.js";
@@ -73,6 +92,12 @@ const TRACKER_PATH = `${CONNECTIONS_PREFIX}/tracker`;
 const PROFILES_PATH = `${CONNECTIONS_PREFIX}/profiles`;
 const SYNC_PATH = `${CONNECTIONS_PREFIX}/sync`;
 const TEST_PATH = `${CONNECTIONS_PREFIX}/test`;
+const CREDENTIALS_PATH = `${CONNECTIONS_PREFIX}/credentials`;
+const DELETE_UNUSED_PATH = `${CREDENTIALS_PATH}/delete-unused`;
+const CREDENTIAL_PATH = /^\/api\/connections\/credentials\/([^/]+)$/;
+
+/** The most names one delete-unused request may list. */
+const MAX_CREDENTIAL_NAMES = 1000;
 
 const ID_PATH = /^\/api\/connections\/([^/]+)(?:\/(oauth\/start|oauth\/finish|sign-out|test|profile|token|tools))?$/;
 const TOOL_PATH = /^\/api\/connections\/([^/]+)\/tools\/([^/]+)$/;
@@ -161,6 +186,33 @@ async function view(info: ConnectionInfo, service: ConnectionService, credential
     ...(url && { credentialName: connectionCredentialName(info.id, url) }),
     ...(profile && { profile: profileView(profile, tools) }),
   };
+}
+
+/**
+ * Every connection that may read the per-user store, as id and server: this
+ * project's credentialed connections, and those each worktree the hub
+ * registers declares in its local config. The hub's registry sits in the
+ * same ndx home as the store.
+ */
+function serversUsingTheStore(projectDir: string, service: ConnectionService, credentials?: CredentialStoreOptions): ConnectionServer[] {
+  const servers: ConnectionServer[] = [];
+  for (const id of service.connectionIds()) {
+    const url = service.connectionUrl(id);
+    if (url && service.connection(id)?.auth !== "none") servers.push({ id, url });
+  }
+  const registry = loadRegistry(registryPath(resolveHubHome(credentials?.ndxHome)));
+  const dirs = new Set(Object.values(registry.projects).flatMap((project) => [project.repoRoot, ...project.worktrees].map((dir) => resolve(dir))));
+  dirs.delete(resolve(projectDir));
+  for (const dir of dirs) {
+    try {
+      for (const config of loadConnections(dir, { warn: () => undefined })) {
+        if (config.transport === "http" && config.auth !== "none") servers.push({ id: config.id, url: config.url });
+      }
+    } catch {
+      // A worktree that is gone or unreadable declares nothing that can be read.
+    }
+  }
+  return servers;
 }
 
 function refuse(res: ServerResponse, status: number, message: string): true {
@@ -297,6 +349,11 @@ export async function handleConnectionsRoute(
   if (pathname === TEST_PATH) {
     if (method !== "POST") return refuse(res, 405, `${method} is not supported on ${pathname}`);
     return testSpecRoute(req, res, ctx, credentials);
+  }
+
+  const credentialMatch = CREDENTIAL_PATH.exec(pathname);
+  if (pathname === CREDENTIALS_PATH || credentialMatch) {
+    return storedCredentialsRoute(req, res, method, pathname, credentialMatch?.[1], () => serversUsingTheStore(ctx.projectDir, service, credentials), credentials);
   }
 
   const toolMatch = TOOL_PATH.exec(pathname);
@@ -437,6 +494,53 @@ export async function handleConnectionsRoute(
 
   await service.signOut(id);
   jsonResponse(res, 200, { connection: await viewOf(id) });
+  return true;
+}
+
+/**
+ * The stored connection credentials no connection uses: `GET` lists them,
+ * `DELETE …/:name` deletes one, `POST …/delete-unused { names }` deletes the
+ * ones listed. A name that is not such an entry (another kind of credential,
+ * one a connection uses, or none at all) is refused, and with it the whole
+ * request.
+ */
+async function storedCredentialsRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+  method: string,
+  pathname: string,
+  rawName: string | undefined,
+  servers: () => ConnectionServer[],
+  credentials: CredentialStoreOptions | undefined,
+): Promise<true> {
+  if (pathname === CREDENTIALS_PATH) {
+    if (method !== "GET") return refuse(res, 405, `${method} is not supported on ${pathname}`);
+    jsonResponse(res, 200, { credentials: unusedConnectionCredentials(servers(), credentials) });
+    return true;
+  }
+  let names: string[];
+  if (pathname === DELETE_UNUSED_PATH) {
+    if (method !== "POST") return refuse(res, 405, `${method} is not supported on ${pathname}`);
+    const body = await readJsonObject(req, res);
+    if (typeof body === "string") return refuse(res, 400, body);
+    const listed = body.names;
+    if (!Array.isArray(listed) || listed.length === 0 || listed.length > MAX_CREDENTIAL_NAMES || !listed.every((name) => typeof name === "string")) {
+      return refuse(res, 400, `"names" must be a list of 1 to ${MAX_CREDENTIAL_NAMES} stored credential names`);
+    }
+    names = listed as string[];
+  } else {
+    if (method !== "DELETE") return refuse(res, 405, `${method} is not supported on ${pathname}`);
+    const name = decoded(rawName ?? "");
+    if (name === undefined) return refuse(res, 400, "The credential name is not valid");
+    names = [name];
+  }
+  const outside = names.filter((name) => !name.startsWith("connection:"));
+  if (outside.length > 0) return refuse(res, 400, `Only a connection credential can be deleted here: ${outside.join(", ")}`);
+  const outcome = deleteUnusedConnectionCredentials(names, servers(), credentials);
+  if ("refused" in outcome) {
+    return refuse(res, 409, `Not a stored connection credential that no connection uses: ${outcome.refused.join(", ")}`);
+  }
+  jsonResponse(res, 200, { deleted: outcome.deleted });
   return true;
 }
 

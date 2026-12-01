@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { setCredential, storedCredential } from "@n-dx/llm-client";
+import { setCredential, storedCredential, storedCredentialNames } from "@n-dx/llm-client";
 import { connectionCredentialName } from "../../src/server/connections/connection-credentials.js";
 import { ConnectionService } from "../../src/server/connections/connection-service.js";
 import { handleRequestSecurity, isPublicOnlyRequest, refusePublicOnly } from "../../src/server/request-security.js";
@@ -123,6 +123,7 @@ describe("adding a connection", () => {
     const refused = async (body: unknown) => (await send("POST", "/api/connections", body)).status;
     expect(await refused(httpForm())).toBe(409);
     expect(await refused({ ...httpForm("sync") })).toBe(400);
+    expect(await refused({ ...httpForm("credentials") })).toBe(400);
     expect(await refused({ id: "Bad Id", transport: "http", url: fake.url })).toBe(400);
     expect(await refused({ id: "x", transport: "http", url: "ftp://nope" })).toBe(400);
     expect(await refused({ id: "x", transport: "http", url: "https://user:pw@example.com" })).toBe(400);
@@ -475,5 +476,105 @@ describe("tracker sync rules", () => {
     expect(await put({ connection: "ghost", rules: { "pr-opened": "on" } })).toBe(400);
     expect(await put({ connection: "docs" })).toBe(400);
     expect(readLocal().trackerSync).toBeUndefined();
+  });
+});
+
+// Review of PR #1129 (comment 4745966883): a credential left for an old
+// origin could not be removed without hand-editing the store.
+describe("stored credentials no connection uses", () => {
+  const OLD = "https://old.example";
+  const OTHER_PROJECT = "https://other-project.example";
+  /** A host the store's name pattern cannot spell, so its entry is named by a hash. */
+  const HASHED = "https://under_score.example";
+  let otherRoot: string;
+
+  const names = () => storedCredentialNames({ ndxHome });
+  const list = async () => {
+    const res = await send("GET", "/api/connections/credentials");
+    expect(res.status).toBe(200);
+    return (await res.json()).credentials as Array<{ name: string; id: string; origin?: string; legacy: boolean }>;
+  };
+
+  beforeEach(async () => {
+    // In use here: vault's token for the server it names now.
+    await send("POST", "/api/connections", { id: "vault", transport: "http", url: fake.url, auth: "token", token: SECRET });
+    // Left behind: vault's token for its old server, its OAuth record at a hashed host,
+    // a legacy entry bound to the old server, and a legacy entry no connection declares.
+    setCredential(vaultAt(OLD), `${SECRET}-old`, { ndxHome });
+    setCredential(vaultAt(HASHED), JSON.stringify({ url: `${HASHED}/mcp`, tokens: { access_token: `${SECRET}-oauth` } }), { ndxHome });
+    setCredential("connection:vault", `${SECRET}-legacy`, { ndxHome });
+    setCredential("connection-origin:vault", OLD, { ndxHome });
+    setCredential("connection:gone", `${SECRET}-gone`, { ndxHome });
+    // Not a connection credential.
+    setCredential("typesafe", `${SECRET}-ts`, { ndxHome });
+    // In use by another project the hub registers: vault at its own server.
+    otherRoot = mkdtempSync(join(tmpdir(), "connections-manage-registered-"));
+    writeFileSync(join(otherRoot, ".n-dx.local.json"), JSON.stringify({ connections: { vault: { transport: "http", auth: "token", url: OTHER_PROJECT } } }));
+    writeFileSync(join(ndxHome, "hub.json"), JSON.stringify({
+      version: 1,
+      projects: { other: { id: "other", name: "other", repoRoot: otherRoot, worktrees: [otherRoot], port: null, pid: null, lastSeen: null } },
+    }));
+    setCredential(vaultAt(OTHER_PROJECT), `${SECRET}-theirs`, { ndxHome });
+  });
+  afterEach(() => removeTestDir(otherRoot));
+
+  it("lists each by name, id and origin, never a value, and leaves out the ones any registered project uses", async () => {
+    const res = await send("GET", "/api/connections/credentials");
+    const text = await res.text();
+    expect(text).not.toContain(SECRET);
+    expect(JSON.parse(text).credentials).toEqual([
+      { name: "connection:gone", id: "gone", legacy: true },
+      { name: "connection:vault", id: "vault", origin: OLD, legacy: true },
+      { name: vaultAt(OLD), id: "vault", origin: OLD, legacy: false },
+      { name: vaultAt(HASHED), id: "vault", origin: HASHED, legacy: false },
+    ].sort((a, b) => (a.name < b.name ? -1 : 1)));
+  });
+
+  it("deletes one by name, and refuses one in use here or by another project, another kind of credential, or none at all", async () => {
+    const deleted = await send("DELETE", `/api/connections/credentials/${encodeURIComponent(vaultAt(OLD))}`);
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toEqual({ deleted: [vaultAt(OLD)] });
+    expect(names()).not.toContain(vaultAt(OLD));
+
+    const before = names();
+    const status = async (name: string) => (await send("DELETE", `/api/connections/credentials/${encodeURIComponent(name)}`)).status;
+    expect(await status(vaultAt(fake.url))).toBe(409);
+    expect(await status(vaultAt(OTHER_PROJECT))).toBe(409);
+    expect(await status("connection:nothing-here")).toBe(409);
+    expect(await status("typesafe")).toBe(400);
+    expect(await status("connection-origin:vault")).toBe(400);
+    expect(names()).toEqual(before);
+    expect(storedCredential(vaultAt(fake.url), { ndxHome })?.value).toBe(SECRET);
+  });
+
+  it("deletes a legacy entry with the origin it was bound to", async () => {
+    const res = await send("DELETE", `/api/connections/credentials/${encodeURIComponent("connection:vault")}`);
+    expect(res.status).toBe(200);
+    expect(names()).not.toContain("connection:vault");
+    expect(names()).not.toContain("connection-origin:vault");
+  });
+
+  it("deletes every one listed at once, and refuses the whole request when any name is not one", async () => {
+    const listed = (await list()).map((entry) => entry.name);
+    const refused = await send("POST", "/api/connections/credentials/delete-unused", { names: [...listed, vaultAt(fake.url)] });
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain(vaultAt(fake.url));
+    expect(names()).toEqual(expect.arrayContaining(listed));
+
+    const res = await send("POST", "/api/connections/credentials/delete-unused", { names: listed });
+    expect(res.status).toBe(200);
+    expect((await res.json()).deleted.sort()).toEqual([...listed].sort());
+    expect(await list()).toEqual([]);
+    expect(names()).toEqual([vaultAt(fake.url), vaultAt(OTHER_PROJECT), "typesafe"].sort());
+
+    for (const body of [{}, { names: [] }, { names: [5] }, { names: "connection:gone" }]) {
+      expect((await send("POST", "/api/connections/credentials/delete-unused", body)).status).toBe(400);
+    }
+  });
+
+  it("needs the per-user token or a session", async () => {
+    expect((await send("GET", "/api/connections/credentials", undefined, {})).status).toBe(401);
+    expect((await send("POST", "/api/connections/credentials/delete-unused", { names: ["connection:gone"] }, {})).status).toBe(401);
+    expect(names()).toContain("connection:gone");
   });
 });
