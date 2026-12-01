@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Live's Ready next: with `hench.readyNext` on it takes the Up next list's
- * place and shows each lane's command and reasons; with it off Live is as it
- * was and the plan is never requested.
+ * Live's Ready next: with `hench.readyNext` on, the side column shows each
+ * lane's command and reasons; with it off Live lists no upcoming tasks (Up
+ * next lives on Work › Now) and the plan is never requested.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { h, render } from "preact";
@@ -85,7 +85,7 @@ describe("Live Ready next", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows Ready next with each lane's command and reasons in place of Up next when on", async () => {
+  it("shows Ready next with each lane's command and reasons when on", async () => {
     stub(true);
     await mount();
     const side = root.querySelector(".live-side")!;
@@ -118,7 +118,7 @@ describe("Live Ready next", () => {
     ]);
   });
 
-  it("links each task title to its task, as Up next items do", async () => {
+  it("links each task title to its task", async () => {
     stub(true);
     await mount();
     const links = [...root.querySelectorAll<HTMLAnchorElement>(".live-ready a.live-queue-item")];
@@ -129,12 +129,12 @@ describe("Live Ready next", () => {
     }
   });
 
-  it("leaves Live unchanged and never asks for the plan when off", async () => {
+  it("lists no upcoming tasks and never asks for the plan when off", async () => {
     stub(false);
     await mount();
     const side = root.querySelector(".live-side")!;
-    expect(side.textContent).toContain("Up next");
-    expect(side.textContent).toContain("Next up");
+    expect(side.textContent).not.toContain("Up next");
+    expect(side.textContent).not.toContain("Next up");
     expect(side.textContent).not.toContain("Ready next");
     expect(urls.some((u) => u.includes("/api/hench/plan-queue"))).toBe(false);
   });

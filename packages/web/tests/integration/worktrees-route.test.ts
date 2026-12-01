@@ -171,6 +171,8 @@ describe("GET /api/worktrees", () => {
       total: 2,
       running: 0,
       lastFinishedAt: "2026-09-16T11:00:00.000Z",
+      // The newest activity any run recorded: run-b's finish.
+      lastActivityAt: "2026-09-16T11:00:00.000Z",
       // No run is in flight, so the most recently finished one is shown.
       latest: {
         id: "run-b",
@@ -188,6 +190,7 @@ describe("GET /api/worktrees", () => {
       total: 1,
       running: 1,
       lastFinishedAt: null,
+      lastActivityAt: "2026-09-16T10:00:00.000Z",
       latest: {
         id: "run-c",
         status: "running",
