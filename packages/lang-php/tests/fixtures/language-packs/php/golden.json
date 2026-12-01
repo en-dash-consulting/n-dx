@@ -507,6 +507,19 @@
             }
           },
           {
+            "name": "include.call_assigned",
+            "nodeType": "variable_name",
+            "text": "$result",
+            "start": {
+              "line": 42,
+              "column": 0
+            },
+            "end": {
+              "line": 42,
+              "column": 7
+            }
+          },
+          {
             "name": "include.reassigned",
             "nodeType": "variable_name",
             "text": "$result",
@@ -517,6 +530,19 @@
             "end": {
               "line": 42,
               "column": 7
+            }
+          },
+          {
+            "name": "include.call_argument",
+            "nodeType": "variable_name",
+            "text": "$sql",
+            "start": {
+              "line": 42,
+              "column": 23
+            },
+            "end": {
+              "line": 42,
+              "column": 27
             }
           },
           {
@@ -598,6 +624,19 @@
             }
           },
           {
+            "name": "include.call_assigned",
+            "nodeType": "variable_name",
+            "text": "$settings",
+            "start": {
+              "line": 65,
+              "column": 0
+            },
+            "end": {
+              "line": 65,
+              "column": 9
+            }
+          },
+          {
             "name": "include.reassigned",
             "nodeType": "variable_name",
             "text": "$settings",
@@ -608,6 +647,19 @@
             "end": {
               "line": 65,
               "column": 9
+            }
+          },
+          {
+            "name": "include.call_argument",
+            "nodeType": "variable_name",
+            "text": "$options",
+            "start": {
+              "line": 65,
+              "column": 24
+            },
+            "end": {
+              "line": 65,
+              "column": 32
             }
           },
           {

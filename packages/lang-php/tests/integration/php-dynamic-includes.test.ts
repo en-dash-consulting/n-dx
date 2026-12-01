@@ -177,6 +177,66 @@ describe("php dynamic includes", () => {
     }
   });
 
+  it("counts a host variable passed to a call the evaluator does not compute, and no other variable passed to one", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const source = [
+      "<?php",
+      "$host = $_SERVER['HTTP_HOST'];",
+      "$conf = sprintf('sites/%s.php', $host);",
+      "include $conf;", // 4: a call taking the host variable
+      "$tenant = normalize_tenant($host);",
+      "$site = sprintf('sites/%s.php', $tenant);",
+      "include $site;", // 7: a host variable passed through another helper call
+      "$nested = sprintf('sites/%s.php', normalize_tenant($host));",
+      "include $nested;", // 9: ... or passed to a call passed as an argument
+      "$path = 'sites/';",
+      "$path .= sprintf('%s.php', $host);",
+      "include $path;", // 12: `.=` from a call taking it
+      "$name = 'default';",
+      "$other = sprintf('sites/%s.php', $name);",
+      "include $other;", // 15: a call taking a variable that holds no host name
+      "$merged = array_merge($defaults, array('cache' => true));",
+      "include $merged;", // 17: an unrelated call
+      "$f = function () use ($host) { $c = sprintf('sites/%s.php', $host); include $c; };", // 18: through `use`
+    ].join("\n");
+    const runner = createTreeSitterRunner();
+    try {
+      const result = await runner.parseSource({ pack: phpPack, grammarPath: phpGrammarPath() }, "x.php", source);
+      if (result.status !== "parsed") throw new Error(result.status);
+      const file: PackSourceFile = { path: "x.php", captures: result.captures };
+      const reads = hostReader(file);
+      const flagged = ([[4, "$conf"], [7, "$site"], [9, "$nested"], [12, "$path"], [15, "$other"], [17, "$merged"]] as const).map(
+        ([line, specifier]) => [line, reads(specifier, { line, column: 0 })],
+      );
+      expect(flagged).toEqual([
+        [4, true],
+        [7, true],
+        [9, true],
+        [12, true],
+        [15, false],
+        [17, false],
+      ]);
+      expect(reads("$c", { line: 18, column: 70 })).toBe(true);
+      // No call's text is kept: each value stays unknown (a `.=` appends the stand-in), with only the variable names passed.
+      expect(
+        readAssignments(file)
+          .filter((a) => a.takes !== undefined)
+          .map((a) => [a.name, a.value ?? null, a.takes]),
+      ).toEqual([
+        ["conf", null, ["host"]],
+        ["tenant", null, ["host"]],
+        ["site", null, ["tenant"]],
+        ["nested", null, ["host"]],
+        ["path", "f()", ["host"]],
+        ["other", null, ["name"]],
+        ["merged", null, ["defaults"]],
+        ["c", null, ["host"]],
+      ]);
+    } finally {
+      runner.dispose();
+    }
+  });
+
   it(`lists at most ${MAX_INCLUDE_CANDIDATES} candidates and counts the rest`, () => {
     const files = new Set(Array.from({ length: 60 }, (_, i) => `gen/page${String(i).padStart(2, "0")}.php`));
     const includes = new PhpIncludes([], files, []);

@@ -67,7 +67,7 @@
 ;   $file = 'a/' . $c;                       @include.assign, @include.assigned "$file", @include.assign_value
 ;   $file .= '.php';                         ... and @include.assign_operator ".="
 ;   $file = array('a');                      @include.reassigned "$file" only
-;   $c = array_merge($d, array(…));          @include.reassigned "$c" only
+;   $c = array_merge($d, array(…));          @include.reassigned "$c", and the variables passed (below)
 ;
 ; A call is kept only when it is one php-includes.ts evaluates or getenv
 ; (php-outbound.ts): ASSIGNED_CALLS in php-assignments.ts, which
@@ -123,6 +123,33 @@
   right: (function_call_expression function: _ @_assign_call) @_assign_value)
   (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$")
   (#not-match? @_assign_value "\\$_SERVER\\s*\\[\\s*['\"]?(HTTP_HOST|SERVER_NAME)"))
+; The variables an `=` or `.=` from any other call passes it, for
+; php-include-notices.ts: a host name passed on (`$conf = sprintf('sites/%s.php',
+; $host);`) stays host-based. Each variable passed as an argument, or as an
+; argument of a call passed as one, with the assigned variable; never the
+; call's text, so the value stays unknown:
+;
+;   $c = sprintf('%s.php', $h);              @include.call_assigned "$c", @include.call_argument "$h"
+;   $c .= f(g($h));                          @include.call_assigned "$c", @include.call_argument "$h"
+((assignment_expression
+  left: (variable_name) @include.call_assigned
+  right: (function_call_expression
+    function: _ @_assign_call
+    arguments: (arguments (argument [
+      (variable_name) @include.call_argument
+      (function_call_expression arguments: (arguments (argument (variable_name) @include.call_argument)))
+    ]))))
+  (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$"))
+((augmented_assignment_expression
+  left: (variable_name) @include.call_assigned
+  operator: ".="
+  right: (function_call_expression
+    function: _ @_assign_call
+    arguments: (arguments (argument [
+      (variable_name) @include.call_argument
+      (function_call_expression arguments: (arguments (argument (variable_name) @include.call_argument)))
+    ]))))
+  (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$"))
 (assignment_expression left: (variable_name) @include.reassigned)
 (augmented_assignment_expression left: (variable_name) @include.reassigned)
 

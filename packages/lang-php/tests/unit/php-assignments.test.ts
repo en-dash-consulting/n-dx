@@ -44,10 +44,10 @@ describe("assignments from calls", () => {
     for (const source of predicates) expect(namesOf(source).sort()).toEqual([...ASSIGNED_CALLS].sort());
   });
 
-  it("keeps any other call reading the host name, and marks a `.=` from any other call, only past the same list", () => {
+  it("keeps any other call reading the host name, marks a `.=` from any other call and the variables passed to one, only past the same list", () => {
     const excluded = [...query.matchAll(/\(#not-match\? @_assign_call "((?:[^"\\]|\\.)*)"\)/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
-    // The host-reading `=` and compound patterns, and the `.=` marker.
-    expect(excluded).toHaveLength(3);
+    // The host-reading `=` and compound patterns, the `.=` marker, and the variables passed in an `=` and a `.=`.
+    expect(excluded).toHaveLength(5);
     for (const source of excluded) expect(namesOf(source).sort()).toEqual([...ASSIGNED_CALLS].sort());
   });
 

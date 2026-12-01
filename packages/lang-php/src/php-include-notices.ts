@@ -44,7 +44,9 @@ const VARIABLE = /\$\{?([A-Za-z_]\w*)/g;
  * whose last assignment before the include, in the include's scope (the
  * function, method or closure body holding it, or the file), reads it —
  * directly, through a call (`strtolower($_SERVER['SERVER_NAME'])`) or through
- * another such variable. `.=` keeps what the variable held, and so does an
+ * another such variable, written in the value or passed to a call whose text
+ * the pack does not keep (`$conf = sprintf('sites/%s.php', $host);`,
+ * `Assignment.takes`). `.=` keeps what the variable held, and so does an
  * assignment in a conditional region (`guards.scm`) the include is not in,
  * which may not have run: `if (…) { $host = $_SERVER['HTTP_HOST']; } else
  * { $host = 'localhost'; }` reads the host in either order.
@@ -93,7 +95,9 @@ export function hostReader(file: PackSourceFile): (specifier: string, at: Source
       if (a.name !== name || a.scope !== scope) continue;
       // `global` in the file's own scope changes nothing.
       if (a.global && scope === undefined) continue;
-      const value = a.global ? variable(name, END, undefined) : a.value !== undefined && reads(a.value, a.start, scope);
+      const value = a.global
+        ? variable(name, END, undefined)
+        : (a.value !== undefined && reads(a.value, a.start, scope)) || (a.takes ?? []).some((n) => variable(n, a.start, scope));
       // A region holding the assignment but not `at` may have been skipped: what the variable held may survive.
       const maybeSkipped = a.region !== undefined && !inside(a.region, at);
       host = a.operator === undefined && !maybeSkipped ? value : host || value;

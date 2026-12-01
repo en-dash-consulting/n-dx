@@ -181,6 +181,39 @@ describe("php config reads and flag checks", () => {
     }
   });
 
+  it("takes tenant config sources from an include whose host name was passed through a call, and none from another variable passed to one", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const projectDir = await mkdtemp(join(tmpdir(), "lang-php-call-tenants-"));
+    try {
+      await mkdir(join(projectDir, "config"));
+      await mkdir(join(projectDir, "themes"));
+      await writeFile(
+        join(projectDir, "index.php"),
+        [
+          "<?php",
+          "$host = $_SERVER['HTTP_HOST'];",
+          "$tenant = normalize_tenant($host);",
+          'include "config/$tenant.php";',
+          "$name = 'default';",
+          "$theme = normalize_tenant($name);",
+          'include "themes/$theme.php";',
+          "",
+        ].join("\n"),
+      );
+      await writeFile(join(projectDir, "config", "a.example.com.php"), "<?php\n$dsn = 'x';\n");
+      await writeFile(join(projectDir, "themes", "dark.php"), "<?php\n$dsn = 'y';\n");
+      const files = listFixtureFiles(projectDir, [...phpPack.config.extensions]);
+      const result = await pack.analyzeProject({ projectDir, files, kinds: ["imports", "configReads"] });
+      expect(result.notices).toContain(
+        "PHP: [php-host-include] 1 file chosen by the request's host name is a tenant config source: config/a.example.com.php.",
+      );
+      expect(result.notices.some((n) => n.includes("[php-host-include] 1 include"))).toBe(true);
+      expect(result.notices.some((n) => n.includes("[php-dynamic-include] 1 include"))).toBe(true);
+    } finally {
+      await rm(projectDir, { recursive: true, force: true });
+    }
+  });
+
   it("records no value", async (ctx) => {
     skipUnlessGrammar(ctx, phpGrammarPath());
     const json = JSON.stringify((await analyze()).facts.map(({ path, configReads, flagChecks }) => ({ path, configReads, flagChecks })));

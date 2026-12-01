@@ -23,7 +23,10 @@ import { EVALUATED_CALLS, owned } from "./php-includes.js";
  * plain `=` from a call whose text reads the request's host name
  * (`preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'])`), kept for
  * `php-include-notices.ts`; nothing evaluates it. A `.=` from any other call
- * still appends: it gets {@link UNKNOWN_CALL} as its value.
+ * still appends: it gets {@link UNKNOWN_CALL} as its value. An `=` or `.=`
+ * from any other call also keeps the names of the variables it passes the
+ * call ({@link Assignment.takes}), never their text, so a host name passed on
+ * (`sprintf('sites/%s.php', $host)`) stays host-based.
  */
 export const ASSIGNED_CALLS: ReadonlySet<string> = new Set([...EVALUATED_CALLS, "getenv"]);
 
@@ -54,6 +57,13 @@ export interface Assignment {
    * {@link ASSIGNED_CALLS} that reads no host name).
    */
   readonly value?: string;
+  /**
+   * For an `=` or `.=` from a call not in {@link ASSIGNED_CALLS}, the
+   * variables passed to it as arguments, or as arguments of a call passed to
+   * it (`sprintf('%s.php', $host)` takes `host`), without `$`; read only for
+   * whether they hold the request's host name (`php-include-notices.ts`).
+   */
+  readonly takes?: readonly string[];
   readonly start: SourcePosition;
 }
 
@@ -63,25 +73,44 @@ export function readAssignments(file: PackSourceFile): Assignment[] {
   const names = owned(imports, "include.assign", "include.assigned");
   const values = owned(imports, "include.assign", "include.assign_value");
   const operators = owned(imports, "include.assign", "include.assign_operator");
+  const key = (at: SourcePosition): string => `${at.line}:${at.column}`;
+  // The variables a call not in ASSIGNED_CALLS is passed, keyed by where its assignment starts (where its variable does):
+  // each argument follows its own assignment's variable, the nearest one before it in document order.
+  const takes = new Map<string, string[]>();
+  let taker: string | undefined;
+  for (const c of imports) {
+    if (c.name === "include.call_assigned") {
+      taker = key(c.start);
+      if (!takes.has(taker)) takes.set(taker, []);
+    } else if (c.name === "include.call_argument" && taker !== undefined) {
+      const list = takes.get(taker)!;
+      const name = variableName(c.text);
+      if (!list.includes(name)) list.push(name);
+    }
+  }
+  const withTakes = (assignment: Assignment): Assignment => {
+    const taken = takes.get(key(assignment.start));
+    return taken === undefined ? assignment : { ...assignment, takes: taken };
+  };
   const assignments: Assignment[] = [];
   const valued = new Set<string>();
   for (const [assign, name] of names) {
     const value = values.get(assign);
     if (value === undefined) continue;
     const operator = operators.get(assign)?.text;
-    valued.add(`${assign.start.line}:${assign.start.column}`);
-    assignments.push({ name: variableName(name.text), value: value.text, start: assign.start, ...(operator !== undefined && { operator }) });
+    valued.add(key(assign.start));
+    assignments.push(withTakes({ name: variableName(name.text), value: value.text, start: assign.start, ...(operator !== undefined && { operator }) }));
   }
   // A `.=` from a call the pack does not evaluate (its variable alone, which starts where the assignment does) appends an unknown part.
   for (const target of imports) {
     if (target.name !== "include.appended_call") continue;
-    valued.add(`${target.start.line}:${target.start.column}`);
-    assignments.push({ name: variableName(target.text), operator: ".=", value: UNKNOWN_CALL, start: target.start });
+    valued.add(key(target.start));
+    assignments.push(withTakes({ name: variableName(target.text), operator: ".=", value: UNKNOWN_CALL, start: target.start }));
   }
   // Any other assignment (its variable alone, which starts where the assignment does) leaves the value unknown.
   for (const target of imports) {
-    if (target.name === "include.reassigned" && !valued.has(`${target.start.line}:${target.start.column}`)) {
-      assignments.push({ name: variableName(target.text), start: target.start });
+    if (target.name === "include.reassigned" && !valued.has(key(target.start))) {
+      assignments.push(withTakes({ name: variableName(target.text), start: target.start }));
     }
   }
   return assignments.sort((a, b) => (before(a.start, b.start) ? -1 : before(b.start, a.start) ? 1 : 0));
