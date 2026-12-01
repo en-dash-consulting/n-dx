@@ -356,3 +356,6 @@ changes. Run it as a post-aggregation step.
    root (a `zones.json` pointing at another project's) is skipped as if
    absent, for configured and auto-detected members alike. The config is
    repository content, so it must not widen what n-dx reads.
+   Sibling checkouts are not supported as members: a workspace aggregates
+   only folders inside its own root, and there is no local opt-in. To
+   aggregate a sibling, open a workspace whose root contains both.
