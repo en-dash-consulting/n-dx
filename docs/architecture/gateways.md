@@ -96,3 +96,5 @@ Hench re-exports `createCodexScratch` through its llm-client gateway: the provid
 Hench re-exports `assertCodexScratchEnvironment` through its llm-client gateway (ceiling 250): execution, review and completion verify native shell filters before model work, without changing those filters.
 
 Hench re-exports `disableCwdCommandSearch` through its llm-client gateway (ceiling 252): the hench CLI entry point turns off Windows' current-directory command search first, as every n-dx entry point does, so a `git.exe` committed at a project's root never runs in place of git.
+
+Web has no llm-client gateway: foundation imports are ungated (`domain-isolation.test.js`). The per-user credential store is the exception. `src/server/connections/connection-credentials.ts` is the only web file that may import a store function, enforced by `tests/unit/server/connections/connection-policy.test.ts`, whose list of store functions includes `storedCredentialNames`. Settings uses it to list and delete the connection credentials no connection uses (see [sidecar-connections.md](sidecar-connections.md#decisions)).

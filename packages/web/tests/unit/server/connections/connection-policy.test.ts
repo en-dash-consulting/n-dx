@@ -17,6 +17,7 @@ const STORE_FUNCTIONS = [
   "resolveCredential",
   "storedCredential",
   "hasStoredCredential",
+  "storedCredentialNames",
   "setCredential",
   "setHelperCredential",
   "unsetCredential",
