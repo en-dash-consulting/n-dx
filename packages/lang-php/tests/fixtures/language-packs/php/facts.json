@@ -444,7 +444,8 @@
           "position": {
             "line": 26,
             "column": 8
-          }
+          },
+          "notice": "php-dynamic-include"
         },
         {
           "kind": "include",
@@ -453,7 +454,8 @@
           "position": {
             "line": 30,
             "column": 16
-          }
+          },
+          "notice": "php-dynamic-include"
         },
         {
           "kind": "include",
@@ -462,7 +464,8 @@
           "position": {
             "line": 35,
             "column": 17
-          }
+          },
+          "notice": "php-dynamic-include"
         }
       ]
     },
@@ -1364,6 +1367,7 @@
             "line": 75,
             "column": 20
           },
+          "notice": "php-dynamic-include",
           "scope": "{closure:Order::load}"
         },
         {
@@ -1374,6 +1378,7 @@
             "line": 77,
             "column": 8
           },
+          "notice": "php-dynamic-dispatch",
           "scope": "Order::load"
         },
         {
@@ -1384,6 +1389,7 @@
             "line": 84,
             "column": 11
           },
+          "notice": "php-dynamic-dispatch",
           "scope": "order_total"
         }
       ]
@@ -2041,6 +2047,7 @@
             "line": 69,
             "column": 16
           },
+          "notice": "php-dynamic-dispatch",
           "scope": "OrderService::events"
         }
       ]
