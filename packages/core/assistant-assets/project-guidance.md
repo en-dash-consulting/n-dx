@@ -108,7 +108,7 @@ share mutable state on disk. `ndx status` and `ndx usage` are read-only and
 safe against anything. `ndx start` runs alongside `ndx work`, and tolerates
 `ndx plan` — though only a restart flushes its in-process caches. During
 `ndx work`, `ndx config` saves to `.n-dx.json`, `.n-dx.local.json` or
-`.mcp.json` wait for it; dashboard saves get a 409. Other writes are
+`.mcp.json` wait; dashboard saves get a 409. Other writes are
 reverted, or refuse the next run if they land after it. Never pair
 two writers: `ndx ci` with `ndx work`, `ndx plan` with `ndx work`, `ndx refresh`
 with any write command, or two `ndx config` runs. The full table is in
