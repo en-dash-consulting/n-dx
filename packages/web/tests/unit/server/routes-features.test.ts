@@ -139,10 +139,19 @@ describe("GET /api/features", () => {
     for (const key of REMOVED_KEYS) expect(keys).not.toContain(key);
   });
 
+  it("lists rex.placementDraft as an off-by-default rex toggle, and reflects turning it on", async () => {
+    // Off by default: with the Sidecar on by default, Place with Sidecar replaces the draft button (SP3).
+    const read = async () => {
+      const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
+      return body.toggles.find((t) => t.key === "rex.placementDraft");
+    };
+    expect(await read()).toMatchObject({ package: "rex", stability: "experimental", defaultValue: false, enabled: false });
+    expect((await put({ "rex.placementDraft": true })).status).toBe(200);
+    expect(await read()).toMatchObject({ enabled: true });
+  });
 
   it.each([
     ["sourcevision.ask", "sourcevision"],
-    ["rex.placementDraft", "rex"],
     ["web.sidecar", "web"],
     ["hench.readyNext", "hench"],
     ["git.branchHealth", "git"],

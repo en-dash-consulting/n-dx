@@ -2892,7 +2892,7 @@ Feature toggles (.n-dx.json — managed via web UI or ndx config):
   features.sourcevision.ask         boolean   Ask page and Explain buttons; each question is one LLM call (default: true)
   features.rex.showTokenBudget      boolean   Show token budget on task items (default: false)
   features.rex.placementDraft       boolean   "Draft with the model" in an Inbox change's placement form;
-                                              each draft is one LLM call (default: true)
+                                              each draft is one LLM call (default: false)
   features.hench.runVerdict         boolean   Verdict banner on a task whose latest run did not complete (default: true)
   features.hench.readyNext          boolean   Live's Ready next: tracks of ready tasks that can run side by side (default: true)
   features.git.failForward          boolean   Commit at the end of every run, loop iteration and settings change (default: false)

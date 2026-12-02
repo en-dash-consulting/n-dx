@@ -812,6 +812,15 @@ describe("Place with Sidecar replaces Draft with the model (SP3)", () => {
     expect(button("Place with Sidecar")).toBeNull();
   });
 
+  it.each(["compact", "wide"] as const)("%s: with nothing stored (the Sidecar on by default) shows Place with Sidecar, not the draft", async (layout) => {
+    serve([change("a")], [placement("a", [candidate("cap-1")])], {});
+    await mountWith(layout, true);
+    expect(button("Place with Sidecar")).not.toBeNull();
+    expect(button("Draft with the model")).toBeNull();
+    await click(button("Nothing fits"));
+    expect(button("Draft with the model")).toBeNull();
+  });
+
   it.each(["compact", "wide"] as const)("%s: both off shows neither", async (layout) => {
     serve([change("a")], [placement("a", [candidate("cap-1")])], toggle(false));
     await mountWith(layout, false);
@@ -832,18 +841,15 @@ describe("Draft with the model (rex.placementDraft)", () => {
     proposed: "Pay with store credit", criteria: { add: [{ id: "c1", text: "Credit applies" }, { id: "c2", text: "Credit expires" }] },
   };
 
-  it("is hidden from the shortlist and the proposal form with the toggle off", async () => {
-    serve([change("a")], [placement("a", [candidate("cap-1")])], toggle(false));
+  it.each([
+    ["off", toggle(false)],
+    ["absent", {}],
+  ])("is hidden from the shortlist and the proposal form with the toggle %s", async (_label, extra) => {
+    serve([change("a")], [placement("a", [candidate("cap-1")])], extra);
     await mountSection("a");
     expect(button("Draft with the model")).toBeNull();
     await click(button("Nothing fits"));
     expect(button("Draft with the model")).toBeNull();
-  });
-
-  it("shows with nothing stored, since the toggle is on by default", async () => {
-    serve([change("a")], [placement("a", [candidate("cap-1")])], {});
-    await mountSection("a");
-    expect(button("Draft with the model")).not.toBeNull();
     expect(drafts()).toHaveLength(0);
   });
 

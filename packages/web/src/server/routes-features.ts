@@ -92,7 +92,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     group: "optional",
     costsTokens: true,
     stability: "experimental",
-    defaultValue: true,
+    defaultValue: false,
   },
   // ── Hench ─────────────────────────────────────────────────────────
   {

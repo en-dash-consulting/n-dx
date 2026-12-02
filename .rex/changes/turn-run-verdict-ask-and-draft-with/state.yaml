@@ -25,13 +25,11 @@ items:
     appliedAt: "2026-11-24T17:58:21.994Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-11-12T16:17:16.720Z"
-    lastModified: "2026-11-24T17:58:21.994Z"
+    lastModified: "2026-12-02T21:31:22.417Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "e990995f-bad2-4b7c-80d2-41755cc3b24e":
-    status: "completed"
+    status: "deferred"
     startedAt: "2026-11-24T17:54:48.369Z"
-    completedAt: "2026-11-24T17:57:49.619Z"
-    endedAt: "2026-11-24T17:57:49.619Z"
     activeIntervals: [{"end":"2026-11-24T17:57:49.619Z","start":"2026-11-24T17:54:48.369Z"}]
-    lastModified: "2026-11-24T17:57:49.619Z"
+    lastModified: "2026-12-02T21:30:56.467Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
