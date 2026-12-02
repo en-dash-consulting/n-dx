@@ -313,21 +313,31 @@ the same whichever terminal it is pasted into.
 When the branch already exists the add uses it, and when a worktree already has
 it (a past plan's) the command runs there with no add; this checkout is never
 reused. A track worktree deleted by hand rather than with `git worktree remove`
-is not reused: git still lists it, so the command runs `git worktree prune`
-before adding it again. A path a double-quoted shell word would not keep
-intact (one holding `"`, `$`, a backtick, `%` or `!`) is never put in a
-command. While a run is live in this worktree, lane 1 gets a worktree of its
-own too. Outside a repository no worktree can be named, nor for such a path, so
-such a lane's command targets `.` and must be pasted into a worktree by hand. The summary, each such
-lane's text block and Live's Ready next say which. An explicit
+is not reused: git still lists it, so the command runs
+`git worktree remove --force "<that path>"` before adding it again. Only the
+entries in the track's way are removed, never a repository-wide prune, so a
+worktree whose directory is only away (an unmounted volume) keeps its entry.
+A worktree is named only where its base holds the change as this checkout
+reads it: the change's folder must be committed at HEAD (a change captured and
+not committed yet would fail with `Task not found` in a worktree cut from
+HEAD), and an existing `ndx/track-<id>` branch, added or reused, must contain
+this checkout's HEAD (a past plan's branch may lack tasks added since). While a
+run is live in a change's track worktree, the change is kept out of every
+track, with that reason, until the run ends. A path a double-quoted shell word
+would not keep intact (one holding `"`, `$`, a backtick, `%` or `!`) is never
+put in a command. While a run is live in this worktree, lane 1 gets a worktree
+of its own too. Outside a repository no worktree can be named, nor for such a
+path or base, so such a lane's command targets `.` and must be pasted into a
+worktree by hand. The summary, each such lane's text block and Live's Ready
+next say which. An explicit
 `--task` ignores blockers, and a run can exit 0 without completing its task (a
 transient vendor error), so the step for a blocked task adds
 `--require-unblocked`: it refuses to start while any blocker is not completed.
 The JSON has
 `lanes [{command, changeId, ownWorktree, worktree?, tasks [{id, title, reason}]}]`
 (`ownWorktree` is true for every lane after the first, and for lane 1 while a
-run is live in this worktree; such a lane's `worktree` is `{path, branch, setup}`,
-`setup` one of `new`, `add` or `reuse`), `excluded
+run is live in this worktree; such a lane's `worktree` is `{path, branch, setup, stale?}`,
+`setup` one of `new`, `add` or `reuse`, `stale` the listed entries the command removes first), `excluded
 [{id, title, reason}]`, `activeRuns`, `activeRunsByWorktree [{path, runs}]`,
 `runLimit` and `summary`; every ready task
 appears once, with its reason. Live shows the plan as Ready next behind the

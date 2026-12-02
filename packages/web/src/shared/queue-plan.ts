@@ -27,11 +27,11 @@ export interface PlannedLane {
    * (`new` on a new branch, `add` on the existing one) or `reuse`s it, and
    * every step targets its path. Absent when the planner could name none
    * (outside a repository, or a planner that predates it): the command then
-   * targets the current checkout. `prune`: the command runs
-   * `git worktree prune` before the add, because git still lists a worktree
-   * removed by hand that holds the branch or the path.
+   * targets the current checkout. `stale`: worktrees git still lists, removed
+   * by hand, that hold the branch or the path; the command runs
+   * `git worktree remove --force` on each before the add.
    */
-  worktree?: { path: string; branch: string; setup: "new" | "add" | "reuse"; prune?: true };
+  worktree?: { path: string; branch: string; setup: "new" | "add" | "reuse"; stale?: string[] };
   tasks: PlannedTask[];
 }
 

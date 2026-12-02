@@ -14,6 +14,7 @@
  * - lanes offered together come from changes with pairwise disjoint touches,
  *   and a change with no touches is never paired with another lane;
  * - tasks tagged one of {@link COLD_ONLY_TAGS} are excluded (run them alone);
+ * - a change whose track worktree has a live run is excluded until it ends;
  * - at most `runLimit - activeRuns` lanes are offered.
  *
  * Every task given appears exactly once in the output, in a lane or in
@@ -86,8 +87,11 @@ export interface PlanQueueInput {
   command: (taskIds: readonly string[], worktree?: LaneWorktree) => string;
   /**
    * The worktree a change's lane runs in when it cannot run here; undefined
-   * when none can be named (outside a repository). Without it every lane's
-   * command targets the current checkout.
+   * when none can be named (outside a repository, or one whose base may not
+   * hold the change). Without it every lane's command targets the current
+   * checkout. Asked for every candidate change: one it names for `reuse` with
+   * a run live in it (in {@link activeRuns}) is kept out of every track, since
+   * that run is working the change there.
    */
   worktreeFor?: (change: QueueChange) => LaneWorktree | undefined;
 }
@@ -103,11 +107,12 @@ export interface LaneWorktree {
    */
   setup: "new" | "add" | "reuse";
   /**
-   * git still lists a worktree whose directory is gone (removed by hand) that
-   * holds the branch or the path, so the add would be refused: the command
-   * runs `git worktree prune` first. Absent otherwise.
+   * Worktrees git still lists whose directories are gone (removed by hand)
+   * and that hold the branch or the path, so the add would be refused: the
+   * command runs `git worktree remove --force` on each of these paths first,
+   * and on no other entry. Absent when nothing is in the way.
    */
-  prune?: true;
+  stale?: string[];
 }
 
 export interface PlannedTask {
@@ -231,9 +236,16 @@ export function planQueue(input: PlanQueueInput): QueuePlan {
 
   // ── Lanes offered together ────────────────────────────────────────────
   const free = Math.max(0, runLimit - activeRuns);
+  const liveIn = (path: string): number => activeRunsByWorktree.find((w) => w.path === path)?.runs ?? 0;
   const chosen: typeof candidates = [];
   for (const lane of candidates) {
     const why = ((): string | undefined => {
+      // Its track worktree has a run live: a second run of the change, there
+      // or anywhere, would meet that run's edits.
+      const track = input.worktreeFor?.(lane.change);
+      if (track?.setup === "reuse" && liveIn(track.path) > 0) {
+        return `a run is live in change ${lane.change.id}'s track worktree ${track.path}; plan again after it ends`;
+      }
       if (chosen.length >= free) {
         return free === 0
           ? `no free run slot: ${activeRuns} active of ${runLimit}`

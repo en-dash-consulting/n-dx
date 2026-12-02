@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { cmdPlanQueue } from "../../src/cli/commands/plan-queue.js";
 import { performPreRunCommitGateIfNeeded } from "../../src/agent/lifecycle/pre-run-commit-gate.js";
@@ -167,12 +167,63 @@ describe("plan-queue tracks in worktrees of their own", () => {
     runSetup((await plan(main)).lanes[1]);
     const added = (await plan(main)).lanes[1].worktree!.path;
     await rm(added, { recursive: true, force: true, ...RM_RETRY });
+    // Another worktree whose directory is away too (an unmounted volume, say).
+    const away = join(base, "away");
+    git(main, "worktree", "add", "--quiet", "-b", "away", away);
+    await rm(away, { recursive: true, force: true, ...RM_RETRY });
 
     const again = (await plan(main)).lanes[1];
-    expect(again.worktree).toMatchObject({ branch: "ndx/track-d0000000", setup: "add", prune: true });
+    expect(again.worktree).toMatchObject({ branch: "ndx/track-d0000000", setup: "add" });
+    // The entry git lists for the missing directory, in git's spelling of it.
+    expect(again.worktree!.stale?.map((p) => resolve(p))).toEqual([resolve(added)]);
+    expect(again.command).not.toContain("worktree prune");
     runSetup(again);
     const [there] = workTargets(again);
     expect(await gate(there)).toBe("proceed");
     expect(git(there, "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("ndx/track-d0000000");
+    // Only the entry in the track's way was removed: the other is still listed, its admin dir kept.
+    expect(git(main, "worktree", "list", "--porcelain")).toContain("branch refs/heads/away");
+  });
+
+  it("names no worktree for a change that is not committed at HEAD, until it is", async () => {
+    const task = join(main, ".rex", "changes", "add-gift-cards", "issue-a-card.md");
+    await writeFile(task, `---\nid: "d0000000-0000-4000-8000-000000000003"\ntype: "task"\ntitle: "Issue a card"\nslug: "issue-a-card"\n---\n`);
+
+    const captured = (await plan(main)).lanes[1];
+    expect(captured.changeId).toBe(GIFT_CARDS);
+    expect(captured.ownWorktree).toBe(true);
+    expect(captured.worktree).toBeUndefined();
+    expect(captured.command).not.toContain("worktree add");
+    expect(workTargets(captured)).toEqual([main, main]);
+
+    git(main, "add", "-A");
+    git(main, "commit", "--quiet", "-m", "capture");
+    const committed = (await plan(main)).lanes[1];
+    expect(committed.worktree).toMatchObject({ branch: "ndx/track-d0000000", setup: "new" });
+    runSetup(committed);
+    // The worktree it adds holds every task the plan names.
+    for (const id of committed.tasks.map((t) => t.id)) {
+      expect(git(workTargets(committed)[0], "grep", "-l", id, "--", ".rex")).not.toBe("");
+    }
+  });
+
+  it("names no track worktree whose branch is behind this checkout's HEAD, reused or added", async () => {
+    runSetup((await plan(main)).lanes[1]);
+    const path = (await plan(main)).lanes[1].worktree!.path;
+    await writeFile(join(main, "later.ts"), "export {};\n");
+    git(main, "add", "-A");
+    git(main, "commit", "--quiet", "-m", "later");
+
+    const behind = (await plan(main)).lanes[1];
+    expect(behind.worktree).toBeUndefined();
+    expect(workTargets(behind)).toEqual([main]);
+
+    // Removed properly, the branch alone is left: still behind, so not added either.
+    git(main, "worktree", "remove", path);
+    expect((await plan(main)).lanes[1].worktree).toBeUndefined();
+
+    // Brought up to HEAD, it is used again.
+    git(main, "branch", "-f", "ndx/track-d0000000", "HEAD");
+    expect((await plan(main)).lanes[1].worktree).toMatchObject({ branch: "ndx/track-d0000000", setup: "add" });
   });
 });

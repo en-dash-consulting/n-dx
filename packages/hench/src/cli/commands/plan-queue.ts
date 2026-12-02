@@ -10,8 +10,8 @@
  */
 
 import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { findActionableWork, indexTree, resolveStore, validateRunSettings } from "../../prd/rex-gateway.js";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { findActionableWork, indexTree, loadPrdModel, resolveStore, validateRunSettings } from "../../prd/rex-gateway.js";
 import type { V2Tree } from "../../prd/rex-gateway.js";
 import { exec, listWorktrees, resolveTaskModel } from "../../prd/llm-gateway.js";
 import type { GitWorktree } from "../../prd/llm-gateway.js";
@@ -116,7 +116,9 @@ export function queueInputFromTree(
  * The command a lane runs: its tasks one after another, in the current
  * checkout, or in `worktree` for a lane that cannot run here
  * (`PlannedLane.ownWorktree`): first `git worktree add` when the worktree is
- * not there yet, then every step targets its path.
+ * not there yet — after `git worktree remove --force` of each stale entry in
+ * its way (`worktree.stale`), never a repository-wide prune — then every step
+ * targets its path.
  * The git step runs in `repoDir` (`git -C`), the checkout the plan was made
  * in, so the command means the same whichever shell it is pasted into: run
  * from another worktree or repository, a bare `git worktree add` would branch
@@ -138,7 +140,7 @@ export function laneCommand(
   const setup = !worktree || worktree.setup === "reuse"
     ? []
     : [
-      ...(worktree.prune ? [`${git} worktree prune`] : []),
+      ...(worktree.stale ?? []).map((path) => `${git} worktree remove --force "${path}"`),
       worktree.setup === "new"
         ? `${git} worktree add -b ${worktree.branch} ${target}`
         : `${git} worktree add ${target} ${worktree.branch}`,
@@ -163,12 +165,14 @@ export function laneBranch(changeId: string): string {
  * A listed worktree whose directory is gone (`prunable`: removed by hand
  * rather than with `git worktree remove`) is never reused — its path no
  * longer exists — and while it holds the branch or the path git refuses the
- * add, so the lane is added afresh with `prune` set.
+ * add, so the lane is added afresh with that entry in `stale`, for the
+ * command to remove first. Other stale entries are left alone: one may be a
+ * worktree on a volume that is only unmounted.
  *
  * The command is pasted into whatever shell the operator has, so it names no
  * worktree it cannot spell there: a path a double-quoted word does not carry
- * intact (see {@link UNQUOTABLE}), this checkout's included (its `git -C`),
- * or a change id whose first 8 characters are not a plain branch-name and
+ * intact (see {@link UNQUOTABLE}), this checkout's included (its `git -C`)
+ * and a stale entry's, or a change id whose first 8 characters are not a plain branch-name and
  * shell word. Such a lane keeps the command that targets `.`.
  */
 export function laneWorktreeFor(
@@ -193,8 +197,9 @@ export function laneWorktreeFor(
     const existing = live.find((wt) => wt.branch === branch);
     if (existing) return named({ path: existing.path, branch, setup: "reuse" });
     const path = join(root, `track-${id}`);
-    const blocking = stale.some((wt) => wt.branch === branch || canonical(wt.path) === canonical(path));
-    return named({ path, branch, setup: branches.has(branch) ? "add" : "new", ...(blocking ? { prune: true as const } : {}) });
+    const blocking = stale.filter((wt) => wt.branch === branch || canonical(wt.path) === canonical(path)).map((wt) => wt.path);
+    if (blocking.some((p) => UNQUOTABLE.test(p))) return undefined;
+    return named({ path, branch, setup: branches.has(branch) ? "add" : "new", ...(blocking.length > 0 ? { stale: blocking } : {}) });
   };
 }
 
@@ -215,6 +220,65 @@ async function laneBranches(dir: string): Promise<Set<string>> {
   const result = await exec("git", ["for-each-ref", "--format=%(refname:short)", "refs/heads/ndx/"], { cwd: dir, timeout: 15_000 });
   if (!result.launched || result.error || result.exitCode !== 0) return new Set();
   return new Set(result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
+}
+
+/** Whether `git` answered exit 0 in `cwd`; false when it failed or could not run. */
+async function gitSays(cwd: string, args: string[]): Promise<{ ok: boolean; stdout: string }> {
+  const result = await exec("git", args, { cwd, timeout: 15_000 });
+  return { ok: result.launched && !result.error && result.exitCode === 0, stdout: result.launched ? result.stdout : "" };
+}
+
+/**
+ * Whether the change stored in `folder` is at this checkout's HEAD as it
+ * reads here: the folder is in HEAD's tree and git reports nothing in it
+ * changed, staged or untracked. A worktree cut from HEAD then has the change
+ * and every task of it the plan names; a change captured and not committed
+ * yet would fail its first step there with `Task not found`.
+ */
+async function committedAtHead(dir: string, folder: string): Promise<boolean> {
+  const rel = relative(dir, folder).replace(/\\/g, "/");
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
+  const [inHead, status] = await Promise.all([
+    gitSays(dir, ["ls-tree", "-r", "--name-only", "HEAD", "--", rel]),
+    gitSays(dir, ["status", "--porcelain", "--untracked-files=all", "--", rel]),
+  ]);
+  return inHead.ok && inHead.stdout.trim() !== "" && status.ok && status.stdout.trim() === "";
+}
+
+/**
+ * The worktree each change's lane may run in, after
+ * {@link laneWorktreeFor} names one: only where its base holds the change as
+ * this checkout reads it. The change must be committed at HEAD
+ * ({@link committedAtHead}), and a branch that already exists (`add`,
+ * `reuse`) must contain HEAD — an older `ndx/track-<id>` branch, a past
+ * plan's, may lack tasks added since and runs on stale code. Where either
+ * fails the change gets none, and its lane keeps the command that targets the
+ * current checkout, to be pasted into a worktree by hand.
+ *
+ * A `reuse` worktree with a run live in it is kept whatever its base, so the
+ * planner can keep the change out of every track.
+ */
+export async function trackWorktrees(
+  dir: string,
+  changes: ReadonlyMap<string, QueueChange>,
+  folders: ReadonlyMap<string, string>,
+  geometry: (change: QueueChange) => LaneWorktree | undefined,
+  activeRuns: ActiveRunCount,
+): Promise<Map<string, LaneWorktree>> {
+  const named = new Map<string, LaneWorktree>();
+  await Promise.all([...changes.values()].map(async (change) => {
+    const worktree = geometry(change);
+    if (!worktree) return;
+    if (worktree.setup === "reuse" && activeRuns.byWorktree.some((w) => w.path === worktree.path && w.runs > 0)) {
+      named.set(change.id, worktree);
+      return;
+    }
+    const folder = folders.get(change.id);
+    if (!folder || !(await committedAtHead(dir, folder))) return;
+    if (worktree.setup !== "new" && !(await gitSays(dir, ["merge-base", "--is-ancestor", "HEAD", `refs/heads/${worktree.branch}`])).ok) return;
+    named.set(change.id, worktree);
+  }));
+  return named;
 }
 
 export function formatPlan(plan: QueuePlan): string[] {
@@ -291,13 +355,22 @@ export async function cmdPlanQueue(dir: string, flags: Record<string, string>): 
   const cliName = resolveProjectCliName(dir);
   const blocked = new Set(tasks.filter((t) => t.blockedBy.length > 0).map((t) => t.id));
   const worktrees = await listWorktrees(dir);
+  const activeRuns = await countRepositoryActiveRuns(dir, worktrees);
+  let named = new Map<string, LaneWorktree>();
+  if (worktrees.length > 0) {
+    // Each change's folder, to ask git whether it is committed; none read, none named.
+    const folders = new Map<string, string>();
+    await loadPrdModel(rexDir, { folders, warn: () => {} }).catch(() => folders.clear());
+    const geometry = laneWorktreeFor(worktrees, dir, await laneBranches(dir));
+    named = await trackWorktrees(dir, changes, folders, geometry, activeRuns);
+  }
   const plan = planQueue({
     tasks,
     changes,
-    activeRuns: await countRepositoryActiveRuns(dir, worktrees),
+    activeRuns,
     runLimit: config.guard.maxConcurrentProcesses,
     command: (ids, worktree) => laneCommand(cliName, ids, blocked, worktree, canonical(dir)),
-    worktreeFor: laneWorktreeFor(worktrees, dir, worktrees.length > 0 ? await laneBranches(dir) : new Set()),
+    worktreeFor: (change) => named.get(change.id),
   });
 
   if (flags.format === "json") {
