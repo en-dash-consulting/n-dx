@@ -12,8 +12,9 @@
  * helpers themselves are covered against a planted git.exe in
  * packages/llm-client/tests/integration/git-worktree-helpers.test.ts.
  *
- * Each CLI runs `--help` with a preload (`--import`) that prints the
- * variable's value as the process exits, from an environment without it.
+ * Each CLI runs `--help` with a preload (`--import`) that writes the
+ * variable's value to a file as the process exits, from an environment
+ * without it.
  * Off Windows the entry must leave the environment alone.
  *
  * Runs against the built dist of each package (core runs from source).
@@ -21,7 +22,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -44,14 +45,14 @@ let probe;
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "ndx-cwd-search-"));
   probe = join(dir, "probe.mjs");
-  // fd 2, not process.stderr: ndx ends the stderr stream before it exits, and
-  // a stream write after that is dropped on POSIX.
+  // A file, not stderr: ndx ends its stderr stream before it exits, and on a
+  // POSIX pipe a stream write after that is dropped and a writeSync(2) blocks.
   writeFileSync(
     probe,
-    `import { writeSync } from "node:fs";
+    `import { writeFileSync } from "node:fs";
 process.on("exit", () => {
   const key = Object.keys(process.env).find((k) => k.toUpperCase() === ${JSON.stringify(NO_CWD)});
-  writeSync(2, "\\nNDX_CWD_SEARCH_PROBE=" + (key === undefined ? "unset" : process.env[key]) + "\\n");
+  writeFileSync(process.env.NDX_CWD_SEARCH_PROBE_OUT, key === undefined ? "unset" : process.env[key]);
 });
 `,
   );
@@ -67,14 +68,17 @@ function valueAtExit(entry) {
   for (const [key, value] of Object.entries(process.env)) {
     if (key.toUpperCase() !== NO_CWD) env[key] = value;
   }
+  const out = join(dir, `${entry.replace(/[\/]/g, "_")}.out`);
+  env.NDX_CWD_SEARCH_PROBE_OUT = out;
   const result = spawnSync(process.execPath, ["--import", pathToFileURL(probe).href, join(ROOT, entry), "--help"], {
     cwd: dir,
     env,
     encoding: "utf-8",
     timeout: 30_000,
   });
-  const match = /NDX_CWD_SEARCH_PROBE=(\S+)/.exec(result.stderr ?? "");
-  return match ? match[1] : `no probe output (status ${result.status}): ${result.stderr}`;
+  return existsSync(out)
+    ? readFileSync(out, "utf-8")
+    : `no probe output (status ${result.status}, signal ${result.signal}): ${result.stderr}`;
 }
 
 describe("CLI entry points turn off Windows' cwd command search", () => {
