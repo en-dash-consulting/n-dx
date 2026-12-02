@@ -699,9 +699,27 @@ describe("watchParentProcess", () => {
     expect(onParentGone).toHaveBeenCalledTimes(1);
   });
 
-  it("ignores a pid that is not its parent's", async () => {
+  it("ignores a pid that is not its parent's when it has no IPC channel", async () => {
     const onParentGone = vi.fn();
-    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => false, intervalMs: 100 });
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => false, intervalMs: 100, channel: null, channelClosed: () => false });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+  });
+
+  it("takes a parent that died before the watch started as gone, given the channel it spawned", async () => {
+    // POSIX: already reparented, so the pid no longer names this process's parent.
+    for (const evidence of [{ channel: Object.assign(new EventEmitter(), { unref: vi.fn() }) }, { channel: null, channelClosed: () => true }]) {
+      const onParentGone = vi.fn();
+      watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 1, isAlive: () => false, intervalMs: 100, ...evidence });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onParentGone).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("leaves a live pid that is not its parent's alone, even with a channel", async () => {
+    const onParentGone = vi.fn();
+    const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => true, intervalMs: 100, channel });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(onParentGone).not.toHaveBeenCalled();
   });

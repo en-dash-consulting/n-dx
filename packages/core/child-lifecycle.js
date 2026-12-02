@@ -819,6 +819,11 @@ const DEFAULT_PARENT_POLL_MS = 500;
  * @param {(pid: number) => boolean} [options.isAlive]
  * @param {{ once(event: "disconnect", listener: () => void): unknown, unref(): void } | null} [options.channel]
  *   The parent-lifetime channel; defaults to this process's IPC channel, if any.
+ * @param {() => boolean} [options.channelClosed]
+ *   Whether this process had an IPC channel that already closed; defaults to
+ *   `process.connected === false`. With the channel, it is the evidence that a
+ *   dead parent pid that is no longer this process's parent died while this
+ *   process was still starting, rather than being inherited from further up.
  * @returns {() => void}
  */
 export function watchParentProcess({
@@ -828,11 +833,19 @@ export function watchParentProcess({
   ppid = () => process.ppid,
   isAlive = isPidAlive,
   channel = processChannel(),
+  channelClosed = () => process.connected === false,
 }) {
   const raw = env[PARENT_PID_ENV];
   delete env[PARENT_PID_ENV];
   const parentPid = Number(raw);
-  if (!raw || !Number.isInteger(parentPid) || parentPid <= 0 || ppid() !== parentPid) return () => {};
+  if (!raw || !Number.isInteger(parentPid) || parentPid <= 0) return () => {};
+  if (ppid() !== parentPid) {
+    // Reparented before this ran: the parent died while this process loaded.
+    if ((channel || channelClosed()) && !isAlive(parentPid)) {
+      void Promise.resolve().then(onParentGone).catch(() => {});
+    }
+    return () => {};
+  }
 
   let watching = true;
   const gone = () => {

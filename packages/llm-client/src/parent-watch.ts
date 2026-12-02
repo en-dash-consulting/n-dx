@@ -62,6 +62,11 @@ export interface WatchParentOptions {
    * so the channel never keeps this process alive.
    */
   channel?: ParentChannel | null;
+  /**
+   * Whether this process had an IPC channel that has already closed. Defaults
+   * to `process.connected === false` (it is undefined without a channel).
+   */
+  channelClosed?: () => boolean;
 }
 
 /** What the watch needs of an IPC channel: its close, and not to be kept alive by it. */
@@ -103,6 +108,13 @@ function signalZero(pid: number): boolean {
  * hides the parent's death for as long as the process that took it runs: a
  * minute, or the rest of the day. A `parentWatch` spawn of node always gets
  * one; only a child spawned some other way is left with the pid alone.
+ *
+ * A parent can die before this runs, while a large CLI is still loading its
+ * modules (POSIX: this process is then already reparented). The variable then
+ * names a dead pid that is not this process's parent, which reads like a value
+ * inherited from further up. It is taken as the parent gone only with an IPC
+ * channel, open or already closed, as evidence: a `parentWatch` spawn is the
+ * one that sets both, and only for its own node child.
  */
 export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   const env = opts.env ?? process.env;
@@ -110,10 +122,19 @@ export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   delete env[PARENT_PID_ENV];
   const parentPid = Number(raw);
   const ppid = opts.ppid ?? (() => process.ppid);
-  if (!raw || !Number.isInteger(parentPid) || parentPid <= 0 || ppid() !== parentPid) return () => {};
+  if (!raw || !Number.isInteger(parentPid) || parentPid <= 0) return () => {};
 
   const isAlive = opts.isAlive ?? signalZero;
   const onParentGone = opts.onParentGone ?? (() => terminateOwnTree());
+  const channel = opts.channel === undefined ? processChannel() : opts.channel;
+  if (ppid() !== parentPid) {
+    const channelClosed = opts.channelClosed ?? (() => process.connected === false);
+    if ((channel || channelClosed()) && !isAlive(parentPid)) {
+      void Promise.resolve().then(onParentGone).catch(() => {});
+    }
+    return () => {};
+  }
+
   let watching = true;
   const gone = (): void => {
     if (!watching) return;
@@ -126,7 +147,6 @@ export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
     gone();
   }, opts.intervalMs ?? DEFAULT_PARENT_POLL_MS);
   timer.unref();
-  const channel = opts.channel === undefined ? processChannel() : opts.channel;
   if (channel) {
     channel.unref();
     channel.once("disconnect", gone);

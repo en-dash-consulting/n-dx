@@ -19,13 +19,32 @@ describe("watchParentProcess", () => {
     expect(onParentGone).not.toHaveBeenCalled();
   });
 
-  it("ignores a pid that is not its parent's, and removes the variable either way", () => {
+  it("ignores a pid that is not its parent's without an IPC channel, and removes the variable either way", () => {
     const env: NodeJS.ProcessEnv = { [PARENT_PID_ENV]: "41" };
     const onParentGone = vi.fn();
-    watchParentProcess({ env, onParentGone, ppid: () => 42, isAlive: () => false });
+    watchParentProcess({ env, onParentGone, ppid: () => 42, isAlive: () => false, channel: null, channelClosed: () => false });
     vi.advanceTimersByTime(5_000);
     expect(onParentGone).not.toHaveBeenCalled();
     expect(env[PARENT_PID_ENV]).toBeUndefined();
+  });
+
+  it("takes a parent that died before the watch started as gone, given the channel it spawned (POSIX)", async () => {
+    // Killed while this CLI was still loading: already reparented, the pid dead.
+    const open = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    for (const evidence of [{ channel: open }, { channel: null, channelClosed: () => true }]) {
+      const onParentGone = vi.fn();
+      watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 1, isAlive: () => false, ...evidence });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onParentGone).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("leaves a live pid that is not its parent's alone, even with a channel", async () => {
+    const onParentGone = vi.fn();
+    const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => true, channel });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(onParentGone).not.toHaveBeenCalled();
   });
 
   it("runs onParentGone once, after its parent stops answering", async () => {
