@@ -46,8 +46,8 @@ function show(d: LoadedData, opened = false): HTMLElement {
 }
 
 /** Under the dashboard's provider, which reads sourcevision's needs-work rule through the server's gateway. */
-async function showShared(d: LoadedData): Promise<HTMLElement> {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/sv/needs-work"
+async function showShared(d: LoadedData, answers = true): Promise<HTMLElement> {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/sv/needs-work" && answers
     ? { ok: true, json: async () => deriveNeedsWork(d.zones as unknown as Parameters<typeof deriveNeedsWork>[0]) }
     : { ok: false, json: async () => ({}) })));
   root = document.createElement("div");
@@ -78,6 +78,12 @@ describe("SummaryPanel", () => {
     const zones = el.querySelector('[aria-label="Largest zones"]')!;
     expect([...zones.querySelectorAll(".tile-sum-bar-label")].map((l) => l.textContent)).toEqual(["!core", "admin", "reports"]);
     expect(zones.querySelector(".tile-sum-bar-value")?.textContent).toBe("60%");
+  });
+
+  it("reads the attention count as unknown, not 0, while the needs-work rule has not answered", async () => {
+    const el = await showShared(data(), false);
+    expect([...el.querySelectorAll(".tile-sum-chip")].map((c) => c.textContent)).toEqual(["3 zones", "— need attention", "3 import cycles"]);
+    expect(el.querySelector('[aria-label="Largest zones"] .summary-issue')).toBeNull();
   });
 
   it("without the dashboard's provider, which holds the needs-work rule, marks and counts no zone", () => {

@@ -281,7 +281,7 @@ export function Overview({ data, navigateTo, onSelect, jobs, variant = "full", l
 
   // Zones needing attention count
   const needsWork = useNeedsWork(zones);
-  const attentionCount = useMemo(() => attentionZones(zones?.zones ?? [], needsWork).length, [zones, needsWork]);
+  const attentionCount = useMemo(() => attentionZones(zones?.zones ?? [], needsWork)?.length ?? null, [zones, needsWork]);
 
   if (!manifest && !inventory && !imports && !zones) {
     return h("div", { class: "loading" }, "No data loaded. Use 'sourcevision serve' or drop files.");
@@ -426,7 +426,7 @@ export function Overview({ data, navigateTo, onSelect, jobs, variant = "full", l
                 );
               })
             ),
-            attentionCount > 0
+            attentionCount !== null && attentionCount > 0
               ? h("div", { class: "zone-attention-note" },
                   `${attentionCount} zone${attentionCount > 1 ? "s" : ""} need${attentionCount === 1 ? "s" : ""} attention`
                 )
@@ -658,7 +658,7 @@ export function CodebaseStats({ data, onStat, focus, extra = [] }: CodebaseStats
   const { inventory, imports, zones } = data;
   const healthMetrics = useMemo(() => computeHealthMetrics(zones, imports), [zones, imports]);
   const needsWork = useNeedsWork(zones);
-  const attentionCount = useMemo(() => attentionZones(zones?.zones ?? [], needsWork).length, [zones, needsWork]);
+  const attentionCount = useMemo(() => attentionZones(zones?.zones ?? [], needsWork)?.length ?? null, [zones, needsWork]);
   return h("div", { class: "overview-stats", role: "list", "aria-label": "Codebase summary" },
       inventory
         ? h(StatTile, {
@@ -673,8 +673,9 @@ export function CodebaseStats({ data, onStat, focus, extra = [] }: CodebaseStats
             glyph: "◇",
             label: "Zones", onOpen: open("zones"),
             value: String(zones.zones.length),
-            sub: attentionCount > 0 ? `${attentionCount} need attention` : "all healthy",
-            tone: attentionCount > 0 ? "var(--orange)" : undefined,
+            // Unknown until the needs-work set arrives: "all healthy" would be a guess.
+            sub: attentionCount === null ? "— need attention" : attentionCount > 0 ? `${attentionCount} need attention` : "all healthy",
+            tone: attentionCount !== null && attentionCount > 0 ? "var(--orange)" : undefined,
             info: h(InfoTip, { term: "zone", label: "zones" }),
           })
         : null,
@@ -800,7 +801,7 @@ export function HealthDetail({ data, setDetail }: HealthDetailProps): ComponentC
   const needsWork = useNeedsWork(zones);
   const attention = useMemo(
     () => attentionZones(zones?.zones ?? [], needsWork)
-      .sort((a, b) => (a.cohesion - a.coupling) - (b.cohesion - b.coupling)),
+      ?.sort((a, b) => (a.cohesion - a.coupling) - (b.cohesion - b.coupling)) ?? null,
     [zones, needsWork],
   );
   const cycles = imports?.summary.circulars ?? [];
@@ -819,8 +820,10 @@ export function HealthDetail({ data, setDetail }: HealthDetailProps): ComponentC
   return h(Fragment, null,
     h("div", { class: "health-columns" },
       h("section", { class: "health-section", id: HEALTH_ATTENTION_ID, "aria-labelledby": "health-attention-title" },
-        h("h3", { id: "health-attention-title" }, `Zones needing attention`, h("span", { class: "health-count" }, String(attention.length))),
-        attention.length === 0
+        h("h3", { id: "health-attention-title" }, `Zones needing attention`, h("span", { class: "health-count" }, attention ? String(attention.length) : "—")),
+        attention === null
+          ? h("p", { class: "stage-tile-empty" }, "Not known yet: the needs-work set has not loaded.")
+          : attention.length === 0
           ? h("p", { class: "stage-tile-empty" }, "Every zone holds together and keeps to itself.")
           : h("table", { class: "languages-table health-table" },
               h("thead", null, h("tr", null,

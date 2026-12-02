@@ -29,14 +29,14 @@ afterEach(() => {
 });
 
 /** Answers /api/sv/needs-work with sourcevision's rule over `data`, through the server's gateway. */
-function serveNeedsWork() {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/sv/needs-work"
+function serveNeedsWork(answers = true) {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/sv/needs-work" && answers
     ? { ok: true, json: async () => deriveNeedsWork(data.zones as unknown as Parameters<typeof deriveNeedsWork>[0]) }
     : { ok: false, json: async () => ({}) })));
 }
 
-async function show(tree: ReturnType<typeof h>) {
-  serveNeedsWork();
+async function show(tree: ReturnType<typeof h>, answers = true) {
+  serveNeedsWork(answers);
   root = document.createElement("div");
   // In the document, so a stat card can take focus and a section be found by id.
   document.body.appendChild(root);
@@ -53,6 +53,17 @@ describe("HealthDetail", () => {
     expect(zones.map((z) => z.textContent)).toEqual(["core"]);
     act(() => zones[0]!.click());
     expect(setDetail).toHaveBeenCalledWith(expect.objectContaining({ type: "zone", id: "core", cohesion: "0.30", coupling: "0.70", files: 20 }));
+  });
+
+  it("shows the attention count as unknown, not 0 and healthy, when the needs-work rule does not answer", async () => {
+    // A zones object of its own: the needs-work answer is shared per loaded zones object.
+    const unanswered = { ...data, zones: { ...data.zones! } } as LoadedData;
+    const el = await show(h(GlancePanel, { data: unanswered, opened: true, setDetail: vi.fn() }), false);
+    const zonesCard = [...el.querySelectorAll(".overview-stat")].find((c) => c.querySelector(".overview-stat-label")?.textContent?.startsWith("Zones"));
+    expect(zonesCard?.querySelector(".overview-stat-sub")?.textContent).toBe("— need attention");
+    expect(el.querySelector("#health-attention-title .health-count")?.textContent).toBe("—");
+    expect(el.querySelector(`#health-attention .stage-tile-empty`)?.textContent).toContain("Not known yet");
+    expect(el.textContent).not.toContain("Every zone holds together");
   });
 
   it("lists hub files and cycles, opening a file's detail", async () => {

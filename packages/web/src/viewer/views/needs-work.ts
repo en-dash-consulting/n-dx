@@ -7,7 +7,8 @@
  * its own.
  *
  * Every component that needs it for one load of zones.json shares one
- * request: the answer is cached by the zones object it was asked for.
+ * request: the answer is cached by the zones object it was asked for. A
+ * failed request is not cached, so the next component to ask retries it.
  */
 
 import { useEffect, useState } from "preact/hooks";
@@ -78,9 +79,27 @@ async function fetchNeedsWork(): Promise<NeedsWork | null> {
       zones: body.zones ?? {},
     };
   } catch {
-    // Best-effort: without it nothing is marked and only readiness gaps are listed.
+    // Best-effort: without it nothing is marked, only readiness gaps are listed
+    // and the attention counts read as unknown.
     return null;
   }
+}
+
+/**
+ * The needs-work request for `key`, shared by every caller while it is
+ * pending or once it has answered. A failure is dropped from the cache, so a
+ * transient error (a server restart, a zones.json still being written) is
+ * retried by the next mount or poll rather than kept for the life of the load.
+ */
+export function sharedNeedsWork(key: object, fetcher: () => Promise<NeedsWork | null> = fetchNeedsWork): Promise<NeedsWork | null> {
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const pending = fetcher();
+  cache.set(key, pending);
+  void pending.then((value) => {
+    if (value === null && cache.get(key) === pending) cache.delete(key);
+  });
+  return pending;
 }
 
 /**
@@ -97,21 +116,20 @@ export function useNeedsWork(key?: object | null): NeedsWork | null {
       return;
     }
     let cancelled = false;
-    let pending: Promise<NeedsWork | null>;
-    if (key === undefined) {
-      pending = fetchNeedsWork();
-    } else {
-      pending = cache.get(key) ?? fetchNeedsWork();
-      cache.set(key, pending);
-    }
+    const pending = key === undefined ? fetchNeedsWork() : sharedNeedsWork(key);
     void pending.then((v) => { if (!cancelled) setValue(v); });
     return () => { cancelled = true; };
   }, [key]);
   return value;
 }
 
-/** The zones the metrics flag, in the order given: what the health views count as needing attention. */
-export function attentionZones<Z extends { id: string }>(zones: readonly Z[], needsWork: NeedsWork | null): Z[] {
-  if (!needsWork) return [];
+/**
+ * The zones the metrics flag, in the order given: what the health views count
+ * as needing attention. Null while the needs-work set is not known (loading,
+ * failed, or no server to ask), so a view shows the count as unknown rather
+ * than as 0, which would read as healthy.
+ */
+export function attentionZones<Z extends { id: string }>(zones: readonly Z[], needsWork: NeedsWork | null): Z[] | null {
+  if (!needsWork) return null;
   return zones.filter((z) => (needsWork.zones[z.id]?.concerns.length ?? 0) > 0);
 }

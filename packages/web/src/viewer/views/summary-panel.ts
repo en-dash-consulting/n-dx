@@ -26,12 +26,13 @@ function empty(text: string): ComponentChild {
 }
 
 /** Count chips, in order, skipping zeroes. */
-function chips(items: Array<[label: string, count: number, tone?: string]>): ComponentChild {
-  const shown = items.filter(([, n]) => n > 0);
+/** Count chips; a zero count is left out, and a null one (not known yet) reads "—", not 0. */
+function chips(items: Array<[label: string, count: number | null, tone?: string]>): ComponentChild {
+  const shown = items.filter(([, n]) => n === null || n > 0);
   return h("div", { class: "tile-sum-chips" },
     shown.map(([label, n, tone]) =>
-      h("span", { key: label, class: `tile-sum-chip${tone ? ` tile-sum-chip--${tone}` : ""}` },
-        h("strong", null, n.toLocaleString()), ` ${label}`),
+      h("span", { key: label, class: `tile-sum-chip${tone && n !== null ? ` tile-sum-chip--${tone}` : ""}` },
+        h("strong", null, n === null ? "—" : n.toLocaleString()), ` ${label}`),
     ),
   );
 }
@@ -80,13 +81,17 @@ function zoneFilter(shared: AnalyzeActions, z: { id: string; name: string }): Co
 function zonesSummary(data: LoadedData, shared: AnalyzeActions | null): ComponentChild {
   const zones = data.zones?.zones ?? [];
   if (zones.length === 0) return empty("No zones loaded.");
-  const attention = attentionZones(zones, shared?.needsWork ?? null).length;
   const files = zones.reduce((n, z) => n + z.files.length, 0);
   const largest = [...zones].sort((a, b) => b.files.length - a.files.length).slice(0, 4);
   const circular = data.imports?.summary.circularCount ?? 0;
   const flagged = (z: (typeof zones)[number]) => !!shared?.issues[z.id];
+  // Outside the dashboard's provider nothing asks the needs-work rule, so there is no count to show;
+  // under it, the count reads "—" until the rule answers.
+  const attention: Array<[string, number | null, string]> = shared
+    ? [["need attention", attentionZones(zones, shared.needsWork)?.length ?? null, "warning"]]
+    : [];
   return h("section", { class: "summary-block summary-block--zones", "aria-label": "Zones" },
-    chips([["zones", zones.length], ["need attention", attention, "warning"], ["import cycles", circular, "warning"]]),
+    chips([["zones", zones.length], ...attention, ["import cycles", circular, "warning"]]),
     h("ul", { class: "tile-sum-list tile-sum-bars", role: "list", "aria-label": "Largest zones" },
       largest.map((z) => {
         const share = files > 0 ? z.files.length / files : 0;
