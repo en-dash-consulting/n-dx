@@ -68,8 +68,9 @@ describe("buildFeaturesResponse for a static export", () => {
     for (const key of serverGated) {
       expect(exported.toggles.find((t) => t.key === key), key).toMatchObject({ enabled: false });
     }
-    // Only features that read pre-rendered data keep their stored value.
-    expect(exported.toggles.filter((t) => t.enabled).map((t) => t.key).sort()).toEqual(["hench.runVerdict", "rex.showTokenBudget"]);
+    // Only features that read pre-rendered data keep their stored value. The run
+    // verdict banner needs per-task runs with their diagnosis, which no export carries.
+    expect(exported.toggles.filter((t) => t.enabled).map((t) => t.key).sort()).toEqual(["rex.showTokenBudget"]);
     // Everything but `enabled` is what GET answers.
     for (const [i, t] of exported.toggles.entries()) expect({ ...t, enabled: true }).toEqual(served.toggles[i]);
   });

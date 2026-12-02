@@ -104,7 +104,8 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     group: "optional",
     stability: "experimental",
     defaultValue: true,
-    servesStatic: true,
+    // Not servesStatic: the banner reads GET /api/hench/runs?taskId=, and an
+    // export serves one runs.json for every task, without `diagnosis`.
   },
   {
     key: "hench.readyNext",

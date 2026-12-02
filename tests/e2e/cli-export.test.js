@@ -173,7 +173,7 @@ describe("ndx export", () => {
     // Written in step 4, before the viewer assets, like the run records.
     it("are GET /api/features's shape, with no feature on that needs a server", async () => {
       await writeFile(join(dir, ".n-dx.json"), JSON.stringify({
-        features: { web: { sidecar: true }, sourcevision: { ask: true }, rex: { showTokenBudget: true } },
+        features: { web: { sidecar: true }, sourcevision: { ask: true }, rex: { showTokenBudget: true }, hench: { runVerdict: true } },
       }));
       const result = ndx(["export", dir], dir);
       expect(result.status, `ndx export exited ${result.status}\n${result.stderr}`).toBe(0);
@@ -186,7 +186,7 @@ describe("ndx export", () => {
         expect(t, t.key).toMatchObject({ label: expect.any(String), package: expect.any(String), defaultValue: expect.any(Boolean), enabled: expect.any(Boolean) });
       }
       const on = published.toggles.filter((t) => t.enabled).map((t) => t.key).sort();
-      expect(on).toEqual(["hench.runVerdict", "rex.showTokenBudget"]);
+      expect(on).toEqual(["rex.showTokenBudget"]);
     });
   });
 
