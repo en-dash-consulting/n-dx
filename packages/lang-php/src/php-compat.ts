@@ -20,10 +20,12 @@
  *   by name, in any case, as PHP reads them: `int`, `float`, `string`, `bool`
  *   are scalar type declarations (7.0), `void` and `iterable` 7.1, `object`
  *   7.2, `mixed` 8.0; any other name (`array`, `callable`, `null`, a class)
- *   dates nothing here. Nor does a keyword the repository declares as a
- *   class, interface or trait (a PHP 5 `class String`): before PHP reserved
- *   the name, the hint named that class, and from that version on the
- *   declaration is an error, so the hint is no lower bound.
+ *   dates nothing here. Nor does a keyword the file's application
+ *   ({@link phpApplications}) declares as a class, interface or trait (a
+ *   PHP 5 `class String`): before PHP reserved the name, the hint named that
+ *   class, and from that version on the declaration is an error, so the hint
+ *   is no lower bound. Each such declaration is a
+ *   `[php-reserved-class-name]` notice naming its file and line.
  * - `$this` in a closure: a `$this` whose innermost enclosing body is a
  *   closure's, not a function's or a method's.
  * - flexible heredoc: a heredoc or nowdoc closing marker that is indented.
@@ -53,6 +55,7 @@ import { join } from "node:path";
 import { compareLanguageVersions, type FactKind, type FileFacts, type SourcePosition, type VersionFloorFact } from "@n-dx/lang-kit";
 import { innermostEach, type Capture, type FrameworkFacts, type FrameworkPack, type PackSourceFile, type RuleProvenance } from "@n-dx/lang-runtime";
 import { PHP_PACKAGE } from "./package-paths.js";
+import { dirOf, isWithin, phpDocroots } from "./php-docroots.js";
 import { phpVersionSource, phpVersionSourceName } from "./php-version-sources.js";
 
 /** One construct and the PHP version that introduced it. */
@@ -165,25 +168,68 @@ const RESERVED_DECLARATION = /^(?:(?:abstract|final|readonly)\s+){0,3}(?:class|i
 /** An ERROR in a declaration the grammar recovered, its first word the name: `Object extends`. */
 const LEADING_NAME = /^[A-Za-z_]\w*/;
 
+/** A class, interface or trait declared under a type keyword: its file, the line it starts on, and its name as written. */
+export interface ReservedNameDeclaration {
+  readonly path: string;
+  readonly line: number;
+  readonly written: string;
+  /** The name lower-cased: a type keyword. */
+  readonly keyword: string;
+}
+
 /**
- * The type keywords, lower-cased, that the repository declares as a class,
- * interface or trait (`class String`, CakePHP 1.x's `class Object`), in any
- * namespace. Before PHP reserved the name, a type hint so named meant that
- * class, so it dates nothing ({@link syntaxHits}). The grammar reserves these
- * names, so such a declaration is read from the ERROR it parses as
- * (`@compat.error`, `@compat.reserved-name`).
+ * Each class, interface or trait `files` declare under a type keyword
+ * (`class String`, CakePHP 1.x's `class Object`), in any namespace, once per
+ * file, line and name. The grammar reserves these names, so such a
+ * declaration is read from the ERROR it parses as (`@compat.error`,
+ * `@compat.reserved-name`).
  */
-export function declaredTypeKeywords(files: readonly PackSourceFile[]): Set<string> {
-  const names = new Set<string>();
+export function reservedNameDeclarations(files: readonly PackSourceFile[]): ReservedNameDeclaration[] {
+  const found = new Map<string, ReservedNameDeclaration>();
   for (const file of files) {
     for (const c of file.captures[COMPAT_QUERY] ?? []) {
       const written =
         c.name === `${PREFIX}error` ? RESERVED_DECLARATION.exec(c.text)?.[1] : c.name === `${PREFIX}reserved-name` ? LEADING_NAME.exec(c.text)?.[0] : undefined;
-      const name = written?.toLowerCase();
-      if (name !== undefined && TYPE_KEYWORDS.has(name)) names.add(name);
+      const keyword = written?.toLowerCase();
+      if (written === undefined || keyword === undefined || !TYPE_KEYWORDS.has(keyword)) continue;
+      const key = `${file.path}\0${c.start.line}\0${keyword}`;
+      if (!found.has(key)) found.set(key, { path: file.path, line: c.start.line, written, keyword });
     }
   }
-  return names;
+  return [...found.values()];
+}
+
+/**
+ * The type keywords, lower-cased, that `files` declare as a class, interface
+ * or trait ({@link reservedNameDeclarations}). Before PHP reserved the name,
+ * a type hint so named meant that class, so it dates nothing
+ * ({@link syntaxHits}).
+ */
+export function declaredTypeKeywords(files: readonly PackSourceFile[]): Set<string> {
+  return new Set(reservedNameDeclarations(files).map((d) => d.keyword));
+}
+
+/**
+ * The application a file belongs to, as a directory: the parent of the
+ * deepest docroot ({@link phpDocroots}) above it (`apps/shop` for
+ * `apps/shop/public/`), else the repository root (`""`). A declaration under
+ * a type keyword exempts the hints of its own application only, so a PHP 5
+ * library in one directory leaves a separate application's floor alone.
+ */
+export function phpApplications(paths: readonly string[]): (path: string) => string {
+  const roots = [...new Set(phpDocroots(paths).map(dirOf))].sort((a, b) => b.length - a.length);
+  return (path) => roots.find((root) => root !== "" && isWithin(path, root)) ?? "";
+}
+
+/**
+ * The `[php-reserved-class-name]` notice for one declaration: from the
+ * version that reserved its name the file is a fatal error, and a hint so
+ * named in its application dates nothing.
+ */
+function reservedNameNotice(d: ReservedNameDeclaration, application: string): string {
+  const { version } = SYNTAX_RULES[TYPE_KEYWORDS.get(d.keyword)!];
+  const where = application === "" ? "in the repository's root application" : `under ${application}/`;
+  return `PHP: [php-reserved-class-name] ${d.path}:${d.line} declares ${d.written}, a name PHP ${version} reserves, so the file cannot run on PHP ${version} or later; a type hint naming ${d.written} ${where} means that class and dates nothing.`;
 }
 
 const NONE_DECLARED: ReadonlySet<string> = new Set();
@@ -296,11 +342,17 @@ export const phpCompat: FrameworkPack = {
   read(files: readonly PackSourceFile[], kinds: readonly FactKind[]): FrameworkFacts {
     const facts = new Map<string, Omit<FileFacts, "path">>();
     if (!kinds.includes("versionFloor")) return { facts, notices: [] };
-    const declared = declaredTypeKeywords(files);
+    const applicationOf = phpApplications(files.map((f) => f.path));
+    const declarations = reservedNameDeclarations(files);
+    const declared = new Map<string, Set<string>>();
+    for (const d of declarations) {
+      const application = applicationOf(d.path);
+      declared.set(application, (declared.get(application) ?? new Set()).add(d.keyword));
+    }
     for (const file of files) {
-      const floor = versionFloor(file, declared);
+      const floor = versionFloor(file, declared.get(applicationOf(file.path)) ?? NONE_DECLARED);
       if (floor !== undefined) facts.set(file.path, { versionFloor: floor });
     }
-    return { facts, notices: [] };
+    return { facts, notices: declarations.map((d) => reservedNameNotice(d, applicationOf(d.path))) };
   },
 };

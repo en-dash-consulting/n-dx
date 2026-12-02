@@ -58,6 +58,26 @@ describe("php version floor", () => {
     expect(undeclared?.versionFloor).toMatchObject({ version: "7.0", rule: "scalar-type-declarations", position: { line: 2, column: 15 } });
   });
 
+  it("exempts the hints of the declaring application only, and names each declaration in a notice", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    // `legacy/` (no docroot: the root application) declares Object; `modern/public/` makes `modern/` an application of its own.
+    const result = await analyze(["versionFloor"], join(reserved, "applications"));
+    const byPath = new Map(result.facts.map((f) => [f.path, f.versionFloor]));
+    expect(byPath.has("legacy/app/helper.php")).toBe(true);
+    expect(byPath.get("legacy/app/helper.php")).toBeUndefined();
+    // The sibling application declares no Object, so its `object` hint keeps its 7.2 floor.
+    expect(byPath.get("modern/src/handler.php")).toMatchObject({ version: "7.2", rule: "object-type", position: { line: 3, column: 16 } });
+    expect(result.notices.filter((n) => n.includes("[php-reserved-class-name]"))).toEqual([
+      "PHP: [php-reserved-class-name] legacy/lib/object.php:3 declares Object, a name PHP 7.2 reserves, so the file cannot run on PHP 7.2 or later; a type hint naming Object in the repository's root application means that class and dates nothing.",
+    ]);
+    const declared = await analyze(["versionFloor"], join(reserved, "declared"));
+    expect(declared.notices.filter((n) => n.includes("[php-reserved-class-name]"))).toEqual([
+      "PHP: [php-reserved-class-name] Base.php:7 declares Mixed, a name PHP 8.0 reserves, so the file cannot run on PHP 8.0 or later; a type hint naming Mixed in the repository's root application means that class and dates nothing.",
+      "PHP: [php-reserved-class-name] Int.php:2 declares Int, a name PHP 7.0 reserves, so the file cannot run on PHP 7.0 or later; a type hint naming Int in the repository's root application means that class and dates nothing.",
+      "PHP: [php-reserved-class-name] String.php:3 declares String, a name PHP 7.0 reserves, so the file cannot run on PHP 7.0 or later; a type hint naming String in the repository's root application means that class and dates nothing.",
+    ]);
+  });
+
   it("gives no floor to a file that uses nothing a rule dates", async (ctx) => {
     skipUnlessGrammar(ctx, phpGrammarPath());
     const legacy = (await analyze()).facts.find((f) => f.path === "none/legacy.php");
