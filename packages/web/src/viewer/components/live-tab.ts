@@ -114,7 +114,7 @@ function Elapsed({ startedAt }: { startedAt: string }) {
 function RunRow({ run, navigateTo, onNavigated }: { run: LiveRunSummary; navigateTo?: NavigateTo; onNavigated: () => void }) {
   return h("li", null,
     h(PeekLink, { target: runTarget(run), navigateTo, onNavigated, class: "live-peek-row" },
-      h("span", { class: "live-peek-title" }, run.taskTitle ?? run.runId,
+      h("span", { class: "live-peek-title" }, run.taskShortTitle ?? run.taskTitle ?? run.runId,
         attentionFlag(run) ? h("span", { class: "live-peek-stuck" }, attentionFlag(run)) : null,
         run.pidAlive === false ? h("span", { class: "live-peek-stuck" }, "process not found") : null),
       h("span", { class: "live-peek-meta" },

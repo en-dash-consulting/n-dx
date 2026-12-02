@@ -54,15 +54,15 @@ function mount(vnode: ReturnType<typeof h>): HTMLDivElement {
 }
 
 describe("displayTitle", () => {
-  it("uses the summary when there is one, else the title", () => {
-    expect(displayTitle({ title: "Refactor x.ts", summary: "  Faster checkout  " })).toBe("Faster checkout");
+  it("is the title, never the summary, when there is no short title", () => {
+    expect(displayTitle({ title: "Refactor x.ts", summary: "  Faster checkout  " })).toBe("Refactor x.ts");
     expect(displayTitle({ title: "Refactor x.ts", summary: "  " })).toBe("Refactor x.ts");
     expect(displayTitle({ title: "Refactor x.ts" })).toBe("Refactor x.ts");
   });
 
-  it("puts the short title first, then the summary, then the title", () => {
+  it("puts the short title first, then the title", () => {
     expect(displayTitle({ title: "Refactor x.ts", shortTitle: " Checkout ", summary: "Faster checkout" })).toBe("Checkout");
-    expect(displayTitle({ title: "Refactor x.ts", shortTitle: "  ", summary: "Faster checkout" })).toBe("Faster checkout");
+    expect(displayTitle({ title: "Refactor x.ts", shortTitle: "  ", summary: "Faster checkout" })).toBe("Refactor x.ts");
     expect(displayTitle({ title: "Refactor x.ts", shortTitle: null })).toBe("Refactor x.ts");
   });
 });
@@ -79,7 +79,10 @@ describe("itemName", () => {
 describe("titleTooltip", () => {
   it("is the full title wherever a row shows something else, and absent otherwise", () => {
     expect(titleTooltip({ title: "Refactor x.ts", shortTitle: "Checkout" })).toBe("Refactor x.ts");
-    expect(titleTooltip({ title: "Refactor x.ts", summary: "Faster checkout" })).toBe("Refactor x.ts");
+    // The summary is never shown in the title's place, so it earns no tooltip.
+    expect(titleTooltip({ title: "Refactor x.ts", summary: "Faster checkout" })).toBeUndefined();
+    // A long title with no short title is shown whole, so it needs no tooltip either.
+    expect(titleTooltip({ title: "one two three four five six seven eight nine ten eleven" })).toBeUndefined();
     expect(titleTooltip({ title: "Refactor x.ts" })).toBeUndefined();
     expect(titleTooltip({ title: "Checkout", shortTitle: "Checkout" })).toBeUndefined();
   });

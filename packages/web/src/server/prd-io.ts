@@ -314,3 +314,11 @@ export function shortTitleField(item: object): { shortTitle?: string } {
   const shortTitle = (item as { shortTitle?: unknown }).shortTitle;
   return typeof shortTitle === "string" && shortTitle.trim() ? { shortTitle: shortTitle.trim() } : {};
 }
+
+/**
+ * The name a line of text built on the server shows for an item: its short
+ * title, else its title. The rule the viewer's `displayTitle` applies to rows.
+ */
+export function shownTitle(item: { title: string }): string {
+  return shortTitleField(item).shortTitle ?? item.title;
+}

@@ -1,9 +1,11 @@
 /**
- * The two project settings rex owns, read and written from the dashboard.
+ * The project settings rex owns, read and written from the dashboard.
  *
  * `rex.applyOn` decides when a completed change's amendments reach the product
  * layer; `rex.placement.autoAccept` decides when a placement is taken without
- * a human. Both live in the `rex` section of `.n-dx.json` — the same file and
+ * a human; `rex.generateShortTitles` decides whether the model names a new or
+ * retitled item whose title runs past ten words. All are saved to the `rex`
+ * section of `.n-dx.json` — the same file and
  * the same keys the CLI reads through `loadApplyOn` / `loadPlacementSettings`,
  * so a value saved here is the value `rex` acts on.
  *
@@ -15,8 +17,12 @@
  * to `applyOn: "later"` is silently running as `complete`, and the page that
  * edits the setting is the right place to learn that.
  *
+ * `rex.generateShortTitles` is also read from rex's own `config.json` (where
+ * `ndx config` writes it), the project config winning; the GET reports the
+ * value rex acts on, through rex's own loader.
+ *
  * GET /api/rex/settings — current values, the choices, and any warnings
- * PUT /api/rex/settings — write one or both; null removes the override
+ * PUT /api/rex/settings — write any of them; null removes the override
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -28,6 +34,7 @@ import {
   PLACEMENT_AUTO_ACCEPT,
   parseApplyOn,
   parsePlacementSettings,
+  loadGenerateShortTitles,
   type ApplyOn,
   type PlacementAutoAccept,
 } from "./rex-gateway.js";
@@ -51,6 +58,10 @@ export interface RexSettingsResponse {
   placementAutoAccept: PlacementAutoAccept;
   /** Whether `rex.placement.autoAccept` is written in the config at all. */
   placementAutoAcceptSet: boolean;
+  /** Effective `rex.generateShortTitles`: on unless a config sets it false. */
+  generateShortTitles: boolean;
+  /** Whether `rex.generateShortTitles` is written in the project config. */
+  generateShortTitlesSet: boolean;
   /** Every value each setting accepts, in the order a chooser should offer them. */
   choices: {
     applyOn: readonly ApplyOn[];
@@ -60,6 +71,7 @@ export interface RexSettingsResponse {
   defaults: {
     applyOn: ApplyOn;
     placementAutoAccept: PlacementAutoAccept;
+    generateShortTitles: boolean;
   };
   /** Rex's own complaints about stored values it had to fall back from. */
   warnings: string[];
@@ -76,6 +88,8 @@ interface RexSettingsPutBody {
   applyOn?: ApplyOn | null;
   /** New `rex.placement.autoAccept`, or null to remove the override. */
   placementAutoAccept?: PlacementAutoAccept | null;
+  /** New `rex.generateShortTitles`, or null to remove the override. */
+  generateShortTitles?: boolean | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -100,7 +114,7 @@ function placementSectionOf(rex: Record<string, unknown>): Record<string, unknow
   return isRecord(raw) ? raw : {};
 }
 
-export function extractRexSettings(projectDir: string): RexSettingsResponse {
+export async function extractRexSettings(projectDir: string): Promise<RexSettingsResponse> {
   const config = readConfigObject(projectDir);
   const rex = rexSectionOf(config);
 
@@ -113,8 +127,10 @@ export function extractRexSettings(projectDir: string): RexSettingsResponse {
     applyOnSet: rex["applyOn"] !== undefined,
     placementAutoAccept: settings.autoAccept,
     placementAutoAcceptSet: placementSectionOf(rex)["autoAccept"] !== undefined,
+    generateShortTitles: await loadGenerateShortTitles(layout.rexDir),
+    generateShortTitlesSet: rex["generateShortTitles"] !== undefined,
     choices: { applyOn: APPLY_ON, placementAutoAccept: PLACEMENT_AUTO_ACCEPT },
-    defaults: { applyOn: DEFAULT_APPLY_ON, placementAutoAccept: DEFAULT_PLACEMENT_SETTINGS.autoAccept },
+    defaults: { applyOn: DEFAULT_APPLY_ON, placementAutoAccept: DEFAULT_PLACEMENT_SETTINGS.autoAccept, generateShortTitles: true },
     // Only the warnings about what this route edits: `rex.placement.models` is
     // not on this page, so complaining about it here names a field the reader
     // cannot act on.
@@ -161,7 +177,7 @@ export async function handleRexSettingsRoute(
   if (url !== REX_SETTINGS_PATH) return false;
 
   if (method === "GET") {
-    jsonResponse(res, 200, extractRexSettings(ctx.projectDir));
+    jsonResponse(res, 200, await extractRexSettings(ctx.projectDir));
     return true;
   }
 
@@ -176,7 +192,10 @@ export async function handleRexSettingsRoute(
 
     const problem =
       invalidChoice("applyOn", parsed.applyOn, APPLY_ON) ??
-      invalidChoice("placementAutoAccept", parsed.placementAutoAccept, PLACEMENT_AUTO_ACCEPT);
+      invalidChoice("placementAutoAccept", parsed.placementAutoAccept, PLACEMENT_AUTO_ACCEPT) ??
+      (parsed.generateShortTitles === undefined || parsed.generateShortTitles === null || typeof parsed.generateShortTitles === "boolean"
+        ? null
+        : "generateShortTitles must be true or false, or null to use the default");
     if (problem) {
       errorResponse(res, 400, problem);
       return true;
@@ -186,7 +205,7 @@ export async function handleRexSettingsRoute(
     const rex = rexSectionOf(config);
     config["rex"] = rex;
 
-    const applied: Array<{ field: string; value: string | null }> = [];
+    const applied: Array<{ field: string; value: string | boolean | null }> = [];
 
     if ("applyOn" in parsed) {
       if (parsed.applyOn === null || parsed.applyOn === undefined) {
@@ -213,6 +232,16 @@ export async function handleRexSettingsRoute(
       else rex["placement"] = placement;
     }
 
+    if ("generateShortTitles" in parsed) {
+      if (parsed.generateShortTitles === null || parsed.generateShortTitles === undefined) {
+        delete rex["generateShortTitles"];
+        applied.push({ field: "rex.generateShortTitles", value: null });
+      } else {
+        rex["generateShortTitles"] = parsed.generateShortTitles;
+        applied.push({ field: "rex.generateShortTitles", value: parsed.generateShortTitles });
+      }
+    }
+
     // Same for the section itself: nothing of rex's left means no `rex` key.
     if (Object.keys(rex).length === 0) delete config["rex"];
 
@@ -223,7 +252,7 @@ export async function handleRexSettingsRoute(
       resolveLayout(ctx.projectDir).configFile,
       "rex",
     );
-    jsonResponse(res, 200, { applied, settings: extractRexSettings(ctx.projectDir) });
+    jsonResponse(res, 200, { applied, settings: await extractRexSettings(ctx.projectDir) });
     return true;
   } catch (err) {
     errorResponse(res, 400, err instanceof Error ? err.message : "Invalid request body");

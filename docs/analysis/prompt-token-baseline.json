@@ -2,8 +2,8 @@
   "model": "claude-sonnet-5",
   "totals": {
     "surfaces": 38,
-    "perCallTokens": 24247,
-    "uniqueTokens": 15200,
+    "perCallTokens": 24480,
+    "uniqueTokens": 15238,
     "skills": 15,
     "skillTokens": 26655
   },
@@ -117,8 +117,8 @@
   "byPackage": {
     "rex": {
       "surfaces": 21,
-      "perCallTokens": 16433,
-      "uniqueTokens": 7868
+      "perCallTokens": 16666,
+      "uniqueTokens": 7906
     },
     "sourcevision": {
       "surfaces": 7,
@@ -157,7 +157,7 @@
     {
       "pkg": "rex",
       "name": "PRD_SCHEMA",
-      "tokens": 343,
+      "tokens": 354,
       "usedBy": [
         "buildFileImportEnvelope",
         "buildScanImportEnvelope",
@@ -170,7 +170,7 @@
     {
       "pkg": "rex",
       "name": "TASK_QUALITY_RULES",
-      "tokens": 204,
+      "tokens": 231,
       "usedBy": [
         "buildFileImportEnvelope",
         "buildScanImportEnvelope",
@@ -410,16 +410,16 @@
       "inline": false,
       "literals": 18,
       "constants": {
-        "PRD_SCHEMA": 343,
+        "PRD_SCHEMA": 354,
         "FEW_SHOT_EXAMPLE": 460,
-        "TASK_QUALITY_RULES": 204,
+        "TASK_QUALITY_RULES": 231,
         "ANTI_PATTERNS": 61,
         "summarizeExisting": 9,
         "OUTPUT_INSTRUCTION": 52
       },
       "ownTokens": 123,
-      "fixedChars": 5003,
-      "fixedTokens": 1251
+      "fixedChars": 5158,
+      "fixedTokens": 1290
     },
     {
       "pkg": "rex",
@@ -429,16 +429,16 @@
       "inline": false,
       "literals": 40,
       "constants": {
-        "PRD_SCHEMA": 343,
+        "PRD_SCHEMA": 354,
         "FEW_SHOT_EXAMPLE": 460,
         "CONSOLIDATION_INSTRUCTION": 223,
-        "TASK_QUALITY_RULES": 204,
+        "TASK_QUALITY_RULES": 231,
         "ANTI_PATTERNS": 61,
         "OUTPUT_INSTRUCTION": 52
       },
       "ownTokens": 400,
-      "fixedChars": 6969,
-      "fixedTokens": 1743
+      "fixedChars": 7124,
+      "fixedTokens": 1781
     },
     {
       "pkg": "rex",
@@ -448,10 +448,10 @@
       "inline": false,
       "literals": 25,
       "constants": {
-        "PRD_SCHEMA": 343,
+        "PRD_SCHEMA": 354,
         "FEW_SHOT_EXAMPLE": 460,
         "CONSOLIDATION_INSTRUCTION": 223,
-        "TASK_QUALITY_RULES": 204,
+        "TASK_QUALITY_RULES": 231,
         "ANTI_PATTERNS": 61,
         "placementContent": 155,
         "projectContextContent": 10,
@@ -459,8 +459,8 @@
         "OUTPUT_INSTRUCTION": 52
       },
       "ownTokens": 210,
-      "fixedChars": 6903,
-      "fixedTokens": 1726
+      "fixedChars": 7058,
+      "fixedTokens": 1765
     },
     {
       "pkg": "rex",
@@ -470,10 +470,10 @@
       "inline": false,
       "literals": 27,
       "constants": {
-        "PRD_SCHEMA": 343,
+        "PRD_SCHEMA": 354,
         "FEW_SHOT_EXAMPLE": 460,
         "CONSOLIDATION_INSTRUCTION": 223,
-        "TASK_QUALITY_RULES": 204,
+        "TASK_QUALITY_RULES": 231,
         "ANTI_PATTERNS": 61,
         "placementContent": 155,
         "projectContextContent": 10,
@@ -481,8 +481,8 @@
         "OUTPUT_INSTRUCTION": 52
       },
       "ownTokens": 195,
-      "fixedChars": 6842,
-      "fixedTokens": 1711
+      "fixedChars": 6997,
+      "fixedTokens": 1750
     },
     {
       "pkg": "rex",
@@ -534,10 +534,10 @@
       "inline": false,
       "literals": 28,
       "constants": {
-        "PRD_SCHEMA": 343,
+        "PRD_SCHEMA": 354,
         "FEW_SHOT_EXAMPLE": 460,
         "CONSOLIDATION_INSTRUCTION": 223,
-        "TASK_QUALITY_RULES": 204,
+        "TASK_QUALITY_RULES": 231,
         "ANTI_PATTERNS": 61,
         "placementContent": 155,
         "projectContextContent": 10,
@@ -545,8 +545,8 @@
         "OUTPUT_INSTRUCTION": 52
       },
       "ownTokens": 358,
-      "fixedChars": 7495,
-      "fixedTokens": 1874
+      "fixedChars": 7650,
+      "fixedTokens": 1913
     },
     {
       "pkg": "rex",
@@ -582,13 +582,13 @@
       "inline": false,
       "literals": 21,
       "constants": {
-        "PRD_SCHEMA": 343,
-        "TASK_QUALITY_RULES": 204,
+        "PRD_SCHEMA": 354,
+        "TASK_QUALITY_RULES": 231,
         "OUTPUT_INSTRUCTION": 52
       },
       "ownTokens": 186,
-      "fixedChars": 3138,
-      "fixedTokens": 785
+      "fixedChars": 3293,
+      "fixedTokens": 824
     },
     {
       "pkg": "rex",
@@ -1100,8 +1100,8 @@
       }
     ]
   },
-  "contentHash": "87056e7a7b919cad",
-  "recordedAt": "2026-11-30T14:24:42.128Z",
-  "commit": "46c3f988bcff",
+  "contentHash": "f2dc949f651cf35a",
+  "recordedAt": "2026-11-30T19:58:42.937Z",
+  "commit": "8e06dc197822",
   "dirty": false
 }

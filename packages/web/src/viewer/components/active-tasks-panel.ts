@@ -32,6 +32,8 @@ export interface ActiveRun {
   id: string;
   taskId: string;
   taskTitle: string;
+  /** The task's short title; the row shows it in place of the title. */
+  taskShortTitle?: string;
   taskStatus?: string;
   startedAt: string;
   lastActivityAt?: string;
@@ -104,6 +106,7 @@ function ActiveTaskCard({ run, navigateTo, verdict }: {
               task: {
                 id: run.taskId,
                 title: run.taskTitle,
+                shortTitle: run.taskShortTitle,
                 status: run.taskStatus ?? "in_progress",
               },
               navigateTo,
@@ -111,7 +114,7 @@ function ActiveTaskCard({ run, navigateTo, verdict }: {
               showStatus: false,
               class: "active-task-link",
             })
-          : h("span", { class: "active-task-title" }, run.taskTitle),
+          : h("span", { class: "active-task-title", title: run.taskShortTitle ? run.taskTitle : undefined }, run.taskShortTitle ?? run.taskTitle),
         badge
           ? h("span", { class: `live-chip live-verdict live-verdict-${badge.mod}`, title: verdict?.livenessReason ?? undefined }, badge.label)
           : stale

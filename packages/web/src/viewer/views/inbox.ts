@@ -35,6 +35,7 @@ import {
   isMine, pickerChoices, saveAssignee, useAssigneeFilter, usePeople, useProjectStatus,
 } from "../components/index.js";
 import type { AssignableRow } from "../components/index.js";
+import { displayTitle, titleTooltip } from "../components/index.js";
 import type { KnownPerson } from "../external.js";
 import { placementDraftNote } from "../components/prd-tree/placement-draft.js";
 import { resolveCliLabel, useCliName } from "../hooks/index.js";
@@ -231,7 +232,7 @@ export function PlaceBestGuesses({ rows, applied = [], onPlaced, onOpenReview }:
               return h("li", { key: pick.change.id, class: "inbox-best-row", "data-change-id": pick.change.id },
                 h("input", { type: "checkbox", id, checked: isTicked(pick), onChange: () => toggle(pick) }),
                 h("label", { for: id, class: "inbox-best-label" },
-                  h("span", { class: "inbox-best-change" }, pick.change.title),
+                  h("span", { class: "inbox-best-change", title: titleTooltip(pick.change) }, displayTitle(pick.change)),
                   pick.applied ? h("span", { class: "tag inbox-applied-at" }, "applied") : null,
                   h("span", { class: "inbox-best-arrow", "aria-hidden": "true" }, " → "),
                   candidate.area ? h("span", { class: "inbox-guess-area" }, `${candidate.area} › `) : null,
@@ -355,7 +356,7 @@ function Row({ row, onOpen, onPlace, people, me, onAssigned, onAccepted, hideAss
     h("div", { class: "inbox-row-head" },
       dragToPlan ? h("span", { class: "inbox-grip", "aria-hidden": "true" }, "⠿") : null,
       h("span", { class: "ch-display-id" }, shortChangeId(change)),
-      h("button", { type: "button", class: "ch-change-link inbox-row-title" }, change.title),
+      h("button", { type: "button", class: "ch-change-link inbox-row-title", title: titleTooltip(change) }, displayTitle(change)),
       h(PrioritizedTag, { prioritized: change.prioritized }),
       change.priority ? h("span", { class: "tag ch-priority" }, change.priority) : null,
       tags.map((tag) => h("span", { key: tag, class: "tag inbox-tag" }, tag)),
@@ -511,7 +512,7 @@ function AppliedRow({ row, onOpen }: { row: InboxRow; onOpen: (id: string) => vo
   return h("li", { class: "inbox-row inbox-applied-row", "data-change-id": change.id, onClick: () => onOpen(change.id) },
     h("div", { class: "inbox-row-head" },
       h("span", { class: "ch-display-id" }, shortChangeId(change)),
-      h("button", { type: "button", class: "ch-change-link inbox-row-title" }, change.title),
+      h("button", { type: "button", class: "ch-change-link inbox-row-title", title: titleTooltip(change) }, displayTitle(change)),
       change.appliedAt ? h("span", { class: "tag inbox-applied-at" }, `applied ${appliedDay(change.appliedAt)}`) : null,
     ),
     h("div", { class: "inbox-row-foot" }, h(GuessLine, { row })),

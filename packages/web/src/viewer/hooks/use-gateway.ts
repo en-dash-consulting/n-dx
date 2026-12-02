@@ -12,6 +12,8 @@ export {
 
 export {
   createWSPipeline,
+  createRequestDedup,
+  type RequestDedup,
 } from "../messaging/index.js";
 
 export {

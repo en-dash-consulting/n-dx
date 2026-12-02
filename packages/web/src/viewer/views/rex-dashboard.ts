@@ -7,14 +7,14 @@
  */
 
 import { h } from "preact";
-import { useState, useEffect, useCallback, useMemo, useRef } from "preact/hooks";
+import { useState, useEffect, useCallback, useMemo } from "preact/hooks";
 import type { ViewId, NavigateTo } from "../types.js";
 import { BrandedHeader } from "../components/index.js";
 import { RexTaskLink } from "../components/index.js";
 import { TaskStartControl } from "../components/index.js";
 import { ReorganizePanel, RestorePanel } from "../components/prd-tree/index.js";
 import { HealthGauge } from "../visualization/index.js";
-import { usePolling } from "../hooks/index.js";
+import { useSharedFetch, type SharedSource } from "../hooks/index.js";
 import { itemTypeLabel, itemTypeOf, itemTypePlural } from "../external.js";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -59,6 +59,7 @@ interface PriorityDistribution {
 interface NextTask {
   id: string;
   title: string;
+  shortTitle?: string;
   type?: string;
   level?: string;
   /** Set once a v2 change is placed; an Inbox change has none. */
@@ -567,62 +568,60 @@ function EpicProgress({ epics, rootLabel, rootPlural, navigateTo }: EpicProgress
 
 // ── Component ────────────────────────────────────────────────────────
 
-/** Numbers each dashboard reader's polling key: two may be mounted at once. */
-let readerSeq = 0;
+/** PRD writes move the dashboard's numbers. */
+const PRD_FRAMES = ["rex:prd-changed", "rex:item-updated", "rex:item-deleted"] as const;
+
+/** `GET /api/rex/dashboard`, shared by every reader and polled once while any is mounted. */
+export const DASHBOARD_SOURCE: SharedSource<DashboardData> = {
+  key: "rex:dashboard",
+  // A run starting or ending moves the next task and the active counts.
+  invalidateOn: [...PRD_FRAMES, "hench:run-changed"],
+  pollMs: 10_000,
+  fetch: async () => {
+    let res: Response;
+    try {
+      res = await fetch("/api/rex/dashboard");
+    } catch {
+      throw new Error("Could not fetch dashboard data. Is the server running?");
+    }
+    if (res.status === 404) throw new Error("No PRD data found. Run 'rex init' then 'rex analyze' to create one.");
+    if (!res.ok) throw new Error(`Failed to load dashboard data (${res.status})`);
+    return (await res.json()) as DashboardData;
+  },
+};
+
+/** `GET /api/rex/health`; null when the server has none to give (non-critical). */
+export const HEALTH_SOURCE: SharedSource<HealthData | null> = {
+  key: "rex:health",
+  invalidateOn: PRD_FRAMES,
+  fetch: async () => {
+    try {
+      const res = await fetch("/api/rex/health");
+      return res.ok ? ((await res.json()) as HealthData) : null;
+    } catch {
+      return null;
+    }
+  },
+};
 
 /**
  * The dashboard's reads: `/api/rex/dashboard` (polled) and `/api/rex/health`.
- * Shared by the dashboard and Work's Statistics section, which are mounted
- * together while the Statistics tile is open full-screen. Pollers are keyed
- * by name and unregistering removes the key, so each reader polls under its
- * own key: closing the full-screen dashboard must not stop the tile's poll.
+ * Shared by the dashboard and Work's Statistics section through the shared
+ * data cache (hooks/use-shared-fetch.ts): readers mounted together issue one
+ * request per endpoint and one poll, and returning to a page reuses the
+ * cached answer until a PRD or run change invalidates it.
  */
 export function useDashboardData() {
-  const pollKey = useRef<string | null>(null);
-  pollKey.current ??= `rex-dashboard:${++readerSeq}`;
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [health, setHealth] = useState<HealthData | null>(null);
-  const fetchDashboard = useCallback(async () => {
-    try {
-      const res = await fetch("/api/rex/dashboard");
-      if (!res.ok) {
-        if (res.status === 404) {
-          setError("No PRD data found. Run 'rex init' then 'rex analyze' to create one.");
-        } else {
-          setError(`Failed to load dashboard data (${res.status})`);
-        }
-        return;
-      }
-      const json = await res.json();
-      setData(json);
-      setError(null);
-    } catch (_err) {
-      setError("Could not fetch dashboard data. Is the server running?");
-    }
-  }, []);
-
-  const fetchHealth = useCallback(async () => {
-    try {
-      const res = await fetch("/api/rex/health");
-      if (res.ok) {
-        setHealth(await res.json());
-      }
-    } catch {
-      // Non-critical — silently skip
-    }
-  }, []);
-
-  useEffect(() => {
-    Promise.all([fetchDashboard(), fetchHealth()])
-      .then(() => setLoading(false));
-  }, [fetchDashboard, fetchHealth]);
-
-  // Visibility-aware polling via polling manager
-  usePolling(pollKey.current, fetchDashboard, 10_000);
-
-  return { data, loading, error, health, fetchDashboard, fetchHealth };
+  const dashboard = useSharedFetch(DASHBOARD_SOURCE);
+  const health = useSharedFetch(HEALTH_SOURCE);
+  return {
+    data: dashboard.data ?? null,
+    loading: dashboard.loading || health.loading,
+    error: dashboard.error?.message ?? null,
+    health: health.data ?? null,
+    fetchDashboard: dashboard.refresh,
+    fetchHealth: health.refresh,
+  };
 }
 
 export function RexDashboard({ navigateTo }: RexDashboardProps) {
@@ -745,7 +744,7 @@ export function RexDashboard({ navigateTo }: RexDashboardProps) {
                   h(TaskStartControl, { task: nextTask, onStarted: fetchDashboard, runModes: true, navigateTo }),
                 ),
                 h(RexTaskLink, {
-                  task: { id: nextTask.id, title: nextTask.title, status: nextTask.status, itemType: nextType, priority: nextTask.priority },
+                  task: { id: nextTask.id, title: nextTask.title, shortTitle: nextTask.shortTitle, status: nextTask.status, itemType: nextType, priority: nextTask.priority },
                   navigateTo,
                   showStatus: false,
                   class: "rex-dash-next-link",

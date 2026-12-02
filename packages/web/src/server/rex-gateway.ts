@@ -101,6 +101,10 @@ export type { DuplicateItemMatch } from "@n-dx/rex";
 // open item already shows that name: the rule add_item, edit_item and the rex
 // CLI refuse by.
 export { assertShortTitleAvailable } from "@n-dx/rex";
+// A generated short title for an item the dashboard creates or retitles
+// without one: rex makes the light-tier call, after the write, under its own
+// `rex.generateShortTitles` setting, which the Workflow page reads and saves.
+export { scheduleShortTitles, loadGenerateShortTitles } from "@n-dx/rex";
 
 // ---- Rex PRD tree slug conformance ------------------------------------------
 // The Execute route's pre-run gate. The run it spawns writes the PRD when it

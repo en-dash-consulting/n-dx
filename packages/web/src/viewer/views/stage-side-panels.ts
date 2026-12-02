@@ -14,19 +14,29 @@
  * stays inside it, and Escape, the close button or the scrim shut it and
  * return focus to what opened it.
  *
+ * The panel's full-screen control ("Open ↗") opens the panel's view in a modal
+ * over the current page ({@link SidePanelViewModal}) rather than navigating
+ * away, when the page supplies `renderView`. Closing it — Escape, the close
+ * button or a click outside — leaves the page and the panel as they were and
+ * returns focus to the control. The view's own page is still one click away
+ * in the modal's head, and its deep link resolves as before.
+ *
  * @module viewer/views/stage-side-panels
  */
 
 import { h, Fragment } from "preact";
 import type { ComponentChild } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PLAN_DRAG_EVENT } from "./plan-placement.js";
-import type { NavigateTo } from "../types.js";
+import type { NavigateTo, ViewId } from "../types.js";
 import { ActionIcon, useEscapeKey, useProjectStatus } from "../components/index.js";
 import { LiveBadge } from "./stage-badge.js";
 import type { StageId, StageSidePanel } from "./stages.js";
 
 export type RenderSidePanel = (panel: StageSidePanel) => ComponentChild;
+
+/** Renders a view by id, as a stage page renders its sections. */
+export type RenderSideView = (view: ViewId) => ComponentChild;
 
 /**
  * The panels a project of this layout shows: a v2-only panel waits until the
@@ -53,12 +63,99 @@ export interface StageSidePanelsProps {
    * The page supplies it, so this component reads no page's state.
    */
   titleOf?: SidePanelTitle;
+  /**
+   * Renders the open panel's view full-screen in a modal over the page.
+   * Absent: the full-screen control goes to the view's own page instead.
+   */
+  renderView?: RenderSideView;
 }
 
 /** A page's heading for one of its side panels. */
 export type SidePanelTitle = (panel: StageSidePanel) => string;
 
-export function StageSidePanels({ stage, panels, openId, onToggle, renderPanel, navigateTo, titleOf }: StageSidePanelsProps) {
+export interface SidePanelViewModalProps {
+  title: string;
+  view: ViewId;
+  renderView: RenderSideView;
+  /** Escape, the close button or a click outside. */
+  onClose: () => void;
+  /** Go to the view's own page. */
+  onOpenPage: () => void;
+}
+
+/**
+ * A side panel's view, full-screen in a modal dialog over the current page.
+ * Focus moves to its heading and stays inside until it closes; the caller
+ * restores focus to what opened it.
+ */
+export function SidePanelViewModal({ title, view, renderView, onClose, onOpenPage }: SidePanelViewModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEscapeKey(true, onClose);
+
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+    // Focus that lands outside — on the page or the panel behind — comes back,
+    // unless it went into a dialog the view itself opened.
+    const onFocusIn = (e: FocusEvent) => {
+      const dialog = dialogRef.current;
+      const target = e.target as Node | null;
+      if (!dialog || !target || dialog.contains(target)) return;
+      if (target instanceof Element && target.closest('[role="dialog"], [aria-modal="true"]') && !target.closest(".stage-side-panel")) return;
+      headingRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
+
+  const trapTab = (e: KeyboardEvent) => {
+    if (e.key !== "Tab" || !dialogRef.current) return;
+    const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    if (focusable.length === 0) { e.preventDefault(); return; }
+    const first = focusable[0]!;
+    const last = focusable[focusable.length - 1]!;
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === headingRef.current)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+  };
+
+  const titleId = `side-view-modal-title-${view}`;
+  // Rendered in place, not through BodyPortal: the views read context from
+  // providers above the router (the capture draft), which a portal's separate
+  // render root would cut off. The panel beside it is a fixed layer too.
+  return h(Fragment, null,
+    h("div", { class: "side-view-modal-scrim", onClick: onClose, "aria-hidden": "true" }),
+    h("div", {
+      class: "side-view-modal",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-labelledby": titleId,
+      "data-view": view,
+      ref: dialogRef,
+      onKeyDown: trapTab,
+    },
+      h("div", { class: "side-view-modal-head" },
+        h("h2", { class: "side-view-modal-title", id: titleId, tabIndex: -1, ref: headingRef }, title),
+        h("button", {
+          type: "button",
+          class: "side-view-modal-page",
+          onClick: onOpenPage,
+          title: `Open ${title} on its own page`,
+        }, "Own page ↗"),
+        h("button", {
+          type: "button",
+          class: "stage-side-close side-view-modal-close",
+          onClick: onClose,
+          "aria-label": `Close ${title}`,
+          title: "Close (Esc)",
+        }, h(ActionIcon, { name: "close" })),
+      ),
+      h("div", { class: "side-view-modal-body" }, renderView(view)),
+    ),
+  );
+}
+
+export function StageSidePanels({ stage, panels, openId, onToggle, renderPanel, navigateTo, titleOf, renderView }: StageSidePanelsProps) {
   const status = useProjectStatus();
   const layout = status ? (status.rex?.exists === false ? "none" : status.rex?.layout ?? "v2") : null;
   const shown = sidePanelsForLayout(panels, layout);
@@ -81,13 +178,39 @@ export function StageSidePanels({ stage, panels, openId, onToggle, renderPanel, 
     return () => window.removeEventListener(PLAN_DRAG_EVENT, on);
   }, []);
 
+  /** The open panel's view, full-screen in a modal over the page. */
+  const [modalOpen, setModalOpen] = useState(false);
+  const fullScreenRef = useRef<HTMLButtonElement>(null);
+  // Closing or switching the panel takes its modal with it.
+  useEffect(() => { setModalOpen(false); }, [open?.id]);
+  /** Set by closing the modal: focus returns to its control once the modal (and its focus guard) is gone. */
+  const restoreFocusRef = useRef(false);
+  const closeModal = useCallback(() => {
+    restoreFocusRef.current = true;
+    setModalOpen(false);
+  }, []);
+  useEffect(() => {
+    if (modalOpen || !restoreFocusRef.current) return;
+    restoreFocusRef.current = false;
+    fullScreenRef.current?.focus({ preventScroll: true });
+  }, [modalOpen]);
+
   const close = () => {
     closingRef.current = true;
+    setModalOpen(false);
     onToggle(null);
     openerRef.current?.focus({ preventScroll: true });
     openerRef.current = null;
   };
-  useEscapeKey(open !== null, close);
+  const goToPage = (view: ViewId) => {
+    closingRef.current = true;
+    setModalOpen(false);
+    onToggle(null);
+    openerRef.current = null;
+    navigateTo(view);
+  };
+  // While the modal is open, Escape closes the modal alone.
+  useEscapeKey(open !== null && !modalOpen, close);
 
   // Move focus into the panel as it opens, or switches to another panel.
   useEffect(() => {
@@ -172,13 +295,23 @@ export function StageSidePanels({ stage, panels, openId, onToggle, renderPanel, 
               h("h2", { class: "stage-side-title", id: `${panelId}-title`, tabIndex: -1, ref: headingRef }, open.title),
               h("p", { class: "stage-side-blurb" }, open.blurb),
             ),
-            h("button", {
-              type: "button",
-              class: "stage-side-open",
-              onClick: () => { closingRef.current = true; onToggle(null); openerRef.current = null; navigateTo(open.view); },
-              "aria-label": `Open ${open.title} on its own page`,
-              title: `Open ${open.title} on its own page`,
-            }, "Open ↗"),
+            renderView
+              ? h("button", {
+                  type: "button",
+                  class: "stage-side-open",
+                  ref: fullScreenRef,
+                  onClick: () => setModalOpen(true),
+                  "aria-haspopup": "dialog",
+                  "aria-label": `Open ${open.title} full-screen`,
+                  title: `Open ${open.title} full-screen`,
+                }, "Open ↗")
+              : h("button", {
+                  type: "button",
+                  class: "stage-side-open",
+                  onClick: () => goToPage(open.view),
+                  "aria-label": `Open ${open.title} on its own page`,
+                  title: `Open ${open.title} on its own page`,
+                }, "Open ↗"),
             h("button", {
               type: "button",
               class: "stage-side-close",
@@ -190,6 +323,16 @@ export function StageSidePanels({ stage, panels, openId, onToggle, renderPanel, 
           // Keyed by panel, so switching panels mounts the next one afresh.
           h("div", { class: "stage-side-body", key: open.id }, renderPanel(open)),
         )
+      : null,
+    open && modalOpen && renderView
+      ? h(SidePanelViewModal, {
+          key: `modal:${open.id}`,
+          title: open.title,
+          view: open.view,
+          renderView,
+          onClose: closeModal,
+          onOpenPage: () => goToPage(open.view),
+        })
       : null,
   );
 }

@@ -138,7 +138,7 @@ import type {
   ItemTokenTotals,
   ItemDurationTotals,
 } from "./rex-gateway.js";
-import { loadPRDSync, refreshPRDCache } from "./prd-io.js";
+import { loadPRDSync, refreshPRDCache, shortTitleField, shownTitle } from "./prd-io.js";
 import { resolveNdxBin } from "./routes-commands.js";
 import { readCliName } from "./cli-name.js";
 import { appendLog } from "./routes-rex/rex-route-helpers.js";
@@ -240,6 +240,8 @@ interface RunSummary {
   id: string;
   taskId: string;
   taskTitle: string;
+  /** The task's short title in the PRD today; absent when it has none or the PRD no longer holds the task. */
+  taskShortTitle?: string;
   startedAt: string;
   finishedAt?: string;
   lastActivityAt?: string;
@@ -535,6 +537,29 @@ interface RunsListQuery {
   filterTaskId: string | null;
 }
 
+/** Every PRD item's short title by id, for items that have one. Empty when the PRD cannot be read. */
+function shortTitlesById(rexDir: string): Map<string, string> {
+  const short = new Map<string, string>();
+  const items = (loadPRDSync(rexDir) as { items?: PRDItem[] } | null)?.items;
+  if (!items) return short;
+  for (const { item } of walkTree(items)) {
+    const { shortTitle } = shortTitleField(item);
+    if (shortTitle) short.set(item.id, shortTitle);
+  }
+  return short;
+}
+
+/** The summaries with each run's task named by its short title, where the PRD has one. */
+function withTaskShortTitles(summaries: RunSummary[], rexDir: string): RunSummary[] {
+  if (summaries.length === 0) return summaries;
+  const short = shortTitlesById(rexDir);
+  if (short.size === 0) return summaries;
+  return summaries.map((run) => {
+    const taskShortTitle = short.get(run.taskId);
+    return taskShortTitle ? { ...run, taskShortTitle } : run;
+  });
+}
+
 /** Read every run summary in one runs directory (missing directory is empty). */
 function loadRunSummaries(runsDir: string, filterTaskId: string | null): RunSummary[] {
   let files: string[];
@@ -564,7 +589,7 @@ async function handleRunsRepoScope(rc: RouteContext, query: RunsListQuery): Prom
     // Not a repository: the served directory is the only source, unannotated.
     const summaries = loadRunSummaries(rc.runsDir, query.filterTaskId);
     summaries.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-    jsonResponse(rc.res, 200, { runs: paginate(summaries, query), total: summaries.length });
+    jsonResponse(rc.res, 200, { runs: withTaskShortTitles(paginate(summaries, query), rc.ctx.rexDir), total: summaries.length });
     return true;
   }
 
@@ -576,7 +601,7 @@ async function handleRunsRepoScope(rc: RouteContext, query: RunsListQuery): Prom
     }
   }
   merged.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  jsonResponse(rc.res, 200, { runs: paginate(merged, query), total: merged.length });
+  jsonResponse(rc.res, 200, { runs: withTaskShortTitles(paginate(merged, query), rc.ctx.rexDir), total: merged.length });
   return true;
 }
 
@@ -973,7 +998,7 @@ function routeRuns(rc: RouteContext): boolean | Promise<boolean> | null {
       ? summaries.slice(offset, limit > 0 ? offset + limit : undefined)
       : summaries;
 
-    jsonResponse(rc.res, 200, { runs: paginatedSummaries, total: filterTaskId ? summaries.length : total });
+    jsonResponse(rc.res, 200, { runs: withTaskShortTitles(paginatedSummaries, rc.ctx.rexDir), total: filterTaskId ? summaries.length : total });
     return true;
   }
 
@@ -1145,7 +1170,9 @@ export async function readQueuePlan(
     return { ok: false, failure: `'${cli} work --plan-queue' did not complete: ${detail}` };
   }
   try {
-    return { ok: true, plan: withPlannedRowText(JSON.parse(result.stdout.slice(result.stdout.indexOf("{"))) as QueuePlan) };
+    const plan = JSON.parse(result.stdout.slice(result.stdout.indexOf("{"))) as QueuePlan;
+    const short = shortTitlesById(ctx.rexDir);
+    return { ok: true, plan: withPlannedRowText(plan, (id) => short.get(id)) };
   } catch {
     return { ok: false, failure: `'${cli} work --plan-queue' printed no plan: ${result.stdout.slice(0, 2000)}` };
   }
@@ -1624,9 +1651,10 @@ export function describeRunnable(ctx: ServerContext, taskId: string): string | n
   if (!items) return null;
   for (const { item, parents } of walkTree(items)) {
     if (item.id !== taskId) continue;
+    // The task and its change are named by short title, where they have one.
     return runnableRowText({
-      title: item.title,
-      chain: parents.map((p) => ({ title: p.title, itemType: itemTypeOf(p) })),
+      title: shownTitle(item),
+      chain: parents.map((p) => ({ title: shownTitle(p), itemType: itemTypeOf(p) })),
       runsAsOneTask: runsAsOneTask(item),
     });
   }
@@ -2544,10 +2572,12 @@ async function handleRunsHealth(rc: RouteContext): Promise<boolean> {
   const targets = await resolveRunTargets(rc.ctx);
 
   const now = Date.now();
+  const shortTitles = shortTitlesById(rc.ctx.rexDir);
   const runningRuns: Array<{
     id: string;
     taskId: string;
     taskTitle: string;
+    taskShortTitle?: string;
     startedAt: string;
     lastActivityAt?: string;
     stale: boolean;
@@ -2591,6 +2621,7 @@ async function handleRunsHealth(rc: RouteContext): Promise<boolean> {
         id: run.id as string,
         taskId: run.taskId as string,
         taskTitle: run.taskTitle as string,
+        ...(shortTitles.has(run.taskId as string) ? { taskShortTitle: shortTitles.get(run.taskId as string) } : {}),
         startedAt: run.startedAt as string,
         lastActivityAt: lastActivity,
         stale,

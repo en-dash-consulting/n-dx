@@ -373,7 +373,12 @@ export type { DuplicateItemMatch, DuplicateCandidateText } from "./core/duplicat
 
 // ---- Core: short titles -----------------------------------------------------
 
-export { assertShortTitleAvailable, findNameCollision, shownName, ShortTitleCollisionError, NAME_HOLDING_STATUSES } from "./core/short-title.js";
+export { assertShortTitleAvailable, findNameCollision, shownName, ShortTitleCollisionError, NAME_HOLDING_STATUSES, MAX_SHORT_TITLE_WORDS, deriveShortTitle, displayTitle, needsShortTitle, cleanGeneratedShortTitle } from "./core/short-title.js";
+// Generated short titles: the `rex.generateShortTitles` setting, and the
+// light-tier call that names an item created or retitled without one.
+export { loadGenerateShortTitles, parseGenerateShortTitles, DEFAULT_GENERATE_SHORT_TITLES } from "./core/short-title-policy.js";
+export { scheduleShortTitles, scheduleShortTitle, generateShortTitlesWith, setShortTitleCompleterFactory, whenShortTitlesSettle } from "./analyze/short-title-generate.js";
+export type { ShortTitleBatch, ShortTitleCompleter, ShortTitleCompleterFactory } from "./analyze/short-title-generate.js";
 
 // ---- Core: fix (structural auto-repair) -------------------------------------
 

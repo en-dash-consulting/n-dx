@@ -8,6 +8,10 @@
  *   and refuses `level`. An untargeted change lands in the Inbox with
  *   `needsPlacement`; a task under a closed change is refused
  *   (`core/change-add.ts`).
+ *
+ * An item added without a `shortTitle` whose title runs past ten words gets
+ * one from the light-tier model after the write, in the background
+ * (`analyze/short-title-generate.ts`); the result never waits on it.
  */
 
 import { randomUUID } from "node:crypto";
@@ -18,6 +22,7 @@ import { cascadeParentReset } from "../../core/parent-reset.js";
 import { addChangeNode } from "../../core/change-add.js";
 import { prioritizedRefusal } from "../../core/prioritized.js";
 import { assertShortTitleAvailable } from "../../core/short-title.js";
+import { scheduleShortTitle } from "../../analyze/short-title-generate.js";
 import { FileStore, resolvePRDFile } from "../../store/index.js";
 import { prdLayout } from "../../store/prd-model-reader.js";
 import { withPrdModelTransaction } from "../../store/prd-model-transaction.js";
@@ -73,7 +78,7 @@ export async function handleAddItem(
     if (refusal) return textResult(refusal, true);
     const runCheck = validateRunSettings(args.run);
     if (!runCheck.ok) return textResult(`Invalid run settings: ${runCheck.error}`, true);
-    if ((await prdLayout(rexDir)) === "v2") return await addV2(store, rexDir, args, runCheck.value, clock);
+    if ((await prdLayout(rexDir)) === "v2") return await addV2(store, projectDir, rexDir, args, runCheck.value, clock);
     const level = v1Level(args);
     if ("error" in level) return textResult(level.error, true);
     return await addV1(store, projectDir, rexDir, { ...args, level: level.level }, runCheck.value);
@@ -101,7 +106,7 @@ function v1Level(args: AddItemArgs): { level: ItemLevel } | { error: string } {
   return { level: level as ItemLevel };
 }
 
-async function addV2(store: PRDStore, rexDir: string, args: AddItemArgs, run: RunSettings | undefined, clock: Clock): Promise<McpResult> {
+async function addV2(store: PRDStore, projectDir: string, rexDir: string, args: AddItemArgs, run: RunSettings | undefined, clock: Clock): Promise<McpResult> {
   if (args.level !== undefined) {
     return textResult(
       `This PRD uses the v2 layout, where items have a type, not a level: pass type (${ADD_TYPES.join(", ")}) instead of level "${args.level}". ` +
@@ -141,6 +146,7 @@ async function addV2(store: PRDStore, rexDir: string, args: AddItemArgs, run: Ru
   });
   const { node, split, warnings } = result;
   await store.appendLog({ timestamp: now.toISOString(), event: "item_added", itemId: node.id, detail: `Added ${type}: ${args.title}` });
+  if (!args.shortTitle?.trim()) void scheduleShortTitle({ store, projectDir, rexDir, id: node.id, title: node.title });
   return textResult(JSON.stringify({
     id: node.id,
     type,
@@ -219,6 +225,8 @@ async function addV1(
     detail: `Added ${args.level}: ${args.title}`,
   });
 
+  if (!item.shortTitle) void scheduleShortTitle({ store, projectDir, rexDir, id, title: item.title });
+
   return textResult(JSON.stringify({ id, level: args.level, title: args.title, resetItems }));
 }
 
@@ -233,7 +241,7 @@ export const addItemTool = defineTool({
     type: z.enum(ADD_TYPES).optional().describe("v2: node type, default change. A task's parent is a change, a subtask's a task. On v1, task and subtask stand in for level"),
     level: z.enum(getAllLevels() as [string, ...string[]]).optional().describe("v1 only: item level. Refused on a v2 PRD, which takes type"),
     parentId: z.string().optional().describe("Parent item ID"),
-    shortTitle: z.string().optional().describe("Optional short name the dashboard shows in place of the title, which stays the full name. Refused when an open item (pending, in_progress, failing, blocked, deferred) already shows that name; completed items may share it"),
+    shortTitle: z.string().optional().describe("Optional short name (ten words or fewer) the dashboard shows in place of the title, which stays the full name. Left out, one is written by the model when the title runs past ten words, unless rex.generateShortTitles is off. Refused when an open item (pending, in_progress, failing, blocked, deferred) already shows that name; completed items may share it"),
     summary: z.string().optional().describe("Plain-language summary for a product owner or team lead who does not write code: 1-2 sentences on what the work does and why it is worth doing. No file paths or code identifiers. Shown in place of the title on the dashboard"),
     description: z.string().optional().describe("Item description (a v2 change's intent)"),
     priority: z.enum(["critical", "high", "medium", "low"]).optional().describe("Priority"),

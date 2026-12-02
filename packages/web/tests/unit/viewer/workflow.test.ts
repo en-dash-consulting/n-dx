@@ -444,6 +444,37 @@ describe("WorkflowView", () => {
     ]);
   });
 
+  it("shows short-title generation on by default, and saves turning it off as a boolean", async () => {
+    const { writes } = stubApi();
+    await mount();
+
+    expect([...rexSelect("rex.generateShortTitles").options].map((o) => o.value)).toEqual(["on", "off"]);
+    // A server that does not send the field yet reads as the default, on.
+    expect(rexSelect("rex.generateShortTitles").value).toBe("on");
+
+    await choose(rexSelect("rex.generateShortTitles"), "off");
+    expect(indicator()).toContain("Unsaved");
+    await clickSave();
+
+    expect(writes()).toEqual([
+      { method: "PUT", url: "/api/rex/settings", body: { generateShortTitles: false } },
+    ]);
+  });
+
+  it("shows short-title generation off when the server says so, and sends nothing until it moves", async () => {
+    const { writes } = stubApi({ rexSettings: { generateShortTitles: false, generateShortTitlesSet: true } });
+    await mount();
+
+    expect(rexSelect("rex.generateShortTitles").value).toBe("off");
+    expect(saveButton().disabled).toBe(true);
+
+    await choose(rexSelect("rex.generateShortTitles"), "on");
+    await clickSave();
+    expect(writes()).toEqual([
+      { method: "PUT", url: "/api/rex/settings", body: { generateShortTitles: true } },
+    ]);
+  });
+
   it("is clean again once a PRD setting is set back to what is saved", async () => {
     stubApi();
     await mount();

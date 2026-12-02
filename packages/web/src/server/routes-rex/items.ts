@@ -15,7 +15,8 @@ import {
   findItemById, updateInTree,
   appendLog, API_SETTABLE_STATUSES, loadPRDOr404, broadcastPrdChanged,
 } from "./rex-route-helpers.js";
-import { loadPRDSync, refreshPRDCache, summaryField } from "../prd-io.js";
+import { loadPRDSync, refreshPRDCache, shortTitleField, summaryField } from "../prd-io.js";
+import { nameInBackground } from "./short-titles.js";
 import { resolveStore, isChangeLayerStore, completeV2Work, cascadeParentCompletion, addChangeNode, attachImages, AttachmentError, assertShortTitleAvailable } from "../rex-gateway.js";
 import { getIndexMarkdown } from "./index-markdown.js";
 
@@ -274,6 +275,8 @@ async function handleItemPatch(
     // Completion first, as `rex update` does: a refused completion throws before
     // anything is written, so a PATCH never half-applies.
     const completion = completing ? await completeV2Work(store, itemId) : undefined;
+    let retitledTo: string | undefined;
+    let droppedShortTitle = false;
     if (Object.keys(fieldUpdates).length > 0 || !completing) {
       try {
         await store.withTransaction(async (doc) => {
@@ -285,6 +288,16 @@ async function handleItemPatch(
             const self = findItemById(doc.items, itemId);
             // Refused naming the open item that already shows the name; checked under the lock the write holds.
             if (self) assertShortTitleAvailable(doc.items, fieldUpdates.shortTitle, { id: itemId, status: (updates.status as string | undefined) ?? self.status });
+          }
+          // A new title with no short title of its own: the stored one named
+          // the old title, so it goes, and rex writes another after the save.
+          const before = typeof fieldUpdates.title === "string" && !("shortTitle" in updates) ? findItemById(doc.items, itemId) : null;
+          if (before && before.title !== fieldUpdates.title) {
+            retitledTo = fieldUpdates.title as string;
+            if (shortTitleField(before).shortTitle) {
+              fieldUpdates.shortTitle = undefined;
+              droppedShortTitle = true;
+            }
           }
           if (!updateInTree(doc.items, itemId, fieldUpdates as Partial<PRDItem>)) {
             throw new ItemNotFoundError(`Item "${itemId}" not found`);
@@ -304,8 +317,10 @@ async function handleItemPatch(
     const autoCompleted = cascade.completed;
     await publishItemUpdate(ctx, store, itemId, updates, broadcast);
     // The item event names one item; the ancestors that closed with it need a
-    // whole-tree refresh in every open viewer.
-    if (autoCompleted.length > 0) broadcastPrdChanged(broadcast);
+    // whole-tree refresh in every open viewer. So does a short title the
+    // retitle dropped, which the event's own fields do not carry.
+    if (autoCompleted.length > 0 || droppedShortTitle) broadcastPrdChanged(broadcast);
+    if (retitledTo !== undefined) void nameInBackground(ctx, [{ id: itemId, title: retitledTo }], broadcast, store);
     // Say why a change was held open or left unapplied (rex.applyOn), so the dashboard can.
     jsonResponse(res, 200, {
       ok: true,
@@ -618,6 +633,7 @@ async function handleItemAdd(
     });
 
     broadcastPrdChanged(broadcast);
+    void nameInBackground(ctx, [{ id, title: item.title }], broadcast, store);
 
     // `level` rides along for a client still reading the v1 spelling.
     jsonResponse(res, 201, { ok: true, id, type, level, title: item.title });
@@ -665,6 +681,7 @@ async function addInboxChange(
     detail: `Added change: ${input.title} (via web)`,
   });
   broadcastPrdChanged(broadcast);
+  void nameInBackground(ctx, [{ id, title: input.title }], broadcast, store);
   jsonResponse(res, 201, { ok: true, id, type: "change", title: input.title, needsPlacement: true });
   return true;
 }
@@ -698,6 +715,7 @@ async function addPlacedChange(
   appendLog(ctx, { timestamp, event: "item_added", itemId: node.id, detail: `Added change: ${node.title} (via web)` });
   appendLog(ctx, { timestamp, event: "change_placed", itemId: node.id, detail: `touches ${input.touches.join(", ")} (via web)` });
   if (broadcast) broadcast({ type: "rex:prd-changed", timestamp });
+  void nameInBackground(ctx, [{ id: node.id, title: node.title }], broadcast, store);
   jsonResponse(res, 201, { ok: true, id: node.id, type: "change", title: node.title, needsPlacement: false });
   return true;
 }
@@ -803,6 +821,7 @@ async function addV2Child(
     detail: `Added ${type}: ${node.title} (via web)`,
   });
   broadcastPrdChanged(broadcast);
+  void nameInBackground(ctx, [{ id: node.id, title: node.title }], broadcast, store);
   jsonResponse(res, 201, { ok: true, id: node.id, type, title: node.title, parentId: parent.id });
   return true;
 }

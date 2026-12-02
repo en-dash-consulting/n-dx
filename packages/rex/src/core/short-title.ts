@@ -31,6 +31,52 @@ export interface NamedItem {
   children?: readonly NamedItem[];
 }
 
+/** The most words a short title holds. */
+export const MAX_SHORT_TITLE_WORDS = 10;
+
+/** Whether `title` runs past {@link MAX_SHORT_TITLE_WORDS} words, so a list wants a short title for it. */
+export function needsShortTitle(title: string): boolean {
+  return title.trim().split(/\s+/).filter(Boolean).length > MAX_SHORT_TITLE_WORDS;
+}
+
+/**
+ * `text` cut to {@link MAX_SHORT_TITLE_WORDS} words, with an ellipsis when
+ * anything was cut. Bounds a short title (a generated one before it is stored,
+ * a stored one before it is shown); never applied to a title, which is shown
+ * whole when an item has no short title ({@link displayTitle}). Whitespace
+ * runs collapse; a trailing comma, colon, semicolon or dash before the cut is
+ * dropped.
+ */
+export function deriveShortTitle(text: string): string {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= MAX_SHORT_TITLE_WORDS) return words.join(" ");
+  const kept = words.slice(0, MAX_SHORT_TITLE_WORDS).join(" ").replace(/[\s,;:\-–—]+$/u, "");
+  return `${kept}…`;
+}
+
+/**
+ * What a list shows for an item outside its open detail panel: its stored
+ * short title, bounded to {@link MAX_SHORT_TITLE_WORDS} words, else its title
+ * whole. The dashboard computes the same (the web package's
+ * `components/impact-tags.ts`); a test there holds the two to one output.
+ */
+export function displayTitle(item: { title: string; shortTitle?: unknown }): string {
+  const short = shortTitleOf(item);
+  return short ? deriveShortTitle(short) : item.title;
+}
+
+/**
+ * A short title an LLM proposed, made fit to store: trimmed and bounded to
+ * {@link MAX_SHORT_TITLE_WORDS} words. Undefined when it is empty or just
+ * repeats the title — an item without one shows its title.
+ */
+export function cleanGeneratedShortTitle(shortTitle: unknown, title: string): string | undefined {
+  if (typeof shortTitle !== "string") return undefined;
+  const cleaned = deriveShortTitle(shortTitle);
+  if (!cleaned || cleaned === title.trim().replace(/\s+/g, " ")) return undefined;
+  return cleaned;
+}
+
 /** The item's short title, trimmed, or undefined when it has none. */
 export function shortTitleOf(item: { shortTitle?: unknown }): string | undefined {
   return typeof item.shortTitle === "string" && item.shortTitle.trim() ? item.shortTitle.trim() : undefined;
@@ -98,4 +144,21 @@ export function assertShortTitleAvailable(
   if (!name || !holdsName(self.status)) return;
   const other = findNameCollision(items, name, self.id);
   if (other) throw new ShortTitleCollisionError(name, other);
+}
+
+/**
+ * Take off `added` — items about to be written, with their descendants — each
+ * short title an open item in `existing`, or an earlier item of `added`,
+ * already shows. For short titles a model wrote: a clash must not refuse the
+ * work, so the item shows its title instead. Mutates `added`.
+ */
+export function dropClashingShortTitles(existing: readonly NamedItem[], added: readonly NamedItem[]): void {
+  const taken: NamedItem[] = [...existing];
+  const visit = (item: NamedItem): void => {
+    const short = shortTitleOf(item);
+    if (short && holdsName(item.status) && findNameCollision(taken, short, item.id)) delete item.shortTitle;
+    taken.push({ id: item.id, title: item.title, shortTitle: item.shortTitle, status: item.status });
+    for (const child of item.children ?? []) visit(child);
+  };
+  for (const item of added) visit(item);
 }

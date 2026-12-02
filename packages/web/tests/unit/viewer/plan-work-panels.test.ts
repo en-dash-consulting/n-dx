@@ -12,6 +12,7 @@ import { resolve } from "node:path";
 import { isMyChange, planGlanceModel, PlanGlance } from "../../../src/viewer/views/plan-glance.js";
 import { areaBoxes } from "../../../src/viewer/views/plan-areas.js";
 import { WorkStats } from "../../../src/viewer/views/work-stats.js";
+import { sharedDataCache } from "../../../src/viewer/hooks/use-shared-fetch.js";
 import { RexDashboard } from "../../../src/viewer/views/rex-dashboard.js";
 import { SettingsDisclosure } from "../../../src/viewer/views/settings-disclosure.js";
 import { StagePage } from "../../../src/viewer/views/stage-pages.js";
@@ -251,10 +252,11 @@ describe("Work's Statistics polling (F2)", () => {
   let b: HTMLDivElement;
   beforeEach(() => {
     resetPollingManager();
+    sharedDataCache.reset();
     a = document.createElement("div");
     b = document.createElement("div");
     document.body.append(a, b);
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ title: "PRD", stats: { total: 0, completed: 0, inProgress: 0, pending: 0, deferred: 0, blocked: 0 }, percentComplete: 0, epics: [], nextTask: null, priorities: { critical: 0, high: 0, medium: 0, low: 0, unset: 0 } }) }) as Response));
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ overall: 80, dimensions: { depth: 80, balance: 80, granularity: 80, completeness: 80, staleness: 80 }, suggestions: [], title: "PRD", stats: { total: 0, completed: 0, inProgress: 0, pending: 0, deferred: 0, blocked: 0 }, percentComplete: 0, epics: [], nextTask: null, priorities: { critical: 0, high: 0, medium: 0, low: 0, unset: 0 } }) }) as Response));
   });
   afterEach(() => {
     act(() => { render(null, a); render(null, b); });
@@ -264,15 +266,18 @@ describe("Work's Statistics polling (F2)", () => {
     vi.unstubAllGlobals();
   });
 
+  // The two readers share one cached source (hooks/use-shared-fetch.ts), so
+  // they share one poll, which lasts until the last reader leaves.
   it("keeps the tile's poll when the full-screen dashboard beside it unmounts", async () => {
-    const dashboardKeys = () => getRegisteredPollers().map((p) => p.key).filter((k) => k.startsWith("rex-dashboard"));
+    const dashboardKeys = () => getRegisteredPollers().map((p) => p.key).filter((k) => k.includes("rex:dashboard"));
     await act(async () => { render(h(WorkStats, null), a); });
     await act(async () => { render(h(RexDashboard, null), b); });
     await flush(2);
-    const both = dashboardKeys();
-    expect(both).toHaveLength(2);
+    expect(dashboardKeys()).toHaveLength(1);
     act(() => { render(null, b); });
-    expect(dashboardKeys()).toEqual([both[0]]);
+    expect(dashboardKeys()).toHaveLength(1);
+    act(() => { render(null, a); });
+    expect(dashboardKeys()).toHaveLength(0);
   });
 });
 

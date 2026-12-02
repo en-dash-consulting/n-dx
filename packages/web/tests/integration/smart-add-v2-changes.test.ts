@@ -268,6 +268,25 @@ describe("Quick Add on a v2 PRD", () => {
     expect(args).not.toContain("--summary");
   });
 
+  it("passes the preview's drafted short title back as one --generated-short-title=value token, and tells rex not to wait on a model", async () => {
+    mockExecResult = { stdout: JSON.stringify(V2_ACCEPTED), stderr: "", exitCode: 0, error: null };
+    await post(port, "/api/rex/smart-add-accept", {
+      text: "Support refunds when paying by card",
+      shortTitle: "  -Card\n refunds ",
+    });
+    const { args } = execCalls[0];
+    expect(args).toContain("--generated-short-title=-Card refunds");
+    // The child never lingers for a model: the server names the change itself, after answering.
+    expect(args).toContain("--no-short-title");
+  });
+
+  it("sends no --generated-short-title when the accept carries none", async () => {
+    mockExecResult = { stdout: JSON.stringify(V2_ACCEPTED), stderr: "", exitCode: 0, error: null };
+    await post(port, "/api/rex/smart-add-accept", { text: "Support refunds when paying by card", shortTitle: " " });
+    expect(execCalls[0].args.some((a) => a.startsWith("--generated-short-title"))).toBe(false);
+    expect(execCalls[0].args).toContain("--no-short-title");
+  });
+
   it("sends no --summary when the accept carries none", async () => {
     mockExecResult = { stdout: JSON.stringify(V2_ACCEPTED), stderr: "", exitCode: 0, error: null };
     await post(port, "/api/rex/smart-add-accept", { text: "Support refunds when paying by card", summary: "   " });

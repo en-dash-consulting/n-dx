@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, writeFile, mkdir, rm, unlink } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { createServer, type Server } from "node:http";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleRexRoute } from "../../../src/server/routes-rex/index.js";
-import { parseDocument, serializeDocument, resolveStore, findNextTask, collectCompletedIds } from "@n-dx/rex";
+import { parseDocument, serializeDocument, resolveStore, findNextTask, collectCompletedIds, setShortTitleCompleterFactory, whenShortTitlesSettle } from "@n-dx/rex";
 import { closeRouteTestServer } from "../../helpers/server-route-test-support.js";
 
 function readPRDFromMd(rexDir: string) {
@@ -218,6 +218,49 @@ describe("Rex API routes", () => {
 
     expect((await patch("   ")).status).toBe(200);
     expect("summary" in (await read())).toBe(false);
+  });
+
+  describe("generated short titles on a v1 tree", () => {
+    const LONG = "Add the Apple Pay button to the Safari checkout page for returning shoppers on mobile";
+    const send = (method: string, path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/api/rex/${path}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const stored = async (id: string) => (await resolveStore(rexDir)).getItem(id);
+    let complete: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      complete = vi.fn(async () => "Apple Pay on Safari");
+      setShortTitleCompleterFactory((async () => complete) as never);
+    });
+    afterEach(async () => {
+      await whenShortTitlesSettle();
+      setShortTitleCompleterFactory(undefined);
+    });
+
+    it("POST /items names a long title after answering, and makes no call for a short one", async () => {
+      const long = await send("POST", "items", { title: LONG, type: "epic" });
+      expect(long.status).toBe(201);
+      const { id } = await long.json();
+      await vi.waitFor(async () => expect((await stored(id))?.shortTitle).toBe("Apple Pay on Safari"));
+      expect(complete).toHaveBeenCalledTimes(1);
+
+      expect((await send("POST", "items", { title: "Gift cards", type: "epic" })).status).toBe(201);
+      await whenShortTitlesSettle();
+      expect(complete).toHaveBeenCalledTimes(1);
+    });
+
+    it("PATCH with a new title drops the stored short title and writes another; one sent with it wins", async () => {
+      await send("PATCH", "items/task-2", { shortTitle: "Old name" });
+      await send("PATCH", "items/task-2", { title: LONG });
+      await vi.waitFor(async () => expect(await stored("task-2")).toMatchObject({ title: LONG, shortTitle: "Apple Pay on Safari" }));
+
+      await send("PATCH", "items/task-2", { title: `${LONG} too`, shortTitle: "Wallets" });
+      await whenShortTitlesSettle();
+      expect((await stored("task-2"))?.shortTitle).toBe("Wallets");
+      expect(complete).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("PATCH /api/rex/items/:id prioritized", () => {

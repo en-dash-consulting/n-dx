@@ -381,7 +381,7 @@ export function repairTruncatedJson(text: string): string | null {
 
 export const PRD_SCHEMA = `Each element must be an object with:
 - "epic": { "title": string, "existingId"?: string, "status"?: "completed"|"pending" }
-- "features": array of { "title": string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
+- "features": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "existingId"?: string, "status"?: "completed"|"pending", "tasks": array of { "title": string, "shortTitle"?: string, "summary"?: string, "description"?: string, "acceptanceCriteria"?: string[], "priority"?: "critical"|"high"|"medium"|"low", "tags"?: string[], "status"?: "completed"|"pending", "loe"?: number, "loeRationale"?: string, "loeConfidence"?: "low"|"medium"|"high" } }
 The optional "existingId" on epics and features references an existing PRD item by ID — use it to place new items under existing containers instead of creating duplicates.
 The optional "status" field defaults to "pending". Set to "completed" when the code already implements the described functionality (used during baseline scans of existing codebases).
 
@@ -410,9 +410,29 @@ export const TASK_QUALITY_RULES = `Task quality:
 - Task titles MUST be specific and actionable, verb-first (e.g. "Implement OAuth2 callback handler", NOT "OAuth2" or "Authentication stuff").
 - Every task MUST have BOTH a description AND acceptanceCriteria. Omit neither.
 - Give every task and feature a "summary": 1-2 plain sentences for a product owner who does not write code, saying what it does and why it is worth doing. No file paths or code identifiers.
+- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.
 - Descriptions explain the "why" and expected outcome — not just restating the title. Give enough context for someone unfamiliar with the codebase to understand the intent.
 - Acceptance criteria MUST be concrete, verifiable pass/fail checks. Avoid subjective criteria like "works well" or "is fast".
 - Assign priority based on: blocking dependencies → user-facing impact → technical debt.`;
+
+/** The proposal schema's short-title field, exactly as {@link PRD_SCHEMA} writes it (twice). */
+export const SHORT_TITLE_SCHEMA_FIELD = `"shortTitle"?: string, `;
+
+/** The short-title rule, exactly as {@link TASK_QUALITY_RULES} writes it. */
+export const SHORT_TITLE_RULE = `- When a title runs past ten words, add a "shortTitle": ten words or fewer, naming the same work for a list.\n`;
+
+/**
+ * `prompt` without its request for a short title, for a project with
+ * `rex.generateShortTitles` off: the schema field and the quality rule are
+ * taken out, so no output tokens are spent on a value nothing stores.
+ *
+ * The two constants stay literals inside {@link PRD_SCHEMA} and
+ * {@link TASK_QUALITY_RULES} so the prompt census measures the default prompt
+ * as it is sent; a unit test holds these fragments to that text.
+ */
+export function withoutShortTitleRequest(prompt: string): string {
+  return prompt.split(SHORT_TITLE_SCHEMA_FIELD).join("").split(SHORT_TITLE_RULE).join("");
+}
 
 /**
  * Strict output format instruction shared by all PRD prompts.

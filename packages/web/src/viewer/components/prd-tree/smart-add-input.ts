@@ -141,6 +141,8 @@ export interface PreviewChange {
   title: string;
   /** What the change does and why, drafted for a non-coder by the preview; Accept keeps it. */
   summary?: string;
+  /** Ten words or fewer, drafted by the same call when the title runs longer; Accept keeps it. */
+  shortTitle?: string;
   /** The full text, when the title had to be cut from it. */
   description?: string;
   needsPlacement?: boolean;
@@ -650,11 +652,12 @@ export function SmartAddInput({ onPrdChanged, bar, barAction, layout, onOpenChan
           }
         }
       } else {
-        // One text is one change: its drafted summary rides along so Accept writes what the card showed.
+        // One text is one change: its drafted summary and short title ride along so Accept writes what the preview drafted.
         const summary = changes.length === 1 ? changes[0].summary : undefined;
+        const shortTitle = changes.length === 1 ? changes[0].shortTitle : undefined;
         const accepted = await postJson<{ changes?: Array<{ id: string }> }>(
           "/api/rex/smart-add-accept",
-          summary ? { ...previewed, summary } : previewed,
+          { ...previewed, ...(summary ? { summary } : {}), ...(shortTitle ? { shortTitle } : {}) },
           "Accept failed",
         );
         created = accepted.changes ?? [];

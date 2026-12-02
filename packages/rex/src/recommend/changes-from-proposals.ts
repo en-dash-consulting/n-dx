@@ -28,12 +28,19 @@
 
 import { withSelfHealTag } from "../store/self-heal-tag.js";
 import { addChangeNode, type AddChangeNodeInput, type AddChangeNodeOptions } from "../core/change-add.js";
+import { cleanGeneratedShortTitle, findNameCollision } from "../core/short-title.js";
 import type { RuleNode, V2Tree } from "../schema/v2-rules.js";
 import type { Priority } from "./types.js";
 
 /** A proposed epic, feature or task, as the mapper needs it. */
 export interface ProposedWork {
   title: string;
+  /**
+   * A generated short title (ten words or fewer). Carried onto the change or
+   * task unless an open item already shows that name, in which case it is
+   * dropped rather than refusing the work (`core/short-title.ts`).
+   */
+  shortTitle?: string;
   /** Plain-language summary for a non-coder; carried onto the change or task. */
   summary?: string;
   description?: string;
@@ -63,6 +70,13 @@ export type ProposedChangeInput = AddChangeNodeInput & {
   /** Tasks for this change; their `parentId` is filled with the new change's id. */
   tasks?: AddChangeNodeInput[];
 };
+
+/**
+ * Inputs whose short title a model generated (built by
+ * {@link changeInputsFromProposals}). Only these give way on a name clash;
+ * one a person typed (`rex add --short-title`) is still refused.
+ */
+const GENERATED_SHORT_TITLE = new WeakSet<object>();
 
 /**
  * A proposal in one of these states describes the codebase as it already is,
@@ -103,15 +117,43 @@ export function changeInputsFromProposals(work: readonly ProposedWork[]): Propos
     // run is self-heal work.
     const input = withSelfHealTag({ type: "change" as const, ...workFields(node, title, tags) });
     const tasks = taskInputsFrom(node.subtasks ?? []);
-    inputs.push({ ...(input as AddChangeNodeInput), ...(tasks.length ? { tasks } : {}) });
+    inputs.push(markGenerated({ ...(input as AddChangeNodeInput), ...(tasks.length ? { tasks } : {}) }));
   }
   return inputs;
+}
+
+/** `{ shortTitle }` when the proposal carries a usable one, else nothing. */
+function shortTitleFor(node: ProposedWork, title: string): { shortTitle?: string } {
+  const shortTitle = cleanGeneratedShortTitle(node.shortTitle, title);
+  return shortTitle ? { shortTitle } : {};
+}
+
+/**
+ * Record that `input`'s short title, if any, was generated: on a name clash
+ * {@link addProposedChanges} drops it rather than refusing the add.
+ */
+export function markGenerated<T extends AddChangeNodeInput>(input: T): T {
+  if (input.shortTitle) GENERATED_SHORT_TITLE.add(input);
+  return input;
+}
+
+/**
+ * `input` without a generated short title an open item in `tree` already
+ * shows: a name clash must not refuse proposed work, so the item shows its
+ * title instead. `generated` is false
+ * for a short title a person gave, which {@link addChangeNode} still refuses.
+ */
+function withoutClashingShortTitle<T extends AddChangeNodeInput>(tree: V2Tree, input: T, generated: boolean): T {
+  if (!generated || !input.shortTitle || !findNameCollision(tree.changes, input.shortTitle)) return input;
+  const { shortTitle: _dropped, ...rest } = input;
+  return rest as T;
 }
 
 /** The fields a proposed node carries onto the change or task made from it. */
 function workFields(node: ProposedWork, title: string, tags: readonly string[]) {
   return {
     title,
+    ...shortTitleFor(node, title),
     ...(node.summary?.trim() ? { summary: node.summary.trim() } : {}),
     ...(node.description ? { description: node.description } : {}),
     ...(node.acceptanceCriteria?.length ? { acceptanceCriteria: node.acceptanceCriteria } : {}),
@@ -128,7 +170,7 @@ function taskInputsFrom(subtasks: readonly ProposedWork[]): AddChangeNodeInput[]
     if (sub.status && CLOSED_STATUSES.has(sub.status)) continue;
     const title = sub.title.trim();
     if (!title) continue;
-    tasks.push(withSelfHealTag({ type: "task" as const, ...workFields(sub, title, sub.tags ?? []) }) as AddChangeNodeInput);
+    tasks.push(markGenerated(withSelfHealTag({ type: "task" as const, ...workFields(sub, title, sub.tags ?? []) }) as AddChangeNodeInput));
   }
   return tasks;
 }
@@ -147,12 +189,13 @@ export function addProposedChanges(
 ): { tree: V2Tree; nodes: RuleNode[] } {
   let tree = start;
   const nodes: RuleNode[] = [];
-  for (const { tasks, ...input } of inputs) {
-    const out = addChangeNode(tree, input, options);
+  for (const entry of inputs) {
+    const { tasks, ...input } = entry;
+    const out = addChangeNode(tree, withoutClashingShortTitle(tree, input, GENERATED_SHORT_TITLE.has(entry)), options);
     tree = out.tree;
     nodes.push(out.node);
     for (const task of tasks ?? []) {
-      const added = addChangeNode(tree, { ...task, parentId: out.node.id }, options);
+      const added = addChangeNode(tree, withoutClashingShortTitle(tree, { ...task, parentId: out.node.id }, GENERATED_SHORT_TITLE.has(task)), options);
       tree = added.tree;
       nodes.push(added.node);
     }

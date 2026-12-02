@@ -6,14 +6,14 @@
  * dedup against the existing tree, in-request dedup, and epic reuse.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer, type Server } from "node:http";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleRexRoute } from "../../../src/server/routes-rex/index.js";
-import { serializeDocument } from "@n-dx/rex";
+import { serializeDocument, resolveStore, setShortTitleCompleterFactory, whenShortTitlesSettle } from "@n-dx/rex";
 import { closeRouteTestServer } from "../../helpers/server-route-test-support.js";
 
 /** Minimal PRD document fixture. */
@@ -204,5 +204,29 @@ describe("POST /api/rex/capture-next-steps", () => {
     const prd = await loadPRD();
     const epic = prd.items.find((i: { title: string }) => i.title === "SourceVision Next Steps");
     expect(epic.children[0].priority).toBeUndefined();
+  });
+  it("has rex name a captured step whose title runs past ten words, after answering", async () => {
+    const long = "Break the circular dependency between the hench agent loop and the rex gateway module";
+    const complete = vi.fn(async () => "Break the hench-rex cycle");
+    setShortTitleCompleterFactory((async () => complete) as never);
+    try {
+      const res = await capture([{ title: long }, { title: "Extract shared view helpers" }]);
+      expect(res.status, res.text).toBe(200);
+      await whenShortTitlesSettle();
+      const doc = await (await resolveStore(ctx.rexDir)).loadDocument();
+      const epic = doc.items.find((i) => i.title === "SourceVision Next Steps")!;
+      const named = epic.children!.find((c) => c.title === long)!;
+      expect(named.shortTitle).toBe("Break the hench-rex cycle");
+      expect(epic.children!.find((c) => c.title === "Extract shared view helpers")).not.toHaveProperty("shortTitle");
+      expect(complete).toHaveBeenCalledTimes(1);
+      // The served PRD is refreshed once the short title lands.
+      await vi.waitFor(async () => {
+        const served = (await loadPRD()).items.find((i: { title: string }) => i.title === "SourceVision Next Steps");
+        expect(served.children.find((c: { title: string }) => c.title === long).shortTitle).toBe("Break the hench-rex cycle");
+      });
+    } finally {
+      await whenShortTitlesSettle();
+      setShortTitleCompleterFactory(undefined);
+    }
   });
 });

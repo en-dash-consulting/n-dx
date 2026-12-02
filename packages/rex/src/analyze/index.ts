@@ -104,3 +104,7 @@ export { proposeSiblingRenames, buildRenamePrompt } from "./rename-resolve.js";
 
 export type { GroupRenameMember, GroupRenameInput, GroupRenameEntry, GroupRenameProposal } from "./propose-group-renames.js";
 export { proposeGroupRenames, buildGroupRenamePrompt, shouldSkipMember } from "./propose-group-renames.js";
+
+// Short titles the light-tier model writes for an item created or retitled
+// without one. Commands reach it here, as they reach `spawnClaude`.
+export { scheduleShortTitle, scheduleShortTitles, cleanShortTitleAnswer } from "./short-title-generate.js";

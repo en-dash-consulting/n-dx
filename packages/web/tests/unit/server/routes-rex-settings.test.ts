@@ -1,6 +1,6 @@
 /**
- * `rex.applyOn` and `rex.placement.autoAccept` read and written through the
- * dashboard, into the same `.n-dx.json` the CLI reads.
+ * `rex.applyOn`, `rex.placement.autoAccept` and `rex.generateShortTitles` read
+ * and written through the dashboard, into the same `.n-dx.json` the CLI reads.
  *
  * The point of the write assertions is the file, not the response: a setting
  * the page reports as saved but that rex cannot find is the failure these
@@ -15,7 +15,7 @@ import { mkdtemp, writeFile, mkdir, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer, type Server } from "node:http";
-import { APPLY_ON, DEFAULT_APPLY_ON, DEFAULT_PLACEMENT_SETTINGS, PLACEMENT_AUTO_ACCEPT } from "../../../src/server/rex-gateway.js";
+import { APPLY_ON, DEFAULT_APPLY_ON, DEFAULT_PLACEMENT_SETTINGS, PLACEMENT_AUTO_ACCEPT, loadGenerateShortTitles } from "../../../src/server/rex-gateway.js";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleRexSettingsRoute } from "../../../src/server/routes-rex-settings.js";
 import { closeRouteTestServer } from "../../helpers/server-route-test-support.js";
@@ -93,6 +93,7 @@ describe("rex settings API", () => {
       expect(data.defaults).toEqual({
         applyOn: DEFAULT_APPLY_ON,
         placementAutoAccept: DEFAULT_PLACEMENT_SETTINGS.autoAccept,
+        generateShortTitles: true,
       });
     });
 
@@ -211,6 +212,46 @@ describe("rex settings API", () => {
     it("refuses a body that is not an object", async () => {
       const res = await put(["applyOn"]);
       expect(res.status).toBe(400);
+    });
+  });
+
+  describe("rex.generateShortTitles", () => {
+    it("is on by default and not marked as set", async () => {
+      const data = await (await fetch(url())).json();
+      expect(data).toMatchObject({ generateShortTitles: true, generateShortTitlesSet: false });
+    });
+
+    it("saves false to .n-dx.json, where rex's own loader then reads it", async () => {
+      const res = await put({ generateShortTitles: false });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.applied).toEqual([{ field: "rex.generateShortTitles", value: false }]);
+      expect(body.settings).toMatchObject({ generateShortTitles: false, generateShortTitlesSet: true });
+      expect((await readConfig()).rex).toEqual({ generateShortTitles: false });
+      expect(await loadGenerateShortTitles(ctx.rexDir)).toBe(false);
+    });
+
+    it("reports the value rex acts on when only rex's config.json sets it", async () => {
+      await writeFile(join(ctx.rexDir, "config.json"), JSON.stringify({ schema: "rex/v1", project: "t", adapter: "file", generateShortTitles: false }));
+      const data = await (await fetch(url())).json();
+      expect(data).toMatchObject({ generateShortTitles: false, generateShortTitlesSet: false });
+    });
+
+    it("removes the override on null, leaving no empty section behind", async () => {
+      await put({ generateShortTitles: false });
+      const res = await put({ generateShortTitles: null });
+      expect(res.status).toBe(200);
+      expect((await readConfig()).rex).toBeUndefined();
+      expect((await res.json()).settings.generateShortTitles).toBe(true);
+    });
+
+    it("refuses anything but true, false or null, writing nothing", async () => {
+      for (const value of ["off", 0, "false"]) {
+        const res = await put({ generateShortTitles: value });
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toContain("generateShortTitles must be true or false");
+      }
+      expect((await readConfig().catch(() => null))?.rex).toBeUndefined();
     });
   });
 });

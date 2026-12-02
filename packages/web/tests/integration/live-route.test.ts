@@ -330,6 +330,18 @@ describe("v2 next work", () => {
         const change = [...item.epicChain].reverse().find((l) => l.itemType === "change")!;
         expect(item.rowText).toBe(`${item.title} · in ${change.title}`);
       }
+
+      // A card names work by its short title; an item without one keeps its title, whole.
+      const LONG = "Add the Apple Pay button to the Safari checkout page for returning shoppers on mobile";
+      doc.items.push(
+        { ...pending("named", LONG, "critical"), shortTitle: "Apple Pay on Safari" } as never,
+        pending("unnamed", `${LONG} again`, "critical") as never,
+      );
+      writeFileSync(join(rexDir, ".cache/prd.json"), JSON.stringify({ ...doc, product: (await loadPrdModel(rexDir)).tree.product }));
+      clearLiveCaches();
+      const renamed = buildLiveSnapshot(ctxFor(root), { listWorkspaces: () => [], memoryFloorBytes: () => null });
+      expect(renamed.queue.next.find((item) => item.id === "named")).toMatchObject({ title: LONG, rowText: "Apple Pay on Safari · runs as one task" });
+      expect(renamed.queue.next.find((item) => item.id === "unnamed")?.rowText).toBe(`${LONG} again · runs as one task`);
     } finally {
       clearLiveCaches();
       await removeTempDir(root);
@@ -676,6 +688,31 @@ describe("PRD index cache", () => {
     const snapshot = buildLiveSnapshot(ctxFor(root, "solo"), src, now);
     expect(snapshot.runs[0]?.epicChain).toEqual([]);
     expect(snapshot.queue.next).toEqual([]);
+  });
+});
+
+describe("task short titles", () => {
+  let root: string;
+  afterEach(async () => {
+    if (root) await removeTempDir(root);
+  });
+
+  it("carries a run's task short title beside its recorded title, and nothing for a task without one", () => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), "ndx-live-short-")));
+    const now = Date.now();
+    writeRun(root, { id: "named", status: "running", taskId: "task-a", startedAt: now - MINUTE, lastActivityAt: now - 1_000 });
+    writeRun(root, { id: "plain", status: "running", taskId: "task-b", startedAt: now - MINUTE, lastActivityAt: now - 1_000 });
+    writeRun(root, { id: "gone", status: "running", taskId: "not-in-prd", startedAt: now - MINUTE, lastActivityAt: now - 1_000 });
+    writePrd(root, ["task-a", "task-b"]);
+    const prdPath = join(root, ".rex", ".cache", "prd.json");
+    writeFileSync(prdPath, readFileSync(prdPath, "utf-8").replace('"title":"task task-a"', '"title":"task task-a","shortTitle":"Short A"'));
+    const src: LiveSources = { listWorkspaces: () => [{ key: "solo", path: root, branch: "main", isAnchor: true }], memoryFloorBytes: () => null };
+
+    const runs = new Map(buildLiveSnapshot(ctxFor(root, "solo"), src, now).runs.map((run) => [run.runId, run]));
+
+    expect(runs.get("named")).toMatchObject({ taskTitle: "title named", taskShortTitle: "Short A" });
+    expect(runs.get("plain")?.taskShortTitle).toBeUndefined();
+    expect(runs.get("gone")?.taskShortTitle).toBeUndefined();
   });
 });
 

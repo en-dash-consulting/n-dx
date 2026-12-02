@@ -67,6 +67,8 @@ export interface OpenChangeOverlayWire {
   id: string;
   displayId?: string;
   title: string;
+  /** Short name shown in place of the title, when the change has one. */
+  shortTitle?: string;
   stage: ChangeStageWire;
   delta?: AmendmentDeltaWire;
 }
@@ -318,6 +320,8 @@ export interface AreaAppliedChangeWire {
   id: string;
   displayId?: string;
   title: string;
+  /** Short name shown in place of the title, when the change has one. */
+  shortTitle?: string;
   appliedAt?: string;
   shippedIn?: string;
 }
@@ -456,6 +460,7 @@ function overlaysByNode(index: TreeIndex, changes: ChangeRuleNode[]): Map<string
       id: change.id,
       ...(change.displayId ? { displayId: change.displayId } : {}),
       title: change.title,
+      ...shortTitleField(change),
       stage: stageOf(change),
     };
     for (const a of change.amends ?? []) {
@@ -788,6 +793,7 @@ function heldChanges(index: TreeIndex, nodeId: string): HeldChangeWire[] {
       id: change.id,
       ...(change.displayId ? { displayId: change.displayId } : {}),
       title: change.title,
+      ...shortTitleField(change),
       ...(amendment ? { delta: amendment.delta } : {}),
     });
   }
@@ -903,7 +909,7 @@ export function buildAreaDetail(tree: V2Tree, ref: string): AreaDetailWire | und
   const inbox: AreaInboxGuessWire[] = [];
   const applied: ChangeRuleNode[] = [];
   for (const change of changes) {
-    const brief = { id: change.id, ...(change.displayId ? { displayId: change.displayId } : {}), title: change.title };
+    const brief = { id: change.id, ...(change.displayId ? { displayId: change.displayId } : {}), title: change.title, ...shortTitleField(change) };
     if (isAppliedChange(change)) {
       if (relatesHere(change)) applied.push(change);
       continue;
@@ -931,6 +937,7 @@ export function buildAreaDetail(tree: V2Tree, ref: string): AreaDetailWire | und
       id: change.id,
       ...(change.displayId ? { displayId: change.displayId } : {}),
       title: change.title,
+      ...shortTitleField(change),
       ...(change.appliedAt ? { appliedAt: change.appliedAt } : {}),
       ...(change.shippedIn ? { shippedIn: change.shippedIn } : {}),
     }));

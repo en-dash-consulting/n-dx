@@ -581,6 +581,9 @@ describe("web → rex gateway contract", () => {
     "AttachmentError",
     // The detail panel's short-title edit, refused by rex's name rule
     "assertShortTitleAvailable",
+    // A short title rex writes for an item the dashboard created or retitled, and the setting that turns it off
+    "scheduleShortTitles",
+    "loadGenerateShortTitles",
     // The assignee filter's "me": the identity `ndx work --mine` selects by
     "resolveActor",
   ];
@@ -1086,6 +1089,8 @@ describe("gateway export auto-detection", () => {
         "attachImages", "AttachmentError",
         // The detail panel's short-title edit, refused by rex's name rule.
         "assertShortTitleAvailable",
+        // Generated short titles: rex's light-tier call and the setting that gates it.
+        "scheduleShortTitles", "loadGenerateShortTitles",
         // The assignee filter's "me", resolved as `ndx work --mine` resolves it.
         "resolveActor",
         // Ready to run shows a change with no tasks as one task.

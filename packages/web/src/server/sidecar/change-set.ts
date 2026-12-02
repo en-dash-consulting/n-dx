@@ -50,6 +50,7 @@ import {
   type SidecarChangeSetEdit,
   type SidecarChangeSetItem,
 } from "../../shared/index.js";
+import { nameInBackground } from "../routes-rex/short-titles.js";
 
 /** The most items one card proposes. */
 export const CHANGE_SET_MAX_ITEMS = 50;
@@ -241,6 +242,8 @@ export async function writeChangeSet(
   }
   const written = layout === "v2" ? await writeV2(ctx, changeSet) : await writeV1(ctx, changeSet);
   refreshPRDCache(ctx.rexDir, await (await resolveStore(ctx.rexDir)).loadDocument());
+  // A card carries no short titles; rex names the new items after the write.
+  void nameInBackground(ctx, changeSet.items.map((item, i) => ({ id: written.ids[i], title: item.title })), broadcast);
   const timestamp = new Date().toISOString();
   changeSet.items.forEach((item, i) => {
     appendLog(ctx, { timestamp, event: "item_added", itemId: written.ids[i], detail: `Added ${item.type}: ${item.title} (via Sidecar)` });

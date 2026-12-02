@@ -27,7 +27,7 @@
 import { h, Fragment } from "preact";
 import { useState, useEffect, useMemo, useCallback } from "preact/hooks";
 import { MetricCard, BarChart } from "../visualization/index.js";
-import { BrandedHeader } from "../components/index.js";
+import { BrandedHeader, displayTitle, titleTooltip } from "../components/index.js";
 import { usePolling } from "../hooks/index.js";
 import { TOKEN_USAGE_POLL_KEY, USAGE_POLL_INTERVAL_MS } from "../usage/constants.js";
 import { itemTypeOf } from "../external.js";
@@ -180,6 +180,8 @@ interface ItemUsageRollupWire {
 interface ItemUsageRow extends ItemUsageRollupWire {
   id: string;
   title: string;
+  /** Shown in place of the title when the item has one. */
+  shortTitle?: string;
   itemType: string;
 }
 
@@ -228,18 +230,26 @@ function fmtWindow(since: string | null, until: string | null): string {
 interface PrdItemNode {
   id: string;
   title: string;
+  shortTitle?: string;
   type?: string;
   level?: string;
   children?: PrdItemNode[];
 }
 
-/** Flatten the PRD tree into an id → { title, itemType } map for join with the token rollup. */
-function flattenPrdTitles(items: PrdItemNode[]): Map<string, { title: string; itemType: string }> {
-  const out = new Map<string, { title: string; itemType: string }>();
+/** An item's names and type, as the token rollup's rows show them. */
+interface PrdItemName {
+  title: string;
+  shortTitle?: string;
+  itemType: string;
+}
+
+/** Flatten the PRD tree into an id → { title, shortTitle, itemType } map for join with the token rollup. */
+function flattenPrdTitles(items: PrdItemNode[]): Map<string, PrdItemName> {
+  const out = new Map<string, PrdItemName>();
   const stack = [...items];
   while (stack.length > 0) {
     const node = stack.pop()!;
-    out.set(node.id, { title: node.title, itemType: itemTypeOf(node) });
+    out.set(node.id, { title: node.title, ...(node.shortTitle ? { shortTitle: node.shortTitle } : {}), itemType: itemTypeOf(node) });
     if (node.children) stack.push(...node.children);
   }
   return out;
@@ -582,13 +592,14 @@ export function TokenUsageView() {
 
       const titles = prdRes.ok
         ? flattenPrdTitles(((await prdRes.json()) as { items?: PrdItemNode[] }).items ?? [])
-        : new Map<string, { title: string; itemType: string }>();
+        : new Map<string, PrdItemName>();
 
       const rows: ItemUsageRow[] = Object.entries(rollup)
         .filter(([, r]) => r.total.totalTokens > 0)
         .map(([id, r]) => ({
           id,
           title: titles.get(id)?.title ?? id,
+          ...(titles.get(id)?.shortTitle ? { shortTitle: titles.get(id)!.shortTitle } : {}),
           itemType: titles.get(id)?.itemType ?? "item",
           ...r,
         }))
@@ -955,7 +966,7 @@ export function TokenUsageView() {
               h("tbody", null,
                 (showAllItems ? itemRows : itemRows.slice(0, 15)).map((row) =>
                   h("tr", { key: row.id },
-                    h("td", null, row.title),
+                    h("td", { title: titleTooltip(row) }, displayTitle(row)),
                     h("td", null, row.itemType),
                     h("td", { class: "num" }, fmtTokens(row.self.totalTokens)),
                     h("td", { class: "num" }, fmtTokens(row.descendants.totalTokens)),

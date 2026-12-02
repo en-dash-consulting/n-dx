@@ -35,6 +35,8 @@ import { pickLoEFields } from "../../analyze/index.js";
 import type { Proposal, ProposalFeature, QualityIssue } from "../../analyze/index.js";
 import { PRIORITY_ORDER, LOE_DEFAULTS } from "../../schema/index.js";
 import type { PRDItem, ItemLevel, DuplicateOverrideMarker, LoEConfig } from "../../schema/index.js";
+import { cleanGeneratedShortTitle, findNameCollision } from "../../core/short-title.js";
+import { scheduleShortTitles } from "../../analyze/index.js";
 import { loadClaudeConfig, loadLLMConfig } from "../../store/project-config.js";
 import { hashPRD } from "../../core/pending-cache.js";
 import {
@@ -697,6 +699,16 @@ async function acceptProposals(
   const addedItemIds: string[] = [];
 
   /**
+   * The short title the proposal call wrote for `node`, unless an open item
+   * already shows that name: a clash drops it rather than refusing the add.
+   */
+  const generatedShortTitle = async (node: { title: string; shortTitle?: string }): Promise<{ shortTitle?: string }> => {
+    const shortTitle = cleanGeneratedShortTitle(node.shortTitle, node.title);
+    if (!shortTitle) return {};
+    return findNameCollision((await store.loadDocument()).items, shortTitle) ? {} : { shortTitle };
+  };
+
+  /**
    * Reuse the existing container the LLM placed a proposal node under
    * (`existingId`), retitling it when the LLM expanded its scope, and return
    * its id. Returns undefined when there is no reference or the item is gone
@@ -752,6 +764,7 @@ async function acceptProposals(
         level: "feature",
         status: "pending",
         source: "smart-add",
+        ...(await generatedShortTitle(f)),
         ...(f.summary ? { summary: f.summary } : {}),
         description: f.description,
         ...(featureMarker ? { overrideMarker: featureMarker } : {}),
@@ -792,6 +805,7 @@ async function acceptProposals(
           level,
           status: "pending",
           source: "smart-add",
+          ...(await generatedShortTitle(t)),
           ...(t.summary ? { summary: t.summary } : {}),
           description: t.description,
           acceptanceCriteria: t.acceptanceCriteria,
@@ -922,6 +936,12 @@ async function acceptProposals(
   {
     const doc = await store.loadDocument();
     const seen = new Set<string>();
+    // Whatever the proposal call left unnamed is named after the write, in one call.
+    const unnamed = addedItemIds
+      .map((id) => findItem(doc.items, id)?.item)
+      .filter((item): item is PRDItem => !!item && !item.shortTitle)
+      .map((item) => ({ id: item.id, title: item.title }));
+    void scheduleShortTitles({ store, projectDir: dir, rexDir, items: unnamed });
     for (const id of addedItemIds) {
       const path = getFolderTreePath(doc.items, id, dir);
       if (path && !seen.has(path)) {

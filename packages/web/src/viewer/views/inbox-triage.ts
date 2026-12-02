@@ -34,6 +34,7 @@ import { bestGuess, useInbox, type InboxRow } from "./inbox-read.js";
 import { Pending, StaleNotice } from "./product-notices.js";
 import { changeAssignees, shortChangeId } from "./product-model.js";
 import { PrioritizedTag } from "./prioritized-tag.js";
+import { displayTitle, titleTooltip } from "../components/index.js";
 
 // ── Shortcuts ────────────────────────────────────────────────────────
 
@@ -179,7 +180,7 @@ function QueueItem({ row, selected, onSelect }: { row: InboxRow; selected: boole
     "data-change-id": change.id,
     onClick: () => onSelect(change.id),
   },
-    h("div", { class: "inbox-qitem-title" }, change.title),
+    h("div", { class: "inbox-qitem-title", title: titleTooltip(change) }, displayTitle(change)),
     h("div", { class: "inbox-qitem-meta" },
       h(PrioritizedTag, { prioritized: change.prioritized }),
       guess ? h(StrengthChip, { strength: guess.strength }) : null,

@@ -360,7 +360,7 @@ function AttentionRow({ run, navigateTo, refresh }: { run: LiveRunFull; navigate
   const markable = !endable && run.stale && run.liveness !== "foreign";
   return h("li", { class: "live-attention-row" },
     h("span", { class: "live-attention-text" },
-      h("span", { class: "live-card-title" }, run.taskTitle ?? run.runId),
+      h("span", { class: "live-card-title", title: run.taskShortTitle ? run.taskTitle ?? undefined : undefined }, run.taskShortTitle ?? run.taskTitle ?? run.runId),
       h("span", { class: "live-card-chain" },
         h(VerdictBadge, { run }), ` ${attentionReason(run)} · `, h(WorktreeChip, { run })),
       error ? h("span", { class: "live-error", role: "alert" }, error) : null,
@@ -472,7 +472,7 @@ function Recent({ snapshot, navigateTo }: { snapshot: LiveSnapshot; navigateTo: 
             navigateTo("hench-runs", { runId: run.runId });
           },
         },
-          h("span", { class: "live-card-title" }, run.taskTitle ?? run.runId),
+          h("span", { class: "live-card-title", title: run.taskShortTitle ? run.taskTitle ?? undefined : undefined }, run.taskShortTitle ?? run.taskTitle ?? run.runId),
           h("span", { class: "live-card-chain" }, [run.status, formatSince(run.finishedAt)].filter(Boolean).join(" · ")),
         )))),
     h("a", {

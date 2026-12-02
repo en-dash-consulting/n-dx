@@ -67,7 +67,7 @@ describe("ApplyAllBar", () => {
     const items = [...root!.querySelectorAll(".aa-list li")].map((li) =>
       [li.querySelector(".aa-name")!.textContent, li.querySelector(".aa-effect")!.textContent]);
     expect(items).toEqual([
-      ["Shoppers can pay with Apple Pay", "adds 1, edits 1"],
+      ["Add Apple Pay", "adds 1, edits 1"],
       ["Retire coupons", "can't apply: its base is stale"],
     ]);
     await click("Apply 1");
@@ -101,7 +101,7 @@ describe("ApplyAllBar", () => {
     expect(root!.textContent).toContain("Applied 0 changes. 1 change was skipped.");
     const items = [...root!.querySelectorAll(".aa-list li")].map((li) =>
       [li.querySelector(".aa-name")!.textContent, li.querySelector(".aa-effect")!.textContent]);
-    expect(items).toEqual([["Shoppers can pay with Apple Pay", "no longer waiting to apply"]]);
+    expect(items).toEqual([["Add Apple Pay", "no longer waiting to apply"]]);
   });
 
   it("links to the Workflow settings that apply changes automatically", async () => {

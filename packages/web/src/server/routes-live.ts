@@ -77,8 +77,8 @@ import { lastActiveAgentModel, resolveActiveAgentModel } from "./routes-llm.js";
 import { analyzeProgressPath, readAnalyzeProgress, type AnalyzeProgressReport, type ProcessCommandLine } from "./domain-gateway.js";
 import { collectCompletedIds, estimateCostFromTotals, findNextTask, findNextWorkTask, walkTree, type V2Tree } from "./rex-gateway.js";
 import { runsAsOneTask } from "./runnable-units.js";
-import { runnableRowText } from "./runnable-row.js";
-import { loadPRDSync, isV2Tree, PRD_CACHE_DIR, PRD_CACHE_JSON, type CachedPRDDocument } from "./prd-io.js";
+import { runnableRowText, type RunnableChainLink } from "./runnable-row.js";
+import { loadPRDSync, isV2Tree, shownTitle, PRD_CACHE_DIR, PRD_CACHE_JSON, type CachedPRDDocument } from "./prd-io.js";
 import { readLastEvent, resolveRunEventsFile } from "./run-tail.js";
 import { hubConfigPath, readHubConfig, resolveHubHome } from "../hub/index.js";
 import { HUB_ADMISSION_HEADER, itemTypeOf, parseHubAdmissionHeader, type HubAdmissionHeader, type HubQueuedRequest } from "../shared/index.js";
@@ -111,6 +111,8 @@ export interface LiveRun {
   runId: string;
   taskId: string | null;
   taskTitle: string | null;
+  /** The task's short title in its worktree's PRD; absent when it has none. Rows show it in place of `taskTitle`. */
+  taskShortTitle?: string;
   /** The task's ancestors in its worktree's PRD, epic first; empty when the PRD does not know it. */
   epicChain: LiveChainLink[];
   /** The row's words on a v2 tree: "<task> · in <change>", or "<change> · runs as one task". Absent when the PRD does not know the task. */
@@ -218,6 +220,8 @@ export interface LiveQueuedRequest {
   taskId: string;
   /** From the PRD when it knows the task, else null. */
   taskTitle: string | null;
+  /** The task's short title, when it has one. */
+  taskShortTitle?: string;
   epicChain: LiveChainLink[];
   /** Worktree key the request addressed, or null for the anchor. */
   workspace: string | null;
@@ -350,6 +354,10 @@ interface PrdIndex {
   units: Set<string>;
   /** Title per item — what names a task the run records do not cover, such as a queued one. */
   titles: Map<string, string>;
+  /** What a row's text names each item by: its short title, else its title. */
+  shown: Map<string, string>;
+  /** Each item's ancestors as a row's text names them, root first. */
+  shownChains: Map<string, RunnableChainLink[]>;
   /** Acceptance criteria per item, for items that list any. */
   criteria: Map<string, number>;
   /** Who the item is assigned to: its own assignee, else its nearest assigned ancestor's. */
@@ -406,6 +414,26 @@ function defaultMemoryFloor(): number | null {
  * A worktree with no cache file (no live workspace context) has no chains and
  * no next tasks; titles still come from the run records.
  */
+/**
+ * A running or recent run's row text. The task and its change are named by
+ * short title where the PRD has one; a task the PRD no longer holds keeps the
+ * title its run recorded.
+ */
+function runningRowText(index: PrdIndex, taskId: string, recordedTitle: string): string {
+  return runnableRowText({
+    title: index.shown.get(taskId) ?? recordedTitle,
+    chain: index.shownChains.get(taskId) ?? [],
+    runsAsOneTask: index.units.has(taskId),
+  });
+}
+
+/** `{ taskShortTitle }` when the PRD holds a short title for the task, else nothing — for spreading into a wire row. */
+function taskShortTitleField(index: PrdIndex, taskId: string | null | undefined): { taskShortTitle?: string } {
+  if (!taskId) return {};
+  const shown = index.shown.get(taskId);
+  return shown !== undefined && shown !== index.titles.get(taskId) ? { taskShortTitle: shown } : {};
+}
+
 function prdIndexFor(rexDir: string): PrdIndex {
   let signature = "absent";
   try {
@@ -417,11 +445,13 @@ function prdIndexFor(rexDir: string): PrdIndex {
   const cached = prdIndexes.get(rexDir);
   if (cached && cached.signature === signature) return cached;
   const doc = signature === "absent" ? null : loadPRDSync(rexDir);
-  const index: PrdIndex = { signature, v2: isV2Tree(rexDir), chains: new Map(), units: new Set(), titles: new Map(), criteria: new Map(), assignees: new Map(), doc, completedIds: doc ? collectCompletedIds(doc.items) : new Set(), nextByExcluded: new Map() };
+  const index: PrdIndex = { signature, v2: isV2Tree(rexDir), chains: new Map(), units: new Set(), titles: new Map(), shown: new Map(), shownChains: new Map(), criteria: new Map(), assignees: new Map(), doc, completedIds: doc ? collectCompletedIds(doc.items) : new Set(), nextByExcluded: new Map() };
   if (doc) {
     for (const { item, parents } of walkTree(doc.items)) {
       index.chains.set(item.id, parents.map((p) => ({ id: p.id, title: p.title, itemType: itemTypeOf(p) })));
       index.titles.set(item.id, item.title);
+      index.shown.set(item.id, shownTitle(item));
+      index.shownChains.set(item.id, parents.map((p) => ({ title: shownTitle(p), itemType: itemTypeOf(p) })));
       if (runsAsOneTask(item)) index.units.add(item.id);
       const criteria = item.acceptanceCriteria?.length ?? 0;
       if (criteria > 0) index.criteria.set(item.id, criteria);
@@ -465,9 +495,10 @@ function rankNextTasks(index: PrdIndex, doc: CachedPRDDocument, excluded: Readon
       ...(entry.item.blockedBy?.length ? { blockedBy: entry.item.blockedBy } : {}),
       priority: entry.item.priority ?? null,
       epicChain: entry.parents.map((p) => ({ id: p.id, title: p.title, itemType: itemTypeOf(p) })),
+      // The row names the task and its change by short title, where they have one.
       rowText: runnableRowText({
-        title: entry.item.title,
-        chain: entry.parents.map((p) => ({ title: p.title, itemType: itemTypeOf(p) })),
+        title: shownTitle(entry.item),
+        chain: entry.parents.map((p) => ({ title: shownTitle(p), itemType: itemTypeOf(p) })),
         runsAsOneTask: runsAsOneTask(entry.item),
       }),
     });
@@ -626,9 +657,10 @@ export function buildLiveSnapshot(ctx: ServerContext, sources: LiveSources, now 
         runId: digest.id,
         taskId: digest.taskId,
         taskTitle: digest.taskTitle,
+        ...taskShortTitleField(prdIndexFor(layout.rexDir), digest.taskId),
         epicChain: chains(digest.taskId),
         ...(digest.taskId && digest.taskTitle
-          ? { rowText: runnableRowText({ title: digest.taskTitle, chain: chains(digest.taskId), runsAsOneTask: prdIndexFor(layout.rexDir).units.has(digest.taskId) }) }
+          ? { rowText: runningRowText(prdIndexFor(layout.rexDir), digest.taskId, digest.taskTitle) }
           : {}),
         status: digest.status,
         branch: digest.branch ?? ws.branch,
@@ -800,6 +832,7 @@ function queuedRequests(entries: readonly HubQueuedRequest[], rexDir: string): L
   return entries.map((entry) => ({
     taskId: entry.taskId,
     taskTitle: index.titles.get(entry.taskId) ?? null,
+    ...taskShortTitleField(index, entry.taskId),
     epicChain: index.chains.get(entry.taskId) ?? [],
     workspace: entry.workspace,
     enqueuedAt: entry.enqueuedAt,

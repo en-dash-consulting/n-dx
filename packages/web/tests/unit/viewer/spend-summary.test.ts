@@ -9,6 +9,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { SpendSummary, spendLines, type SpendReply } from "../../../src/viewer/views/spend-summary.js";
+import { sharedDataCache } from "../../../src/viewer/hooks/use-shared-fetch.js";
 
 const REPLY: SpendReply = {
   cost: { total: "$12.40" },
@@ -55,14 +56,14 @@ describe("spendLines", () => {
 
 describe("SpendSummary", () => {
   let root: HTMLDivElement | undefined;
-  afterEach(() => { if (root) { render(null, root); root.remove(); } vi.unstubAllGlobals(); });
+  afterEach(() => { if (root) { render(null, root); root.remove(); } vi.unstubAllGlobals(); sharedDataCache.reset(); });
 
   it("draws the headline, the budget chip and a bar per top command", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => REPLY })));
     root = document.createElement("div");
     document.body.appendChild(root);
     await act(async () => { render(h(SpendSummary, null), root!); });
-    await act(async () => {});
+    for (let i = 0; i < 3; i++) await act(async () => {});
     expect(root.querySelector(".tile-sum-headline")?.textContent).toBe("$12.40 estimated spend · $1.25 on 2026-11-10");
     expect(root.querySelector(".tile-sum-chip--warning")?.textContent).toBe("85% of the cost budget used");
     expect([...root.querySelectorAll(".tile-sum-bar-label")].map((e) => e.textContent)).toEqual(["Agent runs: run", "Analysis: analyze", "Planning: plan"]);

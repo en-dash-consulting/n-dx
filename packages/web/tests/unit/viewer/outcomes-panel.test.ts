@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { h, render } from "preact";
 import { OutcomesPanel } from "../../../src/viewer/views/outcomes-panel.js";
+import { sharedDataCache } from "../../../src/viewer/hooks/use-shared-fetch.js";
 
 async function waitFor(fn: () => void, timeout = 2000) {
   const start = Date.now();
@@ -20,6 +21,7 @@ describe("OutcomesPanel", () => {
   let fetchSpy: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    sharedDataCache.reset();
     root = document.createElement("div");
     document.body.appendChild(root);
     fetchSpy = vi.fn();

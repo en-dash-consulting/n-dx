@@ -1828,7 +1828,31 @@ a.wn-run-title:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .stage-side-close:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .stage-side-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .stage-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-5) var(--space-6); }
+/* A side panel's view full-screen, as a modal over the page (SidePanelViewModal). */
+.side-view-modal-scrim { position: fixed; inset: 0; z-index: var(--z-modal-backdrop); background: rgba(0, 0, 0, .5); }
+.side-view-modal {
+  position: fixed; inset: var(--space-6); z-index: var(--z-modal);
+  display: flex; flex-direction: column;
+  border: 1px solid var(--border); border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .3);
+}
+.side-view-modal-head {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--border);
+}
+.side-view-modal-title { flex: 1; min-width: 0; margin: 0; font-size: var(--font-xl); font-weight: 700; color: var(--text); }
+.side-view-modal-title:focus { outline: none; }
+.side-view-modal-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.side-view-modal-page {
+  flex-shrink: 0; padding: 3px 9px; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: transparent; color: var(--text-dim); font: inherit; font-size: 11px; cursor: pointer;
+}
+.side-view-modal-page:hover, .side-view-modal-page:focus-visible { color: var(--text); border-color: var(--accent); outline: none; }
+.side-view-modal-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5) var(--space-6); }
 @media (max-width: 640px) {
+  .side-view-modal { inset: var(--space-2); }
+  .side-view-modal-head, .side-view-modal-body { padding-inline: var(--space-4); }
   .stage-page--side { column-gap: var(--space-2); }
   .stage-side-tab { min-width: 30px; padding: var(--space-2-5) var(--space-1-5); font-size: var(--font-sm); }
   .stage-side-head, .stage-side-body { padding-inline: var(--space-4); }

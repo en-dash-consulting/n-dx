@@ -9,7 +9,7 @@
 import { h, Fragment } from "preact";
 import { useState, useEffect, useCallback, useRef, useMemo } from "preact/hooks";
 import { pushAppHistory } from "../base-path.js";
-import { BrandedHeader } from "../components/index.js";
+import { BrandedHeader, displayTitle } from "../components/index.js";
 import type { NavigateTo } from "../types.js";
 import { useCliName } from "../hooks/index.js";
 import { itemTypeLabel } from "../external.js";
@@ -46,6 +46,8 @@ interface ValidationReport {
 interface GraphNode {
   id: string;
   title: string;
+  /** Short name; the graph's labels show it in place of the title. */
+  shortTitle?: string;
   itemType: string;
   status: string;
   blockedBy: string[];
@@ -171,6 +173,7 @@ function CheckResultCard({
 interface LayoutNode {
   id: string;
   title: string;
+  shortTitle?: string;
   itemType: string;
   status: string;
   x: number;
@@ -288,6 +291,7 @@ function layoutGraph(
       layoutNodes.set(nodeId, {
         id: nodeId,
         title: src.title,
+        ...(src.shortTitle ? { shortTitle: src.shortTitle } : {}),
         itemType: src.itemType,
         status: src.status,
         x: startX + i * colSpacing,
@@ -418,7 +422,7 @@ function NodeCircle({
       class: "dep-node-label",
       dy: radius + 14,
       textAnchor: "middle",
-    }, truncate(node.title, 20)),
+    }, truncate(displayTitle(node), 20)),
     h("text", {
       class: "dep-node-status-icon",
       textAnchor: "middle",
@@ -525,7 +529,7 @@ function DependencyGraphSVG({
                     onClick: () => onNavigate(depId),
                     role: "button",
                     tabIndex: 0,
-                  }, dep ? truncate(dep.title, 30) : depId.slice(0, 8));
+                  }, dep ? truncate(displayTitle(dep), 30) : depId.slice(0, 8));
                 }),
               )
             : null,
@@ -617,7 +621,7 @@ function BlockingChains({
                   role: "button",
                   tabIndex: 0,
                   title: node?.title ?? nodeId,
-                }, truncate(node?.title ?? nodeId.slice(0, 8), 20)),
+                }, truncate(node ? displayTitle(node) : nodeId.slice(0, 8), 20)),
               );
             }),
           ),

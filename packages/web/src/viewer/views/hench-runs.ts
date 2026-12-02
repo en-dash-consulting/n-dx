@@ -30,7 +30,8 @@ import type { RunVerdict } from "../components/prd-tree/run-verdict-banner.js";
 import { CollapsibleSection } from "../components/data-display/collapsible-section.js";
 import type { ActiveRun } from "../components/index.js";
 import { useCliName } from "../hooks/index.js";
-import { usePolling } from "../hooks/index.js";
+import { usePolling, sharedDataCache } from "../hooks/index.js";
+import { REPO_RUNS_SOURCE } from "./shared-sources.js";
 import { useHenchRunsLiveRefresh } from "../hooks/index.js";
 import type { HenchExecutionProgress } from "../hooks/index.js";
 import type { NavigateTo } from "../types.js";
@@ -42,6 +43,8 @@ interface RunSummary {
   id: string;
   taskId: string;
   taskTitle: string;
+  /** The task's short title; list rows show it in place of the title. */
+  taskShortTitle?: string;
   taskStatus?: string;
   startedAt: string;
   finishedAt?: string;
@@ -553,6 +556,7 @@ function RunCard({ run, isSelected, isHighlighted, isNewestOfTask, showWorktree,
             task: {
               id: run.taskId,
               title: run.taskTitle,
+              shortTitle: run.taskShortTitle,
               status: run.taskStatus ?? "pending",
             },
             navigateTo,
@@ -560,7 +564,7 @@ function RunCard({ run, isSelected, isHighlighted, isNewestOfTask, showWorktree,
             showStatus: false,
             class: "hench-run-task-link",
           })
-        : h("span", { class: "hench-run-title" }, run.taskTitle),
+        : h("span", { class: "hench-run-title", title: run.taskShortTitle ? run.taskTitle : undefined }, run.taskShortTitle ?? run.taskTitle),
       h("span", { class: "hench-run-time" }, fmtTimestamp(run.startedAt)),
     ),
 
@@ -1095,27 +1099,24 @@ export function HenchRunsView({ navigateTo, initialRunId }: HenchRunsViewProps =
   const POLITE_THROTTLE_MS = 3000;
 
   // Fetch the runs list
-  const fetchRuns = useCallback(async () => {
+  // scope=repo: runs from every worktree of the repository. One cached fetch
+  // shared with the Tune tile's outcomes (shared-sources.ts): opening the view
+  // reuses an unchanged answer; the poll and live refresh ask the server, and
+  // what they read reaches that tile too.
+  const loadRuns = useCallback(async (force: boolean) => {
     try {
-      // scope=repo: runs from every worktree of the repository, each tagged
-      // with the worktree it was recorded in. A single-worktree repo returns
-      // exactly what the default scope would.
-      const res = await fetch("/api/hench/runs?scope=repo");
-      if (!res.ok) {
-        setError(`Failed to load runs (${res.status})`);
-        return;
-      }
-      const json = await res.json();
-      setRuns(json.runs ?? []);
+      const json = await sharedDataCache.load(REPO_RUNS_SOURCE, { force });
+      setRuns((json.runs ?? []) as RunSummary[]);
       setError(null);
-    } catch {
-      setError("Could not fetch runs. Is the server running?");
+    } catch (err) {
+      setError(errorMessage(err));
     }
   }, []);
+  const fetchRuns = useCallback(() => loadRuns(true), [loadRuns]);
 
   useEffect(() => {
-    fetchRuns().then(() => setLoading(false));
-  }, [fetchRuns]);
+    loadRuns(false).then(() => setLoading(false));
+  }, [loadRuns]);
 
   // Visibility-aware polling via polling manager
   usePolling("hench-runs", fetchRuns, 10_000);
@@ -1363,6 +1364,7 @@ export function HenchRunsView({ navigateTo, initialRunId }: HenchRunsViewProps =
         id: r.id,
         taskId: r.taskId,
         taskTitle: r.taskTitle,
+        taskShortTitle: r.taskShortTitle,
         taskStatus: r.taskStatus,
         startedAt: r.startedAt,
         lastActivityAt: r.lastActivityAt,
