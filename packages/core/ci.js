@@ -188,15 +188,16 @@ async function runAnalysisPhase(dir, info, isJSON, tools, spawnTracked) {
 
   // Step 1: sourcevision analyze
   info("── sourcevision analyze ──");
-  // A restricted-import excludeDirs entry the walk cannot list is the
-  // operator's way out of an EACCES there; analysis must not then fail on it.
+  // A restricted-import excludeDirs entry is the operator's way out of an
+  // EACCES in the walk; analysis must not then fail on it, or on a directory
+  // under it.
   const skipped = await unlistableExcludedDirs(dir);
   const excludeArgs = skipped.map((d) => `--exclude-dir=${d}`);
   const svAnalyze = await runCapture(tools.sourcevision, ["analyze", "--fast", "--quiet", ...excludeArgs, dir], spawnTracked);
   const svOk = svAnalyze.code === 0;
   if (!svOk) allOk = false;
   const skippedNote = skipped.length > 0
-    ? ` (not entered, unlistable and in ${RESTRICTED_IMPORTS_KEY} excludeDirs: ${skipped.map((d) => `${d}/`).join(", ")})`
+    ? ` (not entered, in ${RESTRICTED_IMPORTS_KEY} excludeDirs and holding a directory it cannot list: ${skipped.map((d) => `${d}/`).join(", ")})`
     : "";
   steps.push({
     name: "sourcevision",
@@ -1424,12 +1425,15 @@ export async function checkRestrictedImports(dir) {
 }
 
 /**
- * The `ci.restrictedImports` `excludeDirs` entries under `dir` that exist but
- * cannot be listed, root-relative, for the sourcevision step to pass as
- * `--exclude-dir`. Only unlistable ones: a readable excluded directory is
- * still analysed, so analysis output does not change with the setting. An
- * unreadable or malformed config yields none; the architecture-policy step
- * reports it.
+ * The `ci.restrictedImports` `excludeDirs` entries under `dir` that cannot be
+ * listed, or hold a directory at any depth that cannot be, root-relative, for
+ * the sourcevision step to pass as `--exclude-dir`. The restricted-import walk
+ * never enters an excluded entry, so an unreadable `data/db/` under an
+ * excluded, readable `data/` passes that step; sourcevision would still walk
+ * into `data/` and fail on `data/db/`, so the entry is passed whole. An entry
+ * whose whole tree can be listed is not: it is still analysed, so analysis
+ * output does not change with the setting. An unreadable or malformed config
+ * yields none; the architecture-policy step reports it.
  *
  * Exported for tests.
  *
@@ -1440,15 +1444,31 @@ export async function unlistableExcludedDirs(dir) {
   if (configErrors.length > 0) return [];
   const { rules, errors } = parseRestrictedImports(config?.ci?.restrictedImports, projectConfigLabel(dir, PROJECT_CONFIG_FILE));
   if (errors.length > 0) return [];
-  return [...new Set(rules.flatMap((r) => r.excludeDirs))].filter((rel) => {
+  return [...new Set(rules.flatMap((r) => r.excludeDirs))].filter((rel) => holdsUnlistableDir(join(dir, rel)));
+}
+
+/**
+ * Whether `root`, or a directory under it, cannot be listed. Symlinks are not
+ * followed, as sourcevision's walk does not follow them. Stops at the first
+ * failure.
+ */
+function holdsUnlistableDir(root) {
+  const pending = [root];
+  while (pending.length > 0) {
+    const d = pending.pop();
+    let entries;
     try {
-      readdirSync(join(dir, rel));
-      return false;
+      entries = readdirSync(d, { withFileTypes: true });
     } catch (err) {
       // Absent, or a file: there is nothing for the walk to fail on.
-      return err?.code !== "ENOENT" && err?.code !== "ENOTDIR";
+      if (err?.code === "ENOENT" || err?.code === "ENOTDIR") continue;
+      return true;
     }
-  });
+    for (const entry of entries) {
+      if (entry.isDirectory()) pending.push(join(d, entry.name));
+    }
+  }
+  return false;
 }
 
 // ── Data-layer contract ───────────────────────────────────────────────────────

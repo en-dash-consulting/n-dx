@@ -1,11 +1,13 @@
 /**
  * Which `ci.restrictedImports` `excludeDirs` entries `ndx ci`'s sourcevision
- * step passes on as `--exclude-dir`: only those that exist and cannot be
- * listed. A readable excluded directory is still analysed, so analysis output
- * does not change for a project that merely scopes the import rule.
+ * step passes on as `--exclude-dir`: those that cannot be listed, or that hold
+ * a directory at any depth that cannot be. An excluded directory whose whole
+ * tree can be listed is still analysed, so analysis output does not change for
+ * a project that merely scopes the import rule.
  *
- * The end-to-end case (an unreadable scripts/ outside git, ndx ci exiting 0)
- * is "unreadable directory excluded outside git" in tests/e2e/cli-ci.test.js.
+ * The end-to-end cases (ndx ci exiting 0 outside git) are "unreadable
+ * directory excluded outside git" and "unreadable directory under an excluded
+ * one outside git" in tests/e2e/cli-ci.test.js.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -21,6 +23,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await chmod(join(dir, "scripts"), 0o755).catch(() => {});
+  await chmod(join(dir, "data", "db"), 0o755).catch(() => {});
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -35,6 +38,13 @@ describe("unlistableExcludedDirs", () => {
   it("passes on no readable excluded directory, so it is still analysed", async () => {
     await mkdir(join(dir, "scripts"));
     await configure(["scripts/"]);
+    expect(await unlistableExcludedDirs(dir)).toEqual([]);
+  });
+
+  it("passes on no excluded directory whose nested tree is readable", async () => {
+    await mkdir(join(dir, "data", "db", "tables"), { recursive: true });
+    await writeFile(join(dir, "data", "db", "tables", "t.bin"), "");
+    await configure(["data"]);
     expect(await unlistableExcludedDirs(dir)).toEqual([]);
   });
 
@@ -67,6 +77,20 @@ describe("unlistableExcludedDirs", () => {
       );
       await chmod(join(dir, "scripts"), 0o000);
       expect(await unlistableExcludedDirs(dir)).toEqual(["scripts"]);
+    },
+  );
+
+  // POSIX only, as above.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "passes on a readable excluded directory that holds a directory it cannot list",
+    async () => {
+      // A database bind mount: data/ is readable, data/db/ is not. The
+      // restricted-import walk never enters data/, but sourcevision would.
+      await mkdir(join(dir, "data", "db"), { recursive: true });
+      await mkdir(join(dir, "data", "seed"));
+      await configure(["data/"]);
+      await chmod(join(dir, "data", "db"), 0o000);
+      expect(await unlistableExcludedDirs(dir)).toEqual(["data"]);
     },
   );
 });

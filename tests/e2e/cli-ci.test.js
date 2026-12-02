@@ -447,6 +447,19 @@ describe("n-dx ci", () => {
               );
               await chmod(join(dir, "scripts"), 0o000);
             },
+            // A readable excluded data/ holding an unreadable data/db/ (a
+            // database bind mount): the walk never enters data/, and the
+            // sourcevision step must not either.
+            "unreadable directory under an excluded one outside git": async (dir) => {
+              await writeFile(
+                join(dir, ".n-dx.json"),
+                JSON.stringify({ ci: { restrictedImports: [{ module: "node:child_process", allow: ["scripts/release.js"], excludeDirs: ["data"] }] } }) + "\n",
+              );
+              await mkdir(join(dir, "data", "db"), { recursive: true });
+              await writeFile(join(dir, "data", "seed.js"), RELEASE_SCRIPT);
+              await writeFile(join(dir, "data", "db", "spawn.js"), RELEASE_SCRIPT);
+              await chmod(join(dir, "data", "db"), 0o000);
+            },
           }
         : {}),
       "malformed rule": async (dir) => {
@@ -473,6 +486,7 @@ describe("n-dx ci", () => {
         // Undo the unreadable cases' chmod so afterAll can remove the fixture.
         await chmod(join(dir, "scripts"), 0o755);
         if (existsSync(join(dir, "tests", "locked"))) await chmod(join(dir, "tests", "locked"), 0o755);
+        if (existsSync(join(dir, "data", "db"))) await chmod(join(dir, "data", "db"), 0o755);
         const report = parseReport(result, ["--format=json", "--quiet", name]);
         results.set(name, {
           dir,
@@ -583,6 +597,20 @@ describe("n-dx ci", () => {
         expect(step.ok).toBe(true);
         expect(analyzeStep.ok).toBe(true);
         expect(analyzeStep.detail).toContain("scripts/");
+        expect(code).toBe(0);
+      },
+    );
+
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+      "passes ndx ci outside git when the directory it cannot list is under one in a rule's excludeDirs",
+      () => {
+        // data/ itself is readable, so the entry is passed on for the
+        // unreadable data/db/ under it: sourcevision skips data/ whole.
+        const { code, step, analyzeStep } = results.get("unreadable directory under an excluded one outside git");
+        expect(step.violations).toBeUndefined();
+        expect(step.ok).toBe(true);
+        expect(analyzeStep.ok).toBe(true);
+        expect(analyzeStep.detail).toContain("data/");
         expect(code).toBe(0);
       },
     );
