@@ -133,6 +133,13 @@ const API_KEY_PERMISSION_NOTE = process.platform === "win32"
  *   per-user token is the user's decision, not the repository's, so `ndx
  *   start` ignores `web.auth: false` in the shared file. Writing it there
  *   would leave auth on and print a warning on every start.
+ * - **The user's gh login** (`web.sidecarGithubReads`): whether branch health
+ *   and the Sidecar run gh with the user's own login. The dashboard's
+ *   Settings › Project switch saves it locally; a true in the shared file
+ *   applies only once the repository is trusted, so writing the user's choice
+ *   there would do nothing in an untrusted checkout and commit it for every
+ *   clone. A committed value is the repository's, so the local value
+ *   overrides it and never removes it — see {@link SHARED_COPY_KEPT_SETTINGS}.
  *
  * Keyed by section, then by the setting path within that section. `llm`
  * entries are matched by suffix so `llm.claude.api_key`, `llm.codex.api_key`
@@ -146,7 +153,7 @@ const LOCAL_ONLY_SETTINGS = {
   claude: new Set(["cli_path", "api_key", "api_endpoint"]),
   llm: { suffixes: [".cli_path", ".api_key", ".api_endpoint", ".apiKeyEnv", ".auth"] },
   hench: new Set(["apiKeyEnv", "claudePath"]),
-  web: new Set(["auth"]),
+  web: new Set(["auth", "sidecarGithubReads"]),
   // A binary to run and a download to allow are this machine's choices; in the
   // shared config `bin` is a trust finding and `allowNpx` would opt every clone in.
   graview: new Set(["bin", "allowNpx"]),
@@ -158,6 +165,13 @@ const LOCAL_ONLY_SETTINGS = {
  * local value never removes it from `.n-dx.json`.
  */
 const SHARED_COPY_KEPT_SUFFIXES = [".auth"];
+
+/**
+ * Other {@link LOCAL_ONLY_SETTINGS} entries, by section, whose shared copy is
+ * likewise the repository's own choice and stays when the local value is
+ * written. The dashboard's writer leaves it too.
+ */
+const SHARED_COPY_KEPT_SETTINGS = { web: new Set(["sidecarGithubReads"]) };
 
 /**
  * The value a package config file keeps for each of its settings in
@@ -2991,8 +3005,9 @@ Web dashboard settings (.n-dx.json):
                                     false in .n-dx.json is ignored with a warning
   web.sidecarGithubReads   boolean   Let the Sidecar and branch health run gh with your login,
                                     without a network-read card (default: false).
-                                    Stored in .n-dx.local.json; a true in .n-dx.json
-                                    applies only once the repository is trusted
+                                    Stored in .n-dx.local.json, as Settings › Project
+                                    saves it; a true committed in .n-dx.json applies
+                                    only once the repository is trusted
   web.mode                 string    "here" makes 'ndx start' run the single-project
                                     server that owns the port; "hub" registers with
                                     the per-user hub (served at /p/<id>/) — the
@@ -3800,9 +3815,11 @@ async function handleSetProjectSection(
   // of an `llm.claude.*` key along with it — this one still fires, because a
   // secret mirrored into the shared file by an older version must not be left
   // committed just because the mirror that put it there is gone. A committed
-  // `llm.<vendor>.auth` is the repository's setting, so it stays.
-  const keepsSharedCopy = storagePkg === "llm"
-    && SHARED_COPY_KEPT_SUFFIXES.some((suffix) => storageSettingPath.endsWith(suffix));
+  // `llm.<vendor>.auth` or `web.sidecarGithubReads` is the repository's
+  // setting, so it stays.
+  const keepsSharedCopy = (storagePkg === "llm"
+    && SHARED_COPY_KEPT_SUFFIXES.some((suffix) => storageSettingPath.endsWith(suffix)))
+    || (Object.hasOwn(SHARED_COPY_KEPT_SETTINGS, storagePkg) && SHARED_COPY_KEPT_SETTINGS[storagePkg].has(storageSettingPath));
   if (targetFile === LOCAL_CONFIG_FILE && !keepsSharedCopy) {
     const sharedPaths = [[storagePkg, storageSettingPath]];
     if (storagePkg === "llm" && storageSettingPath.startsWith("claude.")) {
