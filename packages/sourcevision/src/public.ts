@@ -50,7 +50,7 @@ export { deriveNextSteps } from "./analyzers/next-steps.js";
 // The one rule for which analysis items need work and which zones that marks:
 // the dashboard's Recommended fixes and "!" zones, and Graview's needs-work zones.
 export { deriveNeedsWork } from "./analyzers/needs-work.js";
-export type { NeedsWork, NeedsWorkItem, NeedsWorkKind, ZoneNeed, ZoneMark, ZoneConcern } from "./analyzers/needs-work.js";
+export type { NeedsWork, NeedsWorkItem, NeedsWorkKind, NeedsWorkManifest, ZoneNeed, ZoneMark, ZoneConcern } from "./analyzers/needs-work.js";
 export { setArchetypeOverride } from "./util/archetype-overrides.js";
 // NextStep type is already exported in the schema-types block below.
 

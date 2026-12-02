@@ -21,6 +21,9 @@ export type ZoneMark = "warn" | "crit";
 
 export type NeedsWorkKind = "step" | "problem" | "suggestion" | "relationship" | "pattern" | "move";
 
+/** A gated group of finding kinds, named as the Problems, Suggestions and Architecture views' thresholds are. */
+export type EnrichmentGate = "architecture" | "problems" | "suggestions";
+
 export interface NeedsWorkItem {
   key: string;
   kind: NeedsWorkKind;
@@ -45,8 +48,12 @@ export interface ZoneNeed {
 export interface NeedsWork {
   /** The recommended next steps. */
   steps: NextStep[];
-  /** Steps, then the findings no step covers, in list order. */
+  /** Steps, then the findings no step covers, in list order; a gated kind is left out. */
   items: NeedsWorkItem[];
+  /** The enrichment pass the rule's gates read. */
+  enrichmentPass: number;
+  /** The kinds the analysis has not reached the pass for: neither listed nor marking a zone. */
+  gated: Array<{ gate: EnrichmentGate; kinds: NeedsWorkKind[]; pass: number }>;
   /** The zones each finding touches, by finding index. */
   findingZones: string[][];
   /** Every top-level zone marked, by id. */
@@ -65,6 +72,8 @@ async function fetchNeedsWork(): Promise<NeedsWork | null> {
     return {
       steps: body.steps ?? [],
       items: body.items ?? [],
+      enrichmentPass: body.enrichmentPass ?? 0,
+      gated: body.gated ?? [],
       findingZones: body.findingZones ?? [],
       zones: body.zones ?? {},
     };

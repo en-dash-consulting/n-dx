@@ -6,11 +6,12 @@
  *
  * Which analysis items need work, and which zones they mark, is sourcevision's
  * one rule (`deriveNeedsWork`), served by `/api/sv/needs-work` (needs-work.ts)
- * and shared with the Graview projection. This module only presents it: it
- * adds the readiness gaps (readiness.json), keeps the Problems, Suggestions
- * and Architecture views' enrichment gates (below the pass a view needs, the
- * list says which pass unlocks them), and tags each item with what it
- * concerns.
+ * and shared with the Graview projection. The rule applies the enrichment
+ * gates itself — a kind of finding the analysis has not reached the pass for
+ * is neither listed nor marks a zone — and says which kinds it held back.
+ * This module only presents it: it adds the readiness gaps (readiness.json),
+ * says which pass unlocks each held-back kind, and tags each item with what
+ * it concerns.
  *
  * Every item is tagged with what it concerns (cohesion, coupling, readiness,
  * boundaries) and the zones it touches. The highlighted elements of the
@@ -34,7 +35,7 @@ import { ENRICHMENT_THRESHOLDS } from "./enrichment-thresholds.js";
 import { effectiveEnrichmentPass } from "../enrichment-pass.js";
 import { dimensionRows, scoreBand, type Readiness } from "./delivery.js";
 import { copyText, stepsToMarkdown, type NextStep } from "./next-steps.js";
-import type { NeedsWork, NeedsWorkItem, NeedsWorkKind, ZoneMark } from "./needs-work.js";
+import type { EnrichmentGate, NeedsWork, NeedsWorkItem, NeedsWorkKind, ZoneMark } from "./needs-work.js";
 
 export type { ZoneMark } from "./needs-work.js";
 
@@ -167,26 +168,37 @@ function actionItem(item: NeedsWorkItem, findings: readonly Finding[], needsWork
 }
 
 /**
- * The needs-work items of `kinds` the enrichment pass shows: each kind behind
- * a gate it has not reached is named in `gated` instead.
+ * The pass that unlocks `gate`, if the analysis has not reached it: as the
+ * rule held it back, or — with no answer from the rule to go on (loading,
+ * failed, no server) — as the views' own thresholds read the loaded zones.
+ */
+function heldBack(data: LoadedData, needsWork: NeedsWork | null, gate: EnrichmentGate): number | undefined {
+  if (needsWork) return needsWork.gated.find((g) => g.gate === gate)?.pass;
+  const pass = ENRICHMENT_THRESHOLDS[gate];
+  return effectiveEnrichmentPass(data.zones, data.manifest) < pass ? pass : undefined;
+}
+
+/**
+ * The needs-work items of `kinds`: each kind behind an enrichment gate the
+ * analysis has not reached is named in `gated` instead.
  */
 function listedItems(
   data: LoadedData,
   needsWork: NeedsWork | null,
-  gates: ReadonlyArray<{ label: string; kinds: readonly NeedsWorkKind[]; pass?: number }>,
+  groups: ReadonlyArray<{ label: string; kinds: readonly NeedsWorkKind[]; gate?: EnrichmentGate }>,
 ): ActionList {
-  const pass = effectiveEnrichmentPass(data.zones, data.manifest);
   const findings: readonly Finding[] = data.zones?.findings ?? [];
   const items: ActionItem[] = [];
   const gated: ActionList["gated"] = [];
-  for (const gate of gates) {
-    if (gate.pass !== undefined && pass < gate.pass) {
-      gated.push({ label: gate.label, pass: gate.pass });
+  for (const group of groups) {
+    const pass = group.gate ? heldBack(data, needsWork, group.gate) : undefined;
+    if (pass !== undefined) {
+      gated.push({ label: group.label, pass });
       continue;
     }
     if (!needsWork) continue;
     for (const item of needsWork.items) {
-      if (gate.kinds.includes(item.kind)) items.push(actionItem(item, findings, needsWork));
+      if (group.kinds.includes(item.kind)) items.push(actionItem(item, findings, needsWork));
     }
   }
   return { items, gated, steps: [] };
@@ -200,8 +212,8 @@ function listedItems(
 export function buildHealthActions(data: LoadedData, needsWork: NeedsWork | null): ActionList {
   const list = listedItems(data, needsWork, [
     { label: KIND_PLURAL.step, kinds: ["step"] },
-    { label: KIND_PLURAL.problem, kinds: ["problem"], pass: ENRICHMENT_THRESHOLDS.problems },
-    { label: KIND_PLURAL.suggestion, kinds: ["suggestion"], pass: ENRICHMENT_THRESHOLDS.suggestions },
+    { label: KIND_PLURAL.problem, kinds: ["problem"], gate: "problems" },
+    { label: KIND_PLURAL.suggestion, kinds: ["suggestion"], gate: "suggestions" },
   ]);
   return { ...list, steps: needsWork?.steps ?? [] };
 }
@@ -233,7 +245,7 @@ export function buildInfraActions(data: LoadedData, needsWork: NeedsWork | null,
     }
   }
   const findings = listedItems(data, needsWork, [
-    { label: "architecture findings", kinds: ["relationship", "pattern"], pass: ENRICHMENT_THRESHOLDS.architecture },
+    { label: "architecture findings", kinds: ["relationship", "pattern"], gate: "architecture" },
     { label: KIND_PLURAL.move, kinds: ["move"] },
   ]);
   return { items: [...items, ...findings.items], gated: findings.gated, steps: [] };

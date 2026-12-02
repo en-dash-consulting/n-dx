@@ -15,7 +15,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { bold, dim, red, yellow } from "@n-dx/llm-client";
-import { deriveNeedsWork, type NeedsWork } from "../../analyzers/needs-work.js";
+import { deriveNeedsWork, type NeedsWork, type NeedsWorkManifest } from "../../analyzers/needs-work.js";
 import type { Zones } from "../../schema/index.js";
 import { resolveSourcevisionPaths } from "../../paths.js";
 import { CLIError } from "../errors.js";
@@ -28,13 +28,17 @@ export interface NeedsWorkOptions {
 }
 
 /**
- * The needs-work set of the analysis in `dir`.
+ * The needs-work set of the analysis in `dir`. The manifest is read only for
+ * the last run's mode, which a zones.json older than `enrichmentMode` needs
+ * for its enrichment gates; without a readable manifest the gates read the
+ * zones' own pass.
  *
  * @throws CLIError when there is no zones.json, or it is not JSON.
  */
 export function loadNeedsWork(dir: string): NeedsWork {
   const absDir = resolve(dir);
-  const zonesPath = join(resolveSourcevisionPaths(absDir).svDir, DATA_FILES.zones);
+  const { svDir } = resolveSourcevisionPaths(absDir);
+  const zonesPath = join(svDir, DATA_FILES.zones);
   if (!existsSync(zonesPath)) {
     throw new CLIError(
       `No zones found in ${absDir}`,
@@ -50,7 +54,15 @@ export function loadNeedsWork(dir: string): NeedsWork {
       "Re-run 'sourcevision analyze' to rewrite it.",
     );
   }
-  return deriveNeedsWork(zones);
+  return deriveNeedsWork(zones, { manifest: readManifest(join(svDir, DATA_FILES.manifest)) });
+}
+
+function readManifest(path: string): NeedsWorkManifest | null {
+  try {
+    return existsSync(path) ? JSON.parse(readFileSync(path, "utf-8")) as NeedsWorkManifest : null;
+  } catch {
+    return null;
+  }
 }
 
 export function cmdNeedsWork(dir: string, options: NeedsWorkOptions = {}): void {
@@ -76,6 +88,10 @@ export function cmdNeedsWork(dir: string, options: NeedsWorkOptions = {}): void 
       const why = need.needsWork ? need.recommendation ?? "" : `metrics: ${need.concerns.join(", ")}`;
       result(`  ${mark} ${id}  ${dim(why)}`);
     }
+  }
+  for (const gate of needsWork.gated) {
+    const label = gate.gate === "architecture" ? "Architecture findings" : `${gate.gate[0]!.toUpperCase()}${gate.gate.slice(1)}`;
+    result(dim(`\n${label} need enrichment pass ${gate.pass}: run a full analysis to list them.`));
   }
   result(dim("\nFull detail: sourcevision needs-work --json\n"));
 }

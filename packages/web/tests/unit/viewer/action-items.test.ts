@@ -76,7 +76,7 @@ const READINESS: Readiness = {
  */
 function needsWork(d: LoadedData, steps: readonly NextStep[] = [STEP]): NeedsWork {
   type Args = Parameters<typeof deriveNeedsWork>;
-  return deriveNeedsWork(d.zones as unknown as Args[0], steps as unknown as Args[1]) as unknown as NeedsWork;
+  return deriveNeedsWork(d.zones as unknown as Args[0], { steps, manifest: d.manifest } as unknown as Args[1]) as unknown as NeedsWork;
 }
 const health = (steps: readonly NextStep[], d = data()) => buildHealthActions(d, needsWork(d, steps));
 const infra = (readiness: Readiness | null, steps: readonly NextStep[] = [STEP], d = data()) => buildInfraActions(d, needsWork(d, steps), readiness);
@@ -128,9 +128,15 @@ describe("buildHealthActions", () => {
     expect(byTitle["Extract a base handler"]!.zones).toEqual([]);
   });
 
-  it("keeps the Problems and Suggestions views' enrichment gates", () => {
+  it("names the pass that unlocks each kind the rule holds back below the Problems and Suggestions views' gates", () => {
     const { items, gated } = health([], data(ENRICHMENT_THRESHOLDS.problems));
     expect(items.map((a) => a.kind)).toEqual(["problem", "problem"]);
+    expect(gated).toEqual([{ label: "suggestions", pass: ENRICHMENT_THRESHOLDS.suggestions }]);
+  });
+
+  it("without the rule's answer, names the gates from the loaded analysis and lists no finding", () => {
+    const { items, gated } = buildHealthActions(data(ENRICHMENT_THRESHOLDS.problems), null);
+    expect(items).toEqual([]);
     expect(gated).toEqual([{ label: "suggestions", pass: ENRICHMENT_THRESHOLDS.suggestions }]);
   });
 });
@@ -232,6 +238,21 @@ describe("filterRecommendations", () => {
 describe("zoneIssues", () => {
   it("marks zones needing attention, and every zone an item at warning or above touches, critical winning", () => {
     expect(zoneIssues(needsWork(data()))).toEqual({ core: "crit", "web-viewer": "warn", admin: "warn" });
+  });
+
+  it("below every gate (a --fast analysis) marks no zone for a finding the list holds back", () => {
+    // Only metrics mark: admin's suggestion and the relationship naming it are not listed yet.
+    const d = data(0);
+    expect(zoneIssues(needsWork(d, []))).toEqual({ core: "warn", "web-viewer": "warn" });
+    // Every "!" from an item has that item in Recommended fixes, at every pass.
+    for (let pass = 0; pass <= 4; pass++) {
+      const at = data(pass);
+      const served = needsWork(at, []);
+      const listed = buildRecommendations(at, served, null).items;
+      for (const [id, need] of Object.entries(served.zones)) {
+        if (need.needsWork) expect(listed.some((a) => a.zones.includes(id)), `pass ${pass}: ${id}`).toBe(true);
+      }
+    }
   });
 });
 

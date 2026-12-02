@@ -262,6 +262,17 @@ describe("Sourcevision capability routes (next-steps, classifications, archetype
     expect(body.findingZones).toEqual([["zone-1"], ["zone-1"]]);
   });
 
+  it("GET /api/sv/needs-work gates by the analysis's pass, reading an older zones.json's mode from the manifest", async () => {
+    await writeFile(join(svDir, "zones.json"), JSON.stringify({ ...zonesWithFindings, enrichmentPass: 1 }));
+    let body = await (await fetch(`http://127.0.0.1:${port}/api/sv/needs-work`)).json();
+    expect(body.enrichmentPass).toBe(1);
+    expect(body.gated.map((g: { gate: string }) => g.gate)).toEqual(["problems", "suggestions", "architecture"]);
+
+    await writeFile(join(svDir, "manifest.json"), JSON.stringify({ lastAnalysis: { mode: "cascade" } }));
+    body = await (await fetch(`http://127.0.0.1:${port}/api/sv/needs-work`)).json();
+    expect(body.gated).toEqual([]);
+  });
+
   it("GET /api/sv/needs-work 404s without zones data", async () => {
     await rm(join(svDir, "zones.json"));
     const res = await fetch(`http://127.0.0.1:${port}/api/sv/needs-work`);

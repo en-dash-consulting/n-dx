@@ -58,6 +58,15 @@ describe("sourcevision needs-work", () => {
     expect(Object.keys(printed.zones).sort()).toEqual(["admin", "loose"]);
   });
 
+  it("reads the manifest's run mode for a zones.json older than enrichmentMode", async () => {
+    const old = { ...ZONES, enrichmentPass: 1 } as Zones;
+    await writeZones(JSON.stringify(old));
+    expect(loadNeedsWork(dir).gated.map((g) => g.gate)).toEqual(["problems", "suggestions", "architecture"]);
+    await writeFile(join(dir, ".sourcevision", DATA_FILES.manifest), JSON.stringify({ lastAnalysis: { mode: "cascade" } }));
+    expect(loadNeedsWork(dir)).toEqual(deriveNeedsWork(old, { manifest: { lastAnalysis: { mode: "cascade" } } }));
+    expect(loadNeedsWork(dir).gated).toEqual([]);
+  });
+
   it("refuses, naming analyze, when there is no zones.json", () => {
     expect(() => loadNeedsWork(dir)).toThrow(CLIError);
     expect(() => loadNeedsWork(dir)).toThrow(/No zones found/);

@@ -17,4 +17,4 @@ export { DATA_FILES } from "@n-dx/sourcevision";
 export { deriveNeedsWork } from "@n-dx/sourcevision";
 // The isometric architecture map, written beside the snapshot for the face's Code map.
 export { loadFromSourcevision, buildIsoModel, renderIsoMap } from "@n-dx/sourcevision";
-export type { Zones, Zone, ZoneCrossing, Components, ComponentDefinition, Inventory, FileEntry, NeedsWork } from "@n-dx/sourcevision";
+export type { Zones, Zone, ZoneCrossing, Components, ComponentDefinition, Inventory, FileEntry, NeedsWork, NeedsWorkManifest } from "@n-dx/sourcevision";

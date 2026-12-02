@@ -21,7 +21,7 @@ import type { ServerContext } from "./types.js";
 import { jsonResponse, errorResponse, readBody, errorMessage, pageParams } from "./response-utils.js";
 import { DATA_FILES, isRecord } from "../shared/index.js";
 import { deriveNeedsWork, deriveNextSteps, setArchetypeOverride } from "./domain-gateway.js";
-import type { NextStep } from "./domain-gateway.js";
+import type { Manifest, NextStep } from "./domain-gateway.js";
 
 const SV_PREFIX = "/api/sv/";
 /** Load zone pins from the project config → sourcevision.zones.pins */
@@ -186,7 +186,9 @@ export function handleSourcevisionRoute(
       return true;
     }
     try {
-      jsonResponse(res, 200, deriveNeedsWork(zones as Parameters<typeof deriveNeedsWork>[0]));
+      // The manifest gives an older zones.json's run mode to the rule's enrichment gates.
+      const manifest = loadDataFile(ctx, DATA_FILES.manifest) as Manifest | null;
+      jsonResponse(res, 200, deriveNeedsWork(zones as Parameters<typeof deriveNeedsWork>[0], { manifest }));
     } catch (err) {
       errorResponse(res, 500, `Failed to derive the needs-work set: ${errorMessage(err)}`);
     }

@@ -6,7 +6,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DATA_FILES, deriveNeedsWork, type Components, type Inventory, type NeedsWork, type Zone, type Zones } from "../sourcevision-gateway.js";
+import { DATA_FILES, deriveNeedsWork, type Components, type Inventory, type NeedsWork, type NeedsWorkManifest, type Zone, type Zones } from "../sourcevision-gateway.js";
 import { errorMessage } from "../error-message.js";
 import type { SnapshotEdge, SnapshotNode, SourceSlice, Warn } from "../types.js";
 
@@ -28,11 +28,14 @@ export const FILE_PREFIX = "file:";
 /**
  * The zones the Analysis page marks "!", from sourcevision's one needs-work
  * rule (`deriveNeedsWork`): a zone a recommended item touches needs work, one
- * only its metrics flag is highlighted. Sub-zones are never marked.
+ * only its metrics flag is highlighted. Sub-zones are never marked, and a
+ * finding behind an enrichment gate the analysis has not reached marks
+ * nothing, as the page does not list it. `manifest` gives an older
+ * zones.json's run mode to those gates.
  */
-export function markedZones(zones: Zones, warn: Warn): NeedsWork["zones"] {
+export function markedZones(zones: Zones, manifest: NeedsWorkManifest | undefined, warn: Warn): NeedsWork["zones"] {
   try {
-    return deriveNeedsWork(zones).zones;
+    return deriveNeedsWork(zones, { manifest }).zones;
   } catch (error) {
     warn(`Could not derive sourcevision's needs-work set: ${errorMessage(error)}`);
     return {};
@@ -59,7 +62,8 @@ export function readCode(sourcevisionDir: string, options: ReadCodeOptions, warn
   const components = readJson<Components>(join(sourcevisionDir, DATA_FILES.components), warn);
   const inventory = options.files ? readJson<Inventory>(join(sourcevisionDir, DATA_FILES.inventory), warn) : undefined;
 
-  const marked = zones ? markedZones(zones, warn) : {};
+  const manifest = zones ? readJson<NeedsWorkManifest>(join(sourcevisionDir, DATA_FILES.manifest), warn) : undefined;
+  const marked = zones ? markedZones(zones, manifest, warn) : {};
 
   const walkZones = (list: readonly Zone[], parent?: Zone, depth = 0): void => {
     for (const zone of list) {

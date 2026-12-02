@@ -14,8 +14,14 @@ function zone(id: string, cohesion: number, coupling: number) {
   return { id, name: id, description: "", files: [`src/${id}/a.ts`], entryPoints: [], cohesion, coupling };
 }
 
-/** Seven zones with a critical finding each (more than the Analysis page recommends), a global one, and two without findings. */
+/**
+ * Seven zones with a critical finding each (more than the Analysis page
+ * recommends), a global one, and two without findings, from a fully enriched
+ * analysis, so every kind of finding is listed.
+ */
 const ZONES = {
+  enrichmentPass: 4,
+  enrichmentMode: "generative",
   zones: [
     ...Array.from({ length: 7 }, (_, i) => zone(`z${i}`, 0.8, 0.2)),
     zone("loose", 0.2, 0.1),
@@ -29,10 +35,11 @@ const ZONES = {
   ],
 };
 
-function read(zones: unknown) {
+function read(zones: unknown, manifest?: unknown) {
   const dir = mkdtempSync(join(tmpdir(), "graview-code-"));
   dirs.push(dir);
   writeFileSync(join(dir, "zones.json"), JSON.stringify(zones));
+  if (manifest) writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest));
   return readCode(dir, {}, () => {});
 }
 
@@ -80,6 +87,20 @@ describe("readCode: the Analysis page's treatments", () => {
   it("lets a step scoped global mark no zone", () => {
     const zones = { ...ZONES, findings: [ZONES.findings[0]] };
     expect(read(zones).nodes.filter((n) => n.needsWork)).toEqual([]);
+  });
+
+  it("below pass 3 marks no zone whose only item is a problem the page does not list yet", () => {
+    const early = { ...ZONES, enrichmentPass: 1 };
+    const zones = read(early).nodes.filter((n) => n.kind === "zone");
+    // z0-z4 are the recommended steps; z5 and z6 have only a problem, gated until pass 3.
+    expect(zones.filter((z) => z.needsWork).map((z) => z.id)).toEqual(["z0", "z1", "z2", "z3", "z4"]);
+    expect(zones.find((z) => z.id === "z6")).toMatchObject({ needsWork: false, highlighted: false });
+  });
+
+  it("reads an older analysis's run mode from manifest.json: a cascade pass lists every kind", () => {
+    const old = { ...ZONES, enrichmentPass: 1, enrichmentMode: undefined };
+    const zones = read(old, { lastAnalysis: { mode: "cascade" } }).nodes.filter((n) => n.kind === "zone");
+    expect(zones.filter((z) => z.needsWork)).toHaveLength(7);
   });
 
   it("marks nothing as needing work when the analysis has no findings", () => {
