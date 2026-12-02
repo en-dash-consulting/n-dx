@@ -82,9 +82,10 @@ optional `shortTitle`: the name the dashboard shows in place of the title.
 The shown name (short title, else title) is unique among open items
 (pending, in_progress, failing, blocked, deferred). Writers refuse, naming the
 open item that already shows it, a write that would give an item a taken
-name: a new short title, a new title on an item with no short title, a
-cleared short title, or a reopen from completed or cancelled (reopen with a
-new `--short-title` in the same update). The check runs under the write's
+name: a new short title, a new title on an item with no short title, a new
+title given without a short title (which drops the stored one until a
+generated one is written), a cleared short title, or a reopen from completed
+or cancelled (reopen with a new `--short-title` in the same update). The check runs under the write's
 lock (`nameCheckBeforeWrite`, `core/short-title.ts`); an update that keeps
 the name is not checked. A duplicate that arrives unchecked (a merge, an
 import, a hand edit) is reported by the `unique open names` warning in
