@@ -1,9 +1,23 @@
 schema: "rex/v2"
 items:
   "5a33749b-d0df-4057-b1f8-61b42688c8e5":
-    lastModified: "2026-12-02T21:53:41.137Z"
+    status: "completed"
+    startedAt: "2026-12-02T21:56:51.068Z"
+    completedAt: "2026-12-02T22:00:14.208Z"
+    endedAt: "2026-12-02T22:00:14.208Z"
+    activeIntervals: [{"end":"2026-12-02T22:00:14.208Z","start":"2026-12-02T21:56:51.068Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "wrapManagedBlock uses trimEnd(); tests cover 100,000 trailing and interior spaces."
+    lastModified: "2026-12-02T22:00:14.208Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a15af47e-c695-4a32-9135-ef796c7ef249":
+    status: "completed"
+    startedAt: "2026-12-02T22:00:14.208Z"
+    completedAt: "2026-12-02T22:00:14.208Z"
+    endedAt: "2026-12-02T22:00:14.208Z"
+    activeIntervals: [{"end":"2026-12-02T22:00:14.208Z","start":"2026-12-02T22:00:14.208Z"}]
+    appliedAt: "2026-12-02T22:00:14.208Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-02T21:53:34.824Z"
-    lastModified: "2026-12-02T21:53:41.137Z"
+    lastModified: "2026-12-02T22:00:14.208Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

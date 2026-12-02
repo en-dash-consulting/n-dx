@@ -12,9 +12,34 @@ import {
   MANAGED_BLOCK_END,
   extractManagedBlock,
   spliceManagedBlock,
+  wrapManagedBlock,
 } from "../../packages/core/assistant-assets.js";
 
 const block = (body) => `${MANAGED_BLOCK_BEGIN}\n${body}\n${MANAGED_BLOCK_END}`;
+
+// Hang guardrail, 1s by default. Measured: ~0.1ms with trimEnd, ~6450ms with
+// the old `/\s*$/` regex on the interior run.
+const BUDGET_MULTIPLIER = Number(process.env["NDX_TEST_TIME_MULTIPLIER"] ?? 20);
+
+describe("wrapManagedBlock", () => {
+  it("puts exactly one newline between the body and the end marker", () => {
+    for (const tail of ["", "\n", "\n\n", " \t\r\n \n"]) {
+      expect(wrapManagedBlock(`text${tail}`)).toBe(block("text"));
+    }
+  });
+
+  const spaces = " ".repeat(100_000);
+  it.each([
+    ["trailing", `text${spaces}`, "text"],
+    ["interior", `text${spaces}end \n`, `text${spaces}end`],
+  ])("wraps a body with 100,000 %s spaces quickly", (_name, body, expected) => {
+    const started = performance.now();
+    const result = wrapManagedBlock(body);
+    const elapsed = performance.now() - started;
+    expect(result).toBe(block(expected));
+    expect(elapsed).toBeLessThan(50 * BUDGET_MULTIPLIER);
+  });
+});
 
 describe("spliceManagedBlock", () => {
   it("writes the block alone when there is no file", () => {
