@@ -66,6 +66,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       { flag: "--third-party=<glob>", description: "Treat files matching <glob> as copied-in third-party code (repeatable; !<glob> denies)" },
       { flag: "--third-party-file=<path>", description: "Read third-party globs from a file (one per line, or a JSON array)" },
       { flag: "--include-third-party", description: "Map third-party and mirror-copy files in callgraph.json too" },
+      { flag: "--exclude-dir=<dir>", description: "Never enter <dir> (relative to the project root, no '..'), e.g. one it cannot read (repeatable)" },
       { flag: "--quiet, -q", description: "Suppress informational output" },
     ],
     examples: [

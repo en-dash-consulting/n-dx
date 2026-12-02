@@ -20,6 +20,7 @@ sourcevision analyze .                    # full analysis
 sourcevision analyze --fast .             # static only: no model or network calls
 sourcevision analyze --phase zones .      # run specific phase
 sourcevision analyze --third-party='lib/Sheet/**' .  # treat a copied-in library as third-party
+sourcevision analyze --exclude-dir=db-data .  # never enter db-data/ (repeatable; e.g. a dir it cannot read)
 sourcevision serve .                      # interactive browser viewer
 sourcevision validate .                   # validate analysis output
 sourcevision readiness .                  # SDLC readiness scorecard

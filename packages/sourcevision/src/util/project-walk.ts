@@ -11,7 +11,7 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { PROJECT_DIRS } from "@n-dx/llm-client";
 import { markerMatches, skipsDirectory, type DirectorySkipRules } from "@n-dx/lang-kit";
 import { toPosix } from "./paths.js";
@@ -183,6 +183,7 @@ function compilePattern(pattern: string): IgnoreRule {
 
 export class IgnoreFilter {
   private rules: IgnoreRule[] = [];
+  private excludedDirs: string[] = [];
 
   add(content: string): void {
     for (const raw of content.split("\n")) {
@@ -192,9 +193,20 @@ export class IgnoreFilter {
     }
   }
 
+  /**
+   * Ignore the root-relative directory `dir` (POSIX, no trailing `/`) and
+   * everything under it. Matched literally, not as a glob, and no `!` rule
+   * brings anything under it back: the walk never lists the directory.
+   */
+  excludeDir(dir: string): void {
+    this.excludedDirs.push(dir);
+  }
+
   ignores(path: string): boolean {
     const isDir = path.endsWith("/");
     const testPath = isDir ? path.slice(0, -1) : path;
+
+    if (this.excludedDirs.some((d) => testPath === d || testPath.startsWith(`${d}/`))) return true;
 
     let ignored = false;
     for (const rule of this.rules) {
@@ -207,6 +219,35 @@ export class IgnoreFilter {
   }
 }
 
+/**
+ * Absolute directories the current `sv analyze` run excludes
+ * (`--exclude-dir`), set for the length of the run by `setExcludedDirs`.
+ * Process-wide so every walk that loads the ignore filter (inventory,
+ * language detection, the SDLC profile) honours them without each phase
+ * threading the flag through; absolute so a `--deep` sub-analysis, rooted
+ * lower down, matches the same directories.
+ */
+let excludedDirs: readonly string[] = [];
+
+/**
+ * Set the absolute directories every ignore filter loaded from now on
+ * excludes, and return the previous set so a caller can restore it.
+ */
+export function setExcludedDirs(dirs: readonly string[]): readonly string[] {
+  const previous = excludedDirs;
+  excludedDirs = [...dirs];
+  return previous;
+}
+
+/**
+ * Whether the absolute directory `dir` is one the current run excludes, for
+ * a walk that does not go through the ignore filter (the sub-analysis scan).
+ * Exact match: such a walk stops at the directory, so never sees below it.
+ */
+export function isExcludedDir(dir: string): boolean {
+  return excludedDirs.includes(dir);
+}
+
 export async function loadIgnoreFilter(rootDir: string): Promise<IgnoreFilter> {
   const filter = new IgnoreFilter();
 
@@ -217,6 +258,13 @@ export async function loadIgnoreFilter(rootDir: string): Promise<IgnoreFilter> {
     } catch {
       // File doesn't exist — skip
     }
+  }
+
+  for (const abs of excludedDirs) {
+    const rel = toPosix(relative(rootDir, abs));
+    // Outside this root (a sibling of a --deep sub-package), or the root itself.
+    if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) continue;
+    filter.excludeDir(rel);
   }
 
   return filter;

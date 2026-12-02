@@ -460,7 +460,7 @@ describe("n-dx ci", () => {
       },
     };
 
-    /** @type {Map<string, { dir: string, code: number, step: object }>} */
+    /** @type {Map<string, { dir: string, code: number, step: object, analyzeStep: object }>} */
     const results = new Map();
 
     beforeAll(async () => {
@@ -478,6 +478,7 @@ describe("n-dx ci", () => {
           dir,
           code: result.code,
           step: report.steps.find((s) => s.name === "architecture-policy"),
+          analyzeStep: report.steps.find((s) => s.name === "sourcevision"),
         });
       }
       // One `ndx ci` run per fixture, all in one hook; see config-secrets.
@@ -572,14 +573,17 @@ describe("n-dx ci", () => {
     );
 
     it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-      "passes the restricted-imports check outside git when the directory it cannot list is in a rule's excludeDirs",
+      "passes ndx ci outside git when the directory it cannot list is in a rule's excludeDirs",
       () => {
-        // The step, not the exit code: excludeDirs scopes the restricted-import
-        // walk only, and the sourcevision step's own scan still fails with
-        // EACCES on the unreadable scripts/, so ndx ci as a whole exits 1.
-        const { step } = results.get("unreadable directory excluded outside git");
+        // excludeDirs is the whole way out: the restricted-import walk skips
+        // the unreadable scripts/, and the sourcevision step is passed
+        // --exclude-dir=scripts for it, so its own walk never scandirs it.
+        const { code, step, analyzeStep } = results.get("unreadable directory excluded outside git");
         expect(step.violations).toBeUndefined();
         expect(step.ok).toBe(true);
+        expect(analyzeStep.ok).toBe(true);
+        expect(analyzeStep.detail).toContain("scripts/");
+        expect(code).toBe(0);
       },
     );
 

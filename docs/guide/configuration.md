@@ -472,7 +472,9 @@ files and `test/` / `tests/` directories are exempt, as are `node_modules`,
 walk cannot list (a database bind mount owned by another user, a
 `lost+found`) fails the step, since its sources went unread: make it
 readable, add it to a rule's `excludeDirs`, or run `ndx ci` inside a git work
-tree. A rule ndx cannot read — a missing `module`,
+tree. An `excludeDirs` entry that cannot be listed is also passed to the
+sourcevision step as `--exclude-dir`, so analysis does not then fail on it
+either; a readable excluded directory is still analysed. A rule ndx cannot read — a missing `module`,
 an unknown key — fails the step rather than being skipped, and so does a
 `.n-dx.json` or `.n-dx.local.json` that is not valid JSON: the step names the
 file and the parse error. With no rule configured the step reports `skipped`.

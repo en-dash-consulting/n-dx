@@ -188,16 +188,23 @@ async function runAnalysisPhase(dir, info, isJSON, tools, spawnTracked) {
 
   // Step 1: sourcevision analyze
   info("── sourcevision analyze ──");
-  const svAnalyze = await runCapture(tools.sourcevision, ["analyze", "--fast", "--quiet", dir], spawnTracked);
+  // A restricted-import excludeDirs entry the walk cannot list is the
+  // operator's way out of an EACCES there; analysis must not then fail on it.
+  const skipped = await unlistableExcludedDirs(dir);
+  const excludeArgs = skipped.map((d) => `--exclude-dir=${d}`);
+  const svAnalyze = await runCapture(tools.sourcevision, ["analyze", "--fast", "--quiet", ...excludeArgs, dir], spawnTracked);
   const svOk = svAnalyze.code === 0;
   if (!svOk) allOk = false;
+  const skippedNote = skipped.length > 0
+    ? ` (not entered, unlistable and in ${RESTRICTED_IMPORTS_KEY} excludeDirs: ${skipped.map((d) => `${d}/`).join(", ")})`
+    : "";
   steps.push({
     name: "sourcevision",
     ok: svOk,
-    detail: svOk ? "Analysis complete" : trimOutput(svAnalyze.stderr || svAnalyze.stdout),
+    detail: svOk ? `Analysis complete${skippedNote}` : trimOutput(svAnalyze.stderr || svAnalyze.stdout),
   });
   if (svOk) {
-    info("  ✓ sourcevision analyze");
+    info(`  ✓ sourcevision analyze${skippedNote}`);
   } else {
     info(`  ✗ sourcevision analyze`);
     if (!isJSON) printIndented(svAnalyze.stderr || svAnalyze.stdout, info);
@@ -1414,6 +1421,34 @@ export async function checkRestrictedImports(dir) {
     unreadable: unreadable.length,
     unlistable: unreadable.filter((entry) => entry.dir).length,
   };
+}
+
+/**
+ * The `ci.restrictedImports` `excludeDirs` entries under `dir` that exist but
+ * cannot be listed, root-relative, for the sourcevision step to pass as
+ * `--exclude-dir`. Only unlistable ones: a readable excluded directory is
+ * still analysed, so analysis output does not change with the setting. An
+ * unreadable or malformed config yields none; the architecture-policy step
+ * reports it.
+ *
+ * Exported for tests.
+ *
+ * @returns {Promise<string[]>}
+ */
+export async function unlistableExcludedDirs(dir) {
+  const { config, errors: configErrors } = await loadProjectConfigStrict(dir);
+  if (configErrors.length > 0) return [];
+  const { rules, errors } = parseRestrictedImports(config?.ci?.restrictedImports, projectConfigLabel(dir, PROJECT_CONFIG_FILE));
+  if (errors.length > 0) return [];
+  return [...new Set(rules.flatMap((r) => r.excludeDirs))].filter((rel) => {
+    try {
+      readdirSync(join(dir, rel));
+      return false;
+    } catch (err) {
+      // Absent, or a file: there is nothing for the walk to fail on.
+      return err?.code !== "ENOENT" && err?.code !== "ENOTDIR";
+    }
+  });
 }
 
 // ── Data-layer contract ───────────────────────────────────────────────────────

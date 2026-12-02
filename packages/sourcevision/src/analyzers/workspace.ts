@@ -24,6 +24,7 @@ import type {
 import { DATA_FILES } from "../schema/data-files.js";
 import { toPosix } from "../util/paths.js";
 import { resolveSourcevisionPaths } from "../paths.js";
+import { isExcludedDir } from "../util/project-walk.js";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -250,6 +251,9 @@ function findSubSvDirs(
     if (SKIP_DIRS.has(entry)) continue;
 
     const fullPath = join(currentDir, entry);
+    // `sv analyze --exclude-dir`: never entered, not even to look for an
+    // analysis directory, so one the run cannot read does not fail it.
+    if (isExcludedDir(fullPath)) continue;
     // A symlinked directory is never walked, as the inventory walk never
     // walks one: its target may be another project (whose zones would be
     // promoted here, and which --deep would analyze and write into) or an

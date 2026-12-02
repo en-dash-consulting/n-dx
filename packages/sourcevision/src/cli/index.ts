@@ -76,7 +76,7 @@ for (const a of args.slice(1)) {
     a.startsWith("--phase=") || a.startsWith("--only=") || a.startsWith("--target-pass=")
     || a === "--fast" || a === "--full" || a === "--deep" || a === "--lite" || a === "--narrate" || a === "--per-zone" || a === "--wait"
     || a === "--include-minified" || a === "--include-third-party"
-    || a.startsWith("--third-party=") || a.startsWith("--third-party-file=")
+    || a.startsWith("--third-party=") || a.startsWith("--third-party-file=") || a.startsWith("--exclude-dir=")
   ) {
     passthrough.push(a);
   }
