@@ -219,6 +219,7 @@ describe("readDocrootRoutes", () => {
     expect([...readDocrootRoutes([page("index.php"), blank, visible], new Map()).facts.keys()]).toEqual(["index.php", "page.php"]);
   });
 
+  const EIGHT_BOUNDED = `^/${".{0,99}".repeat(8)}x$`;
   // V8 backtracks exponentially on `(a+)+$` against a run of `a` that then fails: ~2^35 steps here, minutes.
   it(
     "refuses a RedirectMatch 403 or FilesMatch pattern that backtracks exponentially or polynomially, so a 40-character page name cannot stall it",
@@ -227,7 +228,8 @@ describe("readDocrootRoutes", () => {
       expect(name).toHaveLength(40);
       const htaccess = new Map([
         // Ten `.*` in a row: a polynomial of degree 10 in the name's length, hours on these names.
-        [".htaccess", "RedirectMatch 403 ^/(a+)+$\nRedirectMatch 403 ^/private/\nRedirectMatch 403 ^/.*.*.*.*.*.*.*.*.*.*x$\n"],
+        // Eight `.{0,99}`: bounded, but wider than the name, so the same; 6.5 s on one name.
+        [".htaccess", `RedirectMatch 403 ^/(a+)+$\nRedirectMatch 403 ^/private/\nRedirectMatch 403 ^/.*.*.*.*.*.*.*.*.*.*x$\nRedirectMatch 403 ${EIGHT_BOUNDED}\n`],
         ["shop/.htaccess", '<FilesMatch "^(a|aa)+$">\nRequire all denied\n</FilesMatch>\n<FilesMatch "\\.sql\\.php$">\nRequire all denied\n</FilesMatch>\n'],
       ]);
       const pages = [page("index.php"), page(name), page(`shop/${name}`), page("shop/dump.sql.php"), page("private/x.php")];
@@ -236,7 +238,8 @@ describe("readDocrootRoutes", () => {
       expect([...facts.keys()]).toEqual(["index.php", name, `shop/${name}`]);
       expect(notices).toEqual([
         "PHP: .htaccess:1 RedirectMatch 403 pattern ^/(a+)+$ repeats a group holding a quantifier or alternation, which can take exponential time to match; it is not applied.",
-        "PHP: .htaccess:3 RedirectMatch 403 pattern ^/.*.*.*.*.*.*.*.*.*.*x$ holds more than 3 unbounded quantifiers in a row, which can take polynomial time to match; it is not applied.",
+        "PHP: .htaccess:3 RedirectMatch 403 pattern ^/.*.*.*.*.*.*.*.*.*.*x$ holds quantifiers in a row that leave more choice than 3 unbounded ones, which can take polynomial time to match; it is not applied.",
+        `PHP: .htaccess:4 RedirectMatch 403 pattern ${EIGHT_BOUNDED} holds quantifiers in a row that leave more choice than 3 unbounded ones, which can take polynomial time to match; it is not applied.`,
         "PHP: shop/.htaccess:1 <FilesMatch> pattern ^(a|aa)+$ repeats a group holding a quantifier or alternation, which can take exponential time to match; its access rules are not applied.",
       ]);
     },
@@ -257,6 +260,31 @@ describe("mayBacktrack", () => {
     }
     // Three in a row, or more spread over alternatives, stay a polynomial of degree 3 at most.
     for (const source of ["^.*.*.*x$", "^.*(a.*|b.*.*)$", ".*a.*|.*b.*|.*c.*", "(.*a)?(.*b)?.*"]) {
+      expect(mayBacktrack(source), source).toBe(false);
+    }
+  });
+
+  it("counts a bounded quantifier by the repeats it allows, so a run of them is refused like a run of unbounded ones", () => {
+    // On one 40-character name: `.{0,99}` x8 took 6.5 s, `.{0,8}` x12 90 s, `a?` x30 24 s.
+    for (const source of [
+      `^/${".{0,99}".repeat(8)}x$`,
+      `^/${".{1,64}".repeat(7)}x$`,
+      `^/${".{0,99}".repeat(4)}x$`,
+      `^/${".{0,8}".repeat(7)}x$`,
+      `^/${"a?".repeat(22)}x$`,
+      "^/.*.*.*a{0,1}x$",
+      `^/(?:${".{0,99}".repeat(2)})(${".{0,99}".repeat(2)})x$`,
+    ]) {
+      expect(mayBacktrack(source), source).toBe(true);
+    }
+    // Three unbounded quantifiers' worth or less: each stays under 50 ms on that name.
+    for (const source of [
+      `^/${".{0,99}".repeat(3)}x$`,
+      `^/${".{0,8}".repeat(6)}x$`,
+      `^/${"a?".repeat(21)}x$`,
+      `^/${"[0-9a-f]{32}".repeat(10)}$`,
+      "^/(\\d{4})/(\\d{1,2})/(\\d{1,2})/(.*)$",
+    ]) {
       expect(mayBacktrack(source), source).toBe(false);
     }
   });

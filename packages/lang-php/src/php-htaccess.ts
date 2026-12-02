@@ -28,7 +28,7 @@
  * - **`RedirectMatch 403 regex`**: denies every URL path the regex matches.
  * - A `RedirectMatch 403` or `<Files>` regex that could backtrack
  *   exponentially or to a high polynomial degree ({@link mayBacktrack}:
- *   `(a+)+`, `.*.*.*.*x`) is not compiled: its rule is not applied, noticed
+ *   `(a+)+`, `.*.*.*.*x`, `.{0,99}` four times in a row) is not compiled: its rule is not applied, noticed
  *   with its line, so a crafted pattern cannot stall the analysis on a long
  *   page name.
  * - **Front controllers**: `RewriteRule pattern target [flags]` whose target,
@@ -242,22 +242,32 @@ const BRACE_QUANTIFIER = /\{(\d+)(,(\d*))?\}/y;
 /**
  * The quantifier at `i` of a regex source: its length (a lazy `?` after it
  * included), whether it repeats (`*`, `+`, `{n,}`, `{n,m}` with m > 1;
- * not `?`, `{0,1}` or `{1}`) and whether it is unbounded (`*`, `+`,
- * `{n,}`); undefined when none starts there.
+ * not `?`, `{0,1}` or `{1}`) and how much choice it leaves the engine
+ * ({@link choiceBits}); undefined when none starts there.
  */
-function quantifierAt(source: string, i: number): { readonly length: number; readonly repeats: boolean; readonly unbounded: boolean } | undefined {
+function quantifierAt(source: string, i: number): { readonly length: number; readonly repeats: boolean; readonly bits: number } | undefined {
   const c = source[i];
   let length: number;
+  let least: number;
   let most: number;
-  if (c === "*" || c === "+" || c === "?") [length, most] = [1, c === "?" ? 1 : Infinity];
+  if (c === "*" || c === "+" || c === "?") [length, least, most] = [1, c === "+" ? 1 : 0, c === "?" ? 1 : Infinity];
   else if (c === "{") {
     BRACE_QUANTIFIER.lastIndex = i;
     const brace = BRACE_QUANTIFIER.exec(source);
     if (brace === null) return undefined;
-    [length, most] = [brace[0].length, brace[2] === undefined ? Number(brace[1]) : brace[3] === "" ? Infinity : Number(brace[3])];
+    least = Number(brace[1]);
+    [length, most] = [brace[0].length, brace[2] === undefined ? least : brace[3] === "" ? Infinity : Number(brace[3])];
   } else return undefined;
-  return { length: source[i + length] === "?" ? length + 1 : length, repeats: most > 1, unbounded: most === Infinity };
+  return { length: source[i + length] === "?" ? length + 1 : length, repeats: most > 1, bits: choiceBits(least, most) };
 }
+
+/**
+ * The choice an unbounded quantifier (`*`, `+`, `{n,}`) leaves the engine, in
+ * bits: as much as one that may take any of 128 counts. A bounded quantifier
+ * wider than that counts the same, since on a page name no longer than its
+ * bound it backtracks as `*` does.
+ */
+const UNBOUNDED_BITS = 7;
 
 /**
  * Unbounded quantifiers one alternative may hold in a row. A name that fails
@@ -267,10 +277,29 @@ function quantifierAt(source: string, i: number): { readonly length: number; rea
  */
 const MAX_UNBOUNDED_IN_A_ROW = 3;
 
+/**
+ * The choice one alternative may hold in a row, in bits: three unbounded
+ * quantifiers' worth. A bounded quantifier counts the same way, by how many
+ * counts it may take, so a run of `.{0,99}` (6.6 bits each, 6.5 s at eight on
+ * a 40-character name), `.{0,8}` (3.2 bits, 90 s at twelve) or `a?` (1 bit,
+ * 24 s at thirty) is refused before it gets there; `.{0,99}` three times,
+ * `.{0,8}` six times or `a?` twenty-one times stays under 50 ms.
+ */
+const MAX_BITS_IN_A_ROW = MAX_UNBOUNDED_IN_A_ROW * UNBOUNDED_BITS;
+
+/**
+ * The choice a quantifier of `least` to `most` repeats leaves the engine, in
+ * bits: log2 of how many counts it may take, {@link UNBOUNDED_BITS} at most.
+ * `{n}` leaves none, `?` one bit, `{1,4}` two, `*` and `.{0,200}` seven.
+ */
+function choiceBits(least: number, most: number): number {
+  return most === Infinity ? UNBOUNDED_BITS : Math.min(UNBOUNDED_BITS, Math.log2(Math.max(1, most - least + 1)));
+}
+
 /** What {@link backtrackingRisk} found, as the notice says it. */
 const RISKS = {
   exponential: "repeats a group holding a quantifier or alternation, which can take exponential time to match",
-  polynomial: `holds more than ${MAX_UNBOUNDED_IN_A_ROW} unbounded quantifiers in a row, which can take polynomial time to match`,
+  polynomial: `holds quantifiers in a row that leave more choice than ${MAX_UNBOUNDED_IN_A_ROW} unbounded ones, which can take polynomial time to match`,
 } as const;
 
 /**
@@ -278,10 +307,14 @@ const RISKS = {
  * undefined. `exponential`: a group it repeats ({@link quantifierAt}) that
  * holds a quantifier or an alternation (`(a+)+`, `(\w*\s?)*`, `(a|a)+`,
  * `((a+))+`), whose overlapping ways to match the engine retries one by one
- * when the subject fails. `polynomial`: more than
- * {@link MAX_UNBOUNDED_IN_A_ROW} unbounded quantifiers in one alternative,
- * a group's counting as many as its own alternative holds
- * (`.*a.*b.*c.*d`, `(.*)(.*)(.*)(.*)`). A single scan of the source,
+ * when the subject fails. `polynomial`: quantifiers in one alternative whose
+ * choice ({@link choiceBits}) adds up to more than {@link MAX_BITS_IN_A_ROW},
+ * a group's counting as much as its own alternative holds
+ * (`.*a.*b.*c.*d`, `(.*)(.*)(.*)(.*)`, `.{0,99}` four times, `a?`
+ * twenty-two times). A group that holds choice counts it once, whatever
+ * quantifier follows: one that repeats it is `exponential`, and V8 takes
+ * skipping an optional group and matching it empty as one way. A single
+ * scan of the source,
  * escapes and character classes skipped, groups on a stack, so it stays
  * linear itself. It errs towards refusing: a repeated alternation of
  * disjoint words (`(a|b)+`), or quantifiers a literal separates
@@ -290,8 +323,8 @@ const RISKS = {
 function backtrackingRisk(source: string): keyof typeof RISKS | undefined {
   /**
    * Each open group, the root frame being the pattern: whether it holds a
-   * quantifier or alternation, the unbounded quantifiers in a row in its
-   * current alternative, and the most in any alternative it closed.
+   * quantifier or alternation, the choice in bits in a row in its current
+   * alternative, and the most in any alternative it closed.
    */
   const open: { holds: boolean; run: number; most: number }[] = [{ holds: false, run: 0, most: 0 }];
   let i = 0;
@@ -336,8 +369,8 @@ function backtrackingRisk(source: string): keyof typeof RISKS | undefined {
     }
     const frame = open[open.length - 1]!;
     if (quantifier !== undefined || group?.holds === true) frame.holds = true;
-    frame.run += (group?.most ?? 0) + (quantifier?.unbounded === true ? 1 : 0);
-    if (frame.run > MAX_UNBOUNDED_IN_A_ROW) return "polynomial";
+    frame.run += group !== undefined && group.most > 0 ? group.most : (quantifier?.bits ?? 0);
+    if (frame.run > MAX_BITS_IN_A_ROW) return "polynomial";
   }
   return undefined;
 }
