@@ -108,4 +108,10 @@ describe("describeMove", () => {
   it("is null for an item that is not in the tree", () => {
     expect(describeMove(items, "missing", "epic-auth")).toBeNull();
   });
+
+  it("is null for a target that is not in the tree", () => {
+    // An LLM reparent can name a parent the PRD does not hold; rex's move
+    // refuses it, so the panel shows the reason text, not a move picture.
+    expect(describeMove(items, "feat-session", "missing")).toBeNull();
+  });
 });
