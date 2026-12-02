@@ -389,6 +389,9 @@ describe("the analyze prompts under rex.generateShortTitles", () => {
     setLLMConfig({ vendor: "claude" });
     setProjectDir(tmp, "test");
   });
+  // The bridge is module state: point it back at the inherited cwd before the
+  // outer afterEach deletes tmp, or a later file in this worker spawns there.
+  afterEach(() => setProjectDir(process.cwd()));
 
   it("ask for a short title by default", async () => {
     const prompts = capture();

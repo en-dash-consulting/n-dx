@@ -4,6 +4,13 @@
  * packages/llm-client/tests/unit/cli-provider-cwd.test.ts: a fake `claude`
  * binary echoes its own `process.cwd()` back so a silently-dropped `cwd`
  * option would surface as a failing assertion instead of passing by luck.
+ *
+ * @vitest-isolate — the first test needs module state where `setProjectDir`
+ * has never been called (there is no public unset) and asserts against the
+ * inherited `process.cwd()`. In a shared worker a file that ran first and
+ * pointed the bridge at a temp directory it then deleted made the spawn fail
+ * with ENOENT on every platform. Same reason as sourcevision's
+ * claude-client-cwd.test.ts.
  */
 
 import { describe, it, expect } from "vitest";
