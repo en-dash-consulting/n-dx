@@ -426,8 +426,8 @@ export const MANAGED_BLOCK_END = "<!-- ndx:end -->";
  * @param {string} body
  * @returns {string}
  */
-function wrapManagedBlock(body) {
-  return `${MANAGED_BLOCK_BEGIN}\n${body.replace(/\s*$/, "\n")}${MANAGED_BLOCK_END}`;
+export function wrapManagedBlock(body) {
+  return `${MANAGED_BLOCK_BEGIN}\n${body.trimEnd()}\n${MANAGED_BLOCK_END}`;
 }
 
 /**
