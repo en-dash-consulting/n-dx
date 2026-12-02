@@ -23,6 +23,7 @@ import { resolveTaskUtilization } from "./task-utilization.js";
 import { PRIORITY_OPTIONS, statusOptions } from "./status-display.js";
 import { type ItemType, canAddChildType, childCarriesPriority, childTypeOf, criteriaLabel, isWorkItemType, itemTypeLabel, itemTypeOf } from "../../external.js";
 import { useFeatureToggle, useIndexMd } from "../../hooks/index.js";
+import { servedDefault } from "../../deployed-mode.js";
 import { RUN_VERDICT_FEATURE, RunVerdictBanner, type RunVerdict } from "./run-verdict-banner.js";
 import { IndexMdSectionsPanel } from "./index-md-sections.js";
 import { TaskSection } from "./task-section.js";
@@ -1219,7 +1220,7 @@ export function TaskDetail({ item, taskUsage, weeklyBudget, showTokenBudget, all
   // Eligibility gates controls, not the history of work already performed.
   const tracksRuns = isWorkItemType(itemType) || itemType === "change";
   const runs = useTaskRuns(tracksRuns ? item.id : null);
-  const verdictEnabled = useFeatureToggle(RUN_VERDICT_FEATURE, true);
+  const verdictEnabled = useFeatureToggle(RUN_VERDICT_FEATURE, servedDefault());
 
   // Determine if this item can have children added
   const canAddChild = onAddChild != null && canAddChildType(itemType);
