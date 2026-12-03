@@ -53,6 +53,7 @@ import {
   providerChoices,
   resetField,
   reviewModeOf,
+  reviewModelField,
   runOptionsOf,
   setField,
   sourceOf,
@@ -504,10 +505,16 @@ function Form(props: FormProps) {
   const { saveError, conflict, confirmClear, setConfirmClear } = props;
   const set = (key: RunOptionKey, value: unknown) => {
     let next = setField(defaults, edits, key, value);
-    // Turning review off drops its model, and leaving pair drops its reviewer,
-    // so neither field lingers as a change.
-    if (key === "reviewMode" && value === "off") next = resetField(next, "reviewModel");
+    // Leaving pair drops its reviewer, so the field does not linger as a change.
     if (key === "reviewMode" && value !== "pair") next = resetField(next, "reviewVendor");
+    // The review model is the reviewer's: a new mode or reviewer may name
+    // another vendor, so a model chosen for the old one goes and the field
+    // shows the new reviewer's default.
+    if (key === "reviewMode" || key === "reviewVendor") next = resetField(next, "reviewModel");
+    // Back at what the run would use anyway is not a change.
+    if (key === "reviewModel" && value === reviewModelField(prep, defaults, resetField(next, "reviewModel")).fallback) {
+      next = resetField(next, "reviewModel");
+    }
     setEdits(next);
   };
   const reset = (key: RunOptionKey) => setEdits(resetField(edits, key));
@@ -537,8 +544,9 @@ function Form(props: FormProps) {
   const blocked = refusals.length > 0 || problem !== null;
   const command = commandLine(prep, taskId, defaults, edits);
   const model = effective(defaults, edits, "model");
-  const reviewModel = effective(defaults, edits, "reviewModel");
-  const vendorDefault = prep.resolved.reviewModel.vendorDefault;
+  const review = reviewModelField(prep, defaults, edits);
+  const reviewModel = review.value;
+  const vendorDefault = review.vendorDefault;
   const maxTurns = effective(defaults, edits, "maxTurns");
   const tokenBudget = effective(defaults, edits, "tokenBudget");
   const permissionModes = [...new Set([defaults.permissionMode, ...PERMISSION_MODES])];
@@ -614,7 +622,8 @@ function Form(props: FormProps) {
             // Vendor default is the built-in reviewer sent explicitly, so it can
             // override a configured reviewer; the other models follow.
             vendorDefault ? h("option", { key: "vendor-default", value: vendorDefault }, `Vendor default (${vendorDefault})`) : null,
-            modelChoices(prep, reviewModel).filter((m) => m !== vendorDefault).map((m) => h("option", { key: m, value: m }, m)))),
+            // The reviewer's own models: a pair reviewer is another vendor.
+            review.choices.filter((m) => m !== vendorDefault).map((m) => h("option", { key: m, value: m }, m)))),
         h(Field, { label: "Permission mode", ...field("permissionMode") },
           h("select", {
             id: "prep-permissionMode",

@@ -22,6 +22,7 @@ import {
   saveCount,
   savedCount,
   optionsProblem,
+  reviewModelField,
   runOptionsOf,
   setField,
   standingRefusals,
@@ -104,7 +105,65 @@ describe("prepare task model", () => {
       configured.resolved.reviewMode = { value: "pair", source: "hench.review.mode" };
       const d = defaultsOf(configured);
       expect(runOptionsOf(d, setField(d, {}, "reviewModel", "claude-opus")))
-        .toEqual({ reviewMode: "pair", reviewModel: "claude-opus" });
+        .toEqual({ reviewMode: "pair", reviewVendor: "codex", reviewModel: "claude-opus" });
+    });
+
+    describe("the review model follows the reviewer", () => {
+      const reviewers = {
+        claude: { models: ["claude-sonnet", "claude-opus"], vendorDefault: "claude-opus", projectDefault: "claude-sonnet" },
+        codex: { models: ["gpt-a", "gpt-b"], vendorDefault: "gpt-b", projectDefault: "gpt-a" },
+      };
+      const withReviewers = prepFixture({ reviewers });
+      const d = defaultsOf(withReviewers);
+      const pair = setField(d, {}, "reviewMode", "pair");
+
+      it("offers the executor's models for a self review", () => {
+        const self = reviewModelField(withReviewers, d, setField(d, {}, "reviewMode", "self"));
+        expect(self).toMatchObject({ vendor: "claude", value: "claude-sonnet", vendorDefault: "claude-opus" });
+        expect(self.choices).toEqual(["claude-sonnet", "claude-opus"]);
+      });
+
+      it("offers the pair reviewer's models and defaults, and none of the executor's", () => {
+        const field = reviewModelField(withReviewers, d, pair);
+        expect(field).toMatchObject({ vendor: "codex", value: "gpt-a", fallback: "gpt-a", vendorDefault: "gpt-b" });
+        expect(field.choices).toEqual(["gpt-a", "gpt-b"]);
+      });
+
+      it("falls back to the executor when a pair review names no reviewer", () => {
+        const none = prepFixture({ reviewers });
+        none.resolved.reviewVendor = { value: null, source: "built-in" };
+        const nd = defaultsOf(none);
+        expect(reviewModelField(none, nd, setField(nd, {}, "reviewMode", "pair")).vendor).toBe("claude");
+      });
+
+      it("shows the task's saved pin for the reviewer as its value", () => {
+        const pinned = prepFixture({ reviewers, saved: { reviewModels: { codex: "gpt-b" } } });
+        const pd = defaultsOf(pinned);
+        expect(reviewModelField(pinned, pd, setField(pd, {}, "reviewMode", "pair")))
+          .toMatchObject({ value: "gpt-b", projectDefault: "gpt-a" });
+      });
+
+      it("uses hench's own answer when it resolved a pair review", () => {
+        const resolved = prepFixture({ reviewers });
+        resolved.resolved.review = { value: true, source: "hench.review.mode" };
+        resolved.resolved.reviewMode = { value: "pair", source: "hench.review.mode" };
+        resolved.resolved.reviewModel = { value: "gpt-z", source: "llm.codex.reviewModel", vendorDefault: "gpt-b" };
+        const rd = defaultsOf(resolved);
+        expect(reviewModelField(resolved, rd, {})).toMatchObject({ vendor: "codex", value: "gpt-z", vendorDefault: "gpt-b" });
+        expect(reviewModelField(resolved, rd, {}).choices).toEqual(["gpt-z", "gpt-a", "gpt-b"]);
+      });
+
+      it("sends the reviewer with an edited pair review model", () => {
+        const edits = setField(d, pair, "reviewModel", "gpt-b");
+        expect(runOptionsOf(d, edits)).toEqual({ reviewMode: "pair", reviewVendor: "codex", reviewModel: "gpt-b" });
+      });
+
+      it("saves an edited pair review model under the reviewer's vendor", () => {
+        const edits = setField(d, pair, "reviewModel", "gpt-b");
+        expect(saveBodyOf(withReviewers, d, edits)).toEqual({ reviewMode: "pair", reviewModels: { codex: "gpt-b" } });
+        // The reviewer's project default is no pin.
+        expect(saveBodyOf(withReviewers, d, setField(d, pair, "reviewModel", "gpt-a"))).toEqual({ reviewMode: "pair" });
+      });
     });
 
     it("saves the mode and reviewer, and replaces a saved review boolean with the mode", () => {

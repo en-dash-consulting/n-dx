@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "84170962-6fdf-44a6-86fc-c8c41e816b4c":
+    status: "completed"
+    startedAt: "2026-12-03T23:34:48.664Z"
+    completedAt: "2026-12-03T23:39:41.803Z"
+    endedAt: "2026-12-03T23:39:41.803Z"
+    activeIntervals: [{"end":"2026-12-03T23:39:41.803Z","start":"2026-12-03T23:34:48.664Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Prep response lists reviewer vendors' models; modal, Save and server checks follow the reviewer vendor."
+    appliedAt: "2026-12-03T23:39:41.803Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-03T23:23:31.259Z"
-    lastModified: "2026-12-03T23:24:11.863Z"
+    lastModified: "2026-12-03T23:39:41.803Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

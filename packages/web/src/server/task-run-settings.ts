@@ -159,6 +159,15 @@ export async function checkSavedRun(
     const error = await validateCatalogModel(projectDir, vendor, model, key === "reviewModels" ? "cli" : value.provider);
     if (error) return { ok: false, key, error: `Run setting "${key}.${vendor}": ${error}` };
   }
+  // A pair review the block itself states names its reviewer, so that vendor's
+  // review pin is a choice for a catalog we can ask about.
+  const reviewer = value.reviewMode === "pair" ? value.reviewVendor : undefined;
+  const reviewerPin = reviewer && reviewer !== vendor ? value.reviewModels?.[reviewer] : undefined;
+  // Start Working records the reviewer's resolved model, which the run uses anyway.
+  if (reviewer && reviewerPin !== undefined && !trustProjectDefaults) {
+    const error = await validateCatalogModel(projectDir, reviewer, reviewerPin, "cli");
+    if (error) return { ok: false, key: "reviewModels", error: `Run setting "reviewModels.${reviewer}": ${error}` };
+  }
   if (value.provider !== undefined && vendor) {
     const error = validateProviderForVendor(value.provider, vendor);
     if (error) return { ok: false, key: "provider", error: `Run setting "provider": ${error}` };
