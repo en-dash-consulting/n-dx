@@ -1055,7 +1055,8 @@ export interface LlmCatalogResponse {
 /**
  * Codex's built-in selection catalog, independent of pricing coverage.
  * Retain the pre-pricing-refresh set and explicitly include the new defaults
- * introduced by this catalog change. Other ids require a successful live
+ * introduced by this catalog change, plus the current models added by name
+ * on 2026-12-03 (6.1 Terra, 6.2 Astra, 6.2 Sol). Other ids require a successful live
  * listing; pricing metadata alone does not establish model availability.
  */
 const BUILT_IN_CODEX_MODELS = [
@@ -1067,6 +1068,9 @@ const BUILT_IN_CODEX_MODELS = [
   "gpt-6-astra",
   "gpt-6-luna",
   "gpt-6.1-sol",
+  "gpt-6.1-terra",
+  "gpt-6.2-astra",
+  "gpt-6.2-sol",
 ] as const;
 
 /** Built-in selection ids, sorted; Claude and Google retain their tier/cost union. */

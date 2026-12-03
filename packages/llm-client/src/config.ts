@@ -140,12 +140,19 @@ export const VENDOR_CONTEXT_CHAR_LIMITS: Record<LLMVendor, number> = {
  */
 export const MODEL_CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
   // Google Gemini
+  "gemini-4-carbon": 1_000_000,
+  "gemini-4-neon": 1_000_000,
+  "gemini-4-hydrogen": 1_000_000,
+  "gemini-3.8-flash": 1_000_000,
   "gemini-3.7-flash": 1_000_000,
+  "gemini-3.6-flash": 1_000_000,
   "gemini-3.5-flash-lite": 1_000_000,
   "gemini-2.5-flash": 1_000_000,
   "gemini-2.5-pro": 1_000_000,
   // Claude
+  "claude-haiku-5-5": 1_000_000,
   "claude-haiku-4-5": 200_000,
+  "claude-fable-5-2": 1_000_000,
   "claude-fable-5-1": 1_000_000,
   "claude-opus-5-5": 1_000_000,
   "claude-sonnet-5-5": 1_000_000,
@@ -186,9 +193,9 @@ export interface ModelCost {
  *
  * | Vendor | Cache write | Cache read |
  * |--------|-------------|------------|
- * | Claude | 1.25x input | 0.1x input (exceptions: Opus 5.5 0.05x, Fable 5.1 0.025x) |
+ * | Claude | 1.25x input | 0.1x input (exceptions: Opus 5.5 and Sonnet 5.5 0.05x, Fable 5.1 and 5.2 0.025x) |
  * | OpenAI | Model/duration-specific; see openai-model-metadata.ts | Model-specific |
- * | Google | 1x input (explicit cache write is billed as input) | 0.25x input |
+ * | Google | 1x input (explicit cache write is billed as input) | 0.25x input (exceptions: Gemini 4 0.05x, 3.8 and 3.6 Flash 0.1x) |
  *
  * Two known inaccuracies, both of which under-report and neither of which the
  * aggregate data can currently distinguish:
@@ -201,7 +208,31 @@ export interface ModelCost {
  *   requests, so per-request input size is not recoverable here.
  */
 export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
-  // Google Gemini — cache write at input, read at 0.25x.
+  // Google Gemini — cache write at input, read at 0.25x (exceptions noted inline).
+  // Gemini 4 (verified 2026-12-03): implicit caching only, read at 0.05x input.
+  "gemini-4-carbon": {
+    inputPerMToken: 4.00, outputPerMToken: 20.00,
+    cacheWritePerMToken: 4.00, cacheReadPerMToken: 0.20,
+  },
+  "gemini-4-neon": {
+    inputPerMToken: 3.00, outputPerMToken: 15.00,
+    cacheWritePerMToken: 3.00, cacheReadPerMToken: 0.15,
+  },
+  "gemini-4-hydrogen": {
+    inputPerMToken: 1.50, outputPerMToken: 7.50,
+    cacheWritePerMToken: 1.50, cacheReadPerMToken: 0.075,
+  },
+  // Gemini 3.8 and 3.6 Flash (verified 2026-12-03): the rates from January 1,
+  // 2027. Through December 31, 2026 they bill at half this, so until then
+  // these rows over-report rather than under-report. Cache read at 0.1x.
+  "gemini-3.8-flash": {
+    inputPerMToken: 1.50, outputPerMToken: 7.50,
+    cacheWritePerMToken: 1.50, cacheReadPerMToken: 0.15,
+  },
+  "gemini-3.6-flash": {
+    inputPerMToken: 1.50, outputPerMToken: 7.50,
+    cacheWritePerMToken: 1.50, cacheReadPerMToken: 0.15,
+  },
   "gemini-3.7-flash": {
     inputPerMToken: 0.75, outputPerMToken: 3.75,
     cacheWritePerMToken: 0.75, cacheReadPerMToken: 0.1875,
@@ -223,6 +254,17 @@ export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
     inputPerMToken: 1.00, outputPerMToken: 5.00,
     cacheWritePerMToken: 1.25, cacheReadPerMToken: 0.10,
   },
+  // Rates for prompts up to 100K tokens; above that the request bills at
+  // $0.50 / $2.50, which aggregates cannot distinguish (see above).
+  "claude-haiku-5-5": {
+    inputPerMToken: 0.10, outputPerMToken: 0.50,
+    cacheWritePerMToken: 0.125, cacheReadPerMToken: 0.01,
+  },
+  // Cache read at 0.025x input.
+  "claude-fable-5-2": {
+    inputPerMToken: 8.00, outputPerMToken: 40.00,
+    cacheWritePerMToken: 10.00, cacheReadPerMToken: 0.20,
+  },
   // Cache read at 0.025x input.
   "claude-fable-5-1": {
     inputPerMToken: 10.00, outputPerMToken: 50.00,
@@ -233,9 +275,10 @@ export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
     inputPerMToken: 4.00, outputPerMToken: 20.00,
     cacheWritePerMToken: 5.00, cacheReadPerMToken: 0.20,
   },
+  // Cache read at 0.05x input: Sonnet 5.5 kept Sonnet 5's prices except this one.
   "claude-sonnet-5-5": {
     inputPerMToken: 2.00, outputPerMToken: 10.00,
-    cacheWritePerMToken: 2.50, cacheReadPerMToken: 0.20,
+    cacheWritePerMToken: 2.50, cacheReadPerMToken: 0.10,
   },
   "claude-fable-5": {
     inputPerMToken: 10.00, outputPerMToken: 50.00,

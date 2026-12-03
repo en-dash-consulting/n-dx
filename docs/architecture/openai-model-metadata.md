@@ -24,6 +24,8 @@ context; pricing tables supply processing modes and cache-write durations.
 
 | Model source | API context | Standard short-context rates |
 |---|---:|---|
+| [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra) (2026-12-03) | 1,050,000 | 8 / 40 / 0.4 |
+| [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) (2026-12-03) | 1,050,000 | 2 / 10 / 0.1 |
 | [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol) | 1,050,000 | 2 / 10 / 0.1 |
 | [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | 1,050,000 | 1 / 5 / 0.05 |
 | [GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra) | 1,050,000 | 10 / 50 / 1 |
@@ -67,6 +69,11 @@ Metadata snapshot normalization does not change the model passed to execution.
   uses 2.5x Standard, not the GPT-6 multiplier. No long Fast GPT-5.4/5.5 rate
   is invented. GPT-5.6 Sol's promotional rates expire November 30, 2026 and
   require re-verification then.
+- The GPT-6.2 pages, read 2026-12-03, publish Standard short-context rates and
+  multipliers rather than a table: long context doubles input and cache rates
+  and charges output at 1.5x; Batch is 0.5x, Fast 2x, Ultrafast 3x through
+  February 28, 2027 and 6x after. The stored tiers apply those multipliers. No
+  Flex tier is published, so Flex returns unknown. Both reject effort `none`.
 - GPT-5.6/6 cache writes distinguish 30 minutes and 12 hours. Older automatic
   caches have no separately published write tier: compatibility accounting
   charges uncached input normally, but explicitly requesting either write

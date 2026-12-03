@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "7a9d9478-6382-4c9c-9394-8f6e50462b18":
+    status: "completed"
+    startedAt: "2026-12-03T23:49:35.964Z"
+    completedAt: "2026-12-03T23:52:34.635Z"
+    endedAt: "2026-12-03T23:52:34.635Z"
+    activeIntervals: [{"end":"2026-12-03T23:52:34.635Z","start":"2026-12-03T23:49:35.964Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Current model ids added to llm-client tables, the init catalog and the dashboard's built-in Codex list; defaults unchanged."
+    appliedAt: "2026-12-03T23:52:34.635Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-03T23:48:38.428Z"
+    lastModified: "2026-12-03T23:52:34.635Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"

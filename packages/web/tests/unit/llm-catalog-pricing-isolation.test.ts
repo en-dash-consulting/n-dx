@@ -14,8 +14,12 @@ vi.mock("../../src/server/llm-catalog.js", async (importOriginal) => ({
   getLiveVendorProbe: probe,
 }));
 
-// The retained catalog plus PR3's three explicit defaults, independent of price coverage.
-const BUILT_IN_CODEX = ["gpt-5.4-mini", "gpt-5.5", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol"];
+// The retained catalog, PR3's three explicit defaults and the models added by
+// name on 2026-12-03 (6.1 Terra, 6.2 Astra, 6.2 Sol), independent of price coverage.
+const BUILT_IN_CODEX = [
+  "gpt-5.4-mini", "gpt-5.5", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol",
+  "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol",
+];
 const pricingOnly = Object.keys(MODEL_COSTS)
   .filter((id) => isModelCompatibleWithVendor("codex", id) && !BUILT_IN_CODEX.includes(id));
 const failedProbe: LiveVendorProbe = {

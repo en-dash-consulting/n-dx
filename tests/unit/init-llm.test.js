@@ -864,13 +864,24 @@ describe("LLM_MODEL_CATALOG", () => {
     expect(recommended.map((m) => m.id)).toEqual(["claude-sonnet-5-5"]);
   });
 
-  it("lists the Claude 5.5 line plus Haiku 4.5", () => {
+  it("lists the Claude 5.5 line, both Fables and both Haikus", () => {
     expect(LLM_MODEL_CATALOG.claude.map((m) => m.id)).toEqual([
       "claude-sonnet-5-5",
       "claude-opus-5-5",
+      "claude-fable-5-2",
       "claude-fable-5-1",
+      "claude-haiku-5-5",
       "claude-haiku-4-5",
     ]);
+  });
+
+  it("lists the current Codex and Google models", () => {
+    const codex = LLM_MODEL_CATALOG.codex.map((m) => m.id);
+    for (const id of ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra"]) expect(codex).toContain(id);
+    const google = LLM_MODEL_CATALOG.google.map((m) => m.id);
+    for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"]) {
+      expect(google).toContain(id);
+    }
   });
 
   it("recommended Codex model is gpt-6.1-sol", () => {
