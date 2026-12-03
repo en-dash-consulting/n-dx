@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "13c61379-55cd-4431-98a0-f2e01f4d49fd":
+    status: "completed"
+    startedAt: "2026-12-03T23:43:34.513Z"
+    completedAt: "2026-12-03T23:43:34.513Z"
+    endedAt: "2026-12-03T23:43:34.513Z"
+    activeIntervals: [{"end":"2026-12-03T23:43:34.513Z","start":"2026-12-03T23:43:34.513Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "writeTaskRun carries trust over its own run-block save; a restricted refusal re-shows the Trust banner."
+    appliedAt: "2026-12-03T23:43:34.513Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-03T23:43:12.299Z"
+    lastModified: "2026-12-03T23:43:34.513Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"

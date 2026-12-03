@@ -38,6 +38,7 @@ import { BodyPortal } from "./body-portal.js";
 import { CopyTextButton } from "./copy-text-button.js";
 import { QueuedNotice } from "./queued-notice.js";
 import { acceptedNotice, configChangedPaths, ConfigChangedAccept } from "./config-changed-accept.js";
+import { noteRestrictedReply } from "./repo-trust-strip.js";
 import { RUN_OPTION_SPECS } from "../external.js";
 import type { RunOptionKey } from "../external.js";
 import {
@@ -321,6 +322,7 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
         return;
       }
       setExecError((reply.data.error as string) || `Failed (${reply.status})`);
+      noteRestrictedReply(reply.data);
       if (reply.data.migratable === true) setCanMigrate(true);
       setConfigChanged(configChangedPaths(reply.data));
     } catch (err) {

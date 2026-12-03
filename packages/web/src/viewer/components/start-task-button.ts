@@ -107,6 +107,7 @@ import { appUrl } from "../base-path.js";
 import { PrepareTaskModal, workspaceRequest } from "./prepare-task-modal.js";
 import { QueuedNotice } from "./queued-notice.js";
 import { acceptedNotice, configChangedPaths, ConfigChangedAccept } from "./config-changed-accept.js";
+import { noteRestrictedReply } from "./repo-trust-strip.js";
 import { defaultsRunBlockOf, hasSavedRun } from "./prepare-task-model.js";
 import type { PrepResponse, QueuedReply } from "./prepare-task-model.js";
 import { MAX_DASHBOARD_ITERATIONS, MIN_DASHBOARD_ITERATIONS } from "../external.js";
@@ -266,6 +267,8 @@ export function StartTaskButton({ taskId, onStarted, label = "Start", workspace,
           return;
         }
         const message = (data.error as string) || `Failed (${status})`;
+        // The repository is restricted: the fix is the trust strip's button.
+        noteRestrictedReply(data);
         // A refusal with a fix attached must stay on screen until it is acted
         // on. The auto-clear below is for transient failures; wiping a
         // multi-line explanation of why the repository is wrong, along with the

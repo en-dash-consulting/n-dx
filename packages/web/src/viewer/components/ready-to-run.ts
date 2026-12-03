@@ -29,6 +29,7 @@ import { shellWord } from "./prepare-task-model.js";
 import { QueuedNotice } from "./queued-notice.js";
 import { workspaceRequest } from "./prepare-task-modal.js";
 import { acceptedNotice, configChangedPaths, ConfigChangedAccept } from "./config-changed-accept.js";
+import { noteRestrictedReply } from "./repo-trust-strip.js";
 import { ImpactTags, displayTitle, titleTooltip, useItemImpacts } from "./impact-tags.js";
 import type { QueuedReply } from "./prepare-task-model.js";
 import { isMine, personLabel } from "./assignee-model.js";
@@ -301,6 +302,7 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
         say({ text: `Started “${task.title}”.`, error: false, liveTaskId: task.id });
       } else {
         const text = data.error || `Could not start the task (${res.status})`;
+        noteRestrictedReply(data as Record<string, unknown>);
         // A refusal with a fix attached stays on screen with its fix; a toast
         // would take the Accept changes button away after a few seconds.
         const paths = configChangedPaths(data as Record<string, unknown>);
