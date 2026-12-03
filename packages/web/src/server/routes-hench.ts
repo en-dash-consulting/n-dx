@@ -2302,6 +2302,35 @@ export function runEndOutput(stderr: string | undefined, stdout: string | undefi
   return [tail(stderr), tail(stdout)].filter(Boolean).join("\n");
 }
 
+/**
+ * stderr's part of a failed run's broadcast `error`: from its last `Error`
+ * line on, so the error is whole and no earlier warning leads; without one,
+ * its last {@link EXEC_STATE_ERROR_STREAM_CHARS}.
+ */
+export function stderrReason(stderr: string): string {
+  const lines = stderr.trim().split(/\r?\n/);
+  let at = lines.length - 1;
+  while (at >= 0 && !/^Error\b/.test(lines[at])) at--;
+  if (at < 0) return stderr.trim().slice(-EXEC_STATE_ERROR_STREAM_CHARS);
+  return lines.slice(at).join("\n").trim().slice(0, RUN_END_STREAM_MAX_CHARS);
+}
+
+/**
+ * A failed run's output with the error that stopped it first. hench prints the
+ * stopping error on stderr as an `Error ...` line, after any warnings it gave
+ * on the way; quoted from the top, a warning reads as the cause. So stderr is
+ * taken from its last `Error` line on (its head kept when it is long), then
+ * the end of stdout. With no such line this is {@link runEndOutput}.
+ */
+export function runFailureOutput(stderr: string | undefined, stdout: string | undefined, maxChars = RUN_END_STREAM_MAX_CHARS): string {
+  const lines = (stderr ?? "").trim().split(/\r?\n/);
+  let at = lines.length - 1;
+  while (at >= 0 && !/^Error\b/.test(lines[at])) at--;
+  if (at < 0) return runEndOutput(stderr, stdout, maxChars);
+  const error = lines.slice(at).join("\n").trim().slice(0, maxChars);
+  return [error, (stdout ?? "").trim().slice(-maxChars)].filter(Boolean).join("\n");
+}
+
 /** How a dashboard-started `ndx work` process ended. `output` is {@link runEndOutput} of its two streams. */
 export interface RunEnd {
   ok: boolean;
@@ -2665,7 +2694,7 @@ async function startExecution(
           // of each stream: a warning must not hide the refusal. With stderr
           // empty, the last meaningful stdout line is the reason.
           entry.state.error = (result.stderr?.trim()
-            ? [result.stderr.trim().slice(-EXEC_STATE_ERROR_STREAM_CHARS), lastStdoutBlock(result.stdout)]
+            ? [stderrReason(result.stderr), lastStdoutBlock(result.stdout)]
                 .filter(Boolean)
                 .join("\n")
             : lastOutLine)
@@ -2684,7 +2713,7 @@ async function startExecution(
             event: "task_execution_failed",
             itemId: taskId,
             detail: `"${taskTitle}" failed (exit ${result.exitCode}): ${
-              runEndOutput(result.stderr, result.stdout, 1000) || "no output captured"
+              runFailureOutput(result.stderr, result.stdout, 1000) || "no output captured"
             }`,
           });
         }

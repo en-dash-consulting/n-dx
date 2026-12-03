@@ -2129,6 +2129,7 @@ export async function cmdRun(
   const lastRunModel = recentRuns[0]?.model;
   printVendorModelHeader(llmVendor, llmConfig, {
     lastModel: lastRunModel ? resolveModel(lastRunModel) : undefined,
+    lastVendor: recentRuns[0]?.vendor,
     resolvedModel,
     modelSource,
   });
