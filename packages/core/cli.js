@@ -37,12 +37,12 @@
 import { spawn, execFileSync } from "child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from "fs";
 import { createRequire } from "module";
-import { execFileSyncCli } from "./win-spawn.js";
+import { disableCwdCommandSearch, execFileSyncCli } from "./win-spawn.js";
 import { ensureSourceBuild } from "./source-build.js";
 import { basename, dirname, isAbsolute, join, resolve } from "path";
 import { fileURLToPath } from "url";
 import { createInterface } from "readline/promises";
-import { runConfig, runAuthCheck, loadProjectConfig, ignoredRootConfigWarning, repairProjectConfig, experimentalEnv, isConfigKey, readReviewerSettings, loadExtensionConfig } from "./config.js";
+import { runConfig, runAuthCheck, loadProjectConfig, ignoredRootConfigWarning, repairProjectConfig, experimentalEnv, isConfigKey, readReviewerSettings, loadExtensionConfig, beginOwnConfigWrite, waitForConfigRun } from "./config.js";
 import {
   parseRecommendationsJson,
   formatQueuedTaskSummary,
@@ -55,7 +55,7 @@ import { runCI } from "./ci.js";
 import {
   runWeb,
   runHub,
-  isProcessRunning,
+  probeRecordedServer,
   readPidFile,
   isHubMarker,
   removePidFile,
@@ -144,6 +144,7 @@ import {
   installTrackedChildProcessHandlers,
   treeKillSpawnOptions,
   terminateTreeByPid,
+  watchParentProcess,
 } from "./child-lifecycle.js";
 import { startUpdateCheck, formatUpdateNotice } from "./update-check.js";
 import { checkProjectStaleness, formatStalenessNotice } from "./stale-check.js";
@@ -236,6 +237,9 @@ function suppressKnownDeprecations() {
 }
 
 suppressKnownDeprecations();
+// Windows: no bare command (git, gh, cmd.exe) is looked up in a project's
+// directory before PATH, in this process or any child it starts.
+disableCwdCommandSearch();
 
 /**
  * Resolve a package's CLI entry point.
@@ -391,8 +395,17 @@ const STALE_CHECK_SKIP_COMMANDS = new Set(["init", "help", "version", "which", "
  */
 const SPAWN_DETACHED = treeKillSpawnOptions();
 
+/**
+ * `windowsHide` unless this process has a terminal. The dashboard spawns
+ * `ndx work` and self-heal detached on Windows (parentWatch), which leaves this
+ * process with no console at all, so a child started without the flag (hench,
+ * with inherited stdio) is handed a new, visible console window that stays up
+ * for the whole run, and closing it kills the run. With the flag that console
+ * is hidden, and everything below it inherits the hidden one. In a terminal the
+ * child shares the operator's console as before. `tests/e2e/watched-child-console.test.js`.
+ */
 function spawnTracked(command, args, options) {
-  return childTracker.register(spawn(command, args, { ...SPAWN_DETACHED, ...options }));
+  return childTracker.register(spawn(command, args, { ...SPAWN_DETACHED, windowsHide: !process.stdout.isTTY, ...options }));
 }
 
 function exitWithCleanup(code = 0) {
@@ -961,31 +974,24 @@ async function detectAndCleanConflictingDashboard(absDir) {
     return { status: "hub", pid: info.pid, port: info.port, projectId: info.projectId };
   }
 
-  if (!isProcessRunning(info.pid)) {
-    // Stale PID file from a previously crashed/killed server — clean up silently.
+  // Probe before delegating. The shared primitive reports a boolean, but "not
+  // permitted" is a different user-facing outcome from "stopped", so the
+  // distinction has to be drawn here where the status is decided.
+  const state = await probeRecordedServer(absDir, info);
+  if (state === "gone") {
+    // Stale PID file from a previously crashed/killed server (or its pid since
+    // reused by a process that is not a server) — clean up silently.
     await removePidFile(absDir);
     await removePortFile(absDir);
     return { status: "stale", pid: info.pid, port: info.port };
   }
+  if (state === "foreign") {
+    // Another account's live server: not ours to signal.
+    return { status: "stop-failed", pid: info.pid, port: info.port };
+  }
 
   // Live process — terminate gracefully.
   const gracePeriodMs = Number(process.env.N_DX_STOP_GRACE_MS ?? 2_000);
-
-  // Probe with signal 0 before delegating. The shared primitive reports a boolean,
-  // but "not permitted" is a different user-facing outcome from "stopped", so the
-  // distinction has to be drawn here where the status is decided.
-  try {
-    process.kill(info.pid, 0);
-  } catch (err) {
-    if (err?.code === "EPERM") {
-      // Process exists but is not ours to signal.
-      return { status: "stop-failed", pid: info.pid, port: info.port };
-    }
-    // ESRCH: exited between the running-check and here — treat as stopped.
-    await removePidFile(absDir);
-    await removePortFile(absDir);
-    return { status: "stopped", pid: info.pid, port: info.port };
-  }
 
   // Terminate the server AND its children through the shared contract, so this is
   // not a third copy of the SIGTERM → grace → SIGKILL sequence. On Windows this is
@@ -993,7 +999,7 @@ async function detectAndCleanConflictingDashboard(absDir) {
   //
   // The result is deliberately not consulted — see the contract on
   // terminateTreeByPid. Reporting stop-failed on a signallable pid would be
-  // wrong; the EPERM probe above is where a real failure is detected, and it runs
+  // wrong; the ownership probe above is where a real failure is detected, and it runs
   // BEFORE the kill for exactly that reason.
   await terminateTreeByPid(info.pid, { forceKillTimeoutMs: gracePeriodMs });
 
@@ -1709,6 +1715,16 @@ async function handleInit(rest) {
   // What the user already had changed, before init writes anything: init
   // commits only the paths that changed after this point.
   const gitBefore = commitInit ? snapshotDirtyPaths(dir) : null;
+  // Init writes n-dx's own config (.n-dx.json, .mcp.json, the assistant
+  // settings). While a run holds that config, wait for it as `ndx config`
+  // does: the run's backstop would revert init's writes and fail the run.
+  await waitForConfigRun(dir);
+  // Its writes are n-dx's, not ones a process outliving the last run made,
+  // so the next `ndx work` does not refuse to start on them. Finished on any
+  // exit too, so a partial init's writes are recorded as n-dx's as well.
+  const ownConfigWrite = await beginOwnConfigWrite(dir);
+  const finishOwnConfigWrite = () => ownConfigWrite.finish();
+  process.once("exit", finishOwnConfigWrite);
 
   await repairInitConfig(dir, quiet);
 
@@ -1856,6 +1872,8 @@ async function handleInit(rest) {
   // created, otherwise only the paths init changed — so the first `ndx work`
   // starts on a clean tree. Done AFTER all writes so the snapshot is complete.
   const gitCommitResult = finishInitCommit(dir, { gitResult, before: gitBefore, commit: commitInit });
+  process.removeListener("exit", finishOwnConfigWrite);
+  ownConfigWrite.finish();
 
   printStaticInitSummary({
     dirLabel, svExists, rexExists, henchExists, llmSkipped, selectedProvider,
@@ -3123,7 +3141,19 @@ async function handleExport(rest) {
   }
 }
 
+/**
+ * `ndx config accept [dir]` — delegates to `hench config accept`, which takes
+ * n-dx's own config as reviewed (what `ndx work --accept-config-changes` does)
+ * without starting a run. Spawned, as `ndx trust accept` is: the record lives
+ * in hench, and this tier imports no package for it.
+ */
+async function handleConfigAccept(rest) {
+  const code = await run(tools.hench, ["config", "accept", ...extractFlags(rest), resolveTrailingDir(rest)]);
+  exitWithCleanup(code);
+}
+
 async function handleConfig(rest) {
+  if (rest.find((a) => !a.startsWith("-")) === "accept") return handleConfigAccept(rest);
   try {
     await runConfig(rest, {
       extensionConfigChecker: (name, dir, home) =>
@@ -3819,6 +3849,11 @@ const signalHandlers = installTrackedChildProcessHandlers({
   },
 });
 
+// A dashboard that spawned this command and was then killed outright (on
+// Windows every external kill is TerminateProcess) ran no cleanup: stop as if
+// it had sent SIGTERM, taking every tracked child's tree with us.
+watchParentProcess({ onParentGone: () => signalHandlers.handleSignal("SIGTERM") });
+
 // Windows GitHub Actions runners can launch Node without a console. In that
 // case there is no Ctrl+C event to generate or attach to, even for a detached
 // child. The CI cleanup regression uses this IPC relay only in that headless
@@ -3881,10 +3916,15 @@ async function main() {
   // A top-level flag (--version, --help) is still n-dx's.
   const builtin = builtinCommandNames().includes(command);
   const extension = Boolean(command) && !builtin;
-  // The static-only batch path (`ndx init --no-llm`, `ndx analyze --fast`)
-  // makes no network request, the registry included.
+  // The static-only batch path makes no network request, the registry
+  // included: `ndx init --no-llm`, `ndx analyze --fast`, its delegated form
+  // `ndx sv|sourcevision analyze --fast`, and `ndx plan --no-llm` (which runs
+  // sourcevision with --fast).
   const staticRun =
-    (command === "init" && rest.includes(INIT_NO_LLM_FLAG)) || (command === "analyze" && rest.includes("--fast"));
+    (command === "init" && rest.includes(INIT_NO_LLM_FLAG)) ||
+    (command === "plan" && rest.includes("--no-llm")) ||
+    (command === "analyze" && rest.includes("--fast")) ||
+    ((command === "sv" || command === "sourcevision") && rest[0] === "analyze" && rest.includes("--fast"));
   if (!updateCheckQuiet && !staticRun &&!(extension && !command.startsWith("-"))) {
     try {
       const { version: currentVersion } = JSON.parse(

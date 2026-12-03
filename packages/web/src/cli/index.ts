@@ -6,15 +6,20 @@
  * Commands:
  *   serve [dir]     - Start the web dashboard server
  *   hub             - Start the machine-wide hub (registry + one server per repo)
+ *   features [dir]  - Print the feature toggles as GET /api/features returns them
  */
 
 import { resolve } from "node:path";
-import { suppressKnownDeprecations, setVerbose, setDebug } from "@n-dx/llm-client";
+import { disableCwdCommandSearch, suppressKnownDeprecations, setVerbose, setDebug } from "@n-dx/llm-client";
 import { startServer } from "../server/start.js";
 import { startHub, DEFAULT_HUB_PORT } from "../hub/index.js";
+import { buildFeaturesResponse } from "../server/routes-features.js";
 import type { ViewerScope } from "../shared/index.js";
 
 suppressKnownDeprecations();
+// Windows: no bare command (git, gh, cmd.exe) is looked up in a project's
+// directory before PATH, in this process or any child it starts.
+disableCwdCommandSearch();
 
 const VALID_SCOPES = new Set<ViewerScope>(["sourcevision", "rex", "hench"]);
 
@@ -84,12 +89,19 @@ if (command === "serve") {
   };
   process.once("SIGINT", () => shutdown("SIGINT"));
   process.once("SIGTERM", () => shutdown("SIGTERM"));
+} else if (command === "features") {
+  // `ndx export` reads the registry here (tests/e2e/cli-export.test.js checks
+  // the published file against it): packages/core spawns, never imports web.
+  const dir = resolve(targetArg || ".");
+  process.stdout.write(JSON.stringify(buildFeaturesResponse(dir, { staticExport: args.includes("--static-export") })) + "\n");
 } else {
   console.log(`n-dx web dashboard
 
 Commands:
   serve [dir]     Start the web dashboard server
   hub             Start the machine-wide hub: project registry, one dashboard server per repository
+  features [dir]  Print the feature toggles as JSON, as GET /api/features returns them;
+                  --static-export turns off every feature a static export cannot serve
 
 Options:
   --port=N                  Port to listen on (default: 3117)

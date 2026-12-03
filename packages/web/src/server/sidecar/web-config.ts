@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { resolveLayout } from "@n-dx/llm-client";
 import { isRecord } from "../../shared/index.js";
+import { writeOwnConfig } from "../config-write-gate.js";
 
 type Json = Record<string, unknown>;
 
@@ -95,8 +96,8 @@ function prune(root: Json, path: readonly string[]): void {
   }
 }
 
-/** Apply `changes` to the config files that own their keys; returns the files written. */
-export function writeWebValues(projectDir: string, changes: readonly WebChange[]): string[] {
+/** Which config file each change lands in: the one that supplies its key now. */
+function changesByFile(projectDir: string, changes: readonly WebChange[]): Map<string, WebChange[]> {
   const { configFile, localConfigFile } = resolveLayout(projectDir);
   const owners = sources(projectDir);
   const byFile = new Map<string, WebChange[]>();
@@ -106,6 +107,10 @@ export function writeWebValues(projectDir: string, changes: readonly WebChange[]
       : owners.find(({ web }) => getAt(web, change.path) !== undefined)?.file ?? configFile;
     byFile.set(owner, [...(byFile.get(owner) ?? []), change]);
   }
+  return byFile;
+}
+
+function saveWebValues(byFile: ReadonlyMap<string, readonly WebChange[]>): void {
   for (const [file, fileChanges] of byFile) {
     const config = readJson(file);
     const web = asRecord(config.web) ?? {};
@@ -118,5 +123,15 @@ export function writeWebValues(projectDir: string, changes: readonly WebChange[]
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify(config, null, 2) + "\n", "utf-8");
   }
+}
+
+/**
+ * Apply `changes` to the config files that own their keys; returns the files
+ * written. Written as n-dx's own save (config-write-gate.ts); refused with
+ * ConfigHeldByRunError, writing nothing, while a run holds n-dx's config.
+ */
+export function writeWebValues(projectDir: string, changes: readonly WebChange[]): string[] {
+  const byFile = changesByFile(projectDir, changes);
+  writeOwnConfig(projectDir, [...byFile.keys()], () => saveWebValues(byFile));
   return [...byFile.keys()];
 }

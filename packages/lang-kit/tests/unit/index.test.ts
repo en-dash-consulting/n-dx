@@ -11,6 +11,7 @@ describe("@n-dx/lang-kit barrel", () => {
       "phpConfig",
       "PHP_REPOSITORY_ONLY_EXTENSIONS",
       "markerMatches",
+      "isExceptedSubdirectory",
       "javaConfig",
       "javaSecondaryConfig",
       "terraformConfig",

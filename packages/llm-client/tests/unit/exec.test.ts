@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import { EventEmitter } from "node:events";
 import type { Readable } from "node:stream";
@@ -20,6 +20,11 @@ import { fakeSpawn } from "../helpers/fake-spawn.js";
 const mockExecFile = vi.mocked(execFile);
 const mockExecFileSync = vi.mocked(execFileSync);
 const mockSpawn = vi.mocked(spawn);
+/**
+ * The git the cwd-taking helpers run: on Windows the absolute path PATH gives
+ * (a bare name would be looked up in the project first), the bare name elsewhere.
+ */
+const GIT = process.platform === "win32" ? expect.stringMatching(/[\\/]git\.(exe|com)$/i) : "git";
 
 /** Create a mock ChildProcess with event emitter and optional pipe streams. */
 function createMockChild(opts?: { pipe?: boolean }) {
@@ -489,11 +494,11 @@ describe("getCurrentHead", () => {
 
     expect(getCurrentHead("/project")).toBe("abc123");
     expect(mockExecFileSync).toHaveBeenCalledWith(
-      "git",
+      GIT,
       ["rev-parse", "HEAD"],
       // stderr is captured, not inherited: probing a directory that may not be
       // a repository must not print `fatal: not a git repository` to the user.
-      { cwd: "/project", windowsHide: true, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
+      { cwd: "/project", env: expect.any(Object), windowsHide: true, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
     );
   });
 
@@ -524,10 +529,11 @@ describe("getWorktreeRoot", () => {
       "/does/not/exist/project",
     );
     expect(mockExecFileSync).toHaveBeenCalledWith(
-      "git",
+      GIT,
       ["rev-parse", "--show-toplevel"],
       {
         cwd: "/does/not/exist/project/src",
+        env: expect.any(Object),
         windowsHide: true,
         encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe"],
@@ -558,10 +564,11 @@ describe("getGitCommonDir", () => {
       "/does/not/exist/project/.git",
     );
     expect(mockExecFileSync).toHaveBeenCalledWith(
-      "git",
+      GIT,
       ["rev-parse", "--git-common-dir"],
       {
         cwd: "/does/not/exist/project",
+        env: expect.any(Object),
         windowsHide: true,
         encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe"],
@@ -609,7 +616,7 @@ describe("listWorktrees", () => {
     await listWorktrees(MAIN);
 
     expect(spawned.calls).toHaveLength(1);
-    expect(spawned.calls[0].cmd).toBe("git");
+    expect(spawned.calls[0].cmd).toEqual(GIT);
     expect(spawned.calls[0].args).toEqual(["worktree", "list", "--porcelain"]);
     expect(spawned.calls[0].opts.cwd).toBe(MAIN);
     // Captured, never inherited: probing a non-repository must not print
@@ -826,6 +833,44 @@ describe("spawnTool", () => {
 });
 
 describe("spawnManaged", () => {
+  it("parentWatch: tells the child this pid and runs this process's own node, not a PATH shim", () => {
+    mockSpawn.mockReturnValue(createMockChild({ pipe: true }) as never);
+
+    spawnManaged("node", ["cli.js", "work"], { stdio: "pipe", parentWatch: true, env: { KEEP: "1" } });
+
+    const [cmd, args, options] = mockSpawn.mock.calls.at(-1)!;
+    expect(cmd).toBe(process.execPath);
+    expect(args).toEqual(["cli.js", "work"]);
+    expect(options!.env).toEqual({ KEEP: "1", NDX_PARENT_PID: String(process.pid) });
+    expect(options!.detached).toBe(process.platform === "win32" ? true : undefined);
+    // An IPC channel: its close is the death signal a recycled pid cannot fake.
+    expect(options!.stdio).toEqual(["ignore", "pipe", "pipe", "ipc"]);
+  });
+
+  it("parentWatch: offers the IPC channel to node only, and unrefs this end", () => {
+    const child = Object.assign(createMockChild({ pipe: true }), { channel: { unref: vi.fn() } });
+    mockSpawn.mockReturnValue(child as never);
+    spawnManaged("node", ["cli.js"], { parentWatch: true });
+    expect(mockSpawn.mock.calls.at(-1)![2]!.stdio).toEqual(["inherit", "inherit", "inherit", "ipc"]);
+    expect(child.channel.unref).toHaveBeenCalledTimes(1);
+
+    mockSpawn.mockReturnValue(createMockChild({ pipe: true }) as never);
+    spawnManaged("ndx", ["work"], { stdio: "pipe", parentWatch: true });
+    expect(mockSpawn.mock.calls.at(-1)![2]!.stdio).toEqual(["ignore", "pipe", "pipe"]);
+  });
+
+  it("without parentWatch: leaves the command and env alone", () => {
+    mockSpawn.mockReturnValue(createMockChild({ pipe: true }) as never);
+
+    spawnManaged("node", ["cli.js"], { stdio: "pipe", env: { KEEP: "1" } });
+
+    const [cmd, , options] = mockSpawn.mock.calls.at(-1)!;
+    expect(cmd).toBe("node");
+    expect(options!.env).toEqual({ KEEP: "1" });
+    expect(options!.detached).toBeUndefined();
+    expect(options!.stdio).toEqual(["ignore", "pipe", "pipe"]);
+  });
+
   it("resolves done promise when child exits (inherit stdio)", async () => {
     const child = createMockChild();
     mockSpawn.mockReturnValue(child as never);
@@ -1228,6 +1273,7 @@ describe("killWithFallback", () => {
 
     // SIGKILL should NOT have been sent
     expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
 
     vi.useRealTimers();
   });
@@ -1254,6 +1300,8 @@ describe("killWithFallback", () => {
     // Process finally exits (after SIGKILL)
     child.emit("close", null);
     await shutdownPromise;
+
+    expect(vi.getTimerCount()).toBe(0);
 
     vi.useRealTimers();
   });
@@ -1425,6 +1473,14 @@ describe("buildWindowsCliCommandLine", () => {
 // ---------------------------------------------------------------------------
 
 describe("spawnCli", () => {
+  // cmd.exe is spawned from SystemRoot; pin it so the Windows cases read the same on every host.
+  beforeEach(() => {
+    vi.stubEnv("SystemRoot", "C:\\Windows");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("on non-Windows, spawns the binary directly without shell", () => {
     const child = createMockChild();
     mockSpawn.mockReturnValue(child as never);
@@ -1448,7 +1504,7 @@ describe("spawnCli", () => {
     spawnCli("claude.cmd", ["--print", "hi"], { _platform: "win32" });
 
     expect(mockSpawn).toHaveBeenCalledWith(
-      "cmd.exe",
+      "C:\\Windows\\System32\\cmd.exe",
       ["/d", "/v:off", "/s", "/c", '"claude.cmd "--print" "hi""'],
       expect.objectContaining({ windowsVerbatimArguments: true }),
     );
@@ -1463,10 +1519,35 @@ describe("spawnCli", () => {
     spawnCli("C:\\Program Files\\claude\\claude.cmd", ["--print"], { _platform: "win32" });
 
     expect(mockSpawn).toHaveBeenCalledWith(
-      "cmd.exe",
+      "C:\\Windows\\System32\\cmd.exe",
       ["/d", "/v:off", "/s", "/c", '""C:\\Program Files\\claude\\claude.cmd" "--print""'],
       expect.objectContaining({ windowsVerbatimArguments: true }),
     );
+  });
+
+  // Spawned by bare name with cwd = the project, Windows looks for cmd.exe in
+  // the project first: a committed cmd.exe would run every vendor CLI spawn.
+  it("on Windows, runs cmd.exe from SystemRoot, never by bare name", () => {
+    mockSpawn.mockReturnValue(createMockChild() as never);
+    vi.stubEnv("SystemRoot", "D:\\WinRoot");
+
+    spawnCli("claude", ["-p"], { _platform: "win32", cwd: "C:\\project", searchPathOnly: true, env: { PATH: "" } });
+
+    expect(mockSpawn.mock.calls[0][0]).toBe("D:\\WinRoot\\System32\\cmd.exe");
+  });
+
+  // Path-only is the default: a vendor spawn that does not ask for it (Sidecar
+  // sessions) still keeps cmd.exe, and everything it starts, out of the project.
+  it("on Windows, keeps the child out of cwd by default, and only an explicit false opts out", () => {
+    mockSpawn.mockReturnValue(createMockChild() as never);
+    const env = { PATH: "", KEEP: "1" };
+
+    spawnCli("claude", ["-p"], { _platform: "win32", cwd: "C:\\project", env });
+    spawnCli("rex", ["status"], { _platform: "win32", cwd: "C:\\project", env, searchPathOnly: false });
+
+    const [byDefault, optedOut] = mockSpawn.mock.calls.map((call) => (call[2] as { env?: NodeJS.ProcessEnv }).env);
+    expect(byDefault).toMatchObject({ KEEP: "1", NoDefaultCurrentDirectoryInExePath: "1" });
+    expect(optedOut).toBe(env);
   });
 
   it("returns the live ChildProcess", () => {

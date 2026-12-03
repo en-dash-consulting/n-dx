@@ -82,7 +82,7 @@ import type { ToolSandbox } from "./sandbox.js";
 import { NDX_CONFIG_BLOCKED_PATHS, agentCredentialDenials } from "../prd/llm-gateway.js";
 
 export { GuardError, validatePath, simpleGlobMatch } from "./paths.js";
-export { assertNotCredentialCommand, validateCommand, resolveShellKind } from "./commands.js";
+export { assertNotCredentialCommand, validateCommand, resolveShellKind, securitySubcommandSpellings } from "./commands.js";
 export type { ShellKind } from "./commands.js";
 export { PolicyEngine } from "./policy.js";
 export {

@@ -3,7 +3,7 @@
  * The detail panel's add-child form: on a v2 change it offers a task, never a
  * feature or an epic, and sends title, description, criteria and priority.
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { TaskDetail } from "../../../src/viewer/components/prd-tree/task-detail.js";
@@ -29,6 +29,11 @@ function setValue(el: Element | null, value: string, event = "input") {
     el.dispatchEvent(new Event(event, { bubbles: true }));
   });
 }
+
+// The panel's reads (feature toggles, tracker chips, runs) are not under test:
+// left pending, none of them updates the panel after a test's act() has ended.
+beforeEach(() => { vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("TaskDetail add child on a v2 change", () => {
   it("offers a task, not a feature or an epic", () => {

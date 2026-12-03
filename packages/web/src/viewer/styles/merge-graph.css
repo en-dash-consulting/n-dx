@@ -54,6 +54,12 @@
   gap: var(--space-2);
 }
 
+/* Phones: the controls wrap under the title instead of running past the tile. */
+@media (max-width: 560px) {
+  .mg-header { flex-wrap: wrap; }
+  .mg-header-right { flex-wrap: wrap; min-width: 0; }
+}
+
 .mg-nav-btn,
 .mg-filter-btn {
   padding: var(--space-1-5) var(--space-3);

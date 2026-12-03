@@ -101,6 +101,7 @@ import { diagnoseTaskRun, previewTaskRun, resolveTaskRun } from "./routes-hench-
 import { readDiagnosis } from "./run-diagnosis.js";
 import { HUB_CHECKPOINT_PROMPT, resolveContextCeiling } from "./sidecar/context-refresh.js";
 import { readSidecarSettings, resolveSidecarIdleMs, saveSidecarSettings } from "./sidecar/settings.js";
+import { respondIfConfigHeld } from "./config-write-gate.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import {
   HUB_LEDGER_TYPES,
@@ -536,7 +537,7 @@ export function sidecarActions(
       const { inUse, max, holders, here } = await repositoryRunSlotUsage(ctx);
       if (here.length > 0) return { ok: false, text: `Nothing started: ${RUN_HERE_REASON(here)}.` };
       if (inUse >= max) return { ok: false, text: `Nothing started: ${CONCURRENT_LIMIT_REASON(inUse, max, holders)}.` };
-      const answer = await startTaskExecution(ctx, { taskId, ...(options && { options }) }, broadcast, { awaitStart: true, startingPhaseMs });
+      const answer = await startTaskExecution(ctx, { taskId, ...(options && { options }) }, broadcast, { awaitStart: true, startingPhaseMs, exclusiveCheckout: true });
       if (answer.status !== 202) return { ok: false, text: `Nothing started: ${String(answer.body.error ?? `the execute route answered ${answer.status}`)}.` };
       const run = `Run ${String(answer.body.runId)} on task ${taskId} (${String(answer.body.taskTitle)})`;
       if (answer.exited && !answer.exited.ok) return runFailedResult(`${run} did not start`, answer.exited);
@@ -737,7 +738,9 @@ function startTurn(
     broker.withdraw(id, "The turn ended");
   }).then(
     (result) => {
-      if (result.status === "completed") broker.notesDelivered(id, notes.length);
+      // Delivered, not completed: a Stop during the checkpoint after the
+      // answer reports the turn interrupted, but the agent read the notes.
+      if (result.delivered) broker.notesDelivered(id, notes.length);
       close(result.status, result.error);
     },
     (err: unknown) => {
@@ -1291,7 +1294,13 @@ export async function handleSidecarRoute(
     if (method === "PUT") {
       const body = await readJsonObject(req, res);
       if (typeof body === "string") return refuse(res, 400, body);
-      const saved = saveSidecarSettings(ctx.projectDir, body);
+      let saved: ReturnType<typeof saveSidecarSettings>;
+      try {
+        saved = saveSidecarSettings(ctx.projectDir, body);
+      } catch (err) {
+        if (respondIfConfigHeld(res, err)) return true;
+        throw err;
+      }
       if ("error" in saved) return refuse(res, 400, saved.error);
       for (const file of saved.files) await commitSettingsChange(ctx.projectDir, file, "sidecar");
       jsonResponse(res, 200, readSidecarSettings(ctx.projectDir));

@@ -43,6 +43,7 @@ import { getWebSocketUrl, getWorkspaceKey } from "../base-path.js";
 import { ElapsedTime, TaskStartControl, GlossaryLine } from "../components/index.js";
 import { formatSince } from "../utils/format.js";
 import { useFeatureToggle } from "../hooks/index.js";
+import { servedDefault } from "../deployed-mode.js";
 import { BRANCH_HEALTH_FEATURE, BranchHealthStrip } from "./workspace-branch-health.js";
 import { StatCard } from "./stat-card.js";
 import { openWebSocket } from "../session.js";
@@ -629,7 +630,7 @@ export function WorkspacesView({ fetcher, socketFactory, onAttachSidecar, attach
     [fetcher],
   );
   const currentKey = getWorkspaceKey();
-  const branchHealth = useFeatureToggle(BRANCH_HEALTH_FEATURE, false);
+  const branchHealth = useFeatureToggle(BRANCH_HEALTH_FEATURE, servedDefault());
   /**
    * Per-workspace state carried between loads, so a frame about one worktree
    * can refresh that worktree's four endpoints and leave the others' answers

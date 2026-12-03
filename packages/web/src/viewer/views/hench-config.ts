@@ -369,7 +369,9 @@ export function FieldEditor({ field, editValue, error, onFieldChange }: {
     onFieldChange(field.path, formatDisplayValue(field.value));
   }, [field.path, field.value, onFieldChange]);
 
-  return h("div", { class: `hench-config-field${!field.isDefault ? " modified" : ""}${dirty ? " dirty" : ""}` },
+  // A tag list spans the whole grid row rather than squeezing into one column.
+  const wide = field.type === "array";
+  return h("div", { class: `hench-config-field${wide ? " hench-config-field--wide" : ""}${!field.isDefault ? " modified" : ""}${dirty ? " dirty" : ""}` },
     h("div", { class: "hench-config-field-header" },
       h("div", { class: "hench-config-field-label" },
         h("span", { class: "hench-config-field-name" }, field.label),
@@ -388,7 +390,7 @@ export function FieldEditor({ field, editValue, error, onFieldChange }: {
           : null,
       ),
     ),
-    h("p", { class: "hench-config-field-desc" }, field.description),
+    h("p", { class: "hench-config-field-desc", title: field.description }, field.description),
 
     // Form control
     h("div", { class: "hench-config-control-row" },

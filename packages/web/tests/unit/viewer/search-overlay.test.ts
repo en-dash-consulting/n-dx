@@ -69,6 +69,35 @@ describe("SearchOverlay", () => {
     expect(input.getAttribute("aria-autocomplete")).toBe("list");
   });
 
+  it("shows a result's short title in place of its title, with the full title as the tooltip", async () => {
+    const result = {
+      id: "a", title: "Let shoppers pay with a phone wallet", shortTitle: "Wallets", description: null,
+      itemType: "task", status: "pending", parentChain: ["Checkout"], score: 1, matchedFields: ["title"],
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ query: "wallets", count: 1, elapsed_ms: 1, results: [result] }))));
+    // Fake timers, advanced inside act(): the debounce fires and the fetched result
+    // commits within act, so nothing renders outside it (which would arm preact's
+    // real after-paint timer past this file's teardown).
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => {
+        root = renderToDiv(h(SearchOverlay, { visible: true, onClose, navigateTo }));
+      });
+      const input = root.querySelector(".search-overlay-input") as HTMLInputElement;
+      act(() => {
+        input.value = "wallets";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => { await vi.runAllTimersAsync(); });
+      const title = root.querySelector(".search-result-title")!;
+      expect(title.textContent).toBe("Wallets");
+      expect(title.getAttribute("title")).toBe("Let shoppers pay with a phone wallet");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   // ── Keyboard: Escape ───────────────────────────────────────────
 
   it("calls onClose when Escape is pressed", () => {

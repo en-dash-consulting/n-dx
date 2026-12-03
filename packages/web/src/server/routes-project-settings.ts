@@ -19,6 +19,7 @@ import { resolveLayout } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import { readNdxConfig, writeNdxConfig } from "./ndx-config-file.js";
+import { respondIfConfigHeld } from "./config-write-gate.js";
 import { jsonResponse, errorResponse, errorMessage, readBody } from "./response-utils.js";
 import { planSidecarSettings, readSidecarSettings, saveSidecarSettings } from "./sidecar/settings.js";
 import { PROJECT_LANGUAGES, isProjectLanguage } from "../shared/index.js";
@@ -330,6 +331,7 @@ export async function handleProjectSettingsRoute(
       });
       return true;
     } catch (err) {
+      if (respondIfConfigHeld(res, err)) return true;
       errorResponse(res, 400, err instanceof Error ? err.message : "Invalid request body");
       return true;
     }

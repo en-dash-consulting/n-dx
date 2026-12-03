@@ -10,7 +10,7 @@ through its broker, under each server's namespace.
 | Layer | Where | Job |
 |-------|-------|-----|
 | Config | `.n-dx.local.json` → `connections` (`connection-config.ts`) | Which servers exist and how to reach them. No secrets. |
-| Credentials | per-user store entry `connection:<id>` (`connection-credentials.ts`) | The token sent to an HTTP server. Never in a project file. |
+| Credentials | per-user store entry `connection:<id>:<scheme>:<host>:<port>` (`connection-credentials.ts`) | The token sent to an HTTP server, kept per server. Never in a project file. |
 | Gateway | `ConnectionService` (`connection-service.ts`) | One live MCP client per connection; tool listing and calls. |
 
 All three live in `packages/web/src/server/connections/`. The broker
@@ -114,6 +114,7 @@ untracked `.n-dx.local.json` only, as connections do:
   "project": "n-dx",
   "featureMap": { "0.10.0": "<epic id>" },
   "reviewers": { "@hal": "<tracker user id>" },
+  "stateReadsPerTick": 10,
   "rules": { "run-started": "dry-run", "pr-merged": "on" }
 }
 ```
@@ -140,22 +141,35 @@ untracked `.n-dx.local.json` only, as connections do:
   read back out of the URL. The entry records `workItemId`; a link that cannot
   be written, including an opaque id under a profile with no template, leaves
   the entry `ok` with a problem naming the failure.
+- Each tick, after its events, reads the current state of the open changes'
+  linked work items (each change's first ref) with the profile's `readTool`,
+  its `readStatusProperty` taken from the reply: at most
+  `trackerSync.stateReadsPerTick` (default 10, 0 to 100; 0 reads none), never
+  read first, then the one read longest ago. Each state is kept with the time
+  read in `<henchDir>/sidecar/tracker-item-states.json` (machine local). A
+  failed read keeps the state read before it and records why; an unreachable
+  connection ends the tick's reads and records nothing. The hub ticks only a
+  project with a rule that is not `off`, so with every rule off nothing is
+  read.
 - A change's tracker chip (Plan's Open changes rows, `GET /api/tracker/changes`)
-  never calls the tracker. Its state is the one ndx last set, from the activity
-  log, and reads "set by ndx" because someone may have moved the item since; a
-  linked change sync never moved reads "linked · state unknown". The change
-  detail reads the item's current state once when it opens
-  (`GET /api/tracker/changes/:id/state`): one `readTool` call on the change's
-  first ref, its `readStatusProperty` taken from the reply and kept for a
-  minute. A failed read, an unreachable connection included, answers the state
-  unknown with the reason and is not kept.
+  never calls the tracker. Its state is the newer of the one a tick last read
+  and the one ndx last set (from the activity log), shown with its age; one
+  ndx set reads "set by ndx", because someone may have moved the item since.
+  A linked change neither read nor moved reads "linked · state unknown". So a
+  work item moved in the tracker shows its new state after the next tick that
+  reads it. The change detail reads the item's current state once when it
+  opens (`GET /api/tracker/changes/:id/state`): one `readTool` call on the
+  change's first ref, kept for a minute and in the cache the rows read. A
+  failed read, an unreachable connection included, answers the state unknown
+  with the reason and is not kept.
 - A refusal logs its problems list and settles the event: it is never planned
   again, with the same arguments or other ones. So do `ok`, `duplicate` and
-  `card`. An unreachable connection, or one that needs sign-in, logs that once
+  `card`, except that a move card waiting on a fact is planned again from its
+  `replay` (see the facts below). An unreachable connection, or one that needs sign-in, logs that once
   (again only when the result changes) and keeps the event queued, unchanged.
   One tick runs per project at a time; a second waits for the first.
 - The log is append-only JSONL, `<henchDir>/sidecar/tracker-activity.jsonl`:
-  `{ at, event, rexId, rule, mode, requestId, call, result, problems?, workItemId? }`,
+  `{ at, event, rexId, rule, mode, requestId, call, result, problems?, workItemId?, replay?, itemState? }`,
   with `result` one of `would`, `ok`, `duplicate`, `refused`, `card`,
   `dismissed`, `unavailable`, `needs-sign-in`.
 
@@ -186,7 +200,31 @@ is not off:
 
   A fact no source answers turns the planned call into a `card` (in dry-run
   too) whose `problems` name it (`missing reviewer: …`); nothing stands in for
-  it, no call is made, and the event is settled like any card. A profile's
+  it, no call is made, and the event is settled like any card. A move card
+  carries its event (`replay`), and each tick plans it again while the card
+  waits: once the settings supply the fact (a `trackerSync.reviewers` entry),
+  the move is made once and its result closes the card. Approving the card
+  with the fact typed into its form does the same. A stale card is no longer
+  replayed, so a late fact never moves the item back; it waits for a person
+  to approve or dismiss. A card is stale once any of these holds:
+  - the log holds a later move or blocked entry for the same item, whatever
+    its result (a `pr-merged` move after a waiting `pr-opened` card, its
+    dry-run `would`, or a newer card);
+  - the work item's cached state is not the one the card recorded when it
+    was raised (`itemState`, null when none was cached, so a state first
+    read after the card counts as a change): an event whose rule
+    is `off` logs nothing, so this is what catches a person moving the item,
+    as long as the tick still reads it (an open change's link). A card
+    written before `itemState` existed skips this check;
+  - the card is more than 30 days old (`MAX_REPLAY_CARD_AGE_MS`), a backstop
+    for what neither the log nor the cache sees. Nothing in the tracker code
+    already had a natural limit, so it is set wide: long enough for someone
+    to get round to adding a reviewer mapping, short enough that a card from
+    another quarter cannot move an item.
+
+  A CODEOWNERS owner is read
+  when the event is collected, so a CODEOWNERS line added later reaches the
+  card only through the settings or the form. A profile's
   `limits` name what the tracker cannot do: with `create-feature` (CAOS), an
   unmapped feature's card reads `Create feature 'X' under epic Y in CAOS, then
   map it in trackerSync.featureMap`.
@@ -332,7 +370,7 @@ branch health is on, and saves through `/api/project-settings`.)
 | Route | Answer |
 |-------|--------|
 | `GET /api/connections` | `{ connections }`: id, label, transport, auth, state, reason, tool count, `tokenStored`, profile check |
-| `POST /api/connections` `{ id, label?, transport, auth?, url \| command, args?, env?, profile?, token? }` | `201 { connection }`; writes the declaration, and stores `token` as `connection:<id>` |
+| `POST /api/connections` `{ id, label?, transport, auth?, url \| command, args?, env?, profile?, token? }` | `201 { connection }`; writes the declaration, and stores `token` as the connection's entry for its server |
 | `POST /api/connections/test` (same body, unsaved) | `{ state, reason?, tools }`: a throwaway service connects, lists tools and closes |
 | `DELETE /api/connections/:id[?credential=delete]` | `{ removed, credentialDeleted }`; the token is kept unless asked |
 | `POST /api/connections/:id/test` | `{ connection, tools }` after a fresh connect |
@@ -344,12 +382,15 @@ branch health is on, and saves through `/api/project-settings`.)
 | `POST /api/connections/:id/oauth/start` `{ redirectUrl, basePath? }` | `{ authorizationUrl }` |
 | `POST /api/connections/:id/oauth/finish` `{ code, state, iss? }` | `{ connection }` |
 | `POST /api/connections/:id/sign-out` | `{ connection }` |
+| `GET /api/connections/credentials` | `{ credentials }`: each stored `connection:` entry no connection uses, as `{ name, id, origin?, legacy }`, never its value |
+| `DELETE /api/connections/credentials/:name` | `{ deleted }`; 409 unless the name is such an entry, 400 for a name outside `connection:` |
+| `POST /api/connections/credentials/delete-unused` `{ names }` | `{ deleted }`; deletes the names listed, or none of them when any is not such an entry (409) |
 
 - **Writes land in `.n-dx.local.json` only.** `local-config-write.ts` edits one
   top-level key (`connections`, `trackerSync`) in place and refuses, with 409,
   a local file the repository commits or one that does not parse. The tracked
-  `.n-dx.json` is never touched. The ids `test`, `sync`, `tracker` and
-  `profiles` are reserved because they are fixed paths. An env value typed into
+  `.n-dx.json` is never touched. The ids `test`, `sync`, `tracker`,
+  `profiles` and `credentials` are reserved because they are fixed paths. An env value typed into
   the add form is written to that file as typed, as hand-editing would; a token
   never is.
 - **A token is accepted, never returned.** The add and token routes store it
@@ -386,10 +427,44 @@ branch health is on, and saves through `/api/project-settings`.)
   not choose one. A `connections` block in the tracked `.n-dx.json`, or in a
   `.n-dx.local.json` the repository commits, is ignored with one warning. The
   Settings page writes that file and no other; it can also be edited by hand.
-- **One module reads the credential store.** Web reads `connection:<id>`
-  directly through `connection-credentials.ts`, with no gateway and no new
-  llm-client export; a policy test fails any other `src/` file that imports a
-  store function. The token is read on every connect and never cached on disk,
+- **One credential per id and server.** The entry is named by the id and the
+  server's origin, `connection:<id>:<scheme>:<host>:<port>` (a host the store's
+  name pattern cannot spell is a hash of the origin), so two projects that
+  declare one id at different servers each keep their own, and a credential
+  is never found for a server it was not stored for — not after a URL change,
+  nor after a removed connection's id returns at another server. The old
+  server's entry stays after a URL change, and Settings lists it under
+  "Stored credentials no connection uses" with Unset on each row and Delete
+  all behind a confirmation naming the count. A row names the entry, the
+  connection id and the origin (read from the name, or for a hashed name from
+  the OAuth record that names its server), never the value. "No connection
+  uses" counts this project's token and OAuth connections and those every
+  worktree the per-user hub registers declares in its local config, since the
+  store is shared; a legacy entry counts as used while a connection with its
+  id would still read it (bound to that connection's origin, or to none yet).
+  A project the hub has never registered is not seen, which the section says.
+  The routes recompute the list and refuse, all or nothing, any name that is
+  not on it. An entry an
+  older n-dx kept as `connection:<id>` is used only for the origin
+  `connection-origin:<id>` binds it to; one stored before that binding existed
+  is bound on first use to the server configured then, except that an OAuth
+  record is bound to the server its own `url` names. Storing a token or a
+  sign-in for that server replaces it with the scoped entry; storing or
+  deleting another server's leaves one bound to no server in place, since it
+  may be another project's.
+- **One module reads the credential store.** Web reads a connection's entry
+  directly through `connection-credentials.ts`, which acts as web's gateway to
+  the store: a policy test (`connection-policy.test.ts`) fails any other
+  `src/` file that imports a store function. It uses one llm-client export
+  added for connections, `storedCredentialNames` (entry names, optionally by
+  prefix; no value read, no helper run). The rule here used to be "no new
+  llm-client export", but leftover per-server entries cannot be listed
+  without one: the store's file format belongs to llm-client alone, and
+  parsing `credentials.json` in web would make a second reader of it. The
+  export returns names only, so the store still hands web no secret it did
+  not ask for by name. llm-client is foundation tier, which web imports
+  without a cross-package gateway (`domain-isolation.test.js`), so the
+  export adds to no gateway ceiling. The token is read on every connect and never cached on disk,
   logged or returned; status shows a fingerprint at most. No token stored reads
   `needs-sign-in`, and nothing is sent. A 401 for a stored token reads the same.
 - **A stdio server never sees a secret.** Its environment is the MCP SDK's
@@ -423,7 +498,7 @@ branch health is on, and saves through `/api/project-settings`.)
   finishes the sign-in through an authenticated route.
 - **One record, bound to its URL, client and scopes.** The client, the tokens,
   and the URL, client identity and scopes they were issued for are one JSON
-  value in `connection:<id>`. When the configured URL or client identity no
+  value in the connection's entry for its server. When the configured URL or client identity no
   longer matches, or the connection now needs a scope the record lacks,
   nothing is sent and the connection reads `needs-sign-in` ("sign in again").
   A new client is stored only with the tokens it earns, so a sign-in that is

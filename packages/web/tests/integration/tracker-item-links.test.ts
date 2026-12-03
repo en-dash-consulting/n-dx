@@ -100,6 +100,10 @@ describe("on a v2 tree", () => {
   it("takes a change's display id for its UUID, on the route and on the link card", async () => {
     const card = await readLinkCall({ rexDir, projectDir: tmpDir }, { itemId: "CH-1", ref: "WM-1" });
     expect(card).toMatchObject({ itemId: CHANGE, ref: "WM-1" });
+    expect(card).not.toHaveProperty("shortTitle");
+    // The card names the item by its short title, when it has one.
+    await (await resolveStore(rexDir)).updateItem(CHANGE, { shortTitle: "Apple Pay" } as Partial<PRDItem>);
+    expect(await readLinkCall({ rexDir, projectDir: tmpDir }, { itemId: "CH-1", ref: "WM-1" })).toMatchObject({ shortTitle: "Apple Pay" });
 
     expect(await send("POST", "CH-1", { ref: "WM-1" })).toMatchObject({ status: 200, json: { changed: true, refs: ["WM-1"] } });
     expect((await readItem(CHANGE)).issues).toEqual(["WM-1"]);

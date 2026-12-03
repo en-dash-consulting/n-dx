@@ -7,6 +7,7 @@
 
 import { h } from "preact";
 import type { SidecarCard } from "../hooks/sidecar.js";
+import { displayTitle, titleTooltip } from "./impact-tags.js";
 
 /** A status as a reader says it: `in_progress` is "in progress". */
 export const statusLabel = (status: string): string => status.replace(/_/g, " ");
@@ -14,8 +15,10 @@ export const statusLabel = (status: string): string => status.replace(/_/g, " ")
 export function StatusBody({ card }: { card: SidecarCard }) {
   const change = card.statusChange!;
   const written = card.carriedOut;
+  // Named as rows name it: its short title, with the full title as the tooltip.
+  const named = { title: change.itemTitle, shortTitle: change.itemShortTitle };
   return h("div", { class: "sidecar-status" },
-    h("p", { class: "sidecar-status-item" }, h("strong", null, change.itemId), " ", change.itemTitle),
+    h("p", { class: "sidecar-status-item", title: titleTooltip(named) }, h("strong", null, change.itemId), " ", displayTitle(named)),
     h("p", { class: "sidecar-status-move", "aria-label": `Status from ${statusLabel(change.from)} to ${statusLabel(change.to)}` },
       h("del", { class: "sidecar-status-from" }, statusLabel(change.from)),
       h("span", { "aria-hidden": "true" }, " → "),

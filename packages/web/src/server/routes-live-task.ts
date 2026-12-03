@@ -31,7 +31,7 @@ import { isValidRunId, readLogTailLines, resolveRunLogFile } from "./run-tail.js
 import { estimateCostFromTotals, walkTree, prdLayout } from "./rex-gateway.js";
 import { itemTypeOf } from "../shared/index.js";
 import { itemLinkRefs } from "./tracker/link-refs.js";
-import { loadPRDSync } from "./prd-io.js";
+import { loadPRDSync, shortTitleField } from "./prd-io.js";
 import { readLiveReviewReport, type LiveReviewReport } from "./live-review-report.js";
 
 /** Lines of log the Work tab shows under the step stream. */
@@ -46,6 +46,8 @@ export interface LiveTaskChainLink {
 export interface LiveTaskItem {
   id: string;
   title: string;
+  /** The page is headed by it in place of the title, which is the tooltip. */
+  shortTitle?: string;
   description: string | null;
   status: string;
   priority: string | null;
@@ -164,6 +166,7 @@ function findTask(rexDir: string, taskId: string): LiveTaskItem | null {
     return {
       id: item.id,
       title: item.title,
+      ...shortTitleField(item),
       description: str(item.description),
       status: item.status,
       priority: item.priority ?? null,

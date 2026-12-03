@@ -16,6 +16,7 @@
  * | {@link terminateTreeByPid}                  | same file, plus `tests/e2e/stop-orphan-children.test.js` |
  * | late-arrival kill (post-gate `register`)    | `tests/integration/late-arrival-child-cleanup.test.js` |
  * | Windows `taskkill /T /F`                    | INJECTED ONLY — see below                        |
+ * | {@link watchParentProcess} (parent killed)  | `packages/web/tests/integration/server-teardown-children.test.ts` (shell-backed, so real on Windows too) |
  *
  * THE WINDOWS EXCEPTION IS DELIBERATE, NOT AN OMISSION. libuv assigns every
  * non-detached child it spawns on Windows to a global job object, which reaps a
@@ -777,5 +778,103 @@ export function installTrackedChildProcessHandlers({
   return {
     dispose: removeHandlers,
     handleSignal,
+  };
+}
+
+/**
+ * The env var a parent sets to its own pid for a child that watches it.
+ * TWIN of `PARENT_PID_ENV` in `packages/llm-client/src/parent-watch.ts`;
+ * `tests/unit/tree-kill-parity.test.js` keeps the two equal.
+ */
+export const PARENT_PID_ENV = "NDX_PARENT_PID";
+
+const DEFAULT_PARENT_POLL_MS = 500;
+
+/**
+ * Run `onParentGone` once when the parent named by {@link PARENT_PID_ENV} is gone.
+ *
+ * The web server sets the variable on the `ndx` children it spawns and, on
+ * Windows, spawns them outside its job object: a server killed outright
+ * (TerminateProcess) runs no cleanup, so the child must notice and stop its own
+ * tree, which on Windows only a still-living child can walk. A no-op unless the
+ * variable names this process's actual parent; removed from `env` once read so
+ * this process's own children do not watch the same pid. The timer is unref'd.
+ * Returns the function that stops watching.
+ *
+ * The parent is also gone when this process's IPC channel closes: the server
+ * gives a node child one for that reason. On Windows `process.ppid` never
+ * changes and a freed pid is soon reused, so a long-lived process that takes
+ * the server's pid would make the poll read it as alive indefinitely; the
+ * channel closes with the server whatever its pid becomes. Unref'd here, so it
+ * never keeps this process alive.
+ *
+ * TWIN of `watchParentProcess` in `packages/llm-client/src/parent-watch.ts` —
+ * this tier cannot import it.
+ *
+ * @param {object} options
+ * @param {() => void | Promise<void>} options.onParentGone
+ * @param {NodeJS.ProcessEnv} [options.env]
+ * @param {number} [options.intervalMs]
+ * @param {() => number} [options.ppid]
+ * @param {(pid: number) => boolean} [options.isAlive]
+ * @param {{ once(event: "disconnect", listener: () => void): unknown, unref(): void } | null} [options.channel]
+ *   The parent-lifetime channel; defaults to this process's IPC channel, if any.
+ * @param {() => boolean} [options.channelClosed]
+ *   Whether this process had an IPC channel that already closed; defaults to
+ *   `process.connected === false`. With the channel, it is the evidence that a
+ *   dead parent pid that is no longer this process's parent died while this
+ *   process was still starting, rather than being inherited from further up.
+ * @returns {() => void}
+ */
+export function watchParentProcess({
+  onParentGone,
+  env = process.env,
+  intervalMs = DEFAULT_PARENT_POLL_MS,
+  ppid = () => process.ppid,
+  isAlive = isPidAlive,
+  channel = processChannel(),
+  channelClosed = () => process.connected === false,
+}) {
+  const raw = env[PARENT_PID_ENV];
+  delete env[PARENT_PID_ENV];
+  const parentPid = Number(raw);
+  if (!raw || !Number.isInteger(parentPid) || parentPid <= 0) return () => {};
+  if (ppid() !== parentPid) {
+    // Reparented before this ran: the parent died while this process loaded.
+    if ((channel || channelClosed()) && !isAlive(parentPid)) {
+      void Promise.resolve().then(onParentGone).catch(() => {});
+    }
+    return () => {};
+  }
+
+  let watching = true;
+  const gone = () => {
+    if (!watching) return;
+    watching = false;
+    clearInterval(timer);
+    void Promise.resolve().then(onParentGone).catch(() => {});
+  };
+  const timer = setInterval(() => {
+    if (ppid() === parentPid && isAlive(parentPid)) return;
+    gone();
+  }, intervalMs);
+  timer.unref();
+  if (channel) {
+    channel.unref();
+    channel.once("disconnect", gone);
+  }
+  return () => {
+    watching = false;
+    clearInterval(timer);
+  };
+}
+
+/** This process's IPC channel as {@link watchParentProcess} uses it, or null without one. */
+function processChannel() {
+  const channel = process.channel;
+  if (!channel) return null;
+  return {
+    once: (event, listener) => process.once(event, listener),
+    unref: () => channel.unref(),
   };
 }

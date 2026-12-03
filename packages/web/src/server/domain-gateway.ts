@@ -2,8 +2,9 @@
  * Centralized gateway for sourcevision runtime imports.
  *
  * Web route handlers need the sourcevision MCP server factory to serve
- * the `/mcp/sourcevision` endpoint, the next-step derivation used by the
- * Overview panel, the archetype override writer used by the Files tab, the
+ * the `/mcp/sourcevision` endpoint, the next-step derivation behind
+ * `/api/sv/next-steps`, the needs-work rule behind `/api/sv/needs-work` (the
+ * Analysis page's recommended fixes and "!" zones, shared with Graview), the archetype override writer used by the Files tab, the
  * isometric-map builder behind `/api/iso-map`, and the analysis-output schema
  * types that describe the `.sourcevision/*.json` files the server reads from
  * disk. Rather than importing from "@n-dx/sourcevision" directly in route
@@ -24,6 +25,7 @@
 export {
   createSourcevisionMcpServer,
   deriveNextSteps,
+  deriveNeedsWork,
   setArchetypeOverride,
   buildIsoModel,
   renderIsoMap,

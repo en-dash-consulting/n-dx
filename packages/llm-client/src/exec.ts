@@ -35,10 +35,12 @@ import type { ChildProcess, ExecFileSyncOptions, StdioOptions } from "node:child
 import { existsSync, realpathSync, openSync, closeSync } from "node:fs";
 // Aliased: `resolve` is the conventional name for a Promise executor argument
 // throughout this file, and the import would be shadowed inside every one.
-import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, join, resolve as resolvePath, win32 } from "node:path";
 import { logCliInvocation } from "./cli-log.js";
+import { isBareCommandName, noCwdSearchEnv, pathOnlyEnv, resolveCommandOnPath } from "./command-path.js";
 import { forwardsInterrupts, processInterruptForwarder } from "./interrupt-forwarding.js";
-import { terminateProcessTree, treeKillSpawnOptions } from "./process-tree.js";
+import { parentWatchSpawnOptions, terminateProcessTree, treeKillSpawnOptions } from "./process-tree.js";
+import { PARENT_PID_ENV } from "./parent-watch.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -662,15 +664,69 @@ export function execShellCmd(
 }
 
 /**
+ * git's repository-location variables. Any of them makes git answer for the
+ * repository it names instead of the one containing cwd — a process started
+ * from a git hook inherits GIT_DIR and GIT_INDEX_FILE, for one.
+ */
+const REPO_LOCATION_VARS = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_IMPLICIT_WORK_TREE",
+  "GIT_PREFIX",
+] as const;
+
+/**
+ * The environment for a git helper that takes an explicit cwd: the inherited
+ * one minus {@link REPO_LOCATION_VARS} and any `drop` names, so git answers
+ * for cwd. Config variables (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT/KEY/VALUE)
+ * stay: they carry the host's policy, such as safe.bareRepository=explicit.
+ * Names compare case-insensitively on Windows, where the environment does.
+ */
+function cwdGitEnv(drop: readonly string[] = []): NodeJS.ProcessEnv {
+  const names = new Set([...REPO_LOCATION_VARS, ...drop]);
+  const fold = process.platform === "win32";
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (names.has(fold ? key.toUpperCase() : key)) delete env[key];
+  }
+  return env;
+}
+
+/**
+ * The git a helper with an explicit cwd runs: on Windows the absolute path
+ * PATH gives, from entries outside cwd; the bare name elsewhere.
+ *
+ * Node's spawn of a bare `git` on Windows looks in the child's cwd before PATH
+ * unless this process has `NoDefaultCurrentDirectoryInExePath` set, so a
+ * `git.exe` committed at a project's root would run on `ndx start`
+ * (listWorktrees) and every hench run (getCurrentHead). n-dx's entry points
+ * set that variable (disableCwdCommandSearch); this keeps the helpers safe for
+ * any other host. Only `.com` and `.exe` are tried, the extensions Node's
+ * shell-less spawn can run. Throws when PATH has no git outside cwd, which
+ * every caller already answers as "git failed".
+ */
+function gitBinary(cwd: string): string {
+  if (process.platform !== "win32") return "git";
+  const resolved = resolveCommandOnPath("git", { projectDir: cwd, extensions: [".com", ".exe"] });
+  if (!resolved) throw new Error("git was not found on PATH outside the project");
+  return resolved;
+}
+
+/**
  * Synchronous git helper — get the current HEAD commit hash.
  *
  * Returns undefined if git fails (e.g. not a git repo).
  */
 export function getCurrentHead(cwd: string): string | undefined {
   try {
-    return execFileSync("git", ["rev-parse", "HEAD"], {
+    return execFileSync(gitBinary(cwd), ["rev-parse", "HEAD"], {
       windowsHide: true,
       cwd,
+      env: cwdGitEnv(),
       encoding: "utf-8",
       // Captured, not inherited — same reason as gitRevParsePath: asking a
       // directory that may not be a repository is a normal probe, and letting
@@ -689,13 +745,11 @@ const PATHSPEC_MODE_VARS = ["GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_
 /**
  * `relPath` as a literal pathspec (`icase` with `ignoreCase`), and the
  * environment to run git in without {@link PATHSPEC_MODE_VARS}, which would
- * change how git reads it.
+ * change how git reads it, or the repository-location variables.
  */
 function literalPathspec(relPath: string, ignoreCase: boolean | undefined): { pathspec: string; env: NodeJS.ProcessEnv } {
   const pathspec = `:(literal${ignoreCase ? ",icase" : ""})${relPath}`;
-  const env = { ...process.env };
-  for (const name of PATHSPEC_MODE_VARS) delete env[name];
-  return { pathspec, env };
+  return { pathspec, env: cwdGitEnv(PATHSPEC_MODE_VARS) };
 }
 
 /** Why a git probe gave no answer: git's first stderr line, else the error's message. */
@@ -731,7 +785,7 @@ export function gitTracksPath(cwd: string, relPath: string, options: { ignoreCas
   const { pathspec, env } = literalPathspec(relPath, options.ignoreCase);
   try {
     // -z: raw names, not git's octal quoting of non-ASCII paths.
-    const out = execFileSync("git", ["ls-files", "-z", "--error-unmatch", "--", pathspec], {
+    const out = execFileSync(gitBinary(cwd), ["ls-files", "-z", "--error-unmatch", "--", pathspec], {
       windowsHide: true,
       cwd,
       env,
@@ -764,7 +818,7 @@ export function gitlinkAt(cwd: string, relPath: string, options: { ignoreCase?: 
   const same = (a: string) => (options.ignoreCase ? a.toLowerCase() === relPath.toLowerCase() : a === relPath);
   try {
     // -s: `<mode> <object> <stage>\t<path>`; -z: raw names, NUL-terminated.
-    const out = execFileSync("git", ["ls-files", "-s", "-z", "--", pathspec], {
+    const out = execFileSync(gitBinary(cwd), ["ls-files", "-s", "-z", "--", pathspec], {
       windowsHide: true,
       cwd,
       env,
@@ -799,9 +853,11 @@ export function insideGitWorkTree(dir: string): boolean {
  */
 export function getCurrentBranch(cwd: string): string | undefined {
   try {
-    const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+    const branch = execFileSync(gitBinary(cwd), ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd,
+      env: cwdGitEnv(),
       encoding: "utf-8",
+      windowsHide: true,
       // See getCurrentHead — the probe is expected to fail outside a repo, so
       // git's stderr is captured rather than printed.
       stdio: ["ignore", "pipe", "pipe"],
@@ -832,9 +888,10 @@ export function getCurrentBranch(cwd: string): string | undefined {
 function gitRevParsePath(cwd: string, flag: string): string | null {
   let output: string;
   try {
-    output = execFileSync("git", ["rev-parse", flag], {
+    output = execFileSync(gitBinary(cwd), ["rev-parse", flag], {
       windowsHide: true,
       cwd,
+      env: cwdGitEnv(),
       encoding: "utf-8",
       // Capture stderr rather than inheriting it. Asking "is this a git
       // worktree?" about a directory that isn't one is a normal, expected
@@ -990,8 +1047,15 @@ function parseWorktreeList(porcelain: string): Omit<GitWorktree, "isMain">[] {
  * reason in reverse — its scan is synchronous throughout.
  */
 export async function listWorktrees(cwd: string): Promise<GitWorktree[]> {
-  const result = await exec("git", ["worktree", "list", "--porcelain"], {
+  let git: string;
+  try {
+    git = gitBinary(cwd);
+  } catch {
+    return [];
+  }
+  const result = await exec(git, ["worktree", "list", "--porcelain"], {
     cwd,
+    env: cwdGitEnv(),
     timeout: WORKTREE_LIST_TIMEOUT_MS,
   });
   if (!result.launched || result.error || result.exitCode !== 0) return [];
@@ -1237,6 +1301,16 @@ export interface SpawnToolOptions {
   /** Managed children only: keep a stdin pipe open as a parent-lifetime channel. */
   keepStdinOpen?: boolean;
   /**
+   * {@link spawnManaged} only: the child watches this process and, when it is
+   * gone, terminates its own tree (`watchParentProcess`). Sets `NDX_PARENT_PID`,
+   * gives a node child an IPC channel whose close is the death signal a reused
+   * pid cannot fake, and, on Windows, spawns the child outside libuv's job
+   * object so it lives to act on it. Pass it only for a child that installs the watch — an `ndx` or
+   * `sourcevision` CLI — since any other detached child would simply outlive
+   * this process on Windows.
+   */
+  parentWatch?: boolean;
+  /**
    * When true, spawn the process detached and un-ref it so the parent
    * can exit without waiting. Implies `stdio: "ignore"` (overrides
    * the `stdio` option) unless `detachedLogFile` is set. Returns
@@ -1462,23 +1536,44 @@ export function spawnManaged(
   // A log file replaces both stdio modes, so nothing is buffered either.
   const stdio = logFd === undefined ? opts.stdio ?? "inherit" : "inherit";
 
+  const watch = opts.parentWatch === true;
+  // The watch acts only when this process is the child's real parent, so a
+  // bare `node` must not resolve through PATH to a version-manager shim (scoop,
+  // Volta, Chocolatey), which would sit in between: the watch would ignore the
+  // pid, and on Windows the detached shim and its tree would outlive this
+  // process entirely. Run this process's own node instead.
+  const command = watch && cmd === "node" ? process.execPath : cmd;
+  // A node child gets an IPC channel as well: its watch takes the channel
+  // closing as this process's death, which a recycled pid cannot hide (see
+  // parent-watch.ts). Any other program would ignore the channel, so it is
+  // offered to node only, and the child unrefs its end.
+  const ipc = watch && command === process.execPath;
+  const streams: StdioOptions =
+    logFd !== undefined
+      ? [opts.keepStdinOpen ? "pipe" : "ignore", logFd, logFd]
+      : stdio === "pipe"
+        ? ["ignore", "pipe", "pipe"]
+        : ipc ? ["inherit", "inherit", "inherit"] : "inherit";
   let child: ChildProcess;
   try {
-    child = spawn(cmd, args, {
+    child = spawn(command, args, {
       cwd,
-      env,
-      stdio: logFd !== undefined ? [opts.keepStdinOpen ? "pipe" : "ignore", logFd, logFd] : stdio === "pipe" ? ["ignore", "pipe", "pipe"] : "inherit",
+      env: watch ? { ...(env ?? process.env), [PARENT_PID_ENV]: String(process.pid) } : env,
+      ...(watch ? parentWatchSpawnOptions() : {}),
+      stdio: ipc && Array.isArray(streams) ? [...streams, "ipc"] : streams,
       windowsHide: opts.windowsHide ?? true,
     });
   } finally {
     // The child holds its own copy of the descriptor once spawned.
     if (logFd !== undefined) closeSync(logFd);
   }
+  // Nothing is sent over the channel; it must not keep this process alive.
+  if (ipc) (child.channel as { unref?: () => void } | null | undefined)?.unref?.();
 
   // A child killed by a signal has no exit code; spawnManaged reports null.
   const done = settleChild(child, stdio === "pipe", opts, null);
 
-  return {
+  const handle: ManagedChild = {
     done,
     kill(signal?: NodeJS.Signals): boolean {
       try {
@@ -1491,7 +1586,12 @@ export function spawnManaged(
       return child.pid;
     },
   };
+  managedProcesses.set(handle, child);
+  return handle;
 }
+
+/** The process behind each {@link spawnManaged} handle, for {@link terminateManagedTree}. */
+const managedProcesses = new WeakMap<ManagedChild, ChildProcess>();
 
 // ---------------------------------------------------------------------------
 // Graceful termination with force-kill fallback
@@ -1529,18 +1629,21 @@ export async function killWithFallback(
     return; // already gone
   }
 
-  let timedOut = false;
-  await Promise.race([
-    handle.done.then(() => {}),
-    new Promise<void>((resolve) => {
-      setTimeout(() => {
-        timedOut = true;
-        resolve();
-      }, gracePeriodMs);
-    }),
-  ]);
+  const waitForExit = async (timeoutMs: number): Promise<boolean> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        handle.done.then(() => true),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
-  if (timedOut) {
+  if (!(await waitForExit(gracePeriodMs))) {
     // Force-kill the unresponsive process
     try {
       handle.kill("SIGKILL");
@@ -1548,13 +1651,26 @@ export async function killWithFallback(
       // Ignore — process may have exited between the timeout check and the kill
     }
     // Give SIGKILL a moment to take effect before returning
-    await Promise.race([
-      handle.done.then(() => {}),
-      new Promise<void>((resolve) =>
-        setTimeout(resolve, SHUTDOWN_KILL_ESCALATION_MS),
-      ),
-    ]);
+    await waitForExit(SHUTDOWN_KILL_ESCALATION_MS);
   }
+}
+
+/**
+ * Terminate a managed child and everything beneath it ({@link terminateProcessTree}).
+ *
+ * {@link killWithFallback} signals the child alone. On Windows that signal is
+ * TerminateProcess, so the child's own cleanup never runs, and whatever it
+ * started through a shell or a `.cmd` shim is left running. Shutdown paths that
+ * must leave nothing behind use this instead. A handle this module did not
+ * spawn (a test double) falls back to {@link killWithFallback}. Never rejects.
+ */
+export async function terminateManagedTree(
+  handle: ManagedChild,
+  gracePeriodMs: number = 5_000,
+): Promise<void> {
+  const child = managedProcesses.get(handle);
+  if (!child) return killWithFallback(handle, gracePeriodMs);
+  await terminateProcessTree(child, { forceKillTimeoutMs: gracePeriodMs }).catch(() => {});
 }
 
 // ---------------------------------------------------------------------------
@@ -1680,6 +1796,21 @@ export interface SpawnCliOptions {
    * `!process.stdout.isTTY`.
    */
   windowsHide?: boolean;
+  /**
+   * Windows only, on by default: run a bare `cliBinary` from PATH, never from
+   * `cwd`. cmd.exe looks in the current directory before PATH, so a
+   * `claude.exe` committed at the project root would otherwise be what runs.
+   * The name is resolved by {@link resolveCommandOnPath} (absolute PATH
+   * entries outside `cwd`); when nothing resolves, cmd.exe searches only those
+   * entries and not `cwd`, so the command fails as not found. The child runs
+   * with `NoDefaultCurrentDirectoryInExePath` set either way.
+   *
+   * Pass `false` only for a command the project itself supplies, which may
+   * live in a PATH entry inside it (its `node_modules/.bin`) — n-dx's own
+   * `rex` installed as a dev dependency, say. Vendor CLIs and global tools
+   * keep the default.
+   */
+  searchPathOnly?: boolean;
   /**
    * @internal Override platform detection — for unit tests only.
    * Production callers must never pass this.
@@ -1900,6 +2031,46 @@ export function assertNoWindowsEnvExpansion(tokens: readonly string[], env: Node
 }
 
 /**
+ * cmd.exe by absolute path, from `SystemRoot`; the bare name when it is unset.
+ *
+ * Spawned by bare name, `cmd.exe` is looked up the way any bare name is: in
+ * the child's cwd first, unless this process (not the child) has
+ * `NoDefaultCurrentDirectoryInExePath` set. With cwd = a project, a `cmd.exe`
+ * the repository committed at its root would run every command line
+ * {@link spawnCli} and {@link execFileSyncCli} build, path-only or not.
+ */
+function windowsCmdExe(): string {
+  // process.env reads case-insensitively on Windows.
+  const root = process.env.SystemRoot ?? process.env.windir;
+  return root && win32.isAbsolute(root) ? win32.join(root, "System32", "cmd.exe") : "cmd.exe";
+}
+
+/**
+ * The binary and environment for a Windows cmd.exe line that must not run
+ * anything from `cwd`. A bare name resolves through
+ * {@link resolveCommandOnPath}; one that does not resolve keeps its name and
+ * runs in {@link pathOnlyEnv}, so cmd.exe reports it as not found rather than
+ * running the project's copy. Either way the child gets
+ * `NoDefaultCurrentDirectoryInExePath`: the resolved binary may be an npm
+ * cmd-shim that runs a bare `node`, and the cmd.exe running it would otherwise
+ * find a `node.exe` committed at the project root before the one on PATH.
+ */
+function pathOnlyInvocation(
+  binary: string,
+  cwd: string | undefined,
+  env: NodeJS.ProcessEnv | undefined,
+  _platform: NodeJS.Platform,
+): { binary: string; env: NodeJS.ProcessEnv } {
+  const base = env ?? process.env;
+  if (!isBareCommandName(binary)) return { binary, env: noCwdSearchEnv(base) };
+  const projectDir = cwd ?? process.cwd();
+  const resolved = resolveCommandOnPath(binary, { projectDir, env: base, _platform });
+  return resolved
+    ? { binary: resolved, env: noCwdSearchEnv(base) }
+    : { binary, env: pathOnlyEnv(base, { projectDir, _platform }) };
+}
+
+/**
  * Run `binary` with `args` synchronously and with no shell on any platform:
  * `shell` is forced off, so on Windows there is no cmd.exe and `binary` must
  * be an executable (a `.cmd` shim fails). For a program whose argv the user
@@ -1922,17 +2093,23 @@ export function execFileSyncNoShell(
  * Options are `execFileSync`'s; `windowsHide` defaults on, as everywhere else.
  * `logInvocation: false` keeps the call out of `claude_commands.log`, for a
  * tool that is not a vendor CLI (sourcevision's `rex` reads).
+ * `searchPathOnly` is {@link SpawnCliOptions.searchPathOnly}: on by default.
  *
  * TWIN: packages/core/win-spawn.js execFileSyncCli.
  */
 export function execFileSyncCli(
   binary: string,
   args: string[],
-  { logInvocation = true, ...options }: ExecFileSyncOptions & { logInvocation?: boolean } = {},
+  {
+    logInvocation = true,
+    searchPathOnly = true,
+    ...options
+  }: ExecFileSyncOptions & { logInvocation?: boolean; searchPathOnly?: boolean } = {},
   _platform: NodeJS.Platform = process.platform,
 ): string | Buffer {
   const cwd = typeof options.cwd === "string" ? options.cwd : undefined;
   if (_platform === "win32") {
+    if (searchPathOnly) ({ binary, env: options.env } = pathOnlyInvocation(binary, cwd, options.env, _platform));
     assertNoWindowsEnvExpansion([binary, ...args], options.env ?? process.env);
     const cmdLine = buildWindowsCliCommandLine(binary, args);
     if (logInvocation) logCliInvocation({ binary, args, cwd, via: "execFileSyncCli", platform: _platform, commandLine: cmdLine });
@@ -1941,7 +2118,7 @@ export function execFileSyncCli(
     // quote pair, keeping each token's own quotes.
     // Node's ExecFileSyncOptions type omits windowsVerbatimArguments, though
     // execFileSync honours it (it is a spawn option underneath); hence the cast.
-    return execFileSync("cmd.exe", ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
+    return execFileSync(windowsCmdExe(), ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
       windowsHide: true,
       ...options,
       windowsVerbatimArguments: true,
@@ -1949,6 +2126,44 @@ export function execFileSyncCli(
   }
   if (logInvocation) logCliInvocation({ binary, args, cwd, via: "execFileSyncCli", platform: _platform });
   return execFileSync(binary, args, { windowsHide: true, ...options });
+}
+
+/**
+ * {@link exec} for a CLI binary, with {@link spawnCli}'s Windows recipe: a
+ * bare name resolves from absolute PATH entries outside `cwd`, the command
+ * line runs under the system directory's cmd.exe, and the child has
+ * `NoDefaultCurrentDirectoryInExePath` set. So an npm-installed `claude.cmd`
+ * runs, which a shell-less {@link exec} cannot start, and nothing runs from
+ * `cwd`. Resolves (never rejects) like {@link exec}; a token cmd.exe would
+ * expand is refused as a command that did not launch. Elsewhere it is
+ * {@link exec}. `logInvocation: false` keeps the call out of
+ * `claude_commands.log`.
+ */
+export function execCli(
+  binary: string,
+  args: string[],
+  { logInvocation = true, ...opts }: ExecOptions & { logInvocation?: boolean },
+): Promise<ExecResult> {
+  const platform = opts._platform ?? (process.platform as NodeJS.Platform);
+  if (platform !== "win32") {
+    if (logInvocation) logCliInvocation({ binary, args, cwd: opts.cwd, via: "execCli", platform });
+    return exec(binary, args, opts);
+  }
+  const invocation = pathOnlyInvocation(binary, opts.cwd, opts.env, platform);
+  try {
+    assertNoWindowsEnvExpansion([invocation.binary, ...args], invocation.env);
+  } catch (error) {
+    return Promise.resolve({ stdout: "", stderr: "", exitCode: 1, error: error as Error, launched: false });
+  }
+  const cmdLine = buildWindowsCliCommandLine(invocation.binary, args);
+  if (logInvocation) logCliInvocation({ binary: invocation.binary, args, cwd: opts.cwd, via: "execCli", platform, commandLine: cmdLine });
+  // The same `/d /v:off /s /c "<line>"` shape as spawnCli, verbatim so Node
+  // does not re-quote the outer pair `/s` strips.
+  return exec(windowsCmdExe(), ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
+    ...opts,
+    env: invocation.env,
+    _windowsVerbatimArguments: true,
+  });
 }
 
 /**
@@ -1975,10 +2190,12 @@ export function spawnCli(
   args: string[],
   opts: SpawnCliOptions = {},
 ): ChildProcess {
-  const { cwd, env, stdio, windowsHide = true, _platform = process.platform as NodeJS.Platform } = opts;
-  const baseOpts = { cwd, env, stdio, windowsHide };
+  const { cwd, stdio, windowsHide = true, searchPathOnly = true, _platform = process.platform as NodeJS.Platform } = opts;
+  let { env } = opts;
 
   if (_platform === "win32") {
+    if (searchPathOnly) ({ binary: cliBinary, env } = pathOnlyInvocation(cliBinary, cwd, env, _platform));
+    const baseOpts = { cwd, env, stdio, windowsHide };
     assertNoWindowsEnvExpansion([cliBinary, ...args], env ?? process.env);
     const cmdLine = buildWindowsCliCommandLine(cliBinary, args);
     logCliInvocation({ binary: cliBinary, args, cwd, via: "spawnCli", platform: _platform, commandLine: cmdLine });
@@ -1986,7 +2203,7 @@ export function spawnCli(
     // strips only the outermost quote pair, leaving the inner per-token quotes
     // (e.g. around a path containing spaces) intact. Without this wrapper, /s
     // would strip the binary path's own quotes and break spaced paths (#68).
-    return spawn("cmd.exe", ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
+    return spawn(windowsCmdExe(), ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], {
       ...baseOpts,
       windowsHide,
       windowsVerbatimArguments: true,
@@ -1994,5 +2211,5 @@ export function spawnCli(
   }
 
   logCliInvocation({ binary: cliBinary, args, cwd, via: "spawnCli", platform: _platform });
-  return spawn(cliBinary, args, { ...baseOpts, windowsHide });
+  return spawn(cliBinary, args, { cwd, env, stdio, windowsHide });
 }

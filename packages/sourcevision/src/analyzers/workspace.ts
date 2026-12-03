@@ -8,7 +8,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type {
   Manifest,
   Inventory,
@@ -24,6 +24,7 @@ import type {
 import { DATA_FILES } from "../schema/data-files.js";
 import { toPosix } from "../util/paths.js";
 import { resolveSourcevisionPaths } from "../paths.js";
+import { isExcludedDir } from "../util/project-walk.js";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -65,10 +66,16 @@ export interface SubAnalysis {
  * the aggregator with nothing to read, and failing the whole aggregation over
  * one optional artifact would make a workspace unusable over a single stale
  * member.
+ *
+ * A file that resolves outside `rootReal` (the project root, symlinks
+ * resolved) is not read either. The member and analysis directories are
+ * checked before this, but a committed symlink can be a single file inside a
+ * real `.sourcevision/`, and repository content must not widen what is read.
  */
-export function readMemberFile<T>(svDir: string, fileName: string): T | undefined {
+export function readMemberFile<T>(svDir: string, fileName: string, rootReal: string): T | undefined {
   const path = join(svDir, fileName);
   if (!existsSync(path)) return undefined;
+  if (!isWithin(realpathOrResolve(path), rootReal)) return undefined;
   try {
     return JSON.parse(readFileSync(path, "utf-8")) as T;
   } catch {
@@ -81,22 +88,23 @@ export function readMemberFile<T>(svDir: string, fileName: string): T | undefine
  * two loaders (auto-detection here, config resolution in
  * `workspace-aggregate.ts`) cannot drift into reading different sets.
  */
-export function loadMemberArtifacts(svDir: string): Pick<
+export function loadMemberArtifacts(svDir: string, rootReal: string): Pick<
   SubAnalysis,
   "zones" | "inventory" | "imports" | "components" | "outbound" | "infrastructure"
 > {
+  const read = <T>(fileName: string) => readMemberFile<T>(svDir, fileName, rootReal);
   const artifacts: ReturnType<typeof loadMemberArtifacts> = {};
-  const zones = readMemberFile<Zones>(svDir, DATA_FILES.zones);
+  const zones = read<Zones>(DATA_FILES.zones);
   if (zones) artifacts.zones = zones;
-  const inventory = readMemberFile<Inventory>(svDir, DATA_FILES.inventory);
+  const inventory = read<Inventory>(DATA_FILES.inventory);
   if (inventory) artifacts.inventory = inventory;
-  const imports = readMemberFile<Imports>(svDir, DATA_FILES.imports);
+  const imports = read<Imports>(DATA_FILES.imports);
   if (imports) artifacts.imports = imports;
-  const components = readMemberFile<Components>(svDir, DATA_FILES.components);
+  const components = read<Components>(DATA_FILES.components);
   if (components) artifacts.components = components;
-  const outbound = readMemberFile<OutboundData>(svDir, DATA_FILES.outbound);
+  const outbound = read<OutboundData>(DATA_FILES.outbound);
   if (outbound) artifacts.outbound = outbound;
-  const infrastructure = readMemberFile<InfrastructureData>(svDir, DATA_FILES.infrastructure);
+  const infrastructure = read<InfrastructureData>(DATA_FILES.infrastructure);
   if (infrastructure) artifacts.infrastructure = infrastructure;
   return artifacts;
 }
@@ -131,15 +139,32 @@ const SKIP_DIRS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Resolve a path through symlinks, falling back to a plain absolute resolve
- * when the path cannot be stat'd. Keeps comparisons total — an unresolvable
- * path is still compared, just literally.
+ * Resolve a path through symlinks. A path that does not exist yet is resolved
+ * through its deepest existing ancestor, with the missing part appended, so it
+ * compares against a resolved root on the same terms: on macOS the temp
+ * directory `/var/folders/…` is really `/private/var/folders/…`, and a missing
+ * member under a resolved root would otherwise look outside it. Keeps
+ * comparisons total — a path with no resolvable ancestor is compared literally.
  */
-function realpathOrResolve(p: string): string {
+export function realpathOrResolve(p: string): string {
+  const abs = resolve(p);
   try {
-    return realpathSync(p);
+    return realpathSync(abs);
   } catch {
-    return resolve(p);
+    // Not there (yet): resolve the nearest ancestor that is.
+  }
+  const missing: string[] = [];
+  let dir = abs;
+  for (;;) {
+    const parent = dirname(dir);
+    if (parent === dir) return abs;
+    missing.unshift(basename(dir));
+    dir = parent;
+    try {
+      return join(realpathSync(dir), ...missing);
+    } catch {
+      // Keep walking up.
+    }
   }
 }
 
@@ -153,7 +178,7 @@ function isSymlink(p: string): boolean {
 }
 
 /** Is the resolved path `p` the resolved root `rootReal` or inside it? */
-function isWithin(p: string, rootReal: string): boolean {
+export function isWithin(p: string, rootReal: string): boolean {
   const prefix = rootReal.endsWith(sep) ? rootReal : rootReal + sep;
   return p === rootReal || p.startsWith(prefix);
 }
@@ -226,6 +251,9 @@ function findSubSvDirs(
     if (SKIP_DIRS.has(entry)) continue;
 
     const fullPath = join(currentDir, entry);
+    // `sv analyze --exclude-dir`: never entered, not even to look for an
+    // analysis directory, so one the run cannot read does not fail it.
+    if (isExcludedDir(fullPath)) continue;
     // A symlinked directory is never walked, as the inventory walk never
     // walks one: its target may be another project (whose zones would be
     // promoted here, and which --deep would analyze and write into) or an
@@ -287,20 +315,10 @@ function pathToId(relativePath: string): string {
 /**
  * Load a sub-analysis from a directory that has a .sourcevision folder.
  */
-function loadSubAnalysis(rootDir: string, subDir: string): SubAnalysis | null {
+function loadSubAnalysis(rootDir: string, subDir: string, rootReal: string): SubAnalysis | null {
   const svDir = resolveSourcevisionPaths(subDir).svDir;
-  const manifestPath = join(svDir, DATA_FILES.manifest);
-
-  if (!existsSync(manifestPath)) {
-    return null;
-  }
-
-  let manifest: Manifest;
-  try {
-    manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
-  } catch {
-    return null;
-  }
+  const manifest = readMemberFile<Manifest>(svDir, DATA_FILES.manifest, rootReal);
+  if (!manifest) return null;
 
   const prefix = toPosix(relative(rootDir, subDir));
   const id = pathToId(prefix);
@@ -310,7 +328,7 @@ function loadSubAnalysis(rootDir: string, subDir: string): SubAnalysis | null {
     prefix,
     svDir,
     manifest,
-    ...loadMemberArtifacts(svDir),
+    ...loadMemberArtifacts(svDir, rootReal),
   };
 }
 
@@ -332,7 +350,7 @@ export function detectSubAnalyses(rootDir: string): SubAnalysis[] {
   for (const subDir of subDirs) {
     const svReal = realpathOrResolve(resolveSourcevisionPaths(subDir).svDir);
     if (!isWithin(realpathOrResolve(subDir), rootReal) || !isWithin(svReal, rootReal)) continue;
-    const sub = loadSubAnalysis(rootDir, subDir);
+    const sub = loadSubAnalysis(rootDir, subDir, rootReal);
     if (sub) {
       results.push(sub);
     }

@@ -168,6 +168,14 @@ describe("the rendered page", () => {
     expect(links[1]!.getAttribute("href")).toBe("https://tracker.example/items/9");
   });
 
+  it("heads the page with the task's short title, with the full title as the tooltip", async () => {
+    body = snapshot({ task: { ...snapshot().task!, title: "Fix the thing in every checkout flow", shortTitle: "Fix it" } });
+    await mount();
+    const heading = root.querySelector(".live-task-title")!;
+    expect(heading.textContent).toBe("Fix it");
+    expect(heading.getAttribute("title")).toBe("Fix the thing in every checkout flow");
+  });
+
   it("shows no tracker line for a task with no link", async () => {
     await mount();
     expect(root.querySelector(".live-task-tracker")).toBeNull();

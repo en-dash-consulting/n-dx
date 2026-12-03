@@ -358,6 +358,11 @@ describe("hench → llm-client gateway contract", () => {
     "formatRepoTrustReport",
     "escapeTerminalControls",
     "writeHenchLocalSetting",
+    "recordProtectedConfig",
+    "protectedConfigChangedSinceRun",
+    "holdConfigForRun",
+    "beginOwnConfigWrite",
+    "acceptProtectedConfig",
     "redactDeep",
     "redactSecrets",
     "createLineRedactor",
@@ -579,8 +584,8 @@ describe("web → rex gateway contract", () => {
     // Quick Add's image attachments, stored in the new change's folder
     "attachImages",
     "AttachmentError",
-    // The detail panel's short-title edit, refused by rex's name rule
-    "assertShortTitleAvailable",
+    // The detail panel's edits and status routes, refused by rex's name rule
+    "nameCheckBeforeWrite",
     // A short title rex writes for an item the dashboard created or retitled, and the setting that turns it off
     "scheduleShortTitles",
     "loadGenerateShortTitles",
@@ -953,12 +958,16 @@ describe("gateway export auto-detection", () => {
         // `hench config` writes these keys to .n-dx.local.json, where the
         // trust review does not read them as the repository's routing.
         "HENCH_LOCAL_ONLY_SETTINGS", "writeHenchLocalSetting",
+        // The run-end record of n-dx's config and the run's hold on it, which
+        // ndx config and the dashboard read too.
+        "recordProtectedConfig", "protectedConfigChangedSinceRun", "holdConfigForRun",
+        "beginOwnConfigWrite", "acceptProtectedConfig",
         "redactDeep", "redactSecrets", "createLineRedactor",
         // The guard and the Claude CLI deny rules keep the agent out of the
         // store and away from the commands that read a credential.
         "agentCredentialDenials",
         "setQuiet", "isQuiet", "setVerbose", "isVerbose", "setDebug", "isDebug",
-        "info", "result", "verbose", "debug", "warn", "suppressKnownDeprecations",
+        "info", "result", "verbose", "debug", "warn", "suppressKnownDeprecations", "disableCwdCommandSearch", "watchParentProcess",
         "printVendorModelHeader", "isColorEnabled", "bold", "dim", "cyan", "carolinaBlue", "yellow",
         "green", "red", "magenta", "colorSuccess", "colorWarn", "colorInfo",
         "colorDim", "colorPending", "colorPink", "STATUS_COLORS", "colorStatus",
@@ -1087,8 +1096,8 @@ describe("gateway export auto-detection", () => {
         "findDuplicateItem",
         // Quick Add's image attachments, stored in the new change's folder.
         "attachImages", "AttachmentError",
-        // The detail panel's short-title edit, refused by rex's name rule.
-        "assertShortTitleAvailable",
+        // The detail panel's edits and status routes, refused by rex's name rule.
+        "nameCheckBeforeWrite",
         // Generated short titles: rex's light-tier call and the setting that gates it.
         "scheduleShortTitles", "loadGenerateShortTitles",
         // The assignee filter's "me", resolved as `ndx work --mine` resolves it.

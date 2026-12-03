@@ -3,7 +3,8 @@
  * fixes, the zones the map marks with a "!", the element pressed or hovered on
  * the page (`focus`) and the item the pointer is over.
  *
- * The provider reads next steps and the delivery artifacts once for the grid.
+ * The provider reads the needs-work set (sourcevision's rule, through
+ * `/api/sv/needs-work`) and the delivery artifacts once for the grid.
  * The visuals tile's highlighted elements set `focus`, which filters and
  * highlights the Recommended fixes tile's list. Hovering an item there sets
  * `hovered`; the codebase map lights that item's zones and, when it touches
@@ -19,7 +20,7 @@ import type { ComponentChild, ComponentChildren } from "preact";
 import { useContext, useMemo, useState } from "preact/hooks";
 import type { LoadedData } from "../types.js";
 import { deliveryAnalysisStamp, useDeliveryData, type DeliveryData } from "./delivery.js";
-import { useNextSteps } from "./next-steps.js";
+import { useNeedsWork, type NeedsWork } from "./needs-work.js";
 import { isDeployedMode } from "../deployed-mode.js";
 import {
   buildRecommendations,
@@ -40,6 +41,8 @@ export interface AnalyzeActions {
   delivery: DeliveryData | null;
   /** Zone id → its "!" on the map. */
   issues: Record<string, ZoneMark>;
+  /** Which items need work and which zones that marks; null while loading or when unavailable. */
+  needsWork: NeedsWork | null;
   /** The page element hovered or pressed: highlights or filters the recommendations. */
   focus: RecommendationFocus;
   /** The item the pointer is over in the list. */
@@ -51,22 +54,22 @@ export interface AnalyzeActions {
 
 const AnalyzeActionsContext = createContext<AnalyzeActions | null>(null);
 
-/** Reads next steps and the delivery artifacts once and shares the recommendations with the tiles beneath. */
+/** Reads the needs-work set and the delivery artifacts once and shares the recommendations with the tiles beneath. */
 export function AnalyzeActionsProvider({ data, children }: { data: LoadedData; children?: ComponentChildren }) {
-  const steps = useNextSteps(5);
+  const needsWork = useNeedsWork(data.zones);
   const delivery = useDeliveryData(deliveryAnalysisStamp(data.manifest));
   const [hovered, setHovered] = useState<ActionItem | null>(null);
   const focus = useRecommendationFocus();
   const recommendationCapture = useRecommendationCapture();
   const capture = isDeployedMode() ? null : recommendationCapture;
   const recommendations = useMemo(
-    () => buildRecommendations(data, steps, delivery?.readiness ?? null),
-    [data.zones, data.manifest, steps, delivery],
+    () => buildRecommendations(data, needsWork, delivery?.readiness ?? null),
+    [data.zones, data.manifest, needsWork, delivery],
   );
-  const issues = useMemo(() => zoneIssues(data, recommendations.items), [data.zones, recommendations]);
+  const issues = useMemo(() => zoneIssues(needsWork), [needsWork]);
   const value = useMemo(
-    () => ({ recommendations, delivery, issues, focus, hovered, setHovered, capture }),
-    [recommendations, delivery, issues, focus.hover, focus.filter, hovered, capture],
+    () => ({ recommendations, delivery, issues, needsWork, focus, hovered, setHovered, capture }),
+    [recommendations, delivery, issues, needsWork, focus.hover, focus.filter, hovered, capture],
   );
   return h(AnalyzeActionsContext.Provider, { value }, children);
 }

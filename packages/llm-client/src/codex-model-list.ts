@@ -40,7 +40,10 @@ export async function listCodexModels(options: CodexModelListOptions): Promise<V
       send({ id: ++requestId, method: "model/list", params: { limit: 100, includeHidden: false, ...(cursor ? { cursor } : {}) } });
     };
     try {
-      child = spawnCli(options.binary, ["app-server"], { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"] });
+      // A bare `codex` runs from PATH, never from the project (Windows cwd
+      // search). On Windows spawnCli goes through cmd.exe, so a resolved
+      // npm `codex.cmd` shim starts as a `codex.exe` does.
+      child = spawnCli(options.binary, ["app-server"], { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], searchPathOnly: true });
     } catch {
       finish(failure("Codex app-server could not start; check llm.codex.cli_path and update the CLI."));
       return;

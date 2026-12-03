@@ -483,6 +483,16 @@ describe.skipIf(isWin)("ndx config credentials with a store readable by others",
     expect(r.out + r.err).not.toContain(SECRET);
   }, DEFAULT_TIMEOUT);
 
+  it("does not tell an api-mode vendor to store a key the unread store may hold", async () => {
+    await writeFile(join(cwd, ".n-dx.local.json"), JSON.stringify({ llm: { claude: { auth: "api" } } }));
+    const r = config(["credentials", "."]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`chmod 600 ${storePath()}`);
+    expect(r.out).toContain("claude: api (llm.claude.auth api; key unknown: the credential store was not read)");
+    expect(r.out).not.toContain("store one with ndx config credentials.claude");
+    expect(r.out + r.err).not.toContain(SECRET);
+  }, DEFAULT_TIMEOUT);
+
   it("forwards the credential CLI's warning from a successful set, never a value", async () => {
     const r = config(["credentials.claude", "--stdin"], VENDOR_KEY);
     expect(r.code).toBe(0);

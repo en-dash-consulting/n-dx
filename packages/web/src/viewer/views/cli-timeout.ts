@@ -200,7 +200,7 @@ function TimeoutFieldFrame({ name, configKey, description, savedMs, defaultMs, e
           : null,
       ),
     ),
-    h("p", { class: "ct-field-desc" }, description),
+    h("p", { class: "ct-field-desc", title: description }, description),
     h("div", { class: "ct-control-row" },
       h("input", {
         type: "number",

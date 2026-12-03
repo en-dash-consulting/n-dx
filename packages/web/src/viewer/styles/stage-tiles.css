@@ -6,26 +6,26 @@
  * full-screen. The full-screen layer sits between the top nav and the bottom
  * bar, like the Commands sheet. */
 
-/* Rows are a fine 4px track with no row gap: each tile spans as many as it
-   needs and keeps the 20px gap as its own bottom margin, matching the
-   column gap. A configured size (r1 = 232px, r2 = 484px, r3 = 736px, each
-   plus the gap) is the most a tile takes; stage-tiles.ts shrinks one whose
-   content is shorter (`useFitTracks`). Fixed px, not --space-5: the density
-   toggle must not shift the arithmetic. TILE_GAP_PX and TRACKS_PER_ROW in
-   stage-tiles.ts mirror these numbers. */
+/* Rows are a fine track (--tile-unit, 4px at medium density) with no row
+   gap: each tile spans as many as it needs and keeps --tile-gap as its own
+   bottom margin, matching the column gap. A configured size (r1 = 63 tracks,
+   r2 = 126, r3 = 189, gap included; 232px, 484px and 736px of tile at medium)
+   is the most a tile takes; stage-tiles.ts shrinks one whose content is
+   shorter (`useFitTracks`), reading the unit and the gap from the computed
+   style, so the density toggle (tokens.css) scales both without breaking the
+   arithmetic. TRACKS_PER_ROW in stage-tiles.ts mirrors the spans. */
 .stage-tiles {
-  --tile-unit: 4px;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   grid-auto-rows: var(--tile-unit);
   grid-auto-flow: row dense;
-  column-gap: var(--space-5);
+  column-gap: var(--tile-gap);
   row-gap: 0;
 }
 
 .stage-tile {
   position: relative;
-  margin-bottom: 20px;
+  margin-bottom: var(--tile-gap);
   display: flex;
   flex-direction: column;
   min-width: 0;

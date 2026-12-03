@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { indexTree, loadPrdModel, nodeSpec, specHash } from "../../../src/server/rex-gateway.js";
+import { WORKTREE_LANE_NOTE } from "../../../src/shared/index.js";
 import type { QueuePlan } from "../../../src/shared/index.js";
 import { DESCRIBE_INSTRUCTIONS, DIAGNOSE_RUN_INSTRUCTIONS, GUIDE_INSTRUCTIONS } from "../../../src/server/sidecar/lens-instructions.js";
 import { assemblePacket, type PacketSection } from "../../../src/server/sidecar/packet.js";
@@ -88,10 +89,14 @@ async function sourcesFor(layout: "v1" | "v2", overrides: Partial<PacketSources>
       warnings: [],
     }),
     preview: async () => "# Task brief\nbody\n## Acceptance\nmore\n",
-    runs: async () => [
-      { id: "11111111-aaaa", status: "completed", startedAt: "2026-10-10T08:00:00.000Z" },
-      { id: "22222222-bbbb", status: "failed", startedAt: "2026-10-09T08:00:00.000Z" },
-    ],
+    runs: async () => ({
+      runs: [
+        { id: "11111111-aaaa", status: "completed", startedAt: "2026-10-10T08:00:00.000Z", worktree: null },
+        { id: "22222222-bbbb", status: "failed", startedAt: "2026-10-09T08:00:00.000Z", worktree: null },
+      ],
+      truncated: [],
+      perDirLimit: 200,
+    }),
     taskRun: async () => null,
     diagnose: async () => null,
     queuePlan: async () => null,
@@ -318,6 +323,30 @@ describe("Explain", () => {
     expect(packet.text).toMatchSnapshot();
   });
 
+  it("constraint: lists the changes that touch it and reads evidence for their tasks", async () => {
+    const CONSTRAINT = "d0000000-0000-4000-8000-000000000009";
+    const asked: string[][] = [];
+    const sources = await sourcesFor("v2", {
+      evidence: async (ids) => {
+        asked.push(ids);
+        return { commits: [{ hash: "c".repeat(40), subject: "feat(web): tokenise card numbers", timestamp: "2026-10-20T10:00:00.000Z", items: [CHANGE_TASK], files: ["src/pay/button.ts"] }] };
+      },
+    });
+    const index = indexTree((await sources.prd())!.tree);
+    const area = index.resolve(AREA)!;
+    area.children = [
+      ...(area.children ?? []),
+      { id: CONSTRAINT, slug: "no-card-storage", displayId: "K1", type: "constraint", title: "No card storage", statement: "Card numbers are never stored.", appliesTo: "all", requirements: [] } as never,
+    ];
+    index.resolve(CHANGE)!.touches = [CONSTRAINT];
+    const packet = await buildExplainPacket(sources, { ref: CONSTRAINT }, NOW);
+    const linked = packet.sections.find((s) => s.id === "changes");
+    expect(linked?.title).toBe("Linked changes");
+    expect(linked?.body).toContain("CH-1 Add Apple Pay: touches");
+    expect(asked).toEqual([[CONSTRAINT, CHANGE, CHANGE_TASK]]);
+    expect(packet.sections.find((s) => s.id === "evidence")?.body).toContain("feat(web): tokenise card numbers");
+  });
+
   it("zone: carries the zone's summary, metrics, entry points and insights", async () => {
     const packet = await buildExplainPacket(await sourcesFor("v2"), { ref: "pay" }, NOW);
     expect(packet.text).toContain("pay (Payments)");
@@ -435,6 +464,21 @@ describe("Describe", () => {
     expect(text).toContain("Not available: the dry run did not answer");
     expect(text).toContain("## Prior runs");
     expect(text).toContain("## Task");
+  });
+
+  it("lists the runs it found and says which runs directories it stopped reading at the cap", async () => {
+    const sources = await sourcesFor("v2", {
+      runs: async () => ({
+        runs: [{ id: "33333333-cccc", status: "failed", startedAt: "2026-10-12T08:00:00.000Z", worktree: { name: "sibling", own: false } }],
+        truncated: [".hench/runs/"],
+        perDirLimit: 200,
+      }),
+    });
+    const body = (await buildDescribePacket(sources, { ref: CHANGE_TASK }, NOW)).sections.find((s) => s.id === "runs")?.body;
+    expect(body).toBe(
+      "- 33333333 2026-10-12T08:00 failed (worktree sibling)\n" +
+        "Only the 200 most recently written run files in .hench/runs/ were read; a run of this task among the rest is not listed.",
+    );
   });
 
   it("tells the agent to flag vague done-when and propose the tightened wording on an item-edit card, not a change set", async () => {
@@ -946,6 +990,22 @@ describe("lens registry", () => {
       const lane2 = lines.findIndex((l) => l.startsWith("Track 2 (change ch2)"));
       expect(lines[lane2 + 1]).toBe(`  ${note}`);
       expect(result.packet.text.split(note)).toHaveLength(2);
+    });
+
+    it("says a lane whose command adds or reuses its worktree can start beside the others", async () => {
+      const lane = {
+        command: 'git worktree add -b ndx/track-ch2 "/w/track-ch2" && ndx work --task=t5 --auto "/w/track-ch2"',
+        changeId: "ch2",
+        ownWorktree: true,
+        worktree: { path: "/w/track-ch2", branch: "ndx/track-ch2", setup: "new" as const },
+        tasks: [{ id: "t5", title: "Other", reason: "ready" }],
+      };
+      const result = await buildLensPacket("guide", {}, await sourcesFor("v2", { queuePlan: async () => ({ ...PLAN, lanes: [PLAN.lanes[0], lane] }) }), NOW);
+      if (result.status !== "ready") throw new Error(`expected a packet, got ${result.status}`);
+      const lines = result.packet.text.split("\n");
+      const lane2 = lines.findIndex((l) => l.startsWith(`Track 2 (change ch2): ${lane.command}`));
+      expect(lines[lane2 + 1]).toBe(`  ${WORKTREE_LANE_NOTE}`);
+      expect(result.packet.text).not.toContain("its command targets the current checkout");
     });
 
     it("needs no task: an empty ready list says so, and the instructions forbid a run-plan card", async () => {

@@ -132,9 +132,13 @@ describe.each(["claude", "codex"] as const)("%s configured executable", (vendor)
     expect(binaries).toEqual([binary, binary, binary]);
   });
 
+  // The session runs in a project below the fake's directory: on Windows a
+  // bare vendor name is looked up only in PATH entries outside the project.
   it("discovers the vendor on PATH when there is no explicit path", async () => {
     fake(vendor);
-    const session = startVendorSession({ vendor, cwd: dir, env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}` } });
+    const project = join(dir, "project");
+    mkdirSync(project);
+    const session = startVendorSession({ vendor, cwd: project, env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}` } });
     expect((await session.sendTurn("one")).status).toBe("completed");
     expect(calls()).toHaveLength(1);
   });

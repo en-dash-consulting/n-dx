@@ -131,16 +131,29 @@ describe("duplicate-capture", () => {
         ["git", "checkout", "--theirs", "--", PATH],
         ["git", "add", "--", PATH],
         ["rex", "validate", "--post-merge", "--repair"],
-        ["git", "add", "-u", "--", ".rex"],
+        ["git", "add", "-u", "--", ".rex/product", ".rex/changes"],
         ["rex", "validate", "--post-merge"],
       ],
     });
   });
 
-  it("stages the rex directory the item sits in", () => {
-    const path = "app/.ndx/rex/changes/c/add-a-widget.md";
-    const c = only(sides(path, { stages: [2, 3], ancestor: null, base: item("base-id"), branch: item("branch-id"), result: null }));
-    expect((c.fix as { steps: string[][] }).steps[3]).toEqual(["git", "add", "-u", "--", "app/.ndx/rex"]);
+  const stageStep = (path: string, ctx: ConflictContext = NO_CONFIG) =>
+    (only(sides(path, { stages: [2, 3], ancestor: null, base: item("base-id"), branch: item("branch-id"), result: null }), ctx).fix as { steps: string[][] }).steps[3];
+
+  it("stages the PRD roots of the rex directory the item sits in", () => {
+    expect(stageStep("app/.ndx/rex/changes/c/add-a-widget.md")).toEqual(["git", "add", "-u", "--", "app/.ndx/rex/product", "app/.ndx/rex/changes"]);
+  });
+
+  // 174ed214: staging the whole rex directory took unrelated edits (config.json) into the merge.
+  it("stages only prd_tree on a v1 tree", () => {
+    expect(stageStep(".rex/prd_tree/epic/feature/add-a-widget.md")).toEqual(["git", "add", "-u", "--", ".rex/prd_tree"]);
+  });
+
+  it("leaves out a root the merged tree does not hold, but always keeps the item's own", () => {
+    const productOnly = { ...NO_CONFIG, prdRoots: new Set([".rex/product"]) };
+    expect(stageStep(".rex/product/area/add-a-widget.md", productOnly)).toEqual(["git", "add", "-u", "--", ".rex/product"]);
+    expect(stageStep(PATH, productOnly)).toEqual(["git", "add", "-u", "--", ".rex/product", ".rex/changes"]);
+    expect(stageStep(PATH, { ...NO_CONFIG, prdRoots: new Set<string>() })).toEqual(["git", "add", "-u", "--", ".rex/changes"]);
   });
 
   it("is not a duplicate when the titles differ or the ids match", () => {

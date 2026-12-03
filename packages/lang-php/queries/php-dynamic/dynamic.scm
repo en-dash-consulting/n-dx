@@ -13,6 +13,8 @@
 (argument) @dynamic.argument
 ; An argument's own children: a named argument's name, then its value.
 (argument (_) @dynamic.argument-value)
+; A PHP 8 named argument's name (`callback:`), so a rule reads it by name.
+(argument name: (_) @dynamic.argument-name)
 (array_creation_expression) @dynamic.array
 (array_element_initializer (_) @dynamic.element)
 

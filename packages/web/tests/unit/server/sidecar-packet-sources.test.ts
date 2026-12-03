@@ -6,7 +6,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -83,8 +83,9 @@ describe("createPacketSources runs", () => {
   }
 
   it("returns plain and gzipped records of the task, newest first", async () => {
-    const runs = await createPacketSources(seedRuns(), spawned).runs(TASK);
-    expect(runs?.map((r) => r.id)).toEqual(["live-run", "old-run"]);
+    const read = await createPacketSources(seedRuns(), spawned).runs(TASK);
+    expect(read?.runs.map((r) => r.id)).toEqual(["live-run", "old-run"]);
+    expect(read?.truncated).toEqual([]);
   });
 
   it("lists a run caught mid-archive once, and skips an entry that vanished before its stat", async () => {
@@ -93,7 +94,29 @@ describe("createPacketSources runs", () => {
     writeFileSync(join(runs, "live-run.json.gz"), gzipSync(JSON.stringify(record("live-run", TASK, "2026-10-10T08:00:00.000Z"))));
     if (process.platform !== "win32") symlinkSync(join(runs, "gone.json"), join(runs, "dangling.json"));
     const listed = await createPacketSources(ctx, spawned).runs(TASK);
-    expect(listed?.map((r) => r.id)).toEqual(["live-run", "old-run"]);
+    expect(listed?.runs.map((r) => r.id)).toEqual(["live-run", "old-run"]);
+  });
+
+  it("says the scan stopped at 200 run files when the task's only run is older than all of them", async () => {
+    const runs = join(dir, ".hench", "runs");
+    mkdirSync(runs, { recursive: true });
+    const ctx = contextFor(dir, (name) => join(dir, `.${name}`));
+    writeFileSync(join(runs, "task-run.json"), JSON.stringify(record("task-run", TASK, "2026-01-01T08:00:00.000Z")));
+    utimesSync(join(runs, "task-run.json"), new Date("2026-01-01T09:00:00Z"), new Date("2026-01-01T09:00:00Z"));
+    for (let i = 0; i < 200; i++) {
+      const id = `other-${String(i).padStart(3, "0")}`;
+      writeFileSync(join(runs, `${id}.json`), JSON.stringify(record(id, "someone-else", "2026-10-01T08:00:00.000Z")));
+    }
+    const sources = createPacketSources(ctx, spawned);
+    expect(await sources.runs(TASK)).toEqual({ runs: [], truncated: [".hench/runs/"], perDirLimit: 200 });
+
+    cpSync(resolve(__dirname, "../../../../rex/tests/fixtures/v2-tree"), join(dir, ".rex"), { recursive: true });
+    const model = await loadPrdModel(join(dir, ".rex"));
+    const packet = await buildDescribePacket({ ...sources, prd: async () => ({ layout: model.layout, tree: model.tree }) }, { ref: TASK }, "2026-10-28T12:00:00.000Z");
+    expect(packet.text).toContain(
+      "No run of this task is among the 200 most recently written run files read in .hench/runs/; the rest were not read, so a run of this task may be among them.",
+    );
+    expect(packet.text).not.toContain("No run of this task is recorded.");
   });
 
   it("lists an archived-only task's run in the Describe packet", async () => {
@@ -109,6 +132,35 @@ describe("createPacketSources runs", () => {
     const packet = await buildDescribePacket(sources, { ref: TASK }, "2026-10-28T12:00:00.000Z");
     expect(packet.text).toContain("old-run");
     expect(packet.text).not.toContain("No run of this task is recorded.");
+  });
+
+  it("reads every worktree's runs newest first, naming each run's worktree, and Describe lists a sibling's run", async () => {
+    const main = join(dir, "main");
+    const sibling = join(dir, "sibling");
+    for (const [root, id, startedAt] of [[main, "local-older", "2026-10-01T08:00:00.000Z"], [sibling, "sibling-newer", "2026-10-20T08:00:00.000Z"]] as const) {
+      mkdirSync(join(root, ".hench", "runs"), { recursive: true });
+      writeFileSync(join(root, ".hench", "runs", `${id}.json`), JSON.stringify(record(id, TASK, startedAt)));
+    }
+    const sources = createPacketSources(contextFor(main, (name) => join(main, `.${name}`)), {
+      ...spawned,
+      runTargets: async () => [
+        { root: main, runsDir: join(main, ".hench", "runs"), worktree: { name: "main", path: main, branch: "main" }, served: true },
+        { root: sibling, runsDir: join(sibling, ".hench", "runs"), worktree: { name: "sibling", path: sibling, branch: "feat/x" }, served: false },
+      ],
+    });
+    const read = await sources.runs(TASK);
+    expect(read?.runs).toEqual([
+      { id: "sibling-newer", status: "completed", startedAt: "2026-10-20T08:00:00.000Z", worktree: { name: "sibling", own: false } },
+      { id: "local-older", status: "completed", startedAt: "2026-10-01T08:00:00.000Z", worktree: { name: "main", own: true } },
+    ]);
+
+    // Only the sibling has run the task: Describe still lists it, by worktree.
+    rmSync(join(main, ".hench", "runs", "local-older.json"));
+    cpSync(resolve(__dirname, "../../../../rex/tests/fixtures/v2-tree"), join(main, ".rex"), { recursive: true });
+    const model = await loadPrdModel(join(main, ".rex"));
+    const packet = await buildDescribePacket({ ...sources, prd: async () => ({ layout: model.layout, tree: model.tree }) }, { ref: TASK }, "2026-10-28T12:00:00.000Z");
+    expect(packet.text).toContain("- sibling- 2026-10-20T08:00 completed (worktree sibling)");
+    expect(packet.text).not.toContain("No run of this task is recorded");
   });
 });
 
@@ -444,6 +496,66 @@ describe("prepareReads", () => {
     await sources.diagnose("stuck", read!.dir);
     // git lists the worktree by its long path; only .native expands a Windows 8.3 temp dir (RUNNER~1).
     expect(diagnosed).toEqual([{ runId: "stuck", dir: realpathSync.native(sibling) }]);
+  });
+  // A project in a subdirectory of its repository keeps `.hench` at
+  // <worktree>/app, and `hench runs diagnose` must be pointed there.
+  it("reads a run of a project in a repository subdirectory and diagnoses it in <worktree>/app", async () => {
+    const TASK = "c0000000-0000-4000-8000-000000000003";
+    const main = join(dir, "main");
+    const sibling = join(dir, "sibling");
+    mkdirSync(join(main, "app"), { recursive: true });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: main, stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "init");
+    git("worktree", "add", "-q", "-b", "feat/y", sibling);
+    const project = join(main, "app");
+    const runsDir = join(sibling, "app", ".hench", "runs");
+    mkdirSync(runsDir, { recursive: true });
+    writeFileSync(join(runsDir, "sub.json"), JSON.stringify({ id: "sub", taskId: TASK, status: "failed", startedAt: "2026-10-21T08:00:00.000Z" }));
+
+    const diagnosed: Array<{ runId: string; dir: string }> = [];
+    const reads = prepareReads(contextFor(project, (name) => join(project, `.${name}`)), {
+      resolve: async () => ({ ok: false, failure: "unused" }),
+      preview: async () => ({ ok: false, failure: "unused" }),
+      queuePlan: async () => ({ ok: false, failure: "unused" }),
+      diagnose: async (_c, runId, at) => {
+        diagnosed.push({ runId, dir: at });
+        return { ok: false, failure: "unused" };
+      },
+      runTargets: resolveRunTargets,
+    });
+    const sources = createPacketSources(contextFor(project, (name) => join(project, `.${name}`)), reads);
+    const read = await sources.taskRun(TASK);
+    expect(read?.run.id).toBe("sub");
+    expect(read?.worktree).toMatchObject({ name: "sibling", branch: "feat/y", own: false });
+
+    await sources.diagnose("sub", read!.dir);
+    expect(diagnosed).toEqual([{ runId: "sub", dir: join(realpathSync.native(sibling), "app") }]);
+  });
+
+  it("lists the runs of a project below its repository root, in the served worktree and a sibling", async () => {
+    // `ndx init` in a package directory: hench files runs under that directory, not the worktree root.
+    const TASK = "c0000000-0000-4000-8000-000000000002";
+    const main = join(dir, "main");
+    const sibling = join(dir, "sibling");
+    mkdirSync(main);
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: main, stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "init");
+    git("worktree", "add", "-q", "-b", "feat/x", sibling);
+    for (const [root, id, startedAt] of [[main, "here", "2026-10-01T08:00:00.000Z"], [sibling, "there", "2026-10-20T08:00:00.000Z"]] as const) {
+      mkdirSync(join(root, "app", ".hench", "runs"), { recursive: true });
+      writeFileSync(join(root, "app", ".hench", "runs", `${id}.json`), JSON.stringify({ id, taskId: TASK, status: "completed", startedAt }));
+    }
+
+    const project = join(main, "app");
+    const ctx = contextFor(project, (name) => join(project, `.${name}`));
+    const sources = createPacketSources(ctx, { ...spawned, runTargets: () => resolveRunTargets(ctx) });
+    const read = await sources.runs(TASK);
+    expect(read?.runs.map((r) => [r.id, r.worktree?.name, r.worktree?.own])).toEqual([
+      ["there", "sibling", false],
+      ["here", "main", true],
+    ]);
   });
 });
 

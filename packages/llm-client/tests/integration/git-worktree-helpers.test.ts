@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { getWorktreeRoot, getGitCommonDir, listWorktrees } from "../../src/exec.js";
+import { getWorktreeRoot, getGitCommonDir, listWorktrees, getCurrentHead, getCurrentBranch, gitTracksPath, gitlinkAt } from "../../src/exec.js";
+import { disableCwdCommandSearch } from "../../src/command-path.js";
 
 /**
  * getWorktreeRoot / getGitCommonDir against real repositories.
@@ -205,5 +206,138 @@ describe("getGitCommonDir against real repositories", () => {
 
   it("returns null outside a repository", () => {
     expect(getGitCommonDir(outside)).toBeNull();
+  });
+});
+
+// A process started from a git hook (a hench run, a test run in pre-commit)
+// inherits git's repository-location variables. These helpers take cwd, so
+// they must answer for cwd, not for the repository the variables name.
+describe("inherited repository-location variables", () => {
+  const vars = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] as const;
+  let other: string;
+  const saved: Record<string, string | undefined> = {};
+
+  beforeAll(() => {
+    other = join(tmpRoot, "other");
+    mkdirSync(other);
+    git(other, "init", "--quiet", "--initial-branch=other");
+    git(other, "commit", "--allow-empty", "--quiet", "-m", "other root");
+  });
+
+  function pointAtOther(): void {
+    for (const name of [...vars, "GIT_CONFIG_PARAMETERS"]) saved[name] = process.env[name];
+    process.env.GIT_DIR = join(other, ".git");
+    process.env.GIT_WORK_TREE = other;
+    process.env.GIT_INDEX_FILE = join(other, ".git", "index");
+    process.env.GIT_COMMON_DIR = join(other, ".git");
+  }
+
+  afterEach(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it("listWorktrees, getWorktreeRoot and getGitCommonDir answer for cwd", async () => {
+    const head = git(repo, "rev-parse", "HEAD").trim();
+    pointAtOther();
+    // Sanity: git itself, given this environment, answers for the other repository.
+    expect(realpathSync.native(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: repo, encoding: "utf-8" }).trim())).toBe(other);
+
+    expect(getWorktreeRoot(linked)).toBe(linked);
+    expect(getGitCommonDir(linked)).toBe(join(repo, ".git"));
+    expect((await listWorktrees(repo)).map((w) => w.path).sort()).toEqual([repo, linked, detached].sort());
+    expect(getCurrentHead(repo)).toBe(head);
+  });
+
+  it("getCurrentBranch and gitTracksPath answer for cwd", () => {
+    const tracked = join(tmpRoot, "tracked");
+    mkdirSync(tracked);
+    git(tracked, "init", "--quiet", "--initial-branch=trunk");
+    writeFileSync(join(tracked, "kept.txt"), "x");
+    git(tracked, "add", "kept.txt");
+    git(tracked, "commit", "--quiet", "-m", "kept");
+    pointAtOther();
+
+    expect(getCurrentBranch(linked)).toBe("side");
+    expect(gitTracksPath(tracked, "kept.txt")).toEqual({ state: "tracked", paths: ["kept.txt"] });
+  });
+
+  it("GIT_CONFIG_PARAMETERS still reaches git: safe.bareRepository=explicit refuses a bare repository", async () => {
+    const bare = join(tmpRoot, "bare-located.git");
+    mkdirSync(bare);
+    git(bare, "init", "--quiet", "--bare");
+    pointAtOther();
+    process.env.GIT_CONFIG_PARAMETERS = "'safe.bareRepository=explicit'";
+
+    expect(await listWorktrees(bare)).toEqual([]);
+    expect(getGitCommonDir(bare)).toBeNull();
+  });
+});
+
+/**
+ * A `git.exe` committed at the root of the repository a helper asks about.
+ * Node's spawn of a bare `git` looks in the child's cwd before PATH on Windows
+ * unless this process has NoDefaultCurrentDirectoryInExePath, so without the
+ * PATH lookup the planted binary (a copy of hostname.exe, which prints the
+ * machine name) would answer, or fail, in place of git. The switch is removed
+ * from this process for each case: some hosts, Claude Code among them, set it.
+ */
+describe.runIf(process.platform === "win32")("a git.exe committed in the repository (Windows)", () => {
+  const NO_CWD = "NODEFAULTCURRENTDIRECTORYINEXEPATH";
+  let planted: string;
+  /** HEAD of `planted`, read before git.exe is planted there. */
+  let head: string;
+  let ownKey: string | undefined;
+  let own: string | undefined;
+
+  beforeAll(() => {
+    planted = join(tmpRoot, "planted");
+    mkdirSync(planted);
+    git(planted, "init", "--quiet", "--initial-branch=planted");
+    writeFileSync(join(planted, "kept.txt"), "x");
+    git(planted, "add", "kept.txt");
+    git(planted, "commit", "--quiet", "-m", "kept");
+    head = git(planted, "rev-parse", "HEAD").trim();
+    const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    copyFileSync(join(system32, "hostname.exe"), join(planted, "git.exe"));
+  });
+
+  function dropOwnSwitch(): void {
+    ownKey = Object.keys(process.env).find((k) => k.toUpperCase() === NO_CWD);
+    own = ownKey === undefined ? undefined : process.env[ownKey];
+    if (ownKey !== undefined) delete process.env[ownKey];
+  }
+
+  afterEach(() => {
+    for (const key of Object.keys(process.env)) if (key.toUpperCase() === NO_CWD) delete process.env[key];
+    if (ownKey !== undefined) process.env[ownKey] = own;
+    ownKey = undefined;
+  });
+
+  it("a bare `git` spawned from the repository runs the planted copy (the failure being guarded)", () => {
+    dropOwnSwitch();
+    expect(() => execFileSync("git", ["rev-parse", "HEAD"], { cwd: planted, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] })).toThrow();
+  });
+
+  it("the cwd-taking helpers run git from PATH and answer for the repository", async () => {
+    dropOwnSwitch();
+    expect(getCurrentHead(planted)).toBe(head);
+    expect(getCurrentBranch(planted)).toBe("planted");
+    expect(getWorktreeRoot(planted)).toBe(planted);
+    expect(getGitCommonDir(planted)).toBe(join(planted, ".git"));
+    expect((await listWorktrees(planted)).map((w) => w.path)).toEqual([planted]);
+    expect(gitTracksPath(planted, "kept.txt")).toEqual({ state: "tracked", paths: ["kept.txt"] });
+    expect(gitlinkAt(planted, "kept.txt")).toEqual({ state: "answered", gitlink: false });
+  });
+
+  // What each n-dx entry point does first: with the switch on this process,
+  // every other bare `git` / `gh` spawn (hench, web, core) skips cwd too.
+  it("disableCwdCommandSearch makes this process's own bare `git` spawn skip the repository", () => {
+    dropOwnSwitch();
+    disableCwdCommandSearch();
+    const out = execFileSync("git", ["rev-parse", "HEAD"], { cwd: planted, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+    expect(out.trim()).toBe(head);
   });
 });

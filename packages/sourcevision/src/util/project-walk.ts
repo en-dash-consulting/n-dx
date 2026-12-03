@@ -11,9 +11,9 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { PROJECT_DIRS } from "@n-dx/llm-client";
-import { markerMatches, skipsDirectory, type DirectorySkipRules } from "@n-dx/lang-kit";
+import { isExceptedSubdirectory, markerMatches, skipsDirectory, type DirectorySkipRules } from "@n-dx/lang-kit";
 import { toPosix } from "./paths.js";
 
 // ── Skip patterns ────────────────────────────────────────────────────────────
@@ -63,8 +63,9 @@ export type ProjectSkip = DirectorySkipRules;
 
 /**
  * What the walk skips: the base and vendored sets, the language config's own
- * `skipDirectories`, `skipUnlessContains`, `skipBesideMarker` and
- * `skipOnlyBeside`, and the user's `extraSkipDirs`. A vendored name the
+ * `skipDirectories`, `skipUnlessContains`, `skipBesideMarker`,
+ * `skipOnlyBeside` and `skipOnlyBesideRootParents`, and the user's
+ * `extraSkipDirs`. A vendored name the
  * language lists in `skipOnlyBeside` (PHP's `vendor`, beside `composer.json`)
  * follows that rule instead; the language's own `skipDirectories` (Go's
  * `vendor`) and the user's still skip it everywhere.
@@ -79,17 +80,32 @@ export function projectSkip(
     ...(language.skipUnlessContains ? { skipUnlessContains: language.skipUnlessContains } : {}),
     ...(language.skipBesideMarker ? { skipBesideMarker: language.skipBesideMarker } : {}),
     ...(language.skipOnlyBeside ? { skipOnlyBeside: language.skipOnlyBeside } : {}),
+    ...(language.skipOnlyBesideRootParents ? { skipOnlyBesideRootParents: language.skipOnlyBesideRootParents } : {}),
   };
 }
 
 /**
- * Whether `dir` directly holds the marker `file`: that file, or for a `*.ext`
- * marker any file with the extension (lang-kit's `markerMatches`).
+ * Whether `dir` directly holds the marker `file`: that file, or for a
+ * pattern marker (`*.ext`, `*Container.php`) any file it matches (lang-kit's
+ * `markerMatches`); a marker ending in `/` asks for a directory. A
+ * `*\/<marker>` marker looks one level down: a direct subdirectory that
+ * `except` does not pass over (lang-kit's `isExceptedSubdirectory`) holds
+ * `<marker>`.
  */
-function directoryHolds(dir: string, file: string): boolean {
-  if (!file.startsWith("*.")) return existsSync(join(dir, file));
+function directoryHolds(dir: string, file: string, except: readonly string[] = []): boolean {
+  const lookAhead = file.startsWith("*/");
+  const wantsDirectory = !lookAhead && file.endsWith("/");
+  const marker = wantsDirectory ? file.slice(0, -1) : file;
+  if (!lookAhead && !marker.includes("*")) return existsSync(join(dir, marker));
   try {
-    return readdirSync(dir, { withFileTypes: true }).some((e) => e.isFile() && markerMatches(e.name, file));
+    const entries = readdirSync(dir, { withFileTypes: true });
+    if (!lookAhead) return entries.some((e) => (wantsDirectory ? e.isDirectory() : e.isFile()) && markerMatches(e.name, marker));
+    const inner = file.slice(2);
+    return entries.some((e) => {
+      if (!e.isDirectory()) return false;
+      const sub = join(dir, e.name);
+      return !isExceptedSubdirectory(e.name, except, (m) => directoryHolds(sub, m)) && directoryHolds(sub, inner);
+    });
   } catch {
     return false; // Unreadable — holds nothing, so the directory stays skipped.
   }
@@ -183,6 +199,7 @@ function compilePattern(pattern: string): IgnoreRule {
 
 export class IgnoreFilter {
   private rules: IgnoreRule[] = [];
+  private excludedDirs: string[] = [];
 
   add(content: string): void {
     for (const raw of content.split("\n")) {
@@ -192,9 +209,20 @@ export class IgnoreFilter {
     }
   }
 
+  /**
+   * Ignore the root-relative directory `dir` (POSIX, no trailing `/`) and
+   * everything under it. Matched literally, not as a glob, and no `!` rule
+   * brings anything under it back: the walk never lists the directory.
+   */
+  excludeDir(dir: string): void {
+    this.excludedDirs.push(dir);
+  }
+
   ignores(path: string): boolean {
     const isDir = path.endsWith("/");
     const testPath = isDir ? path.slice(0, -1) : path;
+
+    if (this.excludedDirs.some((d) => testPath === d || testPath.startsWith(`${d}/`))) return true;
 
     let ignored = false;
     for (const rule of this.rules) {
@@ -207,6 +235,35 @@ export class IgnoreFilter {
   }
 }
 
+/**
+ * Absolute directories the current `sv analyze` run excludes
+ * (`--exclude-dir`), set for the length of the run by `setExcludedDirs`.
+ * Process-wide so every walk that loads the ignore filter (inventory,
+ * language detection, the SDLC profile) honours them without each phase
+ * threading the flag through; absolute so a `--deep` sub-analysis, rooted
+ * lower down, matches the same directories.
+ */
+let excludedDirs: readonly string[] = [];
+
+/**
+ * Set the absolute directories every ignore filter loaded from now on
+ * excludes, and return the previous set so a caller can restore it.
+ */
+export function setExcludedDirs(dirs: readonly string[]): readonly string[] {
+  const previous = excludedDirs;
+  excludedDirs = [...dirs];
+  return previous;
+}
+
+/**
+ * Whether the absolute directory `dir` is one the current run excludes, for
+ * a walk that does not go through the ignore filter (the sub-analysis scan).
+ * Exact match: such a walk stops at the directory, so never sees below it.
+ */
+export function isExcludedDir(dir: string): boolean {
+  return excludedDirs.includes(dir);
+}
+
 export async function loadIgnoreFilter(rootDir: string): Promise<IgnoreFilter> {
   const filter = new IgnoreFilter();
 
@@ -217,6 +274,13 @@ export async function loadIgnoreFilter(rootDir: string): Promise<IgnoreFilter> {
     } catch {
       // File doesn't exist — skip
     }
+  }
+
+  for (const abs of excludedDirs) {
+    const rel = toPosix(relative(rootDir, abs));
+    // Outside this root (a sibling of a --deep sub-package), or the root itself.
+    if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) continue;
+    filter.excludeDir(rel);
   }
 
   return filter;
@@ -239,6 +303,7 @@ export async function* walkProjectFiles(
 ): AsyncGenerator<string> {
   const entries = await readdir(dir, { withFileTypes: true });
   const parentHolds = (file: string): boolean => directoryHolds(dir, file);
+  const rootHolds = (file: string): boolean => directoryHolds(rootDir, file);
 
   for (const entry of entries) {
     if (entry.name === ".gitkeep") continue;
@@ -247,8 +312,8 @@ export async function* walkProjectFiles(
     const relPath = toPosix(relative(rootDir, fullPath));
 
     if (entry.isDirectory()) {
-      const holds = (file: string): boolean => directoryHolds(fullPath, file);
-      if (skipsDirectory(skip, entry.name, holds, { path: relPath, parentHolds })) continue;
+      const holds = (file: string, except: readonly string[]): boolean => directoryHolds(fullPath, file, except);
+      if (skipsDirectory(skip, entry.name, holds, { path: relPath, parentHolds, rootHolds })) continue;
       if (ig.ignores(relPath + "/")) continue;
       yield* walkProjectFiles(fullPath, rootDir, ig, skip);
     } else if (entry.isFile()) {

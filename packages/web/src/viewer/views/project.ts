@@ -21,6 +21,7 @@ import { h } from "preact";
 import { useState } from "preact/hooks";
 import { PixelIcon, SettingsFrame, settingsSectionAnchor, useSettingsSections } from "../components/index.js";
 import { useCliName, useFeatureToggle } from "../hooks/index.js";
+import { servedDefault } from "../deployed-mode.js";
 import { projectSettingRows, useProjectSettingsForm } from "./project-settings.js";
 import { featureToggleRows, useFeatureTogglesForm } from "./feature-toggles.js";
 import { ConnectionsSection } from "./connections.js";
@@ -54,8 +55,8 @@ function serversRow(): SettingRowSpec<ProjectSectionId> {
 
 export function ProjectView() {
   const cliName = useCliName();
-  const sidecarOn = useFeatureToggle("web.sidecar", false);
-  const branchHealthOn = useFeatureToggle("git.branchHealth", false);
+  const sidecarOn = useFeatureToggle("web.sidecar", servedDefault());
+  const branchHealthOn = useFeatureToggle("git.branchHealth", servedDefault());
 
   const settings = useProjectSettingsForm();
   const features = useFeatureTogglesForm();

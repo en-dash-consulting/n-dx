@@ -14,29 +14,40 @@ import { useState, useEffect, useCallback, useRef } from "preact/hooks";
 /**
  * Subscribe to a single feature toggle by key.
  *
+ * Reads `false` until the first answer, whatever the default: a gated surface
+ * neither shows nor fetches before the server has said its feature is on, so a
+ * project that stored `false` for an on-by-default toggle sees no flash and
+ * sends no request its routes would refuse.
+ *
  * @param key - Fully-qualified toggle key (e.g. `"rex.showTokenBudget"`).
- * @param defaultValue - Value to use until the first fetch completes (and on error).
+ * @param defaultValue - Value when the first read cannot say: the request fails
+ *   or its answer does not list `key`. A later failed re-read keeps the value.
  * @returns Current toggle value (updates reactively when changed via the UI).
  */
 export function useFeatureToggle(key: string, defaultValue: boolean): boolean {
-  const [enabled, setEnabled] = useState(defaultValue);
+  const [enabled, setEnabled] = useState(false);
   const mountedRef = useRef(true);
+  const settledRef = useRef(false);
+  const defaultRef = useRef(defaultValue);
+  defaultRef.current = defaultValue;
 
   const fetchToggle = useCallback(async () => {
+    let answer: boolean | undefined;
     try {
       const res = await fetch("/api/features");
-      if (!res.ok) return;
-      const json = (await res.json()) as {
-        toggles?: Array<{ key: string; enabled: boolean }>;
-      };
-      if (!mountedRef.current) return;
-      const toggle = json.toggles?.find((t) => t.key === key);
-      if (toggle !== undefined) {
-        setEnabled(toggle.enabled);
+      if (res.ok) {
+        const json = (await res.json()) as {
+          toggles?: Array<{ key: string; enabled: boolean }>;
+        };
+        answer = json.toggles?.find((t) => t.key === key)?.enabled;
       }
     } catch {
-      // Keep current value on network errors.
+      // No answer: the first read falls back to the default, a later one keeps its value.
     }
+    if (!mountedRef.current) return;
+    if (answer !== undefined) setEnabled(answer);
+    else if (!settledRef.current) setEnabled(defaultRef.current);
+    settledRef.current = true;
   }, [key]);
 
   // Initial fetch

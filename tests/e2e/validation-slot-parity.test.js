@@ -104,6 +104,60 @@ fsp.unlink = async (path) => {
 syncBuiltinESMExports();
 `)}`;
 
+/**
+ * Preload that fails the next FAIL_UNLINKS unlinks of a holder.json with
+ * FAIL_CODE, as a Windows scanner holding the file open does (rule 3).
+ * Setting globalThis.failUnlinks to 0 turns it off. With REPLACE_TOKEN set,
+ * the first failure first rewrites holder.json under that token, as a
+ * same-process acquire that reclaims the record during the backoff does.
+ */
+const FAIL_HOLDER_UNLINK = `data:text/javascript,${encodeURIComponent(`
+import fsp from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+const { unlink } = fsp;
+globalThis.failUnlinks = Number(process.env.FAIL_UNLINKS);
+globalThis.unlinkFailures = 0;
+fsp.unlink = async (path) => {
+  if (String(path).endsWith("holder.json") && globalThis.unlinkFailures < globalThis.failUnlinks) {
+    globalThis.unlinkFailures++;
+    if (process.env.REPLACE_TOKEN && globalThis.unlinkFailures === 1) {
+      const record = JSON.parse(await fsp.readFile(path, "utf-8"));
+      await fsp.writeFile(path, JSON.stringify({ ...record, token: process.env.REPLACE_TOKEN }), "utf-8");
+    }
+    throw Object.assign(new Error(process.env.FAIL_CODE + ": unlink " + path), { code: process.env.FAIL_CODE });
+  }
+  return unlink(path);
+};
+syncBuiltinESMExports();
+`)}`;
+
+/**
+ * Takes and releases the slot through the module at argv[1], then takes it
+ * again with the failures off; prints what the release did and whether the
+ * second acquire got the slot without waiting.
+ */
+const RELEASE_SCRIPT = `
+const { existsSync } = await import("node:fs");
+const { join } = await import("node:path");
+const { acquireValidationSlot } = await import(process.argv[1]);
+const slotDir = process.argv[2];
+const lease = await acquireValidationSlot({ slotDir, projectDir: "/releaser", env: {} });
+const out = {};
+try { await lease.release(); out.released = true; } catch (err) { out.error = err.code; }
+out.failures = globalThis.unlinkFailures;
+out.holderLeft = existsSync(join(slotDir, "holder.json"));
+if (process.env.REPLACE_TOKEN) {
+  const { readFileSync } = await import("node:fs");
+  out.holderToken = JSON.parse(readFileSync(join(slotDir, "holder.json"), "utf-8")).token;
+}
+globalThis.failUnlinks = 0;
+const again = await acquireValidationSlot({ slotDir, projectDir: "/releaser", env: {}, signal: AbortSignal.timeout(10_000),
+  onWait: () => { throw new Error("waited on this process's own record"); } });
+out.reacquired = again.token !== lease.token;
+await again.release();
+process.stdout.write(JSON.stringify(out));
+`;
+
 /** Takes and releases the slot through the module at argv[1]; prints the reclaim.lock it had replaced. */
 const RECLAIM_SCRIPT = `
 const { acquireValidationSlot } = await import(process.argv[1]);
@@ -518,6 +572,34 @@ describe.each(DIRECTIONS)("validation slot parity: $name", ({ holderModule, cont
     await own.release();
   });
 
+  // Rule 5: a record of another protocol version is judged by the pids it
+  // names, so neither copy takes the slot from a newer build's live holder.
+  describe("a record of another protocol version (rule 5)", () => {
+    beforeEach(() => mkdirSync(slotDir, { recursive: true }));
+
+    it("waits on it while its holder runs", async () => {
+      const live = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", windowsHide: true });
+      try {
+        const raw = holderRecord({ version: 2, pid: live.pid });
+        writeFileSync(join(slotDir, "holder.json"), raw, "utf-8");
+        const wait = await contendUntilWait();
+        expect(wait).toMatchObject({ holderAlive: true, holder: { pid: live.pid, projectDir: "/elsewhere" } });
+        expect(readFileSync(join(slotDir, "holder.json"), "utf-8")).toBe(raw);
+      } finally {
+        live.kill("SIGKILL");
+      }
+    });
+
+    it("reclaims it once its holder is gone", async () => {
+      writeFileSync(join(slotDir, "holder.json"), holderRecord({ version: 2, pid: DEAD_PID }), "utf-8");
+      const lease = await contender.acquireValidationSlot({
+        slotDir, projectDir: "/contender", env: {}, pollIntervalMs: 10, signal: AbortSignal.timeout(10_000),
+      });
+      expect((await hench.readValidationSlotHolder(slotDir))?.token).toBe(lease.token);
+      await lease.release();
+    });
+  });
+
   // Rule 5a: a record or lock naming this process's pid with a token it does
   // not hold was left by an earlier process whose pid this one now has.
   describe("own pid (rule 5a)", () => {
@@ -575,5 +657,27 @@ describe.each(DIRECTIONS)("validation slot parity: $name", ({ holderModule, cont
     const { pid, replaced } = JSON.parse(reclaimer.stdout);
     expect(JSON.parse(replaced)).toMatchObject({ pid });
     expect(readFileSync(join(slotDir, "reclaim.lock"), "utf-8")).toBe(theirs);
+  });
+
+  // Rule 3: release retries a brief sharing violation, and gives up after a
+  // bounded few, leaving a record this process reclaims (rule 5a).
+  it.each([
+    ["a transient EBUSY", { FAIL_UNLINKS: "1", FAIL_CODE: "EBUSY" }, { released: true, failures: 1, holderLeft: false, reacquired: true }],
+    ["a persistent EPERM", { FAIL_UNLINKS: "1000", FAIL_CODE: "EPERM" }, { error: "EPERM", failures: 5, holderLeft: true, reacquired: true }],
+    // A newer lease's record written during the backoff is not this lease's to remove.
+    [
+      "an EBUSY while another lease takes the slot",
+      { FAIL_UNLINKS: "1", FAIL_CODE: "EBUSY", REPLACE_TOKEN: "newer-lease" },
+      { released: true, failures: 1, holderLeft: true, holderToken: "newer-lease", reacquired: true },
+    ],
+  ])("releases through %s on holder.json", (_name, env, expected) => {
+    mkdirSync(slotDir, { recursive: true });
+    const releaser = spawnSync(
+      process.execPath,
+      ["--import", FAIL_HOLDER_UNLINK, "--input-type=module", "-e", RELEASE_SCRIPT, contenderModule, slotDir],
+      { encoding: "utf-8", timeout: 30_000, windowsHide: true, env: { ...process.env, ...env } },
+    );
+    expect(releaser.status, releaser.stderr).toBe(0);
+    expect(JSON.parse(releaser.stdout)).toEqual(expected);
   });
 });

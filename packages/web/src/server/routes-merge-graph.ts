@@ -3,7 +3,7 @@
  *
  *   GET /api/merge-graph             → full graph (nodes + edges + stats)
  *   GET /api/merge-graph/fingerprint → just the cache fingerprint
- *   GET /api/prd-origin?path=…       → introducing-commit for one PRD item
+ *   GET /api/prd-origin?path=…       → introducing-commit for one PRD item file
  *
  * The graph is content-addressed via {@link MergeGraphFingerprint}; the cached
  * payload is held in a module-scoped {@link MergeGraphCache} instance keyed on
@@ -30,9 +30,8 @@ import {
   type MergeGraph,
   type PrdOrigin,
 } from "./merge-history.js";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { resolveLayout } from "@n-dx/llm-client";
-import { PRD_TREE_DIRNAME } from "./rex-gateway.js";
 
 /**
  * Per-project cache for merge-graph payloads. Keyed on project directory
@@ -59,12 +58,14 @@ export function clearMergeGraphCaches(): void {
 //
 // `git log --diff-filter=A --follow` is fast (typically tens of ms) but not
 // free, and the user can click the same node repeatedly. A bounded LRU keyed
-// on `<projectDir>|<treePath>` caches results within the process. Sentinel
-// `null` is also cached so we don't re-shell-out for items with no commit
-// history (newly-created PRD items).
+// on `<projectDir>|<itemPath>` caches results within the process. A `null`
+// ("no commit added this file yet") is not cached: the item is new, and the
+// commit that adds it usually lands while the server runs (an `ndx work` run
+// commits its PRD changes), so a cached null would hide the origin until a
+// restart. An introducing commit, once found, does not change.
 
 const ORIGIN_LRU_CAP = 256;
-type OriginCacheValue = PrdOrigin | null;
+type OriginCacheValue = PrdOrigin;
 const originLru = new Map<string, OriginCacheValue>();
 
 function originLruGet(key: string): OriginCacheValue | undefined {
@@ -92,13 +93,14 @@ export function clearPrdOriginCache(): void {
 }
 
 /**
- * Validate the `path` query parameter for the `/api/prd-origin` route.
+ * Validate the `path` query parameter for the `/api/prd-origin` route: a PRD
+ * node's `itemPath` from the graph payload, the item's Markdown file relative
+ * to the project directory (`.rex/changes/<slug>/index.md`).
  *
- * Accepts a slug-chain produced by `flattenPrdItems` — slashes are allowed
- * because the chain is `<epic>/<feature>/<task>`, but path-traversal markers,
- * absolute paths, backslashes (Windows separators leaking through), and
- * NUL bytes are rejected. Empty strings are rejected too — the route requires
- * a real item.
+ * Path-traversal markers, absolute paths, backslashes (Windows separators
+ * leaking through), and NUL bytes are rejected. Empty strings are rejected too
+ * — the route requires a real item. The route then also requires the file to
+ * be a `.md` under the rex directory ({@link isPrdItemFile}).
  *
  * Returns the cleaned path on success or a string error message on failure.
  */
@@ -116,6 +118,13 @@ export function validateOriginPath(raw: string | null): { ok: true; path: string
     }
   }
   return { ok: true, path: raw };
+}
+
+/** Whether project-relative `path` names a Markdown file inside `rexDir`. */
+export function isPrdItemFile(projectDir: string, rexDir: string, path: string): boolean {
+  if (!path.endsWith(".md")) return false;
+  const rel = relative(rexDir, resolve(projectDir, path));
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
 function parseMaxMerges(url: string): number {
@@ -170,6 +179,10 @@ export function handleMergeGraphRoute(
       errorResponse(res, 400, validation.reason);
       return true;
     }
+    if (!isPrdItemFile(ctx.projectDir, ctx.rexDir, validation.path)) {
+      errorResponse(res, 400, "path is not a PRD item file in the rex directory");
+      return true;
+    }
 
     const cacheKey = `${ctx.projectDir}|${validation.path}`;
     const cached = originLruGet(cacheKey);
@@ -178,18 +191,16 @@ export function handleMergeGraphRoute(
       return true;
     }
 
-    const rexRel = relative(ctx.projectDir, ctx.rexDir);
-    const relPath = join(rexRel, PRD_TREE_DIRNAME, validation.path, "index.md").split("\\").join("/");
     const runner =
       opts.overrideBuildOptions?.gitRunner ?? createGitRunner(ctx.projectDir);
     let origin: PrdOrigin | null;
     try {
-      origin = resolveItemOrigin(runner, relPath);
+      origin = resolveItemOrigin(runner, validation.path);
     } catch (err) {
       errorResponse(res, 500, (err as Error).message);
       return true;
     }
-    originLruSet(cacheKey, origin);
+    if (origin) originLruSet(cacheKey, origin);
     jsonResponse(res, 200, { origin });
     return true;
   }

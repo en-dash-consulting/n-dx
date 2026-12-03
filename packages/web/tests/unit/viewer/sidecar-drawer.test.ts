@@ -480,6 +480,36 @@ describe("wide mode", () => {
     expect((drawer() as HTMLElement).style.width).toBe("360px");
   });
 
+  it("keeps the full wide width as aria-valuemax while a wide drawer is narrowed", async () => {
+    setViewport(1440);
+    localStorage.setItem("ndx-sidecar-wide", "1");
+    await mount();
+    await pressCmdJ();
+    const edge = root.querySelector<HTMLElement>(".sidecar-resize")!;
+    for (let i = 0; i < 2; i++) {
+      await act(async () => { edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    }
+    expect((drawer() as HTMLElement).style.width).toBe("920px");
+    expect(edge.getAttribute("aria-valuenow")).toBe("920");
+    expect(edge.getAttribute("aria-valuemax")).toBe("960");
+  });
+
+  it("restores the full wide width on End from a narrowed wide drawer", async () => {
+    setViewport(1440);
+    localStorage.setItem("ndx-sidecar-wide", "1");
+    await mount();
+    await pressCmdJ();
+    const edge = root.querySelector<HTMLElement>(".sidecar-resize")!;
+    for (let i = 0; i < 2; i++) {
+      await act(async () => { edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    }
+    expect((drawer() as HTMLElement).style.width).toBe("920px");
+    await act(async () => { edge.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
+    expect((drawer() as HTMLElement).style.width).toBe("960px");
+    expect(drawer()!.classList.contains("sidecar-drawer--wide")).toBe(true);
+    expect(edge.getAttribute("aria-valuenow")).toBe("960");
+  });
+
   it("follows the pointer when dragging inward from wide mode, with no jump", async () => {
     setViewport(1440);
     localStorage.setItem("ndx-sidecar-wide", "1");
@@ -992,6 +1022,35 @@ describe("tool calls", () => {
     expect([...paired].map(([seq, r]) => [seq, r.output]).sort()).toEqual([[1, "A"], [2, "files"]]);
   });
 
+  // Codex numbers items afresh in each turn's process, so ids repeat across turns.
+  const user = (seq: number): SidecarFrame => ({ seq, at: "t", type: "user", text: "go" });
+  const reusedIdTurns = (): SidecarFrame[] => [
+    user(1), call(2, "mcp__ndx-sidecar__run_command", { argv: ["ndx", "status"] }, "item_1"),
+    user(3), call(4, "mcp__ndx-sidecar__run_command", { argv: ["ndx", "usage"] }, "item_1"),
+    result(5, "mcp__ndx-sidecar__run_command", "usage output", "item_1", false, "codex"),
+  ];
+
+  it("pairs a result with the open call of its own turn, not an earlier turn's unanswered call with the same id", () => {
+    const paired = pairToolResults(reusedIdTurns());
+    expect([...paired].map(([seq, r]) => [seq, r.output])).toEqual([[4, "usage output"]]);
+  });
+
+  it("leaves an earlier turn's unanswered call showing No result yet after a later turn's result reuses its id", async () => {
+    server.sessions = [{ session: session(), running: false }];
+    server.frames = reusedIdTurns();
+    await mount();
+    await pressCmdJ();
+    const tools = [...root.querySelectorAll<HTMLElement>(".sidecar-tool")];
+    expect(tools).toHaveLength(2);
+    for (const tool of tools) {
+      await act(async () => { tool.querySelector<HTMLButtonElement>(".sidecar-tool-toggle")!.click(); });
+    }
+    expect(tools[0].querySelector(".sidecar-tool-pending")?.textContent).toBe("No result yet");
+    expect(tools[0].querySelector(".sidecar-tool-output")).toBeNull();
+    expect(tools[1].querySelector(".sidecar-tool-output")!.textContent).toBe("usage output");
+    expect(statuses()[1]).toBe("Done");
+  });
+
   it("summarizes a call to one line and pairs results with their calls in order", () => {
     expect(summarizeToolInput({ command: "ls\n  -la", cwd: "/" })).toBe("ls -la");
     expect(summarizeToolInput({ a: 1 })).toBe('{"a":1}');
@@ -1450,6 +1509,15 @@ describe("permission cards", () => {
       expect(decisions().map((r) => r.body)).toEqual([{ decision: "approve" }]);
     });
 
+    it("names the item by its short title, with the full title as the tooltip", async () => {
+      const named = status({ allowed: true });
+      named.statusChange!.itemShortTitle = "Cache";
+      await openWith([named]);
+      const item = root.querySelector(".sidecar-status-item")!;
+      expect(item.textContent).toBe("t1 Cache");
+      expect(item.getAttribute("title")).toBe("Write the cache");
+    });
+
     it("quotes rex's refusal on a move rex will not make", async () => {
       await openWith([status({ allowed: false, message: 'Cannot move from "completed" to "pending".' }, "pending")]);
       expect(root.querySelector(".sidecar-status-refused")?.textContent).toBe('Rex refuses this move: Cannot move from "completed" to "pending".');
@@ -1528,6 +1596,25 @@ describe("permission cards", () => {
       await act(async () => { root.querySelector<HTMLButtonElement>(".sidecar-card-approve")!.click(); });
       await settle();
       expect(decisions().map((r) => r.body)).toEqual([{ decision: "approve", edits: { tags: ["ui", "cache"] } }]);
+    });
+
+    it("names the item by its short title with the full title as tooltip, and the short title is set and cleared through its own input", async () => {
+      await openWith([card("e2", 1, {
+        kind: "item-edit", tool: "propose_item_edit", allowListKey: null,
+        input: { id: "t1", shortTitle: "Cache v2" },
+        itemEdit: { itemId: "t1", itemTitle: "Write the cache", itemShortTitle: "Cache", before: { shortTitle: "Cache" }, after: { shortTitle: "Cache v2" } },
+      })]);
+      const named = root.querySelector(".sidecar-item-edit-item")!;
+      expect(named.textContent).toBe("t1 Cache");
+      expect(named.getAttribute("title")).toBe("Write the cache");
+      expect(root.querySelector(".sidecar-item-edit-label")?.textContent).toBe("Short title");
+      const input = field("shortTitle").querySelector<HTMLInputElement>("input")!;
+      expect(input.getAttribute("aria-label")).toBe("Proposed Short title");
+      await act(async () => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(field("shortTitle").querySelector("ins")?.textContent).toBe("(none)");
+      await act(async () => { root.querySelector<HTMLButtonElement>(".sidecar-card-approve")!.click(); });
+      await settle();
+      expect(decisions().map((r) => r.body)).toEqual([{ decision: "approve", edits: { shortTitle: "" } }]);
     });
 
     it("sends no edits with a denial", async () => {
@@ -1631,6 +1718,23 @@ describe("permission cards", () => {
     expect(host.querySelector(".sidecar-link-ref a")?.getAttribute("href")).toBe("https://tracker.example/items/9");
     // A link is never allow-listed, so there is nothing to remember.
     expect(host.querySelector(".sidecar-card-always")).toBeNull();
+  });
+
+  it("names a link card's item by its short title, with the full title as the tooltip", async () => {
+    const host = document.createElement("div");
+    await act(async () => {
+      render(h(SidecarCards, {
+        cards: [card("l", 1, {
+          kind: "link", tool: "propose_link", input: { itemId: "t1", ref: "WM-9" },
+          link: { itemId: "t1", title: "Write the cache", shortTitle: "Cache", ref: "WM-9", label: null },
+        })],
+        manifest: { cliNames: ["ndx"], effects: {}, layoutPaths: {} },
+        decide: vi.fn(async () => true),
+      }), host);
+    });
+    const item = host.querySelector(".sidecar-link-item")!;
+    expect(item.textContent).toBe("t1 Cache");
+    expect(item.getAttribute("title")).toBe("Write the cache");
   });
 
   it("titles a work card from the run options the server attached, not the call's own", async () => {

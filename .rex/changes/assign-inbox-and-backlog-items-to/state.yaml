@@ -1,21 +1,53 @@
 schema: "rex/v2"
 items:
   "3d9c9817-9690-4634-85b2-17730d9dad6e":
-    lastModified: "2026-11-19T19:47:41.236Z"
+    status: "completed"
+    startedAt: "2026-11-24T16:11:03.768Z"
+    completedAt: "2026-11-24T16:11:03.768Z"
+    endedAt: "2026-11-24T16:11:03.768Z"
+    activeIntervals: [{"end":"2026-11-24T16:11:03.768Z","start":"2026-11-24T16:11:03.768Z"}]
+    lastModified: "2026-11-24T16:11:03.768Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "4c1943bc-ea12-44ca-bd8c-2ea05aa9b938":
-    lastModified: "2026-11-19T19:47:37.485Z"
+    status: "completed"
+    startedAt: "2026-11-24T16:09:49.769Z"
+    completedAt: "2026-11-24T16:09:49.769Z"
+    endedAt: "2026-11-24T16:09:49.769Z"
+    activeIntervals: [{"end":"2026-11-24T16:09:49.769Z","start":"2026-11-24T16:09:49.769Z"}]
+    lastModified: "2026-11-24T16:09:49.769Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "928ae7a6-5a15-4371-9eac-e30e0210bbf5":
+    status: "completed"
+    startedAt: "2026-11-24T16:14:16.653Z"
+    completedAt: "2026-11-24T16:14:16.653Z"
+    endedAt: "2026-11-24T16:14:16.653Z"
+    activeIntervals: [{"end":"2026-11-24T16:14:16.653Z","start":"2026-11-24T16:14:16.653Z"}]
+    appliedAt: "2026-11-24T16:14:16.653Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-11-19T18:16:09.148Z"
-    lastModified: "2026-11-19T23:48:33.628Z"
+    lastModified: "2026-11-24T16:14:16.653Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "a591f15e-81d1-459d-a170-d81b6ae19ced":
-    lastModified: "2026-11-19T19:47:44.839Z"
+    status: "completed"
+    startedAt: "2026-11-24T16:08:15.251Z"
+    completedAt: "2026-11-24T16:08:15.251Z"
+    endedAt: "2026-11-24T16:08:15.251Z"
+    activeIntervals: [{"end":"2026-11-24T16:08:15.251Z","start":"2026-11-24T16:08:15.251Z"}]
+    lastModified: "2026-11-24T16:08:15.251Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "cc96fe22-050c-42ce-a4e2-fa7bdc6a0e79":
-    lastModified: "2026-11-19T23:48:33.628Z"
+    status: "completed"
+    startedAt: "2026-11-24T16:14:16.653Z"
+    completedAt: "2026-11-24T16:14:16.653Z"
+    endedAt: "2026-11-24T16:14:16.653Z"
+    activeIntervals: [{"end":"2026-11-24T16:14:16.653Z","start":"2026-11-24T16:14:16.653Z"}]
+    lastModified: "2026-11-24T16:14:16.653Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "f38490c2-3ea9-48a2-84b0-84db958787e7":
-    lastModified: "2026-11-19T19:47:48.639Z"
+    status: "completed"
+    startedAt: "2026-11-24T16:07:19.908Z"
+    completedAt: "2026-11-24T16:07:19.908Z"
+    endedAt: "2026-11-24T16:07:19.908Z"
+    activeIntervals: [{"end":"2026-11-24T16:07:19.908Z","start":"2026-11-24T16:07:19.908Z"}]
+    lastModified: "2026-11-24T16:07:19.908Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, existsSync, appendFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { constants as osConstants } from "node:os";
-import { resolve, join } from "node:path";
+import { isAbsolute, resolve, join, relative } from "node:path";
 import {
   DATA_FILES,
   SUPPLEMENTARY_FILES,
@@ -79,6 +79,7 @@ import { carryNarration, cmdNarrate, narrationLogPath, takeOverNarration } from 
 import type { NarrateDeps } from "./narrate.js";
 import type { Manifest } from "../sourcevision-core.js";
 import { resolveSourcevisionPaths, SV_CACHE_DIRNAME } from "../../paths.js";
+import { setExcludedDirs } from "../../util/project-walk.js";
 
 type PhaseFilter =
   | { type: "all" }
@@ -157,6 +158,40 @@ export function parseThirdPartyGlobs(extraArgs: string[], absDir: string): strin
   return globs;
 }
 
+const EXCLUDE_DIR_FLAG = "--exclude-dir=";
+
+/**
+ * The directories each `--exclude-dir=<dir>` names, as absolute paths under
+ * `absDir`. A value must be a directory inside the project, relative to its
+ * root: an absolute path, a drive letter, a `..` segment, or the root itself
+ * is rejected, never resolved somewhere else.
+ */
+export function parseExcludeDirs(extraArgs: string[], absDir: string): string[] {
+  const dirs: string[] = [];
+  for (const a of extraArgs) {
+    if (!a.startsWith(EXCLUDE_DIR_FLAG)) continue;
+    const raw = a.slice(EXCLUDE_DIR_FLAG.length).trim();
+    let rel = raw.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
+    while (rel.endsWith("/")) rel = rel.slice(0, -1);
+    if (rel === "" || rel === "." || isAbsolute(raw) || rel.startsWith("/") || /^[A-Za-z]:/.test(rel) || rel.split("/").includes("..")) {
+      throw new CLIError(
+        `Invalid --exclude-dir value: ${raw === "" ? "(empty)" : raw}`,
+        "Name a directory inside the project, relative to its root, with no '..' (e.g. --exclude-dir=scripts).",
+      );
+    }
+    dirs.push(resolve(absDir, rel));
+  }
+  return dirs;
+}
+
+/** `--exclude-dir` flags for a sub-analysis rooted at `subDir`: the excluded directories under it, relative to it. */
+export function excludeDirArgsFor(subDir: string, excluded: readonly string[]): string[] {
+  return excluded.flatMap((abs) => {
+    const rel = relative(subDir, abs).replace(/\\/g, "/");
+    return rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel) ? [] : [`${EXCLUDE_DIR_FLAG}${rel}`];
+  });
+}
+
 /** outbound.json's dependencies with third-party calls marked and mirror-copy calls dropped (third-party.ts). */
 function applicationOutbound<D extends { dependencies: { file: string; thirdParty?: string }[] }>(data: D, inventory: Inventory): D {
   const dependencies = markOutboundThirdParty(data.dependencies, inventory.files);
@@ -211,6 +246,21 @@ function exitIfPhaseFailureIsFatal(filter: PhaseFilter, critical: boolean): void
 }
 
 /**
+ * Point the process-wide analysis settings at `absDir`: LLM config, project
+ * dir, the judgment, rerun and rule caches, and the Jev request byte ceiling.
+ * A `--deep` sub-analysis re-points them, so the root calls this again after.
+ */
+function applyProjectSettings(absDir: string, llmConfig: Awaited<ReturnType<typeof loadLLMConfig>>): void {
+  setLLMConfig(llmConfig);
+  setProjectDir(absDir);
+  const cacheOwner = { svDir: resolveSourcevisionPaths(absDir).svDir };
+  configureJudgmentCache(cacheOwner);
+  configureRerunLog(cacheOwner);
+  configureRuleCache(cacheOwner);
+  setJevRequestByteCeiling(loadJevRequestByteCeiling(resolveLayout(absDir).configFile));
+}
+
+/**
  * Ensure the .sourcevision directory exists and load LLM configuration.
  *
  * Returns the loaded LLM config and the resolved svDir path.
@@ -227,13 +277,7 @@ export async function initAndLoadLLMConfig(absDir: string): Promise<{
   }
 
   const llmConfig = await loadLLMConfig(absDir);
-  setLLMConfig(llmConfig);
-  setProjectDir(absDir);
-  const cacheOwner = { svDir: resolveSourcevisionPaths(absDir).svDir };
-  configureJudgmentCache(cacheOwner);
-  configureRerunLog(cacheOwner);
-  configureRuleCache(cacheOwner);
-  setJevRequestByteCeiling(loadJevRequestByteCeiling(resolveLayout(absDir).configFile));
+  applyProjectSettings(absDir, llmConfig);
   // The Jev client is foundation-tier and cannot import the run ledger, so the
   // accounting is handed to it here — once, beside the cache it also owns.
   setJevObserver({ onCall: recordLLMCall, onCacheStats: recordJudgmentCache });
@@ -249,19 +293,21 @@ export async function initAndLoadLLMConfig(absDir: string): Promise<{
 /**
  * Run deep-mode sub-package analyses before the root analysis.
  */
-async function runDeepSubAnalyses(absDir: string, extraArgs: string[]): Promise<void> {
+async function runDeepSubAnalyses(absDir: string, extraArgs: string[], excludedDirs: readonly string[]): Promise<void> {
   if (!extraArgs.includes("--deep")) return;
 
   const subAnalyses = detectSubAnalyses(absDir);
   if (subAnalyses.length === 0) return;
 
   info(`${dim("[deep]")} Found ${subAnalyses.length} sub-package${subAnalyses.length > 1 ? "s" : ""}: ${subAnalyses.map((s) => s.prefix).join(", ")}`);
-  const childArgs = extraArgs.filter((a) => a !== "--deep");
+  // --exclude-dir is relative to the root it was given for, so each
+  // sub-analysis gets the excluded directories under it, relative to it.
+  const childArgs = extraArgs.filter((a) => a !== "--deep" && !a.startsWith(EXCLUDE_DIR_FLAG));
   for (const sub of subAnalyses) {
     const subDir = join(absDir, sub.prefix);
     info(`\n${dim("[deep]")} Analyzing ${sub.prefix}...`);
     markScope(sub.prefix);
-    await cmdAnalyze(subDir, childArgs);
+    await cmdAnalyze(subDir, [...childArgs, ...excludeDirArgsFor(subDir, excludedDirs)]);
     info("");
   }
   markScope(null);
@@ -509,6 +555,9 @@ export async function cmdAnalyze(targetDir: string, extraArgs: string[]): Promis
     );
   }
 
+  // Validated before anything is written: a bad value fails the run up front.
+  const excludedDirs = parseExcludeDirs(extraArgs, absDir);
+
   const fastMode = extraArgs.includes("--fast");
   // --fast is static-only: no judgment route and no model call in any phase,
   // whatever keys or config exist. One switch in the LLM bridge, not a check
@@ -517,9 +566,8 @@ export async function cmdAnalyze(targetDir: string, extraArgs: string[]): Promis
   const { svDir, llmConfig } = await initAndLoadLLMConfig(absDir);
   const filter = parsePhaseFilter(extraArgs);
 
-  startRunLedger(
-    fastMode ? "fast" : extraArgs.includes("--narrate") ? "narrate" : "generative",
-  );
+  const ledgerMode = fastMode ? "fast" : extraArgs.includes("--narrate") ? "narrate" : "generative";
+  startRunLedger(ledgerMode);
   const ctx: AnalyzeContext = {
     absDir,
     svDir,
@@ -559,6 +607,9 @@ export async function cmdAnalyze(targetDir: string, extraArgs: string[]): Promis
   let completed = false;
   let phasesDone = false;
   let usageFinalized = false;
+  // Every walk in this run skips them; a --deep sub-analysis sets its own
+  // share and restores this set when it returns.
+  const outerExcludedDirs = setExcludedDirs(excludedDirs);
 
   try {
     // Stop a narrator still working on the previous analysis before this one
@@ -568,7 +619,14 @@ export async function cmdAnalyze(targetDir: string, extraArgs: string[]): Promis
       info(dim(`  [narrate] stopped the previous background narrator (pid ${takenOver.stopped}); its unfinished work is carried into this run`));
     }
 
-    await runDeepSubAnalyses(absDir, extraArgs);
+    await runDeepSubAnalyses(absDir, extraArgs, excludedDirs);
+    // Each nested cmdAnalyze re-pointed the process-wide settings at its sub-package.
+    applyProjectSettings(absDir, llmConfig);
+    // ...and reset the run ledger for its own run, so it now holds the last
+    // sub-package's start time, phases and tokens. The root records its own
+    // run only: each sub-package's manifest already carries its share, and
+    // `tokenUsage` is summed across packages.
+    startRunLedger(ledgerMode);
 
     info(`${bold("Analyzing:")} ${dim(absDir)}`);
     info("");
@@ -651,6 +709,7 @@ export async function cmdAnalyze(targetDir: string, extraArgs: string[]): Promis
     }
     throw err;
   } finally {
+    setExcludedDirs(outerExcludedDirs);
     if (ownsProgressReporter) setActiveProgressReporter(null);
     // Finish the progress file before dropping the handlers, the mirror of the
     // ordering at the start of the run. Reversed, a stop arriving as the run

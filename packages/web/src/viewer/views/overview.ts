@@ -6,7 +6,6 @@ import {
   BarChart,
   PatternBadge,
   getZoneColorByIndex,
-  zoneNeedsAttention,
 } from "../visualization/index.js";
 import { basename } from "../utils.js";
 import { formatSince } from "../utils/format.js";
@@ -16,7 +15,8 @@ import { DeliveryPanel, deliveryAnalysisStamp } from "./delivery.js";
 import { isoMapAnalysisStamp } from "./iso-map-url.js";
 import { ActionIcon, AnalyzeControls, BrandedHeader, InfoTip } from "../components/index.js";
 import type { JobTray } from "../hooks/index.js";
-import { NextStepsCapture, copyText, stepsToMarkdown, useNextSteps, type NextStep } from "./next-steps.js";
+import { NextStepsCapture, copyText, stepsToMarkdown, type NextStep } from "./next-steps.js";
+import { attentionZones, useNeedsWork } from "./needs-work.js";
 import { concernCardProps, type ActionItem, type RecommendationFocus } from "./action-items.js";
 import { useAnalyzeActions } from "./analyze-actions-context.js";
 
@@ -68,7 +68,8 @@ function priorityCounts(steps: NextStep[]): [string, number][] {
  * problems and suggestions they do not cover (health-actions.ts).
  */
 export function NextStepsPanel() {
-  const steps = useNextSteps(5);
+  const needsWork = useNeedsWork();
+  const steps = needsWork && needsWork.steps.length > 0 ? needsWork.steps : null;
   const [copied, setCopied] = useState<number | "all" | null>(null);
   const [open, setOpen] = useState<boolean>(() => readNextStepsOpen());
 
@@ -279,10 +280,8 @@ export function Overview({ data, navigateTo, onSelect, jobs, variant = "full", l
   const langChartData = useMemo(() => languageChartData(data), [inventory]);
 
   // Zones needing attention count
-  const attentionCount = useMemo(() => {
-    if (!zones) return 0;
-    return zones.zones.filter(zoneNeedsAttention).length;
-  }, [zones]);
+  const needsWork = useNeedsWork(zones);
+  const attentionCount = useMemo(() => attentionZones(zones?.zones ?? [], needsWork)?.length ?? null, [zones, needsWork]);
 
   if (!manifest && !inventory && !imports && !zones) {
     return h("div", { class: "loading" }, "No data loaded. Use 'sourcevision serve' or drop files.");
@@ -427,7 +426,7 @@ export function Overview({ data, navigateTo, onSelect, jobs, variant = "full", l
                 );
               })
             ),
-            attentionCount > 0
+            attentionCount !== null && attentionCount > 0
               ? h("div", { class: "zone-attention-note" },
                   `${attentionCount} zone${attentionCount > 1 ? "s" : ""} need${attentionCount === 1 ? "s" : ""} attention`
                 )
@@ -477,6 +476,16 @@ export function MapPanel({ data, navigateTo, opened = false, onExpand }: {
 }): ComponentChild {
   const shared = useAnalyzeActions();
   const { zones } = data;
+  // A zone clicked on the map filters the recommended fixes, as its "!" in the
+  // visuals tile does: only a marked zone some fix touches, so the list is never
+  // filtered to nothing, and not from the opened tile, which shows no list.
+  const issues = shared?.issues;
+  const items = shared?.recommendations.items;
+  const apply = shared?.focus.apply;
+  const onZoneSelect = useCallback((id: string) => {
+    if (!apply || !issues?.[id] || !items?.some((a) => a.zones.includes(id))) return;
+    apply({ kind: "zone", zone: id, label: zones?.zones.find((z) => z.id === id)?.name ?? id });
+  }, [apply, issues, items, zones]);
   if (!zones || zones.zones.length === 0) {
     return h("p", { class: "stage-tile-empty" }, "No zones yet — run an analysis to draw the map.");
   }
@@ -491,6 +500,7 @@ export function MapPanel({ data, navigateTo, opened = false, onExpand }: {
       onExpand: opened ? undefined : onExpand,
       hosted: opened,
       marks: shared ? { issues: shared.issues, lit: hovered && hovered.zones.length > 0 ? hovered.zones : null } : undefined,
+      onZoneSelect: shared && !opened ? onZoneSelect : undefined,
     }),
     hovered ? h(MapNote, { zones: hovered.zones, note: hovered.note, names: zones.zones }) : null,
   );
@@ -647,10 +657,8 @@ export function CodebaseStats({ data, onStat, focus, extra = [] }: CodebaseStats
     focus ? concernCardProps(focus.focus, focus.items, concern) : { onOpen: open(concern) };
   const { inventory, imports, zones } = data;
   const healthMetrics = useMemo(() => computeHealthMetrics(zones, imports), [zones, imports]);
-  const attentionCount = useMemo(
-    () => (zones ? zones.zones.filter(zoneNeedsAttention).length : 0),
-    [zones],
-  );
+  const needsWork = useNeedsWork(zones);
+  const attentionCount = useMemo(() => attentionZones(zones?.zones ?? [], needsWork)?.length ?? null, [zones, needsWork]);
   return h("div", { class: "overview-stats", role: "list", "aria-label": "Codebase summary" },
       inventory
         ? h(StatTile, {
@@ -665,8 +673,9 @@ export function CodebaseStats({ data, onStat, focus, extra = [] }: CodebaseStats
             glyph: "◇",
             label: "Zones", onOpen: open("zones"),
             value: String(zones.zones.length),
-            sub: attentionCount > 0 ? `${attentionCount} need attention` : "all healthy",
-            tone: attentionCount > 0 ? "var(--orange)" : undefined,
+            // Unknown until the needs-work set arrives: "all healthy" would be a guess.
+            sub: attentionCount === null ? "— need attention" : attentionCount > 0 ? `${attentionCount} need attention` : "all healthy",
+            tone: attentionCount !== null && attentionCount > 0 ? "var(--orange)" : undefined,
             info: h(InfoTip, { term: "zone", label: "zones" }),
           })
         : null,
@@ -789,11 +798,11 @@ interface HealthDetailProps {
 export function HealthDetail({ data, setDetail }: HealthDetailProps): ComponentChild {
   const { zones, imports, inventory } = data;
   const files = useMemo(() => new Map((inventory?.files ?? []).map((f) => [f.path, f])), [inventory]);
+  const needsWork = useNeedsWork(zones);
   const attention = useMemo(
-    () => (zones?.zones ?? [])
-      .filter(zoneNeedsAttention)
-      .sort((a, b) => (a.cohesion - a.coupling) - (b.cohesion - b.coupling)),
-    [zones],
+    () => attentionZones(zones?.zones ?? [], needsWork)
+      ?.sort((a, b) => (a.cohesion - a.coupling) - (b.cohesion - b.coupling)) ?? null,
+    [zones, needsWork],
   );
   const cycles = imports?.summary.circulars ?? [];
   const hubs = imports?.summary.mostImported.slice(0, 12) ?? [];
@@ -811,8 +820,10 @@ export function HealthDetail({ data, setDetail }: HealthDetailProps): ComponentC
   return h(Fragment, null,
     h("div", { class: "health-columns" },
       h("section", { class: "health-section", id: HEALTH_ATTENTION_ID, "aria-labelledby": "health-attention-title" },
-        h("h3", { id: "health-attention-title" }, `Zones needing attention`, h("span", { class: "health-count" }, String(attention.length))),
-        attention.length === 0
+        h("h3", { id: "health-attention-title" }, `Zones needing attention`, h("span", { class: "health-count" }, attention ? String(attention.length) : "—")),
+        attention === null
+          ? h("p", { class: "stage-tile-empty" }, "Not known yet: the needs-work set has not loaded.")
+          : attention.length === 0
           ? h("p", { class: "stage-tile-empty" }, "Every zone holds together and keeps to itself.")
           : h("table", { class: "languages-table health-table" },
               h("thead", null, h("tr", null,

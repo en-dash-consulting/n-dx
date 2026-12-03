@@ -7,7 +7,7 @@
  * @module lang-php/php-docroots
  */
 
-import { PHP_DOCROOT_DIRECTORIES } from "@n-dx/lang-kit";
+import { isPhpDocrootName, PHP_DOCROOT_DIRECTORIES } from "@n-dx/lang-kit";
 
 /** The directory of a project-relative path; `""` at the root. */
 export const dirOf = (path: string): string => {
@@ -40,11 +40,10 @@ export function primaryDocroot(files: ReadonlySet<string>): string {
  * Whether a directory name is a document root's: one of
  * {@link PHP_DOCROOT_DIRECTORIES}, Plesk's `httpdocs`, or a prefixed
  * `htdocs` (`default_htdocs`, `public-htdocs`), as hosting layouts with
- * several sites name theirs.
+ * several sites name theirs. lang-kit's rule, which PHP's entry points read
+ * too, so a top-level docroot's `index.php` is both a route and an entry.
  */
-export function isDocrootName(name: string): boolean {
-  return PHP_DOCROOT_DIRECTORIES.includes(name) || name === "httpdocs" || /^[A-Za-z0-9]+[_-]htdocs$/.test(name);
-}
+export const isDocrootName: (name: string) => boolean = isPhpDocrootName;
 
 /**
  * Every document root, sorted: each directory named as a docroot

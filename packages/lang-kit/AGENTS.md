@@ -46,7 +46,8 @@ it might not run), `SymbolFact.decorators` and `SymbolFact.exports`
 `namespace` and `constant` symbol kinds (a trait contains its members, a
 namespace does not), the `conditional` `ImportGuard`, `WrittenImport.form`
 (`IMPORT_FORMS`) and `alias`, `WrittenImport.candidates` (a dynamic
-include's possible files, held in memory, never import edges),
+include's possible files, held in memory, never import edges; with
+`candidatesTotal` when the list was cut),
 `CallFact.construct` (`new`) and `RouteFact.source` (a docroot or
 `.htaccess` line, for a route not declared in its handler's code), and
 `EntryPointFact` (`cli` or `cron`, with its `source` and a cron job's
@@ -91,10 +92,17 @@ hold a marker file (Python's `env`, `build` and `dist` without `__init__.py`).
 project root or a directory holding a marker, never below `src/` (Java's
 `target`, `build`, `out` and `generated` beside `pom.xml` or `build.gradle*`,
 so `src/main/java/…/target/` stays a package). `skipOnlyBeside` names
-directories skipped only when their parent holds a marker (PHP's `vendor`
-beside `composer.json`); sourcevision's always-skipped vendored set yields to
-it. A `*.ext` marker means any file with that extension (`markerMatches`;
-PHP's `cache`, `tmp`, `.phpunit.cache` without a `.php` file).
+directories skipped only when their parent holds a marker, or the root does
+and the parent is one `skipOnlyBesideRootParents` lists (PHP's `vendor` beside
+`composer.json`, or a docroot's `public/vendor/` under a root one, never
+Laravel's `resources/views/vendor/`); sourcevision's always-skipped vendored
+set yields to it. A marker with one `*` is a pattern (`markerMatches`; PHP's
+`cache`, `tmp`, `.phpunit.cache` without a `*.php` file); `*/<marker>`
+looks one subdirectory down, passing over subdirectories listed as `!<name>`
+or `!<name>/<marker>` (by what they hold), which are also skipped inside a
+kept directory (PHP's `cache/drivers/x.php` keeps `cache`; a Symfony
+environment cache holding `*Container.php` and a hashed `cache/3f/3f*.php`
+do not).
 `.inc`, `.module` and `.install` (`PHP_REPOSITORY_ONLY_EXTENSIONS`) are PHP
 only in a repository detected as PHP, where the PHP pack parses them;
 detection never counts them.

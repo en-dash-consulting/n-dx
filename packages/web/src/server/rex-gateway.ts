@@ -97,10 +97,11 @@ export { findDuplicateItem } from "@n-dx/rex";
 export type { DuplicateItemMatch } from "@n-dx/rex";
 
 // ---- Rex short-title rule ---------------------------------------------------
-// The detail panel's short-title edit is refused, naming the item, when an
-// open item already shows that name: the rule add_item, edit_item and the rex
+// The detail panel's edits and the status routes are refused, naming the item,
+// when a new short title or title, or a reopen, would give an item a name an
+// open item already shows: the rule edit_item, update_task_status and the rex
 // CLI refuse by.
-export { assertShortTitleAvailable } from "@n-dx/rex";
+export { nameCheckBeforeWrite } from "@n-dx/rex";
 // A generated short title for an item the dashboard creates or retitles
 // without one: rex makes the light-tier call, after the write, under its own
 // `rex.generateShortTitles` setting, which the Workflow page reads and saves.

@@ -21,7 +21,7 @@ import {
   createFixtureProject,
   cleanupFixtureProject,
   startDashboard,
-  stopDashboard,
+  stopDashboardAndWait,
   REX_BIN,
   type FixtureProject,
   type RunningDashboard,
@@ -106,7 +106,7 @@ test.describe("short project name", () => {
   });
 
   test.afterAll(async () => {
-    stopDashboard(dashboard.proc);
+    await stopDashboardAndWait(dashboard.proc);
     await cleanupFixtureProject(fixture.dir);
   });
 
@@ -153,7 +153,7 @@ test.describe("40-character project name", () => {
   });
 
   test.afterAll(async () => {
-    stopDashboard(dashboard.proc);
+    await stopDashboardAndWait(dashboard.proc);
     await cleanupFixtureProject(fixture.dir);
   });
 

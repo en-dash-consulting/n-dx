@@ -19,7 +19,7 @@ import type { SidecarItemEdit, SidecarItemEditFields } from "../../shared/index.
 import type { CarryOutResult } from "./carry-out-result.js";
 
 /** The fields a card can change, in the order a card lists them. */
-export const ITEM_EDIT_FIELDS = ["title", "description", "acceptanceCriteria", "tags", "priority"] as const;
+export const ITEM_EDIT_FIELDS = ["title", "shortTitle", "description", "acceptanceCriteria", "tags", "priority"] as const;
 type ItemEditField = (typeof ITEM_EDIT_FIELDS)[number];
 
 const PRIORITIES = ["critical", "high", "medium", "low"] as const;
@@ -31,6 +31,9 @@ function fieldValue(field: ItemEditField, value: unknown): SidecarItemEditFields
   switch (field) {
     case "title":
       return typeof value === "string" && value.trim() ? value.trim() : { error: "title must be a non-empty string" };
+    case "shortTitle":
+      // Trimmed; empty clears it, as edit_item clears it.
+      return typeof value === "string" ? value.trim() : { error: "shortTitle must be a string (empty clears it)" };
     case "description":
       return typeof value === "string" ? value : { error: "description must be a string" };
     case "acceptanceCriteria":
@@ -61,6 +64,7 @@ function readFields(source: Record<string, unknown>, allowed: readonly ItemEditF
 function storedValue(item: PRDItem, field: ItemEditField): SidecarItemEditFields[ItemEditField] {
   switch (field) {
     case "title": return item.title;
+    case "shortTitle": return item.shortTitle?.trim() ?? "";
     case "description": return item.description ?? "";
     case "acceptanceCriteria": return item.acceptanceCriteria ?? [];
     case "tags": return item.tags ?? [];
@@ -94,7 +98,7 @@ export async function readItemEditCall(rexDir: string, input: Record<string, unk
   if (!item) return `no item ${itemId}`;
   const { before, after } = changedFields(item, proposed);
   if (Object.keys(after).length === 0) return `${item.id} already has these values`;
-  return { itemId: item.id, itemTitle: item.title, before, after };
+  return { itemId: item.id, itemTitle: item.title, ...(item.shortTitle?.trim() ? { itemShortTitle: item.shortTitle.trim() } : {}), before, after };
 }
 
 /**

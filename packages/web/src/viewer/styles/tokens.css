@@ -105,6 +105,69 @@
   --transition-slow: 0.25s ease;
 }
 
+/* ── Density (components/density-selector.ts) ───────────────────────────
+ * The S / M / L control writes `data-density` on the root element. It scales
+ * the type and spacing scales above, which every view reads; the values in
+ * :root are medium. Views never key on the attribute
+ * themselves. The tile grid's track and gap scale too (stage-tiles.css).
+ * tests/unit/viewer/density-tokens.test.ts holds every type and spacing token
+ * to an override at both ends.
+ */
+:root {
+  --tile-unit: 4px;
+  --tile-gap: 20px;
+}
+
+:root[data-density="small"] {
+  --font-xs: 10px;
+  --font-sm: 10px;
+  --font-base: 12px;
+  --font-md: 13px;
+  --font-lg: 14px;
+  --font-xl: 16px;
+  --font-2xl: 18px;
+  --font-3xl: 21px;
+  --space-1: 3px;
+  --space-1-5: 5px;
+  --space-2: 6px;
+  --space-2-5: 8px;
+  --space-3: 9px;
+  --space-3-5: 11px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 18px;
+  --space-8: 24px;
+  --space-10: 30px;
+  --space-12: 36px;
+  --tile-unit: 3.5px;
+  --tile-gap: 14px;
+}
+
+:root[data-density="large"] {
+  --font-xs: 12px;
+  --font-sm: 12px;
+  --font-base: 15px;
+  --font-md: 16px;
+  --font-lg: 18px;
+  --font-xl: 20px;
+  --font-2xl: 23px;
+  --font-3xl: 28px;
+  --space-1: 5px;
+  --space-1-5: 7px;
+  --space-2: 10px;
+  --space-2-5: 12px;
+  --space-3: 15px;
+  --space-3-5: 17px;
+  --space-4: 20px;
+  --space-5: 24px;
+  --space-6: 30px;
+  --space-8: 40px;
+  --space-10: 50px;
+  --space-12: 60px;
+  --tile-unit: 4.5px;
+  --tile-gap: 24px;
+}
+
 /* Dark theme (default) */
 [data-theme="dark"] {
   /* Tell the browser so native form chrome (select popups, number

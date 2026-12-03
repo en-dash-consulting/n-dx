@@ -640,6 +640,56 @@ describe("ndx init --no-llm", () => {
     });
   });
 
+  // The rest of the static-only batch path skips the npm registry update check
+  // too, whichever command form a scan wrapper uses to reach it.
+  describe("static-only commands after it", () => {
+    const REGISTRY = "https://registry.npmjs.org/";
+    let init;
+    beforeAll(async () => {
+      init = await initNoLlm("ndx-static-nofetch", []);
+      await writeFile(join(init.projectDir, "a.js"), "export const a = 1;\n");
+    });
+    afterAll(async () => {
+      await init.cleanup();
+    });
+
+    /** URLs fetched by one `ndx <args>` run in the project, with a cold update-check cache. */
+    async function fetchedBy(args) {
+      const tmp = await mkdtemp(join(tmpdir(), "ndx-static-nofetch-tmp-"));
+      try {
+        const fetchLog = join(tmp, "fetch.log");
+        const result = runCapture(args, {
+          cwd: init.projectDir,
+          env: {
+            ...process.env,
+            TMPDIR: tmp,
+            TEMP: tmp,
+            TMP: tmp,
+            NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${FETCH_RECORDER}`].filter(Boolean).join(" "),
+            NDX_TEST_FETCH_LOG: fetchLog,
+          },
+        });
+        expect(result.status, result.stderr).toBe(0);
+        return existsSync(fetchLog) ? readFileSync(fetchLog, "utf-8").trim().split("\n") : [];
+      } finally {
+        await removeDirs(tmp);
+      }
+    }
+
+    it("the recorder sees the update check of a command that runs it", async () => {
+      expect((await fetchedBy(["status", "."])).some((url) => url.startsWith(REGISTRY))).toBe(true);
+    });
+
+    it.each([
+      [["sv", "analyze", "--fast", "."]],
+      [["sourcevision", "analyze", "--fast", "."]],
+      [["plan", "--no-llm", "."]],
+    ])("ndx %j makes no network request, the update check included", async (args) => {
+      // Every fetch, not only the registry's: --fast and --no-llm promise none.
+      expect(await fetchedBy(args)).toEqual([]);
+    });
+  });
+
   it("is documented in ndx init --help", () => {
     const out = run(["init", "--help"]);
     expect(out).toContain("--no-llm");

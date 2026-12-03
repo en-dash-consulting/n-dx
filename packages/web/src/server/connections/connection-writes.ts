@@ -22,7 +22,7 @@ export class ConnectionWriteError extends Error {
 }
 
 /** Ids that would collide with a fixed path under /api/connections. */
-export const RESERVED_CONNECTION_IDS: ReadonlySet<string> = new Set(["test", "sync", "tracker", "profiles"]);
+export const RESERVED_CONNECTION_IDS: ReadonlySet<string> = new Set(["test", "sync", "tracker", "profiles", "credentials"]);
 
 type Json = Record<string, unknown>;
 

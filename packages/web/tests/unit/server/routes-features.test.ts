@@ -11,7 +11,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleFeaturesRoute } from "../../../src/server/routes-features.js";
+import { buildFeaturesResponse, featureRegistryDefaults, handleFeaturesRoute, isFeatureEnabled } from "../../../src/server/routes-features.js";
+import { ROUTE_FEATURE_GATES } from "../../../src/server/route-feature-gates.js";
+import { PLACEMENT_DRAFT_FEATURE } from "../../../src/server/routes-rex/placement.js";
 import {
   startRouteTestServer,
   removeTestDir,
@@ -52,6 +54,27 @@ function put(changes: Record<string, unknown>): Promise<Response> {
     body: JSON.stringify({ changes }),
   });
 }
+
+describe("buildFeaturesResponse for a static export", () => {
+  it("lists every toggle in GET's shape, with every server-gated feature off whatever is stored", async () => {
+    const all = Object.fromEntries(featureRegistryDefaults().map(({ key }) => [key, true]));
+    expect((await put(all)).status).toBe(200);
+    const served = buildFeaturesResponse(projectDir);
+    const exported = buildFeaturesResponse(projectDir, { staticExport: true });
+
+    expect(exported.toggles.map((t) => t.key)).toEqual(served.toggles.map((t) => t.key));
+    expect(served.toggles.every((t) => t.enabled)).toBe(true);
+    const serverGated = new Set([...ROUTE_FEATURE_GATES.map((g) => g.feature), PLACEMENT_DRAFT_FEATURE]);
+    for (const key of serverGated) {
+      expect(exported.toggles.find((t) => t.key === key), key).toMatchObject({ enabled: false });
+    }
+    // Only features that read pre-rendered data keep their stored value. The run
+    // verdict banner needs per-task runs with their diagnosis, which no export carries.
+    expect(exported.toggles.filter((t) => t.enabled).map((t) => t.key).sort()).toEqual(["rex.showTokenBudget"]);
+    // Everything but `enabled` is what GET answers.
+    for (const [i, t] of exported.toggles.entries()) expect({ ...t, enabled: true }).toEqual(served.toggles[i]);
+  });
+});
 
 describe("PUT /api/features", () => {
   it("refuses a prototype-chain key as unknown and leaves .n-dx.json unchanged", async () => {
@@ -118,6 +141,7 @@ describe("GET /api/features", () => {
   });
 
   it("lists rex.placementDraft as an off-by-default rex toggle, and reflects turning it on", async () => {
+    // Off by default: with the Sidecar on by default, Place with Sidecar replaces the draft button (SP3).
     const read = async () => {
       const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
       return body.toggles.find((t) => t.key === "rex.placementDraft");
@@ -127,10 +151,19 @@ describe("GET /api/features", () => {
     expect(await read()).toMatchObject({ enabled: true });
   });
 
-  it("lists hench.readyNext as an off-by-default experimental hench toggle", async () => {
-    const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
-    expect(body.toggles.find((t) => t.key === "hench.readyNext"))
-      .toMatchObject({ package: "hench", stability: "experimental", defaultValue: false, enabled: false });
+  it.each([
+    ["sourcevision.ask", "sourcevision"],
+    ["web.sidecar", "web"],
+    ["hench.readyNext", "hench"],
+    ["git.branchHealth", "git"],
+  ])("lists %s as an on-by-default %s toggle that storing false turns off", async (key, pkg) => {
+    const read = async () => {
+      const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
+      return body.toggles.find((t) => t.key === key);
+    };
+    expect(await read()).toMatchObject({ package: pkg, stability: "experimental", defaultValue: true, enabled: true });
+    expect((await put({ [key]: false })).status).toBe(200);
+    expect(await read()).toMatchObject({ defaultValue: true, enabled: false });
   });
 
   it("describes hench.readyNext's groups as tracks, never lanes", async () => {
@@ -140,15 +173,24 @@ describe("GET /api/features", () => {
     expect(description).not.toMatch(/\blanes?\b/i);
   });
 
-  it("lists hench.runVerdict as an off-by-default experimental hench toggle", async () => {
-    const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
-    expect(body.toggles.find((t) => t.key === "hench.runVerdict"))
-      .toMatchObject({ package: "hench", stability: "experimental", defaultValue: false, enabled: false });
+  it("reads every toggle off when .n-dx.json cannot be parsed, as the route gates do", async () => {
+    // A hand edit left a trailing comma: the file may hold `false` for an on-by-default toggle.
+    await writeFile(join(projectDir, ".n-dx.json"), '{ "features": { "web": { "sidecar": false } }, }');
+    const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<{ key: string; enabled: boolean }> };
+    for (const t of body.toggles) {
+      expect(t.enabled, t.key).toBe(false);
+      expect(t.enabled, `${t.key}: GET /api/features and the route gate disagree`).toBe(isFeatureEnabled(projectDir, t.key));
+    }
+    expect(buildFeaturesResponse(projectDir, { staticExport: true }).toggles.filter((t) => t.enabled)).toEqual([]);
   });
 
-  it("lists git.branchHealth as an off-by-default experimental git toggle", async () => {
-    const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
-    expect(body.toggles.find((t) => t.key === "git.branchHealth"))
-      .toMatchObject({ package: "git", stability: "experimental", defaultValue: false, enabled: false });
+  it("lists hench.runVerdict as an on-by-default experimental hench toggle that storing false turns off", async () => {
+    const read = async () => {
+      const body = await (await fetch(`${server.baseUrl}/api/features`)).json() as { toggles: Array<Record<string, unknown>> };
+      return body.toggles.find((t) => t.key === "hench.runVerdict");
+    };
+    expect(await read()).toMatchObject({ package: "hench", stability: "experimental", defaultValue: true, enabled: true });
+    expect((await put({ "hench.runVerdict": false })).status).toBe(200);
+    expect(await read()).toMatchObject({ enabled: false });
   });
 });

@@ -43,6 +43,16 @@ describe("parseTrackerSync", () => {
       ],
     });
   });
+
+  it("reads ten linked work items' states a tick unless stateReadsPerTick says otherwise, from 0 to 100", () => {
+    expect(config().stateReadsPerTick).toBe(10);
+    const parse = (stateReadsPerTick: unknown) => parseTrackerSync({ connection: "caos", project: "ndx", stateReadsPerTick }, "/work/ndx");
+    expect(parse(0)).toMatchObject({ stateReadsPerTick: 0 });
+    expect(parse(100)).toMatchObject({ stateReadsPerTick: 100 });
+    for (const bad of [-1, 101, 2.5, "5"]) {
+      expect(parse(bad)).toEqual({ problems: ["trackerSync.stateReadsPerTick must be a whole number from 0 to 100"] });
+    }
+  });
 });
 
 describe("planTrackerEvent", () => {

@@ -21,7 +21,7 @@
 import type { ItemStatus } from "../schema/v1.js";
 import type { ChangeNode } from "../schema/v2.js";
 import { indexTree, isAppliedChange, isInboxChange, isOpenChange, type RuleNode, type TreeIndex, type V2Tree } from "../schema/v2-rules.js";
-import { compareReleases } from "./change-selection.js";
+import { compareReleases } from "../schema/release.js";
 import { computeEdges, productIndex, type CoChange } from "./product-edges.js";
 import { computeProductStatus, type Health, type IntentStatus, type ProductStatus } from "./product-status.js";
 

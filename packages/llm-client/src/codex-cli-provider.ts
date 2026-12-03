@@ -348,16 +348,25 @@ export const CODEX_AGENT_HIDDEN_ENV = ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX
  * environment of every command the Codex agent runs.
  *
  * Codex builds that environment from `shell_environment_policy`: `inherit`,
- * then the default `*KEY*`/`*SECRET*`/`*TOKEN*` excludes unless
- * `ignore_default_excludes`, then `exclude`, then `set`, then `include_only`
- * (https://developers.openai.com/codex/config-advanced). The user's
- * `~/.codex/config.toml` can turn every filter off, so excluding is not
- * enough; `set` runs after the excludes and an `-c` override of one `set`
+ * then the automatic `*KEY*`/`*SECRET*`/`*TOKEN*` excludes, then `exclude`,
+ * then `set`, then the include allowlist. Its docs
+ * (https://developers.openai.com/codex/config-advanced): "Codex applies
+ * automatic exclusions first, then custom exclusions, values from `set`, and
+ * finally the include-pattern allowlist", and "Because `set` runs after
+ * exclusions, it can restore an excluded variable". The automatic excludes
+ * are off unless `ignore_default_excludes = false` (the docs give `true` as
+ * the default), and the user's `~/.codex/config.toml` can turn every other
+ * filter off, so excluding is not enough; an `-c` override of one `set`
  * entry outranks the user's value for it, so each name reaches the command
- * empty whatever that config says. Codex's own process keeps the real key:
+ * empty whatever that config says (an allowlist that leaves a name out
+ * removes it, which hides it too). Codex's own process keeps the real key:
  * `set` applies only to the commands it spawns. A dotted `-c` path replaces
- * that one entry and leaves the user's other `set` entries alone. `''` is a
- * TOML literal string, which needs no quoting on any platform.
+ * that one entry and leaves the user's other `set` entries alone; the docs
+ * do not say so, so tests/integration/codex-shell-env-policy.test.ts checks
+ * it and the empty values against the installed codex through `codex
+ * sandbox`, which builds a command's environment from the same policy
+ * without a model (passed on codex-cli 0.169.0, Windows). `''` is a TOML
+ * literal string, which needs no quoting on any platform.
  *
  * `extraHidden` blanks more names the same way: variables a caller sets in
  * the Codex child's own environment for Codex itself to read (the Sidecar's
@@ -466,6 +475,7 @@ async function spawnOnce(
       const proc = spawnCli(cliBinary, args, {
         stdio: ["pipe", "pipe", "pipe"],
         env,
+        searchPathOnly: true,
       });
 
       proc.stdout?.setEncoding("utf8");

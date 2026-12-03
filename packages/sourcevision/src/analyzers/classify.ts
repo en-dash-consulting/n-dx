@@ -63,7 +63,9 @@ export interface ClassifyOptions {
   /**
    * Path → what a language pack read in the file's content that points to an
    * archetype (a PHP script cron runs is an entry point). Scored like any
-   * signal, recorded with `signalKind` `pack`. A file with pack signals, or
+   * signal, recorded with `signalKind` `pack`, except that the primary
+   * archetype is chosen among those a pack signal supports, whatever the
+   * path scores of the others. A file with pack signals, or
    * whose previous classification had any, is always reclassified: the
    * facts can change without the file changing (an edited crontab).
    */
@@ -205,10 +207,14 @@ function classifyFile(
     }
   }
 
-  // Find primary archetype (highest score above threshold)
+  // Find primary archetype (highest score above threshold). A pack signal is
+  // read from the file's content, so an archetype it supports outranks any
+  // path score: a cron script under app/lib/core/ is an entry point.
+  const packArchetypes = new Set(packSignals.filter((s) => scores.has(s.archetypeId)).map((s) => s.archetypeId));
   let primaryId: string | null = null;
   let primaryScore = 0;
   for (const [id, score] of scores) {
+    if (packArchetypes.size > 0 && !packArchetypes.has(id)) continue;
     if (score > primaryScore) {
       primaryScore = score;
       primaryId = id;

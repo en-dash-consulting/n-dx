@@ -679,10 +679,12 @@ async function withTerraform(configs: LanguageConfig[], search: ProjectFileSearc
  * - `skipDirectories`: union of all skip directories
  * - `skipUnlessContains`: union of the marker files per name (omitted when
  *   none); a name another config lists in `skipDirectories` stays skipped.
- *   A name whose markers are all `*.ext` patterns also gets one for every
- *   merged extension: it is kept by source of any merged language.
+ *   A name whose markers are all `*.ext` patterns (with any `*\/*.ext`
+ *   look-ahead and `!` exception) also gets them for every merged
+ *   extension: it is kept by source of any merged language.
  * - `skipBesideMarker`: likewise (omitted when none)
  * - `skipOnlyBeside`: likewise (omitted when none)
+ * - `skipOnlyBesideRootParents`: likewise (omitted when none)
  * - `generatedFilePatterns`: concatenation of all patterns
  * - `generatedHeaders`: concatenation of all rules (omitted when none)
  * - `entryPointPatterns`: concatenation of all patterns
@@ -707,6 +709,7 @@ export function mergeLanguageConfigs(configs: LanguageConfig[]): LanguageConfig 
   const skipUnlessContains = new Map<string, string[]>();
   const skipBesideMarker = new Map<string, string[]>();
   const skipOnlyBeside = new Map<string, string[]>();
+  const skipOnlyBesideRootParents = new Map<string, string[]>();
   const generatedFilePatterns: RegExp[] = [];
   const generatedHeaders: GeneratedHeaderRule[] = [];
   const entryPointPatterns: RegExp[] = [];
@@ -727,6 +730,9 @@ export function mergeLanguageConfigs(configs: LanguageConfig[]): LanguageConfig 
     for (const [d, markers] of config.skipOnlyBeside ?? []) {
       skipOnlyBeside.set(d, [...new Set([...(skipOnlyBeside.get(d) ?? []), ...markers])]);
     }
+    for (const [d, parents] of config.skipOnlyBesideRootParents ?? []) {
+      skipOnlyBesideRootParents.set(d, [...new Set([...(skipOnlyBesideRootParents.get(d) ?? []), ...parents])]);
+    }
     for (const p of config.generatedFilePatterns) generatedFilePatterns.push(p);
     for (const r of config.generatedHeaders ?? []) generatedHeaders.push(r);
     for (const p of config.entryPointPatterns) entryPointPatterns.push(p);
@@ -736,8 +742,10 @@ export function mergeLanguageConfigs(configs: LanguageConfig[]): LanguageConfig 
   // `cache/` is kept by a `.php` file) is kept by any merged language's
   // source, so a TypeScript `src/cache/` beside PHP stays inventoried.
   for (const [d, markers] of skipUnlessContains) {
-    if (markers.every((m) => m.startsWith("*."))) {
-      skipUnlessContains.set(d, [...new Set([...markers, ...[...extensions].map((ext) => `*${ext}`)])]);
+    if (markers.every((m) => m.startsWith("*.") || m.startsWith("*/*.") || m.startsWith("!"))) {
+      const prefixes = markers.some((m) => m.startsWith("*/")) ? ["*", "*/*"] : ["*"];
+      const added = prefixes.flatMap((prefix) => [...extensions].map((ext) => `${prefix}${ext}`));
+      skipUnlessContains.set(d, [...new Set([...markers, ...added])]);
     }
   }
 
@@ -753,6 +761,7 @@ export function mergeLanguageConfigs(configs: LanguageConfig[]): LanguageConfig 
     ...(skipUnlessContains.size > 0 ? { skipUnlessContains } : {}),
     ...(skipBesideMarker.size > 0 ? { skipBesideMarker } : {}),
     ...(skipOnlyBeside.size > 0 ? { skipOnlyBeside } : {}),
+    ...(skipOnlyBesideRootParents.size > 0 ? { skipOnlyBesideRootParents } : {}),
     generatedFilePatterns,
     ...(generatedHeaders.length > 0 ? { generatedHeaders } : {}),
     entryPointPatterns,

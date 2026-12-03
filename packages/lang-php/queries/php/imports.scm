@@ -67,23 +67,103 @@
 ;   $file = 'a/' . $c;                       @include.assign, @include.assigned "$file", @include.assign_value
 ;   $file .= '.php';                         ... and @include.assign_operator ".="
 ;   $file = array('a');                      @include.reassigned "$file" only
+;   $c = array_merge($d, array(…));          @include.reassigned "$c", and the variables passed (below)
+;
+; A call is kept only when it is one php-includes.ts evaluates or getenv
+; (php-outbound.ts): ASSIGNED_CALLS in php-assignments.ts, which
+; tests/unit/php-assignments.test.ts holds this list to. A `.=` from any
+; other call still appends to what the variable held, which php-outbound.ts,
+; php-sql.ts and php-include-notices.ts read, so it keeps its variable alone,
+; never its text (php-assignments.ts gives it a stand-in value):
+;
+;   $u .= http_build_query($p);              @include.appended_call "$u"
 (assignment_expression
   left: (variable_name) @include.assigned
   right: [
-    (binary_expression) (string) (encapsed_string) (heredoc) (nowdoc) (function_call_expression)
+    (binary_expression) (string) (encapsed_string) (heredoc) (nowdoc)
     (variable_name) (name) (qualified_name) (parenthesized_expression)
     (class_constant_access_expression) (subscript_expression)
   ] @include.assign_value) @include.assign
+((assignment_expression
+  left: (variable_name) @include.assigned
+  right: (function_call_expression function: [(name) (qualified_name)] @_assign_call) @include.assign_value) @include.assign
+  (#match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$"))
+; Any other call is kept when it reads the request's host name, for
+; php-include-notices.ts (`$host = preg_replace('/^www\./', '', $_SERVER['HTTP_HOST']);`):
+; nothing evaluates it, and a large array rarely holds the host.
+((assignment_expression
+  left: (variable_name) @include.assigned
+  right: (function_call_expression function: _ @_assign_call) @include.assign_value) @include.assign
+  (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$")
+  (#match? @include.assign_value "\\$_SERVER\\s*\\[\\s*['\"]?(HTTP_HOST|SERVER_NAME)"))
 (augmented_assignment_expression
   left: (variable_name) @include.assigned
   operator: _ @include.assign_operator
   right: [
-    (binary_expression) (string) (encapsed_string) (heredoc) (nowdoc) (function_call_expression)
+    (binary_expression) (string) (encapsed_string) (heredoc) (nowdoc)
     (variable_name) (name) (qualified_name) (parenthesized_expression)
     (class_constant_access_expression) (subscript_expression)
   ] @include.assign_value) @include.assign
+((augmented_assignment_expression
+  left: (variable_name) @include.assigned
+  operator: _ @include.assign_operator
+  right: (function_call_expression function: [(name) (qualified_name)] @_assign_call) @include.assign_value) @include.assign
+  (#match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$"))
+; The same two for a compound assignment: another call reading the host name
+; keeps its text, and a `.=` from any other call its variable alone.
+((augmented_assignment_expression
+  left: (variable_name) @include.assigned
+  operator: _ @include.assign_operator
+  right: (function_call_expression function: _ @_assign_call) @include.assign_value) @include.assign
+  (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$")
+  (#match? @include.assign_value "\\$_SERVER\\s*\\[\\s*['\"]?(HTTP_HOST|SERVER_NAME)"))
+((augmented_assignment_expression
+  left: (variable_name) @include.appended_call
+  operator: ".="
+  right: (function_call_expression function: _ @_assign_call) @_assign_value)
+  (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$")
+  (#not-match? @_assign_value "\\$_SERVER\\s*\\[\\s*['\"]?(HTTP_HOST|SERVER_NAME)"))
+; The variables an `=` or `.=` from any other call passes it, for
+; php-include-notices.ts: a host name passed on (`$conf = sprintf('sites/%s.php',
+; $host);`) stays host-based. Each variable passed as an argument, or as an
+; argument of a call passed as one, with the assigned variable; never the
+; call's text, so the value stays unknown:
+;
+;   $c = sprintf('%s.php', $h);              @include.call_assigned "$c", @include.call_argument "$h"
+;   $c .= f(g($h));                          @include.call_assigned "$c", @include.call_argument "$h"
+((assignment_expression
+  left: (variable_name) @include.call_assigned
+  right: (function_call_expression
+    function: _ @_assign_call
+    arguments: (arguments (argument [
+      (variable_name) @include.call_argument
+      (function_call_expression arguments: (arguments (argument (variable_name) @include.call_argument)))
+    ]))))
+  (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$"))
+((augmented_assignment_expression
+  left: (variable_name) @include.call_assigned
+  operator: ".="
+  right: (function_call_expression
+    function: _ @_assign_call
+    arguments: (arguments (argument [
+      (variable_name) @include.call_argument
+      (function_call_expression arguments: (arguments (argument (variable_name) @include.call_argument)))
+    ]))))
+  (#not-match? @_assign_call "^\\\\?([dD][iI][rR][nN][aA][mM][eE]|[gG][eE][tT]_[iI][nN][cC][lL][uU][dD][eE]_[pP][aA][tT][hH]|[sS][tT][rR]_[rR][eE][pP][lL][aA][cC][eE]|[sS][tT][rR][tT][oO][lL][oO][wW][eE][rR]|[sS][tT][rR][tT][oO][uU][pP][pP][eE][rR]|[sS][tT][rR][tT][rR]|[lL][tT][rR][iI][mM]|[rR][tT][rR][iI][mM]|[tT][rR][iI][mM]|[gG][eE][tT][eE][nN][vV])$"))
 (assignment_expression left: (variable_name) @include.reassigned)
 (augmented_assignment_expression left: (variable_name) @include.reassigned)
+
+; Variables a scope takes from outside it (php-assignments.ts readScopeLinks):
+; each `global` variable, a closure's `use` list and an arrow function's
+; parameters (it takes every other variable from the enclosing scope). Never
+; a body, so no long text is copied.
+;
+;   global $host;                            @include.global "$host"
+;   function () use ($host) { … }            @include.closure_use "use ($host)"
+;   fn($x) => …                              @include.arrow_parameters "($x)"
+(global_declaration (variable_name) @include.global)
+(anonymous_function (anonymous_function_use_clause) @include.closure_use)
+(arrow_function parameters: (formal_parameters) @include.arrow_parameters)
 
 ; Autoloaders (php-autoloaders.ts): `spl_autoload_register()` and the
 ; callback it is given first, and the first parameter of every function,

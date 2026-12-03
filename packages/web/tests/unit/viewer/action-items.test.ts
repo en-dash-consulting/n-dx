@@ -19,6 +19,8 @@ import { RecommendationsPanel } from "../../../src/viewer/views/recommendations-
 import { AnalyzeActionsProvider } from "../../../src/viewer/views/analyze-actions-context.js";
 import { ENRICHMENT_THRESHOLDS } from "../../../src/viewer/views/enrichment-thresholds.js";
 import type { LoadedData } from "../../../src/viewer/types.js";
+import type { NeedsWork } from "../../../src/viewer/views/needs-work.js";
+import { deriveNeedsWork } from "../../../src/server/domain-gateway.js";
 
 const zone = (id: string, cohesion: number, coupling: number, files = [`${id}/a.ts`]) => ({
   id, name: id.toUpperCase(), description: "", files, entryPoints: [], cohesion, coupling,
@@ -68,9 +70,21 @@ const READINESS: Readiness = {
   suggestions: [],
 };
 
+/**
+ * What /api/sv/needs-work answers for `d`: sourcevision's needs-work rule,
+ * through the server's gateway, with `steps` as the recommended steps.
+ */
+function needsWork(d: LoadedData, steps: readonly NextStep[] = [STEP]): NeedsWork {
+  type Args = Parameters<typeof deriveNeedsWork>;
+  return deriveNeedsWork(d.zones as unknown as Args[0], { steps, manifest: d.manifest } as unknown as Args[1]) as unknown as NeedsWork;
+}
+const health = (steps: readonly NextStep[], d = data()) => buildHealthActions(d, needsWork(d, steps));
+const infra = (readiness: Readiness | null, steps: readonly NextStep[] = [STEP], d = data()) => buildInfraActions(d, needsWork(d, steps), readiness);
+const recommend = (steps: readonly NextStep[], readiness: Readiness | null, d = data()) => buildRecommendations(d, needsWork(d, steps), readiness);
+
 describe("buildHealthActions", () => {
   it("lists next steps first, then the problems and suggestions they do not cover", () => {
-    const { items } = buildHealthActions(data(), [STEP]);
+    const { items } = health([STEP]);
     expect(items.map((a) => [a.kind, a.title])).toEqual([
       ["step", "Split the god page"],
       // Finding 0 is the step's: not listed again.
@@ -81,7 +95,7 @@ describe("buildHealthActions", () => {
   });
 
   it("tags items with the metric they concern, from their text or their zone", () => {
-    const { items } = buildHealthActions(data(), [STEP]);
+    const { items } = health([STEP]);
     const concerns = Object.fromEntries(items.map((a) => [a.title, a.concerns]));
     expect(concerns["Split the god page"]).toEqual(["cohesion"]);
     expect(concerns["Bidirectional imports between web and rex"]).toEqual(["coupling", "boundaries"]);
@@ -93,19 +107,19 @@ describe("buildHealthActions", () => {
       priority: "high", title: "\"Rex CLI\" imports \"Rex Migrations\" on 16 edge(s)",
       description: "This looks like a layering violation.", category: "fix", relatedFindings: [],
     };
-    const { items } = buildHealthActions(data(), [layering]);
+    const { items } = health([layering]);
     expect(items[0]!.concerns).toContain("boundaries");
   });
 
   it("gives a step the concerns of the findings it covers", () => {
     // Plain text, healthy scope: its only concerns are the covered relationship's and move's.
     const step: NextStep = { priority: "high", title: "Tidy the helpers", description: "Tidy them.", category: "fix", relatedFindings: [5, 7] };
-    const { items } = buildHealthActions(data(), [step]);
+    const { items } = health([step]);
     expect(items[0]!.concerns).toEqual(["boundaries"]);
   });
 
   it("names the zones an item touches, and notes a remedy that adds files", () => {
-    const { items } = buildHealthActions(data(), [STEP]);
+    const { items } = health([STEP]);
     const byTitle = Object.fromEntries(items.map((a) => [a.title, a]));
     expect(byTitle["Split the god page"]!.zones).toEqual(["core"]);
     expect(byTitle["Split the god page"]!.note).toBe(NEW_FILES_NOTE);
@@ -114,16 +128,22 @@ describe("buildHealthActions", () => {
     expect(byTitle["Extract a base handler"]!.zones).toEqual([]);
   });
 
-  it("keeps the Problems and Suggestions views' enrichment gates", () => {
-    const { items, gated } = buildHealthActions(data(ENRICHMENT_THRESHOLDS.problems), null);
+  it("names the pass that unlocks each kind the rule holds back below the Problems and Suggestions views' gates", () => {
+    const { items, gated } = health([], data(ENRICHMENT_THRESHOLDS.problems));
     expect(items.map((a) => a.kind)).toEqual(["problem", "problem"]);
+    expect(gated).toEqual([{ label: "suggestions", pass: ENRICHMENT_THRESHOLDS.suggestions }]);
+  });
+
+  it("without the rule's answer, names the gates from the loaded analysis and lists no finding", () => {
+    const { items, gated } = buildHealthActions(data(ENRICHMENT_THRESHOLDS.problems), null);
+    expect(items).toEqual([]);
     expect(gated).toEqual([{ label: "suggestions", pass: ENRICHMENT_THRESHOLDS.suggestions }]);
   });
 });
 
 describe("buildInfraActions", () => {
   it("lists readiness gaps weakest practice first, then architecture findings and files to move", () => {
-    const { items } = buildInfraActions(data(), READINESS);
+    const { items } = infra(READINESS);
     expect(items.map((a) => [a.kind, a.level, a.title])).toEqual([
       ["gap", "high", "Testing: No test command"],
       ["gap", "medium", "CI: CI skips tests"],
@@ -134,7 +154,7 @@ describe("buildInfraActions", () => {
   });
 
   it("puts gaps off the map with their remedy as the note, and findings on the zones they name", () => {
-    const { items } = buildInfraActions(data(), READINESS);
+    const { items } = infra(READINESS);
     const [testing, , relationship, pattern, move] = items;
     expect(testing!.zones).toEqual([]);
     expect(testing!.note).toContain("A `test` script");
@@ -146,7 +166,7 @@ describe("buildInfraActions", () => {
   });
 
   it("keeps Architecture's enrichment gate and still lists the gaps without one", () => {
-    const { items, gated } = buildInfraActions(data(ENRICHMENT_THRESHOLDS.architecture - 1), null);
+    const { items, gated } = infra(null, [], data(ENRICHMENT_THRESHOLDS.architecture - 1));
     expect(items.map((a) => a.kind)).toEqual(["move"]);
     expect(gated).toEqual([{ label: "architecture findings", pass: ENRICHMENT_THRESHOLDS.architecture }]);
   });
@@ -154,7 +174,7 @@ describe("buildInfraActions", () => {
 
 describe("buildRecommendations", () => {
   it("lists next steps, then readiness gaps, then the findings, with files to move last", () => {
-    const { items, steps } = buildRecommendations(data(), [STEP], READINESS);
+    const { items, steps } = recommend([STEP], READINESS);
     expect(items.map((a) => [a.kind, a.title])).toEqual([
       ["step", "Split the god page"],
       ["gap", "Testing: No test command"],
@@ -173,14 +193,14 @@ describe("buildRecommendations", () => {
 
   it("lists a finding a next step covers only as that step, whatever its kind", () => {
     const step: NextStep = { ...STEP, relatedFindings: [0, 5, 7] };
-    const kinds = buildRecommendations(data(), [step], null).items.map((a) => a.kind);
+    const kinds = recommend([step], null).items.map((a) => a.kind);
     expect(kinds).not.toContain("relationship");
     expect(kinds).not.toContain("move");
   });
 
   it("keeps a step that covers a relationship or a move under the boundaries filter", () => {
     const step: NextStep = { priority: "high", title: "Tidy the helpers", description: "Tidy them.", category: "fix", relatedFindings: [5, 7] };
-    const items = buildRecommendations(data(), [step], null).items;
+    const items = recommend([step], null).items;
     expect(filterRecommendations(items, { kind: "concern", concern: "boundaries" }).map((a) => a.title))
       .toEqual(["Tidy the helpers", "Bidirectional imports between web and rex"]);
   });
@@ -191,19 +211,19 @@ describe("buildRecommendations", () => {
       { type: "relationship", pass: 2, scope: "global", text: "web-viewer reads admin/a.ts", severity: "info" },
       { type: "pattern", pass: 2, scope: "global", text: "Handlers bypass the service layer", severity: "warning" },
     ] as NonNullable<LoadedData["zones"]>["findings"];
-    const architecture = buildRecommendations(d, [], null).items
+    const architecture = buildRecommendations(d, needsWork(d, []), null).items
       .filter((a) => a.kind === "relationship" || a.kind === "pattern");
     expect(architecture.map((a) => [a.kind, a.level])).toEqual([["pattern", "warning"], ["relationship", "info"]]);
   });
 
   it("carries both sets of enrichment gates", () => {
-    const { gated } = buildRecommendations(data(ENRICHMENT_THRESHOLDS.architecture - 1), null, null);
+    const { gated } = recommend([], null, data(ENRICHMENT_THRESHOLDS.architecture - 1));
     expect(gated.map((g) => g.label)).toEqual(["problems", "suggestions", "architecture findings"]);
   });
 });
 
 describe("filterRecommendations", () => {
-  const items = buildRecommendations(data(), [STEP], READINESS).items;
+  const items = recommend([STEP], READINESS).items;
   it("keeps the items a concern tags, or a zone touches, and every item without a filter", () => {
     expect(filterRecommendations(items, null)).toHaveLength(items.length);
     expect(filterRecommendations(items, { kind: "concern", concern: "readiness" }).map((a) => a.kind)).toEqual(["gap", "gap"]);
@@ -217,18 +237,32 @@ describe("filterRecommendations", () => {
 
 describe("zoneIssues", () => {
   it("marks zones needing attention, and every zone an item at warning or above touches, critical winning", () => {
-    const d = data();
-    expect(zoneIssues(d, buildRecommendations(d, [STEP], READINESS).items)).toEqual({ core: "crit", "web-viewer": "warn", admin: "warn" });
+    expect(zoneIssues(needsWork(data()))).toEqual({ core: "crit", "web-viewer": "warn", admin: "warn" });
+  });
+
+  it("below every gate (a --fast analysis) marks no zone for a finding the list holds back", () => {
+    // Only metrics mark: admin's suggestion and the relationship naming it are not listed yet.
+    const d = data(0);
+    expect(zoneIssues(needsWork(d, []))).toEqual({ core: "warn", "web-viewer": "warn" });
+    // Every "!" from an item has that item in Recommended fixes, at every pass.
+    for (let pass = 0; pass <= 4; pass++) {
+      const at = data(pass);
+      const served = needsWork(at, []);
+      const listed = buildRecommendations(at, served, null).items;
+      for (const [id, need] of Object.entries(served.zones)) {
+        if (need.needsWork) expect(listed.some((a) => a.zones.includes(id)), `pass ${pass}: ${id}`).toBe(true);
+      }
+    }
   });
 });
 
 // ── The top row: visuals on the left, recommended fixes on the right ──
 
-function stubFetch(extra?: (url: string, init?: RequestInit) => unknown) {
+function stubFetch(d: LoadedData, extra?: (url: string, init?: RequestInit) => unknown) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const handled = extra?.(url, init);
     if (handled) return handled;
-    if (url.startsWith("/api/sv/next-steps")) return { ok: true, json: async () => ({ steps: [STEP] }) };
+    if (url === "/api/sv/needs-work") return { ok: true, json: async () => needsWork(d) };
     if (url === "/data/readiness.json") return { ok: true, json: async () => READINESS };
     return { ok: false, json: async () => ({}) };
   }));
@@ -247,8 +281,12 @@ describe("the Analyze top row", () => {
     vi.unstubAllGlobals();
   });
 
-  async function show(tree: (d: LoadedData) => ReturnType<typeof h>, d: LoadedData = data()): Promise<HTMLElement> {
-    stubFetch();
+  async function show(
+    tree: (d: LoadedData) => ReturnType<typeof h>,
+    d: LoadedData = data(),
+    extra?: (url: string, init?: RequestInit) => unknown,
+  ): Promise<HTMLElement> {
+    stubFetch(d, extra);
     root = document.createElement("div");
     document.body.appendChild(root);
     await act(async () => { render(tree(d), root!); });
@@ -366,6 +404,50 @@ describe("the Analyze top row", () => {
     expect(right(el).querySelector(".health-actions-filter")).toBeNull();
   });
 
+  /** The map's embedded document, so the map draws its frame. */
+  const serveMap = (url: string) => (url.startsWith("/api/iso-map")
+    ? { ok: true, status: 200, headers: { get: () => null }, text: async () => "<!doctype html><title>map</title>" }
+    : undefined);
+  /** The map frame telling the page the user picked a zone; `from` is the window that sends it. */
+  const pickOnMap = (el: HTMLElement, zone: string, from?: Window | null) => {
+    const frame = el.querySelector<HTMLIFrameElement>(".map iframe.iso-hero-frame")!;
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        data: { type: "ndx-iso-select", zone },
+        source: from === undefined ? frame.contentWindow : from,
+      }));
+    });
+  };
+
+  it("filters the fixes to a zone clicked on the map, as its '!' on the left does", async () => {
+    const el = await show(topRow, data(), serveMap);
+    pickOnMap(el, "admin");
+    expect(titles(right(el))).toEqual([
+      "Rename the admin helpers",
+      "web-viewer imports admin/a.ts across a boundary",
+      "Move admin/a.ts into web-viewer",
+    ]);
+    expect(zoneButton(el, "ADMIN").getAttribute("aria-pressed")).toBe("true");
+    // A second click on the same zone (a double-click opens it on the map) keeps the filter.
+    pickOnMap(el, "admin");
+    expect(titles(right(el))).toHaveLength(3);
+    pickOnMap(el, "core");
+    expect(titles(right(el))).toEqual(["Split the god page"]);
+  });
+
+  it("ignores a pick from any window but the map's frame, and a zone no fix touches", async () => {
+    const d = data();
+    d.zones!.zones.push(zone("legacy", 0.2, 0.1));
+    const el = await show(topRow, d, serveMap);
+    pickOnMap(el, "admin", window);
+    pickOnMap(el, "admin", null);
+    expect(titles(right(el))).toHaveLength(9);
+    // Marked, but no fix touches it: filtering would empty the list.
+    pickOnMap(el, "legacy");
+    expect(titles(right(el))).toHaveLength(9);
+    expect(right(el).querySelector(".health-actions-filter")).toBeNull();
+  });
+
   it("names a hovered fix's zones beside the map, or says it adds files the map cannot show", async () => {
     const el = await show(topRow);
     const item = (title: string) => [...el.querySelectorAll<HTMLElement>(".health-action")]
@@ -396,7 +478,8 @@ describe("adding recommendations to the PRD", () => {
 
   async function show(opened = false): Promise<HTMLElement> {
     posted = [];
-    stubFetch((url, init) => {
+    const d = data();
+    stubFetch(d, (url, init) => {
       if (url !== "/api/rex/capture-recommendations") return undefined;
       const body = JSON.parse(String(init?.body)) as { items: Array<Record<string, unknown>> };
       posted.push(body);
@@ -409,7 +492,7 @@ describe("adding recommendations to the PRD", () => {
     });
     root = document.createElement("div");
     document.body.appendChild(root);
-    await act(async () => { render(h(RecommendationsPanel, { data: data(), opened }), root!); });
+    await act(async () => { render(h(RecommendationsPanel, { data: d, opened }), root!); });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     return root;
   }
@@ -449,7 +532,7 @@ describe("adding recommendations to the PRD", () => {
   });
 
   it("sends a readiness gap's remedy as its acceptance criterion", () => {
-    const gap = buildInfraActions(data(), READINESS).items[0]!;
+    const gap = infra(READINESS).items[0]!;
     expect(recommendationPayload(gap)).toEqual({
       title: "Testing: No test command", detail: "A `test` script", kind: "gap", level: "high", zones: [],
       note: "Not on the map — closing it adds files: A `test` script", acceptanceCriteria: ["A `test` script"],

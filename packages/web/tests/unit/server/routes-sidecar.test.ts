@@ -348,8 +348,10 @@ describe("lens registry", () => {
     const { lenses } = await res.json() as { lenses: Array<{ id: string; available: boolean; needs?: string }> };
     expect(lenses.map((l) => l.id)).toEqual([...LENS_IDS]);
     expect(lenses.find((l) => l.id === "plan")).toEqual({ id: "plan", available: true });
-    // Guide reads the queue planner, which is behind hench.readyNext (off by default).
-    expect(lenses.find((l) => l.id === "guide")).toEqual({ id: "guide", available: false, needs: "the hench.readyNext feature turned on" });
+    // Guide reads the queue planner, behind hench.readyNext, which is on unless stored false.
+    expect(lenses.find((l) => l.id === "guide")).toEqual({ id: "guide", available: true });
+    // With no features stored, no lens waits on a toggle.
+    expect(lenses.filter((l) => l.needs?.includes("feature"))).toEqual([]);
     expect(lenses.find((l) => l.id === "diagnose-run")).toEqual({
       id: "diagnose-run",
       available: true,
@@ -358,15 +360,19 @@ describe("lens registry", () => {
     expect((await fetch(`${server.baseUrl}/api/sidecar/lenses`, { method: "POST" })).status).toBe(405);
   });
 
-  it("offers Guide, with no task to attach, once hench.readyNext is on, with no restart", async () => {
+  it("withholds Guide once hench.readyNext is stored false, and offers it again once on, with no restart", async () => {
+    const guide = async () => ((await (await fetch(`${server.baseUrl}/api/sidecar/lenses`)).json()) as { lenses: Array<{ id: string }> })
+      .lenses.find((l) => l.id === "guide");
+    writeFileSync(join(root, ".n-dx.json"), JSON.stringify({ features: { hench: { readyNext: false } } }));
+    expect(await guide()).toEqual({ id: "guide", available: false, needs: "the hench.readyNext feature turned on" });
     writeFileSync(join(root, ".n-dx.json"), JSON.stringify({ features: { hench: { readyNext: true } } }));
-    const { lenses } = await (await fetch(`${server.baseUrl}/api/sidecar/lenses`)).json() as { lenses: Array<{ id: string }> };
-    expect(lenses.find((l) => l.id === "guide")).toEqual({ id: "guide", available: true });
+    expect(await guide()).toEqual({ id: "guide", available: true });
   });
 
   it("offers Diagnose branch, needing a worktree attached, only while git.branchHealth is on", async () => {
     const diagnoseBranch = async () => ((await (await fetch(`${server.baseUrl}/api/sidecar/lenses`)).json()) as { lenses: Array<{ id: string }> })
       .lenses.find((l) => l.id === "diagnose-branch");
+    writeFileSync(join(root, ".n-dx.json"), JSON.stringify({ features: { git: { branchHealth: false } } }));
     expect(await diagnoseBranch()).toEqual({ id: "diagnose-branch", available: false, needs: "the git.branchHealth feature turned on" });
     writeFileSync(join(root, ".n-dx.json"), JSON.stringify({ features: { git: { branchHealth: true } } }));
     expect(await diagnoseBranch()).toEqual({
@@ -499,6 +505,28 @@ describe("turns", () => {
     await api(`/${id}/turns`, { method: "POST", body: { prompt: "hello" } });
     await turnClosed(id);
     expect((await (await api(`/${id}`)).json()).session.lastTurn).toEqual({ status: "completed" });
+  });
+
+  // A Stop during the checkpoint after the answer reports the turn interrupted,
+  // yet the agent already read the notes its prompt carried: drop them by
+  // delivery, not by status, or the next turn repeats them.
+  it.each([
+    ["an answer delivered before a stopped checkpoint", { status: "interrupted" as const, delivered: true }, []],
+    ["a turn stopped before its answer", { status: "interrupted" as const, delivered: false }, ["the approved command failed"]],
+  ])("drops the turn notes after %s only when the answer was delivered", async (_name, outcome, left) => {
+    const id = await createSession();
+    let pending = ["the approved command failed"];
+    broker.notesForNextTurn = () => [...pending];
+    broker.notesDelivered = (_id, count) => { pending = pending.slice(count); };
+    let carried: readonly string[] = [];
+    registry.sendTurn = async (_id, _prompt, _onFrame, notes = []) => {
+      carried = notes;
+      return { turn: 1, events: [], tokenUsage: { input: 1, output: 1 }, exitCode: 0, ...outcome };
+    };
+    await api(`/${id}/turns`, { method: "POST", body: { prompt: "big" } });
+    expect(await turnClosed(id)).toMatchObject({ running: false, status: "interrupted" });
+    expect(carried).toEqual(["the approved command failed"]);
+    expect(pending).toEqual(left);
   });
 
   it("still closes the turn when saving its outcome fails", async () => {

@@ -383,17 +383,21 @@ export {
   spawnTool,
   spawnManaged,
   killWithFallback,
+  terminateManagedTree,
   ProcessPool,
   ProcessLimitError,
   quoteWindowsToken,
   buildWindowsCliCommandLine,
   spawnCli,
   execFileSyncCli,
+  execCli,
   diagnoseCliInvocation,
   isCliNotFoundError,
   diagnoseCliNotFound,
   isPosixFreezeKillEnabled,
 } from "./exec.js";
+export { resolveCommandOnPath, isBareCommandName, disableCwdCommandSearch } from "./command-path.js";
+export type { ResolveCommandOptions } from "./command-path.js";
 
 export type {
   ExecResult,
@@ -446,10 +450,16 @@ export type {
 export {
   terminateProcessTree,
   terminateTreeByPidSync,
+  terminateOwnTree,
   treeKillSpawnOptions,
   treeKillCommand,
+  parentWatchSpawnOptions,
 } from "./process-tree.js";
-export type { TerminateTreeOptions, TerminateByPidOptions } from "./process-tree.js";
+export type { TerminateTreeOptions, TerminateByPidOptions, TerminateOwnTreeOptions } from "./process-tree.js";
+
+// A child that terminates its own tree when the process that spawned it is gone.
+export { PARENT_PID_ENV, watchParentProcess } from "./parent-watch.js";
+export type { WatchParentOptions } from "./parent-watch.js";
 
 // Project feature toggles - read by the dashboard and by the run loop alike.
 export {
@@ -559,6 +569,29 @@ export { trustedProjectConfig, trustedLocalConfig } from "./credential-routing.j
 // review reads them from the repository's config as credential routing
 export { HENCH_LOCAL_ONLY_SETTINGS, isHenchLocalOnlySetting, writeHenchLocalSetting } from "./hench-local-settings.js";
 export type { HenchLocalSettingWrite } from "./hench-local-settings.js";
+// n-dx's own config between runs: the run-end record, n-dx's own writes to it, and a run's hold on it
+export {
+  CONFIG_RUN_HOLD_STALE_MS,
+  ConfigChangesMovedError,
+  ConfigHeldError,
+  UNRESTORED_FINGERPRINT,
+  acceptProtectedConfig,
+  beginOwnConfigWrite,
+  configRunHolder,
+  configRunsDir,
+  describeConfigRunHold,
+  fingerprintPath,
+  holdConfigForRun,
+  noteOwnConfigWrite,
+  protectedConfigChangedSinceRun,
+  protectedConfigChanges,
+  protectedConfigRecordPath,
+  recordProtectedConfig,
+  withConfigWriteLock,
+  writeConfigUnlessHeld,
+  writeConfigWhenFree,
+} from "./protected-config-record.js";
+export type { ConfigRunHold, OwnConfigWrite, ProtectedConfigChanges } from "./protected-config-record.js";
 // Credential redaction for persisted or displayed text (run records, logs, live output)
 export {
   REDACTED_TOKEN,
@@ -598,6 +631,7 @@ export {
   credentialStatus,
   jevAvailability,
   storedCredential,
+  storedCredentialNames,
   hasStoredCredential,
   agentCredentialDenials,
 } from "./credential-store.js";

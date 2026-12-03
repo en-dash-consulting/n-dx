@@ -1,12 +1,10 @@
 import { join } from "node:path";
-import { writeFile } from "node:fs/promises";
 import { resolveStore, resolveRexPaths, type PRDStore } from "../../store/index.js";
 import { resolveLayerStore } from "../../store/change-layer-store.js";
 import { findPrunableItems, findKeptItems, pruneItems, countSubtree } from "../../core/prune.js";
 import { applyReshape } from "../../core/reshape.js";
 import type { ReshapeProposal } from "../../core/reshape.js";
-import { toCanonicalJSON } from "../../core/canonical.js";
-import { ARCHIVE_FILE, loadArchive } from "../../core/archive.js";
+import { ARCHIVE_FILE, appendArchiveBatch } from "../../core/archive.js";
 import {
   hashPRD,
   savePendingSmartPrune,
@@ -297,14 +295,12 @@ export async function cmdPrune(
     const outcome = pruneItems(freshDoc.items);
     if (outcome.prunedCount > 0) {
       progress("Archiving pruned items...");
-      const archive = await loadArchive(archivePath);
-      archive.batches.push({
+      await appendArchiveBatch(rexDir, {
         timestamp: new Date().toISOString(),
         source: "prune",
         items: outcome.pruned,
         count: outcome.prunedCount,
       });
-      await writeFile(archivePath, toCanonicalJSON(archive), "utf-8");
       progress("Saving pruned document...");
     }
     return { pruneResult: outcome, prunedDoc: freshDoc };
@@ -428,9 +424,7 @@ async function consolidateAfterPrune(
       const outcome = applyReshape(freshDoc.items, accepted);
       if (outcome.archivedItems.length > 0) {
         info("Archiving consolidated items...");
-        const archivePath = join(rexDir, ARCHIVE_FILE);
-        const archive = await loadArchive(archivePath);
-        archive.batches.push({
+        await appendArchiveBatch(rexDir, {
           timestamp: new Date().toISOString(),
           source: "reshape",
           items: outcome.archivedItems,
@@ -438,7 +432,6 @@ async function consolidateAfterPrune(
           reason: "Post-prune consolidation: LLM-proposed restructuring",
           actions: accepted,
         });
-        await writeFile(archivePath, toCanonicalJSON(archive), "utf-8");
       }
       info("Saving consolidated document...");
       return outcome;
@@ -603,9 +596,7 @@ async function smartPrune(
     const outcome = applyReshape(freshDoc.items, accepted);
     if (outcome.archivedItems.length > 0) {
       info("Archiving pruned items...");
-      const archivePath = join(rexDir, ARCHIVE_FILE);
-      const archive = await loadArchive(archivePath);
-      archive.batches.push({
+      await appendArchiveBatch(rexDir, {
         timestamp: new Date().toISOString(),
         source: "reshape",
         items: outcome.archivedItems,
@@ -613,7 +604,6 @@ async function smartPrune(
         reason: "Smart prune: LLM-identified obsolete/mergeable items",
         actions: accepted,
       });
-      await writeFile(archivePath, toCanonicalJSON(archive), "utf-8");
     }
     info("Saving document...");
     return outcome;

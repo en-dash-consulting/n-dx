@@ -37,6 +37,7 @@ import {
   type LiveWorktreeRef,
 } from "../hooks/index.js";
 import { elapsedUntilNow } from "./elapsed-time.js";
+import { displayTitle, titleTooltip } from "./impact-tags.js";
 
 const PEEK_ID = "live-peek";
 
@@ -114,7 +115,8 @@ function Elapsed({ startedAt }: { startedAt: string }) {
 function RunRow({ run, navigateTo, onNavigated }: { run: LiveRunSummary; navigateTo?: NavigateTo; onNavigated: () => void }) {
   return h("li", null,
     h(PeekLink, { target: runTarget(run), navigateTo, onNavigated, class: "live-peek-row" },
-      h("span", { class: "live-peek-title" }, run.taskShortTitle ?? run.taskTitle ?? run.runId,
+      h("span", { class: "live-peek-title", title: run.taskTitle ? titleTooltip({ title: run.taskTitle, shortTitle: run.taskShortTitle }) : undefined },
+        run.taskTitle ? displayTitle({ title: run.taskTitle, shortTitle: run.taskShortTitle }) : run.runId,
         attentionFlag(run) ? h("span", { class: "live-peek-stuck" }, attentionFlag(run)) : null,
         run.pidAlive === false ? h("span", { class: "live-peek-stuck" }, "process not found") : null),
       h("span", { class: "live-peek-meta" },

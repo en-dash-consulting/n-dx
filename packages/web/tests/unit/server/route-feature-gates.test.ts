@@ -76,6 +76,9 @@ const GATED: ReadonlyArray<[path: string, feature: string]> = [
   ["/api/branch-health", "git.branchHealth"],
 ];
 
+/** Gated flags that are on with nothing stored, written out for the same reason. */
+const DEFAULT_ON = new Set(["sourcevision.ask", "web.sidecar", "hench.readyNext", "git.branchHealth"]);
+
 /** A server that answers 200 "reached" for anything the gate lets past. */
 function startGateServer(ctx: ServerContext): Promise<{ server: Server; port: number }> {
   return new Promise((resolvePort) => {
@@ -129,6 +132,7 @@ describe("route feature gates", () => {
   // ── Per route: refused while the flag is off ────────────────────────────
 
   it.each(GATED)("refuses %s with 403 naming %s when the flag is off", async (path, feature) => {
+    await setFeatures({ [feature]: false });
     const res = await fetch(`http://127.0.0.1:${port}${path}`);
 
     expect(res.status).toBe(403);
@@ -144,6 +148,7 @@ describe("route feature gates", () => {
   });
 
   it("refuses PATCH on a Sidecar session with 403 while web.sidecar is off, and passes it once on", async () => {
+    await setFeatures({ "web.sidecar": false });
     const url = `http://127.0.0.1:${port}/api/sidecar/sessions/abc`;
     const refused = await fetch(url, { method: "PATCH", body: "{}" });
     expect(refused.status).toBe(403);
@@ -151,6 +156,14 @@ describe("route feature gates", () => {
 
     await setFeatures({ "web.sidecar": true });
     expect((await fetch(url, { method: "PATCH", body: "{}" })).status).toBe(200);
+  });
+
+  // ── Per route: with nothing stored, the registry default decides ────────
+
+  it.each(GATED)("answers %s by %s's default when nothing is stored", async (path, feature) => {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`);
+
+    expect(res.status).toBe(DEFAULT_ON.has(feature) ? 200 : 403);
   });
 
   // ── Per route: passed through once the flag is on ───────────────────────
@@ -186,6 +199,7 @@ describe("route feature gates", () => {
   });
 
   it("gates on the path alone, ignoring the query string", async () => {
+    await setFeatures({ "sourcevision.ask": false });
     const res = await fetch(`http://127.0.0.1:${port}/api/rex/capture-ask?_=1`);
     expect(res.status).toBe(403);
     expect((await res.json()).feature).toBe("sourcevision.ask");

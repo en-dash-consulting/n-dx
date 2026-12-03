@@ -23,7 +23,7 @@
 
 import { spawn, spawnSync } from "child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "fs";
-import { dirname, join, resolve, relative, sep } from "path";
+import { dirname, isAbsolute, join, resolve, relative, sep } from "path";
 import { fileURLToPath } from "url";
 import { findSharedSecrets, loadProjectConfigStrict, loadShellTestEnv, LOCAL_CONFIG_FILE, PROJECT_CONFIG_FILE, projectConfigLabel } from "./config.js";
 import { localConfigStatus } from "./local-config-status.js";
@@ -144,8 +144,12 @@ async function runDocsPhase(dir, info, isJSON, spawnTracked) {
   if (docsEnv.policyError !== undefined) {
     info(`  ⚠ project guard.env policy could not be loaded (${docsEnv.policyError}); the malformed field was ignored; valid environment filters still apply to the docs build`);
   }
+  // On Windows cmd.exe looks for `pnpm` in the checkout before PATH, so a
+  // committed `pnpm.cmd` would run in place of the operator's pnpm;
+  // NoDefaultCurrentDirectoryInExePath turns that lookup off.
+  const docsBuildEnv = process.platform === "win32" ? { ...docsEnv.env, NoDefaultCurrentDirectoryInExePath: "1" } : docsEnv.env;
   const docsBuild = await new Promise((res) => {
-    const child = spawnTracked("pnpm", ["docs:build"], { cwd: dir, env: docsEnv.env, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32", windowsHide: true });
+    const child = spawnTracked("pnpm", ["docs:build"], { cwd: dir, env: docsBuildEnv, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32", windowsHide: true });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => { stdout += d; });
@@ -184,16 +188,24 @@ async function runAnalysisPhase(dir, info, isJSON, tools, spawnTracked) {
 
   // Step 1: sourcevision analyze
   info("── sourcevision analyze ──");
-  const svAnalyze = await runCapture(tools.sourcevision, ["analyze", "--fast", "--quiet", dir], spawnTracked);
+  // A restricted-import excludeDirs entry is the operator's way out of an
+  // EACCES in the walk; analysis must not then fail on it, or on a directory
+  // under it.
+  const skipped = await unlistableExcludedDirs(dir);
+  const excludeArgs = skipped.map((d) => `--exclude-dir=${d}`);
+  const svAnalyze = await runCapture(tools.sourcevision, ["analyze", "--fast", "--quiet", ...excludeArgs, dir], spawnTracked);
   const svOk = svAnalyze.code === 0;
   if (!svOk) allOk = false;
+  const skippedNote = skipped.length > 0
+    ? ` (not entered, in ${RESTRICTED_IMPORTS_KEY} excludeDirs and holding a directory it cannot list: ${skipped.map((d) => `${d}/`).join(", ")})`
+    : "";
   steps.push({
     name: "sourcevision",
     ok: svOk,
-    detail: svOk ? "Analysis complete" : trimOutput(svAnalyze.stderr || svAnalyze.stdout),
+    detail: svOk ? `Analysis complete${skippedNote}` : trimOutput(svAnalyze.stderr || svAnalyze.stdout),
   });
   if (svOk) {
-    info("  ✓ sourcevision analyze");
+    info(`  ✓ sourcevision analyze${skippedNote}`);
   } else {
     info(`  ✗ sourcevision analyze`);
     if (!isJSON) printIndented(svAnalyze.stderr || svAnalyze.stdout, info);
@@ -893,8 +905,13 @@ function dynamicImportRegex(pkg) {
   return new RegExp(`\\bimport\\s*\\(\\s*["']${pkg}["']\\s*\\)`);
 }
 
+/** The sources domain-isolation.test.js's walk() scans; .d.ts is excluded apart. */
+const GATED_SOURCE_FILE = /\.(?:ts|js|mjs)$/;
+
 /**
- * Recursively collect all .ts files under a directory.
+ * Recursively collect the .ts, .js and .mjs sources (not .d.ts) under a
+ * directory, so a .js or .mjs file cannot bypass a gateway the policy test
+ * would catch.
  * Skips node_modules and dist directories, and an entry that no longer exists
  * (a dangling symlink, or one deleted mid-scan).
  *
@@ -903,7 +920,7 @@ function dynamicImportRegex(pkg) {
  *   Told about each directory or entry it cannot read, which it never skips silently.
  * @returns {string[]}  Array of relative file paths (from project root)
  */
-function collectTsFiles(dir, onUnreadable) {
+function collectSourceFiles(dir, onUnreadable) {
   const results = [];
 
   function walk(d) {
@@ -927,7 +944,7 @@ function collectTsFiles(dir, onUnreadable) {
       if (!st) continue;
       if (st.isDirectory()) {
         walk(full);
-      } else if (entry.endsWith(".ts") && !entry.endsWith(".d.ts")) {
+      } else if (GATED_SOURCE_FILE.test(entry) && !entry.endsWith(".d.ts")) {
         results.push(full);
       }
     }
@@ -946,7 +963,7 @@ function collectTsFiles(dir, onUnreadable) {
  * as `cannot read <path>: <error>`, and `unreadable` counts those entries.
  *
  * @param {string} dir  Project root directory
- * @returns {{ ok: boolean, checked: number, violations: Array<{ file: string, line?: number, message: string }>, unreadable: number }}
+ * @returns {{ ok: boolean, checked: number, violations: Array<{ file: string, line?: number, message: string }>, unreadable: number, unlistable: number }}
  */
 function checkGatewayImports(dir) {
   const violations = [];
@@ -955,7 +972,7 @@ function checkGatewayImports(dir) {
   const unreadable = new Map();
   const noteUnreadable = (path, err, isDir) => {
     const file = relative(dir, path) + (isDir ? sep : "");
-    unreadable.set(file, { file, message: describeUnreadable({ file, message: err.message }) });
+    unreadable.set(file, { file, message: describeUnreadable({ file, message: err.message }), ...(isDir ? { dir: true } : {}) });
   };
   /** A source file's lines, or null (noted as unreadable) when it cannot be read. */
   const readLines = (filePath) => {
@@ -974,7 +991,7 @@ function checkGatewayImports(dir) {
 
     const regex = runtimeImportRegex(rule.externalPkg);
     const dynamicRegex = dynamicImportRegex(rule.externalPkg);
-    const files = collectTsFiles(pkgDir, noteUnreadable);
+    const files = collectSourceFiles(pkgDir, noteUnreadable);
 
     for (const filePath of files) {
       checked++;
@@ -1013,7 +1030,7 @@ function checkGatewayImports(dir) {
     const srcDir = join(dir, rule.sourceDir);
     if (!existsSync(srcDir)) continue;
 
-    const files = collectTsFiles(srcDir, noteUnreadable);
+    const files = collectSourceFiles(srcDir, noteUnreadable);
 
     for (const filePath of files) {
       checked++;
@@ -1036,8 +1053,9 @@ function checkGatewayImports(dir) {
   return {
     ok: violations.length === 0 && unreadable.size === 0,
     checked,
-    violations: [...violations, ...unreadable.values()],
+    violations: [...violations, ...[...unreadable.values()].map(({ file, message }) => ({ file, message }))],
     unreadable: unreadable.size,
+    unlistable: [...unreadable.values()].filter((entry) => entry.dir).length,
   };
 }
 
@@ -1092,6 +1110,13 @@ function normalizeRel(p) {
   return p.replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
+/** `p` without trailing `/`s. A loop, not a `/+$` regex, which backtracks on a long run of `/`. */
+function trimTrailingSlashes(p) {
+  let end = p.length;
+  while (end > 0 && p[end - 1] === "/") end--;
+  return p.slice(0, end);
+}
+
 /**
  * Read `ci.restrictedImports` from the project config into rules, or the
  * reasons it cannot be read. A malformed rule is an error, never skipped: a
@@ -1099,6 +1124,11 @@ function normalizeRel(p) {
  *
  * @param {unknown} value  The configured value (undefined when absent).
  * @param {string} configLabel  Root-relative name of the config file, for messages.
+ * A rule may name `excludeDirs`: root-relative directories the scan does not
+ * enter, for every rule. That is the way out for a directory outside git that
+ * the walk cannot list (a database bind mount, `lost+found`), which otherwise
+ * fails the step.
+ *
  * @returns {{ rules: Array<{ module: string, allow: Set<string>, excludeDirs: string[], entry: string, howToAllow: string }>, errors: string[] }}
  */
 export function parseRestrictedImports(value, configLabel) {
@@ -1116,9 +1146,9 @@ export function parseRestrictedImports(value, configLabel) {
       return;
     }
     const problems = [];
-    const unknown = Object.keys(rule).filter((k) => k !== "module" && k !== "allow");
+    const unknown = Object.keys(rule).filter((k) => !RESTRICTED_IMPORT_RULE_KEYS.includes(k));
     if (unknown.length > 0) {
-      problems.push(`${entry} in ${configLabel} has unknown key(s) ${unknown.join(", ")}; a rule takes only "module" and "allow"`);
+      problems.push(`${entry} in ${configLabel} has unknown key(s) ${unknown.join(", ")}; a rule takes only "module", "allow" and "excludeDirs"`);
     }
     if (typeof rule.module !== "string" || rule.module.trim() === "") {
       problems.push(`${entry}.module in ${configLabel} must name the module to restrict, e.g. "node:child_process"`);
@@ -1127,6 +1157,10 @@ export function parseRestrictedImports(value, configLabel) {
     if (!Array.isArray(allow) || allow.some((p) => typeof p !== "string" || p.trim() === "")) {
       problems.push(`${entry}.allow in ${configLabel} must be a list of file paths relative to the project root`);
     }
+    const excludeDirs = rule.excludeDirs ?? [];
+    if (!Array.isArray(excludeDirs) || excludeDirs.some((p) => !isProjectRelativeDir(p))) {
+      problems.push(`${entry}.excludeDirs in ${configLabel} must be a list of directory paths inside the project, relative to its root`);
+    }
     if (problems.length > 0) {
       errors.push(...problems);
       return;
@@ -1134,12 +1168,23 @@ export function parseRestrictedImports(value, configLabel) {
     rules.push({
       module: rule.module.trim(),
       allow: new Set(allow.map(normalizeRel)),
-      excludeDirs: [],
+      excludeDirs: excludeDirs.map((d) => trimTrailingSlashes(normalizeRel(d.trim()))),
       entry,
       howToAllow: `add the file to its allow list in ${configLabel}`,
     });
   });
   return errors.length > 0 ? { rules: [], errors } : { rules, errors };
+}
+
+/** The keys a `ci.restrictedImports` rule takes. */
+const RESTRICTED_IMPORT_RULE_KEYS = ["module", "allow", "excludeDirs"];
+
+/** A non-empty, root-relative directory path that stays inside the project. */
+function isProjectRelativeDir(p) {
+  if (typeof p !== "string") return false;
+  const rel = trimTrailingSlashes(normalizeRel(p.trim()));
+  if (rel === "" || rel === "." || isAbsolute(p) || /^[A-Za-z]:/.test(rel)) return false;
+  return !rel.split("/").includes("..");
 }
 
 function escapeRegExp(s) {
@@ -1192,14 +1237,20 @@ function gitListedFiles(dir) {
   return [...new Set(listed.stdout.split("\0").filter(Boolean))];
 }
 
-/** Every file under `dir`, root-relative, not descending into `skipDirs` or `excludedDirs`. */
-function walkFiles(dir, skipDirs, excludedDirs) {
+/**
+ * Every file under `dir`, root-relative, not descending into `skipDirs` or
+ * `excludedDirs`. A directory it cannot list goes to `onUnreadable` as
+ * `<rel>/` with the error, never skipped silently.
+ */
+function walkFiles(dir, skipDirs, excludedDirs, onUnreadable) {
   const files = [];
   (function walk(d) {
     let entries;
     try {
       entries = readdirSync(d, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      const rel = relative(dir, d).replace(/\\/g, "/");
+      onUnreadable(rel ? `${rel}/` : "./", err);
       return;
     }
     for (const entry of entries) {
@@ -1223,10 +1274,11 @@ function walkFiles(dir, skipDirs, excludedDirs) {
  * `test/`/`tests/` directories are exempt, as are node_modules, dist, .git,
  * n-dx's state directories and every rule's `excludeDirs`.
  *
- * A selected file that cannot be read is reported in `unreadable`, never
- * skipped: an enforced rule must not pass over a file it did not read.
+ * A selected file that cannot be read, or (outside git) a directory the walk
+ * cannot list, is reported in `unreadable`, never skipped: an enforced rule
+ * must not pass over a file it did not read. A directory's entry has `dir`.
  *
- * @returns {{ checked: number, violations: Array<{ file: string, rule: object }>, unreadable: Array<{ file: string, message: string }> }}
+ * @returns {{ checked: number, violations: Array<{ file: string, rule: object }>, unreadable: Array<{ file: string, message: string, dir?: true }> }}
  */
 function scanRestrictedImports(dir, rules) {
   const violations = [];
@@ -1243,7 +1295,10 @@ function scanRestrictedImports(dir, rules) {
           !rel.split("/").slice(0, -1).some((p) => skipDirs.has(p)) &&
           ![...excludedDirs].some((ex) => rel.startsWith(`${ex}/`)),
       )
-    : walkFiles(dir, skipDirs, excludedDirs);
+    : walkFiles(dir, skipDirs, excludedDirs, (rel, err) => {
+        // A test directory's files are exempt, so not reading it loses nothing.
+        if (!/(?:^|\/)tests?\//.test(rel)) unreadable.push({ file: rel, message: err.message, dir: true });
+      });
 
   for (const rel of candidates) {
     const name = rel.slice(rel.lastIndexOf("/") + 1);
@@ -1274,20 +1329,32 @@ function scanRestrictedImports(dir, rules) {
 }
 
 /**
- * A failed import step's summary: `found` labels the violation count, and a
- * file it could not read is counted apart, so an EACCES never reads as an import.
+ * A failed import step's summary: `found` labels the violation count, and an
+ * entry it could not read is counted apart, so an EACCES never reads as an
+ * import. `unreadable` counts every such entry; `unlistable` the directories
+ * among them, which are named as directories: one may hold many sources.
  */
-function describeStepFailure({ violations, unreadable }, found) {
+function describeStepFailure({ violations, unreadable, unlistable = 0 }, found) {
   const violated = violations.length - unreadable;
+  const files = unreadable - unlistable;
   return [
     ...(violated > 0 ? [`${violated} ${found}`] : []),
-    ...(unreadable > 0 ? [`${plural(unreadable, "file")} could not be read`] : []),
+    ...(files > 0 ? [`${plural(files, "file")} could not be read`] : []),
+    ...(unlistable > 0 ? [`${unlistable} ${unlistable === 1 ? "directory" : "directories"} could not be listed`] : []),
   ].join(", ");
 }
 
 /** What an unreadable file tells the operator: the file and the read error. */
 function describeUnreadable({ file, message }) {
   return `cannot read ${file}: ${message}`;
+}
+
+/**
+ * What a directory the restricted-import walk (outside git) cannot list tells
+ * the operator: the directory, the error, and the three ways out.
+ */
+function describeUnlistable({ file, message }, configLabel) {
+  return `${describeUnreadable({ file, message })} — make it readable, list it under "excludeDirs" in a ${RESTRICTED_IMPORTS_KEY} rule in ${configLabel}, or run ndx ci inside a git work tree, where only the files git would commit are scanned`;
 }
 
 /** What a violation tells the operator: the file, the module, the rule, and how to allow it. */
@@ -1325,7 +1392,7 @@ export function checkArchitecturePolicy(dir) {
  *
  * Exported for tests.
  *
- * @returns {Promise<{ applies: boolean, ok: boolean, rules: number, checked: number, violations: string[], unreadable: number }>}
+ * @returns {Promise<{ applies: boolean, ok: boolean, rules: number, checked: number, violations: string[], unreadable: number, unlistable?: number }>}
  */
 export async function checkRestrictedImports(dir) {
   // Strict: an unparseable config would otherwise read as "no rules" and skip.
@@ -1348,9 +1415,60 @@ export async function checkRestrictedImports(dir) {
     ok: violations.length === 0 && unreadable.length === 0,
     rules: rules.length,
     checked,
-    violations: [...violations.map(describeViolation), ...unreadable.map(describeUnreadable)],
+    violations: [
+      ...violations.map(describeViolation),
+      ...unreadable.map((entry) => (entry.dir ? describeUnlistable(entry, configLabel) : describeUnreadable(entry))),
+    ],
     unreadable: unreadable.length,
+    unlistable: unreadable.filter((entry) => entry.dir).length,
   };
+}
+
+/**
+ * The `ci.restrictedImports` `excludeDirs` entries under `dir` that cannot be
+ * listed, or hold a directory at any depth that cannot be, root-relative, for
+ * the sourcevision step to pass as `--exclude-dir`. The restricted-import walk
+ * never enters an excluded entry, so an unreadable `data/db/` under an
+ * excluded, readable `data/` passes that step; sourcevision would still walk
+ * into `data/` and fail on `data/db/`, so the entry is passed whole. An entry
+ * whose whole tree can be listed is not: it is still analysed, so analysis
+ * output does not change with the setting. An unreadable or malformed config
+ * yields none; the architecture-policy step reports it.
+ *
+ * Exported for tests.
+ *
+ * @returns {Promise<string[]>}
+ */
+export async function unlistableExcludedDirs(dir) {
+  const { config, errors: configErrors } = await loadProjectConfigStrict(dir);
+  if (configErrors.length > 0) return [];
+  const { rules, errors } = parseRestrictedImports(config?.ci?.restrictedImports, projectConfigLabel(dir, PROJECT_CONFIG_FILE));
+  if (errors.length > 0) return [];
+  return [...new Set(rules.flatMap((r) => r.excludeDirs))].filter((rel) => holdsUnlistableDir(join(dir, rel)));
+}
+
+/**
+ * Whether `root`, or a directory under it, cannot be listed. Symlinks are not
+ * followed, as sourcevision's walk does not follow them. Stops at the first
+ * failure.
+ */
+function holdsUnlistableDir(root) {
+  const pending = [root];
+  while (pending.length > 0) {
+    const d = pending.pop();
+    let entries;
+    try {
+      entries = readdirSync(d, { withFileTypes: true });
+    } catch (err) {
+      // Absent, or a file: there is nothing for the walk to fail on.
+      if (err?.code === "ENOENT" || err?.code === "ENOTDIR") continue;
+      return true;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) pending.push(join(d, entry.name));
+    }
+  }
+  return false;
 }
 
 // ── Data-layer contract ───────────────────────────────────────────────────────

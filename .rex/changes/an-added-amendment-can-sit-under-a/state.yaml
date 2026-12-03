@@ -1,12 +1,22 @@
 schema: "rex/v2"
 items:
   "040994fb-5eba-406b-8341-91c8c23b79c8":
-    status: "deferred"
+    status: "completed"
+    startedAt: "2026-11-24T17:23:35.379Z"
+    completedAt: "2026-11-24T17:24:25.870Z"
+    endedAt: "2026-11-24T17:24:25.870Z"
+    activeIntervals: [{"end":"2026-11-24T17:24:25.870Z","start":"2026-11-24T17:23:35.379Z"}]
+    appliedAt: "2026-11-24T17:24:25.870Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-11-07T02:15:57.806Z"
-    lastModified: "2026-11-07T02:16:21.665Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    lastModified: "2026-11-24T17:24:25.870Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "a55c7225-d9fc-451b-9b52-d48773e0f0fb":
-    status: "deferred"
+    status: "completed"
+    startedAt: "2026-11-24T17:19:21.201Z"
+    completedAt: "2026-11-24T17:21:44.002Z"
+    endedAt: "2026-11-24T17:21:44.002Z"
+    activeIntervals: [{"end":"2026-11-24T17:21:44.002Z","start":"2026-11-24T17:19:21.201Z"}]
     assignee: "Ryan Keith <ryan.k@endash.us>"
-    lastModified: "2026-11-07T02:16:14.862Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    lastModified: "2026-11-24T17:21:44.002Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"

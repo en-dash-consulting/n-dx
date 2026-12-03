@@ -45,6 +45,7 @@
  */
 
 import { awaitsPlacement, indexTree, isOpenChange, type RuleNode, type V2Tree } from "../schema/v2-rules.js";
+import { compareReleases } from "../schema/release.js";
 import { PRIORITY_ORDER, type ItemStatus } from "../schema/v1.js";
 import type { ChangeNode, TaskNode } from "../schema/v2.js";
 import { SUCCESSFUL_CHILD_STATUSES } from "./parent-completion.js";
@@ -252,34 +253,5 @@ function priorityRank({ node, change }: WorkUnit): number {
   return PRIORITY_ORDER[node.priority ?? change.priority ?? "medium"];
 }
 
-/**
- * Nearest release first; absent last. Compares dot-separated parts numerically
- * where both are numbers, ignores a leading `v` or `<package>@`, and orders a
- * prerelease (`1.0.0-rc.1`) before its release.
- */
-export function compareReleases(a: string | undefined, b: string | undefined): number {
-  if (a === b) return 0;
-  if (a === undefined) return 1;
-  if (b === undefined) return -1;
-  const [coreA, preA] = splitRelease(a);
-  const [coreB, preB] = splitRelease(b);
-  return compareParts(coreA, coreB) || (preA === preB ? 0 : !preA ? 1 : !preB ? -1 : compareParts(preA, preB));
-}
-
-function splitRelease(version: string): [string, string] {
-  const bare = version.slice(version.lastIndexOf("@") + 1).replace(/^v/i, "");
-  const dash = bare.indexOf("-");
-  return dash < 0 ? [bare, ""] : [bare.slice(0, dash), bare.slice(dash + 1)];
-}
-
-function compareParts(a: string, b: string): number {
-  const pa = a.split(".");
-  const pb = b.split(".");
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if (pa[i] === undefined) return -1;
-    if (pb[i] === undefined) return 1;
-    const diff = pa[i].localeCompare(pb[i], undefined, { numeric: true });
-    if (diff !== 0) return diff;
-  }
-  return 0;
-}
+/** Nearest release first; absent last. One comparator for rex: see schema/release.ts. */
+export { compareReleases };

@@ -1,7 +1,7 @@
 /* Work settings — the hench config section of the Workflow page */
 
 .hench-config-container {
-  max-width: 900px;
+  max-width: 1200px;
 }
 
 .hench-config-modified-count {
@@ -77,15 +77,25 @@
 
 /* ── Fields container ──────────────────────────────────────────────── */
 
+/* A responsive grid of compact cards: as many 300px columns as fit, one at
+   phone width (min() keeps a column from outgrowing a narrow container). A
+   wide control (a tag list) takes the whole row. cli-timeout.css lays out
+   .ct-field-list the same way. */
 .hench-config-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.hench-config-field--wide {
+  grid-column: 1 / -1;
 }
 
 /* ── Individual field ──────────────────────────────────────────────── */
 
 .hench-config-field {
+  min-width: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -103,9 +113,10 @@
 
 .hench-config-field-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
   margin-bottom: 4px;
 }
 
@@ -149,12 +160,26 @@
   font-family: monospace;
   color: var(--text-dim);
   opacity: 0.7;
+  overflow-wrap: anywhere;
 }
 
+/* Two lines in the card; the whole text while the card is hovered or being
+   edited, and always to a screen reader (the clamp is visual only). */
 .hench-config-field-desc {
   font-size: 12px;
   color: var(--text-dim);
   margin: 0 0 8px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.hench-config-field:hover .hench-config-field-desc,
+.hench-config-field:focus-within .hench-config-field-desc {
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
 }
 
 /* Revert button */

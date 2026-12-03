@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { HealthDetail } from "../../../src/viewer/views/overview.js";
 import { GlancePanel } from "../../../src/viewer/views/glance.js";
 import type { LoadedData } from "../../../src/viewer/types.js";
+import { deriveNeedsWork } from "../../../src/server/domain-gateway.js";
 
 const zone = (id: string, files: number, cohesion: number, coupling: number) => ({
   id, name: id, description: `${id} zone`, files: Array.from({ length: files }, (_, i) => `${id}/f${i}.cs`), entryPoints: [], cohesion, coupling,
@@ -27,27 +28,47 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(tree: ReturnType<typeof h>) {
+/** Answers /api/sv/needs-work with sourcevision's rule over `data`, through the server's gateway. */
+function serveNeedsWork(answers = true) {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/sv/needs-work" && answers
+    ? { ok: true, json: async () => deriveNeedsWork(data.zones as unknown as Parameters<typeof deriveNeedsWork>[0]) }
+    : { ok: false, json: async () => ({}) })));
+}
+
+async function show(tree: ReturnType<typeof h>, answers = true) {
+  serveNeedsWork(answers);
   root = document.createElement("div");
   // In the document, so a stat card can take focus and a section be found by id.
   document.body.appendChild(root);
-  act(() => { render(tree, root!); });
+  await act(async () => { render(tree, root!); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   return root;
 }
 
 describe("HealthDetail", () => {
-  it("lists only the zones needing attention, and opens one's detail", () => {
+  it("lists only the zones sourcevision's needs-work rule flags by their metrics, and opens one's detail", async () => {
     const setDetail = vi.fn();
-    const el = show(h(HealthDetail, { data, setDetail }));
+    const el = await show(h(HealthDetail, { data, setDetail }));
     const zones = [...el.querySelectorAll<HTMLButtonElement>(".health-table .health-link")];
     expect(zones.map((z) => z.textContent)).toEqual(["core"]);
     act(() => zones[0]!.click());
     expect(setDetail).toHaveBeenCalledWith(expect.objectContaining({ type: "zone", id: "core", cohesion: "0.30", coupling: "0.70", files: 20 }));
   });
 
-  it("lists hub files and cycles, opening a file's detail", () => {
+  it("shows the attention count as unknown, not 0 and healthy, when the needs-work rule does not answer", async () => {
+    // A zones object of its own: the needs-work answer is shared per loaded zones object.
+    const unanswered = { ...data, zones: { ...data.zones! } } as LoadedData;
+    const el = await show(h(GlancePanel, { data: unanswered, opened: true, setDetail: vi.fn() }), false);
+    const zonesCard = [...el.querySelectorAll(".overview-stat")].find((c) => c.querySelector(".overview-stat-label")?.textContent?.startsWith("Zones"));
+    expect(zonesCard?.querySelector(".overview-stat-sub")?.textContent).toBe("— need attention");
+    expect(el.querySelector("#health-attention-title .health-count")?.textContent).toBe("—");
+    expect(el.querySelector(`#health-attention .stage-tile-empty`)?.textContent).toContain("Not known yet");
+    expect(el.textContent).not.toContain("Every zone holds together");
+  });
+
+  it("lists hub files and cycles, opening a file's detail", async () => {
     const setDetail = vi.fn();
-    const el = show(h(HealthDetail, { data, setDetail }));
+    const el = await show(h(HealthDetail, { data, setDetail }));
     expect(el.querySelector("#health-hubs")?.parentElement?.textContent).toContain("169 importers");
     expect(el.querySelector(".health-cycles")?.textContent).toBe("a.cs → b.cs");
     act(() => el.querySelector<HTMLButtonElement>(".health-list .health-file")!.click());
@@ -56,13 +77,12 @@ describe("HealthDetail", () => {
 });
 
 describe("GlancePanel, opened", () => {
-  it("leads each stat card to the section that explains it, without filtering anything", () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+  it("leads each stat card to the section that explains it, without filtering anything", async () => {
     const scrolled: string[] = [];
     const scroll = vi.fn(function (this: HTMLElement) { scrolled.push(this.id); });
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scroll, configurable: true });
     try {
-      const el = show(h(GlancePanel, { data, opened: true, setDetail: vi.fn() }));
+      const el = await show(h(GlancePanel, { data, opened: true, setDetail: vi.fn() }));
       const card = (label: string) => [...el.querySelectorAll<HTMLButtonElement>(".overview-stat-open")]
         .find((c) => c.getAttribute("aria-label")!.startsWith(label))!;
       expect(card("Avg cohesion").getAttribute("aria-pressed")).toBeNull();

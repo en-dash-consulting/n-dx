@@ -67,8 +67,15 @@ function toPosixRelative(file) {
   return relative(ROOT, file).split(sep).join("/");
 }
 
-/** The text of a call from its opening parenthesis to the matching close. */
-function callText(source, openParenIndex) {
+/**
+ * The text of a call from its opening parenthesis to the matching close.
+ *
+ * Comments are skipped, not read: an apostrophe in `// git's stderr` would
+ * otherwise open a "string" that runs past the call's close, and the call text
+ * would swallow a later call's `windowsHide` — how an unhidden
+ * `getCurrentBranch` git probe in llm-client's exec.ts went unflagged.
+ */
+export function callText(source, openParenIndex) {
   let depth = 0;
   let inString = null;
   for (let i = openParenIndex; i < source.length; i++) {
@@ -76,6 +83,18 @@ function callText(source, openParenIndex) {
     if (inString) {
       if (ch === "\\") i++;
       else if (ch === inString) inString = null;
+      continue;
+    }
+    if (ch === "/" && source[i + 1] === "/") {
+      const end = source.indexOf("\n", i);
+      if (end === -1) break;
+      i = end;
+      continue;
+    }
+    if (ch === "/" && source[i + 1] === "*") {
+      const end = source.indexOf("*/", i + 2);
+      if (end === -1) break;
+      i = end + 1;
       continue;
     }
     if (ch === '"' || ch === "'" || ch === "`") inString = ch;

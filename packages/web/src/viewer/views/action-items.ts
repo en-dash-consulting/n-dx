@@ -2,24 +2,24 @@
  * The Analyze dashboard's recommended fixes: next steps, readiness gaps,
  * problems, suggestions, architecture findings and files to move, as one list
  * in the Recommended fixes tile. One item model, one list component, and
- * {@link buildRecommendations} — a pure function of the analysis, the next
- * steps and the readiness score — deciding what is recommended.
+ * {@link buildRecommendations} turning the needs-work set into that list.
  *
- * Next steps come from `/api/sv/next-steps`, which derives them from the same
- * zone findings the Problems and Suggestions views read, and each step names
- * the findings it groups (`relatedFindings`). A finding a listed step already
- * covers is not listed again. Problems, Suggestions and Architecture keep
- * their views' enrichment gates: below the pass a view needs, the list says
- * which pass unlocks them.
+ * Which analysis items need work, and which zones they mark, is sourcevision's
+ * one rule (`deriveNeedsWork`), served by `/api/sv/needs-work` (needs-work.ts)
+ * and shared with the Graview projection. The rule applies the enrichment
+ * gates itself — a kind of finding the analysis has not reached the pass for
+ * is neither listed nor marks a zone — and says which kinds it held back.
+ * This module only presents it: it adds the readiness gaps (readiness.json),
+ * says which pass unlocks each held-back kind, and tags each item with what
+ * it concerns.
  *
  * Every item is tagged with what it concerns (cohesion, coupling, readiness,
- * boundaries) and the zones it touches — its scope, and the zones and files
- * its text names. The highlighted elements of the visuals tile — the stat
- * cards and the zones marked "!" — highlight the items they concern while
- * hovered and filter the list to them when pressed (`RecommendationFilter`).
- * Hovering an item lights its zones on the codebase map; an item whose remedy
- * adds files the map cannot draw yet carries a `note` the map shows beside it
- * (analyze-actions-context.ts).
+ * boundaries) and the zones it touches. The highlighted elements of the
+ * visuals tile — the stat cards and the zones marked "!" — highlight the items
+ * they concern while hovered and filter the list to them when pressed
+ * (`RecommendationFilter`). Hovering an item lights its zones on the codebase
+ * map; an item whose remedy adds files the map cannot draw yet carries a
+ * `note` the map shows beside it (analyze-actions-context.ts).
  *
  * Any item can be added to the PRD — "+ PRD" on its row, or every item shown
  * at once from the opened tile — through POST /api/rex/capture-recommendations:
@@ -31,17 +31,19 @@ import type { ComponentChild } from "preact";
 import { useCallback, useState } from "preact/hooks";
 import type { LoadedData } from "../types.js";
 import type { Finding } from "../external.js";
-import { zoneConcerns, zoneNeedsAttention } from "../visualization/index.js";
 import { ENRICHMENT_THRESHOLDS } from "./enrichment-thresholds.js";
 import { effectiveEnrichmentPass } from "../enrichment-pass.js";
 import { dimensionRows, scoreBand, type Readiness } from "./delivery.js";
 import { copyText, stepsToMarkdown, type NextStep } from "./next-steps.js";
+import type { EnrichmentGate, NeedsWork, NeedsWorkItem, NeedsWorkKind, ZoneMark } from "./needs-work.js";
+
+export type { ZoneMark } from "./needs-work.js";
 
 // ── The item model ─────────────────────────────────────────────
 
 /** What a stat card can highlight and filter by. */
 export type ActionConcern = "cohesion" | "coupling" | "readiness" | "boundaries";
-export type ActionKind = "step" | "problem" | "suggestion" | "gap" | "relationship" | "pattern" | "move";
+export type ActionKind = NeedsWorkKind | "gap";
 
 export interface ActionItem {
   key: string;
@@ -94,8 +96,6 @@ const CONCERN_LABEL: Record<ActionConcern, string> = {
   boundaries: "Boundary",
 };
 
-const SEVERITY_ORDER: Record<string, number> = { critical: 0, warning: 1, info: 2 };
-
 /** Words that name a concern in an item's text. */
 const CONCERN_TEXT: Record<"cohesion" | "coupling" | "boundaries", RegExp> = {
   cohesion: /cohesi|loosely related/i,
@@ -109,56 +109,9 @@ const NEW_FILES =
 
 export const NEW_FILES_NOTE = "Acting on this adds files or directories that are not on the map yet.";
 
-/** A repository-relative file path in an item's text. */
-const PATH_IN_TEXT = /[\w@.-]+(?:\/[\w@.-]+)+\.[A-Za-z0-9]+/g;
-
-type ZoneMetrics = { id: string; cohesion: number; coupling: number };
-
-interface ZoneIndex {
-  byId: ReadonlyMap<string, ZoneMetrics>;
-  byFile: ReadonlyMap<string, string>;
-  /** How each zone is recognised by name: quoted, or bare when hyphenated enough not to be a plain word. */
-  named: ReadonlyArray<{ id: string; pattern: RegExp }>;
-}
-
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function zoneIndex(data: LoadedData): ZoneIndex {
-  const zones = data.zones?.zones ?? [];
-  const byFile = new Map<string, string>();
-  for (const z of zones) for (const f of z.files) byFile.set(f, z.id);
-  return {
-    byId: new Map(zones.map((z) => [z.id, z])),
-    byFile,
-    named: zones.map((z) => ({
-      id: z.id,
-      pattern: z.id.includes("-")
-        ? new RegExp(`(^|[^\\w-])${escapeRegExp(z.id)}($|[^\\w-])`)
-        : new RegExp(`"${escapeRegExp(z.id)}"`),
-    })),
-  };
-}
-
-/** The zones an item touches: its scope, the zones it names, and the zones of the files it names. */
-function zonesOf(text: string, scope: string | undefined, index: ZoneIndex): string[] {
-  const found = new Set<string>();
-  if (scope && scope !== "global" && index.byId.has(scope)) found.add(scope);
-  for (const { id, pattern } of index.named) if (pattern.test(text)) found.add(id);
-  for (const path of text.match(PATH_IN_TEXT) ?? []) {
-    const zone = index.byFile.get(path);
-    if (zone) found.add(zone);
-  }
-  return [...found];
-}
-
-/** Cohesion and coupling from the text and each touched zone's metrics. */
-function metricConcerns(text: string, zones: readonly string[], index: ZoneIndex): ActionConcern[] {
-  const flagged = new Set(zones.flatMap((id) => {
-    const z = index.byId.get(id);
-    return z ? zoneConcerns(z) : [];
-  }));
+/** Cohesion and coupling from the text and each touched zone's flagged metrics. */
+function metricConcerns(text: string, zones: readonly string[], needsWork: NeedsWork): ActionConcern[] {
+  const flagged = new Set(zones.flatMap((id) => needsWork.zones[id]?.concerns ?? []));
   return (["cohesion", "coupling"] as const).filter((c) => CONCERN_TEXT[c].test(text) || flagged.has(c));
 }
 
@@ -168,109 +121,115 @@ const CONCERN_ORDER: readonly ActionConcern[] = ["cohesion", "coupling", "readin
  * A next step's, problem's or suggestion's concerns: the metrics it touches,
  * and boundaries when its text describes a crossing, a coupling or a layering.
  */
-function healthConcerns(text: string, zones: readonly string[], index: ZoneIndex): ActionConcern[] {
+function healthConcerns(text: string, zones: readonly string[], needsWork: NeedsWork): ActionConcern[] {
   const boundary: ActionConcern[] = CONCERN_TEXT.boundaries.test(text) ? ["boundaries"] : [];
-  return [...metricConcerns(text, zones, index), ...boundary];
+  return [...metricConcerns(text, zones, needsWork), ...boundary];
 }
 
 /** What a finding concerns, tagged as the item it would be listed as. */
-function findingConcerns(f: Finding, index: ZoneIndex): ActionConcern[] {
+function findingConcerns(f: Finding, zones: readonly string[], needsWork: NeedsWork): ActionConcern[] {
   if (f.type === "relationship" || f.type === "move-file") return ["boundaries"];
   if (f.type === "pattern") return CONCERN_TEXT.boundaries.test(f.text) ? ["boundaries"] : [];
-  return healthConcerns(f.text, zonesOf(f.text, f.scope, index), index);
+  return healthConcerns(f.text, zones, needsWork);
 }
 
 function newFilesNote(text: string): string | undefined {
   return NEW_FILES.test(text) ? NEW_FILES_NOTE : undefined;
 }
 
-function indexed(findings: readonly Finding[], keep: (f: Finding) => boolean): Array<{ f: Finding; i: number }> {
-  return findings
-    .map((f, i) => ({ f, i }))
-    .filter(({ f }) => keep(f))
-    .sort((a, b) => (SEVERITY_ORDER[a.f.severity ?? "info"] ?? 2) - (SEVERITY_ORDER[b.f.severity ?? "info"] ?? 2));
+/**
+ * A needs-work item as listed: tagged with what it concerns. A step also
+ * carries the concerns of every finding it covers, since those findings are
+ * listed only as the step.
+ */
+function actionItem(item: NeedsWorkItem, findings: readonly Finding[], needsWork: NeedsWork): ActionItem {
+  const text = item.detail ? `${item.title} ${item.detail}` : item.title;
+  let concerns: ActionConcern[];
+  if (item.kind === "step") {
+    const covered = item.findings.flatMap((i) => (findings[i] ? findingConcerns(findings[i]!, needsWork.findingZones[i] ?? [], needsWork) : []));
+    const all = new Set([...healthConcerns(text, item.zones, needsWork), ...covered]);
+    concerns = CONCERN_ORDER.filter((c) => all.has(c));
+  } else if (item.kind === "problem" || item.kind === "suggestion") {
+    concerns = healthConcerns(text, item.zones, needsWork);
+  } else {
+    const f = findings[item.findings[0] ?? -1];
+    concerns = f ? findingConcerns(f, item.zones, needsWork) : [];
+  }
+  return {
+    key: item.key,
+    kind: item.kind,
+    level: item.level,
+    title: item.title,
+    ...(item.detail ? { detail: item.detail } : {}),
+    concerns,
+    zones: item.zones,
+    note: newFilesNote(text),
+  };
 }
 
 /**
- * The health half of the recommendations: next steps, then the problems and suggestions no
- * listed step covers, each kind most severe first. Tagged with cohesion and
- * coupling, and with boundaries when the text describes a crossing. A step
- * also carries the concerns of every finding it covers, since those findings
- * are listed only as the step.
+ * The pass that unlocks `gate`, if the analysis has not reached it: as the
+ * rule held it back, or — with no answer from the rule to go on (loading,
+ * failed, no server) — as the views' own thresholds read the loaded zones.
  */
-export function buildHealthActions(data: LoadedData, steps: readonly NextStep[] | null): ActionList {
+function heldBack(data: LoadedData, needsWork: NeedsWork | null, gate: EnrichmentGate): number | undefined {
+  if (needsWork) return needsWork.gated.find((g) => g.gate === gate)?.pass;
+  const pass = ENRICHMENT_THRESHOLDS[gate];
+  return effectiveEnrichmentPass(data.zones, data.manifest) < pass ? pass : undefined;
+}
+
+/**
+ * The needs-work items of `kinds`: each kind behind an enrichment gate the
+ * analysis has not reached is named in `gated` instead.
+ */
+function listedItems(
+  data: LoadedData,
+  needsWork: NeedsWork | null,
+  groups: ReadonlyArray<{ label: string; kinds: readonly NeedsWorkKind[]; gate?: EnrichmentGate }>,
+): ActionList {
   const findings: readonly Finding[] = data.zones?.findings ?? [];
-  const index = zoneIndex(data);
-  const pass = effectiveEnrichmentPass(data.zones, data.manifest);
-  const listedSteps = steps ?? [];
-  const covered = new Set(listedSteps.flatMap((s) => s.relatedFindings ?? []));
-
-  const items: ActionItem[] = listedSteps.map((s, i) => {
-    const text = `${s.title} ${s.description}`;
-    const zones = zonesOf(text, s.scope, index);
-    const own = healthConcerns(text, zones, index);
-    const fromCovered = (s.relatedFindings ?? []).flatMap((fi) => (findings[fi] ? findingConcerns(findings[fi]!, index) : []));
-    const concerns = new Set([...own, ...fromCovered]);
-    return {
-      key: `step-${i}`,
-      kind: "step",
-      level: s.priority,
-      title: s.title,
-      detail: s.description,
-      concerns: CONCERN_ORDER.filter((c) => concerns.has(c)),
-      zones,
-      note: newFilesNote(text),
-    };
-  });
-
+  const items: ActionItem[] = [];
   const gated: ActionList["gated"] = [];
-  const findingsOf = (kind: "problem" | "suggestion", type: Finding["type"], needs: number) => {
-    if (pass < needs) {
-      gated.push({ label: KIND_PLURAL[kind], pass: needs });
-      return;
+  for (const group of groups) {
+    const pass = group.gate ? heldBack(data, needsWork, group.gate) : undefined;
+    if (pass !== undefined) {
+      gated.push({ label: group.label, pass });
+      continue;
     }
-    for (const { f, i } of indexed(findings, (x) => x.type === type)) {
-      if (covered.has(i)) continue;
-      const zones = zonesOf(f.text, f.scope, index);
-      items.push({
-        key: `${kind}-${i}`,
-        kind,
-        level: f.severity ?? "info",
-        title: f.text,
-        concerns: healthConcerns(f.text, zones, index),
-        zones,
-        note: newFilesNote(f.text),
-      });
+    if (!needsWork) continue;
+    for (const item of needsWork.items) {
+      if (group.kinds.includes(item.kind)) items.push(actionItem(item, findings, needsWork));
     }
-  };
-  findingsOf("problem", "anti-pattern", ENRICHMENT_THRESHOLDS.problems);
-  findingsOf("suggestion", "suggestion", ENRICHMENT_THRESHOLDS.suggestions);
+  }
+  return { items, gated, steps: [] };
+}
 
-  return { items, gated, steps: listedSteps };
+/**
+ * The health half of the recommendations: the recommended next steps, then
+ * the problems and suggestions no listed step covers, each kind most severe
+ * first, behind the Problems and Suggestions views' enrichment gates.
+ */
+export function buildHealthActions(data: LoadedData, needsWork: NeedsWork | null): ActionList {
+  const list = listedItems(data, needsWork, [
+    { label: KIND_PLURAL.step, kinds: ["step"] },
+    { label: KIND_PLURAL.problem, kinds: ["problem"], gate: "problems" },
+    { label: KIND_PLURAL.suggestion, kinds: ["suggestion"], gate: "suggestions" },
+  ]);
+  return { ...list, steps: needsWork?.steps ?? [] };
 }
 
 /** A readiness band as a priority, so gaps sort and colour like next steps. */
 const BAND_LEVEL = { poor: "high", fair: "medium", good: "low" } as const;
 
 /**
- * The infrastructure half of the recommendations: readiness gaps, weakest practice
- * first — none is on the map, so each carries its remedy as the map's note —
- * then the architecture findings (relationships and patterns, behind
- * Architecture's enrichment gate) and the files the analysis would move to
- * another zone. Relationships, moves and any finding about crossings or
- * coupling concern boundaries. Findings in `covered` (a listed next step's)
- * are left out.
+ * The infrastructure half of the recommendations: readiness gaps, weakest
+ * practice first — none is on the map, so each carries its remedy as the
+ * map's note — then the architecture findings (relationships and patterns,
+ * behind Architecture's enrichment gate) and the files to move that no listed
+ * step covers.
  */
-export function buildInfraActions(
-  data: LoadedData,
-  readiness: Readiness | null,
-  covered: ReadonlySet<number> = new Set(),
-): ActionList {
-  const findings: readonly Finding[] = data.zones?.findings ?? [];
-  const index = zoneIndex(data);
-  const pass = effectiveEnrichmentPass(data.zones, data.manifest);
+export function buildInfraActions(data: LoadedData, needsWork: NeedsWork | null, readiness: Readiness | null): ActionList {
   const items: ActionItem[] = [];
-
   if (readiness) {
     for (const r of dimensionRows(readiness).sort((a, b) => a.score - b.score)) {
       r.gaps.forEach((g, i) => items.push({
@@ -285,32 +244,11 @@ export function buildInfraActions(
       }));
     }
   }
-
-  const findingItem = (kind: ActionKind, f: Finding, i: number): ActionItem => {
-    const zones = zonesOf(f.text, f.scope, index);
-    return {
-      key: `${kind}-${i}`,
-      kind,
-      level: f.severity ?? "info",
-      title: f.text,
-      concerns: findingConcerns(f, index),
-      zones,
-      note: newFilesNote(f.text),
-    };
-  };
-  const gated: ActionList["gated"] = [];
-  if (pass < ENRICHMENT_THRESHOLDS.architecture) {
-    gated.push({ label: "architecture findings", pass: ENRICHMENT_THRESHOLDS.architecture });
-  } else {
-    for (const { f, i } of indexed(findings, (x) => x.type === "relationship" || x.type === "pattern")) {
-      if (!covered.has(i)) items.push(findingItem(f.type === "relationship" ? "relationship" : "pattern", f, i));
-    }
-  }
-  for (const { f, i } of indexed(findings, (x) => x.type === "move-file")) {
-    if (!covered.has(i)) items.push(findingItem("move", f, i));
-  }
-
-  return { items, gated, steps: [] };
+  const findings = listedItems(data, needsWork, [
+    { label: "architecture findings", kinds: ["relationship", "pattern"], gate: "architecture" },
+    { label: KIND_PLURAL.move, kinds: ["move"] },
+  ]);
+  return { items: [...items, ...findings.items], gated: findings.gated, steps: [] };
 }
 
 /**
@@ -323,21 +261,20 @@ const KIND_RANK: Readonly<Record<ActionKind, number>> = {
 };
 
 /**
- * What the Analyze dashboard recommends fixing — the one decision of which
- * analysis items need work. Next steps first, then readiness gaps weakest
- * practice first, then problems, suggestions and architecture findings most
- * severe first, then files to move. A finding a listed step covers appears
- * only as that step. Pure: the same analysis, steps and readiness give the
- * same list, so any surface showing the needs-work set can call it.
+ * What the Analyze dashboard recommends fixing: sourcevision's needs-work
+ * items as listed — next steps first, then readiness gaps weakest practice
+ * first, then problems, suggestions and architecture findings most severe
+ * first, then files to move. A finding a listed step covers appears only as
+ * that step. Pure: the same needs-work set, analysis and readiness give the
+ * same list.
  */
 export function buildRecommendations(
   data: LoadedData,
-  steps: readonly NextStep[] | null,
+  needsWork: NeedsWork | null,
   readiness: Readiness | null,
 ): ActionList {
-  const health = buildHealthActions(data, steps);
-  const covered = new Set((steps ?? []).flatMap((s) => s.relatedFindings ?? []));
-  const infra = buildInfraActions(data, readiness, covered);
+  const health = buildHealthActions(data, needsWork);
+  const infra = buildInfraActions(data, needsWork, readiness);
   // A stable sort by kind keeps each kind's own order (severity, weakest gap first).
   const items = [...health.items, ...infra.items]
     .map((item, i) => ({ item, i }))
@@ -346,24 +283,9 @@ export function buildRecommendations(
   return { items, gated: [...health.gated, ...infra.gated], steps: health.steps };
 }
 
-/** A "!" on the map: "crit" for critical or high, "warn" for warning or medium. */
-export type ZoneMark = "warn" | "crit";
-
-/**
- * The zones the map marks: every zone a listed item touches at warning or
- * above, and every zone the health views flag for cohesion or coupling.
- */
-export function zoneIssues(data: LoadedData, items: readonly ActionItem[]): Record<string, ZoneMark> {
-  const marks: Record<string, ZoneMark> = {};
-  const mark = (id: string, m: ZoneMark) => { if (marks[id] !== "crit") marks[id] = m; };
-  for (const z of data.zones?.zones ?? []) if (zoneNeedsAttention(z)) mark(z.id, "warn");
-  for (const item of items) {
-    const m: ZoneMark | null = item.level === "critical" || item.level === "high" ? "crit"
-      : item.level === "warning" || item.level === "medium" ? "warn"
-      : null;
-    if (m) for (const id of item.zones) mark(id, m);
-  }
-  return marks;
+/** The zones the map marks "!", as sourcevision's needs-work rule marks them. */
+export function zoneIssues(needsWork: NeedsWork | null): Record<string, ZoneMark> {
+  return Object.fromEntries(Object.entries(needsWork?.zones ?? {}).map(([id, need]) => [id, need.mark]));
 }
 
 // ── Focus: highlighted elements over the list ──────────────────
@@ -408,6 +330,8 @@ export interface RecommendationFocus {
   setHover: (filter: RecommendationFilter | null) => void;
   /** Press an element: filter to it, or clear the filter if it is the one applied. */
   toggle: (filter: RecommendationFilter) => void;
+  /** Filter to it, whatever is applied: a zone picked on the map, where a second click must not clear it. */
+  apply: (filter: RecommendationFilter) => void;
   clear: () => void;
 }
 
@@ -415,8 +339,9 @@ export function useRecommendationFocus(): RecommendationFocus {
   const [hover, setHover] = useState<RecommendationFilter | null>(null);
   const [filter, setFilter] = useState<RecommendationFilter | null>(null);
   const toggle = useCallback((next: RecommendationFilter) => setFilter((f) => (sameFilter(f, next) ? null : next)), []);
+  const apply = useCallback((next: RecommendationFilter) => setFilter((f) => (sameFilter(f, next) ? f : next)), []);
   const clear = useCallback(() => setFilter(null), []);
-  return { hover, filter, setHover, toggle, clear };
+  return { hover, filter, setHover, toggle, apply, clear };
 }
 
 /** What a highlighted element takes to drive the list: press filters, hover highlights. */

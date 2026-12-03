@@ -13,7 +13,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { spawnManaged, killWithFallback, type ManagedChild } from "@n-dx/llm-client";
+import { spawnManaged, terminateManagedTree, type ManagedChild } from "@n-dx/llm-client";
 import type { ServerContext } from "../types.js";
 import { resolveOwnPackageCli } from "../own-cli.js";
 import { refuseWhileRestricted } from "../trust-gate.js";
@@ -145,6 +145,11 @@ async function runHenchForEpic(ctx: ServerContext, epicId: string): Promise<{ co
     stdio: "pipe",
     windowsHide: true,
     env: { ...process.env },
+    // A server killed outright runs no shutdown; hench then stops its own tree,
+    // the vendor CLI behind its `.cmd` shim included. Only for this server's own
+    // hench run by node, which installs the watch: a `hench` found on PATH may
+    // be a shim between this process and it, and would outlive the server.
+    ...(binPath === "node" ? { parentWatch: true } : {}),
   });
 
   slot.henchProcess = handle;
@@ -483,7 +488,7 @@ export async function shutdownRexExecution(
 
     console.log(`[shutdown] terminating rex epic-by-epic execution${pidInfo}`);
     try {
-      await killWithFallback(handle, gracePeriodMs);
+      await terminateManagedTree(handle, gracePeriodMs);
       console.log(`[shutdown] rex epic-by-epic execution${pidInfo} terminated`);
     } catch (err) {
       const error = err as Error;

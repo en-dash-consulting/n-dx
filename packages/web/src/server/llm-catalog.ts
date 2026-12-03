@@ -13,12 +13,13 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import {
   ClaudeClientError,
   LLM_VENDOR,
-  exec,
+  execCli,
   listVendorModels,
   listCodexModels,
   loadLLMConfig,
   repoEnvPolicy,
   repoTrustRecordPath,
+  resolveCommandOnPath,
   resolveGoogleApiKey,
   resolveVendorAuth,
   resolveVendorCliEnv,
@@ -107,7 +108,10 @@ function probeEnv(vendor: ListableVendor, projectDir: string, config: LLMConfig)
 }
 
 interface ProbeContext {
+  /** The configured binary: a `cli_path`, or the bare vendor name. */
   binary: string;
+  /** What the probe runs for `binary` (see {@link probeCommand}); null when nothing on PATH matches. */
+  command: string | null;
   env: NodeJS.ProcessEnv;
   missingKey: boolean;
   restricted: boolean;
@@ -124,8 +128,46 @@ function fileRevision(path: string): unknown {
   }
 }
 
+/** The extensions cmd.exe runs itself, without a file association. */
+const CMD_RUNNABLE = new Set([".com", ".exe", ".bat", ".cmd"]);
+
+/**
+ * The extensions the Windows probe tries: PATHEXT's own entries, in its
+ * order, that cmd.exe runs itself (`.com`, `.exe`, `.bat`, `.cmd`), so an
+ * npm-installed `claude.cmd` or `codex.cmd` is found. A `.js` or `.vbs`
+ * PATHEXT names would run through a file association, never a vendor CLI, and
+ * is not probed. PATHEXT unset or naming none of the four: `.com;.exe;.bat;.cmd`.
+ * Lower-cased, so the reported path spells the extension as installers do.
+ */
+function probeExtensions(env: NodeJS.ProcessEnv): string[] {
+  const key = Object.keys(env).sort().find((name) => name.toUpperCase() === "PATHEXT");
+  const listed = (key === undefined ? "" : env[key] ?? "")
+    .split(";")
+    .map((extension) => extension.trim().toLowerCase())
+    .filter((extension) => CMD_RUNNABLE.has(extension));
+  return listed.length > 0 ? [...new Set(listed)] : [...CMD_RUNNABLE];
+}
+
+/**
+ * The command the probe runs for `name`, and the one `listCodexModels` then
+ * starts. A bare name is looked up on PATH here rather than by the spawn: on
+ * Windows a cwd search would look in projectDir first and run a `claude.exe`
+ * the repository committed. Only absolute PATH entries outside the project are
+ * searched, with {@link probeExtensions}; the probe runs the result through
+ * cmd.exe (`execCli`), as `ndx work` does, so a `.cmd` shim runs too.
+ * Elsewhere no spawn searches cwd and `ndx work` runs the name from PATH as
+ * it stands, so the probe looks for that same binary: a name only a relative
+ * PATH entry resolves is still spawned bare. A name with a directory part is
+ * returned unchanged.
+ */
+function probeCommand(name: string, projectDir: string, env: NodeJS.ProcessEnv): string | null {
+  return process.platform === "win32"
+    ? resolveCommandOnPath(name, { projectDir, env, extensions: probeExtensions(env) })
+    : resolveCommandOnPath(name, { env }) ?? name;
+}
+
 function codexIdentity(projectDir: string, config: LLMConfig, context: ProbeContext): string {
-  const { binary, env, restricted, missingKey } = context;
+  const { binary, command, env, restricted, missingKey } = context;
   const windows = process.platform === "win32";
   // resolveVendorCliEnv returns a plain object, without process.env's Windows
   // case folding. Match the first sorted spelling Node passes to the child.
@@ -143,17 +185,27 @@ function codexIdentity(projectDir: string, config: LLMConfig, context: ProbeCont
   }
   // Observe PATH candidates as well as the configured path: installation,
   // replacement, permission changes and symlink retargeting all invalidate.
-  const path = envValue("PATH") ?? (windows ? "" : "/usr/bin:/bin");
-  const dirs = /[/\\]/.test(binary) ? [projectDir] : [
-    ...(windows ? [projectDir] : []), ...path.split(delimiter),
-  ];
-  const extensions = windows ? ["", ...(envValue("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";")] : [""];
-  for (const dir of dirs) {
-    for (const extension of extensions) files.push(resolve(projectDir, dir, binary + extension));
+  const pathBearing = /[/\\]/.test(binary);
+  if (windows && !pathBearing) {
+    // A bare name runs only as probeCommand resolved it, from absolute PATH
+    // entries outside the project, so a codex.exe or codex.cmd in the project
+    // is never a candidate. Installing, removing or replacing a binary or an
+    // npm `.cmd` shim on PATH changes the resolved path or its revision (npm
+    // rewrites the shim on every install). What a shim launches is read
+    // through PATH and the environment, both in this key, and the short Codex
+    // TTL bounds the rest.
+    if (command) files.push(command);
+  } else {
+    const path = envValue("PATH") ?? (windows ? "" : "/usr/bin:/bin");
+    const dirs = pathBearing ? [projectDir] : path.split(delimiter);
+    const extensions = windows ? ["", ...(envValue("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";")] : [""];
+    for (const dir of dirs) {
+      for (const extension of extensions) files.push(resolve(projectDir, dir, binary + extension));
+    }
   }
   // Only this digest survives the lookup. Never log secret-bearing config/env.
   return createHash("sha256").update(JSON.stringify([
-    config, binary, restricted, missingKey,
+    config, binary, command, restricted, missingKey,
     Object.keys(env).sort().map((name) => [name, env[name]]),
     files.map(fileRevision),
   ])).digest("hex");
@@ -165,9 +217,14 @@ function codexIdentity(projectDir: string, config: LLMConfig, context: ProbeCont
  * `guard.env` policy from `repoEnvPolicy` (the user's own deny entries, the
  * repository's allow only while trusted), so no credential outside the
  * vendor's mode, and none the user denied, reaches the binary or anything it runs.
+ * `execCli` runs it as `ndx work` runs a vendor CLI: on Windows through the
+ * system directory's cmd.exe with `NoDefaultCurrentDirectoryInExePath` set,
+ * so an npm `.cmd` shim runs and the `node` it starts comes from PATH, not
+ * the project. The probe's `--version` stays out of `claude_commands.log`.
  */
-async function probeCli(projectDir: string, { binary, env }: ProbeContext): Promise<CliInfo> {
-  const result = await exec(binary, ["--version"], { cwd: projectDir, timeout: CLI_PROBE_TIMEOUT_MS, env });
+async function probeCli(projectDir: string, { command: binary, env }: ProbeContext): Promise<CliInfo> {
+  if (!binary) return { found: false, version: null, path: null };
+  const result = await execCli(binary, ["--version"], { cwd: projectDir, timeout: CLI_PROBE_TIMEOUT_MS, env, logInvocation: false });
   if (!result.launched || result.exitCode !== 0) return { found: false, version: null, path: null };
   return { found: true, version: parseVersion(result.stdout) ?? parseVersion(result.stderr), path: binary };
 }
@@ -211,7 +268,7 @@ async function probeVendor(
     } else if (context.missingKey) {
       listing = { ok: false, reason: "Codex API authentication is configured without a key; configure the key or select CLI login, then refresh." };
     } else {
-      listing = await listCodexModels({ binary: context.binary, cwd: projectDir, env: context.env });
+      listing = await listCodexModels({ binary: cli.path ?? context.binary, cwd: projectDir, env: context.env });
     }
     return { listing, checkedAt: new Date().toISOString(), cli };
   }
@@ -249,7 +306,12 @@ export async function getLiveVendorProbe(
   // A slow config read must not restore an identity a newer lookup retired.
   if (cache.get(key) === entry && request < entry.prepared) return getLiveVendorProbe(vendor, projectDir);
   entry.prepared = request;
-  const context = { binary: resolveBinary(vendor, config), ...probeEnv(vendor, projectDir, config), restricted: isProjectRestricted(projectDir) };
+  const binary = resolveBinary(vendor, config);
+  const { env, missingKey } = probeEnv(vendor, projectDir, config);
+  // Resolved once, so the Codex cache identity keys on the binary the probe runs.
+  const context: ProbeContext = {
+    binary, command: probeCommand(binary, projectDir, env), env, missingKey, restricted: isProjectRestricted(projectDir),
+  };
   const identity = vendor === LLM_VENDOR.CODEX ? codexIdentity(projectDir, config, context) : String(context.restricted);
   if (entry.identity !== identity) {
     entry.identity = identity;

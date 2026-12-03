@@ -78,6 +78,16 @@ describe("plan rows", () => {
     const bare = withPlannedRowText({ ...RAW_PLAN, lanes: [{ ...RAW_PLAN.lanes[0], changeTitle: undefined }] });
     expect(bare.lanes[0].tasks[0].rowText).toBe("Add backoff");
   });
+  it("name the task and its change by their short titles in the served PRD", () => {
+    const short = new Map([["t1", "Backoff"], ["ch1", "Retries"], ["ch2", "Invoices"]]);
+    const named = withPlannedRowText(RAW_PLAN, (id) => short.get(id));
+    expect(named.lanes.map((l) => l.tasks[0].rowText)).toEqual([
+      "Backoff · in Retries",
+      "Invoices · runs as one task",
+    ]);
+    // The planner's own titles are kept for the tooltip.
+    expect(named.lanes[0].tasks[0].title).toBe("Add backoff");
+  });
 });
 
 let host: HTMLElement | null = null;

@@ -327,6 +327,32 @@ When `ndx start` is running, the web server holds in-process caches (aggregation
 
 The folder tree watcher refreshes `.rex/.cache/prd.json` automatically for most PRD mutations; routes that write also call `refreshPRDCache` so their own change is visible to the next read without a restart. Any command that bulk-rewrites `.sourcevision/` (ci, refresh) should be followed by a server restart to flush stale caches.
 
+## Children do not outlive the server
+
+On SIGINT or SIGTERM the server's graceful shutdown (`start.ts`) stops every
+child it started, each with its whole process tree (`terminateManagedTree`):
+`ndx work` runs, the rex execution engine, run commands, and the job-tray jobs
+(`shutdownCommandJobs`: sv analyze, self-heal, refresh, CI and the rest). A kill
+of the child alone is not enough on Windows, where it is TerminateProcess and a
+vendor CLI or test runner behind a shell keeps running.
+
+A server killed outright runs none of that, and on Windows every external kill
+is that. So `ndx work`, a full or targeted `sv analyze`, self-heal, the
+`ndx ci`, `ndx refresh` and `ndx init` jobs, a Sidecar `ndx` command, and the
+rex epic-by-epic engine's `hench run --loop` are spawned with `parentWatch`: the child is told the server's pid
+(`NDX_PARENT_PID`) and given an IPC channel, and when the channel closes, or the
+pid stops answering, the child stops its own tree and exits
+(`watchParentProcess` in llm-client, and its twin in
+`packages/core/child-lifecycle.js`). The channel is what counts on Windows,
+where `process.ppid` never changes and a freed pid is soon reused: a long-lived
+process that takes the server's pid would keep the poll reading it as alive,
+but the server's end of the channel closes when it dies whatever its pid
+becomes. Both ends are unref'd, so the channel keeps neither process alive. On Windows those children are spawned
+outside libuv's job object, or they would die with the server before they could
+look, and leave what they started through a shell with nothing alive above it.
+`tests/integration/server-teardown-children.test.ts` kills a real server both
+ways and checks a shell-started grandchild is gone.
+
 ## Writes are workspace-scoped
 
 Every PRD-writing route resolves its target from `ctx.rexDir` — through
@@ -410,7 +436,7 @@ to a whole-board reload for a `"*"` frame or an unrecognised key.
 `server/branch-health/`) reports one worktree's branch by fixed rules, with no
 model: the data the Sidecar's Diagnose branch lens and the hub narrate later.
 The Workspaces board asks it once per card, by header, while `git.branchHealth`
-is on; the route gate refuses it with 403 while the toggle is off.
+is on (the default); the route gate refuses it with 403 while the toggle is off.
 
 - **The toggle is per worktree.** The board reads `git.branchHealth` from its
   own workspace, but the gate reads the addressed worktree's `.n-dx.json`,
@@ -446,7 +472,7 @@ is on; the route gate refuses it with 403 while the toggle is off.
   |-------|------|-----|
   | `generated` | the path matches a `web.generatedFiles` glob | `checkout --theirs`, the declared command, `git add`; listed after every other fix |
   | `prd-state` | a v2 `state.yaml` while `merge.rex-state.driver` is unset | register the driver, `checkout --merge`, `git diff --check HEAD` (stops on markers the driver left, since `checkout --merge` exits 0 regardless), `git add`. With the driver set it is `source` |
-  | `duplicate-capture` | add/add on a PRD item file, same title, different ids | keep the base's id (`checkout --theirs`), `git add`, `rex validate --post-merge --repair` (prunes the state row and `blockedBy` refs naming the dropped id), `git add -u` on the rex directory, `rex validate --post-merge` |
+  | `duplicate-capture` | add/add on a PRD item file, same title, different ids | keep the base's id (`checkout --theirs`), `git add`, `rex validate --post-merge --repair` (prunes the state row and `blockedBy` refs naming the dropped id), `git add -u` on the PRD roots the merged tree holds (`product/` and `changes/` on v2, `prd_tree/` on v1; never the whole rex directory, so an edit to `config.json` stays unstaged), `rex validate --post-merge` |
   | `prd-children-table` | a v1 `prd_tree` `index.md` whose hunks are all `## Children` rows, and the base changed nothing above the table (else `source`: keeping this branch's copy would drop it) | `checkout --ours`, `rex validate --post-merge --repair`, `git add`, `rex validate` |
   | `allowlist-union` | every hunk only adds list entries on both sides: each line a YAML `- ` scalar item, a quoted string, a number or literal, or a one-line `[…]`/`{…}` element, or the lines together a run of JSON array elements. Never a lockfile (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`); an added code block or mapping is `source` | a unified diff against this branch's copy: ours, then theirs; an entry both sides added (ignoring whitespace and a trailing comma) is listed once, and when that leaves the base nothing to add the fix is `git checkout --ours` then `git add` |
   | `source` | everything else | none; names the other local worktrees whose branch changed the path (the API lists all; the Workspaces expansion shows three and counts the rest) |
@@ -477,8 +503,9 @@ is on; the route gate refuses it with 403 while the toggle is off.
   remembers each PR base it finds, per worktree and branch, in the server's
   memory; later local-only answers, and GitHub reads whose `gh pr view` fails
   (offline, an expired token), use it for the base (`baseSource:
-  "pr-cached"`) and each stack layer. A branch gh reports has no PR never uses
-  it, since that PR may have merged or closed. Before any GitHub read, a local-only answer
+  "pr-cached"`) and each stack layer. A branch or stack layer gh reports has no PR
+  never uses it, since that PR may have merged or closed, and its entry is
+  dropped so a later local-only answer does not revive it. Before any GitHub read, a local-only answer
   falls back to upstreams and origin's default branch, and `baseNote` says the
   PR base is not read yet, so a stacked branch's strip does not pass off
   `origin/main` as its base.

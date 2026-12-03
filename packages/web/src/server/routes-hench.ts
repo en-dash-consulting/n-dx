@@ -28,6 +28,8 @@
  *                                            run is stopped by its recorded pid)
  * GET    /api/hench/config                — current workflow configuration with field metadata
  * PUT    /api/hench/config                — update workflow configuration (partial or full)
+ * POST   /api/hench/config/accept         — take n-dx's own config as reviewed, without a run
+ *                                            (`ndx config accept`; 409 while a run is active)
  * GET    /api/hench/templates             — list all workflow templates (built-in + user)
  * GET    /api/hench/templates/:id         — get template details
  * POST   /api/hench/templates             — create/update a user-defined template
@@ -52,7 +54,7 @@
 
 import { readFileSync, readdirSync, writeFileSync, existsSync, realpathSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
-import { join, basename } from "node:path";
+import { join, basename, isAbsolute, relative } from "node:path";
 import { henchDirIn } from "./paths.js";
 import { execFileSync } from "node:child_process";
 import { loadavg, cpus, hostname } from "node:os";
@@ -62,18 +64,25 @@ import {
   exec,
   spawnManaged,
   killWithFallback,
+  terminateManagedTree,
   listWorktrees,
   getWorktreeRoot,
   resolveLayout,
   HENCH_LOCAL_ONLY_SETTINGS,
   isHenchLocalOnlySetting,
   writeHenchLocalSetting,
+  configRunHolder,
+  protectedConfigChangedSinceRun,
+  protectedConfigChanges,
+  withConfigWriteLock,
+  CLI_ERROR_CODES,
   type ManagedChild,
 } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import { jsonResponse, errorResponse, readBody, readJsonBody, errorMessage, pageParams } from "./response-utils.js";
+import { refuseWhileRunHoldsConfig, respondIfConfigHeld, writeOwnConfig } from "./config-write-gate.js";
 import {
   CONFIG_FIELD_META,
   fieldDefaultForProject,
@@ -424,6 +433,8 @@ function readGateVerdict(raw: unknown): RunSummary["gate"] {
 
 /** One worktree's runs directory, with the annotation its runs will carry. */
 interface WorktreeRunsSource {
+  /** The served project's directory in this worktree: its root, or the same subdirectory as the served one. */
+  root: string;
   runsDir: string;
   worktree: RunWorktree;
   /** The worktree this server serves — its runs dir is already watched by start.ts. */
@@ -438,13 +449,35 @@ async function resolveRunSources(ctx: ServerContext): Promise<WorktreeRunsSource
   const worktrees = await listWorktrees(ctx.projectDir);
   if (worktrees.length === 0) return [];
   const servedRoot = getWorktreeRoot(ctx.projectDir);
+  // A project initialised in a subdirectory of its repository (repo/app) keeps
+  // its `.hench` there, in every worktree: apply the same offset to each.
+  const offset = servedRoot === null ? "" : projectOffset(servedRoot, ctx.projectDir);
   return worktrees
     .filter((wt) => !wt.bare)
-    .map((wt) => ({
-      runsDir: join(resolveLayout(wt.path).henchDir, "runs"),
-      worktree: { name: basename(wt.path), path: wt.path, branch: wt.branch },
-      served: servedRoot !== null && wt.path === servedRoot,
-    }));
+    .map((wt) => {
+      const root = offset ? join(wt.path, offset) : wt.path;
+      return {
+        root,
+        runsDir: join(resolveLayout(root).henchDir, "runs"),
+        worktree: { name: basename(wt.path), path: wt.path, branch: wt.branch },
+        served: servedRoot !== null && wt.path === servedRoot,
+      };
+    });
+}
+
+/**
+ * `projectDir` relative to its worktree root, `""` at the root. git reports
+ * the root realpath'd, so the project directory is too before comparing.
+ */
+function projectOffset(worktreeRoot: string, projectDir: string): string {
+  let canonical = projectDir;
+  try {
+    canonical = realpathSync.native(projectDir);
+  } catch {
+    // An unreadable directory compares as given.
+  }
+  const offset = relative(worktreeRoot, canonical);
+  return offset.startsWith("..") || isAbsolute(offset) ? "" : offset;
 }
 
 /**
@@ -560,6 +593,12 @@ function withTaskShortTitles(summaries: RunSummary[], rexDir: string): RunSummar
   });
 }
 
+/** One run record (the detail routes) with its task's short title, where the PRD has one. */
+function withTaskShortTitle(run: Record<string, unknown>, rexDir: string): Record<string, unknown> {
+  const taskShortTitle = typeof run.taskId === "string" ? shortTitlesById(rexDir).get(run.taskId) : undefined;
+  return taskShortTitle ? { ...run, taskShortTitle } : run;
+}
+
 /** Read every run summary in one runs directory (missing directory is empty). */
 function loadRunSummaries(runsDir: string, filterTaskId: string | null): RunSummary[] {
   let files: string[];
@@ -648,7 +687,8 @@ async function handleRunDetailRepoScope(rc: RouteContext, runId: string): Promis
   for (const source of candidates) {
     const run = loadRunFile(source.runsDir, runId);
     if (run) {
-      jsonResponse(rc.res, 200, source.worktree ? { ...run, worktree: source.worktree } : run);
+      const named = withTaskShortTitle(run, rc.ctx.rexDir);
+      jsonResponse(rc.res, 200, source.worktree ? { ...named, worktree: source.worktree } : named);
       return true;
     }
   }
@@ -1014,7 +1054,7 @@ function routeRuns(rc: RouteContext): boolean | Promise<boolean> | null {
       errorResponse(rc.res, 404, `Run "${runId}" not found`);
       return true;
     }
-    jsonResponse(rc.res, 200, run);
+    jsonResponse(rc.res, 200, withTaskShortTitle(run, rc.ctx.rexDir));
     return true;
   }
 
@@ -1056,7 +1096,128 @@ function routeConfig(rc: RouteContext): boolean | Promise<boolean> | null {
   if (rc.path === "config" && rc.method === "PUT") {
     return handleConfigUpdate(rc.req, rc.res, rc.ctx);
   }
+  if (rc.path === "config/accept" && rc.method === "POST") {
+    return handleConfigAccept(rc.req, rc.res, rc.ctx);
+  }
   return null;
+}
+
+/** How long `ndx config accept` may take: it fingerprints a handful of config files. */
+const CONFIG_ACCEPT_TIMEOUT_MS = 60_000;
+
+/**
+ * Why a run start is refused while n-dx's config changed after the last run
+ * ended and no n-dx command wrote it, or null when nothing changed. The same
+ * check `ndx work` makes before it reads any config (hench's
+ * reviewConfigSinceLastRun), made here so the refusal reaches the caller with
+ * the paths and the accept action instead of as a run that exits at once.
+ */
+function configChangedRefusal(projectDir: string): Record<string, unknown> | null {
+  const paths = protectedConfigChangedSinceRun(projectDir);
+  if (paths.length === 0) return null;
+  const cli = readCliName(projectDir);
+  return {
+    error:
+      `n-dx's own config changed after the last run ended, and no n-dx command made the change: ${paths.join(", ")}. ` +
+      "A process a run starts can outlive it and write there, so the run was not started on the change unreviewed.",
+    configChanged: true,
+    paths,
+    hint: `Review ${paths.join(", ")}. If the change is yours, accept it (Accept changes, or '${cli} config accept .') and start again.`,
+  };
+}
+
+/**
+ * POST /api/hench/config/accept — take n-dx's own config, as it is now, as
+ * reviewed: what `ndx work --accept-config-changes` does before a run,
+ * without starting one. Runs `ndx config accept`, which hands it to
+ * `hench config accept`, through this server's own `ndx` (as readQueuePlan
+ * does), so the record is written by the code that reads it.
+ *
+ * Refused (409) while a run is starting or running here, or while any run
+ * holds the config: that run records the files as it leaves them, and what it
+ * holds now is not what the user reviewed.
+ *
+ * Body `{ paths }`: the changed files the user was shown. Only those are
+ * accepted: when the files that changed now are not the same set, nothing is
+ * accepted and the 409 (`configChanged: true`, `code: "config-changed-again"`)
+ * carries the new list to show instead. The accept itself is passed the
+ * changes' token (`--expect`), so a shown file written again between this
+ * check and hench's accept is refused the same way. Without `paths` (an older
+ * client) whatever changed is accepted, as before.
+ *
+ * 200 `{ accepted, remaining }`: the paths taken as reviewed, and any that
+ * still differ (a write that landed after the accept).
+ */
+async function handleConfigAccept(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<boolean> {
+  const body = await readJsonBody(req, res);
+  if (!body) return true;
+  const shown = Array.isArray(body.paths) ? body.paths.filter((p): p is string => typeof p === "string") : null;
+  const { activeExecutions, startingTasks } = stateForCtx(ctx);
+  const hold = configRunHolder(ctx.projectDir);
+  if (hold || startingTasks.size > 0 || countDashboardRunning(activeExecutions) > 0) {
+    const who = hold ? ` (pid ${hold.pid}, started ${hold.startedAt})` : "";
+    const stale = hold ? ` If no run is in progress, remove ${hold.path}.` : "";
+    jsonResponse(res, 409, {
+      error: `A run is in progress${who}, so nothing was accepted. Accept after the run ends.${stale}`,
+      code: "run-in-progress",
+      ...(hold ? { run: { pid: hold.pid, startedAt: hold.startedAt, hold: hold.path } } : {}),
+    });
+    return true;
+  }
+  const current = protectedConfigChanges(ctx.projectDir);
+  if (shown && !samePathSet(shown, current.paths)) {
+    jsonResponse(res, 409, changedAgainBody(current.paths));
+    return true;
+  }
+  const { bin, args: prefixArgs } = resolveNdxBin(ctx);
+  const cli = readCliName(ctx.projectDir);
+  const expect = shown ? [`--expect=${current.token}`] : [];
+  const result = await exec(
+    bin,
+    [...prefixArgs, "config", "accept", "--format=json", ...expect, ctx.projectDir],
+    { cwd: ctx.projectDir, timeout: CONFIG_ACCEPT_TIMEOUT_MS },
+  );
+  if (!result.launched || result.exitCode !== 0) {
+    const detail = (result.stderr.trim() || result.stdout.trim() || "no output").slice(0, 2000);
+    // hench refuses when the changes moved after the check above: show the new list.
+    const moved = configChangedFromRunOutput(`${result.stderr}\n${result.stdout}`);
+    if (moved) {
+      jsonResponse(res, 409, changedAgainBody(moved.paths));
+      return true;
+    }
+    // hench refuses on its own when a run took the hold after the check above.
+    const status = /A run is in progress/.test(detail) ? 409 : 500;
+    errorResponse(res, status, `'${cli} config accept' did not complete: ${detail}`);
+    return true;
+  }
+  let accepted: string[] = [];
+  try {
+    const line = result.stdout.trim().split(/\r?\n/).reverse().find((l) => l.trim().startsWith("{"));
+    const parsed = line ? JSON.parse(line) as { accepted?: unknown } : {};
+    if (Array.isArray(parsed.accepted)) accepted = parsed.accepted.filter((p): p is string => typeof p === "string");
+  } catch {
+    // The record was written (exit 0); only the list of paths is lost.
+  }
+  jsonResponse(res, 200, { accepted, remaining: protectedConfigChangedSinceRun(ctx.projectDir) });
+  return true;
+}
+
+function samePathSet(a: readonly string[], b: readonly string[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((p) => right.has(p));
+}
+
+/** The 409 for an accept whose shown changes are not the ones on disk now. */
+function changedAgainBody(paths: readonly string[]): Record<string, unknown> {
+  return {
+    error:
+      "n-dx's config changed again since these changes were shown, so nothing was accepted. " +
+      "Review the files listed now, then accept again.",
+    code: "config-changed-again",
+    configChanged: true,
+    paths,
+  };
 }
 
 /** Routes: templates (GET/POST), templates/:id (GET/DELETE), templates/:id/apply */
@@ -1286,11 +1447,22 @@ async function handleConfigUpdate(
   // the hench file must not lose its value to the neutral one when the value
   // never reached the local file.
   try {
-    for (const [key, value] of Object.entries(localChanges)) {
-      writeHenchLocalSetting(ctx.projectDir, key, value);
-    }
-    writeFileSync(configPath, JSON.stringify(current, null, 2) + "\n", "utf-8");
+    const { configFile, localConfigFile } = resolveLayout(ctx.projectDir);
+    // Refused (409) while a run holds n-dx's config, before either file is
+    // written, so the save is all or nothing and the run has nothing to revert.
+    // Under the config write lock throughout, so a run cannot take its hold
+    // and snapshot between the check and the last write.
+    withConfigWriteLock(ctx.projectDir, () => {
+      if (Object.keys(localChanges).length > 0) refuseWhileRunHoldsConfig(ctx.projectDir);
+      for (const [key, value] of Object.entries(localChanges)) {
+        writeOwnConfig(ctx.projectDir, [localConfigFile, configFile], () => {
+          writeHenchLocalSetting(ctx.projectDir, key, value);
+        });
+      }
+      writeFileSync(configPath, JSON.stringify(current, null, 2) + "\n", "utf-8");
+    });
   } catch (err) {
+    if (respondIfConfigHeld(res, err)) return true;
     errorResponse(res, 500, `Failed to write config: ${errorMessage(err)}`);
     return true;
   }
@@ -1349,6 +1521,42 @@ export interface TaskExecutionStatus {
   mode?: RunMode;
   /** Task count for `mode: "iterations"`. Absent for the other modes. */
   iterations?: number;
+  /**
+   * Set on a failed run that hench stopped because n-dx's own config changed
+   * after the last run ended: the changed paths, for the Accept changes action.
+   */
+  configChanged?: { paths: string[] };
+}
+
+/** What a run's output says about a config-changed refusal: the message and the paths. */
+export interface RunConfigChangedRefusal {
+  message: string;
+  paths: string[];
+}
+
+/**
+ * Recognise hench's config-changed refusal in a finished run's output by its
+ * stable code (`Error: [NDX_CLI_CONFIG_CHANGED_SINCE_RUN] …`, printed by
+ * hench's handleCLIError) and read the paths back from the message, between
+ * "made the change: " and the first ". " (ConfigChangedSinceRunError keeps
+ * that shape). Null for any other output.
+ *
+ * The run's output is the only channel from a spawned `ndx work` back to this
+ * server, so the structure is recovered from text keyed on the code rather
+ * than carried as data.
+ */
+export function configChangedFromRunOutput(output: string): RunConfigChangedRefusal | null {
+  const marker = `[${CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN}] `;
+  const at = output.indexOf(marker);
+  if (at < 0) return null;
+  const line = output.slice(at + marker.length).split(/\r?\n/, 1)[0].trim();
+  const lead = "made the change: ";
+  const start = line.indexOf(lead);
+  if (start < 0) return { message: line, paths: [] };
+  const rest = line.slice(start + lead.length);
+  const end = rest.indexOf(". ");
+  const list = end < 0 ? rest.replace(/\.$/, "") : rest.slice(0, end);
+  return { message: line, paths: list.split(", ").map((p) => p.trim()).filter(Boolean) };
 }
 
 /** Regex (global) to find all tok/s metrics in a chunk via matchAll. */
@@ -1642,8 +1850,9 @@ export function openTaskBlockers(ctx: ServerContext, taskId: string): BlockerSum
 }
 
 /**
- * What a work card names: the task's title and the change it sits in, or the
- * change's own title when it has no tasks and runs as one task. Null when the
+ * What a work card names: the task's name (short title, else title) and the
+ * change it sits in, or the change's own name when it has no tasks and runs as
+ * one task. Null when the
  * PRD does not know the id. A v1 tree has no change, so only the title.
  */
 export function describeRunnable(ctx: ServerContext, taskId: string): string | null {
@@ -1970,6 +2179,13 @@ async function judgeExecuteRequest(
     }
   }
 
+  // n-dx's config changed after the last run ended and no n-dx command wrote
+  // it: `ndx work` would refuse before reading any config. Judged here so the
+  // caller gets the paths and the accept action, and `execute/check` (the hub,
+  // before it queues) answers for it too.
+  const configRefusal = configChangedRefusal(ctx.projectDir);
+  if (configRefusal) return refused(409, configRefusal);
+
   // Last gate: settings the request would save must still be saving over the
   // block it read. Judged read-only here so `execute/check` (and the hub, before
   // it queues) answers for it too; the save itself re-checks inside its PRD
@@ -2006,9 +2222,19 @@ async function judgeExecuteRequest(
  * (an older child answers 404 for the path, which the hub reads as "no
  * verdict" and queues as before — never as a start).
  */
-async function handleExecuteCheck(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<boolean> {
+async function readExecuteBody(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
   const body = await readJsonBody(req, res);
-  if (!body) return true;
+  if (body === undefined) return undefined;
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    errorResponse(res, 400, "Request body must be a JSON object");
+    return undefined;
+  }
+  return body;
+}
+
+async function handleExecuteCheck(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<boolean> {
+  const body = await readExecuteBody(req, res);
+  if (body === undefined) return true;
   const verdict = await judgeExecuteRequest(ctx, body);
   if (verdict.kind === "refused") {
     jsonResponse(res, 200, { ...verdict.body, ok: false, status: verdict.status });
@@ -2025,8 +2251,8 @@ async function handleExecute(
   ctx: ServerContext,
   broadcast?: WebSocketBroadcaster,
 ): Promise<boolean> {
-  const body = await readJsonBody(req, res);
-  if (!body) return true;
+  const body = await readExecuteBody(req, res);
+  if (body === undefined) return true;
   const outcome = await reserveAndStart(ctx, body, broadcast);
   if (outcome.kind === "migrate") return await runTreeMigration(res, ctx);
   jsonResponse(res, outcome.status, outcome.body);
@@ -2112,9 +2338,13 @@ export async function startTaskExecution(
   ctx: ServerContext,
   request: { taskId: string; options?: unknown },
   broadcast?: WebSocketBroadcaster,
-  { awaitStart = false, startingPhaseMs = STARTING_PHASE_MS }: { awaitStart?: boolean; startingPhaseMs?: number } = {},
+  {
+    awaitStart = false,
+    startingPhaseMs = STARTING_PHASE_MS,
+    exclusiveCheckout = false,
+  }: { awaitStart?: boolean; startingPhaseMs?: number; exclusiveCheckout?: boolean } = {},
 ): Promise<ExecutionStart> {
-  const outcome = await reserveAndStart(ctx, { taskId: request.taskId, options: request.options }, broadcast, startingPhaseMs);
+  const outcome = await reserveAndStart(ctx, { taskId: request.taskId, options: request.options }, broadcast, startingPhaseMs, exclusiveCheckout);
   // Unreachable without `migrateSlugs` in the body, which this request never carries.
   if (outcome.kind === "migrate") throw new Error("startTaskExecution never migrates the PRD tree");
   const answer: ExecutionStart = { status: outcome.status, body: outcome.body };
@@ -2128,26 +2358,57 @@ export async function startTaskExecution(
 }
 
 /**
+ * Another task this server is starting or running in this checkout. Read
+ * synchronously, so a caller that checks it and reserves in the same tick
+ * cannot interleave with another start.
+ */
+function checkoutHolder(state: HenchWorkspaceState, taskId: string): { taskId: string; phase: "starting" | "running" } | null {
+  for (const other of state.startingTasks) if (other !== taskId) return { taskId: other, phase: "starting" };
+  for (const other of state.activeExecutions.keys()) if (other !== taskId) return { taskId: other, phase: "running" };
+  return null;
+}
+
+/**
  * Reserve the task before the first await: the checks await claims, the run
  * holder and the context file, and a second request for the same task
  * arriving meanwhile would otherwise pass them too and spawn a second run.
  * Released on every exit; once spawned, activeExecutions holds it.
+ *
+ * Every start reserves in its workspace's `startingTasks`, so the reservation
+ * is per workspace as well as per task. With `exclusiveCheckout` (a Sidecar
+ * work card) the start is refused while any other task is starting or running
+ * from this server in the checkout: the caller's own check awaited the
+ * worktree list, and two cards approved together both passed it.
  */
 async function reserveAndStart(
   ctx: ServerContext,
   body: Record<string, unknown>,
   broadcast?: WebSocketBroadcaster,
   startingPhaseMs = STARTING_PHASE_MS,
+  exclusiveCheckout = false,
 ): Promise<ExecuteOutcome> {
   // Checked before anything is awaited, so a delete that reserved the
   // worktree first is never raced (worktree-removal-guard.ts).
   if (worktreeRemovalInProgress(ctx.projectDir)) {
     return { kind: "answer", status: 409, body: { error: "This worktree is being deleted; a run cannot start in it." } };
   }
-  const { startingTasks } = stateForCtx(ctx);
+  const state = stateForCtx(ctx);
+  const { startingTasks } = state;
   const taskId = typeof body.taskId === "string" && body.taskId ? body.taskId : null;
   if (taskId) {
     if (startingTasks.has(taskId)) return { kind: "answer", status: 409, body: alreadyStarting(taskId) };
+    const holder = exclusiveCheckout ? checkoutHolder(state, taskId) : null;
+    if (holder) {
+      return {
+        kind: "answer",
+        status: 409,
+        body: {
+          error: `task ${holder.taskId} is already ${holder.phase} in this checkout, and two runs in one checkout collide; ` +
+            "run the task in a worktree of its own or wait for that run to end",
+          taskId: holder.taskId,
+        },
+      };
+    }
     startingTasks.add(taskId);
   }
   const runsDir = runsDirOf(ctx);
@@ -2298,6 +2559,8 @@ async function startExecution(
     stdio: "pipe",
     windowsHide: true,
     env: { ...process.env },
+    // A server killed outright runs no shutdown; `ndx work` then stops its own tree.
+    parentWatch: true,
     onStdout(text) {
       const entry = activeExecutions.get(taskId);
       if (!entry) return;
@@ -2407,6 +2670,15 @@ async function startExecution(
                 .join("\n")
             : lastOutLine)
             || "Task run failed";
+          // hench refused inside the run because n-dx's config changed since
+          // the last run (a later task of a loop, or a write that raced the
+          // start check): say so in full, and carry the paths, so the viewer
+          // can offer Accept changes as it does for a refused start.
+          const configChanged = configChangedFromRunOutput(`${result.stderr ?? ""}\n${result.stdout ?? ""}`);
+          if (configChanged) {
+            entry.state.error = configChanged.message;
+            entry.state.configChanged = { paths: configChanged.paths };
+          }
           appendLog(ctx, {
             timestamp: entry.state.finishedAt,
             event: "task_execution_failed",
@@ -2537,6 +2809,7 @@ function computeHeartbeatStatus(
 
 /** One worktree's runs, for the routes that sweep every worktree and the Sidecar Diagnose run lens. */
 export interface RunTarget {
+  /** The project directory in this worktree: its root, or the served project's subdirectory of it. */
   root: string;
   runsDir: string;
   /** Absent outside a git repository, where the served directory is the only target. */
@@ -2549,7 +2822,7 @@ export interface RunTarget {
 export async function resolveRunTargets(ctx: ServerContext): Promise<RunTarget[]> {
   const sources = await resolveRunSources(ctx);
   return sources.length > 0
-    ? sources.map((s) => ({ root: s.worktree.path, runsDir: s.runsDir, worktree: s.worktree, served: s.served }))
+    ? sources.map((s) => ({ root: s.root, runsDir: s.runsDir, worktree: s.worktree, served: s.served }))
     : [{ root: ctx.projectDir, runsDir: runsDirOf(ctx), served: true }];
 }
 
@@ -3623,18 +3896,9 @@ function handleAudit(res: ServerResponse, runsDir: string): boolean {
 const RECORDED_PID_GRACE_MS = 5_000;
 const RECORDED_PID_POLL_MS = 100;
 
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM: alive, owned by someone else — and so not ours to signal either.
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 function signalPid(pid: unknown, signal: NodeJS.Signals): boolean {
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
+  if (process.platform === "win32" && pid % 4 !== 0) return false;
   try {
     process.kill(pid, signal);
     return true;
@@ -3656,13 +3920,13 @@ async function stopRecordedRunProcess(run: Record<string, unknown>): Promise<boo
   const pid = run.pid;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
   if (typeof run.host === "string" && run.host !== hostname()) return false;
-  if (isRunStale(run.lastActivityAt, Date.now()) || !pidAlive(pid)) return false;
+  if (isRunStale(run.lastActivityAt, Date.now()) || !isPidAlive(pid)) return false;
   if (!signalPid(pid, "SIGTERM")) return false;
   const deadline = Date.now() + RECORDED_PID_GRACE_MS;
-  while (Date.now() < deadline && pidAlive(pid)) {
+  while (Date.now() < deadline && isPidAlive(pid)) {
     await new Promise((resolve) => setTimeout(resolve, RECORDED_PID_POLL_MS));
   }
-  if (pidAlive(pid)) {
+  if (isPidAlive(pid)) {
     signalPid(pid, "SIGKILL");
     signalPid(run.vendorPid, "SIGKILL");
   }
@@ -3816,7 +4080,9 @@ export async function shutdownActiveExecutions(
       const pid = entry.handle.pid;
       const pidInfo = pid != null ? ` (pid ${pid})` : "";
       try {
-        await killWithFallback(entry.handle, gracePeriodMs);
+        // The whole tree: on Windows a plain kill is TerminateProcess on `ndx work`
+        // alone, and a vendor CLI behind a shell would keep running.
+        await terminateManagedTree(entry.handle, gracePeriodMs);
         console.log(`[shutdown] execution ${taskId}${pidInfo} terminated`);
         terminated++;
       } catch (err) {

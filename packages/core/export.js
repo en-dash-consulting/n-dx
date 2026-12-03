@@ -521,6 +521,7 @@ export async function runExport(args) {
 
   // ── Step 1: Copy sourcevision data files ───────────────────────────────
   copySourcevisionData(svDir, outDir);
+  prerenderNeedsWork(dir, svDir, outDir);
 
   // ── Step 2: Pre-render PRD data ────────────────────────────────────────
   const prdDoc = prerenderPrdData(dir, rexDir, outDir, rexPublic);
@@ -571,6 +572,32 @@ function copySourcevisionData(svDir, outDir) {
 
   // Write data/index.json (file listing for mode detection)
   writeJSON(join(outDir, "data", "index.json"), { files: copiedFiles });
+}
+
+/**
+ * Step 1, continued: `api/sv/needs-work.json`, sourcevision's rule for which
+ * analysis items need work and which zones that marks. The dashboard asks
+ * `/api/sv/needs-work` for its recommended fixes and "!" zones; without this
+ * file a static export would list and mark none.
+ *
+ * Spawned (`sourcevision needs-work --json`), not imported: the orchestration
+ * tier reaches sourcevision only through its CLI, as Step 2 reaches rex's PRD
+ * through `rex status`.
+ */
+function prerenderNeedsWork(dir, svDir, outDir) {
+  if (!existsSync(join(svDir, "zones.json"))) return;
+  try {
+    const svCli = resolvePackagePath("packages/sourcevision", "@n-dx/sourcevision", "dist/cli/index.js");
+    const out = execFileSyncCli(process.execPath, [svCli, "needs-work", "--json", dir], {
+      encoding: "utf-8",
+      stdio: ["pipe", "pipe", "pipe"],
+      // A large analysis's set outgrows execFileSync's 1 MB default.
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    writeJSON(join(outDir, "api", "sv", "needs-work.json"), JSON.parse(out));
+  } catch (err) {
+    console.warn(`[export] skipped the needs-work set: ${err.message}`);
+  }
 }
 
 /**
@@ -722,17 +749,36 @@ function prerenderHenchData(henchDir, outDir, includeTranscripts) {
   });
 }
 
+/**
+ * `api/features.json`: the body GET /api/features returns, with every feature
+ * that needs a server turned off. The registry is the web package's, so it is
+ * read by spawning its CLI; this module never imports the package. If that
+ * fails, an empty list leaves every toggle to the viewer's fallback, which is
+ * off in a static export for every feature that needs a server.
+ */
+function exportedFeatures(dir) {
+  try {
+    const webCli = resolvePackagePath("packages/web", "@n-dx/web", "dist/cli/index.js");
+    const out = execFileSyncCli(process.execPath, [webCli, "features", "--static-export", dir], {
+      encoding: "utf-8",
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const body = JSON.parse(out);
+    if (Array.isArray(body.toggles)) return { toggles: body.toggles };
+    throw new Error("no toggles in the answer");
+  } catch (err) {
+    console.warn(`[export] could not read the feature toggles (${err.message}); publishing none`);
+    return { toggles: [] };
+  }
+}
+
 /** Step 4 of {@link runExport}: the config, features and project endpoints. */
 function prerenderMetaEndpoints(dir, outDir, prdDoc) {
   console.log("[export] pre-rendering meta endpoints...");
 
   writeJSON(join(outDir, "api", "config.json"), { scope: "all", initialized: true });
 
-  writeJSON(join(outDir, "api", "features.json"), {
-    features: {
-      "rex.showTokenBudget": { enabled: true },
-    },
-  });
+  writeJSON(join(outDir, "api", "features.json"), exportedFeatures(dir));
 
   const gitInfo = getGitInfo(dir);
   writeJSON(join(outDir, "api", "project.json"), {

@@ -8,6 +8,7 @@
  *     project?: "n-dx",                // the <project> in every requestId; defaults to the directory name
  *     featureMap?: { <release or change>: <tracker feature/epic id> },
  *     reviewers?: { <CODEOWNERS handle, e.g. "@hal">: <tracker user id> },
+ *     stateReadsPerTick?: 10,          // linked work items whose state a tick reads; 0 reads none
  *     rules?: { <ndx event>: "off" | "dry-run" | "on" }
  *   }
  *
@@ -35,8 +36,15 @@ export interface TrackerSyncConfig {
   featureMap: Record<string, string>;
   /** A CODEOWNERS handle to the tracker user id that stands for it. */
   reviewers: Record<string, string>;
+  /** The most linked work items whose current state one tick reads (item-state.ts). */
+  stateReadsPerTick: number;
   rules: Record<TrackerEvent, TrackerRuleMode>;
 }
+
+/** Linked work items whose state a tick reads when `stateReadsPerTick` is unset. */
+export const DEFAULT_STATE_READS_PER_TICK = 10;
+/** The most `stateReadsPerTick` may be: a tick waits on every read. */
+export const MAX_STATE_READS_PER_TICK = 100;
 
 const isString = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -77,6 +85,11 @@ export function parseTrackerSync(raw: unknown, projectDir: string): TrackerSyncC
     else problems.push(`trackerSync.reviewers.${handle} must be a tracker user id`);
   }
 
+  const stateReads = raw.stateReadsPerTick ?? DEFAULT_STATE_READS_PER_TICK;
+  if (!Number.isInteger(stateReads) || (stateReads as number) < 0 || (stateReads as number) > MAX_STATE_READS_PER_TICK) {
+    problems.push(`trackerSync.stateReadsPerTick must be a whole number from 0 to ${MAX_STATE_READS_PER_TICK}`);
+  }
+
   const rules = rulesOff();
   if (raw.rules !== undefined && !isRecord(raw.rules)) problems.push("trackerSync.rules must be an object keyed by ndx event");
   for (const [event, mode] of Object.entries(isRecord(raw.rules) ? raw.rules : {})) {
@@ -92,6 +105,7 @@ export function parseTrackerSync(raw: unknown, projectDir: string): TrackerSyncC
     project: project as string,
     featureMap,
     reviewers,
+    stateReadsPerTick: stateReads as number,
     rules,
   };
 }

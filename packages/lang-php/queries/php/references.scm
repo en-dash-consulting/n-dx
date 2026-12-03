@@ -31,6 +31,6 @@
 ; intersection types too.
 (named_type [(name) (qualified_name) (relative_name)] @reference.type)
 
-(binary_expression
-  operator: "instanceof"
-  right: [(name) (qualified_name) (relative_name)] @reference.instanceof)
+; From the operator, as guards.scm's short-circuit operands: a pattern rooted
+; at the binary_expression is quadratic in a left-nested chain's length.
+("instanceof" [(name) (qualified_name) (relative_name)] @reference.instanceof)

@@ -45,6 +45,7 @@ export async function readStatusCall(rexDir: string, input: Record<string, unkno
   return {
     itemId: item.id,
     itemTitle: item.title,
+    ...(item.shortTitle?.trim() ? { itemShortTitle: item.shortTitle.trim() } : {}),
     from: item.status,
     to: input.status,
     ...(input.status === "completed" && isChangeLayerStore(store) && { completionPolicy: "v2" as const }),

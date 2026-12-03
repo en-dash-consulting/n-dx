@@ -26,9 +26,12 @@
 (anonymous_function body: (_) @guard.function)
 (arrow_function body: (_) @guard.function)
 
-(binary_expression
-  operator: ["&&" "||" "and" "or" "??"]
-  right: (_) @guard.conditional)
+; Matched from the operator, which appears only in a binary_expression, and
+; not from the expression: a pattern rooted there waits for its operator
+; through the whole left operand, so a left-nested chain (`$a . $b . …`,
+; thousands long in generated code) took the query time quadratic in its
+; length.
+(["&&" "||" "and" "or" "??"] (_) @guard.conditional)
 (augmented_assignment_expression
   operator: "??="
   right: (_) @guard.conditional)

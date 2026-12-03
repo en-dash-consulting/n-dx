@@ -19,6 +19,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import { appUrl } from "../base-path.js";
 import { ProblemList, TrackerCardForm } from "../components/index.js";
 import { useFeatureToggle } from "../hooks/index.js";
+import { servedDefault } from "../deployed-mode.js";
 import type { NavigateTo } from "../types.js";
 import { formatSince } from "../utils/format.js";
 import { stringErrorOf } from "../utils/response-error.js";
@@ -91,7 +92,7 @@ function ActivityRow({ entry, waiting, onChanged }: { entry: TrackerActivityRow;
  * cadence as the rest of the page.
  */
 export function TrackerActivitySection({ refreshKey, navigateTo }: { refreshKey: string; navigateTo: NavigateTo }) {
-  const enabled = useFeatureToggle(SIDECAR_FEATURE, false);
+  const enabled = useFeatureToggle(SIDECAR_FEATURE, servedDefault());
   const [activity, setActivity] = useState<TrackerActivity | null>(null);
   const [reads, setReads] = useState(0);
   const reread = useCallback(() => setReads((n) => n + 1), []);

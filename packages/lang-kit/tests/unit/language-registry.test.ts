@@ -3,9 +3,9 @@ import { goConfig } from "../../src/go.js";
 import { typescriptConfig } from "../../src/typescript.js";
 import { pythonConfig } from "../../src/python.js";
 import { javaConfig, javaSecondaryConfig } from "../../src/java.js";
-import { phpConfig, PHP_REPOSITORY_ONLY_EXTENSIONS } from "../../src/php.js";
+import { isPhpDocrootName, phpConfig, PHP_DOCROOT_DIRECTORIES, PHP_REPOSITORY_ONLY_EXTENSIONS } from "../../src/php.js";
 import { getLanguageConfig, mergeLanguageConfigs } from "../../src/detect.js";
-import { markerMatches, skipsDirectory, type LanguageConfig } from "../../src/registry.js";
+import { isExceptedSubdirectory, markerMatches, skipsDirectory, type LanguageConfig } from "../../src/registry.js";
 
 // ── Go config ────────────────────────────────────────────────────────────────
 
@@ -184,6 +184,23 @@ describe("skipsDirectory — PHP", () => {
     expect(skipsDirectory(phpConfig, "vendor", holdsNothing, at("lib/vendor", ["index.php"]))).toBe(false);
   });
 
+  // Laravel's public/vendor/ holds published package assets, with no composer.json beside it.
+  it("skips a docroot's vendor in a repository whose root holds composer.json", () => {
+    const rootHolds = (file: string) => file === "composer.json";
+    for (const path of ["public/vendor", "apps/shop/web/vendor", "httpdocs/vendor", "site_htdocs/vendor"]) {
+      expect(skipsDirectory(phpConfig, "vendor", holdsNothing, { ...at(path), rootHolds }), path).toBe(true);
+      expect(skipsDirectory(phpConfig, "vendor", holdsNothing, { ...at(path), rootHolds: () => false }), path).toBe(false);
+    }
+  });
+
+  // Laravel's vendor:publish copies package views and translations there for the app to customise.
+  it("keeps any other vendor with no composer.json beside it, even under a root composer.json", () => {
+    const rootHolds = (file: string) => file === "composer.json";
+    for (const path of ["resources/views/vendor", "lang/vendor", "resources/lang/vendor", "web/modules/custom/m/js/vendor"]) {
+      expect(skipsDirectory(phpConfig, "vendor", holdsNothing, { ...at(path), rootHolds }), path).toBe(false);
+    }
+  });
+
   it("without a place, a skipOnlyBeside name is skipped", () => {
     expect(skipsDirectory(phpConfig, "vendor", holdsNothing)).toBe(true);
   });
@@ -192,6 +209,63 @@ describe("skipsDirectory — PHP", () => {
     expect(skipsDirectory(phpConfig, name, holdsNothing)).toBe(true);
     expect(skipsDirectory(phpConfig, name, (marker) => markerMatches("Cache.php", marker))).toBe(false);
     expect(skipsDirectory(phpConfig, name, (marker) => markerMatches("page.html", marker))).toBe(true);
+  });
+
+  /** Whether a directory holding `entries` (a name ending in `/` is a directory) holds `marker`, as the walk answers it. */
+  const holdsEntry = (entries: readonly string[], marker: string) =>
+    marker.endsWith("/")
+      ? entries.some((e) => e.endsWith("/") && markerMatches(e.slice(0, -1), marker.slice(0, -1)))
+      : entries.some((e) => !e.endsWith("/") && markerMatches(e, marker));
+  // A stand-in for the walk's I/O: `cache/` holding `subdir/` with `entries`.
+  const holdsBelow = (subdir: string, ...entries: string[]) => (marker: string, except: readonly string[]) =>
+    marker.startsWith("*/") &&
+    !isExceptedSubdirectory(subdir, except, (m) => holdsEntry(entries, m)) &&
+    holdsEntry(entries, marker.slice(2));
+
+  it("keeps cache by a .php file one level down, except in a Symfony environment cache, whatever its name", () => {
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow("drivers", "file.php"))).toBe(false);
+    for (const [env, container] of [
+      ["prod", "App_KernelProdContainer.php"],
+      ["dev", "appDevDebugProjectContainer.php"],
+      ["staging", "appStagingProjectContainer.php"],
+      ["qa", "srcApp_KernelQaContainer.php"],
+    ]) {
+      expect(skipsDirectory(phpConfig, "cache", holdsBelow(env!, container!, "annotations.php")), env).toBe(true);
+    }
+    // Symfony 3.4+: a Container…/ directory beside the loader.
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow("preprod", "ContainerAb3xYz/", "annotations.php"))).toBe(true);
+    // A directory named like an environment but holding no container is source.
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow("dev", "driver.php"))).toBe(false);
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow("drivers", "readme.txt"))).toBe(true);
+  });
+
+  // Twig and Doctrine file caches: cache/<first two hex digits of the hash>/<hash>.php.
+  it.each(["00", "3f", "a0", "ff"])("does not keep cache by a .php file under the hashed %s/", (dir) => {
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow(dir, `${dir}2a9c0d.php`))).toBe(true);
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow(dir, `${dir}5e6f.doctrinecache.php`))).toBe(true);
+  });
+
+  // A hex-named directory is a hashed cache only when its .php files are named for its prefix.
+  it("keeps cache by a .php file under a two-letter directory that is not a hashed cache", () => {
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow("io", "driver.php"))).toBe(false);
+    expect(skipsDirectory(phpConfig, "cache", holdsBelow("db", "driver.php"))).toBe(false);
+  });
+
+  // var/cache/ kept by drivers/file.php: the generated directories beside it stay out.
+  it("skips an environment or hashed cache inside a kept cache, and nothing else there", () => {
+    const inCache = (name: string, ...entries: string[]) =>
+      skipsDirectory(phpConfig, name, (marker) => holdsEntry(entries, marker), at(`var/cache/${name}`));
+    expect(inCache("staging", "App_KernelStagingContainer.php")).toBe(true);
+    expect(inCache("prod", "ContainerAb3xYz/")).toBe(true);
+    expect(inCache("3f", "3f2a9c0d.php")).toBe(true);
+    expect(inCache("drivers", "file.php")).toBe(false);
+    expect(inCache("db", "driver.php")).toBe(false);
+    // Outside a cache/ the same directory is walked.
+    expect(skipsDirectory(phpConfig, "staging", (marker) => holdsEntry(["App_KernelStagingContainer.php"], marker), at("src/staging"))).toBe(false);
+  });
+
+  it.each(["tmp", ".phpunit.cache"])("does not look below %s: compiled templates sit in its subdirectories", (name) => {
+    expect(skipsDirectory(phpConfig, name, holdsBelow("views", "compiled.php"))).toBe(true);
   });
 
   it.each(["node_modules", "dist"])("skips a nested %s, as the TypeScript config does", (name) => {
@@ -235,6 +309,9 @@ describe("skipsDirectory — PHP", () => {
       expect(skipsDirectory(merged, name, (marker) => markerMatches("Cache.php", marker))).toBe(false);
       expect(skipsDirectory(merged, name, (marker) => markerMatches("data.json", marker))).toBe(true);
     }
+    // The look-ahead and its exceptions carry over to the merged extensions.
+    expect(skipsDirectory(merged, "cache", holdsBelow("store", "index.ts"))).toBe(false);
+    expect(skipsDirectory(merged, "cache", holdsBelow("prod", "index.ts", "App_KernelProdContainer.php"))).toBe(true);
   });
 
   it("merged with Python, literal markers gain no extension patterns", () => {
@@ -247,9 +324,12 @@ describe("skipsDirectory — PHP", () => {
     expect(skipsDirectory(merged, "vendor", holdsNothing, at("vendor"))).toBe(true);
   });
 
-  it("merging keeps skipOnlyBeside only when a config has it", () => {
-    expect(mergeLanguageConfigs([typescriptConfig, phpConfig]).skipOnlyBeside).toEqual(new Map([["vendor", ["composer.json"]]]));
+  it("merging keeps skipOnlyBeside and its root parents only when a config has them", () => {
+    const merged = mergeLanguageConfigs([typescriptConfig, phpConfig]);
+    expect(merged.skipOnlyBeside).toEqual(new Map([["vendor", ["composer.json"]]]));
+    expect(merged.skipOnlyBesideRootParents).toEqual(phpConfig.skipOnlyBesideRootParents);
     expect(mergeLanguageConfigs([goConfig, typescriptConfig])).not.toHaveProperty("skipOnlyBeside");
+    expect(mergeLanguageConfigs([goConfig, typescriptConfig])).not.toHaveProperty("skipOnlyBesideRootParents");
   });
 });
 
@@ -259,6 +339,15 @@ describe("markerMatches", () => {
     expect(markerMatches("x__init__.py", "__init__.py")).toBe(false);
     expect(markerMatches("Cache.php", "*.php")).toBe(true);
     expect(markerMatches("Cache.phpx", "*.php")).toBe(false);
+  });
+
+  it("matches a marker with one * anywhere by what comes before and after it", () => {
+    expect(markerMatches("App_KernelProdContainer.php", "*Container.php")).toBe(true);
+    expect(markerMatches("ContainerAb3xYz", "Container*")).toBe(true);
+    expect(markerMatches("3f2a9c.php", "3f*.php")).toBe(true);
+    expect(markerMatches("3f.php", "3f*.php")).toBe(true);
+    expect(markerMatches("3.php", "3f*.php")).toBe(false);
+    expect(markerMatches("Kernel.php", "*Container.php")).toBe(false);
   });
 });
 
@@ -271,6 +360,26 @@ describe("phpConfig", () => {
     for (const ext of [".theme", ".profile", ".engine", ".test"]) {
       expect(phpConfig.extensions.has(ext)).toBe(false);
       expect(phpConfig.parseableExtensions.has(ext)).toBe(false);
+    }
+  });
+
+  it("marks the root's index.php and every docroot directory's as an entry point", () => {
+    const entry = (path: string) => phpConfig.entryPointPatterns.some((p) => p.test(path));
+    expect(PHP_DOCROOT_DIRECTORIES).toEqual(expect.arrayContaining(["www", "public_html"]));
+    for (const dir of ["", ...PHP_DOCROOT_DIRECTORIES.map((d) => `${d}/`)]) expect(entry(`${dir}index.php`)).toBe(true);
+    for (const path of ["src/index.php", "www/admin/index.php", "public_htmlx/index.php", "www/index.phpx"]) expect(entry(path)).toBe(false);
+  });
+
+  // Review of PR #1134: entry points read only the five-name list, while lang-php's docroot routes also read httpdocs and *_htdocs.
+  it("marks a top-level index.php an entry point by the same docroot rule lang-php's routes read", () => {
+    const entry = (path: string) => phpConfig.entryPointPatterns.some((p) => p.test(path));
+    for (const dir of ["httpdocs", "default_htdocs", "public-htdocs", ...PHP_DOCROOT_DIRECTORIES]) {
+      expect(isPhpDocrootName(dir)).toBe(true);
+      expect(entry(`${dir}/index.php`)).toBe(true);
+    }
+    for (const dir of ["catalog", "src", "_htdocs", "htdocs_old", "httpdocsx"]) {
+      expect(isPhpDocrootName(dir)).toBe(false);
+      expect(entry(`${dir}/index.php`)).toBe(false);
     }
   });
 
@@ -295,6 +404,8 @@ describe("phpConfig", () => {
     ["public/index.php", true],
     ["web/index.php", true],
     ["htdocs/index.php", true],
+    ["www/index.php", true],
+    ["public_html/index.php", true],
     ["admin/index.php", false],
   ])("treats %s as an entry point: %s", (path, expected) => {
     expect(phpConfig.entryPointPatterns.some((p) => p.test(path))).toBe(expected);

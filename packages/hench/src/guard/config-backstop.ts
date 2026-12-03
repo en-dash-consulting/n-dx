@@ -18,6 +18,13 @@
  *
  * A write found is reported by path and kind, never by content: the content is
  * what the agent was steered into writing, and it can carry credentials.
+ *
+ * A process the run started can outlive it and write after the last restore.
+ * So the run's end records the protected paths as it leaves them
+ * ({@link recordConfigAtRunEnd}), and the next run refuses to start while one
+ * differs from that record ({@link refuseConfigChangedSinceRun}). n-dx's own
+ * writers move the record forward for what they write, so a save through
+ * `ndx config` or the dashboard is not flagged; a hand edit is, once.
  */
 
 import {
@@ -35,7 +42,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { NDX_CONFIG_BLOCKED_PATHS, NDX_CONTAINER_DIRNAME } from "../prd/llm-gateway.js";
+import {
+  NDX_CONFIG_BLOCKED_PATHS,
+  NDX_CONTAINER_DIRNAME,
+  acceptProtectedConfig,
+  protectedConfigChangedSinceRun,
+  recordProtectedConfig,
+} from "../prd/llm-gateway.js";
 
 /**
  * The files under `.claude/` and `.codex/` that configure what the vendor CLI
@@ -465,18 +478,75 @@ function readOrRefuse<T>(rel: string, read: () => T): T {
  * happened to it, never the content.
  *
  * It does not say who wrote the file. The backstop sees only that the file
- * changed while the run held it; a dashboard settings save or another `ndx`
- * command writes the same files, so the user may have been the writer.
+ * changed while the run held it. `ndx config` waits for the run and the
+ * dashboard refuses the save rather than write, but a hand edit, an older
+ * n-dx or a script writes the same files, so the user may have been the writer.
  */
 export function formatProtectedConfigFinding(writes: readonly ProtectedConfigWrite[]): string {
   const parts = writes.map((w) => `${w.path} (${w.change}, ${w.restored ? "restored" : "NOT restored"})`);
   const unrestored = writes.some((w) => !w.restored);
   return (
     `n-dx's own config changed during the run, which no run may write: ${parts.join(", ")}. ` +
-    "The agent, a command it ran, or another writer such as a dashboard settings save made the change. " +
+    "The agent, a command it ran, or another writer such as a hand edit made the change " +
+    "(`ndx config` waits for the run, and a dashboard save is refused until it ends). " +
     (unrestored
       ? "Inspect the files not restored before running n-dx again."
       : "The files were put back as they were before the run.") +
     " If the change was yours, save it again after the run."
   );
+}
+
+/**
+ * Every path a run records when it ends: the protected directories, so a
+ * `.claude/` swapped for a link or a `.ndx/` created afterwards is caught, and
+ * the protected files.
+ */
+export const RECORDED_CONFIG_PATHS: readonly string[] = [...PROTECTED_CONFIG_PARENTS, ...PROTECTED_CONFIG_FILES];
+
+/**
+ * Record the protected config as the run leaves it. A path the backstop
+ * could not put back is recorded as unreviewable, so the next run is refused
+ * on it rather than taking the agent's write as its baseline. Called after the
+ * last restore; with no backstop (an acceptance), records the files as they are.
+ */
+export function recordConfigAtRunEnd(projectDir: string, backstop?: ConfigBackstop): void {
+  const unrestored = backstop?.writes.filter((w) => !w.restored).map((w) => w.path) ?? [];
+  recordProtectedConfig(projectDir, RECORDED_CONFIG_PATHS, { unrestored });
+}
+
+/**
+ * Thrown when n-dx's own config changed since the last run ended; names the
+ * paths only. The dashboard reads the paths back from a run's output after
+ * the `[NDX_CLI_CONFIG_CHANGED_SINCE_RUN]` code, between "made the change: "
+ * and the first ". " (web's configChangedFromRunOutput): keep that shape.
+ */
+export class ConfigChangedSinceRunError extends Error {
+  constructor(readonly paths: readonly string[]) {
+    super(
+      `n-dx's own config changed after the last run ended, and no n-dx command made the change: ${paths.join(", ")}. ` +
+      "A process a run starts can outlive it and write there, so this run will not start on the change unreviewed.",
+    );
+    this.name = "ConfigChangedSinceRunError";
+  }
+}
+
+/**
+ * Refuse to start a run while a protected path differs from what the last
+ * run left. With `accept`, the paths as they are now become the record instead
+ * (the user reviewed them) and the accepted paths are returned; `options`
+ * pass to llm-client's acceptProtectedConfig (`expectToken`: accept only the
+ * changes that were shown; `refuseWhileHeld`: refuse while a run holds the
+ * config).
+ *
+ * @throws {ConfigChangedSinceRunError} when a path changed and `accept` is false.
+ */
+export function refuseConfigChangedSinceRun(
+  projectDir: string,
+  accept = false,
+  options: { expectToken?: string; refuseWhileHeld?: boolean } = {},
+): string[] {
+  if (accept) return acceptProtectedConfig(projectDir, RECORDED_CONFIG_PATHS, options);
+  const changed = protectedConfigChangedSinceRun(projectDir);
+  if (changed.length > 0) throw new ConfigChangedSinceRunError(changed);
+  return [];
 }

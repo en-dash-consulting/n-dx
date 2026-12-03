@@ -58,7 +58,10 @@
  * 2. **Record the child.** The holder rewrites its own record (same token)
  *    through a scratch file and `rename()` over `holder.json`.
  * 3. **Release.** Read `holder.json`; unlink it only when its token is the
- *    releaser's. Never remove another holder's record.
+ *    releaser's. Never remove another holder's record. On Windows a reader
+ *    holding the file open (a scanner, an indexer) fails the unlink with
+ *    `EPERM`, `EBUSY` or `EACCES`; retry those a few times with a short
+ *    backoff, as rule 2's rename does, before giving up (rule 5a).
  * 4. **Liveness.** A pid is alive when `kill(pid, 0)` succeeds or fails with
  *    `EPERM`; a group is alive when `kill(-pid, 0)` does (on Windows, which
  *    has no groups, the pid is checked instead). On Windows a holder's
@@ -96,11 +99,18 @@
  *    holder that dies while a confined contender already waits beside it is
  *    cleared at hench's next spawn, or by any unconfined acquirer.
  * 5. **Stale recovery.** A record is stale when its `pid` is dead AND its
- *    `child` is absent or dead; a record that does not parse is stale too. A
- *    dead holder whose child still runs is NOT stale: its tests still load
- *    the machine. A record whose `bootedAt` differs from the current boot
- *    time by more than five minutes was written before a reboot and is stale
- *    whatever its pids say: they may since have been reused. To reclaim,
+ *    `child` is absent or dead. A dead holder whose child still runs is NOT
+ *    stale: its tests still load the machine. A record whose `bootedAt`
+ *    differs from the current boot time by more than five minutes was
+ *    written before a reboot and is stale whatever its pids say: they may
+ *    since have been reused. A record of an unknown version, or with a field
+ *    this reader does not understand, is judged by the fields it can read:
+ *    when it is a JSON object with a positive integer `pid`, it is stale
+ *    only by the rules above, taking its `child` when that has a positive
+ *    integer `pid`, its `bootedAt` when that is a number, and its namespace
+ *    fields when they are well formed. So an older build never takes the
+ *    slot from a newer build's live holder. Only a record that is not a JSON
+ *    object, or names no positive integer `pid`, is stale outright. To reclaim,
  *    create `reclaim.lock` as in rule 1 (if it exists and is stale — its pid
  *    dead, or rule 5a — unlink it and retry later), re-read `holder.json`,
  *    unlink it only if its bytes equal the stale bytes observed, then unlink
@@ -187,8 +197,8 @@ const DEFAULT_REPORT_INTERVAL_MS = 30_000;
  */
 const BOOT_TIME_TOLERANCE_MS = 5 * 60_000;
 
-/** Rename retries for Windows, where a reader holding the file open blocks a replace. */
-const RENAME_ATTEMPTS = 5;
+/** Attempts for Windows, where a reader holding the file open blocks a replace or a removal. */
+const SHARING_ATTEMPTS = 5;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -485,6 +495,37 @@ export function parseValidationSlotHolder(raw: string): ValidationSlotHolder | n
   };
 }
 
+/**
+ * A record `parseValidationSlotHolder` refuses (another protocol version, or
+ * a field shape it does not know) that still names a holder pid, read as far
+ * as it goes so it is judged like any record (rule 5); null when it is not a
+ * JSON object with a positive integer `pid`. An absent or non-numeric
+ * `bootedAt` reads as this boot's, so only the pids decide.
+ */
+function parseForeignValidationSlotHolder(raw: string): ValidationSlotHolder | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof data !== "object" || data === null) return null;
+  const r = data as Record<string, unknown>;
+  if (!isPositiveInt(r.pid)) return null;
+  const c = r.child as Record<string, unknown> | null | undefined;
+  const child = typeof c === "object" && c !== null && isPositiveInt(c.pid) ? { pid: c.pid, group: c.group === true } : null;
+  return {
+    version: typeof r.version === "number" ? r.version : 0,
+    token: typeof r.token === "string" ? r.token : "",
+    pid: r.pid,
+    child,
+    startedAt: typeof r.startedAt === "string" ? r.startedAt : "(unknown)",
+    bootedAt: typeof r.bootedAt === "number" && Number.isFinite(r.bootedAt) ? r.bootedAt : currentBootTimeMs(),
+    projectDir: typeof r.projectDir === "string" ? r.projectDir : "(unknown)",
+    ...(parsePidNamespacePlace(r) ?? { pidNamespace: null, outerPidNamespaces: [] }),
+  };
+}
+
 /** The namespace fields of a record or lock; absent reads as null and `[]`, malformed as null. */
 function parsePidNamespacePlace(r: Record<string, unknown>): PidNamespacePlace | null {
   const ns = r.pidNamespace ?? null;
@@ -588,34 +629,51 @@ async function createExclusive(slotDir: string, target: string, content: string)
   }
 }
 
-/** Replace `target` with `content` atomically (rule 2). */
-async function replaceAtomically(slotDir: string, target: string, content: string): Promise<void> {
-  const scratch = scratchPath(slotDir);
-  await writeFile(scratch, content, "utf-8");
+/**
+ * Run `op`, retrying a Windows sharing violation (`EPERM`, `EBUSY`, `EACCES`)
+ * up to `SHARING_ATTEMPTS` times with a backoff of 20 ms × attempt (rules 2
+ * and 3). Any other failure, or the last one, is thrown.
+ */
+async function retrySharingViolation<T>(op: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
-      await rename(scratch, target);
-      return;
+      return await op();
     } catch (err) {
       const code = errCode(err);
       const transient = code === "EPERM" || code === "EBUSY" || code === "EACCES";
-      if (!transient || attempt >= RENAME_ATTEMPTS) {
-        await unlinkIfExists(scratch);
-        throw err;
-      }
+      if (!transient || attempt >= SHARING_ATTEMPTS) throw err;
       await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
     }
   }
 }
 
-/** The current holder, or null when the slot is free. A record that does not parse is returned raw. */
+/** Replace `target` with `content` atomically (rule 2). */
+async function replaceAtomically(slotDir: string, target: string, content: string): Promise<void> {
+  const scratch = scratchPath(slotDir);
+  await writeFile(scratch, content, "utf-8");
+  try {
+    await retrySharingViolation(() => rename(scratch, target));
+  } catch (err) {
+    await unlinkIfExists(scratch);
+    throw err;
+  }
+}
+
+/**
+ * The current holder, or null when the slot is free. A record of another
+ * version is read as far as it goes (rule 5); one that names no holder pid
+ * is returned raw, with a null holder.
+ */
 async function readHolder(slotDir: string): Promise<{ raw: string; holder: ValidationSlotHolder | null } | null> {
   const raw = await readIfExists(holderPath(slotDir));
   if (raw === null) return null;
-  return { raw, holder: parseValidationSlotHolder(raw) };
+  return { raw, holder: parseValidationSlotHolder(raw) ?? parseForeignValidationSlotHolder(raw) };
 }
 
-/** The slot's current holder, or null when it is free or its record does not parse. */
+/**
+ * The slot's current holder, or null when it is free or its record names no
+ * holder pid. A record of another version is read as far as it goes (rule 5).
+ */
 export async function readValidationSlotHolder(slotDir: string): Promise<ValidationSlotHolder | null> {
   return (await readHolder(slotDir))?.holder ?? null;
 }
@@ -781,8 +839,14 @@ function heldLease(slotDir: string, record: ValidationSlotHolder, queueWaitMs: n
       // No longer live even if the unlink below fails: a record left on disk
       // is then this process's own to reclaim (rule 5a).
       liveLeaseTokens.delete(record.token);
-      const current = await readValidationSlotHolder(slotDir);
-      if (current?.token === record.token) await unlinkIfExists(holderPath(slotDir));
+      // The token is checked on every attempt, not once before them: from the
+      // line above, a same-process acquire may reclaim this record (rule 5a)
+      // during a retry's backoff and write its own, which an unchecked retry
+      // would then delete while that lease's tests run.
+      await retrySharingViolation(async () => {
+        const current = await readValidationSlotHolder(slotDir);
+        if (current?.token === record.token) await unlinkIfExists(holderPath(slotDir));
+      });
     },
   };
 }

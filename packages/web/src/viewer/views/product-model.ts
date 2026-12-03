@@ -772,6 +772,10 @@ function comparePrerelease(a: string, b: string): number {
  * Anything else — quarters, codenames, a version against a codename — is
  * ordered as text. `plannedRelease` is free text with no validation behind it,
  * so only labels that are unambiguously versions get version precedence.
+ *
+ * rex orders releases with `compareReleases` in `packages/rex/src/schema/release.ts`
+ * (selection, `stale-release-plan`, the product report). The viewer cannot
+ * import rex at run time, so this copy stays; keep the two in step.
  */
 function compareReleases(a: string, b: string): number {
   const left = VERSION.exec(a);

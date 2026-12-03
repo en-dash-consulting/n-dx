@@ -80,8 +80,16 @@ commands and MCP tools also accept display ids and aliases.
 Changes, tasks and subtasks also take an optional `summary` and an
 optional `shortTitle`: the name the dashboard shows in place of the title.
 The shown name (short title, else title) is unique among open items
-(pending, in_progress, failing, blocked, deferred); writers refuse a short title
-that collides with one and name it (`core/short-title.ts`).
+(pending, in_progress, failing, blocked, deferred). Writers refuse, naming the
+open item that already shows it, a write that would give an item a taken
+name: a new short title, a new title on an item with no short title, a new
+title given without a short title (which drops the stored one until a
+generated one is written), a cleared short title, or a reopen from completed
+or cancelled (reopen with a new `--short-title` in the same update). The check runs under the write's
+lock (`nameCheckBeforeWrite`, `core/short-title.ts`); an update that keeps
+the name is not checked. A duplicate that arrives unchecked (a merge, an
+import, a hand edit) is reported by the `unique open names` warning in
+`rex validate` and `rex report`, and under `sharedNames` in MCP `health`.
 
 Capability criteria are `{ id, text }` objects: their stable criterion ids
 are amendment targets. Acceptance criteria on changes, tasks and subtasks
@@ -145,6 +153,14 @@ and `title`, and may select `type: capability` or `type: constraint`.
 `base` pins the target's spec hash; apply refuses a mismatch rather than
 silently overwriting a revised spec. A fix cannot also be a spike or add or
 remove a product node.
+
+Stacked adds wait for apply. An added amendment's `under` must name a node
+already in the product tree or one the same change adds. A change that adds
+under a node another open change adds is refused with a `ref-resolves`
+error until that change is applied, so plan it after the first change's
+apply. Naming the first change in `blockedBy` records the order but does not
+lift the error. Relaxing the error later is backward-compatible; tightening it
+after 1.0.0 would not be.
 
 Completing work and applying its amendments are distinct operations.
 `rex.applyOn` chooses automatic apply on completion or an explicit review

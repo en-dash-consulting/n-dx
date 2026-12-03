@@ -463,6 +463,8 @@ describe("commands route — refresh (live-server data refresh)", () => {
     expect(args).toContain("--data-only");
     expect(args).toContain("--live-server");
     expect(args).not.toContain("--fast");
+    // `ndx refresh` watches the server, so a server killed outright takes its tree down.
+    expect(spawnManagedMock.mock.calls[0][2]).toMatchObject({ parentWatch: true });
   });
 
   it("forwards fast mode as --fast", async () => {
@@ -789,6 +791,34 @@ describe("commands route — shared .sourcevision write lock", () => {
       stubManagedRun({ stdout: "[refresh] ok" });
       expect((await post("refresh", {})).status).toBe(202);
       await waitForFinish("refresh");
+    });
+
+    // Fail-closed fallback: with no declaration to read, a Sidecar ndx command is a .sourcevision writer.
+    it("refuses a Sidecar ndx analyze while sv-analyze holds the lock when the effects load fails", async () => {
+      invalidateCommandEffectsCache();
+      execMock.mockResolvedValue({ stdout: "", stderr: "ndx: not found", exitCode: null, error: new Error("spawn ENOENT"), started: false });
+      const child = stubManagedChild();
+      expect((await post("sv-analyze", { full: true })).status).toBe(202);
+
+      const started = await startSidecarCommand(ctx, ["ndx", "analyze", "."]);
+      expect(started).toEqual({ started: false, reason: expect.stringContaining("full analysis") });
+      expect(spawnManagedMock).toHaveBeenCalledTimes(1);
+
+      child.finish({ exitCode: 0, stdout: "", stderr: "" });
+      await waitForFinish("sv-analyze");
+    });
+
+    it("takes the lock for a Sidecar ndx subcommand the CLI declares no effects for", async () => {
+      const child = stubManagedChild();
+      const started = await startSidecarCommand(ctx, ["ndx", "undeclared-subcommand", "."]);
+      if (!started.started) throw new Error(started.reason);
+
+      const res = await post("sv-analyze", { full: true });
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { runningJob: string }).runningJob).toBe(`Sidecar command ${started.jobId} (ndx undeclared-subcommand .)`);
+
+      child.finish({ exitCode: 0, stdout: "", stderr: "" });
+      await started.settled;
     });
 
     it("a Sidecar command that writes nothing to .sourcevision/ leaves the lock free", async () => {
@@ -1834,6 +1864,8 @@ describe("commands route — validation actions (fix, ci, reshape)", () => {
     const args = spawnManagedMock.mock.calls[0][1] as string[];
     expect(args).toContain("ci");
     expect(args).toContain("--format=json");
+    // `ndx ci` watches the server, so a server killed outright takes its tree down.
+    expect(spawnManagedMock.mock.calls[0][2]).toMatchObject({ parentWatch: true });
   });
 
   it("ci rejects a concurrent run with 409", async () => {
@@ -1882,6 +1914,8 @@ describe("commands route — validation actions (fix, ci, reshape)", () => {
     expect(args).toContain("reshape");
     expect(args).toContain("--dry-run");
     expect(args).not.toContain("--accept");
+    // The rex CLI installs no watch: detached on Windows it would outlive the server.
+    expect(spawnManagedMock.mock.calls[0][2]).not.toHaveProperty("parentWatch");
   });
 
   it("reshape applies with --accept when confirmed", async () => {

@@ -6,7 +6,11 @@
 
 import { describe, expect, it } from "vitest";
 import type { Capture, PackSourceFile } from "@n-dx/lang-runtime";
-import { DOCROOT_QUERY, parseHtaccess, phpDocroots, primaryDocroot, readDocrootRoutes } from "../../src/index.js";
+import { BOUNDED_TEST_TIMEOUT_MS, callWithinBudget } from "../../../lang-kit/tests/helpers/call-within-budget.js";
+import { DOCROOT_QUERY, mayBacktrack, parseHtaccess, phpDocroots, primaryDocroot, readDocrootRoutes } from "../../src/index.js";
+
+const DOCROOT = new URL("../../src/php-docroot.ts", import.meta.url);
+const HTACCESS = new URL("../../src/php-htaccess.ts", import.meta.url);
 
 describe("phpDocroots", () => {
   it("finds a docroot directory per application, at any depth, sorted", () => {
@@ -214,4 +218,102 @@ describe("readDocrootRoutes", () => {
     };
     expect([...readDocrootRoutes([page("index.php"), blank, visible], new Map()).facts.keys()]).toEqual(["index.php", "page.php"]);
   });
+
+  const EIGHT_BOUNDED = `^/${".{0,99}".repeat(8)}x$`;
+  // V8 backtracks exponentially on `(a+)+$` against a run of `a` that then fails: ~2^35 steps here, minutes.
+  it(
+    "refuses a RedirectMatch 403 or FilesMatch pattern that backtracks exponentially or polynomially, so a 40-character page name cannot stall it",
+    async () => {
+      const name = `${"a".repeat(35)}!.php`;
+      expect(name).toHaveLength(40);
+      const htaccess = new Map([
+        // Ten `.*` in a row: a polynomial of degree 10 in the name's length, hours on these names.
+        // Eight `.{0,99}`: bounded, but wider than the name, so the same; 6.5 s on one name.
+        [".htaccess", `RedirectMatch 403 ^/(a+)+$\nRedirectMatch 403 ^/private/\nRedirectMatch 403 ^/.*.*.*.*.*.*.*.*.*.*x$\nRedirectMatch 403 ${EIGHT_BOUNDED}\n`],
+        ["shop/.htaccess", '<FilesMatch "^(a|aa)+$">\nRequire all denied\n</FilesMatch>\n<FilesMatch "\\.sql\\.php$">\nRequire all denied\n</FilesMatch>\n'],
+      ]);
+      const pages = [page("index.php"), page(name), page(`shop/${name}`), page("shop/dump.sql.php"), page("private/x.php")];
+      const { facts, notices } = await callWithinBudget<typeof readDocrootRoutes>(DOCROOT, "readDocrootRoutes", pages, htaccess);
+      // The refused patterns deny nothing; the others still do.
+      expect([...facts.keys()]).toEqual(["index.php", name, `shop/${name}`]);
+      expect(notices).toEqual([
+        "PHP: .htaccess:1 RedirectMatch 403 pattern ^/(a+)+$ repeats a group holding a quantifier or alternation, which can take exponential time to match; it is not applied.",
+        "PHP: .htaccess:3 RedirectMatch 403 pattern ^/.*.*.*.*.*.*.*.*.*.*x$ holds quantifiers in a row that leave more choice than 3 unbounded ones, which can take polynomial time to match; it is not applied.",
+        `PHP: .htaccess:4 RedirectMatch 403 pattern ${EIGHT_BOUNDED} holds quantifiers in a row that leave more choice than 3 unbounded ones, which can take polynomial time to match; it is not applied.`,
+        "PHP: shop/.htaccess:1 <FilesMatch> pattern ^(a|aa)+$ repeats a group holding a quantifier or alternation, which can take exponential time to match; its access rules are not applied.",
+      ]);
+    },
+    BOUNDED_TEST_TIMEOUT_MS,
+  );
+});
+
+describe("mayBacktrack", () => {
+  it("refuses a repeated group holding a quantifier or alternation, at any depth", () => {
+    for (const source of ["^(a+)+$", "(\\w*)*", "(a|aa)+", "((a+))+", "(?:a+){2,}", "(?<n>[a-z]+\\s?)*x", "((a+)?)+", "(a+){2}"]) {
+      expect(mayBacktrack(source), source).toBe(true);
+    }
+  });
+
+  it("refuses more than three unbounded quantifiers in a row in one alternative, a group counting what it holds", () => {
+    for (const source of ["^.*.*.*.*x$", "\\d*\\d*\\d*\\d+", "^(.*)\\.(.*)\\.(.*)\\.(.*)$", "^.*(a.*|b)(.*c.*)$", "a{2,}b*c+d+", "(?:x|.*.*.*.*)"]) {
+      expect(mayBacktrack(source), source).toBe(true);
+    }
+    // Three in a row, or more spread over alternatives, stay a polynomial of degree 3 at most.
+    for (const source of ["^.*.*.*x$", "^.*(a.*|b.*.*)$", ".*a.*|.*b.*|.*c.*", "(.*a)?(.*b)?.*"]) {
+      expect(mayBacktrack(source), source).toBe(false);
+    }
+  });
+
+  it("counts a bounded quantifier by the repeats it allows, so a run of them is refused like a run of unbounded ones", () => {
+    // On one 40-character name: `.{0,99}` x8 took 6.5 s, `.{0,8}` x12 90 s, `a?` x30 24 s.
+    for (const source of [
+      `^/${".{0,99}".repeat(8)}x$`,
+      `^/${".{1,64}".repeat(7)}x$`,
+      `^/${".{0,99}".repeat(4)}x$`,
+      `^/${".{0,8}".repeat(7)}x$`,
+      `^/${"a?".repeat(22)}x$`,
+      "^/.*.*.*a{0,1}x$",
+      `^/(?:${".{0,99}".repeat(2)})(${".{0,99}".repeat(2)})x$`,
+    ]) {
+      expect(mayBacktrack(source), source).toBe(true);
+    }
+    // Three unbounded quantifiers' worth or less: each stays under 50 ms on that name.
+    for (const source of [
+      `^/${".{0,99}".repeat(3)}x$`,
+      `^/${".{0,8}".repeat(6)}x$`,
+      `^/${"a?".repeat(21)}x$`,
+      `^/${"[0-9a-f]{32}".repeat(10)}$`,
+      "^/(\\d{4})/(\\d{1,2})/(\\d{1,2})/(.*)$",
+    ]) {
+      expect(mayBacktrack(source), source).toBe(false);
+    }
+  });
+
+  it("accepts the patterns real .htaccess files carry", () => {
+    for (const source of [
+      "\\.(bak|config|sql|fla|psd|ini|log|sh|inc|swp|dist)$",
+      "^(.*/)?\\.git/",
+      "^(wp-config\\.php|php\\.ini|\\.htaccess|.*\\.log)$",
+      "\\.(jpe?g|png|gif)$",
+      "^(.*)$",
+      "^.*(error_log|wp-config\\.php|php.ini|\\.[hH][tT][aApP].*)$",
+      // Drupal 8's FilesMatch.
+      "\\.(engine|inc|install|make|module|profile|po|sh|.*sql|theme|twig|tpl(\\.php)?|xtmpl|yml)(~|\\.sw[op]|\\.bak|\\.orig|\\.save)?$|^(\\.(?!well-known).*|Entries.*|Repository|Root|Tag|Template|composer\\.(json|lock)|web\\.config)$|^#.*#$|\\.php(~|\\.sw[op]|\\.bak|\\.orig|\\.save)$",
+      "^/secret/",
+      "(a+)?",
+      "([(]+)",
+      "\\(a+\\)+",
+      "[(a+)]+",
+      "(a+){1}",
+      "a{2,}b*c+",
+      "(?=a+)b",
+    ]) {
+      expect(mayBacktrack(source), source).toBe(false);
+    }
+  });
+
+  it("stays linear on a long source", async () => {
+    const source = `${"(".repeat(100_000)}a${")".repeat(100_000)}${"[\\]".repeat(100_000)}(?<${"n".repeat(100_000)}`;
+    expect(await callWithinBudget<typeof mayBacktrack>(HTACCESS, "mayBacktrack", source)).toBe(false);
+  }, BOUNDED_TEST_TIMEOUT_MS);
 });

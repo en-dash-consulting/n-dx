@@ -21,7 +21,7 @@ import { collectReviewDiff, type ReviewDiff } from "../analysis/review.js";
 import { execStdout } from "../../process/exec.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
-import { defaultRegistry, resolveVendorModel, resolveTaskModel } from "../../prd/llm-gateway.js";
+import { beginOwnConfigWrite, defaultRegistry, resolveVendorModel, resolveTaskModel } from "../../prd/llm-gateway.js";
 import {
   excludeHenchRuntimeArtifacts,
   formatPorcelainPath,
@@ -392,6 +392,12 @@ export interface PreRunCommitGateOptions {
     stash?: (dir: string, message: string) => Promise<void>;
     discard?: (dir: string) => Promise<string | undefined>;
     checkOrigin?: (dir: string, origin: RunGitOrigin | undefined) => string | undefined;
+    /**
+     * Marks the commit/stash/discard as n-dx's own write to n-dx's config
+     * (llm-client `beginOwnConfigWrite`), so the run that follows does not
+     * refuse to start on a config file the operator's answer put back.
+     */
+    ownConfigWrite?: (dir: string) => { finish(): void };
     isTTY?: boolean;
   };
 }
@@ -446,6 +452,7 @@ export async function performPreRunCommitGateIfNeeded(
   const stash = deps.stash ?? stashPreRunChanges;
   const discard = deps.discard ?? discardPreRunChanges;
   const checkOrigin = deps.checkOrigin ?? checkRunGitOrigin;
+  const ownConfigWrite = deps.ownConfigWrite ?? ((dir: string) => beginOwnConfigWrite(dir));
   const isTTY = deps.isTTY ?? Boolean(process.stdin.isTTY);
   const checkpointThreshold = opts.checkpointThreshold ?? DEFAULT_CHECKPOINT_THRESHOLD;
   // --allow-dirty takes precedence over config: it suppresses both
@@ -580,6 +587,13 @@ export async function performPreRunCommitGateIfNeeded(
     return leaveInPlace();
   }
 
+  // Stash and discard put a dirty `.n-dx.json`, `.mcp.json` or assistant
+  // settings file back to HEAD. That is the operator's answer carried out by
+  // n-dx, not a write a process outliving the last run made, so the record
+  // the run checks before each task moves forward with it. Begun after the
+  // prompt, so a write that landed while the operator was answering is not
+  // taken in with it.
+  const own = ownConfigWrite(projectDir);
   try {
     if (choice === "commit") {
       await commit(projectDir, proposed);
@@ -600,6 +614,12 @@ export async function performPreRunCommitGateIfNeeded(
       `⚠ Pre-run ${choice} failed: ${(err as Error).message} — stopping before work starts.`,
     );
     return "stop";
+  } finally {
+    try {
+      own.finish();
+    } catch {
+      // The record could not be moved forward: the run refuses on the file, naming it.
+    }
   }
   return "proceed";
 }

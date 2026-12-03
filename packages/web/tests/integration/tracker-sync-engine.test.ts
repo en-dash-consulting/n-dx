@@ -20,6 +20,7 @@ import { decideTrackerCard, enqueueTrackerEvent, queuedTrackerEvents, runTracker
 import type { TrackerEventRecord } from "../../src/server/tracker/rules.js";
 import { collectTrackerEvents } from "../../src/server/tracker/event-sources.js";
 import { findItemByRef } from "../../src/server/tracker/item-links.js";
+import { readTrackerItemStates } from "../../src/server/tracker/item-state.js";
 import { itemLinkRefs, type LinkFields } from "../../src/server/tracker/link-refs.js";
 import { USER_PROFILES_DIR } from "../../src/server/tracker/server-profiles.js";
 import { addCaosTools, type CaosReply } from "../fixtures/connections/fake-mcp-tools.mjs";
@@ -175,6 +176,183 @@ describe("cards", () => {
       problems: [{ message: expect.stringContaining("missing reviewer") }],
     })]);
     expect(toolCalls()).toEqual([]);
+  });
+
+  describe("a move that waits on a missing fact", () => {
+    const waiting: TrackerEventRecord = { ...prOpened, values: {}, sources: { ...prOpened.sources, codeowners: "@hal" } };
+    const requestId = "ndx:ndx:rex-1:pr-opened";
+    const withReviewers = (reviewers: Record<string, string>) => writeFileSync(
+      join(root, ".n-dx.local.json"),
+      JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", rules: { "pr-opened": "on" }, reviewers } }),
+    );
+    const moves = () => toolCalls().filter((c) => c.name === "move_work_item");
+
+    it("is made once, on the next tick after the settings supply the fact", async () => {
+      settings({ "pr-opened": "on" });
+      const { entries } = await tick(waiting);
+      expect(entries).toEqual([expect.objectContaining({ result: "card", problems: [{ message: expect.stringContaining("trackerSync.reviewers") }] })]);
+
+      // Still missing: the card waits and nothing is logged again.
+      expect((await tick()).entries).toEqual([]);
+      expect(toolCalls()).toEqual([]);
+
+      withReviewers({ "@hal": "u-9" });
+      const replayed = await tick();
+      expect(replayed.entries).toEqual([expect.objectContaining({ requestId, result: "ok" })]);
+      expect(moves()).toEqual([{
+        name: "move_work_item",
+        arguments: expect.objectContaining({ requestId, workItemId: "WM-1", toStatus: "readyForReview", review: expect.objectContaining({ reviewerNotionUserId: "u-9" }) }),
+      }]);
+      expect(pendingCards(readTrackerActivity(root))).toEqual([]);
+
+      // Once: neither a later tick nor the same event queued again moves it twice.
+      await tick(waiting);
+      await tick();
+      expect(moves()).toHaveLength(1);
+    });
+
+    it("is not replayed once a later move has been made for the item, so a late fact never moves it back", async () => {
+      settings({ "pr-opened": "on", "pr-merged": "on" });
+      await tick(waiting);
+      const merged = await tick({ event: "pr-merged", rexId: "rex-1", ref: "WM-1" });
+      expect(merged.entries).toEqual([expect.objectContaining({ event: "pr-merged", result: "ok" })]);
+
+      writeFileSync(
+        join(root, ".n-dx.local.json"),
+        JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", rules: { "pr-opened": "on", "pr-merged": "on" }, reviewers: { "@hal": "u-9" } } }),
+      );
+      expect((await tick()).entries).toEqual([]);
+      expect(moves().map((c) => c.arguments.toStatus)).toEqual(["pendingDelivery"]);
+      // It waits for a person instead.
+      expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
+    });
+
+    // Review of PR #1129: only a later ok/duplicate call made a card stale.
+    it("is not replayed once a later event for the item was only logged in dry-run", async () => {
+      settings({ "pr-opened": "on", "pr-merged": "dry-run" });
+      await tick(waiting);
+      const merged = await tick({ event: "pr-merged", rexId: "rex-1", ref: "WM-1" });
+      expect(merged.entries).toEqual([expect.objectContaining({ event: "pr-merged", result: "would" })]);
+
+      writeFileSync(
+        join(root, ".n-dx.local.json"),
+        JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", rules: { "pr-opened": "on", "pr-merged": "dry-run" }, reviewers: { "@hal": "u-9" } } }),
+      );
+      expect((await tick()).entries).toEqual([]);
+      expect(moves()).toEqual([]);
+      expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
+    });
+
+    it("is not replayed ahead of a newer card for the same item that waits on another fact", async () => {
+      settings({ "pr-opened": "on", "release-published": "on" });
+      await tick(waiting);
+      const released = await tick({ event: "release-published", rexId: "rex-1", ref: "WM-1" });
+      expect(released.entries).toEqual([expect.objectContaining({ event: "release-published", result: "card" })]);
+
+      writeFileSync(
+        join(root, ".n-dx.local.json"),
+        JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", rules: { "pr-opened": "on", "release-published": "on" }, reviewers: { "@hal": "u-9" } } }),
+      );
+      // Supplying the older card's fact does not move the released item back to review.
+      expect((await tick()).entries).toEqual([]);
+      expect(moves()).toEqual([]);
+      expect(pendingCards(readTrackerActivity(root)).map((e) => e.event)).toEqual(["pr-opened", "release-published"]);
+    });
+
+    // Review of PR #1129: an event whose rule is off logs nothing, so only the
+    // card's own record of the item's state, and its age, can make it stale.
+    describe("checked against the item's cached state and the card's age", () => {
+      let state: string;
+      let clock: number;
+      const DAY = 24 * 60 * 60 * 1000;
+
+      beforeEach(() => {
+        state = "inProgress";
+        clock = AT.getTime();
+        replies.get_work_item = ({ workItemId }) => ({ content: [{ type: "text", text: JSON.stringify({ id: workItemId, status: state }) }] });
+      });
+
+      /** A tick at `clock` that reads WM-1's state last, as the hub's tick does for an open change. */
+      async function readingTick(...records: TrackerEventRecord[]) {
+        for (const record of records) enqueueTrackerEvent(root, record);
+        const result = await runTrackerSyncTick({
+          projectDir: root, service: connect(), profiles: { ndxHome }, now: () => new Date(clock), linkedRefs: async () => ["WM-1"],
+        });
+        if (result.state !== "ran") throw new Error(`tick did not run: ${JSON.stringify(result)}`);
+        return result;
+      }
+
+      /** The card raised for `waiting` while WM-1 reads `inProgress`. */
+      async function raiseCard() {
+        settings({ "pr-opened": "on" });
+        await readingTick();
+        await readingTick(waiting);
+        expect(pendingCards(readTrackerActivity(root))).toEqual([expect.objectContaining({ requestId, itemState: "inProgress" })]);
+      }
+
+      it("is not replayed once the item's state changed under an event whose rule is off", async () => {
+        await raiseCard();
+        // A person moves the merged item on; pr-merged is off, so the log holds nothing for it.
+        state = "done";
+        const merged = await readingTick({ event: "pr-merged", rexId: "rex-1", ref: "WM-1" });
+        expect(merged.entries).toEqual([]);
+        expect(readTrackerItemStates(root, "caos")["WM-1"]?.state).toBe("done");
+
+        withReviewers({ "@hal": "u-9" });
+        expect((await readingTick()).entries).toEqual([]);
+        expect(moves()).toEqual([]);
+        expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
+      });
+
+      it("is not replayed once it is older than 30 days", async () => {
+        await raiseCard();
+        clock += 31 * DAY;
+        withReviewers({ "@hal": "u-9" });
+        expect((await readingTick()).entries).toEqual([]);
+        expect(moves()).toEqual([]);
+        expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
+      });
+
+      it("is still replayed while the item's state is unchanged and the card is recent", async () => {
+        await raiseCard();
+        clock += 29 * DAY;
+        await readingTick();
+        withReviewers({ "@hal": "u-9" });
+        expect((await readingTick()).entries).toEqual([expect.objectContaining({ requestId, result: "ok" })]);
+        expect(moves()).toEqual([expect.objectContaining({ arguments: expect.objectContaining({ requestId, toStatus: "readyForReview" }) })]);
+        expect(pendingCards(readTrackerActivity(root))).toEqual([]);
+      });
+    });
+
+    it("is made once by approving its card with the fact in the form, and no tick replays it", async () => {
+      settings({ "pr-opened": "on" });
+      await tick(waiting);
+      const [card] = pendingCards(readTrackerActivity(root));
+      const args = { ...card.call.args, review: { ...(card.call.args.review as object), reviewerNotionUserId: "u-9" } };
+      const decided = await decideTrackerCard(
+        { projectDir: root, rexDir: join(root, ".rex"), service: connect(), now: () => AT, profiles: { ndxHome } },
+        requestId,
+        { action: "approve", args },
+      );
+      expect(decided).toMatchObject({ ok: true, entry: { result: "ok" } });
+
+      withReviewers({ "@hal": "u-9" });
+      await tick();
+      expect(moves()).toHaveLength(1);
+    });
+
+    it("keeps waiting on its card, not the queue, while the connection cannot be reached", async () => {
+      settings({ "pr-opened": "on" });
+      await tick(waiting);
+      withReviewers({ "@hal": "u-9" });
+      await fake.close();
+      const unreachable = await tick();
+      expect(unreachable.entries.map((e) => e.result)).toEqual([expect.stringMatching(/^(unavailable|needs-sign-in)$/)]);
+      expect(unreachable.queued).toBe(0);
+      expect(pendingCards(readTrackerActivity(root)).map((e) => e.requestId)).toEqual([requestId]);
+      // Logged once while it stays unreachable.
+      expect((await tick()).entries).toEqual([]);
+    });
   });
 
   it("skips creation for an item that already links to a work item, and a move for one that links to none", async () => {
@@ -458,5 +636,75 @@ describe("settings", () => {
       problems: ["trackerSync.rules.run-started must be off, dry-run or on"],
     });
     expect(queuedTrackerEvents(root)).toEqual([runStarted]);
+  });
+});
+
+describe("linked work items' states", () => {
+  const refs = ["WM-1", "WM-2", "WM-3", "WM-4", "WM-5"];
+  const states: Record<string, string> = {};
+  let clock: number;
+  const reads = () => toolCalls().filter((c) => c.name === "get_work_item").map((c) => c.arguments.workItemId);
+
+  beforeEach(() => {
+    clock = Date.parse("2026-11-05T12:00:00.000Z");
+    for (const ref of refs) states[ref] = "inProgress";
+    replies.get_work_item = ({ workItemId }) => ({ content: [{ type: "text", text: JSON.stringify({ id: workItemId, status: states[workItemId as string] }) }] });
+    writeFileSync(join(root, ".n-dx.local.json"), JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", stateReadsPerTick: 2 } }));
+  });
+
+  /** A tick a minute after the last, given `linked` as the open changes' refs. */
+  async function readTick(linked: readonly string[] = refs) {
+    clock += 60_000;
+    const result = await runTrackerSyncTick({
+      projectDir: root, service: connect(), profiles: { ndxHome }, now: () => new Date(clock), linkedRefs: async () => linked,
+    });
+    if (result.state !== "ran") throw new Error(`tick did not run: ${JSON.stringify(result)}`);
+    return result;
+  }
+
+  it("reads at most stateReadsPerTick a tick through the readTool, oldest read first, recording each with the time read", async () => {
+    expect((await readTick()).statesRead).toBe(2);
+    expect(reads()).toEqual(["WM-1", "WM-2"]);
+    const first = readTrackerItemStates(root, "caos");
+    expect(first).toEqual({
+      "WM-1": { state: "inProgress", readAt: "2026-11-05T12:01:00.000Z" },
+      "WM-2": { state: "inProgress", readAt: "2026-11-05T12:01:00.000Z" },
+    });
+
+    await readTick();
+    await readTick();
+    // Never read before all else, then the one read longest ago.
+    expect(reads()).toEqual(["WM-1", "WM-2", "WM-3", "WM-4", "WM-5", "WM-1"]);
+    expect(readTrackerItemStates(root, "caos")["WM-1"]).toEqual({ state: "inProgress", readAt: "2026-11-05T12:03:00.000Z" });
+  });
+
+  it("records a moved work item's new state on the next tick that reads it", async () => {
+    await readTick(["WM-1"]);
+    states["WM-1"] = "done";
+    await readTick(["WM-1"]);
+    expect(readTrackerItemStates(root, "caos")["WM-1"]).toEqual({ state: "done", readAt: "2026-11-05T12:02:00.000Z" });
+  });
+
+  it("keeps the state read before a read that fails, and says why", async () => {
+    await readTick(["WM-1"]);
+    replies.get_work_item = () => ({ isError: true, content: [{ type: "text", text: "not found" }] });
+    await readTick(["WM-1"]);
+    expect(readTrackerItemStates(root, "caos")["WM-1"]).toEqual({
+      state: "inProgress", readAt: "2026-11-05T12:01:00.000Z", problem: "get_work_item could not read WM-1", triedAt: "2026-11-05T12:02:00.000Z",
+    });
+  });
+
+  it("stops reading, and records nothing, while the connection cannot be reached", async () => {
+    await fake.close();
+    expect((await readTick()).statesRead).toBe(1);
+    expect(readTrackerItemStates(root, "caos")).toEqual({});
+  });
+
+  it("reads nothing with stateReadsPerTick 0, or with no linked refs given", async () => {
+    writeFileSync(join(root, ".n-dx.local.json"), JSON.stringify({ trackerSync: { connection: "caos", project: "ndx", stateReadsPerTick: 0 } }));
+    expect((await readTick()).statesRead).toBe(0);
+    settings();
+    expect((await tick()).statesRead).toBe(0);
+    expect(reads()).toEqual([]);
   });
 });

@@ -82,6 +82,49 @@ describe("isMinifiedFile", () => {
   });
 });
 
+describe("hand-written files with one long line", () => {
+  /** The role the inventory gives `path` with `text` as its content. */
+  const roleOf = (path: string, text: string) =>
+    classifyRole(path, "JavaScript", undefined, undefined, isMinifiedFile(path, Buffer.from(text, "utf8")));
+
+  it("keeps a one-line file of 700 CJK characters source: the limit counts characters, not bytes", () => {
+    const zh = `export default { greeting: "${"你好世界欢迎光临".repeat(88)}" };\n`;
+    expect(Buffer.byteLength(zh, "utf8")).toBeGreaterThan(MINIFIED_LINE_CHARS);
+    expect(zh.length).toBeLessThan(MINIFIED_LINE_CHARS);
+    expect(roleOf("src/i18n/zh.js", zh)).toBe("source");
+  });
+
+  it("keeps a data file with one long array-literal line source, and a one-line bundle generated", () => {
+    const countries = Array.from({ length: 300 }, (_, i) => `"C${String(i).padStart(3, "0")}"`).join(", ");
+    const code = "export function lookup(code) {\n  const index = COUNTRIES.indexOf(code);\n  return index === -1 ? null : COUNTRIES[index];\n}\n".repeat(40);
+    const data = `${code}export const COUNTRIES = [${countries}];\n${code}`;
+    expect(`export const COUNTRIES = [${countries}];`.length).toBeGreaterThan(MINIFIED_LINE_CHARS);
+    expect(roleOf("src/data/countries.js", data)).toBe("source");
+
+    const bundle = `!function(e){${"var a=e.x,b=e.y;e.z=a+b;".repeat(400)}}(window);`;
+    expect(roleOf("public/js/app.js", bundle)).toBe("generated");
+  });
+
+  it("keeps a data file that is mostly one 3,000-character array literal source", () => {
+    // ASCII, so bytes and characters agree, and the line is nearly the whole
+    // file: only the minified shape tells it from a bundle.
+    const countries = Array.from({ length: 380 }, (_, i) => `"C${String(i).padStart(3, "0")}"`).join(", ");
+    const data = `// ISO codes, kept on one line.\nexport const COUNTRIES = [${countries}];\n`;
+    expect(`export const COUNTRIES = [${countries}];`.length).toBeGreaterThan(3000);
+    expect(roleOf("src/data/countries.js", data)).toBe("source");
+  });
+
+  it("still marks a one-line bundle whose string literals carry spaces generated", () => {
+    const bundle = `!function(e){${'e.m("Syntax error, unrecognized expression: "+a);var b=e.x,c=b.y;if(c)return c(a,b);'.repeat(40)}}(window);\n`;
+    expect(roleOf("public/js/vendor.js", bundle)).toBe("generated");
+  });
+
+  it("still marks a compact one-line JSON-like literal generated", () => {
+    const compact = `module.exports=[${Array.from({ length: 500 }, (_, i) => `"C${i}"`).join(",")}];\n`;
+    expect(roleOf("public/js/codes.js", compact)).toBe("generated");
+  });
+});
+
 describe("classifyRole and minified files", () => {
   it("makes a minified file generated in any repository, ahead of asset and source", () => {
     expect(classifyRole("public/js/jquery.min.js", "JavaScript", phpConfig)).toBe("generated");

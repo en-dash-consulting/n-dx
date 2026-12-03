@@ -91,7 +91,13 @@
  * is what consent looks like on a server that has no session and no auth. The
  * migration stops there by design: it does not start the task, because the
  * whole-tree rename has to get a commit of its own rather than be swept into a
- * "task completed" one. @see packages/web/src/server/routes-hench.ts
+ * "task completed" one.
+ *
+ * Likewise a start refused because n-dx's own config changed after the last
+ * run ended (409 `configChanged`, with `paths`) keeps the refusal on screen
+ * with the changed files and an Accept changes button (ConfigChangedAccept).
+ * Accepting does not start the run; the operator presses Start again.
+ * @see packages/web/src/server/routes-hench.ts
  */
 
 import { h } from "preact";
@@ -100,6 +106,7 @@ import type { NavigateTo } from "../types.js";
 import { appUrl } from "../base-path.js";
 import { PrepareTaskModal, workspaceRequest } from "./prepare-task-modal.js";
 import { QueuedNotice } from "./queued-notice.js";
+import { acceptedNotice, configChangedPaths, ConfigChangedAccept } from "./config-changed-accept.js";
 import { defaultsRunBlockOf, hasSavedRun } from "./prepare-task-model.js";
 import type { PrepResponse, QueuedReply } from "./prepare-task-model.js";
 import { MAX_DASHBOARD_ITERATIONS, MIN_DASHBOARD_ITERATIONS } from "../external.js";
@@ -166,6 +173,8 @@ export function StartTaskButton({ taskId, onStarted, label = "Start", workspace,
   const [error, setError] = useState<string | null>(null);
   /** Set when the server reported a refusal `rex migrate-slugs` would fix. */
   const [canMigrate, setCanMigrate] = useState(false);
+  /** Set when the server refused the start because n-dx's config changed since the last run: the changed paths. */
+  const [configChanged, setConfigChanged] = useState<string[] | null>(null);
   const [migrating, setMigrating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [mode, setMode] = useState<RunMode>("single");
@@ -233,6 +242,7 @@ export function StartTaskButton({ taskId, onStarted, label = "Start", workspace,
     setNotice(null);
     setQueued(null);
     setCanMigrate(false);
+    setConfigChanged(null);
     try {
       const prepared = await settingsToSave();
       const { ok, status, data } = await execute({
@@ -263,6 +273,15 @@ export function StartTaskButton({ taskId, onStarted, label = "Start", workspace,
         if (data.migratable === true) {
           setError(message);
           setCanMigrate(true);
+          return;
+        }
+        // n-dx's config changed after the last run and no n-dx command wrote
+        // it: the run is refused until the change is accepted, so the refusal
+        // stays on screen with the button that accepts it.
+        const changed = configChangedPaths(data);
+        if (changed) {
+          setError(message);
+          setConfigChanged(changed);
           return;
         }
         throw new Error(message);
@@ -406,6 +425,17 @@ export function StartTaskButton({ taskId, onStarted, label = "Start", workspace,
       : null,
     error
       ? h("div", { class: "start-task-error", role: "alert" }, error)
+      : null,
+    configChanged
+      ? h(ConfigChangedAccept, {
+          paths: configChanged,
+          request,
+          onAccepted: (accepted: string[]) => {
+            setConfigChanged(null);
+            setError(null);
+            setNotice(acceptedNotice(accepted));
+          },
+        })
       : null,
     canMigrate
       ? h("button", {

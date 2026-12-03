@@ -39,13 +39,14 @@
 
 import { h } from "preact";
 import { useState, useEffect, useRef } from "preact/hooks";
-import { OWN_WORKTREE_NOTE } from "../utils/own-worktree-note.js";
+import { laneWorktreeNote } from "../utils/own-worktree-note.js";
 import { SIDECAR_SESSION_ENDED_REASON, checkRunOptions, itemTypeLabel, laneSteps, stepRunOptions, workCommandArgs } from "../external.js";
 import { useCliName } from "../hooks/sidecar.js";
 import type { SidecarCard, SidecarCardDecision, SidecarCardKind, SidecarState } from "../hooks/sidecar.js";
 import type { QueuePlan, SidecarChangeSetEdit } from "../external.js";
 import { CopyTextButton } from "./copy-text-button.js";
 import { linkHref, linkText } from "./tracker-links.js";
+import { itemName, nameTooltip } from "./impact-tags.js";
 import { checkPlacementRequest, PlacementBody, placementDecidable, placementTitle, type PlacementEdit } from "./sidecar-placement.js";
 import { ExternalCallBody, ProblemList, type ExternalCallEdit } from "./sidecar-external-call.js";
 import { ItemEditBody, itemEditDraftOf, itemEditEdits, type ItemEditDraft } from "./sidecar-item-edit.js";
@@ -381,10 +382,10 @@ function RunPlanBody({ card, cards, decidable, deciding, onStartLane, onRestartL
                   }, "Start track")
                 : laneBadge(runPlanLaneState(card, index, cards)),
           ),
-          lane.ownWorktree ? h("p", { class: "sidecar-run-plan-worktree" }, OWN_WORKTREE_NOTE) : null,
+          lane.ownWorktree ? h("p", { class: "sidecar-run-plan-worktree" }, laneWorktreeNote(lane)) : null,
           h("ol", { class: "sidecar-run-plan-tasks" },
             lane.tasks.map((task, i) => h("li", { class: "sidecar-run-plan-task", key: task.id },
-              h("span", { class: "sidecar-run-plan-task-title" }, `${task.rowText ?? task.title}${i === 0 ? " (starts first)" : ""}`),
+              h("span", { class: "sidecar-run-plan-task-title", title: task.title }, `${task.rowText ?? task.title}${i === 0 ? " (starts first)" : ""}`),
               h("span", { class: "sidecar-run-plan-task-reason" }, task.reason),
               h("code", { class: "sidecar-run-plan-command" }, steps[i] ?? lane.command),
             ))),
@@ -438,7 +439,7 @@ function DraftFileBody({ card, editable, path, onPath }: { card: SidecarCard; ed
 function LinkBody({ link, written }: { link: NonNullable<SidecarCard["link"]>; written: SidecarCard["carriedOut"] }) {
   const href = linkHref(link.ref);
   return h("div", { class: "sidecar-link" },
-    h("p", { class: "sidecar-link-item" }, h("strong", null, link.itemId), " ", link.title),
+    h("p", { class: "sidecar-link-item", title: nameTooltip(link) }, h("strong", null, link.itemId), " ", itemName(link)),
     h("p", { class: "sidecar-link-ref" }, "Link to ",
       href
         ? h("a", { href, target: "_blank", rel: "noopener noreferrer" }, linkText(link.ref, link.label))
@@ -512,7 +513,8 @@ export function heldWarningText(heldBy: NonNullable<SidecarCard["heldBy"]>): str
 
 /** Which item and task the hold is on, for the line under the warning. */
 function heldDetailText(heldBy: NonNullable<SidecarCard["heldBy"]>): string {
-  const task = `${heldBy.taskTitle ? `${heldBy.taskTitle} (${heldBy.taskId})` : heldBy.taskId}`;
+  const name = heldBy.taskShortTitle ?? heldBy.taskTitle;
+  const task = `${name ? `${name} (${heldBy.taskId})` : heldBy.taskId}`;
   const run = heldBy.runId ? `, run ${heldBy.runId}` : "";
   return heldBy.itemId === heldBy.taskId ? `Task ${task}${run}` : `${heldBy.itemId} is above task ${task}${run}`;
 }

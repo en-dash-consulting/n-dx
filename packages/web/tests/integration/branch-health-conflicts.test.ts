@@ -179,6 +179,60 @@ describe("duplicate-capture on a real v2 tree", () => {
     expect(git("diff", "--name-only", "--diff-filter=U")).toBe("");
   });
 
+  // 174ed214: `git add -u -- .rex` staged any tracked edit under the rex directory into the merge.
+  it("stages the PRD roots and leaves an unrelated edit to .rex/config.json unstaged", async () => {
+    const { dropped, folder, conflict } = await captureTwice();
+    const steps = (conflict.fix as { steps: string[][] }).steps;
+    expect(steps).toContainEqual(["git", "add", "-u", "--", ".rex/product", ".rex/changes"]);
+    const config = join(repo, ".rex", "config.json");
+    writeFileSync(config, readFileSync(config, "utf-8").replace(/\n?$/, "\n") + " \n");
+
+    mergeBase();
+    runSteps(steps);
+
+    expect(namesAnywhere(folder, dropped)).toEqual([]);
+    expect(git("diff", "--name-only")).toBe(".rex/config.json");
+    expect(git("diff", "--cached", "--name-only")).not.toContain(".rex/config.json");
+  });
+
+  it("names only the roots the merged tree holds, so a tree with no changes/ still stages its repair", async () => {
+    rex("init", ".");
+    for (const tree of ["prd_tree", "product", "changes"]) rmSync(join(repo, ".rex", tree), { recursive: true, force: true });
+    cpSync(join(V2_FIXTURE, "product"), join(repo, ".rex", "product"), { recursive: true });
+    write(".gitattributes", ".rex/**/state.yaml merge=rex-state\n");
+    git("config", "merge.rex-state.driver", `"${process.execPath}" "${REX_CLI}" merge-state %O %A %B %P`);
+    commitAll("v2 tree with no changes/");
+    publishMain();
+
+    // Both sides capture the same capability under one area: one file path, two ids.
+    const area = join(repo, ".rex", "product", "checkout");
+    const capture = (id: string) => {
+      write(".rex/product/checkout/pay-by-wallet.md", `---\nid: "${id}"\ntype: "capability"\ntitle: "Pay by wallet"\nslug: "pay-by-wallet"\nstatement: "A shopper can pay with a wallet."\n---\n`);
+      const state = join(area, "state.yaml");
+      writeFileSync(state, `${readFileSync(state, "utf-8").replace(/\n?$/, "\n")}  "${id}":\n    status: "pending"\n`);
+    };
+    const dropped = "a0000000-0000-4000-8000-0000000000b1";
+    git("checkout", "-q", "-b", "feat");
+    capture(dropped);
+    commitAll("feat captures the wallet");
+    git("checkout", "-q", "main");
+    capture("a0000000-0000-4000-8000-0000000000a1");
+    commitAll("main captures the wallet");
+    publishMain();
+    git("checkout", "-q", "feat");
+
+    const conflicts = await predict();
+    expect(conflicts.map((c) => c.class)).toEqual(["duplicate-capture"]);
+    const steps = (conflicts[0].fix as { steps: string[][] }).steps;
+    expect(steps).toContainEqual(["git", "add", "-u", "--", ".rex/product"]);
+
+    mergeBase();
+    runSteps(steps);
+
+    expect(namesAnywhere(area, dropped)).toEqual([]);
+    expect(git("diff", "--name-only")).toBe("");
+  });
+
   it("fails its validation step on a reference to the dropped id planted after the repair", async () => {
     const { dropped, folder, conflict } = await captureTwice();
     const steps = (conflict.fix as { steps: string[][] }).steps;

@@ -2,8 +2,8 @@ import { describe, it, expect, afterEach } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { deriveNextSteps } from "../../src/sourcevision-gateway.js";
-import { RECOMMENDED_STEPS, readCode } from "../../src/sources/code.js";
+import { deriveNeedsWork } from "../../src/sourcevision-gateway.js";
+import { readCode } from "../../src/sources/code.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -14,8 +14,14 @@ function zone(id: string, cohesion: number, coupling: number) {
   return { id, name: id, description: "", files: [`src/${id}/a.ts`], entryPoints: [], cohesion, coupling };
 }
 
-/** Seven zones with a critical finding each (more than the Analysis page recommends), a global one, and two without findings. */
+/**
+ * Seven zones with a critical finding each (more than the Analysis page
+ * recommends), a global one, and two without findings, from a fully enriched
+ * analysis, so every kind of finding is listed.
+ */
 const ZONES = {
+  enrichmentPass: 4,
+  enrichmentMode: "generative",
   zones: [
     ...Array.from({ length: 7 }, (_, i) => zone(`z${i}`, 0.8, 0.2)),
     zone("loose", 0.2, 0.1),
@@ -29,33 +35,30 @@ const ZONES = {
   ],
 };
 
-function read(zones: unknown) {
+function read(zones: unknown, manifest?: unknown) {
   const dir = mkdtempSync(join(tmpdir(), "graview-code-"));
   dirs.push(dir);
   writeFileSync(join(dir, "zones.json"), JSON.stringify(zones));
+  if (manifest) writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest));
   return readCode(dir, {}, () => {});
 }
 
 describe("readCode: the Analysis page's treatments", () => {
-  it("marks needs-work exactly on the zones the recommended next steps name", () => {
+  it("marks needs-work, highlighted and the recommendation exactly as sourcevision's needs-work rule does", () => {
     const zones = read(ZONES).nodes.filter((n) => n.kind === "zone");
-    const recommended = deriveNextSteps(ZONES as Parameters<typeof deriveNextSteps>[0]).slice(0, RECOMMENDED_STEPS);
-    const expected = new Set(recommended.map((s) => s.scope).filter((s) => s !== "global"));
+    const marked = deriveNeedsWork(ZONES as Parameters<typeof deriveNeedsWork>[0]).zones;
 
     // Every zone says both, true or false.
     for (const z of zones) {
       expect(typeof z.needsWork, z.id).toBe("boolean");
       expect(typeof z.highlighted, z.id).toBe("boolean");
+      expect(z.needsWork, z.id).toBe(marked[z.id]?.needsWork ?? false);
+      expect(z.highlighted, z.id).toBe(marked[z.id] ? !marked[z.id]!.needsWork : false);
+      expect(z.recommendation, z.id).toBe(marked[z.id]?.recommendation);
     }
-    const needsWork = new Set(zones.filter((z) => z.needsWork).map((z) => z.id));
-    expect(needsWork).toEqual(expected);
-    // Steps past the tile's five mark nothing, so two of the seven broken zones stay unmarked.
-    expect(needsWork.size).toBe(RECOMMENDED_STEPS);
-    expect(["z0", "z1", "z2", "z3", "z4", "z5", "z6"].filter((id) => !needsWork.has(id))).toHaveLength(2);
-    for (const z of zones.filter((n) => n.needsWork)) {
-      expect(z.recommendation).toBe(recommended.find((s) => s.scope === z.id)!.title);
-      expect(z.highlighted).toBe(false);
-    }
+    // A broken zone past the five recommended steps is still listed as a problem, so all seven need work.
+    expect(zones.filter((z) => z.needsWork).map((z) => z.id)).toEqual(["z0", "z1", "z2", "z3", "z4", "z5", "z6"]);
+    expect(zones.find((z) => z.id === "z6")!.recommendation).toBe("Zone z6 is broken");
   });
 
   it("highlights a zone needing attention that is not recommended, and leaves a healthy one plain", () => {
@@ -84,6 +87,20 @@ describe("readCode: the Analysis page's treatments", () => {
   it("lets a step scoped global mark no zone", () => {
     const zones = { ...ZONES, findings: [ZONES.findings[0]] };
     expect(read(zones).nodes.filter((n) => n.needsWork)).toEqual([]);
+  });
+
+  it("below pass 3 marks no zone whose only item is a problem the page does not list yet", () => {
+    const early = { ...ZONES, enrichmentPass: 1 };
+    const zones = read(early).nodes.filter((n) => n.kind === "zone");
+    // z0-z4 are the recommended steps; z5 and z6 have only a problem, gated until pass 3.
+    expect(zones.filter((z) => z.needsWork).map((z) => z.id)).toEqual(["z0", "z1", "z2", "z3", "z4"]);
+    expect(zones.find((z) => z.id === "z6")).toMatchObject({ needsWork: false, highlighted: false });
+  });
+
+  it("reads an older analysis's run mode from manifest.json: a cascade pass lists every kind", () => {
+    const old = { ...ZONES, enrichmentPass: 1, enrichmentMode: undefined };
+    const zones = read(old, { lastAnalysis: { mode: "cascade" } }).nodes.filter((n) => n.kind === "zone");
+    expect(zones.filter((z) => z.needsWork)).toHaveLength(7);
   });
 
   it("marks nothing as needing work when the analysis has no findings", () => {

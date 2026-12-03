@@ -42,7 +42,7 @@ import { errorResponse, jsonResponse, readBody } from "./response-utils.js";
 import { resolveNdxBin } from "./routes-commands.js";
 import { isForeignSiteRequest, refuseForeignSite } from "./request-security.js";
 import { buildLlmCatalog } from "./routes-llm.js";
-import { collectHeldRuns } from "./routes-hench.js";
+import { collectHeldRuns, resolveRunTargets } from "./routes-hench.js";
 import { loadHenchConfig } from "./hench-config-fields.js";
 import { loadStuckTaskIds, maxFailedAttemptsOf } from "./stuck-tasks.js";
 import { validateRunOptions, writeContextNotesFile } from "./run-options.js";
@@ -258,8 +258,9 @@ async function workspaceOf(
   const servedRoot = getWorktreeRoot(ctx.projectDir);
   const worktrees = await listWorktrees(ctx.projectDir);
   const served = worktrees.find((wt) => wt.path === servedRoot);
-  // The root run records are filed under: the worktree's, or the served directory outside git.
-  const root = served?.path ?? ctx.projectDir;
+  // The root run records are filed under, as collectHeldRuns names it: the
+  // project's directory in its worktree, or the served directory outside git.
+  const root = (await resolveRunTargets(ctx)).find((target) => target.served)?.root ?? ctx.projectDir;
   const held = await collectHeldRuns(ctx);
   return {
     key: ctx.workspace ?? null,
@@ -493,9 +494,9 @@ export async function previewTaskRun(
  * caller inside this server that renders it: the Sidecar Diagnose run lens,
  * for a run whose record carries no verdict. Hench prints the verdict but does
  * not write it. A refusal (the run is completed, or running with its process
- * alive) or a timeout is the failure. `dir` is the worktree the run was made
- * in, whose `.hench/runs/` holds it: one of the repository's worktrees, as
- * the Runs and Live sweep lists them.
+ * alive) or a timeout is the failure. `dir` is the project directory of the
+ * worktree the run was made in, whose `.hench/runs/` holds it, as the Runs
+ * and Live sweep lists them (`RunTarget.root`).
  */
 export async function diagnoseTaskRun(
   ctx: ServerContext,

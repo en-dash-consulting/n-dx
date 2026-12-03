@@ -1,6 +1,13 @@
 schema: "rex/v2"
 items:
   "945af216-4dc2-4662-9fb4-1fdddf63f92f":
+    status: "completed"
+    startedAt: "2026-11-24T16:16:21.210Z"
+    completedAt: "2026-11-24T16:19:13.400Z"
+    endedAt: "2026-11-24T16:19:13.400Z"
+    activeIntervals: [{"end":"2026-11-24T16:19:13.400Z","start":"2026-11-24T16:16:21.210Z"}]
+    appliedAt: "2026-11-24T16:19:13.400Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-11-17T01:16:43.879Z"
-    lastModified: "2026-11-17T01:16:59.853Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    lastModified: "2026-11-24T16:19:13.400Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"

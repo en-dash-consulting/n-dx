@@ -9,6 +9,16 @@
  * - An event whose request id the log has settled (ok, duplicate, refused,
  *   card) is never planned again, so a refused call is not retried, with the
  *   same arguments or other ones.
+ * - A move that is a card only because a fact was missing carries its event
+ *   on the card (`replay`), and each tick plans it again while the card
+ *   waits: once the fact is supplied (trackerSync settings), the move is made
+ *   once and its result closes the card. Approving the card with the fact in
+ *   its form makes the move the same way. A stale card is not replayed, so a
+ *   late fact never moves the item back; it waits for a person. A card is
+ *   stale once the log has moved past it (any later move or blocked entry
+ *   for the same item, whatever its result), once the work item's cached
+ *   state (item-state.ts) is no longer the one it recorded when raised
+ *   (`itemState`), or once it is older than {@link MAX_REPLAY_CARD_AGE_MS}.
  * - A create or duplicate reply is confirmed with the profile's read tool
  *   before it is logged.
  * - An approved create links the change to the work item it made, so the
@@ -16,6 +26,9 @@
  * - A refusal logs its problems list as the tracker gave it.
  * - An unreachable connection, or one that needs sign-in, logs that and keeps
  *   the event queued for the next tick, unchanged.
+ * - Last, a tick given the linked work items (`linkedRefs`) reads the current
+ *   state of at most `trackerSync.stateReadsPerTick` of them, oldest read
+ *   first, into the cache Open changes rows show (item-state.ts).
  *
  * See docs/architecture/sidecar-connections.md.
  */
@@ -27,9 +40,10 @@ import { errorMessage } from "../response-utils.js";
 import { callProblems, IDEMPOTENCY_KEY_PROPERTIES, resultData } from "../sidecar/external-call.js";
 import { appendTrackerActivity, pendingCards, readTrackerActivity, SETTLED_RESULTS, type TrackerActivityEntry, type TrackerResult } from "./activity-log.js";
 import { planTrackerEvent, type PlannedCall, type TrackerEventRecord } from "./rules.js";
+import { readTrackerItemStates, refreshTrackerItemStates, type CachedItemState } from "./item-state.js";
 import { changeItemLink } from "./item-links.js";
 import { normalizeWorkRef } from "./link-refs.js";
-import { checkServerProfile, loadServerProfile, trackerItemUrl, type ProfileOptions, type ServerProfile, type TrackerMapping } from "./server-profiles.js";
+import { checkServerProfile, loadServerProfile, trackerItemIdOfRef, trackerItemUrl, type ProfileOptions, type ServerProfile, type TrackerMapping } from "./server-profiles.js";
 import { loadTrackerSync, type TrackerSyncConfig } from "./sync-config.js";
 import { isRecord } from "../../shared/index.js";
 
@@ -43,6 +57,8 @@ export interface TrackerSyncOptions {
   now?: () => Date;
   /** Where user profiles are read from (tests). */
   profiles?: ProfileOptions;
+  /** The work refs whose current state a tick reads (the open changes' links); none read without it. */
+  linkedRefs?: () => Promise<readonly string[]>;
 }
 
 export type TrackerTickResult =
@@ -50,10 +66,19 @@ export type TrackerTickResult =
   | { state: "off" }
   /** The settings or the profile cannot be used; the queue is kept. */
   | { state: "invalid"; problems: string[] }
-  | { state: "ran"; entries: TrackerActivityEntry[]; queued: number };
+  /** `statesRead`: how many linked work items' states the tick read. */
+  | { state: "ran"; entries: TrackerActivityEntry[]; queued: number; statesRead: number };
 
 /** The most events a project holds between ticks; the oldest give way. */
 export const MAX_QUEUED_EVENTS = 500;
+
+/**
+ * How old a waiting move card may be and still be replayed: 30 days. Wide on
+ * purpose: a backstop for what the log and the state cache cannot see (an
+ * event whose rule is off logs nothing, and a closed change's item is no
+ * longer read), not a deadline for supplying a fact.
+ */
+export const MAX_REPLAY_CARD_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 const queues = new Map<string, TrackerEventRecord[]>();
 
@@ -250,6 +275,19 @@ export function runTrackerSyncTick(options: TrackerSyncOptions): Promise<Tracker
 /** Whether `result` means the connection could not be used, so the event stays queued. */
 const isUnreachable = (result: TrackerResult): boolean => result === "unavailable" || result === "needs-sign-in";
 
+/**
+ * The cached state of the work item `ref` names, or null when none is cached.
+ * Matched by the ref, else by the work item id it names, so two spellings of
+ * one item's link agree.
+ */
+function cachedStateOf(cached: Readonly<Record<string, CachedItemState>>, mapping: TrackerMapping, ref: string): string | null {
+  const exact = cached[ref]?.state;
+  if (exact !== undefined) return exact;
+  const id = trackerItemIdOfRef(mapping, ref);
+  for (const [key, item] of Object.entries(cached)) if (item.state !== undefined && trackerItemIdOfRef(mapping, key) === id) return item.state;
+  return null;
+}
+
 async function tickOnce(options: TrackerSyncOptions): Promise<TrackerTickResult> {
   const { projectDir, service } = options;
   const ready = prepare(options);
@@ -264,56 +302,97 @@ async function tickOnce(options: TrackerSyncOptions): Promise<TrackerTickResult>
   // The last result per request id: an event that stays unreachable tick after
   // tick is logged once, not once per tick.
   const last = new Map(logged.map((e) => [e.requestId, e.result]));
+  // As of the tick's start: a card raised this tick records it, and a waiting one is checked against it.
+  const cachedStates = readTrackerItemStates(projectDir, config.connection);
   const pending = takeQueue(projectDir);
   const kept: TrackerEventRecord[] = [];
   const entries: TrackerActivityEntry[] = [];
   let profileProblems: string[] | undefined;
 
-  try {
-    while (pending.length > 0) {
-      const record = pending[0];
-      const plan = planTrackerEvent(record, config, mapping, profile.label);
-      if (plan.action !== "skip" && !settled.has(plan.requestId)) {
-        let outcome: Outcome;
-        if (plan.action !== "call") {
-          outcome = { result: plan.action, ...(plan.missing && { problems: plan.missing.map((message) => ({ message })) }) };
-        } else {
-          // Checked once per tick, before the first call: a profile that no
-          // longer fits its server makes no call.
-          if (profileProblems === undefined) {
-            const tools = await service.listTools([config.connection]);
-            profileProblems = tools.length > 0 ? checkServerProfile(profile, tools) : [];
-          }
-          outcome = profileProblems.length > 0
-            ? { result: "unavailable", problems: profileProblems.map((message) => ({ message })) }
-            : await executeTrackerCall(service, config.connection, mapping, plan.call);
-        }
-        const entry: TrackerActivityEntry = {
-          at: now().toISOString(),
-          event: record.event,
-          rexId: record.rexId,
-          rule: plan.rule,
-          mode: plan.mode,
-          requestId: plan.requestId,
-          call: plan.call,
-          result: outcome.result,
-          ...(outcome.problems && { problems: outcome.problems }),
-        };
-        if (!(isUnreachable(outcome.result) && last.get(plan.requestId) === outcome.result)) {
-          appendTrackerActivity(projectDir, entry);
-          entries.push(entry);
-          last.set(plan.requestId, outcome.result);
-        }
-        if (SETTLED_RESULTS.has(outcome.result)) settled.add(plan.requestId);
-        if (isUnreachable(outcome.result)) kept.push(record);
+  /**
+   * Plan `record` and log what it plans, making the call when its rule is on.
+   * A replay is the event of the waiting card `replayOf`: it runs only once
+   * nothing is missing, and that settled card does not stop it.
+   */
+  const run = async (record: TrackerEventRecord, replayOf?: string): Promise<void> => {
+    const plan = planTrackerEvent(record, config, mapping, profile.label);
+    if (plan.action === "skip") return;
+    // A replay whose request id moved (trackerSync.project changed) would never close its card.
+    if (replayOf ? plan.action === "card" || plan.requestId !== replayOf : settled.has(plan.requestId)) return;
+    let outcome: Outcome;
+    if (plan.action !== "call") {
+      outcome = { result: plan.action, ...(plan.missing && { problems: plan.missing.map((message) => ({ message })) }) };
+    } else {
+      // Checked once per tick, before the first call: a profile that no
+      // longer fits its server makes no call.
+      if (profileProblems === undefined) {
+        const tools = await service.listTools([config.connection]);
+        profileProblems = tools.length > 0 ? checkServerProfile(profile, tools) : [];
       }
+      outcome = profileProblems.length > 0
+        ? { result: "unavailable", problems: profileProblems.map((message) => ({ message })) }
+        : await executeTrackerCall(service, config.connection, mapping, plan.call);
+    }
+    // A move that waits only on a fact is planned again each tick (see the
+    // header), while its work item's cached state is still the one recorded here.
+    const replayable = outcome.result === "card" && plan.rule === "move" && plan.missing !== undefined;
+    const entry: TrackerActivityEntry = {
+      at: now().toISOString(),
+      event: record.event,
+      rexId: record.rexId,
+      rule: plan.rule,
+      mode: plan.mode,
+      requestId: plan.requestId,
+      call: plan.call,
+      result: outcome.result,
+      ...(outcome.problems && { problems: outcome.problems }),
+      ...(replayable && { replay: record, itemState: cachedStateOf(cachedStates, mapping, record.ref!) }),
+    };
+    if (!(isUnreachable(outcome.result) && last.get(plan.requestId) === outcome.result)) {
+      appendTrackerActivity(projectDir, entry);
+      entries.push(entry);
+      last.set(plan.requestId, outcome.result);
+    }
+    if (SETTLED_RESULTS.has(outcome.result)) settled.add(plan.requestId);
+    // A replay stays waiting on its card, not in the queue.
+    if (isUnreachable(outcome.result) && !replayOf) kept.push(record);
+  };
+
+  /**
+   * Whether the waiting card is stale, so a late fact must not replay it:
+   * - the log holds a later status event for its item (a move or blocked
+   *   rule, another request id), whatever that entry's result: a call ndx
+   *   made, a dry-run `would`, another card, an unreachable try. Replaying it
+   *   would move the item back past that event, and replaying an older card
+   *   ahead of a newer one would leave the newer one stale;
+   * - its work item's cached state is not the one the card recorded (a card
+   *   from before `itemState` was recorded skips this check): something the
+   *   log cannot show moved it, such as a person, or an event whose rule is
+   *   off, which logs nothing;
+   * - it is older than {@link MAX_REPLAY_CARD_AGE_MS}.
+   */
+  const stale = (card: TrackerActivityEntry): boolean => {
+    const at = logged.indexOf(card);
+    if (logged.some((e, i) => i > at && e.rexId === card.rexId && e.rule !== "create" && e.requestId !== card.requestId)) return true;
+    if (card.itemState !== undefined && card.replay?.ref && cachedStateOf(cachedStates, mapping, card.replay.ref) !== card.itemState) return true;
+    const raised = Date.parse(card.at);
+    return !Number.isFinite(raised) || now().getTime() - raised > MAX_REPLAY_CARD_AGE_MS;
+  };
+
+  try {
+    for (const card of pendingCards(logged)) if (card.replay && !stale(card)) await run(card.replay, card.requestId);
+    while (pending.length > 0) {
+      await run(pending[0]);
       pending.shift();
     }
   } finally {
     // Whatever was not finished, an unexpected error included, waits for the next tick.
     requeue(projectDir, [...kept, ...pending]);
   }
-  return { state: "ran", entries, queued: queuedTrackerEvents(projectDir).length };
+  const statesRead = options.linkedRefs
+    ? await refreshTrackerItemStates({ projectDir, service, connection: config.connection, mapping, now }, await options.linkedRefs(), config.stateReadsPerTick)
+    : 0;
+  return { state: "ran", entries, queued: queuedTrackerEvents(projectDir).length, statesRead };
 }
 
 export interface CardDecisionOptions extends TrackerSyncOptions {

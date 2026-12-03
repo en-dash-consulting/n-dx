@@ -24,10 +24,17 @@ import { usage } from "./commands/constants.js";
 import { showCommandHelp } from "./help.js";
 import { CLIError, handleCLIError, requireHenchDir } from "./errors.js";
 import { setQuiet, setVerbose, setDebug } from "./output.js";
-import { CLI_ERROR_CODES, formatTypoSuggestion, suppressKnownDeprecations } from "../prd/llm-gateway.js";
+import { CLI_ERROR_CODES, disableCwdCommandSearch, formatTypoSuggestion, suppressKnownDeprecations, watchParentProcess } from "../prd/llm-gateway.js";
 import { resolveHenchPaths } from "../store/paths.js";
 
 suppressKnownDeprecations();
+// Windows: no bare command (git, gh, cmd.exe) is looked up in a project's
+// directory before PATH, in this process or any child it starts.
+disableCwdCommandSearch();
+// A no-op unless the dashboard spawned this run with parentWatch (the
+// epic-by-epic engine): then a server killed outright, which runs no shutdown,
+// still takes this run and the vendor CLI under it down.
+watchParentProcess();
 
 function parseArgs(argv: string[]): {
   command: string | undefined;
@@ -110,7 +117,7 @@ async function main(): Promise<void> {
     // Resolve unknown and ndx-only commands before any directory checks so
     // typo hints and redirect messages are shown even without .hench/ present.
     if (!HENCH_COMMANDS.includes(command)) {
-      if (command in NDX_ONLY_COMMANDS) {
+      if (Object.hasOwn(NDX_ONLY_COMMANDS, command)) {
         throw new CLIError(
           `"${command}" is an orchestrator command. Run: ${NDX_ONLY_COMMANDS[command]} .`,
         );
@@ -146,6 +153,11 @@ async function main(): Promise<void> {
       return candidate && !candidate.startsWith("-") ? resolve(candidate) : process.cwd();
     };
 
+    // `config accept [dir]`: the subcommand is a positional, so a lone
+    // `accept` is not a path. Every other `config` form keeps resolveDir.
+    const configDir = (): string =>
+      positional[0] === "accept" ? usageDir() : resolveDir();
+
     // Ensure .hench/ exists for all known commands except init and trust
     if (command !== "init" && command !== "trust") {
       const dirFor: Record<string, () => string> = {
@@ -153,6 +165,7 @@ async function main(): Promise<void> {
         review: reviewDir,
         runs: reviewDir,
         cache: cacheDir,
+        config: configDir,
       };
       requireHenchDir((dirFor[command] ?? resolveDir)());
     }
@@ -226,7 +239,7 @@ async function main(): Promise<void> {
       }
       case "config": {
         const { cmdConfig } = await import("./commands/config.js");
-        await cmdConfig(resolveDir(), positional, flags);
+        await cmdConfig(configDir(), positional, flags);
         break;
       }
       case "template": {
@@ -273,7 +286,7 @@ async function main(): Promise<void> {
           export: "ndx export",
           analyze: "ndx analyze",
         };
-        if (command in NDX_ONLY_COMMANDS) {
+        if (Object.hasOwn(NDX_ONLY_COMMANDS, command)) {
           throw new CLIError(
             `"${command}" is an orchestrator command. Run: ${NDX_ONLY_COMMANDS[command]} .`,
           );

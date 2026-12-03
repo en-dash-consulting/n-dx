@@ -111,6 +111,7 @@ import {
 import { DEFAULT_TASKS_PER_SESSION } from "./session-cache.js";
 import { mkdir, rm, writeFile, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import {
   loadLLMConfig,
   type LLMVendor,
@@ -1019,6 +1020,8 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       cwd,
       stdio: [stdinMode as "pipe" | "ignore", "pipe", "pipe"],
       env: { ...spawnEnv, ...inv.env, NDX_MANAGED_USAGE: "1" },
+      // A bare `claude`/`codex` runs from PATH, never from the project (Windows cwd search).
+      searchPathOnly: true,
     });
     if (sandbox) proc.once("close", () => sandbox.dispose());
 
@@ -1098,8 +1101,12 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       adapter.vendor === LLM_VENDOR.CODEX ? "Codex" : "Agent",
     );
 
+    // One decoder per stream: a multi-byte character split across two chunks
+    // must not decode as two replacement characters.
+    const stdoutDecoder = new StringDecoder("utf8");
+    const stderrDecoder = new StringDecoder("utf8");
     proc.stdout!.on("data", (chunk: Buffer) => {
-      const text = chunk.toString();
+      const text = stdoutDecoder.write(chunk);
       fullStdout += text;
       lineBuffer += text;
       const lines = lineBuffer.split("\n");
@@ -1111,7 +1118,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
     });
 
     proc.stderr!.on("data", (chunk: Buffer) => {
-      const text = chunk.toString();
+      const text = stderrDecoder.write(chunk);
       stderr += text;
       // Stream stderr lines for visibility
       const lines = text.split("\n");
@@ -1149,6 +1156,10 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       settle();
       if (pidHolder) pidHolder.vendorPid = undefined;
       // Flush remaining buffered output
+      const stdoutTail = stdoutDecoder.end();
+      fullStdout += stdoutTail;
+      lineBuffer += stdoutTail;
+      stderr += stderrDecoder.end();
       if (lineBuffer.trim()) {
         processLine(lineBuffer);
       }

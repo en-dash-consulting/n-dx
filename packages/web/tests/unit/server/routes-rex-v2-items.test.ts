@@ -261,6 +261,29 @@ describe("Rex item routes on a v2 project", () => {
     expect((await (await resolveStore(rexDir)).getItem(CHANGE_ID))?.shortTitle).toBe("Wire the button");
   });
 
+  it("PATCH title refuses another open item's name when the title is the item's name", async () => {
+    const res = await send("PATCH", `items/${TASK_ID}`, { title: "add apple pay" });
+    expect(res.status).toBe(400);
+    expect((await res.json() as { error: string }).error).toContain(CHANGE_ID);
+    expect((await (await resolveStore(rexDir)).getItem(TASK_ID))?.title).toBe("Wire the button");
+  });
+
+  it("PATCH and bulk PATCH refuse reopening an item whose name an open item now shows; a new short title in the same PATCH is accepted", async () => {
+    expect((await send("PATCH", `items/${TASK_ID}`, { status: "completed" })).status).toBe(200);
+    expect((await send("PATCH", `items/${CHANGE_ID}`, { shortTitle: "Wire the button" })).status).toBe(200);
+
+    const single = await send("PATCH", `items/${TASK_ID}`, { status: "pending" });
+    expect(single.status).toBe(400);
+    expect((await single.json() as { error: string }).error).toMatch(/^Reopening this item/);
+    const bulk = await send("PATCH", "items/bulk", { ids: [TASK_ID], updates: { status: "pending" } });
+    const { results } = await bulk.json() as { results: Array<{ id: string; ok: boolean; error?: string }> };
+    expect(results).toEqual([{ id: TASK_ID, ok: false, error: expect.stringMatching(/^Reopening this item/) }]);
+    expect((await (await resolveStore(rexDir)).getItem(TASK_ID))?.status).toBe("completed");
+
+    expect((await send("PATCH", `items/${TASK_ID}`, { status: "pending", shortTitle: "Button" })).status).toBe(200);
+    expect(await (await resolveStore(rexDir)).getItem(TASK_ID)).toMatchObject({ status: "pending", shortTitle: "Button" });
+  });
+
   it("PATCH refuses a shortTitle that is not a string", async () => {
     expect((await send("PATCH", `items/${CHANGE_ID}`, { shortTitle: 3 })).status).toBe(400);
   });

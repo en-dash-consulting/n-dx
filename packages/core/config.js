@@ -133,6 +133,13 @@ const API_KEY_PERMISSION_NOTE = process.platform === "win32"
  *   per-user token is the user's decision, not the repository's, so `ndx
  *   start` ignores `web.auth: false` in the shared file. Writing it there
  *   would leave auth on and print a warning on every start.
+ * - **The user's gh login** (`web.sidecarGithubReads`): whether branch health
+ *   and the Sidecar run gh with the user's own login. The dashboard's
+ *   Settings › Project switch saves it locally; a true in the shared file
+ *   applies only once the repository is trusted, so writing the user's choice
+ *   there would do nothing in an untrusted checkout and commit it for every
+ *   clone. A committed value is the repository's, so the local value
+ *   overrides it and never removes it — see {@link SHARED_COPY_KEPT_SETTINGS}.
  *
  * Keyed by section, then by the setting path within that section. `llm`
  * entries are matched by suffix so `llm.claude.api_key`, `llm.codex.api_key`
@@ -146,7 +153,7 @@ const LOCAL_ONLY_SETTINGS = {
   claude: new Set(["cli_path", "api_key", "api_endpoint"]),
   llm: { suffixes: [".cli_path", ".api_key", ".api_endpoint", ".apiKeyEnv", ".auth"] },
   hench: new Set(["apiKeyEnv", "claudePath"]),
-  web: new Set(["auth"]),
+  web: new Set(["auth", "sidecarGithubReads"]),
   // A binary to run and a download to allow are this machine's choices; in the
   // shared config `bin` is a trust finding and `allowNpx` would opt every clone in.
   graview: new Set(["bin", "allowNpx"]),
@@ -158,6 +165,13 @@ const LOCAL_ONLY_SETTINGS = {
  * local value never removes it from `.n-dx.json`.
  */
 const SHARED_COPY_KEPT_SUFFIXES = [".auth"];
+
+/**
+ * Other {@link LOCAL_ONLY_SETTINGS} entries, by section, whose shared copy is
+ * likewise the repository's own choice and stays when the local value is
+ * written. The dashboard's writer leaves it too.
+ */
+const SHARED_COPY_KEPT_SETTINGS = { web: new Set(["sidecarGithubReads"]) };
 
 /**
  * The value a package config file keeps for each of its settings in
@@ -312,6 +326,124 @@ async function saveProjectJSON(path, data, { ownerOnly = false } = {}) {
   const result = await restrictFileToOwner(path);
   const warning = describeUnrestrictedFile(path, result);
   if (warning) process.stderr.write(`${warning}\n`);
+}
+
+/**
+ * Start a write n-dx makes to its own config files, so the next `ndx work`
+ * does not take it for a write a process outliving the last run made. Only
+ * a file that still matched the last run's record when the write began is
+ * moved forward (`@n-dx/llm-client` protected-config-record). `files` are
+ * absolute; omitted, every file the record names counts. Never throws: a
+ * record that cannot be updated leaves the next run to flag the write.
+ *
+ * @param {string} dir  Project root.
+ * @param {string[]} [files]
+ * @returns {Promise<{ finish(): void }>}
+ */
+export async function beginOwnConfigWrite(dir, files) {
+  let own;
+  try {
+    const { beginOwnConfigWrite: begin } = await import("@n-dx/llm-client");
+    own = begin(dir, files);
+  } catch {
+    return { finish() {} };
+  }
+  return {
+    finish() {
+      try {
+        own.finish();
+      } catch {
+        // The write itself landed; the next run asks the user to review it.
+      }
+    },
+  };
+}
+
+/** How often `ndx config` checks whether the run holding the config has let go. */
+const CONFIG_RUN_POLL_MS = 1000;
+
+/**
+ * Wait while a run holds n-dx's config (its hold file under
+ * `<ndx home>/config-runs/`), so a save lands after the run instead of where its backstop
+ * reverts it and fails the run. Says once what it waits for, naming the hold
+ * file. A hold whose process has exited, or that its run has not touched for
+ * two minutes, is ignored, so a killed run never blocks a save for long.
+ * Nothing is queued on disk: the save stays in this process until it runs.
+ *
+ * @param {string} dir  Project root.
+ * @param {{ pollMs?: number }} [options]
+ * @returns {Promise<void>}
+ */
+export async function waitForConfigRun(dir, { pollMs = CONFIG_RUN_POLL_MS } = {}) {
+  let holder;
+  try {
+    ({ configRunHolder: holder } = await import("@n-dx/llm-client"));
+  } catch {
+    return;
+  }
+  const say = sayOnceWhileHeld();
+  for (let hold = holder(dir); hold; hold = holder(dir)) {
+    say(hold);
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
+/** A function that says, once, what a save waits for. */
+function sayOnceWhileHeld() {
+  let said = false;
+  return (hold) => {
+    if (said) return;
+    said = true;
+    console.error(
+      `A run (pid ${hold.pid}) holds n-dx's config; this save waits for it to end, ` +
+      "or the run's backstop would revert it. Ctrl-C cancels the save. " +
+      `If no run is in progress, remove ${hold.path}.`,
+    );
+  };
+}
+
+/** Errors that mean ndx home cannot hold the write lock, rather than that the save failed. */
+const UNWRITABLE_HOME_CODES = new Set(["EACCES", "EPERM", "EROFS", "ENOSPC"]);
+
+/**
+ * Make `write`, an n-dx save to its own config `files` (absolute), once no
+ * run holds the config, and record it as n-dx's own. The hold is checked and
+ * the save made under the config write lock a starting run takes for its hold
+ * and snapshot (`@n-dx/llm-client` writeConfigWhenFree), so under
+ * `ndx work --loop` a save that wakes between two tasks lands before the next
+ * task's snapshot rather than after it. `write` must not prompt: a run cannot
+ * start while the lock is held.
+ *
+ * When the lock cannot be taken because ndx home is not writable, the save is
+ * made without it, after a warning.
+ *
+ * @template T
+ * @param {string} dir  Project root.
+ * @param {string[]} files
+ * @param {() => Promise<T> | T} write
+ * @returns {Promise<T>}
+ */
+export async function writeOwnConfigWhenFree(dir, files, write) {
+  let api;
+  try {
+    api = await import("@n-dx/llm-client");
+  } catch {
+    return write();
+  }
+  let started = false;
+  try {
+    return await api.writeConfigWhenFree(dir, files, () => {
+      started = true;
+      return write();
+    }, { pollMs: CONFIG_RUN_POLL_MS, onWait: sayOnceWhileHeld() });
+  } catch (err) {
+    if (started || !UNWRITABLE_HOME_CODES.has(err?.code)) throw err;
+    console.error(
+      `Could not take n-dx's config write lock (${err.code}); saving without it. ` +
+      "A run starting at this moment could revert the save.",
+    );
+    return write();
+  }
 }
 
 /**
@@ -2211,7 +2343,8 @@ function printSection(label, config, logFn = console.log) {
 
 /**
  * Exported so `tests/e2e/hench-config-gate-contract.test.js` can read the
- * documented `hench.*` keys without spawning the CLI: the help text is the
+ * documented `hench.*` keys, and `tests/e2e/config-help-features.test.js` the
+ * `features.*` keys against the dashboard's registry, without spawning the CLI: the help text is the
  * documented surface of what `ndx config` accepts, and it has to name every key
  * `hench config` and the dashboard offer. Export only — nothing imports it at
  * runtime, so the orchestration tier's spawn-only rule is untouched.
@@ -2222,6 +2355,10 @@ Usage:
   n-dx config [dir]                    Show all package configurations
   n-dx config <key> [dir]              Get a specific value
   n-dx config <key> <value> [dir]      Set a specific value
+  n-dx config accept [dir]             Take n-dx's own config as reviewed, as
+                                       ndx work --accept-config-changes does,
+                                       without starting a run (refused while a
+                                       run holds the config)
 
 Keys use dot notation: <package>.<setting>
 
@@ -2753,15 +2890,29 @@ Claude preflight error codes:
   NDX_CLAUDE_PREFLIGHT_NO_KEY         llm.claude.auth is "api" and no key may be used (ndx config credentials.claude)
   NDX_CLAUDE_PREFLIGHT_INVOKE_FAILED  Claude appears authenticated/installed, but ndx cannot launch a usable executable
 
+Codex preflight error codes:
+  NDX_CODEX_PREFLIGHT_AUTH_FAILED  Codex CLI rejected the credential (expired or not logged in); run codex login
+  NDX_CODEX_PREFLIGHT_NO_KEY       llm.codex.auth is "api" and no key may be used (ndx config credentials.codex)
+
 Google preflight error codes:
   NDX_GOOGLE_PREFLIGHT_NO_KEY           No GEMINI_API_KEY env var, llm.google.api_key, or stored key (ndx config credentials.google)
   NDX_GOOGLE_PREFLIGHT_INVALID_KEY_FORMAT  Key does not match expected format (starts with "AIza" or "AQ", ≥30 chars)
   NDX_GOOGLE_PREFLIGHT_AUTH_FAILED      Gemini API rejected the key (HTTP 400 or 403)
   NDX_GOOGLE_PREFLIGHT_HTTP_ERROR       Gemini API returned an unexpected HTTP error
   NDX_GOOGLE_PREFLIGHT_CONNECT_ERROR    Could not connect to the Gemini API
+  NDX_GOOGLE_PREFLIGHT_FAILED           Preflight failed with no more specific cause
 
 Feature toggles (.n-dx.json — managed via web UI or ndx config):
+  features.sourcevision.ask         boolean   Ask page and Explain buttons; each question is one LLM call (default: true)
   features.rex.showTokenBudget      boolean   Show token budget on task items (default: false)
+  features.rex.placementDraft       boolean   "Draft with the model" in an Inbox change's placement form;
+                                              each draft is one LLM call (default: false)
+  features.hench.runVerdict         boolean   Verdict banner on a task whose latest run did not complete (default: true)
+  features.hench.readyNext          boolean   Live's Ready next: tracks of ready tasks that can run side by side (default: true)
+  features.git.failForward          boolean   Commit at the end of every run, loop iteration and settings change (default: false)
+  features.git.autoCommitGenerated  boolean   Commit a tree whose every change came from one tool (default: false)
+  features.git.branchHealth         boolean   Health strip on each Workspaces card (default: true)
+  features.web.sidecar              boolean   The Sidecar drawer: vendor CLI conversations from the dashboard (default: true)
 
 Sourcevision settings (.n-dx.json):
   sourcevision.thirdParty  array     Globs of copied-in third-party code, left out of zones,
@@ -2852,6 +3003,11 @@ Web dashboard settings (.n-dx.json):
                                     Stored in .n-dx.local.json (or set web.auth in
                                     <ndx home>/config.json for every project); a
                                     false in .n-dx.json is ignored with a warning
+  web.sidecarGithubReads   boolean   Let the Sidecar and branch health run gh with your login,
+                                    without a network-read card (default: false).
+                                    Stored in .n-dx.local.json, as Settings › Project
+                                    saves it; a true committed in .n-dx.json applies
+                                    only once the repository is trusted
   web.mode                 string    "here" makes 'ndx start' run the single-project
                                     server that owns the port; "hub" registers with
                                     the per-user hub (served at /p/<id>/) — the
@@ -3659,9 +3815,11 @@ async function handleSetProjectSection(
   // of an `llm.claude.*` key along with it — this one still fires, because a
   // secret mirrored into the shared file by an older version must not be left
   // committed just because the mirror that put it there is gone. A committed
-  // `llm.<vendor>.auth` is the repository's setting, so it stays.
-  const keepsSharedCopy = storagePkg === "llm"
-    && SHARED_COPY_KEPT_SUFFIXES.some((suffix) => storageSettingPath.endsWith(suffix));
+  // `llm.<vendor>.auth` or `web.sidecarGithubReads` is the repository's
+  // setting, so it stays.
+  const keepsSharedCopy = (storagePkg === "llm"
+    && SHARED_COPY_KEPT_SUFFIXES.some((suffix) => storageSettingPath.endsWith(suffix)))
+    || (Object.hasOwn(SHARED_COPY_KEPT_SETTINGS, storagePkg) && SHARED_COPY_KEPT_SETTINGS[storagePkg].has(storageSettingPath));
   if (targetFile === LOCAL_CONFIG_FILE && !keepsSharedCopy) {
     const sharedPaths = [[storagePkg, storageSettingPath]];
     if (storagePkg === "llm" && storageSettingPath.startsWith("claude.")) {
@@ -4628,7 +4786,21 @@ async function offerKeyImport(dir, flags) {
     }
     if (!(await confirmOnTerminal(`${label} holds an API key (${names}). Move it to the credential store? [y/N] `))) return;
   }
-  if (!(await importLocalApiKeys(dir, terminal ? confirmOnTerminal : null))) process.exit(1);
+  // Moving a key rewrites n-dx's own config files: wait for a run that holds
+  // them, and record the rewrite as n-dx's, so the next `ndx work` does not
+  // refuse to start on it.
+  await waitForConfigRun(dir);
+  const own = await beginOwnConfigWrite(dir, [
+    projectConfigPath(dir, PROJECT_CONFIG_FILE),
+    projectConfigPath(dir, LOCAL_CONFIG_FILE),
+  ]);
+  let moved;
+  try {
+    moved = await importLocalApiKeys(dir, terminal ? confirmOnTerminal : null);
+  } finally {
+    own.finish();
+  }
+  if (!moved) process.exit(1);
 }
 
 /**
@@ -4730,6 +4902,61 @@ async function handleCredentials(positional, flags) {
  * @param {string[]} args
  * @param {ConfigCommandDeps} [deps]
  */
+/** SET mode: write one key, routed to the file or store that owns it. */
+async function handleSet(dir, keyArg, valueArg, configs, rawConfigs, flags, deps) {
+  // Special handling for top-level language key (no dot notation needed)
+  if (keyArg === "language") {
+    if (!VALID_LANGUAGES.has(valueArg)) {
+      console.error(
+        `Invalid language "${valueArg}". Valid values: ${[...VALID_LANGUAGES].join(", ")}`,
+      );
+      process.exit(1);
+    }
+    const configPath = projectConfigPath(dir, PROJECT_CONFIG_FILE);
+    const current = await loadProjectConfigFile(dir, PROJECT_CONFIG_FILE);
+    current.language = valueArg;
+    await saveProjectJSON(configPath, current);
+    console.log(`language = ${valueArg}`);
+    return;
+  }
+
+  const dotIdx = keyArg.indexOf(".");
+  if (dotIdx === -1) {
+    console.error(
+      `Invalid key "${keyArg}". Use dot notation: <package>.<setting>`,
+    );
+    process.exit(1);
+  }
+
+  const pkg = keyArg.slice(0, dotIdx);
+  const settingPath = keyArg.slice(dotIdx + 1);
+
+  if (pkg === EXTENSIONS_SECTION) {
+    await handleSetExtensionConfig(dir, settingPath, keyArg, valueArg, flags, deps);
+  } else if (PROJECT_SECTIONS.has(pkg)) {
+    await handleSetProjectSection(
+      dir,
+      pkg,
+      settingPath,
+      keyArg,
+      valueArg,
+      configs,
+      flags,
+    );
+  } else {
+    await handleSetPackageConfig(
+      dir,
+      pkg,
+      settingPath,
+      keyArg,
+      valueArg,
+      configs,
+      rawConfigs,
+      flags,
+    );
+  }
+}
+
 export async function runConfig(args, deps = {}) {
   const { flags, positional } = parseArgs(args);
 
@@ -4745,6 +4972,9 @@ export async function runConfig(args, deps = {}) {
   }
 
   const { dir, keyArg, valueArg } = await resolvePositionalArgs(positional);
+  // A save while a run holds the config waits for the run, and is read and
+  // merged against the files as the run leaves them.
+  if (keyArg && valueArg !== undefined) await waitForConfigRun(dir);
   const { configs, rawConfigs } = await loadAllConfigs(dir);
 
   // Every config invocation checks the shared file for keys that predate
@@ -4774,57 +5004,18 @@ export async function runConfig(args, deps = {}) {
 
   // SET mode: key + value
   if (keyArg && valueArg !== undefined) {
-    // Special handling for top-level language key (no dot notation needed)
-    if (keyArg === "language") {
-      if (!VALID_LANGUAGES.has(valueArg)) {
-        console.error(
-          `Invalid language "${valueArg}". Valid values: ${[...VALID_LANGUAGES].join(", ")}`,
-        );
-        process.exit(1);
-      }
-      const configPath = projectConfigPath(dir, PROJECT_CONFIG_FILE);
-      const current = await loadProjectConfigFile(dir, PROJECT_CONFIG_FILE);
-      current.language = valueArg;
-      await saveProjectJSON(configPath, current);
-      console.log(`language = ${valueArg}`);
-      return;
-    }
-
-    const dotIdx = keyArg.indexOf(".");
-    if (dotIdx === -1) {
-      console.error(
-        `Invalid key "${keyArg}". Use dot notation: <package>.<setting>`,
-      );
-      process.exit(1);
-    }
-
-    const pkg = keyArg.slice(0, dotIdx);
-    const settingPath = keyArg.slice(dotIdx + 1);
-
-    if (pkg === EXTENSIONS_SECTION) {
-      await handleSetExtensionConfig(dir, settingPath, keyArg, valueArg, flags, deps);
-    } else if (PROJECT_SECTIONS.has(pkg)) {
-      await handleSetProjectSection(
-        dir,
-        pkg,
-        settingPath,
-        keyArg,
-        valueArg,
-        configs,
-        flags,
-      );
-    } else {
-      await handleSetPackageConfig(
-        dir,
-        pkg,
-        settingPath,
-        keyArg,
-        valueArg,
-        configs,
-        rawConfigs,
-        flags,
-      );
-    }
+    // n-dx's own write, made once no run holds the config and under the lock a
+    // starting run takes, so the next run neither reverts it nor takes it for
+    // a write that landed after the last run ended. Read again there: a run
+    // that started after the wait above has ended, and its files are the ones
+    // the save merges into.
+    await writeOwnConfigWhenFree(dir, [
+      projectConfigPath(dir, PROJECT_CONFIG_FILE),
+      projectConfigPath(dir, LOCAL_CONFIG_FILE),
+    ], async () => {
+      const fresh = await loadAllConfigs(dir);
+      await handleSet(dir, keyArg, valueArg, fresh.configs, fresh.rawConfigs, flags, deps);
+    });
     return;
   }
 

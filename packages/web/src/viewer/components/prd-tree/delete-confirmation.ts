@@ -9,6 +9,7 @@
 import { h } from "preact";
 import { useState, useEffect, useCallback, useRef } from "preact/hooks";
 import type { PRDItemData } from "./types.js";
+import { useEscapeKey } from "../use-escape-key.js";
 import { countDescendants } from "./tree-utils.js";
 import { itemTypeLabel, itemTypeOf } from "../../external.js";
 
@@ -35,16 +36,9 @@ export function DeleteConfirmation({ item, onConfirm, onCancel }: DeleteConfirma
     cancelRef.current?.focus();
   }, []);
 
-  // Close on Escape key
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !deleting) {
-        onCancel();
-      }
-    };
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [onCancel, deleting]);
+  // Escape cancels, as the topmost layer: the tile or panel under the dialog
+  // stays open. While a delete is in flight it is swallowed, closing nothing.
+  useEscapeKey(true, () => { if (!deleting) onCancel(); });
 
   // Close on backdrop click
   const handleBackdropClick = useCallback(

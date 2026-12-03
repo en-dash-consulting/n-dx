@@ -1494,6 +1494,7 @@ order.forEach(function(n){
     ev.stopPropagation();
     lastPick = Date.now();
     selectNode(n.id);
+    tellHostSelected(n.id);
   }
   g.addEventListener("click", pick);
   tg.addEventListener("click", pick);
@@ -1502,7 +1503,7 @@ order.forEach(function(n){
     tg.addEventListener("dblclick", function(ev){ ev.stopPropagation(); toggleExpand(n.id); });
   }
   g.addEventListener("keydown", function(ev){
-    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectNode(n.id); }
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectNode(n.id); tellHostSelected(n.id); }
   });
 });
 
@@ -1968,6 +1969,16 @@ function selectNode(id){
   if (!Object.prototype.hasOwnProperty.call(BY, id)) return;
   curNode = id; curEdge = null;
   refresh(true);
+}
+/**
+ * Embedded, tell the host which block the user picked ("ndx-iso-select"), so a
+ * host can act on it — the dashboard filters its recommended fixes to that
+ * zone. Only a pick by the user is reported, never a host's own focus, so the
+ * host never hears its own message back. The reply names an id: nothing private.
+ */
+function tellHostSelected(id){
+  if (!EMBED || window.parent === window) return;
+  try { window.parent.postMessage({ type: "ndx-iso-select", zone: id }, "*"); } catch (e) { /* a detached host */ }
 }
 function selectEdge(index){
   if (!EDGES[index]) return;

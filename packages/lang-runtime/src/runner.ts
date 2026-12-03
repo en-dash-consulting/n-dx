@@ -85,8 +85,13 @@ export interface RunnablePack {
 export interface TreeSitterRunner {
   /** Parse a file from disk and run every query of the pack over it. */
   parseFile(target: RunnablePack, path: string): Promise<FileResult>;
-  /** Parse source already in memory; `path` labels the result. */
-  parseSource(target: RunnablePack, path: string, source: string): Promise<FileResult>;
+  /**
+   * Parse source already in memory; `path` labels the result. `sizeBytes` is
+   * the file's size on disk, checked against the limit in place of the
+   * source's UTF-8 length: decoding turns each invalid byte into a 3-byte
+   * U+FFFD, so a non-UTF-8 file's text measures larger than the file.
+   */
+  parseSource(target: RunnablePack, path: string, source: string, sizeBytes?: number): Promise<FileResult>;
   /** Load the grammar and compile the pack's queries without parsing; rejects when either fails. */
   prepare(target: RunnablePack): Promise<void>;
   stats(): RunnerStats;
@@ -139,9 +144,9 @@ export function createTreeSitterRunner(options: RunnerOptions = {}): TreeSitterR
     return { status: "skipped", path, reason: "oversized", sizeBytes };
   }
 
-  async function parseSource(target: RunnablePack, path: string, source: string): Promise<FileResult> {
+  async function parseSource(target: RunnablePack, path: string, source: string, fileBytes?: number): Promise<FileResult> {
     assertLive();
-    const sizeBytes = Buffer.byteLength(source, "utf8");
+    const sizeBytes = fileBytes ?? Buffer.byteLength(source, "utf8");
     if (sizeBytes > maxFileBytes) return skip(path, sizeBytes);
 
     const { language, queries } = await compile(target);
@@ -186,7 +191,7 @@ export function createTreeSitterRunner(options: RunnerOptions = {}): TreeSitterR
     async parseFile(target, path) {
       const sizeBytes = statSync(path).size;
       if (sizeBytes > maxFileBytes) return skip(path, sizeBytes);
-      return parseSource(target, path, readFileSync(path, "utf8"));
+      return parseSource(target, path, readFileSync(path, "utf8"), sizeBytes);
     },
     stats: () => ({ parsed, skippedOversized }),
     dispose() {

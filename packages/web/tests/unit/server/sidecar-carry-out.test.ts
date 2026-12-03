@@ -16,11 +16,12 @@ import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { execMock, spawnManagedMock } = vi.hoisted(() => ({ execMock: vi.fn(), spawnManagedMock: vi.fn() }));
+const { execMock, spawnManagedMock, listWorktreesMock } = vi.hoisted(() => ({ execMock: vi.fn(), spawnManagedMock: vi.fn(), listWorktreesMock: vi.fn() }));
 vi.mock("@n-dx/llm-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@n-dx/llm-client")>();
   execMock.mockImplementation(actual.exec);
-  return { ...actual, exec: execMock, spawnManaged: spawnManagedMock };
+  listWorktreesMock.mockImplementation(actual.listWorktrees);
+  return { ...actual, exec: execMock, spawnManaged: spawnManagedMock, listWorktrees: listWorktreesMock };
 });
 
 import { recordRepoTrust } from "@n-dx/llm-client";
@@ -658,6 +659,44 @@ describe("work card run slots", () => {
     await client.close();
   });
 
+  it("starts one run when two cards for different tasks are approved at once, and the other names it", async () => {
+    const client = await brokerClient();
+    const calls = [
+      client.callTool({ name: "start_work", arguments: { taskId: "task-1" } }),
+      client.callTool({ name: "start_work", arguments: { taskId: "task-2" } }),
+    ];
+    await vi.waitFor(() => expect(broker.cards(SESSION).filter((c) => c.status === "pending")).toHaveLength(2));
+
+    // Hold both approvals in startWork's worktree read, then release them in
+    // one tick, so each has passed the in-checkout check before either
+    // reaches the execute route.
+    const real = listWorktreesMock.getMockImplementation()!;
+    const held: Array<() => void> = [];
+    listWorktreesMock.mockImplementation(async (cwd: string) => {
+      const listed = await real(cwd);
+      await new Promise<void>((resolve) => { held.push(resolve); });
+      return listed;
+    });
+    try {
+      const decisions = broker.cards(SESSION).map((c) => decide(c.id, { decision: "approve" }));
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      listWorktreesMock.mockImplementation(real);
+      for (const release of held) release();
+      await Promise.all(decisions);
+    } finally {
+      listWorktreesMock.mockImplementation(real);
+    }
+
+    const texts = (await Promise.all(calls)).map(resultText);
+    const started = texts.filter((t) => /Started run exec-\w+ on task task-\d/.test(t));
+    expect(started).toHaveLength(1);
+    const first = started[0].match(/on task (task-\d)/)![1];
+    const refused = texts.find((t) => t !== started[0])!;
+    expect(refused).toMatch(new RegExp(`Nothing started: task ${first} is already (starting|running) in this checkout, and two runs in one checkout collide`));
+    expect(spawnManagedMock).toHaveBeenCalledTimes(1);
+    await client.close();
+  });
+
   describe("with runs in a second worktree of the repository", () => {
     let sibling: string;
     const git = (cwd: string, ...args: string[]) =>
@@ -883,6 +922,25 @@ describe("propose_run_plan", () => {
     await client.close();
   });
 
+  it("names the worktree and the whole command of a lane that adds its own worktree, and starts nothing", async () => {
+    const command = 'git worktree add -b ndx/track-ch2 "/repo-worktrees/track-ch2" && ndx work --task=task-2 --auto "/repo-worktrees/track-ch2"';
+    plan = {
+      ...PLAN,
+      lanes: [PLAN.lanes[0], { ...PLAN.lanes[1], command, ownWorktree: true, worktree: { path: "/repo-worktrees/track-ch2", branch: "ndx/track-ch2", setup: "new" } }],
+    };
+    const client = await brokerClient();
+    const call = client.callTool({ name: "propose_run_plan", arguments: {} });
+    await decide((await cardAnnounced("pending")).cardId, { decision: "approve", lane: 1 });
+    const result = await call;
+    expect(result.isError).toBe(true);
+    const text = resultText(result);
+    expect(text).toContain("runs in a worktree of its own (/repo-worktrees/track-ch2, branch ndx/track-ch2)");
+    expect(text).toContain("it adds that worktree and runs there.");
+    expect(text).toContain(`\`${command}\``);
+    expect(spawnManagedMock).not.toHaveBeenCalled();
+    await client.close();
+  });
+
   it("will not start a lane whose first step carries a flag no run option carries", async () => {
     plan = { ...PLAN, lanes: [{ ...PLAN.lanes[0], command: "ndx work --task=task-1 --mine --auto . && ndx work --task=task-2 --auto ." }] };
     const client = await brokerClient();
@@ -906,7 +964,7 @@ describe("propose_run_plan", () => {
   });
 
   it("raises no card, and spawns no planner, while hench.readyNext is off", async () => {
-    writeFileSync(join(root, ".n-dx.json"), JSON.stringify({ llm: { vendor: "claude" } }));
+    writeFileSync(join(root, ".n-dx.json"), JSON.stringify({ llm: { vendor: "claude" }, features: { hench: { readyNext: false } } }));
     const client = await brokerClient();
     const result = await client.callTool({ name: "propose_run_plan", arguments: {} });
     expect(result.isError).toBe(true);

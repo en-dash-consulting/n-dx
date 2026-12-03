@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { readFile } from "node:fs/promises";
 import { validateConfig } from "../../schema/validate.js";
 import { validateDAG } from "../../core/dag.js";
+import { describeSharedNames, findSharedNames } from "../../core/short-title.js";
 import type { ZodError } from "zod";
 import type { PRDItem } from "../../schema/index.js";
 import type { StructuralResult } from "../../core/structural.js";
@@ -62,6 +63,18 @@ export function checkDag(items: PRDItem[]): CheckResult {
     pass: false,
     errors: dagResult.errors,
   };
+}
+
+/**
+ * Open items that show the same name (short title, else title), one line per
+ * name naming every item. The write paths refuse a duplicate, but one can
+ * still arrive by a path with no check: two branches merged, an imported
+ * bundle, a hand edit. A warning: it does not fail CI, and the fix is a short
+ * title on all but one.
+ */
+export function checkSharedNames(items: PRDItem[]): CheckResult {
+  const errors = describeSharedNames(findSharedNames(items));
+  return { name: "unique open names", pass: errors.length === 0, severity: "warn", errors };
 }
 
 /**

@@ -1,15 +1,37 @@
 schema: "rex/v2"
 items:
   "62a0d339-f193-4a94-8a9c-9e9db081adc4":
+    status: "completed"
+    startedAt: "2026-11-24T16:58:15.495Z"
+    completedAt: "2026-11-24T16:58:15.495Z"
+    endedAt: "2026-11-24T16:58:15.495Z"
+    activeIntervals: [{"end":"2026-11-24T16:58:15.495Z","start":"2026-11-24T16:58:15.495Z"}]
+    appliedAt: "2026-11-24T16:58:15.495Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-11-13T02:31:17.630Z"
-    lastModified: "2026-11-13T02:31:29.379Z"
+    lastModified: "2026-11-24T16:58:15.495Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "65ef6e47-4648-47a7-acc3-1e89d3722f27":
-    lastModified: "2026-11-13T16:43:58.863Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T16:44:52.212Z"
+    completedAt: "2026-11-24T16:57:24.323Z"
+    endedAt: "2026-11-24T16:57:24.323Z"
+    activeIntervals: [{"end":"2026-11-24T16:57:24.323Z","start":"2026-11-24T16:44:52.212Z"}]
+    lastModified: "2026-11-24T16:57:24.323Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "8b43e6d0-b908-4f31-baca-b39827b88b72":
-    lastModified: "2026-11-13T02:31:24.107Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T16:30:48.648Z"
+    completedAt: "2026-11-24T16:44:10.952Z"
+    endedAt: "2026-11-24T16:44:10.952Z"
+    activeIntervals: [{"end":"2026-11-24T16:44:10.952Z","start":"2026-11-24T16:30:48.648Z"}]
+    lastModified: "2026-11-24T16:44:10.952Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "e39f56ef-e79b-437b-b0cf-5f046e00692f":
-    lastModified: "2026-11-13T02:31:29.379Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T16:57:44.050Z"
+    completedAt: "2026-11-24T16:58:15.495Z"
+    endedAt: "2026-11-24T16:58:15.495Z"
+    activeIntervals: [{"end":"2026-11-24T16:58:15.495Z","start":"2026-11-24T16:57:44.050Z"}]
+    lastModified: "2026-11-24T16:58:15.495Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"

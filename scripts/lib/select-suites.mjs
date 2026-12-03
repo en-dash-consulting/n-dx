@@ -324,12 +324,26 @@ function isInstructionSurface(file) {
 }
 
 /**
+ * The root `tests/` modules a package's vitest config loads — its
+ * `../../tests/…` imports and setupFiles entries — read from the config's text,
+ * so the list cannot go stale. Root-relative, deduplicated.
+ *
+ * @param {string} configText a `packages/<dir>/vitest.config.*` file's contents
+ * @returns {string[]}
+ */
+export function vitestConfigTooling(configText) {
+  return [...new Set([...configText.matchAll(/["'`]\.\.\/\.\.\/(tests\/[^"'`]+)["'`]/g)].map((m) => m[1]))];
+}
+
+/**
  * @typedef {object} Manifest
  * @property {string} dir  directory name under packages/
  * @property {string} name package name (`@n-dx/rex`)
  * @property {boolean} hasTest whether it defines a `test` script
  * @property {Record<string, string>} [dependencies]
  * @property {Record<string, string>} [devDependencies]
+ * @property {string[]} [testTooling] root `tests/` modules its vitest config
+ *   loads, directly (see vitestConfigTooling) or through one of them
  */
 
 /**
@@ -469,6 +483,12 @@ export function selectAffected(changedFiles, manifests) {
         if (file.startsWith("packages/web/src/hub/")) mark(ROOT_EXTENSIONS_LABEL, file);
       }
       continue;
+    }
+
+    // Shared vitest tooling (tests/test-max-workers.mjs, the setup files…):
+    // every package whose config loads it, as well as root below.
+    for (const m of manifests) {
+      if (m.testTooling?.includes(file)) mark(m.dir, `${file} (loaded by its vitest config)`);
     }
 
     if (isMarkdown(file) || file.startsWith("docs/")) continue;

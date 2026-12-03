@@ -268,6 +268,15 @@ function runPlanResult(card: SidecarCard | undefined): CarryOutResult {
   const { runPlan, lane: chosen } = card;
   const lane = runPlan && chosen !== undefined ? runPlan.lanes[chosen] : undefined;
   if (!runPlan || !lane || chosen === undefined || lane.tasks.length === 0) return { ok: false, text: "The card carried no track; nothing started." };
+  // A work card starts runs in this checkout only, so a lane that runs in a worktree of its own is the operator's to start.
+  if (lane.ownWorktree && lane.worktree) {
+    const { path, branch, setup } = lane.worktree;
+    const how = setup === "reuse" ? "runs in that worktree" : "adds that worktree and runs there";
+    return {
+      ok: false,
+      text: `Track ${chosen + 1} was chosen, but it runs in a worktree of its own (${path}, branch ${branch}), and a work card starts runs in this checkout only. Nothing started; tell the operator to run the track's command from a terminal, beside the other tracks: it ${how}. \`${lane.command}\``,
+    };
+  }
   if (lane.ownWorktree) {
     return {
       ok: false,

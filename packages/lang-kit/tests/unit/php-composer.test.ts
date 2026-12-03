@@ -78,6 +78,13 @@ describe("Composer projects: composer.json", () => {
     expect(p.repositories).toEqual([{ type: "vcs", url: "git@example.com:t.git" }]);
     expect(p.autoload.classmap).toEqual(["app/src/Legacy", "shared"]);
   });
+
+  it("reads an autoload path with a leading slash as relative to the package root, as Composer does", async () => {
+    const autoload = { "psr-4": { "App\\": "/src/" }, classmap: ["/src/"], "exclude-from-classmap": ["/Tests/", "\\**\\Fixtures\\"] };
+    const projects = byDir(await composerProjectsFrom(["composer.json", "pkg/composer.json"], async () => JSON.stringify({ autoload })));
+    expect(projects[""].autoload).toMatchObject({ psr4: [{ prefix: "App\\", paths: ["src"] }], classmap: ["src"], excludeFromClassmap: ["Tests", "**/Fixtures"] });
+    expect(projects["pkg"].autoload).toMatchObject({ classmap: ["pkg/src"], excludeFromClassmap: ["pkg/Tests", "pkg/**/Fixtures"] });
+  });
 });
 
 describe("Composer projects: composer.lock", () => {
@@ -130,6 +137,19 @@ describe("Composer projects: malformed input", () => {
       }),
     ]);
     expect(projects[0].autoload.classmap).toEqual(["good/src"]);
+  });
+
+  it("an empty array where an object belongs is an empty object, as PHP's json_encode writes one; a non-empty array is a notice", async () => {
+    const files = ["composer.json", "composer.lock", "bad/composer.json"];
+    const text: Record<string, string> = {
+      "composer.json": JSON.stringify({ require: [], "require-dev": [], autoload: { "psr-4": [], "psr-0": [] }, "autoload-dev": [], config: [] }),
+      "composer.lock": JSON.stringify({ packages: [{ name: "acme/empty", autoload: [] }] }),
+      "bad/composer.json": JSON.stringify({ require: ["monolog/monolog"], autoload: { "psr-4": ["src"] } }),
+    };
+    const projects = byDir(await composerProjectsFrom(files, async (path) => text[path]));
+    expect(projects[""]).toMatchObject({ requirements: [], autoload: { psr4: [], psr0: [] }, vendorDir: "vendor", notices: [] });
+    expect(projects[""].lockPackages).toEqual([{ name: "acme/empty", dev: false, autoload: { psr4: [], psr0: [], classmap: [], files: [], excludeFromClassmap: [] } }]);
+    expect(projects["bad"].notices).toEqual(["bad/composer.json: require is not an object", "bad/composer.json: autoload.psr-4 is not an object"]);
   });
 
   it("a non-object top level, an unreadable file, an oversized file and a lock without packages are notices", async () => {

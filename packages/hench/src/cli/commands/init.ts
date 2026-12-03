@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { access, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { access, readFile, readdir, writeFile } from "node:fs/promises";
 import {configExists, initConfig} from "../../store/config.js";
 import { henchRuntimeGitignoreEntries } from "../../store/artifacts.js";
 import { resolveHenchPaths } from "../../store/paths.js";
@@ -24,9 +24,18 @@ async function fileExists(path: string): Promise<boolean> {
   try { await access(path); return true; } catch { return false; }
 }
 
-/** True when `path` is a regular file (not a directory of that name). */
-async function isRegularFile(path: string): Promise<boolean> {
-  try { return (await stat(path)).isFile(); } catch { return false; }
+/**
+ * Names of the regular files directly in `dir`. A directory or a symbolic link
+ * of a marker's name is not a marker, as in `detectRepoLanguage`: a link may
+ * point outside the checkout.
+ */
+async function regularFileNames(dir: string): Promise<Set<string>> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return new Set(entries.filter((e) => e.isFile()).map((e) => e.name));
+  } catch {
+    return new Set();
+  }
 }
 
 /**
@@ -90,10 +99,12 @@ export async function detectProjectLanguage(dir: string): Promise<ProjectLanguag
   if (await fileExists(join(dir, "Package.swift"))) return "swift";
   if (await hasXcodeProjectMarker(dir)) return "swift";
 
-  // Step 4: Composer manifest. A file, as detectRepoLanguage requires. Beside a
-  // package.json the source count breaks the tie.
-  if (await isRegularFile(join(dir, "composer.json"))) {
-    if (!(await isRegularFile(join(dir, "package.json")))) return "php";
+  // Step 4: Composer manifest. A regular file, not a symlink, as
+  // detectRepoLanguage requires of both markers. Beside a package.json the
+  // source count breaks the tie.
+  const rootFiles = await regularFileNames(dir);
+  if (rootFiles.has("composer.json")) {
+    if (!rootFiles.has("package.json")) return "php";
     if (await phpOutnumbersJsTs(dir)) return "php";
   }
 

@@ -21,6 +21,7 @@ vi.mock("../../../src/viewer/hooks/use-hench-runs-live-refresh.js", () => ({
 }));
 
 import { ReadyToRun, readyCommandLine } from "../../../src/viewer/components/ready-to-run.js";
+import { useEscapeKey } from "../../../src/viewer/components/use-escape-key.js";
 import { resetImpactCacheForTests } from "../../../src/viewer/components/impact-tags.js";
 
 const TASKS = [
@@ -57,6 +58,7 @@ async function mount(
   tasks: unknown[] = TASKS,
   execute: { status: number; body: unknown } = { status: 200, body: { ok: true } },
   impact: Record<string, unknown> = {},
+  accept: { status: number; body: unknown } = { status: 404, body: { error: "Unexpected route: /api/hench/config/accept" } },
 ) {
   calls = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -66,7 +68,8 @@ async function mount(
       : url === "/api/rex/impact"
         ? { status: 200, body: { items: impact } }
         : url === "/api/hench/execute" ? execute
-          : { status: 404, body: { error: `Unexpected route: ${url}` } };
+          : url === "/api/hench/config/accept" ? accept
+            : { status: 404, body: { error: `Unexpected route: ${url}` } };
     return { ok: answer.status < 300, status: answer.status, json: async () => answer.body };
   }));
   const props = { onPrepare: vi.fn(), onOpenLive: vi.fn(), onOpenPrd: vi.fn() };
@@ -82,6 +85,21 @@ const byText = (text: string) =>
 const openMenu = (row: number) => click(rows()[row].querySelector(".ready-caret")!);
 
 describe("Ready to run", () => {
+  it("closes an open row menu on Escape without closing the tile or panel around the list", async () => {
+    await mount();
+    const outer = vi.fn();
+    // The full-screen tile or side panel the list sits in.
+    const layer = renderToDiv(h(function Layer() { useEscapeKey(true, outer); return null; }, null));
+    await openMenu(0);
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    await act(async () => {
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(outer).not.toHaveBeenCalled();
+    cleanupRenderedDiv(layer);
+  });
+
   it("asks for the first page and lists rows in the order returned, resume rows labelled", async () => {
     await mount();
     expect(calls[0].url).toBe("/api/hench/ready?limit=50&offset=0");
@@ -209,6 +227,38 @@ describe("Ready to run", () => {
     const toast = document.querySelector(".ready-toast")!;
     expect(toast.getAttribute("role")).toBe("alert");
     expect(toast.textContent).toBe("Task is already running");
+    expect(document.querySelector(".config-changed-accept-btn")).toBeNull();
+  });
+
+  it("Start now refused because n-dx's config changed keeps the refusal with the changed files and Accept changes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const refusal = {
+        error: "n-dx's own config changed after the last run ended, and no n-dx command made the change: .mcp.json.",
+        configChanged: true,
+        paths: [".mcp.json"],
+      };
+      const props = await mount(TASKS, { status: 409, body: refusal }, {}, { status: 200, body: { accepted: [".mcp.json"], remaining: [] } });
+      await openMenu(0);
+      await click(byText("Start now"));
+
+      const box = document.querySelector(".ready-config-refusal")!;
+      expect(box.querySelector('[role="alert"]')!.textContent).toBe(refusal.error);
+      expect(Array.from(box.querySelectorAll(".config-changed-list li")).map((li) => li.textContent)).toEqual([".mcp.json"]);
+      // Not an expiring toast: the button is still there after the toast would have gone.
+      await act(async () => { vi.advanceTimersByTime(20_000); });
+      expect(document.querySelector(".config-changed-accept-btn")).not.toBeNull();
+
+      await click(document.querySelector(".config-changed-accept-btn")!);
+      expect(calls.filter((c) => c.url === "/api/hench/config/accept").map((c) => c.method)).toEqual(["POST"]);
+      // Accepted, not started: one execute only, and Live is not opened.
+      expect(calls.filter((c) => c.url === "/api/hench/execute")).toHaveLength(1);
+      expect(props.onOpenLive).not.toHaveBeenCalled();
+      expect(document.querySelector(".ready-config-refusal")).toBeNull();
+      expect(document.querySelector(".ready-toast")!.textContent).toBe("Accepted .mcp.json as reviewed. Start again to run.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Copy terminal command copies ndx work --task=<id> --auto <dir>", async () => {
@@ -374,6 +424,27 @@ describe("Ready to run: every task, search and filters", () => {
     await flush();
     expect(titles()).toEqual(["Task number 119"]);
     expect(document.querySelector(".ready-count")!.textContent).toBe("1 of 120 match");
+  });
+
+  it("drops a first page that lands after a later full-queue reply", async () => {
+    await mount(MANY);
+    let resolvePage!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { resolvePage = resolve; }));
+    await act(async () => { live.refresh!(); });
+    await flush();
+    await click(byText("Show all 120"));
+    expect(rows()).toHaveLength(120);
+    const readyCalls = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith("/api/hench/ready")).length;
+    const before = readyCalls();
+    // Any later full-queue request stalls, so a list the late page replaced would stay replaced.
+    vi.mocked(fetch).mockImplementation(() => new Promise<Response>(() => {}));
+    await act(async () => { resolvePage(new Response(JSON.stringify(readyPage(MANY, "/api/hench/ready?limit=50&offset=0")))); });
+    await flush();
+    expect(rows()).toHaveLength(120);
+    expect(readyCalls()).toBe(before);
+    expect(titles()).toContain("Task number 119");
+    await type(document.querySelector<HTMLInputElement>(".ready-search")!, "number 119");
+    expect(titles()).toEqual(["Task number 119"]);
   });
 
   it.each(["expand", "search"])("loads the full queue when a pending page outgrows the cached queue during %s", async (control) => {

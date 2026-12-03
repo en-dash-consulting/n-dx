@@ -10,8 +10,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { SidecarCards, cardTurnSender, runPlanCommands, runPlanRestartPrompt } from "../../../src/viewer/components/sidecar-cards.js";
 import type { SidecarCard, SidecarCardDecision } from "../../../src/viewer/hooks/use-sidecar.js";
-import { OWN_WORKTREE_NOTE } from "../../../src/viewer/utils/own-worktree-note.js";
-import { OWN_WORKTREE_NOTE as SHARED_NOTE } from "../../../src/shared/index.js";
+import { OWN_WORKTREE_NOTE, WORKTREE_LANE_NOTE, laneWorktreeNote } from "../../../src/viewer/utils/own-worktree-note.js";
+import { OWN_WORKTREE_NOTE as SHARED_NOTE, WORKTREE_LANE_NOTE as SHARED_LANE_NOTE, laneWorktreeNote as sharedLaneNote } from "../../../src/shared/index.js";
 import type { QueuePlan } from "../../../src/shared/index.js";
 
 const PLAN: QueuePlan = {
@@ -96,8 +96,24 @@ describe("the run-plan card", () => {
     expect([...lanes[1].querySelectorAll(".sidecar-run-plan-command")].map((c) => c.textContent)).toEqual(["ndx work --task=t3 --auto ."]);
   });
 
-  it("keeps the viewer's worktree line equal to the shared one the Guide packet uses", () => {
+  it("keeps the viewer's worktree lines equal to the shared ones the Guide packet uses", () => {
     expect(OWN_WORKTREE_NOTE).toBe(SHARED_NOTE);
+    expect(WORKTREE_LANE_NOTE).toBe(SHARED_LANE_NOTE);
+    const worktree = { path: "/w", branch: "ndx/track-x", setup: "new" as const };
+    for (const lane of [{}, { ownWorktree: false }, { ownWorktree: true }, { ownWorktree: true, worktree }]) {
+      expect(laneWorktreeNote(lane)).toBe(sharedLaneNote(lane));
+    }
+  });
+
+  it("shows a lane that adds its own worktree with its worktree line and one command per task, the git step only in Copy commands", async () => {
+    const path = "/repo-worktrees/track-ch2";
+    const command = `git -C "/repo" worktree add -b ndx/track-ch2 "${path}" && ndx work --task=t3 --auto "${path}"`;
+    const plan: QueuePlan = { ...PLAN, lanes: [PLAN.lanes[0], { ...PLAN.lanes[1], command, ownWorktree: true, worktree: { path, branch: "ndx/track-ch2", setup: "new" } }] };
+    const { el } = await draw(planCard({ runPlan: plan }));
+    const lane = el.querySelectorAll(".sidecar-run-plan-lane")[1];
+    expect(lane.querySelector(".sidecar-run-plan-worktree")?.textContent).toBe(WORKTREE_LANE_NOTE);
+    expect([...lane.querySelectorAll(".sidecar-run-plan-command")].map((c) => c.textContent)).toEqual([`ndx work --task=t3 --auto "${path}"`]);
+    expect(runPlanCommands(plan).split("\n")[1]).toBe(command);
   });
 
   it("shows Ready next's worktree line under a lane with ownWorktree, and under no other", async () => {

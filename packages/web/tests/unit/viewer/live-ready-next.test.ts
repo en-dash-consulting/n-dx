@@ -118,6 +118,21 @@ describe("Live Ready next", () => {
     ]);
   });
 
+  it("says a lane whose command adds its own worktree can start beside the others, and shows that command whole", async () => {
+    const command = 'git worktree add -b ndx/track-c2 "/w/track-c2" && ndx work --task=t4 --auto "/w/track-c2"';
+    stub(true, {
+      ...PLAN,
+      lanes: [
+        { ...PLAN.lanes[0], ownWorktree: false },
+        { command, changeId: "c2", ownWorktree: true, worktree: { path: "/w/track-c2", branch: "ndx/track-c2", setup: "new" }, tasks: [{ id: "t4", title: "Other", reason: "lane 2, step 1 of 1" }] },
+      ],
+    });
+    await mount();
+    const lane = root.querySelectorAll(".live-ready-lane")[1];
+    expect(lane.querySelector(".live-ready-worktree")?.textContent).toBe("Runs in a worktree of its own, which its command creates or reuses, so it can start beside the other tracks.");
+    expect(lane.querySelector(".live-ready-command")?.textContent).toBe(command);
+  });
+
   it("links each task title to its task", async () => {
     stub(true);
     await mount();

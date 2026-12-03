@@ -52,8 +52,8 @@ const MAX_POLL_INTERVAL_MS = 10_000;
 const DEFAULT_REPORT_INTERVAL_MS = 30_000;
 /** Two boot-time readings this close name one boot (see hench's module). */
 const BOOT_TIME_TOLERANCE_MS = 5 * 60_000;
-/** Rename retries for Windows, where a reader holding the file open blocks a replace. */
-const RENAME_ATTEMPTS = 5;
+/** Attempts for Windows, where a reader holding the file open blocks a replace or a removal. */
+const SHARING_ATTEMPTS = 5;
 
 /**
  * @typedef {{ pid: number, group: boolean }} ValidationSlotChild
@@ -515,6 +515,37 @@ function parseHolder(raw) {
 }
 
 /**
+ * A record `parseHolder` refuses (another protocol version, or a field shape
+ * it does not know) that still names a holder pid, read as far as it goes so
+ * it is judged like any record (rule 5); null when it is not a JSON object
+ * with a positive integer `pid`. An absent or non-numeric `bootedAt` reads as
+ * this boot's, so only the pids decide.
+ * @returns {ValidationSlotHolder | null}
+ */
+function parseForeignHolder(raw) {
+  let r;
+  try {
+    r = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof r !== "object" || r === null) return null;
+  if (!isPositiveInt(r.pid)) return null;
+  const c = r.child;
+  const child = typeof c === "object" && c !== null && isPositiveInt(c.pid) ? { pid: c.pid, group: c.group === true } : null;
+  return {
+    version: typeof r.version === "number" ? r.version : 0,
+    token: typeof r.token === "string" ? r.token : "",
+    pid: r.pid,
+    child,
+    startedAt: typeof r.startedAt === "string" ? r.startedAt : "(unknown)",
+    bootedAt: typeof r.bootedAt === "number" && Number.isFinite(r.bootedAt) ? r.bootedAt : currentBootTimeMs(),
+    projectDir: typeof r.projectDir === "string" ? r.projectDir : "(unknown)",
+    ...(parsePidNamespacePlace(r) ?? { pidNamespace: null, outerPidNamespaces: [] }),
+  };
+}
+
+/**
  * The namespace fields of a record or lock; absent reads as null and `[]`, malformed as null.
  * @returns {PidNamespacePlace | null}
  */
@@ -572,33 +603,52 @@ async function createExclusive(slotDir, target, content) {
   }
 }
 
-/** Replace `target` with `content` atomically (rule 2). */
-async function replaceAtomically(slotDir, target, content) {
-  const scratch = scratchPath(slotDir);
-  await writeFile(scratch, content, "utf-8");
+/**
+ * Run `op`, retrying a Windows sharing violation (`EPERM`, `EBUSY`, `EACCES`)
+ * up to `SHARING_ATTEMPTS` times with a backoff of 20 ms × attempt (rules 2
+ * and 3). Any other failure, or the last one, is thrown.
+ * @template T
+ * @param {() => Promise<T>} op
+ * @returns {Promise<T>}
+ */
+async function retrySharingViolation(op) {
   for (let attempt = 1; ; attempt++) {
     try {
-      await rename(scratch, target);
-      return;
+      return await op();
     } catch (err) {
       const transient = err?.code === "EPERM" || err?.code === "EBUSY" || err?.code === "EACCES";
-      if (!transient || attempt >= RENAME_ATTEMPTS) {
-        await unlinkIfExists(scratch);
-        throw err;
-      }
+      if (!transient || attempt >= SHARING_ATTEMPTS) throw err;
       await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
     }
   }
 }
 
-async function readHolder(slotDir) {
-  const raw = await readIfExists(holderPath(slotDir));
-  if (raw === null) return null;
-  return { raw, holder: parseHolder(raw) };
+/** Replace `target` with `content` atomically (rule 2). */
+async function replaceAtomically(slotDir, target, content) {
+  const scratch = scratchPath(slotDir);
+  await writeFile(scratch, content, "utf-8");
+  try {
+    await retrySharingViolation(() => rename(scratch, target));
+  } catch (err) {
+    await unlinkIfExists(scratch);
+    throw err;
+  }
 }
 
 /**
- * The slot's current holder, or null when it is free or its record does not parse.
+ * The current holder, or null when the slot is free. A record of another
+ * version is read as far as it goes (rule 5); one that names no holder pid
+ * is returned raw, with a null holder.
+ */
+async function readHolder(slotDir) {
+  const raw = await readIfExists(holderPath(slotDir));
+  if (raw === null) return null;
+  return { raw, holder: parseHolder(raw) ?? parseForeignHolder(raw) };
+}
+
+/**
+ * The slot's current holder, or null when it is free or its record names no
+ * holder pid. A record of another version is read as far as it goes (rule 5).
  * @returns {Promise<ValidationSlotHolder | null>}
  */
 export async function readValidationSlotHolder(slotDir) {
@@ -726,8 +776,14 @@ function heldLease(slotDir, record, queueWaitMs) {
       // No longer live even if the unlink below fails: a record left on disk
       // is then this process's own to reclaim (rule 5a).
       liveLeaseTokens.delete(record.token);
-      const current = await readValidationSlotHolder(slotDir);
-      if (current?.token === record.token) await unlinkIfExists(holderPath(slotDir));
+      // The token is checked on every attempt, not once before them: from the
+      // line above, a same-process acquire may reclaim this record (rule 5a)
+      // during a retry's backoff and write its own, which an unchecked retry
+      // would then delete while that lease's tests run.
+      await retrySharingViolation(async () => {
+        const current = await readValidationSlotHolder(slotDir);
+        if (current?.token === record.token) await unlinkIfExists(holderPath(slotDir));
+      });
     },
   };
 }

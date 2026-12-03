@@ -37,6 +37,7 @@ import { useFocusTrap } from "../hooks/index.js";
 import { BodyPortal } from "./body-portal.js";
 import { CopyTextButton } from "./copy-text-button.js";
 import { QueuedNotice } from "./queued-notice.js";
+import { acceptedNotice, configChangedPaths, ConfigChangedAccept } from "./config-changed-accept.js";
 import { RUN_OPTION_SPECS } from "../external.js";
 import type { RunOptionKey } from "../external.js";
 import {
@@ -136,6 +137,8 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
   const [busy, setBusy] = useState(false);
   const [execError, setExecError] = useState<string | null>(null);
   const [canMigrate, setCanMigrate] = useState(false);
+  /** The changed paths when the start was refused because n-dx's config changed since the last run. */
+  const [configChanged, setConfigChanged] = useState<string[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   /**
@@ -180,6 +183,13 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
     (path: string, body?: unknown, method?: "PUT") => workspaceRequest(workspace, path, body, method),
     [workspace],
   );
+
+  // The change is accepted, not run: the operator starts again from here.
+  const onConfigAccepted = useCallback((accepted: string[]) => {
+    setConfigChanged(null);
+    setExecError(null);
+    setNotice(acceptedNotice(accepted));
+  }, []);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -296,6 +306,7 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
     setExecError(null);
     setNotice(null);
     setCanMigrate(false);
+    setConfigChanged(null);
     setQueued(null);
     setQueueDropped(false);
     try {
@@ -310,6 +321,7 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
       }
       setExecError((reply.data.error as string) || `Failed (${reply.status})`);
       if (reply.data.migratable === true) setCanMigrate(true);
+      setConfigChanged(configChangedPaths(reply.data));
     } catch (err) {
       setExecError(err instanceof Error ? err.message : "Failed to start the run");
     } finally {
@@ -404,6 +416,7 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
   } else {
     body = h(Form, {
       prep, defaults, edits, setEdits: edit, taskId, busy, execError, canMigrate, notice, queued, queueDropped, onQueueDropped,
+      configChanged, request, onConfigAccepted,
       saveError, conflict, confirmClear, setConfirmClear,
       onSave: save, onClearSaved: clearSaved,
       onReloadConflict: reloadFromConflict, onOverwriteConflict: overwriteConflict,
@@ -463,6 +476,10 @@ interface FormProps {
   busy: boolean;
   execError: string | null;
   canMigrate: boolean;
+  /** The changed paths of a config-changed refusal, or null. */
+  configChanged: string[] | null;
+  request: (path: string, body?: unknown) => Promise<Reply>;
+  onConfigAccepted: (accepted: string[]) => void;
   notice: string | null;
   queued: QueuedReply | null;
   queueDropped: boolean;
@@ -689,6 +706,9 @@ function Form(props: FormProps) {
       ),
 
       execError ? h("p", { class: "prep-error", role: "alert" }, execError) : null,
+      props.configChanged
+        ? h(ConfigChangedAccept, { paths: props.configChanged, request: props.request, onAccepted: props.onConfigAccepted })
+        : null,
       canMigrate
         ? h("button", { type: "button", class: "prep-btn", onClick: props.onMigrate, disabled: busy }, "Migrate the PRD tree")
         : null,

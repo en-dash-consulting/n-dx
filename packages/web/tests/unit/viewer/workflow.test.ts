@@ -101,6 +101,9 @@ function stubApi(opts: { fields?: () => Field[]; failures?: Record<string, strin
     if (failure) return respond({ error: failure }, 500);
 
     switch (`${method} ${url}`) {
+      // The Sidecar section has its own file (workflow-sidecar.test.ts); here it is stored off.
+      case "GET /api/features":
+        return respond({ toggles: [{ key: "web.sidecar", enabled: false }] });
       case "GET /api/hench/config":
         return respond({ config: { schema: "hench/v1", maxTurns }, fields: fields() });
       case "PUT /api/hench/config":
@@ -281,10 +284,33 @@ describe("WorkflowView", () => {
     expect(section("Work settings").textContent).toContain("1 field differs from defaults");
   });
 
+  it("lets a tag list span the field grid's full row; other fields take one cell", async () => {
+    stubApi();
+    await mount();
+
+    expect(henchField("guard.allowedCommands").classList.contains("hench-config-field--wide")).toBe(true);
+    expect(henchField("maxTurns").classList.contains("hench-config-field--wide")).toBe(false);
+  });
+
+  it("keeps each field's full description on its clamped line", async () => {
+    stubApi();
+    await mount();
+
+    const descs = [
+      henchField("maxTurns").querySelector(".hench-config-field-desc")!,
+      ...section("PRD settings").querySelectorAll(".ct-field-desc"),
+      ...section("CLI timeouts").querySelectorAll(".ct-field-desc"),
+    ];
+    expect(descs.length).toBeGreaterThan(2);
+    for (const desc of descs) expect(desc.getAttribute("title")).toBe(desc.textContent);
+  });
+
   it("shows the load error and the init hint when the hench config is missing", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/hench/config"
       ? { ok: false, status: 404, json: async () => ({ error: "Hench configuration not found" }) }
-      : { ok: true, status: 200, json: async () => (url === "/api/cli/timeouts" ? TIMEOUTS : TEMPLATES) }));
+      : url === "/api/features"
+        ? { ok: true, status: 200, json: async () => ({ toggles: [{ key: "web.sidecar", enabled: false }] }) }
+        : { ok: true, status: 200, json: async () => (url === "/api/cli/timeouts" ? TIMEOUTS : TEMPLATES) }));
     await mount();
 
     const work = section("Work settings");

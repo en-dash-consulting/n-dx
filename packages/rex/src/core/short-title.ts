@@ -5,7 +5,11 @@
  * must be unique among open items (pending, in_progress, failing, blocked,
  * deferred):
  * a short title that matches another open item's shown name is refused,
- * naming that item. Items in any other status (completed above all) are
+ * naming that item, and so is a new title on an item whose title is its
+ * name, a cleared short title, and a reopen ({@link nameCheckBeforeWrite}).
+ * A duplicate that arrives with no check (a merge, an import, a hand edit) is
+ * reported by `rex validate` and MCP health ({@link findSharedNames}).
+ * Items in any other status (completed above all) are
  * exempt, so a follow-up to finished work may reuse its name. Names compare
  * as people see them: NFKC-normalized, zero-width characters removed,
  * trimmed, with runs of whitespace collapsed and case ignored.
@@ -111,18 +115,29 @@ export function findNameCollision(items: readonly NamedItem[], name: string, sel
   return undefined;
 }
 
-/** A short title refused because an open item already shows that name. */
+/**
+ * What gave an item the colliding name: a new short title, a new title (or a
+ * cleared short title) on an item whose title is its name, or a reopen.
+ */
+export type NameCollisionCause = "shortTitle" | "title" | "reopen";
+
+/** A name refused because an open item already shows it. */
 export class ShortTitleCollisionError extends Error {
   /** The open item whose shown name matches. */
   readonly collidingId: string;
 
-  constructor(shortTitle: string, other: NamedItem) {
+  constructor(name: string, other: NamedItem, cause: NameCollisionCause = "shortTitle") {
     const kind = typeof other.type === "string" ? other.type : typeof other.level === "string" ? other.level : "item";
     const ref = typeof other.displayId === "string" ? `${other.displayId}, ${other.id}` : other.id;
     const title = shortTitleOf(other) ? `"${shownName(other)}" (${other.title})` : `"${other.title}"`;
+    const holder = `open ${kind} ${title} [${ref}], status ${other.status ?? "pending"}`;
+    const rule = "Names must be unique among pending, in-progress, failing, blocked and deferred items";
     super(
-      `Short title "${shortTitle}" is already the name of open ${kind} ${title} [${ref}], status ${other.status ?? "pending"}. ` +
-        "Names must be unique among pending, in-progress, failing, blocked and deferred items; choose another short title.",
+      cause === "reopen"
+        ? `Reopening this item would make its name "${name}" clash with ${holder}. ${rule}; give it a new short title first or in the same update, or rename the other item.`
+        : cause === "title"
+          ? `Title "${name}" would be this item's name, and is already the name of ${holder}. ${rule}; choose another title, or give this item a short title.`
+          : `Short title "${name}" is already the name of ${holder}. ${rule}; choose another short title.`,
     );
     this.name = "ShortTitleCollisionError";
     this.collidingId = other.id;
@@ -161,4 +176,90 @@ export function dropClashingShortTitles(existing: readonly NamedItem[], added: r
     for (const child of item.children ?? []) visit(child);
   };
   for (const item of added) visit(item);
+}
+
+/** The fields of an update that can change an item's shown name, or whether it holds one. */
+export interface NameUpdate {
+  title?: string;
+  /** Present with no value (or a blank one) clears it, so the title becomes the name. */
+  shortTitle?: string;
+  status?: string;
+}
+
+/**
+ * Refuse `updates` to `self` when they would give it a name another open item
+ * already shows: a new short title, a new title on an item with no short
+ * title, a cleared short title, or a reopen (from completed or cancelled to an
+ * open status). An update that keeps the item's name and leaves it as open as
+ * it was is not checked, so re-saving an unchanged name passes even where a
+ * duplicate arrived by a path with no check (a merge, an import, a hand edit);
+ * `rex validate` reports those ({@link findSharedNames}).
+ */
+export function assertNameUpdateAllowed(items: readonly NamedItem[], self: NamedItem, updates: NameUpdate): void {
+  if (!holdsName(updates.status ?? self.status)) return;
+  const next = {
+    title: updates.title ?? self.title,
+    shortTitle: "shortTitle" in updates ? updates.shortTitle : self.shortTitle,
+  };
+  const name = shownName(next);
+  const reopening = !holdsName(self.status);
+  if (!reopening && nameKey(name) === nameKey(shownName(self))) return;
+  const other = findNameCollision(items, name, self.id);
+  if (other) throw new ShortTitleCollisionError(name, other, reopening ? "reopen" : shortTitleOf(next) ? "shortTitle" : "title");
+}
+
+/** Every item in the tree, parents before their children, in document order. */
+function flatten(items: readonly NamedItem[]): NamedItem[] {
+  const out: NamedItem[] = [];
+  const visit = (list: readonly NamedItem[]) => {
+    for (const item of list) {
+      out.push(item);
+      if (item.children) visit(item.children);
+    }
+  };
+  visit(items);
+  return out;
+}
+
+/**
+ * The name check for writing `updates` to item `id`, run against the items as
+ * they stand (a store's `assertBeforeWrite`, under the PRD lock), or undefined
+ * when the update touches neither the title, the short title nor the status.
+ */
+export function nameCheckBeforeWrite(
+  id: string,
+  updates: NameUpdate,
+): ((items: readonly NamedItem[]) => void) | undefined {
+  if (!("title" in updates) && !("shortTitle" in updates) && !("status" in updates)) return undefined;
+  return (items) => {
+    const self = flatten(items).find((item) => item.id === id);
+    if (self) assertNameUpdateAllowed(items, self, updates);
+  };
+}
+
+/** Open items that show the same name, in groups of two or more, in document order. */
+export function findSharedNames(items: readonly NamedItem[]): NamedItem[][] {
+  const byName = new Map<string, NamedItem[]>();
+  for (const item of flatten(items)) {
+    if (!holdsName(item.status)) continue;
+    const key = nameKey(shownName(item));
+    if (!key) continue;
+    const group = byName.get(key);
+    if (group) group.push(item);
+    else byName.set(key, [item]);
+  }
+  return [...byName.values()].filter((g) => g.length > 1);
+}
+
+function describeItem(item: NamedItem): string {
+  const kind = typeof item.type === "string" ? item.type : typeof item.level === "string" ? item.level : "item";
+  const ref = typeof item.displayId === "string" ? `${item.displayId}, ${item.id}` : item.id;
+  return `${kind} "${item.title}" [${ref}]`;
+}
+
+/** One line per group of open items sharing a shown name, naming each item. */
+export function describeSharedNames(groups: readonly NamedItem[][]): string[] {
+  return groups.map(
+    (g) => `Open items share the name "${shownName(g[0])}": ${g.map(describeItem).join(", ")}. Give each but one a different short title.`,
+  );
 }

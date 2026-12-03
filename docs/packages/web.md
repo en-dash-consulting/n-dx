@@ -112,7 +112,7 @@ On a v2 project a change with no place on the product map waits in the Inbox, an
 3. Check the preview, then press the confirm button. Once a target is picked, a preview draws the change, the relation and the target: Touches as a dashed edge, Amends as a solid heavy one. It shows why the target is there (rex's strength and reasons, the rule behind the relation, or that the pick was your own or the model's) and the target before and after: its statement and criteria unchanged for Touches, or changed as the amendment says for Amends. If another open change already amends the target, the Amends preview names it and warns that the first to apply wins. The preview redraws as the pick, relation or amendment changes, and writes nothing. The confirm button names the action, such as **Touch Refunds** or **Amend Refunds**; it reads **Place** until a target is picked. **Place & next** moves to the next Inbox change in the section's order. **Place & add another** adds a further touched place to the same change, for umbrella changes.
 4. If nothing fits, **Nothing fits** opens a form that proposes a new capability or constraint under an area.
 
-**Draft with the model.** When the `rex.placementDraft` feature toggle is on (default off), the placement form shows **Draft with the model**. It asks the `prd.place` model to pick a shortlist target, or to draft a new capability or constraint (title, area, statement and, for a capability only, criteria) and fills the form with the result. Each press spends tokens on one LLM call, so the toggle is enforced on the server too: with it off the draft route refuses. A draft never writes. Review the form, then press the confirm button (**Touch X** or **Amend X**) or **Propose**. See [Feature Toggles](/guide/configuration#feature-toggles).
+**Draft with the model.** When the `rex.placementDraft` feature toggle is on (default off) and the Sidecar is off, the placement form shows **Draft with the model**; with the Sidecar on (the default), **Place with Sidecar** replaces it. It asks the `prd.place` model to pick a shortlist target, or to draft a new capability or constraint (title, area, statement and, for a capability only, criteria) and fills the form with the result. Each press spends tokens on one LLM call, so the toggle is enforced on the server too: with it off the draft route refuses. A draft never writes. Review the form, then press the confirm button (**Touch X** or **Amend X**) or **Propose**. See [Feature Toggles](/guide/configuration#feature-toggles).
 
 **Place at capture.** The capture Preview lists rex's shortlist for each new change as a choice, with strength, area and a Touches or Amends relation. The top pick is pre-selected only when it is strong and untied; otherwise the default is **Leave it in the Inbox**. The primary button names what Add will do: **Add to Inbox**, **Add 1 change & place it** (**Add N changes & place M** for several), or **Add & amend…**, which opens the change's placement form on Amends once it is added. Most new changes never enter the Inbox.
 
@@ -210,7 +210,7 @@ A save here makes an open Settings page re-read, and a save in Settings makes th
 
 ## Sidecar on Plan and Tune
 
-With `web.sidecar` on, Plan and Tune offer the Sidecar drawer as a second way to do what they already do. With it off, none of the entry points below render and every Plan and Tune element works as before.
+With `web.sidecar` on (the default), Plan and Tune offer the Sidecar drawer as a second way to do what they already do. With it off, none of the entry points below render and every Plan and Tune element works as before.
 
 **Entry points.**
 
@@ -284,6 +284,37 @@ refused with 409 `conflict: true` and nothing runs; the button says so and
 keeps the reason on screen, and a second click on the task, which now carries
 settings, runs with them. Like any save, it writes the PRD, so the run commits
 it first as a planning commit.
+
+**Changed config.** When n-dx's own config (`.n-dx.json`, `.n-dx.local.json`,
+`.mcp.json`, `.claude/settings*.json`, `.codex/config.toml`) changed after the
+last run ended and no n-dx command wrote it, `ndx work` refuses to start, and
+the execute route refuses first, before anything spawns: 409
+`configChanged: true` with the changed `paths` (and from `execute/check`, so
+the hub does not queue it). Start Working, the Prepare task modal and Ready to
+run's Start now show the refusal with the files and an **Accept changes**
+button, which posts `POST /api/hench/config/accept` (this server's
+`ndx config accept`) with the `paths` it lists and then asks for Start again;
+it does not start the run itself. The accept is refused with 409 while a run
+is starting or running, or holds the config. Only the listed files are
+accepted: when the files changed now are not those (another file, or a listed
+one written again after the check), nothing is accepted and the 409
+(`code: "config-changed-again"`, `configChanged: true`) carries the current
+list, which replaces the one on screen.
+
+A run can also be stopped this way after it started: hench checks again before
+each task, so a later task of a loop (or a write that raced the start check)
+ends the run with `Error: [NDX_CLI_CONFIG_CHANGED_SINCE_RUN] …`. The server
+recognises that code in the run's output and records the paths on the
+execution state (`configChanged: { paths }`, beside `error`); the job tray
+keeps that entry until it is accepted or dismissed, and it and the Runs page's
+first-run view offer the same Accept changes. The output is the only channel
+from the spawned run back to the server, so the paths are read from the
+message text after the code rather than sent as data.
+
+**Settings saves during a run.** While `ndx work` holds n-dx's config, a
+settings save is refused with 409 `code: "config-held-by-run"`, naming the
+run's pid and start time; the page shows the error and keeps the edit unsaved.
+Save again after the run ends.
 
 ## Prepare task
 

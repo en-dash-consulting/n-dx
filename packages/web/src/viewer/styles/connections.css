@@ -99,7 +99,8 @@
 .connections-details,
 .connections-remove,
 .connections-add--open,
-.connections-sync {
+.connections-sync,
+.connections-stored {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -109,7 +110,8 @@
 .connections-remove { flex-basis: 100%; }
 
 .connections-add,
-.connections-sync { margin-top: var(--space-4); }
+.connections-sync,
+.connections-stored { margin-top: var(--space-4); }
 
 .connections-add--open {
   padding: var(--space-3);

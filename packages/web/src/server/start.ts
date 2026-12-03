@@ -8,6 +8,7 @@ import { writeFile, unlink } from "node:fs/promises";
 import { resolve, join, dirname, basename } from "node:path";
 import { isVerbose, verbose, resolveLayout, ensureAuthToken } from "@n-dx/llm-client";
 import type { ServerContext, ViewerScope } from "./types.js";
+import { respondIfConfigHeld } from "./config-write-gate.js";
 import { ensureLegacyPrdMigrated } from "./rex-gateway.js";
 import { resolveStaticAssets, handleStaticRoute, isProjectInitialized } from "./routes-static.js";
 import { createDataWatcher, handleDataRoute } from "./routes-data.js";
@@ -57,7 +58,7 @@ import { evaluateRepoTrust, formatRepoTrustReport } from "@n-dx/llm-client";
 import { enforceRouteFeatureGate, featureDisabledUpgradeResponse } from "./route-feature-gates.js";
 import { handleCliTimeoutRoute } from "./routes-cli-timeout.js";
 import { handleAgentPromptRoute } from "./routes-agent-prompt.js";
-import { handleCommandsRoute } from "./routes-commands.js";
+import { handleCommandsRoute, shutdownCommandJobs } from "./routes-commands.js";
 import { handleLlmRoute } from "./routes-llm.js";
 import { handleMergeGraphRoute } from "./routes-merge-graph.js";
 import { handleConnectionsRoute } from "./routes-connections.js";
@@ -186,12 +187,14 @@ export function registerShutdownHandlers(
     // Step 1 — terminate hench child processes (highest priority: avoids orphaned agents)
     // Covers both hench-route executions and the rex epic-by-epic execution engine.
     console.log("[shutdown] step 1/4 — child processes");
-    const [henchResult, rexResult, runCommandResult] = await Promise.all([
+    const [henchResult, rexResult, runCommandResult, commandJobResult] = await Promise.all([
       shutdownActiveExecutions(),
       shutdownRexExecution(),
       // Dev servers started from the run control: no timeout by design, so
       // nothing else would ever stop them.
       shutdownRunCommands(),
+      // sv analyze, self-heal, refresh, CI and the other job-tray jobs.
+      shutdownCommandJobs(),
     ]);
     // Runs that just ended remove their notes file from a `.finally`; wait for it.
     await settleContextNotesRemovals();
@@ -203,6 +206,9 @@ export function registerShutdownHandlers(
     componentStatus.push({ component: "run-commands", ok: true });
     if (runCommandResult.terminated > 0) {
       console.log(`[shutdown] stopped ${runCommandResult.terminated} run command(s)`);
+    }
+    if (commandJobResult.terminated > 0) {
+      console.log(`[shutdown] stopped ${commandJobResult.terminated} background job(s)`);
     }
 
     // Step 2 — close WebSocket connections (sends close frames, frees sockets)
@@ -703,10 +709,14 @@ export function createWorkspaceHooks(
     setup(ctx: ServerContext): WorkspaceResources {
       const watcher = createDataWatcher(ctx);
       const handles = registerWatchers(ctx, watcher, ws, "");
-      if (isInScope(ctx.scope, "rex") && existsSync(ctx.rexDir)) {
-        void refreshPRDCache(ctx.rexDir);
-      }
-      return { watcher, handles };
+      // The anchor writes its cache before listening; a worktree's is written
+      // on the request that creates it, which the dispatcher holds on `ready`.
+      const ready = isInScope(ctx.scope, "rex") && existsSync(ctx.rexDir)
+        ? refreshPRDCache(ctx.rexDir).catch((err: Error) => {
+          console.warn(`[prd-cache] ${ctx.rexDir}: ${err.message}`);
+        })
+        : undefined;
+      return { watcher, handles, ready };
     },
     teardown: closeWatchers,
   };
@@ -1051,6 +1061,8 @@ function createHttpServer(
         workspace = registry.resolveWorkspace(req);
       }
       if (slot.key !== null) req.url = slot.url;
+      // A worktree created by this request has its PRD cache still in flight.
+      await workspace.ready;
       const { ctx, watcher, handles: watcherHandles } = workspace;
       // Frames this request causes are about its workspace.
       const broadcast = tagBroadcaster(ws.broadcast, frameTagOf(workspace));
@@ -1060,6 +1072,9 @@ function createHttpServer(
       res.writeHead(404);
       res.end("Not found");
     } catch (err) {
+      // A config save refused because a run holds n-dx's config is the
+      // operator's 409, from whichever route made it.
+      if (respondIfConfigHeld(res, err)) return;
       // An async request handler that throws is an unhandled rejection, and
       // node's default is to take the process down — one malformed request
       // would stop the dashboard for every worktree. Answer 500 instead.

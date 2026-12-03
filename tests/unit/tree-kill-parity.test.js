@@ -25,9 +25,11 @@ import {
   treeKillCommand as treeKillCommandLlm,
   treeKillSpawnOptions as spawnOptionsLlm,
 } from "../../packages/llm-client/src/process-tree.ts";
+import { PARENT_PID_ENV as parentPidEnvLlm } from "../../packages/llm-client/src/parent-watch.ts";
 import {
   treeKillCommand as treeKillCommandCore,
   treeKillSpawnOptions as spawnOptionsCore,
+  PARENT_PID_ENV as parentPidEnvCore,
 } from "../../packages/core/child-lifecycle.js";
 
 /** Pids worth checking: ordinary, single-digit, and large. */
@@ -65,5 +67,9 @@ describe("tree-kill parity across the orchestration/foundation twins", () => {
       expect(twin("win32")).toEqual({});
       expect(twin("linux")).toEqual({ detached: true });
     }
+  });
+
+  it("names the parent-watch env var the same way, so the web server's ndx children watch it", () => {
+    expect(parentPidEnvCore).toBe(parentPidEnvLlm);
   });
 });

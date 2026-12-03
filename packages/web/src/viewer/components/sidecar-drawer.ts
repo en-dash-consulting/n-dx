@@ -135,11 +135,16 @@ export function summarizeToolInput(input: Record<string, unknown>): string {
  * id, or to none. A result without one — Codex's — belongs to the earliest
  * still-unanswered call to the same tool when it names one, else to the
  * earliest still-unanswered call: vendor CLIs answer calls in order.
+ * A result pairs only within its own turn: each turn is a new vendor process,
+ * and Codex numbers its items (`item_1`, …) afresh in each, so a call an
+ * interrupted turn left open must not take a later turn's result.
  */
 export function pairToolResults(frames: readonly SidecarFrame[]): Map<number, ToolResult> {
   const open: Array<{ seq: number; tool: string; id?: string }> = [];
   const paired = new Map<number, ToolResult>();
   for (const frame of frames) {
+    // A user frame opens the next turn.
+    if (frame.type === "user") open.length = 0;
     if (frame.type !== "event" || frame.checkpoint) continue;
     const { event } = frame;
     if (event.type === "tool_use" && event.toolCall) {
@@ -418,6 +423,8 @@ export function SidecarDrawer({ sidecar, onClose }: SidecarDrawerProps) {
   const isWide = wide && canWiden;
   const fullWidth = effectiveSidecarWidth(width, wide, viewport);
   const shownWidth = isWide && wideWidth !== null ? Math.min(wideWidth, fullWidth) : fullWidth;
+  // The edge's far end: the full wide width while wide, even when narrowed.
+  const maxWidth = Math.max(SIDECAR_WIDTH_MAX, fullWidth);
 
   // The status dock is fixed to the viewport; it reads the drawer's width.
   useEffect(() => {
@@ -461,7 +468,7 @@ export function SidecarDrawer({ sidecar, onClose }: SidecarDrawerProps) {
     if (e.key === "ArrowLeft") resizeTo(shownWidth + WIDTH_STEP);
     else if (e.key === "ArrowRight") resizeTo(shownWidth - WIDTH_STEP);
     else if (e.key === "Home") resizeTo(SIDECAR_WIDTH_MIN);
-    else if (e.key === "End") resizeTo(Math.max(SIDECAR_WIDTH_MAX, shownWidth));
+    else if (e.key === "End") resizeTo(maxWidth);
     else return;
     e.preventDefault();
   };
@@ -501,7 +508,7 @@ export function SidecarDrawer({ sidecar, onClose }: SidecarDrawerProps) {
       "aria-label": "Resize Sidecar",
       "aria-valuenow": shownWidth,
       "aria-valuemin": SIDECAR_WIDTH_MIN,
-      "aria-valuemax": Math.max(SIDECAR_WIDTH_MAX, shownWidth),
+      "aria-valuemax": maxWidth,
       onPointerDown: onResizeStart,
       onKeyDown: onResizeKey,
     }),

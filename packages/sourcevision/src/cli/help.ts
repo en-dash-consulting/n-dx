@@ -66,6 +66,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       { flag: "--third-party=<glob>", description: "Treat files matching <glob> as copied-in third-party code (repeatable; !<glob> denies)" },
       { flag: "--third-party-file=<path>", description: "Read third-party globs from a file (one per line, or a JSON array)" },
       { flag: "--include-third-party", description: "Map third-party and mirror-copy files in callgraph.json too" },
+      { flag: "--exclude-dir=<dir>", description: "Never enter <dir> (relative to the project root, no '..'), e.g. one it cannot read (repeatable)" },
       { flag: "--quiet, -q", description: "Suppress informational output" },
     ],
     examples: [
@@ -157,6 +158,29 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       { command: "sv readiness .", description: "Using the 'sv' alias" },
     ],
     related: ["analyze", "validate"],
+  },
+  "needs-work": {
+    tool: "sourcevision",
+    command: "needs-work",
+    summary: "list which analysis items need work and the zones they mark",
+    usage: "sourcevision needs-work [--json] [dir]",
+    description:
+      "Applies sourcevision's needs-work rule to the last analysis: the\n" +
+      "recommended next steps, then the problems, suggestions, architecture\n" +
+      "findings and files to move no step covers, and the zones they mark\n" +
+      "with a \"!\" (zones whose cohesion or coupling flags them, and zones an\n" +
+      "item at warning or above touches). The dashboard's Recommended fixes\n" +
+      "and the Graview projection read the same rule.\n" +
+      "\n" +
+      "Recomputed from zones.json on each call. Requires a prior 'analyze' run.",
+    options: [
+      { flag: "--json", description: "Print the machine-readable needs-work set instead of the summary" },
+    ],
+    examples: [
+      { command: "sourcevision needs-work .", description: "List the items and the marked zones" },
+      { command: "sourcevision needs-work --json .", description: "The set the dashboard serves at /api/sv/needs-work" },
+    ],
+    related: ["analyze", "readiness"],
   },
   reset: {
     tool: "sourcevision",
@@ -363,6 +387,7 @@ const RELATED_COMMANDS: Record<string, string[]> = {
   serve: ["analyze"],
   validate: ["analyze"],
   readiness: ["analyze", "validate"],
+  "needs-work": ["analyze", "readiness"],
   reset: ["init"],
   "export-pdf": ["analyze"],
   iso: ["analyze", "export-pdf"],
@@ -409,6 +434,7 @@ export function usage(): void {
           { name: "sourcevision serve [dir]", description: "Start local viewer (default: .)" },
           { name: "sourcevision validate [dir]", description: "Validate .sourcevision/ output files" },
           { name: "sourcevision readiness [dir]", description: "Score SDLC readiness for autonomous agent work" },
+          { name: "sourcevision needs-work [dir]", description: "List which analysis items need work and the zones they mark" },
           { name: "sourcevision export-pdf [dir]", description: "Export analysis as a PDF report" },
           { name: "sourcevision iso [dir]", description: "Render a standalone isometric architecture map" },
           { name: "sourcevision pr-markdown [dir]", description: "Regenerate PR markdown at .sourcevision/pr-markdown.md" },

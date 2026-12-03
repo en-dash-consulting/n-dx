@@ -170,6 +170,9 @@ export function buildPrdStatusExcerpt(dir) {
       const out = execFileSyncCli("rex", ["status", "--format=json", dir], {
         encoding: "utf-8",
         stdio: ["pipe", "pipe", "pipe"],
+        // rex may be the project's own dev dependency, on PATH through its
+        // node_modules/.bin; the Windows PATH-only lookup would skip it.
+        searchPathOnly: false,
       });
       doc = JSON.parse(out);
     } catch (err) {

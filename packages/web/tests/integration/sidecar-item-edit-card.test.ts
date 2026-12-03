@@ -155,6 +155,35 @@ describe("propose_item_edit", () => {
     expect(broker.cards("s1")[0]).toMatchObject({ edited: true, carriedOut: { ok: true, ids: [TASK] } });
   });
 
+  it("sets the short title on Approve, names the item by it on the next card, and clears it", async () => {
+    const client = await connect(actions());
+    const set = client.callTool({ name: "propose_item_edit", arguments: { id: TASK, shortTitle: "  Button " } });
+    await vi.waitFor(() => expect(raised).toHaveLength(1));
+    expect(raised[0]!.itemEdit).toMatchObject({ before: { shortTitle: "" }, after: { shortTitle: "Button" } });
+    expect(raised[0]!.itemEdit).not.toHaveProperty("itemShortTitle");
+    broker.decide("s1", raised[0]!.id, { approve: true });
+    expect((await set).isError).toBeFalsy();
+    expect((await readTask()).shortTitle).toBe("Button");
+
+    const clear = client.callTool({ name: "propose_item_edit", arguments: { id: TASK, shortTitle: "" } });
+    await vi.waitFor(() => expect(raised).toHaveLength(2));
+    expect(raised[1]!.itemEdit).toMatchObject({ itemTitle: "Wire the button", itemShortTitle: "Button", before: { shortTitle: "Button" }, after: { shortTitle: "" } });
+    broker.decide("s1", raised[1]!.id, { approve: true });
+    expect((await clear).isError).toBeFalsy();
+    expect(await readTask()).not.toHaveProperty("shortTitle");
+  });
+
+  it("writes nothing when the short title is another open item's name, and says why", async () => {
+    const client = await connect(actions());
+    const call = client.callTool({ name: "propose_item_edit", arguments: { id: TASK, shortTitle: "add apple pay" } });
+    await vi.waitFor(() => expect(raised).toHaveLength(1));
+    broker.decide("s1", raised[0]!.id, { approve: true });
+    const result = await call;
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Add Apple Pay");
+    expect(await readTask()).not.toHaveProperty("shortTitle");
+  });
+
   it("writes nothing when the operator denies the card", async () => {
     const client = await connect(actions());
     const call = client.callTool({ name: "propose_item_edit", arguments: PROPOSED });

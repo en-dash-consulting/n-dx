@@ -58,7 +58,7 @@ import {
 import { startPollingRestart, usePollingSuspension } from "./polling/index.js";
 import { isFeatureDisabled, onDegradationChange } from "./performance/index.js";
 import { bootstrap } from "./bootstrap.js";
-import { isDeployedMode, installFetchAdapter } from "./deployed-mode.js";
+import { isDeployedMode, installFetchAdapter, servedDefault } from "./deployed-mode.js";
 import { installBasePathFetch } from "./base-path.js";
 import { defaultView } from "./route-state.js";
 import { waitForSession } from "./session.js";
@@ -143,7 +143,7 @@ function App({ scope, server = null }: { scope: string | null; server?: ServerId
   // jobs (Commands, Overview, Suggestions) rather than each calling the hook
   // again — a second caller would mean a second poller and a second socket.
   // The Sidecar command's status route answers 403 while web.sidecar is off.
-  const jobs = useActiveOperations({ "web.sidecar": useFeatureToggle("web.sidecar", false) });
+  const jobs = useActiveOperations({ "web.sidecar": useFeatureToggle("web.sidecar", servedDefault()) });
   const { status: gitStatus, refetch: refetchGitStatus } = useGitStatus();
   const [searchOpen, openSearch, closeSearch] = useSearchOverlay();
   const [neolithicOpen, openNeolithic, closeNeolithic] = useNeolithicOverlay();
@@ -157,7 +157,7 @@ function App({ scope, server = null }: { scope: string | null; server?: ServerId
   // inside one would be a conditional hook in this component. Problems and
   // Suggestions cannot read it themselves either — both return early from an
   // enrichment gate before their hooks run.
-  const askEnabled = useFeatureToggle("sourcevision.ask", false);
+  const askEnabled = useFeatureToggle("sourcevision.ask", servedDefault());
   useAutoCommitGenerated(gitStatus, useFeatureToggle("git.autoCommitGenerated", false), refetchGitStatus);
   // The Product page reports its open capability, which Sidecar attaches.
   const [openCapability, setOpenCapability] = useState<string | null>(null);
@@ -210,12 +210,12 @@ function App({ scope, server = null }: { scope: string | null; server?: ServerId
   // Sidecar: the drawer attaches the page under any settings overlay. The top-nav button, ⌘J and the drawer all read `web.sidecar` here.
   // A static export has no server to hold a session.
   const sidecarShell = useSidecarShell(
-    useFeatureToggle("web.sidecar", false) && !isDeployedMode(),
+    useFeatureToggle("web.sidecar", true) && !isDeployedMode(),
     { view: pageView, zone: openZone ?? page.zone, taskId: openTask ?? page.taskId, capabilityId: openCapability, worktree: openWorktree, changeId: openChange, diagnoseTaskId: diagnoseTask, describeChangeId: describeChange, inboxChangeId: inboxChange, ask: askItem, plan: planWith, areaView: openArea },
   );
   const showSidecar = sidecarShell.drawer.show;
   // The waiting change-set cards, read once for every Plan surface that draws their ghosts (UX5, SP5).
-  const proposals = useSidecarProposals(useFeatureToggle("web.sidecar", false) && !isDeployedMode());
+  const proposals = useSidecarProposals(useFeatureToggle("web.sidecar", true) && !isDeployedMode());
   useEffect(() => { setOpenChange(null); setDiagnoseTask(null); setDescribeChange(null); setAskItem(null); setPlanWith(null); setPlanText(null); }, [pageView]);
   // Send the typed text once the open session has followed the attachment (a PATCH answers
   // the change), so the turn opens with the Plan lens and its target rather than racing them.
@@ -472,7 +472,7 @@ function App({ scope, server = null }: { scope: string | null; server?: ServerId
         ? h("div", { class: "refresh-toast", role: "status", "aria-live": "polite" }, "Data updated")
         : null,
       h(PollingSuspensionIndicator, { isSuspended: pollingSuspended, suspendedCount: pollingSuspendedCount, onRefresh: handleManualRefresh }),
-      h(ActiveOperationsTray, { operations: jobs.operations, navigateTo, onStop: jobs.stop }),
+      h(ActiveOperationsTray, { operations: jobs.operations, navigateTo, onStop: jobs.stop, onDismiss: jobs.dismiss }),
       h(RefreshQueueStatus, { state: refreshQueueState, visible: !isFeatureDisabled("autoRefresh") }),
     ),
     // A server that answered but would not serve the dashboard is reported as

@@ -75,6 +75,21 @@ describe("connectionTarget", () => {
     expect(connectionTarget("dbname=local", "pairs").target.target).toBe("local");
   });
 
+  it("reads an ODBC string's data source name, and an ADO Data Source as its host", () => {
+    expect(connectionTarget("DSN=LegacyHR;UID=u;PWD=p", "pairs").target).toEqual({ target: "LegacyHR", targetSource: "literal" });
+    expect(connectionTarget("odbc:DSN=LegacyHR", "dsn")).toEqual({ target: { target: "LegacyHR", targetSource: "literal" }, driver: "odbc" });
+    expect(connectionTarget("Provider=SQLOLEDB;Data Source=mssql01;Initial Catalog=hr", "pairs").target.target).toBe("mssql01");
+    // A host outranks the data source name, as for every other key.
+    expect(connectionTarget("DSN=LegacyHR;Server=mssql01", "pairs").target.target).toBe("mssql01");
+  });
+
+  it("never takes a credential key as the target", () => {
+    for (const text of ["UID=u;PWD=p", "user=etl password=secret", "uid=u;pwd=p;Password=x;User=y", "Driver={SQL Server};UID=sa;PWD=p"]) {
+      expect(connectionTarget(text, "pairs").target).toEqual({ target: "", targetSource: "unknown" });
+      expect(connectionTarget(`odbc:${text}`, "dsn").target.targetSource).toBe("unknown");
+    }
+  });
+
   it("drops a URI's user and password", () => {
     expect(connectionTarget("mysql://app:secret@db/app", "plain").target.target).toBe("mysql://db/app");
     expect(withoutCredentials("tcp://:secret@cache:6379")).toBe("tcp://cache:6379");

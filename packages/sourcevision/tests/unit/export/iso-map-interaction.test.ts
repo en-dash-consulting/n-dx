@@ -9,7 +9,7 @@
  * tests dispatch the real pair.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { JSDOM } from "jsdom";
 import { buildIsoModel } from "../../../src/export/iso-model.js";
 import { renderIsoMap } from "../../../src/export/iso-map.js";
@@ -450,6 +450,55 @@ describe("iso map embedded in a host page", () => {
     await post({ type: "ndx-iso", lit: null });
     expect(lit()).toBe(0);
     expect(doc.querySelectorAll("#iso .node.unlit").length).toBe(0);
+  });
+});
+
+describe("iso map telling its host what the user picked", () => {
+  let dom: JSDOM;
+  let doc: Document;
+  let win: JSDOM["window"];
+  let sent: Array<[unknown, string]>;
+
+  const block = (name: string) => [...doc.querySelectorAll("#iso .node[role=button]")]
+    .find((b) => (b.getAttribute("aria-label") ?? "").startsWith(name))!;
+  const selects = () => sent.filter(([m]) => (m as { type?: string }).type === "ndx-iso-select").map(([m]) => m);
+
+  function mountEmbedded(embed: boolean): void {
+    dom = new JSDOM(renderIsoMap(buildIsoModel(makeInput()), { embed }), { runScripts: "dangerously" });
+    doc = dom.window.document;
+    win = dom.window;
+    sent = [];
+    // As if framed: the frame's parent is the host page.
+    Object.defineProperty(win, "parent", { configurable: true, get: () => ({ postMessage: (m: unknown, o: string) => sent.push([m, o]) }) });
+  }
+
+  afterEach(() => dom.window.close());
+
+  it("posts the zone a user clicks, and still selects it for details", () => {
+    mountEmbedded(true);
+    realClick(win, block("Db"));
+    expect(selects()).toEqual([{ type: "ndx-iso-select", zone: "db" }]);
+    expect(doc.querySelector("#dossier h3")?.textContent).toBe("Db");
+  });
+
+  it("posts the zone a user picks with Enter", () => {
+    mountEmbedded(true);
+    block("Api").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(selects()).toEqual([{ type: "ndx-iso-select", zone: "api" }]);
+  });
+
+  it("does not echo a selection the host made with focus", () => {
+    mountEmbedded(true);
+    win.dispatchEvent(new win.MessageEvent("message", { data: { type: "ndx-iso", focus: "db" } }));
+    expect(doc.querySelector("#dossier h3")?.textContent).toBe("Db");
+    expect(selects()).toEqual([]);
+  });
+
+  it("posts nothing as a page of its own", () => {
+    mountEmbedded(false);
+    realClick(win, block("Db"));
+    expect(selects()).toEqual([]);
+    expect(doc.querySelector("#dossier h3")?.textContent).toBe("Db");
   });
 });
 

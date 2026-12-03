@@ -92,12 +92,41 @@ describe("promptRollbackConfirm", () => {
       expect(question).toContain("Restore listed tracked paths to HEAD");
       expect(question).toContain("Pre-existing untracked files are preserved");
       expect(question).toContain("without a baseline, all untracked files are preserved");
-      expect(question).toContain("Only the listed paths are in scope; staged cross-boundary renames are preserved.");
-      expect(question).toContain("Unstaged moves made with plain mv are not protected as renames.");
+      expect(question).toContain(
+        "Only the listed paths are in scope; cross-boundary renames are preserved, staged or made with plain mv.",
+      );
+      // Rename detection pairs a plain mv only while the moved file still
+      // resembles its source; the prompt must not promise more than that.
+      expect(question).toContain(
+        "A plain mv is kept only while git still pairs the moved file with its source; one edited past that is listed as new.",
+      );
+      expect(question).not.toContain("not protected");
       expect(question).toContain("Roll back these PRD paths?");
       expect(question).toContain("[Y/n]");
       // Nothing else was dirty, so no line claims otherwise.
       expect(question).not.toContain("your work");
+
+      fakes[0].answer("n");
+      await pending;
+    } finally {
+      restoreSigintListeners(priorListeners);
+    }
+  });
+
+  it("says plain-mv moves were not checked when git could not be asked", async () => {
+    const { fakes } = installFakeReadline();
+    vi.resetModules();
+
+    const priorListeners = detachExistingSigintListeners();
+    try {
+      const { promptRollbackConfirm } = await import("../../../../src/agent/lifecycle/shared.js");
+      const pending = promptRollbackConfirm([".rex/changes/ch/app.ts"], 0, "prd", { plainMovesUnchecked: true });
+
+      await waitForFakePrompt(fakes);
+      const question = fakes[0].question;
+      expect(question).toContain("Moves made with plain mv could not be checked");
+      expect(question).toContain("listed above as new");
+      expect(question).not.toContain("staged or made with plain mv");
 
       fakes[0].answer("n");
       await pending;

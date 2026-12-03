@@ -38,6 +38,7 @@ import {
 import type { PermissionMode } from "../../../schema/index.js";
 import { AGENT_REX_MCP_TOOLS } from "../../../process/agent-mcp-config.js";
 import { effectiveGitSubcommands } from "../git-subcommands.js";
+import { securitySubcommandSpellings } from "../../../guard/index.js";
 
 export { WINDOWS_STDIN_PROMPT_SEPARATOR } from "../../../prd/llm-gateway.js";
 
@@ -120,11 +121,17 @@ export interface DisallowedToolsOptions {
  * - The commands that read a stored credential: `security
  *   find-generic-password` and each configured helper's command, as
  *   `Bash(<command>:*)` prefix rules, plus quoted spellings when a token has
- *   whitespace. These are prefix rules on the literal command, so unlike
- *   hench's guard they miss an option before the subcommand (`security -q
- *   find-generic-password`) or an escape sh strips (`find\-generic-password`).
- *   Spellings are unbounded, so no rule list closes that: with `security` in
- *   `guard.allowedCommands`, a Claude run can read the keychain.
+ *   whitespace. `security` runs the first subcommand its word is a prefix of
+ *   (see SECURITY_COMMANDS in the guard), so a `security` prefix also gets a
+ *   rule per abbreviation that resolves to it (`security f:*` …
+ *   `security find-generic-passwor:*`). Claude's `:*` ends at a word boundary
+ *   (`Bash(ls:*)` does not match `lsof`), so those rules leave
+ *   `find-certificate` and `find-key` allowed. These are still rules on the
+ *   literal command, so unlike hench's guard they miss an option before the
+ *   subcommand (`security -q find-generic-password`) or an escape sh strips
+ *   (`find\-generic-password`). Spellings are unbounded, so no rule list
+ *   closes that: with `security` in `guard.allowedCommands`, a Claude run can
+ *   read the keychain.
  *
  * A deny rule outranks the bare grants above, and Claude Code applies
  * `Read(...)` and `Edit(...)` rules to every built-in tool that reads or edits
@@ -145,8 +152,19 @@ export function buildDisallowedTools(options: DisallowedToolsOptions = {}): stri
     ...NDX_CONFIG_BLOCKED_PATHS.map((p) => `Edit(./${p})`),
     `Read(${store})`,
     `Edit(${store})`,
-    ...commands.flatMap(bashPrefixRules),
+    ...commands.flatMap(withSecurityAbbreviations).flatMap(bashPrefixRules),
   ];
+}
+
+/**
+ * `prefix`, then, for a `security <subcommand> …` prefix, the same prefix with
+ * each shorter word `security` also runs that subcommand for.
+ */
+function withSecurityAbbreviations(prefix: readonly string[]): (readonly string[])[] {
+  const [program, subcommand, ...rest] = prefix;
+  if (program !== "security" || subcommand === undefined) return [prefix];
+  const shorter = securitySubcommandSpellings(subcommand).filter((word) => word !== subcommand);
+  return [prefix, ...shorter.map((word) => [program, word, ...rest])];
 }
 
 /**

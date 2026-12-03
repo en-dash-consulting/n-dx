@@ -96,6 +96,8 @@ export interface LiveWorktreeFull extends LiveWorktreeRef {
 export interface LiveChainLink {
   id: string;
   title: string;
+  /** Rows name the ancestor by it in place of the title. */
+  shortTitle?: string;
   itemType: string;
 }
 
@@ -138,6 +140,8 @@ export interface LiveJobFull extends LiveJobSummary {
 export interface LiveNextTask {
   id: string;
   title: string;
+  /** Rows name the task by it in place of the title, which is the tooltip. */
+  shortTitle?: string;
   status: string;
   blockedBy?: string[];
   priority: string | null;

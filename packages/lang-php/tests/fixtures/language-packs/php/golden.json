@@ -507,20 +507,7 @@
             }
           },
           {
-            "name": "include.assign",
-            "nodeType": "assignment_expression",
-            "text": "$result = mysql_query ($sql)",
-            "start": {
-              "line": 42,
-              "column": 0
-            },
-            "end": {
-              "line": 42,
-              "column": 28
-            }
-          },
-          {
-            "name": "include.assigned",
+            "name": "include.call_assigned",
             "nodeType": "variable_name",
             "text": "$result",
             "start": {
@@ -546,16 +533,16 @@
             }
           },
           {
-            "name": "include.assign_value",
-            "nodeType": "function_call_expression",
-            "text": "mysql_query ($sql)",
+            "name": "include.call_argument",
+            "nodeType": "variable_name",
+            "text": "$sql",
             "start": {
               "line": 42,
-              "column": 10
+              "column": 23
             },
             "end": {
               "line": 42,
-              "column": 28
+              "column": 27
             }
           },
           {
@@ -634,6 +621,97 @@
             "end": {
               "line": 63,
               "column": 8
+            }
+          },
+          {
+            "name": "include.call_assigned",
+            "nodeType": "variable_name",
+            "text": "$settings",
+            "start": {
+              "line": 65,
+              "column": 0
+            },
+            "end": {
+              "line": 65,
+              "column": 9
+            }
+          },
+          {
+            "name": "include.reassigned",
+            "nodeType": "variable_name",
+            "text": "$settings",
+            "start": {
+              "line": 65,
+              "column": 0
+            },
+            "end": {
+              "line": 65,
+              "column": 9
+            }
+          },
+          {
+            "name": "include.call_argument",
+            "nodeType": "variable_name",
+            "text": "$options",
+            "start": {
+              "line": 65,
+              "column": 24
+            },
+            "end": {
+              "line": 65,
+              "column": 32
+            }
+          },
+          {
+            "name": "include.assign",
+            "nodeType": "assignment_expression",
+            "text": "$base = strtolower(SHOP_ROOT)",
+            "start": {
+              "line": 67,
+              "column": 0
+            },
+            "end": {
+              "line": 67,
+              "column": 29
+            }
+          },
+          {
+            "name": "include.assigned",
+            "nodeType": "variable_name",
+            "text": "$base",
+            "start": {
+              "line": 67,
+              "column": 0
+            },
+            "end": {
+              "line": 67,
+              "column": 5
+            }
+          },
+          {
+            "name": "include.reassigned",
+            "nodeType": "variable_name",
+            "text": "$base",
+            "start": {
+              "line": 67,
+              "column": 0
+            },
+            "end": {
+              "line": 67,
+              "column": 5
+            }
+          },
+          {
+            "name": "include.assign_value",
+            "nodeType": "function_call_expression",
+            "text": "strtolower(SHOP_ROOT)",
+            "start": {
+              "line": 67,
+              "column": 8
+            },
+            "end": {
+              "line": 67,
+              "column": 29
             }
           }
         ],
@@ -1862,6 +1940,84 @@
             "end": {
               "line": 56,
               "column": 51
+            }
+          },
+          {
+            "name": "call.invocation",
+            "nodeType": "function_call_expression",
+            "text": "array_merge($options, array('cache' => true, 'ttl' => 300))",
+            "start": {
+              "line": 65,
+              "column": 12
+            },
+            "end": {
+              "line": 65,
+              "column": 71
+            }
+          },
+          {
+            "name": "call.name",
+            "nodeType": "name",
+            "text": "array_merge",
+            "start": {
+              "line": 65,
+              "column": 12
+            },
+            "end": {
+              "line": 65,
+              "column": 23
+            }
+          },
+          {
+            "name": "call.arguments",
+            "nodeType": "arguments",
+            "text": "($options, array('cache' => true, 'ttl' => 300))",
+            "start": {
+              "line": 65,
+              "column": 23
+            },
+            "end": {
+              "line": 65,
+              "column": 71
+            }
+          },
+          {
+            "name": "call.invocation",
+            "nodeType": "function_call_expression",
+            "text": "strtolower(SHOP_ROOT)",
+            "start": {
+              "line": 67,
+              "column": 8
+            },
+            "end": {
+              "line": 67,
+              "column": 29
+            }
+          },
+          {
+            "name": "call.name",
+            "nodeType": "name",
+            "text": "strtolower",
+            "start": {
+              "line": 67,
+              "column": 8
+            },
+            "end": {
+              "line": 67,
+              "column": 18
+            }
+          },
+          {
+            "name": "call.arguments",
+            "nodeType": "arguments",
+            "text": "(SHOP_ROOT)",
+            "start": {
+              "line": 67,
+              "column": 18
+            },
+            "end": {
+              "line": 67,
+              "column": 29
             }
           }
         ],
@@ -3588,32 +3744,6 @@
             }
           },
           {
-            "name": "include.assign",
-            "nodeType": "assignment_expression",
-            "text": "$total = array_reduce($this->lines, function ($sum, $line) use ($invoice) {\n            return $sum + $invoice->price($line);\n        }, 0)",
-            "start": {
-              "line": 65,
-              "column": 8
-            },
-            "end": {
-              "line": 67,
-              "column": 13
-            }
-          },
-          {
-            "name": "include.assigned",
-            "nodeType": "variable_name",
-            "text": "$total",
-            "start": {
-              "line": 65,
-              "column": 8
-            },
-            "end": {
-              "line": 65,
-              "column": 14
-            }
-          },
-          {
             "name": "include.reassigned",
             "nodeType": "variable_name",
             "text": "$total",
@@ -3627,19 +3757,6 @@
             }
           },
           {
-            "name": "include.assign_value",
-            "nodeType": "function_call_expression",
-            "text": "array_reduce($this->lines, function ($sum, $line) use ($invoice) {\n            return $sum + $invoice->price($line);\n        }, 0)",
-            "start": {
-              "line": 65,
-              "column": 17
-            },
-            "end": {
-              "line": 67,
-              "column": 13
-            }
-          },
-          {
             "name": "autoload.parameter",
             "nodeType": "variable_name",
             "text": "$sum",
@@ -3650,6 +3767,19 @@
             "end": {
               "line": 65,
               "column": 58
+            }
+          },
+          {
+            "name": "include.closure_use",
+            "nodeType": "anonymous_function_use_clause",
+            "text": "use ($invoice)",
+            "start": {
+              "line": 65,
+              "column": 67
+            },
+            "end": {
+              "line": 65,
+              "column": 81
             }
           },
           {
@@ -5989,6 +6119,19 @@
             "end": {
               "line": 56,
               "column": 13
+            }
+          },
+          {
+            "name": "include.arrow_parameters",
+            "nodeType": "formal_parameters",
+            "text": "(string $id)",
+            "start": {
+              "line": 56,
+              "column": 19
+            },
+            "end": {
+              "line": 56,
+              "column": 31
             }
           },
           {

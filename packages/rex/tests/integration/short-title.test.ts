@@ -10,14 +10,17 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { resolveStore, resolveRexPaths } from "../../src/store/index.js";
-import { handleAddItem, handleEditItem, handleGetItem } from "../../src/cli/mcp-tools/index.js";
+import { ChangeLayerStore } from "../../src/store/change-layer-store.js";
+import { handleAddItem, handleEditItem, handleGetItem, handleUpdateTaskStatus } from "../../src/cli/mcp-tools/index.js";
+import { handleHealth } from "../../src/cli/mcp-tools/health.js";
 import { cmdUpdate } from "../../src/cli/commands/update.js";
+import { cmdValidate } from "../../src/cli/commands/validate.js";
 import { cmdAddChange } from "../../src/cli/commands/add-change.js";
 import { loadPrdModel } from "../../src/store/prd-model-reader.js";
 import { indexTree } from "../../src/schema/v2-rules.js";
 import { ChangeIntentSchema, SubtaskIntentSchema, TaskIntentSchema } from "../../src/schema/v2.js";
 import { changeLayerFromItems, changeLayerItems } from "../../src/core/layer-projection.js";
-import { copyV2Fixture, FIXTURE_CHANGE, FIXTURE_TASK, markChangeApplied } from "../helpers/v2-fixture.js";
+import { completeFixtureTask, copyV2Fixture, editText, FIXTURE_CHANGE, FIXTURE_TASK, markChangeApplied } from "../helpers/v2-fixture.js";
 import { readPRD, writePRD } from "../helpers/rex-dir-test-support.js";
 import type { PRDDocument } from "../../src/schema/index.js";
 
@@ -139,6 +142,94 @@ describe("shortTitle on a v2 tree", () => {
     expect(ok).toHaveLength(1);
     const named = [await nodeById(FIXTURE_CHANGE), await nodeById(FIXTURE_TASK)].filter((n) => n?.shortTitle === "Wallets");
     expect(named).toHaveLength(1);
+  });
+
+  it("rex update --title and edit_item title refuse another open item's name, and the item keeps its title", async () => {
+    // FIXTURE_TASK has no short title, so its title is its name.
+    await expect(cmdUpdate(tmp, FIXTURE_TASK, { title: "add apple pay", quiet: "true" })).rejects.toThrow(/Title "add apple pay".*CH-1/);
+    const refused = await edit({ id: FIXTURE_TASK, title: "Add Apple Pay" });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toContain(FIXTURE_CHANGE);
+    expect((await nodeById(FIXTURE_TASK))?.title).toBe("Wire the button");
+
+    // A new title alone drops the stored short title (it named the old title),
+    // so the new title becomes the name and is refused.
+    await cmdUpdate(tmp, FIXTURE_TASK, { "short-title": "Button", quiet: "true" });
+    expect((await edit({ id: FIXTURE_TASK, title: "Add Apple Pay" })).isError).toBe(true);
+    expect((await nodeById(FIXTURE_TASK))?.shortTitle).toBe("Button");
+    // With a short title given in the same edit the title is not its name, so the rename is accepted.
+    expect((await edit({ id: FIXTURE_TASK, title: "Add Apple Pay", shortTitle: "Button" })).isError).toBeFalsy();
+    // Clearing that short title would make the taken title its name again.
+    await expect(cmdUpdate(tmp, FIXTURE_TASK, { "short-title": "", quiet: "true" })).rejects.toThrow(/Add Apple Pay/);
+    expect((await nodeById(FIXTURE_TASK))?.shortTitle).toBe("Button");
+  });
+
+  it("reopening a completed item is refused when an open item now shows its name, and accepted with a new short title", async () => {
+    await completeFixtureTask(rexDir);
+    const added = await add({ type: "task", title: "Wire the button again", shortTitle: "Wire the button", parentId: FIXTURE_CHANGE });
+    expect(added.isError).toBeFalsy();
+    const newId = JSON.parse(text(added)).id;
+
+    const viaMcp = await handleUpdateTaskStatus(await resolveStore(rexDir), tmp, { id: FIXTURE_TASK, status: "pending", force: true });
+    expect(viaMcp.isError).toBe(true);
+    expect(text(viaMcp)).toMatch(/Reopening this item would make its name "Wire the button" clash/);
+    expect(text(viaMcp)).toContain(newId);
+    await expect(cmdUpdate(tmp, FIXTURE_TASK, { status: "pending", force: "true", quiet: "true" })).rejects.toThrow(/Reopening/);
+    expect((await nodeById(FIXTURE_TASK))?.status).toBe("completed");
+
+    await cmdUpdate(tmp, FIXTURE_TASK, { status: "pending", force: "true", "short-title": "Button, first try", quiet: "true" });
+    expect(await nodeById(FIXTURE_TASK)).toMatchObject({ status: "pending", shortTitle: "Button, first try" });
+  });
+
+  it("refuses a reopen under the write's lock when another writer takes the name after the pre-check", async () => {
+    await completeFixtureTask(rexDir);
+    // Another writer gives an open item this task's name between the
+    // handler's pre-check and its status write.
+    const original = ChangeLayerStore.prototype.updateItem;
+    vi.spyOn(ChangeLayerStore.prototype, "updateItem").mockImplementationOnce(async function (this: ChangeLayerStore, ...args) {
+      // The name collides case- and space-insensitively, as names compare.
+      expect((await add({ type: "task", title: "Wire it again", shortTitle: "wire  the BUTTON", parentId: FIXTURE_CHANGE })).isError).toBeFalsy();
+      return original.apply(this, args);
+    });
+    const viaMcp = await handleUpdateTaskStatus(await resolveStore(rexDir), tmp, { id: FIXTURE_TASK, status: "pending", force: true });
+    expect(viaMcp.isError).toBe(true);
+    expect(text(viaMcp)).toMatch(/^Error: Reopening this item/);
+    expect((await nodeById(FIXTURE_TASK))?.status).toBe("completed");
+  });
+
+  it("rex update refuses a reopen under the write's lock when another writer takes the name after the pre-check", async () => {
+    await completeFixtureTask(rexDir);
+    const original = ChangeLayerStore.prototype.updateItem;
+    vi.spyOn(ChangeLayerStore.prototype, "updateItem").mockImplementationOnce(async function (this: ChangeLayerStore, ...args) {
+      expect((await add({ type: "task", title: "Wire it again", shortTitle: "Wire the button", parentId: FIXTURE_CHANGE })).isError).toBeFalsy();
+      return original.apply(this, args);
+    });
+    await expect(cmdUpdate(tmp, FIXTURE_TASK, { status: "pending", force: "true", quiet: "true" })).rejects.toThrow(/Reopening/);
+    expect((await nodeById(FIXTURE_TASK))?.status).toBe("completed");
+  });
+
+  it("rex validate and MCP health name open items that a merge left sharing a short title", async () => {
+    // Two branches each gave a different open item the short title "Wallets";
+    // the merged Markdown holds both, and no write path checked them.
+    const withShortTitle = (t: string) => t.replace(/^(slug: .*)$/m, '$1\nshortTitle: "Wallets"');
+    await editText(join(rexDir, "changes", "add-apple-pay", "index.md"), withShortTitle);
+    await editText(join(rexDir, "changes", "add-apple-pay", "wire-the-button.md"), withShortTitle);
+    expect((await nodeById(FIXTURE_TASK))?.shortTitle).toBe("Wallets");
+
+    const log = vi.mocked(console.log);
+    log.mockClear();
+    vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    await cmdValidate(tmp, { format: "json" });
+    const report = JSON.parse(log.mock.calls.map((c) => String(c[0])).join("\n"));
+    const check = report.checks.find((c: { name: string }) => c.name === "unique open names");
+    expect(check).toMatchObject({ pass: false, severity: "warn" });
+    expect(check.errors).toHaveLength(1);
+    expect(check.errors[0]).toContain('"Wallets"');
+    expect(check.errors[0]).toContain(FIXTURE_CHANGE);
+    expect(check.errors[0]).toContain(FIXTURE_TASK);
+
+    const health = JSON.parse(text(await handleHealth(await resolveStore(rexDir), tmp, rexDir)));
+    expect(health.sharedNames).toEqual(check.errors);
   });
 
   it("survives the v1 projection both ways", async () => {

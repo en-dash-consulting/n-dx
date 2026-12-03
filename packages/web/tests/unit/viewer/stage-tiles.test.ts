@@ -101,7 +101,7 @@ describe("TileGrid", () => {
 
     // Closing hands focus back to the block without scrolling the page.
     const focus = vi.spyOn(opener, "focus");
-    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(dialog()).toBeNull();
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
@@ -125,7 +125,7 @@ describe("TileGrid", () => {
     expect(dialog()!.querySelector(".view-problems")).not.toBeNull();
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Close Problems");
 
-    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(dialog()).toBeNull();
     expect(document.activeElement).toBe(head("problems"));
   });
@@ -312,14 +312,27 @@ describe("fitTracks", () => {
     expect(TRACKS_PER_ROW * TILE_UNIT_PX - TILE_GAP_PX).toBe(232);
   });
 
-  it("tiles sit 20px apart both ways: the column gap and each tile's bottom margin", () => {
+  it("tiles sit --tile-gap apart both ways: the column gap and each tile's bottom margin", () => {
     const css = readFileSync(resolve(__dirname, "../../../src/viewer/styles/stage-tiles.css"), "utf-8");
     const grid = /\.stage-tiles\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(grid).toMatch(/column-gap:\s*var\(--space-5\)/);
+    expect(grid).toMatch(/column-gap:\s*var\(--tile-gap\)/);
+    expect(grid).toMatch(/grid-auto-rows:\s*var\(--tile-unit\)/);
     expect(grid).toMatch(/row-gap:\s*0/);
     const tile = /\.stage-tile\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(Number(/margin-bottom:\s*(\d+)px/.exec(tile)?.[1])).toBe(TILE_GAP_PX);
+    expect(tile).toMatch(/margin-bottom:\s*var\(--tile-gap\)/);
+  });
+
+  it("the medium-density tokens are the constants the arithmetic falls back to", () => {
+    const tokens = readFileSync(resolve(__dirname, "../../../src/viewer/styles/tokens.css"), "utf-8");
+    const root = /:root\s*\{([^}]*--tile-gap[^}]*)\}/.exec(tokens)?.[1] ?? "";
+    expect(Number(/--tile-gap:\s*(\d+)px/.exec(root)?.[1])).toBe(TILE_GAP_PX);
+    expect(Number(/--tile-unit:\s*(\d+)px/.exec(root)?.[1])).toBe(TILE_UNIT_PX);
     expect(TILE_GAP_PX).toBe(20);
+  });
+
+  it("measures with the density's track and gap", () => {
+    // Small density: 3.5px tracks, 14px gap. 46 + 162 + 14 = 222px = 64 tracks (63.4 rounded up).
+    expect(fitTracks(46, 162, 1000, 3.5, 14)).toBe(64);
   });
 
   it("the stylesheet's row spans are TRACKS_PER_ROW per configured row", () => {

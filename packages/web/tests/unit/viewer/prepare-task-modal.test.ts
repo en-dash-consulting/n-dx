@@ -463,7 +463,7 @@ describe("PrepareTaskModal", () => {
     start.focus();
     const { onClose } = await open();
 
-    const esc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     await act(async () => { document.dispatchEvent(esc); });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(panelClose).not.toHaveBeenCalled();
@@ -474,7 +474,7 @@ describe("PrepareTaskModal", () => {
     expect(document.activeElement).toBe(start);
 
     // Modal gone: Escape closes the panel again.
-    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })); });
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(panelClose).toHaveBeenCalledTimes(1);
     cleanupRenderedDiv(panelRoot);
   });

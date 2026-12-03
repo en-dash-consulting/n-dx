@@ -237,6 +237,26 @@ describe("secondary archetypes", () => {
   });
 });
 
+// ── Pack signals ────────────────────────────────────────────────────────────
+
+describe("pack signals", () => {
+  // /lib/ 0.6 + /core/ 0.7 scores utility 1.3, above the entry point signal's 1.
+  it("make a pack-signalled archetype primary over a higher path score", () => {
+    const path = "app/lib/core/x.php";
+    const packSignals = new Map([[path, [{ archetypeId: "entrypoint", detail: "run by crontab", weight: 1 }]]]);
+    const result = analyzeClassifications(makeInventory([path]), emptyImports, { packSignals });
+
+    const file = result.files[0];
+    expect(file.archetype).toBe("entrypoint");
+    expect(file.secondaryArchetypes).toContain("utility");
+  });
+
+  it("leave a file without pack signals to its path scores", () => {
+    const result = analyzeClassifications(makeInventory(["app/lib/core/x.php"]), emptyImports);
+    expect(result.files[0].archetype).toBe("utility");
+  });
+});
+
 // ── Export-based classification ─────────────────────────────────────────────
 
 describe("export-based classification", () => {

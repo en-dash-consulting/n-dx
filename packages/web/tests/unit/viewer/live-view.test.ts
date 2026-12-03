@@ -197,6 +197,10 @@ describe("the rendered page", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url: String(url), init });
       if (String(url).includes("/api/live")) return { ok: true, status: 200, json: async () => body };
+      // Ready next and the Tracker section have their own files; here both are stored off.
+      if (String(url).startsWith("/api/features")) {
+        return { ok: true, status: 200, json: async () => ({ toggles: [{ key: "hench.readyNext", enabled: false }, { key: "web.sidecar", enabled: false }] }) };
+      }
       if (String(url).includes("/api/hench/throttle")) {
         if (init?.method === "PUT") {
           const { maxConcurrent } = JSON.parse(String(init.body));
@@ -285,6 +289,19 @@ describe("the rendered page", () => {
     await mount();
     await act(async () => { await flush(); });
     expect(root.querySelector(".live-slots-stepper")!.textContent).toContain("repository limit 3");
+  });
+
+  it("names a running task by its short title, with the full title as the tooltip", async () => {
+    body = snapshot({
+      runs: [run({ taskTitle: "Let shoppers pay with a phone wallet", taskShortTitle: "Wallets", epicChain: [{ id: "e", title: "Payments epic", shortTitle: "Payments", itemType: "epic" }] })],
+      queue: { next: [{ id: "n1", title: "Refund a wallet payment in full", shortTitle: "Refunds", status: "pending", priority: null, epicChain: [] }], starting: [] },
+      counts: { running: 1, stale: 0, jobs: 0 },
+    });
+    await mount();
+    const card = root.querySelector(".live-cards .live-card-title")!;
+    expect(card.textContent).toBe("Wallets");
+    expect(card.getAttribute("title")).toBe("Let shoppers pay with a phone wallet");
+    expect(root.querySelector(".live-cards .live-card-chain")!.textContent).toBe("Payments");
   });
 
   it("shows idle with Start working and both analysis options when nothing runs", async () => {

@@ -265,6 +265,29 @@ describe("TopNav", () => {
     expect(root.querySelector(".runcmd-start")?.textContent).toBe("Run npm run dev");
   });
 
+  it("keeps the menu open on a refused start, so its reason is visible after the click", async () => {
+    const fallback = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/run-commands") {
+        return jsonResponse({
+          commands: [{ id: "npm:dev", label: "npm run dev", kind: "run", bin: "npm", args: ["run", "dev"], source: "package.json" }],
+          status: null,
+        });
+      }
+      if (String(input) === "/api/run-commands/start" && init?.method === "POST") {
+        return jsonResponse({ error: "A command is already running" }, 409);
+      }
+      return fallback(input);
+    }));
+    await mount(nav("home"));
+    act(() => { root.querySelector<HTMLButtonElement>(".topnav-run .runcmd-btn")!.click(); });
+    await act(async () => { root.querySelector<HTMLButtonElement>(".runcmd-start")!.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(root.querySelector(".runcmd-menu")).not.toBeNull();
+    expect(root.querySelector(".runcmd-error")?.textContent).toBe("A command is already running");
+    expect(root.querySelector(".topnav-run .runcmd-btn")!.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("marks a failed run on the button and in its title, not only in the label", async () => {
     const fallback = globalThis.fetch;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
@@ -486,11 +509,11 @@ describe("StagePage", () => {
     expect(root.querySelector('.stage-section[data-view="hench-audit"] .stage-section-expand')).toBeNull();
   });
 
-  it("renders Analysis as a tile dashboard after its lead, with the gated tiles off by default", async () => {
+  it("renders Analysis as a tile dashboard after its lead, with Ask on by default", async () => {
     await mount(page("analyze"));
     expect(sectionViews()).toEqual(["overview"]);
     const tiles = Array.from(root.querySelectorAll<HTMLElement>(".stage-tile")).map((el) => el.dataset.tile);
-    expect(tiles).toEqual(["glance", "recommendations", "map"]);
+    expect(tiles).toEqual(["glance", "recommendations", "map", "ask"]);
     expect(root.querySelector('.stage-tile[data-tile="glance"]')?.className).toContain("stage-tile--c6 stage-tile--r2");
     expect(root.querySelector('.stage-tile[data-tile="recommendations"]')?.className).toContain("stage-tile--c6 stage-tile--r2");
     expect(root.querySelector('.stage-tile[data-tile="map"]')?.className).toContain("stage-tile--c12 stage-tile--r3");

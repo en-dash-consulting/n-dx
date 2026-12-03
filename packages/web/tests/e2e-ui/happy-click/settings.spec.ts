@@ -123,33 +123,34 @@ test("robot wrangler: vendor cards, model select, dirty → discard, and the lea
   expect(tracker.errors.filter((e) => !/status of [45]\d\d/.test(e))).toEqual([]);
 });
 
-test("project: a feature toggle saved here unhides the Ask tile on the Analysis stage; pins add and remove", async ({ page }) => {
+test("project: a feature toggle saved here hides the Ask tile on the Analysis stage; pins add and remove", async ({ page }) => {
   test.setTimeout(60_000);
   const tracker = trackConsoleErrors(page);
   await gotoView(page, "analyze");
   // Analysis is a tiled stage (stages.ts): Ask is a tile, keyed by its view.
   const askTile = page.locator('section.stage-tile[data-tile="ask"]');
   await expect(page.locator("section.stage-tile").first()).toBeVisible();
-  await expect(askTile).toHaveCount(0);
+  // sourcevision.ask is on by default.
+  await expect(askTile).toHaveCount(1, { timeout: 10_000 });
 
   const overlay = await openSettings(page, "Project");
   // The input is visually hidden behind its switch label; the label is the click target.
   const askToggle = overlay.getByRole("switch", { name: "Toggle Ask Panel" });
   await expect(askToggle).toHaveCount(1, { timeout: 10_000 });
-  await expect(askToggle).not.toBeChecked();
+  await expect(askToggle).toBeChecked();
   await overlay
     .locator("label.srow-switch")
     .filter({ has: page.getByRole("switch", { name: "Toggle Ask Panel" }) })
     .click();
-  await expect(askToggle).toBeChecked();
+  await expect(askToggle).not.toBeChecked();
   await expect(overlay.locator('.srow[data-key="features.sourcevision.ask"] .srow-dot')).toBeVisible();
   await saveAndExpectClean(page);
   // The registry lists every key whatever its value, so read the entry itself.
   const features = (await (await fetch(`${dashboard.baseUrl}/api/features`)).json()) as { toggles?: Array<{ key: string; enabled?: boolean }> };
-  expect(features.toggles?.find((t) => t.key === "sourcevision.ask")?.enabled, "the saved Ask toggle should read enabled").toBe(true);
+  expect(features.toggles?.find((t) => t.key === "sourcevision.ask")?.enabled, "the saved Ask toggle should read disabled").toBe(false);
 
   await page.getByRole("button", { name: "Close settings" }).click();
-  await expect(askTile).toHaveCount(1, { timeout: 10_000 });
+  await expect(askTile).toHaveCount(0, { timeout: 10_000 });
 
   await openSettings(page, "Project");
   // Zone pins open in place from their row.

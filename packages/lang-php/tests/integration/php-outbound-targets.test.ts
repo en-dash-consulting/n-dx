@@ -3,8 +3,8 @@
  * when they cannot be: an invented legacy project with a SoapClient on a
  * once-defined constant, curl on a config value set once, a concatenated
  * constant, a constant defined twice, a credentialed config URL, and
- * non-WSDL SoapClients whose `location` is a property concatenation.
- * Skips when the grammar is not built.
+ * non-WSDL SoapClients whose `location` is a property concatenation; and
+ * ODBC connections named by a data source. Skips when the grammar is not built.
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -44,6 +44,14 @@ const FILES: Record<string, string> = {
     "$j = new PDO(\"mysql:host=db{$n};Pwd='hunter 2';dbname=shop\");",
     "$k = file_get_contents('https://api.example.test' . $path);",
     "$l = file_get_contents('/var/data/' . $name);",
+    "",
+  ].join("\n"),
+  "odbc.php": [
+    "<?php",
+    "$a = odbc_connect('DSN=LegacyHR;UID=u;PWD=p', 'u', 'p');",
+    "$b = new PDO('odbc:DSN=LegacyHR');",
+    "$c = odbc_connect('LegacyHR', 'u', 'p');",
+    "$d = new PDO('odbc:Driver={SQL Server};Data Source=mssql01;UID=u;PWD=p');",
     "",
   ].join("\n"),
 };
@@ -93,6 +101,18 @@ describe("php outbound targets through constants and configuration", () => {
       "12 pdo_mysql \"mysql:host=db{$n};Pwd=REDACTED;dbname=shop\" (unknown)",
       // A stream call on an http URL whose host may continue is still reported; a file path is not.
       "13 file_get_contents 'https://api.example.test' . $path (unknown)",
+    ]);
+  });
+
+  it("names an ODBC data source as the target, written as DSN= or alone", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    const result = await pack.analyzeProject({ projectDir: dir, files: Object.keys(FILES), kinds: ["imports", "outboundCalls"] });
+    const calls = result.facts.find((f) => f.path === "odbc.php")?.outboundCalls ?? [];
+    expect(calls.map((c) => `${c.position.line} ${c.client} ${c.target} (${c.targetSource})`)).toEqual([
+      "2 odbc LegacyHR (literal)",
+      "3 pdo_odbc LegacyHR (literal)",
+      "4 odbc LegacyHR (literal)",
+      "5 pdo_odbc mssql01 (literal)",
     ]);
   });
 });

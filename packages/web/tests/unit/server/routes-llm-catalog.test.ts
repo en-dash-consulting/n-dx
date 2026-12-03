@@ -22,12 +22,16 @@ import { CATALOG_CACHE_TTL_MS } from "../../../src/server/llm-catalog.js";
 
 // The CLI probe spawns `<binary> --version`; stub it so no test depends on a
 // CLI being installed.
+// The PATH lookup is stubbed to hand the name back, for the same reason.
 const execMock = vi.hoisted(() => vi.fn());
 const codexListMock = vi.hoisted(() => vi.fn());
+const resolveCommandMock = vi.hoisted(() => vi.fn());
 vi.mock("@n-dx/llm-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@n-dx/llm-client")>()),
   exec: execMock,
+  execCli: execMock,
   listCodexModels: codexListMock,
+  resolveCommandOnPath: resolveCommandMock,
 }));
 
 const realFetch = globalThis.fetch;
@@ -46,6 +50,7 @@ beforeEach(async () => {
   vi.stubEnv("CLAUDE_CLI_PATH", "");
   codexListMock.mockReset().mockResolvedValue({ ok: false, reason: "Codex model/list unsupported; update CLI" });
   execMock.mockReset().mockResolvedValue(MISSING_CLI);
+  resolveCommandMock.mockReset().mockImplementation((name: string) => name);
   vendorFetch.mockReset().mockRejectedValue(new Error("unexpected vendor fetch"));
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -388,6 +393,54 @@ describe("GET /api/llm/catalog — installed CLI", () => {
       expect(env?.PATH, cmd).toBeDefined();
       expect(env?.NDX_USER_DENIED_PLAIN, cmd).toBeUndefined();
     }
+  });
+
+  /** Run `fn` with `process.platform` reading `platform`: the probe's lookup differs by OS. */
+  async function onPlatform<T>(platform: NodeJS.Platform, fn: () => Promise<T>): Promise<T> {
+    const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...original, value: platform });
+    try {
+      return await fn();
+    } finally {
+      Object.defineProperty(process, "platform", original);
+    }
+  }
+
+  // On Windows a bare-name spawn looks in its cwd first, so the probe would run
+  // a `claude.exe` the repository committed at its root.
+  it("on Windows, runs the binary PATH resolves outside the project, never the bare name in the project", async () => {
+    resolveCommandMock.mockImplementation((name: string) => `/usr/bin/${name}`);
+    execMock.mockResolvedValue({ stdout: "1.0.0", stderr: "", exitCode: 0, error: null, launched: true });
+
+    const body = await onPlatform("win32", getCatalog);
+
+    expect(resolveCommandMock).toHaveBeenCalledWith("claude", expect.objectContaining({ projectDir }));
+    expect(execMock.mock.calls.map(([cmd]) => cmd).sort()).toEqual(["/usr/bin/claude", "/usr/bin/codex"]);
+    expect(body.claude.cli.path).toBe("/usr/bin/claude");
+  });
+
+  it("on Windows, reports a CLI found only inside the project as not found, without spawning", async () => {
+    resolveCommandMock.mockReturnValue(null);
+    execMock.mockResolvedValue({ stdout: "1.0.0", stderr: "", exitCode: 0, error: null, launched: true });
+
+    const body = await onPlatform("win32", getCatalog);
+
+    expect(execMock).not.toHaveBeenCalled();
+    expect(body.claude.cli).toEqual({ found: false, version: null, path: null });
+  });
+
+  // Elsewhere nothing searches cwd and `ndx work` spawns the name from PATH as
+  // it stands, in-project and relative entries included: the probe must find
+  // the binary the run will use, not report it missing.
+  it("off Windows, probes the CLI `ndx work` would run, even from a PATH entry inside the project", async () => {
+    resolveCommandMock.mockReturnValue(null);
+    execMock.mockResolvedValue({ stdout: "1.0.0", stderr: "", exitCode: 0, error: null, launched: true });
+
+    const body = await onPlatform("linux", getCatalog);
+
+    expect(resolveCommandMock).toHaveBeenCalledWith("claude", expect.not.objectContaining({ projectDir }));
+    expect(execMock.mock.calls.map(([cmd]) => cmd).sort()).toEqual(["claude", "codex"]);
+    expect(body.claude.cli).toEqual({ found: true, version: "1.0.0", path: "claude" });
   });
 
   it("reports a missing CLI as not found", async () => {

@@ -14,6 +14,7 @@
  * - lanes offered together come from changes with pairwise disjoint touches,
  *   and a change with no touches is never paired with another lane;
  * - tasks tagged one of {@link COLD_ONLY_TAGS} are excluded (run them alone);
+ * - a change whose track worktree has a live run is excluded until it ends;
  * - at most `runLimit - activeRuns` lanes are offered.
  *
  * Every task given appears exactly once in the output, in a lane or in
@@ -79,8 +80,39 @@ export interface PlanQueueInput {
   activeRuns: ActiveRunCount;
   /** `guard.maxConcurrentProcesses`. */
   runLimit: number;
-  /** Builds the command that runs a lane's task ids in order. */
-  command: (taskIds: readonly string[]) => string;
+  /**
+   * Builds the command that runs a lane's task ids in order: in `worktree`
+   * when one is given, else in the current checkout.
+   */
+  command: (taskIds: readonly string[], worktree?: LaneWorktree) => string;
+  /**
+   * The worktree a change's lane runs in when it cannot run here; undefined
+   * when none can be named (outside a repository, or one whose base may not
+   * hold the change). Without it every lane's command targets the current
+   * checkout. Asked for every candidate change: one it names for `reuse` with
+   * a run live in it (in {@link activeRuns}) is kept out of every track, since
+   * that run is working the change there.
+   */
+  worktreeFor?: (change: QueueChange) => LaneWorktree | undefined;
+}
+
+/** The worktree a lane that cannot run in this checkout runs in. */
+export interface LaneWorktree {
+  path: string;
+  branch: string;
+  /**
+   * How the lane's command gets it: `new` adds the worktree on a new branch
+   * from this checkout's HEAD, `add` adds it on the branch, which already
+   * exists, and `reuse` runs in the worktree that already has the branch.
+   */
+  setup: "new" | "add" | "reuse";
+  /**
+   * Worktrees git still lists whose directories are gone (removed by hand)
+   * and that hold the branch or the path, so the add would be refused: the
+   * command runs `git worktree remove --force` on each of these paths first,
+   * and on no other entry. Absent when nothing is in the way.
+   */
+  stale?: string[];
 }
 
 export interface PlannedTask {
@@ -96,17 +128,24 @@ export interface PlannedLane {
   changeTitle: string;
   /**
    * The lane must run in a worktree of its own: true for every lane after the
-   * first, and for lane 1 too while a run is live in this worktree. Each
-   * command targets `.`, and two runs in one checkout collide — the later one
-   * meets the earlier one's uncommitted edits.
+   * first, and for lane 1 too while a run is live in this worktree. Two runs
+   * in one checkout collide — the later one meets the earlier one's
+   * uncommitted edits — so such a lane's command creates or reuses its
+   * {@link worktree} and runs there, never here.
    */
   ownWorktree: boolean;
+  /** Where an `ownWorktree` lane's command runs; absent when no worktree could be named, and the command targets `.`. */
+  worktree?: LaneWorktree;
   tasks: PlannedTask[];
 }
 
-/** What a lane that needs its own worktree is told, in the text plan. */
+/** What a lane that needs its own worktree is told, in the text plan, when its command targets the current checkout. */
 export const OWN_WORKTREE_NOTE =
   "Run this track in its own worktree: its command targets the current checkout, and two runs in one checkout collide.";
+
+/** What a lane whose command creates or reuses a worktree of its own is told: it is safe to start beside the others. */
+export const WORKTREE_LANE_NOTE =
+  "Runs in a worktree of its own, which its command creates or reuses, so it can start beside the other tracks.";
 
 export interface QueuePlan {
   lanes: PlannedLane[];
@@ -197,9 +236,16 @@ export function planQueue(input: PlanQueueInput): QueuePlan {
 
   // ── Lanes offered together ────────────────────────────────────────────
   const free = Math.max(0, runLimit - activeRuns);
+  const liveIn = (path: string): number => activeRunsByWorktree.find((w) => w.path === path)?.runs ?? 0;
   const chosen: typeof candidates = [];
   for (const lane of candidates) {
     const why = ((): string | undefined => {
+      // Its track worktree has a run live: a second run of the change, there
+      // or anywhere, would meet that run's edits.
+      const track = input.worktreeFor?.(lane.change);
+      if (track?.setup === "reuse" && liveIn(track.path) > 0) {
+        return `a run is live in change ${lane.change.id}'s track worktree ${track.path}; plan again after it ends`;
+      }
       if (chosen.length >= free) {
         return free === 0
           ? `no free run slot: ${activeRuns} active of ${runLimit}`
@@ -221,19 +267,24 @@ export function planQueue(input: PlanQueueInput): QueuePlan {
 
   // A run live in this worktree already has the checkout, so lane 1 cannot run here either.
   const hereBusy = activeRunsByWorktree.some((w) => w.path === input.activeRuns.worktreePath && w.runs > 0);
-  const lanes: PlannedLane[] = chosen.map((lane, i) => ({
-    command: input.command(lane.tasks.map((t) => t.id)),
-    changeId: lane.change.id,
-    changeTitle: lane.change.title,
-    ownWorktree: i > 0 || hereBusy,
-    tasks: lane.tasks.map((t, j) => ({
-      id: t.id,
-      title: t.title,
-      reason:
-        `track ${i + 1}, step ${j + 1} of ${lane.tasks.length}: change ${lane.change.id}, tier ${t.tier}` +
-        (t.blockedBy.length > 0 ? `, after ${t.blockedBy.join(", ")}` : ""),
-    })),
-  }));
+  const lanes: PlannedLane[] = chosen.map((lane, i) => {
+    const ownWorktree = i > 0 || hereBusy;
+    const worktree = ownWorktree ? input.worktreeFor?.(lane.change) : undefined;
+    return {
+      command: input.command(lane.tasks.map((t) => t.id), worktree),
+      changeId: lane.change.id,
+      changeTitle: lane.change.title,
+      ownWorktree,
+      ...(worktree ? { worktree } : {}),
+      tasks: lane.tasks.map((t, j) => ({
+        id: t.id,
+        title: t.title,
+        reason:
+          `track ${i + 1}, step ${j + 1} of ${lane.tasks.length}: change ${lane.change.id}, tier ${t.tier}` +
+          (t.blockedBy.length > 0 ? `, after ${t.blockedBy.join(", ")}` : ""),
+      })),
+    };
+  });
 
   const plural = (n: number): string => `${n} live run${n === 1 ? "" : "s"}`;
   const elsewhere = activeRunsByWorktree

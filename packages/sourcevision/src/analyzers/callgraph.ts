@@ -1,6 +1,7 @@
 /**
  * Deterministic call graph analyzer.
- * Uses the TypeScript compiler API for AST parsing — no Claude invocation.
+ * Uses the TypeScript compiler API for AST parsing of JS/TS, and the C#
+ * lexer in `csharp-callgraph.ts` for `.cs` files — no Claude invocation.
  *
  * Extracts function/method definitions and call relationships to build
  * a call graph. Integrates with the import graph to resolve cross-file
@@ -25,10 +26,17 @@ import { sortCallGraph } from "../util/sort.js";
 import { isMinifiedFile, isMinifiedName, MINIFIED_HEAD_BYTES, UNMAPPED_ROLES } from "./minified.js";
 import { parseJsTsSource } from "./ts-source.js";
 import { isOutsideStructure } from "./third-party.js";
+import { csharpMembersByFile, extractCSharpCalls, resolveCSharpCallee, type CSharpCallFacts } from "./csharp-callgraph.js";
 
 // ── Parseable extensions ─────────────────────────────────────────────────────
 
 const JS_TS_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
+const CSHARP_EXTENSION = ".cs";
+
+const isCallGraphSource = (path: string) => {
+  const ext = extname(path).toLowerCase();
+  return JS_TS_EXTENSIONS.has(ext) || ext === CSHARP_EXTENSION;
+};
 
 // ── Function extraction ─────────────────────────────────────────────────────
 
@@ -471,6 +479,27 @@ function buildImportSymbolMap(
   return map;
 }
 
+/**
+ * C# file → { type name → every file declaring it }, from the C# import
+ * edges. Unlike {@link buildImportSymbolMap}, a name keeps all its files: a
+ * `partial` type's parts all declare it.
+ */
+function buildCSharpSymbolFiles(edges: ImportEdge[]): Map<string, Map<string, string[]>> {
+  const map = new Map<string, Map<string, string[]>>();
+  for (const edge of edges) {
+    if (edge.type === "type" || extname(edge.from).toLowerCase() !== CSHARP_EXTENSION) continue;
+    let fileMap = map.get(edge.from);
+    if (!fileMap) map.set(edge.from, (fileMap = new Map()));
+    for (const sym of edge.symbols) {
+      if (sym === "*") continue;
+      const files = fileMap.get(sym) ?? [];
+      if (!files.includes(edge.to)) files.push(edge.to);
+      fileMap.set(sym, files);
+    }
+  }
+  return map;
+}
+
 // ── Incremental types ────────────────────────────────────────────────────────
 
 export interface CallGraphOptions {
@@ -504,7 +533,7 @@ async function isMinifiedOnDisk(targetDir: string, path: string): Promise<boolea
 }
 
 /**
- * JS/TS files the call graph maps: each whose role is not in
+ * JS/TS and C# files the call graph maps: each whose role is not in
  * {@link UNMAPPED_ROLES}, plus minified ones under `includeMinified`.
  * A minified file under a test directory keeps role `test` in the
  * inventory (a vendored `tests/js/jquery.min.js`), so test files are
@@ -520,7 +549,7 @@ export async function selectCallGraphFiles(
   let minifiedLeftOut = 0;
   let thirdPartyLeftOut = 0;
   for (const f of files) {
-    if (!JS_TS_EXTENSIONS.has(extname(f.path).toLowerCase())) continue;
+    if (!isCallGraphSource(f.path)) continue;
     // Third-party and mirror-copy files (third-party.ts) are not the application's calls.
     if (!includeThirdParty && isOutsideStructure(f)) {
       thirdPartyLeftOut++;
@@ -566,6 +595,7 @@ export async function analyzeCallGraph(
   // Collect functions and calls
   const allFunctions: FunctionNode[] = [];
   const allCalls: CallEdge[] = [];
+  const csharpParsed: Array<{ file: string; facts: CSharpCallFacts }> = [];
 
   if (canIncremental) {
     // Keep functions and edges from unchanged files that are still inventoried
@@ -598,6 +628,14 @@ export async function analyzeCallGraph(
       sourceText = await readFile(fullPath, "utf-8");
     } catch {
       continue; // skip unreadable files
+    }
+
+    if (extname(file.path).toLowerCase() === CSHARP_EXTENSION) {
+      // Resolved once every file's functions are known (below).
+      const facts = extractCSharpCalls(sourceText, file.path);
+      allFunctions.push(...facts.functions);
+      csharpParsed.push({ file: file.path, facts });
+      continue;
     }
 
     const functions = extractFunctions(sourceText, file.path);
@@ -648,6 +686,26 @@ export async function analyzeCallGraph(
         line: raw.line,
         column: raw.column,
       });
+    }
+  }
+
+  // C# calls: a partial type's parts, or one short type name in two
+  // namespaces, map to several files; the one declaring the member wins.
+  if (csharpParsed.length > 0) {
+    const symbolFiles = buildCSharpSymbolFiles(imports.edges);
+    const membersByFile = csharpMembersByFile(allFunctions);
+    for (const { file, facts } of csharpParsed) {
+      for (const raw of facts.calls) {
+        allCalls.push({
+          callerFile: file,
+          caller: raw.caller,
+          calleeFile: resolveCSharpCallee(raw, file, facts, symbolFiles.get(file), membersByFile),
+          callee: raw.callee,
+          type: raw.type,
+          line: raw.line,
+          column: raw.column,
+        });
+      }
     }
   }
 

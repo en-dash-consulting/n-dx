@@ -13,8 +13,11 @@
  * opens the Prepare task modal (the primary button and the title); the split
  * button's menu starts the task at once with no options, or copies the terminal
  * command. A start shows a toast: started (with a link to Live), queued (with its
- * position), or the server's refusal. The list refreshes on the run frames, since
- * a started run takes its task out of the list.
+ * position), or the server's refusal. A refusal because n-dx's config changed
+ * since the last run is not a toast: it stays, with the changed files and the
+ * Accept changes button (ConfigChangedAccept), until accepted or dismissed by
+ * the next start. The list refreshes on the run frames, since a started run
+ * takes its task out of the list.
  */
 
 import { h } from "preact";
@@ -24,6 +27,8 @@ import { appUrl } from "../base-path.js";
 import { itemTypeLabel, workCommandArgs } from "../external.js";
 import { shellWord } from "./prepare-task-model.js";
 import { QueuedNotice } from "./queued-notice.js";
+import { workspaceRequest } from "./prepare-task-modal.js";
+import { acceptedNotice, configChangedPaths, ConfigChangedAccept } from "./config-changed-accept.js";
 import { ImpactTags, displayTitle, titleTooltip, useItemImpacts } from "./impact-tags.js";
 import type { QueuedReply } from "./prepare-task-model.js";
 import { isMine, personLabel } from "./assignee-model.js";
@@ -189,6 +194,8 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
   const [expanded, setExpanded] = useState(false);
   /** Start now runs the hub queued, until dismissed. */
   const [queued, setQueued] = useState<Array<{ taskId: string; reply: QueuedReply }>>([]);
+  /** A start refused because n-dx's config changed since the last run: kept until accepted. */
+  const [configRefusal, setConfigRefusal] = useState<{ error: string; paths: string[] } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const [total, setTotal] = useState(0);
@@ -198,6 +205,8 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
   /** Whether the retained snapshot includes every row, even after a failed refresh. */
   const complete = useRef(false);
   const loading = useRef(0);
+  /** The latest load's number: a reply from an earlier load is dropped, so a late first page cannot replace a full list. */
+  const latest = useRef(0);
   const [filters, setFilters] = useState<ReadyFilters>(NO_FILTERS);
   const filtering = isFiltering(filters);
   const needAll = expanded || engaged || filtering || !!split;
@@ -211,9 +220,12 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
    */
   const load = useCallback(async () => {
     const all = needAllRef.current;
+    const seq = ++latest.current;
+    const stale = () => seq !== latest.current;
     loading.current++;
     try {
       const res = await fetch(all ? "/api/hench/ready?all=1" : `/api/hench/ready?limit=${READY_PAGE}&offset=0`);
+      if (stale()) return;
       if (!res.ok) {
         complete.current = false;
         setError(res.status === 404 ? null : `Could not load the ready list (${res.status})`);
@@ -222,6 +234,7 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
         return;
       }
       const data = (await res.json()) as ReadyReply;
+      if (stale()) return;
       const rows = Array.isArray(data.tasks) ? data.tasks : [];
       complete.current = rows.length >= (typeof data.total === "number" ? data.total : rows.length);
       setDir(typeof data.dir === "string" ? data.dir : "");
@@ -234,6 +247,7 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
         setAllAttempt((prev) => prev + 1);
       }
     } catch (err) {
+      if (stale()) return;
       setError(err instanceof Error ? err.message : "Could not load the ready list");
       setTasks((prev) => prev ?? []);
     } finally {
@@ -248,10 +262,15 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
   const impacts = useItemImpacts();
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  // Escape closes an open menu.
+  // Escape closes an open menu, and only the menu: taking it (preventDefault)
+  // keeps the tile or side panel around the list open (useEscapeKey).
   useEffect(() => {
     if (menuFor === null) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuFor(null); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      setMenuFor(null);
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [menuFor]);
@@ -265,6 +284,7 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
   const startNow = async (task: ReadyTask) => {
     setMenuFor(null);
     setBusyId(task.id);
+    setConfigRefusal(null);
     try {
       const res = await fetch("/api/hench/execute", {
         method: "POST",
@@ -280,7 +300,17 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
       } else if (res.ok) {
         say({ text: `Started “${task.title}”.`, error: false, liveTaskId: task.id });
       } else {
-        say({ text: data.error || `Could not start the task (${res.status})`, error: true });
+        const text = data.error || `Could not start the task (${res.status})`;
+        // A refusal with a fix attached stays on screen with its fix; a toast
+        // would take the Accept changes button away after a few seconds.
+        const paths = configChangedPaths(data as Record<string, unknown>);
+        if (paths) {
+          clearTimeout(toastTimer.current);
+          setToast(null);
+          setConfigRefusal({ error: text, paths });
+        } else {
+          say({ text, error: true });
+        }
       }
     } catch (err) {
       say({ text: err instanceof Error ? err.message : "Could not start the task", error: true });
@@ -525,6 +555,19 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
       onOpenLive,
       onDismiss: () => setQueued((prev) => prev.filter((x) => x.taskId !== q.taskId)),
     })),
+    configRefusal
+      ? h("div", { class: "ready-toast ready-toast-error ready-config-refusal" },
+          h("p", { role: "alert" }, configRefusal.error),
+          h(ConfigChangedAccept, {
+            paths: configRefusal.paths,
+            request: (path: string, body?: unknown) => workspaceRequest(undefined, path, body),
+            onAccepted: (accepted: string[]) => {
+              setConfigRefusal(null);
+              say({ text: acceptedNotice(accepted), error: false });
+            },
+          }),
+        )
+      : null,
     toast
       ? h("div", { class: `ready-toast${toast.error ? " ready-toast-error" : ""}`, role: toast.error ? "alert" : "status" },
           toast.text,

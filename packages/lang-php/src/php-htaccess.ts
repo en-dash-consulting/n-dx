@@ -26,6 +26,11 @@
  *   `<Files ~ "regex">` or `<FilesMatch "regex">` deny the files whose name
  *   matches, in the directory and below. A restriction inside them is not read.
  * - **`RedirectMatch 403 regex`**: denies every URL path the regex matches.
+ * - A `RedirectMatch 403` or `<Files>` regex that could backtrack
+ *   exponentially or to a high polynomial degree ({@link mayBacktrack}:
+ *   `(a+)+`, `.*.*.*.*x`, `.{0,99}` four times in a row) is not compiled: its rule is not applied, noticed
+ *   with its line, so a crafted pattern cannot stall the analysis on a long
+ *   page name.
  * - **Front controllers**: `RewriteRule pattern target [flags]` whose target,
  *   less its query string and any path info after `.php`, is a literal `.php`
  *   path (`index.php?q=$1`, `index.php/$1`), not a redirect, proxy, forbidden
@@ -231,12 +236,167 @@ function joinAccess(a: HtaccessAccess | undefined, b: HtaccessAccess | undefined
 /** Flags that make a rule something other than an internal rewrite: redirect, forbidden, gone, proxy. */
 const NOT_INTERNAL = /^(r|redirect|f|forbidden|g|gone|p|proxy)(=|$)/i;
 
+/** `{n}`, `{n,}` or `{n,m}` at `lastIndex`; any other `{` is a literal. */
+const BRACE_QUANTIFIER = /\{(\d+)(,(\d*))?\}/y;
+
+/**
+ * The quantifier at `i` of a regex source: its length (a lazy `?` after it
+ * included), whether it repeats (`*`, `+`, `{n,}`, `{n,m}` with m > 1;
+ * not `?`, `{0,1}` or `{1}`) and how much choice it leaves the engine
+ * ({@link choiceBits}); undefined when none starts there.
+ */
+function quantifierAt(source: string, i: number): { readonly length: number; readonly repeats: boolean; readonly bits: number } | undefined {
+  const c = source[i];
+  let length: number;
+  let least: number;
+  let most: number;
+  if (c === "*" || c === "+" || c === "?") [length, least, most] = [1, c === "+" ? 1 : 0, c === "?" ? 1 : Infinity];
+  else if (c === "{") {
+    BRACE_QUANTIFIER.lastIndex = i;
+    const brace = BRACE_QUANTIFIER.exec(source);
+    if (brace === null) return undefined;
+    least = Number(brace[1]);
+    [length, most] = [brace[0].length, brace[2] === undefined ? least : brace[3] === "" ? Infinity : Number(brace[3])];
+  } else return undefined;
+  return { length: source[i + length] === "?" ? length + 1 : length, repeats: most > 1, bits: choiceBits(least, most) };
+}
+
+/**
+ * The choice an unbounded quantifier (`*`, `+`, `{n,}`) leaves the engine, in
+ * bits: as much as one that may take any of 128 counts. A bounded quantifier
+ * wider than that counts the same, since on a page name no longer than its
+ * bound it backtracks as `*` does.
+ */
+const UNBOUNDED_BITS = 7;
+
+/**
+ * Unbounded quantifiers one alternative may hold in a row. A name that fails
+ * `^.*.*.*.*x$` costs the engine a polynomial of degree 4 in its length:
+ * 1.2 s for one 255-character name, minutes at degree 8 on 45 characters;
+ * degree 3 stays near 15 ms there.
+ */
+const MAX_UNBOUNDED_IN_A_ROW = 3;
+
+/**
+ * The choice one alternative may hold in a row, in bits: three unbounded
+ * quantifiers' worth. A bounded quantifier counts the same way, by how many
+ * counts it may take, so a run of `.{0,99}` (6.6 bits each, 6.5 s at eight on
+ * a 40-character name), `.{0,8}` (3.2 bits, 90 s at twelve) or `a?` (1 bit,
+ * 24 s at thirty) is refused before it gets there; `.{0,99}` three times,
+ * `.{0,8}` six times or `a?` twenty-one times stays under 50 ms.
+ */
+const MAX_BITS_IN_A_ROW = MAX_UNBOUNDED_IN_A_ROW * UNBOUNDED_BITS;
+
+/**
+ * The choice a quantifier of `least` to `most` repeats leaves the engine, in
+ * bits: log2 of how many counts it may take, {@link UNBOUNDED_BITS} at most.
+ * `{n}` leaves none, `?` one bit, `{1,4}` two, `*` and `.{0,200}` seven.
+ */
+function choiceBits(least: number, most: number): number {
+  return most === Infinity ? UNBOUNDED_BITS : Math.min(UNBOUNDED_BITS, Math.log2(Math.max(1, most - least + 1)));
+}
+
+/** What {@link backtrackingRisk} found, as the notice says it. */
+const RISKS = {
+  exponential: "repeats a group holding a quantifier or alternation, which can take exponential time to match",
+  polynomial: `holds quantifiers in a row that leave more choice than ${MAX_UNBOUNDED_IN_A_ROW} unbounded ones, which can take polynomial time to match`,
+} as const;
+
+/**
+ * Why a regex may take super-linear time in V8's backtracking engine, or
+ * undefined. `exponential`: a group it repeats ({@link quantifierAt}) that
+ * holds a quantifier or an alternation (`(a+)+`, `(\w*\s?)*`, `(a|a)+`,
+ * `((a+))+`), whose overlapping ways to match the engine retries one by one
+ * when the subject fails. `polynomial`: quantifiers in one alternative whose
+ * choice ({@link choiceBits}) adds up to more than {@link MAX_BITS_IN_A_ROW},
+ * a group's counting as much as its own alternative holds
+ * (`.*a.*b.*c.*d`, `(.*)(.*)(.*)(.*)`, `.{0,99}` four times, `a?`
+ * twenty-two times). A group that holds choice counts it once, whatever
+ * quantifier follows: one that repeats it is `exponential`, and V8 takes
+ * skipping an optional group and matching it empty as one way. A single
+ * scan of the source,
+ * escapes and character classes skipped, groups on a stack, so it stays
+ * linear itself. It errs towards refusing: a repeated alternation of
+ * disjoint words (`(a|b)+`), or quantifiers a literal separates
+ * (`^/[^/]+/[^/]+/[^/]+/[^/]+$`), are refused too.
+ */
+function backtrackingRisk(source: string): keyof typeof RISKS | undefined {
+  /**
+   * Each open group, the root frame being the pattern: whether it holds a
+   * quantifier or alternation, the choice in bits in a row in its current
+   * alternative, and the most in any alternative it closed.
+   */
+  const open: { holds: boolean; run: number; most: number }[] = [{ holds: false, run: 0, most: 0 }];
+  let i = 0;
+  while (i < source.length) {
+    const c = source[i]!;
+    let group: { readonly holds: boolean; readonly most: number } | undefined;
+    if (c === "(") {
+      open.push({ holds: false, run: 0, most: 0 });
+      i += 1;
+      // `(?:`, `(?=`, `(?!`, `(?<=`, `(?<!`, `(?<name>`: the `?` is no quantifier.
+      if (source[i] === "?") {
+        if (source[i + 1] !== "<") i += 2;
+        else if (source[i + 2] === "=" || source[i + 2] === "!") i += 3;
+        else {
+          const close = source.indexOf(">", i);
+          i = close < 0 ? source.length : close + 1;
+        }
+      }
+      continue;
+    }
+    if (c === "|") {
+      const frame = open[open.length - 1]!;
+      [frame.holds, frame.most, frame.run] = [true, Math.max(frame.most, frame.run), 0];
+      i += 1;
+      continue;
+    }
+    if (c === ")" && open.length > 1) {
+      const closed = open.pop()!;
+      group = { holds: closed.holds, most: Math.max(closed.most, closed.run) };
+      i += 1;
+    } else if (c === "\\") i += 2;
+    else if (c === "[") {
+      // A class is one atom: to its `]`, escapes skipped (`[]` is empty in JavaScript).
+      i += 1;
+      while (i < source.length && source[i] !== "]") i += source[i] === "\\" ? 2 : 1;
+      i += 1;
+    } else i += 1;
+    const quantifier = quantifierAt(source, i);
+    if (quantifier !== undefined) {
+      if (quantifier.repeats && group?.holds === true) return "exponential";
+      i += quantifier.length;
+    }
+    const frame = open[open.length - 1]!;
+    if (quantifier !== undefined || group?.holds === true) frame.holds = true;
+    frame.run += group !== undefined && group.most > 0 ? group.most : (quantifier?.bits ?? 0);
+    if (frame.run > MAX_BITS_IN_A_ROW) return "polynomial";
+  }
+  return undefined;
+}
+
+/** Whether a regex may take super-linear time to match; {@link backtrackingRisk} says why. */
+export function mayBacktrack(source: string): boolean {
+  return backtrackingRisk(source) !== undefined;
+}
+
+/** The sentence naming a pattern {@link mayBacktrack} refuses, `what` being its directive. */
+const backtrackingNotice = (file: string, line: number, what: string, pattern: string): string =>
+  `${file}:${line} ${what} pattern ${pattern} ${RISKS[backtrackingRisk(pattern) ?? "exponential"]};`;
+
+/** The regex of a `<FilesMatch "regex">` or `<Files ~ "regex">` block; undefined for a wildcard name. */
+function filesRegex(args: readonly string[], regex: boolean): string | undefined {
+  const [first, second] = args;
+  if (regex) return first;
+  return first === "~" ? second : undefined;
+}
+
 /** A `<Files>` block's name test: a wildcard name, or a regex with `~`. */
 function filesMatcher(args: readonly string[], regex: boolean): ((name: string) => boolean) | undefined {
-  const [first, second] = args;
+  const [first] = args;
   if (first === undefined) return undefined;
-  if (regex || (first === "~" && second !== undefined)) {
-    const source = regex ? first : second!;
+  const source = filesRegex(args, regex);
+  if (source !== undefined) {
     try {
       const re = new RegExp(source);
       return (name) => re.test(name);
@@ -277,7 +437,14 @@ export function parseHtaccess(file: string, text: string): Htaccess {
     if (open) {
       const name = open[1]!.toLowerCase();
       if (name === "files" || name === "filesmatch") {
-        const matcher = filesMatcher(htaccessWords(open[2]!), name === "filesmatch");
+        const args = htaccessWords(open[2]!);
+        const pattern = filesRegex(args, name === "filesmatch");
+        if (pattern !== undefined && mayBacktrack(pattern)) {
+          notices.push(`${backtrackingNotice(file, line, `<${open[1]}>`, pattern)} its access rules are not applied.`);
+          containers.push("unreadable");
+          continue;
+        }
+        const matcher = filesMatcher(args, name === "filesmatch");
         if (matcher === undefined) notices.push(`${file}:${line} <${open[1]}> has a pattern that could not be read; its access rules are not applied.`);
         containers.push(matcher ?? "unreadable");
       } else if (name === "limit" || name === "limitexcept") {
@@ -316,6 +483,10 @@ export function parseHtaccess(file: string, text: string): Htaccess {
     switch (w[0]) {
       case "redirectmatch": {
         if (raw[1] !== "403" || raw[2] === undefined) break;
+        if (mayBacktrack(raw[2])) {
+          notices.push(`${backtrackingNotice(file, line, "RedirectMatch 403", raw[2])} it is not applied.`);
+          break;
+        }
         try {
           urlDenials.push({ pattern: new RegExp(raw[2]), line });
         } catch {

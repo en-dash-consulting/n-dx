@@ -1,8 +1,13 @@
 schema: "rex/v2"
 items:
   "054e2c9c-61a9-4ab8-9fb6-908f29fba024":
-    lastModified: "2026-11-07T02:12:56.088Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T16:28:48.402Z"
+    completedAt: "2026-11-24T16:30:39.007Z"
+    endedAt: "2026-11-24T16:30:39.007Z"
+    activeIntervals: [{"end":"2026-11-24T16:30:39.007Z","start":"2026-11-24T16:28:48.402Z"}]
+    lastModified: "2026-11-24T16:30:39.007Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "350dbd5a-c148-4ba1-ab80-683fa5c2ac0d":
     createdAt: "2026-11-07T02:12:31.518Z"
     lastModified: "2026-11-07T02:13:24.613Z"
@@ -12,8 +17,13 @@ items:
     lastModified: "2026-11-07T02:13:01.196Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7ce15d95-320b-40e1-a256-28757ff37f89":
-    lastModified: "2026-11-07T02:12:53.372Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T16:23:46.961Z"
+    completedAt: "2026-11-24T16:28:10.085Z"
+    endedAt: "2026-11-24T16:28:10.085Z"
+    activeIntervals: [{"end":"2026-11-24T16:28:10.085Z","start":"2026-11-24T16:23:46.961Z"}]
+    lastModified: "2026-11-24T16:28:10.085Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "a10f7f31-5218-41df-bb48-9d02da2bbad0":
     lastModified: "2026-11-07T02:12:58.600Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
@@ -21,5 +31,10 @@ items:
     lastModified: "2026-11-07T02:12:50.865Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "cb238ec9-5e06-4556-8fc7-2a0ef2d61d63":
-    lastModified: "2026-11-07T02:12:48.353Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T16:19:49.166Z"
+    completedAt: "2026-11-24T16:22:33.398Z"
+    endedAt: "2026-11-24T16:22:33.398Z"
+    activeIntervals: [{"end":"2026-11-24T16:22:33.398Z","start":"2026-11-24T16:19:49.166Z"}]
+    lastModified: "2026-11-24T16:22:33.398Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"

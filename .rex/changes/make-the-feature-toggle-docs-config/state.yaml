@@ -1,15 +1,37 @@
 schema: "rex/v2"
 items:
   "2839d1f0-e35c-4266-8b7e-a4eb32c2f358":
-    lastModified: "2026-11-12T16:16:35.086Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T18:13:44.359Z"
+    completedAt: "2026-11-24T18:19:39.459Z"
+    endedAt: "2026-11-24T18:19:39.459Z"
+    activeIntervals: [{"end":"2026-11-24T18:19:39.459Z","start":"2026-11-24T18:13:44.359Z"}]
+    lastModified: "2026-11-24T18:19:39.459Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "39c8343f-6e25-4798-bd75-3036e66eab58":
-    lastModified: "2026-11-12T16:16:36.491Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T18:03:38.769Z"
+    completedAt: "2026-11-24T18:10:59.366Z"
+    endedAt: "2026-11-24T18:10:59.366Z"
+    activeIntervals: [{"end":"2026-11-24T18:10:59.366Z","start":"2026-11-24T18:03:38.769Z"}]
+    lastModified: "2026-11-24T18:10:59.366Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "4e541caf-04ea-4f3b-8389-c8ca6ad28d5c":
+    status: "completed"
+    startedAt: "2026-11-24T17:59:22.444Z"
+    completedAt: "2026-11-24T18:22:07.670Z"
+    endedAt: "2026-11-24T18:22:07.670Z"
+    activeIntervals: [{"end":"2026-11-24T18:22:07.670Z","start":"2026-11-24T17:59:22.444Z"}]
+    appliedAt: "2026-11-24T18:22:07.670Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-11-12T16:16:21.535Z"
-    lastModified: "2026-11-12T16:16:36.491Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    lastModified: "2026-11-24T18:22:07.670Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "c91cb672-86a5-44e7-9d88-593c123ad7df":
-    lastModified: "2026-11-12T16:16:33.671Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+    status: "completed"
+    startedAt: "2026-11-24T17:59:54.690Z"
+    completedAt: "2026-11-24T18:02:29.664Z"
+    endedAt: "2026-11-24T18:02:29.664Z"
+    activeIntervals: [{"end":"2026-11-24T18:02:29.664Z","start":"2026-11-24T17:59:54.690Z"}]
+    lastModified: "2026-11-24T18:02:29.664Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"

@@ -954,7 +954,7 @@
         "needsWork": {
           "type": "boolean",
           "label": "Needs work",
-          "description": "One of the next steps the Analysis page recommends is scoped to this zone"
+          "description": "A fix the Analysis page recommends touches this zone at warning or above (sourcevision's needs-work rule)"
         },
         "highlighted": {
           "type": "boolean",
@@ -964,7 +964,7 @@
         "recommendation": {
           "type": "string",
           "label": "Recommended",
-          "description": "The first next step the Analysis page recommends for this zone"
+          "description": "The first recommended fix that touches this zone"
         }
       },
       "edges": {

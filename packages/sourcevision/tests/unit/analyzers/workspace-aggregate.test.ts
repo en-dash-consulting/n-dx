@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdirSync, writeFileSync, rmSync, mkdtempSync, readFileSync, existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { mkdirSync, writeFileSync, rmSync, mkdtempSync, readFileSync, existsSync, symlinkSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import {
   loadWorkspaceConfig,
@@ -14,7 +14,8 @@ import {
   getWorkspaceEdgeCounts,
   resolveMembers,
 } from "../../../src/analyzers/workspace-aggregate.js";
-import type { SubAnalysis } from "../../../src/analyzers/workspace.js";
+import { cmdWorkspace } from "../../../src/cli/commands/workspace.js";
+import { detectSubAnalyses, type SubAnalysis } from "../../../src/analyzers/workspace.js";
 import type {
   Zone,
   ZoneCrossing,
@@ -299,6 +300,138 @@ describe("resolveWorkspaceMembers", () => {
 
     expect(members[0].prefix).toBe("packages/api");
     expect(members[1].prefix).toBe("packages/web");
+  });
+});
+
+// ── members outside the project root ────────────────────────────────────────
+
+describe("workspace members outside the project root", () => {
+  // Links are junctions, so Windows needs no privilege.
+  const link = (target: string, path: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    symlinkSync(target, path, "junction");
+  };
+  let proj: string;
+  let outside: string;
+
+  beforeEach(() => {
+    tmpDir = createTmpDir();
+    proj = join(tmpDir, "proj");
+    outside = join(tmpDir, "other-project");
+    setupMemberDir(proj, "packages/api", undefined, makeZones([makeZone("core", ["src/index.ts"])]), makeInventory(["src/index.ts"]));
+    setupMemberDir(tmpDir, "other-project", undefined, makeZones([makeZone("secretzone", ["lib/x.ts"])]), makeInventory(["lib/x.ts"]));
+  });
+  afterEach(() => { rmSync(tmpDir, { recursive: true, force: true }); });
+
+  /** Runs `sv workspace` on `proj` with `api` plus `member`; returns the error it throws. */
+  function aggregateWith(member: string): Error {
+    saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }, { path: member }] });
+    let error: unknown;
+    try {
+      cmdWorkspace(proj, []);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(Error);
+    // Nothing was aggregated, so nothing from the outside member reached the output.
+    expect(existsSync(join(proj, ".sourcevision", "zones.json"))).toBe(false);
+    expect(existsSync(join(proj, ".sourcevision", "inventory.json"))).toBe(false);
+    return error as Error;
+  }
+
+  it("refuses a member listed by a relative path that leaves the root", () => {
+    expect(aggregateWith("../other-project").message).toMatch(/Member "\.\.\/other-project" resolves outside the project root/);
+  });
+
+  it("refuses a member that is a symlink inside the root pointing out", () => {
+    link(outside, join(proj, "vendor", "other"));
+    expect(aggregateWith("vendor/other").message).toMatch(/Member "vendor\/other" resolves outside the project root/);
+  });
+
+  it("refuses a member whose analysis directory is a symlink pointing out", () => {
+    mkdirSync(join(proj, "packages", "inner"), { recursive: true });
+    link(join(outside, ".sourcevision"), join(proj, "packages", "inner", ".sourcevision"));
+    expect(aggregateWith("packages/inner").message).toMatch(/Member "packages\/inner" has its analysis directory outside the project root/);
+  });
+
+  it("reports a refused member in the status without reading its analysis", () => {
+    link(outside, join(proj, "vendor", "other"));
+    const statuses = getWorkspaceStatus(proj, { members: [{ path: "packages/api" }, { path: "vendor/other" }] });
+    expect(statuses[0]).toMatchObject({ path: "packages/api", analyzed: true, zoneCount: 1 });
+    expect(statuses[1]).toEqual({ name: "other", path: "vendor/other", analyzed: false, refused: "resolves outside the project root" });
+  });
+
+  it("refuses to add an outside member with --add, and saves nothing", () => {
+    saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }] });
+    link(outside, join(proj, "vendor", "other"));
+    for (const member of ["../other-project", "vendor/other"]) {
+      expect(() => cmdWorkspace(proj, ["--add", "packages/web", "--add", member]))
+        .toThrow(`Member "${member}" resolves outside the project root`);
+      expect(loadWorkspaceConfig(proj)).toEqual({ members: [{ path: "packages/api" }] });
+    }
+    cmdWorkspace(proj, ["--add", "packages/web"]);
+    expect(loadWorkspaceConfig(proj)?.members.map((m) => m.path)).toEqual(["packages/api", "packages/web"]);
+  });
+
+  it("adds a member that does not exist yet when the project is reached through a symlinked parent", () => {
+    // macOS's temp directory is /var/folders/…, really /private/var/folders/…:
+    // the root resolves through the link while a missing member cannot.
+    const viaLink = join(tmpDir, "via-link");
+    link(tmpDir, viaLink);
+    const linkedProj = join(viaLink, "proj");
+    saveWorkspaceConfig(linkedProj, { members: [{ path: "packages/api" }] });
+    cmdWorkspace(linkedProj, ["--add", "packages/not-yet"]);
+    expect(loadWorkspaceConfig(linkedProj)?.members.map((m) => m.path)).toEqual(["packages/api", "packages/not-yet"]);
+    expect(() => cmdWorkspace(linkedProj, ["--add", "../other-project"])).toThrow(/resolves outside the project root/);
+  });
+
+  it("still aggregates members inside the root", () => {
+    saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }] });
+    cmdWorkspace(proj, []);
+    expect(readFileSync(join(proj, ".sourcevision", "zones.json"), "utf-8")).toContain("packages/api");
+  });
+
+  // ── a single analysis file symlinked out of a real .sourcevision/ ──────────
+
+  /**
+   * Symlink one file. Windows needs Developer Mode or admin for a file link
+   * (a junction is directories only), so the test skips where it cannot.
+   */
+  function fileLink(target: string, path: string, skip: () => void): void {
+    try {
+      symlinkSync(target, path, "file");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EPERM") skip();
+      throw err;
+    }
+  }
+
+  it("does not read an analysis file that is a symlink pointing out of the root", (ctx) => {
+    setupMemberDir(proj, "packages/inner", undefined, undefined, makeInventory(["src/inner.ts"]));
+    fileLink(join(outside, ".sourcevision", "zones.json"), join(proj, "packages", "inner", ".sourcevision", "zones.json"), () => ctx.skip());
+    saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }, { path: "packages/inner" }] });
+
+    cmdWorkspace(proj, []);
+
+    const zones = readFileSync(join(proj, ".sourcevision", "zones.json"), "utf-8");
+    expect(zones).toContain("packages/api");
+    expect(zones).not.toContain("secretzone");
+    expect(readFileSync(join(proj, ".sourcevision", "inventory.json"), "utf-8")).toContain("packages/inner/src/inner.ts");
+    expect(getWorkspaceStatus(proj, { members: [{ path: "packages/inner" }] })[0].zoneCount).toBeUndefined();
+  });
+
+  it("refuses a member whose manifest is a symlink pointing out of the root", (ctx) => {
+    mkdirSync(join(proj, "packages", "inner", ".sourcevision"), { recursive: true });
+    fileLink(join(outside, ".sourcevision", "manifest.json"), join(proj, "packages", "inner", ".sourcevision", "manifest.json"), () => ctx.skip());
+    expect(aggregateWith("packages/inner").message).toMatch(/Member "packages\/inner" has its analysis manifest outside the project root/);
+  });
+
+  it("leaves a symlinked analysis file out of an auto-detected sub-analysis", (ctx) => {
+    setupMemberDir(proj, "packages/inner", undefined, undefined, makeInventory(["src/inner.ts"]));
+    fileLink(join(outside, ".sourcevision", "zones.json"), join(proj, "packages", "inner", ".sourcevision", "zones.json"), () => ctx.skip());
+    const inner = detectSubAnalyses(proj).find((sub) => sub.prefix === "packages/inner");
+    expect(inner?.inventory?.files.map((f) => f.path)).toEqual(["src/inner.ts"]);
+    expect(inner?.zones).toBeUndefined();
   });
 });
 

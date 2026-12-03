@@ -10,6 +10,7 @@
  * GET /api/sv/components    — React component catalog
  * GET /api/sv/context       — full CONTEXT.md contents
  * GET /api/sv/summary       — summary stats across all analyses
+ * GET /api/sv/needs-work    — which items need work and which zones that marks
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -19,8 +20,8 @@ import { resolveLayout } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { jsonResponse, errorResponse, readBody, errorMessage, pageParams } from "./response-utils.js";
 import { DATA_FILES, isRecord } from "../shared/index.js";
-import { deriveNextSteps, setArchetypeOverride } from "./domain-gateway.js";
-import type { NextStep } from "./domain-gateway.js";
+import { deriveNeedsWork, deriveNextSteps, setArchetypeOverride } from "./domain-gateway.js";
+import type { Manifest, NextStep } from "./domain-gateway.js";
 
 const SV_PREFIX = "/api/sv/";
 /** Load zone pins from the project config → sourcevision.zones.pins */
@@ -171,6 +172,25 @@ export function handleSourcevisionRoute(
       jsonResponse(res, 200, { steps, total: steps.length });
     } catch (err) {
       errorResponse(res, 500, `Failed to derive next steps: ${errorMessage(err)}`);
+    }
+    return true;
+  }
+
+  // GET /api/sv/needs-work — sourcevision's one rule for which analysis items
+  // need work and which zones that marks: the Analysis page's recommended
+  // fixes and "!" zones, as the Graview projection marks them too.
+  if (path === "needs-work") {
+    const zones = loadDataFile(ctx, DATA_FILES.zones);
+    if (!zones) {
+      errorResponse(res, 404, "No zones data. Run 'sourcevision analyze' first.");
+      return true;
+    }
+    try {
+      // The manifest gives an older zones.json's run mode to the rule's enrichment gates.
+      const manifest = loadDataFile(ctx, DATA_FILES.manifest) as Manifest | null;
+      jsonResponse(res, 200, deriveNeedsWork(zones as Parameters<typeof deriveNeedsWork>[0], { manifest }));
+    } catch (err) {
+      errorResponse(res, 500, `Failed to derive the needs-work set: ${errorMessage(err)}`);
     }
     return true;
   }

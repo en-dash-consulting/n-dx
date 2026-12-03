@@ -283,7 +283,9 @@ describe("change chips and Create in tracker (SP8)", () => {
       at: "2026-11-05T12:00:00.000Z", event: "pr-opened", rexId: CHANGE, rule: "move", mode: "on",
       requestId: `ndx:ndx:${CHANGE}:pr-opened`, call: { tool: "move_work_item", args: {} }, result: "ok",
     });
-    expect((await chips()).changes).toEqual({ [CHANGE]: { refs: ["WM-9"], state: "readyForReview" } });
+    expect((await chips()).changes).toEqual({
+      [CHANGE]: { refs: ["WM-9"], state: "readyForReview", stateAt: "2026-11-05T12:00:00.000Z", stateFrom: "set" },
+    });
   });
 
   it("raises one waiting card for an unlinked change, writing nothing to the PRD or the tracker", async () => {
@@ -311,7 +313,7 @@ describe("change chips and Create in tracker (SP8)", () => {
     });
     expect((await create(CHANGE)).status).toBe(409);
     // Created but not linked yet: chipped as created, so Create is not offered again.
-    expect((await chips()).changes).toEqual({ [CHANGE]: { refs: [], state: "backlog" } });
+    expect((await chips()).changes).toEqual({ [CHANGE]: { refs: [], state: "backlog", stateAt: "2026-11-05T12:00:00.000Z", stateFrom: "set" } });
     expect(await changeItemLink(rexDir(), CHANGE, "WM-9", "link")).toMatchObject({ ok: true });
     expect((await create(CHANGE)).status).toBe(409);
   });
@@ -355,6 +357,48 @@ describe("change chips and Create in tracker (SP8)", () => {
       status = "done";
       expect(await (await liveState()).json()).toMatchObject({ state: "inReview" });
       expect(reads()).toHaveLength(1);
+      // The read is kept for the row too.
+      expect((await chips()).changes[CHANGE]).toMatchObject({ state: "inReview", stateFrom: "read" });
+    });
+
+    describe("read on the sync tick", () => {
+      const syncTick = async () => (await tick()).json();
+
+      it("records the open change's work item state, which the row shows with its time while loading the chips calls nothing", async () => {
+        expect(await changeItemLink(rexDir(), CHANGE, "WM-9", "link")).toMatchObject({ ok: true });
+        expect((await chips()).changes).toEqual({ [CHANGE]: { refs: ["WM-9"], state: null } });
+
+        const before = Date.now();
+        expect(await syncTick()).toMatchObject({ state: "ran", statesRead: 1 });
+        expect(reads()).toEqual([{ name: "get_work_item", arguments: { workItemId: "WM-9" } }]);
+        const chip = (await chips()).changes[CHANGE];
+        expect(chip).toMatchObject({ refs: ["WM-9"], state: "inReview", stateFrom: "read" });
+        expect(Date.parse(chip.stateAt)).toBeGreaterThanOrEqual(before - 1000);
+
+        // Loading the rows again and again reads nothing from the tracker.
+        await chips();
+        await chips();
+        expect(fake.calls).toHaveLength(1);
+      });
+
+      it("shows a work item moved in the tracker in its new state after the next tick", async () => {
+        expect(await changeItemLink(rexDir(), CHANGE, "WM-9", "link")).toMatchObject({ ok: true });
+        await syncTick();
+        status = "done";
+        expect((await chips()).changes[CHANGE].state).toBe("inReview");
+        await syncTick();
+        expect((await chips()).changes[CHANGE]).toMatchObject({ state: "done", stateFrom: "read" });
+      });
+
+      it("shows the state ndx set after the last read, until a tick reads it again", async () => {
+        expect(await changeItemLink(rexDir(), CHANGE, "WM-9", "link")).toMatchObject({ ok: true });
+        await syncTick();
+        appendTrackerActivity(root, {
+          at: new Date(Date.now() + 60_000).toISOString(), event: "pr-opened", rexId: CHANGE, rule: "move", mode: "on",
+          requestId: `ndx:ndx:${CHANGE}:pr-opened`, call: { tool: "move_work_item", args: {} }, result: "ok",
+        });
+        expect((await chips()).changes[CHANGE]).toMatchObject({ state: "readyForReview", stateFrom: "set" });
+      });
     });
 
     it("refuses a change with no link, and one that is not a change", async () => {

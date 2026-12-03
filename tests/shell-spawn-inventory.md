@@ -72,6 +72,7 @@ exercised.
 | Site | Why it is safe |
 |------|----------------|
 | `tests/e2e/cli-init.test.js:116` | Selects `isWin ? "cmd.exe" : "sh"` — already platform-branched |
+| `packages/web/tests/integration/server-teardown-children.test.ts` (shell in `packages/web/tests/fixtures/orphan-tree/preload.mjs`) | Scaffolding, already platform-branched: `cmd.exe` on win32, `sh` elsewhere, where POSIX guarantees it. The shell is the non-libuv intermediary that makes the Windows case non-vacuous |
 | `tests/e2e/pair-programming-timeout-tree-kill.test.js`, `tests/integration/pair-programming.test.js` | Go through `runShellTestCommand`, which uses `shell: true` — Node picks `ComSpec`/cmd.exe on Windows, so PATH is not consulted for `sh` |
 | `tests/e2e/published-imports-resolved.test.js:60` | `shell: true`, as above |
 | `tests/integration/ci-docs-build-env.test.js` (`ndx ci`'s `pnpm docs:build`, `packages/core/ci.js`) | Production uses `shell: true` only on win32, so PATH is not consulted for `sh`. The repository owns the script, so the spawn gets `loadShellTestEnv` — the repository-command environment. The test sends that spawn to `node -e` with the options ci.js chose, so no shell is involved |

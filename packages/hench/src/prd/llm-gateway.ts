@@ -103,6 +103,19 @@ export {
 // The hench keys `hench config` writes to .n-dx.local.json, since the review
 // reads them from .hench/config.json as the repository's credential routing.
 export { HENCH_LOCAL_ONLY_SETTINGS, writeHenchLocalSetting } from "@n-dx/llm-client";
+// What n-dx's own config looked like when the last run ended, so the next run
+// refuses to start on a write that landed after the backstop's last restore,
+// and the hold n-dx's own writers wait on while a run holds that config.
+// beginOwnConfigWrite marks the pre-run gate's stash/discard as n-dx's own;
+// acceptProtectedConfig records the accept under the config write lock,
+// refusing while a run holds the config or when the changes moved since shown.
+export {
+  recordProtectedConfig,
+  protectedConfigChangedSinceRun,
+  holdConfigForRun,
+  beginOwnConfigWrite,
+  acceptProtectedConfig,
+} from "@n-dx/llm-client";
 export type {
   GuardBaseline,
   RepoTrustEvaluation,
@@ -140,8 +153,13 @@ export {
   createSpinner,
 } from "@n-dx/llm-client";
 
-// ---- Deprecation filter (CLI entry points) ----------------------------------
-export { suppressKnownDeprecations } from "@n-dx/llm-client";
+// ---- Deprecation filter and Windows command search (CLI entry points) -------
+export { suppressKnownDeprecations, disableCwdCommandSearch } from "@n-dx/llm-client";
+
+// ---- Parent watch (CLI entry point) -----------------------------------------
+// The dashboard's epic-by-epic engine spawns `hench run` with parentWatch, so a
+// server killed outright leaves no vendor CLI running behind hench.
+export { watchParentProcess } from "@n-dx/llm-client";
 
 // ---- Vendor/model header ----------------------------------------------------
 export { printVendorModelHeader } from "@n-dx/llm-client";

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -94,5 +94,65 @@ describe("hench config claudePath", () => {
     expect(henchFile.maxTurns).toBe(10);
     expect(Object.hasOwn(henchFile, "claudePath")).toBe(false);
     expect(evaluateRepoTrust(dir, { ndxHome: home }).state).toBe("baseline");
+  });
+});
+
+// `hench config <key> <value>` edits .hench/config.json as it is on disk. The
+// loaded config folds the .n-dx.json / .n-dx.local.json `hench` sections in;
+// saving that would copy a project or machine-local override into the
+// repository's file, where deleting the override no longer undoes it.
+describe("hench config with project overrides", () => {
+  let dir: string;
+  let henchPath: string;
+  let guardOnDisk: unknown;
+  let logs: string[];
+  let logSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "hench-config-overrides-"));
+    await initConfig(join(dir, ".hench"));
+    henchPath = join(dir, ".hench", "config.json");
+    guardOnDisk = readJson(henchPath).guard;
+    logs = [];
+    logSpy = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(" "));
+    });
+  });
+
+  afterEach(() => {
+    logSpy.mockRestore();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const readJson = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
+
+  it("leaves .hench/config.json's guard as it was when .n-dx.json sets hench.guard", async () => {
+    writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ hench: { guard: { commandTimeout: 99_000 } } }));
+
+    await cmdConfig(dir, ["maxTurns", "10"], {});
+
+    const henchFile = readJson(henchPath);
+    expect(henchFile.maxTurns).toBe(10);
+    expect(henchFile.guard).toEqual(guardOnDisk);
+  });
+
+  it("does not copy .n-dx.local.json's hench.guard.env.allow into .hench/config.json", async () => {
+    writeFileSync(join(dir, ".n-dx.local.json"), JSON.stringify({ hench: { guard: { env: { allow: ["MY_TOKEN"] } } } }));
+
+    await cmdConfig(dir, ["maxTurns", "10"], {});
+
+    const henchFile = readJson(henchPath);
+    expect(henchFile.maxTurns).toBe(10);
+    expect(henchFile.guard).toEqual(guardOnDisk);
+    expect(JSON.stringify(henchFile)).not.toContain("MY_TOKEN");
+  });
+
+  it("names the override file when it still decides the effective value", async () => {
+    writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ hench: { maxTurns: 7 } }));
+
+    await cmdConfig(dir, ["maxTurns", "10"], {});
+
+    expect(readJson(henchPath).maxTurns).toBe(10);
+    expect(logs.join("\n")).toContain("Note: .n-dx.json sets hench.maxTurns, which overrides this value.");
   });
 });

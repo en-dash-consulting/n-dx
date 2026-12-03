@@ -313,8 +313,20 @@ export function createHubSidecarRegistry(opts: HubSidecarRegistryOptions): Sidec
   return new SidecarSessionRegistry({ ...rest, dir, connect: sidecarSessionConnect(dir, broker, hostProjectDir, rest.ttlMs) });
 }
 
+/** How a Sidecar turn ended, and whether its answer reached the operator. */
+export interface SidecarTurnResult extends SessionTurnResult {
+  /**
+   * The turn's own answer completed, so the agent read everything its prompt
+   * carried — even when a checkpoint after it was stopped or failed, which
+   * changes `status` but not what the agent already saw.
+   */
+  delivered: boolean;
+}
+
 /** Stops a turn that reaches an MCP server other than the broker; see `SidecarSessionRegistry.mcpGuard`. */
 interface McpGuard {
+  /** True once the guard has stopped the turn. */
+  readonly fired: boolean;
   observe(event: RuntimeEvent): void;
   /** The result as the operator should see it: failed with the reason once the guard has fired. */
   settle(result: SessionTurnResult): SessionTurnResult;
@@ -488,7 +500,7 @@ export class SidecarSessionRegistry {
     prompt: string,
     onFrame?: (frame: SidecarFrame) => void,
     notes: readonly string[] = [],
-  ): Promise<SessionTurnResult> {
+  ): Promise<SidecarTurnResult> {
     this.sweep();
     const record = this.records.get(id);
     if (!record) throw new Error(`No Sidecar session ${id}`);
@@ -515,7 +527,7 @@ export class SidecarSessionRegistry {
     notes: readonly string[],
     signal: AbortSignal,
     onFrame?: (frame: SidecarFrame) => void,
-  ): Promise<SessionTurnResult> {
+  ): Promise<SidecarTurnResult> {
     // A checkpointed session never resumes: its next turn is a new vendor session.
     const context = this.context;
     const cold = !!context && record.refresh !== undefined;
@@ -529,9 +541,9 @@ export class SidecarSessionRegistry {
     let live: LiveSession | undefined;
     // Capture before asynchronous connection setup: a re-lens applies to the next turn.
     const ranAs = { ...record };
-    const interrupted = (): SessionTurnResult => ({
+    const interrupted = (): SidecarTurnResult => ({
       turn: this.live.get(record.id)?.session.turns ?? 0,
-      status: "interrupted", events: [], tokenUsage: { input: 0, output: 0 }, exitCode: null,
+      status: "interrupted", events: [], tokenUsage: { input: 0, output: 0 }, exitCode: null, delivered: false,
     });
 
     this.reconcileCursor(record);
@@ -621,7 +633,13 @@ export class SidecarSessionRegistry {
           // fail it nor skip its spend; never resume the oversized context.
           record.refresh ??= { contextTokens: ended };
           delete record.resumeId;
-          diagnostic(`Checkpoint failed; the answer is complete and the next turn will start cold: ${errorMessage(error)}`);
+          // A checkpoint stopped by the MCP guard or the Stop control did not
+          // fail: the guard's reason (settled below) or the stop is the one
+          // outcome the turn reports.
+          if (!guard.fired && signal.aborted) result = { ...result, status: "interrupted" };
+          else if (!guard.fired) {
+            diagnostic(`Checkpoint failed; the answer is complete and the next turn will start cold: ${errorMessage(error)}`);
+          }
         }
         result = guard.settle(result);
       }
@@ -633,7 +651,7 @@ export class SidecarSessionRegistry {
         // the turn twice; report it without changing the delivered outcome.
         diagnostic(`Turn spend recorder failed (not retried): ${errorMessage(error)}`);
       }
-      return result;
+      return { ...result, delivered };
     } finally {
       // An opening turn that failed or was stopped may never have reached
       // the model: the next turn carries the packet again.
@@ -683,6 +701,9 @@ export class SidecarSessionRegistry {
     let stray: { reason: string; vendor: RuntimeEvent["vendor"] } | undefined;
     let recorded = false;
     return {
+      get fired() {
+        return stray !== undefined;
+      },
       observe: (event) => {
         if (stray) return;
         const server = strayMcpServer(event);

@@ -7,7 +7,6 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { platform, tmpdir } from "node:os";
@@ -24,6 +23,8 @@ import {
   resolveCredential,
   restrictToOwnerWindows,
   setCredential,
+  setHelperCredential,
+  storedCredentialNames,
   unsetCredential,
   type CredentialWriteOptions,
   type LockFs,
@@ -56,6 +57,12 @@ vi.mock("node:fs", async (importOriginal) => {
 
 const isWindows = platform() === "win32";
 const PLACEHOLDER = "placeholder-file-key";
+/**
+ * A dead lock holder's PID that no process holds: above Linux's pid_max
+ * ceiling, macOS's 99999 and any PID Windows hands out. A just-exited child's
+ * PID is not dead for long on Windows, which recycles it within milliseconds.
+ */
+const DEAD_PID = 2 ** 30;
 
 let home: string;
 let warnings: string[];
@@ -199,6 +206,25 @@ describe("unsetCredential", () => {
   });
 });
 
+describe("storedCredentialNames", () => {
+  it("lists every entry's name, sorted, whatever its backend, and only those with a prefix when given one", () => {
+    const run = vi.fn(() => "never-run");
+    setCredential("typesafe", PLACEHOLDER, options);
+    setCredential("connection:b:https:b.example:443", "b-placeholder", options);
+    setHelperCredential("connection:a", ["op", "read", "op://vault/a"], options);
+    setCredential("connection-origin:a", "https://a.example", options);
+    expect(storedCredentialNames({ ...options, helperExec: run })).toEqual([
+      "connection-origin:a", "connection:a", "connection:b:https:b.example:443", "typesafe",
+    ]);
+    expect(storedCredentialNames({ ...options, prefix: "connection:", helperExec: run })).toEqual(["connection:a", "connection:b:https:b.example:443"]);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("is empty when there is no store", () => {
+    expect(storedCredentialNames(options)).toEqual([]);
+  });
+});
+
 describe("atomic write", () => {
   it("leaves no temp or lock file behind", () => {
     setCredential("typesafe", PLACEHOLDER, options);
@@ -328,8 +354,7 @@ describe("cross-process lock", () => {
   });
 
   it("takes over a lock whose holder is dead", () => {
-    const dead = spawnSync(process.execPath, ["-e", ""]);
-    writeFileSync(lockPath(), JSON.stringify({ pid: dead.pid, token: "dead", since: "2026-01-01T00:00:00.000Z" }));
+    writeFileSync(lockPath(), JSON.stringify({ pid: DEAD_PID, token: "dead", since: "2026-01-01T00:00:00.000Z" }));
     setCredential("typesafe", PLACEHOLDER, { ...options, lockTimeoutMs: 1_000 });
     expect(resolveCredential("typesafe", options)?.value).toBe(PLACEHOLDER);
     expect(existsSync(lockPath())).toBe(false);
@@ -351,8 +376,7 @@ describe("cross-process lock", () => {
   });
 
   it("never removes a live lock that replaced the one judged stale", () => {
-    const dead = spawnSync(process.execPath, ["-e", ""]);
-    writeFileSync(lockPath(), JSON.stringify({ pid: dead.pid, token: "dead", since: "2026-01-01T00:00:00.000Z" }));
+    writeFileSync(lockPath(), JSON.stringify({ pid: DEAD_PID, token: "dead", since: "2026-01-01T00:00:00.000Z" }));
     const judged = inspectLock(lockPath());
     expect(judged).toBeDefined();
     // Another writer takes the dead lock over and creates its own live lock.
@@ -628,6 +652,27 @@ describe("Windows delete-pending lock files", () => {
     const { fs, state } = flakyLockFs("readFile", "EPERM", lockPath());
     setCredential("typesafe", PLACEHOLDER, win32(fs));
     expect(state.thrown).toBe(1);
+    expect(readdirSync(home)).toEqual(["credentials.json"]);
+  });
+
+  it("when a writer's release fails and its lock outlives it, the other writers take it over within their budget", () => {
+    // The first writer's write lands, then every read of its own lock fails as
+    // a delete-pending file does: the release gives up and the lock stays.
+    const failing = flakyLockFs("readFile", "EPERM", lockPath(), Infinity);
+    expect(() => setCredential("connection:w0", PLACEHOLDER, win32(failing.fs, { lockTimeoutMs: 100 }))).toThrow(/^EPERM/);
+    expect(JSON.parse(readFileSync(lockPath(), "utf-8")).pid).toBe(process.pid);
+
+    // That writer has exited: its PID is dead to every writer after it.
+    const others = ["connection:w1", "connection:w2", "connection:w3"];
+    const exited = (pid: number): boolean => pid !== process.pid;
+    // Each would throw "Timed out waiting for the credential store lock" if it
+    // waited out its budget instead of taking the lock over.
+    for (const name of others) {
+      setCredential(name, PLACEHOLDER, win32(flakyLockFs("readFile", "EPERM", () => false).fs, { lockTimeoutMs: 2_000, pidAlive: exited }));
+    }
+    for (const name of ["connection:w0", ...others]) {
+      expect(resolveCredential(name, { ...options, platform: "win32" })?.value).toBe(PLACEHOLDER);
+    }
     expect(readdirSync(home)).toEqual(["credentials.json"]);
   });
 

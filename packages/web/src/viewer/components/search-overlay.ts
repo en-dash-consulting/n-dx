@@ -18,7 +18,8 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "preact/hooks"
 import type { NavigateTo } from "../api.js";
 import { itemTypeEmoji, itemTypeLabel } from "../external.js";
 import { usePrdLayout } from "../hooks/index.js";
-import { PRIORITY_OPTIONS, statusOptions } from "./prd-tree/status-display.js";
+import { PRIORITY_OPTIONS, STATUS_DISPLAY, statusOptions } from "./prd-tree/status-display.js";
+import { displayTitle, titleTooltip } from "./impact-tags.js";
 
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -26,6 +27,7 @@ import { PRIORITY_OPTIONS, statusOptions } from "./prd-tree/status-display.js";
 interface SearchResult {
   id: string;
   title: string;
+  shortTitle?: string;
   description: string | null;
   itemType: string;
   status: string;
@@ -69,17 +71,6 @@ const CONTEXT_CHARS = 50;
 const DEBOUNCE_MS = 200;
 
 // ── Highlight helpers ──────────────────────────────────────────────────────
-
-/** Status display labels */
-const STATUS_LABELS: Record<string, string> = {
-  pending: "Pending",
-  in_progress: "In Progress",
-  completed: "Completed",
-  blocked: "Blocked",
-  failing: "Failing",
-  deferred: "Deferred",
-  deleted: "Deleted",
-};
 
 /**
  * Highlight matching terms within text, returning an array of VNodes.
@@ -537,7 +528,8 @@ function renderResult(
     : null;
 
   const statusClass = `status-badge status-badge--${result.status}`;
-  const statusLabel = STATUS_LABELS[result.status] ?? result.status;
+  const status = STATUS_DISPLAY[result.status as keyof typeof STATUS_DISPLAY];
+  const statusLabel = status ? `${status.icon} ${status.label}` : result.status;
   const levelIcon = itemTypeEmoji(result.itemType);
 
   return h("div", {
@@ -553,8 +545,8 @@ function renderResult(
     // Top row: level icon + highlighted title + status badge
     h("div", { class: "search-result-header" },
       h("span", { class: "search-result-level", title: result.itemType }, levelIcon),
-      h("span", { class: "search-result-title" },
-        ...highlightText(result.title, queryTerms),
+      h("span", { class: "search-result-title", title: titleTooltip(result) },
+        ...highlightText(displayTitle(result), queryTerms),
       ),
       h("span", { class: statusClass }, statusLabel),
     ),

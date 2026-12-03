@@ -16,11 +16,21 @@
  * callers can control when the I/O cost is incurred. Configuration
  * lives in `.n-dx.json` under the `archival` key.
  *
+ * No command, scheduler or route in this repository calls the archiver yet: it
+ * is library behaviour for a caller that schedules it. Retention deletes run
+ * files without compressing them.
+ *
+ * ## Timestamps
+ *
+ * The `.json.gz` keeps the source file's atime and mtime, so a reader that
+ * keeps "the newest N run files by mtime" (as the Sidecar's Describe and
+ * Diagnose do) never ranks a just-archived old run as the newest file.
+ *
  * @module hench/store/run-archiver
  */
 
 import { join } from "node:path";
-import { readFile, writeFile, readdir, stat, unlink } from "node:fs/promises";
+import { readFile, writeFile, readdir, stat, unlink, utimes } from "node:fs/promises";
 import { resolveLayout } from "../prd/llm-gateway.js";
 import { gzip, gunzip } from "node:zlib";
 import { promisify } from "node:util";
@@ -128,7 +138,8 @@ export async function readCompressedJSON(filePath: string): Promise<unknown> {
 
 /**
  * Compress a JSON file in-place: writes `.json.gz` alongside the original,
- * then removes the original `.json` file.
+ * carrying the original's mtime and atime, then removes the original `.json`
+ * file.
  *
  * @param runsDir The runs directory.
  * @param filename The `.json` filename to compress.
@@ -141,11 +152,23 @@ export async function compressRunFile(
   const sourcePath = join(runsDir, filename);
   const destPath = join(runsDir, filename.replace(/\.json$/, ".json.gz"));
 
+  const source = await stat(sourcePath);
   const raw = await readFile(sourcePath);
   const compressed = await gzipAsync(raw);
 
-  // Write compressed file first, then remove original (atomic-ish)
+  // Write compressed file first, then remove original (atomic-ish). Once its
+  // bytes are down the archive takes the source's times, so a reader ordering
+  // run files by mtime still sees the run's age, not the archival's. An
+  // archive whose times could not be set is removed rather than left claiming
+  // to be the newest run.
   await writeFile(destPath, compressed);
+  try {
+    // Seconds as a number: a Date would round the source's sub-millisecond time.
+    await utimes(destPath, source.atimeMs / 1000, source.mtimeMs / 1000);
+  } catch (err) {
+    await unlink(destPath).catch(() => {});
+    throw err;
+  }
   await unlink(sourcePath);
 
   return {
@@ -221,7 +244,8 @@ export async function identifyArchivableRuns(
  * threshold, and compresses each one (`.json` → `.json.gz`). The original
  * uncompressed file is removed after successful compression.
  *
- * All token usage metadata is fully preserved in the compressed file.
+ * All token usage metadata is fully preserved in the compressed file, which
+ * keeps the source's mtime.
  *
  * @param runsDir Path to the `.hench/runs/` directory.
  * @param config Archival configuration.

@@ -1,0 +1,7 @@
+{
+    "name": "example/classmap-app",
+    "autoload": {
+        "classmap": ["src/"],
+        "exclude-from-classmap": ["/src/Tests/"]
+    }
+}

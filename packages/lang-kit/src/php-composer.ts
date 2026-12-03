@@ -12,7 +12,7 @@
 
 import { join, posix } from "node:path";
 import { MAX_BUILD_FILE_BYTES, type OversizedBuildFile, oversizedNotice, readBuildFile } from "./build-file.js";
-import { trimTrailing } from "./text-trim.js";
+import { trimLeading, trimTrailing } from "./text-trim.js";
 
 /** One namespace prefix (`App\\`, `Zend_`, or `""` for the fallback) and its directories. */
 export interface ComposerNamespaceMapping {
@@ -217,10 +217,12 @@ function fieldReader(file: string, notices: string[]) {
       wrong(label, "a string");
       return undefined;
     },
+    /** An object; `[]` is an empty one, as PHP's `json_encode` writes an empty map and Composer reads it. */
     object(obj: JsonObject, key: string, label = key): JsonObject | undefined {
       const v = obj[key];
       if (v === undefined) return undefined;
       if (isObject(v)) return v;
+      if (Array.isArray(v) && v.length === 0) return {};
       wrong(label, "an object");
       return undefined;
     },
@@ -259,11 +261,11 @@ function readAutoload(block: JsonObject | undefined, base: string, field: FieldR
     if (!obj) return [];
     return Object.entries(obj).map(([prefix, paths]) => ({
       prefix,
-      paths: field.strings(paths, `${label}.${key}["${prefix}"]`).map((p) => normalize(base, p)),
+      paths: field.strings(paths, `${label}.${key}["${prefix}"]`).map((p) => autoloadPath(base, p)),
     }));
   };
   const list = (key: string): string[] =>
-    block[key] === undefined ? [] : field.strings(block[key], `${label}.${key}`).map((p) => normalize(base, p));
+    block[key] === undefined ? [] : field.strings(block[key], `${label}.${key}`).map((p) => autoloadPath(base, p));
   return {
     psr4: mappings("psr-4"),
     psr0: mappings("psr-0"),
@@ -327,6 +329,18 @@ function normalize(base: string, path: string): string {
   const joined = posix.normalize(posix.join(base, path.replace(/\\/g, "/")));
   const trimmed = trimTrailing(joined, "/");
   return trimmed === "." || trimmed === "" ? "" : trimmed;
+}
+
+/**
+ * An autoload path or exclude pattern, relative to the package root. Composer
+ * trims an exclude pattern's slashes, so `"/Tests/"` is the package root's
+ * `Tests`. A psr-4, psr-0, classmap or files path keeps its slash: in the
+ * root package it is then the filesystem's root, in a dependency the package
+ * root (Composer joins it to the install path). The reader takes the package
+ * root for both, the only reading that names a repository path.
+ */
+function autoloadPath(base: string, path: string): string {
+  return normalize(base, trimLeading(path.replace(/\\/g, "/"), "/"));
 }
 
 function isInside(dir: string, ancestor: string): boolean {

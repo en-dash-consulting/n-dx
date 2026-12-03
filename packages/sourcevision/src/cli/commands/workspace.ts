@@ -21,6 +21,7 @@ import {
   getWorkspaceStatus,
   getWorkspaceEdgeCounts,
   toPosix,
+  workspaceMemberRefusal,
 } from "../sourcevision-core.js";
 import type {WorkspaceMember} from "../sourcevision-core.js";
 // ── Flag parsing ────────────────────────────────────────────────────────────
@@ -60,6 +61,15 @@ function addMembers(rootDir: string, paths: string[]): void {
   for (const rawPath of paths) {
     const memberPath = toPosix(rawPath).replace(/\/$/, "");
     const name = basename(memberPath);
+
+    // Refused before anything is saved: aggregation would refuse it anyway.
+    const refusal = workspaceMemberRefusal(rootDir, memberPath);
+    if (refusal) {
+      throw new CLIError(
+        `Member "${memberPath}" ${refusal}.`,
+        "Workspace members must be inside the project; add a directory under it.",
+      );
+    }
 
     // Check for duplicates
     const existing = config.members.find(
@@ -128,7 +138,7 @@ function showStatus(rootDir: string): void {
   info(`Workspace: ${statuses.length} member(s)\n`);
 
   for (const s of statuses) {
-    const status = s.analyzed ? "✓ analyzed" : "✗ not analyzed";
+    const status = s.refused ? `✗ refused: ${s.refused}` : s.analyzed ? "✓ analyzed" : "✗ not analyzed";
     const details: string[] = [];
     if (s.analyzedAt) details.push(`at ${s.analyzedAt}`);
     if (s.zoneCount != null) details.push(`${s.zoneCount} zones`);

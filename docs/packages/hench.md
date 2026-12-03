@@ -279,7 +279,7 @@ follow-up fix or a split. The verdict's summary is written as the task's
 `failureReason` when it has none, or when its current one is an earlier run's
 verdict, so the next brief names the latest cause. A reason a person or the
 agent wrote is kept. The dashboard shows the
-verdict on the task page behind the `hench.runVerdict` toggle.
+verdict on the task page behind the `hench.runVerdict` toggle, on by default.
 
 ### Queue plan
 
@@ -301,21 +301,44 @@ no run, takes no claim and writes no file.
   git fails, only this worktree is counted and the summary says so. The run
   limiter itself still counts per worktree.
 
-A lane's command runs its tasks one after another in the current checkout
-(`ndx work --task=a --auto . && ndx work --task=b --auto .`). Every lane's
-command targets `.`, so lane 1 runs here and **each later lane must run in its
-own worktree**: two lanes in one checkout collide, the later one meeting the
-earlier one's uncommitted edits. While a run is live in this worktree, lane 1
-needs its own worktree too. The summary, each such lane's text block and Live's
-Ready next say so. An explicit
+A lane's command runs its tasks one after another. Lane 1 runs in the current
+checkout (`ndx work --task=a --auto . && ndx work --task=b --auto .`); **each
+later lane runs in a worktree of its own**, because two lanes in one checkout
+collide, the later one meeting the earlier one's uncommitted edits. Its command
+adds that worktree first and every step targets it:
+`git -C "<here>" worktree add -b ndx/track-<id> "<main>-worktrees/track-<id>" && ndx work --task=c --auto "<that path>"`,
+where `<id>` is the first 8 characters of the change id, `<main>` the main
+checkout and `<here>` the checkout the plan was made in, so the command does
+the same whichever terminal it is pasted into.
+When the branch already exists the add uses it, and when a worktree already has
+it (a past plan's) the command runs there with no add; this checkout is never
+reused. A track worktree deleted by hand rather than with `git worktree remove`
+is not reused: git still lists it, so the command runs
+`git worktree remove --force "<that path>"` before adding it again. Only the
+entries in the track's way are removed, never a repository-wide prune, so a
+worktree whose directory is only away (an unmounted volume) keeps its entry.
+A worktree is named only where its base holds the change as this checkout
+reads it: the change's folder must be committed at HEAD (a change captured and
+not committed yet would fail with `Task not found` in a worktree cut from
+HEAD), and an existing `ndx/track-<id>` branch, added or reused, must contain
+this checkout's HEAD (a past plan's branch may lack tasks added since). While a
+run is live in a change's track worktree, the change is kept out of every
+track, with that reason, until the run ends. A path a double-quoted shell word
+would not keep intact (one holding `"`, `$`, a backtick, `%` or `!`) is never
+put in a command. While a run is live in this worktree, lane 1 gets a worktree
+of its own too. Outside a repository no worktree can be named, nor for such a
+path or base, so such a lane's command targets `.` and must be pasted into a
+worktree by hand. The summary, each such lane's text block and Live's Ready
+next say which. An explicit
 `--task` ignores blockers, and a run can exit 0 without completing its task (a
 transient vendor error), so the step for a blocked task adds
 `--require-unblocked`: it refuses to start while any blocker is not completed.
 The JSON has
-`lanes [{command, changeId, ownWorktree, tasks [{id, title, reason}]}]`
+`lanes [{command, changeId, ownWorktree, worktree?, tasks [{id, title, reason}]}]`
 (`ownWorktree` is true for every lane after the first, and for lane 1 while a
-run is live in this worktree), `excluded
+run is live in this worktree; such a lane's `worktree` is `{path, branch, setup, stale?}`,
+`setup` one of `new`, `add` or `reuse`, `stale` the listed entries the command removes first), `excluded
 [{id, title, reason}]`, `activeRuns`, `activeRunsByWorktree [{path, runs}]`,
 `runLimit` and `summary`; every ready task
 appears once, with its reason. Live shows the plan as Ready next behind the
-`hench.readyNext` toggle.
+`hench.readyNext` toggle, on by default.

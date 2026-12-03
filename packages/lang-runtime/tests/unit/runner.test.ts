@@ -293,4 +293,27 @@ describe("size limit", () => {
     expect(result).toMatchObject({ status: "skipped", sizeBytes: 2048 });
     expect(runner.stats().skippedOversized).toBe(1);
   });
+
+  // Decoding turns each invalid byte into a 3-byte U+FFFD: the file's size decides, not its text's.
+  it("checks the size given for the file, not the decoded text's length", async () => {
+    const runner = createTreeSitterRunner({ maxFileBytes: 1024 });
+    const result = await runner.parseSource(absent, "Big.java", "class Big {}", 2048);
+    runner.dispose();
+
+    expect(result).toEqual({ status: "skipped", path: "Big.java", reason: "oversized", sizeBytes: 2048 });
+  });
+
+  it("parses a non-UTF-8 file under the limit on disk whose decoded text is over it", async (ctx) => {
+    skipUnlessGrammar(ctx, JAVA_WASM);
+    const path = join(dir, "Latin1.java");
+    // 600 latin-1 bytes decode to 1800 UTF-8 bytes.
+    writeFileSync(path, Buffer.concat([Buffer.from("class A {}\n// "), Buffer.alloc(600, 0xe9), Buffer.from("\n")]));
+    const target: RunnablePack = { ...absent, grammarPath: JAVA_WASM };
+    const runner = createTreeSitterRunner({ maxFileBytes: 1024 });
+    try {
+      expect(await runner.parseFile(target, path)).toMatchObject({ status: "parsed" });
+    } finally {
+      runner.dispose();
+    }
+  });
 });

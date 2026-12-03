@@ -126,6 +126,7 @@ function spawnOnce(
       stdio: ["pipe", "pipe", "pipe"],
       env,
       cwd,
+      searchPathOnly: true,
     });
     proc.stdin!.on("error", () => {/* handled by proc error/close */});
     proc.stdin!.write(request.prompt);

@@ -148,13 +148,14 @@ const CARD_TOOLS: Record<Exclude<BrokerToolName, "ledger_append">, { description
   },
   propose_item_edit: {
     description: [
-      "Propose editing an existing PRD item: its title, description, done-when (acceptanceCriteria), tags or priority. Always waits for the operator's item-edit card, which shows each field before and after and lets the operator change the proposed values before approving; nothing is written before Approve, and never allow-listed.",
+      "Propose editing an existing PRD item: its title, short title (shortTitle), description, done-when (acceptanceCriteria), tags or priority. Always waits for the operator's item-edit card, which shows each field before and after and lets the operator change the proposed values before approving; nothing is written before Approve, and never allow-listed.",
       "Give only the fields to change. acceptanceCriteria and tags replace the whole list, so send every entry the item should keep.",
       "Refused with no card when the item does not exist or already has the values. Status is not edited here.",
     ].join(" "),
     input: {
       id: z.string().min(1).describe("The change, task or subtask to edit (id or display id)"),
       title: z.string().min(1).optional(),
+      shortTitle: z.string().optional().describe("The short name rows show in place of the title; unique among open items; an empty string removes it"),
       description: z.string().optional(),
       acceptanceCriteria: z.array(z.string()).optional().describe("Done-when for the item's own work; replaces the list"),
       tags: z.array(z.string()).optional().describe("Replaces the list"),

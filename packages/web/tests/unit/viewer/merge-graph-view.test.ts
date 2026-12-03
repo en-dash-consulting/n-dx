@@ -24,6 +24,7 @@ import {
   collectPrdSubtreeIds,
   resolveMergeMetaForSelection,
 } from "../../../src/viewer/views/merge-graph.js";
+import { useEscapeKey } from "../../../src/viewer/components/use-escape-key.js";
 
 // ── Fixture helpers ───────────────────────────────────────────────────────────
 
@@ -36,7 +37,7 @@ interface MinimalPrdNode {
   parentId?: string;
   priority?: string;
   shape?: string;
-  treePath?: string;
+  itemPath?: string;
 }
 
 interface MinimalMergeNode {
@@ -82,7 +83,7 @@ function emptyFilesSummary() {
 /**
  * Build a 4-node PRD subtree with one branching feature so descendant logic
  * can be exercised: epic E1 → feature F1 → task T1 + task T2; epic E2 is
- * unrelated. Each PRD node carries a `treePath` so origin lookups have a
+ * unrelated. Each PRD node carries an `itemPath` so origin lookups have a
  * realistic key.
  */
 function makeGraph(): MinimalGraph {
@@ -93,11 +94,11 @@ function makeGraph(): MinimalGraph {
   return {
     generatedAt: "2026-05-08T00:00:00Z",
     nodes: [
-      { kind: "prd", id: "E1", title: "Epic One", itemType: "epic", status: "in_progress", treePath: "epic-one", shape: "trapezoid" },
-      { kind: "prd", id: "F1", title: "Feature One", itemType: "feature", status: "pending", parentId: "E1", treePath: "epic-one/feature-one", shape: "diamond" },
-      { kind: "prd", id: "T1", title: "Task One", itemType: "task", status: "pending", parentId: "F1", priority: "high", treePath: "epic-one/feature-one/task-one", shape: "triangle" },
-      { kind: "prd", id: "T2", title: "Task Two", itemType: "task", status: "pending", parentId: "F1", treePath: "epic-one/feature-one/task-two", shape: "triangle" },
-      { kind: "prd", id: "E2", title: "Epic Two", itemType: "epic", status: "pending", treePath: "epic-two", shape: "triangle" },
+      { kind: "prd", id: "E1", title: "Epic One", itemType: "epic", status: "in_progress", itemPath: ".rex/prd_tree/epic-one/index.md", shape: "trapezoid" },
+      { kind: "prd", id: "F1", title: "Feature One", itemType: "feature", status: "pending", parentId: "E1", itemPath: ".rex/prd_tree/epic-one/feature-one/index.md", shape: "diamond" },
+      { kind: "prd", id: "T1", title: "Task One", itemType: "task", status: "pending", parentId: "F1", priority: "high", itemPath: ".rex/prd_tree/epic-one/feature-one/task-one.md", shape: "triangle" },
+      { kind: "prd", id: "T2", title: "Task Two", itemType: "task", status: "pending", parentId: "F1", itemPath: ".rex/prd_tree/epic-one/feature-one/task-two.md", shape: "triangle" },
+      { kind: "prd", id: "E2", title: "Epic Two", itemType: "epic", status: "pending", itemPath: ".rex/prd_tree/epic-two.md", shape: "triangle" },
       {
         kind: "merge", id: "M1", sha: "abcdef1", shortSha: "abcdef1",
         subject: "fix: thing", body: "", mergedAt: "2026-05-01T00:00:00Z",
@@ -525,6 +526,47 @@ describe("MergeGraphView", () => {
     expect(find("Feature One").style.opacity).toBe("0.2");
   });
 
+  // Review of PR #1140: a document listener cleared the selection and took
+  // Escape away from an overlay opened over the graph.
+  it("leaves a selected node for the second Escape when an overlay opened above it takes the first", async () => {
+    mountWithPrd([
+      { id: "E1", title: "Epic One", itemType: "epic", status: "in_progress" },
+      { id: "F1", title: "Feature One", itemType: "feature", status: "pending" },
+      { id: "T1", title: "Task One", itemType: "task", status: "pending" },
+      { id: "T2", title: "Task Two", itemType: "task", status: "pending" },
+      { id: "E2", title: "Epic Two", itemType: "epic", status: "pending" },
+    ]);
+    await waitFor(() => {
+      expect(root.querySelectorAll(".mg-prd-node").length).toBe(5);
+    });
+    await clickPrd(root, "Epic One");
+    const dimmed = () => (findPrdNode(root, "Epic Two") as unknown as HTMLElement).style.opacity === "0.2";
+    expect(dimmed()).toBe(true);
+
+    // An overlay (the Guide, Settings, the Commands sheet) opened after the selection.
+    const overlayRoot = document.createElement("div");
+    document.body.appendChild(overlayRoot);
+    const closeOverlay = vi.fn();
+    function Overlay() {
+      useEscapeKey(true, closeOverlay);
+      return null;
+    }
+    act(() => { render(h(Overlay, null), overlayRoot); });
+    const pressEscape = () => act(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    try {
+      pressEscape();
+      expect(closeOverlay).toHaveBeenCalledOnce();
+      expect(dimmed()).toBe(true);
+    } finally {
+      act(() => { render(null, overlayRoot); });
+      overlayRoot.remove();
+    }
+    pressEscape();
+    expect(dimmed()).toBe(false);
+  });
+
   // ── Recenter on click ─────────────────────────────────────────────────────
 
   it("recenters the SVG viewport on the clicked node", async () => {
@@ -643,8 +685,8 @@ describe("MergeGraphView", () => {
       ],
       {
         originHandler: (url: string) => {
-          // Path is URL-encoded; verify it carries the correct treePath.
-          expect(url).toContain("path=epic-one%2Ffeature-one%2Ftask-two");
+          // Path is URL-encoded; verify it carries the node's itemPath.
+          expect(url).toContain(`path=${encodeURIComponent(".rex/prd_tree/epic-one/feature-one/task-two.md")}`);
           return Promise.resolve(new Response(JSON.stringify({ origin }), { status: 200 }));
         },
       },

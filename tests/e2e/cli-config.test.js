@@ -627,6 +627,26 @@ describe("n-dx config", () => {
       expect(output).toContain("project root");
       expect(output).toContain("precedence");
     });
+
+    it("lists every NDX_*_PREFLIGHT_* code config.js emits", async () => {
+      const source = await readFile(join(import.meta.dirname, "../../packages/core/config.js"), "utf-8");
+      const LITERAL = /NDX_[A-Z]+_PREFLIGHT_[A-Z_]+/g;
+      const VENDOR_TEMPLATE = /NDX_\$\{[^}]+\}_PREFLIGHT_([A-Z_]+)/g;
+      // A code built any other way (a templated suffix, string concatenation)
+      // would slip past both patterns, so it fails here until the test reads it.
+      expect(source.replace(LITERAL, "").replace(VENDOR_TEMPLATE, "")).not.toContain("_PREFLIGHT_");
+      const codes = new Set(source.match(LITERAL));
+      // preflightNoKeyCode() builds `NDX_${vendor}_PREFLIGHT_<suffix>` for the
+      // CLI vendors, so a templated suffix stands for both of them.
+      for (const [, suffix] of source.matchAll(VENDOR_TEMPLATE)) {
+        codes.add(`NDX_CLAUDE_PREFLIGHT_${suffix}`);
+        codes.add(`NDX_CODEX_PREFLIGHT_${suffix}`);
+      }
+      expect(codes).toContain("NDX_CODEX_PREFLIGHT_AUTH_FAILED");
+      expect(codes).toContain("NDX_CODEX_PREFLIGHT_NO_KEY");
+      const missing = [...codes].filter((code) => !new RegExp(`^\\s+${code}\\s+\\S`, "m").test(helpOutput));
+      expect(missing).toEqual([]);
+    });
   });
 
   // ── Project-level .n-dx.json ─────────────────────────────────────────────
@@ -808,6 +828,28 @@ describe("n-dx config", () => {
       const shared = JSON.parse(await readFile(SHARED_CONFIG_PATH(tmpDir), "utf-8"));
       expect(shared.web.auth).toBeUndefined();
       expect(shared.web.port).toBe(4000);
+    });
+
+    it("sets web.sidecarGithubReads in .n-dx.local.json, as Settings › Project does, and leaves a committed copy", async () => {
+      // A true in the shared file applies only once the repository is trusted,
+      // and would be committed for every clone; the user's choice is local.
+      await writeFile(
+        SHARED_CONFIG_PATH(tmpDir),
+        JSON.stringify({ web: { port: 4000 } }, null, 2) + "\n",
+      );
+      run(["web.sidecarGithubReads", "true", tmpDir]);
+      expect(JSON.parse(await readFile(LOCAL_CONFIG_PATH(tmpDir), "utf-8")).web.sidecarGithubReads).toBe(true);
+      expect(JSON.parse(await readFile(SHARED_CONFIG_PATH(tmpDir), "utf-8")).web).toEqual({ port: 4000 });
+
+      // A repository's committed value is its own: the local one overrides it, never deletes it.
+      await writeFile(
+        SHARED_CONFIG_PATH(tmpDir),
+        JSON.stringify({ web: { port: 4000, sidecarGithubReads: true } }, null, 2) + "\n",
+      );
+      const output = run(["web.sidecarGithubReads", "false", tmpDir]);
+      expect(output).not.toContain("moved");
+      expect(JSON.parse(await readFile(LOCAL_CONFIG_PATH(tmpDir), "utf-8")).web.sidecarGithubReads).toBe(false);
+      expect(JSON.parse(await readFile(SHARED_CONFIG_PATH(tmpDir), "utf-8")).web.sidecarGithubReads).toBe(true);
     });
 
     it("sets llm.<vendor>.auth in .n-dx.local.json and leaves the committed auth in .n-dx.json", async () => {

@@ -78,7 +78,7 @@ import { projectRelativePaths, runPhpGuards, type RunPhpGuardsOptions } from "..
 import { toolRexUpdateStatus, toolRexAppendLog, toolRexSetFailureReason } from "../../tools/rex.js";
 import { buildGateFailureReason } from "../analysis/gate-failure-reason.js";
 import { section, subsection, stream, detail, info, warn, formatDuration, getCapturedLines, resetCapturedLines, setCapturedLineSink } from "../../types/output.js";
-import { recordRunDiagnosis } from "./run-diagnosis.js";
+import { henchWrittenFailureReasons, recordRunDiagnosis, type HenchFailureReasons } from "./run-diagnosis.js";
 import { formatProtectedConfigFinding } from "../../guard/config-backstop.js";
 import type { ConfigBackstop } from "../../guard/config-backstop.js";
 import { displayTaskInfo } from "./task-display.js";
@@ -1687,6 +1687,7 @@ export async function promptRollbackConfirm(
   paths: string[],
   otherCount = 0,
   scope: RollbackScope = "prd",
+  options: { plainMovesUnchecked?: boolean } = {},
 ): Promise<boolean> {
   if (scope === "all") {
     // The review-rejection path. Here the diff *is* what was just rejected,
@@ -1706,8 +1707,14 @@ export async function promptRollbackConfirm(
     `\n${paths.length} uncommitted PRD file(s) in the rollback scope:\n` +
       `${renderPaths(paths)}\n` +
       others +
-      `Only the listed paths are in scope; staged cross-boundary renames are preserved.\n` +
-      `Unstaged moves made with plain mv are not protected as renames.\n` +
+      (options.plainMovesUnchecked
+        // git could not be asked which deleted and new paths are one move
+        // (partitionDirtyPaths): promising plain-mv moves are kept would be
+        // the claim that let a bare Enter remove a moved source file.
+        ? `Only the listed paths are in scope; staged cross-boundary renames are preserved.\n` +
+          `Moves made with plain mv could not be checked (git did not answer), so a file moved into the PRD tree that way is listed above as new.\n`
+        : `Only the listed paths are in scope; cross-boundary renames are preserved, staged or made with plain mv.\n` +
+          `A plain mv is kept only while git still pairs the moved file with its source; one edited past that is listed as new.\n`) +
       `Restore listed tracked paths to HEAD; remove listed untracked files only if absent from the pre-run baseline.\n` +
       `Pre-existing untracked files are preserved; without a baseline, all untracked files are preserved.\n` +
       `Roll back these PRD paths? [Y/n] `,
@@ -1778,7 +1785,7 @@ async function performRollbackIfNeeded(
   // the agent's work, so they must not make a rollback look necessary. What
   // survives that is then split by author — only hench's half is revertable.
   const scope = options.scope ?? "prd";
-  const { prd, other } = await partitionDirtyPaths(projectDir);
+  const { prd, other, plainMovesUnchecked } = await partitionDirtyPaths(projectDir);
   if (prd.length === 0 && other.length === 0) {
     return;
   }
@@ -1812,6 +1819,7 @@ async function performRollbackIfNeeded(
     candidates,
     scope === "all" ? 0 : other.length,
     scope,
+    { plainMovesUnchecked },
   );
   if (!confirmed) {
     info(`Changes preserved — ${candidates.length} ${label} left unchanged.`);
@@ -2793,6 +2801,10 @@ export async function commitResetDeferredChanges(
  * Returns true if the status was updated, false if already completed.
  * Idempotent: calling multiple times is safe.
  *
+ * `henchReasons` are the failureReasons hench wrote for the task's earlier
+ * runs ({@link henchWrittenFailureReasons}); the task's failureReason is
+ * cleared only when it is one of them.
+ *
  * Exported for testing and for use by finalizeRun (before commit).
  */
 export async function updateCompletedTaskStatus(
@@ -2800,6 +2812,7 @@ export async function updateCompletedTaskStatus(
   taskId: string,
   run: RunRecord,
   resolution?: { resolutionType?: string; resolutionDetail?: string },
+  henchReasons: HenchFailureReasons = new Set<string>(),
 ): Promise<boolean> {
   if (!taskId) return false;
   if (run.status !== "completed") return false;
@@ -2809,7 +2822,7 @@ export async function updateCompletedTaskStatus(
     const existingItem = await store.getItem(taskId);
     if (existingItem?.status === "completed") {
       // Already completed — no-op, beyond dropping a failure this run fixed.
-      await clearFailureReason(store, taskId);
+      await clearHenchFailureReason(store, taskId, henchReasons);
       return false;
     }
 
@@ -2822,7 +2835,7 @@ export async function updateCompletedTaskStatus(
     });
 
     // A completed task has no previous failure for the next brief to report.
-    await clearFailureReason(store, taskId);
+    await clearHenchFailureReason(store, taskId, henchReasons);
 
     // Log the completion event
     await toolRexAppendLog(store, taskId, {
@@ -2845,11 +2858,19 @@ export async function updateCompletedTaskStatus(
 
 /**
  * Drop the `failureReason` an earlier failed attempt left, once the task has
- * completed. Best-effort: the completion is what matters, and a stale reason
- * is only shown to a run that would never be briefed on a completed task.
+ * completed — only when hench wrote it (`henchReasons`). A reason a person or
+ * the agent wrote is theirs to remove. Best-effort: the completion is what
+ * matters, and a stale reason is only shown to a run that would never be
+ * briefed on a completed task.
  */
-async function clearFailureReason(store: PRDStore, taskId: string): Promise<void> {
+async function clearHenchFailureReason(
+  store: PRDStore,
+  taskId: string,
+  henchReasons: HenchFailureReasons,
+): Promise<void> {
   try {
+    const current = (await store.getItem(taskId))?.failureReason;
+    if (!current || !henchReasons.has(current)) return;
     await toolRexSetFailureReason(store, taskId, undefined);
   } catch (err) {
     detail(`Warning: could not clear the task's previous failure reason: ${(err as Error).message}`);
@@ -3564,6 +3585,8 @@ async function recordGateFailureReason(opts: FinalizeRunOptions, run: RunRecord)
     headline: run.error,
     redact: redactSecrets,
   });
+  // On the record, so a later completing run knows hench wrote this reason.
+  run.gateFailureReason = reason;
   try {
     if (await toolRexSetFailureReason(opts.store, run.taskId, reason)) {
       detail("Recorded the gate failure on the task for the next attempt's brief.");
@@ -4362,7 +4385,8 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   if (opts.store && run.taskId && run.status === "completed") {
     const held = completionHold?.outcome === "not-applied" ? completionHold : undefined;
     const priorStatus = (await opts.store.getItem(run.taskId))?.status;
-    const updated = await updateCompletedTaskStatus(opts.store, run.taskId, run, held);
+    const henchReasons = await henchWrittenFailureReasons(opts.henchDir, run).catch(() => new Set<string>());
+    const updated = await updateCompletedTaskStatus(opts.store, run.taskId, run, held, henchReasons);
     if (updated) {
       if (priorStatus && priorStatus !== "completed") {
         completionTransition = { from: priorStatus, to: "completed" };

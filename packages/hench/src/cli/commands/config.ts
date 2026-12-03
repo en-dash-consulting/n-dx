@@ -6,6 +6,8 @@
  *   hench config <key> [dir]        — get a single value
  *   hench config <key> <value> [dir] — set a single value
  *   hench config --interactive [dir] — interactive menu
+ *   hench config accept [dir]        — take n-dx's config as reviewed (as
+ *                                      `hench run --accept-config-changes`)
  *
  * All changes are validated before writing and persist to .hench/config.json,
  * except `apiKeyEnv` and `claudePath`, which go to .n-dx.local.json (see
@@ -14,8 +16,10 @@
 
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { HENCH_LOCAL_ONLY_SETTINGS, writeHenchLocalSetting } from "../../prd/llm-gateway.js";
+import { CLI_ERROR_CODES, HENCH_LOCAL_ONLY_SETTINGS, writeHenchLocalSetting } from "../../prd/llm-gateway.js";
+import { refuseConfigChangedSinceRun } from "../../guard/config-backstop.js";
 import { loadConfig, saveConfig } from "../../store/config.js";
+import { loadProjectOverrideSources } from "../../store/project-config.js";
 import { resolveHenchPaths } from "../../store/paths.js";
 import { validateConfig, formatValidationErrors } from "../../schema/index.js";
 import { DEFAULT_HENCH_CONFIG, PROJECT_LANGUAGES } from "../../schema/v1.js";
@@ -1006,36 +1010,95 @@ async function promptUser(question: string): Promise<string> {
   return answer.trim();
 }
 
+/** The stable code on the error writeHenchLocalSetting throws while a run holds n-dx's config. */
+const CONFIG_HELD_BY_RUN_CODE = "NDX_CONFIG_HELD_BY_RUN";
+
 /**
- * Persist `config`, in which `path` was just set to `value`, and return the
- * file that now holds the value. A key in `HENCH_LOCAL_ONLY_SETTINGS` goes to
- * `.n-dx.local.json`: the trust review reads `.hench/config.json` as the
- * repository's credential routing, so the user's own choice there would be
- * ignored until the checkout is trusted. `.hench/config.json` keeps those
- * keys at the value the file itself holds (the loaded config carries the
- * local override, which must not be copied back), or the neutral one when
- * the key just moved out. An `undefined` neutral removes the key.
+ * Write a local-only key to `.n-dx.local.json` and return that file. While a
+ * run holds n-dx's config the write is refused and nothing is saved, here or
+ * in `.hench/config.json`: the run's backstop would revert it and fail the run.
+ */
+function writeLocalSettingUnlessHeld(projectDir: string, key: string, value: unknown): string {
+  try {
+    return writeHenchLocalSetting(projectDir, key, value).localFile;
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code !== CONFIG_HELD_BY_RUN_CODE) throw err;
+    throw new CLIError(
+      `${(err as Error).message} Nothing was saved: the run would revert the change and fail.`,
+      `Set hench.${key} again after the run ends.`,
+    );
+  }
+}
+
+interface PersistedChange {
+  /** The file that now holds the value. */
+  savedTo: string;
+  /**
+   * The project override file whose `hench` section also sets `path`, so the
+   * effective value still comes from there rather than from `savedTo`.
+   */
+  overriddenBy?: string;
+}
+
+/**
+ * Set `path` to `value` in `.hench/config.json` as parsed from disk, not in
+ * the loaded config: that one carries the `.n-dx.json` / `.n-dx.local.json`
+ * `hench` overrides, and saving it would copy them into the repository's
+ * file, where deleting the override no longer undoes them.
+ *
+ * A key in `HENCH_LOCAL_ONLY_SETTINGS` goes to `.n-dx.local.json` instead:
+ * the trust review reads `.hench/config.json` as the repository's credential
+ * routing, so the user's own choice there would be ignored until the checkout
+ * is trusted. `.hench/config.json` then holds the neutral value; an
+ * `undefined` neutral removes the key.
  */
 async function persistConfigChange(
   projectDir: string,
   henchDir: string,
-  config: HenchConfig,
   path: string,
   value: unknown,
-): Promise<string> {
-  const onDisk = JSON.parse(await readFile(join(henchDir, "config.json"), "utf-8")) as Record<string, unknown>;
-  const toSave: Record<string, unknown> = { ...config };
-  for (const [key, neutral] of Object.entries(HENCH_LOCAL_ONLY_SETTINGS)) {
-    const kept = key === path || onDisk[key] === undefined ? neutral : onDisk[key];
-    // An `undefined` neutral (optional claudePath) means the key is left out.
-    if (kept === undefined) delete toSave[key];
-    else toSave[key] = kept;
+): Promise<PersistedChange> {
+  const configPath = join(henchDir, "config.json");
+  const onDisk = JSON.parse(await readFile(configPath, "utf-8")) as HenchConfig;
+  const localOnly = Object.hasOwn(HENCH_LOCAL_ONLY_SETTINGS, path);
+  const toSave = localOnly
+    ? withLocalOnlyNeutral(onDisk, path)
+    : setConfigValue(onDisk, path, value);
+
+  const validation = validateConfig(toSave);
+  if (!validation.ok) {
+    throw new CLIError(
+      `Invalid value: ${formatValidationErrors(validation.errors).join(", ")}`,
+      "Check the value and .hench/config.json, and try again.",
+    );
   }
-  const target = Object.hasOwn(HENCH_LOCAL_ONLY_SETTINGS, path)
-    ? writeHenchLocalSetting(projectDir, path, value).localFile
-    : join(henchDir, "config.json");
-  await saveConfig(henchDir, toSave as unknown as HenchConfig);
-  return target;
+
+  const savedTo = localOnly
+    ? writeLocalSettingUnlessHeld(projectDir, path, value)
+    : configPath;
+  await saveConfig(henchDir, toSave);
+  if (localOnly) return { savedTo };
+
+  const overriding = (await loadProjectOverrideSources(henchDir, "hench"))
+    .filter((source) => getConfigValue(source.data as unknown as HenchConfig, path) !== undefined)
+    .pop();
+  return overriding ? { savedTo, overriddenBy: overriding.file } : { savedTo };
+}
+
+/** `config` with local-only `key` at its neutral value (removed when that is `undefined`). */
+function withLocalOnlyNeutral(config: HenchConfig, key: string): HenchConfig {
+  const copy: Record<string, unknown> = { ...config };
+  const neutral = HENCH_LOCAL_ONLY_SETTINGS[key];
+  if (neutral === undefined) delete copy[key];
+  else copy[key] = neutral;
+  return copy as unknown as HenchConfig;
+}
+
+/** The note printed when a project override still decides `path`'s effective value. */
+function overrideNote(path: string, change: PersistedChange): string | undefined {
+  return change.overriddenBy
+    ? `Note: ${change.overriddenBy} sets hench.${path}, which overrides this value.`
+    : undefined;
 }
 
 async function runInteractiveMenu(projectDir: string, henchDir: string): Promise<void> {
@@ -1135,8 +1198,10 @@ async function runInteractiveMenu(projectDir: string, henchDir: string): Promise
             info("  Change reverted.");
             config = await loadConfig(henchDir);
           } else {
-            const savedTo = await persistConfigChange(projectDir, henchDir, config, field.path, newValue);
-            info(`  Saved to ${relative(projectDir, savedTo)}.`);
+            const change = await persistConfigChange(projectDir, henchDir, field.path, newValue);
+            info(`  Saved to ${relative(projectDir, change.savedTo)}.`);
+            const note = overrideNote(field.path, change);
+            if (note) info(`  ${note}`);
           }
         } else {
           info("  Change cancelled.");
@@ -1155,6 +1220,67 @@ async function runInteractiveMenu(projectDir: string, henchDir: string): Promise
   info("\nConfiguration saved.");
 }
 
+// ── Accept n-dx's config as reviewed ────────────────────────────────
+
+/** The subcommand that accepts n-dx's config as reviewed: `hench config accept [dir]`. */
+export const CONFIG_ACCEPT_SUBCOMMAND = "accept";
+
+/**
+ * `hench config accept [dir]` — take n-dx's own config, as it is now, as
+ * reviewed: exactly what `hench run --accept-config-changes` does before a
+ * run, without starting one. The next run then starts on these files instead
+ * of refusing because one changed after the last run ended and no n-dx
+ * command wrote it.
+ *
+ * Refused while a run holds the config: that run records the files as it
+ * leaves them when it ends, and what it holds now is not what the user
+ * reviewed. With `--expect=<token>` (the dashboard passes the token of the
+ * list it showed), refused when the changes are no longer those: the refusal
+ * carries CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN and names the paths changed
+ * now where the dashboard reads them back, so it shows the new list instead.
+ *
+ * `--format=json` prints `{ accepted: [paths] }`.
+ */
+export function cmdConfigAccept(dir: string, flags: Record<string, string> = {}): string[] {
+  let accepted: string[];
+  try {
+    accepted = refuseConfigChangedSinceRun(dir, true, { refuseWhileHeld: true, expectToken: flags.expect });
+  } catch (err) {
+    throw acceptRefusal(err);
+  }
+  if (flags.format === "json") {
+    result(JSON.stringify({ accepted }));
+  } else if (accepted.length > 0) {
+    info(`Accepted n-dx's config as reviewed: ${accepted.join(", ")}. The next run starts on it.`);
+  } else {
+    info("n-dx's config matches what the last run left; nothing to accept.");
+  }
+  return accepted;
+}
+
+/** The CLI error for an accept llm-client refused, or `err` itself when it is another failure. */
+function acceptRefusal(err: unknown): unknown {
+  const e = err as { code?: unknown; name?: unknown; hold?: { pid: number; startedAt: string; path: string }; paths?: readonly string[] } | null;
+  if (e?.code === CONFIG_HELD_BY_RUN_CODE && e.hold) {
+    return new CLIError(
+      `A run is in progress (pid ${e.hold.pid}, started ${e.hold.startedAt}) and holds n-dx's config, so nothing was accepted.`,
+      "Accept after the run ends; the run records the config as it leaves it. " +
+      `If no run is in progress, remove ${e.hold.path}.`,
+    );
+  }
+  if (e?.name === "ConfigChangesMovedError" && Array.isArray(e.paths)) {
+    // Shaped like ConfigChangedSinceRunError ("made the change: " and the
+    // list up to the first ". "), so the dashboard reads the new list back.
+    return new CLIError(
+      "n-dx's config changed again since the changes were shown, so nothing was accepted. " +
+      `Changed now, and no n-dx command made the change: ${e.paths.join(", ")}. Review them and accept again.`,
+      "Review the files listed, then accept again.",
+      CLI_ERROR_CODES.CONFIG_CHANGED_SINCE_RUN,
+    );
+  }
+  return err;
+}
+
 // ── CLI entry point ─────────────────────────────────────────────────
 
 export async function cmdConfig(
@@ -1162,6 +1288,11 @@ export async function cmdConfig(
   positional: string[],
   flags: Record<string, string>,
 ): Promise<void> {
+  if (positional[0] === CONFIG_ACCEPT_SUBCOMMAND) {
+    cmdConfigAccept(dir, flags);
+    return;
+  }
+
   const { henchDir } = resolveHenchPaths(dir);
 
   // Interactive mode
@@ -1247,11 +1378,13 @@ export async function cmdConfig(
     );
   }
 
-  const savedTo = await persistConfigChange(dir, henchDir, newConfig, key, coerced);
+  const change = await persistConfigChange(dir, henchDir, key, coerced);
 
   info(`${field.label}: ${formatValue(getConfigValue(config, key))} → ${formatValue(coerced)}`);
   if (preview) {
     info(`Impact: ${preview.impact}`);
   }
-  info(`Saved to ${relative(dir, savedTo)}`);
+  info(`Saved to ${relative(dir, change.savedTo)}`);
+  const note = overrideNote(key, change);
+  if (note) info(note);
 }

@@ -586,13 +586,101 @@ describe("analyzeInventory", () => {
     tmpDir = await project("sv-inv-php-cache-", {
       "index.php": "<?php\n",
       "cache/Cache.php": "<?php\n",
-      "app/cache/prod/container.php": "<?php\n",
+      "app/cache/prod/appProdProjectContainer.php": "<?php\n",
       "tmp/session.php.bak": "\n",
       "tmp/views/compiled.php": "<?php\n",
       ".phpunit.cache/test-results": "{}\n",
     });
     const inv = await analyzeInventory(tmpDir, { codeOnly: false });
     expect(inv.files.map((f) => f.path).sort()).toEqual(["cache/Cache.php", "index.php"]);
+  });
+
+  it("keeps a cache directory whose PHP sits one level down, but not a Symfony environment cache", async () => {
+    tmpDir = await project("sv-inv-php-cache-nested-", {
+      "index.php": "<?php\n",
+      "includes/cache/drivers/file.php": "<?php\n",
+      "app/AppKernel.php": "<?php\n",
+      "app/cache/prod/appProdProjectContainer.php": "<?php\n",
+      "app/cache/dev/appDevDebugProjectContainer.php": "<?php\n",
+    });
+    const inv = await analyzeInventory(tmpDir);
+    expect(inv.files.map((f) => f.path).sort()).toEqual(["app/AppKernel.php", "includes/cache/drivers/file.php", "index.php"]);
+  });
+
+  // Legacy apps add their own environments; the compiled container marks one, whatever it is called.
+  it("skips a Symfony environment cache by its container, whatever the environment is named", async () => {
+    tmpDir = await project("sv-inv-php-cache-custom-env-", {
+      "index.php": "<?php\n",
+      "includes/cache/drivers/file.php": "<?php\n",
+      "app/AppKernel.php": "<?php\n",
+      "app/cache/staging/appStagingProjectContainer.php": "<?php\n",
+      "app/cache/staging/classes.php": "<?php\n",
+      "var/cache/preprod/App_KernelPreprodContainer.php": "<?php\n",
+      "var/cache/preprod/ContainerAb3xYz/getRouterService.php": "<?php\n",
+      "var/cache/qa/ContainerQ1w2e3/App_KernelQaContainer.php": "<?php\n",
+    });
+    const inv = await analyzeInventory(tmpDir);
+    expect(inv.files.map((f) => f.path).sort()).toEqual(["app/AppKernel.php", "includes/cache/drivers/file.php", "index.php"]);
+  });
+
+  // A cache/ kept for its own source still leaves out the generated directories beside it.
+  it("skips the environment and hashed caches inside a cache directory kept for its source", async () => {
+    tmpDir = await project("sv-inv-php-cache-kept-mixed-", {
+      "index.php": "<?php\n",
+      "var/cache/drivers/file.php": "<?php\n",
+      "var/cache/db/driver.php": "<?php\n",
+      "var/cache/prod/App_KernelProdContainer.php": "<?php\n",
+      "var/cache/prod/ContainerAb3xYz/getRouterService.php": "<?php\n",
+      "var/cache/staging/appStagingProjectContainer.php": "<?php\n",
+      "var/cache/3f/3f2a9c0d1e.php": "<?php\n",
+    });
+    const inv = await analyzeInventory(tmpDir);
+    expect(inv.files.map((f) => f.path).sort()).toEqual(["index.php", "var/cache/db/driver.php", "var/cache/drivers/file.php"]);
+  });
+
+  // Twig's and Doctrine's file caches put each compiled file under a two-hex-digit directory.
+  it("skips a hashed PHP cache whose files sit under two-hex-digit directories", async () => {
+    tmpDir = await project("sv-inv-php-cache-hashed-", {
+      "index.php": "<?php\n",
+      "cache/3f/3f2a9c0d1e.php": "<?php\n",
+      "cache/a0/a0b1c2d3e4.php": "<?php\n",
+      "data/cache/5e/5e6f.doctrinecache.php": "<?php\n",
+    });
+    const inv = await analyzeInventory(tmpDir);
+    expect(inv.files.map((f) => f.path).sort()).toEqual(["index.php"]);
+  });
+
+  it("skips a docroot's vendor directory in a repository with a root composer.json", async () => {
+    tmpDir = await project("sv-inv-php-public-vendor-", {
+      "composer.json": "{}\n",
+      "app/Http/Kernel.php": "<?php\n",
+      "public/index.php": "<?php\n",
+      "public/vendor/horizon/app.js": "console.log(1);\n",
+    });
+    const inv = await analyzeInventory(tmpDir);
+    expect(inv.files.map((f) => f.path).sort()).toEqual(["app/Http/Kernel.php", "public/index.php"]);
+  });
+
+  // vendor:publish copies package views and translations there for the app to customise.
+  it("keeps Laravel's published vendor views and translations beside public/vendor assets", async () => {
+    tmpDir = await project("sv-inv-php-laravel-vendor-views-", {
+      "composer.json": "{}\n",
+      "app/Http/Kernel.php": "<?php\n",
+      "public/index.php": "<?php\n",
+      "public/vendor/horizon/app.js": "console.log(1);\n",
+      "resources/views/vendor/mail/html/button.blade.php": "<a>{{ $slot }}</a>\n",
+      "lang/vendor/pkg/en/messages.php": "<?php return [];\n",
+      "resources/lang/vendor/pkg/en/messages.php": "<?php return [];\n",
+      "vendor/laravel/framework/src/Foundation/Application.php": "<?php\n",
+    });
+    const inv = await analyzeInventory(tmpDir);
+    expect(inv.files.map((f) => f.path).sort()).toEqual([
+      "app/Http/Kernel.php",
+      "lang/vendor/pkg/en/messages.php",
+      "public/index.php",
+      "resources/lang/vendor/pkg/en/messages.php",
+      "resources/views/vendor/mail/html/button.blade.php",
+    ]);
   });
 
   it("keeps a TypeScript cache directory in a repository with composer.json beside package.json", async () => {

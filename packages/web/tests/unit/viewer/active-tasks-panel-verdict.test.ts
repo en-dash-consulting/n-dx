@@ -65,6 +65,15 @@ describe("ActiveTasksPanel verdicts", () => {
     expect(root.querySelector(".active-task-end-btn")).toBeNull();
   });
 
+  it("names the task by its short title, else its title, with the full title as the tooltip", async () => {
+    live = null;
+    await mount([run({ taskShortTitle: "Thing fix" }), run({ id: "r2", taskId: "t2" })]);
+    const [named, plain] = [...root.querySelectorAll(".active-task-link")];
+    expect(named.querySelector(".rex-task-link-title")!.textContent).toBe("Thing fix");
+    expect(named.getAttribute("title")).toContain("Fix the thing");
+    expect(plain.querySelector(".rex-task-link-title")!.textContent).toBe("Fix the thing");
+  });
+
   it("falls back to the stale badge when the feed has no verdict yet", async () => {
     live = null;
     await mount([run({ lastActivityAt: undefined })]);

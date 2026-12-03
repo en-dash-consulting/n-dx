@@ -12,7 +12,7 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ServerContext } from "../../../src/server/types.js";
-import { handleHenchRoute, closeWorktreeRunWatchers } from "../../../src/server/routes-hench.js";
+import { handleHenchRoute, closeWorktreeRunWatchers, resolveRunTargets } from "../../../src/server/routes-hench.js";
 import { startRouteTestServer, type RouteTestServer } from "../../helpers/server-route-test-support.js";
 
 function git(cwd: string, ...args: string[]): string {
@@ -159,5 +159,50 @@ describe("GET /api/hench/runs scope", () => {
         expect.objectContaining({ type: "hench:run-changed" }),
       );
     }, { timeout: 4_000, interval: 1_000 });
+  });
+});
+
+// A project initialised in a subdirectory of its repository (repo/app) keeps
+// its `.hench` there, in every worktree — not at the worktree root.
+describe("a project in a subdirectory of its repository", () => {
+  let subRepo: string;
+  let subLinked: string;
+  let server: RouteTestServer | undefined;
+
+  beforeAll(() => {
+    subRepo = join(tmpRoot, "sub-main");
+    mkdirSync(join(subRepo, "app"), { recursive: true });
+    git(subRepo, "init", "--quiet", "--initial-branch=main");
+    git(subRepo, "commit", "--allow-empty", "--quiet", "-m", "root");
+    subLinked = join(tmpRoot, "sub-linked");
+    git(subRepo, "worktree", "add", "--quiet", "-b", "sub-side", subLinked);
+    writeRun(join(subRepo, "app"), "run-app-main", "2026-09-16T12:00:00.000Z");
+    writeRun(join(subLinked, "app"), "run-app-side", "2026-09-16T13:00:00.000Z");
+    // A run at the worktree root is not the project's.
+    writeRun(subRepo, "run-repo-root", "2026-09-16T14:00:00.000Z");
+  });
+
+  afterEach(async () => {
+    closeWorktreeRunWatchers();
+    await server?.close();
+    server = undefined;
+  });
+
+  it("resolveRunTargets reads each worktree's <worktree>/app/.hench/runs", async () => {
+    const targets = await resolveRunTargets(ctxFor(join(subRepo, "app")));
+
+    expect(targets.map((t) => ({ root: t.root, runsDir: t.runsDir, served: t.served })).sort((a, b) => a.root.localeCompare(b.root))).toEqual([
+      { root: join(subRepo, "app"), runsDir: join(subRepo, "app", ".hench", "runs"), served: true },
+      { root: join(subLinked, "app"), runsDir: join(subLinked, "app", ".hench", "runs"), served: false },
+    ].sort((a, b) => a.root.localeCompare(b.root)));
+    // The annotation still names the worktree itself.
+    expect(targets.find((t) => t.served)?.worktree).toEqual({ name: "sub-main", path: subRepo, branch: "main" });
+  });
+
+  it("GET /api/hench/runs?scope=repo lists the project's runs from every worktree", async () => {
+    server = await startRouteTestServer((req, res) => handleHenchRoute(req, res, ctxFor(join(subRepo, "app")), undefined as never));
+    const data = await (await fetch(`${server.baseUrl}/api/hench/runs?scope=repo`)).json();
+
+    expect(data.runs.map((r: { id: string }) => r.id)).toEqual(["run-app-side", "run-app-main"]);
   });
 });

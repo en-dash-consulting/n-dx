@@ -16,6 +16,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolveLayout } from "./layout.js";
 import { DEFAULT_HENCH_API_KEY_ENV } from "./repo-trust.js";
+import { writeConfigUnlessHeld } from "./protected-config-record.js";
 
 /**
  * Top-level hench keys stored in `.n-dx.local.json`, each with the value
@@ -66,14 +67,21 @@ function sectionOf(data: Record<string, unknown>, key: string): Record<string, u
  * the checkout untrusted. Leaves `.hench/config.json` to the caller, which
  * owns that write: it should hold {@link HENCH_LOCAL_ONLY_SETTINGS}`[key]`,
  * or omit the key when that is `undefined`.
- * Throws when `key` is not local-only or a config file does not parse.
+ * Throws when `key` is not local-only or a config file does not parse, and
+ * ConfigHeldError, writing nothing, while a run holds n-dx's config (the
+ * run's backstop would revert the write and fail the run).
  */
 export function writeHenchLocalSetting(projectDir: string, key: string, value: unknown): HenchLocalSettingWrite {
   if (!isHenchLocalOnlySetting(key)) {
     throw new Error(`hench.${key} is not stored in the local config`);
   }
   const layout = resolveLayout(projectDir);
+  // n-dx's own write, refused while a run holds the config; a run that ends
+  // after it does not flag it at the next start.
+  return writeConfigUnlessHeld(projectDir, [layout.localConfigFile, layout.configFile], () => writeBoth(layout, key, value));
+}
 
+function writeBoth(layout: ReturnType<typeof resolveLayout>, key: string, value: unknown): HenchLocalSettingWrite {
   const local = readObject(layout.localConfigFile) ?? {};
   local.hench = { ...sectionOf(local, "hench"), [key]: value };
   writeObject(layout.localConfigFile, local);

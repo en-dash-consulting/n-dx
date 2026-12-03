@@ -6,7 +6,10 @@
  * namespaces; and `tests/fixtures/php-shared-root`, a project that shares its
  * root namespace with a library; and `tests/fixtures/php-composer-apps`, two
  * Composer apps mapping the same namespace beside a path repository; and
- * `tests/fixtures/php-composer-required`, packages required by name only. Runs the
+ * `tests/fixtures/php-composer-required`, packages required by name only; and
+ * `tests/fixtures/php-classmap-exclude-slash`, an exclude-from-classmap
+ * pattern written with a leading slash; and `tests/fixtures/php-namespace-use`,
+ * `use` imports of namespaces. Runs the
  * pack entry; skips when the grammar
  * is not built.
  */
@@ -23,6 +26,8 @@ const apps = join(import.meta.dirname, "..", "fixtures", "php-composer-apps");
 const monorepo = join(import.meta.dirname, "..", "fixtures", "php-composer-monorepo");
 const psr0Boundary = join(import.meta.dirname, "..", "fixtures", "php-psr0-boundary");
 const required = join(import.meta.dirname, "..", "fixtures", "php-composer-required");
+const excludeSlash = join(import.meta.dirname, "..", "fixtures", "php-classmap-exclude-slash");
+const namespaceUse = join(import.meta.dirname, "..", "fixtures", "php-namespace-use");
 const files = (): string[] => listFixtureFiles(dir, [...phpPack.config.extensions]);
 
 async function facts(): Promise<Map<string, FileFacts>> {
@@ -240,6 +245,31 @@ describe("php namespace resolver", () => {
     // site2 holds a second copy of both packages: its requirement takes the nearest copy.
     expect(edges(byPath.get("site2/misc/typo3/phar-stream-wrapper/src/Manifest.php"))).toEqual([
       "site2/misc/brumann/polyfill-unserialize/src/Unserialize.php Brumann\\Polyfill\\Unserialize",
+    ]);
+  });
+
+  it("leaves a class under an exclude-from-classmap directory written with a leading slash out of the classmap", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    // Widget is declared in src/Widget.php and src/Tests/Widget.php; "/src/Tests/" excludes the second.
+    const result = await pack.analyzeProject({ projectDir: excludeSlash, files: listFixtureFiles(excludeSlash, [...phpPack.config.extensions]), kinds: ["imports"] });
+    expect(edges(result.facts.find((f) => f.path === "app.php"))).toEqual(["src/Widget.php Widget"]);
+    expect((await outcomesIn(excludeSlash))("app.php")).toEqual(["new Widget classmap"]);
+  });
+
+  it("calls a use of a project namespace a namespace, and a use of a missing project class internal-not-found", async (ctx) => {
+    skipUnlessGrammar(ctx, phpGrammarPath());
+    // App\Entity and App\Service are declared (no class under App\Service is referenced);
+    // no file declares App\Model, but App\Model\Thing resolves through PSR-4.
+    expect((await outcomesIn(namespaceUse))("src/Controller/Home.php")).toEqual([
+      "use App namespace",
+      "use App\\Entity namespace",
+      "use App\\Entity\\Gone internal-not-found",
+      "use App\\Model namespace",
+      "use App\\Nowhere internal-not-found",
+      "use App\\Service namespace",
+      "new App\\Entity\\User psr-4",
+      "new App\\Entity\\Gone internal-not-found",
+      "new App\\Model\\Thing psr-4",
     ]);
   });
 });

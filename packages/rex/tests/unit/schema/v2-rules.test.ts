@@ -345,6 +345,29 @@ describe("ref-resolves", () => {
     expect(check("ref-resolves", { changes: [change] })).toEqual([]);
   });
 
+  // 040994fb, decided option (b): stacked adds wait for apply (docs/architecture/prd-folder-tree-schema.md).
+  it("fails an added amendment under a node another open change adds, until that change is applied", () => {
+    const parent = node("change", { id: "adds-area", amends: [{ target: "new-area", delta: "added", summary: "s", type: "area", title: "New area" }] });
+    const stacked = node("change", { id: "adds-under", amends: [{ target: "new-cap", delta: "added", summary: "s", under: "new-area", title: "New cap" }] });
+    const findings = check("ref-resolves", { changes: [parent, stacked] });
+    expect(findings.map((f) => [f.nodeId, f.severity, f.message])).toEqual([
+      ["adds-under", "error", `change "${stacked.title}" added amendment under "new-area" names no node`],
+    ]);
+
+    // Once the first change is applied, its area is in the product tree and the second resolves.
+    const applied = { ...parent, appliedAt: "2026-10-05T00:00:00.000Z" };
+    expect(check("ref-resolves", { product: [node("area", { id: "new-area" })], changes: [applied, stacked] })).toEqual([]);
+  });
+
+  // The schema doc says blockedBy records the order but does not lift the error: pin that.
+  it("still fails a stacked add that names the first change in blockedBy", () => {
+    const parent = node("change", { id: "adds-area", amends: [{ target: "new-area", delta: "added", summary: "s", type: "area", title: "New area" }] });
+    const stacked = node("change", { id: "adds-under", blockedBy: ["adds-area"], amends: [{ target: "new-cap", delta: "added", summary: "s", under: "new-area", title: "New cap" }] });
+    expect(check("ref-resolves", { changes: [parent, stacked] }).map((f) => [f.nodeId, f.message])).toEqual([
+      ["adds-under", `change "${stacked.title}" added amendment under "new-area" names no node`],
+    ]);
+  });
+
   it("fails an unapplied change adding a target some node already claims by id, display id or alias, live or retired", () => {
     const product = [
       node("area", { id: "area" }, [
@@ -1106,6 +1129,53 @@ describe("stale-release-plan", () => {
     const findings = check("stale-release-plan", { changes: [shipped("0.9.0"), shipped("0.10.0"), old, prerelease] });
     expect(ids(findings)).toEqual([old.id, prerelease.id]);
     expect(findings[0].message).toContain("older than 0.10.0");
+  });
+
+  // b91f73b4: the rule read only strict semver, so a name change selection orders as 0.8.0 was never flagged.
+  it("reads a <package>@ release name the way change selection orders it", () => {
+    const old = node("change", { plannedRelease: "pkg@0.8.0" });
+    const scoped = node("change", { plannedRelease: "@n-dx/core@0.9.0" });
+    const current = node("change", { plannedRelease: "@n-dx/core@0.10.0" });
+    const next = node("change", { plannedRelease: "pkg@0.11.0" });
+    const findings = check("stale-release-plan", { changes: [shipped("0.10.0"), old, scoped, current, next] });
+    expect(ids(findings)).toEqual([old.id, scoped.id, current.id]);
+    expect(findings[0].message).toContain("older than 0.10.0");
+    expect(findings[2].message).toContain("has shipped");
+  });
+
+  // Review of PR #1127: a two-part name compared as older than its own .0 release and its prereleases.
+  it("does not call a two-part plan older than a prerelease of itself", () => {
+    const planned = node("change", { plannedRelease: "1.0" });
+    expect(check("stale-release-plan", { changes: [shipped("1.0.0-rc.1"), planned] })).toEqual([]);
+  });
+
+  it("reads a two-part plan as the same release as its shipped .0", () => {
+    const planned = node("change", { plannedRelease: "0.10" });
+    const findings = check("stale-release-plan", { changes: [shipped("0.10.0"), planned] });
+    expect(ids(findings)).toEqual([planned.id]);
+    expect(findings[0].message).toContain("has shipped");
+    expect(findings[0].message).not.toContain("older than");
+  });
+
+  // Review of PR #1127: one package's shipped release marked another package's plans stale.
+  it("compares only one package's releases when both names carry a <package>@ prefix", () => {
+    const sameVersion = node("change", { plannedRelease: "@acme/ui@2.0.0" });
+    const olderVersion = node("change", { plannedRelease: "@acme/ui@1.5.0" });
+    const staleApi = node("change", { plannedRelease: "@acme/api@1.9.0" });
+    const bare = node("change", { plannedRelease: "1.9.0" });
+    const findings = check("stale-release-plan", {
+      changes: [shipped("@acme/api@2.0.0"), shipped("@acme/ui@1.0.0"), sameVersion, olderVersion, staleApi, bare],
+    });
+    expect(ids(findings)).toEqual([staleApi.id, bare.id]);
+    expect(findings[0].message).toContain("older than @acme/api@2.0.0");
+    expect(findings[1].message).toContain("older than @acme/api@2.0.0");
+  });
+
+  it("matches a bare shipped version to a plan for any package", () => {
+    const scoped = node("change", { plannedRelease: "@acme/ui@2.0.0" });
+    const findings = check("stale-release-plan", { changes: [shipped("2.0.0"), scoped] });
+    expect(ids(findings)).toEqual([scoped.id]);
+    expect(findings[0].message).toContain("has shipped");
   });
 
   it("orders prerelease identifiers numerically", () => {

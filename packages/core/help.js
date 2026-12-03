@@ -895,6 +895,7 @@ const ORCHESTRATOR_HELP_DEFS = {
       { flag: "--third-party=<glob>", description: "Treat files matching <glob> as copied-in third-party code (repeatable; !<glob> denies)" },
       { flag: "--third-party-file=<path>", description: "Read third-party globs from a file (one per line, or a JSON array)" },
       { flag: "--include-third-party", description: "Map third-party and mirror-copy files in callgraph.json too" },
+      { flag: "--exclude-dir=<dir>", description: "Never enter <dir> (relative to the project root, no '..'), e.g. one it cannot read (repeatable)" },
       { flag: "--quiet, -q", description: "Suppress informational output" },
     ],
     examples: [
@@ -1016,6 +1017,7 @@ const ORCHESTRATOR_HELP_DEFS = {
       { flag: "--no-review", description: "No review pass for this run, even when the task saved review:true. Refused with --review, --review-model or --review-optional" },
       { flag: "--skip-test-gate", description: "Skip the mandatory full test suite gate before commit for this run (persistent equivalent: hench.skipFullTestGate)" },
       { flag: "--no-skip-test-gate", description: "Run the full test suite gate even when the task saved skipTestGate:true or hench.skipFullTestGate is set. Refused with --skip-test-gate" },
+      { flag: "--accept-config-changes", description: "Take n-dx's own config files as reviewed when one changed after the last run ended and no n-dx command wrote it (the run is refused otherwise). `ndx config accept` does the same without starting a run" },
       { flag: "--approve-diff", description: "Show proposed changes and prompt for approval (was --review before the review pass took that flag)" },
       { flag: "--max-turns=<n>", description: "Override max agent turns per task" },
       { flag: "--token-budget=<n>", description: "Cap total tokens per run (0 = unlimited)" },

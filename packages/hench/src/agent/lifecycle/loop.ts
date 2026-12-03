@@ -1606,55 +1606,58 @@ async function runLocalToolLoop(params: ApiToolLoopParams): Promise<AgentLoopRes
 
   const cancellation = trapCancellation();
 
-  const toolCtx = buildToolContext(
-    config, projectDir, store, taskId, testCommand, startingHead, opts.configBackstop, opts.abortSignal,
-  );
-
-  const messages: OpenAiMessage[] = [];
-  if (systemPrompt) {
-    messages.push({ role: "system", content: systemPrompt });
-  }
-  messages.push({ role: "user", content: briefText });
-
-  if (!maxContextTokens) {
-    detail(
-      "Context tracking off — set llm.local.maxContextTokens (ndx config llm.local.maxContextTokens <n>) " +
-      "to enable window monitoring and condensation.",
+  // Setup can fail before the first turn. Once the heartbeat and signal trap
+  // exist, those failures must follow the same cleanup path as turn failures.
+  let toolCtx: ToolContext | undefined;
+  try {
+    toolCtx = buildToolContext(
+      config, projectDir, store, taskId, testCommand, startingHead, opts.configBackstop, opts.abortSignal,
     );
-  }
 
-  const pruner = new ConversationPruner(
-    openAiPruneShape(Boolean(systemPrompt)),
-    createContextSummarizer({
-      provider,
-      llmConfig,
-      vendor: LLM_VENDOR.LOCAL,
-      taskTitle,
-    }),
-    config.prune,
-  );
+    const messages: OpenAiMessage[] = [];
+    if (systemPrompt) {
+      messages.push({ role: "system", content: systemPrompt });
+    }
+    messages.push({ role: "user", content: briefText });
 
-  // Pre-send token check: if maxContextTokens is configured, estimate whether the initial
-  // brief fits before the first request. A rough heuristic (1 token ≈ 3.5 chars) is used
-  // — exact tokenization requires the model's tokenizer. Fails fast with actionable guidance.
-  if (maxContextTokens) {
-    const estimatedTokens = Math.ceil(
-      messages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0) / 3.5,
-    );
-    if (estimatedTokens > maxContextTokens) {
-      const est = estimatedTokens.toLocaleString();
-      const limit = maxContextTokens.toLocaleString();
-      throw new Error(
-        `Brief too large for configured context window: ~${est} estimated tokens ` +
-        `vs llm.local.maxContextTokens=${limit}.\n` +
-        `Fix: increase "Context Length" in LM Studio to at least 32 768, then update ` +
-        `'n-dx config llm.local.maxContextTokens 32768'.`,
+    if (!maxContextTokens) {
+      detail(
+        "Context tracking off — set llm.local.maxContextTokens (ndx config llm.local.maxContextTokens <n>) " +
+        "to enable window monitoring and condensation.",
       );
     }
-  }
 
-  const spendGate = apiSpendGate(config, henchDir, run, model);
-  try {
+    const pruner = new ConversationPruner(
+      openAiPruneShape(Boolean(systemPrompt)),
+      createContextSummarizer({
+        provider,
+        llmConfig,
+        vendor: LLM_VENDOR.LOCAL,
+        taskTitle,
+      }),
+      config.prune,
+    );
+
+    // Pre-send token check: if maxContextTokens is configured, estimate whether the initial
+    // brief fits before the first request. A rough heuristic (1 token ≈ 3.5 chars) is used
+    // — exact tokenization requires the model's tokenizer. Fails fast with actionable guidance.
+    if (maxContextTokens) {
+      const estimatedTokens = Math.ceil(
+        messages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0) / 3.5,
+      );
+      if (estimatedTokens > maxContextTokens) {
+        const est = estimatedTokens.toLocaleString();
+        const limit = maxContextTokens.toLocaleString();
+        throw new Error(
+          `Brief too large for configured context window: ~${est} estimated tokens ` +
+          `vs llm.local.maxContextTokens=${limit}.\n` +
+          `Fix: increase "Context Length" in LM Studio to at least 32 768, then update ` +
+          `'n-dx config llm.local.maxContextTokens 32768'.`,
+        );
+      }
+    }
+
+    const spendGate = apiSpendGate(config, henchDir, run, model);
     for (let turn = 0; turn < maxTurns; turn++) {
       if (cancellation.requested) {
         run.status = "cancelled";
@@ -1882,7 +1885,7 @@ async function runLocalToolLoop(params: ApiToolLoopParams): Promise<AgentLoopRes
   }
 
   await finishApiRun({
-    run, memoryCtx, heartbeat, guard: toolCtx.guard, config, store, taskId, testCommand,
+    run, memoryCtx, heartbeat, guard: toolCtx?.guard, config, store, taskId, testCommand,
     startingHead, baselineUntracked, baselineDirectories, baselineDirty, opts,
   });
 
@@ -2121,12 +2124,16 @@ export async function agentLoop(opts: AgentLoopOptions): Promise<AgentLoopResult
    * Hold a stop that only described a plan to the re-prompt budget: remind
    * the model to execute while retries remain, then fail the run. Undefined
    * when the stop is not plan-only (or re-prompting is off) and it stands.
+   *
+   * A text-only final turn is how a finished run normally ends, so the stop is
+   * plan-only only when no earlier turn modified code either.
    */
   const gatePlanOnlyStop = async (
     isPlanOnly: boolean,
     assistantContent: Anthropic.ContentBlock[],
   ): Promise<"reprompted" | "failed" | undefined> => {
     if (!(isPlanOnly && planOnlyMaxRetries > 0)) return undefined;
+    if (runHasCodeModifications(run.toolCalls)) return undefined;
     if (planOnlyRetryCount < planOnlyMaxRetries) {
       planOnlyRetryCount++;
       const summary = extractEndTurnSummary(assistantContent);

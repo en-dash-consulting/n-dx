@@ -45,6 +45,44 @@ import { join, relative } from "node:path";
 
 const ROOT = join(import.meta.dirname, "../..");
 
+/**
+ * config.js' imports that are neither node: builtins nor an allowed helper.
+ *
+ * The helpers are intentional same-package modules. Each lives in the
+ * orchestration tier, imports nothing but node: builtins itself, and exists so
+ * config.js does not restate a rule that has to agree with other files:
+ *
+ *  - win-spawn.js — the cmd.exe verbatim spawn recipe, shared with
+ *    pair-programming.js.
+ *  - layout.js — where n-dx keeps its files. config.js reads and writes
+ *    `.n-dx.json`, `.n-dx.local.json` and the three package config files, so
+ *    exempting it would mean config.js deciding the folder layout on its own
+ *    and disagreeing with every package that asks the resolver.
+ *  - gitignore.js — whether a path is tracked or ignored by git, shared with
+ *    cli.js and export.js. config.js asks it before writing an API key.
+ *  - file-permissions.js — owner-only access to a file that holds API keys
+ *    (mode 0600 on POSIX, an owner-only DACL on Windows), verified rather
+ *    than assumed; config.js applies it when it writes `.n-dx.json`.
+ */
+function configImportViolations(content) {
+  const allowed = new Set(["./win-spawn.js", "./layout.js", "./gitignore.js", "./file-permissions.js"]);
+  const code = content.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\r\n]/g, " "));
+  const imports = /^[ \t]*import\s+(?:[^;]*?\s+from\s+)?["']([^"']+)["']/gm;
+  return [...code.matchAll(imports)].filter((match) => !match[1].startsWith("node:") && !allowed.has(match[1]))
+    .map((match) => `line ${code.slice(0, match.index).split("\n").length}: import from "${match[1]}"`);
+}
+
+describe("config import policy regression", () => {
+  it("rejects multiline imports from packages and unapproved helpers", () => {
+    for (const source of ["@n-dx/rex", "./unexpected.js"]) {
+      expect(configImportViolations(`import {\n  read,\n  write,\n} from "${source}";`)).toEqual([`line 1: import from "${source}"`]);
+    }
+  });
+  it("permits the explicit permission helper and ignores commented imports", () => {
+    expect(configImportViolations('/*\nimport { bad } from "bad";\n*/\nimport {\n restrictFileToOwner,\n} from "./file-permissions.js";')).toEqual([]);
+  });
+});
+
 /** Directories to skip entirely. */
 const SKIP_DIRS = new Set([
   "node_modules",
@@ -426,45 +464,13 @@ describe("architecture policy: orchestration tier boundary", () => {
     if (!existsSync(fullPath)) return;
 
     const content = readFileSync(fullPath, "utf-8");
-    const lines = content.split("\n");
-    const violations = [];
-
-    for (let i = 0; i < lines.length; i++) {
-      const trimmed = lines[i].trim();
-      if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
-
-      // Match static import declarations: import ... from "..."
-      const importMatch = trimmed.match(/^import\s+.*from\s+["']([^"']+)["']/);
-      if (!importMatch) continue;
-
-      const source = importMatch[1];
-      // Intentional same-package helpers. Both live in the orchestration tier,
-      // import nothing but node: builtins themselves, and exist precisely so
-      // config.js does not restate a rule that has to agree with other files:
-      //
-      //  - win-spawn.js — the cmd.exe verbatim spawn recipe, shared with
-      //    pair-programming.js.
-      //  - layout.js — where n-dx keeps its files. config.js reads and writes
-      //    `.n-dx.json`, `.n-dx.local.json` and the three package config files,
-      //    so exempting it here would mean config.js deciding the folder layout
-      //    on its own and disagreeing with every package that asks the
-      //    resolver. It is the hand-written twin of the foundation module for
-      //    exactly this reason — see packages/core/layout.js.
-      //  - gitignore.js — the "is this path tracked / ignored by git" question,
-      //    shared with cli.js and export.js. config.js asks it before writing
-      //    an API key; restating the two spawns here would be a second copy of
-      //    the same git invocation to keep in step.
-      const allowedLocalHelpers = new Set(["./win-spawn.js", "./layout.js", "./gitignore.js"]);
-      if (!source.startsWith("node:") && !allowedLocalHelpers.has(source)) {
-        violations.push(`line ${i + 1}: import from "${source}"`);
-      }
-    }
+    const violations = configImportViolations(content);
 
     if (violations.length > 0) {
       expect.fail(
         [
           "config.js is spawn-exempt but must only import from node: builtins",
-          "or permitted same-package helpers (./win-spawn.js, ./layout.js, ./gitignore.js).",
+          "or permitted same-package helpers (./win-spawn.js, ./layout.js, ./gitignore.js, ./file-permissions.js).",
           "It should not accumulate library imports beyond config I/O.",
           "",
           "Non-node: imports found:",

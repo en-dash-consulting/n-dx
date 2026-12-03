@@ -82,7 +82,7 @@ import { innermostEach, type Capture, type FrameworkContext, type FrameworkFacts
 import { PHP_PACKAGE } from "./package-paths.js";
 import { before, scopeAt } from "./php-assignments.js";
 import { hostReader, PHP_HOST_INCLUDE } from "./php-include-notices.js";
-import { evaluatePath, isInclude, owned, repositoryConstants, repositoryPath, type ConstantLookup } from "./php-includes.js";
+import { evaluatePath, isInclude, matchesRepositoryWide, MAX_INCLUDE_CANDIDATES, owned, repositoryConstants, repositoryPath, type ConstantLookup } from "./php-includes.js";
 import { CONFIG_NAMES, configSubscript, envKey } from "./php-outbound.js";
 import { readPhpReferences } from "./php-resolver.js";
 
@@ -598,6 +598,8 @@ export function readConfigFacts(
 
   // Host-selected includes and their candidates, the tenant settings files.
   const tenants = new Set<string>();
+  /** The most files a host-selected include matched whose candidates were cut; 0 when none was. */
+  let matched = 0;
   const hostIncludes = new Map<string, Array<{ readonly candidates: readonly string[]; readonly position: SourcePosition }>>();
   for (const file of files) {
     const written = context?.resolve(file.path).written ?? [];
@@ -606,10 +608,13 @@ export function readConfigFacts(
       if (!isInclude(w) || !w.candidates?.length) continue;
       readsHost ??= hostReader(file);
       if (!readsHost(w.specifier, w.position)) continue;
+      // Anchored at the repository root with a bare extension, it matches every file there (libraries, the includer): none is a tenant's.
+      if (matchesRepositoryWide(w.specifier, file.path, constant)) continue;
       const list = hostIncludes.get(file.path) ?? [];
       list.push({ candidates: w.candidates, position: w.position });
       hostIncludes.set(file.path, list);
       for (const c of w.candidates) tenants.add(c);
+      matched = Math.max(matched, w.candidatesTotal ?? 0);
     }
   }
 
@@ -733,10 +738,12 @@ export function readConfigFacts(
 
   const tenantList = [...tenants].sort();
   const more = tenantList.length > NOTICE_FILES ? `, and ${tenantList.length - NOTICE_FILES} more` : "";
+  // A cut candidate list leaves tenant files out: say so, with the most files one include matched.
+  const cutNote = matched === 0 ? "" : ` (cut at ${MAX_INCLUDE_CANDIDATES} of the ${matched} files an include matched)`;
   const notices =
     tenantList.length === 0
       ? []
-      : [`PHP: [${PHP_HOST_INCLUDE}] ${tenantList.length} file${tenantList.length === 1 ? "" : "s"} chosen by the request's host name ${tenantList.length === 1 ? "is a tenant config source" : "are tenant config sources"}: ${tenantList.slice(0, NOTICE_FILES).join(", ")}${more}.`];
+      : [`PHP: [${PHP_HOST_INCLUDE}] ${tenantList.length} file${tenantList.length === 1 ? "" : "s"} chosen by the request's host name ${tenantList.length === 1 ? "is a tenant config source" : "are tenant config sources"}${cutNote}: ${tenantList.slice(0, NOTICE_FILES).join(", ")}${more}.`];
   return { facts, notices };
 }
 

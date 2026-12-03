@@ -279,6 +279,14 @@ interface PruneArchiveRecord {
   }>;
 }
 
+/**
+ * Archive batches kept after a prune, oldest dropped first. Mirrors rex's
+ * `MAX_ARCHIVE_BATCHES` (packages/rex/src/core/archive.ts), which every rex
+ * archive writer trims to. Kept inline rather than exported through
+ * rex-gateway.ts, whose export surface is held to a ceiling.
+ */
+const PRUNE_ARCHIVE_MAX_BATCHES = 100;
+
 function loadArchiveSync(archivePath: string): PruneArchiveRecord {
   try {
     if (existsSync(archivePath)) {
@@ -471,6 +479,9 @@ async function handlePruneExecute(
         count: result.prunedCount,
         ...(criteria.minAgeDays > 0 ? { reason: `age >= ${criteria.minAgeDays}d` } : {}),
       });
+      if (archive.batches.length > PRUNE_ARCHIVE_MAX_BATCHES) {
+        archive.batches = archive.batches.slice(-PRUNE_ARCHIVE_MAX_BATCHES);
+      }
       writeFileSync(archivePath, JSON.stringify(archive, null, 2) + "\n");
 
       return doc;

@@ -44,7 +44,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join, dirname, relative, resolve, sep } from "node:path";
-import { redactSecrets, exec as foundationExec, spawnManaged, isVerbose, isDebug, resolveLayout } from "@n-dx/llm-client";
+import { redactSecrets, exec as foundationExec, spawnManaged, terminateManagedTree, isVerbose, isDebug, resolveLayout } from "@n-dx/llm-client";
 import type { ManagedChild, SpawnToolResult } from "@n-dx/llm-client";
 import { CREDENTIAL_ENV_VARS, repoTrustRecordPath, resolveClaudeConfig } from "@n-dx/llm-client";
 import { credentialStoreRevision } from "./connections/connection-credentials.js";
@@ -415,6 +415,8 @@ async function handleSvAnalyze(
       cwd: ctx.projectDir,
       timeout: analyzeTimeout,
       stdio: "pipe",
+      // A server killed outright runs no shutdown; the analysis then stops its own tree.
+      parentWatch: true,
       onStdout: (chunk) => {
         // Live output goes to the dashboard; scrub it like a run record.
         svAnalyzeStatus.recentOutput = outputTail(svAnalyzeStatus.recentOutput + chunk, 3000);
@@ -720,6 +722,8 @@ async function handleSelfHeal(
     cwd: ctx.projectDir,
     timeout: selfHealTimeout,
     stdio: "pipe",
+    // A server killed outright runs no shutdown; the agent loop then stops its own tree.
+    parentWatch: true,
     onStdout: (chunk) => {
       selfHealStatus.output = (selfHealStatus.output + chunk).slice(-5000);
     },
@@ -912,6 +916,8 @@ async function handleInit(
     cwd: ctx.projectDir,
     timeout: initTimeout,
     stdio: "pipe",
+    // A server killed outright runs no shutdown; `ndx init` then stops its own tree.
+    parentWatch: true,
     onStdout: (chunk) => {
       initStatus.output = (initStatus.output + chunk).slice(-5000);
     },
@@ -1197,6 +1203,8 @@ async function handleRefresh(
     cwd: ctx.projectDir,
     timeout: refreshTimeout,
     stdio: "pipe",
+    // A server killed outright runs no shutdown; the refresh then stops its own tree.
+    parentWatch: true,
     onStdout: (chunk) => {
       streamed = (streamed + chunk).slice(-1_000_000);
       refreshStatus.output = streamed.trim().slice(-5000);
@@ -1309,6 +1317,13 @@ export function startAsyncJob(
   broadcastType?: string,
   /** Set when the job writes .sourcevision/ — takes the shared writer lock. */
   svWriteLockLabel?: string,
+  /**
+   * Set for an `ndx` CLI job only: the child watches this server and stops its
+   * own tree when the server is killed outright (`spawnManaged`'s
+   * `parentWatch`). A rex CLI installs no watch, and on Windows a detached
+   * child that does not watch outlives the server.
+   */
+  parentWatch = false,
 ): boolean {
   if (job.status.running) {
     jsonResponse(res, 409, { error: `${label} is already running`, startedAt: job.status.startedAt });
@@ -1322,7 +1337,7 @@ export function startAsyncJob(
     if (broadcast && broadcastType) {
       broadcast({ type: broadcastType, ok: !status.error, timestamp: status.finishedAt });
     }
-  });
+  }, parentWatch);
   jsonResponse(res, 202, {
     ok: true,
     startedAt,
@@ -1344,6 +1359,8 @@ function launchAsyncJob<S extends AsyncJobStatus>(
   ctx: ServerContext,
   timeout: number,
   onSettled?: (status: S, result?: SpawnToolResult) => void,
+  /** See {@link startAsyncJob}: only for a child that installs the watch. */
+  parentWatch = false,
 ): string {
   const status = job.status;
   const startedAt = new Date().toISOString();
@@ -1379,6 +1396,7 @@ function launchAsyncJob<S extends AsyncJobStatus>(
       cwd: ctx.projectDir,
       timeout,
       stdio: "pipe",
+      ...(parentWatch ? { parentWatch: true } : {}),
       onStdout: (chunk) => {
         streamed = (streamed + chunk).slice(-1_000_000);
         status.output = streamed.trim().slice(-5000);
@@ -1492,11 +1510,31 @@ export async function startSidecarCommand(
         error: status.error,
         stopped: status.stopped,
       });
-    });
+    }, isNdx);
     return { started: true, jobId, command, startedAt, settled };
   } catch (err) {
     return { started: false, reason: `the command could not be started: ${errorMessage(err)}` };
   }
+}
+
+/**
+ * Stop every running background job, process tree and all — the server's
+ * graceful shutdown calls this so an analysis, a self-heal loop or a refresh
+ * does not outlive it. Each is marked stop-requested, so it settles as stopped
+ * rather than failed. Never rejects.
+ */
+export async function shutdownCommandJobs(
+  gracePeriodMs: number = Number(process.env["HENCH_SHUTDOWN_TIMEOUT_MS"] ?? 5_000),
+): Promise<{ terminated: number }> {
+  const registries: Array<WorkspaceScoped<JobSlot<StoppableStatus>>> = [
+    svAnalyzeSlots, selfHealSlots, refreshSlots, ciJobs, reshapeJobs, recommendJobs, sidecarCommandJobs,
+  ];
+  const running = registries.flatMap((registry) => [...registry.values()]).filter((slot) => slot.child !== null);
+  await Promise.all(running.map((slot) => {
+    slot.stopRequested = true;
+    return terminateManagedTree(slot.child!, gracePeriodMs);
+  }));
+  return { terminated: running.length };
 }
 
 /** The dashboard-started background jobs the job tray and the Live overview list. */
@@ -1678,6 +1716,9 @@ function handleCi(
     ctx, 900_000, // 15 minutes — runs the full analysis pipeline
     broadcast, "commands:ci-finished",
     "CI check", // runs the analysis pipeline → writes .sourcevision/
+    // A server killed outright runs no shutdown; `ndx ci` then stops its own
+    // tree, shells included (`pnpm docs:build` runs with `shell: true`).
+    true,
   );
 }
 

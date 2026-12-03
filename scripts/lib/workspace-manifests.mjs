@@ -4,12 +4,45 @@
  * Used by scripts/run-all-tests.mjs and scripts/bench/validation-bench.mjs.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, posix } from "node:path";
+import { vitestConfigTooling } from "./select-suites.mjs";
+
+const VITEST_CONFIG_NAMES = ["vitest.config.ts", "vitest.config.mts", "vitest.config.js", "vitest.config.mjs"];
+
+/** A quoted relative path (`"./x.js"`, `'../y.mjs'`): an import, or a `new URL(…, import.meta.url)`. */
+const RELATIVE_SPECIFIER = /["'`](\.\.?\/[^"'`\s]+)["'`]/g;
+
+/**
+ * The root `tests/` modules the package's vitest config loads, and every
+ * `tests/` file those modules name by relative path in turn — the
+ * hidden-child-process alias's wrapper is loaded that way, never by the config
+ * itself. None without a config.
+ */
+function testToolingOf(root, pkgDir) {
+  const config = VITEST_CONFIG_NAMES.map((name) => join(pkgDir, name)).find((path) => existsSync(path));
+  if (!config) return [];
+  const found = vitestConfigTooling(readFileSync(config, "utf-8"));
+  for (let i = 0; i < found.length; i++) {
+    let text;
+    try {
+      text = readFileSync(join(root, found[i]), "utf-8");
+    } catch {
+      continue;
+    }
+    for (const [, specifier] of text.matchAll(RELATIVE_SPECIFIER)) {
+      const rel = posix.normalize(posix.join(posix.dirname(found[i]), specifier));
+      if (!rel.startsWith("tests/") || found.includes(rel)) continue;
+      if (statSync(join(root, rel), { throwIfNoEntry: false })?.isFile()) found.push(rel);
+    }
+  }
+  return found;
+}
 
 /**
  * Every workspace package manifest under `<root>/packages`, in a stable order,
- * with its directory name. A directory without a readable named manifest is skipped.
+ * with its directory name and the shared test tooling its vitest config loads.
+ * A directory without a readable named manifest is skipped.
  *
  * @param {string} root the repository root
  * @returns {import("./select-suites.mjs").Manifest[]}
@@ -37,6 +70,7 @@ export function readWorkspaceManifests(root) {
       hasTest: Boolean(manifest.scripts?.test),
       dependencies: manifest.dependencies,
       devDependencies: manifest.devDependencies,
+      testTooling: testToolingOf(root, join(packagesDir, entry.name)),
     });
   }
   return manifests;

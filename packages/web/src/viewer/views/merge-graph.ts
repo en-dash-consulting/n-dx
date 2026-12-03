@@ -33,7 +33,7 @@
  */
 
 import { h, Fragment } from "preact";
-import { ActionIcon } from "../components/index.js";
+import { ActionIcon, useEscapeKey } from "../components/index.js";
 import { useState, useEffect, useMemo, useCallback, useRef } from "preact/hooks";
 import { usePanZoom, useGraphArrowNav } from "../hooks/index.js";
 import type { NavigateTo } from "../types.js";
@@ -78,14 +78,12 @@ interface PrdNode {
   priority?: string;
   shape?: string;
   /**
-   * Folder-tree slug chain for this item (`<epic>/<feature>/<task>`).
-   *
-   * Mirrors the on-disk path under `.rex/prd_tree/`. The graph hierarchy and
-   * sibling order are driven by this path, so the context graph echoes the
-   * dashboard's folder-tree view by construction. Click-through still uses
-   * `id` — `treePath` is purely a positional/identity hint.
+   * The item's Markdown file, relative to the project directory
+   * (`.rex/changes/<slug>/index.md` on v2, under `.rex/prd_tree/` on v1).
+   * The key for the lazy `/api/prd-origin` lookup; absent when the item has
+   * no file of its own.
    */
-  treePath?: string;
+  itemPath?: string;
 }
 
 interface MergeNode {
@@ -114,7 +112,7 @@ interface MergeNode {
 /**
  * Introducing-commit metadata for a PRD item. Mirrors the server-side
  * `PrdOrigin` type from `merge-history.ts`. Resolved lazily on click via
- * `/api/prd-origin?path=<treePath>`.
+ * `/api/prd-origin?path=<itemPath>`.
  */
 interface PrdOrigin {
   sha: string;
@@ -1227,17 +1225,9 @@ export function MergeGraphView({ navigateTo }: MergeGraphViewProps) {
   }, []);
 
   // ── Escape key to close detail panel ────────────────────────────────────────
-  useEffect(() => {
-    if (!selected) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        clearSelection();
-      }
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [selected, clearSelection]);
+  // A layer on the Escape stack, so an overlay opened over the graph (Guide,
+  // Settings, the Commands sheet) closes first and the selection after.
+  useEscapeKey(selected !== null, clearSelection);
 
   // ── usePanZoom ─────────────────────────────────────────────────────────────
   const fitVB = layout?.fitVB ?? { x: -50, y: -50, w: 900, h: 600 };
@@ -1298,12 +1288,12 @@ export function MergeGraphView({ navigateTo }: MergeGraphViewProps) {
   );
 
   // ── Origin lookup ──────────────────────────────────────────────────────────
-  // Per-item lazy fetch of `/api/prd-origin?path=<treePath>`. The request is
+  // Per-item lazy fetch of `/api/prd-origin?path=<itemPath>`. The request is
   // skipped when we already hold a non-loading entry for that id; the result
   // (a `PrdOrigin` or null for "not yet committed") is written into
   // `originByItemId` and surfaced through `DetailPanelContent`.
   const ensureOrigin = useCallback((node: PrdNode) => {
-    if (!node.treePath) {
+    if (!node.itemPath) {
       setOriginByItemId((prev) => {
         if (prev.get(node.id)?.kind === "ready") return prev;
         const next = new Map(prev);
@@ -1326,7 +1316,7 @@ export function MergeGraphView({ navigateTo }: MergeGraphViewProps) {
       return next;
     });
 
-    fetch(`/api/prd-origin?path=${encodeURIComponent(node.treePath)}`, { signal: ctrl.signal })
+    fetch(`/api/prd-origin?path=${encodeURIComponent(node.itemPath)}`, { signal: ctrl.signal })
       .then((r) => {
         if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
         return r.json() as Promise<{ origin: PrdOrigin | null }>;

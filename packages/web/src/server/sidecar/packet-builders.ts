@@ -13,7 +13,7 @@
 
 import { capabilityReport, indexTree, isAppliedChange, productReport } from "../rex-gateway.js";
 import type { RuleNode, V2Tree } from "../rex-gateway.js";
-import { OWN_WORKTREE_NOTE } from "../../shared/index.js";
+import { laneWorktreeNote } from "../../shared/index.js";
 import { assemblePacket, type Packet, type PacketSection, type Staleness } from "./packet.js";
 import { DESCRIBE_INSTRUCTIONS, DIAGNOSE_RUN_INSTRUCTIONS, EXPLAIN_INSTRUCTIONS, GUIDE_INSTRUCTIONS } from "./lens-instructions.js";
 import type {
@@ -24,6 +24,7 @@ import type {
   RunLivenessRead,
   RunReviewRead,
   RunSettingsRead,
+  RunsRead,
   RunVerdictRead,
   TaskRunRead,
 } from "./packet-sources.js";
@@ -276,8 +277,10 @@ function v2ConstraintSections(tree: V2Tree, node: RuleNode, now: string): { sect
       now,
     ),
     statusSection(report, now),
+    linkedChangesSection(report, "constraint", now),
   ];
-  return { sections, ids: [node.id] };
+  // Trailer commits name tasks, not product nodes: a constraint's evidence is in the changes that touch it.
+  return { sections, ids: [node.id, ...linkedChangeIds(tree, report)] };
 }
 
 function v2CapabilitySections(tree: V2Tree, node: RuleNode, now: string): { sections: PacketSection[]; ids: string[] } {
@@ -286,25 +289,34 @@ function v2CapabilitySections(tree: V2Tree, node: RuleNode, now: string): { sect
     prdSection("capability", "Capability", [label(node), `Statement: ${text(node.statement) ?? "(none)"}`].join("\n"), now),
     prdSection("criteria", "Capability criteria (standing requirements)", criteriaBody(node, report), now),
     statusSection(report, now),
-    prdSection(
-      "changes",
-      "Linked changes",
-      bullets(
-        report.changes.map(
-          (c) =>
-            `${c.displayId ?? c.id} ${oneLine(c.title, 100)}: ${c.relation}, ${c.open ? "open" : c.applied ? `applied${c.appliedAt ? ` ${c.appliedAt.slice(0, 10)}` : ""}` : c.status}${c.release ? `, release ${c.release}` : ""}`,
-        ),
-        "No change amends or touches this capability.",
-      ) + (report.changesPage.matched > report.changes.length ? `\n(${report.changesPage.matched - report.changes.length} more not listed)` : ""),
-      now,
-    ),
+    linkedChangesSection(report, "capability", now),
   ];
+  return { sections, ids: linkedChangeIds(tree, report) };
+}
+
+/** The changes that amend or touch a capability or constraint, as rex's report lists them. */
+function linkedChangesSection(report: ReturnType<typeof capabilityReport>, kind: "capability" | "constraint", now: string): PacketSection {
+  return prdSection(
+    "changes",
+    "Linked changes",
+    bullets(
+      report.changes.map(
+        (c) =>
+          `${c.displayId ?? c.id} ${oneLine(c.title, 100)}: ${c.relation}, ${c.open ? "open" : c.applied ? `applied${c.appliedAt ? ` ${c.appliedAt.slice(0, 10)}` : ""}` : c.status}${c.release ? `, release ${c.release}` : ""}`,
+      ),
+      `No change amends or touches this ${kind}.`,
+    ) + (report.changesPage.matched > report.changes.length ? `\n(${report.changesPage.matched - report.changes.length} more not listed)` : ""),
+    now,
+  );
+}
+
+/** Ids of each linked change and its tasks, bounded per change, for the evidence read. */
+function linkedChangeIds(tree: V2Tree, report: ReturnType<typeof capabilityReport>): string[] {
   const index = indexTree(tree);
-  const ids = report.changes.flatMap((c) => {
+  return report.changes.flatMap((c) => {
     const change = index.resolve(c.id);
     return change ? subtreeIds(change, 50) : [c.id];
   });
-  return { sections, ids };
 }
 
 function v1ItemSections(found: Found, now: string): { sections: PacketSection[]; ids: string[] } {
@@ -540,7 +552,7 @@ export async function buildDescribePacket(
       ? {
           id: "runs",
           title: "Prior runs",
-          body: bullets(runs.slice(0, 10).map((r) => `${r.id.slice(0, 8)} ${r.startedAt.slice(0, 16)} ${r.status}`), "No run of this task is recorded."),
+          body: priorRunsBody(runs),
           provenance: { source: runSource, generatedAt: now },
           staleness: FRESH,
         }
@@ -548,6 +560,29 @@ export async function buildDescribePacket(
   );
 
   return assemblePacket({ lens, cap: DESCRIBE_CAP, header: head, sections });
+}
+
+/**
+ * The task's newest runs in every worktree, each naming its worktree; where a
+ * read stopped at the run-file cap, it says the rest went unread rather than
+ * that none exist. The cap keeps the most recently written files, ordered by
+ * when each file was last written rather than when its run started, so an
+ * unread run is not necessarily an older one.
+ */
+function priorRunsBody(read: RunsRead): string {
+  const where = read.truncated.join(", ");
+  const none = read.truncated.length > 0
+    ? `No run of this task is among the ${read.perDirLimit} most recently written run files read in ${where}; the rest were not read, so a run of this task may be among them.`
+    : "No run of this task is recorded in any worktree.";
+  const list = bullets(
+    read.runs.slice(0, 10).map((r) =>
+      `${r.id.slice(0, 8)} ${r.startedAt.slice(0, 16)} ${r.status}${r.worktree ? ` (worktree ${r.worktree.name}${r.worktree.own ? ", this session's" : ""})` : ""}`,
+    ),
+    none,
+  );
+  return read.runs.length > 0 && read.truncated.length > 0
+    ? `${list}\nOnly the ${read.perDirLimit} most recently written run files in ${where} were read; a run of this task among the rest is not listed.`
+    : list;
 }
 
 const LIKELY_FILES_MAX = 12;
@@ -857,7 +892,7 @@ export async function buildGuidePacket(
             .map((lane, i) =>
               [
                 `Track ${i + 1} (change ${lane.changeId}): ${lane.command}`,
-                ...(lane.ownWorktree ? [`  ${OWN_WORKTREE_NOTE}`] : []),
+                ...(laneWorktreeNote(lane) ? [`  ${laneWorktreeNote(lane)}`] : []),
                 ...lane.tasks.map((t) => `  - ${t.id} ${oneLine(t.title, 120)}: ${oneLine(t.reason, 200)}`),
               ].join("\n"),
             )

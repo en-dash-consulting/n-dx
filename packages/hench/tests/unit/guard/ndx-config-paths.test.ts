@@ -337,6 +337,28 @@ describe("the agent may not run a command that reads a stored credential", () =>
     expect(rules).toHaveLength(disallowedTools.length);
   });
 
+  it("the Claude CLI denies every abbreviation security runs find-generic-password for, and no other subcommand", () => {
+    const { storePath, commandPrefixes } = agentCredentialDenials({ ndxHome });
+    const rules = buildDisallowedTools({ storePath, commandPrefixes, platform: "darwin" });
+    const full = "find-generic-password";
+    const spellings = Array.from({ length: full.length }, (_, i) => full.slice(0, i + 1));
+    expect(rules.filter((r) => r.startsWith("Bash(security")).sort()).toEqual(spellings.map((w) => `Bash(security ${w}:*)`).sort());
+    // Claude's `:*` is a trailing wildcard after a word boundary: Bash(ls:*) matches `ls -la` and `ls`, not `lsof`.
+    const prefixes = rules.flatMap((r) => /^Bash\((.*):\*\)$/.exec(r)?.[1] ?? []);
+    const denied = (command: string) => prefixes.some((p) => command === p || command.startsWith(`${p} `));
+    for (const command of ["security find-generic-password -s ndx -w", "security find-generic -w", "security find -s ndx -w", "security f -w", "security fi"]) {
+      expect(denied(command), command).toBe(true);
+      // hench's own guard refuses the same spellings.
+      expect(() => widenedGuard().checkCommand(command), command).toThrow(/reads a stored credential/);
+    }
+    for (const command of ["security list-keychains", "security find-certificate -c x", "security find-c -c x", "security find-key", "security find-internet-password -s x"]) {
+      expect(denied(command), command).toBe(false);
+    }
+    // Still the documented gaps: an option before the subcommand, or an escape.
+    expect(denied("security -q find-generic-password -w")).toBe(false);
+    expect(denied("security find\\-generic-password -w")).toBe(false);
+  });
+
   describe("an interpreter helper", () => {
     beforeEach(() => {
       setHelperCredential("google", ["node", "/x/get-key.mjs"], { ndxHome });

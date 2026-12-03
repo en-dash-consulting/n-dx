@@ -19,6 +19,7 @@
  */
 
 import { h } from "preact";
+import { useEffect, useRef } from "preact/hooks";
 import type { ViewId, NavigateTo } from "../api.js";
 import { useProjectStatus, stageForView, visibleStages, stageProduct, viewLabelFor, viewGlyph, isLiveView } from "../api.js";
 import { openInboxCount, inboxCountLabel } from "./status-indicators.js";
@@ -43,6 +44,31 @@ export interface TopNavProps {
   sidecar?: SidecarButtonProps | null;
 }
 
+/** The horizontal extent of a box, as `getBoundingClientRect` reports it. */
+export interface Span { left: number; right: number }
+
+/**
+ * How far to scroll the tab strip so `tab` sits wholly inside it and clear of
+ * the Live tab, or 0 when it already does. Below 560px Live is pinned to the
+ * strip's right edge and the stage tabs scroll beneath it (shell.css), so a
+ * tab the browser counts as in view can be hidden under Live. A Live tab
+ * outside the strip (scrolled away, not pinned) bounds nothing.
+ */
+export function revealScrollDelta(tab: Span, strip: Span, live: Span | null): number {
+  const end = live && live.left > strip.left && live.left < strip.right ? live.left : strip.right;
+  if (tab.right > end) return Math.min(tab.right - end, tab.left - strip.left);
+  if (tab.left < strip.left) return tab.left - strip.left;
+  return 0;
+}
+
+/** Scroll `tab` into view within `strip`, clear of the pinned Live tab. */
+function revealTab(strip: HTMLElement, tab: Element | null): void {
+  if (!(tab instanceof HTMLElement) || tab.classList.contains("topnav-tab-live")) return;
+  const live = strip.querySelector(".topnav-live");
+  const delta = revealScrollDelta(tab.getBoundingClientRect(), strip.getBoundingClientRect(), live ? live.getBoundingClientRect() : null);
+  if (delta !== 0) strip.scrollLeft += delta;
+}
+
 export function TopNav({ view, validViews, onNavigate, navigateTo, onOpenSearch, scope = null, sidecar = null }: TopNavProps) {
   const status = useProjectStatus();
   const inboxOpen = openInboxCount(status?.rex);
@@ -52,6 +78,20 @@ export function TopNav({ view, validViews, onNavigate, navigateTo, onOpenSearch,
   const scoped = !!scope && scope !== "all";
   // A static export has no server to ask what is running.
   const liveEnabled = validViews.has("live") && !isDeployedMode();
+  // Keep the current stage's tab, and a tab reached by keyboard, out from
+  // under the pinned Live tab at phone width.
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const strip = tabsRef.current;
+    if (!strip) return undefined;
+    const reveal = () => revealTab(strip, strip.querySelector(".topnav-tab.active"));
+    reveal();
+    // The bar settles after mount (project context, git chip, fonts) and
+    // reflows on rotation: reveal again whenever the strip changes size.
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(reveal);
+    resize?.observe(strip);
+    return () => resize?.disconnect();
+  }, [active]);
 
   return h("header", { class: "topnav" },
     h("button", {
@@ -68,7 +108,12 @@ export function TopNav({ view, validViews, onNavigate, navigateTo, onOpenSearch,
     ),
     h(ProjectContext, { view }),
 
-    h("nav", { class: "topnav-tabs", "aria-label": "View navigation" },
+    h("nav", {
+      ref: tabsRef,
+      class: "topnav-tabs",
+      "aria-label": "View navigation",
+      onFocusIn: (e: FocusEvent) => { if (tabsRef.current) revealTab(tabsRef.current, e.target as Element); },
+    },
       stages.map((id) => {
         const product = stageProduct(id);
         const label = viewLabelFor(id, layout);

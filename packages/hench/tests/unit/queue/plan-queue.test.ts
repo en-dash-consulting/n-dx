@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import type { V2Tree } from "@n-dx/rex";
-import { planQueue, COLD_ONLY_TAGS, OWN_WORKTREE_NOTE } from "../../../src/queue/plan-queue.js";
+import { planQueue, COLD_ONLY_TAGS, OWN_WORKTREE_NOTE, WORKTREE_LANE_NOTE } from "../../../src/queue/plan-queue.js";
 import type { ActiveRunCount, QueuePlan } from "../../../src/queue/plan-queue.js";
-import { formatPlan, laneCommand, queueInputFromTree } from "../../../src/cli/commands/plan-queue.js";
+import { formatPlan, laneCommand, laneWorktreeFor, queueInputFromTree } from "../../../src/cli/commands/plan-queue.js";
 
 type Node = V2Tree["changes"][number];
 
@@ -258,5 +258,154 @@ describe("lanes after the first need their own worktree", () => {
       "  • a1 (t-a1): track 1, step 1 of 2: change A, tier standard",
       "  • a2 (t-a2): track 1, step 2 of 2: change A, tier standard",
     ]);
+  });
+});
+
+describe("a later lane's command runs in a worktree of its own", () => {
+  const wt = (path: string, branch: string | null, isMain = false) =>
+    ({ path, branch, head: null, detached: false, bare: false, isMain });
+  const worktrees = [wt("/src/shop", "main", true), wt("/src/elsewhere", "ndx/track-B")];
+  /** These paths are made up: every one is taken to be on disk. */
+  const present = () => true;
+
+  it("adds a missing worktree before its steps, on a new or an existing branch, and reuses one that is there", () => {
+    expect(laneCommand("ndx", ["t-1", "t-2"], new Set(["t-2"]), { path: "/w/track-x", branch: "ndx/track-x", setup: "new" })).toBe(
+      'git worktree add -b ndx/track-x "/w/track-x" && ndx work --task=t-1 --auto "/w/track-x" && ndx work --task=t-2 --require-unblocked --auto "/w/track-x"',
+    );
+    expect(laneCommand("ndx", ["t-1"], new Set(), { path: "/w/track-x", branch: "ndx/track-x", setup: "add" })).toBe(
+      'git worktree add "/w/track-x" ndx/track-x && ndx work --task=t-1 --auto "/w/track-x"',
+    );
+    expect(laneCommand("ndx", ["t-1"], new Set(), { path: "/w/a b", branch: "ndx/track-x", setup: "reuse" })).toBe(
+      'ndx work --task=t-1 --auto "/w/a b"',
+    );
+  });
+
+  it("runs its git step in the checkout the plan was made in, so pasting it elsewhere changes nothing", () => {
+    expect(laneCommand("ndx", ["t-1"], new Set(), { path: "/w/track-x", branch: "ndx/track-x", setup: "new" }, "/src/my shop")).toBe(
+      'git -C "/src/my shop" worktree add -b ndx/track-x "/w/track-x" && ndx work --task=t-1 --auto "/w/track-x"',
+    );
+    expect(laneCommand("ndx", ["t-1"], new Set(), { path: "/w/track-x", branch: "ndx/track-x", setup: "add" }, "/src/shop")).toBe(
+      'git -C "/src/shop" worktree add "/w/track-x" ndx/track-x && ndx work --task=t-1 --auto "/w/track-x"',
+    );
+  });
+
+  it("names the worktree that has the lane's branch, else one beside the main checkout", () => {
+    const at = laneWorktreeFor(worktrees, "/src/shop", new Set(["ndx/track-C"]), present);
+    const changeOf = (id: string) => ({ id, title: id, touches: [] });
+    expect(at(changeOf("B"))).toEqual({ path: "/src/elsewhere", branch: "ndx/track-B", setup: "reuse" });
+    expect(at(changeOf("C"))).toMatchObject({ branch: "ndx/track-C", setup: "add" });
+    const fresh = at(changeOf("D0000000-more"))!;
+    expect(fresh).toMatchObject({ branch: "ndx/track-D0000000", setup: "new" });
+    expect(fresh.path.replace(/\\/g, "/")).toMatch(/\/src\/shop-worktrees\/track-D0000000$/);
+  });
+
+  it("never reuses this checkout, even when it has the lane's branch", () => {
+    const at = laneWorktreeFor(worktrees, "/src/elsewhere", new Set(["ndx/track-B"]), present);
+    const named = at({ id: "B", title: "B", touches: [] })!;
+    expect(named.setup).toBe("add");
+    expect(named.path).not.toBe("/src/elsewhere");
+  });
+
+  it("names none outside a repository", () => {
+    expect(laneWorktreeFor([], "/lone", new Set())({ id: "A", title: "A", touches: [] })).toBeUndefined();
+  });
+
+  it("never reuses a listed worktree whose directory is gone, and removes that entry alone before the add", () => {
+    const listed = [...worktrees, wt("/mnt/away", "ndx/track-Z")];
+    const gone = (path: string) => path !== "/src/elsewhere" && path !== "/mnt/away";
+    const at = laneWorktreeFor(listed, "/src/shop", new Set(["ndx/track-B"]), gone);
+    const named = at({ id: "B", title: "B", touches: [] })!;
+    expect(named).toMatchObject({ branch: "ndx/track-B", setup: "add", stale: ["/src/elsewhere"] });
+    expect(named.path).not.toBe("/src/elsewhere");
+    expect(laneCommand("ndx", ["t-1"], new Set(), named, "/src/shop")).toBe(
+      `git -C "/src/shop" worktree remove --force "/src/elsewhere" && git -C "/src/shop" worktree add "${named.path}" ndx/track-B && ndx work --task=t-1 --auto "${named.path}"`,
+    );
+    // No repository-wide prune: another stale entry (an unmounted volume, say) is left listed.
+    expect(laneCommand("ndx", ["t-1"], new Set(), named, "/src/shop")).not.toMatch(/worktree prune|\/mnt\/away/);
+    // A lane no stale entry is in the way of removes nothing.
+    expect(at({ id: "C", title: "C", touches: [] })).not.toHaveProperty("stale");
+    // A stale entry the command could not spell names no worktree.
+    const odd = laneWorktreeFor([wt("/src/shop", "main", true), wt("/src/$gone", "ndx/track-B")], "/src/shop", new Set(["ndx/track-B"]), (p) => p === "/src/shop");
+    expect(odd({ id: "B", title: "B", touches: [] })).toBeUndefined();
+  });
+
+  it("names no worktree a pasted command could not spell, so the lane keeps the command that targets this checkout", () => {
+    const changeOf = (id: string) => ({ id, title: id, touches: [] });
+    // A path with `$` would expand in bash (`"/src/my$HOME"`), `%` in cmd, a backtick in PowerShell.
+    for (const main of ["/src/my$shop", "/src/100%done", "/src/a`b", "/src/wow!", '/src/say"hi']) {
+      expect(laneWorktreeFor([wt(main, "main", true)], main, new Set(), present)(changeOf("C1"))).toBeUndefined();
+    }
+    // This checkout is the `git -C` of every add.
+    expect(laneWorktreeFor(worktrees, "/src/$elf", new Set(), present)(changeOf("C1"))).toBeUndefined();
+    // A reused worktree's path is quoted the same way.
+    expect(laneWorktreeFor([wt("/src/shop", "main", true), wt("/src/$x", "ndx/track-B")], "/src/shop", new Set(), present)(changeOf("B"))).toBeUndefined();
+    // A change id is spelled bare in the branch name.
+    for (const id of [";reboot;", "a b", "../x", "-rf"]) {
+      expect(laneWorktreeFor(worktrees, "/src/shop", new Set(), present)(changeOf(id))).toBeUndefined();
+    }
+    // A UUID's prefix is fine.
+    expect(laneWorktreeFor(worktrees, "/src/shop", new Set(), present)(changeOf("d0000000-0000-4000-8000-000000000001"))).toMatchObject({ setup: "new" });
+  });
+
+  it("keeps a change out of every track while a run is live in the worktree it would reuse", () => {
+    const changes = [
+      change("A", [task("a1")], { touches: ["cap-1"], priority: "high" }),
+      change("B", [task("b2")], { touches: ["cap-2"], priority: "low" }),
+      change("C", [task("c1")], { touches: ["cap-3"], priority: "low" }),
+    ];
+    const input = queueInputFromTree({ product: [], changes }, { defaultTier: "standard" });
+    const withRuns = (runs: number) => planQueue({
+      ...input,
+      activeRuns: { scope: "repository", worktreePath: "/src/shop", byWorktree: [{ path: "/src/shop", runs: 0 }, { path: "/src/elsewhere", runs }] },
+      runLimit: 3,
+      command: (ids, worktree) => laneCommand("ndx", ids, new Set(), worktree),
+      worktreeFor: laneWorktreeFor(worktrees, "/src/shop", new Set(), present),
+    });
+
+    const busy = withRuns(1);
+    expect(busy.lanes.map((l) => l.changeId)).toEqual(["A", "C"]);
+    expect(busy.lanes.some((l) => l.command.includes("/src/elsewhere"))).toBe(false);
+    expect(excludedReason(busy, "t-b2")).toBe("a run is live in change B's track worktree /src/elsewhere; plan again after it ends");
+    expectEachOnce(busy, ["t-a1", "t-b2", "t-c1"]);
+
+    // Once that run ends the worktree is reused again.
+    const idle = withRuns(0);
+    expect(idle.lanes.map((l) => l.changeId)).toEqual(["A", "B", "C"]);
+    expect(idle.lanes[1].worktree).toMatchObject({ path: "/src/elsewhere", setup: "reuse" });
+
+    // The change is kept out even when it would be track 1, running here.
+    const first = planQueue({
+      ...queueInputFromTree({ product: [], changes: [changes[1]] }, { defaultTier: "standard" }),
+      activeRuns: { scope: "repository", worktreePath: "/src/shop", byWorktree: [{ path: "/src/shop", runs: 0 }, { path: "/src/elsewhere", runs: 1 }] },
+      runLimit: 3,
+      command: (ids, worktree) => laneCommand("ndx", ids, new Set(), worktree),
+      worktreeFor: laneWorktreeFor(worktrees, "/src/shop", new Set(), present),
+    });
+    expect(first.lanes).toEqual([]);
+    expect(excludedReason(first, "t-b2")).toMatch(/track worktree \/src\/elsewhere/);
+  });
+
+  it("gives every lane after the first a command that never targets this checkout, and says so in the text plan", () => {
+    const changes = [
+      change("A", [task("a1")], { touches: ["cap-1"], priority: "high" }),
+      change("B", [task("b1"), task("b2")], { touches: ["cap-2"], priority: "low" }),
+    ];
+    const input = queueInputFromTree({ product: [], changes }, { defaultTier: "standard" });
+    const p = planQueue({
+      ...input,
+      activeRuns: { scope: "repository", worktreePath: "/src/shop", byWorktree: [{ path: "/src/shop", runs: 0 }] },
+      runLimit: 3,
+      command: (ids, worktree) => laneCommand("ndx", ids, new Set(), worktree),
+      worktreeFor: laneWorktreeFor(worktrees, "/src/shop", new Set(), present),
+    });
+    expect(p.lanes[0].worktree).toBeUndefined();
+    expect(p.lanes[0].command).toBe("ndx work --task=t-a1 --auto .");
+    expect(p.lanes[1].worktree).toEqual({ path: "/src/elsewhere", branch: "ndx/track-B", setup: "reuse" });
+    const steps = p.lanes[1].command.split(" && ");
+    expect(steps).toHaveLength(2);
+    for (const step of steps) expect(step.endsWith(' "/src/elsewhere"')).toBe(true);
+    const text = formatPlan(p).join("\n");
+    expect(text).toContain(`Track 2 (change B):\n  ${WORKTREE_LANE_NOTE}\n  ${p.lanes[1].command}`);
+    expect(text).not.toContain(OWN_WORKTREE_NOTE);
   });
 });

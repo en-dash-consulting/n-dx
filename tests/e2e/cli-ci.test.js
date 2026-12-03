@@ -298,6 +298,11 @@ describe("n-dx ci", () => {
       await write("packages/hench/src/agent/ok.ts", '// await import("@n-dx/rex")\nawait import("@n-dx/rex/dist/x.js");\n');
       // No gateway rule covers core, so its dynamic llm-client import stays clean.
       await write("packages/core/src/cfg.ts", 'export const m = () => import("@n-dx/llm-client");\n');
+      // A gated consumer's .mjs and .js sources can bypass the gateway too; a
+      // declaration file carries no runtime import.
+      await write("packages/hench/src/agent/bypass.mjs", 'import { y } from "@n-dx/rex";\n');
+      await write("packages/hench/src/agent/legacy.js", 'export const g = () => import("@n-dx/rex");\n');
+      await write("packages/hench/src/agent/types.d.ts", 'export { Y } from "@n-dx/rex";\n');
       const args = ["--format=json", "--quiet", tmpDir];
       step = parseReport(runResult(args), args).steps.find((s) => s.name === "gateway-imports");
     });
@@ -306,11 +311,18 @@ describe("n-dx ci", () => {
       await removeTmpDir(tmpDir);
     });
 
-    it("reports a dynamic import() outside the gateway, and only that", () => {
+    /** The step's violations as sorted `file:line` strings. */
+    const reported = () => step.violations.map((v) => `${v.file}:${v.line}`).sort();
+    const agentFile = (name) => join("packages", "hench", "src", "agent", name) + ":1";
+
+    it("reports a dynamic import() outside the gateway, and only gateway bypasses", () => {
       expect(step.ok).toBe(false);
-      expect(step.violations.map((v) => `${v.file}:${v.line}`)).toEqual([
-        join("packages", "hench", "src", "agent", "bad.ts") + ":1",
-      ]);
+      expect(reported()).toEqual([agentFile("bad.ts"), agentFile("bypass.mjs"), agentFile("legacy.js")]);
+    });
+
+    it("reports a .mjs or .js file in a gated consumer importing outside the gateway", () => {
+      expect(reported()).toEqual(expect.arrayContaining([agentFile("bypass.mjs"), agentFile("legacy.js")]));
+      expect(reported()).not.toContain(agentFile("types.d.ts"));
     });
   });
 
@@ -342,7 +354,7 @@ describe("n-dx ci", () => {
 
     it("fails on a file and a directory it cannot read, naming each once", () => {
       expect(step.ok).toBe(false);
-      expect(step.detail).toBe("2 files could not be read");
+      expect(step.detail).toBe("1 file could not be read, 1 directory could not be listed");
       expect(step.violations.map((v) => v.message).sort()).toEqual([
         expect.stringMatching(/^cannot read packages\/hench\/src\/agent\/hidden\.ts: EACCES/),
         expect.stringMatching(/^cannot read packages\/hench\/src\/locked\/: EACCES/),
@@ -418,6 +430,36 @@ describe("n-dx ci", () => {
               await configure(dir, ["src/lib/exec.ts"]);
               await chmod(join(dir, "scripts"), 0o000);
             },
+            // No git, so the scan walks the tree and cannot list scripts/.
+            "unreadable directory outside git": async (dir) => {
+              await configure(dir, ["scripts/release.js"]);
+              await chmod(join(dir, "scripts"), 0o000);
+              // A test directory's files are exempt, so an unreadable one costs nothing.
+              await mkdir(join(dir, "tests", "locked"), { recursive: true });
+              await writeFile(join(dir, "tests", "locked", "spawn.js"), RELEASE_SCRIPT);
+              await chmod(join(dir, "tests", "locked"), 0o000);
+            },
+            // The same unreadable scripts/, excluded by the rule: the way out.
+            "unreadable directory excluded outside git": async (dir) => {
+              await writeFile(
+                join(dir, ".n-dx.json"),
+                JSON.stringify({ ci: { restrictedImports: [{ module: "node:child_process", allow: [], excludeDirs: ["scripts/"] }] } }) + "\n",
+              );
+              await chmod(join(dir, "scripts"), 0o000);
+            },
+            // A readable excluded data/ holding an unreadable data/db/ (a
+            // database bind mount): the walk never enters data/, and the
+            // sourcevision step must not either.
+            "unreadable directory under an excluded one outside git": async (dir) => {
+              await writeFile(
+                join(dir, ".n-dx.json"),
+                JSON.stringify({ ci: { restrictedImports: [{ module: "node:child_process", allow: ["scripts/release.js"], excludeDirs: ["data"] }] } }) + "\n",
+              );
+              await mkdir(join(dir, "data", "db"), { recursive: true });
+              await writeFile(join(dir, "data", "seed.js"), RELEASE_SCRIPT);
+              await writeFile(join(dir, "data", "db", "spawn.js"), RELEASE_SCRIPT);
+              await chmod(join(dir, "data", "db"), 0o000);
+            },
           }
         : {}),
       "malformed rule": async (dir) => {
@@ -431,7 +473,7 @@ describe("n-dx ci", () => {
       },
     };
 
-    /** @type {Map<string, { dir: string, code: number, step: object }>} */
+    /** @type {Map<string, { dir: string, code: number, step: object, analyzeStep: object }>} */
     const results = new Map();
 
     beforeAll(async () => {
@@ -443,11 +485,14 @@ describe("n-dx ci", () => {
         const result = runResult(["--format=json", "--quiet", dir]);
         // Undo the unreadable cases' chmod so afterAll can remove the fixture.
         await chmod(join(dir, "scripts"), 0o755);
+        if (existsSync(join(dir, "tests", "locked"))) await chmod(join(dir, "tests", "locked"), 0o755);
+        if (existsSync(join(dir, "data", "db"))) await chmod(join(dir, "data", "db"), 0o755);
         const report = parseReport(result, ["--format=json", "--quiet", name]);
         results.set(name, {
           dir,
           code: result.code,
           step: report.steps.find((s) => s.name === "architecture-policy"),
+          analyzeStep: report.steps.find((s) => s.name === "sourcevision"),
         });
       }
       // One `ndx ci` run per fixture, all in one hook; see config-secrets.
@@ -522,6 +567,51 @@ describe("n-dx ci", () => {
         expect(step.violations).toHaveLength(1);
         expect(step.violations[0]).toMatch(/^cannot read scripts\/release\.js: EACCES/);
         expect(step.detail).toBe("1 file could not be read");
+      },
+    );
+
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+      "fails outside git on a directory it cannot list, naming the directory and the error",
+      () => {
+        const { code, step } = results.get("unreadable directory outside git");
+        expect(code).toBe(1);
+        expect(step.ok).toBe(false);
+        // scripts/ only: the unreadable tests/locked/ is exempt, so not reported.
+        expect(step.violations).toEqual([expect.stringMatching(/^cannot read scripts\/: EACCES/)]);
+        // Counted as a directory, and the message names the ways out.
+        expect(step.detail).toBe("1 directory could not be listed");
+        expect(step.violations[0]).toContain('"excludeDirs"');
+        expect(step.violations[0]).toContain("ci.restrictedImports");
+        expect(step.violations[0]).toContain("git work tree");
+      },
+    );
+
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+      "passes ndx ci outside git when the directory it cannot list is in a rule's excludeDirs",
+      () => {
+        // excludeDirs is the whole way out: the restricted-import walk skips
+        // the unreadable scripts/, and the sourcevision step is passed
+        // --exclude-dir=scripts for it, so its own walk never scandirs it.
+        const { code, step, analyzeStep } = results.get("unreadable directory excluded outside git");
+        expect(step.violations).toBeUndefined();
+        expect(step.ok).toBe(true);
+        expect(analyzeStep.ok).toBe(true);
+        expect(analyzeStep.detail).toContain("scripts/");
+        expect(code).toBe(0);
+      },
+    );
+
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+      "passes ndx ci outside git when the directory it cannot list is under one in a rule's excludeDirs",
+      () => {
+        // data/ itself is readable, so the entry is passed on for the
+        // unreadable data/db/ under it: sourcevision skips data/ whole.
+        const { code, step, analyzeStep } = results.get("unreadable directory under an excluded one outside git");
+        expect(step.violations).toBeUndefined();
+        expect(step.ok).toBe(true);
+        expect(analyzeStep.ok).toBe(true);
+        expect(analyzeStep.detail).toContain("data/");
+        expect(code).toBe(0);
       },
     );
 

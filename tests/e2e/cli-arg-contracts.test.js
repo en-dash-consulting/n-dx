@@ -155,6 +155,7 @@ const SOURCEVISION_SUBCOMMANDS = [
   "serve",
   "validate",
   "readiness",
+  "needs-work",
   "export-pdf",
   "iso",
   "pr-markdown",

@@ -154,3 +154,42 @@ describe("parseTargetPass", () => {
     expect(() => parseTargetPass(["--target-pass="])).toThrow(CLIError);
   });
 });
+
+// ── --exclude-dir parsing ─────────────────────────────────────────────
+
+import { resolve as resolvePath } from "node:path";
+import { excludeDirArgsFor, parseExcludeDirs } from "../../../src/cli/commands/analyze.js";
+
+describe("parseExcludeDirs", () => {
+  const root = resolvePath("/project");
+
+  it("returns nothing when the flag is absent", () => {
+    expect(parseExcludeDirs(["--fast"], root)).toEqual([]);
+  });
+
+  it("resolves each project-relative directory under the root, in order", () => {
+    expect(
+      parseExcludeDirs(["--exclude-dir=scripts", "--fast", "--exclude-dir=./db/data/", "--exclude-dir=a\\b"], root),
+    ).toEqual([resolvePath(root, "scripts"), resolvePath(root, "db/data"), resolvePath(root, "a/b")]);
+  });
+
+  it("rejects a path outside the project, absolute, or naming the root", () => {
+    for (const value of ["../outside", "a/../../b", "a/..", "/etc", "C:\\x", "c:/x", "\\\\server\\share", "", ".", "./"]) {
+      expect(() => parseExcludeDirs([`--exclude-dir=${value}`], root), value).toThrow(CLIError);
+    }
+  });
+
+  it("names the value and the rule in its message", () => {
+    expect(() => parseExcludeDirs(["--exclude-dir=../outside"], root)).toThrow(/Invalid --exclude-dir value: \.\.\/outside/);
+  });
+});
+
+describe("excludeDirArgsFor (--deep sub-analyses)", () => {
+  const root = resolvePath("/project");
+
+  it("passes a sub-package the excluded directories under it, relative to it, and no others", () => {
+    const excluded = [resolvePath(root, "packages/api/db-data"), resolvePath(root, "scripts"), resolvePath(root, "packages/api")];
+    expect(excludeDirArgsFor(resolvePath(root, "packages/api"), excluded)).toEqual(["--exclude-dir=db-data"]);
+    expect(excludeDirArgsFor(resolvePath(root, "packages/web"), excluded)).toEqual([]);
+  });
+});

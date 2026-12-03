@@ -2,8 +2,9 @@
  * Connections — the section of Settings > Project that manages the MCP servers
  * the operator connected (`connections` in the local config file, whose name
  * the server sends): their state, an add form (connections-add-form.ts), Test,
- * Remove, each server's tools, profile and token (connections-details.ts), and
- * the tracker sync rules (connections-sync.ts). Every change is saved at once
+ * Remove, each server's tools, profile and token (connections-details.ts),
+ * the tracker sync rules (connections-sync.ts), and the stored credentials no
+ * connection uses (connections-stored-credentials.ts). Every change is saved at once
  * by its own route to the untracked local config file, so it never makes the
  * page dirty. Shown only while `web.sidecar` is on; the Project page decides.
  *
@@ -34,6 +35,7 @@ import {
   type ToolRow,
 } from "./connections-api.js";
 import { ConnectionDetails } from "./connections-details.js";
+import { StoredCredentialsSection } from "./connections-stored-credentials.js";
 import { SyncRulesSection } from "./connections-sync.js";
 import { errorMessage } from "../utils/format.js";
 
@@ -322,7 +324,7 @@ export function ConnectionsSection({ navigate = assignLocation }: ConnectionsSec
                       checked: deleteCredential,
                       onChange: (event: Event) => setDeleteCredential((event.target as HTMLInputElement).checked),
                     }),
-                    ` Also delete the stored credential (connection:${row.id})`,
+                    ` Also delete the stored credential (${row.credentialName ?? `connection:${row.id}`})`,
                   )
                   : null,
                 h("div", { class: "connections-actions" },
@@ -340,5 +342,8 @@ export function ConnectionsSection({ navigate = assignLocation }: ConnectionsSec
       : null,
     h(AddConnectionForm, { onAdded: added, onNotice: setNotice }),
     h(SyncRulesSection, { connectionIds: (rows ?? []).map((row) => row.id), onNotice: setNotice }),
+    rows
+      ? h(StoredCredentialsSection, { reloadKey: rows.map((row) => `${row.id}=${row.credentialName ?? ""}`).join(","), onNotice: setNotice })
+      : null,
   );
 }

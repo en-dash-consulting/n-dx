@@ -19,8 +19,9 @@ import {
 import type { ServerContext } from "./types.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import { readNdxConfig, writeNdxConfig } from "./ndx-config-file.js";
+import { respondIfConfigHeld } from "./config-write-gate.js";
 import { jsonResponse, errorResponse, readBody } from "./response-utils.js";
-import { getConfigValue, setConfigValue } from "./hench-config-fields.js";
+import { setConfigValue } from "./hench-config-fields.js";
 
 // ---------------------------------------------------------------------------
 // Types — canonical definitions in src/shared/features.ts
@@ -45,6 +46,12 @@ interface FeatureDefinition {
   costsTokens?: boolean;
   stability: "experimental" | "stable" | "deprecated";
   defaultValue: boolean;
+  /**
+   * The feature works in a static export (`ndx export`), which has no server:
+   * it only reads data the export pre-renders. Every other toggle is written
+   * off there, whatever the project stores.
+   */
+  servesStatic?: true;
 }
 
 /**
@@ -62,7 +69,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     group: "optional",
     costsTokens: true,
     stability: "experimental",
-    defaultValue: false,
+    defaultValue: true,
   },
   // ── Rex ────────────────────────────────────────────────────────────
   {
@@ -74,6 +81,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     group: "display",
     stability: "stable",
     defaultValue: false,
+    servesStatic: true,
   },
   {
     key: "rex.placementDraft",
@@ -95,7 +103,9 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     package: "hench",
     group: "optional",
     stability: "experimental",
-    defaultValue: false,
+    defaultValue: true,
+    // Not servesStatic: the banner reads GET /api/hench/runs?taskId=, and an
+    // export serves one runs.json for every task, without `diagnosis`.
   },
   {
     key: "hench.readyNext",
@@ -105,7 +115,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     package: "hench",
     group: "connections",
     stability: "experimental",
-    defaultValue: false,
+    defaultValue: true,
   },
   // ── Git ───────────────────────────────────────────────────────────
   {
@@ -151,7 +161,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     package: "git",
     group: "connections",
     stability: "experimental",
-    defaultValue: false,
+    defaultValue: true,
   },
   // ── Web dashboard ──────────────────────────────────────────────────
   {
@@ -163,7 +173,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     group: "connections",
     costsTokens: true,
     stability: "experimental",
-    defaultValue: false,
+    defaultValue: true,
   },
 ];
 
@@ -171,15 +181,15 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Build toggles list with current values from config. */
+/**
+ * Build toggles list with current values from config. Each value is the route
+ * gate's own read (isProjectFeatureEnabled), so the dashboard never shows a
+ * feature its routes refuse: a config that cannot be parsed reads every toggle
+ * off here too, not the registry default.
+ */
 function buildToggles(projectDir: string): FeatureToggle[] {
-  const config = readNdxConfig(projectDir);
-  const features = (config.features ?? {}) as Record<string, unknown>;
-
   return FEATURE_REGISTRY.map((def) => {
-    // Key in features section is relative (e.g., "rex.showTokenBudget")
-    const stored = getConfigValue(features, def.key);
-    const enabled = typeof stored === "boolean" ? stored : def.defaultValue;
+    const enabled = isProjectFeatureEnabled(projectDir, def.key, def.defaultValue);
 
     return {
       key: def.key,
@@ -209,6 +219,27 @@ export function featureRegistryGroups(): FeatureToggle["group"][] {
 }
 
 /**
+ * The toggles a static export publishes as `api/features.json`: the shape
+ * GET /api/features returns, with every feature that needs a server off.
+ * A published dashboard has no routes, so a toggle left on there would show
+ * a page or control whose requests can only fail.
+ */
+function staticExportToggles(projectDir: string): FeatureToggle[] {
+  const servesStatic = new Set(FEATURE_REGISTRY.filter((d) => d.servesStatic).map((d) => d.key));
+  return buildToggles(projectDir).map((t) => (servesStatic.has(t.key) ? t : { ...t, enabled: false }));
+}
+
+/** GET /api/features's body for a project, or with `staticExport` the one a static export publishes. */
+export function buildFeaturesResponse(projectDir: string, opts: { staticExport?: boolean } = {}): FeaturesResponse {
+  return { toggles: opts.staticExport ? staticExportToggles(projectDir) : buildToggles(projectDir) };
+}
+
+/** Every registry key with its built-in default, in registry order. */
+export function featureRegistryDefaults(): Array<{ key: string; defaultValue: boolean }> {
+  return FEATURE_REGISTRY.map(({ key, defaultValue }) => ({ key, defaultValue }));
+}
+
+/**
  * Read one feature toggle's effective value for a project.
  *
  * For routes that must not act when their feature is off. Reads `.n-dx.json`
@@ -216,8 +247,9 @@ export function featureRegistryGroups(): FeatureToggle["group"][] {
  * server runs, and a route that answers from a cached value would keep serving
  * a feature the user just turned off.
  *
- * Fails closed in every ambiguous case — unreadable config, malformed config,
- * or a key that is not in the registry all yield the registry default, and an
+ * Fails closed in every ambiguous case: a config file that cannot be parsed
+ * yields `false` even for an on-by-default toggle (it may hold a stored
+ * `false`), a value that is not a boolean yields the registry default, and an
  * unknown key yields `false`. A gate that opens when it cannot tell is not a
  * gate.
  */
@@ -249,8 +281,7 @@ export async function handleFeaturesRoute(
 
   // GET /api/features — return all toggles with current state
   if (method === "GET" && url === FEATURES_PREFIX) {
-    const toggles = buildToggles(ctx.projectDir);
-    jsonResponse(res, 200, { toggles } satisfies FeaturesResponse);
+    jsonResponse(res, 200, buildFeaturesResponse(ctx.projectDir));
     return true;
   }
 
@@ -305,6 +336,7 @@ export async function handleFeaturesRoute(
       jsonResponse(res, 200, { applied });
       return true;
     } catch (err) {
+      if (respondIfConfigHeld(res, err)) return true;
       errorResponse(res, 400, err instanceof Error ? err.message : "Invalid request body");
       return true;
     }

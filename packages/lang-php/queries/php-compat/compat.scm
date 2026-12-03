@@ -1,7 +1,7 @@
 ; What the version-floor rules (src/php-compat.ts) read: each capture named
 ; @compat.<rule> is one use of the construct that rule dates; the others
 ; (primitive-type, this, closure-body, function-body, heredoc-end,
-; attribute-group, attribute-next, error, recovered) are read in code. Run
+; attribute-group, attribute-next, error, recovered, reserved-name) are read in code. Run
 ; only when the version floor is wanted.
 ; Keywords are matched in any case, as PHP matches them.
 
@@ -15,6 +15,13 @@
 (_ _ @compat.recovered . (ERROR))
 (_ (MISSING) . _ @compat.recovered)
 (_ _ @compat.recovered . (MISSING))
+; A class, interface or trait named as a type keyword (PHP 5's `class
+; String`) is an ERROR to the grammar, which reserves those names: the whole
+; `class String` (an @compat.error), or the name and the next word inside a
+; declaration it recovered (`class Object extends Base`). Read in code.
+(class_declaration (ERROR) @compat.reserved-name)
+(interface_declaration (ERROR) @compat.reserved-name)
+(trait_declaration (ERROR) @compat.reserved-name)
 
 ; ── PHP 5.3 ──
 (namespace_definition) @compat.namespaces

@@ -1,6 +1,13 @@
 schema: "rex/v2"
 items:
   "536d6c7e-fb88-47bb-9a5f-28b2a10b2209":
+    status: "completed"
+    startedAt: "2026-11-24T15:34:16.836Z"
+    completedAt: "2026-11-24T15:34:16.836Z"
+    endedAt: "2026-11-24T15:34:16.836Z"
+    activeIntervals: [{"end":"2026-11-24T15:34:16.836Z","start":"2026-11-24T15:34:16.836Z"}]
+    appliedAt: "2026-11-24T15:34:16.836Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-11-15T18:40:39.295Z"
-    lastModified: "2026-11-19T15:14:21.832Z"
+    lastModified: "2026-11-24T15:34:16.836Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

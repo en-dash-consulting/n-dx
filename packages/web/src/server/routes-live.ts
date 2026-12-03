@@ -78,7 +78,7 @@ import { analyzeProgressPath, readAnalyzeProgress, type AnalyzeProgressReport, t
 import { collectCompletedIds, estimateCostFromTotals, findNextTask, findNextWorkTask, walkTree, type V2Tree } from "./rex-gateway.js";
 import { runsAsOneTask } from "./runnable-units.js";
 import { runnableRowText, type RunnableChainLink } from "./runnable-row.js";
-import { loadPRDSync, isV2Tree, shownTitle, PRD_CACHE_DIR, PRD_CACHE_JSON, type CachedPRDDocument } from "./prd-io.js";
+import { loadPRDSync, isV2Tree, shownTitle, shortTitleField, PRD_CACHE_DIR, PRD_CACHE_JSON, type CachedPRDDocument } from "./prd-io.js";
 import { readLastEvent, resolveRunEventsFile } from "./run-tail.js";
 import { hubConfigPath, readHubConfig, resolveHubHome } from "../hub/index.js";
 import { HUB_ADMISSION_HEADER, itemTypeOf, parseHubAdmissionHeader, type HubAdmissionHeader, type HubQueuedRequest } from "../shared/index.js";
@@ -104,6 +104,8 @@ export interface LiveWorktree {
 export interface LiveChainLink {
   id: string;
   title: string;
+  /** Rows name the ancestor by it in place of the title. */
+  shortTitle?: string;
   itemType: string;
 }
 
@@ -192,6 +194,8 @@ export interface LiveJob {
 export interface LiveNextTask {
   id: string;
   title: string;
+  /** Rows name the task by it in place of the title, which is the tooltip. */
+  shortTitle?: string;
   /** `in_progress` offers Resume; the start offer reads it. */
   status: string;
   blockedBy?: string[];
@@ -448,7 +452,7 @@ function prdIndexFor(rexDir: string): PrdIndex {
   const index: PrdIndex = { signature, v2: isV2Tree(rexDir), chains: new Map(), units: new Set(), titles: new Map(), shown: new Map(), shownChains: new Map(), criteria: new Map(), assignees: new Map(), doc, completedIds: doc ? collectCompletedIds(doc.items) : new Set(), nextByExcluded: new Map() };
   if (doc) {
     for (const { item, parents } of walkTree(doc.items)) {
-      index.chains.set(item.id, parents.map((p) => ({ id: p.id, title: p.title, itemType: itemTypeOf(p) })));
+      index.chains.set(item.id, parents.map((p) => ({ id: p.id, title: p.title, ...shortTitleField(p), itemType: itemTypeOf(p) })));
       index.titles.set(item.id, item.title);
       index.shown.set(item.id, shownTitle(item));
       index.shownChains.set(item.id, parents.map((p) => ({ title: shownTitle(p), itemType: itemTypeOf(p) })));
@@ -491,10 +495,11 @@ function rankNextTasks(index: PrdIndex, doc: CachedPRDDocument, excluded: Readon
     next.push({
       id: entry.item.id,
       title: entry.item.title,
+      ...shortTitleField(entry.item),
       status: entry.item.status,
       ...(entry.item.blockedBy?.length ? { blockedBy: entry.item.blockedBy } : {}),
       priority: entry.item.priority ?? null,
-      epicChain: entry.parents.map((p) => ({ id: p.id, title: p.title, itemType: itemTypeOf(p) })),
+      epicChain: entry.parents.map((p) => ({ id: p.id, title: p.title, ...shortTitleField(p), itemType: itemTypeOf(p) })),
       // The row names the task and its change by short title, where they have one.
       rowText: runnableRowText({
         title: shownTitle(entry.item),

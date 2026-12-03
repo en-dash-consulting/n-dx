@@ -6,7 +6,7 @@ import { usage } from "./commands/constants.js";
 import { showCommandHelp } from "./help.js";
 import { CLIError, handleCLIError, requireRexDir } from "./errors.js";
 import { setQuiet, setVerbose, setDebug } from "./output.js";
-import { CLI_ERROR_CODES, formatTypoSuggestion, suppressKnownDeprecations } from "@n-dx/llm-client";
+import { CLI_ERROR_CODES, disableCwdCommandSearch, formatTypoSuggestion, suppressKnownDeprecations } from "@n-dx/llm-client";
 import { isItemLevel } from "../schema/index.js";
 import { resolveDir, resolveDirAfter } from "./resolve-dir.js";
 import { resolveRexPaths } from "../store/index.js";
@@ -14,6 +14,9 @@ import { noteLegacyLayout } from "./legacy-layout-notice.js";
 import { whenBackgroundWorkSettles } from "../core/background-work.js";
 
 suppressKnownDeprecations();
+// Windows: no bare command (git, gh, cmd.exe) is looked up in a project's
+// directory before PATH, in this process or any child it starts.
+disableCwdCommandSearch();
 
 /** Post-write health warning — lazy-loaded to avoid startup cost. */
 async function postWriteHealthWarning(dir: string, isJson: boolean): Promise<void> {
@@ -683,7 +686,7 @@ async function dispatchCommand(
         refresh: "ndx refresh",
         config: "ndx config",
       };
-      if (command in NDX_ONLY_COMMANDS) {
+      if (Object.hasOwn(NDX_ONLY_COMMANDS, command)) {
         throw new CLIError(
           `"${command}" is an orchestrator command. Run: ${NDX_ONLY_COMMANDS[command]} .`,
         );

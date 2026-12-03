@@ -28,7 +28,9 @@ import {
   promoteCrossings,
   buildSubAnalysisRefs,
   detectSubAnalyses,
+  isWithin,
   loadMemberArtifacts,
+  realpathOrResolve,
   readMemberFile,
 } from "./workspace.js";
 import type { SubAnalysis } from "./workspace.js";
@@ -125,23 +127,61 @@ function memberToId(member: WorkspaceMember): string {
 }
 
 /**
+ * Why a configured member cannot be read: the member directory, its analysis
+ * directory (`.sourcevision`, or one inside a `.ndx` container), or that
+ * directory's manifest resolves through `..` or a symlink outside the project
+ * root. The config is repository content, so it must not widen what is read.
+ * Undefined when all are inside. The other analysis files are checked one by
+ * one as they are read ({@link readMemberFile}).
+ */
+function memberOutsideRoot(rootReal: string, memberDir: string, svDir: string): string | undefined {
+  if (!isWithin(realpathOrResolve(memberDir), rootReal)) return "resolves outside the project root";
+  if (!isWithin(realpathOrResolve(svDir), rootReal)) return "has its analysis directory outside the project root";
+  if (!isWithin(realpathOrResolve(join(svDir, DATA_FILES.manifest)), rootReal)) {
+    return "has its analysis manifest outside the project root";
+  }
+  return undefined;
+}
+
+/**
+ * Why `memberPath` (relative to `rootDir`) cannot be a workspace member, or
+ * undefined when it can. The same rule aggregation applies, so `--add` never
+ * saves a member that `sv workspace` would then refuse.
+ */
+export function workspaceMemberRefusal(rootDir: string, memberPath: string): string | undefined {
+  const absRoot = resolve(rootDir);
+  const memberDir = resolve(absRoot, memberPath);
+  return memberOutsideRoot(realpathOrResolve(absRoot), memberDir, resolveSourcevisionPaths(memberDir).svDir);
+}
+
+/**
  * Resolve workspace members from config into SubAnalysis objects.
- * Validates that each member has a .sourcevision/ with a manifest.
+ * Validates that each member is inside the project root and has a
+ * .sourcevision/ with a manifest.
  *
  * @returns Array of loaded SubAnalysis objects.
- * @throws Error if a member is missing its .sourcevision/ analysis.
+ * @throws Error if a member resolves outside the root or is missing its .sourcevision/ analysis.
  */
 export function resolveWorkspaceMembers(
   rootDir: string,
   config: WorkspaceConfig,
 ): SubAnalysis[] {
   const absRoot = resolve(rootDir);
+  const rootReal = realpathOrResolve(absRoot);
   const results: SubAnalysis[] = [];
 
   for (const member of config.members) {
     const memberDir = resolve(absRoot, member.path);
     const svDir = resolveSourcevisionPaths(memberDir).svDir;
     const manifestPath = join(svDir, DATA_FILES.manifest);
+
+    const outside = memberOutsideRoot(rootReal, memberDir, svDir);
+    if (outside) {
+      throw new Error(
+        `Member "${member.path}" ${outside}. ` +
+        `Workspace members must be inside the project; remove it from sourcevision.workspace.members.`,
+      );
+    }
 
     if (!existsSync(manifestPath)) {
       throw new Error(
@@ -168,7 +208,7 @@ export function resolveWorkspaceMembers(
       prefix,
       svDir,
       manifest,
-      ...loadMemberArtifacts(svDir),
+      ...loadMemberArtifacts(svDir, rootReal),
     };
 
     // The address a member serves on is declared, never discovered — carry it
@@ -438,6 +478,8 @@ export interface WorkspaceMemberStatus {
   analyzedAt?: string;
   zoneCount?: number;
   fileCount?: number;
+  /** Why the member is not read: it, or its analysis, resolves outside the project root. */
+  refused?: string;
 }
 
 /**
@@ -449,12 +491,20 @@ export function getWorkspaceStatus(
   config: WorkspaceConfig,
 ): WorkspaceMemberStatus[] {
   const absRoot = resolve(rootDir);
+  const rootReal = realpathOrResolve(absRoot);
   const results: WorkspaceMemberStatus[] = [];
 
   for (const member of config.members) {
-    const svDir = resolveSourcevisionPaths(resolve(absRoot, member.path)).svDir;
+    const memberDir = resolve(absRoot, member.path);
+    const svDir = resolveSourcevisionPaths(memberDir).svDir;
     const manifestPath = join(svDir, DATA_FILES.manifest);
     const name = member.name ?? basename(member.path);
+
+    const outside = memberOutsideRoot(rootReal, memberDir, svDir);
+    if (outside) {
+      results.push({ name, path: member.path, analyzed: false, refused: outside });
+      continue;
+    }
 
     if (!existsSync(manifestPath)) {
       results.push({ name, path: member.path, analyzed: false });
@@ -464,8 +514,8 @@ export function getWorkspaceStatus(
     try {
       const manifest: Manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
       // Counts are optional: a missing or unreadable file leaves its count out.
-      const zoneCount = readMemberFile<{ zones?: unknown[] }>(svDir, DATA_FILES.zones)?.zones?.length;
-      const fileCount = readMemberFile<{ files?: unknown[] }>(svDir, DATA_FILES.inventory)?.files?.length;
+      const zoneCount = readMemberFile<{ zones?: unknown[] }>(svDir, DATA_FILES.zones, rootReal)?.zones?.length;
+      const fileCount = readMemberFile<{ files?: unknown[] }>(svDir, DATA_FILES.inventory, rootReal)?.files?.length;
 
       results.push({
         name,

@@ -812,6 +812,15 @@ describe("Place with Sidecar replaces Draft with the model (SP3)", () => {
     expect(button("Place with Sidecar")).toBeNull();
   });
 
+  it.each(["compact", "wide"] as const)("%s: with nothing stored (the Sidecar on by default) shows Place with Sidecar, not the draft", async (layout) => {
+    serve([change("a")], [placement("a", [candidate("cap-1")])], {});
+    await mountWith(layout, true);
+    expect(button("Place with Sidecar")).not.toBeNull();
+    expect(button("Draft with the model")).toBeNull();
+    await click(button("Nothing fits"));
+    expect(button("Draft with the model")).toBeNull();
+  });
+
   it.each(["compact", "wide"] as const)("%s: both off shows neither", async (layout) => {
     serve([change("a")], [placement("a", [candidate("cap-1")])], toggle(false));
     await mountWith(layout, false);
@@ -841,6 +850,7 @@ describe("Draft with the model (rex.placementDraft)", () => {
     expect(button("Draft with the model")).toBeNull();
     await click(button("Nothing fits"));
     expect(button("Draft with the model")).toBeNull();
+    expect(drafts()).toHaveLength(0);
   });
 
   it("is hidden for an applied change, which takes touches only", async () => {
