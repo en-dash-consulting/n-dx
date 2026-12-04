@@ -95,6 +95,12 @@ process.env.NDX_TEST_NO_SHORT_TITLE_CALLS = "1";
 // gitconfig) cannot run inside a fixture. No test installs a real hook; the
 // ones that test hook failures mock the git boundary.
 //
+// `core.excludesFile` points at an empty file. Unset, git falls back to
+// `$XDG_CONFIG_HOME/git/ignore` (`~/.config/git/ignore`) even with
+// GIT_CONFIG_GLOBAL replaced, so a developer who ignores `.env` there hid the
+// `.env` fixtures in tests/unit/git-preflight.test.js and hench's
+// rollback.test.ts from `git status` while CI passed.
+//
 // Written to a stable path and only when the content differs, through a
 // rename, so the thousands of worker processes a run forks do not each leave
 // a file behind and do not race each other writing the same one.
@@ -128,9 +134,11 @@ function userSegment() {
 const gitTestDir = join(tmpdir(), `ndx-test-git-${userSegment()}`);
 const gitHooksDir = join(gitTestDir, "no-hooks");
 const gitConfigPath = join(gitTestDir, "gitconfig");
+const gitExcludesPath = join(gitTestDir, "no-excludes");
 
 // Forward slashes: git parses backslashes in config values as escapes.
 const hooksPathValue = gitHooksDir.split("\\").join("/");
+const excludesFileValue = gitExcludesPath.split("\\").join("/");
 const gitConfigContent = [
   "# Written by tests/setup-session-env.js for every vitest worker. Safe to delete.",
   "[user]",
@@ -140,12 +148,15 @@ const gitConfigContent = [
   "\tautocrlf = false",
   "\teol = lf",
   `\thooksPath = ${hooksPathValue}`,
+  `\texcludesFile = ${excludesFileValue}`,
   "[commit]",
   "\tgpgsign = false",
   "",
 ].join("\n");
 
 mkdirSync(gitHooksDir, { recursive: true });
+// Append mode creates the file without truncating a concurrent worker's copy.
+writeFileSync(gitExcludesPath, "", { flag: "a" });
 let current = null;
 try {
   current = readFileSync(gitConfigPath, "utf-8");
