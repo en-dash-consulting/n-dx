@@ -19,14 +19,22 @@ On re-init, if the vendor and model are already configured the LLM prompts are s
 |--------|----------|-------|---------|
 | `claude` | `claude-sonnet-5-5` | Claude Sonnet 5.5 | yes |
 | `claude` | `claude-opus-5-5` | Claude Opus 5.5 | |
+| `claude` | `claude-fable-5-2` | Claude Fable 5.2 | |
 | `claude` | `claude-fable-5-1` | Claude Fable 5.1 | |
+| `claude` | `claude-haiku-5-5` | Claude Haiku 5.5 | |
 | `claude` | `claude-haiku-4-5` | Claude Haiku 4.5 | |
 | `codex` | `gpt-6.1-sol` | GPT-6.1 Sol | yes |
+| `codex` | `gpt-6.2-sol` | GPT-6.2 Sol | |
+| `codex` | `gpt-6.2-astra` | GPT-6.2 Astra | |
+| `codex` | `gpt-6.1-terra` | GPT-6.1 Terra | |
 | `codex` | `gpt-6-astra` | GPT-6 Astra | |
 | `codex` | `gpt-6-luna` | GPT-6 Luna | |
 | `codex` | `gpt-5.5` | GPT-5.5 (API key only; retired from ChatGPT sign-in) | |
-| `google` | `gemini-2.5-pro` | Gemini 2.5 Pro | yes |
-| `google` | `gemini-3.7-flash` | Gemini 3.7 Flash | |
+| `google` | `gemini-4-carbon` | Gemini 4 Carbon | yes |
+| `google` | `gemini-4-neon` | Gemini 4 Neon | |
+| `google` | `gemini-4-hydrogen` | Gemini 4 Hydrogen | |
+| `google` | `gemini-3.8-flash` | Gemini 3.8 Flash | |
+| `google` | `gemini-3.6-flash` | Gemini 3.6 Flash | |
 | `google` | `gemini-3.5-flash-lite` | Gemini 3.5 Flash Lite | |
 | `local` | _(discovered at runtime)_ | — | — |
 
@@ -34,9 +42,12 @@ For the `local` vendor there is no static catalog — available models are fetch
 live from the running LM Studio / Ollama server at `/v1/models` during `ndx init`.
 If the server isn't running, the model prompt is skipped.
 
-Gemini's heavy tier stays on `gemini-2.5-pro` (the newest *stable* Pro model)
-rather than `gemini-3.1-pro-preview`, because preview model IDs can be renamed or
-withdrawn. You can still select a preview model explicitly with
+Gemini's heavy tier is `gemini-4-carbon`, the standard tier `gemini-4-hydrogen`
+and the light tier `gemini-3.5-flash-lite`. `gemini-2.5-pro`, `gemini-2.5-flash`
+and `gemini-3.7-flash` are no longer offered: Google routes requests for them to
+a different model. A project that still pins one keeps running, on whatever
+Google routes it to. `gemini-3.1-pro-preview` is not a default because preview
+model IDs can be renamed or withdrawn. You can still select a preview model explicitly with
 `ndx config llm.google.model gemini-3.1-pro-preview .`.
 
 The model catalog is curated and local — init works offline without querying vendor APIs. Unknown model IDs are accepted with a warning, so you can use models not yet in the catalog.

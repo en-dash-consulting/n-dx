@@ -1248,10 +1248,10 @@ describe("google provider", () => {
     expect(recommended).toHaveLength(1);
   });
 
-  it("google recommended model is gemini-2.5-pro", () => {
+  it("google recommended model is gemini-4-carbon", () => {
     const recommended = getRecommendedModel("google");
     expect(recommended).toBeDefined();
-    expect(recommended.id).toBe("gemini-2.5-pro");
+    expect(recommended.id).toBe("gemini-4-carbon");
   });
 
   it("resolveInitLLMSelection re-prompts both provider and model for existing google config on TTY", () => {
@@ -1297,7 +1297,7 @@ describe("google provider", () => {
       needsModelPrompt: true,
     };
     const result = await promptLLMSelection(resolution);
-    expect(result.model).toBe("gemini-2.5-pro");
+    expect(result.model).toBe("gemini-4-carbon");
     expect(result.modelSource).toBe("prompt");
   });
 });

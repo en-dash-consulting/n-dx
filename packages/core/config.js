@@ -1270,14 +1270,14 @@ function validateModel(value) {
 /**
  * Validate llm.google.model: must be a non-empty string starting with "gemini-".
  *
- * Gemini model IDs all start with "gemini-" (e.g. "gemini-2.5-pro",
- * "gemini-3.7-flash"). IDs from other vendors (e.g. "gpt-6.1-sol", "claude-sonnet-*")
+ * Gemini model IDs all start with "gemini-" (e.g. "gemini-4-carbon",
+ * "gemini-4-hydrogen"). IDs from other vendors (e.g. "gpt-6.1-sol", "claude-sonnet-*")
  * are rejected immediately.
  *
  * Canonical known models (from @n-dx/llm-client GOOGLE_MODELS):
  *   gemini-3.5-flash-lite  (light tier)
- *   gemini-3.7-flash       (standard tier)
- *   gemini-2.5-pro         (heavy tier)
+ *   gemini-4-hydrogen      (standard tier)
+ *   gemini-4-carbon        (heavy tier)
  *
  * This list will grow as Google releases new models. The prefix check ("gemini-")
  * allows unknown future models while still catching clearly wrong values.
@@ -1286,14 +1286,14 @@ function validateGeminiModelField(value, fieldKey) {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw new Error(
       `Invalid value for llm.google.${fieldKey}: model ID must be a non-empty string.\n` +
-        "  Known models: gemini-3.5-flash-lite (light), gemini-3.7-flash (standard), gemini-2.5-pro (heavy)",
+        "  Known models: gemini-3.5-flash-lite (light), gemini-4-hydrogen (standard), gemini-4-carbon (heavy)",
     );
   }
   if (!value.startsWith("gemini-")) {
     throw new Error(
       `Invalid value for llm.google.${fieldKey}: "${value}" is not a Gemini model ID.\n` +
-        '  Gemini model IDs must start with "gemini-" (e.g. "gemini-2.5-pro", "gemini-3.7-flash").\n' +
-        "  Known models: gemini-3.5-flash-lite (light), gemini-3.7-flash (standard), gemini-2.5-pro (heavy)",
+        '  Gemini model IDs must start with "gemini-" (e.g. "gemini-4-carbon", "gemini-4-hydrogen").\n' +
+        "  Known models: gemini-3.5-flash-lite (light), gemini-4-hydrogen (standard), gemini-4-carbon (heavy)",
     );
   }
 }
@@ -2757,7 +2757,7 @@ Claude settings (.n-dx.json / .n-dx.local.json — shared across all packages):
   claude.lightModel        string    Model override for light-weight tasks (optional)
                                     When set, light-tier tasks use this model instead of
                                     the default haiku. Use for cost/latency optimization.
-                                    Example: claude-haiku-4-5
+                                    Example: claude-haiku-5-5
 
 LLM vendor settings (.n-dx.json / .n-dx.local.json — preferred for multi-vendor setup):
   llm.vendor               string    Active LLM vendor: "claude", "codex", "google", or "local"
@@ -2772,7 +2772,7 @@ LLM vendor settings (.n-dx.json / .n-dx.local.json — preferred for multi-vendo
   llm.claude.lightModel    string    Claude model for light-weight tasks (optional)
                                     When set, commands that explicitly opt into the
                                     light tier use this model. Falls back
-                                    to claude-haiku-4-5 if not set.
+                                    to claude-haiku-5-5 if not set.
   llm.codex.cli_path       string    Codex CLI path (optional; validated executable)
                                     Stored in .n-dx.local.json.
   llm.codex.api_key        string    Codex API key (optional; kept in the credential store)
@@ -2799,7 +2799,7 @@ LLM vendor settings (.n-dx.json / .n-dx.local.json — preferred for multi-vendo
   llm.google.model         string    Gemini default model (optional)
                                     Must be a valid Gemini model ID starting with "gemini-".
                                     Known models: gemini-3.5-flash-lite (light),
-                                    gemini-3.7-flash (standard), gemini-2.5-pro (heavy)
+                                    gemini-4-hydrogen (standard), gemini-4-carbon (heavy)
                                     Validation: rejects non-Gemini model IDs (e.g. "gpt-6.1-sol")
   llm.local.host           string    Hostname of the local LM Studio server (default: localhost)
   llm.local.port           number    Port of the local LM Studio server (default: 1234)
@@ -2864,7 +2864,7 @@ Task routing (which model serves which kind of call):
                                     or free. Outranks llm.<vendor>.lightModel and llm.model.
                                     "free" has no built-in model — a class routed free falls
                                     through to light until you set one here.
-                                      n-dx config llm.tiers.claude.light claude-haiku-4-5
+                                      n-dx config llm.tiers.claude.light claude-haiku-5-5
   llm.routes.<class>       string    Tier a task class resolves to: light, standard, heavy, or
                                     free. Overrides the built-in default for that class.
                                     <class> may be exact ("prd.rename") or a glob prefix

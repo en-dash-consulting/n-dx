@@ -49,13 +49,11 @@ export const LLM_MODEL_CATALOG = {
     { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", recommended: false },
   ],
   google: [
-    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", recommended: true },
-    { id: "gemini-4-carbon", label: "Gemini 4 Carbon", recommended: false },
+    { id: "gemini-4-carbon", label: "Gemini 4 Carbon", recommended: true },
     { id: "gemini-4-neon", label: "Gemini 4 Neon", recommended: false },
     { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", recommended: false },
     { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", recommended: false },
     { id: "gemini-3.6-flash", label: "Gemini 3.6 Flash", recommended: false },
-    { id: "gemini-3.7-flash", label: "Gemini 3.7 Flash", recommended: false },
     { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite", recommended: false },
   ],
   // Local vendor: no static catalog — available models are fetched live from the

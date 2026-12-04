@@ -73,7 +73,7 @@ describe("resolveModelPricing", () => {
 
   it("expands a Claude CLI shorthand", () => {
     expect(resolveModelPricing("opus")).toMatchObject({ modelId: "claude-opus-5-5", known: true });
-    expect(resolveModelPricing("fable")).toMatchObject({ modelId: "claude-fable-5-1", known: true });
+    expect(resolveModelPricing("fable")).toMatchObject({ modelId: "claude-fable-5-2", known: true });
   });
 
   it.each([

@@ -29,6 +29,7 @@ import {
   LLM_VENDOR,
   TIER_MODELS,
   MODEL_COSTS,
+  RETIRED_MODELS,
   isModelCompatibleWithVendor,
   resolveClaudeConfig,
   parseLLMConfig,
@@ -1063,8 +1064,6 @@ const BUILT_IN_CODEX_MODELS = [
   "gpt-5.4-mini",
   "gpt-5.5",
   "gpt-5.6-luna",
-  "gpt-5.6-sol",
-  "gpt-5.6-terra",
   "gpt-6-astra",
   "gpt-6-luna",
   "gpt-6.1-sol",
@@ -1077,7 +1076,9 @@ const BUILT_IN_CODEX_MODELS = [
 function cloudVendorModels(vendor: LLMVendor): string[] {
   if (vendor === LLM_VENDOR.CODEX) return [...BUILT_IN_CODEX_MODELS];
   const tierModels = Object.values(TIER_MODELS[vendor]).filter((m): m is string => Boolean(m));
-  const catalogModels = Object.keys(MODEL_COSTS).filter((id) => isModelCompatibleWithVendor(vendor, id));
+  // A retired id keeps its price row for run history; it is not offered.
+  const catalogModels = Object.keys(MODEL_COSTS)
+    .filter((id) => isModelCompatibleWithVendor(vendor, id) && !RETIRED_MODELS.has(id));
   return [...new Set([...tierModels, ...catalogModels])].sort();
 }
 

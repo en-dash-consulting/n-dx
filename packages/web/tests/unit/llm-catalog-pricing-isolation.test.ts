@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MODEL_COSTS, TIER_MODELS, isModelCompatibleWithVendor } from "@n-dx/llm-client";
+import { MODEL_COSTS, RETIRED_MODELS, TIER_MODELS, isModelCompatibleWithVendor } from "@n-dx/llm-client";
 import { buildLlmCatalog, validateCatalogModel } from "../../src/server/routes-llm.js";
 import { validateRunOptions } from "../../src/server/run-options.js";
 import type { LiveVendorProbe } from "../../src/server/llm-catalog.js";
@@ -16,8 +16,9 @@ vi.mock("../../src/server/llm-catalog.js", async (importOriginal) => ({
 
 // The retained catalog, PR3's three explicit defaults and the models added by
 // name on 2026-12-03 (6.1 Terra, 6.2 Astra, 6.2 Sol), independent of price coverage.
+// 5.6 Sol and 5.6 Terra left it the same day: Codex switches them to GPT-6 models.
 const BUILT_IN_CODEX = [
-  "gpt-5.4-mini", "gpt-5.5", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol",
+  "gpt-5.4-mini", "gpt-5.5", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol",
   "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol",
 ];
 const pricingOnly = Object.keys(MODEL_COSTS)
@@ -98,11 +99,14 @@ describe("Codex catalog pricing isolation", () => {
     for (const vendor of ["claude", "google"] as const) {
       const expected = [...new Set([
         ...Object.values(TIER_MODELS[vendor]),
-        ...Object.keys(MODEL_COSTS).filter((id) => isModelCompatibleWithVendor(vendor, id)),
+        ...Object.keys(MODEL_COSTS).filter((id) => isModelCompatibleWithVendor(vendor, id) && !RETIRED_MODELS.has(id)),
       ])].sort();
       expect(catalog[vendor].models).toEqual(expected);
       for (const model of expected) expect(await validateCatalogModel(projectDir, vendor, model)).toBeNull();
     }
+    // A re-routed id keeps its price row and is not offered.
+    expect(MODEL_COSTS["gemini-2.5-pro"]).toBeDefined();
+    for (const model of ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-3.7-flash"]) expect(catalog.google.models).not.toContain(model);
     expect(await validateCatalogModel(projectDir, "local", "arbitrary-local-pin")).toBeNull();
   });
 });
