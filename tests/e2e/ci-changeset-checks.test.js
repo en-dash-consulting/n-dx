@@ -51,6 +51,18 @@ function code(lines) {
   return lines.filter((l) => !l.trim().startsWith("#")).join("\n");
 }
 
+/**
+ * The variables in `names` that no `export` line of the step's code exports.
+ * changeset-pr-checks.mjs exits 2 on an unset variable, so a dropped export
+ * fails the step at run time; this catches it before merge.
+ */
+function missingExports(step, run, names) {
+  const exported = new Set(
+    run.split("\n").flatMap((l) => (/^\s*export\s/.test(l) ? l.trim().split(/\s+/).slice(1) : [])),
+  );
+  return names.filter((n) => !exported.has(n)).map((n) => `"${step}" does not export ${n}`);
+}
+
 /** Problems with the two changeset steps in a ci.yml text; empty when it holds. */
 function changesetStepProblems(text) {
   const problems = [];
@@ -62,6 +74,7 @@ function changesetStepProblems(text) {
     for (const needle of ["git diff", "--diff-filter=MR", "origin/main...HEAD", "no-changeset-edits"]) {
       if (!run.includes(needle)) problems.push(`"${GUARD}" does not contain ${needle}`);
     }
+    problems.push(...missingExports(GUARD, run, ["CHANGESET_EDITED"]));
   }
   const validate = stepLines(text, VALIDATE);
   if (!validate) {
@@ -73,6 +86,10 @@ function changesetStepProblems(text) {
     if (check < 0) problems.push(`"${VALIDATE}" does not call is-version-pr`);
     if (status < 0) problems.push(`"${VALIDATE}" does not run changeset status --since=origin/main`);
     if (check >= 0 && status >= 0 && check > status) problems.push(`"${VALIDATE}" calls is-version-pr after changeset status`);
+    if (!/"\$verdict" -ne 1 \]; then exit/.test(run)) {
+      problems.push(`"${VALIDATE}" does not fail when is-version-pr exits with a usage error`);
+    }
+    problems.push(...missingExports(VALIDATE, run, ["CHANGESET_ADDED", "CHANGESET_DELETED"]));
   }
   for (const [name, lines] of [[GUARD, guard], [VALIDATE, validate]]) {
     const condition = lines ? ifCondition(lines) : "";
@@ -105,6 +122,24 @@ describe("ci.yml changeset steps", () => {
       lines.map((l) => l.replace("node scripts/changeset-pr-checks.mjs is-version-pr", "false")),
     );
     expect(changesetStepProblems(mutated)).toEqual([`"${VALIDATE}" does not call is-version-pr`]);
+  });
+
+  it.each([
+    [GUARD, "export CHANGESET_EDITED", ["CHANGESET_EDITED"]],
+    [VALIDATE, "export CHANGESET_ADDED CHANGESET_DELETED", ["CHANGESET_ADDED", "CHANGESET_DELETED"]],
+  ])("rejects a copy of %s without its export line", (name, exportLine, names) => {
+    const mutated = editStep(ci, name, (lines) => {
+      expect(lines.map((l) => l.trim())).toContain(exportLine);
+      return lines.filter((l) => l.trim() !== exportLine);
+    });
+    expect(changesetStepProblems(mutated)).toEqual(names.map((n) => `"${name}" does not export ${n}`));
+  });
+
+  it("rejects a copy that treats an is-version-pr usage error as not the version PR", () => {
+    const mutated = editStep(ci, VALIDATE, (lines) => lines.filter((l) => !l.includes('"$verdict" -ne 1')));
+    expect(changesetStepProblems(mutated)).toEqual([
+      `"${VALIDATE}" does not fail when is-version-pr exits with a usage error`,
+    ]);
   });
 
   it.each([GUARD, VALIDATE])("rejects a bare github.head_ref condition on %s", (name) => {

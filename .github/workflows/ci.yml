@@ -301,7 +301,8 @@ jobs:
         # empty on push to main. Rename detection stays on so a renamed
         # changeset is not read as a delete plus an add.
         # scripts/changeset-pr-checks.mjs classifies the lines and spawns
-        # nothing; it exits non-zero on an edit or a crash.
+        # nothing; it exits non-zero on an edit, a crash, or an unset
+        # CHANGESET_EDITED (keep the export).
         if: runner.os == 'Linux'
         run: |
           CHANGESET_EDITED=$(git diff --find-renames --diff-filter=MR --name-status origin/main...HEAD -- '.changeset/*.md')
@@ -331,10 +332,14 @@ jobs:
           CHANGESET_ADDED=$(git diff --no-renames --diff-filter=A --name-only origin/main...HEAD -- '.changeset/*.md')
           CHANGESET_DELETED=$(git diff --no-renames --diff-filter=D --name-only origin/main...HEAD -- '.changeset/*.md')
           export CHANGESET_ADDED CHANGESET_DELETED
-          if node scripts/changeset-pr-checks.mjs is-version-pr; then
+          verdict=0
+          node scripts/changeset-pr-checks.mjs is-version-pr || verdict=$?
+          if [ "$verdict" -eq 0 ]; then
             echo "Changesets version PR — skipping changeset status."
             exit 0
           fi
+          # 1 is "not the version PR"; anything else (2: usage error) fails.
+          if [ "$verdict" -ne 1 ]; then exit "$verdict"; fi
           pnpm exec changeset status --since=origin/main
 
   # THE TEST SUITES: FOUR GROUPS PER OS, TWELVE JOBS, ALL IN PARALLEL.

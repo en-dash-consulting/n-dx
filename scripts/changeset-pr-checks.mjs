@@ -4,7 +4,8 @@
  * (newline-separated), so this script spawns nothing.
  *
  * Each command prints one reason line and exits 0 when its answer is yes, 1
- * when it is no, 2 on a usage error.
+ * when it is no, 2 on a usage error. Every variable a command reads must be
+ * set: empty means no paths, unset is a usage error naming the variable.
  *
  * `is-version-pr` (CHANGESET_ADDED, CHANGESET_DELETED): whether the branch is
  * the Changesets version PR. That PR consumes every changeset and bumps each
@@ -79,38 +80,63 @@ export function findEditedChangesets(statusLines) {
   return { edited, message };
 }
 
-/** Newline-separated lines from an environment variable; unset is empty. */
-function envPaths(name) {
-  return (process.env[name] ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
+class UsageError extends Error {}
+
+/**
+ * Newline-separated lines from `env[name]`. Empty is no paths; unset is a
+ * usage error, because a workflow step that stopped exporting the variable
+ * would otherwise read as "no paths" and pass every PR.
+ */
+function envPaths(env, name) {
+  const value = env[name];
+  if (value === undefined) {
+    throw new UsageError(`${name} is not set; the workflow step must export it (empty means no paths)`);
+  }
+  return value.split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
 function remainingPaths() {
   return readdirSync(join(ROOT, CHANGESET_DIR)).map((name) => `${CHANGESET_DIR}/${name}`);
 }
 
-/** CLI commands: each returns `{ yes, line }`; exit 0 for yes, 1 for no. */
+/** CLI commands: each reads `env` and returns `{ yes, line }`. */
 const COMMANDS = {
-  "is-version-pr": () => {
+  "is-version-pr": (env) => {
     const { versionPr, reason } = classifyVersionPr({
-      added: envPaths("CHANGESET_ADDED"),
-      deleted: envPaths("CHANGESET_DELETED"),
+      added: envPaths(env, "CHANGESET_ADDED"),
+      deleted: envPaths(env, "CHANGESET_DELETED"),
       remaining: remainingPaths(),
     });
     return { yes: versionPr, line: `Branch ${reason}.` };
   },
-  "no-changeset-edits": () => {
-    const { edited, message } = findEditedChangesets(envPaths("CHANGESET_EDITED"));
+  "no-changeset-edits": (env) => {
+    const { edited, message } = findEditedChangesets(envPaths(env, "CHANGESET_EDITED"));
     return { yes: edited.length === 0, line: message || "Branch edits no changeset already on main." };
   },
 };
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const run = COMMANDS[process.argv[2]];
+/**
+ * Runs `command` against `env`. Returns `{ code, line }`: code 0 for yes, 1
+ * for no, 2 for a usage error (unknown command or an unset variable, whose
+ * line names it and goes to stderr).
+ */
+export function runCommand(command, env) {
+  const run = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : undefined;
   if (!run) {
-    console.error(`usage: node scripts/changeset-pr-checks.mjs <${Object.keys(COMMANDS).join("|")}>`);
-    process.exit(2);
+    return { code: 2, line: `usage: node scripts/changeset-pr-checks.mjs <${Object.keys(COMMANDS).join("|")}>` };
   }
-  const { yes, line } = run();
-  console.log(line);
-  process.exit(yes ? 0 : 1);
+  try {
+    const { yes, line } = run(env);
+    return { code: yes ? 0 : 1, line };
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    return { code: 2, line: `${command}: ${error.message}` };
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { code, line } = runCommand(process.argv[2], process.env);
+  if (code === 2) console.error(line);
+  else console.log(line);
+  process.exit(code);
 }
