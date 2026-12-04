@@ -1,0 +1,19 @@
+---
+id: "0ea2fbc9-b3fc-486d-b164-10a2bb3b9424"
+type: "change"
+title: "Restore main's side of the #1010 restack conflicts"
+slug: "restore-main-s-side-of-the-1010"
+shortTitle: "Restore main's side of #1010 restack conflicts"
+summary: "The branch-work-sets PR was moved onto the latest main, and where the two clashed the PR's version was kept. This puts main's newer pieces back so both sides survive."
+intent: "PR #1010 (feat/work-sets-record) was restacked onto origin/main 7e6097a3c with `git rebase -X theirs --onto origin/main origin/codex/wave2-parked-base`. Wherever a PR commit conflicted with main, the PR's hunk was kept and main's hunk was dropped. That happened in exactly six files:\n- packages/rex/src/schema/v2.ts\n- docs/guide/commands.md\n- docs/architecture/gateways.md\n- packages/hench/src/cli/commands/run.ts\n- tests/e2e/architecture-policy.test.js\n- tests/integration/cross-package-contracts.test.js\n\nPut main's dropped content back, merged with the PR's intent, so each file holds both sides.\n\nHow to see what was lost, per file:\n- `git diff origin/main HEAD -- <file>` shows every line main had that the branch no longer has.\n- `git diff origin/codex/wave2-parked-base origin/feat/work-sets-record -- <file>` shows the PR's own intended change. origin/feat/work-sets-record is still the pre-restack head.\n- A removal in the first diff that is not in the second is main content that was lost.\n\nKnown losses:\n1. v2.ts doc-comment table: main's change-field rows (shortTitle, summary, intent, acceptanceCriteria, amends, touches, plannedRelease, spike, fix, priority, prioritized). Keep them beside the PR's `delivery { branch } (tasks, task-less changes)` row.\n2. commands.md: main's `--queue-only` option row. Keep it beside the PR's `--any` row.\n3. gateways.md:\n   - main's current rows for hench llm-gateway (ceiling 258), web rex-gateway (144), domain-gateway (26) and viewer external.ts (70);\n   - the hench rex-gateway row with main's listAttachments text and ceiling 70, plus the PR's workspace/work-set sentence;\n   - the same treatment for the Selection inventory row.\n4. run.ts:\n   - TaskNotFoundError in the work-selection import, beside the PR's new names;\n   - the RunQueueDrainedError class and every main run-queue / --queue-only path, together with the PR's WorkSetExhaustedError / work-set selection;\n   - check each removed line the PR did not itself remove: the nextV2Entry call, getActionableTasks, selectTask, the tags block, isNoTasksError.\n5. architecture-policy.test.js: the hench->rex gateway maxExports stays 70 with main's listAttachments description. The PR adds no export.\n6. cross-package-contracts.test.js: put 'listAttachments' back in the hench->rex list.\n\nOUT OF SCOPE: the adversarial-review findings, such as main's run queue bypassing the work set. This change only puts back what the restack dropped. It changes no behaviour of either side and touches no other file."
+acceptanceCriteria:
+  - "For each of the six files, every line in `git diff origin/main HEAD` that removes main content is also removed by the PR's own diff against origin/codex/wave2-parked-base; nothing main added is lost."
+  - "run.ts keeps both main's run queue (--queue-only, RunQueueDrainedError) and the PR's work-set selection (--any, WorkSetExhaustedError), and @n-dx/hench and @n-dx/rex typecheck."
+  - "tests/e2e/architecture-policy.test.js and tests/integration/cross-package-contracts.test.js pass with the hench->rex gateway ceiling at 70."
+  - "The hench and rex tests for work sets and the run queue pass, as do tests/e2e/cli-dev.test.js and tests/integration/scheduler-startup.test.js."
+touches:
+  - "7de075e7-b519-4f53-a17d-d0eea465530b"
+priority: "high"
+discoveredFrom: {"item":"d20fbfb8-af73-4dba-9fea-e514cc253512"}
+source: "restack-1010"
+---
