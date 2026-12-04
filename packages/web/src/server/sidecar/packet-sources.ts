@@ -205,10 +205,10 @@ export interface RunSettingsRead {
 /**
  * The run's {@link RunSettingsRead}, from `modelSource` and `reviewPlan`.
  *
- * A pair review repeats as pair with its vendor, not its model: the launch
- * checks `reviewModel` against the active vendor's catalog, so the other
- * vendor's model would refuse the card, and without `reviewMode` it would
- * run as a self review.
+ * A pair review repeats as pair with its vendor, not its model: without
+ * `reviewMode` it would run as a self review, and the reviewer's model is
+ * left to that vendor's current default. (The launch does accept a pair
+ * review's model, checked against the reviewer vendor's catalog.)
  */
 export function readRunSettings(run: Record<string, unknown>): RunSettingsRead {
   const settings: RunSettingsRead = {};

@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "d9742bf3-d9a0-4a84-93b2-61dcd618219c":
+    status: "completed"
+    startedAt: "2026-12-03T23:52:56.404Z"
+    completedAt: "2026-12-03T23:55:12.224Z"
+    endedAt: "2026-12-03T23:55:12.224Z"
+    activeIntervals: [{"end":"2026-12-03T23:55:12.224Z","start":"2026-12-03T23:52:56.404Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Failure detail leads with the run's Error line; model and vendor changes print as one plain note on stdout."
+    appliedAt: "2026-12-03T23:55:12.224Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-03T23:28:48.162Z"
+    lastModified: "2026-12-03T23:55:12.224Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"

@@ -63,7 +63,14 @@ const LEGACY_CATALOG_MODEL_ALIASES = {
   // gemini-2.0-flash and gemini-2.0-flash-lite are shut down by Google, but
   // are still recognised here so upgrading projects get a clean swap rather
   // than an "unknown model" warning on top of the request failure.
-  [LLM_PROVIDER.GOOGLE]: ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.5-flash"],
+  [LLM_PROVIDER.GOOGLE]: [
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+    // Routed by Google to a newer model; no longer offered in the picker.
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-3.7-flash",
+  ],
   [LLM_PROVIDER.LOCAL]: [],
 };
 

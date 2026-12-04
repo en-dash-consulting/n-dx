@@ -363,6 +363,9 @@ describe("hench → llm-client gateway contract", () => {
     "holdConfigForRun",
     "beginOwnConfigWrite",
     "acceptProtectedConfig",
+    "locateSandboxSwitch",
+    "sandboxGateWaysForward",
+    "writeSandboxMode",
     "redactDeep",
     "redactSecrets",
     "createLineRedactor",
@@ -962,6 +965,9 @@ describe("gateway export auto-detection", () => {
         // ndx config and the dashboard read too.
         "recordProtectedConfig", "protectedConfigChangedSinceRun", "holdConfigForRun",
         "beginOwnConfigWrite", "acceptProtectedConfig",
+        // Where the sandbox switch lives and the one writer of it, shared with
+        // ndx config and the dashboard.
+        "locateSandboxSwitch", "sandboxGateWaysForward", "writeSandboxMode",
         "redactDeep", "redactSecrets", "createLineRedactor",
         // The guard and the Claude CLI deny rules keep the agent out of the
         // store and away from the commands that read a credential.

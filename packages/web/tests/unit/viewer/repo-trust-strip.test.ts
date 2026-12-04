@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { buildTrustNotice, RepoTrustStrip, type RepoTrustView } from "../../../src/viewer/components/repo-trust-strip.js";
+import { buildTrustNotice, noteRestrictedReply, RepoTrustStrip, type RepoTrustView } from "../../../src/viewer/components/repo-trust-strip.js";
 
 const UNTRUSTED: RepoTrustView = {
   state: "untrusted",
@@ -153,5 +153,35 @@ describe("RepoTrustStrip", () => {
     });
     expect(calls).toEqual([{ url: "/api/trust/accept", method: "POST" }]);
     expect(root.querySelector(".repo-trust-strip")).toBeNull();
+  });
+
+  it("comes back, re-read, when a request is refused for the restriction", async () => {
+    // Trusted when the page loaded; restricted by the time a start is refused.
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify(UNTRUSTED), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+    const root = mount({ ...UNTRUSTED, state: "trusted", restricted: false }, fetchImpl);
+    expect(root.querySelector(".repo-trust-strip")).toBeNull();
+
+    expect(noteRestrictedReply({ error: "refused" })).toBe(false);
+    expect(root.querySelector(".repo-trust-strip")).toBeNull();
+
+    await act(async () => {
+      expect(noteRestrictedReply({ error: "refused", restricted: true })).toBe(true);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(root.querySelector(".repo-trust-strip")!.textContent).toContain("Trust this configuration");
+  });
+
+  it("comes back after Not now when a request is refused for the restriction", async () => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify(UNTRUSTED), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+    const root = mount(UNTRUSTED, fetchImpl);
+    act(() => { Array.from(root.querySelectorAll("button")).find((b) => b.textContent === "Not now")!.click(); });
+    expect(root.querySelector(".repo-trust-strip")).toBeNull();
+    await act(async () => {
+      noteRestrictedReply({ restricted: true });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(root.querySelector(".repo-trust-strip")).not.toBeNull();
   });
 });

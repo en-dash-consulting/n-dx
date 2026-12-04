@@ -19,6 +19,8 @@ export type { StartTaskButtonProps } from "./start-task-button.js";
 export { TaskStartControl } from "./task-start-control.js";
 export type { TaskStartControlProps } from "./task-start-control.js";
 export { ConfigChangedAccept, acceptedNotice } from "./config-changed-accept.js";
+export { SandboxGateOffer, sandboxGateOf, sandboxOffNotice } from "./sandbox-gate-offer.js";
+export type { SandboxGate } from "./sandbox-gate-offer.js";
 export { PrepareTaskModal } from "./prepare-task-modal.js";
 export type { PrepareTaskModalProps } from "./prepare-task-modal.js";
 export { ReadyToRun } from "./ready-to-run.js";

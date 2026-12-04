@@ -29,6 +29,8 @@ import { shellWord } from "./prepare-task-model.js";
 import { QueuedNotice } from "./queued-notice.js";
 import { workspaceRequest } from "./prepare-task-modal.js";
 import { acceptedNotice, configChangedPaths, ConfigChangedAccept } from "./config-changed-accept.js";
+import { SandboxGateOffer, sandboxGateOf, sandboxOffNotice, type SandboxGate } from "./sandbox-gate-offer.js";
+import { noteRestrictedReply } from "./repo-trust-strip.js";
 import { ImpactTags, displayTitle, titleTooltip, useItemImpacts } from "./impact-tags.js";
 import type { QueuedReply } from "./prepare-task-model.js";
 import { isMine, personLabel } from "./assignee-model.js";
@@ -196,6 +198,8 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
   const [queued, setQueued] = useState<Array<{ taskId: string; reply: QueuedReply }>>([]);
   /** A start refused because n-dx's config changed since the last run: kept until accepted. */
   const [configRefusal, setConfigRefusal] = useState<{ error: string; paths: string[] } | null>(null);
+  /** A start refused at the sandbox gate: the refusal and where the switch is. */
+  const [sandboxRefusal, setSandboxRefusal] = useState<{ error: string; gate: SandboxGate } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const [total, setTotal] = useState(0);
@@ -285,6 +289,7 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
     setMenuFor(null);
     setBusyId(task.id);
     setConfigRefusal(null);
+    setSandboxRefusal(null);
     try {
       const res = await fetch("/api/hench/execute", {
         method: "POST",
@@ -301,6 +306,7 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
         say({ text: `Started “${task.title}”.`, error: false, liveTaskId: task.id });
       } else {
         const text = data.error || `Could not start the task (${res.status})`;
+        noteRestrictedReply(data as Record<string, unknown>);
         // A refusal with a fix attached stays on screen with its fix; a toast
         // would take the Accept changes button away after a few seconds.
         const paths = configChangedPaths(data as Record<string, unknown>);
@@ -309,7 +315,15 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
           setToast(null);
           setConfigRefusal({ error: text, paths });
         } else {
-          say({ text, error: true });
+          // The same for the sandbox gate: the refusal stays with its offer.
+          const gate = sandboxGateOf(data as Record<string, unknown>);
+          if (gate) {
+            clearTimeout(toastTimer.current);
+            setToast(null);
+            setSandboxRefusal({ error: text, gate });
+          } else {
+            say({ text, error: true });
+          }
         }
       }
     } catch (err) {
@@ -564,6 +578,19 @@ export function ReadyToRun({ onPrepare, onOpenLive, onOpenPrd, estimates = null,
             onAccepted: (accepted: string[]) => {
               setConfigRefusal(null);
               say({ text: acceptedNotice(accepted), error: false });
+            },
+          }),
+        )
+      : null,
+    sandboxRefusal
+      ? h("div", { class: "ready-toast ready-toast-error ready-config-refusal" },
+          h("p", { role: "alert" }, sandboxRefusal.error),
+          h(SandboxGateOffer, {
+            gate: sandboxRefusal.gate,
+            request: (path: string, body?: unknown) => workspaceRequest(undefined, path, body),
+            onTurnedOff: (written: { localFile: string; created: boolean }) => {
+              setSandboxRefusal(null);
+              say({ text: sandboxOffNotice(written), error: false });
             },
           }),
         )

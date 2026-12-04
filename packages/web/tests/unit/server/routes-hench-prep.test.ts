@@ -37,7 +37,7 @@ vi.mock("../../../src/server/stuck-tasks.js", async (importOriginal) => {
   return { ...actual, loadStuckTaskIds: vi.fn(actual.loadStuckTaskIds) };
 });
 
-import { TIER_MODELS } from "@n-dx/llm-client";
+import { REVIEW_MODELS, TIER_MODELS } from "@n-dx/llm-client";
 import { collectCompletedIds, findActionableTasks, findNextTask } from "../../../src/server/rex-gateway.js";
 import { loadStuckTaskIds } from "../../../src/server/stuck-tasks.js";
 import type { ServerContext } from "../../../src/server/types.js";
@@ -235,6 +235,23 @@ describe("hench prep routes", () => {
       expect(body.admission).toBeNull();
       // Outside a git repository the served directory is the only workspace.
       expect(body.workspace).toMatchObject({ root: tmpDir, branch: "from-hench", isAnchor: true, dirty: true, liveRun: false });
+    });
+
+    it("lists each pair reviewer vendor's models and review defaults, so the modal can follow the reviewer", async () => {
+      await writeFile(join(tmpDir, ".n-dx.json"), JSON.stringify({
+        llm: { vendor: "claude", codex: { reviewModel: "gpt-6-astra" } },
+      }));
+      const port = await open(ctx);
+      const body = await (await fetch(`http://127.0.0.1:${port}/api/hench/prep/task-1`)).json();
+
+      expect(Object.keys(body.reviewers).sort()).toEqual(["claude", "codex"]);
+      expect(body.reviewers.claude.models).toContain(CLAUDE_MODEL);
+      expect(body.reviewers.claude.vendorDefault).toBe(REVIEW_MODELS.claude);
+      expect(body.reviewers.claude.projectDefault).toBe(REVIEW_MODELS.claude);
+      // The reviewer's own vendor list, not the executor's.
+      expect(body.reviewers.codex.models.every((m: string) => !m.startsWith("claude"))).toBe(true);
+      expect(body.reviewers.codex.vendorDefault).toBe(REVIEW_MODELS.codex);
+      expect(body.reviewers.codex.projectDefault).toBe("gpt-6-astra");
     });
 
     it("adds the run's directory and the item's header fields from the PRD", async () => {
