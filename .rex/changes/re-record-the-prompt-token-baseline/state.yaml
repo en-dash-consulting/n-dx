@@ -5,5 +5,8 @@ items:
     lastModified: "2026-12-04T18:04:09.968Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "aac445eb-bea2-4820-93b2-0c4021f49a51":
-    lastModified: "2026-12-04T18:04:09.968Z"
+    startedAt: "2026-12-04T18:04:46.490Z"
+    activeIntervals: [{"end":"2026-12-04T18:05:54.164Z","start":"2026-12-04T18:04:46.490Z"}]
+    failureReason: "git is unusable in this run's sandbox (cannot read ~/.config/git/config, xcrun cache denied; also with sandbox override). prompt-census --write treats failed `git status` as dirty and refuses; --allow-dirty stamps a non-sha commit that fails the test's /^[0-9a-f]{7,40}$/ check; and the result could not be committed. Re-run where git works: `node scripts/prompt-census.mjs --write`, then `node_modules/.bin/vitest run tests/e2e/prompt-census.test.js`, commit the baseline only."
+    lastModified: "2026-12-04T18:06:47.668Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
