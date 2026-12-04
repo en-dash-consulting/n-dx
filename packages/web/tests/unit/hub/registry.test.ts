@@ -17,6 +17,7 @@ import {
   saveRegistry,
   writeHubPidFile,
 } from "../../../src/hub/index.js";
+import { HUB_RENAME_RETRY_DELAYS_MS, replaceFileSync } from "../../../src/hub/registry.js";
 
 let home: string;
 
@@ -140,6 +141,50 @@ describe("hub pid file", () => {
     removeHubPidFile(path);
     expect(readHubPidFile(path)).toBeNull();
     removeHubPidFile(path); // idempotent
+  });
+});
+
+describe("replaceFileSync", () => {
+  const errno = (code: string) => Object.assign(new Error(`${code}: rename`), { code });
+
+  /** A rename that throws each of `codes` in turn, then succeeds; records each attempt. */
+  function renameFailing(...codes: string[]) {
+    const calls: Array<[string, string]> = [];
+    const rename = (from: string, to: string) => {
+      calls.push([from, to]);
+      const code = codes.shift();
+      if (code) throw errno(code);
+    };
+    return { rename, calls };
+  }
+
+  it.each(["EPERM", "EACCES", "EBUSY"])("retries a win32 %s from a reader holding the target, until the rename succeeds", (code) => {
+    const { rename, calls } = renameFailing(code, code, code);
+    const slept: number[] = [];
+    replaceFileSync("a.tmp", "a", { platform: "win32", rename, sleep: (ms) => slept.push(ms) });
+    expect(calls).toHaveLength(4);
+    expect(slept).toEqual(HUB_RENAME_RETRY_DELAYS_MS.slice(0, 3));
+  });
+
+  it("gives up after the last wait, rethrows the rename error and removes the temp file", () => {
+    const tmp = join(home, "hub.pid.1.tmp");
+    writeFileSync(tmp, "{}");
+    const { rename, calls } = renameFailing(...HUB_RENAME_RETRY_DELAYS_MS.map(() => "EPERM"), "EPERM");
+    expect(() => replaceFileSync(tmp, join(home, "hub.pid"), { platform: "win32", rename, sleep: () => {} })).toThrow(/EPERM/);
+    expect(calls).toHaveLength(HUB_RENAME_RETRY_DELAYS_MS.length + 1);
+    expect(readdirSync(home)).toEqual([]);
+  });
+
+  it("does not retry a code that is not a sharing conflict", () => {
+    const { rename, calls } = renameFailing("ENOENT");
+    expect(() => replaceFileSync("a.tmp", "a", { platform: "win32", rename, sleep: () => {} })).toThrow(/ENOENT/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does not retry off Windows, where a rename replaces an open file and EPERM is a real fault", () => {
+    const { rename, calls } = renameFailing("EPERM");
+    expect(() => replaceFileSync("a.tmp", "a", { platform: "linux", rename, sleep: () => {} })).toThrow(/EPERM/);
+    expect(calls).toHaveLength(1);
   });
 });
 

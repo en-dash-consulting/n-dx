@@ -20,7 +20,7 @@
  * @see packages/llm-client/src/layout.ts — the lookup order and why it is that way
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { resolveNdxHome } from "@n-dx/llm-client";
@@ -249,14 +249,81 @@ export function saveRegistry(path: string, registry: HubRegistry): void {
   mkdirSync(join(path, ".."), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(registry, null, 2) + "\n", { encoding: "utf-8", mode: 0o600 });
-  renameSync(tmp, path);
+  replaceFileSync(tmp, path);
 }
 
 export function writeHubPidFile(path: string, info: HubPidFile): void {
   mkdirSync(join(path, ".."), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(info, null, 2) + "\n", "utf-8");
-  renameSync(tmp, path);
+  replaceFileSync(tmp, path);
+}
+
+/**
+ * Codes Windows reports when a rename cannot replace its target because
+ * another handle has it open. `hub.pid` and `hub.json` are read by every
+ * `ndx start`, `ndx hub status` and MCP shim on the machine: the `ndx start`
+ * that spawns a hub reads `hub.pid` every 200ms until the hub answers, so the
+ * hub's own first write of it can land while that read holds the file. Defender
+ * and the search indexer open fresh files the same way. POSIX lets a rename
+ * replace an open file, so there these codes mean a real fault.
+ */
+const TRANSIENT_WIN32_RENAME_CODES: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+/**
+ * Waits between win32 rename attempts: doubling from 10ms to 1.28s, about 5s
+ * in all. A reader holds the file for a millisecond or two, but refusals come
+ * in runs: under a reader every few milliseconds, a rename was seen refused for
+ * over a second. The `ndx start` waiting on a new hub allows it 15s, and a
+ * real permission fault still fails within seconds.
+ */
+export const HUB_RENAME_RETRY_DELAYS_MS: readonly number[] = [10, 20, 40, 80, 160, 320, 640, 1280, 1280, 1280];
+
+/** Seams for {@link replaceFileSync}; the defaults are the real platform and fs. */
+export interface ReplaceFileOptions {
+  platform?: NodeJS.Platform;
+  rename?: (from: string, to: string) => void;
+  sleep?: (ms: number) => void;
+}
+
+/** Block this thread for `ms`. Synchronous, like every write in this module. */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Rename `tmp` over `path`: the publishing step of the hub's atomic writes.
+ *
+ * On win32 a rename refused with a sharing-conflict code is retried after each
+ * of {@link HUB_RENAME_RETRY_DELAYS_MS}; any other code, or any other platform,
+ * fails at once. Unretried, the hub that `ndx start` had just spawned to
+ * replace an older one died writing `hub.pid` (`startHub` throws), after the
+ * old hub was already stopped, and nothing served the port. When the rename
+ * finally fails, the temp file is removed and the last error is rethrown.
+ */
+export function replaceFileSync(tmp: string, path: string, options: ReplaceFileOptions = {}): void {
+  const platform = options.platform ?? process.platform;
+  const rename = options.rename ?? renameSync;
+  const sleep = options.sleep ?? sleepSync;
+  const delays = platform === "win32" ? HUB_RENAME_RETRY_DELAYS_MS : [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rename(tmp, path);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (attempt < delays.length && code !== undefined && TRANSIENT_WIN32_RENAME_CODES.has(code)) {
+        sleep(delays[attempt]);
+        continue;
+      }
+      try {
+        rmSync(tmp, { force: true });
+      } catch {
+        // The rename error is the one the caller needs.
+      }
+      throw err;
+    }
+  }
 }
 
 export function readHubPidFile(path: string): HubPidFile | null {
