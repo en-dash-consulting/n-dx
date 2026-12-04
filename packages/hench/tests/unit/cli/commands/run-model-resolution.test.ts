@@ -210,7 +210,7 @@ describe("Model resolution in ndx work", () => {
 
   // ── Model change detection ─────────────────────────────────────────────────
 
-  it("emits warning when model changes between runs (with CLI override)", () => {
+  it("prints a notice, not a warning, when model changes between runs (with CLI override)", () => {
     const llmConfig: LLMConfig = {
       vendor: "claude",
       claude: { model: "opus" },
@@ -226,11 +226,12 @@ describe("Model resolution in ndx work", () => {
 
     printVendorModelHeader("claude", llmConfig, options);
 
-    expect(errorSpy).toHaveBeenCalledOnce();
-    const warning = errorSpy.mock.calls[0][0] as string;
-    expect(warning).toContain("model changed since last run");
-    expect(warning).toContain("claude-opus-4-20250514");
-    expect(warning).toContain("claude-haiku-4-20250414");
+    expect(errorSpy).not.toHaveBeenCalled();
+    const notice = logSpy.mock.calls[1][0] as string;
+    expect(notice).toContain("model changed since the last run");
+    expect(notice).toContain("claude-opus-4-20250514");
+    expect(notice).toContain("This run uses claude-haiku-4-20250414.");
+    expect(notice).not.toMatch(/warning/i);
   });
 
   it("does not emit warning when model hasn't changed", () => {
@@ -248,5 +249,6 @@ describe("Model resolution in ndx work", () => {
     printVendorModelHeader("claude", llmConfig, options);
 
     expect(errorSpy).not.toHaveBeenCalled();
+    expect(logSpy).toHaveBeenCalledOnce();
   });
 });

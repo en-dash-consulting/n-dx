@@ -417,6 +417,10 @@ export {
   wrapInSandbox,
   wrapShellInSandbox,
   nodeToolchainRoots,
+  // Where the sandbox switch lives: the gate's message and the offer `ndx work` makes.
+  locateSandboxSwitch,
+  sandboxGateWaysForward,
+  writeSandboxMode,
 } from "@n-dx/llm-client";
 export type {
   SandboxBackend,

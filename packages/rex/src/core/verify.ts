@@ -365,7 +365,7 @@ export async function verify(options: VerifyOptions): Promise<VerifyResult> {
       ran: false,
       passed: false,
       testFiles: [],
-      error: "No test command configured. Set 'test' in .rex/config.json.",
+      error: "No test command configured. Set one with 'ndx config rex.test \"<command>\" .', which saves it as 'test' in the rex config.json.",
     };
   }
 

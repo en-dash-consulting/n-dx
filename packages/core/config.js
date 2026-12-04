@@ -157,6 +157,10 @@ const LOCAL_ONLY_SETTINGS = {
   // A binary to run and a download to allow are this machine's choices; in the
   // shared config `bin` is a trust finding and `allowNpx` would opt every clone in.
   graview: new Set(["bin", "allowNpx"]),
+  // Whether agent commands run confined is the operator's choice on this
+  // machine. hench reads it from the local file and never from a tracked one
+  // (resolveSandboxSetting in @n-dx/llm-client), so a clone cannot switch it off.
+  sandbox: new Set(["mode", "network"]),
 };
 
 /**
@@ -227,6 +231,9 @@ const PROJECT_SECTIONS = new Set([
   // Settings every n-dx agent shares (`agent.promptFile`, the agent prompt
   // file's location), read by packages/llm-client/src/agent-prompt.ts.
   "agent",
+  // The OS sandbox for agent commands (`sandbox.mode`, `sandbox.network`),
+  // machine-local only; read by packages/llm-client/src/sandbox.ts.
+  "sandbox",
   // Per-extension sections, `extensions.<name>`. Unlike the others it is also
   // read from the user config and set through its own handler (see
   // "Extension config sections" below).
@@ -1263,14 +1270,14 @@ function validateModel(value) {
 /**
  * Validate llm.google.model: must be a non-empty string starting with "gemini-".
  *
- * Gemini model IDs all start with "gemini-" (e.g. "gemini-2.5-pro",
- * "gemini-3.7-flash"). IDs from other vendors (e.g. "gpt-6.1-sol", "claude-sonnet-*")
+ * Gemini model IDs all start with "gemini-" (e.g. "gemini-4-carbon",
+ * "gemini-4-hydrogen"). IDs from other vendors (e.g. "gpt-6.1-sol", "claude-sonnet-*")
  * are rejected immediately.
  *
  * Canonical known models (from @n-dx/llm-client GOOGLE_MODELS):
  *   gemini-3.5-flash-lite  (light tier)
- *   gemini-3.7-flash       (standard tier)
- *   gemini-2.5-pro         (heavy tier)
+ *   gemini-4-hydrogen      (standard tier)
+ *   gemini-4-carbon        (heavy tier)
  *
  * This list will grow as Google releases new models. The prefix check ("gemini-")
  * allows unknown future models while still catching clearly wrong values.
@@ -1279,14 +1286,14 @@ function validateGeminiModelField(value, fieldKey) {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw new Error(
       `Invalid value for llm.google.${fieldKey}: model ID must be a non-empty string.\n` +
-        "  Known models: gemini-3.5-flash-lite (light), gemini-3.7-flash (standard), gemini-2.5-pro (heavy)",
+        "  Known models: gemini-3.5-flash-lite (light), gemini-4-hydrogen (standard), gemini-4-carbon (heavy)",
     );
   }
   if (!value.startsWith("gemini-")) {
     throw new Error(
       `Invalid value for llm.google.${fieldKey}: "${value}" is not a Gemini model ID.\n` +
-        '  Gemini model IDs must start with "gemini-" (e.g. "gemini-2.5-pro", "gemini-3.7-flash").\n' +
-        "  Known models: gemini-3.5-flash-lite (light), gemini-3.7-flash (standard), gemini-2.5-pro (heavy)",
+        '  Gemini model IDs must start with "gemini-" (e.g. "gemini-4-carbon", "gemini-4-hydrogen").\n' +
+        "  Known models: gemini-3.5-flash-lite (light), gemini-4-hydrogen (standard), gemini-4-carbon (heavy)",
     );
   }
 }
@@ -1423,7 +1430,22 @@ function getValidator(pkg, settingPath) {
   // Rex reads it only as a boolean (core/short-title-policy.ts): "off" or 0
   // would be stored and then read as the default, which is on.
   if (pkg === "rex" && settingPath === "generateShortTitles") return validateBooleanSetting;
+  if (pkg === "sandbox") return SANDBOX_VALIDATORS[settingPath] ?? rejectUnknownSandboxSetting;
   return null;
+}
+
+/** One of a fixed set of words; the reader ignores anything else and uses its default. */
+function oneOf(...allowed) {
+  return (value) => {
+    if (!allowed.includes(value)) throw new Error(`expected ${allowed.join(" or ")}, got ${JSON.stringify(value)}`);
+  };
+}
+
+/** `sandbox.*` as resolveSandboxSetting (@n-dx/llm-client) reads it. */
+const SANDBOX_VALIDATORS = { mode: oneOf("on", "off"), network: oneOf("none", "allow") };
+
+function rejectUnknownSandboxSetting() {
+  throw new Error("the sandbox settings are sandbox.mode (on or off) and sandbox.network (none or allow)");
 }
 
 /** A setting the reader takes only as true or false: `yes` or `1` would be stored and then ignored. */
@@ -2735,7 +2757,7 @@ Claude settings (.n-dx.json / .n-dx.local.json — shared across all packages):
   claude.lightModel        string    Model override for light-weight tasks (optional)
                                     When set, light-tier tasks use this model instead of
                                     the default haiku. Use for cost/latency optimization.
-                                    Example: claude-haiku-4-5
+                                    Example: claude-haiku-5-5
 
 LLM vendor settings (.n-dx.json / .n-dx.local.json — preferred for multi-vendor setup):
   llm.vendor               string    Active LLM vendor: "claude", "codex", "google", or "local"
@@ -2750,7 +2772,7 @@ LLM vendor settings (.n-dx.json / .n-dx.local.json — preferred for multi-vendo
   llm.claude.lightModel    string    Claude model for light-weight tasks (optional)
                                     When set, commands that explicitly opt into the
                                     light tier use this model. Falls back
-                                    to claude-haiku-4-5 if not set.
+                                    to claude-haiku-5-5 if not set.
   llm.codex.cli_path       string    Codex CLI path (optional; validated executable)
                                     Stored in .n-dx.local.json.
   llm.codex.api_key        string    Codex API key (optional; kept in the credential store)
@@ -2777,7 +2799,7 @@ LLM vendor settings (.n-dx.json / .n-dx.local.json — preferred for multi-vendo
   llm.google.model         string    Gemini default model (optional)
                                     Must be a valid Gemini model ID starting with "gemini-".
                                     Known models: gemini-3.5-flash-lite (light),
-                                    gemini-3.7-flash (standard), gemini-2.5-pro (heavy)
+                                    gemini-4-hydrogen (standard), gemini-4-carbon (heavy)
                                     Validation: rejects non-Gemini model IDs (e.g. "gpt-6.1-sol")
   llm.local.host           string    Hostname of the local LM Studio server (default: localhost)
   llm.local.port           number    Port of the local LM Studio server (default: 1234)
@@ -2842,7 +2864,7 @@ Task routing (which model serves which kind of call):
                                     or free. Outranks llm.<vendor>.lightModel and llm.model.
                                     "free" has no built-in model — a class routed free falls
                                     through to light until you set one here.
-                                      n-dx config llm.tiers.claude.light claude-haiku-4-5
+                                      n-dx config llm.tiers.claude.light claude-haiku-5-5
   llm.routes.<class>       string    Tier a task class resolves to: light, standard, heavy, or
                                     free. Overrides the built-in default for that class.
                                     <class> may be exact ("prd.rename") or a glob prefix
@@ -2992,6 +3014,17 @@ Agent settings (.n-dx.json):
                                     .ndx/agent-prompt.md, or .n-dx-agent-prompt.md
                                     on the legacy layout). Absent or empty: no
                                     change. Agents receive at most 32 KB of it
+
+Sandbox settings (.n-dx.local.json, this machine only):
+  sandbox.mode             string    "on" (default) runs agent commands inside the OS
+                                    sandbox; "off" runs them with your full user
+                                    permissions. Unattended runs (--auto, --loop,
+                                    dashboard starts) refuse to start where no sandbox
+                                    is usable, Windows included, until this is "off".
+                                    Never read from a tracked file. NDX_SANDBOX=off
+                                    does the same for one command
+  sandbox.network          string    "none" (default) or "allow": network reach for
+                                    sandboxed agent commands
 
 Web dashboard settings (.n-dx.json):
   web.port                 number    Dashboard server port (default: 3117)
@@ -3764,6 +3797,12 @@ async function handleSetProjectSection(
       const reason = status.reason;
       if (storageSettingPath.split(".").at(-1) === SECRET_SETTING_LEAF) {
         throw new Error(`Refusing to write a credential to ${label}: ${reason}. Untrack the local config before storing credentials.`);
+      }
+      if (storagePkg === "sandbox") {
+        throw new Error(
+          `${label} is repository config (${reason}), and a sandbox setting there is ignored: a repository cannot switch the sandbox off. ` +
+            `Untrack ${label} (git rm --cached), or set NDX_SANDBOX in the environment.`,
+        );
       }
       console.error(`Warning: ${label} is repository config (${reason}); this setting may be shared and execution settings remain trust-gated.`);
     }

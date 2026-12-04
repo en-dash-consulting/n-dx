@@ -73,14 +73,19 @@ describe("resolveModelPricing", () => {
 
   it("expands a Claude CLI shorthand", () => {
     expect(resolveModelPricing("opus")).toMatchObject({ modelId: "claude-opus-5-5", known: true });
-    expect(resolveModelPricing("fable")).toMatchObject({ modelId: "claude-fable-5-1", known: true });
+    expect(resolveModelPricing("fable")).toMatchObject({ modelId: "claude-fable-5-2", known: true });
   });
 
   it.each([
     // Anthropic list pricing (USD per MTok). Cache read departs from the usual
-    // 0.1x on Opus 5.5 (0.05x) and Fable 5.1 (0.025x).
+    // 0.1x on Opus 5.5 and Sonnet 5.5 (0.05x) and Fable 5.1 and 5.2 (0.025x).
     ["claude-opus-5-5", { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 }],
-    ["claude-sonnet-5-5", { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 }],
+    ["claude-sonnet-5-5", { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 }],
+    ["claude-fable-5-2", { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2 }],
+    ["claude-haiku-5-5", { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 }],
+    ["gemini-4-carbon", { input: 4, output: 20, cacheWrite: 4, cacheRead: 0.2 }],
+    ["gpt-6.2-sol", { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 }],
+    ["gpt-6.2-astra", { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.4 }],
     ["claude-fable-5-1", { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 }],
     // Sonnet 5's $2/$10 launch price became its standard price; the scheduled
     // rise to $3/$15 was cancelled.

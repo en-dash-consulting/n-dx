@@ -24,6 +24,8 @@ import {
   LLM_VENDOR,
   getGitCommonDir,
   detectSandboxBackend,
+  locateSandboxSwitch,
+  sandboxGateWaysForward,
   nodeToolchainRoots,
   resolveSandboxSetting,
   wrapInSandbox,
@@ -380,15 +382,37 @@ export function createVendorCliSandbox(
  * do is get an unconfined autonomous run by accident, on a host where the
  * backend is missing.
  *
- * @throws {GuardError} naming the reason and the opt-out.
+ * @param projectDir  The project whose `.n-dx.local.json` the message names.
+ * @throws {SandboxGateError} naming the reason and each way forward.
  */
-export function assertSandboxReady(posture: SandboxPosture, autonomous: boolean): void {
+export function assertSandboxReady(posture: SandboxPosture, autonomous: boolean, projectDir: string): void {
   if (!autonomous || posture.state !== "unavailable") return;
-  throw new GuardError(
-    `Autonomous runs execute agent commands inside an OS sandbox, and none is usable here: ${posture.reason ?? "no backend"}. ` +
-    `Install the backend (macOS: built in; Linux: bubblewrap), or run attended, or opt out explicitly with ` +
-    `NDX_SANDBOX=off or "sandbox": { "mode": "off" } in .n-dx.local.json.`,
-  );
+  throw new SandboxGateError(posture.reason ?? "no backend", sandboxGateWaysForward(locateSandboxSwitch(projectDir)));
+}
+
+/** The line every sandbox gate stop starts with; the dashboard matches it. */
+export const SANDBOX_GATE_LABEL = "sandbox gate";
+
+/**
+ * An unattended run stopped because it would have run unconfined. Carries the
+ * ways forward as separate lines so the CLI can number them; `message` holds
+ * them too, for a caller that only prints the message.
+ */
+export class SandboxGateError extends GuardError {
+  constructor(readonly why: string, readonly waysForward: readonly string[]) {
+    super(`${sandboxGateSummary(why)}\n${formatWaysForward(waysForward)}`);
+    this.name = "SandboxGateError";
+  }
+}
+
+/** What stopped, in one sentence, without the ways forward. */
+export function sandboxGateSummary(reason: string): string {
+  return `Unattended runs execute agent commands inside an OS sandbox, and none is usable here: ${reason}. Nothing was started.`;
+}
+
+/** "To proceed, choose one:" and the numbered ways forward. */
+export function formatWaysForward(waysForward: readonly string[]): string {
+  return ["To proceed, choose one:", ...waysForward.map((line, i) => `  ${i + 1}. ${line}`)].join("\n");
 }
 
 /** One line for the run's output and record. */

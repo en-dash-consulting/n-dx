@@ -33,6 +33,7 @@ export type ClaudeEffort = (typeof CLAUDE_EFFORT_LEVELS)[number];
  * Dated `-YYYYMMDD` snapshots of these ids match too.
  */
 export const EFFORT_CAPABLE_CLAUDE_MODELS: readonly string[] = [
+  "claude-fable-5-2",
   "claude-fable-5-1",
   "claude-fable-5",
   "claude-opus-5-5",
@@ -43,6 +44,7 @@ export const EFFORT_CAPABLE_CLAUDE_MODELS: readonly string[] = [
   "claude-sonnet-5-5",
   "claude-sonnet-5",
   "claude-sonnet-4-6",
+  "claude-haiku-5-5",
 ];
 
 /**

@@ -16,9 +16,15 @@ const object = (value: unknown): ObjectValue | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value as ObjectValue : undefined;
 const invalid = () => new ClaudeClientError("Invalid OpenAI Responses payload or conversation", "unknown", false);
 
-/** Deliberately bounded to verified models; this is protocol support, not account access. */
+/**
+ * Deliberately bounded; this is protocol support, not account access.
+ * `gpt-6.1-sol` and `gpt-6-astra` were verified on live runs. The 6.2 pair is
+ * the Codex default and heavy tier and was admitted on 2026-12-03 WITHOUT a
+ * live run through this codec, on OpenAI's models page listing both for the
+ * Responses API. Run one before trusting a 6.2 failure to be the model's.
+ */
 export function supportsOpenAiTurns(model: string): boolean {
-  return ["gpt-6.1-sol", "gpt-6-astra"].includes(model.replace(/-\d{4}-\d{2}-\d{2}$/, ""));
+  return ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-astra"].includes(model.replace(/-\d{4}-\d{2}-\d{2}$/, ""));
 }
 
 function toolCall(raw: ObjectValue): ProviderToolCall {

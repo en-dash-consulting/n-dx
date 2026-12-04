@@ -99,7 +99,7 @@ describe("GET /api/llm/config — failover block", () => {
     // Second entry should be the light model (haiku) from attempt 1
     expect(info.chain[1]).toContain("haiku");
     // Third entry should be codex standard from attempt 2
-    expect(info.chain[2]).toBe("gpt-6.1-sol");
+    expect(info.chain[2]).toBe("gpt-6.2-sol");
     // Fourth entry should be codex light from attempt 3
     expect(info.chain[3]).toBe("gpt-6-luna");
   });
@@ -167,7 +167,7 @@ describe("GET /api/llm/config — failover block", () => {
     expect(info.chain[2]).toContain("claude");
   });
 
-  describe.each(["gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-sol-2026-11-01", "gpt-6-astra-2026-11-01"])("Codex API model %s", (model) => {
+  describe.each(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-sol-2026-11-01", "gpt-6-astra-2026-11-01"])("Codex API model %s", (model) => {
     it.each([false, true])("applies independently of autoFailover=%s", async (enabled) => {
       const ndx = { llm: { vendor: "codex", autoFailover: enabled, codex: { model, auth: "api" } } };
       await writeNdxConfig(ndx);
@@ -205,7 +205,7 @@ describe("GET /api/llm/config — failover block", () => {
     });
   });
 
-  it.each(["gpt-6-luna", "gpt-6.2-astra", "claude-sonnet-5"])("does not advertise unsupported Codex API model %s as executable", async (model) => {
+  it.each(["gpt-6-luna", "gpt-6.1-terra", "claude-sonnet-5"])("does not advertise unsupported Codex API model %s as executable", async (model) => {
     await writeNdxConfig({ llm: { vendor: "codex", autoFailover: true, codex: { model } } });
     await writeHenchConfig({ provider: "api" });
 

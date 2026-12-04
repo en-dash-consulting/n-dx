@@ -27,6 +27,9 @@ import {
   newestRunIds,
   ConfigChangedAccept,
   acceptedNotice,
+  SandboxGateOffer,
+  sandboxGateOf,
+  sandboxOffNotice,
 } from "../components/index.js";
 import type { RunVerdict } from "../components/prd-tree/run-verdict-banner.js";
 import { CollapsibleSection } from "../components/data-display/collapsible-section.js";
@@ -1134,6 +1137,7 @@ export function HenchRunsView({ navigateTo, initialRunId }: HenchRunsViewProps =
   // written — `fetchRuns()` alone would leave this view stuck on "No runs
   // yet" forever with zero indication anything happened.
   const [liveProgress, setLiveProgress] = useState<HenchExecutionProgress | null>(null);
+  const liveGate = liveProgress?.status === "failed" ? sandboxGateOf({ sandboxGate: liveProgress.sandboxGate }) : null;
   /** Set once a run stopped on changed config has had its change accepted from here. */
   const [acceptedConfig, setAcceptedConfig] = useState<string | null>(null);
   const onExecutionProgress = useCallback((state: HenchExecutionProgress) => {
@@ -1439,6 +1443,16 @@ export function HenchRunsView({ navigateTo, initialRunId }: HenchRunsViewProps =
                                 onAccepted: (accepted: string[]) => {
                                   setLiveProgress(null);
                                   setAcceptedConfig(acceptedNotice(accepted));
+                                },
+                              })
+                            : null,
+                          // …or at the sandbox gate: say where the switch is and offer it.
+                          liveGate
+                            ? h(SandboxGateOffer, {
+                                gate: liveGate,
+                                onTurnedOff: (written: { localFile: string; created: boolean }) => {
+                                  setLiveProgress(null);
+                                  setAcceptedConfig(sandboxOffNotice(written));
                                 },
                               })
                             : null,

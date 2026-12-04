@@ -66,6 +66,7 @@ import {
 } from "../../agent/planning/context-caps.js";
 import { loadLLMConfig, resolveLLMVendor, resolveVendorCliPath } from "../../store/project-config.js";
 import type { LLMConfig, LLMVendor } from "../../prd/llm-gateway.js";
+import { offerSandboxOff } from "../sandbox-offer.js";
 import { LLM_VENDOR, printVendorModelHeader, resolveModel, bold, green, red, colorStatus, colorSuccess, colorWarn, colorPink, isColorEnabled, createSpinner } from "../../prd/llm-gateway.js";
 import {
   parseBudgetFlags,
@@ -2129,6 +2130,7 @@ export async function cmdRun(
   const lastRunModel = recentRuns[0]?.model;
   printVendorModelHeader(llmVendor, llmConfig, {
     lastModel: lastRunModel ? resolveModel(lastRunModel) : undefined,
+    lastVendor: recentRuns[0]?.vendor,
     resolvedModel,
     modelSource,
   });
@@ -2140,6 +2142,16 @@ export async function cmdRun(
   // Already narrowed to one this vendor supports (run-settings.ts); a task
   // that saved its own provider overrides it per task inside runOne.
   const provider: "cli" | "api" = invocationSettings.provider.value;
+
+  // Where no OS sandbox is usable the gate stops every unattended run. On a
+  // terminal, offer the change the gate's message describes before any task
+  // is selected; a no, or no terminal, leaves the gate to stop the run.
+  await offerSandboxOff(dir, {
+    unattended: autonomousInvocation,
+    // A vendor CLI other than Claude's confines itself and is not gated.
+    gateApplies: provider === "api" || llmVendor === LLM_VENDOR.CLAUDE,
+    nonInteractive: flags["yes"] === "true" || flags["dry-run"] === "true" || flags.format === "json",
+  });
   const dryRun = flags["dry-run"] === "true";
   // --no-rollback always wins; otherwise read config (defaults to true).
   // Note: the failure rollback is prompt-only — it never runs without an

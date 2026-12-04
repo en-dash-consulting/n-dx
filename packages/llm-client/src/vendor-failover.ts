@@ -14,7 +14,7 @@
  *
  * Chain lengths:
  * - Claude-origin: sonnet (attempt 0) → haiku (1) → codex-standard (2) → codex-light (3) → exhausted (4+)
- * - Codex-origin: gpt-6.1-sol (attempt 0) → gpt-6-luna (1) → sonnet (2) → haiku (3) → exhausted (4+)
+ * - Codex-origin: gpt-6.2-sol (attempt 0) → gpt-6-luna (1) → sonnet (2) → haiku (3) → exhausted (4+)
  * - Google-origin: flash (attempt 0) → google-light/flash (1) → claude-standard (2) → claude-light (3) → exhausted (4+)
  *
  * The chain terminates after 3 failover attempts (attempts 1-3), with attempt 4+ reporting exhaustion.
@@ -54,7 +54,7 @@ export interface FailoverAttemptResult {
  *
  * Failover chain for Claude-origin:
  * - Attempt 1: claude (light/haiku)
- * - Attempt 2: codex (standard/gpt-6.1-sol)
+ * - Attempt 2: codex (standard/gpt-6.2-sol)
  * - Attempt 3: codex (light/gpt-6-luna)
  * - Attempt 4+: exhausted
  *
