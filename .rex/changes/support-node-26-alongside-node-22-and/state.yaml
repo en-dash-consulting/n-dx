@@ -5,10 +5,11 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "da21c645-9f65-4347-8c00-408d9979d99c":
     startedAt: "2026-12-04T18:03:15.348Z"
-    activeIntervals: [{"end":"2026-12-04T18:06:12.365Z","start":"2026-12-04T18:03:15.348Z"}]
+    activeIntervals: [{"end":"2026-12-04T18:06:12.365Z","start":"2026-12-04T18:03:15.348Z"},{"end":"2026-12-04T18:09:23.149Z","start":"2026-12-04T18:08:03.762Z"}]
+    failureReason: "Test gate failed [command: npm run test]: `npm run test` did not finish within 30m 0s and was killed; the whole process tree was gone 0.2s after the kill began (ran for 30m 0s in all). If the suite legitimately takes longer, raise `hench.f…\nFailing tests (29):\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n- includes feedback object in llm-review result\n… and 21 more"
     resolutionType: "code-change"
-    resolutionDetail: "Shared test gitconfig sets core.excludesFile to an empty file; both suites stub GIT_CONFIG_NOSYSTEM=1. Regression test plants an XDG git/ignore listing .env."
-    lastModified: "2026-12-04T18:07:42.360Z"
+    resolutionDetail: "Test setup's gitconfig sets core.excludesFile to an empty file; both tests set GIT_CONFIG_NOSYSTEM=1; regression test added."
+    lastModified: "2026-12-04T18:39:53.466Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e56a43b5-2ebd-4d58-86f8-7d089082cd97":
     createdAt: "2026-12-04T17:59:39.316Z"
