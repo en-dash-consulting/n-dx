@@ -33,8 +33,10 @@
  * | constraint: statement, requirements, appliesTo   |   prs, issues (changes)                      |
  * |                                                  | delivery { branch } (tasks, task-less        |
  * |                                                  |   changes), links*                           |
- * | change: intent, acceptanceCriteria, amends,      | assignee, ready, needsPlacement, createdAt   |
- * |   touches, plannedRelease, spike, fix, priority, | lastModified, lastModifiedBy                 |
+ * | change: shortTitle, summary, intent,             | assignee, ready, needsPlacement, createdAt   |
+ * |   acceptanceCriteria, amends, touches,           | lastModified, lastModifiedBy                 |
+ * |   plannedRelease, spike, fix,                    |                                              |
+ * |   priority, prioritized,                         |                                              |
  * |   requirements, loe, loeRationale,               |                                              |
  * |   loeConfidence, effort*,                        |                                              |
  * |   discoveredFrom { item?, run? }, run            |                                              |

@@ -33,7 +33,7 @@ import {
 } from "../../process/claude-mcp-registration.js";
 import { resolveLauncherCli } from "../../process/agent-mcp-config.js";
 import { getActionableTasks, collectEpicTaskIds } from "../../agent/planning/brief.js";
-import { actionableV2Entries, branchWorkSet, findV2Entry, loadV2Tree, nextV2Entry, nextV2Selection, v2RefPriority, V2_HAS_NO_EPICS, workSetBlocked, workSetEndMessage, WorkSetExhaustedError } from "../../agent/planning/work-selection.js";
+import { actionableV2Entries, branchWorkSet, findV2Entry, loadV2Tree, nextV2Entry, nextV2Selection, TaskNotFoundError, v2RefPriority, V2_HAS_NO_EPICS, workSetBlocked, workSetEndMessage, WorkSetExhaustedError } from "../../agent/planning/work-selection.js";
 import { getStuckTaskIds } from "../../agent/analysis/stuck.js";
 import { decideEscalation, isEscalationPending } from "../../agent/analysis/escalation.js";
 import { formatRunReviewStatus } from "../../agent/analysis/adversarial-review.js";
@@ -1990,6 +1990,19 @@ export async function refuseEpicFlagsOnV2(
 // ---------------------------------------------------------------------------
 
 const NO_TASKS_MSG = "No actionable tasks found in PRD";
+
+/**
+ * `--queue-only`: no item on the planned run queue can run now. The run ends
+ * here rather than falling back to rex's own pick, and the items stay queued.
+ */
+export class RunQueueDrainedError extends Error {
+  constructor(waiting: number) {
+    super(waiting > 0
+      ? `Run queue: none of the ${waiting} queued ${waiting === 1 ? "item" : "items"} can run now; ${waiting === 1 ? "it stays" : "they stay"} queued. --queue-only runs nothing else.`
+      : "Run queue: the queue is empty. --queue-only runs nothing else.");
+    this.name = "RunQueueDrainedError";
+  }
+}
 
 /** An empty selection: nothing actionable, or nothing left in the branch's work set. */
 function isNoTasksError(err: unknown): boolean {
