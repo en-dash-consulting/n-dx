@@ -118,20 +118,38 @@ posixOnly("sandbox builders use gitConfigReadRoots", () => {
 
     const tool = createToolSandbox(proj, { setting: on, backend: seatbelt, env: {} })!;
     const cli = createVendorCliSandbox(proj, "claude", { cliBinary: process.execPath, setting: on, backend: seatbelt, env: {} })!;
-    mkdirSync(join(proj, ".git", "hooks"), { recursive: true });
-    writeFileSync(join(proj, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-    const hooks = (await prepareConfinedHooks(proj, { setting: on, backend: seatbelt, env: {} }))!;
+    // Opt in via core.hooksPath, as git-hooks.test.ts does: the test setup's
+    // GIT_CONFIG_GLOBAL points core.hooksPath at an empty directory.
+    mkdirSync(join(proj, ".husky"));
+    writeFileSync(join(proj, ".husky", "pre-commit"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    execFileSync("git", ["config", "core.hooksPath", ".husky"], { cwd: proj });
+    const hooks = await prepareConfinedHooks(proj, { setting: on, backend: seatbelt, env: {} });
     try {
+      expect(hooks).not.toBeNull();
       expect(tool.wrap("git", ["status"]).args[1]).toContain(target);
       expect(cli.wrap("claude", ["-p"]).args[1]).toContain(target);
-      expect(readFileSync(join(hooks.hooksPath, "pre-commit"), "utf-8")).toContain(target);
+      expect(readFileSync(join(hooks!.hooksPath, "pre-commit"), "utf-8")).toContain(target);
     } finally {
       tool.dispose();
       cli.dispose();
-      hooks.dispose();
+      hooks?.dispose();
     }
   });
 });
+
+/**
+ * process.env without git's config overrides, homed at `home`. The test setup
+ * points GIT_CONFIG_GLOBAL at a file the sandbox does not grant; git must read
+ * the temp home's ~/.gitconfig instead, and no ungranted system config.
+ */
+function gitEnvFor(home: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (/^GIT_CONFIG_(GLOBAL|SYSTEM|NOSYSTEM|COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(key)) continue;
+    env[key] = value;
+  }
+  return { ...env, HOME: home, XDG_CONFIG_HOME: join(home, ".config"), GIT_CONFIG_NOSYSTEM: "1" };
+}
 
 const backend = process.platform === "darwin" ? detectSandboxBackend() : undefined;
 describe.skipIf(!backend || backend.name !== "seatbelt" || !backend.available)("seatbelt with symlinked git config", () => {
@@ -139,7 +157,7 @@ describe.skipIf(!backend || backend.name !== "seatbelt" || !backend.available)("
     const { home } = dotfileHome();
     const repo = tempDir("hench-git-repo-");
     const scratch = tempDir("hench-git-tmp-");
-    execFileSync("git", ["init", "-q"], { cwd: repo, env: { ...process.env, HOME: home } });
+    execFileSync("git", ["init", "-q"], { cwd: repo, env: gitEnvFor(home) });
     const inv = wrapInSandbox("git", ["status"], {
       kind: "tool",
       projectDir: repo,
@@ -151,7 +169,7 @@ describe.skipIf(!backend || backend.name !== "seatbelt" || !backend.available)("
     }, backend!);
     const out = spawnSync(inv.file, inv.args, {
       cwd: repo,
-      env: { ...process.env, ...inv.env, HOME: home, XDG_CONFIG_HOME: join(home, ".config") },
+      env: { ...gitEnvFor(home), ...inv.env },
       encoding: "utf-8",
     });
     expect(out.stderr).not.toContain("unable to access");
