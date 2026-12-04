@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "0384a3be-f89c-4429-9538-c10298e8927f":
+    status: "completed"
+    startedAt: "2026-12-04T00:14:18.141Z"
+    completedAt: "2026-12-04T00:14:30.119Z"
+    endedAt: "2026-12-04T00:14:30.119Z"
+    activeIntervals: [{"end":"2026-12-04T00:14:30.119Z","start":"2026-12-04T00:14:18.141Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The sandbox gate names the local config file and its state, lists the ways forward, and both ndx work and the dashboard offer to write the setting after an explicit confirmation."
+    appliedAt: "2026-12-04T00:14:30.119Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-03T23:28:52.512Z"
-    lastModified: "2026-12-03T23:30:07.235Z"
+    lastModified: "2026-12-04T00:14:30.119Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

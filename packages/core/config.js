@@ -157,6 +157,10 @@ const LOCAL_ONLY_SETTINGS = {
   // A binary to run and a download to allow are this machine's choices; in the
   // shared config `bin` is a trust finding and `allowNpx` would opt every clone in.
   graview: new Set(["bin", "allowNpx"]),
+  // Whether agent commands run confined is the operator's choice on this
+  // machine. hench reads it from the local file and never from a tracked one
+  // (resolveSandboxSetting in @n-dx/llm-client), so a clone cannot switch it off.
+  sandbox: new Set(["mode", "network"]),
 };
 
 /**
@@ -227,6 +231,9 @@ const PROJECT_SECTIONS = new Set([
   // Settings every n-dx agent shares (`agent.promptFile`, the agent prompt
   // file's location), read by packages/llm-client/src/agent-prompt.ts.
   "agent",
+  // The OS sandbox for agent commands (`sandbox.mode`, `sandbox.network`),
+  // machine-local only; read by packages/llm-client/src/sandbox.ts.
+  "sandbox",
   // Per-extension sections, `extensions.<name>`. Unlike the others it is also
   // read from the user config and set through its own handler (see
   // "Extension config sections" below).
@@ -1423,7 +1430,22 @@ function getValidator(pkg, settingPath) {
   // Rex reads it only as a boolean (core/short-title-policy.ts): "off" or 0
   // would be stored and then read as the default, which is on.
   if (pkg === "rex" && settingPath === "generateShortTitles") return validateBooleanSetting;
+  if (pkg === "sandbox") return SANDBOX_VALIDATORS[settingPath] ?? rejectUnknownSandboxSetting;
   return null;
+}
+
+/** One of a fixed set of words; the reader ignores anything else and uses its default. */
+function oneOf(...allowed) {
+  return (value) => {
+    if (!allowed.includes(value)) throw new Error(`expected ${allowed.join(" or ")}, got ${JSON.stringify(value)}`);
+  };
+}
+
+/** `sandbox.*` as resolveSandboxSetting (@n-dx/llm-client) reads it. */
+const SANDBOX_VALIDATORS = { mode: oneOf("on", "off"), network: oneOf("none", "allow") };
+
+function rejectUnknownSandboxSetting() {
+  throw new Error("the sandbox settings are sandbox.mode (on or off) and sandbox.network (none or allow)");
 }
 
 /** A setting the reader takes only as true or false: `yes` or `1` would be stored and then ignored. */
@@ -2993,6 +3015,17 @@ Agent settings (.n-dx.json):
                                     on the legacy layout). Absent or empty: no
                                     change. Agents receive at most 32 KB of it
 
+Sandbox settings (.n-dx.local.json, this machine only):
+  sandbox.mode             string    "on" (default) runs agent commands inside the OS
+                                    sandbox; "off" runs them with your full user
+                                    permissions. Unattended runs (--auto, --loop,
+                                    dashboard starts) refuse to start where no sandbox
+                                    is usable, Windows included, until this is "off".
+                                    Never read from a tracked file. NDX_SANDBOX=off
+                                    does the same for one command
+  sandbox.network          string    "none" (default) or "allow": network reach for
+                                    sandboxed agent commands
+
 Web dashboard settings (.n-dx.json):
   web.port                 number    Dashboard server port (default: 3117)
   web.auth                 boolean   Require the per-user dashboard token on the hub
@@ -3764,6 +3797,12 @@ async function handleSetProjectSection(
       const reason = status.reason;
       if (storageSettingPath.split(".").at(-1) === SECRET_SETTING_LEAF) {
         throw new Error(`Refusing to write a credential to ${label}: ${reason}. Untrack the local config before storing credentials.`);
+      }
+      if (storagePkg === "sandbox") {
+        throw new Error(
+          `${label} is repository config (${reason}), and a sandbox setting there is ignored: a repository cannot switch the sandbox off. ` +
+            `Untrack ${label} (git rm --cached), or set NDX_SANDBOX in the environment.`,
+        );
       }
       console.error(`Warning: ${label} is repository config (${reason}); this setting may be shared and execution settings remain trust-gated.`);
     }

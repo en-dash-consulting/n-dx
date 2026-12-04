@@ -80,6 +80,17 @@ import {
 } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
+import {
+  isSandboxGateOutput,
+  sandboxGateApplies,
+  sandboxGateFor,
+  sandboxGateHint,
+  sandboxGateMessage,
+  sandboxGateRefusal,
+  writeSandboxMode,
+  type SandboxGateInfo,
+} from "./sandbox-gate.js";
+import { readConfigSnapshot, resolveEffectiveAgentConfigFrom } from "./effective-agent-config.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import { jsonResponse, errorResponse, readBody, readJsonBody, errorMessage, pageParams } from "./response-utils.js";
 import { refuseWhileRunHoldsConfig, respondIfConfigHeld, writeOwnConfig } from "./config-write-gate.js";
@@ -1063,6 +1074,10 @@ function routeRuns(rc: RouteContext): boolean | Promise<boolean> | null {
 
 /** Routes: config (GET/PUT) */
 function routeConfig(rc: RouteContext): boolean | Promise<boolean> | null {
+  // The sandbox switch is a local-config write, so it is routed with config.
+  if (rc.path === "sandbox/off" && rc.method === "POST") {
+    return handleSandboxOff(rc.req, rc.res, rc.ctx);
+  }
   if (!rc.path.startsWith("config")) return null;
 
   if (rc.path === "config" && rc.method === "GET") {
@@ -1100,6 +1115,35 @@ function routeConfig(rc: RouteContext): boolean | Promise<boolean> | null {
     return handleConfigAccept(rc.req, rc.res, rc.ctx);
   }
   return null;
+}
+
+/**
+ * POST /api/hench/sandbox/off — turn the OS sandbox off for this project on
+ * this machine: `"sandbox": { "mode": "off" }` in the user's
+ * `.n-dx.local.json`, created when missing. The change the sandbox gate
+ * offers; `ndx config sandbox.mode off .` does the same from a terminal.
+ *
+ * Body `{ confirm: true }`: the dialog that asks sends it, so a stray POST
+ * changes nothing. 409 while a run holds n-dx's config, or when git tracks the
+ * local file (the setting would be ignored and the write would land in the
+ * repository). Never writes a tracked file and never starts a run.
+ *
+ * 200 `{ localFile, created }`.
+ */
+async function handleSandboxOff(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<boolean> {
+  const body = await readJsonBody(req, res);
+  if (!body) return true;
+  if (body.confirm !== true) {
+    errorResponse(res, 400, "Turning the sandbox off needs an explicit confirmation: send { \"confirm\": true }.");
+    return true;
+  }
+  try {
+    const written = writeSandboxMode(ctx.projectDir, "off");
+    jsonResponse(res, 200, { localFile: written.localFile, created: written.created });
+  } catch (err) {
+    jsonResponse(res, 409, { error: `The sandbox setting was not written: ${errorMessage(err)}` });
+  }
+  return true;
 }
 
 /** How long `ndx config accept` may take: it fingerprints a handful of config files. */
@@ -1526,6 +1570,11 @@ export interface TaskExecutionStatus {
    * after the last run ended: the changed paths, for the Accept changes action.
    */
   configChanged?: { paths: string[] };
+  /**
+   * Set on a failed run that hench stopped at the sandbox gate: where the
+   * switch is and how to set it, for the offer to turn the sandbox off.
+   */
+  sandboxGate?: SandboxGateInfo;
 }
 
 /** What a run's output says about a config-changed refusal: the message and the paths. */
@@ -2186,6 +2235,18 @@ async function judgeExecuteRequest(
   const configRefusal = configChangedRefusal(ctx.projectDir);
   if (configRefusal) return refused(409, configRefusal);
 
+  // Every dashboard start is unattended, and hench stops an unattended run
+  // where no OS sandbox is usable. Judged here so the caller gets the file,
+  // the command and the offer instead of a run that exits at once. A task
+  // whose saved settings move it off the gated loop is not known here; hench
+  // still decides for the run itself.
+  const gate = sandboxGateFor(ctx.projectDir, { cli: readCliName(ctx.projectDir) });
+  if (gate) {
+    const { effective } = resolveEffectiveAgentConfigFrom(readConfigSnapshot(ctx.projectDir));
+    const provider = typeof options.provider === "string" ? options.provider : effective.provider;
+    if (sandboxGateApplies(effective.vendor, provider)) return refused(409, sandboxGateRefusal(gate));
+  }
+
   // Last gate: settings the request would save must still be saving over the
   // block it read. Judged read-only here so `execute/check` (and the hub, before
   // it queues) answers for it too; the save itself re-checks inside its PRD
@@ -2707,6 +2768,17 @@ async function startExecution(
           if (configChanged) {
             entry.state.error = configChanged.message;
             entry.state.configChanged = { paths: configChanged.paths };
+          }
+          // hench stopped the run at the sandbox gate (a task whose saved
+          // settings the start check could not see, or a start that raced the
+          // setting): say what the gate is and carry where the switch lives,
+          // so the viewer offers the change as it does for a refused start.
+          if (isSandboxGateOutput(result.stderr ?? "")) {
+            const gate = sandboxGateFor(ctx.projectDir, { cli: readCliName(ctx.projectDir) });
+            if (gate) {
+              entry.state.error = `${sandboxGateMessage(gate)} ${sandboxGateHint(gate)}`;
+              entry.state.sandboxGate = gate;
+            }
           }
           appendLog(ctx, {
             timestamp: entry.state.finishedAt,

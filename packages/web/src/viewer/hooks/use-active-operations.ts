@@ -37,6 +37,7 @@ import { usePolling } from "./use-polling.js";
 import { createWSPipeline } from "./use-gateway.js";
 import { useCliName, resolveCliLabel } from "./use-project-metadata.js";
 import type { ViewId } from "../types.js";
+import { sandboxGateOf, type SandboxGate } from "../components/sandbox-gate-offer.js";
 import { openFrameSocket } from "../live-feed-socket.js";
 
 export type ActiveOperationKind =
@@ -64,6 +65,8 @@ export interface ActiveOperation {
    * Accept changes action.
    */
   configChanged?: { paths: string[] };
+  /** A hench run stopped at the sandbox gate: where the switch is. Stays like `configChanged`. */
+  sandboxGate?: SandboxGate;
 }
 
 /** What the tray and the views that start jobs both read. */
@@ -271,14 +274,18 @@ interface HenchExecutionWire {
   error?: string;
   /** Set by the server when hench stopped the run on a config-changed refusal. */
   configChanged?: { paths?: unknown };
+  /** Set by the server when hench stopped the run at the sandbox gate. */
+  sandboxGate?: unknown;
 }
 
 export function parseHenchExecution(wire: HenchExecutionWire): ActiveOperation {
   const paths = wire.status === "failed" && Array.isArray(wire.configChanged?.paths)
     ? (wire.configChanged!.paths as unknown[]).filter((p): p is string => typeof p === "string")
     : null;
+  const gate = wire.status === "failed" ? sandboxGateOf({ sandboxGate: wire.sandboxGate }) : null;
   return {
     ...(paths ? { configChanged: { paths } } : {}),
+    ...(gate ? { sandboxGate: gate } : {}),
     id: `hench:${wire.taskId}`,
     kind: "hench",
     label: wire.taskTitle,
@@ -407,7 +414,7 @@ export function useActiveOperations(enabled: Readonly<Record<string, boolean>> =
     const timers = all
       // A run stopped on changed config carries Accept changes: it stays
       // until accepted or dismissed, not ten seconds.
-      .filter((op) => op.status !== "running" && op.finishedAt && !op.configChanged)
+      .filter((op) => op.status !== "running" && op.finishedAt && !op.configChanged && !op.sandboxGate)
       .map((op) => {
         const elapsed = Date.now() - new Date(op.finishedAt!).getTime();
         const remaining = Math.max(0, FINISHED_RETENTION_MS - elapsed);

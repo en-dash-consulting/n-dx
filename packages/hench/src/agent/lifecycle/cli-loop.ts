@@ -2743,7 +2743,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // Checked before the task is claimed, so a refusal leaves the PRD untouched.
   if (vendor === LLM_VENDOR.CLAUDE) {
     const sandboxPosture = resolveSandboxPosture(projectDir).posture;
-    assertSandboxReady(sandboxPosture, autonomous);
+    assertSandboxReady(sandboxPosture, autonomous, projectDir);
     stream("Guard", formatSandboxPosture(sandboxPosture));
     // Read on the host now, so the confined CLI is handed the slot directory.
     if (sandboxPosture.state === "confined") startHostIdentityLookup();
