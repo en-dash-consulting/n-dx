@@ -2,11 +2,14 @@ schema: "rex/v2"
 items:
   "05a8cece-550f-4a25-9cb2-0e1275e72eb1":
     createdAt: "2026-12-04T18:22:57.196Z"
-    lastModified: "2026-12-04T18:23:29.798Z"
+    lastModified: "2026-12-04T19:15:24.148Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c7bcb23f-82e5-4c6b-9c2a-80c1c6e93549":
-    status: "in_progress"
     startedAt: "2026-12-04T18:23:51.875Z"
-    activeIntervals: [{"start":"2026-12-04T18:23:51.875Z"}]
-    lastModified: "2026-12-04T18:23:52.589Z"
+    activeIntervals: [{"end":"2026-12-04T19:09:41.433Z","start":"2026-12-04T18:23:51.875Z"}]
+    failureReason: "Test gate failed [command: npm run test]: graview, graview-face, hench, lang-go, lang-java, lang-kit, lang-php, lang-python, lang-runtime, lang-sql, lang-terraform, llm-client, rex, sourcevision, web\nLast 20 lines of the test gate output:\nnode:internal/process/promises:394\n    triggerUncaughtException(err, true /* fromPromise */);\n    ^\n[Error: EPERM: operation not permitted, opendir '/Users/ryankeith/.cache/node/corepack/v1/pnpm'] {\n  errno: -1,\n  code: 'EPERM',\n  syscall: 'opendir',\n  path: '/Users/ryankeith/.cache/node/corepack/v1/pnpm'\n}\nNode.js v22.23.5\nnode:internal/process/promises:394\n    triggerUncaughtException(err, true /* fromPromise */);\n    ^\n[Error: EPERM: operation not permitted, opendir '/Users/ryankeith/.cache/node/corepack/v1/pnpm'] {\n  errno: -1,\n  code: 'EPERM',\n  syscall: 'opendir',\n  path: '/Users/ryankeith/.cache/node/corepack/v1/pnpm'\n}\nNode.js v22.23.5"
+    lastModified: "2026-12-04T19:09:42.053Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c988ee5d-69f3-41fc-bc55-1c5565cbeda2":
+    lastModified: "2026-12-04T19:15:24.148Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
