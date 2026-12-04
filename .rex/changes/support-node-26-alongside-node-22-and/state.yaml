@@ -4,7 +4,11 @@ items:
     lastModified: "2026-12-04T18:02:02.712Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "da21c645-9f65-4347-8c00-408d9979d99c":
-    lastModified: "2026-12-04T18:01:30.583Z"
+    startedAt: "2026-12-04T18:03:15.348Z"
+    activeIntervals: [{"end":"2026-12-04T18:06:12.365Z","start":"2026-12-04T18:03:15.348Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Shared test gitconfig sets core.excludesFile to an empty file; both suites stub GIT_CONFIG_NOSYSTEM=1. Regression test plants an XDG git/ignore listing .env."
+    lastModified: "2026-12-04T18:07:42.360Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e56a43b5-2ebd-4d58-86f8-7d089082cd97":
     createdAt: "2026-12-04T17:59:39.316Z"
