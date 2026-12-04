@@ -37,7 +37,7 @@ import { usePolling } from "./use-polling.js";
 import { createWSPipeline } from "./use-gateway.js";
 import { useCliName, resolveCliLabel } from "./use-project-metadata.js";
 import type { ViewId } from "../types.js";
-import { sandboxGateOf, type SandboxGate } from "../components/sandbox-gate-offer.js";
+import { sandboxGateOf, type SandboxGate } from "../components/index.js";
 import { openFrameSocket } from "../live-feed-socket.js";
 
 export type ActiveOperationKind =
