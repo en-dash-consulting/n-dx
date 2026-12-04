@@ -5,7 +5,7 @@
     "perCallTokens": 24480,
     "uniqueTokens": 15238,
     "skills": 15,
-    "skillTokens": 26655
+    "skillTokens": 26737
   },
   "skills": [
     {
@@ -54,8 +54,8 @@
       "name": "ndx-release-notes",
       "file": ".claude/skills/ndx-release-notes/SKILL.md",
       "shipped": false,
-      "chars": 7846,
-      "tokens": 1962
+      "chars": 8175,
+      "tokens": 2044
     },
     {
       "name": "triage",
@@ -1100,8 +1100,8 @@
       }
     ]
   },
-  "contentHash": "f2dc949f651cf35a",
-  "recordedAt": "2026-11-30T19:58:42.937Z",
-  "commit": "8e06dc197822",
+  "contentHash": "b2b8da5a05a3de4b",
+  "recordedAt": "2026-12-04T18:23:02.926Z",
+  "commit": "622d14caa4aa",
   "dirty": false
 }
