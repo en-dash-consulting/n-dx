@@ -23,8 +23,8 @@ On re-init, if the vendor and model are already configured the LLM prompts are s
 | `claude` | `claude-fable-5-1` | Claude Fable 5.1 | |
 | `claude` | `claude-haiku-5-5` | Claude Haiku 5.5 | |
 | `claude` | `claude-haiku-4-5` | Claude Haiku 4.5 | |
-| `codex` | `gpt-6.1-sol` | GPT-6.1 Sol | yes |
-| `codex` | `gpt-6.2-sol` | GPT-6.2 Sol | |
+| `codex` | `gpt-6.2-sol` | GPT-6.2 Sol | yes |
+| `codex` | `gpt-6.1-sol` | GPT-6.1 Sol | |
 | `codex` | `gpt-6.2-astra` | GPT-6.2 Astra | |
 | `codex` | `gpt-6.1-terra` | GPT-6.1 Terra | |
 | `codex` | `gpt-6-astra` | GPT-6 Astra | |
@@ -70,7 +70,7 @@ Examples:
 ndx init --provider=claude --model=claude-sonnet-5-5 .
 
 # Configure both vendors in a single call
-ndx init --provider=claude --claude-model=claude-sonnet-5-5 --codex-model=gpt-6.1-sol .
+ndx init --provider=claude --claude-model=claude-sonnet-5-5 --codex-model=gpt-6.2-sol .
 
 # A lone vendor-specific flag implies the provider
 ndx init --claude-model=claude-opus-5-5 .   # implies --provider=claude
@@ -132,9 +132,9 @@ ndx config llm.vendor claude .    # or: codex
 | `claude` | Shared LLM client; API when key configured, CLI fallback | Both `api` and `cli` providers | Full support |
 | `codex` | CLI or OpenAI API, selected by authentication mode | Both `cli` and direct Responses `api` providers | Request usage on API; reported CLI usage |
 
-For direct OpenAI tasks, use `n-dx work --provider=api --model=gpt-6-astra .`
+For direct OpenAI tasks, use `n-dx work --provider=api --model=gpt-6.2-astra .`
 with `llm.vendor=codex` and OpenAI API authentication. The agent codec supports
-`gpt-6.1-sol` and `gpt-6-astra`; other model pins are refused, not replaced.
+`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol` and `gpt-6-astra`; other model pins are refused, not replaced.
 `hench.provider=cli` with `llm.codex.auth=api` remains CLI execution authenticated
 with an API key. Direct API runs support diff approval; CLI self/pair review
 remains unavailable on this path.
@@ -250,7 +250,7 @@ Writing `llm.<vendor>.api_key` still works as an alias for `credentials.<vendor>
 
 ```sh
 ndx config llm.codex.cli_path /path/to/codex .
-ndx config rex.model gpt-6.1-sol .
+ndx config rex.model gpt-6.2-sol .
 ```
 
 ## TypeSafe Jev for Judgment Calls
@@ -544,8 +544,8 @@ For the full skill inventory and customization guidance, see the [Skills Referen
 
 ### Codex defaults and upgrades
 
-Unpinned Codex execution uses `gpt-6-luna` for light work, `gpt-6.1-sol` for
-standard work, and `gpt-6-astra` for heavy work. Routine review uses Sol;
+Unpinned Codex execution uses `gpt-6-luna` for light work, `gpt-6.2-sol` for
+standard work, and `gpt-6.2-astra` for heavy work. Routine review uses Sol;
 a saved `run.reviewTier: heavy` selects Astra. Explicit execution, tier,
 Hench, task and reviewer model pins remain literal; upgrading or re-running
 `n-dx init` does not migrate saved settings.

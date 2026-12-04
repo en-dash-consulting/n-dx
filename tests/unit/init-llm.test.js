@@ -884,9 +884,9 @@ describe("LLM_MODEL_CATALOG", () => {
     }
   });
 
-  it("recommended Codex model is gpt-6.1-sol", () => {
+  it("recommended Codex model is gpt-6.2-sol", () => {
     const recommended = LLM_MODEL_CATALOG.codex.find((m) => m.recommended);
-    expect(recommended.id).toBe("gpt-6.1-sol");
+    expect(recommended.id).toBe("gpt-6.2-sol");
   });
 });
 
@@ -918,7 +918,7 @@ describe("getRecommendedModel", () => {
     const recommended = getRecommendedModel("codex");
     expect(recommended).toBeDefined();
     expect(recommended.recommended).toBe(true);
-    expect(recommended.id).toBe("gpt-6.1-sol");
+    expect(recommended.id).toBe("gpt-6.2-sol");
   });
 
   it("returns undefined for unknown vendor", () => {
@@ -940,7 +940,7 @@ describe("promptLLMSelection model prompt integration", () => {
         needsModelPrompt: true,
       };
       const result = await promptLLMSelection(resolution);
-      expect(result.model).toBe("gpt-6.1-sol");
+      expect(result.model).toBe("gpt-6.2-sol");
       expect(result.modelSource).toBe("prompt");
     });
   });
@@ -961,7 +961,7 @@ describe("promptLLMSelection model prompt integration", () => {
         // No promptModel override — uses default, which selects the recommended catalog model
       });
       expect(result.provider).toBe("codex");
-      expect(result.model).toBe("gpt-6.1-sol");
+      expect(result.model).toBe("gpt-6.2-sol");
       expect(result.modelSource).toBe("prompt");
     });
   });

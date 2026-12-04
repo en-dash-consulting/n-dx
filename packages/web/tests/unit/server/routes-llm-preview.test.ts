@@ -140,16 +140,16 @@ describe("POST /api/llm/config/preview", () => {
   it("reports an unsupported effective Codex API override without replacing the explicit model", async () => {
     await writeConfigs(
       { llm: { vendor: "codex", codex: { model: "gpt-6-astra", auth: "api" } } },
-      { provider: "cli", models: { codex: "gpt-6.2-astra" } },
+      { provider: "cli", models: { codex: "gpt-6.1-terra" } },
     );
     const before = await hashConfigs();
 
     const body = await (await preview({ provider: "api", changes: { "llm.autoFailover": true } })).json();
-    expect(body.effective).toMatchObject({ provider: "api", model: "gpt-6.2-astra", modelSource: "hench-override" });
+    expect(body.effective).toMatchObject({ provider: "api", model: "gpt-6.1-terra", modelSource: "hench-override" });
     expect(body.effectiveProblems).toEqual([{ field: "model", message: expect.stringContaining("no verified agent-turn support") }]);
     expect(body.failover).toMatchObject({ enabled: true, applies: false });
     expect(body.failover.reason).toContain(body.effectiveProblems[0].message);
-    expect(body.failover.chain[0]).toBe("gpt-6.2-astra");
+    expect(body.failover.chain[0]).toBe("gpt-6.1-terra");
     expect(await hashConfigs()).toBe(before);
   });
 

@@ -322,8 +322,8 @@ describe("routesToTier", () => {
 describe("Codex unpinned upgrade routes", () => {
   it.each([
     ["git.commit-message", "light", "gpt-6-luna"],
-    ["agent.execute", "standard", "gpt-6.1-sol"],
-    ["unknown.class", "standard", "gpt-6.1-sol"],
+    ["agent.execute", "standard", "gpt-6.2-sol"],
+    ["unknown.class", "standard", "gpt-6.2-sol"],
   ])("routes %s without inventing task complexity", (taskClass, tier, model) => {
     expect(resolveTaskModel(taskClass, { vendor: "codex" })).toMatchObject({ tier, model, effort: undefined });
   });

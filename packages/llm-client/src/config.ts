@@ -50,11 +50,7 @@ export const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
  */
 export const NEWEST_MODELS: Record<LLMVendor, string> = {
   [LLM_VENDOR.CLAUDE]: DEFAULT_CLAUDE_MODEL,
-  // Codex stays on 6.1 Sol: `gpt-6.2-sol` is current too, but the direct API
-  // agent codec (supportsOpenAiTurns) admits only models verified on a live
-  // run, and the 6.2 pair is not yet. A default the API provider refuses
-  // would break `--provider=api` out of the box.
-  [LLM_VENDOR.CODEX]: "gpt-6.1-sol",
+  [LLM_VENDOR.CODEX]: "gpt-6.2-sol",
   // Google: the most capable current model. `gemini-2.5-pro` held this slot
   // until Google began routing it to `gemini-3.8-flash` on 2026-12-01 (see
   // RETIRED_MODELS). `gemini-3.1-pro-preview` is a preview release — preview
@@ -133,8 +129,8 @@ export const TIER_MODELS: Record<LLMVendor, Record<TaskWeight, string>> = {
   },
   [LLM_VENDOR.CODEX]: {
     light: "gpt-6-luna",
-    standard: NEWEST_MODELS.codex, // gpt-6.1-sol
-    heavy: "gpt-6-astra",
+    standard: NEWEST_MODELS.codex, // gpt-6.2-sol
+    heavy: "gpt-6.2-astra",
   },
   [LLM_VENDOR.GOOGLE]: GOOGLE_MODELS,
   // Local: no catalog — model is whatever LM Studio has loaded.
@@ -396,8 +392,8 @@ export function normalizeCodexModel(model: string): string {
  *
  * The `weight` parameter enables task-weight-aware model tiering:
  * - `'light'` — cheaper/faster models (haiku, gemini-flash-lite, gpt-6-luna)
- * - `'standard'` or omitted — full-capability balanced models (sonnet, gemini-4-hydrogen, gpt-6.1-sol)
- * - `'heavy'` — most capable models (opus, gemini-4-carbon, gpt-6-astra); always uses TIER_MODELS.heavy
+ * - `'standard'` or omitted — full-capability balanced models (sonnet, gemini-4-hydrogen, gpt-6.2-sol)
+ * - `'heavy'` — most capable models (opus, gemini-4-carbon, gpt-6.2-astra); always uses TIER_MODELS.heavy
  *
  * For the 'light' weight, if `lightModel` is configured, it takes precedence
  * over both `model` and `TIER_MODELS`. This allows users to customize which
@@ -833,9 +829,9 @@ export function routesToTier(taskClass: string, config?: LLMConfig): boolean {
  *   and below Opus 5 ($5/$25). `claude-fable-5-2` is stronger still but costs
  *   2x Opus 5.5 ($8/$40) — available via override, not worth it as the
  *   default for a single-pass review.
- * - **codex → `gpt-6.1-sol`** for routine review; select the heavy review
- *   tier for `gpt-6-astra`. Workload recommendations verified against
- *   https://learn.chatgpt.com/docs/models?surface=cli on 2026-11-16,
+ * - **codex → `gpt-6.2-sol`** for routine review; select the heavy review
+ *   tier for `gpt-6.2-astra`. Workload recommendations verified against
+ *   https://learn.chatgpt.com/docs/models on 2026-12-03,
  *   not n-dx benchmarks or evidence of account access. Effort stays at the
  *   client's default unless an explicit supported effort rule applies.
  * - **google → `gemini-4-carbon`.** The heavy tier; `gemini-4-hydrogen` is the

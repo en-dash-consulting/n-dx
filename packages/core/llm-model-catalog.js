@@ -32,8 +32,8 @@
 /** @type {Record<string, ModelEntry[]>} */
 export const LLM_MODEL_CATALOG = {
   codex: [
-    { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", recommended: true },
-    { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", recommended: false },
+    { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", recommended: true },
+    { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", recommended: false },
     { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", recommended: false },
     { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", recommended: false },
     { id: "gpt-6-astra", label: "GPT-6 Astra", recommended: false },
