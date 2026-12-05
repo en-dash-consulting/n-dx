@@ -1,5 +1,128 @@
 # @n-dx/llm-client
 
+## 0.10.6
+
+### Patch Changes
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`6ab6798`](https://github.com/en-dash-consulting/n-dx/commit/6ab6798bb4d4e494ae64b4a55eb625b38353c04e) Thanks [@endash-shal](https://github.com/endash-shal)! - A project prompt file, `.ndx/agent-prompt.md`, adds your own instructions to the system prompt of every `ndx work` run, its reviewer and the dashboard Sidecar.
+  
+  Edit it in Settings › Workflow or Work › Tune, or point `agent.promptFile` in `.n-dx.json` at another file inside the project; `.n-dx.local.json` wins. The legacy layout reads `.n-dx-agent-prompt.md`, and `ndx migrate-layout` moves it. A missing or empty file changes nothing. A path that leaves the project is ignored with a warning, and text past 32 KB is cut with a warning. A Sidecar session reads the file when it opens. The dashboard reads and writes it through `GET` and `PUT /api/agent-prompt`.
+  
+  API-provider runs now also apply `cli.name` and `hench.projectSkills`, which they used to skip.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`ceacb1c`](https://github.com/en-dash-consulting/n-dx/commit/ceacb1cddf5a97a7545cf9b272334267a413b5be) Thanks [@endash-shal](https://github.com/endash-shal)! - On Windows, `ndx work`, the dashboard's CLI check and `ndx ci` no longer run a `claude`, `codex` or `pnpm` committed in the project in place of the one on PATH.
+  
+  Windows looks in the working directory before PATH when it runs a bare command name. Vendor CLI spawns and the dashboard's `--version` probe now resolve the name from absolute PATH entries outside the project first; when none matches, the CLI is reported as not found rather than run from the project. This is now the default for every CLI n-dx launches through its Windows spawn helper, so Sidecar sessions, the `ndx pair` reviewer, `ndx init`'s and `ndx config`'s vendor checks, the Codex version, resume and fork checks, the Codex model list, the Codex scratch-environment check and the dashboard's run commands are covered too. Only reads of n-dx's own `rex`, which may be the project's dev dependency, still accept a PATH entry inside the project. The `cmd.exe` that launches a vendor CLI is run from the Windows system directory, not looked up in the project, and runs with `NoDefaultCurrentDirectoryInExePath` set, so the `node` an npm-installed `claude` or `codex` starts also comes from PATH. `ndx ci` runs `pnpm docs:build` with `NoDefaultCurrentDirectoryInExePath` set so cmd.exe skips the checkout.
+  
+  On Windows the dashboard's CLI check now also finds a `claude` or `codex` installed through npm, which exists only as `claude.cmd` or `codex.cmd`, and reports its version where it used to say the CLI was not found. It tries the `.com`, `.exe`, `.bat` and `.cmd` extensions in `PATHEXT` order and runs the result through the same `cmd.exe` as `ndx work`; a shim committed in the project is still never used.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`7fe98c9`](https://github.com/en-dash-consulting/n-dx/commit/7fe98c98da8d3ccd39f1401f964b2d9b43f6cb8c) Thanks [@endash-shal](https://github.com/endash-shal)! - Internal: the codebase has no import cycles left, so the Analyze page's Circular deps card reads 0 after the next `ndx analyze`.
+  
+  Each cycle is broken by moving a shared type or helper to its own module, or by inverting a dependency, so no behaviour changes:
+  
+  - **web viewer.** `usePRDActions` takes a `renderDetail` function instead of rendering `TaskDetail` itself, since hooks import no component. The Inbox's read (`useInbox` and its helpers) moved to `views/inbox-read.ts`, and `Pending` / `StaleNotice` to `views/product-notices.ts`. The placement types moved to `components/prd-tree/placement-types.ts` and the sidecar shapes to `hooks/sidecar-types.ts`. `GuessStrength` and `PixelIconName` moved to `product-model.ts` and `types.ts`. The shell components reach their status indicators directly, and `api.ts` no longer re-exports them.
+  - **web hub and server.** `routes.ts` and `proxy.ts` name a `HubHost` interface, which `Hub` implements, instead of the class. The project view types moved to `hub/project-view.ts`, and the sidecar's `CarryOutResult` to `carry-out-result.ts`.
+  - **rex.** `PRD_FILENAME` moved to `store/paths.ts`. `ensure-legacy-prd-migrated.ts` imports the serializer directly rather than through the store barrel.
+  - **llm-client.** The Jev question and answer types moved to `jev-types.ts`, and `TokenCacheProvenance` to `runtime-contract.ts`.
+  
+  Every moved name is still re-exported from its old module.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`16e897a`](https://github.com/en-dash-consulting/n-dx/commit/16e897aab167e3d303a73344aeeb77c95e365516) Thanks [@endash-shal](https://github.com/endash-shal)! - While `ndx work` runs, `ndx config` and `ndx init` now wait and write when the run ends, and a dashboard settings save, or `hench config apiKeyEnv|claudePath`, is refused with a message to save again after the run.
+  
+  Both used to write straight away, where the run reverted the save and failed. `ndx work` now keeps a hold on n-dx's own config (`.n-dx.json`, `.n-dx.local.json`, `.mcp.json`) for as long as a task runs. `ndx config` waits for the hold to go, says so on stderr and saves after it (Ctrl-C cancels). A dashboard save answers HTTP 409 naming the run (its pid, start time and hold file); the settings page shows that error and keeps the edit unsaved, and nothing is written or kept to apply later. A hold whose process has exited, or that its run has not touched for two minutes, is ignored and removed, so a hard-killed run whose pid was reused blocks saves for two minutes at most; the messages name the hold file to remove by hand. A run that exits without unwinding (a second Ctrl-C) removes its hold on the way out.
+  
+  The hold only decides whether to wait or refuse. Removing or faking it cannot get a write accepted: a save that lands during the run is still reverted.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`436d997`](https://github.com/en-dash-consulting/n-dx/commit/436d9977dbc9f7ab436132750593166fad02f20e) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx work` refuses to start when n-dx's own config changed after the last run ended and no n-dx command wrote it, naming each path and never its content.
+  
+  Action needed: after reviewing a hand edit to `.n-dx.json`, `.n-dx.local.json`, `.mcp.json`, `.claude/settings*.json` or `.codex/config.toml` made between runs, accept it once with `ndx config accept .` (no run is started) or `ndx work --accept-config-changes .`, or press Accept changes in the dashboard.
+  
+  `ndx config accept [dir]` (also `hench config accept [dir]`) takes the files as reviewed without starting a run, and is refused while a run holds the config. In the dashboard, a start refused this way is answered before anything spawns: the error lists the changed files and offers Accept changes, which performs the same accept for exactly those files (refused while a run is active, and refused with the new list when the files changed again since they were shown); press Start again afterwards. Ready to run's Start now offers it too. When a run the dashboard started is stopped the same way after it began (a later task of a loop), the job tray and the Runs page show the failure with the changed files and Accept changes. The refusal's hint names both the flag and the command, and it carries the error code `NDX_CLI_CONFIG_CHANGED_SINCE_RUN`.
+  
+  A process a run starts can outlive it and write those files after the run's config backstop last put them back; the next run used to take that write as its baseline and apply it unreviewed. A run now records the files as it leaves them, in the per-user ndx home (`~/.ndx/config-runs/`) where the agent's sandbox cannot write, and the next run compares; once a project has a record, a missing one refuses the run like a change. Saves through `ndx config`, `ndx init`, `hench config` and the dashboard's settings pages, and the pre-run prompt's stash or discard, move the record forward for what they write, so they are not flagged; a save on top of an unreviewed change leaves that change flagged. A file the backstop could not put back keeps the next run refused until it is accepted. Projects that have not run since this release are not checked until their first run ends.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`3c8cc24`](https://github.com/en-dash-consulting/n-dx/commit/3c8cc247f49175ae3e341da59bfd1c9e318f90ca) Thanks [@endash-shal](https://github.com/endash-shal)! - The credential store's takeover tests mark a lock dead with a PID no process can hold, so they no longer fail on Windows CI. This changes only tests: a real lock whose holder died and whose PID was reused by another process still makes writers wait out the lock timeout, and that is tracked as a follow-up.
+  
+  The tests used the PID of a child that had just exited. Windows recycles a freed PID quickly, so the "dead" holder could read as live and every writer waited out the lock timeout. The writers in both cross-process tests (two writers, and ten taking over a dead lock) also get a 45 s lock budget, since the lock is not fair and each Windows write spawns icacls. A new unit test shows that when a writer's release fails and its lock outlives it, the other writers take the lock over within their budget.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`90a371a`](https://github.com/en-dash-consulting/n-dx/commit/90a371a9aab53857d5b595fd0ce789916f13f937) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx config credentials` no longer tells an api-mode vendor to store a key when the credential store was not read; its Auth line says the key is unknown instead.
+  
+  With a store refused for its mode (or unreadable, or invalid), the credential lines already said `unknown, the store was not read`, but the Auth line for a vendor under `llm.<vendor>.auth api` still said `no key: store one with ndx config credentials.<vendor>`, pointing at a key the store may already hold. It now reads `key unknown: the credential store was not read`, beside the `Store not read:` line that names the fix.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`e1f0785`](https://github.com/en-dash-consulting/n-dx/commit/e1f07852c0f1e1dd8f43a267d4eab6489d4f505c) Thanks [@endash-shal](https://github.com/endash-shal)! - `sv analyze`, `sv init` and `ndx work` no longer flash a console window on Windows when they read the current Git branch.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`4a1547b`](https://github.com/en-dash-consulting/n-dx/commit/4a1547b24ef025184089d2b16a3369ca72661115) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx init` and the dashboard's model lists now offer each vendor's current models, with prices for `ndx usage`.
+  
+  Added: Claude `claude-fable-5-2` and `claude-haiku-5-5`; Codex `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6.1-terra`; Google `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.8-flash` and `gemini-3.6-flash`. Both new Claude models accept `llm.effort`. Default, tier and review models are unchanged.
+  
+  Two price notes. `claude-sonnet-5-5` cache reads are now priced at $0.10 per million tokens, not $0.20, so cost estimates for cache-heavy runs drop. `gemini-3.8-flash` and `gemini-3.6-flash` are priced at their rates from January 1, 2027, which are double what Google bills through December 31, 2026.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`4e0ec4c`](https://github.com/en-dash-consulting/n-dx/commit/4e0ec4cf2b1d84558ee4bac1602a324d262d3453) Thanks [@endash-shal](https://github.com/endash-shal)! - Default models move to each vendor's current lineup, and `ndx init` and the dashboard no longer offer models the vendor has shut down or re-routed.
+  
+  **New defaults** (a model you set yourself is not changed):
+  
+  | Vendor | Light | Standard | Heavy |
+  |--------|-------|----------|-------|
+  | Claude | `claude-haiku-5-5` (was `claude-haiku-4-5`) | `claude-sonnet-5-5` | `claude-opus-5-5` |
+  | Codex | `gpt-6-luna` | `gpt-6.2-sol` (was `gpt-6.1-sol`) | `gpt-6.2-astra` (was `gpt-6-astra`) |
+  | Google | `gemini-3.5-flash-lite` | `gemini-4-hydrogen` (was `gemini-3.7-flash`) | `gemini-4-carbon` (was `gemini-2.5-pro`) |
+  
+  The Google default model is now `gemini-4-carbon`, which costs more per token than `gemini-2.5-pro` did. The `haiku` alias now means `claude-haiku-5-5` and `fable` means `claude-fable-5-2`.
+  
+  **No longer offered:** `gemini-2.5-pro`, `gemini-2.5-flash` and `gemini-3.7-flash`, which Google now routes to a different model, and `gpt-5.6-sol` and `gpt-5.6-terra`, which Codex switches to GPT-6 models. A project that still pins one of these keeps running on whatever the vendor routes it to, and past runs keep their recorded cost.
+  
+  `ndx work --provider=api` with Codex now accepts `gpt-6.2-sol` and `gpt-6.2-astra` as well as `gpt-6.1-sol` and `gpt-6-astra`. The 6.2 pair was admitted from OpenAI's published model list and has not yet been run through this path; if a 6.2 run fails there, pin `gpt-6.1-sol` with `ndx config llm.codex.model gpt-6.1-sol .`.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`c97f235`](https://github.com/en-dash-consulting/n-dx/commit/c97f235e47ff719ecc7d0f7a59f9ff92502df2cc) Thanks [@endash-shal](https://github.com/endash-shal)! - A failed dashboard run now reports the error that stopped it first, and `ndx work` prints a changed model or vendor as a plain note.
+  
+  The failure message quoted the run's output from the top, so `Warning: model changed since last run` read as the cause of a run that something else had stopped. The message now starts at the run's `Error` line, whole, and leaves out warnings printed before it.
+  
+  The change line is now `Note: model changed since the last run (was: X, now: Y). This run uses Y.` It is printed with the vendor and model header, not as a warning, and it also reports a changed vendor, alone or together with the model. A run was never stopped by a changed model or vendor, and still is not.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`4f16224`](https://github.com/en-dash-consulting/n-dx/commit/4f16224e9cd9e5353b20e7f0caa043e9fe0c3f92) Thanks [@endash-shal](https://github.com/endash-shal)! - The worktree list, HEAD and branch reads behind `ndx work` and the dashboard now ignore a `GIT_DIR` or `GIT_WORK_TREE` inherited from a git hook.
+  
+  The git helpers that take a working directory (worktree list, worktree root, common git dir, HEAD, branch and tracked-file checks) drop git's repository-location variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_IMPLICIT_WORK_TREE`, `GIT_PREFIX`) from the child's environment. Config variables such as `GIT_CONFIG_PARAMETERS` still reach git, so a host's `safe.bareRepository=explicit` policy keeps applying.
+  
+  Other git commands n-dx runs still follow those variables, among them the agent's staging and commit, its changed-file and diff reads, and the dashboard's git routes. Unset them before starting `ndx` from another repository's hook.
+
+- [#1094](https://github.com/en-dash-consulting/n-dx/pull/1094) [`3f1721d`](https://github.com/en-dash-consulting/n-dx/commit/3f1721dc7524d679a3a1056b93e15b17af90af0b) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `hench.language: "php"` is now accepted by `hench config`, the dashboard's settings and the repository trust review.
+  
+  The trust review used to discard a tracked `php` value instead of reviewing it. hench's language list is now the one source for its schema, `hench config` and `hench init`; tests hold the trust review and the dashboard field to it.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`8fe4db4`](https://github.com/en-dash-consulting/n-dx/commit/8fe4db43877be96ddcd3cad7f23647050520242b) Thanks [@endash-shal](https://github.com/endash-shal)! - `killWithFallback` clears its grace and escalation timers as soon as the child exits, so a caller's process is no longer held open for the rest of the grace period.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`294707b`](https://github.com/en-dash-consulting/n-dx/commit/294707b0c566926f47916c4edef63d05473caa45) Thanks [@endash-shal](https://github.com/endash-shal)! - Internal: `storedCredentialNames` lists the per-user credential store's entry names, optionally by prefix, without reading a value or running a helper. The dashboard uses it to list the connection credentials no connection uses.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`ae552f7`](https://github.com/en-dash-consulting/n-dx/commit/ae552f7576e5ddf896adb17fca524f985cc82a42) Thanks [@endash-shal](https://github.com/endash-shal)! - On Windows, `ndx`, the dashboard and the agent no longer run a `git`, `gh` or other program committed in the project in place of the one on PATH.
+  
+  Action needed: on Windows, a project command run through `cmd.exe` that starts a script in the project root by bare name, such as `gradlew test` or `build.bat`, needs a `.\` prefix (`.\gradlew test`), as it already does in PowerShell.
+  
+  Windows looks in the working directory before PATH when it runs a bare command name. Every n-dx entry point (`ndx`, `hench`, `rex`, `sourcevision`, the dashboard server and `ndx graview`) now sets `NoDefaultCurrentDirectoryInExePath` when it starts, so that lookup is off in the process and in every program it starts. The git helpers that answer for a working directory (HEAD, branch, worktree list and root, common git directory, tracked-file checks) also run git by the absolute path PATH gives, so they are covered when another program calls them.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`b443577`](https://github.com/en-dash-consulting/n-dx/commit/b443577d69907a180f4625b2c2e3719cf95132cc) Thanks [@endash-shal](https://github.com/endash-shal)! - Saving the agent prompt no longer follows a broken symbolic link out of the project, and the run queue keeps blocked work and no longer loses concurrent changes.
+  
+  A prompt path that is a dangling link is judged by where it points, so a link to a missing file outside the project is refused instead of creating it. A queued task whose status is blocked or deferred keeps its place; only finished, cancelled or deleted work leaves the queue. `ndx work` and the dashboard take one lock, `run-queue.json.lock`, around every queue change, so neither overwrites the other; add `.hench/run-queue.json.lock` to your `.gitignore`, as the `ndx init` template now does. In Work › Now, a task running in another worktree opens in that worktree, where its log and Stop are.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`0547855`](https://github.com/en-dash-consulting/n-dx/commit/0547855004726514aedc2d387b621a9189036779) Thanks [@endash-shal](https://github.com/endash-shal)! - When no OS sandbox is usable, `ndx work` and the dashboard now name the file that turns it off and offer to write it.
+  
+  An unattended run (`--auto`, `--loop`, or any run the dashboard starts) does not start where no sandbox is usable, which on Windows is always. The refusal used to print as `Error [unexpected error]` and named `.n-dx.local.json` without saying where that file is or that it may not exist.
+  
+  - **In a terminal**, the error is now `Error [sandbox gate]`. It gives the file's full path, says whether the file exists, and lists the ways forward. Before the run starts, `ndx work` asks whether to turn the sandbox off and writes the file if you say yes. It does not ask under `--yes`, in CI, or when output is not a terminal.
+  - **`ndx config sandbox.mode off .`** is new. It writes the setting to `.n-dx.local.json`, creating the file when it is missing. `ndx config sandbox.mode on .` turns it back on, and `sandbox.network` takes `none` or `allow`.
+  - **In the dashboard**, a start that would stop at the gate is refused before anything runs. The refusal shows a **Turn the sandbox off…** button; its dialog names the file, the setting and what it means, and writes only when you confirm. You then start the task again.
+  
+  Nothing is written when git tracks `.n-dx.local.json`, because a tracked file's sandbox setting is ignored. With the sandbox off, agent commands run with your full user permissions.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`d2a4928`](https://github.com/en-dash-consulting/n-dx/commit/d2a4928035d155e3c9b5b0fae5df8fe04b7d0c53) Thanks [@endash-shal](https://github.com/endash-shal)! - Stopping or killing the dashboard now stops the runs and jobs it started, including a vendor CLI or test runner they ran through a shell.
+  
+  Graceful shutdown (Ctrl-C, SIGTERM on POSIX) now ends every child's whole process tree, and now covers the job-tray jobs (sv analyze, self-heal, refresh, CI) as well as task runs. A server killed outright, which on Windows is every external kill, runs no shutdown: the `ndx`, `sourcevision` and `hench` CLIs it spawned (`ndx work`, `sv analyze`, self-heal, the `ndx ci`, `ndx refresh` and `ndx init` jobs, a Sidecar `ndx` command, and the epic-by-epic engine's `hench run --loop`) now hold an IPC channel to it, backed by a watch on its pid (`NDX_PARENT_PID`), and stop their own tree as soon as it goes, even when Windows has already given its pid to another process. Before, on Windows, a vendor CLI behind an npm `.cmd` shim kept running and calling the vendor after the dashboard was gone.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`fe16f13`](https://github.com/en-dash-consulting/n-dx/commit/fe16f13c8a52c565c04323c7e308e759ef1df389) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Ask page and the Explain buttons on Problems and Suggestions now show by default (`sourcevision.ask`).
+  
+  Each question spends tokens on one LLM call, and only when you ask one. To keep Ask off, store `false` for `features.sourcevision.ask` in `.n-dx.json` or switch it off in Settings › Project; its routes then refuse as before.
+  
+  A project config that exists but cannot be parsed now reads every feature toggle as off, including ones that are on by default, since it may hold a stored `false`. Settings › Project and the dashboard read it the same way, so they never show a feature whose routes refuse it.
+
 ## 0.10.5
 
 ### Patch Changes
