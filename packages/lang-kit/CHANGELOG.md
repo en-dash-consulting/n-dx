@@ -1,5 +1,37 @@
 # @n-dx/lang-kit
 
+## 0.10.6
+
+### Patch Changes
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`42b09ac`](https://github.com/en-dash-consulting/n-dx/commit/42b09acefbd2f6b43bd0162721e624485efbb0a5) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx analyze` no longer warns that a `composer.json` field such as `"require": []` or `"autoload": {"psr-4": []}` is not an object.
+  
+  PHP's `json_encode` writes an empty map as `[]`, and Composer accepts it, so the Composer reader now reads an empty array where an object belongs as an empty object. A non-empty array there is still a notice.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`0103405`](https://github.com/en-dash-consulting/n-dx/commit/0103405670975f87ce8e75b7ce301c156ab5414e) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx analyze` with the PHP pack now honours a root `composer.json`'s `exclude-from-classmap` entry written with a leading slash, such as `"/Tests/"`.
+  
+  Composer trims an exclude pattern's slashes and joins it to the package root, so a leading slash means that root. The Composer reader kept the slash for the root project, so the pattern matched no repository path and excluded classes stayed in the class map. Leading slashes are now dropped from every autoload path and exclude pattern. For a psr-4, psr-0, classmap or files path that is a choice: Composer reads `"/src/"` in the root package as the filesystem's `/src`, so the reader now resolves classes there that Composer itself would not load. `config.vendor-dir` is unchanged.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`6334f74`](https://github.com/en-dash-consulting/n-dx/commit/6334f7437e0a7b40578d2ffaa4fb7b56166e1fec) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx analyze` now marks `index.php` in a top-level `www/`, `public_html/`, `httpdocs/` or `*_htdocs/` folder as a PHP entry point, as it already did for `public/`, `web/` and `htdocs/`.
+  
+  The entry-point patterns and lang-php's docroot routes now read one docroot rule (`PHP_DOCROOT_DIRECTORIES`, Plesk's `httpdocs`, and a prefixed `htdocs` such as `default_htdocs`), so a top-level docroot that gets routes also gets its front page marked an entry point. PHP detection is wider than that rule: an `index.php` in any direct child folder (osCommerce's `catalog/`, say) still marks a repository PHP without making that file an entry point.
+
+- [#1094](https://github.com/en-dash-consulting/n-dx/pull/1094) [`8220321`](https://github.com/en-dash-consulting/n-dx/commit/822032155e9c8b6a2d8b4a7731e25afb13658a63) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `sv analyze` keeps the main language's skipped folders and test patterns in a repository whose only PHP marker is one folder down, such as `frontend/package.json` beside `backend/composer.json`.
+  
+  The same holds for a Python project with a `tools/composer.json`. Before, a `composer.json` or `index.php` in a direct child directory made the repository PHP alone, so `frontend/node_modules/` and `frontend/dist/` were listed as source, `App.test.tsx` as source rather than test, `.d.ts` files as source rather than generated, and a Python project's `venv/` and `__pycache__/` were listed too. Now PHP is detected beside the TypeScript fallback when a direct child directory holds `package.json` or the repository has source of a language with no config of its own (Rust, Ruby, …), and beside any language (Python, Go, C#, Swift, JavaScript) with more source files outside the PHP folder than the repository has PHP files. They are ordered by source-file count. A site whose PHP app sits one folder down, with no such evidence, is still PHP alone.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`522d244`](https://github.com/en-dash-consulting/n-dx/commit/522d2443552b620c3b957deb6b373abb7e5807f8) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx analyze` on a PHP repository now inventories a `cache/` directory whose PHP sits one folder down, and skips a docroot's `vendor/` (such as `public/vendor/`) when the repository root has a `composer.json`.
+  
+  Before, `includes/cache/drivers/file.php` was dropped because `includes/cache/` held no `.php` file directly, and a Composer app's `public/vendor/` (Laravel's published package assets) was inventoried as JavaScript source. A Symfony environment cache is still skipped, recognised by its compiled container rather than its name, so a custom environment such as `app/cache/staging/` is skipped like `prod/` and `dev/`; so is a Twig or Doctrine file cache (`cache/3f/3f2a….php`). Both are skipped inside a `cache/` that is kept for its own source too. `tmp/` is still kept only by a `.php` file directly inside it. Any other `vendor/` with no `composer.json` beside it is still inventoried, including Laravel's published view and translation overrides in `resources/views/vendor/` and `lang/vendor/`, and a hand-copied library in a repository with no `composer.json`.
+
+- [#1094](https://github.com/en-dash-consulting/n-dx/pull/1094) [`079d37f`](https://github.com/en-dash-consulting/n-dx/commit/079d37ff5c9a59b510b48c56147bc39267c19da6) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `sv analyze` skips `node_modules/` and `dist/` in a PHP repository and labels minified JavaScript such as `js/jquery.min.js` as generated.
+  
+  Before, a repository detected as PHP alone walked a theme's `node_modules/` and `dist/` as source, and `*.min.js` and `*.bundle.js` files were listed as source. The PHP language config now uses the TypeScript config's skipped folders, except `build/`, and its generated-file patterns. `build/` stays source: PHP sites copy libraries into it, and Python and Java keep their own rules for it. PHP's own conditional skips are unchanged: `vendor/` only beside `composer.json`, and `cache/`, `tmp/` and `.phpunit.cache/` only when they hold no `.php` file.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`b845420`](https://github.com/en-dash-consulting/n-dx/commit/b845420a4692302522cf1e97146d7fd0448f3433) Thanks [@endash-shal](https://github.com/endash-shal)! - With the PHP pack, the `[php-host-include]` tenant config-source notice now says when its list was cut at 50 files, and how many files the include matched.
+  
+  Before, a host-selected include over more than 50 per-tenant config files marked only the first 50 as config sources and the notice reported 50 with no sign of the cut, so the tenant count looked smaller than it was. The notice now reads, for example, `50 files … are tenant config sources (cut at 50 of the 80 files an include matched)`. `WrittenImport` gains an optional `candidatesTotal`, set when a pack cut `candidates` to its cap.
+
 ## 0.10.5
 
 ### Patch Changes
