@@ -80,6 +80,38 @@ describe("buildTimelineGraph", () => {
     expect(graph.columns.map((c) => c.entries.map((e) => e.id))).toEqual([["b", "a"], [], ["c"]]);
   });
 
+  it("places completions by their instant, not by how the timestamp is spelled", () => {
+    // `late` is written with a +14:00 offset, so its string sorts after `next`'s
+    // although it happened two hours earlier, on the day before.
+    const lateTime = at(2026, 10, 22, 23);
+    const shifted = new Date(lateTime + 14 * 3_600_000).toISOString().replace("Z", "+14:00");
+    expect(Date.parse(shifted)).toBe(lateTime);
+    const items = [
+      item({ id: "late", status: "completed", completedAt: shifted }),
+      item({ id: "next", status: "completed", completedAt: iso(at(2026, 10, 23, 1)) }),
+    ];
+    const graph = buildTimelineGraph(items, "day", now);
+    expect(graph.columns.map((c) => c.entries.map((e) => e.id))).toEqual([["late"], ["next"]]);
+  });
+
+  it("keeps a column for today when a day in the range has no local midnight", () => {
+    // Chile's clocks jump from 24:00 to 01:00 on 2026-09-06, so that day starts at 01:00.
+    const before = process.env.TZ;
+    process.env.TZ = "America/Santiago";
+    try {
+      expect(new Date(2026, 8, 6).getHours()).toBe(1);
+      const items = [
+        item({ id: "old", status: "completed", completedAt: iso(at(2026, 9, 4)) }),
+        item({ id: "today", status: "completed", completedAt: new Date(2026, 8, 8, 0, 30).toISOString() }),
+      ];
+      const graph = buildTimelineGraph(items, "day", at(2026, 9, 8, 15));
+      expect(graph.columns.map((c) => new Date(c.start).getDate())).toEqual([4, 5, 6, 7, 8]);
+      expect(graph.columns.map((c) => c.entries.map((e) => e.id))).toEqual([["old"], [], [], [], ["today"]]);
+    } finally {
+      process.env.TZ = before;
+    }
+  });
+
   it("drops a completion with no usable date or one in the future", () => {
     const items = [
       item({ id: "bad", status: "completed", completedAt: "not a date" }),
