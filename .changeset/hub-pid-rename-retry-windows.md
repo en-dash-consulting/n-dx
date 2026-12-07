@@ -2,6 +2,8 @@
 "@n-dx/web": patch
 ---
 
-On Windows, `ndx start` replacing an older hub no longer leaves the hub port unserved when another process reads `hub.pid` as the new hub writes it.
+On Windows, `ndx start` no longer leaves the hub port unserved when another program, such as a virus scanner, has `hub.pid` open while a new hub starts.
 
-Windows refuses a rename over a file another process has open, with EPERM. The hub writes `hub.pid` and `hub.json` through a temp file and a rename, and the `ndx start` that spawns a hub reads `hub.pid` every 200ms until the hub answers; virus scanners and the search indexer open freshly written files as well. A refused rename ended the new hub as it started, after the older hub had been stopped, and the retry could fail the same way ("the new one did not start after a second try"). The same refusal during a later save of `hub.json` could end a running hub. Both writes now retry a rename refused with EPERM, EACCES or EBUSY, for about 5 seconds, on Windows only.
+Before, replacing an older hub could stop the old one and then fail to start the new one, sometimes twice in a row ("the new one did not start after a second try"). The same problem could end a hub that was already running, when it saved `hub.json`.
+
+The cause is that Windows refuses to replace a file another process has open. Virus scanners and the search indexer open freshly written files, and `ndx start` itself reads `hub.pid` while it waits for the new hub. The hub now retries a refused write of `hub.pid` or `hub.json` for about 5 seconds. Other platforms are unchanged.
