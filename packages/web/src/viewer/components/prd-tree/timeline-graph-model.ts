@@ -52,6 +52,8 @@ export function bucketStart(time: number, scale: TimelineScale): number {
 function nextBucket(start: number, scale: TimelineScale): number {
   const d = new Date(start);
   d.setDate(d.getDate() + (scale === "week" ? 7 : 1));
+  // A day whose clocks skip midnight starts at 01:00; the days after it must not inherit that hour.
+  d.setHours(0, 0, 0, 0);
   return d.getTime();
 }
 
@@ -67,7 +69,10 @@ export function buildTimelineGraph(
 ): TimelineGraphData {
   const dated = buildTimeline(items)
     .map((entry) => ({ entry, time: Date.parse(entry.completedAt) }))
-    .filter(({ time }) => Number.isFinite(time) && time <= now);
+    .filter(({ time }) => Number.isFinite(time) && time <= now)
+    // By instant: `buildTimeline` orders the strings, which agrees with time
+    // only while every timestamp is written in the same zone.
+    .sort((a, b) => b.time - a.time);
 
   const last = bucketStart(now, scale);
   const first = dated.length > 0
@@ -79,7 +84,7 @@ export function buildTimelineGraph(
     columns.push({ start, end: nextBucket(start, scale), entries: [] });
   }
 
-  // `buildTimeline` sorts newest first, so each column fills newest first too.
+  // Newest first, so each column fills newest first too.
   let col = columns.length - 1;
   for (const { entry, time } of dated) {
     while (col > 0 && time < columns[col].start) col--;
