@@ -28,6 +28,7 @@ items:
     activeIntervals: [{"end":"2026-11-24T16:38:10.990Z","start":"2026-11-24T16:38:10.990Z"}]
     appliedAt: "2026-11-24T16:38:10.990Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.0"
     lastModified: "2026-11-24T16:38:10.990Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "63e72261-cf9f-44c2-a845-f600903a6ad2":

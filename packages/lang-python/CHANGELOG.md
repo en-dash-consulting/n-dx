@@ -1,5 +1,21 @@
 # @n-dx/lang-python
 
+## 1.0.0
+
+### Major Changes
+
+- [#1160](https://github.com/en-dash-consulting/n-dx/pull/1160) [`a7cb90d`](https://github.com/en-dash-consulting/n-dx/commit/a7cb90d31c11220f57687dfa24f9a344064f7617) Thanks [@endash-shal](https://github.com/endash-shal)! - n-dx 1.0.0 is the first stable release: the public surface declared in 0.9.0 is now frozen, and a breaking change to it needs a new major version.
+  
+  The frozen surfaces are the PRD schema, the MCP tools of both servers, the PRD bundle format, the `.ndx/` directory layout and the commit attribution trailers. Extensions, the Graview projection and the rex TypeScript helpers stay outside the freeze.
+  
+  This release removes no command and changes no stored format. The entries below it in this changelog are the changes since 0.10.5; the [1.0.0 release notes](https://github.com/en-dash-consulting/n-dx/blob/main/docs/releases/1.0.0.md) give them in short, plain language, starting with the few that may need action.
+
+### Patch Changes
+
+- Updated dependencies [[`a7cb90d`](https://github.com/en-dash-consulting/n-dx/commit/a7cb90d31c11220f57687dfa24f9a344064f7617), [`b6579b3`](https://github.com/en-dash-consulting/n-dx/commit/b6579b383380bdfbffcf66d51e964644bcdbc315), [`7901dd3`](https://github.com/en-dash-consulting/n-dx/commit/7901dd3fd6a396acdfee20a98ea94f17f1019fec), [`42b09ac`](https://github.com/en-dash-consulting/n-dx/commit/42b09acefbd2f6b43bd0162721e624485efbb0a5), [`0103405`](https://github.com/en-dash-consulting/n-dx/commit/0103405670975f87ce8e75b7ce301c156ab5414e), [`6334f74`](https://github.com/en-dash-consulting/n-dx/commit/6334f7437e0a7b40578d2ffaa4fb7b56166e1fec), [`28cc9b8`](https://github.com/en-dash-consulting/n-dx/commit/28cc9b85533f098ecd31c06418c0cad8909f5d1f), [`8220321`](https://github.com/en-dash-consulting/n-dx/commit/822032155e9c8b6a2d8b4a7731e25afb13658a63), [`522d244`](https://github.com/en-dash-consulting/n-dx/commit/522d2443552b620c3b957deb6b373abb7e5807f8), [`079d37f`](https://github.com/en-dash-consulting/n-dx/commit/079d37ff5c9a59b510b48c56147bc39267c19da6), [`b845420`](https://github.com/en-dash-consulting/n-dx/commit/b845420a4692302522cf1e97146d7fd0448f3433)]:
+  - @n-dx/lang-kit@1.0.0
+  - @n-dx/lang-runtime@1.0.0
+
 ## 0.10.5
 
 ### Patch Changes

@@ -8,6 +8,7 @@ items:
     activeIntervals: [{"end":"2026-11-24T16:33:01.816Z","start":"2026-11-24T16:30:03.768Z"}]
     appliedAt: "2026-11-24T16:33:01.816Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.0"
     createdAt: "2026-11-16T18:53:17.257Z"
     lastModified: "2026-11-24T16:33:01.816Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
