@@ -1,5 +1,95 @@
 # @n-dx/rex
 
+## 1.0.0
+
+### Major Changes
+
+- [#1160](https://github.com/en-dash-consulting/n-dx/pull/1160) [`a7cb90d`](https://github.com/en-dash-consulting/n-dx/commit/a7cb90d31c11220f57687dfa24f9a344064f7617) Thanks [@endash-shal](https://github.com/endash-shal)! - n-dx 1.0.0 is the first stable release: the public surface declared in 0.9.0 is now frozen, and a breaking change to it needs a new major version.
+  
+  The frozen surfaces are the PRD schema, the MCP tools of both servers, the PRD bundle format, the `.ndx/` directory layout and the commit attribution trailers. Extensions, the Graview projection and the rex TypeScript helpers stay outside the freeze.
+  
+  This release removes no command and changes no stored format. The entries below it in this changelog are the changes since 0.10.5; the [1.0.0 release notes](https://github.com/en-dash-consulting/n-dx/blob/main/docs/releases/1.0.0.md) give them in short, plain language, starting with the few that may need action.
+
+### Patch Changes
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`7fe98c9`](https://github.com/en-dash-consulting/n-dx/commit/7fe98c98da8d3ccd39f1401f964b2d9b43f6cb8c) Thanks [@endash-shal](https://github.com/endash-shal)! - Internal: the codebase has no import cycles left, so the Analyze page's Circular deps card reads 0 after the next `ndx analyze`.
+  
+  Each cycle is broken by moving a shared type or helper to its own module, or by inverting a dependency, so no behaviour changes:
+  
+  - **web viewer.** `usePRDActions` takes a `renderDetail` function instead of rendering `TaskDetail` itself, since hooks import no component. The Inbox's read (`useInbox` and its helpers) moved to `views/inbox-read.ts`, and `Pending` / `StaleNotice` to `views/product-notices.ts`. The placement types moved to `components/prd-tree/placement-types.ts` and the sidecar shapes to `hooks/sidecar-types.ts`. `GuessStrength` and `PixelIconName` moved to `product-model.ts` and `types.ts`. The shell components reach their status indicators directly, and `api.ts` no longer re-exports them.
+  - **web hub and server.** `routes.ts` and `proxy.ts` name a `HubHost` interface, which `Hub` implements, instead of the class. The project view types moved to `hub/project-view.ts`, and the sidecar's `CarryOutResult` to `carry-out-result.ts`.
+  - **rex.** `PRD_FILENAME` moved to `store/paths.ts`. `ensure-legacy-prd-migrated.ts` imports the serializer directly rather than through the store barrel.
+  - **llm-client.** The Jev question and answer types moved to `jev-types.ts`, and `TokenCacheProvenance` to `runtime-contract.ts`.
+  
+  Every moved name is still re-exported from its old module.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`ae552f7`](https://github.com/en-dash-consulting/n-dx/commit/ae552f7576e5ddf896adb17fca524f985cc82a42) Thanks [@endash-shal](https://github.com/endash-shal)! - On Windows, `ndx`, the dashboard and the agent no longer run a `git`, `gh` or other program committed in the project in place of the one on PATH.
+  
+  Action needed: on Windows, a project command run through `cmd.exe` that starts a script in the project root by bare name, such as `gradlew test` or `build.bat`, needs a `.\` prefix (`.\gradlew test`), as it already does in PowerShell.
+  
+  Windows looks in the working directory before PATH when it runs a bare command name. Every n-dx entry point (`ndx`, `hench`, `rex`, `sourcevision`, the dashboard server and `ndx graview`) now sets `NoDefaultCurrentDirectoryInExePath` when it starts, so that lookup is off in the process and in every program it starts. The git helpers that answer for a working directory (HEAD, branch, worktree list and root, common git directory, tracked-file checks) also run git by the absolute path PATH gives, so they are covered when another program calls them.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`3506b0c`](https://github.com/en-dash-consulting/n-dx/commit/3506b0ca7df0aab3d8c7eb2ee51c89b23114f13a) Thanks [@endash-shal](https://github.com/endash-shal)! - PRD items take an optional short title, set with `rex add --short-title`, `rex update --short-title` and the `shortTitle` argument of MCP `add_item` and `edit_item`.
+  
+  The name an item shows is its short title, else its title, and it must be unique among open items (pending, in progress, failing, blocked or deferred). A short title that matches another open item's name is refused with an error naming that item; one that matches only completed items is accepted, so a follow-up to finished work can reuse its name. The check runs under the PRD lock the write holds, so two concurrent writers cannot both take one name. An empty value (`--short-title=`, `shortTitle: ""`) removes it. On v2 it is intent on changes, tasks and subtasks, written right after `slug`; on v1 it is a frontmatter field after `title`.
+  
+  Soft freeze: additive only. The PRD schema gains an optional `shortTitle` intent field and `add_item` / `edit_item` an optional `shortTitle` argument; existing trees, calls and results are unchanged.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`0302c34`](https://github.com/en-dash-consulting/n-dx/commit/0302c34e458c49163f1dee54fca9ed9040cea9ba) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex`, `hench`, and `sv` report prototype names such as `toString` as unknown commands instead of suggesting invalid orchestrator commands.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`f7d9145`](https://github.com/en-dash-consulting/n-dx/commit/f7d91459e19e7a869af31a4b991492fd6828149b) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex prune` and the dashboard's prune action keep only the newest 100 archive batches in `archive.json`, the same limit the other archive writers use.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`42411dd`](https://github.com/en-dash-consulting/n-dx/commit/42411dd71192597c6660f401417715e5d8d0549d) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex add` preserves the oldest otherwise-equivalent hash-suffixed duplicate when merging siblings.
+
+- [#1151](https://github.com/en-dash-consulting/n-dx/pull/1151) [`c186e03`](https://github.com/en-dash-consulting/n-dx/commit/c186e03f674c1bc27474f0633f5f65eb52465c3d) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex analyze` and `ndx plan` now have the model write a short title (ten words or fewer) for proposed work whose title runs longer, stored on the item it creates.
+  
+  A generated short title that an open item already shows is dropped rather than refusing the proposal, so that item shows its title; a short title you give with `rex add --short-title` is still refused on a clash. It is stored on a v2 change or task and, on a v1 tree, on the feature or task the accept creates, where it used to be asked for and dropped. Rex also exports `deriveShortTitle`, `displayTitle`, `needsShortTitle`, `cleanGeneratedShortTitle` and `MAX_SHORT_TITLE_WORDS`.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`4f04ddc`](https://github.com/en-dash-consulting/n-dx/commit/4f04ddce7c213960d10c6ef4e835d7b23120afb0) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex update <id> --prioritized` marks a v2 change as prioritized so the dashboard's Inbox and Open changes list it first; `--prioritized=false` clears it, and `rex add --prioritized` sets it on a new change.
+  
+  On a v2 PRD the flag is stored as `prioritized: true` in the change's `index.md` frontmatter and removed, never written as `false`, when cleared. On a v1 PRD an epic takes it as an unknown field, but it is only stored there: no v1 list orders by it. The MCP `add_item` and `edit_item` tools take a `prioritized` boolean the same way. Only a change (a v1 epic) carries it: a task or subtask is refused. Task selection (`get_next_task`, `ndx work`) does not read it.
+
+- [#1151](https://github.com/en-dash-consulting/n-dx/pull/1151) [`d485985`](https://github.com/en-dash-consulting/n-dx/commit/d4859854c863e0425e3c677b622210d40685ba5b) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex add`, `ndx add`, MCP `add_item` and a title edit (`rex update --title`, `edit_item`) now have the light-tier model write a short title when the title runs past ten words.
+  
+  Action needed: to keep these commands from calling a model, run `ndx config rex.generateShortTitles false .` (or pass `--no-short-title` on one `rex add` or `rex update`).
+  
+  The call is made after the item is written, once per command: items created together share one call, and a title of ten words or fewer makes none. The command prints its result first and `rex` exits when the short title is stored; the MCP tools answer at once and write it in the background. Nothing fails or waits on the model: with no vendor configured, a failed or slow call (30 seconds at most), or an answer an open item already shows as its name, the item has no short title and lists show its title. A short title you supply is stored as given and no call is made.
+  
+  A title edit that carries no `shortTitle` of its own now removes the stored short title, so it cannot describe the old title, and writes a new one under the same rules. `rex add "<description>" --format=json --summarize` drafts the short title in the call that drafts the summary and reports it as `shortTitle`; `--generated-short-title` passes it back on the accept.
+  
+  With `rex.generateShortTitles` false, none of these calls is made, a retitle still removes the stale short title, and the `rex analyze` and `ndx plan` prompts stop asking for a short title.
+  
+  Soft freeze: behaviour only. `add_item` and `edit_item` take the same arguments and return the same results; their `shortTitle` descriptions now say when one is generated, and `edit_item` lists `shortTitle` in `updatedFields` when a retitle removes it.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`ff2d75b`](https://github.com/en-dash-consulting/n-dx/commit/ff2d75b4f0b493f2e982df09c1755e204cd3fda4) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex usage` reports budget aborts with exit code 2, the `NDX_CLI_BUDGET_EXCEEDED` error code, and a budget adjustment hint.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`a2546f9`](https://github.com/en-dash-consulting/n-dx/commit/a2546f90cc6bffdfc97f52372af799cb1dac1314) Thanks [@endash-shal](https://github.com/endash-shal)! - Three more settings messages now give the `ndx config` command to run, not just a key and a file name.
+  
+  - `ndx start`, when the dashboard token cannot be created: `ndx config web.auth false .`, and that it writes `.n-dx.local.json`.
+  - `ndx start`, when the port is taken and cannot be cleared: `ndx config web.port <N> .`.
+  - `rex verify`, when no test command is configured: `ndx config rex.test "<command>" .`.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`f4fd62d`](https://github.com/en-dash-consulting/n-dx/commit/f4fd62d7b66ab6428cac244c17b855318ce201cc) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex update`, MCP `edit_item` and `update_task_status`, and the dashboard refuse a title change or a reopen that would give an item the name of another open item.
+  
+  The name an item shows is its short title, else its title, and it is unique among open items. Until now only a new short title was checked. Now a new title on an item with no short title, a new title given without a short title (which drops the stored one), a cleared short title, and a reopen (completed or cancelled back to an open status) are checked too, and refused with an error naming the other item. To reopen such an item, give it a new short title first or in the same update (`rex update <id> --status=pending --force --short-title=<name>`). An update that keeps the item's name is not checked, so re-saving it still works where a duplicate already exists. The dashboard's bulk status change refuses the clashing ids one by one.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`f4fd62d`](https://github.com/en-dash-consulting/n-dx/commit/f4fd62d7b66ab6428cac244c17b855318ce201cc) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex validate` and `rex report` warn about open items that share a shown name, naming each item, and MCP `health` lists them under `sharedNames`.
+  
+  The write paths refuse a duplicate name, but one can still arrive with no check: two branches that each give a different item the same short title and then merge, `rex import-bundle`, or a hand edit of the Markdown. The new "unique open names" check is a warning, so it does not fail CI; the fix is a different short title on all but one of the items.
+
+- [#1151](https://github.com/en-dash-consulting/n-dx/pull/1151) [`f948b1f`](https://github.com/en-dash-consulting/n-dx/commit/f948b1fc305b36c884ffd44e1daae2e5ec654a0e) Thanks [@endash-shal](https://github.com/endash-shal)! - Short titles now show on the dashboard's `Runs` list, on Live's stuck and finished runs, and in Ready next and the run-plan card; more ways of creating an item now get one written.
+  
+  A row shows the task's stored short title with the full title as its tooltip, and the full title where there is none. Run rows take the short title from the PRD as it is now, so a run whose task has since been removed keeps the title it recorded. `GET /api/hench/runs` and `GET /api/live` add an optional `taskShortTitle` beside `taskTitle`, which is unchanged. On a legacy v1 PRD, accepting proposals on the dashboard and `rex recommend --accept` now have a short title written for each new item whose title runs past ten words, as do the dashboard's capture actions and items a Sidecar change-set card writes, all behind `rex.generateShortTitles`. Subtasks an `ndx work` run adds to its own task still get none.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`7bbe69f`](https://github.com/en-dash-consulting/n-dx/commit/7bbe69f7cd707d1a9cf36937dbc9379b5e12de81) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex validate`, `rex health` and MCP `health` now flag a stale plan named `<package>@x.y.z`, such as `@n-dx/core@0.8.0` after 0.10.0 has shipped.
+  
+  The `stale-release-plan` rule read only strict semver, so it ignored the `<package>@` and two-part names that `ndx work`'s change selection already orders by. Both now share one release comparator, which reads a missing version part as 0: a plan for `0.10` is the release `0.10.0`, and `1.0` comes after `1.0.0-rc.1`, in the rule and in `ndx work`'s order alike. The rule compares one package's releases only: when a plan and a shipped release both carry a `<package>@` prefix the packages must match, so `@acme/api@2.0.0` shipping does not mark `@acme/ui@2.0.0` stale, while a bare version still matches any package. A name that is not a version (`next`, a quarter like `2026-Q4`) is still never flagged.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`fd6f706`](https://github.com/en-dash-consulting/n-dx/commit/fd6f706908b42dd5b57fc038cfe21fd3254b5274) Thanks [@endash-shal](https://github.com/endash-shal)! - Internal: clarify the existing token-budget rule: input and output count toward token limits; cache traffic remains included in display totals and estimated cost limits.
+- Updated dependencies [[`6ab6798`](https://github.com/en-dash-consulting/n-dx/commit/6ab6798bb4d4e494ae64b4a55eb625b38353c04e), [`ceacb1c`](https://github.com/en-dash-consulting/n-dx/commit/ceacb1cddf5a97a7545cf9b272334267a413b5be), [`7fe98c9`](https://github.com/en-dash-consulting/n-dx/commit/7fe98c98da8d3ccd39f1401f964b2d9b43f6cb8c), [`16e897a`](https://github.com/en-dash-consulting/n-dx/commit/16e897aab167e3d303a73344aeeb77c95e365516), [`436d997`](https://github.com/en-dash-consulting/n-dx/commit/436d9977dbc9f7ab436132750593166fad02f20e), [`3c8cc24`](https://github.com/en-dash-consulting/n-dx/commit/3c8cc247f49175ae3e341da59bfd1c9e318f90ca), [`90a371a`](https://github.com/en-dash-consulting/n-dx/commit/90a371a9aab53857d5b595fd0ce789916f13f937), [`e1f0785`](https://github.com/en-dash-consulting/n-dx/commit/e1f07852c0f1e1dd8f43a267d4eab6489d4f505c), [`4a1547b`](https://github.com/en-dash-consulting/n-dx/commit/4a1547b24ef025184089d2b16a3369ca72661115), [`4e0ec4c`](https://github.com/en-dash-consulting/n-dx/commit/4e0ec4cf2b1d84558ee4bac1602a324d262d3453), [`c97f235`](https://github.com/en-dash-consulting/n-dx/commit/c97f235e47ff719ecc7d0f7a59f9ff92502df2cc), [`4f16224`](https://github.com/en-dash-consulting/n-dx/commit/4f16224e9cd9e5353b20e7f0caa043e9fe0c3f92), [`3f1721d`](https://github.com/en-dash-consulting/n-dx/commit/3f1721dc7524d679a3a1056b93e15b17af90af0b), [`8fe4db4`](https://github.com/en-dash-consulting/n-dx/commit/8fe4db43877be96ddcd3cad7f23647050520242b), [`294707b`](https://github.com/en-dash-consulting/n-dx/commit/294707b0c566926f47916c4edef63d05473caa45), [`a7cb90d`](https://github.com/en-dash-consulting/n-dx/commit/a7cb90d31c11220f57687dfa24f9a344064f7617), [`ae552f7`](https://github.com/en-dash-consulting/n-dx/commit/ae552f7576e5ddf896adb17fca524f985cc82a42), [`42b09ac`](https://github.com/en-dash-consulting/n-dx/commit/42b09acefbd2f6b43bd0162721e624485efbb0a5), [`0103405`](https://github.com/en-dash-consulting/n-dx/commit/0103405670975f87ce8e75b7ce301c156ab5414e), [`6334f74`](https://github.com/en-dash-consulting/n-dx/commit/6334f7437e0a7b40578d2ffaa4fb7b56166e1fec), [`8220321`](https://github.com/en-dash-consulting/n-dx/commit/822032155e9c8b6a2d8b4a7731e25afb13658a63), [`522d244`](https://github.com/en-dash-consulting/n-dx/commit/522d2443552b620c3b957deb6b373abb7e5807f8), [`079d37f`](https://github.com/en-dash-consulting/n-dx/commit/079d37ff5c9a59b510b48c56147bc39267c19da6), [`b845420`](https://github.com/en-dash-consulting/n-dx/commit/b845420a4692302522cf1e97146d7fd0448f3433), [`b443577`](https://github.com/en-dash-consulting/n-dx/commit/b443577d69907a180f4625b2c2e3719cf95132cc), [`0547855`](https://github.com/en-dash-consulting/n-dx/commit/0547855004726514aedc2d387b621a9189036779), [`d2a4928`](https://github.com/en-dash-consulting/n-dx/commit/d2a4928035d155e3c9b5b0fae5df8fe04b7d0c53), [`fe16f13`](https://github.com/en-dash-consulting/n-dx/commit/fe16f13c8a52c565c04323c7e308e759ef1df389)]:
+  - @n-dx/llm-client@1.0.0
+  - @n-dx/lang-kit@1.0.0
+
 ## 0.10.5
 
 ### Patch Changes

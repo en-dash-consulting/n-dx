@@ -26,6 +26,7 @@ items:
     activeIntervals: [{"end":"2026-11-24T17:03:52.244Z","start":"2026-11-24T17:03:52.244Z"}]
     appliedAt: "2026-11-24T17:03:52.244Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.0"
     issues: ["https://github.com/en-dash-consulting/n-dx/pull/930#pullrequestreview-5770574908"]
     lastModified: "2026-11-24T17:03:52.244Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

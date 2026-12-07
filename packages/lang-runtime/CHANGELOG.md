@@ -1,5 +1,33 @@
 # @n-dx/lang-runtime
 
+## 1.0.0
+
+### Major Changes
+
+- [#1160](https://github.com/en-dash-consulting/n-dx/pull/1160) [`a7cb90d`](https://github.com/en-dash-consulting/n-dx/commit/a7cb90d31c11220f57687dfa24f9a344064f7617) Thanks [@endash-shal](https://github.com/endash-shal)! - n-dx 1.0.0 is the first stable release: the public surface declared in 0.9.0 is now frozen, and a breaking change to it needs a new major version.
+  
+  The frozen surfaces are the PRD schema, the MCP tools of both servers, the PRD bundle format, the `.ndx/` directory layout and the commit attribution trailers. Extensions, the Graview projection and the rex TypeScript helpers stay outside the freeze.
+  
+  This release removes no command and changes no stored format. The entries below it in this changelog are the changes since 0.10.5; the [1.0.0 release notes](https://github.com/en-dash-consulting/n-dx/blob/main/docs/releases/1.0.0.md) give them in short, plain language, starting with the few that may need action.
+
+### Patch Changes
+
+- [#1094](https://github.com/en-dash-consulting/n-dx/pull/1094) [`b6579b3`](https://github.com/en-dash-consulting/n-dx/commit/b6579b383380bdfbffcf66d51e964644bcdbc315) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx analyze` keeps a language pack's other facts when its import resolver fails, and names the failure instead of asking you to reinstall the pack.
+  
+  A resolver whose preparation throws now loses only the imports (and the references frameworks would follow through it), reported as a notice carrying the error. Before, the whole pack was reported as broken with a reinstall remedy that could not help.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`7901dd3`](https://github.com/en-dash-consulting/n-dx/commit/7901dd3fd6a396acdfee20a98ea94f17f1019fec) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx analyze` with a language pack now parses a non-UTF-8 file under 1 MiB on disk instead of skipping it and reporting it as over the parser size limit.
+  
+  The limit was measured on the decoded text, where each invalid byte becomes a 3-byte replacement character, so a large latin-1 file could measure over 1 MiB although it is smaller on disk. The limit now applies to the file's size on disk; such a file is listed only under `notUtf8` in imports.json `summary.parseIssues`, and its facts are read.
+
+- [#1094](https://github.com/en-dash-consulting/n-dx/pull/1094) [`28cc9b8`](https://github.com/en-dash-consulting/n-dx/commit/28cc9b85533f098ecd31c06418c0cad8909f5d1f) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx analyze` with the PHP pack reads dynamic code in a fraction of the memory, so large PHP repositories no longer run out of heap.
+  
+  Each file's dynamic-code captures are now read as the file is parsed and released, keeping only its sites and a compact form of its database flow. On 20 MB of generated PHP the dynamic-code run needed over 2 GB of heap before and fits in 768 MB now; every kind together fits in 1 GB. Facts are unchanged. A file with more than 500,000 syntax nodes to read for dynamic code (generated data) is skipped with a `[php-dynamic-skipped]` notice naming it, instead of risking the whole analysis.
+  
+  For pack authors, a lang-runtime `FrameworkPack` may declare `digest(file, kinds)`, called as each file is parsed; its own queries' captures are then dropped from the file and `read` receives the digests by path.
+- Updated dependencies [[`a7cb90d`](https://github.com/en-dash-consulting/n-dx/commit/a7cb90d31c11220f57687dfa24f9a344064f7617), [`42b09ac`](https://github.com/en-dash-consulting/n-dx/commit/42b09acefbd2f6b43bd0162721e624485efbb0a5), [`0103405`](https://github.com/en-dash-consulting/n-dx/commit/0103405670975f87ce8e75b7ce301c156ab5414e), [`6334f74`](https://github.com/en-dash-consulting/n-dx/commit/6334f7437e0a7b40578d2ffaa4fb7b56166e1fec), [`8220321`](https://github.com/en-dash-consulting/n-dx/commit/822032155e9c8b6a2d8b4a7731e25afb13658a63), [`522d244`](https://github.com/en-dash-consulting/n-dx/commit/522d2443552b620c3b957deb6b373abb7e5807f8), [`079d37f`](https://github.com/en-dash-consulting/n-dx/commit/079d37ff5c9a59b510b48c56147bc39267c19da6), [`b845420`](https://github.com/en-dash-consulting/n-dx/commit/b845420a4692302522cf1e97146d7fd0448f3433)]:
+  - @n-dx/lang-kit@1.0.0
+
 ## 0.10.5
 
 ### Patch Changes
