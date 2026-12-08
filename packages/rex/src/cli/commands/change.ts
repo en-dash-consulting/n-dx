@@ -13,7 +13,8 @@
  * amendments to the product layer as a steward (`core/apply-amendments.ts`).
  */
 
-import { applyAmendments, ApplyAmendmentsError, NOTHING_TO_MODIFY } from "../../core/apply-amendments.js";
+import { ApplyAmendmentsError, NOTHING_TO_MODIFY } from "../../core/apply-amendments.js";
+import { applyAmendmentsWithHome } from "../../core/generated-home.js";
 import { listInbox, type InboxRow } from "../../core/change-inbox.js";
 import { ChangePlacementError, recordPlacement, recordProposal, suggestPlacement } from "../../core/change-place.js";
 import { indexTree, type RuleNode } from "../../schema/v2-rules.js";
@@ -231,7 +232,9 @@ async function applyChange(rexDir: string, ref: string, flags: Record<string, st
   const { result: out } = await withPrdModelTransaction(rexDir, (model) => {
     const now = new Date();
     appliedAt = now.toISOString();
-    const applied = applyOrExplain(() => applyAmendments(model.tree, ref, { appliedAt, now, force: flags.force === "true" }));
+    // A change with nowhere to go gets a generated home first (core/generated-home.ts).
+    const applied = applyOrExplain(() =>
+      applyAmendmentsWithHome(model.tree, ref, { appliedAt, now, force: flags.force === "true" }, { productTitle: model.title }));
     // Logged by id: ref may be a display id, which can later name another change.
     const change = indexTree(applied.tree).resolve(ref)!;
     return { tree: applied.tree, result: { change, applied: applied.applied, tree: applied.tree } };

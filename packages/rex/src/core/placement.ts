@@ -13,7 +13,7 @@
  * @module core/placement
  */
 
-import { ADDED_NODE_TYPES, AmendmentSchema, type AddedNodeType, type Amendment } from "../schema/v2.js";
+import { ADDED_NODE_TYPES, AmendmentSchema, AuthoredAmendmentSchema, type AddedNodeType, type Amendment } from "../schema/v2.js";
 import { extractKeywords } from "./keywords.js";
 
 /** A product-layer node (capability or constraint) as the ranker sees it. */
@@ -271,7 +271,7 @@ export function rankPlacementCandidates(
  * (`recordProposal` in `core/change-place.ts`).
  */
 export function asProposal(value: unknown): { proposal: PlacementProposal } | { reason: string } {
-  const parsed = AmendmentSchema.safeParse(value);
+  const parsed = AuthoredAmendmentSchema.safeParse(value);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     return { reason: `is not a valid amendment (${issue.path.join(".") || "value"}: ${issue.message})` };
