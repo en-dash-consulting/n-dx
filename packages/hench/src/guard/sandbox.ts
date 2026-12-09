@@ -280,6 +280,23 @@ export function isSelfConfinedVendorSession(
 }
 
 /**
+ * Arguments that turn off the Claude CLI's own Bash sandbox for a session
+ * hench has already confined.
+ *
+ * Seatbelt and bubblewrap cannot nest. An operator whose Claude settings
+ * enable `sandbox` would otherwise get a session in which every Bash call
+ * fails (`sandbox_apply: Operation not permitted`), and the CLI's retry
+ * outside the sandbox is denied in an unattended run. hench's sandbox
+ * already bounds the CLI and everything it starts, so the inner one adds
+ * nothing. `--settings` is the highest settings layer the operator does not
+ * manage, and inline JSON is safe here: neither backend runs on Windows.
+ */
+export const CLAUDE_INNER_SANDBOX_OFF_ARGS: readonly string[] = [
+  "--settings",
+  JSON.stringify({ sandbox: { enabled: false } }),
+];
+
+/**
  * Build the sandbox the vendor CLI runs inside, or null when it should run
  * unconfined by us:
  *
@@ -293,7 +310,9 @@ export function isSelfConfinedVendorSession(
  * the project is a linked worktree, read-only access to the toolchain, the
  * n-dx install its MCP servers start from and (macOS) the keychain
  * directory, the vendor network profile, and no access to the operator's
- * other credential directories.
+ * other credential directories. `wrap` appends
+ * {@link CLAUDE_INNER_SANDBOX_OFF_ARGS}, because the CLI's own sandbox cannot
+ * start inside this one.
  */
 export function createVendorCliSandbox(
   projectDir: string,
@@ -360,7 +379,9 @@ export function createVendorCliSandbox(
     backend,
     setting,
     tmpDir,
-    wrap: (file, args) => withClaudeTmp(wrapInSandbox(file, args, policy, backend)),
+    // The CLI itself, with its own Bash sandbox turned off: see
+    // CLAUDE_INNER_SANDBOX_OFF_ARGS.
+    wrap: (file, args) => withClaudeTmp(wrapInSandbox(file, [...args, ...CLAUDE_INNER_SANDBOX_OFF_ARGS], policy, backend)),
     wrapShell: (command) => withClaudeTmp(wrapShellInSandbox(command, policy, backend)),
     prepareSpawn: spawnPreparer(options),
     dispose: () => {
