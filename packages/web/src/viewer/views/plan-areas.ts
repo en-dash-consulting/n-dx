@@ -23,13 +23,16 @@
  * box goes onto another area or a stage of How work moves. Every row has a
  * "Move to…" menu that does the same from the keyboard.
  *
+ * The toolbar ends with the area control (`plan-area-scan.ts`): scan the code
+ * for areas, or add one by hand. With no areas the empty state points at it.
+ *
  * @module viewer/views/plan-areas
  */
 
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { NavigateTo } from "../types.js";
-import { displayTitle, isMine, personLabel, titleTooltip, usePeople } from "../components/index.js";
+import { AREA_SCAN_LABEL, NEW_AREA_LABEL, displayTitle, isMine, personLabel, titleTooltip, usePeople } from "../components/index.js";
 import { useProductRead } from "../hooks/index.js";
 import { placementTab } from "../route-state.js";
 import { useChangesSummary } from "./changes-summary-context.js";
@@ -37,6 +40,7 @@ import { isAppliedUnplaced } from "./inbox-read.js";
 import { isMyChange } from "./plan-glance.js";
 import { FLOW_STAGES, ScopeToggle, usePlanDragKind } from "./plan-controls.js";
 import { moveToArea, moveToStage, type MoveAnswer } from "./plan-moves.js";
+import { AreaScanControls } from "./plan-area-scan.js";
 import { setPlanView, usePlanView, type PlanStage, type PlanViewState } from "./plan-view-state.js";
 import {
   carriesPlanItem, draggedItem, endPlanDrag, startPlanItemDrag, type PlanDragItem,
@@ -475,6 +479,7 @@ export function PlanAreas({ navigateTo }: { navigateTo: NavigateTo }) {
       h(ScopeToggle, null),
       h(TagFilter, { tags: tagsOf(scoped), tag: view.tag }),
       h("span", { class: "plan-areas-hint" }, "Drag an Inbox item onto an area to plan it."),
+      h(AreaScanControls, null),
     ),
     h("p", { class: "plan-areas-intro" }, "Accepted work, grouped by the part of the product it changes. Each box shows what is planned and in progress in that area."),
     note ? h("p", { class: note.error ? "plan-areas-note plan-areas-note--error" : "plan-areas-note", role: note.error ? "alert" : "status" }, note.text) : null,
@@ -487,7 +492,7 @@ export function PlanAreas({ navigateTo }: { navigateTo: NavigateTo }) {
       ? h("p", { class: "plan-areas-empty" }, me ? "Nothing open is assigned to you." : "n-dx could not tell who you are; set your git user to see your work.")
       : null,
     boxes.length === 0
-      ? h("p", { class: "plan-areas-empty" }, "The product map has no areas yet.")
+      ? h("p", { class: "plan-areas-empty" }, `The product map has no areas yet, so Inbox items have nowhere to go. Press ${AREA_SCAN_LABEL} above to suggest areas from the code, or open its menu and choose ${NEW_AREA_LABEL} to add one by hand.`)
       : h("div", { class: "plan-areas-grid" },
           boxes.map((b) => h(AreaBoxView, {
             key: b.slug ?? "none",

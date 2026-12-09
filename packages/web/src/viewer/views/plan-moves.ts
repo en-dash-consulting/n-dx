@@ -22,6 +22,7 @@
  * @module viewer/views/plan-moves
  */
 
+import { AREA_SCAN_POINTER } from "../components/index.js";
 import { flowStageLabel } from "./plan-controls.js";
 import {
   candidateInArea, fetchCandidates, placeTouches, rowCandidates, unplaceTouches,
@@ -140,7 +141,7 @@ export async function moveToArea(item: PlanDragItem, to: AreaSection, ctx: AreaM
   if (!candidate) {
     // An Inbox change picks its home in placement mode; a placed one says why it stays.
     if (item.kind === "inbox") return { choose: true, changeId };
-    return { ok: false, message: `Cannot move "${title}": n-dx found nothing in ${to.title} that fits it; place it from its detail panel.` };
+    return { ok: false, message: `Cannot move "${title}": n-dx found nothing in ${to.title} that fits it; place it from its detail panel. ${AREA_SCAN_POINTER}` };
   }
 
   const placed = await placeTouches(changeId, candidate.target);

@@ -17,7 +17,7 @@
 
 import { h, Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { useEscapeKey } from "../components/index.js";
+import { AREA_SCAN_LABEL, NEW_AREA_LABEL, useEscapeKey } from "../components/index.js";
 import { setPlanView, usePlanView } from "./plan-view-state.js";
 
 export interface TourStep {
@@ -27,6 +27,8 @@ export interface TourStep {
   body: string;
   /** The body in Solo, when it differs: the Inbox button reads "Plan in" there, "Accept →" in Team. */
   soloBody?: string;
+  /** What the step shows instead while `target` is not on the page: another part, and its own words. */
+  fallback?: { target: string; body: string };
 }
 
 export const TOUR_STEPS: readonly TourStep[] = [
@@ -49,8 +51,13 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     target: ".plan-areas-grid",
     title: "Plan work onto the product map",
-    body: "Drag an Inbox item onto a product area, or press its Accept → button, to accept it into that area. Click an area to open it.",
-    soloBody: "Drag an Inbox item onto a product area, or press its Plan in button, to place it there. Click an area to open it.",
+    body: `Drag an Inbox item onto a product area, or press its Accept → button, to accept it into that area. Click an area to open it. If no area fits an item, ${AREA_SCAN_LABEL} suggests more from the code.`,
+    soloBody: `Drag an Inbox item onto a product area, or press its Plan in button, to place it there. Click an area to open it. If no area fits an item, ${AREA_SCAN_LABEL} suggests more from the code.`,
+    // An empty map draws no grid: the step's job is then to say how to get areas.
+    fallback: {
+      target: ".area-scan-bar",
+      body: `The product map has no areas yet, so Inbox items have nowhere to go. Press ${AREA_SCAN_LABEL} to suggest areas from the code, or open its menu and choose ${NEW_AREA_LABEL} to add one by hand. Then drag Inbox items onto an area.`,
+    },
   },
 ];
 
@@ -58,6 +65,12 @@ interface Rect { top: number; left: number; width: number; height: number }
 
 const PAD = 8;
 const CARD_W = 380;
+
+/** The step as shown now: its fallback while its own part is not on the page. */
+export function activeTourStep(step: TourStep, present: (selector: string) => boolean): { target: string; body: string; soloBody?: string } {
+  if (step.fallback && !present(step.target)) return step.fallback;
+  return step;
+}
 
 /** Where the step's part is, padded, or null when it is not on screen. */
 function measure(selector: string): Rect | null {
@@ -82,7 +95,9 @@ export function PlanTour({ onClose }: { onClose: () => void }) {
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
-  const step = TOUR_STEPS[index]!;
+  const whole = TOUR_STEPS[index]!;
+  const step = { ...whole, ...activeTourStep(whole, (selector) => document.querySelector(selector) !== null) };
+  if (step.body !== whole.body) delete step.soloBody;
   const solo = usePlanView().mode === "solo";
   const last = index === TOUR_STEPS.length - 1;
   useEscapeKey(true, onClose);

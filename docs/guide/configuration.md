@@ -418,6 +418,17 @@ ndx config rex.generateShortTitles false .   # stop writing them (default: true)
 
 Off, no create or title edit calls the model for a short title and the analyze prompts stop asking for one. Existing short titles stay. `ndx config` writes the key to rex's `config.json`; the dashboard's Settings › Workflow › PRD writes it to the `rex` section of `.n-dx.json`, which wins when both set it. The value must be `true` or `false`.
 
+### Scanning the code for product areas
+
+Plan › Product areas has a **Scan code for areas** button. It suggests areas for the product map from the SourceVision analysis (its area grouping, else its zones), or from the package and source folders when no analysis has been run. It makes no model call, never suggests an area the map already has, and adds each area with one starting capability so changes can be placed on it. The button's menu holds **New area**, for one area typed by hand.
+
+`rex.areaScan` decides what the scan does with what it finds. Set it on the dashboard's Settings › Workflow › PRD, or in the `rex` section of `.n-dx.json`:
+
+| Value | What the scan does |
+|-------|--------------------|
+| `propose` (default) | Lists the areas for review. Only the ones you leave ticked are added. |
+| `write` | Adds every area it found at once. |
+
 ## Web Server
 
 ```sh

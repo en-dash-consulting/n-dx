@@ -1969,6 +1969,36 @@ a.wn-run-title:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .plan-flow-arrow { flex: none; align-self: center; color: var(--text-dim); font-size: var(--font-md); }
 .plan-flow-error { margin: 0; color: var(--red); font-size: var(--font-base); }
 .plan-areas-hint { color: var(--text-dim); font-size: var(--font-base); }
+/* The area control: scan the code for areas, or add one by hand. It ends the toolbar; its panels take a row of their own. */
+.area-scan { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-left: auto; }
+.plan-areas-toolbar .area-scan:has(.area-scan-panel) { flex-basis: 100%; }
+.area-scan-bar { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+.area-scan-status { color: var(--text-dim); font-size: 13px; }
+.area-scan-status--err { color: var(--red); }
+.area-scan-status-slot:empty { display: none; }
+.area-scan-panel {
+  flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4);
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); text-align: left;
+}
+.area-scan-panel-lead { margin: 0; color: var(--text-dim); font-size: 13px; }
+.area-scan-list { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.area-scan-pick { display: flex; align-items: flex-start; gap: var(--space-2-5); cursor: pointer; }
+.area-scan-pick input { margin-top: 3px; }
+.area-scan-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.area-scan-title { font-weight: 600; color: var(--text); }
+.area-scan-summary { color: var(--text); font-size: 13px; }
+.area-scan-origin { color: var(--text-dim); font-size: 12px; }
+.area-scan-field { display: flex; flex-direction: column; gap: 4px; }
+.area-scan-field-label { color: var(--text-dim); font-size: 12px; font-weight: 600; }
+.area-scan-input {
+  padding: var(--space-2) var(--space-2-5); border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg); color: var(--text); font: inherit;
+}
+.area-scan-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.area-scan-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.placing-no-areas { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+.placing-no-areas .area-scan { margin-left: 0; justify-content: center; }
+.placing-no-areas .area-scan-bar { margin-left: 0; }
 .plan-inbox-stage-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .plan-show-all { all: unset; cursor: pointer; color: var(--accent); font-size: var(--font-base); }
 .plan-show-all:hover, .plan-show-all:focus-visible { text-decoration: underline; }

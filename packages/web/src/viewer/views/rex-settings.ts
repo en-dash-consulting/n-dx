@@ -35,8 +35,11 @@ interface RexSettingsResponse {
   /** Absent from a server that predates the setting; read as on, its default. */
   generateShortTitles?: boolean;
   generateShortTitlesSet?: boolean;
-  choices: { applyOn: string[]; placementAutoAccept: string[] };
-  defaults: { applyOn: string; placementAutoAccept: string; generateShortTitles?: boolean };
+  /** Absent from a server older than the area scan. */
+  areaScan?: string;
+  areaScanSet?: boolean;
+  choices: { applyOn: string[]; placementAutoAccept: string[]; areaScan?: string[] };
+  defaults: { applyOn: string; placementAutoAccept: string; generateShortTitles?: boolean; areaScan?: string };
   /** Rex's complaints about stored values it had to fall back from. */
   warnings: string[];
   /** The file the settings live in, relative to the project root. */
@@ -91,6 +94,19 @@ const SHORT_TITLES_META: Record<string, ChoiceMeta> = {
   off: {
     label: "Off",
     description: "No short titles are written and analysis stops asking for them. Lists show each item's full title unless you give it a short title yourself.",
+  },
+};
+
+const AREA_SCAN_FALLBACK = "propose";
+
+const AREA_SCAN_META: Record<string, ChoiceMeta> = {
+  propose: {
+    label: "Propose for review",
+    description: "The scan lists the areas it found. You untick any you do not want, and only the rest are added.",
+  },
+  write: {
+    label: "Add at once",
+    description: "The scan adds every area it found to the product map without asking. Areas the map already has are still skipped.",
   },
 };
 
@@ -178,6 +194,7 @@ export interface RexSettingsForm {
   autoAcceptEdit: string | null;
   /** "on" or "off", or null when untouched. */
   shortTitlesEdit: string | null;
+  areaScanEdit: string | null;
   /** True while any value differs from what is saved. */
   dirty: boolean;
   onApplyOnChange: (value: string) => void;
@@ -186,6 +203,8 @@ export interface RexSettingsForm {
   onAutoAcceptReset: () => void;
   onShortTitlesChange: (value: string) => void;
   onShortTitlesReset: () => void;
+  onAreaScanChange: (value: string) => void;
+  onAreaScanReset: () => void;
   /**
    * PUT the changed values. Resolves true once saved (or when nothing is
    * dirty); false leaves the edits in place with `saveError` set.
@@ -205,6 +224,7 @@ export function useRexSettingsForm(): RexSettingsForm {
   const [applyOnEdit, setApplyOnEdit] = useState<string | null>(null);
   const [autoAcceptEdit, setAutoAcceptEdit] = useState<string | null>(null);
   const [shortTitlesEdit, setShortTitlesEdit] = useState<string | null>(null);
+  const [areaScanEdit, setAreaScanEdit] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -226,6 +246,7 @@ export function useRexSettingsForm(): RexSettingsForm {
       setApplyOnEdit(null);
       setAutoAcceptEdit(null);
       setShortTitlesEdit(null);
+      setAreaScanEdit(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Failed to load rex settings");
     } finally {
@@ -236,7 +257,7 @@ export function useRexSettingsForm(): RexSettingsForm {
   useEffect(() => { void reload(); }, [reload]);
 
   const pendingBody = useMemo(() => {
-    const body: { applyOn?: string; placementAutoAccept?: string; generateShortTitles?: boolean } = {};
+    const body: { applyOn?: string; placementAutoAccept?: string; generateShortTitles?: boolean; areaScan?: string } = {};
     if (!data) return body;
     if (applyOnEdit !== null && applyOnEdit !== data.applyOn) body.applyOn = applyOnEdit;
     if (autoAcceptEdit !== null && autoAcceptEdit !== data.placementAutoAccept) {
@@ -245,8 +266,9 @@ export function useRexSettingsForm(): RexSettingsForm {
     if (shortTitlesEdit !== null && shortTitlesEdit !== shortTitleChoice(data.generateShortTitles)) {
       body.generateShortTitles = shortTitlesEdit === "on";
     }
+    if (areaScanEdit !== null && areaScanEdit !== (data.areaScan ?? AREA_SCAN_FALLBACK)) body.areaScan = areaScanEdit;
     return body;
-  }, [data, applyOnEdit, autoAcceptEdit, shortTitlesEdit]);
+  }, [data, applyOnEdit, autoAcceptEdit, shortTitlesEdit, areaScanEdit]);
 
   const dirty = Object.keys(pendingBody).length > 0;
 
@@ -275,6 +297,7 @@ export function useRexSettingsForm(): RexSettingsForm {
     setApplyOnEdit(null);
     setAutoAcceptEdit(null);
     setShortTitlesEdit(null);
+    setAreaScanEdit(null);
     setSaveError(null);
   }, []);
 
@@ -286,6 +309,7 @@ export function useRexSettingsForm(): RexSettingsForm {
     applyOnEdit,
     autoAcceptEdit,
     shortTitlesEdit,
+    areaScanEdit,
     dirty,
     onApplyOnChange: setApplyOnEdit,
     onApplyOnReset: () => setApplyOnEdit(null),
@@ -293,6 +317,8 @@ export function useRexSettingsForm(): RexSettingsForm {
     onAutoAcceptReset: () => setAutoAcceptEdit(null),
     onShortTitlesChange: setShortTitlesEdit,
     onShortTitlesReset: () => setShortTitlesEdit(null),
+    onAreaScanChange: setAreaScanEdit,
+    onAreaScanReset: () => setAreaScanEdit(null),
     save,
     discard,
     reload,
@@ -373,6 +399,19 @@ export function RexSettingsSection({ form }: { form: RexSettingsForm }) {
         editValue: form.shortTitlesEdit ?? shortTitleChoice(data.generateShortTitles),
         onchange: form.onShortTitlesChange,
         onReset: form.onShortTitlesReset,
+      }),
+      h(ChoiceField, {
+        fieldKey: "rex.areaScan",
+        title: "Scan code for areas",
+        description: "Plan › Product areas can scan the code and suggest areas for the product map. This decides whether you review them first.",
+        meta: AREA_SCAN_META,
+        choices: data.choices.areaScan ?? Object.keys(AREA_SCAN_META),
+        saved: data.areaScan ?? AREA_SCAN_FALLBACK,
+        isSet: data.areaScanSet === true,
+        defaultValue: data.defaults.areaScan ?? AREA_SCAN_FALLBACK,
+        editValue: form.areaScanEdit ?? data.areaScan ?? AREA_SCAN_FALLBACK,
+        onchange: form.onAreaScanChange,
+        onReset: form.onAreaScanReset,
       }),
     ),
   );

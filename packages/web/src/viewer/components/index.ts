@@ -209,6 +209,7 @@ export { GlossaryLine } from "./glossary-line.js";
 export type { GlossaryLineProps } from "./glossary-line.js";
 export { PixelIcon } from "./pixel-icons.js";
 export type { PixelIconName, PixelIconProps, PixelTileName } from "./pixel-icons.js";
+export { AREA_SCAN_LABEL, NEW_AREA_LABEL, AREA_SCAN_POINTER } from "./area-scan-hint.js";
 export { InfoTip } from "./info-tip.js";
 export type { InfoTipProps } from "./info-tip.js";
 export { RepoTrustStrip, buildTrustNotice } from "./repo-trust-strip.js";

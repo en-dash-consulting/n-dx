@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "8fd69c84-eb33-4288-915c-07e679bd918d":
+    status: "completed"
+    startedAt: "2026-12-09T15:30:38.692Z"
+    completedAt: "2026-12-09T15:49:45.111Z"
+    endedAt: "2026-12-09T15:49:45.111Z"
+    activeIntervals: [{"end":"2026-12-09T15:49:45.111Z","start":"2026-12-09T15:30:38.692Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Plan › Product areas has a Scan code for areas split button with New area, backed by rex's scanForAreas/addAreas, two routes and the rex.areaScan setting."
+    appliedAt: "2026-12-09T15:49:45.111Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-09T14:46:43.135Z"
-    lastModified: "2026-12-09T15:30:22.289Z"
+    lastModified: "2026-12-09T15:49:45.111Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

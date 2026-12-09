@@ -1,0 +1,303 @@
+/**
+ * Plan's area control: one split button that fills the product map.
+ *
+ * The main part scans the code and suggests areas (rex's rules, built on the
+ * sourcevision analysis when there is one). What happens next is the server's
+ * to say, from `rex.areaScan`: `propose` answers with the areas and this
+ * control lists them for review, adding only the ones left ticked; `write`
+ * answers having added them. The caret's menu holds "New area", a short form
+ * for one area typed by hand, with the Sidecar on hand to help word it.
+ *
+ * Nothing here refreshes the map: both writes broadcast `rex:prd-changed`,
+ * which the product reads already follow.
+ *
+ * @module viewer/views/plan-area-scan
+ */
+
+import { h } from "preact";
+import { useCallback, useContext, useEffect, useRef, useState } from "preact/hooks";
+import { ActionIcon, AREA_SCAN_LABEL, InfoTip, NEW_AREA_LABEL, PlanWithSidecarContext } from "../components/index.js";
+import { errorOrHttpStatus } from "../utils/response-error.js";
+import { plural } from "../utils/format.js";
+import type { AddAreasRequest, AddAreasResult, AreaScan, AreaScanOutcome, ScannedArea } from "./area-scan-model.js";
+
+/** What the Sidecar is asked when it is opened from the New area form. */
+export function newAreaSidecarPrompt(title: string, summary: string): string {
+  const named = title.trim() ? ` I am calling it "${title.trim()}".` : "";
+  const described = summary.trim() ? ` My summary so far: ${summary.trim()}` : "";
+  return (
+    "I want to add a new area to the product map so my Inbox changes have somewhere to go." +
+    named +
+    described +
+    " Look at the code and the areas the map already has, then suggest a short name and a one-paragraph summary for it. Do not propose changes."
+  );
+}
+
+/** Where a scanned area came from, in a few words. */
+export function scannedAreaOrigin(area: ScannedArea): string {
+  const files = area.files > 0 ? `, ${plural(area.files, "source file", "source files")}` : "";
+  switch (area.source) {
+    case "sourcevision-area":
+      return `SourceVision area ${area.evidence}${files}`;
+    case "sourcevision-zone":
+      return `SourceVision zone ${area.evidence}${files}`;
+    case "folder":
+      return `Folder ${area.evidence}`;
+    default:
+      return "The whole project";
+  }
+}
+
+/** What a finished scan found, for the status line. */
+export function scanSummary(scan: AreaScan): string {
+  const basis = scan.analysisPresent
+    ? "from the SourceVision analysis"
+    : "from the folders, because no SourceVision analysis was found. Run an analysis first for better areas";
+  if (scan.areas.length === 0) {
+    return scan.skipped.length > 0
+      ? `The map already has every area the code shows (${plural(scan.skipped.length, "match", "matches")}).`
+      : "The scan found no areas to add.";
+  }
+  const skipped = scan.skipped.length > 0 ? ` ${plural(scan.skipped.length, "area", "areas")} already on the map left out.` : "";
+  return `Found ${plural(scan.areas.length, "area", "areas")} ${basis}.${skipped}`;
+}
+
+async function postJson<T>(url: string, body: unknown, fallback: string): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!res.ok) throw new Error(await errorOrHttpStatus(res, fallback));
+  return (await res.json()) as T;
+}
+
+type Status = { text: string; error: boolean } | null;
+
+function addedNote(added: AddAreasResult["added"]): string {
+  return `Added ${plural(added.length, "area", "areas")}: ${added.map((a) => a.title).join(", ")}. Each has a starting capability to place changes on.`;
+}
+
+/** The proposals of a scan, each with a tick; only the ticked ones are added. */
+function ScanReview({ scan, busy, onAdd, onCancel }: {
+  scan: AreaScan;
+  busy: boolean;
+  onAdd: (areas: ScannedArea[]) => void;
+  onCancel: () => void;
+}) {
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const kept = scan.areas.filter((a) => !off.has(a.title));
+  const toggle = (title: string) =>
+    setOff((prev) => {
+      const next = new Set(prev);
+      if (next.has(title)) next.delete(title);
+      else next.add(title);
+      return next;
+    });
+  return h("div", { class: "area-scan-panel", role: "group", "aria-label": "Areas the scan suggests" },
+    h("p", { class: "area-scan-panel-lead" }, `${scanSummary(scan)} Untick any you do not want. Nothing is added until you confirm.`),
+    h("ul", { class: "area-scan-list" },
+      scan.areas.map((area) =>
+        h("li", { key: area.title, class: "area-scan-row" },
+          h("label", { class: "area-scan-pick" },
+            h("input", { type: "checkbox", checked: !off.has(area.title), disabled: busy, onChange: () => toggle(area.title) }),
+            h("span", { class: "area-scan-text" },
+              h("span", { class: "area-scan-title" }, area.title),
+              h("span", { class: "area-scan-summary" }, area.summary),
+              h("span", { class: "area-scan-origin" }, scannedAreaOrigin(area)),
+            ),
+          ),
+        )),
+    ),
+    h("div", { class: "area-scan-actions" },
+      h("button", { type: "button", class: "prep-btn prep-btn-primary", disabled: busy || kept.length === 0, onClick: () => onAdd(kept) },
+        busy ? "Adding…" : `Add ${plural(kept.length, "area", "areas")}`),
+      h("button", { type: "button", class: "prep-btn", disabled: busy, onClick: onCancel }, "Cancel"),
+    ),
+  );
+}
+
+/** One area typed by hand. */
+function NewAreaForm({ busy, onAdd, onCancel }: {
+  busy: boolean;
+  onAdd: (title: string, summary: string) => void;
+  onCancel: () => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [summary, setSummary] = useState("");
+  const titleRef = useRef<HTMLInputElement>(null);
+  const sidecar = useContext(PlanWithSidecarContext);
+  useEffect(() => { titleRef.current?.focus(); }, []);
+  return h("form", {
+    class: "area-scan-panel",
+    "aria-label": NEW_AREA_LABEL,
+    onSubmit: (e: Event) => {
+      e.preventDefault();
+      if (title.trim()) onAdd(title, summary);
+    },
+  },
+    h("p", { class: "area-scan-panel-lead" }, "An area is a part of the product that work is placed in. It starts with one capability, so you can place changes on it straight away."),
+    h("label", { class: "area-scan-field" },
+      h("span", { class: "area-scan-field-label" }, "Name"),
+      h("input", {
+        ref: titleRef,
+        type: "text",
+        class: "area-scan-input",
+        value: title,
+        maxLength: 120,
+        required: true,
+        disabled: busy,
+        placeholder: "Checkout",
+        onInput: (e: Event) => setTitle((e.currentTarget as HTMLInputElement).value),
+      }),
+    ),
+    h("label", { class: "area-scan-field" },
+      h("span", { class: "area-scan-field-label" }, "Summary (optional)"),
+      h("textarea", {
+        class: "area-scan-input",
+        rows: 2,
+        value: summary,
+        maxLength: 2000,
+        disabled: busy,
+        placeholder: "What this part of the product covers.",
+        onInput: (e: Event) => setSummary((e.currentTarget as HTMLTextAreaElement).value),
+      }),
+    ),
+    h("div", { class: "area-scan-actions" },
+      h("button", { type: "submit", class: "prep-btn prep-btn-primary", disabled: busy || !title.trim() }, busy ? "Adding…" : "Add area"),
+      sidecar
+        ? h("button", {
+            type: "button",
+            class: "prep-btn area-scan-sidecar",
+            disabled: busy,
+            title: "Ask the Sidecar to suggest a name and summary",
+            onClick: () => sidecar.plan(newAreaSidecarPrompt(title, summary)),
+          }, "Get help in Sidecar")
+        : null,
+      h("button", { type: "button", class: "prep-btn", disabled: busy, onClick: onCancel }, "Cancel"),
+    ),
+  );
+}
+
+export function AreaScanControls() {
+  const [phase, setPhase] = useState<"idle" | "scanning" | "adding">("idle");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [review, setReview] = useState<AreaScan | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [status, setStatus] = useState<Status>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const caretRef = useRef<HTMLButtonElement>(null);
+  const busy = phase !== "idle";
+
+  // The menu closes on Escape (returning focus to the caret) and on a click outside it.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setMenuOpen(false); caretRef.current?.focus(); }
+    };
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown);
+    };
+  }, [menuOpen]);
+
+  const scan = useCallback(async () => {
+    setPhase("scanning");
+    setStatus(null);
+    setReview(null);
+    setFormOpen(false);
+    try {
+      const outcome = await postJson<AreaScanOutcome>("/api/rex/product/areas/scan", undefined, "The scan failed");
+      if (outcome.added.length > 0) setStatus({ text: addedNote(outcome.added), error: false });
+      else if (outcome.mode === "propose" && outcome.scan.areas.length > 0) setReview(outcome.scan);
+      else setStatus({ text: scanSummary(outcome.scan), error: false });
+    } catch (err) {
+      setStatus({ text: `${err instanceof Error ? err.message : String(err)}. The product map was not changed.`, error: true });
+    } finally {
+      setPhase("idle");
+    }
+  }, []);
+
+  const add = useCallback(async (request: AddAreasRequest): Promise<void> => {
+    setPhase("adding");
+    setStatus(null);
+    try {
+      const result = await postJson<AddAreasResult>("/api/rex/product/areas", request, "Could not add the area");
+      setReview(null);
+      setFormOpen(false);
+      setStatus(result.added.length > 0
+        ? { text: addedNote(result.added), error: false }
+        : { text: "Nothing was added: the map already has those areas.", error: false });
+    } catch (err) {
+      setStatus({ text: err instanceof Error ? err.message : String(err), error: true });
+    } finally {
+      setPhase("idle");
+    }
+  }, []);
+
+  return h("div", { class: "area-scan", ref: rootRef },
+    h("div", { class: "area-scan-bar" },
+      h("div", { class: "analyze-split" },
+        h("button", {
+          type: "button",
+          class: "analyze-main area-scan-main",
+          onClick: scan,
+          disabled: busy,
+          "aria-busy": phase === "scanning",
+        },
+          phase === "scanning"
+            ? h("span", { class: "cmd-inline-spinner", "aria-hidden": "true" })
+            : h(ActionIcon, { name: "refresh" }),
+          phase === "scanning" ? "Scanning the code…" : AREA_SCAN_LABEL,
+        ),
+        h("button", {
+          ref: caretRef,
+          type: "button",
+          class: "analyze-caret",
+          onClick: () => setMenuOpen((v) => !v),
+          disabled: busy,
+          "aria-haspopup": "menu",
+          "aria-expanded": String(menuOpen),
+          "aria-label": "More ways to add areas",
+        }, h(ActionIcon, { name: "chevron-down" })),
+      ),
+      h(InfoTip, { term: "area scan", label: AREA_SCAN_LABEL }),
+      menuOpen
+        ? h("div", { class: "analyze-menu area-scan-menu", role: "menu", "aria-label": "Ways to add areas" },
+            h("button", {
+              type: "button",
+              role: "menuitem",
+              class: "analyze-menu-item",
+              onClick: () => { setMenuOpen(false); setReview(null); setStatus(null); setFormOpen(true); },
+            },
+              h("span", { class: "analyze-menu-title" }, NEW_AREA_LABEL),
+              h("span", { class: "analyze-menu-desc" }, "Add one area by hand, so you can place your items in it."),
+            ),
+          )
+        : null,
+    ),
+    h("span", { role: "status", "aria-live": "polite", class: "area-scan-status-slot" },
+      status && !status.error ? h("span", { class: "area-scan-status" }, status.text) : null),
+    status?.error ? h("span", { class: "area-scan-status area-scan-status--err", role: "alert" }, status.text) : null,
+    review
+      ? h(ScanReview, {
+          scan: review,
+          busy: phase === "adding",
+          onAdd: (areas) => void add({ source: "scan", areas: areas.map((a) => ({ title: a.title, summary: a.summary })) }),
+          onCancel: () => setReview(null),
+        })
+      : null,
+    formOpen
+      ? h(NewAreaForm, {
+          busy: phase === "adding",
+          onAdd: (title, summary) => void add({ source: "manual", areas: [{ title, ...(summary.trim() ? { summary } : {}) }] }),
+          onCancel: () => setFormOpen(false),
+        })
+      : null,
+  );
+}

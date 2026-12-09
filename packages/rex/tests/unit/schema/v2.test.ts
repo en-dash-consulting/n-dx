@@ -630,6 +630,7 @@ describe("isolation", () => {
         "core/change-inbox.ts",
         "core/change-attachments.ts",
         "core/prioritized.ts",
+        "core/product-areas.ts",
         ...readdirSync(join(srcRoot, "migrations/v1-to-v2"))
           .filter((f) => f.endsWith(".ts"))
           .map((f) => `migrations/v1-to-v2/${f}`),
