@@ -2,7 +2,7 @@ schema: "rex/v2"
 items:
   "05a8cece-550f-4a25-9cb2-0e1275e72eb1":
     createdAt: "2026-12-04T18:22:57.196Z"
-    lastModified: "2026-12-05T13:13:34.179Z"
+    lastModified: "2026-12-09T18:34:42.129Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "960ca6a7-519a-4395-be6b-c33fbce3d568":
     status: "deferred"
@@ -22,4 +22,7 @@ items:
     activeIntervals: [{"end":"2026-12-04T21:21:14.086Z","start":"2026-12-04T19:15:36.574Z"}]
     failureReason: "Test gate failed [command: npm run test]: `npm run test` did not finish within 30m 0s and was killed; the whole process tree was gone 0.2s after the kill began (ran for 32m 26s in all). This process only reached its deadline at 32m 26s — i…\nFailing tests (29):\n- hench llm-gateway source exports match contract test list\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n… and 21 more"
     lastModified: "2026-12-04T21:38:51.153Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "e3dadaec-7697-4a7e-ade6-ffb75b2b9b33":
+    lastModified: "2026-12-09T18:34:42.129Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
