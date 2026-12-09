@@ -279,6 +279,20 @@ posixOnly("createVendorCliSandbox", () => {
     expect(createVendorCliSandbox("/p", "claude", { cliBinary: "/bin/claude", setting: on, backend: missing })).toBeNull();
   });
 
+  it("turns off the Claude CLI's own sandbox, which cannot nest inside this one", () => {
+    const sandbox = createVendorCliSandbox(tempProject(), "claude", {
+      cliBinary: process.execPath, setting: on, backend: seatbelt,
+    })!;
+    try {
+      const inv = sandbox.wrap("claude", ["-p", "--model", "m"]);
+      const tail = inv.args.slice(-5);
+      expect(tail).toEqual(["-p", "--model", "m", "--settings", '{"sandbox":{"enabled":false}}']);
+      expect(JSON.parse(tail[4])).toEqual({ sandbox: { enabled: false } });
+    } finally {
+      sandbox.dispose();
+    }
+  });
+
   it("clears a stale validation-slot holder from the host before the CLI starts", async () => {
     const env = { ...process.env, MARK: "cli" };
     const seen: NodeJS.ProcessEnv[] = [];
