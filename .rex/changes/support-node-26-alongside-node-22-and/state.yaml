@@ -1,10 +1,11 @@
 schema: "rex/v2"
 items:
   "3cceb7d7-53b2-4d97-ba4f-74ab53723f5f":
+    status: "in_progress"
     startedAt: "2026-12-09T18:06:16.109Z"
-    activeIntervals: [{"end":"2026-12-09T18:06:25.119Z","start":"2026-12-09T18:06:16.109Z"}]
+    activeIntervals: [{"end":"2026-12-09T18:06:25.119Z","start":"2026-12-09T18:06:16.109Z"},{"start":"2026-12-09T18:08:00.696Z"}]
     failureReason: "No recorded signal explains this run's failure."
-    lastModified: "2026-12-09T18:06:56.493Z"
+    lastModified: "2026-12-09T18:08:06.976Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "da21c645-9f65-4347-8c00-408d9979d99c":
     status: "completed"
