@@ -13,6 +13,7 @@ import {
   isWorkRef,
   CriterionSchema,
   AmendmentSchema,
+  AuthoredAmendmentSchema,
   WorkRefSchema,
   NodeIntentSchema,
   ItemStateSchema,
@@ -137,11 +138,19 @@ describe("criteria and amendments", () => {
     expect(r.success).toBe(true);
   });
 
-  it("types an added node as a capability or a constraint, nothing else", () => {
+  it("types an authored added node as a capability or a constraint, nothing else", () => {
     const added = { target: "A4.9", delta: "added", summary: "New rule", under: "A4", title: "No card numbers in logs" };
-    expect(AmendmentSchema.safeParse({ ...added, type: "constraint" }).success).toBe(true);
-    expect(AmendmentSchema.safeParse({ ...added, type: "area" }).success).toBe(false);
-    expect(AmendmentSchema.safeParse({ ...added, type: "change" }).success).toBe(false);
+    expect(AuthoredAmendmentSchema.safeParse({ ...added, type: "constraint" }).success).toBe(true);
+    expect(AuthoredAmendmentSchema.safeParse({ ...added, type: "area" }).success).toBe(false);
+    expect(AuthoredAmendmentSchema.safeParse({ ...added, type: "change" }).success).toBe(false);
+  });
+
+  it("stores an added area, which only apply's generated home writes, and nothing beyond it", () => {
+    const area = { target: "a1", delta: "added", summary: "generated", title: "Search", type: "area" };
+    expect(AmendmentSchema.safeParse(area).success).toBe(true);
+    expect(AmendmentSchema.safeParse({ ...area, type: "change" }).success).toBe(false);
+    // Passthrough survives the authored schema's narrower type.
+    expect(AuthoredAmendmentSchema.safeParse({ ...area, type: "capability", requirements: [] }).data).toHaveProperty("requirements");
   });
 
   it("records the target's spec hash the amendment was drafted against", () => {
@@ -449,7 +458,8 @@ describe("isolation", () => {
     // landing, placement and its policy, change selection, change completion,
     // agent brief, migration plan and its specs, migration apply, code owners and `rex codeowners`,
     // release stamp and `rex release`, change-layer store, layer projection,
-    // change add and place, next-task selection) may import each other; nothing else may
+    // change add and place, the generated home apply gives an unplaced change,
+    // next-task selection) may import each other; nothing else may
     // import them until the v2 store
     // wires them in. The exceptions are the `rex merge-state` git driver,
     // which imports state-merge (branches merge state.yaml before any rex
@@ -542,6 +552,7 @@ describe("isolation", () => {
         "core/change-completion.ts",
         "core/change-add.ts",
         "core/change-place.ts",
+        "core/generated-home.ts",
         "core/product-report.ts",
         "cli/mcp-tools/add-item.ts",
         "cli/mcp-tools/get-item.ts",
@@ -658,6 +669,7 @@ describe("isolation", () => {
         "core/layer-projection.ts",
         "core/change-add.ts",
         "core/change-place.ts",
+        "core/generated-home.ts",
         ...readdirSync(join(srcRoot, "migrations/v1-to-v2"))
           .filter((f) => f.endsWith(".ts"))
           .map((f) => `migrations/v1-to-v2/${f}`),

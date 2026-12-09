@@ -20,7 +20,8 @@
  * @module rex/core/apply-change
  */
 
-import { applyAmendments, ApplyAmendmentsError, applyPreviewHash, type AppliedAmendment } from "./apply-amendments.js";
+import { ApplyAmendmentsError, applyPreviewHash, type AppliedAmendment } from "./apply-amendments.js";
+import { applyAmendmentsWithHome } from "./generated-home.js";
 import { indexTree, type V2Tree } from "../schema/v2-rules.js";
 import { loadPrdModel } from "../store/prd-model-reader.js";
 import { PrdLayoutError, withPrdModelTransaction } from "../store/prd-model-transaction.js";
@@ -79,11 +80,12 @@ class ChangeMovedError extends Error {}
 export async function applyChange(rexDir: string, ref: string, options: ApplyChangeOptions = {}): Promise<ApplyChangeOutcome> {
   const clock = options.clock ?? (() => new Date());
   let now!: Date;
-  const run = (tree: V2Tree) => {
+  const run = (tree: V2Tree, productTitle: string) => {
     now = clock();
     const appliedAt = now.toISOString();
     // Rex's own refusal (already applied, open work) names more than "moved" would, so it comes first.
-    const out = applyAmendments(tree, ref, { appliedAt, now, force: options.force });
+    // A change with nowhere to go gets a generated home first (core/generated-home.ts).
+    const out = applyAmendmentsWithHome(tree, ref, { appliedAt, now, force: options.force }, { productTitle });
     const hash = applyPreviewHash(tree, ref)!;
     if (options.expectHash !== undefined && hash !== options.expectHash) {
       throw new ChangeMovedError(`Cannot apply change ${ref}: it or a product node it amends changed since the preview. Review the new preview before applying.`);
@@ -94,11 +96,11 @@ export async function applyChange(rexDir: string, ref: string, options: ApplyCha
     if (options.preview) {
       const model = await loadPrdModel(rexDir);
       if (model.layout !== "v2") throw new PrdLayoutError(rexDir, model.layout);
-      const { change, appliedAt, applied, hash } = run(model.tree);
+      const { change, appliedAt, applied, hash } = run(model.tree, model.title);
       return { ok: true, change, appliedAt, applied, hash, written: false };
     }
     const { result } = await withPrdModelTransaction(rexDir, (model) => {
-      const { tree, ...result } = run(model.tree);
+      const { tree, ...result } = run(model.tree, model.title);
       return { tree, result };
     }, { now: () => now });
     return { ok: true, ...result, written: true };
