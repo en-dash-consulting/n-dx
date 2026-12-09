@@ -242,6 +242,7 @@ export function AreaScanControls() {
 
   return h("div", { class: "area-scan", ref: rootRef },
     h("div", { class: "area-scan-bar" },
+      h(InfoTip, { term: "area scan", label: AREA_SCAN_LABEL }),
       h("div", { class: "analyze-split" },
         h("button", {
           type: "button",
@@ -266,7 +267,6 @@ export function AreaScanControls() {
           "aria-label": "More ways to add areas",
         }, h(ActionIcon, { name: "chevron-down" })),
       ),
-      h(InfoTip, { term: "area scan", label: AREA_SCAN_LABEL }),
       menuOpen
         ? h("div", { class: "analyze-menu area-scan-menu", role: "menu", "aria-label": "Ways to add areas" },
             h("button", {

@@ -1973,6 +1973,10 @@ a.wn-run-title:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .area-scan { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-left: auto; }
 .plan-areas-toolbar .area-scan:has(.area-scan-panel) { flex-basis: 100%; }
 .area-scan-bar { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+/* A tile hides its info tips, whose bubbles its edges would cut off. This one sits in the toolbar with the
+   tile's body below it, and opens leftward from the tile's right edge, so it stays. */
+.stage-tile .area-scan .info-tip, .area-scan .info-tip { display: inline-flex; margin: 0 var(--space-1) 0 0; }
+.area-scan .info-tip-bubble { left: auto; right: 0; transform: none; }
 .area-scan-status { color: var(--text-dim); font-size: 13px; }
 .area-scan-status--err { color: var(--red); }
 .area-scan-status-slot:empty { display: none; }
