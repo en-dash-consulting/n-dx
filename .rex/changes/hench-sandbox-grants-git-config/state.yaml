@@ -6,9 +6,9 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "960ca6a7-519a-4395-be6b-c33fbce3d568":
     startedAt: "2026-12-05T13:19:13.068Z"
-    activeIntervals: [{"end":"2026-12-05T13:53:02.918Z","start":"2026-12-05T13:19:13.068Z"}]
-    failureReason: "No recorded signal explains this run's failure."
-    lastModified: "2026-12-09T18:38:41.949Z"
+    activeIntervals: [{"end":"2026-12-05T13:53:02.918Z","start":"2026-12-05T13:19:13.068Z"},{"end":"2026-12-09T18:39:59.588Z","start":"2026-12-09T18:38:53.064Z"}]
+    failureReason: "The completion was refused: the run left work uncommitted."
+    lastModified: "2026-12-09T18:40:04.605Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c7bcb23f-82e5-4c6b-9c2a-80c1c6e93549":
     startedAt: "2026-12-04T18:23:51.875Z"
