@@ -302,10 +302,11 @@ jobs:
         # changeset is not read as a delete plus an add.
         # scripts/changeset-pr-checks.mjs classifies the lines and spawns
         # nothing; it exits non-zero on an edit, a crash, or an unset
-        # CHANGESET_EDITED (keep the export).
+        # CHANGESET_EDITED (keep the export). core.quotePath=false keeps a
+        # non-ASCII path raw; quoted, the classifier would skip it.
         if: runner.os == 'Linux'
         run: |
-          CHANGESET_EDITED=$(git diff --find-renames --diff-filter=MR --name-status origin/main...HEAD -- '.changeset/*.md')
+          CHANGESET_EDITED=$(git -c core.quotePath=false diff --find-renames --diff-filter=MR --name-status origin/main...HEAD -- '.changeset/*.md')
           export CHANGESET_EDITED
           node scripts/changeset-pr-checks.mjs no-changeset-edits
 
@@ -327,10 +328,11 @@ jobs:
         # the step would still run and fail the queued version PR. The content
         # check holds in pull_request and merge_group alike (fetch-depth 0 gives
         # both origin/main); on push to main the diff is empty, so it runs.
+        # core.quotePath=false keeps non-ASCII paths raw, as in the guard.
         if: runner.os == 'Linux'
         run: |
-          CHANGESET_ADDED=$(git diff --no-renames --diff-filter=A --name-only origin/main...HEAD -- '.changeset/*.md')
-          CHANGESET_DELETED=$(git diff --no-renames --diff-filter=D --name-only origin/main...HEAD -- '.changeset/*.md')
+          CHANGESET_ADDED=$(git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only origin/main...HEAD -- '.changeset/*.md')
+          CHANGESET_DELETED=$(git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only origin/main...HEAD -- '.changeset/*.md')
           export CHANGESET_ADDED CHANGESET_DELETED
           verdict=0
           node scripts/changeset-pr-checks.mjs is-version-pr || verdict=$?

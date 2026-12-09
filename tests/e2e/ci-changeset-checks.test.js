@@ -2,7 +2,9 @@
  * ci.yml's two changeset steps must keep their fixes: "Forbid edits to
  * existing changesets" fails a PR that edits a changeset already on main, and
  * "Validate changesets" skips `changeset status` on the version PR, detected
- * by content because merge_group runs have no head_ref. Read as text: no YAML
+ * by content because merge_group runs have no head_ref. Both pass
+ * -c core.quotePath=false to every git diff: otherwise git quotes a path with
+ * non-ASCII bytes and the classifiers skip it. Read as text: no YAML
  * dependency. The checks are pure functions over the text, so they are also
  * run on mutated copies to prove each regression is caught.
  *
@@ -63,6 +65,20 @@ function missingExports(step, run, names) {
   return names.filter((n) => !exported.has(n)).map((n) => `"${step}" does not export ${n}`);
 }
 
+const GIT_DIFF = /\bgit\b(?:\s+-c\s+\S+)*\s+diff\b/;
+
+/**
+ * The step's git diff lines that lack -c core.quotePath=false, or a problem
+ * naming the step when it runs no git diff at all.
+ */
+function quotePathProblems(step, run) {
+  const diffs = run.split("\n").filter((l) => GIT_DIFF.test(l));
+  if (diffs.length === 0) return [`"${step}" runs no git diff`];
+  return diffs
+    .filter((l) => !/\bgit -c core\.quotePath=false diff\b/.test(l))
+    .map((l) => `"${step}" runs git diff without -c core.quotePath=false: ${l.trim()}`);
+}
+
 /** Problems with the two changeset steps in a ci.yml text; empty when it holds. */
 function changesetStepProblems(text) {
   const problems = [];
@@ -71,7 +87,8 @@ function changesetStepProblems(text) {
     problems.push(`no "${GUARD}" step`);
   } else {
     const run = code(guard);
-    for (const needle of ["git diff", "--diff-filter=MR", "origin/main...HEAD", "no-changeset-edits"]) {
+    problems.push(...quotePathProblems(GUARD, run));
+    for (const needle of ["--diff-filter=MR", "origin/main...HEAD", "no-changeset-edits"]) {
       if (!run.includes(needle)) problems.push(`"${GUARD}" does not contain ${needle}`);
     }
     problems.push(...missingExports(GUARD, run, ["CHANGESET_EDITED"]));
@@ -89,6 +106,7 @@ function changesetStepProblems(text) {
     if (!/"\$verdict" -ne 1 \]; then exit/.test(run)) {
       problems.push(`"${VALIDATE}" does not fail when is-version-pr exits with a usage error`);
     }
+    problems.push(...quotePathProblems(VALIDATE, run));
     problems.push(...missingExports(VALIDATE, run, ["CHANGESET_ADDED", "CHANGESET_DELETED"]));
   }
   for (const [name, lines] of [[GUARD, guard], [VALIDATE, validate]]) {
@@ -133,6 +151,27 @@ describe("ci.yml changeset steps", () => {
       return lines.filter((l) => l.trim() !== exportLine);
     });
     expect(changesetStepProblems(mutated)).toEqual(names.map((n) => `"${name}" does not export ${n}`));
+  });
+
+  it.each([GUARD, VALIDATE])("rejects a copy of %s whose git diffs quote non-ASCII paths", (name) => {
+    const flagged = "git -c core.quotePath=false diff";
+    let dropped = 0;
+    const mutated = editStep(ci, name, (lines) =>
+      lines.map((l) => {
+        if (l.trim().startsWith("#") || !l.includes(flagged)) return l;
+        dropped += 1;
+        return l.replace(flagged, "git diff");
+      }),
+    );
+    expect(dropped).toBeGreaterThan(0);
+    const problems = changesetStepProblems(mutated);
+    expect(problems).toHaveLength(dropped);
+    for (const p of problems) expect(p.startsWith(`"${name}" runs git diff without -c core.quotePath=false: `)).toBe(true);
+  });
+
+  it("rejects a copy of the guard that runs no git diff", () => {
+    const mutated = editStep(ci, GUARD, (lines) => lines.filter((l) => l.trim().startsWith("#") || !GIT_DIFF.test(l)));
+    expect(changesetStepProblems(mutated)).toContain(`"${GUARD}" runs no git diff`);
   });
 
   it("rejects a copy that treats an is-version-pr usage error as not the version PR", () => {
