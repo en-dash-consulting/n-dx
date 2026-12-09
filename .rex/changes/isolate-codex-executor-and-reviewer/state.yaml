@@ -3,7 +3,7 @@ items:
   "1db22861-16c4-4361-92a5-692d63fc46c8":
     assignee: "codex-hardening-pr-1"
     createdAt: "2026-11-25T00:26:25.999Z"
-    lastModified: "2026-11-25T00:26:30.750Z"
+    lastModified: "2026-12-09T19:07:37.688Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "25270990-b5b0-413c-9719-6f70e9c3d38f":
     status: "failing"
@@ -20,4 +20,7 @@ items:
   "722f0341-7454-4ac9-bd16-cf97cd090e24":
     assignee: "codex-hardening-pr-1"
     lastModified: "2026-11-25T00:50:06.771Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d09598e1-97cc-4799-aafd-62d416ff0b63":
+    lastModified: "2026-12-09T19:07:51.176Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
