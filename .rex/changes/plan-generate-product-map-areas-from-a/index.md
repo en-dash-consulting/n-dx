@@ -17,6 +17,8 @@ acceptanceCriteria:
   - "The walkthrough hint for placement directs users with no areas, or with an item they cannot place, to the scan."
   - "Scan progress and its result are visible in the dashboard, and a failed scan leaves the existing map unchanged."
   - "An information hover on the button says the scan uses sourcevision scans and recommends running a sourcevision analysis first; it is reachable by keyboard and screen reader."
+touches:
+  - "3f1ff1cf-7238-4bad-88ca-e1caf9360890"
 priority: "medium"
 tags:
   - "dashboard"
