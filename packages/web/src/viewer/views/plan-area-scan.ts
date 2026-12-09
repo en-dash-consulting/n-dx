@@ -19,7 +19,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "preact/hoo
 import { ActionIcon, AREA_SCAN_LABEL, InfoTip, NEW_AREA_LABEL, PlanWithSidecarContext } from "../components/index.js";
 import { errorOrHttpStatus } from "../utils/response-error.js";
 import { plural } from "../utils/format.js";
-import type { AddAreasRequest, AddAreasResult, AreaScan, AreaScanOutcome, ScannedArea } from "./area-scan-model.js";
+import type { AddAreasRequest, AddAreasResult, AreaScan, AreaScanOutcome, LookalikeArea, ScannedArea } from "./area-scan-model.js";
 
 /** What the Sidecar is asked when it is opened from the New area form. */
 export function newAreaSidecarPrompt(title: string, summary: string): string {
@@ -42,24 +42,41 @@ export function scannedAreaOrigin(area: ScannedArea): string {
     case "sourcevision-zone":
       return `SourceVision zone ${area.evidence}${files}`;
     case "folder":
-      return `Folder ${area.evidence}`;
+      return `Folder ${area.evidence}${files}`;
     default:
       return "The whole project";
   }
 }
 
+/** What the scan read, as the end of "Found 3 areas …". */
+function scanBasis(scan: AreaScan): string {
+  if (scan.basis === "analysis") return "from the SourceVision analysis";
+  return scan.analysisPresent
+    ? "from the folders, because no zone in the SourceVision analysis has enough source files to be an area"
+    : "from the folders, because no SourceVision analysis was found. Run an analysis first for better areas";
+}
+
 /** What a finished scan found, for the status line. */
 export function scanSummary(scan: AreaScan): string {
-  const basis = scan.analysisPresent
-    ? "from the SourceVision analysis"
-    : "from the folders, because no SourceVision analysis was found. Run an analysis first for better areas";
+  const lookalikes = scan.lookalikes.length > 0
+    ? ` ${plural(scan.lookalikes.length, "more looks", "more look")} like an area already on the map.`
+    : "";
   if (scan.areas.length === 0) {
+    if (lookalikes) return `Found no new areas ${scanBasis(scan)}.${lookalikes}`;
     return scan.skipped.length > 0
       ? `The map already has every area the code shows (${plural(scan.skipped.length, "match", "matches")}).`
       : "The scan found no areas to add.";
   }
   const skipped = scan.skipped.length > 0 ? ` ${plural(scan.skipped.length, "area", "areas")} already on the map left out.` : "";
-  return `Found ${plural(scan.areas.length, "area", "areas")} ${basis}.${skipped}`;
+  const more = scan.more > 0 ? ` ${scan.more} more left for a later scan: scan again once these are added.` : "";
+  return `Found ${plural(scan.areas.length, "area", "areas")} ${scanBasis(scan)}.${skipped}${lookalikes}${more}`;
+}
+
+/** The look-alikes by name, for a scan that added areas without a review to list them in. */
+export function lookalikeNote(lookalikes: readonly LookalikeArea[]): string {
+  if (lookalikes.length === 0) return "";
+  const named = lookalikes.map((a) => `${a.title} (like ${a.resembles})`).join(", ");
+  return ` Left out because the map has a similar area: ${named}. Add any that is a different part with ${NEW_AREA_LABEL}.`;
 }
 
 async function postJson<T>(url: string, body: unknown, fallback: string): Promise<T> {
@@ -85,25 +102,33 @@ function ScanReview({ scan, busy, onAdd, onCancel }: {
   onAdd: (areas: ScannedArea[]) => void;
   onCancel: () => void;
 }) {
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
-  const kept = scan.areas.filter((a) => !off.has(a.title));
+  // New areas start ticked. A look-alike starts unticked: the match with the map is a guess the operator settles.
+  const [on, setOn] = useState<ReadonlySet<string>>(() => new Set(scan.areas.map((a) => a.title)));
+  const rows: (ScannedArea & { resembles?: string })[] = [...scan.areas, ...scan.lookalikes];
+  const kept = rows.filter((a) => on.has(a.title));
   const toggle = (title: string) =>
-    setOff((prev) => {
+    setOn((prev) => {
       const next = new Set(prev);
       if (next.has(title)) next.delete(title);
       else next.add(title);
       return next;
     });
+  const guide = scan.lookalikes.length > 0
+    ? "Untick any you do not want, and tick a look-alike that is a different part."
+    : "Untick any you do not want.";
   return h("div", { class: "area-scan-panel", role: "group", "aria-label": "Areas the scan suggests" },
-    h("p", { class: "area-scan-panel-lead" }, `${scanSummary(scan)} Untick any you do not want. Nothing is added until you confirm.`),
+    h("p", { class: "area-scan-panel-lead" }, `${scanSummary(scan)} ${guide} Nothing is added until you confirm.`),
     h("ul", { class: "area-scan-list" },
-      scan.areas.map((area) =>
-        h("li", { key: area.title, class: "area-scan-row" },
+      rows.map((area) =>
+        h("li", { key: area.title, class: `area-scan-row${area.resembles ? " area-scan-row--lookalike" : ""}` },
           h("label", { class: "area-scan-pick" },
-            h("input", { type: "checkbox", checked: !off.has(area.title), disabled: busy, onChange: () => toggle(area.title) }),
+            h("input", { type: "checkbox", checked: on.has(area.title), disabled: busy, onChange: () => toggle(area.title) }),
             h("span", { class: "area-scan-text" },
               h("span", { class: "area-scan-title" }, area.title),
               h("span", { class: "area-scan-summary" }, area.summary),
+              area.resembles
+                ? h("span", { class: "area-scan-resembles" }, `Looks like ${area.resembles}, which is already on the map.`)
+                : null,
               h("span", { class: "area-scan-origin" }, scannedAreaOrigin(area)),
             ),
           ),
@@ -213,9 +238,11 @@ export function AreaScanControls() {
     setFormOpen(false);
     try {
       const outcome = await postJson<AreaScanOutcome>("/api/rex/product/areas/scan", undefined, "The scan failed");
-      if (outcome.added.length > 0) setStatus({ text: addedNote(outcome.added), error: false });
-      else if (outcome.mode === "propose" && outcome.scan.areas.length > 0) setReview(outcome.scan);
-      else setStatus({ text: scanSummary(outcome.scan), error: false });
+      const { scan: found } = outcome;
+      const moreNote = found.more > 0 ? ` ${found.more} more left for a later scan: scan again to see them.` : "";
+      if (outcome.added.length > 0) setStatus({ text: addedNote(outcome.added) + lookalikeNote(found.lookalikes) + moreNote, error: false });
+      else if (outcome.mode === "propose" && found.areas.length + found.lookalikes.length > 0) setReview(found);
+      else setStatus({ text: scanSummary(found) + (outcome.mode === "write" ? lookalikeNote(found.lookalikes) : ""), error: false });
     } catch (err) {
       setStatus({ text: `${err instanceof Error ? err.message : String(err)}. The product map was not changed.`, error: true });
     } finally {

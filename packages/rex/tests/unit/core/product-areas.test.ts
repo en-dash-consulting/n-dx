@@ -51,6 +51,11 @@ describe("areasFromZones", () => {
     expect(areasFromZones({ zones: [null, 3], areas: "nope" })).toEqual([]);
     expect(areasFromZones(undefined)).toEqual([]);
   });
+
+  it("reads a zones file whose fields are the wrong type as having nothing there", () => {
+    const parsed = { zones: [{ id: "z", name: 7, files: { a: 1 } }], areas: [{ name: "G", zones: "z" }, { name: 3, zones: [4] }] };
+    expect(areasFromZones(parsed)).toEqual([]);
+  });
 });
 
 describe("dedupeProposedAreas", () => {
@@ -67,11 +72,21 @@ describe("dedupeProposedAreas", () => {
     expect(skipped).toEqual([{ title: "Sourcevision", duplicateOf: "SourceVision" }]);
   });
 
-  it("skips a repeated proposal and caps the rest", () => {
+  it("skips a repeated proposal, caps the rest and counts what the cap left out", () => {
     const many = Array.from({ length: MAX_SCANNED_AREAS + 3 }, (_, i) => proposal(`Part number ${String.fromCharCode(65 + i)}${i}`));
-    const { areas, skipped } = dedupeProposedAreas([proposal("Web"), proposal("WEB"), ...many], []);
+    const { areas, skipped, more } = dedupeProposedAreas([proposal("Web"), proposal("WEB"), ...many], []);
     expect(skipped).toEqual([{ title: "WEB", duplicateOf: "Web" }]);
     expect(areas.length).toBe(MAX_SCANNED_AREAS);
+    expect(more).toBe(4);
+  });
+
+  it("reports a proposal that only resembles a live area as a look-alike, not as skipped", () => {
+    const existing = [{ title: "Webhooks" }, { title: "Core banking ledger" }, { title: "Public API docs" }];
+    const { areas, skipped, lookalikes } = dedupeProposedAreas([proposal("Web"), proposal("Core"), proposal("Api"), proposal("Search")], existing);
+    expect(skipped).toEqual([]);
+    expect(areas.map((a) => a.title)).toEqual(["Search"]);
+    expect(lookalikes.map((a) => [a.title, a.resembles])).toEqual([["Web", "Webhooks"], ["Core", "Core banking ledger"], ["Api", "Public API docs"]]);
+    expect(lookalikes[0]).toMatchObject({ summary: "The Web part.", source: "folder" });
   });
 });
 
@@ -94,6 +109,7 @@ describe("scanForAreas", () => {
     await analysis({ ...ZONES, areas: AREAS });
     const result = await scanForAreas(dir);
     expect(result.analysisPresent).toBe(true);
+    expect(result.basis).toBe("analysis");
     expect(result.analyzedAt).toBe("2026-12-01T00:00:00.000Z");
     expect(result.areas.map((a) => a.title)).toEqual(["Web", "Rex"]);
   });
@@ -105,22 +121,56 @@ describe("scanForAreas", () => {
     expect(result.skipped).toEqual([{ title: "Rex", duplicateOf: "Rex" }]);
   });
 
-  it("reads workspace folders when there is no analysis", async () => {
-    await mkdir(join(dir, "packages", "llm-client"), { recursive: true });
-    await mkdir(join(dir, "packages", "web"), { recursive: true });
-    await mkdir(join(dir, "node_modules", "x"), { recursive: true });
+  async function file(path: string): Promise<void> {
+    await mkdir(join(dir, path, ".."), { recursive: true });
+    await writeFile(join(dir, path), "");
+  }
+
+  it("reads workspace folders when there is no analysis, largest first", async () => {
+    await file("packages/llm-client/src/index.ts");
+    await file("packages/web/src/index.ts");
+    await file("packages/web/src/server.ts");
+    await file("packages/web/tests/server.test.ts");
+    await file("node_modules/x/index.js");
     const result = await scanForAreas(dir);
     expect(result.analysisPresent).toBe(false);
+    expect(result.basis).toBe("folders");
     expect(result.areas).toMatchObject([
-      { title: "Llm Client", source: "folder", evidence: "packages/llm-client" },
-      { title: "Web", source: "folder", evidence: "packages/web" },
+      { title: "Web", source: "folder", evidence: "packages/web", files: 2 },
+      { title: "Llm Client", source: "folder", evidence: "packages/llm-client", files: 1 },
     ]);
+    expect(result.areas[0]!.summary).toBe("The code under packages/web (2 source files).");
   });
 
   it("reads the folders under src when there are no workspace folders", async () => {
-    await mkdir(join(dir, "src", "billing"), { recursive: true });
-    await mkdir(join(dir, "src", "accounts"), { recursive: true });
+    await file("src/billing/invoice.py");
+    await file("src/accounts/user.py");
     expect((await scanForAreas(dir)).areas.map((a) => a.evidence)).toEqual(["src/accounts", "src/billing"]);
+  });
+
+  it("does not propose a folder that holds no source files", async () => {
+    await file("assets/logo.png");
+    await file("scripts/notes.md");
+    await file("packages/empty/README.md");
+    await file("server/main.go");
+    await file("client/app.tsx");
+    expect((await scanForAreas(dir)).areas.map((a) => a.evidence)).toEqual(["client", "server"]);
+  });
+
+  it("says an analysis is there when its zones are all too small to be areas, and reads the folders", async () => {
+    await analysis({ zones: [{ id: "tiny", name: "Tiny", files: ["src/a.js", "src/b.js"] }] });
+    await file("src/a.js");
+    const result = await scanForAreas(dir);
+    expect(result.analysisPresent).toBe(true);
+    expect(result.basis).toBe("folders");
+    expect(result.areas).toMatchObject([{ source: "project" }]);
+  });
+
+  it("falls back to the folders on a zones file with fields of the wrong type", async () => {
+    await analysis({ zones: [{ id: "z", name: 7, files: { a: 1 } }], areas: [{ name: "G", zones: "z" }] });
+    await file("server/main.go");
+    await file("client/app.tsx");
+    expect((await scanForAreas(dir)).areas.map((a) => a.evidence)).toEqual(["client", "server"]);
   });
 
   it("always proposes one area on an empty map, named for the project", async () => {

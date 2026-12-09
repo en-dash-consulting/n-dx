@@ -1992,6 +1992,7 @@ a.wn-run-title:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .area-scan-title { font-weight: 600; color: var(--text); }
 .area-scan-summary { color: var(--text); font-size: 13px; }
 .area-scan-origin { color: var(--text-dim); font-size: 12px; }
+.area-scan-resembles { color: var(--text); font-size: 12px; font-weight: 600; }
 .area-scan-field { display: flex; flex-direction: column; gap: 4px; }
 .area-scan-field-label { color: var(--text-dim); font-size: 12px; font-weight: 600; }
 .area-scan-input {

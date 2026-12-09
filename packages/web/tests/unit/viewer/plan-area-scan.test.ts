@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { AreaScanControls, newAreaSidecarPrompt, scanSummary, scannedAreaOrigin } from "../../../src/viewer/views/plan-area-scan.js";
+import { AreaScanControls, lookalikeNote, newAreaSidecarPrompt, scanSummary, scannedAreaOrigin } from "../../../src/viewer/views/plan-area-scan.js";
 import type { AreaScan, AreaScanOutcome } from "../../../src/viewer/views/area-scan-model.js";
 import { TOUR_STEPS, activeTourStep } from "../../../src/viewer/views/plan-tour.js";
 import { REFUSAL_HINTS } from "../../../src/viewer/components/prd-tree/change-placement.js";
@@ -19,6 +19,9 @@ function jsonResponse(status: number, body: unknown): Response {
 
 const SCAN: AreaScan = {
   analysisPresent: true,
+  basis: "analysis",
+  lookalikes: [],
+  more: 0,
   analyzedAt: "2026-12-01T00:00:00.000Z",
   areas: [
     { title: "Catalog", summary: "Browsing products.", source: "sourcevision-area", evidence: "catalog", files: 8 },
@@ -26,6 +29,7 @@ const SCAN: AreaScan = {
   ],
   skipped: [{ title: "Checkout", duplicateOf: "Checkout" }],
 };
+const LOOKALIKE = { title: "Web", summary: "The web part.", source: "folder" as const, evidence: "packages/web", files: 3, resembles: "Webhooks" };
 const proposed = (scan: AreaScan = SCAN): AreaScanOutcome => ({ layout: "v2", mode: "propose", scan, added: [] });
 const added = (title: string) => ({ id: `id-${title}`, title, slug: title.toLowerCase(), capabilityId: `cap-${title}` });
 
@@ -187,14 +191,87 @@ describe("area scan wording", () => {
   it("names where each proposal came from", () => {
     expect(scannedAreaOrigin(SCAN.areas[0]!)).toBe("SourceVision area catalog, 8 source files");
     expect(scannedAreaOrigin(SCAN.areas[1]!)).toBe("SourceVision zone search, 1 source file");
-    expect(scannedAreaOrigin({ title: "Api", summary: "", source: "folder", evidence: "packages/api", files: 0 })).toBe("Folder packages/api");
+    expect(scannedAreaOrigin({ title: "Api", summary: "", source: "folder", evidence: "packages/api", files: 4 })).toBe("Folder packages/api, 4 source files");
     expect(scannedAreaOrigin({ title: "Shop", summary: "", source: "project", evidence: ".", files: 0 })).toBe("The whole project");
   });
 
   it("recommends an analysis when the scan had to read folders", () => {
-    const text = scanSummary({ analysisPresent: false, areas: [SCAN.areas[0]!], skipped: [] });
+    const text = scanSummary({ ...SCAN, analysisPresent: false, basis: "folders", areas: [SCAN.areas[0]!], skipped: [] });
     expect(text).toContain("no SourceVision analysis was found");
     expect(text).toContain("Run an analysis first");
+  });
+
+  it("does not say an analysis is missing when it is there but its zones are too small", () => {
+    const text = scanSummary({ ...SCAN, basis: "folders", skipped: [] });
+    expect(text).toContain("no zone in the SourceVision analysis has enough source files");
+    expect(text).not.toContain("Run an analysis first");
+  });
+
+  it("says how many proposals the cap left for a later scan", () => {
+    expect(scanSummary({ ...SCAN, more: 3 })).toContain("3 more left for a later scan");
+  });
+
+  it("names the look-alikes a write-mode scan left out", () => {
+    expect(lookalikeNote([{ ...LOOKALIKE }])).toBe(" Left out because the map has a similar area: Web (like Webhooks). Add any that is a different part with New area.");
+    expect(lookalikeNote([])).toBe("");
+  });
+});
+
+describe("AreaScanControls: look-alikes", () => {
+  let root: HTMLElement;
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    render(null, root);
+    root.remove();
+    vi.unstubAllGlobals();
+  });
+  const press = async (el: Element | null | undefined) => {
+    await act(async () => {
+      (el as HTMLElement).click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  };
+
+  it("lists a look-alike unticked, naming the area it resembles, and adds it once ticked", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, proposed({ ...SCAN, skipped: [], lookalikes: [LOOKALIKE] })));
+    await act(async () => { render(h(AreaScanControls, {}), root); });
+    await press(root.querySelector(".area-scan-main"));
+    const row = root.querySelector(".area-scan-row--lookalike")!;
+    expect(row.textContent).toContain("Looks like Webhooks, which is already on the map.");
+    const box = row.querySelector("input") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(root.textContent).toContain("Add 2 areas");
+
+    await press(box);
+    expect(root.textContent).toContain("Add 3 areas");
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { layout: "v2", added: [added("Web")], skipped: [] }));
+    await press([...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Add 3")));
+    const sent = JSON.parse(fetchMock.mock.calls[1]![1].body as string) as { areas: { title: string }[] };
+    expect(sent.areas.map((a) => a.title)).toEqual(["Catalog", "Search", "Web"]);
+  });
+
+  it("opens the review for look-alikes alone, with nothing ticked", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, proposed({ ...SCAN, areas: [], skipped: [], lookalikes: [LOOKALIKE] })));
+    await act(async () => { render(h(AreaScanControls, {}), root); });
+    await press(root.querySelector(".area-scan-main"));
+    expect(root.querySelector(".area-scan-panel")!.textContent).toContain("Found no new areas from the SourceVision analysis. 1 more looks like an area already on the map.");
+    const add = [...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Add 0")) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+  });
+
+  it("names the look-alikes when a write-mode scan added areas without a review", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { layout: "v2", mode: "write", scan: { ...SCAN, lookalikes: [LOOKALIKE], more: 2 }, added: [added("Catalog")] }));
+    await act(async () => { render(h(AreaScanControls, {}), root); });
+    await press(root.querySelector(".area-scan-main"));
+    const status = root.querySelector(".area-scan-status")!.textContent!;
+    expect(status).toContain("Web (like Webhooks)");
+    expect(status).toContain("2 more left for a later scan");
   });
 });
 

@@ -420,7 +420,7 @@ Off, no create or title edit calls the model for a short title and the analyze p
 
 ### Scanning the code for product areas
 
-Plan › Product areas has a **Scan code for areas** button. It suggests areas for the product map from the SourceVision analysis (its area grouping, else its zones), or from the package and source folders when no analysis has been run. It makes no model call, never suggests an area the map already has, and adds each area with one starting capability so changes can be placed on it. The button's menu holds **New area**, for one area typed by hand.
+Plan › Product areas has a **Scan code for areas** button. It suggests areas for the product map from the SourceVision analysis (its area grouping, else its zones), or from the package and source folders that hold source files when no analysis has been run. It makes no model call and never suggests an area the map already has. An area that only looks like one on the map is listed unticked for you to decide, and is never added by the scan on its own. A scan suggests at most ten areas; scan again for the rest. It adds each area with one starting capability so changes can be placed on it. The button's menu holds **New area**, for one area typed by hand.
 
 `rex.areaScan` decides what the scan does with what it finds. Set it on the dashboard's Settings › Workflow › PRD, or in the `rex` section of `.n-dx.json`:
 

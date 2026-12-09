@@ -112,11 +112,27 @@ describe("product area routes on a v2 tree", () => {
 
   it("scan still completes with no analysis, reading the folders", async () => {
     rmSync(join(tmpDir, ".sourcevision", "zones.json"));
-    mkdirSync(join(tmpDir, "packages", "api"), { recursive: true });
-    mkdirSync(join(tmpDir, "packages", "site"), { recursive: true });
+    for (const name of ["api", "site"]) {
+      mkdirSync(join(tmpDir, "packages", name), { recursive: true });
+      writeFileSync(join(tmpDir, "packages", name, "index.ts"), "");
+    }
     const outcome = (await post("product/areas/scan")).body as AreaScanOutcome;
     expect(outcome.scan.analysisPresent).toBe(false);
+    expect(outcome.scan.basis).toBe("folders");
     expect(outcome.scan.areas.map((a) => a.title)).toEqual(["Api", "Site"]);
+  });
+
+  it("a write-mode scan reports a look-alike and does not add it", async () => {
+    writeFileSync(join(tmpDir, ".n-dx.json"), JSON.stringify({ rex: { areaScan: "write" } }));
+    rmSync(join(tmpDir, ".sourcevision", "zones.json"));
+    for (const name of ["checkout-service", "site"]) {
+      mkdirSync(join(tmpDir, "packages", name), { recursive: true });
+      writeFileSync(join(tmpDir, "packages", name, "index.ts"), "");
+    }
+    const outcome = (await post("product/areas/scan")).body as AreaScanOutcome;
+    expect(outcome.scan.lookalikes.map((a) => [a.title, a.resembles])).toEqual([["Checkout Service", "Checkout"]]);
+    expect(outcome.added.map((a) => a.title)).toEqual(["Site"]);
+    expect(await areaTitles()).not.toContain("Checkout Service");
   });
 
   it("adds accepted areas, each with a capability a change can be placed on", async () => {

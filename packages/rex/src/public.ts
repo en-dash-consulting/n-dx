@@ -728,7 +728,7 @@ export { handleProductEdit, ProductEditError } from "./core/product-edit.js";
 
 // Areas for an empty or thin product layer: proposed from the code, then added (the dashboard's Plan scan)
 export { scanForAreas, addAreas } from "./core/product-areas.js";
-export type { AreaScanResult, ScannedArea, NewArea, AddedArea, AddAreasResult } from "./core/product-areas.js";
+export type { AreaScanResult, ScannedArea, LookalikeArea, NewArea, AddedArea, AddAreasResult } from "./core/product-areas.js";
 
 // Selection
 export { findNextWork, findActionableWork, resolveWorkById, openChangeTasks, changeWorkShape, enclosingChangeIds } from "./core/change-selection.js";

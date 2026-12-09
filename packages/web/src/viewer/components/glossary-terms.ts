@@ -85,7 +85,7 @@ export const GLOSSARY_TERMS: readonly GlossaryTerm[] = [
   {
     term: "area scan",
     definition:
-      "Reads the code and suggests areas for the product map. It builds on SourceVision scans, so run an analysis first for the best areas; without one it falls back to folder names. It never suggests an area the map already has.",
+      "Reads the code and suggests areas for the product map. It builds on SourceVision scans, so run an analysis first for the best areas; without one it falls back to folder names. It never suggests an area the map already has, and leaves one that only looks like an existing area unticked for you to decide.",
   },
   {
     term: "Runs as one task",

@@ -9,9 +9,11 @@
  * The scan is rules only: no model call, so it is repeatable and free. It
  * reads sourcevision's `zones.json` off disk (rex never imports sourcevision),
  * preferring the analysis's own `areas` grouping, then its zones, and with no
- * analysis the repository's package or source folders. A proposal that
- * duplicates a live area is reported as skipped, never proposed. An empty map
- * always gets at least one proposal.
+ * analysis the repository's package or source folders that hold source files.
+ * A proposal with the name of a live area is reported as skipped, never
+ * proposed. One that only resembles a live area is a look-alike: reported
+ * apart, for a person to decide, and never written by the scan itself. An
+ * empty map always gets at least one proposal.
  *
  * Every area is added with one seed capability: a change is placed on a
  * capability or constraint, never on an area, so an area alone would still
@@ -22,7 +24,7 @@
 
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, extname, join } from "node:path";
 import { resolveLayout } from "@n-dx/llm-client";
 import type { RuleNode, V2Tree } from "../schema/v2-rules.js";
 import { freeSlug, stampMet } from "./apply-amendments.js";
@@ -39,6 +41,13 @@ const SV_MANIFEST_FILE = "manifest.json";
 const WORKSPACE_DIRS = ["packages", "apps", "services", "libs"];
 const IGNORED_DIRS = new Set(["node_modules", "dist", "build", "out", "coverage", "target", "vendor", "tests", "test", "__tests__", "fixtures", "docs"]);
 const TEST_PATH = /(?:^|\/)(?:tests?|__tests__|fixtures|e2e)\/|\.(?:test|spec)\.[a-z]+$/i;
+/** What counts as source when the folders are read without an analysis. */
+const SOURCE_EXTENSIONS = new Set([
+  ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".py", ".go", ".rs", ".java", ".kt", ".scala", ".rb", ".php",
+  ".cs", ".fs", ".swift", ".m", ".c", ".cc", ".cpp", ".h", ".hpp", ".ex", ".exs", ".erl", ".clj", ".dart", ".lua", ".sh", ".sql", ".tf",
+]);
+/** Directory entries one folder scan reads before it stops counting: the scan stays quick on a huge tree. */
+const FOLDER_SCAN_BUDGET = 20_000;
 
 /** Where a proposed area came from. */
 export type AreaScanSource = "sourcevision-area" | "sourcevision-zone" | "folder" | "project";
@@ -53,14 +62,26 @@ export interface ScannedArea {
   files: number;
 }
 
+/** A proposal that resembles a live area without sharing its name. */
+export interface LookalikeArea extends ScannedArea {
+  /** The live area it resembles. */
+  resembles: string;
+}
+
 export interface AreaScanResult {
-  /** Whether a sourcevision analysis was readable. Without one the folders are read instead. */
+  /** Whether a sourcevision analysis with zones was readable. */
   analysisPresent: boolean;
+  /** What the proposals were read from: the analysis, or the folders when it is absent or has no zone large enough. */
+  basis: "analysis" | "folders";
   /** When that analysis ran, as it recorded itself. */
   analyzedAt?: string;
   areas: ScannedArea[];
-  /** Proposals dropped because a live area already covers them. */
+  /** Proposals dropped because a live area, or an earlier proposal, has that name. */
   skipped: { title: string; duplicateOf: string }[];
+  /** Proposals that resemble a live area. Not in `areas`: a person decides whether each is new. */
+  lookalikes: LookalikeArea[];
+  /** Proposals past {@link MAX_SCANNED_AREAS}, left for a later scan. */
+  more: number;
 }
 
 /** What a proposal is compared with: a live area's title and summary. */
@@ -69,19 +90,23 @@ export interface ExistingArea {
   summary?: string;
 }
 
+/** `zones.json` as read: nothing about it is trusted, so every field is checked where it is used. */
 interface ZoneShape {
-  id?: string;
-  name?: string;
-  description?: string;
-  files?: string[];
+  id?: unknown;
+  name?: unknown;
+  description?: unknown;
+  files?: unknown;
 }
 
 interface ZoneAreaShape {
-  id?: string;
-  name?: string;
-  zones?: string[];
-  files?: number;
-  nameSource?: string;
+  id?: unknown;
+  name?: unknown;
+  zones?: unknown;
+  nameSource?: unknown;
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 async function readJson(path: string): Promise<unknown> {
@@ -96,8 +121,9 @@ function objects<T>(value: unknown): T[] {
   return Array.isArray(value) ? value.filter((v): v is T => v !== null && typeof v === "object") : [];
 }
 
-function sourceFileCount(files: readonly string[] | undefined): number {
-  return (files ?? []).filter((f) => typeof f === "string" && !TEST_PATH.test(f.replace(/\\/g, "/"))).length;
+function sourceFileCount(files: unknown): number {
+  if (!Array.isArray(files)) return 0;
+  return files.filter((f) => typeof f === "string" && !TEST_PATH.test(f.replace(/\\/g, "/"))).length;
 }
 
 function listed(names: readonly string[]): string {
@@ -117,22 +143,23 @@ function bySize(a: ScannedArea, b: ScannedArea): number {
 /** Areas from an analysis: its own `areas` grouping when it has one, else its zones. Test-only groups are left out. */
 export function areasFromZones(parsed: unknown): ScannedArea[] {
   const zones = objects<ZoneShape>(Array.isArray(parsed) ? parsed : (parsed as { zones?: unknown } | undefined)?.zones);
-  const zoneById = new Map(zones.filter((z) => z.id).map((z) => [z.id as string, z]));
+  const zoneById = new Map(zones.filter((z) => text(z.id)).map((z) => [text(z.id), z]));
   const groups = objects<ZoneAreaShape>((parsed as { areas?: unknown } | undefined)?.areas);
 
   const fromGroups = groups.flatMap((group): ScannedArea[] => {
-    const name = group.name?.trim();
+    const name = text(group.name);
     if (!name || group.nameSource === "tests") return [];
-    const members = (group.zones ?? []).map((id) => zoneById.get(id)).filter((z): z is ZoneShape => !!z);
+    const ids = Array.isArray(group.zones) ? group.zones : [];
+    const members = ids.map((id) => zoneById.get(text(id))).filter((z): z is ZoneShape => !!z);
     const real = members.filter((z) => sourceFileCount(z.files) >= 1);
     const files = real.reduce((sum, z) => sum + sourceFileCount(z.files), 0);
     if (files < MIN_AREA_FILES) return [];
-    const names = real.map((z) => z.name ?? z.id ?? "").filter(Boolean).slice(0, 4);
+    const names = real.map((z) => text(z.name) || text(z.id)).filter(Boolean).slice(0, 4);
     return [{
       title: name,
       summary: `The ${name} part of the codebase: the ${listed(names)} zone${names.length === 1 ? "" : "s"} (${files} source files).`,
       source: "sourcevision-area",
-      evidence: group.id ?? name,
+      evidence: text(group.id) || name,
       files,
     }];
   });
@@ -140,15 +167,15 @@ export function areasFromZones(parsed: unknown): ScannedArea[] {
 
   return zones
     .flatMap((zone): ScannedArea[] => {
-      const name = zone.name?.trim();
+      const name = text(zone.name);
       const files = sourceFileCount(zone.files);
       if (!name || files < MIN_AREA_FILES) return [];
-      const description = zone.description?.trim();
+      const description = text(zone.description);
       return [{
         title: name,
         summary: description ? `${description.replace(/[.\s]+$/, "")}.` : `The ${name} zone (${files} source files).`,
         source: "sourcevision-zone",
-        evidence: zone.id ?? name,
+        evidence: text(zone.id) || name,
         files,
       }];
     })
@@ -167,24 +194,49 @@ async function subdirectories(dir: string): Promise<string[]> {
   }
 }
 
-/** Areas from the folders alone: one per workspace package, else per folder under `src/`, else per top-level folder. */
-async function areasFromFolders(dir: string): Promise<ScannedArea[]> {
-  const out: ScannedArea[] = [];
-  for (const workspace of WORKSPACE_DIRS) {
-    for (const name of await subdirectories(join(dir, workspace))) {
-      out.push({ title: titleCase(name), summary: `The code under ${workspace}/${name}.`, source: "folder", evidence: `${workspace}/${name}`, files: 0 });
+/** Source files under `dir`, tests and ignored folders left out. Stops counting once `budget` runs out. */
+async function countSourceFiles(dir: string, rel: string, budget: { left: number }): Promise<number> {
+  if (budget.left <= 0) return 0;
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let count = 0;
+  for (const entry of entries) {
+    if (--budget.left < 0) break;
+    const path = `${rel}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (!entry.name.startsWith(".") && !IGNORED_DIRS.has(entry.name.toLowerCase())) count += await countSourceFiles(join(dir, entry.name), path, budget);
+    } else if (entry.isFile() && SOURCE_EXTENSIONS.has(extname(entry.name).toLowerCase()) && !TEST_PATH.test(path)) {
+      count++;
     }
   }
-  if (out.length > 0) return out;
-  const underSrc = await subdirectories(join(dir, "src"));
-  if (underSrc.length >= 2) {
-    return underSrc.map((name) => ({ title: titleCase(name), summary: `The code under src/${name}.`, source: "folder", evidence: `src/${name}`, files: 0 }));
+  return count;
+}
+
+/** One area per folder of `parent` that holds source files; a folder of images or docs is not a part of the product. */
+async function folderAreas(dir: string, parent: string, skip: readonly string[] = []): Promise<ScannedArea[]> {
+  const out: ScannedArea[] = [];
+  for (const name of await subdirectories(parent ? join(dir, parent) : dir)) {
+    if (skip.includes(name)) continue;
+    const path = parent ? `${parent}/${name}` : name;
+    const files = await countSourceFiles(join(dir, path), path, { left: FOLDER_SCAN_BUDGET });
+    if (files === 0) continue;
+    out.push({ title: titleCase(name), summary: `The code under ${path} (${files} source file${files === 1 ? "" : "s"}).`, source: "folder", evidence: path, files });
   }
-  const top = (await subdirectories(dir)).filter((name) => name !== "src");
-  if (top.length >= 2) {
-    return top.map((name) => ({ title: titleCase(name), summary: `The code under ${name}.`, source: "folder", evidence: name, files: 0 }));
-  }
-  return [];
+  return out;
+}
+
+/** Areas from the folders alone: one per workspace package, else per folder under `src/`, else per top-level folder. */
+async function areasFromFolders(dir: string): Promise<ScannedArea[]> {
+  const packages = (await Promise.all(WORKSPACE_DIRS.map((workspace) => folderAreas(dir, workspace)))).flat();
+  if (packages.length > 0) return packages.sort(bySize);
+  const underSrc = await folderAreas(dir, "src");
+  if (underSrc.length >= 2) return underSrc.sort(bySize);
+  const top = await folderAreas(dir, "", ["src"]);
+  return top.length >= 2 ? top.sort(bySize) : [];
 }
 
 /** The one area an empty map gets when the code shows no parts: the project itself. */
@@ -195,26 +247,44 @@ async function projectArea(dir: string): Promise<ScannedArea> {
   return { title, summary: `Everything ${title} does. Split it into areas as its parts become clear.`, source: "project", evidence: ".", files: 0 };
 }
 
+/** A title as {@link addAreas} compares it: case and spacing ignored. */
+function titleKey(title: string): string {
+  return title.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
 /**
- * Drop proposals a live area or an earlier proposal already covers, and cap
- * the rest at {@link MAX_SCANNED_AREAS}. Pure: the reader hands it candidates.
+ * Sort proposals against the live areas. One with the name of a live area or
+ * of an earlier proposal is skipped. One that only resembles a live area
+ * ("Web" beside "Webhooks") is a look-alike: the match is a guess, so it is
+ * reported for a person to decide and not dropped. The rest are capped at
+ * {@link MAX_SCANNED_AREAS}, with the overflow counted in `more`. Pure: the
+ * reader hands it candidates.
  */
 export function dedupeProposedAreas(
   candidates: readonly ScannedArea[],
   existing: readonly ExistingArea[],
-): Pick<AreaScanResult, "areas" | "skipped"> {
+): Pick<AreaScanResult, "areas" | "skipped" | "lookalikes" | "more"> {
   const areas: ScannedArea[] = [];
   const skipped: AreaScanResult["skipped"] = [];
+  const lookalikes: LookalikeArea[] = [];
+  let more = 0;
   const known = existing.map((a) => ({ title: a.title, description: a.summary }));
+  const seen = new Map<string, string>();
   for (const candidate of candidates) {
-    const proposal = { title: candidate.title, description: candidate.summary };
-    // The closest live area is the one named: "Sourcevision" matches an area of that name before one that merely contains it.
-    const duplicate =
-      findDuplicateItem(proposal, known)?.item ?? areas.find((a) => a.title.toLowerCase() === candidate.title.toLowerCase());
-    if (duplicate) skipped.push({ title: candidate.title, duplicateOf: duplicate.title });
-    else if (areas.length < MAX_SCANNED_AREAS) areas.push(candidate);
+    const key = titleKey(candidate.title);
+    const same = existing.find((a) => titleKey(a.title) === key)?.title ?? seen.get(key);
+    if (same !== undefined) {
+      skipped.push({ title: candidate.title, duplicateOf: same });
+      continue;
+    }
+    seen.set(key, candidate.title);
+    const resembles = findDuplicateItem({ title: candidate.title, description: candidate.summary }, known)?.item.title;
+    if (resembles !== undefined) {
+      if (lookalikes.length < MAX_SCANNED_AREAS) lookalikes.push({ ...candidate, resembles });
+    } else if (areas.length < MAX_SCANNED_AREAS) areas.push(candidate);
+    else more++;
   }
-  return { areas, skipped };
+  return { areas, skipped, lookalikes, more };
 }
 
 /**
@@ -228,16 +298,21 @@ export async function scanForAreas(dir: string, product: readonly RuleNode[] = [
   const parsed = await readJson(join(svDir, SV_ZONES_FILE));
   const manifest = (await readJson(join(svDir, SV_MANIFEST_FILE))) as { analyzedAt?: unknown } | undefined;
   const fromAnalysis = parsed === undefined ? [] : areasFromZones(parsed);
-  const analysisPresent = fromAnalysis.length > 0;
-  const candidates = analysisPresent ? fromAnalysis : await areasFromFolders(dir);
+  // An analysis can be there and still give no area: every zone of a small project is under the file minimum.
+  const analysisPresent = objects(Array.isArray(parsed) ? parsed : (parsed as { zones?: unknown } | undefined)?.zones).length > 0;
+  const basis = fromAnalysis.length > 0 ? "analysis" : "folders";
+  const candidates = basis === "analysis" ? fromAnalysis : await areasFromFolders(dir);
 
-  const { areas, skipped } = dedupeProposedAreas(candidates, existing);
+  const { areas, skipped, lookalikes, more } = dedupeProposedAreas(candidates, existing);
   if (areas.length === 0 && existing.length === 0) areas.push(await projectArea(dir));
   return {
     analysisPresent,
+    basis,
     ...(analysisPresent && typeof manifest?.analyzedAt === "string" ? { analyzedAt: manifest.analyzedAt } : {}),
     areas,
     skipped,
+    lookalikes,
+    more,
   };
 }
 

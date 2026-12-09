@@ -18,13 +18,24 @@ export interface ScannedArea {
   files: number;
 }
 
+/** A proposal that resembles an area on the map without sharing its name. */
+export interface LookalikeArea extends ScannedArea {
+  resembles: string;
+}
+
 export interface AreaScan {
-  /** Whether a sourcevision analysis was read. Without one the folders were. */
+  /** Whether a sourcevision analysis with zones was read. */
   analysisPresent: boolean;
+  /** What the proposals came from: the analysis, or the folders when it is absent or its zones are all too small. */
+  basis: "analysis" | "folders";
   analyzedAt?: string;
   areas: ScannedArea[];
-  /** Proposals left out because the map already has the area. */
+  /** Proposals left out because the map has an area of that name. */
   skipped: { title: string; duplicateOf: string }[];
+  /** Proposals that resemble an area on the map: listed for the operator to decide, never added by the scan itself. */
+  lookalikes: LookalikeArea[];
+  /** Proposals past the scan's cap, left for a later scan. */
+  more: number;
 }
 
 export interface AddedArea {
