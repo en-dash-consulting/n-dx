@@ -6,7 +6,7 @@
 
 import { join, relative, extname } from "node:path";
 import { existsSync } from "node:fs";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { toPosix } from "../util/paths.js";
 import type {
   RouteModule,

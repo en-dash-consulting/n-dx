@@ -741,6 +741,36 @@ describe("architecture policy: packs are loaded, never imported", () => {
   });
 });
 
+// The packages build with TypeScript 7, whose `typescript` package is a `tsc`
+// binary with no compiler API. Code that parses TypeScript at run time loads
+// the TypeScript 6 API from `@typescript/typescript6`; an import of
+// `typescript` would type-check against nothing and fail when it runs.
+describe("architecture policy: TypeScript compiler API", () => {
+  const TS_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)["']typescript["']/;
+  const API_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)["']@typescript\/typescript6["']/;
+  const sources = () => ["packages", "scripts", "tests"].flatMap((dir) => walk(join(ROOT, dir)));
+
+  it("nothing imports the compiler API from `typescript`", () => {
+    const offenders = sources()
+      .filter((file) => TS_IMPORT.test(readFileSync(file, "utf-8")))
+      .map((file) => relative(ROOT, file));
+    expect(offenders, "import the compiler API from @typescript/typescript6").toEqual([]);
+  });
+
+  it("a package whose src loads the compiler API declares @typescript/typescript6 as a runtime dependency", () => {
+    const users = readdirSync(join(ROOT, "packages"), { withFileTypes: true })
+      .filter((e) => e.isDirectory() && existsSync(join(ROOT, "packages", e.name, "src")))
+      .filter((e) => walk(join(ROOT, "packages", e.name, "src")).some((f) => API_IMPORT.test(readFileSync(f, "utf-8"))))
+      .map((e) => e.name);
+    expect(users, "no package loads the compiler API: update this test").toEqual(expect.arrayContaining(["hench", "sourcevision"]));
+    const undeclared = users.filter((name) => {
+      const pkg = JSON.parse(readFileSync(join(ROOT, "packages", name, "package.json"), "utf-8"));
+      return !("@typescript/typescript6" in (pkg.dependencies ?? {}));
+    });
+    expect(undeclared).toEqual([]);
+  });
+});
+
 describe("architecture policy: CLAUDE.md coverage cross-reference", () => {
   it("all documented tier boundary rules have enforcement tests", () => {
     // This is a declarative registry — it does not parse CLAUDE.md.
