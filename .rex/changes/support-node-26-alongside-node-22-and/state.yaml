@@ -1,11 +1,13 @@
 schema: "rex/v2"
 items:
   "3cceb7d7-53b2-4d97-ba4f-74ab53723f5f":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-09T18:06:16.109Z"
-    activeIntervals: [{"end":"2026-12-09T18:06:25.119Z","start":"2026-12-09T18:06:16.109Z"},{"start":"2026-12-09T18:08:00.696Z"}]
-    failureReason: "No recorded signal explains this run's failure."
-    lastModified: "2026-12-09T18:08:06.976Z"
+    completedAt: "2026-12-09T18:20:48.607Z"
+    endedAt: "2026-12-09T18:20:48.607Z"
+    activeIntervals: [{"end":"2026-12-09T18:06:25.119Z","start":"2026-12-09T18:06:16.109Z"},{"end":"2026-12-09T18:17:40.209Z","start":"2026-12-09T18:08:00.696Z"},{"end":"2026-12-09T18:20:48.607Z","start":"2026-12-09T18:20:48.607Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 4241a015c88d46a276ea121501c1c33a2b254ebe]: graview, graview-face, hench, lang-go, lang-java, lang-kit, lang-php, lang-python, lang-runtime, lang-sql, lang-terraform, llm-cl…\nFailing tests (63):\n- prints a reason per suite in affected mode\n- exits non-zero with codex guidance when the codex preflight fails\n- ndx auth does not run an untrusted repository's llm.codex.cli_path\n- ndx config llm.vendor does not run an untrusted repository's cli_path\n- ndx auth's codex preflight\n- ndx config llm.vendor's soft preflight\n- ndx config llm.codex.cli_path's command check\n- ndx auth reports the missing codex key instead of throwing\n… and 55 more"
+    lastModified: "2026-12-09T18:20:48.607Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "da21c645-9f65-4347-8c00-408d9979d99c":
     status: "completed"
