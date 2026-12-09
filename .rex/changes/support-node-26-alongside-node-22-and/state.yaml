@@ -28,5 +28,11 @@ items:
     lastModified: "2026-12-04T18:02:09.736Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f847cbba-d88f-42f0-9f2a-1c547bfac219":
-    lastModified: "2026-12-04T18:02:06.307Z"
+    status: "completed"
+    startedAt: "2026-12-09T18:27:33.211Z"
+    completedAt: "2026-12-09T19:35:30.702Z"
+    endedAt: "2026-12-09T19:35:30.702Z"
+    activeIntervals: [{"end":"2026-12-09T18:33:55.051Z","start":"2026-12-09T18:27:33.211Z"},{"end":"2026-12-09T19:35:30.702Z","start":"2026-12-09T19:35:30.702Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 3a2df9830b2bb4940fb3f236617500f1eb08531f]: graview, hench, lang-java, lang-kit, lang-php, lang-python, llm-client, rex, sourcevision, web, core, typ, typescript6; root, gra…\nFailing tests (43):\n- clears the occupant and claims the requested port when in use\n- starts server in background and creates PID file\n- restarts the previous background server instead of erroring\n- stop subcommand kills background server\n- status shows running server info\n- uses 'n-dx server' in background output\n- uses 'n-dx server' when restarting a previous instance\n- started from a linked worktree, registers the main checkout and lists the worktree\n… and 35 more"
+    lastModified: "2026-12-09T19:35:30.702Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
