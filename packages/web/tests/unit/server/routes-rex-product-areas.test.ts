@@ -110,6 +110,60 @@ describe("product area routes on a v2 tree", () => {
     expect(frames).toHaveLength(1);
   });
 
+  it.each(["propose", "write"] as const)("fits scan proposals to the Add limits in %s mode", async (mode) => {
+    writeFileSync(join(tmpDir, ".n-dx.json"), JSON.stringify({ rex: { areaScan: mode } }));
+    const prefix = "a".repeat(119);
+    writeFileSync(join(tmpDir, ".sourcevision", "zones.json"), JSON.stringify({
+      zones: [
+        ...ZONES.zones,
+        { id: "long", name: prefix + " invoices", description: "d".repeat(2001), files: files("src/long", 6) },
+        { id: "collision", name: prefix + " records", files: files("src/collision", 5) },
+      ],
+    }));
+
+    const { status, body } = await post("product/areas/scan");
+    expect(status).toBe(200);
+    const outcome = body as AreaScanOutcome;
+    const title = prefix + "…";
+    expect(outcome.scan.areas.map((area) => area.title)).toEqual(["Catalog", title, "Search"]);
+    expect(outcome.scan.areas[1]?.summary).toBe("d".repeat(1999) + "…");
+    expect(outcome.scan.skipped).toContainEqual({ title, duplicateOf: title });
+    if (mode === "propose") {
+      const areas = outcome.scan.areas.map(({ title, summary }) => ({ title, summary }));
+      expect((await post("product/areas", { areas, source: "scan" })).status).toBe(200);
+    }
+    expect(await areaTitles()).toEqual(expect.arrayContaining(["Catalog", title, "Search"]));
+  });
+
+  it("pages across the shared limit without writing when automatic add is enabled", async () => {
+    writeFileSync(join(tmpDir, ".n-dx.json"), JSON.stringify({ rex: { areaScan: "write" } }));
+    const lookalikes = Array.from({ length: 11 }, (_, i) => ({
+      id: `checkout-${i}`, name: `Checkout service ${i}`, files: files(`src/checkout-${i}`, 4),
+    }));
+    writeFileSync(join(tmpDir, ".sourcevision", "zones.json"), JSON.stringify({ zones: [...ZONES.zones, ...lookalikes] }));
+    const before = await areaTitles();
+    const first = await fetch(`${base}/product/areas/scan?offset=0`);
+    expect(first.status).toBe(200);
+    const { scan, mode, added } = await first.json() as AreaScanOutcome;
+    expect(mode).toBe("propose");
+    expect(added).toEqual([]);
+    expect(scan.areas).toHaveLength(2);
+    expect(scan.lookalikes).toHaveLength(8);
+    expect(scan.more).toBe(3);
+    expect(scan.nextOffset).toBe(10);
+
+    const next = await fetch(`${base}/product/areas/scan?offset=${scan.nextOffset}`);
+    expect(next.status).toBe(200);
+    const page = (await next.json() as AreaScanOutcome).scan;
+    expect(page.areas).toEqual([]);
+    expect(page.more).toBe(0);
+    expect(page.nextOffset).toBeUndefined();
+    expect([...scan.lookalikes, ...page.lookalikes].map((area) => area.title).sort())
+      .toEqual(lookalikes.map((area) => area.name).sort());
+    expect(await areaTitles()).toEqual(before);
+    expect(frames).toEqual([]);
+  });
+
   it("scan still completes with no analysis, reading the folders", async () => {
     rmSync(join(tmpDir, ".sourcevision", "zones.json"));
     for (const name of ["api", "site"]) {

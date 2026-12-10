@@ -34,8 +34,9 @@ export interface AreaScan {
   skipped: { title: string; duplicateOf: string }[];
   /** Proposals that resemble an area on the map: listed for the operator to decide, never added by the scan itself. */
   lookalikes: LookalikeArea[];
-  /** Proposals past the scan's cap, left for a later scan. */
+  /** Candidates after this page, including look-alikes. */
   more: number;
+  nextOffset?: number;
 }
 
 export interface AddedArea {

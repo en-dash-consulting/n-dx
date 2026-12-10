@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "310de37c-18ed-4c79-b4b6-bee878059b80":
+    status: "completed"
+    startedAt: "2026-12-10T17:33:58.828Z"
+    completedAt: "2026-12-10T17:38:39.442Z"
+    endedAt: "2026-12-10T17:38:39.442Z"
+    activeIntervals: [{"end":"2026-12-10T17:38:39.442Z","start":"2026-12-10T17:33:58.828Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added a shared page limit and read-only review paging with regression coverage for mixed candidates and automatic-add mode."
+    appliedAt: "2026-12-10T17:38:39.442Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-10T17:31:18.582Z"
-    lastModified: "2026-12-10T17:31:18.582Z"
+    lastModified: "2026-12-10T17:38:39.442Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

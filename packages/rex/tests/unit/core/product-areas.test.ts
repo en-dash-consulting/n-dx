@@ -148,6 +148,18 @@ describe("scanForAreas", () => {
     expect((await scanForAreas(dir)).areas.map((a) => a.evidence)).toEqual(["src/accounts", "src/billing"]);
   });
 
+  it("combines source subfolders with top-level parts when there are no workspace packages", async () => {
+    await file("src/billing/invoice.ts");
+    await file("worker/queue.ts");
+    expect((await scanForAreas(dir)).areas.map((a) => a.evidence)).toEqual(["src/billing", "worker"]);
+  });
+
+  it("keeps a source root with direct files alongside a separate top-level part", async () => {
+    await file("src/invoice.ts");
+    await file("worker/queue.ts");
+    expect((await scanForAreas(dir)).areas.map((a) => a.evidence)).toEqual(["src", "worker"]);
+  });
+
   it("does not propose a folder that holds no source files", async () => {
     await file("assets/logo.png");
     await file("scripts/notes.md");

@@ -2,6 +2,7 @@
  * Areas for the product map, from Plan's split button.
  *
  *   POST /api/rex/product/areas/scan → { layout: "v2", mode, scan, added }
+ *   GET  /api/rex/product/areas/scan?offset=10 → a read-only review page
  *   POST /api/rex/product/areas      → { layout: "v2", added, skipped }
  *
  * The scan is rex's `scanForAreas`: rules only, no model call, read from the
@@ -47,6 +48,7 @@ const V1_REFUSAL = "This project's PRD uses the v1 layout, which has no product 
 const MAX_AREAS_PER_REQUEST = 25;
 const MAX_TITLE_LENGTH = 120;
 const MAX_SUMMARY_LENGTH = 2000;
+const SCAN_LIMITS = { title: MAX_TITLE_LENGTH, summary: MAX_SUMMARY_LENGTH };
 
 interface AreaInput {
   title: string;
@@ -88,23 +90,28 @@ function announce(ctx: ServerContext, broadcast: WebSocketBroadcaster | undefine
   broadcast?.({ type: "rex:prd-changed", timestamp });
 }
 
-async function handleScan(res: ServerResponse, ctx: ServerContext, broadcast?: WebSocketBroadcaster): Promise<boolean> {
+async function handleScan(
+  res: ServerResponse,
+  ctx: ServerContext,
+  broadcast?: WebSocketBroadcaster,
+  reviewOffset?: number,
+): Promise<boolean> {
   if ((await prdLayout(ctx.rexDir)) !== "v2") {
     errorResponse(res, 409, V1_REFUSAL);
     return true;
   }
-  const mode = readAreaScanMode(ctx.projectDir);
+  const mode = reviewOffset === undefined ? readAreaScanMode(ctx.projectDir) : "propose";
   try {
     if (mode === "propose") {
       const model = await loadPrdModel(ctx.rexDir);
-      const scan = await scanForAreas(ctx.projectDir, model.tree.product);
+      const scan = await scanForAreas(ctx.projectDir, model.tree.product, { offset: reviewOffset ?? 0, limits: SCAN_LIMITS });
       jsonResponse(res, 200, { layout: "v2", mode, scan, added: [] } satisfies AreaScanResponse);
       return true;
     }
     // Scanned under the lock, against the tree the write lands on: a second
     // scan started meanwhile waits and then finds these areas already there.
     const { result } = await withPrdModelTransaction(ctx.rexDir, async (model) => {
-      const scan = await scanForAreas(ctx.projectDir, model.tree.product);
+      const scan = await scanForAreas(ctx.projectDir, model.tree.product, { limits: SCAN_LIMITS });
       const { tree, added } = addAreas(model.tree, scan.areas.map((a) => ({ title: a.title, summary: a.summary, source: "area-scan" })));
       return { tree, result: { scan, added } };
     });
@@ -153,6 +160,15 @@ export function routeProductAreas(
   ctx: ServerContext,
   broadcast?: WebSocketBroadcaster,
 ): boolean | Promise<boolean> {
+  if (method === "GET" && path === "product/areas/scan") {
+    const rawOffset = new URLSearchParams(req.url?.split("?")[1]).get("offset") ?? "0";
+    const offset = Number(rawOffset);
+    if (!/^\d+$/.test(rawOffset) || !Number.isSafeInteger(offset)) {
+      errorResponse(res, 400, "The area scan offset must be a non-negative integer.");
+      return true;
+    }
+    return handleScan(res, ctx, undefined, offset);
+  }
   if (method !== "POST") return false;
   if (path === "product/areas/scan") return handleScan(res, ctx, broadcast);
   if (path === "product/areas") return handleAdd(req, res, ctx, broadcast);

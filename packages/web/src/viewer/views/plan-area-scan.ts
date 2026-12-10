@@ -58,17 +58,17 @@ function scanBasis(scan: AreaScan): string {
 
 /** What a finished scan found, for the status line. */
 export function scanSummary(scan: AreaScan): string {
+  const more = scan.more > 0 ? ` ${scan.more} more left for a later scan page.` : "";
   const lookalikes = scan.lookalikes.length > 0
     ? ` ${plural(scan.lookalikes.length, "more looks", "more look")} like an area already on the map.`
     : "";
   if (scan.areas.length === 0) {
-    if (lookalikes) return `Found no new areas ${scanBasis(scan)}.${lookalikes}`;
+    if (lookalikes) return `Found no new areas ${scanBasis(scan)}.${lookalikes}${more}`;
     return scan.skipped.length > 0
       ? `The map already has every area the code shows (${plural(scan.skipped.length, "match", "matches")}).`
       : "The scan found no areas to add.";
   }
   const skipped = scan.skipped.length > 0 ? ` ${plural(scan.skipped.length, "area", "areas")} already on the map left out.` : "";
-  const more = scan.more > 0 ? ` ${scan.more} more left for a later scan: scan again once these are added.` : "";
   return `Found ${plural(scan.areas.length, "area", "areas")} ${scanBasis(scan)}.${skipped}${lookalikes}${more}`;
 }
 
@@ -79,12 +79,8 @@ export function lookalikeNote(lookalikes: readonly LookalikeArea[]): string {
   return ` Left out because the map has a similar area: ${named}. Add any that is a different part with ${NEW_AREA_LABEL}.`;
 }
 
-async function postJson<T>(url: string, body: unknown, fallback: string): Promise<T> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+async function requestJson<T>(url: string, options: RequestInit, fallback: string): Promise<T> {
+  const res = await fetch(url, options);
   if (!res.ok) throw new Error(await errorOrHttpStatus(res, fallback));
   return (await res.json()) as T;
 }
@@ -96,9 +92,11 @@ function addedNote(added: AddAreasResult["added"]): string {
 }
 
 /** The proposals of a scan, each with a tick; only the ticked ones are added. */
-function ScanReview({ scan, busy, onAdd, onCancel }: {
+function ScanReview({ scan, offset, busy, onPage, onAdd, onCancel }: {
   scan: AreaScan;
+  offset: number;
   busy: boolean;
+  onPage: (offset: number) => void;
   onAdd: (areas: ScannedArea[]) => void;
   onCancel: () => void;
 }) {
@@ -106,6 +104,7 @@ function ScanReview({ scan, busy, onAdd, onCancel }: {
   const [on, setOn] = useState<ReadonlySet<string>>(() => new Set(scan.areas.map((a) => a.title)));
   const rows: (ScannedArea & { resembles?: string })[] = [...scan.areas, ...scan.lookalikes];
   const kept = rows.filter((a) => on.has(a.title));
+  const nextOffset = scan.nextOffset;
   const toggle = (title: string) =>
     setOn((prev) => {
       const next = new Set(prev);
@@ -138,6 +137,12 @@ function ScanReview({ scan, busy, onAdd, onCancel }: {
       h("button", { type: "button", class: "prep-btn prep-btn-primary", disabled: busy || kept.length === 0, onClick: () => onAdd(kept) },
         busy ? "Adding…" : `Add ${plural(kept.length, "area", "areas")}`),
       h("button", { type: "button", class: "prep-btn", disabled: busy, onClick: onCancel }, "Cancel"),
+      offset > 0
+        ? h("button", { type: "button", class: "prep-btn", disabled: busy, onClick: () => onPage(0) }, "First page")
+        : null,
+      nextOffset !== undefined
+        ? h("button", { type: "button", class: "prep-btn", disabled: busy, onClick: () => onPage(nextOffset) }, "Next page")
+        : null,
     ),
   );
 }
@@ -207,7 +212,8 @@ function NewAreaForm({ busy, onAdd, onCancel }: {
 export function AreaScanControls() {
   const [phase, setPhase] = useState<"idle" | "scanning" | "adding">("idle");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [review, setReview] = useState<AreaScan | null>(null);
+  const [review, setReview] = useState<{ scan: AreaScan; offset: number } | null>(null);
+  const [reviewAvailable, setReviewAvailable] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [status, setStatus] = useState<Status>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -231,17 +237,24 @@ export function AreaScanControls() {
     };
   }, [menuOpen]);
 
-  const scan = useCallback(async () => {
+  const scan = useCallback(async (offset?: number) => {
     setPhase("scanning");
     setStatus(null);
-    setReview(null);
+    if (offset === undefined) setReview(null);
     setFormOpen(false);
     try {
-      const outcome = await postJson<AreaScanOutcome>("/api/rex/product/areas/scan", undefined, "The scan failed");
+      const path = "/api/rex/product/areas/scan";
+      const outcome = await requestJson<AreaScanOutcome>(
+        offset === undefined ? path : `${path}?offset=${offset}`,
+        { method: offset === undefined ? "POST" : "GET" },
+        "The scan failed",
+      );
       const { scan: found } = outcome;
-      const moreNote = found.more > 0 ? ` ${found.more} more left for a later scan: scan again to see them.` : "";
+      const moreNote = found.more > 0 ? ` ${found.more} more left for a later scan page.` : "";
+      if (offset === undefined) setReviewAvailable(outcome.mode === "write" && found.nextOffset !== undefined);
+      setReview(null);
       if (outcome.added.length > 0) setStatus({ text: addedNote(outcome.added) + lookalikeNote(found.lookalikes) + moreNote, error: false });
-      else if (outcome.mode === "propose" && found.areas.length + found.lookalikes.length > 0) setReview(found);
+      else if (outcome.mode === "propose" && found.areas.length + found.lookalikes.length > 0) setReview({ scan: found, offset: offset ?? 0 });
       else setStatus({ text: scanSummary(found) + (outcome.mode === "write" ? lookalikeNote(found.lookalikes) : ""), error: false });
     } catch (err) {
       setStatus({ text: `${err instanceof Error ? err.message : String(err)}. The product map was not changed.`, error: true });
@@ -254,7 +267,11 @@ export function AreaScanControls() {
     setPhase("adding");
     setStatus(null);
     try {
-      const result = await postJson<AddAreasResult>("/api/rex/product/areas", request, "Could not add the area");
+      const result = await requestJson<AddAreasResult>("/api/rex/product/areas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      }, "Could not add the area");
       setReview(null);
       setFormOpen(false);
       setStatus(result.added.length > 0
@@ -274,7 +291,7 @@ export function AreaScanControls() {
         h("button", {
           type: "button",
           class: "analyze-main area-scan-main",
-          onClick: scan,
+          onClick: () => void scan(),
           disabled: busy,
           "aria-busy": phase === "scanning",
         },
@@ -311,10 +328,16 @@ export function AreaScanControls() {
     h("span", { role: "status", "aria-live": "polite", class: "area-scan-status-slot" },
       status && !status.error ? h("span", { class: "area-scan-status" }, status.text) : null),
     status?.error ? h("span", { class: "area-scan-status area-scan-status--err", role: "alert" }, status.text) : null,
+    reviewAvailable && !review
+      ? h("button", { type: "button", class: "prep-btn", disabled: busy, onClick: () => void scan(0) }, "Review remaining areas")
+      : null,
     review
       ? h(ScanReview, {
-          scan: review,
-          busy: phase === "adding",
+          key: review.offset,
+          scan: review.scan,
+          offset: review.offset,
+          busy,
+          onPage: (offset) => void scan(offset),
           onAdd: (areas) => void add({ source: "scan", areas: areas.map((a) => ({ title: a.title, summary: a.summary })) }),
           onCancel: () => setReview(null),
         })

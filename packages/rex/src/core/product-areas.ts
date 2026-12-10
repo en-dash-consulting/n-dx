@@ -80,8 +80,15 @@ export interface AreaScanResult {
   skipped: { title: string; duplicateOf: string }[];
   /** Proposals that resemble a live area. Not in `areas`: a person decides whether each is new. */
   lookalikes: LookalikeArea[];
-  /** Proposals past {@link MAX_SCANNED_AREAS}, left for a later scan. */
+  /** Candidates after this page, including look-alikes. */
   more: number;
+  /** Offset for the next page against the same inputs. */
+  nextOffset?: number;
+}
+
+export interface AreaScanOptions {
+  offset?: number;
+  limits?: { title: number; summary: number };
 }
 
 /** What a proposal is compared with: a live area's title and summary. */
@@ -229,14 +236,14 @@ async function folderAreas(dir: string, parent: string, skip: readonly string[] 
   return out;
 }
 
-/** Areas from the folders alone: one per workspace package, else per folder under `src/`, else per top-level folder. */
+/** Areas from workspace packages, or from the source children and top-level folders together. */
 async function areasFromFolders(dir: string): Promise<ScannedArea[]> {
   const packages = (await Promise.all(WORKSPACE_DIRS.map((workspace) => folderAreas(dir, workspace)))).flat();
   if (packages.length > 0) return packages.sort(bySize);
   const underSrc = await folderAreas(dir, "src");
-  if (underSrc.length >= 2) return underSrc.sort(bySize);
-  const top = await folderAreas(dir, "", ["src"]);
-  return top.length >= 2 ? top.sort(bySize) : [];
+  const top = await folderAreas(dir, "", underSrc.length > 0 ? ["src"] : []);
+  const parts = [...underSrc, ...top];
+  return parts.length >= 2 ? parts.sort(bySize) : [];
 }
 
 /** The one area an empty map gets when the code shows no parts: the project itself. */
@@ -256,18 +263,18 @@ function titleKey(title: string): string {
  * Sort proposals against the live areas. One with the name of a live area or
  * of an earlier proposal is skipped. One that only resembles a live area
  * ("Web" beside "Webhooks") is a look-alike: the match is a guess, so it is
- * reported for a person to decide and not dropped. The rest are capped at
- * {@link MAX_SCANNED_AREAS}, with the overflow counted in `more`. Pure: the
- * reader hands it candidates.
+ * reported for a person to decide. Exact matches are listed separately.
+ * A page has up to {@link MAX_SCANNED_AREAS} candidates, with new areas
+ * first and any remaining candidates counted in `more`.
  */
 export function dedupeProposedAreas(
   candidates: readonly ScannedArea[],
   existing: readonly ExistingArea[],
-): Pick<AreaScanResult, "areas" | "skipped" | "lookalikes" | "more"> {
+  offset = 0,
+): Pick<AreaScanResult, "areas" | "skipped" | "lookalikes" | "more" | "nextOffset"> {
   const areas: ScannedArea[] = [];
   const skipped: AreaScanResult["skipped"] = [];
   const lookalikes: LookalikeArea[] = [];
-  let more = 0;
   const known = existing.map((a) => ({ title: a.title, description: a.summary }));
   const seen = new Map<string, string>();
   for (const candidate of candidates) {
@@ -279,12 +286,32 @@ export function dedupeProposedAreas(
     }
     seen.set(key, candidate.title);
     const resembles = findDuplicateItem({ title: candidate.title, description: candidate.summary }, known)?.item.title;
-    if (resembles !== undefined) {
-      if (lookalikes.length < MAX_SCANNED_AREAS) lookalikes.push({ ...candidate, resembles });
-    } else if (areas.length < MAX_SCANNED_AREAS) areas.push(candidate);
-    else more++;
+    if (resembles !== undefined) lookalikes.push({ ...candidate, resembles });
+    else areas.push(candidate);
   }
-  return { areas, skipped, lookalikes, more };
+  const end = offset + MAX_SCANNED_AREAS;
+  const more = Math.max(0, areas.length + lookalikes.length - end);
+  return {
+    areas: areas.slice(offset, end),
+    skipped,
+    lookalikes: lookalikes.slice(Math.max(0, offset - areas.length), Math.max(0, end - areas.length)),
+    more,
+    ...(more > 0 ? { nextOffset: end } : {}),
+  };
+}
+
+function limitText(value: string, max: number): string {
+  if (value.length <= max) return value;
+  return `${value.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
+}
+
+function fitProposal(area: ScannedArea, limits: AreaScanOptions["limits"]): ScannedArea {
+  const title = area.title.replace(/\s+/g, " ").trim();
+  return {
+    ...area,
+    title: limits ? limitText(title, limits.title) : title,
+    summary: limits ? limitText(area.summary, limits.summary) : area.summary,
+  };
 }
 
 /**
@@ -292,7 +319,11 @@ export function dedupeProposedAreas(
  * `product` is the product layer as loaded; its live areas are what a proposal
  * must not duplicate.
  */
-export async function scanForAreas(dir: string, product: readonly RuleNode[] = []): Promise<AreaScanResult> {
+export async function scanForAreas(
+  dir: string,
+  product: readonly RuleNode[] = [],
+  { offset = 0, limits }: AreaScanOptions = {},
+): Promise<AreaScanResult> {
   const existing = liveAreas(product);
   const svDir = resolveLayout(dir).sourcevisionDir;
   const parsed = await readJson(join(svDir, SV_ZONES_FILE));
@@ -303,16 +334,13 @@ export async function scanForAreas(dir: string, product: readonly RuleNode[] = [
   const basis = fromAnalysis.length > 0 ? "analysis" : "folders";
   const candidates = basis === "analysis" ? fromAnalysis : await areasFromFolders(dir);
 
-  const { areas, skipped, lookalikes, more } = dedupeProposedAreas(candidates, existing);
-  if (areas.length === 0 && existing.length === 0) areas.push(await projectArea(dir));
+  const proposals = candidates.map((area) => fitProposal(area, limits)).filter((area) => area.title);
+  if (proposals.length === 0 && existing.length === 0) proposals.push(fitProposal(await projectArea(dir), limits));
   return {
     analysisPresent,
     basis,
     ...(analysisPresent && typeof manifest?.analyzedAt === "string" ? { analyzedAt: manifest.analyzedAt } : {}),
-    areas,
-    skipped,
-    lookalikes,
-    more,
+    ...dedupeProposedAreas(proposals, existing, offset),
   };
 }
 

@@ -123,6 +123,33 @@ describe("AreaScanControls", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("loads the next review page without accepting the first page", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, proposed({ ...SCAN, more: 1, nextOffset: 10 })));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, proposed({ ...SCAN, areas: [], lookalikes: [LOOKALIKE] })));
+    mount();
+    await click(main());
+    await click(buttonNamed("Next page"));
+
+    expect(fetchMock.mock.calls[1]).toEqual(["/api/rex/product/areas/scan?offset=10", { method: "GET" }]);
+    expect(root.querySelector(".area-scan-title")?.textContent).toBe("Web");
+    expect(root.querySelector<HTMLInputElement>(".area-scan-row input")?.checked).toBe(false);
+    expect(buttonNamed("Next page")).toBeUndefined();
+  });
+
+  it("opens a read-only review of the remaining results after writing", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, {
+      layout: "v2", mode: "write", scan: { ...SCAN, more: 1, nextOffset: 10 }, added: [added("Catalog")],
+    }));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, proposed({ ...SCAN, areas: [], lookalikes: [LOOKALIKE] })));
+    mount();
+    await click(main());
+    await click(buttonNamed("Review remaining areas"));
+    expect(fetchMock.mock.calls[1]).toEqual(["/api/rex/product/areas/scan?offset=0", { method: "GET" }]);
+    expect(root.querySelector<HTMLInputElement>(".area-scan-row input")?.checked).toBe(false);
+    await click(buttonNamed("Cancel"));
+    expect(buttonNamed("Review remaining areas")).toBeDefined();
+  });
+
   it("reports the areas a write-mode scan added, with no review", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { layout: "v2", mode: "write", scan: SCAN, added: [added("Catalog"), added("Search")] }));
     mount();
