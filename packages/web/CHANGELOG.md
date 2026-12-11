@@ -1,5 +1,35 @@
 # @n-dx/web
 
+## 1.0.1
+
+### Patch Changes
+
+- [#1166](https://github.com/en-dash-consulting/n-dx/pull/1166) [`f346d41`](https://github.com/en-dash-consulting/n-dx/commit/f346d4148f52c71a701fe39a6721d75bd59202a2) Thanks [@endash-shal](https://github.com/endash-shal)! - In Plan › Product areas, code scans offer proposals you can save, find areas in mixed folder layouts, and let you page through all candidates.
+  
+  Review pages show at most ten candidates, including look-alikes. With automatic adding enabled, you can open the remaining results for review without adding any more areas.
+  
+  A scan with no analysis reads the top-level and `src` folders alongside workspace packages, so a part outside `packages/` is found. `New area` refuses a name that differs from an existing area only in spacing. Ticks you change in a review stay as you left them while you page.
+
+- [#1166](https://github.com/en-dash-consulting/n-dx/pull/1166) [`7d05e61`](https://github.com/en-dash-consulting/n-dx/commit/7d05e616201b3b7809d5764980f8b310a63087b3) Thanks [@endash-shal](https://github.com/endash-shal)! - `New area`, in the `Scan code for areas` menu on Plan › Product areas, adds one area to the product map by hand.
+  
+  The form takes a name and an optional summary. With `web.sidecar` on it also offers `Get help in Sidecar`, which opens the Plan lens and asks for a name and summary based on the code and the areas already on the map. The new area starts with one capability, so a change can be placed on it straight away. A name the map already has is refused, naming the area.
+
+- [#1166](https://github.com/en-dash-consulting/n-dx/pull/1166) [`7d05e61`](https://github.com/en-dash-consulting/n-dx/commit/7d05e616201b3b7809d5764980f8b310a63087b3) Thanks [@endash-shal](https://github.com/endash-shal)! - Plan › Product areas has a `Scan code for areas` button that suggests product-map areas from the code.
+  
+  A project with nowhere to place Inbox items can use it to get started.
+  
+  The scan uses the SourceVision analysis when there is one (its area grouping, else its zones) and reads the package or source folders that hold source files when there is none; the button's info hover says to run an analysis first for the best areas. It makes no model call. It never suggests an area the map already has, and on an empty map it always suggests at least one. An area that only looks like one on the map is listed unticked, naming the area it resembles, for you to decide. A scan suggests at most ten areas and says how many it left for the next scan. Each area is added with one starting capability, because a change is placed on a capability or constraint, never on an area alone.
+  
+  The empty states on Plan › Product areas and in placement mode, the placement refusals that mean nowhere fits, and the placement step of `Take the tour` now name the button. A failed scan leaves the product map unchanged. A v1 PRD is refused with a message to migrate first.
+
+- [#1166](https://github.com/en-dash-consulting/n-dx/pull/1166) [`7d05e61`](https://github.com/en-dash-consulting/n-dx/commit/7d05e616201b3b7809d5764980f8b310a63087b3) Thanks [@endash-shal](https://github.com/endash-shal)! - Settings › Workflow has a `Scan code for areas` setting (`rex.areaScan`) that chooses whether the Plan scan lists areas for review before adding them or adds them at once.
+  
+  The default is `propose`: the scan lists what it found, you untick any area you do not want, and only the rest are added. `write` adds every area the scan found without asking. Either way, areas the map already has are skipped. The setting is saved to the `rex` section of `.n-dx.json`; a value that is neither is ignored with a warning on the settings page.
+- Updated dependencies [[`f346d41`](https://github.com/en-dash-consulting/n-dx/commit/f346d4148f52c71a701fe39a6721d75bd59202a2), [`7d05e61`](https://github.com/en-dash-consulting/n-dx/commit/7d05e616201b3b7809d5764980f8b310a63087b3), [`7d05e61`](https://github.com/en-dash-consulting/n-dx/commit/7d05e616201b3b7809d5764980f8b310a63087b3), [`2a707d3`](https://github.com/en-dash-consulting/n-dx/commit/2a707d3f55debe5522d4689474f6439175e2dee3)]:
+  - @n-dx/rex@1.0.1
+  - @n-dx/llm-client@1.0.1
+  - @n-dx/sourcevision@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

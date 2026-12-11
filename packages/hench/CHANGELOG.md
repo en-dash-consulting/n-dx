@@ -1,5 +1,20 @@
 # @n-dx/hench
 
+## 1.0.1
+
+### Patch Changes
+
+- [#1163](https://github.com/en-dash-consulting/n-dx/pull/1163) [`a3849df`](https://github.com/en-dash-consulting/n-dx/commit/a3849dffae087dffa48c9bf9d5683a1989aef9ad) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx work` runs on the Claude CLI can run Bash again when your Claude settings enable `sandbox`; before, every Bash call failed with `sandbox_apply: Operation not permitted`.
+  
+  hench confines the Claude CLI in its own Seatbelt or bubblewrap sandbox, and neither backend can nest. With `sandbox.enabled` set in the operator's Claude settings, the CLI tried to sandbox each Bash call inside hench's sandbox, macOS refused, and the CLI's retry outside the sandbox was denied in unattended runs, so tasks finished with code written but nothing tested, staged or committed. hench now starts a confined Claude CLI with `--settings '{"sandbox":{"enabled":false}}'`; hench's sandbox still bounds the CLI and every command it starts. Runs with `NDX_SANDBOX=off`, or on a host with no sandbox backend, are unchanged and keep the CLI's own sandbox.
+
+- [#1167](https://github.com/en-dash-consulting/n-dx/pull/1167) [`2399f12`](https://github.com/en-dash-consulting/n-dx/commit/2399f12bfc37b4cfbcaeb3b413bb3d1685802f6a) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Git commands inside an `ndx work` run on macOS now work when `~/.gitconfig` or files in `~/.config/git` are symlinks into a dotfiles folder.
+  
+  The sandbox matches the path a symlink resolves to, so a linked `config` or `ignore` was denied and git failed with "unable to access". The tool, Claude CLI and git-hook sandboxes now also grant read access to each linked file itself, never its folder. A link that is, or resolves to, a credential file (`credentials`, `.git-credentials`, `.netrc`, or anything under `~/.ssh` and the other denied home paths) stays blocked. Files named by `include.path` or `includeIf` inside the config are not followed yet.
+- Updated dependencies [[`f346d41`](https://github.com/en-dash-consulting/n-dx/commit/f346d4148f52c71a701fe39a6721d75bd59202a2), [`7d05e61`](https://github.com/en-dash-consulting/n-dx/commit/7d05e616201b3b7809d5764980f8b310a63087b3), [`7d05e61`](https://github.com/en-dash-consulting/n-dx/commit/7d05e616201b3b7809d5764980f8b310a63087b3), [`2a707d3`](https://github.com/en-dash-consulting/n-dx/commit/2a707d3f55debe5522d4689474f6439175e2dee3)]:
+  - @n-dx/rex@1.0.1
+  - @n-dx/llm-client@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

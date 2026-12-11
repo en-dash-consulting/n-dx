@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Plan › Product areas has a Scan code for areas split button with New area, backed by rex's scanForAreas/addAreas, two routes and the rex.areaScan setting."
     appliedAt: "2026-12-09T15:49:45.111Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.1"
     createdAt: "2026-12-09T14:46:43.135Z"
     lastModified: "2026-12-09T18:46:34.559Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
