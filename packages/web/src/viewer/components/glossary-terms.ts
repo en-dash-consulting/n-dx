@@ -83,6 +83,11 @@ export const GLOSSARY_TERMS: readonly GlossaryTerm[] = [
       "Changes with no place on the product map yet. The agent skips their tasks until each change is placed.",
   },
   {
+    term: "area scan",
+    definition:
+      "Reads the code and suggests areas for the product map. It builds on SourceVision scans, so run an analysis first for the best areas; without one it falls back to folder names. It never suggests an area the map already has, and leaves one that only looks like an existing area unticked for you to decide.",
+  },
+  {
     term: "Runs as one task",
     definition:
       "A change with no tasks of its own. It is started like a task and the agent runs it as a single unit.",

@@ -9,6 +9,7 @@
  *   reads.ts        — PRD read routes (prd, stats, dashboard, next, log)
  *   impact.ts       — Per-item impact tags (size, file kinds, security, essential)
  *   product.ts      — v2 product reads (product, changes, capability) and the capability edit POST
+ *   product-areas.ts — v2 areas for the product map: the code scan and New area
  *   placement.ts    — v2 Inbox placement: a change's shortlist, place and propose
  *   people.ts       — Known people (git authors, stewards) and the current user, for the assignee picker
  *   apply.ts        — v2 Apply of a change awaiting apply: preview, then apply
@@ -30,6 +31,7 @@ import type { WebSocketBroadcaster } from "../websocket.js";
 import { routePrdReads } from "./reads.js";
 import { routeImpact } from "./impact.js";
 import { routeProductReads, routeProductEdit } from "./product.js";
+import { routeProductAreas } from "./product-areas.js";
 import { routePlacement } from "./placement.js";
 import { routePeople } from "./people.js";
 import { routeApply } from "./apply.js";
@@ -87,6 +89,9 @@ export function handleRexRoute(
 
   const productEditResult = routeProductEdit(path, method, req, res, ctx, broadcast);
   if (productEditResult !== false) return productEditResult;
+
+  const productAreasResult = routeProductAreas(path, method, req, res, ctx, broadcast);
+  if (productAreasResult !== false) return productAreasResult;
 
   const placementResult = routePlacement(path, method, req, res, ctx, broadcast);
   if (placementResult !== false) return placementResult;

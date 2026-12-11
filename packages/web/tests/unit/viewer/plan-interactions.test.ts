@@ -473,3 +473,30 @@ describe("Solo / Team and the newcomer tour", () => {
     expect(cardPosition(null, view)).toEqual({ top: 280, left: 410 });
   });
 });
+
+describe("Plan areas: the area scan", () => {
+  it("ends the toolbar with the scan's split button", async () => {
+    await mountAreas();
+    const scan = root.querySelector(".plan-areas-toolbar .area-scan");
+    expect(scan?.querySelector(".area-scan-main")?.textContent).toContain("Scan code for areas");
+    expect(scan?.querySelector('.analyze-caret[aria-haspopup="menu"]')).not.toBeNull();
+  });
+
+  it("an empty map names the scan and New area, with the button still there", async () => {
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const body = url === "/api/rex/changes/summary" ? { layout: "v2", summary: { ...SUMMARY, open: [] } }
+        : url === "/api/rex/product" ? { layout: "v2", map: { ...MAP, areas: [] } }
+        : url === "/api/rex/changes" ? { layout: "v2", changes: [] }
+        : {};
+      return { ok: true, status: 200, json: async () => body } as Response;
+    });
+    await mountAreas();
+    expect(root.querySelector(".plan-areas-grid")).toBeNull();
+    const empty = [...root.querySelectorAll(".plan-areas-empty")].map((e) => e.textContent).join(" ");
+    expect(empty).toContain("no areas yet");
+    expect(empty).toContain("Scan code for areas");
+    expect(empty).toContain("New area");
+    expect(root.querySelector(".area-scan-main")).not.toBeNull();
+  });
+});
