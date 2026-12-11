@@ -136,6 +136,66 @@ describe("AreaScanControls", () => {
     expect(buttonNamed("Next page")).toBeUndefined();
   });
 
+  it("keeps the ticks an operator changed while paging, and drops them with the review", async () => {
+    const first = () => jsonResponse(200, proposed({ ...SCAN, more: 1, nextOffset: 10 }));
+    const second = () => jsonResponse(200, proposed({ ...SCAN, areas: [], lookalikes: [LOOKALIKE] }));
+    const box = (title: string) =>
+      [...root.querySelectorAll(".area-scan-row")]
+        .find((r) => r.querySelector(".area-scan-title")?.textContent === title)!
+        .querySelector<HTMLInputElement>("input")!;
+    fetchMock.mockResolvedValueOnce(first());
+    mount();
+    await click(main());
+
+    // Page 1: turn a new area down. Page 2: opt a look-alike in.
+    await click(box("Search"));
+    fetchMock.mockResolvedValueOnce(second());
+    await click(buttonNamed("Next page"));
+    await click(box("Web"));
+    expect(box("Web").checked).toBe(true);
+
+    fetchMock.mockResolvedValueOnce(first());
+    await click(buttonNamed("First page"));
+    expect(fetchMock.mock.calls[2]).toEqual(["/api/rex/product/areas/scan?offset=0", { method: "GET" }]);
+    expect(box("Catalog").checked).toBe(true);
+    expect(box("Search").checked).toBe(false);
+    expect(buttonNamed("Add 1 area")).toBeDefined();
+
+    fetchMock.mockResolvedValueOnce(second());
+    await click(buttonNamed("Next page"));
+    expect(box("Web").checked).toBe(true);
+
+    // Add sends what is ticked, not the defaults.
+    fetchMock.mockResolvedValueOnce(first());
+    await click(buttonNamed("First page"));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { layout: "v2", added: [added("Catalog")], skipped: [] }));
+    await click(buttonNamed("Add 1 area"));
+    expect(sentBody(5)).toEqual({ source: "scan", areas: [{ title: "Catalog", summary: "Browsing products." }] });
+
+    // A fresh scan is a new review: the defaults again.
+    fetchMock.mockResolvedValueOnce(first());
+    await click(main());
+    expect(box("Search").checked).toBe(true);
+  });
+
+  it("forgets the ticks of a review that was cancelled", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, {
+      layout: "v2", mode: "write", scan: { ...SCAN, more: 1, nextOffset: 10 }, added: [added("Catalog")],
+    }));
+    const remaining = () => jsonResponse(200, proposed({ ...SCAN, areas: [], lookalikes: [LOOKALIKE] }));
+    fetchMock.mockResolvedValueOnce(remaining());
+    mount();
+    await click(main());
+    await click(buttonNamed("Review remaining areas"));
+    await click(root.querySelector(".area-scan-row input"));
+    expect(root.querySelector<HTMLInputElement>(".area-scan-row input")?.checked).toBe(true);
+    await click(buttonNamed("Cancel"));
+
+    fetchMock.mockResolvedValueOnce(remaining());
+    await click(buttonNamed("Review remaining areas"));
+    expect(root.querySelector<HTMLInputElement>(".area-scan-row input")?.checked).toBe(false);
+  });
+
   it("opens a read-only review of the remaining results after writing", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, {
       layout: "v2", mode: "write", scan: { ...SCAN, more: 1, nextOffset: 10 }, added: [added("Catalog")],

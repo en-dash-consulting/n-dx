@@ -160,6 +160,34 @@ describe("scanForAreas", () => {
     expect((await scanForAreas(dir)).areas.map((a) => a.evidence)).toEqual(["src", "worker"]);
   });
 
+  it("reads top-level parts alongside workspace packages", async () => {
+    await file("packages/ui/index.ts");
+    await file("worker/index.ts");
+    const result = await scanForAreas(dir);
+    expect(result.areas.map((a) => a.evidence)).toEqual(["packages/ui", "worker"]);
+    // The expanded container is not proposed whole as well.
+    expect(result.areas.map((a) => a.title)).toEqual(["Ui", "Worker"]);
+  });
+
+  it("still finds the top-level part once the workspace package is on the map", async () => {
+    await file("packages/ui/index.ts");
+    await file("worker/index.ts");
+    expect((await scanForAreas(dir, [area("Ui")])).areas.map((a) => a.evidence)).toEqual(["worker"]);
+  });
+
+  it("reads source subfolders alongside workspace packages", async () => {
+    await file("apps/site/page.tsx");
+    await file("src/billing/invoice.ts");
+    await file("src/main.ts");
+    expect((await scanForAreas(dir)).areas.map((a) => a.evidence)).toEqual(["src/billing", "apps/site"]);
+  });
+
+  it("proposes a workspace folder whole when none of its children hold source", async () => {
+    await file("packages/index.ts");
+    await file("worker/index.ts");
+    expect((await scanForAreas(dir)).areas.map((a) => a.evidence)).toEqual(["packages", "worker"]);
+  });
+
   it("does not propose a folder that holds no source files", async () => {
     await file("assets/logo.png");
     await file("scripts/notes.md");
@@ -238,6 +266,17 @@ describe("addAreas", () => {
       { title: "SEARCH", reason: "duplicate" },
     ]);
     expect(tree.product.length).toBe(2);
+  });
+
+  it("skips a title that differs from a live area's only in spacing", () => {
+    const start: V2Tree = { product: [area("Payment  Tools")], changes: [] };
+    const { tree, added, skipped } = addAreas(start, [{ title: "Payment Tools" }, { title: "payment \t tools" }], { newId: ids() });
+    expect(added).toEqual([]);
+    expect(skipped).toEqual([
+      { title: "Payment Tools", reason: "duplicate" },
+      { title: "payment tools", reason: "duplicate" },
+    ]);
+    expect(tree.product.length).toBe(1);
   });
 
   it("gives a new area a free slug when a retired one holds its title's slug", () => {

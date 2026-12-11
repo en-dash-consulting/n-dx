@@ -91,27 +91,30 @@ function addedNote(added: AddAreasResult["added"]): string {
   return `Added ${plural(added.length, "area", "areas")}: ${added.map((a) => a.title).join(", ")}. Each has a starting capability to place changes on.`;
 }
 
-/** The proposals of a scan, each with a tick; only the ticked ones are added. */
-function ScanReview({ scan, offset, busy, onPage, onAdd, onCancel }: {
+/** The ticks an operator changed during one review, by area title. Kept across its pages. */
+type ReviewChoices = ReadonlyMap<string, boolean>;
+const NO_CHOICES: ReviewChoices = new Map();
+
+/**
+ * One page of a scan's proposals, each with a tick; only the ticked ones are
+ * added. The ticks the operator changed live in the parent, so paging away and
+ * back shows them as they were left.
+ */
+function ScanReview({ scan, offset, busy, choices, onChoose, onPage, onAdd, onCancel }: {
   scan: AreaScan;
   offset: number;
   busy: boolean;
+  choices: ReviewChoices;
+  onChoose: (title: string, ticked: boolean) => void;
   onPage: (offset: number) => void;
   onAdd: (areas: ScannedArea[]) => void;
   onCancel: () => void;
 }) {
-  // New areas start ticked. A look-alike starts unticked: the match with the map is a guess the operator settles.
-  const [on, setOn] = useState<ReadonlySet<string>>(() => new Set(scan.areas.map((a) => a.title)));
   const rows: (ScannedArea & { resembles?: string })[] = [...scan.areas, ...scan.lookalikes];
-  const kept = rows.filter((a) => on.has(a.title));
+  // New areas start ticked. A look-alike starts unticked: the match with the map is a guess the operator settles.
+  const ticked = (area: { title: string; resembles?: string }) => choices.get(area.title) ?? !area.resembles;
+  const kept = rows.filter(ticked);
   const nextOffset = scan.nextOffset;
-  const toggle = (title: string) =>
-    setOn((prev) => {
-      const next = new Set(prev);
-      if (next.has(title)) next.delete(title);
-      else next.add(title);
-      return next;
-    });
   const guide = scan.lookalikes.length > 0
     ? "Untick any you do not want, and tick a look-alike that is a different part."
     : "Untick any you do not want.";
@@ -121,7 +124,7 @@ function ScanReview({ scan, offset, busy, onPage, onAdd, onCancel }: {
       rows.map((area) =>
         h("li", { key: area.title, class: `area-scan-row${area.resembles ? " area-scan-row--lookalike" : ""}` },
           h("label", { class: "area-scan-pick" },
-            h("input", { type: "checkbox", checked: on.has(area.title), disabled: busy, onChange: () => toggle(area.title) }),
+            h("input", { type: "checkbox", checked: ticked(area), disabled: busy, onChange: () => onChoose(area.title, !ticked(area)) }),
             h("span", { class: "area-scan-text" },
               h("span", { class: "area-scan-title" }, area.title),
               h("span", { class: "area-scan-summary" }, area.summary),
@@ -213,6 +216,7 @@ export function AreaScanControls() {
   const [phase, setPhase] = useState<"idle" | "scanning" | "adding">("idle");
   const [menuOpen, setMenuOpen] = useState(false);
   const [review, setReview] = useState<{ scan: AreaScan; offset: number } | null>(null);
+  const [choices, setChoices] = useState<ReviewChoices>(NO_CHOICES);
   const [reviewAvailable, setReviewAvailable] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [status, setStatus] = useState<Status>(null);
@@ -237,10 +241,17 @@ export function AreaScanControls() {
     };
   }, [menuOpen]);
 
+  // A review ends with its choices: the next one starts from the defaults.
+  const closeReview = useCallback(() => {
+    setReview(null);
+    setChoices(NO_CHOICES);
+  }, []);
+
+  // With an offset this pages the review that is open, which keeps its choices; without one it is a fresh scan.
   const scan = useCallback(async (offset?: number) => {
     setPhase("scanning");
     setStatus(null);
-    if (offset === undefined) setReview(null);
+    if (offset === undefined) closeReview();
     setFormOpen(false);
     try {
       const path = "/api/rex/product/areas/scan";
@@ -252,16 +263,17 @@ export function AreaScanControls() {
       const { scan: found } = outcome;
       const moreNote = found.more > 0 ? ` ${found.more} more left for a later scan page.` : "";
       if (offset === undefined) setReviewAvailable(outcome.mode === "write" && found.nextOffset !== undefined);
-      setReview(null);
+      const reviewable = outcome.added.length === 0 && outcome.mode === "propose" && found.areas.length + found.lookalikes.length > 0;
+      if (reviewable) setReview({ scan: found, offset: offset ?? 0 });
+      else closeReview();
       if (outcome.added.length > 0) setStatus({ text: addedNote(outcome.added) + lookalikeNote(found.lookalikes) + moreNote, error: false });
-      else if (outcome.mode === "propose" && found.areas.length + found.lookalikes.length > 0) setReview({ scan: found, offset: offset ?? 0 });
-      else setStatus({ text: scanSummary(found) + (outcome.mode === "write" ? lookalikeNote(found.lookalikes) : ""), error: false });
+      else if (!reviewable) setStatus({ text: scanSummary(found) + (outcome.mode === "write" ? lookalikeNote(found.lookalikes) : ""), error: false });
     } catch (err) {
       setStatus({ text: `${err instanceof Error ? err.message : String(err)}. The product map was not changed.`, error: true });
     } finally {
       setPhase("idle");
     }
-  }, []);
+  }, [closeReview]);
 
   const add = useCallback(async (request: AddAreasRequest): Promise<void> => {
     setPhase("adding");
@@ -272,7 +284,7 @@ export function AreaScanControls() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request),
       }, "Could not add the area");
-      setReview(null);
+      closeReview();
       setFormOpen(false);
       setStatus(result.added.length > 0
         ? { text: addedNote(result.added), error: false }
@@ -282,7 +294,7 @@ export function AreaScanControls() {
     } finally {
       setPhase("idle");
     }
-  }, []);
+  }, [closeReview]);
 
   return h("div", { class: "area-scan", ref: rootRef },
     h("div", { class: "area-scan-bar" },
@@ -317,7 +329,7 @@ export function AreaScanControls() {
               type: "button",
               role: "menuitem",
               class: "analyze-menu-item",
-              onClick: () => { setMenuOpen(false); setReview(null); setStatus(null); setFormOpen(true); },
+              onClick: () => { setMenuOpen(false); closeReview(); setStatus(null); setFormOpen(true); },
             },
               h("span", { class: "analyze-menu-title" }, NEW_AREA_LABEL),
               h("span", { class: "analyze-menu-desc" }, "Add one area by hand, so you can place your items in it."),
@@ -333,13 +345,14 @@ export function AreaScanControls() {
       : null,
     review
       ? h(ScanReview, {
-          key: review.offset,
           scan: review.scan,
           offset: review.offset,
           busy,
+          choices,
+          onChoose: (title, ticked) => setChoices((prev) => new Map(prev).set(title, ticked)),
           onPage: (offset) => void scan(offset),
           onAdd: (areas) => void add({ source: "scan", areas: areas.map((a) => ({ title: a.title, summary: a.summary })) }),
-          onCancel: () => setReview(null),
+          onCancel: closeReview,
         })
       : null,
     formOpen

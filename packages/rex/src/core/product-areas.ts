@@ -9,7 +9,8 @@
  * The scan is rules only: no model call, so it is repeatable and free. It
  * reads sourcevision's `zones.json` off disk (rex never imports sourcevision),
  * preferring the analysis's own `areas` grouping, then its zones, and with no
- * analysis the repository's package or source folders that hold source files.
+ * analysis the repository's folders that hold source files: its workspace
+ * packages together with its source and top-level folders.
  * A proposal with the name of a live area is reported as skipped, never
  * proposed. One that only resembles a live area is a look-alike: reported
  * apart, for a person to decide, and never written by the scan itself. An
@@ -236,14 +237,20 @@ async function folderAreas(dir: string, parent: string, skip: readonly string[] 
   return out;
 }
 
-/** Areas from workspace packages, or from the source children and top-level folders together. */
+/**
+ * Areas from the folders: the workspace packages, the children of `src`, and
+ * the top-level folders, together. A container whose children became areas is
+ * not also proposed whole. Without a workspace package, one part alone is not
+ * a split, so it is left to {@link projectArea}.
+ */
 async function areasFromFolders(dir: string): Promise<ScannedArea[]> {
-  const packages = (await Promise.all(WORKSPACE_DIRS.map((workspace) => folderAreas(dir, workspace)))).flat();
-  if (packages.length > 0) return packages.sort(bySize);
-  const underSrc = await folderAreas(dir, "src");
-  const top = await folderAreas(dir, "", underSrc.length > 0 ? ["src"] : []);
-  const parts = [...underSrc, ...top];
-  return parts.length >= 2 ? parts.sort(bySize) : [];
+  const containers = [...WORKSPACE_DIRS, "src"];
+  const children = await Promise.all(containers.map((container) => folderAreas(dir, container)));
+  const expanded = containers.filter((_, i) => children[i].length > 0);
+  const top = await folderAreas(dir, "", expanded);
+  const parts = [...children.flat(), ...top];
+  const hasPackage = expanded.some((container) => container !== "src");
+  return hasPackage || parts.length >= 2 ? parts.sort(bySize) : [];
 }
 
 /** The one area an empty map gets when the code shows no parts: the project itself. */
@@ -254,7 +261,7 @@ async function projectArea(dir: string): Promise<ScannedArea> {
   return { title, summary: `Everything ${title} does. Split it into areas as its parts become clear.`, source: "project", evidence: ".", files: 0 };
 }
 
-/** A title as {@link addAreas} compares it: case and spacing ignored. */
+/** A title as the scan and {@link addAreas} both compare it: case and spacing ignored. */
 function titleKey(title: string): string {
   return title.replace(/\s+/g, " ").trim().toLowerCase();
 }
@@ -383,15 +390,15 @@ function liveAreas(product: readonly RuleNode[]): ExistingArea[] {
 /**
  * `tree` with `areas` appended to the product layer, each holding one seed
  * capability. Returns a new tree; the input is not mutated. An area whose
- * title a live area already has (case ignored) is skipped, so a repeated
- * request adds nothing twice.
+ * title a live area already has (case and spacing ignored, as the scan
+ * compares them) is skipped, so a repeated request adds nothing twice.
  */
 export function addAreas(tree: V2Tree, areas: readonly NewArea[], options: AddAreasOptions = {}): AddAreasResult {
   const newId = options.newId ?? randomUUID;
   const product = [...tree.product];
   const added: AddedArea[] = [];
   const skipped: AddAreasResult["skipped"] = [];
-  const taken = new Set(liveAreas(product).map((a) => a.title.trim().toLowerCase()));
+  const taken = new Set(liveAreas(product).map((a) => titleKey(a.title)));
 
   for (const input of areas) {
     const title = input.title.replace(/\s+/g, " ").trim();
@@ -399,11 +406,12 @@ export function addAreas(tree: V2Tree, areas: readonly NewArea[], options: AddAr
       skipped.push({ title: input.title, reason: "empty-title" });
       continue;
     }
-    if (taken.has(title.toLowerCase())) {
+    const key = titleKey(title);
+    if (taken.has(key)) {
       skipped.push({ title, reason: "duplicate" });
       continue;
     }
-    taken.add(title.toLowerCase());
+    taken.add(key);
 
     const capabilityTitle = `${title} as built`;
     const capabilityId = newId();
