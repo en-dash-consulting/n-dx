@@ -43,6 +43,7 @@ import type { ExecOptions, ExecResult } from "../process/exec.js";
 import { reclaimHostValidationSlot, withHostValidationSlotDir } from "../process/validation-run.js";
 import { hostIdentity, type HostIdentityCache } from "../process/validation-slot-dir.js";
 import { GuardError } from "./paths.js";
+import { gitConfigReadRoots } from "./git-config-roots.js";
 
 /** What a tool spawn site needs: wrap one argv, and say what it is running under. */
 export interface ToolSandbox {
@@ -154,8 +155,7 @@ export function createToolSandbox(
     // stays denied by the policy's credential list, which is applied last.
     readOnlyRoots: [
       ...nodeToolchainRoots(env).map(realOr),
-      join(realOr(homedir()), ".gitconfig"),
-      join(realOr(homedir()), ".config", "git"),
+      ...gitConfigReadRoots(realOr(homedir())),
     ],
   };
 
@@ -337,8 +337,7 @@ export function createVendorCliSandbox(
   const readOnlyRoots = [
     ...nodeToolchainRoots(env).map(realOr),
     installRoot(realOr(options.cliBinary), home),
-    join(home, ".gitconfig"),
-    join(home, ".config", "git"),
+    ...gitConfigReadRoots(home),
   ];
   // On macOS the CLI reads and refreshes its login with `security`, which
   // locates the login keychain under ~/Library/Keychains and then reaches the

@@ -1,0 +1,57 @@
+schema: "rex/v2"
+items:
+  "05a8cece-550f-4a25-9cb2-0e1275e72eb1":
+    status: "completed"
+    startedAt: "2026-12-09T18:43:40.681Z"
+    completedAt: "2026-12-09T18:43:40.681Z"
+    endedAt: "2026-12-09T18:43:40.681Z"
+    activeIntervals: [{"end":"2026-12-09T18:43:40.681Z","start":"2026-12-09T18:43:40.681Z"}]
+    appliedAt: "2026-12-09T18:43:40.681Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-04T18:22:57.196Z"
+    lastModified: "2026-12-09T18:43:40.681Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "960ca6a7-519a-4395-be6b-c33fbce3d568":
+    status: "completed"
+    startedAt: "2026-12-05T13:19:13.068Z"
+    completedAt: "2026-12-09T18:43:40.681Z"
+    endedAt: "2026-12-09T18:43:40.681Z"
+    activeIntervals: [{"end":"2026-12-05T13:53:02.918Z","start":"2026-12-05T13:19:13.068Z"},{"end":"2026-12-09T18:39:59.588Z","start":"2026-12-09T18:38:53.064Z"},{"end":"2026-12-09T18:43:40.681Z","start":"2026-12-09T18:43:40.681Z"}]
+    failureReason: "The completion was refused: the run left work uncommitted."
+    resolutionType: "code-change"
+    resolutionDetail: "HOME_SECRET_DIRS added to the hench llm-gateway contract list (d7d14e23d); cross-package-contracts passes."
+    lastModified: "2026-12-09T18:43:40.681Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c7bcb23f-82e5-4c6b-9c2a-80c1c6e93549":
+    status: "completed"
+    startedAt: "2026-12-04T18:23:51.875Z"
+    completedAt: "2026-12-09T18:43:10.354Z"
+    endedAt: "2026-12-09T18:43:10.354Z"
+    activeIntervals: [{"end":"2026-12-04T19:09:41.433Z","start":"2026-12-04T18:23:51.875Z"},{"end":"2026-12-09T18:43:10.354Z","start":"2026-12-09T18:43:10.354Z"}]
+    failureReason: "Test gate failed [command: npm run test]: graview, graview-face, hench, lang-go, lang-java, lang-kit, lang-php, lang-python, lang-runtime, lang-sql, lang-terraform, llm-client, rex, sourcevision, web\nLast 20 lines of the test gate output:\nnode:internal/process/promises:394\n    triggerUncaughtException(err, true /* fromPromise */);\n    ^\n[Error: EPERM: operation not permitted, opendir '/Users/ryankeith/.cache/node/corepack/v1/pnpm'] {\n  errno: -1,\n  code: 'EPERM',\n  syscall: 'opendir',\n  path: '/Users/ryankeith/.cache/node/corepack/v1/pnpm'\n}\nNode.js v22.23.5\nnode:internal/process/promises:394\n    triggerUncaughtException(err, true /* fromPromise */);\n    ^\n[Error: EPERM: operation not permitted, opendir '/Users/ryankeith/.cache/node/corepack/v1/pnpm'] {\n  errno: -1,\n  code: 'EPERM',\n  syscall: 'opendir',\n  path: '/Users/ryankeith/.cache/node/corepack/v1/pnpm'\n}\nNode.js v22.23.5"
+    resolutionType: "code-change"
+    resolutionDetail: "gitConfigReadRoots helper used by tool, vendor-CLI and git-hook sandboxes (2399f12bf, gateway restore 04b7c59d3). Verified outside the sandbox: hench 6336 tests pass (only failure is environmental rollback #303, passes with an empty XDG_CONFIG_HOME), seatbelt git status test passes, required root suites pass."
+    lastModified: "2026-12-09T18:43:10.354Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c988ee5d-69f3-41fc-bc55-1c5565cbeda2":
+    status: "completed"
+    startedAt: "2026-12-04T19:15:36.574Z"
+    completedAt: "2026-12-09T18:43:22.560Z"
+    endedAt: "2026-12-09T18:43:22.560Z"
+    activeIntervals: [{"end":"2026-12-04T21:21:14.086Z","start":"2026-12-04T19:15:36.574Z"},{"end":"2026-12-09T18:43:22.560Z","start":"2026-12-09T18:43:22.560Z"}]
+    failureReason: "Test gate failed [command: npm run test]: `npm run test` did not finish within 30m 0s and was killed; the whole process tree was gone 0.2s after the kill began (ran for 32m 26s in all). This process only reached its deadline at 32m 26s — i…\nFailing tests (29):\n- hench llm-gateway source exports match contract test list\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n… and 21 more"
+    resolutionType: "code-change"
+    resolutionDetail: "git-config-roots tests fixed (01b4ceb74); all pass on macOS outside the sandbox, including the real seatbelt git status test."
+    lastModified: "2026-12-09T18:43:22.560Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "e3dadaec-7697-4a7e-ade6-ffb75b2b9b33":
+    status: "completed"
+    startedAt: "2026-12-09T18:35:21.415Z"
+    completedAt: "2026-12-09T18:43:28.097Z"
+    endedAt: "2026-12-09T18:43:28.097Z"
+    activeIntervals: [{"end":"2026-12-09T18:36:50.678Z","start":"2026-12-09T18:35:21.415Z"},{"end":"2026-12-09T18:43:28.097Z","start":"2026-12-09T18:43:28.097Z"}]
+    failureReason: "The completion was refused: the run left work uncommitted."
+    resolutionType: "code-change"
+    resolutionDetail: "HOME_SECRET_DIRS gateway export restored after rebase onto cc325eefc, cap 262, gateways.md row checked (04b7c59d3). hench tsc clean; architecture-policy and domain-isolation pass."
+    lastModified: "2026-12-09T18:43:28.097Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
