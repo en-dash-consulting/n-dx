@@ -76,6 +76,11 @@ export interface FixtureOptions {
    * this for Files, Zones and the map; the workflow specs do not.
    */
   sources?: boolean;
+  /**
+   * Leave the project on the v2 layout `ndx init` gives a new one: an empty
+   * product map and no epic or task, so `epicId` and `taskId` are empty.
+   */
+  v2?: boolean;
 }
 
 async function seedSources(dir: string): Promise<void> {
@@ -104,7 +109,7 @@ export async function createFixtureProject(options: FixtureOptions = {}): Promis
     "node",
     [CORE_CLI, "init", "--provider=local", "--no-claude", "--no-codex", dir],
     // The fixture is a v1 epic and task; init alone gives a new project v2.
-    { stdio: "pipe", env: { ...process.env, NDX_INIT_LAYOUT: "v1" } },
+    { stdio: "pipe", env: options.v2 ? process.env : { ...process.env, NDX_INIT_LAYOUT: "v1" } },
   );
   // The local vendor must be a port nothing listens on, not the default 1234
   // (LM Studio's, so a developer machine running it would answer), and must
@@ -114,6 +119,8 @@ export async function createFixtureProject(options: FixtureOptions = {}): Promis
   const deadPort = await getFreePort();
   execFileSync("node", [CORE_CLI, "config", "llm.local.port", String(deadPort), dir], { stdio: "pipe" });
   execFileSync("node", [CORE_CLI, "config", "llm.local.maxRetries", "0", dir], { stdio: "pipe" });
+
+  if (options.v2) return { dir, epicId: "", taskId: "" };
 
   const epicOut = execFileSync(
     "node",

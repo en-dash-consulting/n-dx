@@ -726,6 +726,10 @@ export type { ApplyChangeOptions, ApplyChangeOutcome, AppliedAmendmentEffect } f
 // Direct edit of a product node's spec (`rex product edit`, the dashboard's capability form)
 export { handleProductEdit, ProductEditError } from "./core/product-edit.js";
 
+// Areas for an empty or thin product layer: proposed from the code, then added (the dashboard's Plan scan)
+export { scanForAreas, addAreas } from "./core/product-areas.js";
+export type { AreaScanResult, ScannedArea, LookalikeArea, NewArea, AddedArea, AddAreasResult } from "./core/product-areas.js";
+
 // Selection
 export { findNextWork, findActionableWork, resolveWorkById, openChangeTasks, changeWorkShape, enclosingChangeIds } from "./core/change-selection.js";
 export type { WorkUnit, WorkKind, WorkSelectionOptions, ResolveWorkOptions, OpenChangeTask, ChangeWorkShape, WorkShapeChild } from "./core/change-selection.js";

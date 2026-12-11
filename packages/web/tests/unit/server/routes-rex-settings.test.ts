@@ -94,7 +94,32 @@ describe("rex settings API", () => {
         applyOn: DEFAULT_APPLY_ON,
         placementAutoAccept: DEFAULT_PLACEMENT_SETTINGS.autoAccept,
         generateShortTitles: true,
+        areaScan: "propose",
       });
+      expect(data.choices.areaScan).toEqual(["propose", "write"]);
+      expect(data.areaScan).toBe("propose");
+      expect(data.areaScanSet).toBe(false);
+    });
+
+    it("saves, reads and removes rex.areaScan, and refuses a value that is not a mode", async () => {
+      const saved = await put({ areaScan: "write" });
+      expect(saved.status).toBe(200);
+      expect((await saved.json()).applied).toEqual([{ field: "rex.areaScan", value: "write" }]);
+      expect((await readConfig()).rex).toEqual({ areaScan: "write" });
+      expect(await (await fetch(url())).json()).toMatchObject({ areaScan: "write", areaScanSet: true });
+
+      expect((await put({ areaScan: "always" })).status).toBe(400);
+      expect((await readConfig()).rex).toEqual({ areaScan: "write" });
+
+      expect((await put({ areaScan: null })).status).toBe(200);
+      expect((await readConfig()).rex).toBeUndefined();
+    });
+
+    it("runs on the default and warns when the stored rex.areaScan is not a mode", async () => {
+      await writeFile(configPath(), JSON.stringify({ rex: { areaScan: "always" } }), "utf-8");
+      const data = await (await fetch(url())).json();
+      expect(data.areaScan).toBe("propose");
+      expect(data.warnings.some((w: string) => w.startsWith("rex.areaScan"))).toBe(true);
     });
 
     it("reads both stored values", async () => {

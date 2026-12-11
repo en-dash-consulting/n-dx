@@ -82,6 +82,7 @@ import {
   type ProposeStepDraft,
 } from "./placement-draft.js";
 import { errorMessage } from "../../utils/format.js";
+import { AREA_SCAN_POINTER } from "../area-scan-hint.js";
 
 // ── Title focus after Place & next ───────────────────────────────────
 
@@ -200,7 +201,7 @@ export function placedLine(change: Pick<ChangeRow, "amends" | "touches">): strin
 
 /** What a refusal asks of the person, by rex's `kind`. */
 export const REFUSAL_HINTS: Record<PlacementRefusalKind, string> = {
-  "not-a-target": "Choose a capability or constraint from the list or the search.",
+  "not-a-target": `Choose a capability or constraint from the list or the search. ${AREA_SCAN_POINTER}`,
   "not-touched": "It is no longer a home of this change. Reload the tree.",
   "content-needs-amends": "A replacement statement or criteria edits need Amends.",
   "already-amends": "This change already amends it. Choose another place.",
@@ -211,7 +212,7 @@ export const REFUSAL_HINTS: Record<PlacementRefusalKind, string> = {
   "no-such-change": "The change is gone. Reload the tree.",
   "change-not-open": "A cancelled or deleted change is not placed.",
   "applied-change-amends": "An applied change is placed with Touches only.",
-  "not-an-area": "Choose an area to put it under.",
+  "not-an-area": `Choose an area to put it under. ${AREA_SCAN_POINTER}`,
   "empty-title": "Give it a title.",
   "invalid-proposal": "Check the proposal's fields.",
 };
