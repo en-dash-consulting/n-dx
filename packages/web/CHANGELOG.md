@@ -1,5 +1,543 @@
 # @n-dx/web
 
+## 1.0.0
+
+### Major Changes
+
+- [#1160](https://github.com/en-dash-consulting/n-dx/pull/1160) [`a7cb90d`](https://github.com/en-dash-consulting/n-dx/commit/a7cb90d31c11220f57687dfa24f9a344064f7617) Thanks [@endash-shal](https://github.com/endash-shal)! - n-dx 1.0.0 is the first stable release: the public surface declared in 0.9.0 is now frozen, and a breaking change to it needs a new major version.
+  
+  The frozen surfaces are the PRD schema, the MCP tools of both servers, the PRD bundle format, the `.ndx/` directory layout and the commit attribution trailers. Extensions, the Graview projection and the rex TypeScript helpers stay outside the freeze.
+  
+  This release removes no command and changes no stored format. The entries below it in this changelog are the changes since 0.10.5; the [1.0.0 release notes](https://github.com/en-dash-consulting/n-dx/blob/main/docs/releases/1.0.0.md) give them in short, plain language, starting with the few that may need action.
+
+### Patch Changes
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`6ab6798`](https://github.com/en-dash-consulting/n-dx/commit/6ab6798bb4d4e494ae64b4a55eb625b38353c04e) Thanks [@endash-shal](https://github.com/endash-shal)! - A project prompt file, `.ndx/agent-prompt.md`, adds your own instructions to the system prompt of every `ndx work` run, its reviewer and the dashboard Sidecar.
+  
+  Edit it in Settings › Workflow or Work › Tune, or point `agent.promptFile` in `.n-dx.json` at another file inside the project; `.n-dx.local.json` wins. The legacy layout reads `.n-dx-agent-prompt.md`, and `ndx migrate-layout` moves it. A missing or empty file changes nothing. A path that leaves the project is ignored with a warning, and text past 32 KB is cut with a warning. A Sidecar session reads the file when it opens. The dashboard reads and writes it through `GET` and `PUT /api/agent-prompt`.
+  
+  API-provider runs now also apply `cli.name` and `hench.projectSkills`, which they used to skip.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`ca60662`](https://github.com/en-dash-consulting/n-dx/commit/ca6066271cde7ae32029b3ed926a79270d5e40d8) Thanks [@endash-shal](https://github.com/endash-shal)! - The Analyze page's top row is now two tiles: "Codebase at a glance" with the charts and headline numbers, and "Recommended fixes" listing every recommendation with its fix.
+  
+  The left tile holds only visuals: the health and infrastructure stat cards, totals, the languages pie, the largest zones and files by role. Zones with issues keep their "!". The right tile lists next steps, readiness gaps, problems, suggestions, architecture findings and files to move, each with "+ PRD", and nothing in it is repeated on the left.
+  
+  Clicking a highlighted element on the page filters the recommendations to it: Avg cohesion, Avg coupling, SDLC readiness, Cross-zone imports, or a zone marked "!". Hovering one highlights the matching recommendations. The filter chip above the list clears it. Inside the opened visuals tile the cards scroll to the sections that explain them instead. Like the rest of the dashboard, the list marks status with a tinted background, not a coloured left border. The codebase map below is unchanged. Zones, Files, Architecture and Routes are now tabs of the opened visuals tile.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`7134911`](https://github.com/en-dash-consulting/n-dx/commit/71349115660c9bf1ac45a5a29611d5dbe58d2550) Thanks [@endash-shal](https://github.com/endash-shal)! - The Analyze page's codebase map now spans the full width under the top row, marks zones with issues "!" and lights the zones of any recommended fix you hover.
+  
+  The map replaces the old grid of Zones, Files, Languages, Problems, Suggestions, Architecture and Delivery & infrastructure tiles. Their content now sits in the two tiles above it, "Codebase at a glance" and "Recommended fixes". The Problems, Suggestions, Zones, Files and Architecture pages keep their routes.
+  
+  Hovering a recommended fix lights the zones it names on the map. When it names no zone the map draws, or acting on it adds files or directories (extracting, splitting, a missing test script or pipeline step), a note beside the map says so. A problem or suggestion that a listed next step already groups is listed only as that step. Problems, suggestions and architecture findings keep their enrichment gates, and the list names the pass that unlocks them.
+  
+  The embedded isometric map accepts two more host messages: `issues` (zone id to `"warn"` or `"crit"`) puts a "!" on each block that is or holds a listed zone, and `lit` (zone ids, or `null`) lights those blocks and dims the rest.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`c18d361`](https://github.com/en-dash-consulting/n-dx/commit/c18d361c2315cdeb88b59cd7340968d79c23f9fe) Thanks [@endash-shal](https://github.com/endash-shal)! - Every recommendation in the Analyze page's Recommended fixes tile now has a "+ PRD" button, and the opened tile can add every recommendation shown at once, after a confirm step.
+  
+  On a v2 PRD each recommendation becomes its own change in the Inbox. It carries its full text, the zones it touches, what acting on it would add, a priority taken from its severity, and `sourcevision`, `recommendation`, kind and `zone:<id>` tags. A readiness gap's remedy becomes its acceptance criterion. A v1 PRD gets them under one "SourceVision Recommendations" parent instead. Recommendations whose title the PRD already holds are skipped, and each row then reads "✓ Added" or "✓ In PRD". The buttons are absent from a static export, which has no server to write to. The route is `POST /api/rex/capture-recommendations`.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`a738c14`](https://github.com/en-dash-consulting/n-dx/commit/a738c14a90e08b2dbdd42f7cc55e431ea285ab39) Thanks [@endash-shal](https://github.com/endash-shal)! - The Inbox and the Changes page open on your own items when you have open work assigned, with an "Assigned to" filter for Mine, All or one person.
+  
+  "You" is the identity `ndx work --mine` uses (git `user.name` and `user.email`), matched by email. A change counts as someone's when it or any of its open tasks is assigned to them, as `ndx work --mine` selects a task by its own assignee; change rows from `GET /api/rex/changes` now carry `taskAssignees` for this. With nothing open assigned to you, the filter starts on All. The lists wait for the people list before showing rows, so they open on the right choice rather than switching from All to Mine, and the Inbox page's first selected change comes from the filtered queue. The filter only hides rows: switching to All shows every item again, lists keep their order, and Apply all still counts every waiting change.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`a738c14`](https://github.com/en-dash-consulting/n-dx/commit/a738c14a90e08b2dbdd42f7cc55e431ea285ab39) Thanks [@endash-shal](https://github.com/endash-shal)! - Inbox rows, backlog rows on the Changes page and the change detail panel now have an assignee picker that suggests the repository's people and accepts any id or email.
+  
+  The suggestions are you, the git commit authors and the product layer's stewards, one entry per email, read from the new `GET /api/rex/people`. Picking someone saves their `Name <email>`; for you that is exactly the identity `ndx work --mine` matches (git `user.name` and `user.email`), whatever spelling your commits use, and you are listed even before your first commit. Typing a known person's email saves that same form, and anything else is saved as typed for someone not in the repository yet. An item assigned to your email under another spelling is marked "not matched by ndx work --mine", since the CLI compares the whole string. Unassign clears the field. The picker writes the item's existing `assignee` field through `PATCH /api/rex/items/:id`, which now accepts it (trimmed; empty removes it).
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`ceacb1c`](https://github.com/en-dash-consulting/n-dx/commit/ceacb1cddf5a97a7545cf9b272334267a413b5be) Thanks [@endash-shal](https://github.com/endash-shal)! - On Windows, `ndx work`, the dashboard's CLI check and `ndx ci` no longer run a `claude`, `codex` or `pnpm` committed in the project in place of the one on PATH.
+  
+  Windows looks in the working directory before PATH when it runs a bare command name. Vendor CLI spawns and the dashboard's `--version` probe now resolve the name from absolute PATH entries outside the project first; when none matches, the CLI is reported as not found rather than run from the project. This is now the default for every CLI n-dx launches through its Windows spawn helper, so Sidecar sessions, the `ndx pair` reviewer, `ndx init`'s and `ndx config`'s vendor checks, the Codex version, resume and fork checks, the Codex model list, the Codex scratch-environment check and the dashboard's run commands are covered too. Only reads of n-dx's own `rex`, which may be the project's dev dependency, still accept a PATH entry inside the project. The `cmd.exe` that launches a vendor CLI is run from the Windows system directory, not looked up in the project, and runs with `NoDefaultCurrentDirectoryInExePath` set, so the `node` an npm-installed `claude` or `codex` starts also comes from PATH. `ndx ci` runs `pnpm docs:build` with `NoDefaultCurrentDirectoryInExePath` set so cmd.exe skips the checkout.
+  
+  On Windows the dashboard's CLI check now also finds a `claude` or `codex` installed through npm, which exists only as `claude.cmd` or `codex.cmd`, and reports its version where it used to say the CLI was not found. It tries the `.com`, `.exe`, `.bat` and `.cmd` extensions in `PATHEXT` order and runs the result through the same `cmd.exe` as `ndx work`; a shim committed in the project is still never used.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`4b6a326`](https://github.com/en-dash-consulting/n-dx/commit/4b6a32629c291fe39f56587390f0afb02add3121) Thanks [@endash-shal](https://github.com/endash-shal)! - A Workspaces branch-health strip no longer goes back to a PR's base after GitHub said the branch's PR is gone.
+  
+  When an expanded strip's `gh pr view` answers that a branch, or a layer of its stack, has no pull request (merged or closed), the server now forgets the PR base it had cached for it. The board's next local-only read compares against the upstream or origin's default branch instead of reporting the old base as `pr-cached`. A gh failure (offline, an expired token) still keeps the cached base.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`1990c06`](https://github.com/en-dash-consulting/n-dx/commit/1990c06b7c0ae2b89045bcb0c4f046ba010eb726) Thanks [@endash-shal](https://github.com/endash-shal)! - The duplicate-capture fix on the Workspaces branch-health strip no longer stages unrelated edits in the rex directory, such as `.rex/config.json`, into your merge.
+  
+  Its staging step now names only the PRD roots the repair writes: `product/` and `changes/` on a v2 tree, `prd_tree/` on v1. A root the merged tree does not hold (a v2 tree with no `changes/` yet) is left out, since `git add` refuses the whole step when one path matches nothing.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`7fe98c9`](https://github.com/en-dash-consulting/n-dx/commit/7fe98c98da8d3ccd39f1401f964b2d9b43f6cb8c) Thanks [@endash-shal](https://github.com/endash-shal)! - Internal: the codebase has no import cycles left, so the Analyze page's Circular deps card reads 0 after the next `ndx analyze`.
+  
+  Each cycle is broken by moving a shared type or helper to its own module, or by inverting a dependency, so no behaviour changes:
+  
+  - **web viewer.** `usePRDActions` takes a `renderDetail` function instead of rendering `TaskDetail` itself, since hooks import no component. The Inbox's read (`useInbox` and its helpers) moved to `views/inbox-read.ts`, and `Pending` / `StaleNotice` to `views/product-notices.ts`. The placement types moved to `components/prd-tree/placement-types.ts` and the sidecar shapes to `hooks/sidecar-types.ts`. `GuessStrength` and `PixelIconName` moved to `product-model.ts` and `types.ts`. The shell components reach their status indicators directly, and `api.ts` no longer re-exports them.
+  - **web hub and server.** `routes.ts` and `proxy.ts` name a `HubHost` interface, which `Hub` implements, instead of the class. The project view types moved to `hub/project-view.ts`, and the sidecar's `CarryOutResult` to `carry-out-result.ts`.
+  - **rex.** `PRD_FILENAME` moved to `store/paths.ts`. `ensure-legacy-prd-migrated.ts` imports the serializer directly rather than through the store barrel.
+  - **llm-client.** The Jev question and answer types moved to `jev-types.ts`, and `TokenCacheProvenance` to `runtime-contract.ts`.
+  
+  Every moved name is still re-exported from its old module.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`16e897a`](https://github.com/en-dash-consulting/n-dx/commit/16e897aab167e3d303a73344aeeb77c95e365516) Thanks [@endash-shal](https://github.com/endash-shal)! - While `ndx work` runs, `ndx config` and `ndx init` now wait and write when the run ends, and a dashboard settings save, or `hench config apiKeyEnv|claudePath`, is refused with a message to save again after the run.
+  
+  Both used to write straight away, where the run reverted the save and failed. `ndx work` now keeps a hold on n-dx's own config (`.n-dx.json`, `.n-dx.local.json`, `.mcp.json`) for as long as a task runs. `ndx config` waits for the hold to go, says so on stderr and saves after it (Ctrl-C cancels). A dashboard save answers HTTP 409 naming the run (its pid, start time and hold file); the settings page shows that error and keeps the edit unsaved, and nothing is written or kept to apply later. A hold whose process has exited, or that its run has not touched for two minutes, is ignored and removed, so a hard-killed run whose pid was reused blocks saves for two minutes at most; the messages name the hold file to remove by hand. A run that exits without unwinding (a second Ctrl-C) removes its hold on the way out.
+  
+  The hold only decides whether to wait or refuse. Removing or faking it cannot get a write accepted: a save that lands during the run is still reverted.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`436d997`](https://github.com/en-dash-consulting/n-dx/commit/436d9977dbc9f7ab436132750593166fad02f20e) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx work` refuses to start when n-dx's own config changed after the last run ended and no n-dx command wrote it, naming each path and never its content.
+  
+  Action needed: after reviewing a hand edit to `.n-dx.json`, `.n-dx.local.json`, `.mcp.json`, `.claude/settings*.json` or `.codex/config.toml` made between runs, accept it once with `ndx config accept .` (no run is started) or `ndx work --accept-config-changes .`, or press Accept changes in the dashboard.
+  
+  `ndx config accept [dir]` (also `hench config accept [dir]`) takes the files as reviewed without starting a run, and is refused while a run holds the config. In the dashboard, a start refused this way is answered before anything spawns: the error lists the changed files and offers Accept changes, which performs the same accept for exactly those files (refused while a run is active, and refused with the new list when the files changed again since they were shown); press Start again afterwards. Ready to run's Start now offers it too. When a run the dashboard started is stopped the same way after it began (a later task of a loop), the job tray and the Runs page show the failure with the changed files and Accept changes. The refusal's hint names both the flag and the command, and it carries the error code `NDX_CLI_CONFIG_CHANGED_SINCE_RUN`.
+  
+  A process a run starts can outlive it and write those files after the run's config backstop last put them back; the next run used to take that write as its baseline and apply it unreviewed. A run now records the files as it leaves them, in the per-user ndx home (`~/.ndx/config-runs/`) where the agent's sandbox cannot write, and the next run compares; once a project has a record, a missing one refuses the run like a change. Saves through `ndx config`, `ndx init`, `hench config` and the dashboard's settings pages, and the pre-run prompt's stash or discard, move the record forward for what they write, so they are not flagged; a save on top of an unreviewed change leaves that change flagged. A file the backstop could not put back keeps the next run refused until it is accepted. Projects that have not run since this release are not checked until their first run ends.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`2660116`](https://github.com/en-dash-consulting/n-dx/commit/26601160d86a9c0d21ccf8e838e1fb55ddbde8d3) Thanks [@endash-shal](https://github.com/endash-shal)! - Settings > Connections (experimental, `web.sidecar`) keeps a connection's token or sign-in per server, so two projects using one connection id at different servers each connect with their own.
+  
+  The per-user store entry is now `connection:<id>:<scheme>:<host>:<port>`, and Settings shows its name. A credential is never found for a server it was not stored for, so a project whose URL changes, or a removed connection whose id returns at another server, asks for a token or sign-in for the new server instead of refusing the old one. The old server's entry stays in the store after a URL change. Settings > Connections now lists it, with any other stored connection credential no connection uses, under "Stored credentials no connection uses": each row names the connection and the server, never the secret, and has Unset, and Delete all removes them all after a confirmation naming how many go. The store is shared by every project on the machine, so an entry a connection in another project the hub has registered uses is not listed; a project the hub has never registered is not seen.
+  
+  A token an older n-dx stored as `connection:<id>` keeps working: one bound to a server is used only there, and one stored before binding existed is bound on first use to the server configured then (a sign-in to the server it was made for). Storing a token or signing in again for the server it belongs to replaces it with the per-server entry. One not yet bound to any server is left in place when another server's token is stored or deleted, so it stays for the project it was stored for.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`4a1547b`](https://github.com/en-dash-consulting/n-dx/commit/4a1547b24ef025184089d2b16a3369ca72661115) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx init` and the dashboard's model lists now offer each vendor's current models, and `ndx usage` has prices for them.
+  
+  Models added to the lists:
+  
+  - **Claude:** `claude-fable-5-2` and `claude-haiku-5-5`. Both accept `llm.effort`.
+  - **Codex:** `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6.1-terra`.
+  - **Google:** `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.8-flash` and `gemini-3.6-flash`.
+  
+  This entry adds choices only. It does not change which model a project runs on.
+  
+  Two prices to know about:
+  
+  - `claude-sonnet-5-5` cache reads are priced at $0.10 per million tokens, not $0.20, so cost estimates for cache-heavy runs drop.
+  - `gemini-3.8-flash` and `gemini-3.6-flash` use the rates that start on January 1, 2027. Google bills half of that through December 31, 2026, so estimates for those two models read high until then.
+
+- [#1151](https://github.com/en-dash-consulting/n-dx/pull/1151) [`d485985`](https://github.com/en-dash-consulting/n-dx/commit/d4859854c863e0425e3c677b622210d40685ba5b) Thanks [@endash-shal](https://github.com/endash-shal)! - Items you add or retitle from the dashboard now get a generated short title when the title runs past ten words; Settings › Workflow › PRD has a **Short titles** switch (`rex.generateShortTitles`).
+  
+  Action needed: to stop the dashboard from calling a model for short titles, set **Short titles** to Off, or run `ndx config rex.generateShortTitles false .`.
+  
+  Quick Add, the add forms in the tree and the detail panel, accepted proposals on a v2 project and a title edit in the detail panel all answer as before; rex writes the short title afterwards with one light-tier call and open pages refresh when it lands. Quick Add's preview drafts it in the call that drafts the summary, so its accept makes no second call. A title edit removes the stored short title unless the same save sets one. With no vendor configured or a failed call the item simply shows its title. `GET` and `PUT /api/rex/settings` carry `generateShortTitles`; the switch saves to `.n-dx.json`.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`c2e0872`](https://github.com/en-dash-consulting/n-dx/commit/c2e08724e2016a1bd47de35b0a0940d51b0afaff) Thanks [@endash-shal](https://github.com/endash-shal)! - Starting a task or saving run settings from the dashboard no longer turns a trusted repository back into a restricted one.
+  
+  Before, the first `Start Working` on a task saved its run settings, and the next start was refused with "This repository's n-dx execution config has not been accepted on this machine". The dashboard's own save counted as an unreviewed config change.
+  
+  Now a save from the dashboard keeps the repository trusted when both of these hold:
+  
+  - The repository was trusted before the save.
+  - Nothing changed except that one item's run settings.
+  
+  Everything else still needs a review, as before: a repository that was already restricted stays restricted, other config that changes alongside the save is not accepted with it, and run settings committed to the repository or edited by hand are not trusted automatically.
+
+- [#1151](https://github.com/en-dash-consulting/n-dx/pull/1151) [`1c2eaa2`](https://github.com/en-dash-consulting/n-dx/commit/1c2eaa2be0dceed21daaf6b48f9a003e8a794fce) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's statistics (Rex dashboard, Work's Statistics, the Tune tiles' outcomes and spend) now share one cached read per data source, so switching pages no longer reloads unchanged numbers.
+  
+  Readers mounted together make one request and one poll. A cached answer is kept after its page closes and reused on return while the live-update connection is open; it is dropped when a PRD or run change is announced over that connection, when the connection reconnects, or on an explicit refresh. With no live connection, each page reads afresh as before.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`3506b0c`](https://github.com/en-dash-consulting/n-dx/commit/3506b0ca7df0aab3d8c7eb2ee51c89b23114f13a) Thanks [@endash-shal](https://github.com/endash-shal)! - Dashboard rows name an item by its short title, with the full title as the tooltip; the detail panel's Short title field sets or clears it.
+  
+  The full title stays the detail panel's heading. Without a short title a row shows the plain-language summary, else the title, as before. The detail panel's Blocked By and children lists show the short title, else the title, never the summary. A short title an open item already shows is refused, and the edit now says why in an error toast rather than silently reverting. `PATCH /api/rex/items/bulk` refuses `shortTitle` with a 400: one name on several open items always collides, so it is edited per item.
+
+- [#1151](https://github.com/en-dash-consulting/n-dx/pull/1151) [`c186e03`](https://github.com/en-dash-consulting/n-dx/commit/c186e03f674c1bc27474f0633f5f65eb52465c3d) Thanks [@endash-shal](https://github.com/endash-shal)! - Dashboard rows and task links now name an item by its short title, else its full title; the plain-language summary no longer stands in for the title.
+  
+  The open detail panel still shows the full title, and a row that shows a short title keeps the full title as its tooltip. An item with no short title shows its title whole, clamped by the row's layout, not cut to ten words. A stored short title longer than ten words is shown cut to ten. The rule covers the task tree, Ready to run, the change lists, task links (Rex dashboard, Runs, active tasks, task audit) and their context menu, the run queue and its add picker, the Inbox and its triage queue, the change lists on the Product map, an area and a capability, Live's running and Up next cards, the Sidecar work card, the token usage table's item rows and the dependency graph's labels. A run's own title on Runs and Live's Ready next tracks still show the full title.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`4e0ec4c`](https://github.com/en-dash-consulting/n-dx/commit/4e0ec4cf2b1d84558ee4bac1602a324d262d3453) Thanks [@endash-shal](https://github.com/endash-shal)! - Default models move to each vendor's current lineup, and `ndx init` and the dashboard no longer offer models the vendor has shut down or re-routed.
+  
+  Action needed: none if you set your own models, because a model you set is not changed. If you rely on the defaults, runs now use the models below, and the Google default costs more per token than before. To pin a model, run `ndx config llm.<vendor>.model <model> .`, where `<vendor>` is `claude`, `codex` or `google`.
+  
+  **New defaults**
+  
+  | Vendor | Light | Standard | Heavy |
+  |--------|-------|----------|-------|
+  | Claude | `claude-haiku-5-5` (was `claude-haiku-4-5`) | `claude-sonnet-5-5` | `claude-opus-5-5` |
+  | Codex | `gpt-6-luna` | `gpt-6.2-sol` (was `gpt-6.1-sol`) | `gpt-6.2-astra` (was `gpt-6-astra`) |
+  | Google | `gemini-3.5-flash-lite` | `gemini-4-hydrogen` (was `gemini-3.7-flash`) | `gemini-4-carbon` (was `gemini-2.5-pro`) |
+  
+  - The Google default model is now `gemini-4-carbon`, which costs more per token than `gemini-2.5-pro` did.
+  - The `haiku` alias now means `claude-haiku-5-5`, and `fable` means `claude-fable-5-2`.
+  
+  **No longer offered**
+  
+  - `gemini-2.5-pro`, `gemini-2.5-flash` and `gemini-3.7-flash`, which Google now routes to a different model.
+  - `gpt-5.6-sol` and `gpt-5.6-terra`, which Codex switches to GPT-6 models.
+  
+  A project that still pins one of these keeps running on whatever the vendor routes it to, and past runs keep their recorded cost.
+  
+  **Codex with `--provider=api`**
+  
+  `ndx work --provider=api` with Codex now accepts `gpt-6.2-sol` and `gpt-6.2-astra` as well as `gpt-6.1-sol` and `gpt-6-astra`. The 6.2 pair comes from OpenAI's published model list and has not yet been run through this path. If a 6.2 run fails there, pin the earlier model with `ndx config llm.codex.model gpt-6.1-sol .`.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`ea8902b`](https://github.com/en-dash-consulting/n-dx/commit/ea8902bc02b4b6e946d652bcaa73bd6add22b3df) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's S / M / L density setting now changes text size, spacing, table rows and stage tile gaps and rows; before, it was saved but nothing on screen changed.
+  
+  The setting rescales the shared type, spacing and tile tokens (`tokens.css`), so every view that uses them follows it; medium keeps today's sizes. Stage tiles measure the current track and gap when they fit their content, so tile heights stay correct at every density.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`abd457d`](https://github.com/en-dash-consulting/n-dx/commit/abd457d593b08ddfdbc18caab8cd6ff024ff51ff) Thanks [@endash-shal](https://github.com/endash-shal)! - Escape on the dashboard now closes only the topmost layer, such as a slide-out, confirmation or menu opened over a side panel or full-screen tile.
+  
+  A Reorganize or Restore slide-out, a delete confirmation or a zone slide-out opened in a side panel or full-screen tile closes alone, and so do the detail panel opened beside a full-screen tile and a Ready to run row menu. The next Escape closes the panel or tile under it. A node selected on the merge graph is a layer too, so with the Guide, Settings or the Commands sheet open over it, Escape closes that overlay first and clears the selection on the next press. Before, one Escape closed every open layer at once, so a Reorganize selection that had not been applied was lost with its side panel.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`c810746`](https://github.com/en-dash-consulting/n-dx/commit/c81074697b5187a95ec7e2746e038f6e1aeeef03) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard execute API and its preflight check return HTTP 400 for non-object JSON bodies instead of leaving requests unanswered.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`c97f235`](https://github.com/en-dash-consulting/n-dx/commit/c97f235e47ff719ecc7d0f7a59f9ff92502df2cc) Thanks [@endash-shal](https://github.com/endash-shal)! - A failed dashboard run now shows the error that stopped it first, and `ndx work` prints a changed model or vendor as a note, not a warning.
+  
+  **The failure message.** Before, it quoted the run's output from the top, so `Warning: model changed since last run` read as the cause of a run that something else had stopped. Now it starts at the run's `Error` line, shows that line whole, and leaves out warnings printed before it.
+  
+  **The model line.** It now reads `Note: model changed since the last run (was: X, now: Y). This run uses Y.` It is printed with the vendor and model header, and it also reports a changed vendor, alone or together with the model.
+  
+  A changed model or vendor never stopped a run, and still does not.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`85d268f`](https://github.com/en-dash-consulting/n-dx/commit/85d268fd5cc658ab27ad495cf65438630cbc85d7) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's open uncommitted-files panel now paints over status-dock notices, so its commit message and Commit/Discard buttons stay clickable at phone width.
+  
+  The panel lives in the bottom bar, whose stacking sat below the dock's, so a refresh, audit or polling notice covered the panel's lower part. While the panel is open the dock now drops just under the bar. The bar keeps its own place, so a zone slideout, the detail panel and their backdrops still cover the bar and the open panel.
+
+- [#1094](https://github.com/en-dash-consulting/n-dx/pull/1094) [`3f1721d`](https://github.com/en-dash-consulting/n-dx/commit/3f1721dc7524d679a3a1056b93e15b17af90af0b) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `hench.language: "php"` is now accepted by `hench config`, the dashboard's settings and the repository trust review.
+  
+  The trust review used to discard a tracked `php` value instead of reviewing it. hench's language list is now the one source for its schema, `hench config` and `hench init`; tests hold the trust review and the dashboard field to it.
+
+- [#1152](https://github.com/en-dash-consulting/n-dx/pull/1152) [`3a956e2`](https://github.com/en-dash-consulting/n-dx/commit/3a956e2c5bc0230474499dd27eed0f506ac83b27) Thanks [@endash-shal](https://github.com/endash-shal)! - On Windows, `ndx start` no longer leaves the hub port unserved when another program, such as a virus scanner, has `hub.pid` open while a new hub starts.
+  
+  Before, replacing an older hub could stop the old one and then fail to start the new one, sometimes twice in a row ("the new one did not start after a second try"). The same problem could end a hub that was already running, when it saved `hub.json`.
+  
+  The cause is that Windows refuses to replace a file another process has open. Virus scanners and the search indexer open freshly written files, and `ndx start` itself reads `hub.pid` while it waits for the new hub. The hub now retries a refused write of `hub.pid` or `hub.json` for about 5 seconds. Other platforms are unchanged.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`6a9615e`](https://github.com/en-dash-consulting/n-dx/commit/6a9615ea8e5b542ec2b8a695a88f2f4891971cdf) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx start` now waits for the project's server to come up and prints the sign-in URL, instead of exiting with "registered but its server is starting".
+  
+  A hub that had just started answered registrations while it was still respawning the projects it already knew, so the first `ndx start` after a hub restart failed before printing the one-time sign-in link. The hub now finishes that spawn before answering, and `ndx start` keeps polling a server that is still starting until it is healthy or the registration timeout passes — which also covers a hub already running an older build.
+
+- [#1150](https://github.com/en-dash-consulting/n-dx/pull/1150) [`fb16b16`](https://github.com/en-dash-consulting/n-dx/commit/fb16b1646ca6140a9331fdb9cc11e15f86226f7d) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's `Live` page no longer lists Up next; the list is on `Work › Now`, where each task can be started or queued.
+  
+  Live's side column keeps the Pause loop control under a "Work loop" heading, and the "Start the next task" card still shows while nothing is running. With `hench.readyNext` on, Ready next shows in the side column as before.
+
+- [#1150](https://github.com/en-dash-consulting/n-dx/pull/1150) [`0207d8a`](https://github.com/en-dash-consulting/n-dx/commit/0207d8abe7b9f98931c911ea52b590386170114c) Thanks [@endash-shal](https://github.com/endash-shal)! - Deleting several worktrees from the dashboard's `Live` page now re-reads each worktree's state just before its own delete, so one where a task or server started while an earlier delete was running is refused.
+  
+  Before, the whole batch was judged against one read taken at the start. While a worktree is being deleted, `POST /api/hench/execute` for it answers `409`. A task or server started from a terminal in the instant between the last check and git's delete is still not excluded.
+
+- [#1150](https://github.com/en-dash-consulting/n-dx/pull/1150) [`e8032c0`](https://github.com/en-dash-consulting/n-dx/commit/e8032c089a44e350ac20ac7220320da5f0b37079) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's `Live` page lists every worktree full width, shows when work last happened in each, and deletes one or several after a single permanent-delete confirmation.
+  
+  Last activity is the later of the worktree's newest hench run activity and the last write to its HEAD reflog (a commit, checkout, reset or rebase there); the row says which. Deleting runs `git worktree remove --force` through the new `POST /api/worktrees/remove`, so uncommitted and untracked files in that worktree are lost, while its branch and commits are kept. The main checkout, the worktree the dashboard is serving, a worktree with a running task and one with a running n-dx server are refused with a reason; a locked worktree is left alone and git's reason is shown on its row. The small "By worktree" box in the side column is gone.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`a315c79`](https://github.com/en-dash-consulting/n-dx/commit/a315c79c80071604479ad052435d23cd74bde1a1) Thanks [@endash-shal](https://github.com/endash-shal)! - Clicking a zone marked "!" on the Analysis page's Codebase map now filters Recommended fixes to that zone, as clicking it in the visuals tile does.
+  
+  The embedded isometric map (`ndx iso` in embed mode, and the `/iso-map` skill's script) tells its host page which block the user clicked or picked with Enter, as an `ndx-iso-select` message. The dashboard accepts it only from the map's own frame, and filters only to a marked zone some fix touches, so the list is never filtered to nothing. Clicking still opens the zone's details in the map, and double-clicking still opens it; a second click on the same zone keeps the filter.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`ae552f7`](https://github.com/en-dash-consulting/n-dx/commit/ae552f7576e5ddf896adb17fca524f985cc82a42) Thanks [@endash-shal](https://github.com/endash-shal)! - On Windows, `ndx`, the dashboard and the agent no longer run a `git`, `gh` or other program committed in the project in place of the one on PATH.
+  
+  Action needed: on Windows, a project command run through `cmd.exe` that starts a script in the project root by bare name, such as `gradlew test` or `build.bat`, needs a `.\` prefix (`.\gradlew test`), as it already does in PowerShell.
+  
+  Windows looks in the working directory before PATH when it runs a bare command name. Every n-dx entry point (`ndx`, `hench`, `rex`, `sourcevision`, the dashboard server and `ndx graview`) now sets `NoDefaultCurrentDirectoryInExePath` when it starts, so that lookup is off in the process and in every program it starts. The git helpers that answer for a working directory (HEAD, branch, worktree list and root, common git directory, tracked-file checks) also run git by the absolute path PATH gives, so they are covered when another program calls them.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`9925f2e`](https://github.com/en-dash-consulting/n-dx/commit/9925f2ea56c884c3abb91aae8c7c06fbcd9026d9) Thanks [@endash-shal](https://github.com/endash-shal)! - At phone width the current stage's tab, and a tab you reach with the keyboard, now scroll out from under the pinned `Live` tab instead of being hidden beneath it.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`1f81f57`](https://github.com/en-dash-consulting/n-dx/commit/1f81f57f268b4c92a931a2b4699706b8cfe1f3a9) Thanks [@endash-shal](https://github.com/endash-shal)! - Dashboard stage pages no longer scroll sideways on a phone-width screen; the bottom bar controls and the `Live` tab stay on screen.
+  
+  Below 560px the Commands button keeps its glyph and caret and drops its label (its name stays as its `aria-label`), the bottom bar's spacing tightens, `Live` stays pinned at the end of the tab strip while the stage tabs scroll beneath it, and the Plan page actions and the Tune merge-graph controls wrap instead of running past the edge.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`3d61fdc`](https://github.com/en-dash-consulting/n-dx/commit/3d61fdcd625644cac0e14121e9314f4791194441) Thanks [@endash-shal](https://github.com/endash-shal)! - Placing an Inbox change now previews what Place will do and why, and its button names the action, such as "Touch Refunds" or "Amend Refunds".
+  
+  Once a target is chosen, the placement section on the change's detail panel, the Inbox and placement mode draws the change, the relation and the target. Touches is a dashed edge and Amends a solid heavy one. The preview shows rex's strength and reasons for a shortlist target, rex's rule for its relation, or that the pick was the person's own or the model's. A before/after shows whether the target's statement and criteria stay as they are or how an amendment changes them. When another open change already amends the same target, the Amends preview names it and warns that the first to apply wins and the other may be refused. It redraws as the target, relation or amendment changes, and nothing is written until the button is pressed.
+  
+  A reparent proposal in the Ask panel shows the same picture: the item, the parent it leaves, the parent it joins and the rationale. Its accept button reads "Move to <parent>".
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`acf9d64`](https://github.com/en-dash-consulting/n-dx/commit/acf9d64edc7eba84a1032caa2c1e36f4684ca985) Thanks [@endash-shal](https://github.com/endash-shal)! - Dashboard buttons marked small now render small, Plan keeps its tile order and names while loading, and the console no longer logs repeated 403s from the Sidecar status check.
+  
+  - Buttons the dashboard marks `btn-sm` (Inbox and placement actions, Apply, the assignee picker, Ask in Sidecar) take the small button size; before, no style backed the class and they rendered full-size.
+  - On a project still on the v1 PRD layout, Plan lists Describe a change first again, then Tasks and Product, then Plan health.
+  - Until the project's PRD layout is known, Plan's capture tile shows a loading state instead of flashing "Add Items" and "Generate" on a v2 project.
+  - The placement diagram's arrowhead is drawn as a clipped triangle; it looks the same in both themes.
+  - With `web.sidecar` off (the default), the dashboard stops polling `/api/commands/sidecar-command/status`, which that setting refuses with 403, so the browser console no longer fills with failed requests.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`2c8916e`](https://github.com/en-dash-consulting/n-dx/commit/2c8916e83b33d13f6c8f89da4e3cfeb9710bd34f) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Plan, Inbox and Analysis pages now show Prioritized tags everywhere, a full-width assignee field, a padded capture box, steady tiles while loading, and named placement targets.
+  
+  - The `/inbox` triage queue marks a prioritized change with the same Prioritized tag as the Plan Inbox tile, the Open changes glance and the Changes list.
+  - In the change detail panel the assignee field takes the whole row, so `Name <email>` reads in full, and its Save, Unassign and Cancel buttons match the panel's other small buttons. At phone width they wrap without a sideways scroll.
+  - The Describe a change box on Plan grows as its text wraps, keeping its inner padding instead of scrolling the text flush against the border.
+  - Plan's tiles hold their final slots from the first paint: before the project's PRD layout is known, Open changes, the Inbox and Specs to tighten show a loading placeholder in place instead of the grid packing without them and rearranging.
+  - While the analysis is still being read, the Analysis page says "Loading the analysis…" instead of "Getting Started: complete the analysis" and "No inventory loaded". Getting Started still shows once loading finishes and finds no import graph or zones.
+  - Plan's "How planning works" Capture step names the Describe a change tile instead of the old capture bar.
+  - In the placement panel, Place & next and Place & add another name the chosen relation and target, like the main button ("Amend Refunds & next"); a long target is shortened, with the full name in the tooltip.
+  - The placement panel's search box and Touches/Amends choice use the dashboard's input and choice styles in light and dark themes, with a visible focus ring. The keyboard works as before.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`3a8dc04`](https://github.com/en-dash-consulting/n-dx/commit/3a8dc04492f22df2d4a79ce9722407901b1a5ba9) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Plan page puts "Describe a change" in a tile of its own, and its **More…** opens the full form in a dialog instead of expanding the page.
+  
+  The capture is no longer a bar across the top of Plan: it is the first tile, with the Inbox beneath it and Open changes beside them. Its **More…** (or the tile's header) opens the whole Add Items form, with attachments, preview, batch import, project scan and recent activity, in the same modal the other Plan tiles use. Esc, the close button and a click on the backdrop close it and return focus to **More…**. Text typed and images attached in the tile are there in the dialog, and the other way round. Capturing from either still adds one change to the Inbox, with its images, and clears both; a preview left in the other is dropped, so the change cannot be added twice. A preview started in the tile grows the tile instead of clipping it. The Add Items page on its own route now shows the full form directly and shares the same draft, so the dialog's **Open ↗** keeps what was typed, and on a v2 project it is named "Describe a change".
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`9c8e3f7`](https://github.com/en-dash-consulting/n-dx/commit/9c8e3f7fb30a193772d9225ef149c1ed48759f61) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Plan page opens on what you're working on, the highest-priority change and the next release, then How work moves and the product areas with their open changes.
+  
+  Adding work, the analysis findings and the Inbox moved to side panels: vertical tabs at the page's right edge, each sliding a panel in over the page. **Add to the plan** in the page's head opens New change, the whole Add Items form; its text and images are still shared with the Add Items page. Open changes, Plan health and Specs to tighten are side panels too for now, after a divider. Preparation is unchanged, except that Assign and schedule's full-screen gains a Tree tab.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`d0f1134`](https://github.com/en-dash-consulting/n-dx/commit/d0f11344b7543f1fbaebe07548087f356d0d3b25) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Plan page now toggles between Create (how, why and what) and Preparation (who and when), and drops the "How planning works" band.
+  
+  Create holds capture, Open changes, the Inbox, Plan health and Specs to tighten. Preparation holds the lifecycle counts with rex's next pick, and the full Changes list with each change's assignee picker, release and priority. The page remembers the mode you last picked. A v1 project shows Tasks in Preparation, whose detail panel assigns and prioritises.
+  
+  The process band repeated what the lifecycle counts beside it already said, so it is gone.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`4b7204f`](https://github.com/en-dash-consulting/n-dx/commit/4b7204fd9926fbd3a41601b542f487ad1f4d9cf2) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Plan page can show only your work, focus on one stage, plan an Inbox item by dropping it on a product area, switch Solo / Team, and give a short tour.
+  
+  For me / Everyone and the stage chips sit over the product areas and also narrow the Inbox panel. Each Inbox row offers "Plan in <area>" for its best guess, and a row dragged onto an area is placed there (a drop on an area with no candidate opens placement mode). Solo hides assignees and For me / Everyone; both choices are remembered in the browser. "Take the tour" walks through the page in four steps.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`3cd1664`](https://github.com/en-dash-consulting/n-dx/commit/3cd1664662f71e5865e6c74b552eb70c7221b2db) Thanks [@endash-shal](https://github.com/endash-shal)! - Plan's How work moves strip is back as the stage filter: click Inbox, Proposed, Ready, In progress or Awaiting apply to focus the product areas and the Inbox panel on it.
+  
+  The Inbox panel follows the focus, and its button names the step: **Accept → <area>** in Team, **Plan in <area>** in Solo. Plan also picks up the design's instructions: "Drag an Inbox item onto an area to plan it." on Product areas, a hint for each mode on the Inbox, "Your inbox" as its Solo title, and "Nothing waiting on you. Nice." when it is empty.
+  
+  Prepare… on Work › Tune's Ready to run now opens over Tune (`/tune/prep/<id>`) and closes back to it, instead of switching the page to Now. How work moves says when it cannot read its counts.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`4b7204f`](https://github.com/en-dash-consulting/n-dx/commit/4b7204fd9926fbd3a41601b542f487ad1f4d9cf2) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Plan page drops its lifecycle counts band, and its product-area boxes line up at one height, open their area on a click, and show three summary lines.
+  
+  The Inbox tab still shows its count and the What's next card still shows rex's next pick. A box opens its area on a click anywhere outside its change titles, or on Enter; a longer summary fades after its third line, with the whole text as the tooltip.
+
+- [#1148](https://github.com/en-dash-consulting/n-dx/pull/1148) [`7be8379`](https://github.com/en-dash-consulting/n-dx/commit/7be83796b8981605098585bce8be8268619e4678) Thanks [@endash-shal](https://github.com/endash-shal)! - Rows in the Plan page's Open changes side panel show a one-line description and an action for their stage, and the **Specs to tighten** side panel is removed.
+  
+  The description is the change's summary, else the first line of its intent; the action is **Review**, **Start work**, **Watch** or **Review & apply**. `GET /api/rex/changes/summary` no longer carries the `requirements` coverage Specs to tighten read; its open changes now carry `tags` and a short `description`.
+
+- [#1148](https://github.com/en-dash-consulting/n-dx/pull/1148) [`7be8379`](https://github.com/en-dash-consulting/n-dx/commit/7be83796b8981605098585bce8be8268619e4678) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Plan page lists Inbox changes above the product areas under the Inbox filter, and changes drag onto areas and stages, or move by each row's **Move to…** menu.
+  
+  Dropping an Inbox change on an area places it on its best shortlisted capability there through the same rule as rex `place_change`; a failed placement says why and leaves it in the Inbox. A placed change dragged onto another area is re-placed there and taken out of the old one; dragged onto **In progress** it starts, and from In progress onto **Awaiting apply** it finishes. Moves the rules do not allow are refused with the reason and write nothing: Proposed and Ready are set by `rex ready`, and a change that amends a node in its area cannot be carried by a move. **Move to…** does each of these from the keyboard.
+
+- [#1148](https://github.com/en-dash-consulting/n-dx/pull/1148) [`7be8379`](https://github.com/en-dash-consulting/n-dx/commit/7be83796b8981605098585bce8be8268619e4678) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Plan page has a **Tag** filter that highlights the product areas holding a tagged change, and each area lists its top three changes with **Expand** / **Collapse**.
+  
+  Areas without a change carrying the tag move to the end of the list, recessed; clearing the filter restores the order. **Expand** names how many changes are hidden.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`59fccae`](https://github.com/en-dash-consulting/n-dx/commit/59fccae0ec65842af369807183cdd69811ddb277) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx work --plan-queue` gives each track after the first a command that adds its own worktree (or reuses one) and runs there, so tracks can start side by side.
+  
+  The command is `git -C "<this checkout>" worktree add -b ndx/track-<id> "<main>-worktrees/track-<id>"`, so it does the same whichever terminal it is pasted into, followed by the track's `ndx work` steps targeting that path; an existing `ndx/track-<id>` branch is checked out instead of created, and a worktree that already has it is reused with no add. This checkout is never reused, and neither is a track worktree deleted by hand: its command removes that one stale entry (`git worktree remove --force`), leaving any other worktree's entry alone, and adds it again. A worktree is named only when the change is committed at this checkout's HEAD and an existing track branch contains that HEAD, so the track never starts on a base missing its tasks; and while a run is live in a change's track worktree, the change is left out of the plan until that run ends. Outside a git repository no worktree can be named, nor at a path a quoted shell word would not keep intact (one holding `"`, `$`, a backtick, `%` or `!`), and such a track's command still targets `.`.
+  
+  Live's Ready next and the Sidecar run-plan card say which tracks create or reuse a worktree. Start track on such a track still starts nothing from a card: the agent is told to have the operator run the track's command, which it quotes whole.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`b443577`](https://github.com/en-dash-consulting/n-dx/commit/b443577d69907a180f4625b2c2e3719cf95132cc) Thanks [@endash-shal](https://github.com/endash-shal)! - Saving the agent prompt no longer follows a broken symbolic link out of the project, and the run queue keeps blocked work and no longer loses concurrent changes.
+  
+  A prompt path that is a dangling link is judged by where it points, so a link to a missing file outside the project is refused instead of creating it. A queued task whose status is blocked or deferred keeps its place; only finished, cancelled or deleted work leaves the queue. `ndx work` and the dashboard take one lock, `run-queue.json.lock`, around every queue change, so neither overwrites the other; add `.hench/run-queue.json.lock` to your `.gitignore`, as the `ndx init` template now does. In Work › Now, a task running in another worktree opens in that worktree, where its log and Stop are.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`585a6aa`](https://github.com/en-dash-consulting/n-dx/commit/585a6aaa98fc688c9231323c38c1097efcc04487) Thanks [@endash-shal](https://github.com/endash-shal)! - Clicking a PRD item in the PRD Graph shows the commit that introduced it, with its author and co-authors, on v2 and v1 PRDs.
+  
+  The graph now sends each item's own file path, and `/api/prd-origin` takes that path. Before, the path was never sent, and the route only looked under `prd_tree/`, so the section was always empty. The route refuses a path that is not a Markdown file inside the rex directory.
+  
+  An item that had no commit yet is looked up again the next time the PRD Graph loads, so once the commit that adds it lands (an `ndx work` run commits its PRD changes) the panel shows it without a server restart.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`6b23fb4`](https://github.com/en-dash-consulting/n-dx/commit/6b23fb4d6dc8c32e2bb53e5cfbb73160f33dd5e5) Thanks [@endash-shal](https://github.com/endash-shal)! - The Prepare task dialog's `Review model` list now shows the reviewer vendor's models in `Pair` mode, and updates when you change `Reviewer vendor`.
+  
+  Before, a pair review with another vendor offered only the worker vendor's models, and the dashboard refused a reviewer-vendor model as "not in the catalog".
+  
+  Now the list, its `Vendor default` entry and the model shown follow whoever reviews: the reviewer vendor in `Pair` mode, the worker's vendor in `Self` mode. Changing the review mode or the reviewer vendor clears a review model chosen for the previous reviewer.
+  
+  Saving pins the chosen review model under the reviewer's vendor (`reviewModels.<reviewer>`); it used to pin it under the worker's. Saving and starting a run both check a pair review's model against the reviewer vendor's models.
+  
+  For integrators: `GET /api/hench/prep/:taskId` gains a `reviewers` map with each reviewer vendor's models and review defaults.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`f7d9145`](https://github.com/en-dash-consulting/n-dx/commit/f7d91459e19e7a869af31a4b991492fd6828149b) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex prune` and the dashboard's prune action keep only the newest 100 archive batches in `archive.json`, the same limit the other archive writers use.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`fde24d9`](https://github.com/en-dash-consulting/n-dx/commit/fde24d99d8e1bf07f7644906071245ac17fbe589) Thanks [@endash-shal](https://github.com/endash-shal)! - The Work page's Ready to run list keeps every task after `Show all` when an older first-page refresh answers late.
+  
+  Each load is numbered, and a reply from an earlier load is dropped. Before, a run-frame refresh sent while the list was collapsed could land after the full list and cut it back to 50 rows until the next load.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`bf99a38`](https://github.com/en-dash-consulting/n-dx/commit/bf99a3847b4942c64b6b8b19b4f25e0c897833ec) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Reorganize panel now draws each proposed move: the item, the parent it leaves, the parent it joins, and the action by name (`Move to <parent>`).
+  
+  `GET /api/rex/reorganize` adds a `move` block (item, from and to parent ids and titles) to structural move and LLM reparent proposals, and each structural proposal's `reason`, which the picture shows as why the move was suggested. A move rex has no target for yet keeps its affected-items line, and an LLM reparent to a parent the PRD does not hold carries no move block, so its card shows only the reason.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`17465a4`](https://github.com/en-dash-consulting/n-dx/commit/17465a49eb79275c012c09792df1e4619a598a5e) Thanks [@endash-shal](https://github.com/endash-shal)! - The top-nav run control keeps its menu open when the server refuses a start, so the reason shows where you pressed Run.
+  
+  Before, the menu closed whatever the outcome and the refusal (for example, a command already running) rendered only inside the closed menu.
+
+- [#1149](https://github.com/en-dash-consulting/n-dx/pull/1149) [`42e6fb4`](https://github.com/en-dash-consulting/n-dx/commit/42e6fb4f4329c023a753e6b7bad2656325acb4a6) Thanks [@endash-shal](https://github.com/endash-shal)! - The run queue's **Run** button on the dashboard's `Work` page now runs only what is queued, and `ndx work` gains `--queue-only`.
+  
+  The first task leaves the queue as it starts, so a finished task is no longer left at the head to be refused on the next Run. Later tasks come from the queue, and the run ends when nothing queued can run; it no longer falls back to the PRD's own next task. An item that cannot run yet (blocked, deferred, held by another worktree) keeps its place. When the first item is refused the button tries the next, and a refusal takes nothing off the queue. `POST /api/hench/execute` accepts `queueOnly: true`, which passes `--queue-only`; without it `ndx work` behaves as before.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`c1bd269`](https://github.com/en-dash-consulting/n-dx/commit/c1bd269be939877961b5f899564e1a2f3ede672f) Thanks [@endash-shal](https://github.com/endash-shal)! - A task's detail panel now shows the run verdict banner by default when its latest run did not complete (`hench.runVerdict`).
+  
+  The verdict is read from the run record with no model call. Store `false` for `features.hench.runVerdict` in `.n-dx.json`, or switch it off in Settings › Project, to hide it.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`0547855`](https://github.com/en-dash-consulting/n-dx/commit/0547855004726514aedc2d387b621a9189036779) Thanks [@endash-shal](https://github.com/endash-shal)! - When no OS sandbox is usable, `ndx work` and the dashboard now name the file that turns the sandbox off and offer to write it.
+  
+  An unattended run (`--auto`, `--loop`, or any run the dashboard starts) does not start where no sandbox is usable. On Windows that is always. That rule is not new; what changes is how the refusal reads and how you get past it. It used to print as `Error [unexpected error]` and named `.n-dx.local.json` without saying where that file is or that it may not exist.
+  
+  **In a terminal**
+  
+  - The error is now `Error [sandbox gate]`. It gives the file's full path, says whether the file exists, and lists the ways forward.
+  - Before the run starts, `ndx work` asks whether to turn the sandbox off, and writes the file if you say yes. It does not ask under `--yes`, in CI, or when output is not a terminal.
+  
+  **New setting commands**
+  
+  - `ndx config sandbox.mode off .` writes the setting to `.n-dx.local.json`, creating the file when it is missing.
+  - `ndx config sandbox.mode on .` turns the sandbox back on.
+  - `ndx config sandbox.network none .` or `allow` sets the network reach of sandboxed commands.
+  
+  **In the dashboard**
+  
+  A start that would stop at the gate is refused before anything runs. The refusal shows a **Turn the sandbox off…** button. Its dialog names the file, the setting and what it means, and writes only when you confirm. You then start the task again.
+  
+  **Limits**
+  
+  - With the sandbox off, agent commands run with your full user permissions.
+  - Nothing is written when git tracks `.n-dx.local.json`, because a sandbox setting in a tracked file is ignored.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`d2a4928`](https://github.com/en-dash-consulting/n-dx/commit/d2a4928035d155e3c9b5b0fae5df8fe04b7d0c53) Thanks [@endash-shal](https://github.com/endash-shal)! - Stopping or killing the dashboard now stops the runs and jobs it started, including a vendor CLI or test runner they ran through a shell.
+  
+  Graceful shutdown (Ctrl-C, SIGTERM on POSIX) now ends every child's whole process tree, and now covers the job-tray jobs (sv analyze, self-heal, refresh, CI) as well as task runs. A server killed outright, which on Windows is every external kill, runs no shutdown: the `ndx`, `sourcevision` and `hench` CLIs it spawned (`ndx work`, `sv analyze`, self-heal, the `ndx ci`, `ndx refresh` and `ndx init` jobs, a Sidecar `ndx` command, and the epic-by-epic engine's `hench run --loop`) now hold an IPC channel to it, backed by a watch on its pid (`NDX_PARENT_PID`), and stop their own tree as soon as it goes, even when Windows has already given its pid to another process. Before, on Windows, a vendor CLI behind an npm `.cmd` shim kept running and calling the vendor after the dashboard was gone.
+
+- [#1151](https://github.com/en-dash-consulting/n-dx/pull/1151) [`2aa69a1`](https://github.com/en-dash-consulting/n-dx/commit/2aa69a1e6dd0acc3bc595ca02c1a72d88739ea1f) Thanks [@endash-shal](https://github.com/endash-shal)! - Dashboard statistics no longer keep a stale answer when the data changed while the page's live-update connection was still opening.
+  
+  The shared statistics cache now re-reads its sources on every connection open, the first included, not only on a reconnect. This costs one extra request per source on page load.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`af4af3b`](https://github.com/en-dash-consulting/n-dx/commit/af4af3b41f39f51e617a3fae46d1c7e390a6333c) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Analysis page and the Graview product map now mark the same zones as needing work, so the map no longer misses zones the page flags.
+  
+  Which analysis items need work, and which zones that marks, is one sourcevision rule (`deriveNeedsWork`). The dashboard reads it from `GET /api/sv/needs-work` for its Recommended fixes, its "!" zones and its "zones needing attention" counts, and `ndx graview` sets each zone's `needsWork` and `highlighted` from it. A zone a recommended fix touches at warning or above needs work on both, including a problem past the five recommended next steps, which Graview used to leave unmarked. The rule keeps the Problems, Suggestions and Architecture views' enrichment gates: below the pass a kind of finding needs (problems 3, suggestions 4, architecture findings 2, so all of them on a `--fast` analysis), its findings are not listed and mark no zone, and Recommended fixes says which pass unlocks them. While the set has not loaded, or its request failed, the "zones needing attention" counts read "—" rather than 0, and a failed request is retried rather than kept. `sourcevision needs-work [--json]` prints the same set from the last analysis, and `ndx export` runs it to write `api/sv/needs-work.json`, so a static dashboard marks the same zones.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`32b0e02`](https://github.com/en-dash-consulting/n-dx/commit/32b0e0274fbf7e3c4ef542c4e1f5eb9fded0d019) Thanks [@endash-shal](https://github.com/endash-shal)! - Dashboard search results and task links display the shared status glyphs and labels for failing and cancelled items.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`bb2d738`](https://github.com/en-dash-consulting/n-dx/commit/bb2d73848a5de0b2ab81e3185163fb940970ac60) Thanks [@endash-shal](https://github.com/endash-shal)! - Run detail, Live's task page, the Sidecar's cards and search results name an item by its short title, with the full title as the tooltip; the Sidecar edit card sets and clears it.
+  
+  Run detail takes the task's short title from the served PRD, as the run list already does, since a run record keeps only the title it started with. Live's task page is headed by it, the live bar shows the full title as its tooltip, and the ancestor line under a running card names each ancestor by its short title. Search finds an item by its short title and names its parents by theirs. The Sidecar's item-edit, status and link cards name the item by it, as does its "in progress" banner, the run-plan card's track rows carry the full title as their tooltip, and `propose_item_edit` takes `shortTitle` (an empty value removes it), refused like every other edit when an open item already shows that name.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`f4fd62d`](https://github.com/en-dash-consulting/n-dx/commit/f4fd62d7b66ab6428cac244c17b855318ce201cc) Thanks [@endash-shal](https://github.com/endash-shal)! - `rex update`, MCP `edit_item` and `update_task_status`, and the dashboard refuse a title change or a reopen that would give an item the name of another open item.
+  
+  The name an item shows is its short title, else its title, and it is unique among open items. Until now only a new short title was checked. Now a new title on an item with no short title, a new title given without a short title (which drops the stored one), a cleared short title, and a reopen (completed or cancelled back to an open status) are checked too, and refused with an error naming the other item. To reopen such an item, give it a new short title first or in the same update (`rex update <id> --status=pending --force --short-title=<name>`). An update that keeps the item's name is not checked, so re-saving it still works where a duplicate already exists. The dashboard's bulk status change refuses the clashing ids one by one.
+
+- [#1151](https://github.com/en-dash-consulting/n-dx/pull/1151) [`f948b1f`](https://github.com/en-dash-consulting/n-dx/commit/f948b1fc305b36c884ffd44e1daae2e5ec654a0e) Thanks [@endash-shal](https://github.com/endash-shal)! - Short titles now show on the dashboard's `Runs` list, on Live's stuck and finished runs, and in Ready next and the run-plan card; more ways of creating an item now get one written.
+  
+  A row shows the task's stored short title with the full title as its tooltip, and the full title where there is none. Run rows take the short title from the PRD as it is now, so a run whose task has since been removed keeps the title it recorded. `GET /api/hench/runs` and `GET /api/live` add an optional `taskShortTitle` beside `taskTitle`, which is unchanged. On a legacy v1 PRD, accepting proposals on the dashboard and `rex recommend --accept` now have a short title written for each new item whose title runs past ten words, as do the dashboard's capture actions and items a Sidecar change-set card writes, all behind `rex.generateShortTitles`. Subtasks an `ndx work` run adds to its own task still get none.
+
+- [#1151](https://github.com/en-dash-consulting/n-dx/pull/1151) [`33eadf5`](https://github.com/en-dash-consulting/n-dx/commit/33eadf52d1377cfdbcc1c4f99ead273ffa97388f) Thanks [@endash-shal](https://github.com/endash-shal)! - A dashboard side panel's `Open ↗` now opens its view full-screen in a modal over the current page instead of leaving it; click outside or press Escape to close it.
+  
+  Closing the modal leaves the page and the side panel exactly as they were and returns focus to `Open ↗`; focus stays inside the modal while it is open. The view's own page is still one click away through the modal's `Own page ↗`, and links straight to that page work as before.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`06d5ac8`](https://github.com/en-dash-consulting/n-dx/commit/06d5ac849adc36fbe8e77ef5d4e5652636f74a1f) Thanks [@endash-shal](https://github.com/endash-shal)! - A Sidecar card touching an item an agent run is working on now warns and needs a second Approve (experimental, off by default; enable with `web.sidecar`).
+  
+  The check covers runs in every worktree and claims a worktree holds for a run, and a held task's parents count as held too. The server checks again on approval: an item that became held while the card waited answers 409 until the approval acknowledges it. A card approved over the warning keeps a note saying so. The session's brief opens with the items active work holds, so the Sidecar avoids proposing writes to them.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`aa03be5`](https://github.com/en-dash-consulting/n-dx/commit/aa03be54049ba6ebdc9f2ed038a89ca6df5bd503) Thanks [@endash-shal](https://github.com/endash-shal)! - A Sidecar turn (experimental, off by default; enable with `web.sidecar`) stopped during its context checkpoint now reports one outcome: a Stop reads as interrupted, and the MCP guard shows its reason once.
+  
+  Previously the drawer added a red "Checkpoint failed" line on top, and a Stop read as a failure. The answer and its spend are kept as before, the next turn still starts from a fresh context, and it does not repeat the notes the answered prompt already carried.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`381f745`](https://github.com/en-dash-consulting/n-dx/commit/381f7453cb4d66450e3cf7de2a71cad572a574e7) Thanks [@endash-shal](https://github.com/endash-shal)! - The Sidecar's Describe lens (experimental, off by default; enable with `web.sidecar`) lists a task's prior runs from every worktree, naming the worktree on each.
+  
+  It used to read only the served worktree's runs, so a task run in a sibling worktree read as never run while the Diagnose run lens, which reads every worktree, found its run.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`2977955`](https://github.com/en-dash-consulting/n-dx/commit/2977955ec029f4991f58b2fb51a7b4e37a1d5dae) Thanks [@endash-shal](https://github.com/endash-shal)! - The Sidecar's Describe lens (experimental, off by default; enable with `web.sidecar`) says when it read only 200 run files, instead of calling a task never run.
+  
+  Describe's prior runs parse at most the 200 most recently written run files per runs directory. When more are on disk and none of the task's runs is among them, the packet now says the rest were not read, so a run of the task may be among them. When runs are listed but other files went unread, it says so beneath the list.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`05950f9`](https://github.com/en-dash-consulting/n-dx/commit/05950f9b310a919b3b7ce15229228192ab2a2cd1) Thanks [@endash-shal](https://github.com/endash-shal)! - The Sidecar's Explain lens (experimental, off by default; enable with `web.sidecar`) on a constraint lists the changes that touch it and their trailer-commit evidence.
+  
+  Trailer commits name tasks, not product nodes, so Explain on a constraint used to report no evidence for one that changes had worked on. It now reads evidence for each linked change and its tasks, as Explain on a capability does.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`3e9a862`](https://github.com/en-dash-consulting/n-dx/commit/3e9a862ed363b7ef562bb1505ee9830bf14fa438) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Sidecar drawer, Live's Ready next and the Workspaces branch health strip are now on by default (`web.sidecar`, `hench.readyNext`, `git.branchHealth`).
+  
+  Action needed: to keep one off, store `false` for it under `features` in `.n-dx.json` (for example `{ "features": { "web": { "sidecar": false } } }`) or switch it off in Settings › Project. A feature stored off stays hidden and its routes still answer 403.
+  
+  Every Sidecar lens opens with nothing stored, since Guide and Diagnose branch wait on the other two. `web.sidecarGithubReads` stays off, so branch health asks `gh` only once you turn it on. A static export still shows none of the three. A toggle now reads off until the server has answered, so a feature stored off neither flashes nor sends a request its routes would refuse.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`cb21e60`](https://github.com/en-dash-consulting/n-dx/commit/cb21e60731705bad0f355db7e1280b5d8a2490b7) Thanks [@endash-shal](https://github.com/endash-shal)! - The Sidecar drawer (experimental, off by default; enable with `web.sidecar`) pairs each tool result with a call from its own turn, so an interrupted turn's call no longer takes a later turn's result.
+  
+  Codex numbers its items afresh in each turn, so a later call reusing `item_1` showed "No result yet" while the earlier, unanswered call showed its output. A new turn now closes the previous turn's unanswered calls for pairing.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`4d91a4c`](https://github.com/en-dash-consulting/n-dx/commit/4d91a4c70c4d6069849722a1763bbd69efe3b62b) Thanks [@endash-shal](https://github.com/endash-shal)! - The Sidecar drawer's resize edge (experimental, off by default; enable with `web.sidecar`) restores the full wide width on End after a wide drawer is narrowed.
+  
+  Its `aria-valuemax` also reports the full wide width while the drawer is narrowed, instead of the narrowed width, so assistive tech announces the real range.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`e29888f`](https://github.com/en-dash-consulting/n-dx/commit/e29888fe9a4eb9fa46a38d2b7865ebef5cf985ad) Thanks [@endash-shal](https://github.com/endash-shal)! - Two Sidecar work cards approved at the same moment no longer both start runs in one checkout: one starts, and the other answers `Nothing started:` naming it (experimental, `web.sidecar`).
+  
+  Each card's own check reads the repository's worktrees before it starts, so two approvals that overlapped both passed it. The start now reserves the checkout in the same step that reserves the task, and a card's start is refused while another task is starting or running there from the dashboard. The dashboard's own Start button is unchanged.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`ad726d8`](https://github.com/en-dash-consulting/n-dx/commit/ad726d86cd4085967cde80db6feaab54a777bbca) Thanks [@endash-shal](https://github.com/endash-shal)! - The sign-in link `ndx start` prints now stays valid for 30 minutes instead of about a minute, so it still works after you step away before opening it.
+  
+  The link is still single-use: the first browser that opens it spends the nonce, and a second visit gets the sign-in notice. Scripts and MCP clients are unaffected; they keep sending the per-user token.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`fe16f13`](https://github.com/en-dash-consulting/n-dx/commit/fe16f13c8a52c565c04323c7e308e759ef1df389) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Ask page and the Explain buttons on Problems and Suggestions now show by default (`sourcevision.ask`).
+  
+  Each question spends tokens on one LLM call, and only when you ask one. To keep Ask off, store `false` for `features.sourcevision.ask` in `.n-dx.json` or switch it off in Settings › Project; its routes then refuse as before.
+  
+  A project config that exists but cannot be parsed now reads every feature toggle as off, including ones that are on by default, since it may hold a stored `false`. Settings › Project and the dashboard read it the same way, so they never show a feature whose routes refuse it.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`d10911f`](https://github.com/en-dash-consulting/n-dx/commit/d10911f20aba8b27e867f1fa4edb88388a4caa5d) Thanks [@endash-shal](https://github.com/endash-shal)! - A dashboard published with `ndx export` now reads its feature toggles: `api/features.json` has the shape the viewer reads, and every feature that needs a server is off.
+  
+  Before, the file had a shape the viewer did not read, so every toggle fell back to its built-in default. Now only the token budget display, which reads pre-rendered data, keeps the project's stored value; the Sidecar, Ask, Draft with the model, Ready next, branch health and the run verdict banner are off in a published dashboard. `ndx export` reads the toggles through the web package's new `n-dx-web features [dir] [--static-export]` command, which prints them as JSON.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`c815061`](https://github.com/en-dash-consulting/n-dx/commit/c815061178bd3e4849dfe65926ff5601db9c6090) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard refuses to signal malformed Windows process IDs when stopping a recorded run.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`23ecc8f`](https://github.com/en-dash-consulting/n-dx/commit/23ecc8f567b1d7e62cc3d4bc9b53aeff6840c9ac) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Runs list (all worktrees), its stale-run check and orphaned-run cleanup, and the Sidecar Diagnose run lens now find the runs of a project initialised in a subdirectory of its git repository.
+  
+  They read each worktree's `<worktree>/<subdirectory>/.hench/runs` instead of `<worktree>/.hench/runs`, and the Diagnose run fallback runs `hench runs diagnose` in that project directory.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`6e6b7a3`](https://github.com/en-dash-consulting/n-dx/commit/6e6b7a320191028ce777b57b15eef0a036f687f8) Thanks [@endash-shal](https://github.com/endash-shal)! - Dashboard tiles on every stage page now sit 20px apart instead of 16px, across and down, so each tile reads as its own block.
+  
+  A configured tile row keeps its 232px height; two- and three-row tiles grow by the extra gap they span (484px and 736px). The spacing is the same at every density setting.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`df3442b`](https://github.com/en-dash-consulting/n-dx/commit/df3442b6c9121420dd2b072e951d81b8672a5132) Thanks [@endash-shal](https://github.com/endash-shal)! - Tracker chips on Plan's Open changes rows (experimental, `web.sidecar`) now show the work item's current state with its age, read from the tracker on each sync tick.
+  
+  Before, a chip showed only the state ndx last set, so it went stale when someone moved the item in the tracker, and a change linked by hand read "state unknown" for good. Each tick now reads the state of the open changes' linked work items with the profile's read tool, at most `trackerSync.stateReadsPerTick` (default 10, 0 to 100) per tick, oldest read first, and keeps each with the time it was read. Loading the rows reads only that cache and never calls the tracker; a state ndx set after the last read is shown as "set by ndx" until the next read.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`54331b6`](https://github.com/en-dash-consulting/n-dx/commit/54331b6b6a2a086713eb51eda00d10c2f039b0d9) Thanks [@endash-shal](https://github.com/endash-shal)! - Tracker sync (experimental, `web.sidecar`) now makes a move that waited on a missing fact once you supply it in `trackerSync` settings, on the next sync tick.
+  
+  Before, a move card naming a missing reviewer or delivery note settled its event, so adding a `trackerSync.reviewers` entry afterwards never moved the work item. The card now carries its event and each tick plans it again while the card waits; the move is made once and its result closes the card. Approving the card with the fact typed into its form still works the same way. A stale card is not replayed, so supplying its fact late never moves the item back; it waits for you to approve or dismiss it. A card is stale once sync has moved past it (any later status event for the item in the activity log, whether sync made the call, logged it in dry-run or raised another card for it), once the work item's state as sync last read it differs from its state when the card was raised (so a person moving the item counts, even under a rule that is off), or once the card is more than 30 days old.
+
+- [#1158](https://github.com/en-dash-consulting/n-dx/pull/1158) [`c2e0872`](https://github.com/en-dash-consulting/n-dx/commit/c2e08724e2016a1bd47de35b0a0940d51b0afaff) Thanks [@endash-shal](https://github.com/endash-shal)! - When the dashboard refuses a start because the repository is not trusted, the Trust banner now reappears at the top of the page with its `Trust this configuration` button.
+  
+  Before, the banner checked trust once, when the page loaded. It stayed hidden if trust changed afterwards or after you pressed `Not now`, and the refusal named only `ndx trust .`.
+  
+  Now a refused start from a task's Start button, the Prepare task dialog or Ready to run checks again and shows the banner. The refusal message names the banner and both terminal commands, `ndx trust .` and `ndx trust accept .`.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`d0f1134`](https://github.com/en-dash-consulting/n-dx/commit/d0f11344b7543f1fbaebe07548087f356d0d3b25) Thanks [@endash-shal](https://github.com/endash-shal)! - Work › Tune has an Agent settings tile that edits the model per tier, the agent's rules and the agent prompt file, in step with Settings.
+  
+  Models shows each tier of the active vendor, what it is used for, and a model picker, saved through the same keys as Settings › Robot Wrangler. Rules covers allowed commands and git subcommands, blocked paths, project skills, the test gate commands, review mode and the spend caps, saved with the Workflow page's editor. A save on either surface makes the other re-read unless it holds unsaved edits.
+  
+  It replaces the read-only Your tooling tile. The Sidecar's vendor, model and caps stay in Settings › Workflow.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`4f04ddc`](https://github.com/en-dash-consulting/n-dx/commit/4f04ddce7c213960d10c6ef4e835d7b23120afb0) Thanks [@endash-shal](https://github.com/endash-shal)! - The Inbox and Open changes list prioritized changes first, then by priority critical to low, and a change's detail panel has a `Prioritized` checkbox to set or clear the flag.
+  
+  A change with no priority sorts as medium. In the Inbox, rex's placement guess now orders changes only within the same flag and priority; on Open changes and Plan's open-changes glance, ties keep their previous order. Prioritized rows carry a `Prioritized` tag. `PATCH /api/rex/items/:id` accepts `prioritized` (a boolean; `false` removes it) on a change or v1 epic only; the bulk route refuses it.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`0b3466d`](https://github.com/en-dash-consulting/n-dx/commit/0b3466d7ae70299577acb93ce8b3bdc18a5c93e2) Thanks [@endash-shal](https://github.com/endash-shal)! - Internal: the job tray takes the `web.sidecar` toggle from `main.ts` instead of reading it itself, so `use-feature-toggle` stays inside its zone.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`d0f1134`](https://github.com/en-dash-consulting/n-dx/commit/d0f11344b7543f1fbaebe07548087f356d0d3b25) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Work page now opens on Now: what is running, who it is for, what is up next and what each run typically takes. Tune is Work's second mode.
+  
+  Running now lists every live task run with its assignee (the task's own, else its nearest assigned parent's), the agent's vendor and model, the worktree, and elapsed time and tokens against a typical run. Up next is the queue `ndx work` picks from, each row with its assignee, under one line giving a typical run, such as "~12 min · ~41k tokens · ~$0.85". A row whose tier has at least three runs of its own shows that tier's figure. Estimates are medians of the last 30 days' finished runs, from `GET /api/hench/estimates`.
+  
+  The top navigation has three stages: Analysis, Plan and Work. `/tune` opens Work on Tune and lights the Work tab. Up Next (the PRD dashboard), Audit and Workspaces are no longer on Work, because Live and Plan show the same numbers; their pages still open at their routes. In a Rex-only viewer the PRD Graph and Execution Log open as pages of their own.
+
+- [#1149](https://github.com/en-dash-consulting/n-dx/pull/1149) [`5873368`](https://github.com/en-dash-consulting/n-dx/commit/5873368d4abdb88492521c6528df62b0f9b9474a) Thanks [@endash-shal](https://github.com/endash-shal)! - Every stage and gap filter on the dashboard's Assign and schedule list is now a chip you can pick, and clicking an active filter (or Clear filter) removes it.
+  
+  The list now takes clicks inside Plan's folded Assign and schedule tile, so filters can be picked there without opening the tile first.
+  
+  A filter opened from Specs to tighten (such as "Waiting on a blocker") now applies once: the next visit opens on Open again instead of staying locked to it. Release, Open and Applied choices are still remembered per viewer.
+
+- [#1149](https://github.com/en-dash-consulting/n-dx/pull/1149) [`5873368`](https://github.com/en-dash-consulting/n-dx/commit/5873368d4abdb88492521c6528df62b0f9b9474a) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Run queue now takes drags: drop tasks or open changes in, drag rows into order or out again, and press `Run` to start the queue in order and open Live.
+  
+  A dropped change lines up its ready tasks. A queued row comes off the queue when dropped on the drop zone under the list, on Work's Up next, or on Assign and schedule. The ↑, ↓ and ✕ buttons and the add picker stay as keyboard alternatives.
+  
+  `Run` appears only while the queue holds an item. It starts `ndx work` on the first runnable item for as many tasks as the queue holds (at most 25), and later iterations take the queue's next items first. The dashboard does not clear the queue; `ndx work` takes each item off as it runs it.
+
+- [#1149](https://github.com/en-dash-consulting/n-dx/pull/1149) [`5873368`](https://github.com/en-dash-consulting/n-dx/commit/5873368d4abdb88492521c6528df62b0f9b9474a) Thanks [@endash-shal](https://github.com/endash-shal)! - Retry on the dashboard's Shipped tile now works: it can be clicked and focused in the folded tile, and it loads the merge graph again.
+  
+  Before, Retry sat under the tile preview's click shield and, when reached in the opened tile, only showed "Loading…" without requesting anything.
+
+- [#1149](https://github.com/en-dash-consulting/n-dx/pull/1149) [`5873368`](https://github.com/en-dash-consulting/n-dx/commit/5873368d4abdb88492521c6528df62b0f9b9474a) Thanks [@endash-shal](https://github.com/endash-shal)! - Work's Statistics now opens on a carousel of trend charts: task completion per day or per sprint, run error rate, throughput and tokens per completed task, with the PRD totals below.
+  
+  Sprint length is a new setting, `web.sprintDays` (default 14 days, 1 to 90), under Settings › Project › Dashboard or `ndx config web.sprintDays <days>`. Sprints end today and count back from it.
+  
+  The status breakdown moved off the Statistics tile, and the totals take its place under the priority distribution, with overall progress below them; the tile's Open still shows the status breakdown in the full Rex dashboard. The charts read a new `GET /api/hench/trends` route, which counts completed tasks from the PRD and finished runs from the hench runs directory per UTC day.
+
+- [#1149](https://github.com/en-dash-consulting/n-dx/pull/1149) [`5873368`](https://github.com/en-dash-consulting/n-dx/commit/5873368d4abdb88492521c6528df62b0f9b9474a) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Work page now has an Up next section listing the same tasks as Live, each with `Start work` and `Add to queue` (or "Queued" once it is in the run queue).
+  
+  Live keeps its own Up next list. Up next rows can also be dragged onto the run queue.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`9c8e3f7`](https://github.com/en-dash-consulting/n-dx/commit/9c8e3f7fb30a193772d9225ef149c1ed48759f61) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Work page splits Ready to run into your tasks and the unassigned ones grouped by product area, and adds a Statistics section with the PRD's numbers.
+  
+  Statistics holds the totals, overall progress, status breakdown, priority distribution and structure health; change progress stays off Work. Ready to run counts the tasks assigned to someone else rather than listing them. The Audit view is now a tile on Work's Tune mode, and the Rex dashboard's quick actions are a PRD tools side panel.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`ae6ad13`](https://github.com/en-dash-consulting/n-dx/commit/ae6ad13e983653e488da35e9e2f31efbfcc0573b) Thanks [@endash-shal](https://github.com/endash-shal)! - Internal: the dashboard server reports who each live run and ready task is for, and `GET /api/hench/estimates` gives a typical run's duration, tokens and cost.
+  
+  A run's or ready task's assignee is the task's own, else its nearest assigned parent's; a ready task also carries its saved tier. Estimates are medians of the last 30 days' finished runs from every worktree, overall and per tier once a tier has three runs. The Work page reads both.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`1192fd1`](https://github.com/en-dash-consulting/n-dx/commit/1192fd16919f8dfa2a3ee6aabfe59def2c450206) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx work` now runs tasks from a planned run queue first, lined up from the dashboard's Run queue panel on Work › Now and Plan › Preparation.
+  
+  Add a ready task from the panel or from a Ready to run card's menu, reorder, or remove it. Plain autoselection (no `--task`, `--epic`, `--tags` or `--mine`) takes the queue's first item that can run before rex's own pick and takes it off; a finished or deleted item is dropped with a note, and one that is blocked, still in the Inbox or held by another worktree waits. A save from a window whose queue is out of date is refused and shows the queue as it stands. The queue is saved as `run-queue.json` in the hench directory; add `.hench/run-queue.json` to your `.gitignore`, as the `ndx init` template now does. Ready to run moved from Work › Now to the top of Work › Tune.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`c6c218e`](https://github.com/en-dash-consulting/n-dx/commit/c6c218ec38424fec1d9635413311c901631a958a) Thanks [@endash-shal](https://github.com/endash-shal)! - The `Workflow` settings page lays its fields out as a responsive grid of compact cards, so far more settings fit on screen; phones still get one column.
+  
+  Work settings, PRD settings and CLI timeouts each fill as many 300px columns as fit, tag lists span the full row, and long descriptions show two lines until the card is hovered or being edited (the full text is also the line's tooltip). Badges, Revert, config paths and saving behave as before.
+
+- [#1101](https://github.com/en-dash-consulting/n-dx/pull/1101) [`9c8e3f7`](https://github.com/en-dash-consulting/n-dx/commit/9c8e3f7fb30a193772d9225ef149c1ed48759f61) Thanks [@endash-shal](https://github.com/endash-shal)! - The dashboard's Workspaces page moved into Settings, where the worktree list sits behind a dropdown that expands it.
+  
+  The `/workspaces` route still works and now opens Settings on that page. Whether the dropdown is open is remembered in the browser.
+
+- [#1118](https://github.com/en-dash-consulting/n-dx/pull/1118) [`660c200`](https://github.com/en-dash-consulting/n-dx/commit/660c200c201b99b3cd257bc7c7d8b04c7a4ef411) Thanks [@endash-shal](https://github.com/endash-shal)! - Opening another worktree in the dashboard shows its PRD on the first load instead of "No PRD data found".
+  
+  The server creates a worktree's workspace on the first request that names it, and now holds that request until the worktree's PRD cache is written. A folder tree has no `prd.md` to fall back to, so the request used to answer 404 for about a second.
+- Updated dependencies [[`6ab6798`](https://github.com/en-dash-consulting/n-dx/commit/6ab6798bb4d4e494ae64b4a55eb625b38353c04e), [`7134911`](https://github.com/en-dash-consulting/n-dx/commit/71349115660c9bf1ac45a5a29611d5dbe58d2550), [`ceacb1c`](https://github.com/en-dash-consulting/n-dx/commit/ceacb1cddf5a97a7545cf9b272334267a413b5be), [`7fe98c9`](https://github.com/en-dash-consulting/n-dx/commit/7fe98c98da8d3ccd39f1401f964b2d9b43f6cb8c), [`0cfeb30`](https://github.com/en-dash-consulting/n-dx/commit/0cfeb308efc47fe3504756429776581df86efe46), [`16e897a`](https://github.com/en-dash-consulting/n-dx/commit/16e897aab167e3d303a73344aeeb77c95e365516), [`436d997`](https://github.com/en-dash-consulting/n-dx/commit/436d9977dbc9f7ab436132750593166fad02f20e), [`3c8cc24`](https://github.com/en-dash-consulting/n-dx/commit/3c8cc247f49175ae3e341da59bfd1c9e318f90ca), [`90a371a`](https://github.com/en-dash-consulting/n-dx/commit/90a371a9aab53857d5b595fd0ce789916f13f937), [`de53735`](https://github.com/en-dash-consulting/n-dx/commit/de53735bf09d356c63da581fd52100b6eb6bc86f), [`e1f0785`](https://github.com/en-dash-consulting/n-dx/commit/e1f07852c0f1e1dd8f43a267d4eab6489d4f505c), [`4a1547b`](https://github.com/en-dash-consulting/n-dx/commit/4a1547b24ef025184089d2b16a3369ca72661115), [`4e0ec4c`](https://github.com/en-dash-consulting/n-dx/commit/4e0ec4cf2b1d84558ee4bac1602a324d262d3453), [`c97f235`](https://github.com/en-dash-consulting/n-dx/commit/c97f235e47ff719ecc7d0f7a59f9ff92502df2cc), [`4f16224`](https://github.com/en-dash-consulting/n-dx/commit/4f16224e9cd9e5353b20e7f0caa043e9fe0c3f92), [`3f1721d`](https://github.com/en-dash-consulting/n-dx/commit/3f1721dc7524d679a3a1056b93e15b17af90af0b), [`8fe4db4`](https://github.com/en-dash-consulting/n-dx/commit/8fe4db43877be96ddcd3cad7f23647050520242b), [`294707b`](https://github.com/en-dash-consulting/n-dx/commit/294707b0c566926f47916c4edef63d05473caa45), [`a315c79`](https://github.com/en-dash-consulting/n-dx/commit/a315c79c80071604479ad052435d23cd74bde1a1), [`a7cb90d`](https://github.com/en-dash-consulting/n-dx/commit/a7cb90d31c11220f57687dfa24f9a344064f7617), [`ae552f7`](https://github.com/en-dash-consulting/n-dx/commit/ae552f7576e5ddf896adb17fca524f985cc82a42), [`32f47d4`](https://github.com/en-dash-consulting/n-dx/commit/32f47d441dfd22eae76d53178071765adefd7f06), [`522d244`](https://github.com/en-dash-consulting/n-dx/commit/522d2443552b620c3b957deb6b373abb7e5807f8), [`b443577`](https://github.com/en-dash-consulting/n-dx/commit/b443577d69907a180f4625b2c2e3719cf95132cc), [`3506b0c`](https://github.com/en-dash-consulting/n-dx/commit/3506b0ca7df0aab3d8c7eb2ee51c89b23114f13a), [`0302c34`](https://github.com/en-dash-consulting/n-dx/commit/0302c34e458c49163f1dee54fca9ed9040cea9ba), [`f7d9145`](https://github.com/en-dash-consulting/n-dx/commit/f7d91459e19e7a869af31a4b991492fd6828149b), [`42411dd`](https://github.com/en-dash-consulting/n-dx/commit/42411dd71192597c6660f401417715e5d8d0549d), [`c186e03`](https://github.com/en-dash-consulting/n-dx/commit/c186e03f674c1bc27474f0633f5f65eb52465c3d), [`4f04ddc`](https://github.com/en-dash-consulting/n-dx/commit/4f04ddce7c213960d10c6ef4e835d7b23120afb0), [`d485985`](https://github.com/en-dash-consulting/n-dx/commit/d4859854c863e0425e3c677b622210d40685ba5b), [`ff2d75b`](https://github.com/en-dash-consulting/n-dx/commit/ff2d75b4f0b493f2e982df09c1755e204cd3fda4), [`0547855`](https://github.com/en-dash-consulting/n-dx/commit/0547855004726514aedc2d387b621a9189036779), [`d2a4928`](https://github.com/en-dash-consulting/n-dx/commit/d2a4928035d155e3c9b5b0fae5df8fe04b7d0c53), [`a2546f9`](https://github.com/en-dash-consulting/n-dx/commit/a2546f90cc6bffdfc97f52372af799cb1dac1314), [`af4af3b`](https://github.com/en-dash-consulting/n-dx/commit/af4af3b41f39f51e617a3fae46d1c7e390a6333c), [`f4fd62d`](https://github.com/en-dash-consulting/n-dx/commit/f4fd62d7b66ab6428cac244c17b855318ce201cc), [`f4fd62d`](https://github.com/en-dash-consulting/n-dx/commit/f4fd62d7b66ab6428cac244c17b855318ce201cc), [`f948b1f`](https://github.com/en-dash-consulting/n-dx/commit/f948b1fc305b36c884ffd44e1daae2e5ec654a0e), [`fe16f13`](https://github.com/en-dash-consulting/n-dx/commit/fe16f13c8a52c565c04323c7e308e759ef1df389), [`7bbe69f`](https://github.com/en-dash-consulting/n-dx/commit/7bbe69f7cd707d1a9cf36937dbc9379b5e12de81), [`5a1d39e`](https://github.com/en-dash-consulting/n-dx/commit/5a1d39eabc9194c2b9e3304b2ddc63e400c0b794), [`a443c57`](https://github.com/en-dash-consulting/n-dx/commit/a443c5736e01893884b8db688daed6dd2e0c6a4d), [`371d27a`](https://github.com/en-dash-consulting/n-dx/commit/371d27ada500330fa175e28abedd0ec8e050bb81), [`1270a66`](https://github.com/en-dash-consulting/n-dx/commit/1270a66b83cbc81ace5512beb8bf45562bfbb848), [`339610c`](https://github.com/en-dash-consulting/n-dx/commit/339610cbec3ae56aa7cb6da1901ab573dd1f371f), [`fd6f706`](https://github.com/en-dash-consulting/n-dx/commit/fd6f706908b42dd5b57fc038cfe21fd3254b5274)]:
+  - @n-dx/llm-client@1.0.0
+  - @n-dx/sourcevision@1.0.0
+  - @n-dx/rex@1.0.0
+
 ## 0.10.5
 
 ### Patch Changes

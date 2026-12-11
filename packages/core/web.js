@@ -1183,7 +1183,7 @@ function resolveStartToken(enabled, home) {
   try {
     return { tokenFile, token: ensureAuthTokenFile(tokenFile) };
   } catch (err) {
-    console.error(`Warning: could not create the dashboard token at ${tokenFile} (${err.code ?? err.message}); starting without it. Pass --no-auth or set web.auth=false in .n-dx.local.json to silence this.`);
+    console.error(`Warning: could not create the dashboard token at ${tokenFile} (${err.code ?? err.message}); starting without it. To silence this, pass --no-auth, or run 'ndx config web.auth false .', which writes it to .n-dx.local.json in this project (created if missing).`);
     return { tokenFile: null, token: null };
   }
 }
@@ -3099,7 +3099,7 @@ async function claimHerePort(port, absDir, label) {
     : `Port ${port} is in use by another process — clearing it…`);
   const freed = await killPortOccupant(port);
   if (!freed) {
-    console.error(`Port ${port} is occupied and could not be cleared. Choose a different port with --port=N or set web.port in .n-dx.json`);
+    console.error(`Port ${port} is occupied and could not be cleared. Choose a different port with --port=N, or run 'ndx config web.port <N> .', which saves it in .n-dx.json in this project.`);
     return null;
   }
   return port;

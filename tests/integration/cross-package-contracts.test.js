@@ -363,6 +363,9 @@ describe("hench → llm-client gateway contract", () => {
     "holdConfigForRun",
     "beginOwnConfigWrite",
     "acceptProtectedConfig",
+    "locateSandboxSwitch",
+    "sandboxGateWaysForward",
+    "writeSandboxMode",
     "redactDeep",
     "redactSecrets",
     "createLineRedactor",
@@ -591,6 +594,9 @@ describe("web → rex gateway contract", () => {
     "loadGenerateShortTitles",
     // The assignee filter's "me": the identity `ndx work --mine` selects by
     "resolveActor",
+    // Plan's "Scan code for areas" and "New area"
+    "scanForAreas",
+    "addAreas",
   ];
 
   const GATEWAY_CONSTANTS = [
@@ -962,6 +968,9 @@ describe("gateway export auto-detection", () => {
         // ndx config and the dashboard read too.
         "recordProtectedConfig", "protectedConfigChangedSinceRun", "holdConfigForRun",
         "beginOwnConfigWrite", "acceptProtectedConfig",
+        // Where the sandbox switch lives and the one writer of it, shared with
+        // ndx config and the dashboard.
+        "locateSandboxSwitch", "sandboxGateWaysForward", "writeSandboxMode",
         "redactDeep", "redactSecrets", "createLineRedactor",
         // The guard and the Claude CLI deny rules keep the agent out of the
         // store and away from the commands that read a credential.
@@ -1103,7 +1112,9 @@ describe("gateway export auto-detection", () => {
         // The assignee filter's "me", resolved as `ndx work --mine` resolves it.
         "resolveActor",
         // Ready to run shows a change with no tasks as one task.
-        "changeWorkShape"],
+        "changeWorkShape",
+        // Plan's "Scan code for areas" and "New area".
+        "scanForAreas", "addAreas"],
       ...["SCHEMA_VERSION", "PRD_TREE_DIRNAME", "checkTreeConformance",
         "APPLY_ON", "DEFAULT_APPLY_ON", "PLACEMENT_AUTO_ACCEPT", "DEFAULT_PLACEMENT_SETTINGS"],
     ]);

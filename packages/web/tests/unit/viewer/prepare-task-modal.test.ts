@@ -209,6 +209,35 @@ describe("PrepareTaskModal", () => {
       expect(vendor().querySelector<HTMLOptionElement>('option[value="codex"]')!.disabled).toBe(false);
     });
 
+    it("lists the pair reviewer's models, and resets a chosen model when the reviewer changes", async () => {
+      const reviewers = {
+        claude: { models: ["claude-sonnet", "claude-opus"], vendorDefault: "claude-opus", projectDefault: "claude-sonnet" },
+        codex: { models: ["gpt-a", "gpt-b"], vendorDefault: "gpt-b", projectDefault: "gpt-a" },
+      };
+      const google = { ...prepFixture().resolved, vendor: { value: "google", source: "llm.vendor" } };
+      await open(prepFixture({ reviewers, resolved: google }));
+      const model = () => $<HTMLSelectElement>("#prep-reviewModel");
+      const offered = () => Array.from(model().options).map((o) => o.value);
+
+      await change("prep-reviewMode", "pair");
+      expect(model().value).toBe("gpt-a");
+      expect(offered()).toEqual(["gpt-b", "gpt-a"]);
+      expect(model().options[0].textContent).toBe("Vendor default (gpt-b)");
+
+      await change("prep-reviewModel", "gpt-b");
+      expect($(".prep-command-line").textContent).toBe(
+        "ndx work --task=task-1 --auto --review-mode=pair --reviewer=codex --review-model=gpt-b /repo",
+      );
+
+      // Another reviewer: its own list and default, and the codex model is gone.
+      await change("prep-reviewVendor", "claude");
+      expect(model().value).toBe("claude-sonnet");
+      expect(offered()).toEqual(["claude-opus", "claude-sonnet"]);
+      expect($(".prep-command-line").textContent).toBe(
+        "ndx work --task=task-1 --auto --review-mode=pair --reviewer=claude /repo",
+      );
+    });
+
     it("drops the reviewer when the mode leaves pair", async () => {
       await open(prepFixture({ resolved: { ...prepFixture().resolved, vendor: { value: "google", source: "llm.vendor" } } }));
       await change("prep-reviewMode", "pair");

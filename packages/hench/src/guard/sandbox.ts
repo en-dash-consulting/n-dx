@@ -24,6 +24,8 @@ import {
   LLM_VENDOR,
   getGitCommonDir,
   detectSandboxBackend,
+  locateSandboxSwitch,
+  sandboxGateWaysForward,
   nodeToolchainRoots,
   resolveSandboxSetting,
   wrapInSandbox,
@@ -278,6 +280,23 @@ export function isSelfConfinedVendorSession(
 }
 
 /**
+ * Arguments that turn off the Claude CLI's own Bash sandbox for a session
+ * hench has already confined.
+ *
+ * Seatbelt and bubblewrap cannot nest. An operator whose Claude settings
+ * enable `sandbox` would otherwise get a session in which every Bash call
+ * fails (`sandbox_apply: Operation not permitted`), and the CLI's retry
+ * outside the sandbox is denied in an unattended run. hench's sandbox
+ * already bounds the CLI and everything it starts, so the inner one adds
+ * nothing. `--settings` is the highest settings layer the operator does not
+ * manage, and inline JSON is safe here: neither backend runs on Windows.
+ */
+export const CLAUDE_INNER_SANDBOX_OFF_ARGS: readonly string[] = [
+  "--settings",
+  JSON.stringify({ sandbox: { enabled: false } }),
+];
+
+/**
  * Build the sandbox the vendor CLI runs inside, or null when it should run
  * unconfined by us:
  *
@@ -291,7 +310,9 @@ export function isSelfConfinedVendorSession(
  * the project is a linked worktree, read-only access to the toolchain, the
  * n-dx install its MCP servers start from and (macOS) the keychain
  * directory, the vendor network profile, and no access to the operator's
- * other credential directories.
+ * other credential directories. `wrap` appends
+ * {@link CLAUDE_INNER_SANDBOX_OFF_ARGS}, because the CLI's own sandbox cannot
+ * start inside this one.
  */
 export function createVendorCliSandbox(
   projectDir: string,
@@ -358,7 +379,9 @@ export function createVendorCliSandbox(
     backend,
     setting,
     tmpDir,
-    wrap: (file, args) => withClaudeTmp(wrapInSandbox(file, args, policy, backend)),
+    // The CLI itself, with its own Bash sandbox turned off: see
+    // CLAUDE_INNER_SANDBOX_OFF_ARGS.
+    wrap: (file, args) => withClaudeTmp(wrapInSandbox(file, [...args, ...CLAUDE_INNER_SANDBOX_OFF_ARGS], policy, backend)),
     wrapShell: (command) => withClaudeTmp(wrapShellInSandbox(command, policy, backend)),
     prepareSpawn: spawnPreparer(options),
     dispose: () => {
@@ -380,15 +403,37 @@ export function createVendorCliSandbox(
  * do is get an unconfined autonomous run by accident, on a host where the
  * backend is missing.
  *
- * @throws {GuardError} naming the reason and the opt-out.
+ * @param projectDir  The project whose `.n-dx.local.json` the message names.
+ * @throws {SandboxGateError} naming the reason and each way forward.
  */
-export function assertSandboxReady(posture: SandboxPosture, autonomous: boolean): void {
+export function assertSandboxReady(posture: SandboxPosture, autonomous: boolean, projectDir: string): void {
   if (!autonomous || posture.state !== "unavailable") return;
-  throw new GuardError(
-    `Autonomous runs execute agent commands inside an OS sandbox, and none is usable here: ${posture.reason ?? "no backend"}. ` +
-    `Install the backend (macOS: built in; Linux: bubblewrap), or run attended, or opt out explicitly with ` +
-    `NDX_SANDBOX=off or "sandbox": { "mode": "off" } in .n-dx.local.json.`,
-  );
+  throw new SandboxGateError(posture.reason ?? "no backend", sandboxGateWaysForward(locateSandboxSwitch(projectDir)));
+}
+
+/** The line every sandbox gate stop starts with; the dashboard matches it. */
+export const SANDBOX_GATE_LABEL = "sandbox gate";
+
+/**
+ * An unattended run stopped because it would have run unconfined. Carries the
+ * ways forward as separate lines so the CLI can number them; `message` holds
+ * them too, for a caller that only prints the message.
+ */
+export class SandboxGateError extends GuardError {
+  constructor(readonly why: string, readonly waysForward: readonly string[]) {
+    super(`${sandboxGateSummary(why)}\n${formatWaysForward(waysForward)}`);
+    this.name = "SandboxGateError";
+  }
+}
+
+/** What stopped, in one sentence, without the ways forward. */
+export function sandboxGateSummary(reason: string): string {
+  return `Unattended runs execute agent commands inside an OS sandbox, and none is usable here: ${reason}. Nothing was started.`;
+}
+
+/** "To proceed, choose one:" and the numbered ways forward. */
+export function formatWaysForward(waysForward: readonly string[]): string {
+  return ["To proceed, choose one:", ...waysForward.map((line, i) => `  ${i + 1}. ${line}`)].join("\n");
 }
 
 /** One line for the run's output and record. */

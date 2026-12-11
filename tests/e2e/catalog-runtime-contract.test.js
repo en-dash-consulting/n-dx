@@ -63,9 +63,9 @@ describe("catalog-runtime default alignment", () => {
     expect(recommended.id).toBe("claude-sonnet-5-5");
   });
 
-  it("catalog recommended Codex model is gpt-6.1-sol", () => {
+  it("catalog recommended Codex model is gpt-6.2-sol", () => {
     const recommended = LLM_MODEL_CATALOG.codex.find((m) => m.recommended);
-    expect(recommended.id).toBe("gpt-6.1-sol");
+    expect(recommended.id).toBe("gpt-6.2-sol");
   });
 
   it("runtime DEFAULT_CLAUDE_MODEL is claude-sonnet-5-5", () => {
@@ -73,15 +73,15 @@ describe("catalog-runtime default alignment", () => {
     expect(DEFAULT_CLAUDE_MODEL).toBe("claude-sonnet-5-5");
   });
 
-  it("runtime DEFAULT_CODEX_MODEL is gpt-6.1-sol", () => {
-    expect(DEFAULT_CODEX_MODEL).toBe("gpt-6.1-sol");
+  it("runtime DEFAULT_CODEX_MODEL is gpt-6.2-sol", () => {
+    expect(DEFAULT_CODEX_MODEL).toBe("gpt-6.2-sol");
   });
 });
 
 
 describe("Codex catalog, template and dashboard upgrade contract", () => {
   it("offers every execution and review default in the init picker", () => {
-    expect(TIER_MODELS.codex).toEqual({ light: "gpt-6-luna", standard: "gpt-6.1-sol", heavy: "gpt-6-astra" });
+    expect(TIER_MODELS.codex).toEqual({ light: "gpt-6-luna", standard: "gpt-6.2-sol", heavy: "gpt-6.2-astra" });
     const ids = LLM_MODEL_CATALOG.codex.map((m) => m.id);
     for (const model of [...Object.values(TIER_MODELS.codex), REVIEW_MODELS.codex]) expect(ids).toContain(model);
     expect(LLM_MODEL_CATALOG.codex.find((m) => m.id === "gpt-5.5")).toMatchObject({

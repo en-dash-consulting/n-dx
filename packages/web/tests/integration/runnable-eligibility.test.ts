@@ -13,7 +13,11 @@ vi.mock("@n-dx/llm-client", async (original) => ({
 }));
 vi.mock("../../src/server/routes-llm.js", async (original) => ({
   ...await original<typeof import("../../src/server/routes-llm.js")>(),
-  buildLlmCatalog: vi.fn(async () => ({ vendor: "claude", models: [], providers: ["cli"] })),
+  // The real catalog always carries every vendor; Prepare reads each reviewer vendor's models.
+  buildLlmCatalog: vi.fn(async () => ({
+    vendor: "claude", models: [], providers: ["cli"],
+    claude: { models: [] }, codex: { models: [] }, google: { models: [] }, local: { models: [] },
+  })),
 }));
 vi.mock("../../src/server/rex-gateway.js", async (original) => ({
   ...await original<typeof import("../../src/server/rex-gateway.js")>(),
