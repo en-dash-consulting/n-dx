@@ -675,7 +675,7 @@ describe("StagePage", () => {
     const navigateTo = vi.fn();
     await mount(h(StagePage, { stage: "work", view: "tune", validViews: ALL, navigateTo, renderView }));
     expect(modeTabs()[1]!.getAttribute("aria-selected")).toBe("true");
-    expect(tileKeys()).toEqual(["up-next", "agent-settings", "hench-runs", "token-usage", "hench-audit", "hench-optimization", "merge-graph", "outcomes"]);
+    expect(tileKeys()).toEqual(["up-next", "agent-settings", "hench-runs", "token-usage", "hench-audit", "hench-optimization", "outcomes", "shipped-timeline"]);
     act(() => { modeTabs()[0]!.click(); });
     expect(navigateTo).toHaveBeenCalledWith("work");
   });

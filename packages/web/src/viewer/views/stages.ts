@@ -99,7 +99,7 @@ export type StageSectionBadge = "inbox";
 export type StagePanelId =
   | "capture" | "map" | "glance" | "recommendations" | "changes-glance" | "plan-health"
   | "outcomes" | "running" | "up-next" | "work-up-next" | "run-queue" | "agent-settings"
-  | "plan-glance" | "plan-flow" | "plan-areas" | "inbox" | "work-stats" | "prd-tools";
+  | "plan-glance" | "plan-flow" | "plan-areas" | "inbox" | "work-stats" | "prd-tools" | "shipped-timeline";
 
 /**
  * A panel behind a vertical tab at the page's right edge: pressing the tab
@@ -434,9 +434,11 @@ export const STAGES: Readonly<Record<StageId, StageDef>> = {
           // The audit of what runs did to each task, beside the runs it reads.
           { view: "hench-audit", cols: 8, rows: 2 },
           { view: "hench-optimization", title: "Suggestions", tabs: [{ view: "hench-adaptive" }] },
-          { view: "merge-graph", title: "Shipped" },
           // Panel tile: "Open" goes to the Runs view, whose records it summarises.
           { view: "hench-runs", panel: "outcomes", title: "Outcomes by tier", rows: 2 },
+          // What shipped, when: the PRD's timeline, with the open top-level items to
+          // the right of today. "Open" goes to the Merge Graph the tile used to show.
+          { view: "merge-graph", panel: "shipped-timeline", title: "Shipped", embedsView: true, cols: 12, rows: 2 },
         ],
       },
     ],

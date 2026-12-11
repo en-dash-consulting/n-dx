@@ -74,6 +74,7 @@ import { GlancePanel } from "./glance.js";
 import { RecommendationsPanel } from "./recommendations-panel.js";
 import { AnalyzeActionsProvider } from "./analyze-actions-context.js";
 import { SpendSummary } from "./spend-summary.js";
+import { ShippedTimeline } from "./shipped-timeline.js";
 import { PlanGlance } from "./plan-glance.js";
 import { PlanAreas } from "./plan-areas.js";
 import { PlanFlow } from "./plan-flow.js";
@@ -253,6 +254,8 @@ function renderPanel(panel: StagePanelId, opened: boolean, grid: TileGridApi, ct
     // Full-screen and "Open" show the whole Rex dashboard.
     case "work-stats": return opened ? h(RexDashboard, { navigateTo: ctx.navigateTo }) : h(WorkStats, null);
     case "prd-tools": return h(PrdTools, { navigateTo: ctx.navigateTo });
+    // Tune's Shipped: the PRD's timeline, in the tile and opened.
+    case "shipped-timeline": return h(ShippedTimeline, { navigateTo: ctx.navigateTo });
   }
 }
 
