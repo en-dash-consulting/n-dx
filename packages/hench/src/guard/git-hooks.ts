@@ -28,6 +28,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { exec, getGitCommonDir, nodeToolchainRoots, wrapInSandbox } from "../prd/llm-gateway.js";
 import type { SandboxPolicy } from "../prd/llm-gateway.js";
+import { gitConfigReadRoots } from "./git-config-roots.js";
 import { resolveSandboxPosture } from "./sandbox.js";
 import type { CreateToolSandboxOptions } from "./sandbox.js";
 
@@ -116,8 +117,7 @@ export async function prepareConfinedHooks(
   const realProject = realOr(projectDir);
   const readOnlyRoots = [
     ...nodeToolchainRoots(env).map(realOr),
-    join(home, ".gitconfig"),
-    join(home, ".config", "git"),
+    ...gitConfigReadRoots(home),
   ];
   if (isOutside(realProject, hooksDir)) readOnlyRoots.push(hooksDir);
   const readWriteRoots: string[] = [];
