@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Bound scan-generated text to the Add limits before deduplication and verified both scan modes using the real Add and product-read routes."
     appliedAt: "2026-12-10T17:38:11.391Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.1"
     createdAt: "2026-12-10T17:31:12.371Z"
     lastModified: "2026-12-10T17:38:11.391Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

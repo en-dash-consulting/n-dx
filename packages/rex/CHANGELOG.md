@@ -1,5 +1,36 @@
 # @n-dx/rex
 
+## 1.0.1
+
+### Patch Changes
+
+- [#1166](https://github.com/en-dash-consulting/n-dx/pull/1166) [`f346d41`](https://github.com/en-dash-consulting/n-dx/commit/f346d4148f52c71a701fe39a6721d75bd59202a2) Thanks [@endash-shal](https://github.com/endash-shal)! - In Plan › Product areas, code scans offer proposals you can save, find areas in mixed folder layouts, and let you page through all candidates.
+  
+  Review pages show at most ten candidates, including look-alikes. With automatic adding enabled, you can open the remaining results for review without adding any more areas.
+  
+  A scan with no analysis reads the top-level and `src` folders alongside workspace packages, so a part outside `packages/` is found. `New area` refuses a name that differs from an existing area only in spacing. Ticks you change in a review stay as you left them while you page.
+
+- [#1166](https://github.com/en-dash-consulting/n-dx/pull/1166) [`7d05e61`](https://github.com/en-dash-consulting/n-dx/commit/7d05e616201b3b7809d5764980f8b310a63087b3) Thanks [@endash-shal](https://github.com/endash-shal)! - `New area`, in the `Scan code for areas` menu on Plan › Product areas, adds one area to the product map by hand.
+  
+  The form takes a name and an optional summary. With `web.sidecar` on it also offers `Get help in Sidecar`, which opens the Plan lens and asks for a name and summary based on the code and the areas already on the map. The new area starts with one capability, so a change can be placed on it straight away. A name the map already has is refused, naming the area.
+
+- [#1166](https://github.com/en-dash-consulting/n-dx/pull/1166) [`7d05e61`](https://github.com/en-dash-consulting/n-dx/commit/7d05e616201b3b7809d5764980f8b310a63087b3) Thanks [@endash-shal](https://github.com/endash-shal)! - Plan › Product areas has a `Scan code for areas` button that suggests product-map areas from the code.
+  
+  A project with nowhere to place Inbox items can use it to get started.
+  
+  The scan uses the SourceVision analysis when there is one (its area grouping, else its zones) and reads the package or source folders that hold source files when there is none; the button's info hover says to run an analysis first for the best areas. It makes no model call. It never suggests an area the map already has, and on an empty map it always suggests at least one. An area that only looks like one on the map is listed unticked, naming the area it resembles, for you to decide. A scan suggests at most ten areas and says how many it left for the next scan. Each area is added with one starting capability, because a change is placed on a capability or constraint, never on an area alone.
+  
+  The empty states on Plan › Product areas and in placement mode, the placement refusals that mean nowhere fits, and the placement step of `Take the tour` now name the button. A failed scan leaves the product map unchanged. A v1 PRD is refused with a message to migrate first.
+
+- [#1164](https://github.com/en-dash-consulting/n-dx/pull/1164) [`2a707d3`](https://github.com/en-dash-consulting/n-dx/commit/2a707d3f55debe5522d4689474f6439175e2dee3) Thanks [@endash-shal](https://github.com/endash-shal)! - Applying a change that has no target now creates a home for it: a capability, and an area when needed. Before, apply failed with `change-has-target` when the product layer was empty or nothing on it fitted.
+  
+  This applies to the dashboard's Apply, `apply_change` and `rex change apply`, for an unplaced change that amends and touches nothing and is not a spike. When rex's placement rules rank no product node as a strong or possible match, apply adds a capability named after the change. Its statement comes from the change's summary or intent, and its capability criteria from the acceptance criteria of the change and its tasks. The capability goes under an area named after the containing change, or the project (the PRD title). A live area with that title is reused; otherwise one is created at the product root. Both are recorded on the change as `added` amendments and written by the apply. Their ids are derived from the change's id, so a preview and the apply that follows it name the same nodes.
+  
+  When a strong or possible match does exist, apply refuses and names that node and the `rex change place` command that places the change on it, instead of adding a duplicate requirement. Stored amendments may now add an area, but `add_item`'s `amends` and placement proposals still offer only a capability or a constraint.
+- Updated dependencies []:
+  - @n-dx/lang-kit@1.0.1
+  - @n-dx/llm-client@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

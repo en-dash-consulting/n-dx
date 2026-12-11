@@ -1,5 +1,13 @@
 # @n-dx/lang-python
 
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @n-dx/lang-kit@1.0.1
+  - @n-dx/lang-runtime@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

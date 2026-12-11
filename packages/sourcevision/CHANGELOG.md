@@ -1,5 +1,13 @@
 # @n-dx/sourcevision
 
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @n-dx/lang-kit@1.0.1
+  - @n-dx/llm-client@1.0.1
+
 ## 1.0.0
 
 ### Major Changes
