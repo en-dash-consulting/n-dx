@@ -10,9 +10,9 @@ rather than original. The epic started from **22,670 per-call / 13,630 unique** 
 epic's overall reduction should be measured against. Use `--compare` for the delta
 since whatever is recorded here now.
 
-- **Recorded at** — 2026-11-30T19:58:42.937Z
-- **Commit** — `8e06dc197822`
-- **Content hash** — `f2dc949f651cf35a` (identifies the measurement itself; `tests/e2e/prompt-census.test.js` fails when the repo no longer matches it)
+- **Recorded at** — 2026-12-04T18:23:02.926Z
+- **Commit** — `622d14caa4aa`
+- **Content hash** — `b2b8da5a05a3de4b` (identifies the measurement itself; `tests/e2e/prompt-census.test.js` fails when the repo no longer matches it)
 - **Model for cost/context figures** — `claude-sonnet-5`
 - **Surfaces** — 38
 - **Per-call total** — 24,480 tokens (what every surface costs, summed)
@@ -229,7 +229,7 @@ per section rather than as one literal. These are the same sections
 | `system` | 3,162 | 791 | 82.6% |
 | `brief` | 668 | 167 | 17.4% |
 
-## Workflow skills — 26,655 tokens, 15 skills
+## Workflow skills — 26,737 tokens, 15 skills
 
 A skill body enters the agent's context whole the moment the skill is invoked,
 so its size is a per-invocation bill in the same way a builder's fixed text is a
@@ -248,7 +248,7 @@ portability guards until this table gave them a number.
 | `ndx-plan` | yes | 8,907 | 2,227 |
 | `ndx-work` | yes | 8,647 | 2,162 |
 | `iso-map` | — | 8,285 | 2,072 |
-| `ndx-release-notes` | — | 7,846 | 1,962 |
+| `ndx-release-notes` | — | 8,175 | 2,044 |
 | `triage` | — | 7,421 | 1,856 |
 | `ndx-config` | yes | 5,632 | 1,408 |
 | `dev-link` | — | 5,054 | 1,264 |
