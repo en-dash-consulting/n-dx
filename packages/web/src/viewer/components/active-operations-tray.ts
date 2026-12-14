@@ -19,6 +19,7 @@ import type { ActiveOperation } from "../hooks/index.js";
 import { useTick } from "../hooks/index.js";
 import { elapsedUntilNow } from "./elapsed-time.js";
 import { ConfigChangedAccept } from "./config-changed-accept.js";
+import { SandboxGateOffer } from "./sandbox-gate-offer.js";
 import type { NavigateTo } from "../types.js";
 
 export interface ActiveOperationsTrayProps {
@@ -80,6 +81,11 @@ function OperationRow(
             paths: op.configChanged.paths,
             onAccepted: () => onDismiss?.(op),
           })
+        : null,
+      // hench stopped the run at the sandbox gate: the same offer a refused
+      // start makes. Turning it off does not restart the run.
+      op.status === "failed" && op.sandboxGate
+        ? h(SandboxGateOffer, { gate: op.sandboxGate, onTurnedOff: () => onDismiss?.(op) })
         : null,
       canViewDetails
         ? h("button", {

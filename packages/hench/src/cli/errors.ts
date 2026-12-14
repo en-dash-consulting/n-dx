@@ -27,6 +27,7 @@ import {
   resolveLayout,
 } from "@n-dx/llm-client";
 import type { FailureCategory } from "@n-dx/llm-client";
+import { SandboxGateError, SANDBOX_GATE_LABEL, sandboxGateSummary, formatWaysForward } from "../guard/index.js";
 
 type CliLLMVendor = typeof LLM_VENDOR.CLAUDE | typeof LLM_VENDOR.CODEX;
 
@@ -224,6 +225,12 @@ function formatCLIErrorMessage(err: unknown): string {
       ? err.code as CLIErrorCode
       : CLI_ERROR_CODES.GENERIC;
     return renderCLIError(code, err.message, err.suggestion);
+  }
+
+  // A stop at the sandbox gate is a refusal with ways forward, not a vendor
+  // failure: name it, and number what the user can do.
+  if (err instanceof SandboxGateError) {
+    return `Error [${SANDBOX_GATE_LABEL}]: ${sandboxGateSummary(err.why)}\n${formatWaysForward(err.waysForward)}`;
   }
 
   // ClaudeClientError (from Claude/Codex providers) — classify into taxonomy

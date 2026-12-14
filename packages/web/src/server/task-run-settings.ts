@@ -15,7 +15,7 @@
 
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { resolveReviewModel } from "@n-dx/llm-client";
+import { collectRepoExecutionConfig, isRepoRestricted, recordRepoTrust, resolveReviewModel } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { readConfigSnapshot, resolveEffectiveAgentConfigFrom } from "./effective-agent-config.js";
 import { resolveActiveVendor, validateCatalogModel } from "./routes-llm.js";
@@ -159,6 +159,15 @@ export async function checkSavedRun(
     const error = await validateCatalogModel(projectDir, vendor, model, key === "reviewModels" ? "cli" : value.provider);
     if (error) return { ok: false, key, error: `Run setting "${key}.${vendor}": ${error}` };
   }
+  // A pair review the block itself states names its reviewer, so that vendor's
+  // review pin is a choice for a catalog we can ask about.
+  const reviewer = value.reviewMode === "pair" ? value.reviewVendor : undefined;
+  const reviewerPin = reviewer && reviewer !== vendor ? value.reviewModels?.[reviewer] : undefined;
+  // Start Working records the reviewer's resolved model, which the run uses anyway.
+  if (reviewer && reviewerPin !== undefined && !trustProjectDefaults) {
+    const error = await validateCatalogModel(projectDir, reviewer, reviewerPin, "cli");
+    if (error) return { ok: false, key: "reviewModels", error: `Run setting "reviewModels.${reviewer}": ${error}` };
+  }
   if (value.provider !== undefined && vendor) {
     const error = validateProviderForVendor(value.provider, vendor);
     if (error) return { ok: false, key: "provider", error: `Run setting "provider": ${error}` };
@@ -218,6 +227,62 @@ export function runConflictBody(saved: RunSettings | null, version: string): Rec
 
 class IneligibleRunSettings extends Error {}
 
+/** A repository's execution config, split into its saved run blocks and everything else. */
+interface TrustSnapshot {
+  /** Canonical text of the config outside the run blocks. */
+  rest: string;
+  /** Each saved run block, by file. */
+  blocks: Map<string, string>;
+}
+
+/** The snapshot of an unrestricted repository; null when it is restricted or cannot be read. */
+function unrestrictedSnapshot(projectDir: string): TrustSnapshot | null {
+  try {
+    if (isRepoRestricted(projectDir)) return null;
+    return snapshotOf(projectDir);
+  } catch {
+    return null;
+  }
+}
+
+function snapshotOf(projectDir: string): TrustSnapshot {
+  // `digest` and `sources` follow from the rest; `prdRunBlocksPath` from the blocks.
+  const { prdRunBlocks, prdRunBlocksPath: _path, digest: _digest, sources: _sources, ...rest } =
+    collectRepoExecutionConfig(projectDir);
+  return {
+    rest: canonicalJson(rest),
+    blocks: new Map(prdRunBlocks.map((b) => [b.path, canonicalJson(b.run)])),
+  };
+}
+
+/**
+ * Keep a repository unrestricted across the dashboard's own save.
+ *
+ * Saved run blocks are part of the config a user trusts, so that a checkout
+ * cannot ship execution posture unreviewed. This save is not that: the user
+ * made it, here, through a gated route, and rex validated it. Without this,
+ * saving settings on a task — which Start Working does on its first click —
+ * left the repository restricted, and the next start was refused.
+ *
+ * Trust is recorded for the new config only when it was unrestricted before
+ * the save and differs from then by one run block at most, so nothing else
+ * that changed meanwhile is accepted with it. Never throws: on any doubt the
+ * repository stays restricted, which the user can lift with a review.
+ */
+function carryTrustOver(projectDir: string, before: TrustSnapshot | null): void {
+  if (!before) return;
+  try {
+    if (!isRepoRestricted(projectDir)) return;
+    const after = snapshotOf(projectDir);
+    if (after.rest !== before.rest) return;
+    const paths = new Set([...before.blocks.keys(), ...after.blocks.keys()]);
+    const changed = [...paths].filter((p) => before.blocks.get(p) !== after.blocks.get(p));
+    if (changed.length <= 1) recordRepoTrust(projectDir);
+  } catch {
+    // Left restricted.
+  }
+}
+
 /** What {@link writeTaskRun} came to: the stored block and its version, or the answer to give. */
 export type TaskRunWrite =
   | { ok: true; saved: RunSettings | null; version: string }
@@ -243,6 +308,8 @@ export async function writeTaskRun(
   // honest answer is the same 404 the ready list gives.
   if (!existsSync(ctx.rexDir)) return { ok: false, status: 404, body: { error: "No PRD data found" } };
 
+  // Taken before the first await, so a change racing the save is seen as one.
+  const trustBefore = unrestrictedSnapshot(ctx.projectDir);
   let conflict: { saved: RunSettings | null; version: string } | null = null;
   let missing = false;
   let updatedDoc;
@@ -281,6 +348,8 @@ export async function writeTaskRun(
     const current = conflict as { saved: RunSettings | null; version: string };
     return { ok: false, status: 409, body: runConflictBody(current.saved, current.version) };
   }
+
+  carryTrustOver(ctx.projectDir, trustBefore);
 
   // The watcher will catch up on its own; refreshing here makes the change
   // visible to the next read in this process rather than one tick later.

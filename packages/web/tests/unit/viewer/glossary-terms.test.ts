@@ -15,6 +15,7 @@ const REQUIRED_TERMS = [
   "Task",
   "Subtask",
   "Inbox",
+  "area scan",
   "Runs as one task",
   "worktree anchor",
   "cohesion",

@@ -363,6 +363,9 @@ describe("hench → llm-client gateway contract", () => {
     "holdConfigForRun",
     "beginOwnConfigWrite",
     "acceptProtectedConfig",
+    "locateSandboxSwitch",
+    "sandboxGateWaysForward",
+    "writeSandboxMode",
     "redactDeep",
     "redactSecrets",
     "createLineRedactor",
@@ -427,7 +430,7 @@ describe("hench → llm-client gateway contract", () => {
 
   const GATEWAY_CLASSES = ["CLIError", "ClaudeClientError", "ProcessPool", "ProcessLimitError"];
 
-  const GATEWAY_CONSTANTS = ["PROJECT_DIRS", "VENDOR_CONTEXT_CHAR_LIMITS", "SECRET_PATH_PATTERNS", "NDX_CONFIG_BLOCKED_PATHS", "DEFAULT_ENV_DENY", "DEFAULT_ENV_ALLOW", "claudeSessionDriver", "codexSessionDriver"];
+  const GATEWAY_CONSTANTS = ["PROJECT_DIRS", "VENDOR_CONTEXT_CHAR_LIMITS", "SECRET_PATH_PATTERNS", "NDX_CONFIG_BLOCKED_PATHS", "HOME_SECRET_DIRS", "DEFAULT_ENV_DENY", "DEFAULT_ENV_ALLOW", "claudeSessionDriver", "codexSessionDriver"];
   const GATEWAY_STRING_CONSTANTS = ["NDX_CONTAINER_DIRNAME", "CLI_LOG_FILENAME", "WINDOWS_STDIN_PROMPT_SEPARATOR"];
 
   for (const name of GATEWAY_FUNCTIONS) {
@@ -593,6 +596,9 @@ describe("web → rex gateway contract", () => {
     "loadGenerateShortTitles",
     // The assignee filter's "me": the identity `ndx work --mine` selects by
     "resolveActor",
+    // Plan's "Scan code for areas" and "New area"
+    "scanForAreas",
+    "addAreas",
   ];
 
   const GATEWAY_CONSTANTS = [
@@ -964,6 +970,9 @@ describe("gateway export auto-detection", () => {
         // ndx config and the dashboard read too.
         "recordProtectedConfig", "protectedConfigChangedSinceRun", "holdConfigForRun",
         "beginOwnConfigWrite", "acceptProtectedConfig",
+        // Where the sandbox switch lives and the one writer of it, shared with
+        // ndx config and the dashboard.
+        "locateSandboxSwitch", "sandboxGateWaysForward", "writeSandboxMode",
         "redactDeep", "redactSecrets", "createLineRedactor",
         // The guard and the Claude CLI deny rules keep the agent out of the
         // store and away from the commands that read a credential.
@@ -1036,6 +1045,8 @@ describe("gateway export auto-detection", () => {
         "PROJECT_CONFIG_FILE", "LOCAL_CONFIG_FILE", "SECRET_PATH_PATTERNS",
         // n-dx's own config files: the guard and the Claude CLI deny writes.
         "NDX_CONFIG_BLOCKED_PATHS",
+        // Home directories that hold credential stores: the sandbox denies them.
+        "HOME_SECRET_DIRS",
         "isFailForwardEnabled",
         "NDX_CONTAINER_DIRNAME",
         // The vendor-CLI invocation log's file name: the uncommitted-work gate
@@ -1105,7 +1116,9 @@ describe("gateway export auto-detection", () => {
         // The assignee filter's "me", resolved as `ndx work --mine` resolves it.
         "resolveActor",
         // Ready to run shows a change with no tasks as one task.
-        "changeWorkShape"],
+        "changeWorkShape",
+        // Plan's "Scan code for areas" and "New area".
+        "scanForAreas", "addAreas"],
       ...["SCHEMA_VERSION", "PRD_TREE_DIRNAME", "checkTreeConformance",
         "APPLY_ON", "DEFAULT_APPLY_ON", "PLACEMENT_AUTO_ACCEPT", "DEFAULT_PLACEMENT_SETTINGS"],
     ]);

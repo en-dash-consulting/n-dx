@@ -14,7 +14,7 @@
 
 import { LLM_VENDOR, type LLMVendor, type LLMConfig, type TaskWeight } from "./llm-types.js";
 import { resolveVendorModel, resolveModel } from "./config.js";
-import { info, warn } from "./output.js";
+import { info } from "./output.js";
 import { yellow } from "./help-format.js";
 
 /**
@@ -34,9 +34,14 @@ export interface VendorModelHeaderOptions {
   /**
    * Model string from the most recent run artifact.
    * When provided and different from the current resolved model (after
-   * expanding shorthand aliases), a warning is emitted.
+   * expanding shorthand aliases), a notice is printed after the header.
    */
   lastModel?: string;
+  /**
+   * Vendor of the most recent run artifact. When provided and different from
+   * the active vendor, the notice names the vendor change too.
+   */
+  lastVendor?: string;
   /**
    * The final resolved model after applying all overrides (CLI flag > .n-dx.json > default).
    * When provided, this is displayed instead of resolving from config alone.
@@ -142,10 +147,34 @@ export function printVendorModelHeader(
 
   info(`${yellow(`Vendor: ${vendor}`)}  ${yellow(`Model: ${resolved}`)} (${label}${sourceSuffix})`);
 
-  if (options?.lastModel) {
-    const resolvedLast = resolveModel(options.lastModel);
-    if (resolvedLast !== resolved) {
-      warn(`Warning: model changed since last run (was: ${resolvedLast}, now: ${resolved})`);
-    }
+  const notice = changeNotice(vendor, resolved, options?.lastVendor, options?.lastModel);
+  if (notice) info(notice);
+}
+
+/**
+ * One line saying the vendor, the model or both differ from the last run's,
+ * or null when neither does. A notice, not a warning: the run carries on with
+ * the current pair whatever changed, so it goes to stdout with the header and
+ * carries no "Warning" label a reader could take for the cause of a later
+ * failure.
+ */
+function changeNotice(
+  vendor: string,
+  model: string,
+  lastVendor: string | undefined,
+  lastModel: string | undefined,
+): string | null {
+  const previousModel = lastModel ? resolveModel(lastModel) : undefined;
+  const vendorChanged = lastVendor !== undefined && lastVendor !== vendor;
+  const modelChanged = previousModel !== undefined && previousModel !== model;
+  if (vendorChanged && previousModel !== undefined) {
+    return `Note: vendor and model changed since the last run (was: ${lastVendor} ${previousModel}, now: ${vendor} ${model}). This run uses ${vendor} ${model}.`;
   }
+  if (vendorChanged) {
+    return `Note: vendor changed since the last run (was: ${lastVendor}, now: ${vendor}). This run uses ${vendor}.`;
+  }
+  if (modelChanged) {
+    return `Note: model changed since the last run (was: ${previousModel}, now: ${model}). This run uses ${model}.`;
+  }
+  return null;
 }

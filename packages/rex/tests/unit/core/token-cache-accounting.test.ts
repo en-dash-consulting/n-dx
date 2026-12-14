@@ -145,16 +145,16 @@ describe("estimateCost prices cache tokens", () => {
     totalCalls: 1,
   };
 
-  it("charges cache writes at 1.25x input and cache reads at 0.1x", () => {
+  it("charges cache writes at 1.25x input and cache reads at 0.05x", () => {
     const cost = estimateCost(oneMillionEach);
 
-    // Base rates $2 in / $10 out per 1M.
+    // Base rates $2 in / $10 out per 1M (Sonnet 5.5, whose cache read is $0.10).
     expect(cost.inputCost).toBeCloseTo(2, 10);
     expect(cost.outputCost).toBeCloseTo(10, 10);
     expect(cost.cacheWriteCost).toBeCloseTo(2.5, 10); // 1.25 x 2
-    expect(cost.cacheReadCost).toBeCloseTo(0.2, 10); // 0.1 x 2
-    expect(cost.totalRaw).toBeCloseTo(14.7, 10);
-    expect(cost.total).toBe("$14.70");
+    expect(cost.cacheReadCost).toBeCloseTo(0.1, 10); // 0.05 x 2
+    expect(cost.totalRaw).toBeCloseTo(14.6, 10);
+    expect(cost.total).toBe("$14.60");
   });
 
   it("does not silently drop a cache-dominated bill", () => {

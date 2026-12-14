@@ -32,7 +32,10 @@
 /** @type {Record<string, ModelEntry[]>} */
 export const LLM_MODEL_CATALOG = {
   codex: [
-    { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", recommended: true },
+    { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", recommended: true },
+    { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", recommended: false },
+    { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", recommended: false },
+    { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", recommended: false },
     { id: "gpt-6-astra", label: "GPT-6 Astra", recommended: false },
     { id: "gpt-6-luna", label: "GPT-6 Luna", recommended: false },
     { id: "gpt-5.5", label: "GPT-5.5 (API key only; retired from ChatGPT sign-in)", recommended: false },
@@ -40,12 +43,17 @@ export const LLM_MODEL_CATALOG = {
   claude: [
     { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", recommended: true },
     { id: "claude-opus-5-5", label: "Claude Opus 5.5", recommended: false },
+    { id: "claude-fable-5-2", label: "Claude Fable 5.2", recommended: false },
     { id: "claude-fable-5-1", label: "Claude Fable 5.1", recommended: false },
+    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", recommended: false },
     { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", recommended: false },
   ],
   google: [
-    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", recommended: true },
-    { id: "gemini-3.7-flash", label: "Gemini 3.7 Flash", recommended: false },
+    { id: "gemini-4-carbon", label: "Gemini 4 Carbon", recommended: true },
+    { id: "gemini-4-neon", label: "Gemini 4 Neon", recommended: false },
+    { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", recommended: false },
+    { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", recommended: false },
+    { id: "gemini-3.6-flash", label: "Gemini 3.6 Flash", recommended: false },
     { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite", recommended: false },
   ],
   // Local vendor: no static catalog — available models are fetched live from the

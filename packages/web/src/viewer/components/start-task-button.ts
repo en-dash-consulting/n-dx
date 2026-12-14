@@ -107,6 +107,8 @@ import { appUrl } from "../base-path.js";
 import { PrepareTaskModal, workspaceRequest } from "./prepare-task-modal.js";
 import { QueuedNotice } from "./queued-notice.js";
 import { acceptedNotice, configChangedPaths, ConfigChangedAccept } from "./config-changed-accept.js";
+import { SandboxGateOffer, sandboxGateOf, sandboxOffNotice, type SandboxGate } from "./sandbox-gate-offer.js";
+import { noteRestrictedReply } from "./repo-trust-strip.js";
 import { defaultsRunBlockOf, hasSavedRun } from "./prepare-task-model.js";
 import type { PrepResponse, QueuedReply } from "./prepare-task-model.js";
 import { MAX_DASHBOARD_ITERATIONS, MIN_DASHBOARD_ITERATIONS } from "../external.js";
@@ -175,6 +177,8 @@ export function StartTaskButton({ taskId, onStarted, label = "Start", workspace,
   const [canMigrate, setCanMigrate] = useState(false);
   /** Set when the server refused the start because n-dx's config changed since the last run: the changed paths. */
   const [configChanged, setConfigChanged] = useState<string[] | null>(null);
+  /** Set when the server refused the start at the sandbox gate: where the switch is. */
+  const [sandboxGate, setSandboxGate] = useState<SandboxGate | null>(null);
   const [migrating, setMigrating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [mode, setMode] = useState<RunMode>("single");
@@ -243,6 +247,7 @@ export function StartTaskButton({ taskId, onStarted, label = "Start", workspace,
     setQueued(null);
     setCanMigrate(false);
     setConfigChanged(null);
+    setSandboxGate(null);
     try {
       const prepared = await settingsToSave();
       const { ok, status, data } = await execute({
@@ -266,6 +271,8 @@ export function StartTaskButton({ taskId, onStarted, label = "Start", workspace,
           return;
         }
         const message = (data.error as string) || `Failed (${status})`;
+        // The repository is restricted: the fix is the trust strip's button.
+        noteRestrictedReply(data);
         // A refusal with a fix attached must stay on screen until it is acted
         // on. The auto-clear below is for transient failures; wiping a
         // multi-line explanation of why the repository is wrong, along with the
@@ -282,6 +289,14 @@ export function StartTaskButton({ taskId, onStarted, label = "Start", workspace,
         if (changed) {
           setError(message);
           setConfigChanged(changed);
+          return;
+        }
+        // No OS sandbox is usable here, so an unattended run would stop at
+        // hench's gate: the refusal stays, with the offer to turn it off.
+        const gate = sandboxGateOf(data);
+        if (gate) {
+          setError(message);
+          setSandboxGate(gate);
           return;
         }
         throw new Error(message);
@@ -434,6 +449,17 @@ export function StartTaskButton({ taskId, onStarted, label = "Start", workspace,
             setConfigChanged(null);
             setError(null);
             setNotice(acceptedNotice(accepted));
+          },
+        })
+      : null,
+    sandboxGate
+      ? h(SandboxGateOffer, {
+          gate: sandboxGate,
+          request,
+          onTurnedOff: (written) => {
+            setSandboxGate(null);
+            setError(null);
+            setNotice(sandboxOffNotice(written));
           },
         })
       : null,

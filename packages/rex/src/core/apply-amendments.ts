@@ -14,6 +14,8 @@
  *   criteria. With `type: "constraint"` it creates a constraint `under` any
  *   live product node instead, with `proposed` as its statement and the
  *   amendment's `requirements` and `appliesTo`; a constraint has no capability criteria.
+ *   With `type: "area"` (only a generated home writes one) it creates an area
+ *   at the product root, with no `under` and `proposed` as its summary.
  *   `target` names the new node: a display id (`A4.9`) becomes its
  *   `displayId` and the id comes from `newId`; anything else is the id.
  * - **modified** edits a live capability or constraint: `proposed`, when
@@ -428,6 +430,7 @@ const applyAdded: DeltaApply = ({ product, changes }, amendment, { options }, fa
     return void fail("a node in either layer, retired ones included, already has this id");
   }
   const type = amendment.type ?? "capability";
+  if (type === "area") return addArea(product, amendment, options, fail);
   const constraint = type === "constraint";
   if (!amendment.under) {
     return void fail(`an added ${type} needs under (its parent ${constraint ? "product node" : "area or capability"})`);
@@ -460,6 +463,34 @@ const applyAdded: DeltaApply = ({ product, changes }, amendment, { options }, fa
   parent.children = [...(parent.children ?? []), node];
   return node;
 };
+
+/**
+ * A new area at the product root, from a generated home's amendment: `title`,
+ * and `proposed` as its summary. An area holds no criteria or requirements,
+ * and does not nest, so `under` is refused.
+ */
+function addArea(product: RuleNode[], amendment: Amendment, options: ApplyAmendmentsOptions, fail: (message: string) => void): RuleNode | undefined {
+  if (amendment.under !== undefined) return void fail("an added area sits at the product root; it takes no under");
+  if (amendment.criteria?.add?.length || amendment.criteria?.replace?.length || amendment.criteria?.remove?.length) {
+    return void fail("an area has no capability criteria");
+  }
+  const title = amendment.title?.trim();
+  if (!title) return void fail("an added area needs a title");
+  const display = isDisplayId(amendment.target);
+  const id = display ? (options.newId ?? randomUUID)() : amendment.target;
+  const summary = amendment.proposed?.trim();
+  const node = {
+    id,
+    type: "area",
+    title,
+    slug: freeSlug(title, id, product),
+    ...(display ? { displayId: amendment.target } : {}),
+    ...(summary ? { summary } : {}),
+    status: "pending",
+  } as RuleNode;
+  product.push(node);
+  return node;
+}
 
 /** A new capability's criteria, from `criteria.add`; undefined after reporting a problem. */
 function capabilityFields(amendment: Amendment, fail: (message: string) => void): { criteria?: Criterion[] } | undefined {

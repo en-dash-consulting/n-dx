@@ -35,7 +35,16 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import { exec, getWorktreeRoot, listWorktrees, resolveLayout } from "@n-dx/llm-client";
+import {
+  REVIEW_MODELS,
+  exec,
+  getWorktreeRoot,
+  listWorktrees,
+  parseLLMConfig,
+  resolveLayout,
+  resolveReviewModel,
+} from "@n-dx/llm-client";
+import { readConfigSnapshot } from "./effective-agent-config.js";
 import type { ServerContext } from "./types.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
 import { errorResponse, jsonResponse, readBody } from "./response-utils.js";
@@ -273,14 +282,41 @@ async function workspaceOf(
   };
 }
 
-/** The resolved vendor's catalog entry, or null when no vendor resolved. */
-async function catalogFor(ctx: ServerContext, resolved: Record<string, unknown>): Promise<unknown> {
+/** What the modal offers as one reviewer vendor's review model. */
+export interface PrepReviewer {
+  models: string[];
+  /** The vendor's built-in reviewer. */
+  vendorDefault: string;
+  /** The reviewer the project's config resolves for this vendor with no task setting. */
+  projectDefault: string;
+}
+
+/** Vendors a pair review may name (`reviewVendor`'s values). */
+const REVIEWER_VENDORS = ["claude", "codex"] as const;
+
+/**
+ * The resolved vendor's catalog entry (null when no vendor resolved), and each
+ * reviewer vendor's own models: a pair review's model belongs to the reviewer,
+ * not the executor.
+ */
+async function catalogFor(
+  ctx: ServerContext,
+  resolved: Record<string, unknown>,
+): Promise<{ catalog: unknown; reviewers: Record<string, PrepReviewer> }> {
   const settings = (resolved["resolved"] ?? {}) as Record<string, { value?: unknown } | undefined>;
   const vendor = settings["vendor"]?.value;
-  if (typeof vendor !== "string") return null;
-  const catalog = (await buildLlmCatalog(ctx.projectDir, false)) as unknown as Record<string, unknown>;
-  const entry = catalog[vendor];
-  return entry === undefined ? null : { vendor, ...(entry as object) };
+  const all = await buildLlmCatalog(ctx.projectDir, false);
+  const entry = typeof vendor === "string" ? (all as unknown as Record<string, unknown>)[vendor] : undefined;
+  const llmConfig = parseLLMConfig(readConfigSnapshot(ctx.projectDir).ndx);
+  const reviewers: Record<string, PrepReviewer> = {};
+  for (const v of REVIEWER_VENDORS) {
+    reviewers[v] = {
+      models: all[v].models,
+      vendorDefault: REVIEW_MODELS[v],
+      projectDefault: resolveReviewModel(v, llmConfig, undefined),
+    };
+  }
+  return { catalog: entry === undefined ? null : { vendor, ...(entry as object) }, reviewers };
 }
 
 /** What the modal's header says about the task beyond hench's `task`; null when the PRD has no such item. */
@@ -417,7 +453,7 @@ async function handlePrep(req: IncomingMessage, res: ServerResponse, ctx: Server
     jsonResponse(res, 502, { error: "Could not resolve the run: the resolve output was not JSON", stderr: tail(run.stderr) });
     return true;
   }
-  const [catalog, workspace] = await Promise.all([catalogFor(ctx, resolved), workspaceOf(ctx, resolved)]);
+  const [{ catalog, reviewers }, workspace] = await Promise.all([catalogFor(ctx, resolved), workspaceOf(ctx, resolved)]);
   jsonResponse(res, 200, {
     ...resolved,
     // The directory the execute spawn passes, so the modal's command line is the spawned one.
@@ -427,6 +463,7 @@ async function handlePrep(req: IncomingMessage, res: ServerResponse, ctx: Server
     // loaded this" from "someone else saved in between".
     savedVersion: savedRunVersion(entry?.item.run as RunSettings | undefined),
     catalog,
+    reviewers,
     // The modal disables its Pair choice on this, as the Robot Wrangler page does.
     pairSupported: PAIR_REVIEW_SUPPORTED,
     admission: admissionOf(req),

@@ -195,11 +195,11 @@ let root: HTMLDivElement;
 /** Answers `POST …/placement/check`: rex's dry run of the body the card sent. */
 type CheckRoute = (body: Record<string, unknown>) => Promise<SidecarPlacementCheck> | SidecarPlacementCheck;
 
-function serve(changes: ChangeRow[], shortlists: ChangePlacement[], check?: CheckRoute, holdProduct?: Promise<void>): void {
+function serve(changes: ChangeRow[], shortlists: ChangePlacement[], check?: CheckRoute, holdProduct?: Promise<void>, map: ProductMap = MAP): void {
   const routes: Record<string, unknown> = {
     "/api/project": { cliName: "ndx" },
     "/api/rex/changes": { layout: "v2", changes },
-    "/api/rex/product": { layout: "v2", map: MAP },
+    "/api/rex/product": { layout: "v2", map },
     "/api/rex/changes/placements": { layout: "v2", placements: Object.fromEntries(shortlists.map((p) => [p.change.id, p])) },
     ...Object.fromEntries(MAP.areas.map((a) => [`/api/rex/product/area/${a.slug}`, { layout: "v2", area: areaDetail(a.slug) }])),
     ...Object.fromEntries(changes.map((c) => [`/api/rex/changes/${c.id}/place`, { relation: "touches" }])),
@@ -310,6 +310,15 @@ describe("PlacementMode", () => {
     await mount(h(PlacementMode, { changeId: "a", navigateTo: vi.fn() }));
     expect($(".placing-container")?.dataset.level).toBe("map");
     expect(lit()).toEqual([["area-ship", "1 candidate"], ["area-tax", "1 candidate"]]);
+  });
+
+  it("with no areas it says so and offers the area scan in place", async () => {
+    serve([change("a")], [placement("a", [])], undefined, undefined, { ...MAP, areas: [] });
+    await mount(h(PlacementMode, { changeId: "a", navigateTo: vi.fn() }));
+    const empty = $(".placing-no-areas");
+    expect(empty?.querySelector('[role="status"]')?.textContent).toContain("No areas yet");
+    expect(empty?.querySelector(".area-scan-main")?.textContent).toContain("Scan code for areas");
+    expect(empty?.querySelector('.analyze-caret[aria-haspopup="menu"]')).not.toBeNull();
   });
 
   it("the breadcrumb's Plan returns to Plan", async () => {

@@ -1931,7 +1931,7 @@ export async function agentLoop(opts: AgentLoopOptions): Promise<AgentLoopResult
   // by accident. Checked before the task is claimed, so a refusal leaves the
   // PRD untouched; the posture line says what every later command runs under.
   const sandboxPosture = resolveSandboxPosture(projectDir).posture;
-  assertSandboxReady(sandboxPosture, opts.autonomous === true || config.autonomous === true);
+  assertSandboxReady(sandboxPosture, opts.autonomous === true || config.autonomous === true, projectDir);
   stream("Guard", formatSandboxPosture(sandboxPosture));
   // Read on the host now, so confined commands are handed the slot directory.
   if (sandboxPosture.state === "confined") startHostIdentityLookup();

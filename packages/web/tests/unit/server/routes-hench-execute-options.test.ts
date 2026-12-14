@@ -17,15 +17,17 @@ vi.mock("@n-dx/llm-client", async (importOriginal) => {
   return { ...actual, spawnManaged: spawnManagedMock };
 });
 
-import { TIER_MODELS } from "@n-dx/llm-client";
+import { REVIEW_MODELS, TIER_MODELS } from "@n-dx/llm-client";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleHenchRoute, resetHenchRouteStateForTests } from "../../../src/server/routes-hench.js";
 import { settleContextNotesRemovals } from "../../../src/server/run-options.js";
+import { checkSavedRun } from "../../../src/server/task-run-settings.js";
 import { RUN_OPTION_SPECS, checkRunOptions, runOptionArgs, workCommandArgs } from "../../../src/shared/index.js";
 import { startRouteTestServer, closeRouteTestServer } from "../../helpers/server-route-test-support.js";
 
 const CLAUDE_MODEL = TIER_MODELS.claude.standard;
 const CLAUDE_REVIEW_MODEL = TIER_MODELS.claude.heavy;
+const CODEX_REVIEW_MODEL = REVIEW_MODELS.codex;
 
 describe("POST /api/hench/execute — run options", () => {
   let tmpDir: string;
@@ -93,7 +95,8 @@ describe("POST /api/hench/execute — run options", () => {
       review: true,
       reviewMode: "pair",
       reviewVendor: "codex",
-      reviewModel: CLAUDE_REVIEW_MODEL,
+      // A pair review's model is its reviewer's.
+      reviewModel: CODEX_REVIEW_MODEL,
       reviewOptional: true,
       skipTestGate: true,
       maxTurns: 40,
@@ -120,7 +123,7 @@ describe("POST /api/hench/execute — run options", () => {
       "--review",
       "--review-mode=pair",
       "--reviewer=codex",
-      `--review-model=${CLAUDE_REVIEW_MODEL}`,
+      `--review-model=${CODEX_REVIEW_MODEL}`,
       "--review-optional",
       "--skip-test-gate",
       "--max-turns=40",
@@ -130,6 +133,29 @@ describe("POST /api/hench/execute — run options", () => {
       "--require-unblocked",
       contextFlag,
     ]);
+  });
+
+  it("checks a pair review model against the reviewer vendor's catalog, a self review's against the executor's", async () => {
+    const pair = { reviewMode: "pair", reviewVendor: "codex" };
+    const refused = await execute({ taskId: "task-1", options: { ...pair, reviewModel: CLAUDE_REVIEW_MODEL } });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).key).toBe("reviewModel");
+
+    const self = await execute({ taskId: "task-1", options: { reviewMode: "self", reviewModel: CODEX_REVIEW_MODEL } });
+    expect(self.status).toBe(400);
+    expect((await self.json()).key).toBe("reviewModel");
+
+    const ok = await execute({ taskId: "task-1", options: { ...pair, reviewModel: CODEX_REVIEW_MODEL } });
+    expect(ok.status).toBe(202);
+  });
+
+  it("checks a saved pair reviewer's pin against that reviewer's catalog", async () => {
+    const pair = { reviewMode: "pair", reviewVendor: "codex" };
+    expect(await checkSavedRun(tmpDir, { ...pair, reviewModels: { codex: "gpt-not-a-real-model" } }))
+      .toMatchObject({ ok: false, key: "reviewModels", error: expect.stringContaining("reviewModels.codex") });
+    expect((await checkSavedRun(tmpDir, { ...pair, reviewModels: { codex: CODEX_REVIEW_MODEL } })).ok).toBe(true);
+    // Without a stated pair review the other vendor's pin stays unchecked, as before.
+    expect((await checkSavedRun(tmpDir, { reviewModels: { codex: "gpt-not-a-real-model" } })).ok).toBe(true);
   });
 
   describe("requireUnblocked", () => {

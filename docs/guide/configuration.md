@@ -19,14 +19,22 @@ On re-init, if the vendor and model are already configured the LLM prompts are s
 |--------|----------|-------|---------|
 | `claude` | `claude-sonnet-5-5` | Claude Sonnet 5.5 | yes |
 | `claude` | `claude-opus-5-5` | Claude Opus 5.5 | |
+| `claude` | `claude-fable-5-2` | Claude Fable 5.2 | |
 | `claude` | `claude-fable-5-1` | Claude Fable 5.1 | |
+| `claude` | `claude-haiku-5-5` | Claude Haiku 5.5 | |
 | `claude` | `claude-haiku-4-5` | Claude Haiku 4.5 | |
-| `codex` | `gpt-6.1-sol` | GPT-6.1 Sol | yes |
+| `codex` | `gpt-6.2-sol` | GPT-6.2 Sol | yes |
+| `codex` | `gpt-6.1-sol` | GPT-6.1 Sol | |
+| `codex` | `gpt-6.2-astra` | GPT-6.2 Astra | |
+| `codex` | `gpt-6.1-terra` | GPT-6.1 Terra | |
 | `codex` | `gpt-6-astra` | GPT-6 Astra | |
 | `codex` | `gpt-6-luna` | GPT-6 Luna | |
 | `codex` | `gpt-5.5` | GPT-5.5 (API key only; retired from ChatGPT sign-in) | |
-| `google` | `gemini-2.5-pro` | Gemini 2.5 Pro | yes |
-| `google` | `gemini-3.7-flash` | Gemini 3.7 Flash | |
+| `google` | `gemini-4-carbon` | Gemini 4 Carbon | yes |
+| `google` | `gemini-4-neon` | Gemini 4 Neon | |
+| `google` | `gemini-4-hydrogen` | Gemini 4 Hydrogen | |
+| `google` | `gemini-3.8-flash` | Gemini 3.8 Flash | |
+| `google` | `gemini-3.6-flash` | Gemini 3.6 Flash | |
 | `google` | `gemini-3.5-flash-lite` | Gemini 3.5 Flash Lite | |
 | `local` | _(discovered at runtime)_ | — | — |
 
@@ -34,9 +42,12 @@ For the `local` vendor there is no static catalog — available models are fetch
 live from the running LM Studio / Ollama server at `/v1/models` during `ndx init`.
 If the server isn't running, the model prompt is skipped.
 
-Gemini's heavy tier stays on `gemini-2.5-pro` (the newest *stable* Pro model)
-rather than `gemini-3.1-pro-preview`, because preview model IDs can be renamed or
-withdrawn. You can still select a preview model explicitly with
+Gemini's heavy tier is `gemini-4-carbon`, the standard tier `gemini-4-hydrogen`
+and the light tier `gemini-3.5-flash-lite`. `gemini-2.5-pro`, `gemini-2.5-flash`
+and `gemini-3.7-flash` are no longer offered: Google routes requests for them to
+a different model. A project that still pins one keeps running, on whatever
+Google routes it to. `gemini-3.1-pro-preview` is not a default because preview
+model IDs can be renamed or withdrawn. You can still select a preview model explicitly with
 `ndx config llm.google.model gemini-3.1-pro-preview .`.
 
 The model catalog is curated and local — init works offline without querying vendor APIs. Unknown model IDs are accepted with a warning, so you can use models not yet in the catalog.
@@ -59,7 +70,7 @@ Examples:
 ndx init --provider=claude --model=claude-sonnet-5-5 .
 
 # Configure both vendors in a single call
-ndx init --provider=claude --claude-model=claude-sonnet-5-5 --codex-model=gpt-6.1-sol .
+ndx init --provider=claude --claude-model=claude-sonnet-5-5 --codex-model=gpt-6.2-sol .
 
 # A lone vendor-specific flag implies the provider
 ndx init --claude-model=claude-opus-5-5 .   # implies --provider=claude
@@ -121,9 +132,9 @@ ndx config llm.vendor claude .    # or: codex
 | `claude` | Shared LLM client; API when key configured, CLI fallback | Both `api` and `cli` providers | Full support |
 | `codex` | CLI or OpenAI API, selected by authentication mode | Both `cli` and direct Responses `api` providers | Request usage on API; reported CLI usage |
 
-For direct OpenAI tasks, use `n-dx work --provider=api --model=gpt-6-astra .`
+For direct OpenAI tasks, use `n-dx work --provider=api --model=gpt-6.2-astra .`
 with `llm.vendor=codex` and OpenAI API authentication. The agent codec supports
-`gpt-6.1-sol` and `gpt-6-astra`; other model pins are refused, not replaced.
+`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol` and `gpt-6-astra`; other model pins are refused, not replaced.
 `hench.provider=cli` with `llm.codex.auth=api` remains CLI execution authenticated
 with an API key. Direct API runs support diff approval; CLI self/pair review
 remains unavailable on this path.
@@ -239,7 +250,7 @@ Writing `llm.<vendor>.api_key` still works as an alias for `credentials.<vendor>
 
 ```sh
 ndx config llm.codex.cli_path /path/to/codex .
-ndx config rex.model gpt-6.1-sol .
+ndx config rex.model gpt-6.2-sol .
 ```
 
 ## TypeSafe Jev for Judgment Calls
@@ -407,6 +418,17 @@ ndx config rex.generateShortTitles false .   # stop writing them (default: true)
 
 Off, no create or title edit calls the model for a short title and the analyze prompts stop asking for one. Existing short titles stay. `ndx config` writes the key to rex's `config.json`; the dashboard's Settings › Workflow › PRD writes it to the `rex` section of `.n-dx.json`, which wins when both set it. The value must be `true` or `false`.
 
+### Scanning the code for product areas
+
+Plan › Product areas has a **Scan code for areas** button. It suggests areas for the product map from the SourceVision analysis (its area grouping, else its zones), or from the package and source folders that hold source files when no analysis has been run. It makes no model call and never suggests an area the map already has. An area that only looks like one on the map is listed unticked for you to decide, and is never added by the scan on its own. A scan suggests at most ten areas; scan again for the rest. It adds each area with one starting capability so changes can be placed on it. The button's menu holds **New area**, for one area typed by hand.
+
+`rex.areaScan` decides what the scan does with what it finds. Set it on the dashboard's Settings › Workflow › PRD, or in the `rex` section of `.n-dx.json`:
+
+| Value | What the scan does |
+|-------|--------------------|
+| `propose` (default) | Lists the areas for review. Only the ones you leave ticked are added. |
+| `write` | Adds every area it found at once. |
+
 ## Web Server
 
 ```sh
@@ -533,8 +555,8 @@ For the full skill inventory and customization guidance, see the [Skills Referen
 
 ### Codex defaults and upgrades
 
-Unpinned Codex execution uses `gpt-6-luna` for light work, `gpt-6.1-sol` for
-standard work, and `gpt-6-astra` for heavy work. Routine review uses Sol;
+Unpinned Codex execution uses `gpt-6-luna` for light work, `gpt-6.2-sol` for
+standard work, and `gpt-6.2-astra` for heavy work. Routine review uses Sol;
 a saved `run.reviewTier: heavy` selects Astra. Explicit execution, tier,
 Hench, task and reviewer model pins remain literal; upgrading or re-running
 `n-dx init` does not migrate saved settings.

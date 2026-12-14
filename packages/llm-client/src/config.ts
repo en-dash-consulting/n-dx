@@ -50,11 +50,12 @@ export const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
  */
 export const NEWEST_MODELS: Record<LLMVendor, string> = {
   [LLM_VENDOR.CLAUDE]: DEFAULT_CLAUDE_MODEL,
-  [LLM_VENDOR.CODEX]: "gpt-6.1-sol",
-  // Google: newest *stable* Pro model. `gemini-3.1-pro-preview` is newer but
-  // is a preview release — preview IDs can be renamed or withdrawn, so it is
-  // not shipped as a default. Users can still select it via llm.google.model.
-  [LLM_VENDOR.GOOGLE]: "gemini-2.5-pro",
+  [LLM_VENDOR.CODEX]: "gpt-6.2-sol",
+  // Google: the most capable current model. `gemini-2.5-pro` held this slot
+  // until Google began routing it to `gemini-3.8-flash` on 2026-12-01 (see
+  // RETIRED_MODELS). `gemini-3.1-pro-preview` is a preview release — preview
+  // IDs can be renamed or withdrawn, so it is not shipped as a default.
+  [LLM_VENDOR.GOOGLE]: "gemini-4-carbon",
   // Local (LM Studio): no canonical model — depends on whatever is loaded.
   [LLM_VENDOR.LOCAL]: "",
 };
@@ -73,9 +74,42 @@ export const NEWEST_MODELS: Record<LLMVendor, string> = {
  */
 export const GOOGLE_MODELS: Record<TaskWeight, string> = {
   light: "gemini-3.5-flash-lite",
-  standard: "gemini-3.7-flash",
-  heavy: "gemini-2.5-pro",
+  standard: "gemini-4-hydrogen",
+  heavy: "gemini-4-carbon",
 };
+
+/**
+ * Model ids the vendor no longer serves as themselves (verified 2026-12-03):
+ * shut down, or still answering but routed to a different model. They are not
+ * offered in any model list and are never a default.
+ *
+ * Their rows stay in MODEL_COSTS and the context-window table on purpose: run
+ * history recorded under these ids is still priced at the rates it was billed
+ * at, and removing a row would reprice it at the fallback.
+ *
+ * - `gemini-2.5-pro` routes to `gemini-3.8-flash`, and `gemini-2.5-flash` to
+ *   `gemini-3.5-flash-lite`, since 2026-12-01.
+ * - `gemini-3.7-flash` routes to `gemini-3.8-flash`.
+ * - `gpt-5.6-sol` and `gpt-5.6-terra` left the Codex picker on 2026-12-02 and
+ *   switch to `gpt-6.2-sol` and `gpt-6.1-terra`.
+ * - `gpt-5-codex`, `gpt-5.1-codex-max`, `gpt-5.1-codex-mini` and
+ *   `gpt-5.2-codex` were shut down on 2026-07-23.
+ * - `gpt-5`, `gpt-5-mini` and `gpt-5-nano` shut down on 2026-12-11.
+ */
+export const RETIRED_MODELS: ReadonlySet<string> = new Set([
+  "gemini-2.5-pro",
+  "gemini-2.5-flash",
+  "gemini-3.7-flash",
+  "gpt-5.6-sol",
+  "gpt-5.6-terra",
+  "gpt-5-codex",
+  "gpt-5.1-codex-max",
+  "gpt-5.1-codex-mini",
+  "gpt-5.2-codex",
+  "gpt-5",
+  "gpt-5-mini",
+  "gpt-5-nano",
+]);
 
 /**
  * Per-tier model mapping for task-weight-aware model selection.
@@ -89,14 +123,14 @@ export const GOOGLE_MODELS: Record<TaskWeight, string> = {
  */
 export const TIER_MODELS: Record<LLMVendor, Record<TaskWeight, string>> = {
   [LLM_VENDOR.CLAUDE]: {
-    light: "claude-haiku-4-5",
+    light: "claude-haiku-5-5",
     standard: NEWEST_MODELS.claude,
     heavy: "claude-opus-5-5",
   },
   [LLM_VENDOR.CODEX]: {
     light: "gpt-6-luna",
-    standard: NEWEST_MODELS.codex, // gpt-6.1-sol
-    heavy: "gpt-6-astra",
+    standard: NEWEST_MODELS.codex, // gpt-6.2-sol
+    heavy: "gpt-6.2-astra",
   },
   [LLM_VENDOR.GOOGLE]: GOOGLE_MODELS,
   // Local: no catalog — model is whatever LM Studio has loaded.
@@ -140,12 +174,19 @@ export const VENDOR_CONTEXT_CHAR_LIMITS: Record<LLMVendor, number> = {
  */
 export const MODEL_CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
   // Google Gemini
+  "gemini-4-carbon": 1_000_000,
+  "gemini-4-neon": 1_000_000,
+  "gemini-4-hydrogen": 1_000_000,
+  "gemini-3.8-flash": 1_000_000,
   "gemini-3.7-flash": 1_000_000,
+  "gemini-3.6-flash": 1_000_000,
   "gemini-3.5-flash-lite": 1_000_000,
   "gemini-2.5-flash": 1_000_000,
   "gemini-2.5-pro": 1_000_000,
   // Claude
+  "claude-haiku-5-5": 1_000_000,
   "claude-haiku-4-5": 200_000,
+  "claude-fable-5-2": 1_000_000,
   "claude-fable-5-1": 1_000_000,
   "claude-opus-5-5": 1_000_000,
   "claude-sonnet-5-5": 1_000_000,
@@ -186,9 +227,9 @@ export interface ModelCost {
  *
  * | Vendor | Cache write | Cache read |
  * |--------|-------------|------------|
- * | Claude | 1.25x input | 0.1x input (exceptions: Opus 5.5 0.05x, Fable 5.1 0.025x) |
+ * | Claude | 1.25x input | 0.1x input (exceptions: Opus 5.5 and Sonnet 5.5 0.05x, Fable 5.1 and 5.2 0.025x) |
  * | OpenAI | Model/duration-specific; see openai-model-metadata.ts | Model-specific |
- * | Google | 1x input (explicit cache write is billed as input) | 0.25x input |
+ * | Google | 1x input (explicit cache write is billed as input) | 0.25x input (exceptions: Gemini 4 0.05x, 3.8 and 3.6 Flash 0.1x) |
  *
  * Two known inaccuracies, both of which under-report and neither of which the
  * aggregate data can currently distinguish:
@@ -201,7 +242,31 @@ export interface ModelCost {
  *   requests, so per-request input size is not recoverable here.
  */
 export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
-  // Google Gemini — cache write at input, read at 0.25x.
+  // Google Gemini — cache write at input, read at 0.25x (exceptions noted inline).
+  // Gemini 4 (verified 2026-12-03): implicit caching only, read at 0.05x input.
+  "gemini-4-carbon": {
+    inputPerMToken: 4.00, outputPerMToken: 20.00,
+    cacheWritePerMToken: 4.00, cacheReadPerMToken: 0.20,
+  },
+  "gemini-4-neon": {
+    inputPerMToken: 3.00, outputPerMToken: 15.00,
+    cacheWritePerMToken: 3.00, cacheReadPerMToken: 0.15,
+  },
+  "gemini-4-hydrogen": {
+    inputPerMToken: 1.50, outputPerMToken: 7.50,
+    cacheWritePerMToken: 1.50, cacheReadPerMToken: 0.075,
+  },
+  // Gemini 3.8 and 3.6 Flash (verified 2026-12-03): the rates from January 1,
+  // 2027. Through December 31, 2026 they bill at half this, so until then
+  // these rows over-report rather than under-report. Cache read at 0.1x.
+  "gemini-3.8-flash": {
+    inputPerMToken: 1.50, outputPerMToken: 7.50,
+    cacheWritePerMToken: 1.50, cacheReadPerMToken: 0.15,
+  },
+  "gemini-3.6-flash": {
+    inputPerMToken: 1.50, outputPerMToken: 7.50,
+    cacheWritePerMToken: 1.50, cacheReadPerMToken: 0.15,
+  },
   "gemini-3.7-flash": {
     inputPerMToken: 0.75, outputPerMToken: 3.75,
     cacheWritePerMToken: 0.75, cacheReadPerMToken: 0.1875,
@@ -223,6 +288,17 @@ export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
     inputPerMToken: 1.00, outputPerMToken: 5.00,
     cacheWritePerMToken: 1.25, cacheReadPerMToken: 0.10,
   },
+  // Rates for prompts up to 100K tokens; above that the request bills at
+  // $0.50 / $2.50, which aggregates cannot distinguish (see above).
+  "claude-haiku-5-5": {
+    inputPerMToken: 0.10, outputPerMToken: 0.50,
+    cacheWritePerMToken: 0.125, cacheReadPerMToken: 0.01,
+  },
+  // Cache read at 0.025x input.
+  "claude-fable-5-2": {
+    inputPerMToken: 8.00, outputPerMToken: 40.00,
+    cacheWritePerMToken: 10.00, cacheReadPerMToken: 0.20,
+  },
   // Cache read at 0.025x input.
   "claude-fable-5-1": {
     inputPerMToken: 10.00, outputPerMToken: 50.00,
@@ -233,9 +309,10 @@ export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
     inputPerMToken: 4.00, outputPerMToken: 20.00,
     cacheWritePerMToken: 5.00, cacheReadPerMToken: 0.20,
   },
+  // Cache read at 0.05x input: Sonnet 5.5 kept Sonnet 5's prices except this one.
   "claude-sonnet-5-5": {
     inputPerMToken: 2.00, outputPerMToken: 10.00,
-    cacheWritePerMToken: 2.50, cacheReadPerMToken: 0.20,
+    cacheWritePerMToken: 2.50, cacheReadPerMToken: 0.10,
   },
   "claude-fable-5": {
     inputPerMToken: 10.00, outputPerMToken: 50.00,
@@ -280,8 +357,8 @@ export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
 const MODEL_ALIASES: Record<string, string> = {
   sonnet: NEWEST_MODELS.claude,
   opus: "claude-opus-5-5",
-  haiku: "claude-haiku-4-5",
-  fable: "claude-fable-5-1",
+  haiku: "claude-haiku-5-5",
+  fable: "claude-fable-5-2",
 };
 
 /**
@@ -315,8 +392,8 @@ export function normalizeCodexModel(model: string): string {
  *
  * The `weight` parameter enables task-weight-aware model tiering:
  * - `'light'` — cheaper/faster models (haiku, gemini-flash-lite, gpt-6-luna)
- * - `'standard'` or omitted — full-capability balanced models (sonnet, gemini-3.7-flash, gpt-6.1-sol)
- * - `'heavy'` — most capable models (opus, gemini-2.5-pro, gpt-6-astra); always uses TIER_MODELS.heavy
+ * - `'standard'` or omitted — full-capability balanced models (sonnet, gemini-4-hydrogen, gpt-6.2-sol)
+ * - `'heavy'` — most capable models (opus, gemini-4-carbon, gpt-6.2-astra); always uses TIER_MODELS.heavy
  *
  * For the 'light' weight, if `lightModel` is configured, it takes precedence
  * over both `model` and `TIER_MODELS`. This allows users to customize which
@@ -749,15 +826,15 @@ export function routesToTier(taskClass: string, config?: LLMConfig): boolean {
  *
  * - **claude → `claude-opus-5-5`** ($4/$20 per MTok, 1M context). Opus-tier
  *   reasoning at 2x the price of the Sonnet 5.5 execution default ($2/$10),
- *   and below Opus 5 ($5/$25). `claude-fable-5-1` is stronger still but costs
- *   2.5x Opus 5.5 ($10/$50) — available via override, not worth it as the
+ *   and below Opus 5 ($5/$25). `claude-fable-5-2` is stronger still but costs
+ *   2x Opus 5.5 ($8/$40) — available via override, not worth it as the
  *   default for a single-pass review.
- * - **codex → `gpt-6.1-sol`** for routine review; select the heavy review
- *   tier for `gpt-6-astra`. Workload recommendations verified against
- *   https://learn.chatgpt.com/docs/models?surface=cli on 2026-11-16,
+ * - **codex → `gpt-6.2-sol`** for routine review; select the heavy review
+ *   tier for `gpt-6.2-astra`. Workload recommendations verified against
+ *   https://learn.chatgpt.com/docs/models on 2026-12-03,
  *   not n-dx benchmarks or evidence of account access. Effort stays at the
  *   client's default unless an explicit supported effort rule applies.
- * - **google → `gemini-2.5-pro`.** The heavy tier; `gemini-3.7-flash` is the
+ * - **google → `gemini-4-carbon`.** The heavy tier; `gemini-4-hydrogen` is the
  *   balanced execution default.
  * - **local → `""`.** LM Studio serves whichever model is loaded; there is no
  *   second model to escalate to.

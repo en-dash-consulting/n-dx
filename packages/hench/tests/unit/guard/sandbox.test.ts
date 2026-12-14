@@ -9,7 +9,9 @@ import {
   createVendorCliSandbox,
   formatSandboxPosture,
   resolveSandboxPosture,
+  SandboxGateError,
 } from "../../../src/guard/index.js";
+import { formatCLIError } from "../../../src/cli/errors.js";
 import type { ToolSandbox } from "../../../src/guard/index.js";
 import { guardDefaultsForLanguage } from "../../../src/schema/v1.js";
 import { toolRunCommand } from "../../../src/tools/shell.js";
@@ -58,14 +60,36 @@ describe("resolveSandboxPosture", () => {
 describe("assertSandboxReady", () => {
   const unavailable = resolveSandboxPosture("/p", { setting: on, backend: missing }).posture;
   it("refuses an autonomous run that would run unconfined, naming the opt-out", () => {
-    expect(() => assertSandboxReady(unavailable, true)).toThrow(/NDX_SANDBOX=off/);
+    expect(() => assertSandboxReady(unavailable, true, tempProject())).toThrow(/NDX_SANDBOX=off/);
+  });
+  it("names the file, the command and what each way forward does", () => {
+    const dir = tempProject();
+    let thrown: unknown;
+    try { assertSandboxReady(unavailable, true, dir); } catch (err) { thrown = err; }
+    expect(thrown).toBeInstanceOf(SandboxGateError);
+    const text = formatCLIError(thrown);
+    expect(text.split("\n")[0]).toBe(
+      "Error [sandbox gate]: Unattended runs execute agent commands inside an OS sandbox, and none is usable here: bwrap is not on PATH. Nothing was started.",
+    );
+    expect(text).not.toContain("unexpected error");
+    expect(text).toContain("To proceed, choose one:");
+    expect(text).toContain("  1. Run attended");
+    expect(text).toContain("ndx config sandbox.mode off .");
+    expect(text).toContain(`${join(dir, ".n-dx.local.json")} (the command creates it)`);
+    expect(text).toContain('"sandbox": { "mode": "off" }');
+    expect(text).toContain("full user permissions");
+  });
+  it("says the file exists when it does", () => {
+    const dir = tempProject();
+    writeFileSync(join(dir, ".n-dx.local.json"), "{}\n");
+    expect(() => assertSandboxReady(unavailable, true, dir)).toThrow(/\.n-dx\.local\.json \(it exists\)/);
   });
   it("lets an attended run proceed unconfined", () => {
-    expect(() => assertSandboxReady(unavailable, false)).not.toThrow();
+    expect(() => assertSandboxReady(unavailable, false, "/p")).not.toThrow();
   });
   it("lets an autonomous run proceed when the operator explicitly turned it off", () => {
     const explicit = resolveSandboxPosture("/p", { setting: off, backend: missing }).posture;
-    expect(() => assertSandboxReady(explicit, true)).not.toThrow();
+    expect(() => assertSandboxReady(explicit, true, "/p")).not.toThrow();
   });
 });
 
@@ -253,6 +277,20 @@ posixOnly("createVendorCliSandbox", () => {
     expect(createVendorCliSandbox("/p", "codex", { cliBinary: "/bin/codex", setting: on, backend: seatbelt })).toBeNull();
     expect(createVendorCliSandbox("/p", "claude", { cliBinary: "/bin/claude", setting: off, backend: seatbelt })).toBeNull();
     expect(createVendorCliSandbox("/p", "claude", { cliBinary: "/bin/claude", setting: on, backend: missing })).toBeNull();
+  });
+
+  it("turns off the Claude CLI's own sandbox, which cannot nest inside this one", () => {
+    const sandbox = createVendorCliSandbox(tempProject(), "claude", {
+      cliBinary: process.execPath, setting: on, backend: seatbelt,
+    })!;
+    try {
+      const inv = sandbox.wrap("claude", ["-p", "--model", "m"]);
+      const tail = inv.args.slice(-5);
+      expect(tail).toEqual(["-p", "--model", "m", "--settings", '{"sandbox":{"enabled":false}}']);
+      expect(JSON.parse(tail[4])).toEqual({ sandbox: { enabled: false } });
+    } finally {
+      sandbox.dispose();
+    }
   });
 
   it("clears a stale validation-slot holder from the host before the CLI starts", async () => {

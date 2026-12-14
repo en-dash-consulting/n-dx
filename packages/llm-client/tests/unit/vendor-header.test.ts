@@ -113,24 +113,49 @@ describe("printVendorModelHeader", () => {
 
   // ── Model-change warning ───────────────────────────────────────────────────
 
-  it("emits warning when lastModel differs from resolved model", () => {
+  /** The line printed after the header, if any. Nothing may reach stderr. */
+  function noticeLine(): string | undefined {
+    expect(errorSpy).not.toHaveBeenCalled();
+    return logSpy.mock.calls[1]?.[0] as string | undefined;
+  }
+
+  it("prints a plain notice on stdout when lastModel differs from resolved model", () => {
     const config: LLMConfig = { vendor: "claude" };
     // lastModel is an older model — different from current NEWEST_MODELS.claude
     printVendorModelHeader("claude", config, {
       lastModel: "claude-haiku-4-5",
+      lastVendor: "claude",
     });
-    expect(errorSpy).toHaveBeenCalledOnce();
-    const warning = errorSpy.mock.calls[0][0] as string;
-    expect(warning).toContain("model changed since last run");
-    expect(warning).toContain("claude-haiku-4-5");
-    expect(warning).toContain(NEWEST_MODELS.claude);
+    const notice = noticeLine()!;
+    expect(notice).toBe(
+      `Note: model changed since the last run (was: claude-haiku-4-5, now: ${NEWEST_MODELS.claude}). This run uses ${NEWEST_MODELS.claude}.`,
+    );
+    expect(notice).not.toMatch(/warning|error/i);
+  });
+
+  it("names both changes in one notice when vendor and model differ", () => {
+    printVendorModelHeader("codex", { vendor: "codex" }, {
+      lastModel: "claude-haiku-4-5",
+      lastVendor: "claude",
+    });
+    expect(logSpy).toHaveBeenCalledTimes(2);
+    expect(noticeLine()).toBe(
+      `Note: vendor and model changed since the last run (was: claude claude-haiku-4-5, now: codex ${NEWEST_MODELS.codex}). This run uses codex ${NEWEST_MODELS.codex}.`,
+    );
+  });
+
+  it("names the vendor change alone when the last run recorded no model", () => {
+    printVendorModelHeader("codex", { vendor: "codex" }, { lastVendor: "claude" });
+    expect(noticeLine()).toBe("Note: vendor changed since the last run (was: claude, now: codex). This run uses codex.");
   });
 
   it("does not emit warning when lastModel matches resolved model", () => {
     const config: LLMConfig = { vendor: "claude" };
     printVendorModelHeader("claude", config, {
       lastModel: NEWEST_MODELS.claude,
+      lastVendor: "claude",
     });
+    expect(logSpy).toHaveBeenCalledOnce();
     expect(errorSpy).not.toHaveBeenCalled();
   });
 

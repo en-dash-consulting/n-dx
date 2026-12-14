@@ -373,6 +373,62 @@
   text-align: center;
 }
 
+.sandbox-gate-offer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-xs);
+  color: var(--text-dim);
+}
+
+.sandbox-gate-ways {
+  margin: 0;
+  padding-left: var(--space-3);
+  text-align: left;
+}
+
+.sandbox-gate-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.sandbox-gate-dialog {
+  max-width: 34rem;
+  margin: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-surface, var(--bg));
+  color: var(--text);
+  font-size: var(--font-sm);
+  text-align: left;
+}
+
+.sandbox-gate-dialog h3 {
+  margin: 0 0 var(--space-2);
+}
+
+.sandbox-gate-dialog code {
+  overflow-wrap: anywhere;
+}
+
+.sandbox-gate-warning {
+  font-weight: 600;
+}
+
+.sandbox-gate-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
 .start-task-notice {
   font-size: var(--font-xs);
   color: var(--text-dim);

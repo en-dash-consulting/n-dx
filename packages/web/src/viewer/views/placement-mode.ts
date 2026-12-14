@@ -79,6 +79,7 @@ import { isTypingTarget, pressPanelShortcut, useShortcuts } from "./inbox-triage
 import { AreaBlock, BlockLegend, areaBlock } from "./product-area-map.js";
 import { SpecMap, liveCapabilities } from "./area-spec-map.js";
 import { Pending } from "./product-notices.js";
+import { AreaScanControls } from "./plan-area-scan.js";
 import type { AreaDetail, AreaSection, CapabilityRow, ChangePlacement, PlacementCandidate, ProductMap } from "./product-model.js";
 import { plural } from "../utils/format.js";
 
@@ -282,7 +283,10 @@ export function cardPendingCriteria(draft: PlacementDraft | null): PendingCriter
 function AreaLevel({ map, groups, onZoom }: { map: ProductMap; groups: readonly AreaCandidates[]; onZoom: (slug: string) => void }) {
   const counts = new Map(groups.map((g) => [g.area.id, g.candidates.length]));
   if (map.areas.length === 0) {
-    return h("div", { class: "empty-state", role: "status" }, "No areas yet. Place it from the panel, or say nothing fits.");
+    // With no area the panel's "nothing fits" has nowhere to propose under either: offer the way out here.
+    return h("div", { class: "empty-state placing-no-areas" },
+      h("p", { role: "status" }, "No areas yet, so there is nowhere to place it. Scan the code for areas, or add one by hand from the button's menu."),
+      h(AreaScanControls, null));
   }
   return h("div", { class: "pam pam-placing" },
     h("div", { class: "pam-blocks" },

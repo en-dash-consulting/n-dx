@@ -184,7 +184,7 @@ describe("createOpenAiApiProvider — LLMProvider interface", () => {
 
   it("uses default model when no model configured", () => {
     const provider = makeProvider();
-    expect(provider.info.model).toBe("gpt-6.1-sol");
+    expect(provider.info.model).toBe("gpt-6.2-sol");
   });
 
   it("sets info.model when model is configured", () => {

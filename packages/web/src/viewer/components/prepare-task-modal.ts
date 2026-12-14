@@ -38,6 +38,8 @@ import { BodyPortal } from "./body-portal.js";
 import { CopyTextButton } from "./copy-text-button.js";
 import { QueuedNotice } from "./queued-notice.js";
 import { acceptedNotice, configChangedPaths, ConfigChangedAccept } from "./config-changed-accept.js";
+import { SandboxGateOffer, sandboxGateOf, sandboxOffNotice, type SandboxGate } from "./sandbox-gate-offer.js";
+import { noteRestrictedReply } from "./repo-trust-strip.js";
 import { RUN_OPTION_SPECS } from "../external.js";
 import type { RunOptionKey } from "../external.js";
 import {
@@ -53,6 +55,7 @@ import {
   providerChoices,
   resetField,
   reviewModeOf,
+  reviewModelField,
   runOptionsOf,
   setField,
   sourceOf,
@@ -139,6 +142,8 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
   const [canMigrate, setCanMigrate] = useState(false);
   /** The changed paths when the start was refused because n-dx's config changed since the last run. */
   const [configChanged, setConfigChanged] = useState<string[] | null>(null);
+  /** Set when the start was refused at the sandbox gate: where the switch is. */
+  const [sandboxGate, setSandboxGate] = useState<SandboxGate | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   /**
@@ -189,6 +194,13 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
     setConfigChanged(null);
     setExecError(null);
     setNotice(acceptedNotice(accepted));
+  }, []);
+
+  // The file is written, the run is not started: the operator executes again.
+  const onSandboxOff = useCallback((written: { localFile: string; created: boolean }) => {
+    setSandboxGate(null);
+    setExecError(null);
+    setNotice(sandboxOffNotice(written));
   }, []);
 
   const load = useCallback(async () => {
@@ -307,6 +319,7 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
     setNotice(null);
     setCanMigrate(false);
     setConfigChanged(null);
+    setSandboxGate(null);
     setQueued(null);
     setQueueDropped(false);
     try {
@@ -320,8 +333,10 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
         return;
       }
       setExecError((reply.data.error as string) || `Failed (${reply.status})`);
+      noteRestrictedReply(reply.data);
       if (reply.data.migratable === true) setCanMigrate(true);
       setConfigChanged(configChangedPaths(reply.data));
+      setSandboxGate(sandboxGateOf(reply.data));
     } catch (err) {
       setExecError(err instanceof Error ? err.message : "Failed to start the run");
     } finally {
@@ -416,7 +431,7 @@ function PrepareTaskModalBody({ taskId, workspace, onClose, onOpenLive, liveHref
   } else {
     body = h(Form, {
       prep, defaults, edits, setEdits: edit, taskId, busy, execError, canMigrate, notice, queued, queueDropped, onQueueDropped,
-      configChanged, request, onConfigAccepted,
+      configChanged, request, onConfigAccepted, sandboxGate, onSandboxOff,
       saveError, conflict, confirmClear, setConfirmClear,
       onSave: save, onClearSaved: clearSaved,
       onReloadConflict: reloadFromConflict, onOverwriteConflict: overwriteConflict,
@@ -480,6 +495,9 @@ interface FormProps {
   configChanged: string[] | null;
   request: (path: string, body?: unknown) => Promise<Reply>;
   onConfigAccepted: (accepted: string[]) => void;
+  /** Where the sandbox switch is, when the start was refused at the sandbox gate. */
+  sandboxGate: SandboxGate | null;
+  onSandboxOff: (written: { localFile: string; created: boolean }) => void;
   notice: string | null;
   queued: QueuedReply | null;
   queueDropped: boolean;
@@ -504,10 +522,16 @@ function Form(props: FormProps) {
   const { saveError, conflict, confirmClear, setConfirmClear } = props;
   const set = (key: RunOptionKey, value: unknown) => {
     let next = setField(defaults, edits, key, value);
-    // Turning review off drops its model, and leaving pair drops its reviewer,
-    // so neither field lingers as a change.
-    if (key === "reviewMode" && value === "off") next = resetField(next, "reviewModel");
+    // Leaving pair drops its reviewer, so the field does not linger as a change.
     if (key === "reviewMode" && value !== "pair") next = resetField(next, "reviewVendor");
+    // The review model is the reviewer's: a new mode or reviewer may name
+    // another vendor, so a model chosen for the old one goes and the field
+    // shows the new reviewer's default.
+    if (key === "reviewMode" || key === "reviewVendor") next = resetField(next, "reviewModel");
+    // Back at what the run would use anyway is not a change.
+    if (key === "reviewModel" && value === reviewModelField(prep, defaults, resetField(next, "reviewModel")).fallback) {
+      next = resetField(next, "reviewModel");
+    }
     setEdits(next);
   };
   const reset = (key: RunOptionKey) => setEdits(resetField(edits, key));
@@ -537,8 +561,9 @@ function Form(props: FormProps) {
   const blocked = refusals.length > 0 || problem !== null;
   const command = commandLine(prep, taskId, defaults, edits);
   const model = effective(defaults, edits, "model");
-  const reviewModel = effective(defaults, edits, "reviewModel");
-  const vendorDefault = prep.resolved.reviewModel.vendorDefault;
+  const review = reviewModelField(prep, defaults, edits);
+  const reviewModel = review.value;
+  const vendorDefault = review.vendorDefault;
   const maxTurns = effective(defaults, edits, "maxTurns");
   const tokenBudget = effective(defaults, edits, "tokenBudget");
   const permissionModes = [...new Set([defaults.permissionMode, ...PERMISSION_MODES])];
@@ -614,7 +639,8 @@ function Form(props: FormProps) {
             // Vendor default is the built-in reviewer sent explicitly, so it can
             // override a configured reviewer; the other models follow.
             vendorDefault ? h("option", { key: "vendor-default", value: vendorDefault }, `Vendor default (${vendorDefault})`) : null,
-            modelChoices(prep, reviewModel).filter((m) => m !== vendorDefault).map((m) => h("option", { key: m, value: m }, m)))),
+            // The reviewer's own models: a pair reviewer is another vendor.
+            review.choices.filter((m) => m !== vendorDefault).map((m) => h("option", { key: m, value: m }, m)))),
         h(Field, { label: "Permission mode", ...field("permissionMode") },
           h("select", {
             id: "prep-permissionMode",
@@ -708,6 +734,9 @@ function Form(props: FormProps) {
       execError ? h("p", { class: "prep-error", role: "alert" }, execError) : null,
       props.configChanged
         ? h(ConfigChangedAccept, { paths: props.configChanged, request: props.request, onAccepted: props.onConfigAccepted })
+        : null,
+      props.sandboxGate
+        ? h(SandboxGateOffer, { gate: props.sandboxGate, request: props.request, onTurnedOff: props.onSandboxOff })
         : null,
       canMigrate
         ? h("button", { type: "button", class: "prep-btn", onClick: props.onMigrate, disabled: busy }, "Migrate the PRD tree")

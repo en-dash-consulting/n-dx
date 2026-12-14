@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import type { ItemStatus } from "./v1.js";
 import { compareReleases, isVersionRelease, sameRelease, sameReleaseLine } from "./release.js";
 import { validateRunSettings } from "./validate.js";
-import { layerOf, RETIRED_STATE_FIELDS, type AddedNodeType, type Amendment, type Criterion, type Layer, type NodeType, type V2Node } from "./v2.js";
+import { layerOf, RETIRED_STATE_FIELDS, type AmendmentNodeType, type Amendment, type Criterion, type Layer, type NodeType, type V2Node } from "./v2.js";
 
 // ── Inputs and findings ──────────────────────────────────────────
 
@@ -513,14 +513,15 @@ const CAPABILITY: Destination = { holds: ({ type }) => type === "capability", wa
 /**
  * What can hold an added node, by `layer-nesting` and `capability-depth`: a
  * capability goes under an area or a top-level capability; a constraint under
- * any product node.
+ * any product node; an area under nothing, since areas sit at the product root.
  */
-const HOLDER: Readonly<Record<AddedNodeType, Destination>> = {
+const HOLDER: Readonly<Record<AmendmentNodeType, Destination>> = {
   capability: {
     holds: ({ type, parentType }) => type === "area" || (type === "capability" && parentType !== "capability"),
     wanted: "an area or a capability not nested in another, which can hold a capability",
   },
   constraint: { ...PRODUCT_NODE, wanted: "a product-layer node, which can hold a constraint" },
+  area: { holds: () => false, wanted: "nothing: an area sits at the product root and takes no under" },
 };
 
 const describePlace = ({ type, parentType }: Place): string =>

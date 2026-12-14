@@ -150,13 +150,13 @@ npm run dev         # tsc --watch
 
 ### Direct OpenAI task execution
 
-Set `llm.vendor=codex`, choose a codec-supported model (`gpt-6.1-sol` or
-`gpt-6-astra`), and select `hench.provider=api` to run tasks through OpenAI
+Set `llm.vendor=codex`, choose a codec-supported model (`gpt-6.2-sol`,
+`gpt-6.2-astra`, `gpt-6.1-sol` or `gpt-6-astra`), and select `hench.provider=api` to run tasks through OpenAI
 Responses. For example:
 
 ```sh
-n-dx work --provider=api --model=gpt-6-astra --task=<task-id> .
-n-dx work --provider=api --model=gpt-6-astra --loop .
+n-dx work --provider=api --model=gpt-6.2-astra --task=<task-id> .
+n-dx work --provider=api --model=gpt-6.2-astra --loop .
 ```
 
 Provide `OPENAI_API_KEY`, or select `llm.codex.auth=api` with a stored credential.

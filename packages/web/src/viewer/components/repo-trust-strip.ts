@@ -8,8 +8,10 @@
  * bypassPermissions is lowered, verify_criteria does not run the test
  * command), and offers the one action: trust this configuration. Trusting
  * records a digest in the user's ndx home through `POST /api/trust/accept`;
- * the strip re-fetches and disappears. "Not now" hides it for this page load
- * only — the restriction stays, and so does the CLI warning.
+ * the strip re-fetches and disappears. "Not now" hides it until a request is
+ * refused for the restriction ({@link noteRestrictedReply}), which also
+ * re-reads a state that changed after the page loaded — the restriction
+ * stays, and so does the CLI warning.
  *
  * Renders nothing for `baseline` and `trusted`, and nothing while loading or
  * when the route is unavailable (a standalone viewer without the server).
@@ -118,6 +120,21 @@ export function buildTrustNotice(view: RepoTrustView | null): RepoTrustNotice | 
   };
 }
 
+/** Fired on `window` when a request was refused because the repository is restricted. */
+export const REPO_RESTRICTED_EVENT = "ndx:repo-restricted";
+
+/**
+ * Tell the strip a refusal said the repository is restricted, so it shows
+ * again with its Trust button: the strip read the trust state when the page
+ * loaded, and that state can change afterwards, or the reader chose "Not now".
+ * Returns whether the reply was such a refusal.
+ */
+export function noteRestrictedReply(data: Record<string, unknown>): boolean {
+  if (data.restricted !== true) return false;
+  window.dispatchEvent(new Event(REPO_RESTRICTED_EVENT));
+  return true;
+}
+
 export interface RepoTrustStripProps {
   /** Injected for tests; defaults to the global, base-path-aware fetch. */
   fetchImpl?: typeof fetch;
@@ -146,6 +163,16 @@ export function RepoTrustStrip({ fetchImpl, initial }: RepoTrustStripProps = {})
   useEffect(() => {
     if (initial === undefined) void load();
   }, [initial, load]);
+
+  // A refusal elsewhere on the page brings the strip back, current.
+  useEffect(() => {
+    const onRestricted = () => {
+      setHidden(false);
+      void load();
+    };
+    window.addEventListener(REPO_RESTRICTED_EVENT, onRestricted);
+    return () => window.removeEventListener(REPO_RESTRICTED_EVENT, onRestricted);
+  }, [load]);
 
   const accept = useCallback(async () => {
     setBusy(true);

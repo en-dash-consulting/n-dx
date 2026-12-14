@@ -7,7 +7,7 @@ Vendor-neutral LLM foundation layer. Provides Claude and Codex adapters, provide
 ## OpenAI agent turns
 
 `createOpenAiApiProvider()` implements optional `LLMProvider.completeTurn()` and
-`streamTurn()` methods for `gpt-6.1-sol` and `gpt-6-astra` (including dated pins).
+`streamTurn()` methods for `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol` and `gpt-6-astra` (including dated pins).
 These use `/responses`; existing `complete()` and `stream()` remain text-only
 Chat Completions calls. Check method availability and provider capabilities;
 unknown models are rejected by the turn methods rather than guessed from a prefix.

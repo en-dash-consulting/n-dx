@@ -28,8 +28,8 @@ LLM Client sits at the foundation tier — the lowest level of the dependency hi
 | Vendor | API Mode | CLI Mode | Token Accounting | Default model |
 |--------|----------|----------|-----------------|---------------|
 | Claude | Yes (recommended) | Yes | Full | `claude-sonnet-5-5` |
-| Codex | Yes | Yes | Request usage on API; reported CLI usage | `gpt-6.1-sol` |
-| Google | Yes | No | Full | `gemini-2.5-pro` |
+| Codex | Yes | Yes | Request usage on API; reported CLI usage | `gpt-6.2-sol` |
+| Google | Yes | No | Full | `gemini-4-carbon` |
 | Local | Yes (OpenAI-compatible) | No | Depends on server | _(whatever is loaded)_ |
 
 Defaults live in `NEWEST_MODELS` / `TIER_MODELS` in `src/config.ts` — that is the

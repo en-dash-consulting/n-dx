@@ -864,18 +864,29 @@ describe("LLM_MODEL_CATALOG", () => {
     expect(recommended.map((m) => m.id)).toEqual(["claude-sonnet-5-5"]);
   });
 
-  it("lists the Claude 5.5 line plus Haiku 4.5", () => {
+  it("lists the Claude 5.5 line, both Fables and both Haikus", () => {
     expect(LLM_MODEL_CATALOG.claude.map((m) => m.id)).toEqual([
       "claude-sonnet-5-5",
       "claude-opus-5-5",
+      "claude-fable-5-2",
       "claude-fable-5-1",
+      "claude-haiku-5-5",
       "claude-haiku-4-5",
     ]);
   });
 
-  it("recommended Codex model is gpt-6.1-sol", () => {
+  it("lists the current Codex and Google models", () => {
+    const codex = LLM_MODEL_CATALOG.codex.map((m) => m.id);
+    for (const id of ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra"]) expect(codex).toContain(id);
+    const google = LLM_MODEL_CATALOG.google.map((m) => m.id);
+    for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"]) {
+      expect(google).toContain(id);
+    }
+  });
+
+  it("recommended Codex model is gpt-6.2-sol", () => {
     const recommended = LLM_MODEL_CATALOG.codex.find((m) => m.recommended);
-    expect(recommended.id).toBe("gpt-6.1-sol");
+    expect(recommended.id).toBe("gpt-6.2-sol");
   });
 });
 
@@ -907,7 +918,7 @@ describe("getRecommendedModel", () => {
     const recommended = getRecommendedModel("codex");
     expect(recommended).toBeDefined();
     expect(recommended.recommended).toBe(true);
-    expect(recommended.id).toBe("gpt-6.1-sol");
+    expect(recommended.id).toBe("gpt-6.2-sol");
   });
 
   it("returns undefined for unknown vendor", () => {
@@ -929,7 +940,7 @@ describe("promptLLMSelection model prompt integration", () => {
         needsModelPrompt: true,
       };
       const result = await promptLLMSelection(resolution);
-      expect(result.model).toBe("gpt-6.1-sol");
+      expect(result.model).toBe("gpt-6.2-sol");
       expect(result.modelSource).toBe("prompt");
     });
   });
@@ -950,7 +961,7 @@ describe("promptLLMSelection model prompt integration", () => {
         // No promptModel override — uses default, which selects the recommended catalog model
       });
       expect(result.provider).toBe("codex");
-      expect(result.model).toBe("gpt-6.1-sol");
+      expect(result.model).toBe("gpt-6.2-sol");
       expect(result.modelSource).toBe("prompt");
     });
   });
@@ -1237,10 +1248,10 @@ describe("google provider", () => {
     expect(recommended).toHaveLength(1);
   });
 
-  it("google recommended model is gemini-2.5-pro", () => {
+  it("google recommended model is gemini-4-carbon", () => {
     const recommended = getRecommendedModel("google");
     expect(recommended).toBeDefined();
-    expect(recommended.id).toBe("gemini-2.5-pro");
+    expect(recommended.id).toBe("gemini-4-carbon");
   });
 
   it("resolveInitLLMSelection re-prompts both provider and model for existing google config on TTY", () => {
@@ -1286,7 +1297,7 @@ describe("google provider", () => {
       needsModelPrompt: true,
     };
     const result = await promptLLMSelection(resolution);
-    expect(result.model).toBe("gemini-2.5-pro");
+    expect(result.model).toBe("gemini-4-carbon");
     expect(result.modelSource).toBe("prompt");
   });
 });

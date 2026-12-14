@@ -101,6 +101,10 @@ export {
   resolveSandboxPosture,
   assertSandboxReady,
   formatSandboxPosture,
+  SandboxGateError,
+  SANDBOX_GATE_LABEL,
+  sandboxGateSummary,
+  formatWaysForward,
 } from "./sandbox.js";
 export type { ToolSandbox, SandboxPosture, CreateToolSandboxOptions, CreateVendorCliSandboxOptions } from "./sandbox.js";
 export type { GuardConfig, EnvPolicyConfig, PolicyLimitsConfig } from "./contracts.js";

@@ -113,6 +113,12 @@ export interface PrepResponse {
   dir: string;
   detail: { priority: string | null; parentChain: string[]; criteriaCount: number } | null;
   catalog: { vendor: string; models: string[]; providers: string[] } | null;
+  /**
+   * Each pair reviewer vendor's own models and review defaults: a pair review's
+   * model belongs to the reviewer, not the executor. Absent from a server that
+   * predates it, where the review model falls back to the executor's catalog.
+   */
+  reviewers?: Record<string, { models: string[]; vendorDefault: string; projectDefault: string }>;
   admission: {
     running: number;
     max: number;
@@ -258,6 +264,64 @@ export function reviewModeOf(defaults: PrepDefaults, edits: PrepEdits): string {
   return defaults.reviewMode;
 }
 
+/** Whose model reviews: the pair reviewer for a pair review that names one, else the executor (as hench resolves it). */
+function reviewerOf(executor: string, reviewMode: string, reviewVendor: string): string {
+  return reviewMode === "pair" && reviewVendor ? reviewVendor : executor;
+}
+
+/** The vendor whose model reviews under these edits. */
+export function reviewerVendorOf(prep: PrepResponse, defaults: PrepDefaults, edits: PrepEdits): string {
+  return reviewerOf(prep.resolved.vendor.value, reviewModeOf(defaults, edits), effective(defaults, edits, "reviewVendor"));
+}
+
+/** The task's saved review model pin for `vendor`, if any. */
+function savedReviewPin(prep: PrepResponse, vendor: string): string | undefined {
+  const pins = prep.saved?.["reviewModels"];
+  const pin = pins !== null && typeof pins === "object" ? (pins as Record<string, unknown>)[vendor] : undefined;
+  return typeof pin === "string" && pin ? pin : undefined;
+}
+
+/**
+ * The Review model field's state for the reviewer these edits name: its
+ * choices, the model a run uses with no edit (`fallback`), the project's own
+ * default and the vendor's built-in.
+ *
+ * hench resolved the review model for one reviewer; for that one its answer
+ * stands. For another (the reader switched mode or reviewer) the answer is
+ * rebuilt as hench would: the task's pin for that vendor, else the project's
+ * reviewer. A saved `reviewTier` is not translated here.
+ */
+export function reviewModelField(prep: PrepResponse, defaults: PrepDefaults, edits: PrepEdits): {
+  vendor: string;
+  value: string;
+  fallback: string;
+  projectDefault: string;
+  vendorDefault: string;
+  choices: string[];
+} {
+  const executor = prep.resolved.vendor.value;
+  const vendor = reviewerVendorOf(prep, defaults, edits);
+  const resolvedFor = reviewerOf(executor, defaults.reviewMode, defaults.reviewVendor);
+  const entry = prep.reviewers?.[vendor];
+  // A server that lists no reviewers can only answer for the one it resolved.
+  const known = vendor === resolvedFor || prep.reviewers === undefined;
+  const projectDefault = known
+    ? String(fallbackOf(prep, "reviewModel")?.value ?? defaults.reviewModel)
+    : entry?.projectDefault ?? "";
+  const fallback = known ? defaults.reviewModel : savedReviewPin(prep, vendor) ?? projectDefault;
+  const vendorDefault = known ? prep.resolved.reviewModel.vendorDefault : entry?.vendorDefault ?? "";
+  const value = edits.reviewModel ?? fallback;
+  const models = entry?.models ?? (known || vendor === executor ? prep.catalog?.models ?? [] : []);
+  return {
+    vendor,
+    value,
+    fallback,
+    projectDefault,
+    vendorDefault,
+    choices: [...new Set([value, ...models].filter(Boolean))],
+  };
+}
+
 /** Whether a review would run under these edits. */
 function reviewRuns(defaults: PrepDefaults, edits: PrepEdits): boolean {
   if (edits.reviewMode !== undefined) return edits.reviewMode !== "off";
@@ -302,6 +366,12 @@ export function runOptionsOf(defaults: PrepDefaults, edits: PrepEdits): RunOptio
     // already chose a mode, repeat it rather than `--review`, which means self.
     if (defaults.reviewMode !== "off") options.reviewMode = defaults.reviewMode;
     else options.review = true;
+  }
+  // A pair review's model is the reviewer's, so the reviewer travels with it:
+  // the server checks the model against that vendor's catalog.
+  if (options.reviewModel !== undefined && reviewModeOf(defaults, edits) === "pair") {
+    const reviewer = effective(defaults, edits, "reviewVendor");
+    if (reviewer) options.reviewVendor = reviewer;
   }
   // The reviewer vendor belongs to a pair review; it is not sent for another mode.
   if (reviewModeOf(defaults, edits) !== "pair") delete options.reviewVendor;
@@ -348,7 +418,8 @@ const MODEL_FIELDS = {
  *   resolved id would turn a `tier: "heavy"` into a pin for today's vendor —
  *   a task that was meant to follow the project's tier table, and to resolve
  *   on codex too, would stop doing both over an unrelated Save.
- * - **Edited**, the choice is a pin for this vendor alone: the tier goes,
+ * - **Edited**, the choice is a pin for this vendor alone (the reviewer's
+ *   vendor for the review model): the tier goes,
  *   the other vendors' pins stay. Nothing is inferred about any other vendor:
  *   a pin saved here says "on claude, use this", and `ndx work` on codex falls
  *   through to its own chain.
@@ -414,9 +485,13 @@ export function saveBodyOf(
     }
     // Back at the project default is "stop overriding this vendor": no pin,
     // and the tier that produced the old value goes with it.
+    // The agent model is the executor's; the review model is the reviewer's,
+    // which for a pair review is another vendor with its own project default.
+    const review = key === "reviewModel" ? reviewModelField(prep, defaults, edits) : null;
+    const pinVendor = review ? review.vendor : vendor;
     const map = savedPins(pins);
-    delete map[vendor];
-    if (edited !== projectValue(key)) map[vendor] = edited;
+    delete map[pinVendor];
+    if (edited !== (review ? review.projectDefault : projectValue(key))) map[pinVendor] = edited;
     if (Object.keys(map).length > 0) block[pins] = map;
   }
 

@@ -802,7 +802,7 @@ describe("literal Codex execution and review precedence", () => {
 describe("Codex default upgrade preserves saved intent", () => {
   const base = { vendor: "codex" as const, llm: { vendor: "codex" as const } };
   it.each([
-    ["light", "gpt-6-luna"], ["standard", "gpt-6.1-sol"], ["heavy", "gpt-6-astra"],
+    ["light", "gpt-6-luna"], ["standard", "gpt-6.2-sol"], ["heavy", "gpt-6.2-astra"],
   ])("resolves saved %s execution and review tiers", (tier, model) => {
     const r = resolveFor({ ...base, item: task({ tier, review: true, reviewTier: tier }) });
     expect(r.model.value).toBe(model);
@@ -811,8 +811,8 @@ describe("Codex default upgrade preserves saved intent", () => {
 
   it("uses Sol for ordinary execution and review", () => {
     const r = resolveFor(base);
-    expect(r.model.value).toBe("gpt-6.1-sol");
-    expect(r.reviewModel.value).toBe("gpt-6.1-sol");
+    expect(r.model.value).toBe("gpt-6.2-sol");
+    expect(r.reviewModel.value).toBe("gpt-6.2-sol");
   });
 
   it("retains each explicit execution pin across an upgrade", () => {

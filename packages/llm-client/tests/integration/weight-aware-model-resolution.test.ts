@@ -45,7 +45,7 @@ describe("weight-aware model resolution chain", () => {
       const config = await loadLLMConfig(tmpDir);
       const model = resolveVendorModel("claude", config, "light");
       expect(model).toBe(TIER_MODELS.claude.light);
-      expect(model).toBe("claude-haiku-4-5");
+      expect(model).toBe("claude-haiku-5-5");
     });
 
     it("returns codex light model when weight is light and no config", async () => {

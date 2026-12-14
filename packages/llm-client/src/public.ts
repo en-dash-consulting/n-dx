@@ -187,6 +187,7 @@ export {
   TYPESAFE_API_KEY_ENV,
   NEWEST_MODELS,
   TIER_MODELS,
+  RETIRED_MODELS,
   REVIEW_MODELS,
   GOOGLE_MODELS,
   VENDOR_CONTEXT_CHAR_LIMITS,
@@ -445,6 +446,10 @@ export type {
   SandboxPathKind,
   GitControlPaths,
 } from "./sandbox.js";
+// Where the sandbox switch lives and how to set it, for the gate's message
+// and the offers to make the change.
+export { locateSandboxSwitch, sandboxGateWaysForward, writeSandboxMode } from "./sandbox-local-setting.js";
+export type { SandboxSwitchLocation, SandboxModeWrite } from "./sandbox-local-setting.js";
 
 // Process-tree termination — a kill that reaches descendants, not just the child.
 export {

@@ -281,8 +281,8 @@ describe("Claude 5.5 line", () => {
   it("expands each family alias to its current release", () => {
     expect(resolveModel("opus")).toBe("claude-opus-5-5");
     expect(resolveModel("sonnet")).toBe("claude-sonnet-5-5");
-    expect(resolveModel("haiku")).toBe("claude-haiku-4-5");
-    expect(resolveModel("fable")).toBe("claude-fable-5-1");
+    expect(resolveModel("haiku")).toBe("claude-haiku-5-5");
+    expect(resolveModel("fable")).toBe("claude-fable-5-2");
   });
 
   // Guards against an alias following a tier slot: re-pointing the heavy tier
@@ -331,7 +331,7 @@ describe("TIER_MODELS", () => {
   });
 
   it("claude.light maps to haiku", () => {
-    expect(TIER_MODELS.claude.light).toBe("claude-haiku-4-5");
+    expect(TIER_MODELS.claude.light).toBe("claude-haiku-5-5");
   });
 
   it("codex.light maps to gpt-6-luna", () => {
@@ -399,12 +399,12 @@ describe("GOOGLE_MODELS", () => {
     expect(GOOGLE_MODELS.light).toBe("gemini-3.5-flash-lite");
   });
 
-  it("standard tier is gemini-3.7-flash", () => {
-    expect(GOOGLE_MODELS.standard).toBe("gemini-3.7-flash");
+  it("standard tier is gemini-4-hydrogen", () => {
+    expect(GOOGLE_MODELS.standard).toBe("gemini-4-hydrogen");
   });
 
-  it("heavy tier is gemini-2.5-pro", () => {
-    expect(GOOGLE_MODELS.heavy).toBe("gemini-2.5-pro");
+  it("heavy tier is gemini-4-carbon", () => {
+    expect(GOOGLE_MODELS.heavy).toBe("gemini-4-carbon");
   });
 
   it("heavy tier equals NEWEST_MODELS.google", () => {
@@ -497,7 +497,7 @@ describe("resolveVendorModel", () => {
     it("expands claude alias when using light tier", () => {
       // Light tier for Claude should not need alias expansion (it's a full model ID)
       // but verify the resolver path still works correctly
-      expect(resolveVendorModel("claude", {}, "light")).toBe("claude-haiku-4-5");
+      expect(resolveVendorModel("claude", {}, "light")).toBe("claude-haiku-5-5");
     });
   });
 
@@ -533,7 +533,7 @@ describe("resolveVendorModel", () => {
 
     it("expands claude alias in lightModel config", () => {
       const config = { claude: { lightModel: "haiku" } };
-      expect(resolveVendorModel("claude", config, "light")).toBe("claude-haiku-4-5");
+      expect(resolveVendorModel("claude", config, "light")).toBe("claude-haiku-5-5");
     });
 
     it("lightModel takes precedence over TIER_MODELS.light for claude", () => {
@@ -605,8 +605,8 @@ describe("resolveVendorModel", () => {
       expect(resolveVendorModel("codex", {}, "heavy")).toBe(TIER_MODELS.codex.heavy);
     });
 
-    it("heavy weight for google returns gemini-2.5-pro", () => {
-      expect(resolveVendorModel("google", {}, "heavy")).toBe("gemini-2.5-pro");
+    it("heavy weight for google returns gemini-4-carbon", () => {
+      expect(resolveVendorModel("google", {}, "heavy")).toBe("gemini-4-carbon");
     });
   });
 

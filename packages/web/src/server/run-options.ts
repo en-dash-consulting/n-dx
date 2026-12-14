@@ -13,8 +13,8 @@ import { resolveActiveVendor, validateCatalogModel } from "./routes-llm.js";
 
 /**
  * Check an execute request's `options`: the allow-list and shapes, then the
- * model against the active vendor's catalog and the provider against what
- * the vendor supports. The first problem is reported, naming its key.
+ * model against the active vendor's catalog (a pair review's model against
+ * its reviewer vendor's) and the provider against what the vendor supports. The first problem is reported, naming its key.
  */
 export async function validateRunOptions(projectDir: string, input: unknown): Promise<RunOptionsCheck> {
   const checked = checkRunOptions(input);
@@ -25,7 +25,14 @@ export async function validateRunOptions(projectDir: string, input: unknown): Pr
   for (const key of ["model", "reviewModel"] as const) {
     const model = options[key];
     if (model === undefined) continue;
-    const error = await validateCatalogModel(projectDir, vendor, model, key === "reviewModel" ? "cli" : options.provider);
+    // A pair review's model is the reviewer vendor's, not the executor's.
+    const pairReviewer = key === "reviewModel" && options.reviewMode === "pair" ? options.reviewVendor : undefined;
+    const error = await validateCatalogModel(
+      projectDir,
+      pairReviewer ?? vendor,
+      model,
+      key === "reviewModel" ? "cli" : options.provider,
+    );
     if (error) return { ok: false, key, error: `Run option "${key}": ${error}` };
   }
   if (options.provider !== undefined) {

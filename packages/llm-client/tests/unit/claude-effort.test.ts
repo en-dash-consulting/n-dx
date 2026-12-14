@@ -65,7 +65,7 @@ describe("Claude API effort", () => {
   });
 
   it("never sends effort to claude-haiku-4-5, and warns naming class and model", async () => {
-    const params = await sentParams("code.classify", { effort: { "*": "max" } });
+    const params = await sentParams("code.classify", { effort: { "*": "max" } }, "claude-haiku-4-5");
     expect(params.model).toBe("claude-haiku-4-5");
     expect(params).not.toHaveProperty("output_config");
     expect(stderr).toHaveBeenCalledTimes(1);
@@ -81,8 +81,8 @@ describe("Claude API effort", () => {
   });
 
   it("warns once for repeated calls with the same dropped value", async () => {
-    await sentParams("code.classify", { effort: { "*": "low" } });
-    await sentParams("code.classify", { effort: { "*": "low" } });
+    await sentParams("code.classify", { effort: { "*": "low" } }, "claude-haiku-4-5");
+    await sentParams("code.classify", { effort: { "*": "low" } }, "claude-haiku-4-5");
     expect(stderr).toHaveBeenCalledTimes(1);
   });
 });

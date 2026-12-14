@@ -26,7 +26,8 @@ export const TRUST_HINT = "ndx trust accept .";
 /** What a refused request is told. */
 export const RESTRICTED_MESSAGE =
   "This repository's n-dx execution config has not been accepted on this machine, " +
-  "so the dashboard will not run commands derived from it. Review it with 'ndx trust .', then accept it.";
+  "so the dashboard will not run commands derived from it. Review it in the banner at the top of this page " +
+  "and choose 'Trust this configuration', or run 'ndx trust .' and then 'ndx trust accept .' in a terminal.";
 
 /**
  * Whether `projectDir` is restricted. An evaluation that throws counts as
