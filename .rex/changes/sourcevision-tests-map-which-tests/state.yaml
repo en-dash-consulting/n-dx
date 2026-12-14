@@ -22,10 +22,15 @@ items:
     lastModified: "2026-12-14T22:38:10.766Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ebb78250-00a4-48e6-a4cb-0a0792af8c1c":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-14T22:39:01.296Z"
-    activeIntervals: [{"start":"2026-12-14T22:39:01.296Z"}]
-    lastModified: "2026-12-14T22:39:01.939Z"
+    completedAt: "2026-12-14T22:56:09.418Z"
+    endedAt: "2026-12-14T22:56:09.418Z"
+    activeIntervals: [{"end":"2026-12-14T22:47:35.557Z","start":"2026-12-14T22:39:01.296Z"},{"end":"2026-12-14T22:56:09.418Z","start":"2026-12-14T22:56:09.418Z"}]
+    failureReason: "The agent's completion is held: the run did not finish its gates."
+    resolutionType: "code-change"
+    resolutionDetail: "Work is commit 97a2d164c (the hench run's autoCommit). Completion was recorded by hand, on the delivery hub's instruction: the first run was stopped on the user's instruction before its gate ran, and the rerun had no diff, so hench held completion and no gate or review ran. Evidence: `node scripts/run-all-tests.mjs affected feat/ndx-test-coverage-review-705dfb`, 17:47-17:52. Graview passed. Root 5408/5409, sourcevision 3677/3678, web 9765/9766. The three failures are host-dependent and fixed by PR 1 task 069a8b4f: (1) tests/unit/git-preflight.test.js, because the global gitignore hides .env; (2) sourcevision tests/e2e/cli-analyze-credentials.test.ts PHP targets, which skips on whether the pack loads rather than whether its grammar is built; (3) web tests/integration/hub-admission.test.ts:727, where hub/admission.ts reads the real totalmem() and gets \"warn\" on a 32 GB host. Required tests tests/e2e/cli-dev.test.js and tests/integration/scheduler-startup.test.js pass (vitest, 17:52)."
+    lastModified: "2026-12-14T22:56:09.418Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc868bc-3613-4769-ab19-d5cc360260ec":
     createdAt: "2026-12-14T20:43:24.983Z"
