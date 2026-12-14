@@ -215,6 +215,28 @@ describe("each task in a loop runs with its own saved settings", () => {
     });
   });
 
+  it("bootstraps the first task of a project with no test command, and gates the next one", async () => {
+    await setup(doc(null, null));
+
+    await cmdRun(projectDir, { auto: "true", iterations: "2" });
+
+    expect(calls[0].skipFullTestGate).toBe(true);
+    expect(calls[0].extraContext).toContain("set up a minimal test suite");
+    // The stubbed loop records no run, so the second task still finds no
+    // completed bootstrap run and is bootstrapped too; a recorded one ends it
+    // (tests/unit/agent/test-gate-bootstrap.test.ts).
+    expect(calls[1].skipFullTestGate).toBe(true);
+  });
+
+  it("does not bootstrap a run whose gate was forced on with --no-skip-test-gate", async () => {
+    await setup(doc(null, null));
+
+    await cmdRun(projectDir, { auto: "true", iterations: "1", "no-skip-test-gate": "true" });
+
+    expect(calls[0].skipFullTestGate).toBe(false);
+    expect(calls[0].extraContext).toBeUndefined();
+  });
+
   it("ignores a saved block that would widen a task's run, and runs it on the project's settings", async () => {
     await setup(doc({ skipTestGate: true, tokenBudget: 0, maxTurns: 400 }, null));
 

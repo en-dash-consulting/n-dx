@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveTestCommand } from "../../../src/tools/test-command-resolver.js";
+import { probeTestCommand, resolveTestCommand } from "../../../src/tools/test-command-resolver.js";
 
 // ---------------------------------------------------------------------------
 // Test fixtures
@@ -490,5 +490,38 @@ describe("resolveTestCommand on the .ndx/ layout", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("probeTestCommand", () => {
+  let projectDir: string;
+  let henchDir: string;
+
+  beforeEach(async () => {
+    projectDir = await mkdtemp(join(tmpdir(), "test-probe-"));
+    henchDir = join(projectDir, ".hench");
+    await mkdir(henchDir, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(projectDir, { recursive: true, force: true });
+  });
+
+  it("is undefined on an empty project, without prompting or throwing", async () => {
+    expect(await probeTestCommand({ projectDir, henchDir, config: {} })).toBeUndefined();
+  });
+
+  it("finds each source the resolver would use", async () => {
+    expect(await probeTestCommand({ projectDir, henchDir, config: { testGate: { command: "make check" } } })).toBe("make check");
+    expect(await probeTestCommand({ projectDir, henchDir, config: { fullTestCommand: "pnpm test" } })).toBe("pnpm test");
+
+    await writeFile(join(projectDir, "package.json"), JSON.stringify({ scripts: { test: "vitest" } }));
+    expect(await probeTestCommand({ projectDir, henchDir, config: {} })).toBe("npm run test");
+  });
+
+  it("does not read .n-dx.json back while repository trust withholds its commands", async () => {
+    await writeFile(join(projectDir, ".n-dx.json"), JSON.stringify({ hench: { fullTestCommand: "pnpm test" } }));
+    expect(await probeTestCommand({ projectDir, henchDir, config: {} })).toBe("pnpm test");
+    expect(await probeTestCommand({ projectDir, henchDir, config: { repositoryTestCommandsWithheld: true } })).toBeUndefined();
   });
 });

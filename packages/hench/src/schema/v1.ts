@@ -589,6 +589,13 @@ export interface HenchConfig {
    */
   repositoryTestCommandsWithheld?: boolean;
   /**
+   * Set by `runOne` (cli/commands/run.ts) on a test-gate bootstrap run: the
+   * project has no test command, so this first run skips the gate and sets up
+   * a suite (agent/planning/test-gate-bootstrap.ts). Holds the skip reason.
+   * Never persisted; not in the schema.
+   */
+  testGateBootstrap?: string;
+  /**
    * Full test suite command for mandatory pre-commit gate.
    * Resolution precedence:
    * 1. .hench/config.json fullTestCommand field
@@ -1987,6 +1994,14 @@ export interface RunRecord {
   memoryStats?: RunMemoryStats;
   /** Full test suite gate results (self-heal mode only). */
   testGate?: TestGateResult;
+  /**
+   * True on a test-gate bootstrap run: the project had no test command, so
+   * the run skipped the gate and was told to set up a suite. A completed one
+   * ends bootstrapping for the project (agent/planning/test-gate-bootstrap.ts).
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  testGateBootstrap?: boolean;
   /** Dependency audit results (self-heal mode only). */
   dependencyAudit?: DependencyAuditResult;
   /** Cleanup transformation results (self-heal mode only). */
@@ -2263,6 +2278,7 @@ export const RUN_VERDICT_CLASSES = [
   "budget-timeout",
   "vendor-transient",
   "no-changes",
+  "no-test-command",
   "unclassified",
 ] as const;
 export type RunVerdictClass = (typeof RUN_VERDICT_CLASSES)[number];
@@ -2281,7 +2297,8 @@ export type RunVerdictActionKind =
   | "retry-later"
   | "re-authenticate"
   | "sandbox-login"
-  | "tighten-done-when";
+  | "tighten-done-when"
+  | "add-prd-item";
 
 /** One ranked next action. */
 export interface RunVerdictAction {

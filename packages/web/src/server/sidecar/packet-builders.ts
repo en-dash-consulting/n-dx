@@ -647,6 +647,7 @@ const ACTION_CARDS: Readonly<Record<string, string>> = {
   "follow-up-run": "propose_prd_change (change-set card)",
   "split-task": "propose_prd_change (change-set card)",
   "tighten-done-when": "propose_prd_change (change-set card)",
+  "add-prd-item": "propose_prd_change (change-set card)",
   "re-run": "start_work (work card)",
   fresh: "start_work with fresh: true (work card)",
   "raise-tier": "start_work with a higher-tier model (work card)",

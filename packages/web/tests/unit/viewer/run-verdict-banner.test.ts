@@ -83,10 +83,10 @@ describe("run verdict banner", () => {
     expect(root.querySelector(".task-runs-section .task-run-verdict")).toBeNull();
   });
 
-  it("labels each of hench's nine classes readably, keeping the raw id as title and data attribute", async () => {
+  it("labels each of hench's ten classes readably, keeping the raw id as title and data attribute", async () => {
     const classes = [
       "test-gate-new", "test-gate-preexisting", "completion-held", "review-blocked", "claim-lost",
-      "budget-timeout", "vendor-transient", "no-changes", "unclassified",
+      "budget-timeout", "vendor-transient", "no-changes", "no-test-command", "unclassified",
     ];
     const labels = new Set<string>();
     for (const cls of classes) {

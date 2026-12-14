@@ -44,7 +44,7 @@ export const DIAGNOSE_RUN_INSTRUCTIONS = [
   "- Offer the classifier's ranked actions in the order the verdict section lists them, which is the classifier's ranking (design §5 Q5). Do not reorder, drop or add to them; say why each fits.",
   "- When the verdict section says attempt 2 of 2, open with \"attempt 2 of 2: next is a fix or a split\" and do not offer a re-run or `--fresh`, even where an action reads as one.",
   "- Act only through broker cards, one per action, never by telling the operator to run something:",
-  "  - verify-and-close (`close-verified`), a follow-up (`follow-up-run`), a split (`split-task`) or tightened done-when (`tighten-done-when`): `propose_prd_change`, which raises a PRD edits card.",
+  "  - verify-and-close (`close-verified`), a follow-up (`follow-up-run`), a split (`split-task`), tightened done-when (`tighten-done-when`) or a new item (`add-prd-item`): `propose_prd_change`, which raises a PRD edits card.",
   "  - re-run (`re-run`): `start_work` for the task, which raises a work card.",
   "  - `--fresh` (`fresh`): `start_work` for the task with options `{ \"fresh\": true }`; the work card's resolve preview shows `--fresh`.",
   "  - a check such as `verify-on-main`, `release-claim` or `clean-tree`: `run_command`, which raises a command card.",

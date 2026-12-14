@@ -85,6 +85,15 @@ describe("run record field persistence", () => {
     expect(loaded.testGate?.packages?.[0]?.failureOutput).toBe("AssertionError: nope");
   });
 
+  it("reads back a test-gate bootstrap run's marker and skip reason", async () => {
+    const skipped = { ran: false, passed: false, packages: [], skipReason: "bootstrap: no test command" };
+    await saveRun(henchDir, makeRun({ id: "bootstrap", testGateBootstrap: true, testGate: skipped }));
+
+    const loaded = await loadRun(henchDir, "bootstrap");
+    expect(loaded.testGateBootstrap).toBe(true);
+    expect(loaded.testGate).toEqual(skipped);
+  });
+
   it("reads back the other fields the schema had not been told about", async () => {
     await saveRun(henchDir, makeRun({
       id: "identity",
