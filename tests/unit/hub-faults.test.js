@@ -17,6 +17,7 @@
  * @see packages/web/tests/integration/hub-faults.test.ts — the hub's own side
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { listenLoopback } from "../helpers/listen-loopback.js";
 import { createServer } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -76,7 +77,7 @@ describe("stopExtensionSidecar", () => {
       res.writeHead(answer, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ stopped: answer === 200 }));
     });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await listenLoopback(server);
     writeFileSync(join(home, "hub.pid"), JSON.stringify({ pid: process.pid, port: server.address().port }));
     writeFileSync(join(home, "auth.token"), "tok\n");
   });

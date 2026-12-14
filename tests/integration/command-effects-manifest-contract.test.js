@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { listenLoopback } from "../helpers/listen-loopback.js";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -55,7 +56,7 @@ describe("command manifest ↔ core effects", () => {
         res.end();
       }
     });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await listenLoopback(server);
     port = server.address().port;
   });
 
