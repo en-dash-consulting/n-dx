@@ -1,7 +1,13 @@
 schema: "rex/v2"
 items:
   "1e9e9575-7d47-41da-91ae-269b682c69d7":
-    lastModified: "2026-12-14T20:17:36.643Z"
+    status: "completed"
+    startedAt: "2026-12-14T20:55:24.404Z"
+    completedAt: "2026-12-14T21:33:26.511Z"
+    endedAt: "2026-12-14T21:33:26.511Z"
+    activeIntervals: [{"end":"2026-12-14T21:26:44.645Z","start":"2026-12-14T20:55:24.404Z"},{"end":"2026-12-14T21:33:26.511Z","start":"2026-12-14T21:33:26.511Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 2c12f4ce6a9c953d84ac651085dbfb4596351758]: `node scripts/run-all-tests.mjs affected 2c12f4ce6a9c953d84ac651085dbfb4596351758` did not finish within 30m 0s and was killed; t…\nFailing tests (66):\n- names the project's branch, not the branch of the checkout n-dx runs from\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n… and 58 more"
+    lastModified: "2026-12-14T21:33:26.511Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3cceb7d7-53b2-4d97-ba4f-74ab53723f5f":
     status: "completed"
@@ -33,8 +39,15 @@ items:
     lastModified: "2026-12-09T17:54:40.206Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e56a43b5-2ebd-4d58-86f8-7d089082cd97":
+    status: "completed"
+    startedAt: "2026-12-14T21:33:26.511Z"
+    completedAt: "2026-12-14T21:33:26.511Z"
+    endedAt: "2026-12-14T21:33:26.511Z"
+    activeIntervals: [{"end":"2026-12-14T21:33:26.511Z","start":"2026-12-14T21:33:26.511Z"}]
+    appliedAt: "2026-12-14T21:33:26.511Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-04T17:59:39.316Z"
-    lastModified: "2026-12-14T20:17:27.180Z"
+    lastModified: "2026-12-14T21:33:26.511Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc40afd-5ba7-4a1a-854e-4b7b209a62c8":
     status: "completed"
