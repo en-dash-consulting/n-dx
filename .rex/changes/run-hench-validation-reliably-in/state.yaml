@@ -3,10 +3,11 @@ items:
   "2215dc25-a74c-4d10-a992-7bde505968a9":
     status: "completed"
     startedAt: "2026-12-14T22:55:34.526Z"
-    completedAt: "2026-12-14T22:57:26.444Z"
-    endedAt: "2026-12-14T22:57:26.444Z"
-    activeIntervals: [{"end":"2026-12-14T22:57:26.444Z","start":"2026-12-14T22:55:34.526Z"}]
-    lastModified: "2026-12-14T22:57:26.444Z"
+    completedAt: "2026-12-14T23:01:08.354Z"
+    endedAt: "2026-12-14T23:01:08.354Z"
+    activeIntervals: [{"end":"2026-12-14T22:57:26.444Z","start":"2026-12-14T22:55:34.526Z"},{"end":"2026-12-14T23:01:08.354Z","start":"2026-12-14T23:00:22.446Z"}]
+    failureReason: "An architecture policy check interpreted the literal .git regex in the new error matcher as URL parsing. Use Git diagnostic wording and rerun the policy tests."
+    lastModified: "2026-12-14T23:01:08.354Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "561313c3-deb2-4990-9dad-b68057a6fd95":
     createdAt: "2026-12-14T22:14:53.519Z"

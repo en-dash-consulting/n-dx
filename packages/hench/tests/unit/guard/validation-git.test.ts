@@ -130,6 +130,8 @@ describe.skipIf(!detectSandboxBackend().available)("validation with native Git c
     expect(hint).toMatch(/^Validation could not verify Git worktree metadata.*config.worktree.*core.fsmonitor/);
     expect(hint).not.toContain("PRIVATE");
     expect(hint).not.toContain(admin);
+    const merged = await run(linked, "git ls-files 2>&1");
+    expect(merged.stdout.split("\n")[0]).toBe(hint);
     const unrelated = await run(linked, "echo 'AssertionError: expected true' >&2; exit 1");
     expect(unrelated.stderr.trim()).toBe("AssertionError: expected true");
   });

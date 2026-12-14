@@ -234,9 +234,11 @@ export async function execRepoShellCmd(
     const result = await exec(inv.file, inv.args, { ...opts, env });
     // Git's generic fatal message otherwise hides the refusal in the gate
     // summary. A refused grant alone does not explain an unrelated failure.
-    if (refusal && result.exitCode !== 0 &&
-        /fatal: .*(?:gitfile|\.git\b|repository|worktree|gitdir)/i.test(result.stderr)) {
-      result.stderr = "Validation could not verify Git worktree metadata: " + refusal + "\n" + result.stderr;
+    if (refusal && result.exitCode !== 0) {
+      const gitFailure = /fatal: .*(?:gitfile|repository|worktree|gitdir|index file)/i;
+      const hint = "Validation could not verify Git worktree metadata: " + refusal + "\n";
+      if (gitFailure.test(result.stdout)) result.stdout = hint + result.stdout;
+      else if (gitFailure.test(result.stderr)) result.stderr = hint + result.stderr;
     }
     return result;
   } finally {
