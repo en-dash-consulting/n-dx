@@ -1,7 +1,9 @@
 /**
  * ci.yml's two changeset steps must keep their fixes: "Forbid edits to
- * existing changesets" fails a PR that edits a changeset already on main, and
- * "Validate changesets" skips `changeset status` on the version PR, detected
+ * existing changesets" fails a PR that edits a changeset already on main,
+ * "Forbid deleting changesets outside the version PR" fails one that deletes
+ * one (under pull_request only: a merge_group HEAD carries the version PR's
+ * deletions to every PR queued behind it), and "Validate changesets" skips `changeset status` on the version PR, detected
  * by content because merge_group runs have no head_ref. Both pass
  * -c core.quotePath=false to every git diff: otherwise git quotes a path with
  * non-ASCII bytes and the classifiers skip it. Read as text: no YAML
@@ -20,8 +22,15 @@ const ROOT = join(import.meta.dirname, "../..");
 const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf-8").replace(/\r\n/g, "\n");
 
 const GUARD = "Forbid edits to existing changesets";
+const DELETIONS = "Forbid deleting changesets outside the version PR";
 const VALIDATE = "Validate changesets";
 const STEP_START = /^ {6}- name: /;
+const PULL_REQUEST_ONLY = "github.event_name == 'pull_request'";
+
+/** Every step name in a ci.yml text. */
+function stepNames(text) {
+  return text.split("\n").filter((l) => STEP_START.test(l)).map((l) => l.slice(l.indexOf(":") + 1).trim());
+}
 
 /** A step's lines, from its `- name:` line up to the next step or job; null when absent. */
 function stepLines(text, name) {
@@ -93,6 +102,27 @@ function changesetStepProblems(text) {
     }
     problems.push(...missingExports(GUARD, run, ["CHANGESET_EDITED"]));
   }
+  const deletions = stepLines(text, DELETIONS);
+  if (!deletions) {
+    problems.push(`no "${DELETIONS}" step`);
+  } else {
+    const run = code(deletions);
+    problems.push(...quotePathProblems(DELETIONS, run));
+    for (const needle of ["--diff-filter=A", "--diff-filter=D", "origin/main...HEAD", "no-changeset-deletions"]) {
+      if (!run.includes(needle)) problems.push(`"${DELETIONS}" does not contain ${needle}`);
+    }
+    problems.push(...missingExports(DELETIONS, run, ["CHANGESET_ADDED", "CHANGESET_DELETED"]));
+  }
+  // The deletion rule must not run in merge_group (HEAD holds earlier queue
+  // entries, the version PR's deletions among them) or on push.
+  for (const name of stepNames(text)) {
+    const lines = stepLines(text, name);
+    if (!code(lines).includes("no-changeset-deletions")) continue;
+    const condition = ifCondition(lines);
+    if (!condition.includes(PULL_REQUEST_ONLY) || condition.includes("||")) {
+      problems.push(`"${name}" applies the deletion rule outside pull_request`);
+    }
+  }
   const validate = stepLines(text, VALIDATE);
   if (!validate) {
     problems.push(`no "${VALIDATE}" step`);
@@ -144,6 +174,7 @@ describe("ci.yml changeset steps", () => {
 
   it.each([
     [GUARD, "export CHANGESET_EDITED", ["CHANGESET_EDITED"]],
+    [DELETIONS, "export CHANGESET_ADDED CHANGESET_DELETED", ["CHANGESET_ADDED", "CHANGESET_DELETED"]],
     [VALIDATE, "export CHANGESET_ADDED CHANGESET_DELETED", ["CHANGESET_ADDED", "CHANGESET_DELETED"]],
   ])("rejects a copy of %s without its export line", (name, exportLine, names) => {
     const mutated = editStep(ci, name, (lines) => {
@@ -153,7 +184,7 @@ describe("ci.yml changeset steps", () => {
     expect(changesetStepProblems(mutated)).toEqual(names.map((n) => `"${name}" does not export ${n}`));
   });
 
-  it.each([GUARD, VALIDATE])("rejects a copy of %s whose git diffs quote non-ASCII paths", (name) => {
+  it.each([GUARD, DELETIONS, VALIDATE])("rejects a copy of %s whose git diffs quote non-ASCII paths", (name) => {
     const flagged = "git -c core.quotePath=false diff";
     let dropped = 0;
     const mutated = editStep(ci, name, (lines) =>
@@ -167,6 +198,28 @@ describe("ci.yml changeset steps", () => {
     const problems = changesetStepProblems(mutated);
     expect(problems).toHaveLength(dropped);
     for (const p of problems) expect(p.startsWith(`"${name}" runs git diff without -c core.quotePath=false: `)).toBe(true);
+  });
+
+  it("rejects a copy with the deletion step removed", () => {
+    const mutated = editStep(ci, DELETIONS, () => []);
+    expect(changesetStepProblems(mutated)).toEqual([`no "${DELETIONS}" step`]);
+  });
+
+  it.each([
+    ["no event gate", (l) => l.replace(` && ${PULL_REQUEST_ONLY}`, "")],
+    ["merge_group added", (l) => l.replace(PULL_REQUEST_ONLY, `(${PULL_REQUEST_ONLY} || github.event_name == 'merge_group')`)],
+  ])("rejects a copy that applies the deletion rule outside pull_request (%s)", (_, edit) => {
+    const mutated = editStep(ci, DELETIONS, (lines) => lines.map((l) => (/^ {8}if:/.test(l) ? edit(l) : l)));
+    expect(mutated).not.toBe(ci);
+    expect(changesetStepProblems(mutated)).toEqual([`"${DELETIONS}" applies the deletion rule outside pull_request`]);
+  });
+
+  it("rejects a copy that runs the deletion rule in the every-event guard", () => {
+    const mutated = editStep(ci, GUARD, (lines) => [
+      ...lines,
+      "          node scripts/changeset-pr-checks.mjs no-changeset-deletions",
+    ]);
+    expect(changesetStepProblems(mutated)).toEqual([`"${GUARD}" applies the deletion rule outside pull_request`]);
   });
 
   it("rejects a copy of the guard that runs no git diff", () => {

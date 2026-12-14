@@ -294,7 +294,7 @@ jobs:
         # A PR adds its own changeset files and never modifies or renames one
         # already on main: the next release may consume and delete that file,
         # so the edit is lost or conflicts (PR #1094, .changeset/hench-php-guards.md).
-        # Additions pass, and so do deletions, which is all the version PR does.
+        # Additions pass, and so do deletions here: the next step judges those.
         # Runs in every event, not gated to pull_request: the three-dot diff
         # against origin/main (fetch-depth 0 on this leg) is the PR's diff under
         # pull_request and merge_group (HEAD is the queue's merge commit) and
@@ -309,6 +309,22 @@ jobs:
           CHANGESET_EDITED=$(git -c core.quotePath=false diff --find-renames --diff-filter=MR --name-status origin/main...HEAD -- '.changeset/*.md')
           export CHANGESET_EDITED
           node scripts/changeset-pr-checks.mjs no-changeset-edits
+
+      - name: Forbid deleting changesets outside the version PR
+        # No ordinary PR deletes a changeset already on main (edits are
+        # forbidden above, and a malformed one never reaches main), so a
+        # deletion is a bad merge resolution that silently drops another PR's
+        # release note. The version PR, which deletes at least one, adds none
+        # and leaves none, passes. pull_request only: in merge_group, HEAD
+        # holds every earlier queue entry, so a PR queued behind the version
+        # PR would see its deletions and fail; on push to main the diff is
+        # empty. The script classifies and spawns nothing; keep both exports.
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        run: |
+          CHANGESET_ADDED=$(git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only origin/main...HEAD -- '.changeset/*.md')
+          CHANGESET_DELETED=$(git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only origin/main...HEAD -- '.changeset/*.md')
+          export CHANGESET_ADDED CHANGESET_DELETED
+          node scripts/changeset-pr-checks.mjs no-changeset-deletions
 
       - name: Validate changesets
         # Validates every changeset's front matter against the workspace

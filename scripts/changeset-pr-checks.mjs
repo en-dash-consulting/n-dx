@@ -20,8 +20,15 @@
  * files, so an edit to one is lost or conflicts; a PR adds its own instead.
  * Answers no (exit 1) when it modifies or renames one, so a crash fails too.
  *
+ * `no-changeset-deletions` (CHANGESET_ADDED, CHANGESET_DELETED): whether the
+ * branch deletes no changeset already on main, or is the version PR. Answers
+ * no naming each deleted file. ci.yml runs it under pull_request only: in a
+ * merge_group, HEAD holds every earlier queue entry, so a PR queued behind the
+ * version PR would see its deletions.
+ *
  * Usage: CHANGESET_ADDED=… CHANGESET_DELETED=… node scripts/changeset-pr-checks.mjs is-version-pr
  *        CHANGESET_EDITED=… node scripts/changeset-pr-checks.mjs no-changeset-edits
+ *        CHANGESET_ADDED=… CHANGESET_DELETED=… node scripts/changeset-pr-checks.mjs no-changeset-deletions
  */
 
 import { readdirSync } from "node:fs";
@@ -80,6 +87,27 @@ export function findEditedChangesets(statusLines) {
   return { edited, message };
 }
 
+/**
+ * The changesets on main a branch deletes when it is not the version PR, from
+ * the same path lists `classifyVersionPr` reads. No ordinary PR deletes one:
+ * edits are forbidden and a malformed changeset never reaches main, so a
+ * deletion is a bad merge resolution that loses another PR's release note.
+ * The version PR (see `classifyVersionPr`) passes. Returns `{ deleted,
+ * message }`; `message` is the failure text, empty when nothing is deleted.
+ */
+export function findDeletedChangesets({ added, deleted, remaining }) {
+  const del = deleted.filter(isChangesetFile);
+  if (del.length === 0) return { deleted: [], message: "" };
+  const { versionPr, reason } = classifyVersionPr({ added, deleted, remaining });
+  if (versionPr) return { deleted: [], message: "" };
+  const message = [
+    `This branch deletes ${del.length} changeset(s) already on main and is not the version PR (it ${reason}):`,
+    ...del.map((file) => `  ${file}`),
+    "Restore them: only the Changesets version PR consumes changesets, and a deleted one loses its release note.",
+  ].join("\n");
+  return { deleted: del, message };
+}
+
 class UsageError extends Error {}
 
 /**
@@ -112,6 +140,14 @@ const COMMANDS = {
   "no-changeset-edits": (env) => {
     const { edited, message } = findEditedChangesets(envPaths(env, "CHANGESET_EDITED"));
     return { yes: edited.length === 0, line: message || "Branch edits no changeset already on main." };
+  },
+  "no-changeset-deletions": (env) => {
+    const { deleted, message } = findDeletedChangesets({
+      added: envPaths(env, "CHANGESET_ADDED"),
+      deleted: envPaths(env, "CHANGESET_DELETED"),
+      remaining: remainingPaths(),
+    });
+    return { yes: deleted.length === 0, line: message || "Branch deletes no changeset already on main." };
   },
 };
 

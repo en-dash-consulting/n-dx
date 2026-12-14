@@ -20,8 +20,12 @@ items:
     lastModified: "2026-12-09T19:23:20.162Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d01b2c86-1d21-447c-8ad9-c6931d65abc1":
+    status: "completed"
     startedAt: "2026-12-14T18:50:39.229Z"
-    activeIntervals: [{"end":"2026-12-14T18:51:01.751Z","start":"2026-12-14T18:50:39.229Z"}]
-    failureReason: "No recorded signal explains this run's failure."
-    lastModified: "2026-12-14T19:06:30.607Z"
+    completedAt: "2026-12-14T19:09:49.909Z"
+    endedAt: "2026-12-14T19:09:49.909Z"
+    activeIntervals: [{"end":"2026-12-14T18:51:01.751Z","start":"2026-12-14T18:50:39.229Z"},{"end":"2026-12-14T19:09:49.909Z","start":"2026-12-14T19:06:45.897Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "New ci.yml step 'Forbid deleting changesets outside the version PR' (if: Linux && pull_request) runs changeset-pr-checks.mjs no-changeset-deletions; findDeletedChangesets fails a non-version-PR deletion naming each file. Unit + e2e mutation tests."
+    lastModified: "2026-12-14T19:09:53.294Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

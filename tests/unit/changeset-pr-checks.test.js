@@ -1,6 +1,7 @@
 /**
- * The pure classifiers behind ci.yml's "Forbid edits to existing changesets"
- * and "Validate changesets" steps. The steps run `git diff` themselves and
+ * The pure classifiers behind ci.yml's "Forbid edits to existing changesets",
+ * "Forbid deleting changesets outside the version PR" and "Validate
+ * changesets" steps. The steps run `git diff` themselves and
  * pass the path lists in; these tests feed the same shapes directly.
  *
  * @see scripts/changeset-pr-checks.mjs
@@ -12,6 +13,7 @@ import {
   isChangesetFile,
   classifyVersionPr,
   findEditedChangesets,
+  findDeletedChangesets,
   runCommand,
 } from "../../scripts/changeset-pr-checks.mjs";
 
@@ -46,6 +48,22 @@ describe("runCommand", () => {
     expect(runCommand("is-version-pr", { CHANGESET_ADDED: "", CHANGESET_DELETED: "" })).toEqual({
       code: 1,
       line: "Branch deletes no changeset.",
+    });
+  });
+
+  it.each([
+    ["CHANGESET_ADDED", { CHANGESET_DELETED: "" }],
+    ["CHANGESET_DELETED", { CHANGESET_ADDED: "" }],
+  ])("no-changeset-deletions exits 2 naming %s when it is unset", (name, env) => {
+    const { code, line } = runCommand("no-changeset-deletions", env);
+    expect(code).toBe(2);
+    expect(line).toContain(`${name} is not set`);
+  });
+
+  it("no-changeset-deletions exits 0 when the branch deletes nothing", () => {
+    expect(runCommand("no-changeset-deletions", { CHANGESET_ADDED: "", CHANGESET_DELETED: "" })).toEqual({
+      code: 0,
+      line: "Branch deletes no changeset already on main.",
     });
   });
 
@@ -127,5 +145,49 @@ describe("findEditedChangesets", () => {
 
   it("returns an empty message when nothing is edited", () => {
     expect(findEditedChangesets([])).toEqual({ edited: [], message: "" });
+  });
+});
+
+describe("findDeletedChangesets", () => {
+  const scaffold = [".changeset/README.md", ".changeset/config.json"];
+
+  it("passes a branch that deletes no changeset", () => {
+    const result = findDeletedChangesets({ added: [".changeset/new.md"], deleted: [], remaining: [...scaffold, ".changeset/new.md"] });
+    expect(result).toEqual({ deleted: [], message: "" });
+  });
+
+  it("passes the version PR: deletes changesets, adds none, leaves none", () => {
+    const result = findDeletedChangesets({ added: [], deleted: [".changeset/a.md", ".changeset/b.md"], remaining: scaffold });
+    expect(result).toEqual({ deleted: [], message: "" });
+  });
+
+  it("fails a normal PR that deletes another PR's changeset, naming each file", () => {
+    const { deleted, message } = findDeletedChangesets({
+      added: [".changeset/mine.md"],
+      deleted: [".changeset/theirs.md", ".changeset/other.md"],
+      remaining: [...scaffold, ".changeset/mine.md"],
+    });
+    expect(deleted).toEqual([".changeset/theirs.md", ".changeset/other.md"]);
+    expect(message).toContain("deletes 2 changeset(s) already on main");
+    expect(message).toContain("  .changeset/theirs.md");
+    expect(message).toContain("  .changeset/other.md");
+    expect(message).toContain("adds 1 changeset(s)");
+  });
+
+  it("fails a deletion that leaves other changesets in the tree", () => {
+    const { deleted, message } = findDeletedChangesets({
+      added: [],
+      deleted: [".changeset/a.md"],
+      remaining: [...scaffold, ".changeset/b.md"],
+    });
+    expect(deleted).toEqual([".changeset/a.md"]);
+    expect(message).toContain("1 changeset(s) remain in the tree");
+  });
+
+  it("ignores README.md and config.json deletions", () => {
+    expect(findDeletedChangesets({ added: [".changeset/x.md"], deleted: scaffold, remaining: [".changeset/x.md"] })).toEqual({
+      deleted: [],
+      message: "",
+    });
   });
 });
