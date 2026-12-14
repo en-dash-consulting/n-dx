@@ -1749,6 +1749,99 @@ export interface LegacyData {
   languages: Record<string, LegacyLanguageFiles>;
 }
 
+// ── Tests map ───────────────────────────────────────────────────────────────
+// `tests.json`: which tests reach which source, built from the import graph,
+// the call graph and pack facts. No test runs and no LLM call. Byte-stable: no
+// timestamps, and every array has the sort order documented on it.
+//
+// hench reads this file as plain JSON, with no sourcevision import. Stable for
+// it: `schemaVersion`, `sources[].path` and `sources[].testedBy[].{test, tier,
+// depth}`. Changing those is a contract change.
+
+/** `tests.json`'s own version, bumped on a breaking change to its shape. */
+export const TESTS_MAP_SCHEMA_VERSION = "1.0.0";
+
+/** A test file's tier. `unknown` when its path declares none. */
+export type TestTier = "unit" | "integration" | "e2e" | "unknown";
+
+/** A source file a test reaches through the import graph. */
+export interface TestReachedFile {
+  path: string;
+  /** Shortest import distance: 1 when the test imports the file itself. */
+  depth: number;
+}
+
+/** An exported function a test reaches through the call graph. */
+export interface TestReachedFunction {
+  file: string;
+  name: string;
+}
+
+/** A call in a test, or in a helper it imports, that does real I/O or timing. */
+export interface TestBehavior {
+  kind: "spawn" | "bind" | "network" | "sleep" | "wall-clock";
+  /** Where the call sits: the test itself or a helper it imports. */
+  file: string;
+  /** 1-indexed. */
+  line: number;
+  /** The callee as written. */
+  callee: string;
+  /** `builtin` is lang-kit's JavaScript/TypeScript table; `pack` a language pack's facts. */
+  source: "pack" | "builtin";
+  /** Present when the test file mocks the call's module. */
+  mocked?: true;
+}
+
+/** One test file. */
+export interface TestEntry {
+  path: string;
+  tier: TestTier;
+  /** What declared the tier; only the file's path today. */
+  tierSource: "path";
+  reaches: {
+    /** Non-test source files, sorted by depth, then path. */
+    files: TestReachedFile[];
+    /** Sorted by file, then name. */
+    functions: TestReachedFunction[];
+  };
+  /** Spelled as lang-kit's `testBehaviors` fact kind. Sorted by file, line, then kind. */
+  behaviors: TestBehavior[];
+}
+
+/** A test that reaches a source file. */
+export interface SourceTestedBy {
+  test: string;
+  tier: TestTier;
+  /** The test's `reaches.files` depth for this source. */
+  depth: number;
+}
+
+/** One non-test source file, reached or not. */
+export interface SourceTestEntry {
+  path: string;
+  /** Sorted by depth, then test. Empty when no test reaches the file. */
+  testedBy: SourceTestedBy[];
+  exportedFunctions: number;
+  /** Exported function names no test reaches, sorted by name. */
+  untestedExports: string[];
+}
+
+/** `tests.json`. */
+export interface TestsMap {
+  /** `TESTS_MAP_SCHEMA_VERSION`. */
+  schemaVersion: string;
+  summary: {
+    testFiles: number;
+    sourceFiles: number;
+    sourceFilesReached: number;
+    byTier: Record<TestTier, number>;
+  };
+  /** Sorted by path. */
+  tests: TestEntry[];
+  /** Every non-test source file, sorted by path. */
+  sources: SourceTestEntry[];
+}
+
 /**
  * Evidence-based CI/CD maturity for one repository.
  *

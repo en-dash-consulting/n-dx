@@ -10,6 +10,8 @@ import {
   ComponentsSchema,
   ClassificationsSchema,
 } from "../../../src/schema/validate.js";
+import { TESTS_MAP_SCHEMA_VERSION } from "../../../src/schema/index.js";
+import type { TestsMap } from "../../../src/schema/index.js";
 
 // Test-local convenience wrappers. The production validate*() helpers were
 // inlined to validate(Schema, data) in 799a48194; these keep the call sites
@@ -1020,5 +1022,82 @@ describe("formatValidationErrors", () => {
       const messages = formatValidationErrors(result.errors);
       expect(messages.some((m) => m.includes("type"))).toBe(true);
     }
+  });
+});
+
+describe("validateTestsMap", () => {
+  const map = (): TestsMap => ({
+    schemaVersion: TESTS_MAP_SCHEMA_VERSION,
+    summary: {
+      testFiles: 1,
+      sourceFiles: 2,
+      sourceFilesReached: 1,
+      byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 },
+    },
+    tests: [{
+      path: "tests/unit/a.test.ts",
+      tier: "unit",
+      tierSource: "path",
+      reaches: {
+        files: [{ path: "src/a.ts", depth: 1 }],
+        functions: [{ file: "src/a.ts", name: "run" }],
+      },
+      behaviors: [{
+        kind: "spawn",
+        file: "tests/unit/a.test.ts",
+        line: 4,
+        callee: "spawnSync",
+        source: "builtin",
+        mocked: true,
+      }],
+    }],
+    sources: [
+      {
+        path: "src/a.ts",
+        testedBy: [{ test: "tests/unit/a.test.ts", tier: "unit", depth: 1 }],
+        exportedFunctions: 1,
+        untestedExports: [],
+      },
+      { path: "src/b.ts", testedBy: [], exportedFunctions: 1, untestedExports: ["other"] },
+    ],
+  });
+
+  it("has its own semver schema version", () => {
+    expect(TESTS_MAP_SCHEMA_VERSION).toBe("1.0.0");
+  });
+
+  it("accepts a valid map through its registry key", () => {
+    expect(validateModule("tests", map()).ok).toBe(true);
+  });
+
+  it("rejects a map missing a field", () => {
+    const { sources: _sources, ...noSources } = map();
+    expect(validateModule("tests", noSources).ok).toBe(false);
+
+    const noTier: Record<string, unknown> = { ...map().sources[0].testedBy[0] };
+    delete noTier.tier;
+    const data = map();
+    data.sources[0].testedBy = [noTier as unknown as TestsMap["sources"][0]["testedBy"][0]];
+    expect(validateModule("tests", data).ok).toBe(false);
+  });
+
+  it("rejects a wrong-typed depth", () => {
+    const reach = map();
+    (reach.tests[0].reaches.files[0] as { depth: unknown }).depth = "1";
+    expect(validateModule("tests", reach).ok).toBe(false);
+
+    const testedBy = map();
+    (testedBy.sources[0].testedBy[0] as { depth: unknown }).depth = 0;
+    expect(validateModule("tests", testedBy).ok).toBe(false);
+  });
+
+  it("rejects an unknown tier and a mocked flag other than true", () => {
+    const tier = map();
+    (tier.tests[0] as { tier: unknown }).tier = "smoke";
+    expect(validateModule("tests", tier).ok).toBe(false);
+
+    const mocked = map();
+    (mocked.tests[0].behaviors[0] as { mocked: unknown }).mocked = false;
+    expect(validateModule("tests", mocked).ok).toBe(false);
   });
 });

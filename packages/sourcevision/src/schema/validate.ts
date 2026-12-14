@@ -878,6 +878,44 @@ export const ConfigSchema = z.object({
   })),
 });
 
+// ── Tests map ───────────────────────────────────────────────────────────────
+
+const TestTierSchema = z.enum(["unit", "integration", "e2e", "unknown"]);
+const DEPTH = z.number().int().positive();
+
+export const TestsMapSchema = z.object({
+  schemaVersion: z.string().min(1),
+  summary: z.object({
+    testFiles: COUNT,
+    sourceFiles: COUNT,
+    sourceFilesReached: COUNT,
+    byTier: z.object({ unit: COUNT, integration: COUNT, e2e: COUNT, unknown: COUNT }),
+  }),
+  tests: z.array(z.object({
+    path: z.string().min(1),
+    tier: TestTierSchema,
+    tierSource: z.literal("path"),
+    reaches: z.object({
+      files: z.array(z.object({ path: z.string().min(1), depth: DEPTH })),
+      functions: z.array(z.object({ file: z.string().min(1), name: z.string().min(1) })),
+    }),
+    behaviors: z.array(z.object({
+      kind: z.enum(["spawn", "bind", "network", "sleep", "wall-clock"]),
+      file: z.string().min(1),
+      line: LineSchema,
+      callee: z.string().min(1),
+      source: z.enum(["pack", "builtin"]),
+      mocked: z.literal(true).optional(),
+    })),
+  })),
+  sources: z.array(z.object({
+    path: z.string().min(1),
+    testedBy: z.array(z.object({ test: z.string().min(1), tier: TestTierSchema, depth: DEPTH })),
+    exportedFunctions: COUNT,
+    untestedExports: z.array(z.string().min(1)),
+  })),
+});
+
 // ── Validation helpers ──────────────────────────────────────────────────────
 
 export type ValidationResult<T> =
@@ -923,6 +961,8 @@ export function validateModule(
       return validate(ConfigSchema, data);
     case "legacy":
       return validate(LegacySchema, data);
+    case "tests":
+      return validate(TestsMapSchema, data);
     default:
       return {
         ok: false,

@@ -11,6 +11,7 @@ export {
   OutboundSchema,
   ConfigSchema,
   LegacySchema,
+  TestsMapSchema,
   BranchWorkRecordSchema,
   validate,
   validateModule,

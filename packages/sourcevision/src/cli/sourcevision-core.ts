@@ -14,6 +14,7 @@ export {
   ImportsSchema,
   ZonesSchema,
   ComponentsSchema,
+  TestsMapSchema,
 } from "../schema/index.js";
 export type {
   AnalyzeTokenUsage,

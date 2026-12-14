@@ -9,6 +9,7 @@ import {
   ImportsSchema,
   ZonesSchema,
   ComponentsSchema,
+  TestsMapSchema,
   DATA_FILES,
 } from "../sourcevision-core.js";
 import { info, result } from "../output.js";
@@ -34,6 +35,7 @@ export function cmdValidate(dir: string): void {
     { name: "imports", file: DATA_FILES.imports, validate: (data) => validate(ImportsSchema, data) },
     { name: "zones", file: DATA_FILES.zones, validate: (data) => validate(ZonesSchema, data) },
     { name: "components", file: DATA_FILES.components, validate: (data) => validate(ComponentsSchema, data) },
+    { name: "tests", file: DATA_FILES.tests, validate: (data) => validate(TestsMapSchema, data) },
   ];
 
   let allValid = true;

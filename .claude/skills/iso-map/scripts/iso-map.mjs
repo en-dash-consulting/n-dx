@@ -2902,7 +2902,9 @@ var DATA_FILES = {
   /** Written only when a language pack produced config reads or flag checks. */
   config: "config.json",
   /** Written only when a language pack produced version floors or legacy-construct uses. */
-  legacy: "legacy.json"
+  legacy: "legacy.json",
+  /** Which tests reach which source; hench reads it as a contract (`TestsMap`). */
+  tests: "tests.json"
 };
 var ALL_DATA_FILES = Object.values(DATA_FILES);
 

@@ -29,6 +29,11 @@ describe("ALL_DATA_FILES", () => {
     }
   });
 
+  it("lists tests.json", () => {
+    expect(DATA_FILES.tests).toBe("tests.json");
+    expect(ALL_DATA_FILES).toContain("tests.json");
+  });
+
   it("has same length as DATA_FILES entries", () => {
     expect(ALL_DATA_FILES).toHaveLength(Object.keys(DATA_FILES).length);
   });
