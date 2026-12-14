@@ -43,6 +43,7 @@ import type { ExecOptions, ExecResult } from "../process/exec.js";
 import { reclaimHostValidationSlot, withHostValidationSlotDir } from "../process/validation-run.js";
 import { hostIdentity, type HostIdentityCache } from "../process/validation-slot-dir.js";
 import { GuardError } from "./paths.js";
+import { validationGitRoots } from "./validation-git.js";
 import { gitConfigReadRoots } from "./git-config-roots.js";
 
 /** What a tool spawn site needs: wrap one argv, and say what it is running under. */
@@ -139,6 +140,14 @@ export function createToolSandbox(
   projectDir: string,
   options: CreateToolSandboxOptions = {},
 ): ToolSandbox | null {
+  return buildToolSandbox(projectDir, options, []);
+}
+
+function buildToolSandbox(
+  projectDir: string,
+  options: CreateToolSandboxOptions,
+  validationRoots: readonly string[],
+): ToolSandbox | null {
   const { posture, setting, backend } = resolveSandboxPosture(projectDir, options);
   if (posture.state !== "confined") return null;
 
@@ -154,6 +163,7 @@ export function createToolSandbox(
     // git reads the operator's identity from here; `.config/git/credentials`
     // stays denied by the policy's credential list, which is applied last.
     readOnlyRoots: [
+      ...validationRoots,
       ...nodeToolchainRoots(env).map(realOr),
       ...gitConfigReadRoots(realOr(homedir())),
     ],
@@ -207,7 +217,8 @@ export async function execRepoShellCmd(
   opts: ExecOptions,
   sandboxOptions: CreateToolSandboxOptions = {},
 ): Promise<ExecResult> {
-  const sandbox = createToolSandbox(opts.cwd, sandboxOptions);
+  const roots = validationGitRoots(realOr(opts.cwd));
+  const sandbox = buildToolSandbox(opts.cwd, sandboxOptions, roots ?? []);
   if (!sandbox) {
     await reclaimSlot(sandboxOptions);
     return execShellCmd(command, opts);
@@ -220,7 +231,11 @@ export async function execRepoShellCmd(
       ...inv.env,
       npm_config_cache: join(sandbox.tmpDir, "npm-cache"),
     };
-    return await exec(inv.file, inv.args, { ...opts, env });
+    const result = await exec(inv.file, inv.args, { ...opts, env });
+    if (!roots && result.exitCode !== 0) {
+      result.stderr += "\nValidation could not verify Git worktree metadata. Check the checkout with git worktree list.";
+    }
+    return result;
   } finally {
     sandbox.dispose();
   }
