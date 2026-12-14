@@ -10,9 +10,11 @@ import { cleanupProjectDir } from "../helpers/index.js";
 import { createScriptedClaudeCli, initLine, resultLine, setupScriptedProject } from "../helpers/scripted-claude-cli.js";
 
 const host = detectSandboxBackend();
-const cases = (["claude", "codex"] as const).flatMap(vendor =>
-  [false, true].flatMap(linked => [false, true].flatMap(trusted =>
-    [false, true].map(pass => ({ vendor, linked, trusted, pass })))));
+const cases = (["claude", "codex"] as const).flatMap(vendor => [
+  ...[false, true].flatMap(linked => [false, true].flatMap(trusted =>
+    [false, true].map(pass => ({ vendor, linked, trusted, pass, refused: false })))),
+  { vendor, linked: true, trusted: true, pass: false, refused: true },
+]);
 
 describe.skipIf(!host.available)("confined mandatory gate", () => {
   let root: string;
@@ -39,7 +41,7 @@ describe.skipIf(!host.available)("confined mandatory gate", () => {
     if (scratch) rmSync(scratch, { force: true, recursive: true });
   });
 
-  it.each(cases)("$vendor linked=$linked trusted=$trusted pass=$pass", async ({ vendor, linked, trusted, pass }) => {
+  it.each(cases)("$vendor linked=$linked trusted=$trusted pass=$pass refused=$refused", async ({ vendor, linked, trusted, pass, refused }) => {
     scratch = realpathSync(mkdtempSync(join(tmpdir(), "gate-proof-")));
     const home = join(scratch, "home");
     vi.stubEnv("NDX_HOME", home);
@@ -48,7 +50,12 @@ describe.skipIf(!host.available)("confined mandatory gate", () => {
     root = realpathSync(setup.projectDir);
     const dir = linked ? join(scratch, "linked") : root;
     const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
-    if (linked) git(root, "worktree", "add", "--detach", dir, "HEAD");
+    if (linked) {
+      git(root, "worktree", "add", "--detach", dir, "HEAD");
+      git(root, "config", "--local", "extensions.worktreeConfig", "true");
+      git(dir, "config", "--worktree", "core.untrackedCache", "true");
+      if (refused) git(dir, "config", "--worktree", "core.sshCommand", "PRIVATE_SETTING");
+    }
     const henchDir = join(dir, ".hench");
     const rexDir = join(dir, ".rex");
     const command = "node check.cjs configured";
@@ -108,6 +115,17 @@ describe.skipIf(!host.available)("confined mandatory gate", () => {
       queueMs: expect.any(Number), executionMs: expect.any(Number), ran: true, passed: pass,
       exitCode: pass ? 0 : 1,
     });
-    if (!pass) expect(gate?.failureReason).toContain("deliberate gate assertion");
+    if (refused) {
+      expect(gate?.failureReason).toMatch(/^Validation could not verify Git worktree metadata.*config.worktree.*core.sshcommand/);
+      expect(gate?.failureReason).not.toContain("PRIVATE_SETTING");
+      const { cmdShow } = await import("../../src/cli/commands/show.js");
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      await cmdShow(dir, run.id, {});
+      const shown = log.mock.calls.flat().join("\n");
+      expect(shown).toContain(gate!.failureReason!);
+      expect(shown).not.toContain("PRIVATE_SETTING");
+    } else if (!pass) {
+      expect(gate?.failureReason).toContain("deliberate gate assertion");
+    }
   });
 });
