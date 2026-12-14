@@ -98,6 +98,10 @@
       "reason": "Git operations \u2014 need execFileSync/execFile for git CLI calls"
     },
     {
+      "path": "packages/sourcevision/src/analyzers/rex-cli.ts",
+      "reason": "Runs this install's rex CLI script with process.execPath and no shell, synchronously, so PATH never picks which rex runs. llm-client's execFileSyncCli goes through cmd.exe on Windows and its no-shell twin is not part of llm-client's public surface."
+    },
+    {
       "path": "packages/sourcevision/src/analyzers/workspace.ts",
       "reason": "detectSubAnalyses() is synchronous and must stay so \u2014 making it async would change a public analyzer signature and cascade to every caller. Its one best-effort `git worktree list --porcelain` call therefore needs execFileSync; llm-client's exec()/execStdout() helpers return Promises."
     },

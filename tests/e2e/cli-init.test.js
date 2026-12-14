@@ -539,9 +539,23 @@ describe("ndx init --no-llm", () => {
   const FETCH_RECORDER = pathToFileURL(join(import.meta.dirname, "../fixtures/no-network/fetch-recorder.mjs")).href;
 
   /**
+   * Another install's `rex` and `ndx`, first on PATH in `binDir`, recording any
+   * spawn. Sourcevision must read the PRD with its own install's rex: a stranger's
+   * would run its own start-up, its update check included. Returns their paths.
+   */
+  async function writeDecoyInstall(binDir) {
+    const decoys = [join(binDir, "rex"), join(binDir, "ndx")];
+    for (const decoy of decoys) {
+      await writeFakeBinary(decoy, { stdout: '{"items":[]}', captureArgs: true });
+    }
+    return decoys;
+  }
+
+  /**
    * One `--no-llm` init from inside the project, as a batch wrapper runs it.
-   * Fake `claude` and `codex` record any spawn; every node process records any
-   * fetch; a fresh TMPDIR leaves the update check no cache to answer from.
+   * Fake `claude` and `codex` record any spawn, as do decoy `rex` and `ndx`;
+   * every node process records any fetch; a fresh TMPDIR leaves the update
+   * check no cache to answer from.
    */
   async function initNoLlm(prefix, extraArgs) {
     const projectDir = await mkdtemp(join(tmpdir(), `${prefix}-`));
@@ -550,6 +564,7 @@ describe("ndx init --no-llm", () => {
     const fakes = [join(binDir, "claude"), join(binDir, "codex")];
     await writeFakeBinary(fakes[0], { stdout: '{"result":"ok"}', captureArgs: true });
     await writeFakeBinary(fakes[1], { stdout: "ok", captureArgs: true });
+    const decoys = await writeDecoyInstall(binDir);
     const fetchLog = join(tmp, "fetch.log");
     const { CLAUDE_CLI_PATH: _omit, ...base } = pathEnvWith(binDir);
     const result = runCapture(["init", "--no-llm", ...extraArgs, "."], {
@@ -567,6 +582,7 @@ describe("ndx init --no-llm", () => {
       result,
       projectDir,
       spawned: fakes.filter((bin) => existsSync(fakeBinaryArgsPath(bin))),
+      decoysRan: decoys.filter((bin) => existsSync(fakeBinaryArgsPath(bin))),
       fetched: existsSync(fetchLog) ? readFileSync(fetchLog, "utf-8").trim().split("\n") : [],
       cleanup: () => removeDirs(projectDir, binDir, tmp),
     };
@@ -597,6 +613,10 @@ describe("ndx init --no-llm", () => {
 
     it("makes no network request", () => {
       expect(init.fetched).toEqual([]);
+    });
+
+    it("runs no rex or ndx from PATH", () => {
+      expect(init.decoysRan).toEqual([]);
     });
 
     it("writes no claude_commands.log", () => {
@@ -630,6 +650,7 @@ describe("ndx init --no-llm", () => {
 
     it("spawns no vendor CLI and makes no network request", () => {
       expect(init.spawned).toEqual([]);
+      expect(init.decoysRan).toEqual([]);
       expect(init.fetched).toEqual([]);
       expect(existsSync(join(init.projectDir, "claude_commands.log"))).toBe(false);
     });
@@ -653,15 +674,20 @@ describe("ndx init --no-llm", () => {
       await init.cleanup();
     });
 
-    /** URLs fetched by one `ndx <args>` run in the project, with a cold update-check cache. */
+    /**
+     * URLs fetched by one `ndx <args>` run in the project, with a cold
+     * update-check cache and another install's `rex` and `ndx` first on PATH,
+     * which must not run.
+     */
     async function fetchedBy(args) {
       const tmp = await mkdtemp(join(tmpdir(), "ndx-static-nofetch-tmp-"));
       try {
         const fetchLog = join(tmp, "fetch.log");
+        const decoys = await writeDecoyInstall(tmp);
         const result = runCapture(args, {
           cwd: init.projectDir,
           env: {
-            ...process.env,
+            ...pathEnvWith(tmp),
             TMPDIR: tmp,
             TEMP: tmp,
             TMP: tmp,
@@ -670,6 +696,7 @@ describe("ndx init --no-llm", () => {
           },
         });
         expect(result.status, result.stderr).toBe(0);
+        expect(decoys.filter((bin) => existsSync(fakeBinaryArgsPath(bin)))).toEqual([]);
         return existsSync(fetchLog) ? readFileSync(fetchLog, "utf-8").trim().split("\n") : [];
       } finally {
         await removeDirs(tmp);
@@ -681,6 +708,7 @@ describe("ndx init --no-llm", () => {
     });
 
     it.each([
+      [["analyze", "--fast", "."]],
       [["sv", "analyze", "--fast", "."]],
       [["sourcevision", "analyze", "--fast", "."]],
       [["plan", "--no-llm", "."]],

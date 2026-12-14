@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 
-vi.mock("../../../src/util/exec-cli.js", () => ({ execFileSyncCli: vi.fn() }));
+vi.mock("../../../src/analyzers/rex-cli.js", () => ({ execRexCli: vi.fn() }));
 
 import {
   collectBranchWork,
@@ -18,9 +18,9 @@ import type {
   CollectorOptions,
   RexBridge,
 } from "../../../src/analyzers/branch-work-collector.js";
-import { execFileSyncCli } from "../../../src/util/exec-cli.js";
+import { execRexCli } from "../../../src/analyzers/rex-cli.js";
 
-const mockedExecFileSyncCli = vi.mocked(execFileSyncCli);
+const mockedExecRexCli = vi.mocked(execRexCli);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -461,17 +461,17 @@ describe("branch-work-collector", () => {
 //
 // #442 findings 2 and 6: this is the parsing this module used to get wrong —
 // reading `completed` while ignoring `sources.from.present` / `sources.to
-// .present`, and always sending `--from`. `execFileSyncCli` is mocked here so
+// .present`, and always sending `--from`. `execRexCli` is mocked here so
 // the JSON shapes tree-diff actually produces (see rex's own
 // `tree-diff-sources.test.ts`) can be fed in directly, without a built rex.
 
 describe("diffCompletedViaRex", () => {
   beforeEach(() => {
-    mockedExecFileSyncCli.mockReset();
+    mockedExecRexCli.mockReset();
   });
 
   function mockTreeDiffOutput(payload: Record<string, unknown>): void {
-    mockedExecFileSyncCli.mockReturnValue(JSON.stringify(payload));
+    mockedExecRexCli.mockReturnValue(JSON.stringify(payload));
   }
 
   it("returns the completed ids and echoes the base label when both sides are present", () => {
@@ -497,13 +497,11 @@ describe("diffCompletedViaRex", () => {
 
     diffCompletedViaRex("/proj", undefined);
 
-    const args = mockedExecFileSyncCli.mock.calls[0][1];
+    const args = mockedExecRexCli.mock.calls[0][0];
     expect(args.some((a) => a.startsWith("--from="))).toBe(false);
   });
 
-  // llm-client's Windows spawn skips PATH entries inside the project by
-  // default; rex installed as the project's dev dependency lives in one.
-  it("lets rex come from the project's own PATH entries", () => {
+  it("runs both rex questions through this install's rex", () => {
     mockTreeDiffOutput({
       sources: { from: { label: "main", present: true }, to: { present: true } },
       completed: [],
@@ -512,11 +510,7 @@ describe("diffCompletedViaRex", () => {
     diffCompletedViaRex("/proj", undefined);
     readPRDViaRex("/proj");
 
-    for (const call of mockedExecFileSyncCli.mock.calls) {
-      expect(call[0]).toBe("rex");
-      expect(call[2]).toMatchObject({ searchPathOnly: false });
-    }
-    expect(mockedExecFileSyncCli).toHaveBeenCalledTimes(2);
+    expect(mockedExecRexCli.mock.calls.map((call) => call[0][0])).toEqual(["tree-diff", "tree"]);
   });
 
   it("passes --from when a baseBranch is given explicitly", () => {
@@ -527,7 +521,7 @@ describe("diffCompletedViaRex", () => {
 
     diffCompletedViaRex("/proj", "develop");
 
-    const args = mockedExecFileSyncCli.mock.calls[0][1];
+    const args = mockedExecRexCli.mock.calls[0][0];
     expect(args).toContain("--from=develop");
   });
 
@@ -562,7 +556,7 @@ describe("diffCompletedViaRex", () => {
   });
 
   it("returns null when the spawn throws", () => {
-    mockedExecFileSyncCli.mockImplementation(() => {
+    mockedExecRexCli.mockImplementation(() => {
       throw new Error("rex: command not found");
     });
 

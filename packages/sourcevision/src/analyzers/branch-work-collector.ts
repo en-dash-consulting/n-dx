@@ -63,7 +63,7 @@
 
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { execFileSyncCli } from "../util/exec-cli.js";
+import { execRexCli } from "./rex-cli.js";
 import { getCurrentBranch } from "@n-dx/llm-client";
 
 // ---------------------------------------------------------------------------
@@ -162,10 +162,10 @@ export interface DiffCompletedAnswer {
 /**
  * The two questions this module asks rex, as an injectable pair.
  *
- * Both default to spawning the real `rex` CLI. They are injectable so the
- * collector's own branching — base-branch detection, the fallbacks, what lands
- * in `errors` — can be unit-tested without a git repository and a built rex on
- * PATH, which is the difference between a test that runs in milliseconds
+ * Both default to spawning this install's rex CLI (see `rex-cli.ts`). They are
+ * injectable so the collector's own branching — base-branch detection, the
+ * fallbacks, what lands in `errors` — can be unit-tested without a git
+ * repository and a built rex, which is the difference between a test that runs in milliseconds
  * everywhere and one that is a small integration suite in disguise. The real
  * wiring is covered end-to-end by the `sv pr-markdown` e2e test.
  */
@@ -210,9 +210,6 @@ export interface CollectorOptions {
  */
 const REX_STDOUT_MAX_BUFFER = 64 * 1024 * 1024;
 
-// Both spawns pass `logInvocation: false`: rex is not a vendor CLI, and
-// `claude_commands.log` at the root of a scanned project reads as a model call.
-
 /**
  * Read the PRD of a checkout by spawning `rex tree --format=json`.
  *
@@ -223,16 +220,11 @@ const REX_STDOUT_MAX_BUFFER = 64 * 1024 * 1024;
  */
 export function readPRDViaRex(dir: string): PRDDocumentShape | null {
   try {
-    const out = execFileSyncCli("rex", ["tree", "--format=json", dir], {
-      encoding: "utf-8",
+    const out = execRexCli(["tree", "--format=json", dir], {
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: REX_STDOUT_MAX_BUFFER,
-      logInvocation: false,
-      // rex may be the project's own dev dependency, on PATH through its
-      // node_modules/.bin; the Windows PATH-only lookup would skip it.
-      searchPathOnly: false,
     });
-    const parsed = JSON.parse(out as string);
+    const parsed = JSON.parse(out);
     if (!parsed || !Array.isArray(parsed.items)) return null;
     return { schema: "rex/v1", title: "", ...parsed } as PRDDocumentShape;
   } catch {
@@ -275,18 +267,11 @@ export function diffCompletedViaRex(
   baseBranch?: string,
 ): DiffCompletedAnswer | null {
   try {
-    const out = execFileSyncCli(
-      "rex",
+    const out = execRexCli(
       ["tree-diff", "--json", ...(baseBranch ? [`--from=${baseBranch}`] : []), dir],
-      {
-        encoding: "utf-8",
-        stdio: ["pipe", "pipe", "pipe"],
-        maxBuffer: REX_STDOUT_MAX_BUFFER,
-        logInvocation: false,
-        searchPathOnly: false, // See readPRDViaRex.
-      },
+      { stdio: ["pipe", "pipe", "pipe"], maxBuffer: REX_STDOUT_MAX_BUFFER },
     );
-    const parsed = JSON.parse(out as string) as TreeDiffOutput;
+    const parsed = JSON.parse(out) as TreeDiffOutput;
     const fromLabel = parsed?.sources?.from?.label;
     if (!parsed || !Array.isArray(parsed.completed) || typeof fromLabel !== "string") return null;
 
