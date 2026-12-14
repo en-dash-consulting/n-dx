@@ -5,14 +5,13 @@ and the pack contract that sourcevision's engine and language packs share.
 
 ### Rules
 
-- **Imports nothing from `@n-dx/*`.** No dependencies beyond Node: the
-  package declares no `dependencies`. `tests/e2e/architecture-policy.test.js`
-  fails on either.
-- **Pure.** It never reads config, the filesystem layout or the environment on
-  its own; callers pass in what it needs.
-- **No language SDK at run time.** Nothing here may require a toolchain
-  (JDK, Go, Terraform) to be installed.
-- **One public entry**, `.` (`src/index.ts`). There is no `./dist/*` escape hatch.
+- **Imports nothing from `@n-dx/*`** and declares no `dependencies`;
+  `tests/e2e/architecture-policy.test.js` fails on either.
+- **Pure.** It never reads config, the filesystem layout or the environment
+  itself; callers pass what it needs.
+- **No language SDK at run time.** Nothing here may require an installed
+  toolchain (JDK, Go, Terraform).
+- **One public entry**, `.` (`src/index.ts`); no `./dist/*` escape hatch.
 
 ### What it holds
 
@@ -29,17 +28,17 @@ language's own page (migration guide or changelog); versions compare with `compa
 deprecated (`LEGACY_STATUSES`; `notice` is never a removal), each version a
 `LanguageBoundary` with its page. `DynamicCodeFact` is one place code runs a
 string as code or chooses what to run from a value (`DYNAMIC_CODE_KINDS`),
-with the expression as written and never a value; its optional `database`
+with the expression as written, never a value; its optional `database`
 names the tables, `table.column`s and query calls a database-driven site
 reads, `notice` the pack notice code that counts the site, and an include
 site's `candidates` its possible files with their `total`.
 `DeclarationsFact` is one per file: its namespaces and named types, each
 with its qualified name (any pack may fill it). `ConfigReadFact` and `FlagCheckFact` are language-neutral and
 never carry a value; a flag's `normalized` name comes from
-`normalizeFlagName`, so every pack spells one flag alike. `OutboundCallFact.confidence` means what sourcevision's
-`Confidence` means: how sure the pack is that it is an outbound call at all. `ResourceFact`'s optional `module`, `provider`, `references`
+`normalizeFlagName`, so every pack spells one flag alike. `OutboundCallFact.confidence`, like sourcevision's
+`Confidence`, is how sure the pack is that it is an outbound call at all. `ResourceFact`'s optional `module`, `provider`, `references`
 and `attributes` are filled by the Terraform pack; attribute values are kept
-as written, never normalised, except that an optional `instance` marks a fact
+as written, never normalised, except an optional `instance` marking a fact
 whose attributes were resolved through module calls (one fact per distinct
 resolution, each attribute's `written` expression kept in `instance.resolved`). The Python pack fills the optional
 `FileReference.typeOnly` (a target reached only under `if TYPE_CHECKING:`,
@@ -54,10 +53,10 @@ include's possible files, held in memory, never import edges; with
 `CallFact.construct` (`new`) and `RouteFact.source` (a docroot or
 `.htaccess` line, for a route not declared in its handler's code), and
 `EntryPointFact` (`cli` or `cron`, with its `source` and a cron job's
-`schedule` as written and its `crontab` file and line). The contract names no parser type; `@n-dx/lang-runtime`'s
+`schedule` as written and its `crontab` file and line). The contract names no parser type; lang-runtime's
 `src/pack-facts.ts` reads tree-sitter captures into it.
 
-The pack entry (`src/pack-entry.ts`) is the one object a pack package exports
+The pack entry (`src/pack-entry.ts`) is the one object a pack exports
 as `pack`: `LanguagePackEntry` carries the package name and version, the
 language id and config, `produces`, and `analyzeProject({ projectDir, files,
 kinds })`, which returns `FileFacts` per file read, the files it could not
@@ -65,8 +64,8 @@ read, optional `notices` for what it read but skipped, an optional `parse`
 report (`PackParseReport`: files with syntax errors, oversized, unreadable or
 not UTF-8; every list empty when all parsed cleanly, absent for a pack with no parser), and a `degraded` notice
 (reason, remedy) when it could not run at all.
-It is per project because resolution needs the whole project. Its doc comment
-says what each field means for a pack that is not tree-sitter based (a TS/JS
+It is per project: resolution needs the whole project. Its doc comment
+says what each field means for a non-tree-sitter pack (a TS/JS
 pack on the compiler, a SCIP tier); keep it parser-neutral. sourcevision checks
 what it imports with `isLanguagePackEntry`.
 
@@ -87,10 +86,10 @@ with no `vendor/` part is `platform`), autoload blocks with repository-relative
 paths, repositories, `vendorDir`, and the beside-it `composer.lock`'s packages
 (`version` in memory only; autoload paths relative to the package root).
 Malformed JSON is a notice and an empty model. `composer.lock` is capped at
-`MAX_COMPOSER_LOCK_BYTES` (16 MiB); every other file at the build file cap.
+`MAX_COMPOSER_LOCK_BYTES` (16 MiB), other files at the build file cap.
 
 A config's `skipUnlessContains` names directories skipped unless they directly
-hold a marker file (Python's `env`, `build` and `dist` without `__init__.py`).
+hold a marker (Python's `env`, `build` and `dist` without `__init__.py`).
 `skipBesideMarker` names directories skipped only as build output: under the
 project root or a directory holding a marker, never below `src/` (Java's
 `target`, `build`, `out` and `generated` beside `pom.xml` or `build.gradle*`,
@@ -110,35 +109,35 @@ do not).
 only in a repository detected as PHP, where the PHP pack parses them;
 detection never counts them.
 `skipsDirectory` applies these rules
-and `skipDirectories`, the caller doing the I/O and passing the directory's
+and `skipDirectories`; the caller does the I/O and passes the directory's
 place; a name both conditional rules list is kept if either keeps it.
 
 Java build files (`pom.xml`, Gradle scripts) are read through
-`src/build-file.ts`, capped at `MAX_BUILD_FILE_BYTES` (1 MiB); a larger file
-is skipped with a notice. Maven `${…}` interpolation (`src/maven-properties.ts`,
+`src/build-file.ts`, capped at `MAX_BUILD_FILE_BYTES` (1 MiB); a larger
+one is skipped with a notice. Maven `${…}` interpolation (`src/maven-properties.ts`,
 not re-exported) expands each property once per context, failures included,
 and stops at `MAX_PROPERTY_EXPANSION` (4096 characters) or
 `MAX_PROPERTY_NESTING` (64 properties deep), past which the value is
-unresolved. A property's value, or its reason for failing, does not depend on
-which reference reached it first; the exception is a cycle, whose reason names
-the member that closed it. Scans of repository content must stay linear: use
-`indexOf` for block and comment spans, not a lazy `[\s\S]*?` regex, and
+unresolved. A property's value, or its failure reason, does not depend on which
+reference reached it first, except a cycle's reason, naming the member that
+closed it. Scans of repository content stay linear: `indexOf`
+for block and comment spans, not a lazy `[\s\S]*?` regex, and
 `trimTrailing`/`trimLeading`/`trimChar` (`src/text-trim.ts`) for a repeated
 character at either end, not `/x+$/`. Test a
 scan's pathological input through `tests/helpers/call-within-budget.ts`, which
-runs the call in a worker and terminates it past a budget, so a regression
-fails the test by name instead of hanging the suite.
+runs it in a worker killed past a budget, so a regression fails by name
+instead of hanging the suite.
 
-`src/sql-references.ts` reads table names from embedded SQL text; it is here
-so the Java, Go and PHP packs share it without depending on each other.
+`src/sql-references.ts` reads table names from embedded SQL, shared by
+the Java, Go and PHP packs without depending on each other.
 `withoutUrlUserinfo` (`src/url-userinfo.ts`) is the one URL userinfo rule,
-for sourcevision's output redaction and the packs' URL targets alike.
+for sourcevision's output redaction and the packs' URL targets.
 
-Detection takes the config override and the
+Detection takes the config override and
 project file search as arguments (`detectLanguage(rootDir, { override,
 searchProjectFiles })`); sourcevision's `src/language/detect.ts` supplies both,
 the search being the inventory's own walk. With no other marker at the root,
-a `composer.json` or `index.php` in a direct child directory (`phpBB/`,
+a `composer.json` or `index.php` in a direct child (`phpBB/`,
 `catalog/`) marks PHP; markers are never read deeper (C#'s aside). Such a
 marker adds PHP beside the TypeScript fallback when a direct child holds
 `package.json` or the repository has source of a language with no config,
@@ -151,6 +150,6 @@ is Terraform alone only when that walk finds Terraform files and no
 no weak PHP marker); those counts are not weighed. Before deciding Terraform alone it searches again with no
 other config, so source only the fallback skips (`dist/`) keeps the fallback
 and the result's inventory never lists source detection did not count.
-Resolvers, the parser runner, queries and grammars live in the runtime and the
-packs; pack loading lives in sourcevision. Domain packages import it directly,
+Resolvers, the parser runner, queries and grammars live in the runtime and
+packs; pack loading in sourcevision. Domain packages import it directly,
 as they do `@n-dx/llm-client`; hench and web have no gateway for it.
