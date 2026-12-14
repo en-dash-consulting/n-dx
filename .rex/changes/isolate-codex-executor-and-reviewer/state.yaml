@@ -20,8 +20,10 @@ items:
     lastModified: "2026-11-25T00:50:10.169Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "722f0341-7454-4ac9-bd16-cf97cd090e24":
+    startedAt: "2026-12-14T19:14:47.018Z"
+    activeIntervals: [{"end":"2026-12-14T19:16:48.564Z","start":"2026-12-14T19:14:47.018Z"}]
     assignee: "codex-hardening-pr-1"
-    lastModified: "2026-11-25T00:50:06.771Z"
+    lastModified: "2026-12-14T19:16:50.647Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d09598e1-97cc-4799-aafd-62d416ff0b63":
     status: "completed"

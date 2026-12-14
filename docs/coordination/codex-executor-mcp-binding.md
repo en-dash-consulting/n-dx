@@ -24,6 +24,17 @@ one Windows-only skip), llm-client (33), and startup and architecture (523).
 The change to the test launcher selects every suite in the affected gate.
 Scoped checks do not establish a full gate pass.
 
+## Reviewer preparation on December 14
+
+Hench passes the same run-owned binding to self and pair reviewers, including
+Codex after a Claude executor. Missing launchers fail before the work starts.
+The review launch and no-report continuation both recheck the binding. A
+missing binding gates mandatory review. The two scripted integration suites
+`codex-retry-review` and `pair-review` reproduced eight failures before
+the repair and passed all 54 tests afterward. Hench build and typecheck,
+the 11 native fixtures and 525 startup, architecture and harness checks passed.
+A scripted review is insufficient to establish distinct live session identity.
+
 ## Runtime interface
 
 `prepareAgentMcpConfig` writes the existing run-owned JSON document. Codex passes

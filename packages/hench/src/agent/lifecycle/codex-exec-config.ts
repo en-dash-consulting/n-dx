@@ -10,7 +10,7 @@ function configRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 function refuse(detail: string): never {
-  throw new Error(`Codex MCP binding refused: ${detail}. The selected configuration cannot be preserved by isolated exec; use a supported configuration or retain this run as blocked. No executor was started.`);
+  throw new Error(`Codex MCP binding refused: ${detail}. The selected configuration cannot be preserved by isolated exec; use a supported configuration or retain this run as blocked. The requested Codex session was not started.`);
 }
 
 const publicString = (value: unknown): value is string => typeof value === "string" && !/[\x00-\x1f\x7f]/.test(value);

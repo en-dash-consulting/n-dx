@@ -1,7 +1,7 @@
 /** Mocked protocol coverage; installed-CLI observations are documented separately. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { serializeDocument } from "@n-dx/rex";
 import { cleanupProjectDir } from "../helpers/index.js";
@@ -233,6 +233,31 @@ describe("Codex retry and self-review loop contract", () => {
     expect(cli.invocations[1].stdin).toContain("RETRY NOTICE");
   });
 
+  function expectAssignedBinding(args: readonly string[]) {
+    const root = JSON.stringify(realpathSync(projectDir));
+    expect(args).toEqual(expect.arrayContaining([
+      "--ignore-user-config", "--strict-config",
+      "mcp_servers.rex.cwd=" + root, "mcp_servers.sourcevision.cwd=" + root,
+    ]));
+  }
+
+  it.each(["fresh", "continuation"])("gates %s review if the executor binding disappears", async phase => {
+    const drop = () => rmSync(join(henchDir, "mcp"), { recursive: true, force: true });
+    cli.script(call => {
+      const work = works("done.ts", "work")(call);
+      if (phase === "fresh") drop();
+      return work;
+    }, () => {
+      drop();
+      return result("review");
+    }, writesReport);
+    const outcome = await run("task-1", "gpt-6.2-astra");
+    expect(cli.invocations).toHaveLength(phase === "fresh" ? 1 : 2);
+    expect(outcome.run.status).toBe("failed");
+    expect(outcome.run.review).toMatchObject({ gated: true, failed: "spawn-failed",
+      detail: expect.stringContaining("Codex MCP binding refused") });
+  });
+
   it.each([true, false])("self-review respects model identity (same model: %s)", async (sameModel) => {
     cli.script(works("done.ts", "work"), (call) => {
       const path = call.stdin.match(/(\S+[\\/]\.hench[\\/]reviews[\\/][\w-]+\.json)/)?.[1];
@@ -242,6 +267,7 @@ describe("Codex retry and self-review loop contract", () => {
     });
     const outcome = await run("task-1", sameModel ? "gpt-6-astra" : "different-review-model");
     expect(cli.invocations, outcome.run.error).toHaveLength(2);
+    for (const call of cli.invocations) expectAssignedBinding(call.args);
     expect(cli.invocations[1].args.includes("resume")).toBe(sameModel);
     expect(outcome.run.review?.resumedSession).toBe(sameModel);
   });
@@ -414,6 +440,7 @@ describe("Codex retry and self-review loop contract", () => {
     expect(outcome.run.status, outcome.run.error).toBe("completed");
     expect(cli.invocations).toHaveLength(3);
     expect(cli.invocations[2].args.slice(0, 3)).toEqual(["exec", "resume", "review"]);
+    for (const call of cli.invocations) expectAssignedBinding(call.args);
     expect(cli.invocations[2].stdin).toContain("Write the JSON report now");
     expect(outcome.run.review?.backgroundResumed).toBe(true);
   });

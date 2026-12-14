@@ -2072,6 +2072,9 @@ export async function runAdversarialReviewPass(
   const spawnReviewer = async (
     config: SpawnConfig,
   ): Promise<{ ok: true; spawned: SpawnResult } | ReviewFailure> => {
+    if (ctx.vendor === LLM_VENDOR.CODEX && !config.codexMcpBinding) {
+      return { ok: false, reason: "spawn-failed", detail: "Codex MCP binding refused: missing reviewer configuration" };
+    }
     let spawned: SpawnResult;
     try {
       spawned = await withHeartbeat(
@@ -2808,27 +2811,19 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     ? await resolveCodexCliEffort(opts.spawnModel, configuredEffort, { binary: cliBinary, env: cliEnv, cwd: projectDir }, "agent.execute")
     : configuredEffort;
 
-  // Pin the spawned session's MCP servers to *this* project directory, so the
-  // agent's PRD writes land in the worktree the run is executing in. Without
-  // this the session inherits Claude Code's registrations for the repository,
-  // and a local-scope entry pinning another checkout silently redirects every
-  // `update_task_status` there — the per-workspace PRD lock cannot help,
-  // because the write never reaches this workspace at all.
-  //
-  // Codex verifies its native effective registrations before every spawn.
-  //
-  // A claude pair reviewer captures findings to the PRD too, so it needs the
-  // same pin even when the executor is codex.
+  // Both roles can write to Rex. Every Codex launch must use this run's
+  // canonical binding, even when the executor is Claude and review is fresh.
+  const codexReviewer = reviewModel !== undefined && reviewVendor === LLM_VENDOR.CODEX;
+  const requiresBinding = vendor === LLM_VENDOR.CODEX || codexReviewer;
   let mcpConfigPath: string | undefined;
-  let reviewerMcpConfigPath: string | undefined;
-  if (vendor === LLM_VENDOR.CLAUDE || vendor === LLM_VENDOR.CODEX || reviewVendor === LLM_VENDOR.CLAUDE) {
-    const prepared = await prepareAgentMcpConfig({ henchDir, runId,
-      projectDir: vendor === LLM_VENDOR.CODEX ? realpathSync(projectDir) : projectDir });
+  if (requiresBinding || vendor === LLM_VENDOR.CLAUDE || reviewVendor === LLM_VENDOR.CLAUDE) {
+    const prepared = await prepareAgentMcpConfig({
+      henchDir, runId, projectDir: requiresBinding ? realpathSync(projectDir) : projectDir,
+    });
     if (prepared.ok) {
       mcpConfigPath = prepared.path;
-      if (reviewVendor === LLM_VENDOR.CLAUDE) reviewerMcpConfigPath = prepared.path;
     } else {
-      if (vendor === LLM_VENDOR.CODEX) {
+      if (requiresBinding) {
         throw new Error(`Codex MCP binding refused: ${LAUNCHER_REJECTION_DETAIL[prepared.reason]}. Launch with n-dx work from the assigned checkout; inherited MCP registrations are not permitted.`);
       }
       detail(
@@ -2992,7 +2987,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
         autonomous: autonomous || opts.yes === true || process.stdin.isTTY !== true,
         testGateFollows: config.skipFullTestGate !== true,
         taskTitle: brief.task.title,
-        mcpConfigPath: reviewerMcpConfigPath,
+        mcpConfigPath,
         pidHolder: liveProgress,
         spawnBounds,
         configBackstop: opts.configBackstop,

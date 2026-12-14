@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { dirname, join, resolve } from "node:path";
@@ -177,6 +177,30 @@ describe("cliLoop — pair review", () => {
     });
   }
 
+  it("refuses to start work without a launcher for the Codex reviewer", async () => {
+    vi.stubEnv("NDX_CLI_PATH", "");
+    vi.stubEnv("N_DX_CLI_PATH", "");
+    await expect(runLoop()).rejects.toThrow(/Codex MCP binding refused/);
+    expect(cli.invocations).toHaveLength(0);
+  });
+
+  it("refuses to continue a pair review if its binding is lost", async () => {
+    const { codexSessionDriver } = await import("../../src/prd/llm-gateway.js");
+    vi.spyOn(codexSessionDriver, "probeResume").mockReturnValue({
+      supported: true, reusable: true, version: "fixture", identity: "pair", reason: "fixture",
+      orientationFlags: ["--ignore-user-config", "-c", "features.apps=false"],
+    });
+    cli.script(workCommits, () => {
+      rmSync(join(henchDir, "mcp"), { recursive: true, force: true });
+      return { lines: [{ type: "thread.started", thread_id: "pair-review" }, { type: "turn.completed" }] };
+    }, reviewerReports([]));
+    const { run } = await runLoop();
+    expect(cli.invocations).toHaveLength(2);
+    expect(run.status).toBe("failed");
+    expect(run.review).toMatchObject({ gated: true, failed: "spawn-failed",
+      detail: expect.stringContaining("Codex MCP binding refused") });
+  });
+
   it("spawns the codex CLI fresh, on the reviewer model, and tells it to edit nothing", async () => {
     cli.script(workCommits, reviewerReports([]));
 
@@ -186,6 +210,11 @@ describe("cliLoop — pair review", () => {
     const reviewer = cli.invocations[1]!;
     // codex, not the executor's claude session, and not a resume of anything.
     expect(reviewer.args[0]).toBe("exec");
+    const root = JSON.stringify(realpathSync(projectDir));
+    expect(reviewer.args).toEqual(expect.arrayContaining([
+      "--ignore-user-config", "--strict-config",
+      "mcp_servers.rex.cwd=" + root, "mcp_servers.sourcevision.cwd=" + root,
+    ]));
     expect(reviewer.args).not.toContain("resume");
     expect(resumes(reviewer, WORK_SESSION)).toBe(false);
     expect(reviewer.args).toContain("-m");

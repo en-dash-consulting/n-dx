@@ -1,4 +1,4 @@
-/** Executor MCP routing: admit a bounded native snapshot, then ignore mutable
+/** Executor and reviewer MCP routing: admit a bounded native snapshot, then ignore mutable
  * user/project config during exec. A table override alone merges foreign names. */
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -8,7 +8,7 @@ import { readCodexEffectiveConfig } from "../../prd/llm-gateway.js";
 import { buildAgentMcpServers, resolveLauncherCli, LAUNCHER_REJECTION_DETAIL } from "../../process/agent-mcp-config.js";
 
 function refusal(detail: string): Error {
-  return new Error(`Codex MCP binding refused: ${detail}. Restart n-dx work from the assigned checkout with its original n-dx launcher; repair the named configuration before retrying. No executor was started.`);
+  return new Error(`Codex MCP binding refused: ${detail}. Restart n-dx work from the assigned checkout with its original n-dx launcher; repair the named configuration before retrying. The requested Codex session was not started.`);
 }
 
 /** Re-read on EVERY launch, including retries. Do not regenerate a lost or
