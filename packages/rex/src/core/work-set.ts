@@ -57,6 +57,7 @@
  */
 
 import { isAbsolute, join, relative, sep } from "node:path";
+import type { ItemStatus } from "../schema/v1.js";
 import { DeliverySchema, type Delivery, type ItemState } from "../schema/v2.js";
 import { awaitsPlacement, indexTree, type RuleNode, type V2Tree } from "../schema/v2-rules.js";
 import { currentWorkSetBranch, readStateFilesAt, workSetForkPoint } from "../store/branch-naming.js";
@@ -127,7 +128,7 @@ export interface WorkSetPlan<R> {
 
 export interface WorkSet {
   branch: string;
-  /** Ids of the open units on the branch, in tree order. */
+  /** Ids of the unfinished units on the branch, in tree order, whether or not selection can pick them. */
   ids: string[];
   /** Whether any live node, in any status, is on the branch. False: the branch has no work set. */
   hasAssignments: boolean;
@@ -273,8 +274,11 @@ export function planUnassignFromBranch(input: V2Tree, refs: readonly string[], o
 }
 
 /**
- * The work set of `branch`: its open units, by their own or an inherited
- * `delivery`, and whether it has any assignment at all. Nodes in `earlier`
+ * The work set of `branch`: its unfinished units, by their own or an inherited
+ * `delivery`, and whether it has any assignment at all. Only a finished unit
+ * ({@link isFinishedStatus}) leaves the set; a blocked or deferred one stays,
+ * so readers report the set blocked and say why (`unpickableUnits`), never
+ * finished. Nodes in `earlier`
  * (rows that already named `branch` at its fork point, {@link earlierUseRows})
  * belong to an earlier use of the name: they and the units inheriting from
  * them are not in the set, and are listed in `earlier` instead.
@@ -291,7 +295,7 @@ export function readWorkSet(tree: V2Tree, branch: string, earlier: ReadonlySet<s
     const delivery = deliveryOf(node);
     if (delivery?.branch !== branch) continue;
     if (earlier.has(delivery.owner.id)) earlierUnits.push(node.id);
-    else if (isActionableStatus(node.status)) ids.push(node.id);
+    else if (!isFinishedStatus(node.status)) ids.push(node.id);
   }
   return { branch, ids, hasAssignments, earlier: earlierUnits };
 }
@@ -535,6 +539,13 @@ function deliveryResolver(index: ReturnType<typeof indexTree>): (node: RuleNode)
     }
     return undefined;
   };
+}
+
+const FINISHED: ReadonlySet<ItemStatus> = new Set<ItemStatus>(["completed", "cancelled", "deleted"]);
+
+/** Completed, cancelled or deleted: a unit in any other status keeps its work set open. */
+function isFinishedStatus(status: ItemStatus | undefined): boolean {
+  return FINISHED.has(status ?? "pending");
 }
 
 /** A task, or a change worked as one unit. */

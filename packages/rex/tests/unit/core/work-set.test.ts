@@ -180,6 +180,15 @@ describe("readWorkSet", () => {
     expect(readWorkSet(tree, "feat/solo")).toEqual({ branch: "feat/solo", ids: [], hasAssignments: true, earlier: [] });
   });
 
+  it("keeps an assigned unit that is not finished, blocked or deferred, and drops only finished ones", () => {
+    const tree = planAssignToBranch(fixture(), ["t-pending", "t-progress", "t-failing"], "feat/pay").tree;
+    const pay = tree.changes[0] as unknown as { children: { status: string }[] };
+    pay.children[0].status = "blocked";
+    pay.children[1].status = "deferred";
+    pay.children[2].status = "cancelled";
+    expect(readWorkSet(tree, "feat/pay")).toEqual({ branch: "feat/pay", ids: ["t-pending", "t-progress"], hasAssignments: true, earlier: [] });
+  });
+
   it("leaves rows from an earlier use of the name, and the units inheriting from them, out of the set", () => {
     const tree = splitSolo(task("s1"), task("s2", { delivery: { branch: "feat/solo" } }));
     // `solo` already named feat/solo where the branch left the default branch; s2 is this branch's own.

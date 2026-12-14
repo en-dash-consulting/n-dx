@@ -142,6 +142,19 @@ describe("get_next_task with a branch work set", () => {
     expect(blocked.message).not.toContain("finished");
   });
 
+  it("a set whose only task's status becomes blocked is blocked, naming the task and its status, not finished", async () => {
+    git("checkout", "-q", "-b", "feat/polish");
+    await call("assign_to_branch", { ids: [LOW_TASK] });
+    await call("update_task_status", { id: LOW_TASK, status: "blocked" });
+
+    const blocked = await call("get_next_task");
+    expect(blocked.next).toBeNull();
+    expect(blocked.workSetBranch).toBe("feat/polish");
+    expect(blocked.blocked).toEqual([expect.objectContaining({ id: LOW_TASK, status: "blocked", reasons: ["it is blocked"] })]);
+    expect(blocked.message).toContain(`"Polish the sheet" [blocked]: it is blocked`);
+    expect(blocked.message).not.toContain("finished");
+  });
+
   it("a set whose only task another worktree holds names the holder", async () => {
     git("checkout", "-q", "-b", "feat/polish");
     await call("assign_to_branch", { ids: [LOW_TASK] });

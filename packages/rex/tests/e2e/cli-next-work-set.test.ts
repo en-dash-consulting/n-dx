@@ -100,6 +100,25 @@ describe("rex next with a branch work set", () => {
     expect(next("--any").item.id).toBe(FIXTURE_TASK);
   });
 
+  it("keeps an assigned task whose status becomes blocked in the set: blocked, named with its status, never finished", () => {
+    git("checkout", "-q", "-b", "feat/polish");
+    expect(rex("branch", "add", LOW_TASK).status).toBe(0);
+    expect(rex("update", LOW_TASK, "--status=blocked").status).toBe(0);
+
+    const blocked = rex("next");
+    expect(blocked.status).toBe(1);
+    expect(blocked.stdout).toContain("Nothing in this branch's work set can be picked: its 1 open task is blocked; --any picks outside it");
+    expect(blocked.stdout).toContain(`"Polish the sheet" [blocked]: it is blocked`);
+    expect(blocked.stdout).not.toContain("finished");
+
+    const show = rex("branch", "show");
+    expect(show.status, show.stderr).toBe(0);
+    expect(show.stdout).toContain("Polish the sheet  [blocked]  cannot be picked: it is blocked");
+    expect(show.stdout).not.toContain("finished");
+    const shown = JSON.parse(rex("branch", "show", "--format=json").stdout);
+    expect(shown).toMatchObject({ hasWorkSet: true, finished: false, changes: [{ units: [{ id: LOW_TASK, status: "blocked" }] }] });
+  });
+
   it("rex branch add refuses a change awaiting placement in the Inbox", () => {
     const added = rex("add", "--type=change", "--title=Loose idea", "--format=json");
     expect(added.status, added.stderr).toBe(0);

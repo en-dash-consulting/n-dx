@@ -198,6 +198,32 @@ describe("on a branch with a work set", () => {
     expect(await pick()).toBe(WIRE_ID);
   });
 
+  it("a set whose task's own status becomes blocked keeps it, and is blocked naming its status, not finished", async () => {
+    const s = await store();
+    expect(branchWorkSet((await loadV2Tree(s))!, root)?.ids).toEqual([DOCS_ID]);
+    await s.updateItem(DOCS_ID, { status: "blocked" });
+    const workSet = branchWorkSet((await loadV2Tree(s))!, root);
+    expect(workSet).toMatchObject({ branch: BRANCH, ids: [DOCS_ID], blocked: [{ id: DOCS_ID, status: "blocked", reasons: ["it is blocked"] }] });
+    const blocked = pick({ workSetDir: root });
+    await expect(blocked).rejects.toMatchObject({ name: "WorkSetExhaustedError", blocked: true });
+    await expect(blocked).rejects.toThrow(`  ${DOCS_ID} "Write the docs" [blocked]: it is blocked`);
+  });
+
+  it("--plan-queue on a set whose only task is blocked names it and fails", async () => {
+    await (await store()).updateItem(DOCS_ID, { status: "blocked" });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await cmdPlanQueue(root, {});
+      const out = log.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(out).toContain(`"Write the docs" [blocked]: it is blocked`);
+      expect(out).not.toContain(WORK_SET_FINISHED);
+      expect(process.exitCode).toBe(1);
+    } finally {
+      log.mockRestore();
+      process.exitCode = undefined;
+    }
+  });
+
   it("a set whose task another worktree holds is blocked, naming the holder", async () => {
     const claims = TaskClaims.forProject(root);
     await claims.store.claim(DOCS_ID, { worktreeRoot: "/elsewhere", pid: process.pid });
@@ -292,6 +318,24 @@ describe("on a branch with a work set", () => {
       } finally {
         process.exitCode = undefined;
       }
+    });
+
+    it("--loop and --auto on a set whose task became blocked name it and stop without success", async () => {
+      await (await store()).updateItem(DOCS_ID, { status: "blocked" });
+      git("add", "-A");
+      git("commit", "-q", "-m", "docs blocked");
+      try {
+        const out = await dryRun({ loop: "true" });
+        expect(out).toContain("Nothing in this branch's work set can be picked: its 1 open task is blocked; --any picks outside it");
+        expect(out).toContain(`"Write the docs" [blocked]: it is blocked`);
+        expect(out).toContain("Loop stopped after 0 task(s).");
+        expect(out).not.toContain("loop finished");
+        expect(out).not.toContain(WORK_SET_FINISHED);
+        expect(process.exitCode).toBe(1);
+      } finally {
+        process.exitCode = undefined;
+      }
+      await expect(dryRun({ auto: "true" })).rejects.toThrow(`"Write the docs" [blocked]: it is blocked`);
     });
 
     it("--auto on a spent set fails with the work-set message", async () => {
