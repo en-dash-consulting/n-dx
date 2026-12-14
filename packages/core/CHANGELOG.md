@@ -1,5 +1,17 @@
 # @n-dx/core
 
+## 1.0.2
+
+### Patch Changes
+
+- Updated dependencies [[`f04438e`](https://github.com/en-dash-consulting/n-dx/commit/f04438e90af92fc9df1b6b2616f255002191790b)]:
+  - @n-dx/web@1.0.2
+  - @n-dx/graview@1.0.2
+  - @n-dx/hench@1.0.2
+  - @n-dx/llm-client@1.0.2
+  - @n-dx/rex@1.0.2
+  - @n-dx/sourcevision@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

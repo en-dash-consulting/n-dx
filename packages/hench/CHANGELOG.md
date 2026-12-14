@@ -1,5 +1,13 @@
 # @n-dx/hench
 
+## 1.0.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @n-dx/llm-client@1.0.2
+  - @n-dx/rex@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes
