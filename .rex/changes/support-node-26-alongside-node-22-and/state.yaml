@@ -10,10 +10,11 @@ items:
     lastModified: "2026-12-09T18:20:48.607Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5caa774a-2e1a-465b-a290-4a280e91bc9e":
+    status: "failing"
     startedAt: "2026-12-14T19:02:15.520Z"
-    activeIntervals: [{"end":"2026-12-14T19:02:41.426Z","start":"2026-12-14T19:02:15.520Z"}]
-    failureReason: "No recorded signal explains this run's failure."
-    lastModified: "2026-12-14T19:08:34.862Z"
+    activeIntervals: [{"end":"2026-12-14T19:02:41.426Z","start":"2026-12-14T19:02:15.520Z"},{"end":"2026-12-14T19:10:34.131Z","start":"2026-12-14T19:08:44.966Z"}]
+    failureReason: "Blocked by the environment: the sandbox needs approval for pnpm audit, pnpm install and registry access, so the lockfile cannot be regenerated or the audit verified. The exact override plan is in the execution log (task_blocked_environment). Run pnpm install and pnpm audit outside the sandbox, as was done for sibling ecc40afd."
+    lastModified: "2026-12-14T19:10:35.293Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "da21c645-9f65-4347-8c00-408d9979d99c":
     status: "completed"
