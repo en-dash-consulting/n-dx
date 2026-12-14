@@ -314,16 +314,20 @@ jobs:
         # No ordinary PR deletes a changeset already on main (edits are
         # forbidden above, and a malformed one never reaches main), so a
         # deletion is a bad merge resolution that silently drops another PR's
-        # release note. The version PR, which deletes at least one, adds none
-        # and leaves none, passes. pull_request only: in merge_group, HEAD
-        # holds every earlier queue entry, so a PR queued behind the version
-        # PR would see its deletions and fail; on push to main the diff is
-        # empty. The script classifies and spawns nothing; keep both exports.
+        # release note. The version PR passes: it deletes at least one, adds
+        # none, leaves none, and bumps package versions with their CHANGELOGs
+        # (the release evidence, as in "Validate changesets" below).
+        # pull_request only: in merge_group, HEAD holds every earlier queue
+        # entry, so a PR queued behind the version PR would see its deletions
+        # and fail; on push to main the diff is empty. The script classifies
+        # and spawns nothing; keep all four exports.
         if: runner.os == 'Linux' && github.event_name == 'pull_request'
         run: |
           CHANGESET_ADDED=$(git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only origin/main...HEAD -- '.changeset/*.md')
           CHANGESET_DELETED=$(git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only origin/main...HEAD -- '.changeset/*.md')
-          export CHANGESET_ADDED CHANGESET_DELETED
+          RELEASE_PACKAGE_DIFF=$(git -c core.quotePath=false diff -U0 origin/main...HEAD -- 'packages/*/package.json')
+          RELEASE_CHANGELOGS=$(git -c core.quotePath=false diff --name-only origin/main...HEAD -- 'packages/*/CHANGELOG.md')
+          export CHANGESET_ADDED CHANGESET_DELETED RELEASE_PACKAGE_DIFF RELEASE_CHANGELOGS
           node scripts/changeset-pr-checks.mjs no-changeset-deletions
 
       - name: Validate changesets
@@ -336,9 +340,13 @@ jobs:
         # Skipped on the Changesets version PR, which consumes every changeset
         # while bumping package.json, so `changeset status` would exit 1. It is
         # detected by content, not branch name: against origin/main the branch
-        # deletes a changeset, adds none and leaves none. git runs here, in the
-        # step; scripts/changeset-pr-checks.mjs only classifies the path lists
-        # it is given, so it spawns nothing. A bare
+        # deletes a changeset, adds none and leaves none, and carries release
+        # evidence: at least one packages/<pkg>/package.json "version" change,
+        # each with a changed packages/<pkg>/CHANGELOG.md. Without the evidence
+        # an ordinary PR that removes the last pending changeset would skip
+        # changeset status. git runs here, in the step;
+        # scripts/changeset-pr-checks.mjs only classifies what it is given, so
+        # it spawns nothing, and exits 2 on any of the four exports unset. A bare
         # `github.head_ref != 'changeset-release/main'` would not do: in the
         # merge queue (merge_group) head_ref is empty, so that test is true and
         # the step would still run and fail the queued version PR. The content
@@ -349,7 +357,9 @@ jobs:
         run: |
           CHANGESET_ADDED=$(git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only origin/main...HEAD -- '.changeset/*.md')
           CHANGESET_DELETED=$(git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only origin/main...HEAD -- '.changeset/*.md')
-          export CHANGESET_ADDED CHANGESET_DELETED
+          RELEASE_PACKAGE_DIFF=$(git -c core.quotePath=false diff -U0 origin/main...HEAD -- 'packages/*/package.json')
+          RELEASE_CHANGELOGS=$(git -c core.quotePath=false diff --name-only origin/main...HEAD -- 'packages/*/CHANGELOG.md')
+          export CHANGESET_ADDED CHANGESET_DELETED RELEASE_PACKAGE_DIFF RELEASE_CHANGELOGS
           verdict=0
           node scripts/changeset-pr-checks.mjs is-version-pr || verdict=$?
           if [ "$verdict" -eq 0 ]; then

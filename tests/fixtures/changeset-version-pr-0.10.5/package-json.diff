@@ -1,0 +1,112 @@
+diff --git a/packages/core/package.json b/packages/core/package.json
+index 02a011a33..b367a79c8 100644
+--- a/packages/core/package.json
++++ b/packages/core/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/graview-face/package.json b/packages/graview-face/package.json
+index 90086ce28..974bce17e 100644
+--- a/packages/graview-face/package.json
++++ b/packages/graview-face/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/graview/package.json b/packages/graview/package.json
+index 6e24f5f68..d74489328 100644
+--- a/packages/graview/package.json
++++ b/packages/graview/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/hench/package.json b/packages/hench/package.json
+index 3eb87a404..eb4368f3e 100644
+--- a/packages/hench/package.json
++++ b/packages/hench/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/lang-go/package.json b/packages/lang-go/package.json
+index aad682204..48e943127 100644
+--- a/packages/lang-go/package.json
++++ b/packages/lang-go/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/lang-java/package.json b/packages/lang-java/package.json
+index a6b0b150a..aad8842dc 100644
+--- a/packages/lang-java/package.json
++++ b/packages/lang-java/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/lang-kit/package.json b/packages/lang-kit/package.json
+index fc19d3582..e43e1e358 100644
+--- a/packages/lang-kit/package.json
++++ b/packages/lang-kit/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/lang-php/package.json b/packages/lang-php/package.json
+index 9e749847b..c9b4189f5 100644
+--- a/packages/lang-php/package.json
++++ b/packages/lang-php/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/lang-python/package.json b/packages/lang-python/package.json
+index 4874fbb83..4d899efb1 100644
+--- a/packages/lang-python/package.json
++++ b/packages/lang-python/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/lang-runtime/package.json b/packages/lang-runtime/package.json
+index 64d6db73a..1cb65add2 100644
+--- a/packages/lang-runtime/package.json
++++ b/packages/lang-runtime/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/lang-sql/package.json b/packages/lang-sql/package.json
+index 284657828..c42da4cf6 100644
+--- a/packages/lang-sql/package.json
++++ b/packages/lang-sql/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/lang-terraform/package.json b/packages/lang-terraform/package.json
+index 6438adc03..65f93ea49 100644
+--- a/packages/lang-terraform/package.json
++++ b/packages/lang-terraform/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/llm-client/package.json b/packages/llm-client/package.json
+index 8e568ff2f..bd23e3356 100644
+--- a/packages/llm-client/package.json
++++ b/packages/llm-client/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/rex/package.json b/packages/rex/package.json
+index d74e50482..b92fa972a 100644
+--- a/packages/rex/package.json
++++ b/packages/rex/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/sourcevision/package.json b/packages/sourcevision/package.json
+index bba1c9b7c..4b8fef834 100644
+--- a/packages/sourcevision/package.json
++++ b/packages/sourcevision/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",
+diff --git a/packages/web/package.json b/packages/web/package.json
+index 46c5ed793..840bde3f8 100644
+--- a/packages/web/package.json
++++ b/packages/web/package.json
+@@ -3 +3 @@
+-  "version": "0.10.4",
++  "version": "0.10.5",

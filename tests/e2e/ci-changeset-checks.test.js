@@ -3,10 +3,14 @@
  * existing changesets" fails a PR that edits a changeset already on main,
  * "Forbid deleting changesets outside the version PR" fails one that deletes
  * one (under pull_request only: a merge_group HEAD carries the version PR's
- * deletions to every PR queued behind it), and "Validate changesets" skips `changeset status` on the version PR, detected
- * by content because merge_group runs have no head_ref. Both pass
- * -c core.quotePath=false to every git diff: otherwise git quotes a path with
- * non-ASCII bytes and the classifiers skip it. Read as text: no YAML
+ * deletions to every PR queued behind it), and "Validate changesets" skips
+ * `changeset status` on the version PR, detected by content because
+ * merge_group runs have no head_ref; it must stay ungated by pull_request so
+ * the merge queue runs it. Every step that asks whether the branch is the
+ * version PR exports the release evidence (package.json version diff and
+ * CHANGELOG paths) beside the changeset lists: the script exits 2 without it.
+ * All pass -c core.quotePath=false to every git diff: otherwise git quotes a
+ * path with non-ASCII bytes and the classifiers skip it. Read as text: no YAML
  * dependency. The checks are pure functions over the text, so they are also
  * run on mutated copies to prove each regression is caught.
  *
@@ -26,6 +30,13 @@ const DELETIONS = "Forbid deleting changesets outside the version PR";
 const VALIDATE = "Validate changesets";
 const STEP_START = /^ {6}- name: /;
 const PULL_REQUEST_ONLY = "github.event_name == 'pull_request'";
+/** The commands that classify the branch as the version PR, and what they read. */
+const VERSION_PR_COMMANDS = ["is-version-pr", "no-changeset-deletions"];
+const VERSION_PR_VARS = ["CHANGESET_ADDED", "CHANGESET_DELETED", "RELEASE_PACKAGE_DIFF", "RELEASE_CHANGELOGS"];
+const EVIDENCE_DIFFS = [
+  ["RELEASE_PACKAGE_DIFF", "diff -U0 origin/main...HEAD -- 'packages/*/package.json'"],
+  ["RELEASE_CHANGELOGS", "diff --name-only origin/main...HEAD -- 'packages/*/CHANGELOG.md'"],
+];
 
 /** Every step name in a ci.yml text. */
 function stepNames(text) {
@@ -111,7 +122,19 @@ function changesetStepProblems(text) {
     for (const needle of ["--diff-filter=A", "--diff-filter=D", "origin/main...HEAD", "no-changeset-deletions"]) {
       if (!run.includes(needle)) problems.push(`"${DELETIONS}" does not contain ${needle}`);
     }
-    problems.push(...missingExports(DELETIONS, run, ["CHANGESET_ADDED", "CHANGESET_DELETED"]));
+  }
+  // Every step that classifies the version PR hands the script all four
+  // variables, the release evidence computed by git in the step itself.
+  for (const name of stepNames(text)) {
+    const run = code(stepLines(text, name));
+    if (!VERSION_PR_COMMANDS.some((command) => run.includes(`changeset-pr-checks.mjs ${command}`))) continue;
+    problems.push(...missingExports(name, run, VERSION_PR_VARS));
+    // quotePathProblems judges the -c flag; this judges what is diffed.
+    for (const [variable, diff] of EVIDENCE_DIFFS) {
+      if (!run.split("\n").some((l) => l.trim().startsWith(`${variable}=$(git `) && l.includes(` ${diff})`))) {
+        problems.push(`"${name}" does not compute ${variable} with git ${diff}`);
+      }
+    }
   }
   // The deletion rule must not run in merge_group (HEAD holds earlier queue
   // entries, the version PR's deletions among them) or on push.
@@ -137,7 +160,10 @@ function changesetStepProblems(text) {
       problems.push(`"${VALIDATE}" does not fail when is-version-pr exits with a usage error`);
     }
     problems.push(...quotePathProblems(VALIDATE, run));
-    problems.push(...missingExports(VALIDATE, run, ["CHANGESET_ADDED", "CHANGESET_DELETED"]));
+    // The merge queue must run it: a pull_request gate would skip merge_group.
+    if (ifCondition(validate).includes("'pull_request'")) {
+      problems.push(`"${VALIDATE}" is gated on pull_request, so the merge queue (merge_group) skips it`);
+    }
   }
   for (const [name, lines] of [[GUARD, guard], [VALIDATE, validate]]) {
     const condition = lines ? ifCondition(lines) : "";
@@ -172,16 +198,66 @@ describe("ci.yml changeset steps", () => {
     expect(changesetStepProblems(mutated)).toEqual([`"${VALIDATE}" does not call is-version-pr`]);
   });
 
+  const VERSION_PR_EXPORT = `export ${VERSION_PR_VARS.join(" ")}`;
+
   it.each([
     [GUARD, "export CHANGESET_EDITED", ["CHANGESET_EDITED"]],
-    [DELETIONS, "export CHANGESET_ADDED CHANGESET_DELETED", ["CHANGESET_ADDED", "CHANGESET_DELETED"]],
-    [VALIDATE, "export CHANGESET_ADDED CHANGESET_DELETED", ["CHANGESET_ADDED", "CHANGESET_DELETED"]],
+    [DELETIONS, VERSION_PR_EXPORT, VERSION_PR_VARS],
+    [VALIDATE, VERSION_PR_EXPORT, VERSION_PR_VARS],
   ])("rejects a copy of %s without its export line", (name, exportLine, names) => {
     const mutated = editStep(ci, name, (lines) => {
       expect(lines.map((l) => l.trim())).toContain(exportLine);
       return lines.filter((l) => l.trim() !== exportLine);
     });
     expect(changesetStepProblems(mutated)).toEqual(names.map((n) => `"${name}" does not export ${n}`));
+  });
+
+  it.each([DELETIONS, VALIDATE].flatMap((name) => ["RELEASE_PACKAGE_DIFF", "RELEASE_CHANGELOGS"].map((v) => [name, v])))(
+    "rejects a copy of %s that stops exporting %s",
+    (name, variable) => {
+      const mutated = editStep(ci, name, (lines) =>
+        lines.map((l) => (l.trim() === VERSION_PR_EXPORT ? l.replace(` ${variable}`, "") : l)),
+      );
+      expect(mutated).not.toBe(ci);
+      expect(changesetStepProblems(mutated)).toEqual([`"${name}" does not export ${variable}`]);
+    },
+  );
+
+  it.each([DELETIONS, VALIDATE].flatMap((name) => EVIDENCE_DIFFS.map(([v, diff]) => [name, v, diff])))(
+    "rejects a copy of %s that no longer computes %s",
+    (name, variable, diff) => {
+      const mutated = editStep(ci, name, (lines) => lines.filter((l) => !l.trim().startsWith(`${variable}=`)));
+      expect(mutated).not.toBe(ci);
+      expect(changesetStepProblems(mutated)).toEqual([`"${name}" does not compute ${variable} with git ${diff}`]);
+    },
+  );
+
+  it("rejects a new step that calls is-version-pr without the evidence exports", () => {
+    const step = [
+      "      - name: Another version-PR check",
+      "        if: runner.os == 'Linux'",
+      "        run: |",
+      "          CHANGESET_ADDED=$(git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only origin/main...HEAD -- '.changeset/*.md')",
+      "          CHANGESET_DELETED=$(git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only origin/main...HEAD -- '.changeset/*.md')",
+      "          export CHANGESET_ADDED CHANGESET_DELETED",
+      "          node scripts/changeset-pr-checks.mjs is-version-pr",
+    ];
+    const mutated = editStep(ci, GUARD, (lines) => [...lines, "", ...step]);
+    expect(changesetStepProblems(mutated)).toEqual([
+      '"Another version-PR check" does not export RELEASE_PACKAGE_DIFF',
+      '"Another version-PR check" does not export RELEASE_CHANGELOGS',
+      ...EVIDENCE_DIFFS.map(([v, diff]) => `"Another version-PR check" does not compute ${v} with git ${diff}`),
+    ]);
+  });
+
+  it("keeps Validate changesets running in the merge queue: no pull_request gate", () => {
+    expect(ifCondition(stepLines(ci, VALIDATE))).not.toContain("pull_request");
+    const mutated = editStep(ci, VALIDATE, (lines) =>
+      lines.map((l) => (/^ {8}if:/.test(l) ? `${l} && ${PULL_REQUEST_ONLY}` : l)),
+    );
+    expect(changesetStepProblems(mutated)).toEqual([
+      `"${VALIDATE}" is gated on pull_request, so the merge queue (merge_group) skips it`,
+    ]);
   });
 
   it.each([GUARD, DELETIONS, VALIDATE])("rejects a copy of %s whose git diffs quote non-ASCII paths", (name) => {
@@ -219,7 +295,7 @@ describe("ci.yml changeset steps", () => {
       ...lines,
       "          node scripts/changeset-pr-checks.mjs no-changeset-deletions",
     ]);
-    expect(changesetStepProblems(mutated)).toEqual([`"${GUARD}" applies the deletion rule outside pull_request`]);
+    expect(changesetStepProblems(mutated)).toContain(`"${GUARD}" applies the deletion rule outside pull_request`);
   });
 
   it("rejects a copy of the guard that runs no git diff", () => {
@@ -243,8 +319,8 @@ describe("ci.yml changeset steps", () => {
     ]);
   });
 
-  it("accepts a head_ref condition gated on pull_request", () => {
-    const mutated = editStep(ci, VALIDATE, (lines) =>
+  it("accepts a head_ref condition gated on pull_request on the guard", () => {
+    const mutated = editStep(ci, GUARD, (lines) =>
       lines.map((l) => (/^ {8}if:/.test(l) ? `${l} && github.event_name == 'pull_request' && github.head_ref != 'x'` : l)),
     );
     expect(changesetStepProblems(mutated)).toEqual([]);

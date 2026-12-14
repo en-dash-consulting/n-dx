@@ -4,7 +4,14 @@ items:
     lastModified: "2026-12-14T19:29:18.761Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c45808d3-f41c-4432-aeb1-ead27e92297b":
-    lastModified: "2026-12-14T19:29:16.544Z"
+    status: "completed"
+    startedAt: "2026-12-14T19:29:35.813Z"
+    completedAt: "2026-12-14T19:51:22.169Z"
+    endedAt: "2026-12-14T19:51:22.169Z"
+    activeIntervals: [{"end":"2026-12-14T19:51:22.169Z","start":"2026-12-14T19:29:35.813Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "classifyVersionPr requires release evidence (package.json version bumps, each with its CHANGELOG.md change); ci.yml exports RELEASE_PACKAGE_DIFF and RELEASE_CHANGELOGS in both version-PR steps; unit + e2e tests with the real 0.10.5 fixture."
+    lastModified: "2026-12-14T19:51:22.169Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "cf49e9b1-111b-4fab-9e45-ccfbe4f1bace":
     createdAt: "2026-12-14T19:28:56.634Z"

@@ -7,12 +7,18 @@
  * when it is no, 2 on a usage error. Every variable a command reads must be
  * set: empty means no paths, unset is a usage error naming the variable.
  *
- * `is-version-pr` (CHANGESET_ADDED, CHANGESET_DELETED): whether the branch is
- * the Changesets version PR. That PR consumes every changeset and bumps each
- * package.json, so `changeset status` sees changed packages and no changesets
- * and exits 1. It is recognised by content, not branch name, because the merge
- * queue's merge_group run has no head_ref: the branch deletes at least one
- * changeset, adds none, and leaves none in the tree.
+ * `is-version-pr` (CHANGESET_ADDED, CHANGESET_DELETED, RELEASE_PACKAGE_DIFF,
+ * RELEASE_CHANGELOGS): whether the branch is the Changesets version PR. That
+ * PR consumes every changeset and bumps each package.json, so `changeset
+ * status` sees changed packages and no changesets and exits 1. It is
+ * recognised by content, not branch name, because the merge queue's
+ * merge_group run has no head_ref: the branch deletes at least one changeset,
+ * adds none, leaves none in the tree, and carries release evidence: at least
+ * one packages/<pkg>/package.json whose "version" changed, each with a changed
+ * packages/<pkg>/CHANGELOG.md. Without the evidence, an ordinary PR that
+ * removes the last pending changeset would pass as the version PR.
+ * RELEASE_PACKAGE_DIFF is the `git diff -U0` text of the packages' package.json
+ * files; RELEASE_CHANGELOGS the `--name-only` list of their CHANGELOG.md files.
  *
  * `no-changeset-edits` (CHANGESET_EDITED, the output of
  * `git diff --name-status --diff-filter=MR`): whether the branch leaves every
@@ -20,15 +26,16 @@
  * files, so an edit to one is lost or conflicts; a PR adds its own instead.
  * Answers no (exit 1) when it modifies or renames one, so a crash fails too.
  *
- * `no-changeset-deletions` (CHANGESET_ADDED, CHANGESET_DELETED): whether the
+ * `no-changeset-deletions` (the four `is-version-pr` variables): whether the
  * branch deletes no changeset already on main, or is the version PR. Answers
  * no naming each deleted file. ci.yml runs it under pull_request only: in a
  * merge_group, HEAD holds every earlier queue entry, so a PR queued behind the
  * version PR would see its deletions.
  *
- * Usage: CHANGESET_ADDED=… CHANGESET_DELETED=… node scripts/changeset-pr-checks.mjs is-version-pr
+ * Usage: CHANGESET_ADDED=… CHANGESET_DELETED=… RELEASE_PACKAGE_DIFF=… RELEASE_CHANGELOGS=… \
+ *          node scripts/changeset-pr-checks.mjs is-version-pr
  *        CHANGESET_EDITED=… node scripts/changeset-pr-checks.mjs no-changeset-edits
- *        CHANGESET_ADDED=… CHANGESET_DELETED=… node scripts/changeset-pr-checks.mjs no-changeset-deletions
+ *        (the is-version-pr variables) node scripts/changeset-pr-checks.mjs no-changeset-deletions
  */
 
 import { readdirSync } from "node:fs";
@@ -44,22 +51,64 @@ export function isChangesetFile(path) {
   return parts.length === 2 && parts[0] === CHANGESET_DIR && parts[1].endsWith(".md") && parts[1] !== "README.md";
 }
 
+const PACKAGE_JSON = /^packages\/[^/]+\/package\.json$/;
+/** A top-level `"version"` line of a two-space-indented package.json, in a diff. */
+const VERSION_LINE = /^([-+]) {2}"version"\s*:\s*"([^"]*)"/;
+
+/**
+ * The packages/<pkg>/package.json paths whose top-level "version" value
+ * changed, from `git diff -U0` text over those files. A file counts only when
+ * its diff removes one version and adds a different one, so an added or
+ * deleted package.json, or a reformatted version line, is not a bump.
+ */
+export function versionBumps(diffText) {
+  const versions = new Map();
+  let file = null;
+  for (const line of diffText.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      file = null;
+    } else if (line.startsWith("+++ ")) {
+      const path = line.slice(4).replace(/^b\//, "");
+      file = PACKAGE_JSON.test(path) ? path : null;
+      if (file) versions.set(file, { old: null, new: null });
+    } else if (file) {
+      const match = VERSION_LINE.exec(line);
+      if (match) versions.get(file)[match[1] === "-" ? "old" : "new"] = match[2];
+    }
+  }
+  return [...versions].filter(([, v]) => v.old !== null && v.new !== null && v.old !== v.new).map(([path]) => path);
+}
+
 /**
  * Whether a branch is the Changesets version PR, from the changeset paths it
- * added and deleted against its base and the ones left in its tree. Paths that
- * are not changeset files (README.md, config.json) are ignored.
+ * added and deleted against its base, the ones left in its tree, and its
+ * release evidence: the package.json paths whose version changed (`bumped`,
+ * from `versionBumps`) and the CHANGELOG.md paths it changed. Paths that are
+ * not changeset files (README.md, config.json) are ignored. Each bumped
+ * package needs its CHANGELOG.md change: a bump alone is no release.
  * Returns `{ versionPr, reason }`; `reason` is the log line for either verdict.
  */
-export function classifyVersionPr({ added, deleted, remaining }) {
+export function classifyVersionPr({ added, deleted, remaining, bumped, changelogs }) {
   const del = deleted.filter(isChangesetFile);
   const add = added.filter(isChangesetFile);
   const left = remaining.filter(isChangesetFile);
   if (del.length === 0) return { versionPr: false, reason: "deletes no changeset" };
   if (add.length > 0) return { versionPr: false, reason: `adds ${add.length} changeset(s)` };
   if (left.length > 0) return { versionPr: false, reason: `${left.length} changeset(s) remain in the tree` };
+  if (bumped.length === 0) {
+    return { versionPr: false, reason: "bumps no package version, so carries no release evidence" };
+  }
+  const changed = new Set(changelogs);
+  const unlogged = bumped.filter((path) => !changed.has(path.replace(/package\.json$/, "CHANGELOG.md")));
+  if (unlogged.length > 0) {
+    return {
+      versionPr: false,
+      reason: `bumps ${unlogged.join(", ")} without changing the CHANGELOG.md beside it, so carries no release evidence`,
+    };
+  }
   return {
     versionPr: true,
-    reason: `consumes ${del.length} changeset(s), adds none and leaves none: the Changesets version PR`,
+    reason: `consumes ${del.length} changeset(s), adds none, leaves none and bumps ${bumped.length} package version(s) with their CHANGELOGs: the Changesets version PR`,
   };
 }
 
@@ -95,10 +144,10 @@ export function findEditedChangesets(statusLines) {
  * The version PR (see `classifyVersionPr`) passes. Returns `{ deleted,
  * message }`; `message` is the failure text, empty when nothing is deleted.
  */
-export function findDeletedChangesets({ added, deleted, remaining }) {
-  const del = deleted.filter(isChangesetFile);
+export function findDeletedChangesets(branch) {
+  const del = branch.deleted.filter(isChangesetFile);
   if (del.length === 0) return { deleted: [], message: "" };
-  const { versionPr, reason } = classifyVersionPr({ added, deleted, remaining });
+  const { versionPr, reason } = classifyVersionPr(branch);
   if (versionPr) return { deleted: [], message: "" };
   const message = [
     `This branch deletes ${del.length} changeset(s) already on main and is not the version PR (it ${reason}):`,
@@ -123,18 +172,34 @@ function envPaths(env, name) {
   return value.split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
+/** `env[name]` verbatim, so a diff keeps its indentation; unset is a usage error. */
+function envText(env, name) {
+  const value = env[name];
+  if (value === undefined) {
+    throw new UsageError(`${name} is not set; the workflow step must export it (empty means no changes)`);
+  }
+  return value;
+}
+
 function remainingPaths() {
   return readdirSync(join(ROOT, CHANGESET_DIR)).map((name) => `${CHANGESET_DIR}/${name}`);
+}
+
+/** The `classifyVersionPr` input, from the four variables the version-PR checks read. */
+function branchFromEnv(env) {
+  return {
+    added: envPaths(env, "CHANGESET_ADDED"),
+    deleted: envPaths(env, "CHANGESET_DELETED"),
+    bumped: versionBumps(envText(env, "RELEASE_PACKAGE_DIFF")),
+    changelogs: envPaths(env, "RELEASE_CHANGELOGS"),
+    remaining: remainingPaths(),
+  };
 }
 
 /** CLI commands: each reads `env` and returns `{ yes, line }`. */
 const COMMANDS = {
   "is-version-pr": (env) => {
-    const { versionPr, reason } = classifyVersionPr({
-      added: envPaths(env, "CHANGESET_ADDED"),
-      deleted: envPaths(env, "CHANGESET_DELETED"),
-      remaining: remainingPaths(),
-    });
+    const { versionPr, reason } = classifyVersionPr(branchFromEnv(env));
     return { yes: versionPr, line: `Branch ${reason}.` };
   },
   "no-changeset-edits": (env) => {
@@ -142,11 +207,7 @@ const COMMANDS = {
     return { yes: edited.length === 0, line: message || "Branch edits no changeset already on main." };
   },
   "no-changeset-deletions": (env) => {
-    const { deleted, message } = findDeletedChangesets({
-      added: envPaths(env, "CHANGESET_ADDED"),
-      deleted: envPaths(env, "CHANGESET_DELETED"),
-      remaining: remainingPaths(),
-    });
+    const { deleted, message } = findDeletedChangesets(branchFromEnv(env));
     return { yes: deleted.length === 0, line: message || "Branch deletes no changeset already on main." };
   },
 };
