@@ -1,9 +1,22 @@
 schema: "rex/v2"
 items:
   "756f766d-aa45-4177-918e-c23f62a7b089":
-    lastModified: "2026-12-14T21:41:06.028Z"
+    status: "completed"
+    startedAt: "2026-12-14T21:41:31.278Z"
+    completedAt: "2026-12-14T22:16:59.037Z"
+    endedAt: "2026-12-14T22:16:59.037Z"
+    activeIntervals: [{"end":"2026-12-14T22:12:44.483Z","start":"2026-12-14T21:41:31.278Z"},{"end":"2026-12-14T22:16:59.037Z","start":"2026-12-14T22:16:59.037Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected dceefd320a20706cf6c5a947de5f97dff55ca068]: `node scripts/run-all-tests.mjs affected dceefd320a20706cf6c5a947de5f97dff55ca068` did not finish within 30m 0s and was killed; t…\nFailing tests (66):\n- names the project's branch, not the branch of the checkout n-dx runs from\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n… and 58 more"
+    lastModified: "2026-12-14T22:16:59.037Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c6c4dedc-e2bf-4b6b-b2f8-9ffda28d22bc":
+    status: "completed"
+    startedAt: "2026-12-14T22:16:59.037Z"
+    completedAt: "2026-12-14T22:16:59.037Z"
+    endedAt: "2026-12-14T22:16:59.037Z"
+    activeIntervals: [{"end":"2026-12-14T22:16:59.037Z","start":"2026-12-14T22:16:59.037Z"}]
+    appliedAt: "2026-12-14T22:16:59.037Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-14T21:40:58.419Z"
-    lastModified: "2026-12-14T21:41:06.028Z"
+    lastModified: "2026-12-14T22:16:59.037Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
