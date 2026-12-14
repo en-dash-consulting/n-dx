@@ -72,6 +72,30 @@ describe("feedback links", () => {
     expect(new URL(issue.url).searchParams.get("body")).toContain("Paste the full text here");
   });
 
+  it("measures the URL as the browser serialises it", () => {
+    // `encodeURIComponent` keeps `'`; an https URL sends it as `%27`.
+    const quoted = draft({ details: "'error', ".repeat(1000), environment: [] });
+    for (const { url } of [issueLink(quoted), emailLink(quoted)]) {
+      expect(new URL(url).href).toBe(url);
+    }
+    const issue = issueLink(quoted);
+    expect(issue.truncated).toBe(true);
+    expect(new URL(issue.url).href.length).toBeLessThanOrEqual(ISSUE_URL_LIMIT);
+  });
+
+  it("shortens a subject too long to leave room for the note, and still fits", () => {
+    const long = draft({ kind: "change", title: "\u610f".repeat(200), details: "x".repeat(400), environment: [] });
+    const email = emailLink(long);
+    expect(email.truncated).toBe(true);
+    expect(email.url.length).toBeLessThanOrEqual(MAILTO_URL_LIMIT);
+    const query = new URLSearchParams(email.url.slice(email.url.indexOf("?") + 1).replace(/\+/g, "%2B"));
+    expect(query.get("subject")).toMatch(/^\[n-dx change request\] \u610f+\u2026$/);
+    expect(query.get("body")).toContain("Paste the full text here");
+    // The same title fits a GitHub link whole.
+    const issue = issueLink(long);
+    expect(new URL(issue.url).searchParams.get("title")).toBe("\u610f".repeat(200));
+  });
+
   it("leaves the Environment section out when there are no lines", () => {
     expect(feedbackBody(draft({ environment: [] }))).toBe("Open Plan.\nIt never loads.");
   });
@@ -119,6 +143,11 @@ describe("Feedback", () => {
     const [email, github] = Array.from(modal.querySelectorAll<HTMLAnchorElement>("a.feedback-send"));
     return { email, github };
   };
+  const fill = (modal: HTMLElement, title: string, details: string) => {
+    type(modal.querySelector<HTMLInputElement>("input.feedback-input")!, title);
+    type(modal.querySelector<HTMLTextAreaElement>("textarea")!, details);
+  };
+  const status = (modal: HTMLElement) => modal.querySelector(".feedback-status")!.textContent;
 
   it("opens a dialog under <body> with the title field focused", () => {
     const modal = open();
@@ -128,14 +157,45 @@ describe("Feedback", () => {
     expect(document.activeElement).toBe(modal.querySelector("input.feedback-input"));
   });
 
-  it("holds both links back until there is a title and details", () => {
+  it("puts no URL on the page until there is a title and details, and says what is missing", () => {
     const modal = open();
-    const { email, github } = links(modal);
-    expect(clickLink(github)).toBe(false);
-    expect(modal.querySelector(".feedback-status")!.textContent).toBe("Add a title.");
+    // Buttons, not links: a middle-click or "Open link in new tab" has nothing to open.
+    expect(modal.querySelectorAll("a.feedback-send")).toHaveLength(0);
+    expect(modal.innerHTML).not.toContain("github.com/");
+    expect(modal.innerHTML).not.toContain("mailto:");
+    const actions = () => Array.from(modal.querySelectorAll<HTMLButtonElement>("button.feedback-send"));
+    expect(actions().map((b) => b.textContent)).toEqual(["Send by email", "Open GitHub issue"]);
+
+    act(() => { actions()[1]!.click(); });
+    expect(status(modal)).toBe("Add a title.");
+    expect(document.activeElement).toBe(modal.querySelector("input.feedback-input"));
+
     type(modal.querySelector<HTMLInputElement>("input.feedback-input")!, "Plan page hangs");
-    expect(clickLink(email)).toBe(false);
-    expect(modal.querySelector(".feedback-status")!.textContent).toBe("Add some details.");
+    expect(modal.querySelectorAll("a.feedback-send")).toHaveLength(0);
+    act(() => { actions()[0]!.click(); });
+    expect(status(modal)).toBe("Add some details.");
+    expect(document.activeElement).toBe(modal.querySelector("textarea"));
+
+    type(modal.querySelector<HTMLTextAreaElement>("textarea")!, "It never loads.");
+    expect(modal.querySelectorAll("button.feedback-send")).toHaveLength(0);
+    expect(links(modal).github.href).toContain("github.com/");
+  });
+
+  it("keeps the status about the link that was opened when the draft changes after", () => {
+    const modal = open();
+    fill(modal, "Plan page hangs", "Short.");
+    expect(clickLink(links(modal).github)).toBe(true);
+    expect(status(modal)).toContain("GitHub opened");
+    // A longer draft now would be cut, but the one already opened was not.
+    type(modal.querySelector<HTMLTextAreaElement>("textarea")!, "x\n".repeat(8000));
+    expect(status(modal)).toContain("GitHub opened");
+    expect(status(modal)).not.toContain("cut short");
+
+    // And the reverse: a cut draft stays reported as cut after the text is shortened.
+    expect(clickLink(links(modal).github)).toBe(true);
+    expect(status(modal)).toContain("cut short");
+    type(modal.querySelector<HTMLTextAreaElement>("textarea")!, "Short again.");
+    expect(status(modal)).toContain("cut short");
   });
 
   it("builds both links from what was typed and stays open after a send", () => {
@@ -161,7 +221,7 @@ describe("Feedback", () => {
 
   it("leaves the version and browser out when the reader unticks them", () => {
     const modal = open();
-    type(modal.querySelector<HTMLTextAreaElement>("textarea")!, "Details.");
+    fill(modal, "Title", "Details.");
     act(() => { modal.querySelector<HTMLInputElement>(".feedback-env-toggle input")!.click(); });
     expect(new URL(links(modal).github.href).searchParams.get("body")).toBe("Details.");
     expect(modal.querySelector(".feedback-env-lines")).toBeNull();
@@ -171,7 +231,11 @@ describe("Feedback", () => {
     for (const close of [
       () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })),
       () => document.querySelector<HTMLButtonElement>(".feedback-close")!.click(),
-      () => document.querySelector<HTMLElement>(".feedback-overlay")!.click(),
+      () => {
+        const overlay = document.querySelector<HTMLElement>(".feedback-overlay")!;
+        overlay.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        overlay.click();
+      },
     ]) {
       open();
       act(() => { close(); });
@@ -180,5 +244,27 @@ describe("Feedback", () => {
       cleanupRenderedDiv(root!);
       root = undefined;
     }
+  });
+
+  it("keeps the dialog and the draft when a text selection is dragged out onto the backdrop", () => {
+    const modal = open();
+    fill(modal, "Plan page hangs", "Some details to select.");
+    const textarea = modal.querySelector<HTMLTextAreaElement>("textarea")!;
+    const overlay = document.querySelector<HTMLElement>(".feedback-overlay")!;
+    // The press lands in Details; the release on the backdrop clicks their common ancestor.
+    act(() => {
+      textarea.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      overlay.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      overlay.click();
+    });
+    expect(document.querySelector(".feedback-modal")).not.toBeNull();
+    expect(document.querySelector<HTMLTextAreaElement>(".feedback-modal textarea")!.value).toBe("Some details to select.");
+  });
+
+  it("says before any link is offered that opening GitHub sends the draft", () => {
+    const note = open().querySelector(".feedback-note")!.textContent!;
+    expect(note).toContain("Opening GitHub sends this draft to GitHub");
+    expect(note).toContain("public when you submit it");
+    expect(note).not.toContain("Nothing is sent from this page");
   });
 });

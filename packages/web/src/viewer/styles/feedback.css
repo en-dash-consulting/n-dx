@@ -136,7 +136,16 @@
 }
 
 .feedback-note { margin: 0; font-size: var(--font-sm); line-height: var(--leading-relaxed); color: var(--text-dim); }
-.feedback-status { min-height: 1.4em; font-size: var(--font-sm); line-height: var(--leading-relaxed); color: var(--text); }
+/* Between the scrolling body and the footer, so it never scrolls out of view.
+   Empty, it takes no room but stays mounted for the live region. */
+.feedback-status {
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-5) 0;
+  font-size: var(--font-sm);
+  line-height: var(--leading-relaxed);
+  color: var(--text);
+}
+.feedback-status:empty { padding: 0; }
 .feedback-problem { color: var(--red); }
 
 .feedback-footer {

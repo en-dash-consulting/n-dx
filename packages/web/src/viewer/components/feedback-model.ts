@@ -84,36 +84,60 @@ export function feedbackProblem(draft: Pick<FeedbackDraft, "title" | "details">)
 
 export interface FeedbackLink {
   url: string;
-  /** The body did not fit the link and was cut short. */
+  /** The draft did not fit the link and was cut short (the body, and a very long heading too). */
   truncated: boolean;
 }
 
 /**
- * Build a link around a body, cutting the body until the whole URL fits.
- * Encoding makes length uneven (a newline is three characters, an emoji
- * twelve), so the cut is found by measuring, not computed.
+ * A URL as the browser will send it. `encodeURIComponent` leaves `'` alone,
+ * but an https URL serialises it as `%27`, so a length taken before parsing
+ * runs short of the request the browser actually makes.
  */
-function fitBody(body: string, limit: number, build: (body: string) => string): FeedbackLink {
-  const whole = build(body);
-  if (whole.length <= limit) return { url: whole, truncated: false };
+function serialized(url: string): string {
+  return new URL(url).href;
+}
+
+/** Longest prefix of `text`, in code points, for which `fits` holds (0 when none does). */
+function longestFit(text: string, fits: (prefix: string) => boolean): string {
   // Code points, so a cut never splits a surrogate pair into invalid URI text.
-  const chars = Array.from(body);
+  const chars = Array.from(text);
   let lo = 0;
   let hi = chars.length;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (build(chars.slice(0, mid).join("") + TRUNCATION_NOTE).length <= limit) lo = mid;
+    if (fits(chars.slice(0, mid).join(""))) lo = mid;
     else hi = mid - 1;
   }
-  return { url: build(chars.slice(0, lo).join("") + TRUNCATION_NOTE), truncated: true };
+  return chars.slice(0, lo).join("");
+}
+
+/**
+ * Build a link from a heading (the issue title, the email subject) and a body,
+ * cutting the body until the whole URL fits. Encoding makes length uneven (a
+ * newline is three characters, an emoji twelve), so the cut is found by
+ * measuring, not computed. When even the note alone does not fit beside the
+ * heading (a long title in a script that encodes to nine characters a letter),
+ * the heading is cut too, with an ellipsis. Either way the Copy button still
+ * carries the whole draft.
+ */
+function fitLink(heading: string, body: string, limit: number, build: (heading: string, body: string) => string): FeedbackLink {
+  const url = (h: string, b: string) => serialized(build(h, b));
+  const whole = url(heading, body);
+  if (whole.length <= limit) return { url: whole, truncated: false };
+  let head = heading;
+  if (url(head, TRUNCATION_NOTE).length > limit) {
+    head = `${longestFit(heading, (cut) => url(`${cut}\u2026`, TRUNCATION_NOTE).length <= limit)}\u2026`;
+  }
+  const kept = longestFit(body, (cut) => url(head, cut + TRUNCATION_NOTE).length <= limit);
+  return { url: url(head, kept + TRUNCATION_NOTE), truncated: true };
 }
 
 /** A new-issue page on GitHub with the title, body and label filled in. */
 export function issueLink(draft: FeedbackDraft): FeedbackLink {
   const { issueLabel } = feedbackKind(draft.kind);
-  return fitBody(feedbackBody(draft), ISSUE_URL_LIMIT, (body) => {
+  return fitLink(draft.title.trim(), feedbackBody(draft), ISSUE_URL_LIMIT, (title, body) => {
     const query = [
-      `title=${encodeURIComponent(draft.title.trim())}`,
+      `title=${encodeURIComponent(title)}`,
       `labels=${encodeURIComponent(issueLabel)}`,
       `body=${encodeURIComponent(body)}`,
     ].join("&");
@@ -125,6 +149,6 @@ export function issueLink(draft: FeedbackDraft): FeedbackLink {
 export function emailLink(draft: FeedbackDraft): FeedbackLink {
   const subject = `[n-dx ${feedbackKind(draft.kind).label.toLowerCase()}] ${draft.title.trim()}`;
   // Mail clients want CRLF line ends in a mailto body (RFC 6068).
-  return fitBody(feedbackBody(draft), MAILTO_URL_LIMIT, (body) =>
-    `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replace(/\n/g, "\r\n"))}`);
+  return fitLink(subject, feedbackBody(draft), MAILTO_URL_LIMIT, (subj, body) =>
+    `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body.replace(/\n/g, "\r\n"))}`);
 }
