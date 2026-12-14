@@ -36,27 +36,66 @@ const run = (cwd: string, command: string) => execRepoShellCmd(command, { cwd, t
   { setting: { mode: "on", toolNetwork: "none", source: "default" } });
 
 describe.skipIf(process.platform === "win32")("validation Git roots", () => {
-  it("requires reciprocal pointers and refuses config credentials without disclosing them", () => {
-    const { anchor, linked, admin, root } = fixture();
-    const common = join(anchor, ".git");
-    const config = join(common, "config");
-    expect(validationGitRoots(linked)).toContain(join(admin, "index"));
-    expect(validationGitRoots(linked)).not.toContain(common);
+  it("accepts recognized desktop settings only in their Git sections", () => {
+    const { anchor, linked, admin, git } = fixture();
+    for (const [key, value] of [
+      ["extensions.worktreeConfig", "true"],
+      ["remote.origin.url", "https://example.com/owner/project.git"],
+      ["remote.origin.gh-resolved", "base"],
+      ["branch.x.vscode-merge-base", "origin/main"],
+      ["pull.rebase", "false"],
+      ["pull.ff", "only"],
+      ["submodule.example.active", "true"],
+      ["submodule.example.url", "git@example.com:owner/project.git"],
+    ]) git(anchor, "config", "--local", key, value);
+    git(linked, "config", "--worktree", "core.untrackedCache", "true");
+    expect(validationGitRoots(linked)).toContain(join(admin, "config.worktree"));
+  });
+
+  it("refuses valid Git config that carries credentials or unknown behavior", () => {
+    const { linked, anchor, admin, git } = fixture();
+    const config = join(anchor, ".git", "config");
     const original = readFileSync(config, "utf8");
-    for (const value of ['[http]\\n  extraheader = PRIVATE', '[remote "origin"]\\n  url = https://token@example.com/repo']) {
-      writeFileSync(config, original + "\\n" + value + "\\n");
-      expect(validationGitRoots(linked)).toBeNull();
+    for (const [key, value] of [
+      ["http.extraheader", "PRIVATE"],
+      ["remote.origin.url", "https://token@example.com/repo"],
+      ["submodule.example.url", "https://user:secret@example.com/repo"],
+      ["credential.helper", "private"],
+      ["include.path", "private"],
+      ["core.fsmonitor", "private"],
+      ["core.hooksPath", "private"],
+      ["core.sshCommand", "private"],
+      ["core.untrackedCache", "unexpected"],
+      ["remote.origin.unknown-key", "true"],
+      ["remote.origin.untrackedCache", "true"],
+      ["branch.x.gh-resolved", "base"],
+      ["submodule.example.update", "private"],
+    ]) {
+      writeFileSync(config, original);
+      git(anchor, "config", "--file", config, key, value);
+      expect(git(anchor, "config", "--file", config, "--no-includes", "--get", key).trim()).toBe(value);
+      expect(validationGitRoots(linked), key).toBeNull();
     }
     writeFileSync(config, original);
-    writeFileSync(join(linked, ".git"), "gitdir: " + root + "\\n");
+    expect(validationGitRoots(linked)).toContain(join(admin, "index"));
+    expect(validationGitRoots(linked)).not.toContain(join(anchor, ".git"));
+  });
+
+  it("refuses a well-formed pointer to an unregistered directory", () => {
+    const { linked, root } = fixture();
+    writeFileSync(join(linked, ".git"), "gitdir: " + root + "\n");
     expect(validationGitRoots(linked)).toBeNull();
   });
 });
 
 describe.skipIf(!detectSandboxBackend().available)("validation with native Git confinement", () => {
-  it.each(["anchor", "linked"] as const)("reads the assigned index and diff in %s", async kind => {
+  it.each(["anchor", "linked", "desktop"] as const)("reads the assigned index and diff in %s", async kind => {
     const f = fixture();
-    const cwd = f[kind];
+    const cwd = kind === "desktop" ? f.linked : f[kind];
+    if (kind === "desktop") {
+      f.git(f.anchor, "config", "--local", "extensions.worktreeConfig", "true");
+      f.git(cwd, "config", "--worktree", "core.untrackedCache", "true");
+    }
     writeFileSync(join(cwd, "tracked"), kind + "\n");
     for (const args of [["ls-files", "--error-unmatch", "tracked"], ["diff", "HEAD", "--", "tracked"]]) {
       const result = await run(cwd, "git " + args.join(" "));
