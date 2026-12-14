@@ -1,14 +1,28 @@
 # Executor MCP binding — work unit 25270990
 
-**Overall disposition: BLOCKED.** This is an incomplete PR 1 draft. A bounded
-executor repair now uses constrained native exec with strict admission instead
-of enumerating mutable registrations. Its real exec race probes cannot run in
-the confined executor (loopback listen EPERM); required review and gate evidence
-are still outstanding. Reviewer wiring and model-driven isolation proof have not
-started. Do not dispatch a successor or treat this interface as completed.
+**PR 1 remains blocked for handoff.** The December 14 assisted executor
+repair targets main `3901c045b` through PR 0 `51f24949c`. Historical failures
+below are retained. The old browser trust setting was absent on this Mac.
+A nonempty value still refuses. The owner authorized live work only when
+the saved models and controls are admitted. No trust or login changes.
 
-Scope: executor launches only. Reviewer wiring and full model-driven two-worktree
-evidence remain the next two work units; Sidecar isolation is unchanged.
+The macOS Desktop CLI `0.178.0-alpha.5` passed all 11 disposable native
+tests in `codex-worktree-mcp.test.ts` via `NDX_TEST_CODEX_BINARY`. Its
+local Responses fixture exercised fresh, resumed, forked and retry launches.
+Only the positive control (isolation removed) started the three foreign
+servers. It counts unique names because this CLI retries short-lived servers.
+Separate real stdio checks hashed PRD files and verified only the assigned
+checkout changed. Neither test uses a live account. Both the isolated home
+and current Desktop configuration passed read-only admission.
+
+Known Desktop preferences and the exact Computer Use turn notification
+are omitted from isolated exec. Boolean `features.js_repl` survives even
+when absent in the normalized view. Unknown settings still refuse.
+The test launcher now forwards its computed socket exclusions. Both bind
+outcomes pass in a simulated test. Scoped checks passed in Hench (194,
+one Windows-only skip), llm-client (33), and startup and architecture (523).
+The change to the test launcher selects every suite in the affected gate.
+Scoped checks do not establish a full gate pass.
 
 ## Runtime interface
 
@@ -32,7 +46,7 @@ Apps, plugins and shell snapshots are disabled. Only run-owned Rex/SourceVision
 commands, arguments and canonical cwd are supplied. Native table merging cannot
 bring back names from ignored user/project configuration after admission.
 
-Admission requires the verified native version `0.167.0-alpha.3.2`, explicit own
+Admission requires native version `0.167.0-alpha.3.2` or `0.178.0-alpha.5`, explicit own
 `requirements: null`, and known layer metadata. Empty system placeholders are
 distinct from nonempty managed defaults. Nonempty system/default layers, MDM,
 enterprise/legacy managed sources, unknown/missing metadata, profiles, hooks and
@@ -332,7 +346,7 @@ is being evaluated for bounded compatibility remediation; the task remains
 failing until the actual configured path is admitted without substitution and
 the required review and validation succeed. Reviewer/proof tasks remain pending.
 
-## Final blocked checkpoint — no authorized live continuation
+## Historical blocked checkpoint — no authorized live continuation
 
 The actual selected configuration also contains a nonempty string at
 `shell_environment_policy.set.NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S`. Both the

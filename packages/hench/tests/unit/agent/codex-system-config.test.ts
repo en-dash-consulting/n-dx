@@ -57,3 +57,8 @@ describe.skipIf(!["darwin", "linux"].includes(process.platform))("system configu
     expect(await isProtectedCodexConfig(target)).toBe(false);
   });
 });
+
+it.skipIf(process.platform !== "win32")("refuses Windows until system authority is verified", async () => {
+  expect(await isProtectedCodexConfig("C:/ProgramData/Codex/config.toml")).toBe(false);
+  expect(host.stat).not.toHaveBeenCalled();
+});

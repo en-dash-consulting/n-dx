@@ -206,7 +206,7 @@ describe.skipIf(!binary)("native Codex worktree MCP binding", () => {
     if (!address || typeof address === "string") throw new Error("fixture listener unavailable");
     const operatorConfig = join(env.CODEX_HOME!, "config.toml");
     writeFileSync(operatorConfig, readFileSync(operatorConfig, "utf8").replace("127.0.0.1:9", `127.0.0.1:${address.port}`) +
-      `\n[projects.${JSON.stringify(assigned)}]\ntrust_level="trusted"\n`);
+      `\n[features]\njs_repl=false\n[projects.${JSON.stringify(assigned)}]\ntrust_level="trusted"\n`);
     const marker = join(root, "foreign-starts");
     const foreign = join(root, "foreign.mjs");
     writeFileSync(foreign, 'import { appendFileSync } from "node:fs"; appendFileSync(process.argv[2], process.argv[3] + "\\n");');
@@ -245,7 +245,10 @@ describe.skipIf(!binary)("native Codex worktree MCP binding", () => {
     // start on this native binary when the production isolation flag is absent.
     if (mode === "fresh") {
       await nativeExec(args.filter(arg => arg !== "--ignore-user-config"));
-      expect(readFileSync(marker, "utf8").trim().split("\n").sort()).toEqual([
+      // The CLI may retry a server that exits during initialization. The
+      // positive control checks every distinct name, independent of retries.
+      const starts = readFileSync(marker, "utf8").trim().split("\n");
+      expect([...new Set(starts)].sort()).toEqual([
         "added_after_verification", "project_added_after_verification", "project_foreign",
       ]);
     }

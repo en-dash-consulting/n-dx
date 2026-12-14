@@ -1,10 +1,10 @@
+import { fixtureSystemLayer } from "../../helpers/codex-system-layer.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { writeAgentMcpConfig } from "../../../src/process/agent-mcp-config.js";
 import { bindCodexMcp } from "../../../src/agent/lifecycle/codex-mcp-binding.js";
-import { fixtureSystemLayer } from "../../helpers/codex-system-layer.js";
 
 const native = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("../../../src/prd/llm-gateway.js", async original => ({

@@ -79,7 +79,6 @@ const result = spawnSync(process.execPath, [VITEST_BIN, ...vitestArgs], {
   env: childEnv,
   stdio: "inherit",
   windowsHide: true,
-  env: process.env,
 });
 
 if (result.error) {

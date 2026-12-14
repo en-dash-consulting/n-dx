@@ -1,6 +1,6 @@
+import { fixtureSystemLayer } from "../../helpers/codex-system-layer.js";
 import { describe, expect, it } from "vitest";
 import { projectCodexExecConfig } from "../../../src/agent/lifecycle/codex-exec-config.js";
-import { fixtureSystemLayer } from "../../helpers/codex-system-layer.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -85,6 +85,28 @@ describe("isolated Codex exec admission", () => {
   });
   it.each([{ model_provider: "missing" }, { model_provider: "company", model_providers: { company: { ...provider, base_url: "https://secret@company.example" } } }, { shell_environment_policy: { set: { TOKEN: "credential-canary" } } }])("refuses unprojectable settings", async config => {
     await expect(projectCodexExecConfig(snapshot(config), {})).rejects.toThrow(/Codex MCP binding refused/);
+  });
+  it.each([true, false])("preserves an explicit retired js_repl boolean (%s) without loading Desktop notifications", async enabled => {
+    const home = "/Users/fixture";
+    const notify = [home + "/.codex/computer-use/Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient", "turn-ended"];
+    const config = { desktop: { conversationDetailMode: "private-canary" }, notify, features: { js_repl: enabled } };
+    const flags = await projectCodexExecConfig({ ...snapshot(config), userAgent: "Codex Desktop/0.178.0-alpha.5 (fixture)" }, { HOME: home });
+    expect(flags).toContain("features.js_repl=" + enabled);
+    expect(flags.join(" ")).not.toMatch(/desktop|private-canary|notify|SkyComputerUseClient/);
+  });
+  it.each([
+    { notify: ["/tmp/other/SkyComputerUseClient", "turn-ended"] },
+    { features: { js_repl: "true" } },
+    { desktop: "unknown" },
+    { desktop: { unknown: true } },
+    { shell_environment_policy: { set: { NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S: "private-canary" } } },
+  ])("keeps refusing unverified settings on the current CLI", async config => {
+    await expect(projectCodexExecConfig({ ...snapshot(config), userAgent: "n-dx/0.178.0-alpha.5" }, {}))
+      .rejects.toThrow(/unsupported|unverified values/);
+  });
+  it("does not admit an unverified patch release", async () => {
+    await expect(projectCodexExecConfig({ ...snapshot(), userAgent: "n-dx/0.178.0-alpha.50" }, {}))
+      .rejects.toThrow(/verified ignore-user-config/);
   });
   it("requires the verified native executor version", async () => {
     await expect(projectCodexExecConfig({ ...snapshot(), userAgent: "n-dx/unknown" }, {})).rejects.toThrow(/verified ignore-user-config/);

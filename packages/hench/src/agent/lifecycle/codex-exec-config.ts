@@ -38,7 +38,20 @@ const scalar: Record<string, (value: unknown) => boolean> = {
 // Excluded tools, trust registrations (no project config is loaded), or UI only.
 const omitted = new Set(["mcp_servers", "apps", "plugins", "marketplaces", "projects", "tui", "notice", "feedback", "check_for_update_on_startup", "suppress_unstable_features_warning"]);
 const complex = new Set(["model_provider", "model_providers", "features", "shell_environment_policy", "sandbox_workspace_write"]);
-const featureNames = new Set(["apps", "plugins", "shell_snapshot"]);
+const featureNames = new Set(["apps", "plugins", "shell_snapshot", "js_repl"]);
+const desktopFields = new Set(["external-agent-import-sync-item-types", "external-agent-import-sync-enabled", "conversationDetailMode", "ambient-suggestions-enabled"]);
+
+// Desktop UI state and its turn-ended notification are not exec hooks. Never
+// execute the notifier or allow a custom command to masquerade as this pair.
+function desktopOnly(key: string, value: unknown, home: string | undefined): boolean {
+  if (key === "desktop") {
+    const settings = configRecord(value);
+    return !!settings && Object.keys(settings).every(field => desktopFields.has(field));
+  }
+  return key === "notify" && !!home && home.startsWith("/") &&
+    Array.isArray(value) && value.length === 2 && value[1] === "turn-ended" &&
+    value[0] === home + "/.codex/computer-use/Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient";
+}
 const providerFields = new Set(["name", "base_url", "wire_api", "env_key", "requires_openai_auth", "supports_websockets", "supports_standalone_web_search", "request_max_retries", "stream_max_retries", "stream_idle_timeout_ms"]);
 
 function toml(value: unknown): string {
@@ -49,8 +62,8 @@ function toml(value: unknown): string {
 }
 
 export async function projectCodexExecConfig(snapshot: Record<string, unknown>, env: NodeJS.ProcessEnv): Promise<string[]> {
-  if (typeof snapshot.userAgent !== "string" || !/\/0\.167\.0-alpha\.3\.2(?:\s|$)/.test(snapshot.userAgent)) {
-    refuse("the selected CLI has no verified ignore-user-config executor contract (supported: 0.167.0-alpha.3.2)");
+  if (typeof snapshot.userAgent !== "string" || !/\/(?:0\.167\.0-alpha\.3\.2|0\.178\.0-alpha\.5)(?:\s|$)/.test(snapshot.userAgent)) {
+    refuse("the selected CLI has no verified ignore-user-config executor contract (supported: 0.167.0-alpha.3.2, 0.178.0-alpha.5)");
   }
   if (!Object.hasOwn(snapshot, "requirements")) refuse("configRequirements/read omitted its own requirements field");
   if (snapshot.requirements !== null) refuse("managed requirements are present or unknown; their preservation is not verified");
@@ -58,6 +71,7 @@ export async function projectCodexExecConfig(snapshot: Record<string, unknown>, 
   if (!config || !Array.isArray(snapshot.layers) || snapshot.layers.length === 0) refuse("native configuration layer metadata is missing");
   const provider = config.model_provider ?? "openai";
   if (typeof provider !== "string" || !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(provider)) refuse("invalid selected provider id");
+  let jsRepl: boolean | undefined;
   let user = false;
   let system = false;
   for (const entry of snapshot.layers) {
@@ -86,10 +100,17 @@ export async function projectCodexExecConfig(snapshot: Record<string, unknown>, 
     if (layer.disabledReason != null) continue;
     for (const key of Object.keys(values)) {
       if (type === "project" && key !== "mcp_servers") refuse("active project settings beyond MCP registrations cannot be safely projected");
+      if (type === "user" && desktopOnly(key, values[key], env.HOME)) continue;
       if (!Object.hasOwn(scalar, key) && !omitted.has(key) && !complex.has(key)) refuse("an explicit native setting is unsupported (profile, hooks, helpers and unknown settings are not evaluated)");
       if (key === "features") {
         const features = configRecord(values.features);
         if (!features || Object.keys(features).some(key => !featureNames.has(key))) refuse("explicit native feature settings are unsupported");
+        // The retired switch can be absent from the normalized config.
+        if (Object.hasOwn(features, "js_repl")) {
+          if (typeof features.js_repl !== "boolean") refuse("unsupported js_repl setting");
+          if (jsRepl !== undefined && jsRepl !== features.js_repl) refuse("conflicting js_repl settings are unsupported");
+          jsRepl = features.js_repl;
+        }
       }
       if (key === "model_providers") {
         const providers = configRecord(values.model_providers);
@@ -105,6 +126,7 @@ export async function projectCodexExecConfig(snapshot: Record<string, unknown>, 
   if (!system) refuse("native system-layer file metadata is missing");
   const flags: string[] = [];
   const put = (key: string, value: unknown) => flags.push("-c", `${key}=${toml(value)}`);
+  if (jsRepl !== undefined) put("features.js_repl", jsRepl);
   for (const [key, valid] of Object.entries(scalar)) {
     const value = config[key];
     if (value != null) {
