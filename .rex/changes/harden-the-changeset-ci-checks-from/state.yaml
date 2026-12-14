@@ -14,10 +14,10 @@ items:
     lastModified: "2026-12-09T18:37:15.677Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "aa0fccd8-cdb8-4995-bad2-40275628d0c3":
-    status: "in_progress"
     startedAt: "2026-12-09T18:37:51.925Z"
-    activeIntervals: [{"start":"2026-12-09T18:37:51.925Z"}]
-    lastModified: "2026-12-09T18:37:54.556Z"
+    activeIntervals: [{"end":"2026-12-09T19:23:17.787Z","start":"2026-12-09T18:37:51.925Z"}]
+    failureReason: "Test gate failed [command: npm run test]: `npm run test` did not finish within 30m 0s and was killed; the whole process tree was gone 0.2s after the kill began (ran for 30m 0s in all). If the suite legitimately takes longer, raise `hench.f…\nFailing tests (29):\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n- includes feedback object in llm-review result\n… and 21 more"
+    lastModified: "2026-12-09T19:23:20.162Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d01b2c86-1d21-447c-8ad9-c6931d65abc1":
     lastModified: "2026-12-04T19:08:53.845Z"
