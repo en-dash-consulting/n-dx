@@ -184,6 +184,20 @@ jobs:
         if: runner.os == 'Linux'
         run: pnpm security:obfuscation
 
+      # Dependency Review sees only what a PR's diff adds; this catches an
+      # advisory published later against a version already in the lockfile.
+      # Fails on high and critical (Dependency Review's threshold); moderate
+      # and low print but pass, so a new one does not block unrelated PRs.
+      # On failure: raise a floor for the advisory's package in
+      # pnpm.overrides (root package.json) to its patched version, then
+      # `pnpm install` to update the lockfile.
+      # If the registry's audit endpoint is unreachable or answers an error,
+      # pnpm audit exits non-zero and the step fails; re-run the job. No
+      # --ignore-registry-errors: an outage must not read as a clean audit.
+      - name: Audit dependencies
+        if: runner.os == 'Linux'
+        run: pnpm security:audit
+
       - name: Build
         run: pnpm build
 
