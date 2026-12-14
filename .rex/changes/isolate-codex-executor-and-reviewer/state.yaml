@@ -22,8 +22,8 @@ items:
     lastModified: "2026-11-25T00:50:06.771Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d09598e1-97cc-4799-aafd-62d416ff0b63":
-    status: "in_progress"
     startedAt: "2026-12-09T19:08:08.875Z"
-    activeIntervals: [{"start":"2026-12-09T19:08:08.875Z"}]
-    lastModified: "2026-12-09T19:08:09.462Z"
+    activeIntervals: [{"end":"2026-12-09T20:07:35.103Z","start":"2026-12-09T19:08:08.875Z"}]
+    failureReason: "Test gate failed [command: npm run test]: `npm run test` did not finish within 30m 0s and was killed; the whole process tree was gone 0.2s after the kill began (ran for 31m 52s in all). This process only reached its deadline at 31m 52s — i…\nFailing tests (29):\n- re-exports \"readCodexEffectiveConfig\" as a function\n- re-exports \"locateSandboxSwitch\" as a function\n- re-exports \"sandboxGateWaysForward\" as a function\n- re-exports \"writeSandboxMode\" as a function\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n… and 21 more"
+    lastModified: "2026-12-09T20:24:31.599Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
