@@ -35,6 +35,80 @@ the repair and passed all 54 tests afterward. Hench build and typecheck,
 the 11 native fixtures and 525 startup, architecture and harness checks passed.
 A scripted review is insufficient to establish distinct live session identity.
 
+## Reviewer identity enforcement — December 14, run dcd53ca4
+
+Task `722f0341-7454-4ac9-bd16-cf97cd090e24` started from
+`c70a73d8e6e62ed8a4f4132b41f1f2ac899c2f1f`, after the assisted reviewer
+preparation. The PR comparison base is `51f24949c`. A fresh launch previously
+accepted a report even when Codex returned the executor's thread ID or omitted
+the thread ID. Without a report, the reused ID could also resume the executor.
+Four focused assertions reproduced these failures, including the missing
+persisted reviewer identity.
+
+Fresh Codex review now requires a nonempty reported thread ID different from
+the executor before report acceptance or continuation. Successful review stores
+that ID in `run.review.sessionId` beside its report path. Existing same-model
+self-review resume behavior remains supported and checks the expected ID.
+Missing or reused fresh identities fail required review without another spawn.
+
+Scripted fixtures cover retried and forked executor history, distinct reviewer
+launch, reviewer-only no-report continuation, pair re-review binding, refusal
+of a missing or sibling-directed continuation binding, and binding loss during
+the pair executor's fix. The stored reviewer ID survives save/load. These are
+protocol and MCP routing regressions, not native tool-policy enforcement or
+proof of actual sibling claims/log mutations.
+
+Validation for this invocation:
+
+- Baseline reviewer suites: 54 passed. Focused red assertions: 4 failed before
+  the repair. Six reviewer/recovery/store/schema files: 85 passed afterward.
+- Final pair-review and run-review-roundtrip selection: 18 passed, including
+  the added re-review refusal and persisted identity assertion.
+- MCP binding, configuration admission and config-writer unit selection:
+  83 passed, including unsupported configuration refusal.
+- Hench build and typecheck passed. Required `cli-dev` and `scheduler-startup`,
+  architecture/domain isolation and changeset policy: 248 passed.
+- `git diff --check` passed.
+
+### Live review and mandatory gate
+
+Hench run `dcd53ca4-6f2c-4564-8bc7-995d808f6d3a` used the saved CLI
+settings on the macOS Desktop binary `0.178.0-alpha.5`. The executor
+`01a275fe-5b90-7650-90d9-f72b06cb88b3` ran `gpt-6-astra`. The reviewer
+`01a27602-76b8-75a3-90a3-2a9777bea70b` ran `gpt-6.2-astra` in a fresh
+session. Both rollout records identify this task and checkout. The local
+report is `.hench/reviews/dcd53ca4-6f2c-4564-8bc7-995d808f6d3a.json`.
+It marks four high-priority findings fixed. Fresh reviewers now refuse
+missing executor identity, an earlier cold-retry thread, the orientation
+parent and whitespace-only reviewer IDs. The reviewer verified 108 Hench
+tests, 241 root checks and typecheck. Hench was rebuilt before gate execution.
+
+**Failed gate.** The untrusted checkout selected `npm run test`. It queued
+for 45 minutes, then hit the 30-minute execution limit in the root suite.
+The same `git ls-files --error-unmatch .agents/skills/ndx-graview/SKILL.md`
+returned 0 on the host and 128 in Hench's tool sandbox. Git could not resolve
+the linked worktree's external Git directory. Loopback fixtures also timed
+out. The executor could not lock the shared Git index. Outer Hench committed
+the review repairs in `c12479e56`. This checkpoint keeps the remaining
+pair tests, release note and failed-run state together. No gate waiver.
+
+The host rerun covered the 25 affected root files and five startup, architecture
+and harness files. A local Rex shortcut triggered an npm update check. Direct
+standalone dispatch repaired all five static-command failures. The final
+selection had 1,343 passes, one skip and one failure expecting an untracked
+`.env` on a host whose global Git ignore excludes it. Git preflight passed
+44 of 44 separately. The final scoped Hench selection passed 214 with one
+Windows-only skip. All 11 disposable native probes passed. Rex validation
+matched the PR 0 baseline, warnings included.
+
+Live Rex and SourceVision reads required approval and were refused by the
+noninteractive session. The checked-in v2 task supplied the review criteria.
+Neither the successful disposable fixture nor the session IDs prove live
+two-worktree reads, claims, writes and log isolation. Keep the reviewer
+task pending, the proof task blocked and PR 1 in draft. Resolve confined
+validation and the MCP approval contract before retrying. Preserve trust,
+credentials, policy, saved models and gates.
+
 ## Runtime interface
 
 `prepareAgentMcpConfig` writes the existing run-owned JSON document. Codex passes
