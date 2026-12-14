@@ -1246,7 +1246,13 @@ export interface TestGateResult {
   packages: TestPackageResult[];
   /** Reason gate was deliberately skipped, if applicable */
   skipReason?: string;
-  /** The full pnpm test command executed */
+  /** Selection before any optional retry. Absent on older records. */
+  source?: "test-gate-template" | "config" | "project-config" | "auto-detect" | "user-prompt";
+  /** Null for interrupted processes, absent when no process started. */
+  exitCode?: number | null;
+  /** First actionable output line from a failing suite. */
+  failureReason?: string;
+  /** The full test command executed */
   command?: string;
   /** Total elapsed time (ms) */
   totalDurationMs?: number;
@@ -1317,6 +1323,8 @@ export interface TestGateFlakyRerun {
 
 /** See {@link TestGateResult.firstAttempt}. */
 export interface TestGateFirstAttempt {
+  exitCode?: number | null;
+  failureReason?: string;
   command?: string;
   totalDurationMs?: number;
   failedSuites: string[];
@@ -1326,6 +1334,8 @@ export interface TestGateFirstAttempt {
 
 /** See {@link TestGateResult.rerun}. */
 export interface TestGateRerun {
+  exitCode?: number | null;
+  failureReason?: string;
   command: string;
   suites: string[];
   passed: boolean;

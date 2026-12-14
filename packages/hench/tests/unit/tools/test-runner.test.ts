@@ -667,6 +667,30 @@ describe("runTestGate — launched vs failed", () => {
     // which is what "spawn sh ENOENT" carries — so an operator can act on it.
     expect(result.error).toContain("never launched");
     expect(result.error).toContain("spawn sh ENOENT");
+    expect(result.exitCode).toBeUndefined();
+    const { describeTestGate } = await import("../../../src/process/validation-run.js");
+    expect(describeTestGate(result)).toContain("not launched");
+  });
+
+  it.each([
+    "Error: Required loopback fixture unavailable (EPERM)",
+    "fatal: unable to read .git/index: Permission denied",
+    "Validation could not verify Git worktree metadata. Check the checkout with git worktree list.",
+    "AssertionError: wrong output",
+  ])("retains the cause before a noisy tail and safely renders %s", async reason => {
+    const run = await withExecResult({
+      stdout: "FAIL workspace\n" + reason + "\n" + "noise\n".repeat(300),
+      stderr: "", exitCode: 2, error: null, launched: true,
+    });
+    const result = await run({ projectDir, filesChanged: ["changed.ts"], testCommand: "check\u001b[2J" });
+    expect(result).toMatchObject({ ran: true, passed: false, failureReason: reason, exitCode: 2 });
+    expect(result.outputTail).not.toContain(reason);
+    const { describeTestGate } = await import("../../../src/process/validation-run.js");
+    const line = describeTestGate({ ...result, source: "auto-detect", queueMs: 25, executionMs: 80 });
+    for (const part of [reason, "auto-detect", "check\\x1b", "queued 25 ms", "ran 80 ms", "exit 2"]) {
+      expect(line).toContain(part);
+    }
+    expect(line).not.toContain("\u001b");
   });
 
   it("still reports a genuine non-zero exit as a test failure", async () => {
@@ -846,6 +870,7 @@ describe("runTestGate — launched vs failed", () => {
     expect(result.ran).toBe(true);
     expect(result.passed).toBe(false);
     expect(result.error).toContain("did not finish within 1m 30s");
+    expect(result.exitCode).toBeNull();
     expect(result.error).toContain("hench.fullTestTimeoutMs");
 
     // Distinct from a never-launched suite, which reports `ran: false`.

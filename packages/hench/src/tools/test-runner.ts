@@ -910,6 +910,8 @@ export async function runTestGate(
   const withTiming = <R extends TestGateResult>(result: R): R => (timing ? { ...result, ...timing } : result);
   const rerun = {
     command: plan.command,
+    exitCode: second.result.exitCode,
+    failureReason: second.result.failureReason,
     suites: plan.suites,
     passed: second.result.passed,
     totalDurationMs: second.result.totalDurationMs,
@@ -930,6 +932,8 @@ export async function runTestGate(
       })),
       firstAttempt: {
         command: first.result.command,
+        exitCode: first.result.exitCode,
+        failureReason: first.result.failureReason,
         totalDurationMs: first.result.totalDurationMs,
         failedSuites: plan.suites,
         ...(selected ? { suites: selected } : {}),
@@ -1149,6 +1153,7 @@ async function executeGateCommand(
         ],
         command,
         totalDurationMs,
+        exitCode: null,
         error: describeTermination({
           command,
           error,
@@ -1179,6 +1184,8 @@ async function executeGateCommand(
     result: {
       ran: true,
       passed: overallPassed,
+      exitCode,
+      ...(combined ? { failureReason: gateFailureReason(combined, digest) } : {}),
       packages,
       command,
       totalDurationMs,
@@ -1187,6 +1194,17 @@ async function executeGateCommand(
       ...(suites ? { suites } : {}),
     },
   };
+}
+
+// Inspect the full output before taking its tail. Prefer a specific cause
+// over a runner's FAIL header or a list of packages. Never infer a verdict.
+function gateFailureReason(output: string, digest?: string): string | undefined {
+  const specific = /Required loopback fixture unavailable|listen (?:EACCES|EPERM)|Validation could not verify Git worktree metadata|fatal: |AssertionError|Assertion failed|expect\(received\)/i;
+  const lines = output.replace(ANSI_SGR, "").split(/\r?\n/);
+  const first = lines.find(line => specific.test(line))
+    ?? digest?.split("\n").find(line => line.trim())
+    ?? lines.find(line => /\berror\b|^FAIL\b/i.test(line));
+  return first?.trim().slice(0, 320);
 }
 
 /** See the `maxBuffer` note in {@link runTestGate}. */
