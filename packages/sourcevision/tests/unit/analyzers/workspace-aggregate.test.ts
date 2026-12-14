@@ -328,7 +328,7 @@ describe("workspace members outside the project root", () => {
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }, { path: member }] });
     let error: unknown;
     try {
-      cmdWorkspace(proj, []);
+      cmdWorkspace([proj]);
     } catch (e) {
       error = e;
     }
@@ -365,11 +365,11 @@ describe("workspace members outside the project root", () => {
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }] });
     link(outside, join(proj, "vendor", "other"));
     for (const member of ["../other-project", "vendor/other"]) {
-      expect(() => cmdWorkspace(proj, ["--add", "packages/web", "--add", member]))
+      expect(() => cmdWorkspace(["--add", "packages/web", "--add", member, proj]))
         .toThrow(`Member "${member}" resolves outside the project root`);
       expect(loadWorkspaceConfig(proj)).toEqual({ members: [{ path: "packages/api" }] });
     }
-    cmdWorkspace(proj, ["--add", "packages/web"]);
+    cmdWorkspace(["--add", "packages/web", proj]);
     expect(loadWorkspaceConfig(proj)?.members.map((m) => m.path)).toEqual(["packages/api", "packages/web"]);
   });
 
@@ -380,14 +380,14 @@ describe("workspace members outside the project root", () => {
     link(tmpDir, viaLink);
     const linkedProj = join(viaLink, "proj");
     saveWorkspaceConfig(linkedProj, { members: [{ path: "packages/api" }] });
-    cmdWorkspace(linkedProj, ["--add", "packages/not-yet"]);
+    cmdWorkspace(["--add", "packages/not-yet", linkedProj]);
     expect(loadWorkspaceConfig(linkedProj)?.members.map((m) => m.path)).toEqual(["packages/api", "packages/not-yet"]);
-    expect(() => cmdWorkspace(linkedProj, ["--add", "../other-project"])).toThrow(/resolves outside the project root/);
+    expect(() => cmdWorkspace(["--add", "../other-project", linkedProj])).toThrow(/resolves outside the project root/);
   });
 
   it("still aggregates members inside the root", () => {
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }] });
-    cmdWorkspace(proj, []);
+    cmdWorkspace([proj]);
     expect(readFileSync(join(proj, ".sourcevision", "zones.json"), "utf-8")).toContain("packages/api");
   });
 
@@ -411,7 +411,7 @@ describe("workspace members outside the project root", () => {
     fileLink(join(outside, ".sourcevision", "zones.json"), join(proj, "packages", "inner", ".sourcevision", "zones.json"), () => ctx.skip());
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }, { path: "packages/inner" }] });
 
-    cmdWorkspace(proj, []);
+    cmdWorkspace([proj]);
 
     const zones = readFileSync(join(proj, ".sourcevision", "zones.json"), "utf-8");
     expect(zones).toContain("packages/api");
