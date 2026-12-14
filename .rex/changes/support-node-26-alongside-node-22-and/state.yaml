@@ -28,11 +28,13 @@ items:
     lastModified: "2026-12-14T18:49:24.396Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc40afd-5ba7-4a1a-854e-4b7b209a62c8":
-    status: "blocked"
+    status: "completed"
     startedAt: "2026-12-09T19:36:12.714Z"
-    activeIntervals: [{"end":"2026-12-09T20:39:22.001Z","start":"2026-12-09T19:36:12.714Z"}]
+    completedAt: "2026-12-14T18:54:01.872Z"
+    endedAt: "2026-12-14T18:54:01.872Z"
+    activeIntervals: [{"end":"2026-12-09T20:39:22.001Z","start":"2026-12-09T19:36:12.714Z"},{"end":"2026-12-14T18:54:01.872Z","start":"2026-12-14T18:54:01.872Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected ddfb39f148814444b5f338393f36617265f25235]: `node scripts/run-all-tests.mjs affected ddfb39f148814444b5f338393f36617265f25235` did not finish within 30m 0s and was killed; t…\nFailing tests (97):\n- names the project's branch, not the branch of the checkout n-dx runs from\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- preserves both vendor pins through config and init switch-backs and reports real mismatches\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 89 more"
-    lastModified: "2026-12-10T04:04:42.167Z"
+    lastModified: "2026-12-14T18:54:01.872Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f847cbba-d88f-42f0-9f2a-1c547bfac219":
     status: "completed"
