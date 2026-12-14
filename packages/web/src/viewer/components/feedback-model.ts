@@ -1,0 +1,130 @@
+/**
+ * Where feedback goes and what it says: a prefilled GitHub issue or a
+ * prefilled email. Both are links the browser opens, so the dashboard sends
+ * nothing itself and holds no credential; the reader reviews the text in
+ * GitHub or their mail client and submits it there.
+ */
+
+/** The repository whose issue tracker takes feedback. */
+export const FEEDBACK_REPO = "en-dash-consulting/n-dx";
+
+/** The mailbox that takes feedback by email. */
+export const FEEDBACK_EMAIL = "n-dx@endash.us";
+
+export type FeedbackKind = "bug" | "change";
+
+export interface FeedbackKindInfo {
+  id: FeedbackKind;
+  label: string;
+  /** GitHub label asked for on the issue; applied only for users who may label. */
+  issueLabel: string;
+  /** What the details field asks for. */
+  prompt: string;
+}
+
+export const FEEDBACK_KINDS: readonly FeedbackKindInfo[] = [
+  {
+    id: "bug",
+    label: "Bug report",
+    issueLabel: "bug",
+    prompt: "What happened, what you expected, and the steps that lead to it.",
+  },
+  {
+    id: "change",
+    label: "Change request",
+    issueLabel: "enhancement",
+    prompt: "What you want changed or added, and what it would let you do.",
+  },
+];
+
+export interface FeedbackDraft {
+  kind: FeedbackKind;
+  title: string;
+  details: string;
+  /** Lines for the Environment section; empty leaves the section out. */
+  environment: readonly string[];
+}
+
+/**
+ * Longest URL either link carries. GitHub answers 414 a little past 8 000
+ * characters, and mail clients on Windows stop near 2 000.
+ */
+export const ISSUE_URL_LIMIT = 7500;
+export const MAILTO_URL_LIMIT = 1900;
+
+const TRUNCATION_NOTE = "\n\n[Cut short to fit a link. Paste the full text here.]";
+
+export function feedbackKind(kind: FeedbackKind): FeedbackKindInfo {
+  return FEEDBACK_KINDS.find((k) => k.id === kind) ?? FEEDBACK_KINDS[0];
+}
+
+/** The version and browser lines a reader may attach. Never a path or a project name. */
+export function environmentLines(input: { version?: string | null; userAgent?: string | null }): string[] {
+  const lines: string[] = [];
+  if (input.version) lines.push(`n-dx ${input.version}`);
+  if (input.userAgent) lines.push(`Browser: ${input.userAgent}`);
+  return lines;
+}
+
+/** The full text of the report, as the issue body and the email body carry it. */
+export function feedbackBody(draft: FeedbackDraft): string {
+  const parts = [draft.details.trim()];
+  if (draft.environment.length > 0) {
+    parts.push(["Environment:", ...draft.environment.map((l) => `- ${l}`)].join("\n"));
+  }
+  return parts.filter(Boolean).join("\n\n");
+}
+
+/** Whether a draft says enough to send. */
+export function feedbackProblem(draft: Pick<FeedbackDraft, "title" | "details">): string | null {
+  if (!draft.title.trim()) return "Add a title.";
+  if (!draft.details.trim()) return "Add some details.";
+  return null;
+}
+
+export interface FeedbackLink {
+  url: string;
+  /** The body did not fit the link and was cut short. */
+  truncated: boolean;
+}
+
+/**
+ * Build a link around a body, cutting the body until the whole URL fits.
+ * Encoding makes length uneven (a newline is three characters, an emoji
+ * twelve), so the cut is found by measuring, not computed.
+ */
+function fitBody(body: string, limit: number, build: (body: string) => string): FeedbackLink {
+  const whole = build(body);
+  if (whole.length <= limit) return { url: whole, truncated: false };
+  // Code points, so a cut never splits a surrogate pair into invalid URI text.
+  const chars = Array.from(body);
+  let lo = 0;
+  let hi = chars.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (build(chars.slice(0, mid).join("") + TRUNCATION_NOTE).length <= limit) lo = mid;
+    else hi = mid - 1;
+  }
+  return { url: build(chars.slice(0, lo).join("") + TRUNCATION_NOTE), truncated: true };
+}
+
+/** A new-issue page on GitHub with the title, body and label filled in. */
+export function issueLink(draft: FeedbackDraft): FeedbackLink {
+  const { issueLabel } = feedbackKind(draft.kind);
+  return fitBody(feedbackBody(draft), ISSUE_URL_LIMIT, (body) => {
+    const query = [
+      `title=${encodeURIComponent(draft.title.trim())}`,
+      `labels=${encodeURIComponent(issueLabel)}`,
+      `body=${encodeURIComponent(body)}`,
+    ].join("&");
+    return `https://github.com/${FEEDBACK_REPO}/issues/new?${query}`;
+  });
+}
+
+/** A `mailto:` link with the subject and body filled in. */
+export function emailLink(draft: FeedbackDraft): FeedbackLink {
+  const subject = `[n-dx ${feedbackKind(draft.kind).label.toLowerCase()}] ${draft.title.trim()}`;
+  // Mail clients want CRLF line ends in a mailto body (RFC 6068).
+  return fitBody(feedbackBody(draft), MAILTO_URL_LIMIT, (body) =>
+    `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replace(/\n/g, "\r\n"))}`);
+}

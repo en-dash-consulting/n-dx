@@ -188,6 +188,36 @@ test("FAQ opens, sections expand one at a time, and it closes", async ({ page })
   expect(tracker.errors).toEqual([]);
 });
 
+test("Feedback opens, holds an empty report back, fills both links, and closes", async ({ page }) => {
+  const tracker = trackConsoleErrors(page);
+  await gotoView(page, "plan");
+  await page.getByRole("button", { name: "Send feedback" }).click();
+  const dialog = page.getByRole("dialog", { name: "Send feedback" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Title")).toBeFocused();
+
+  const github = dialog.getByRole("link", { name: "Open GitHub issue" });
+  // An empty report opens nothing: no new tab, and the dialog says what is missing.
+  await github.click();
+  await expect(dialog.getByRole("status")).toHaveText("Add a title.");
+  expect(page.context().pages()).toHaveLength(1);
+
+  await dialog.getByLabel("Change request").check();
+  await dialog.getByLabel("Title").fill("E2E feedback title");
+  await dialog.getByLabel("Details").fill("E2E feedback details");
+  const issue = new URL((await github.getAttribute("href"))!);
+  expect(issue.hostname).toBe("github.com");
+  expect(issue.searchParams.get("title")).toBe("E2E feedback title");
+  expect(issue.searchParams.get("labels")).toBe("enhancement");
+  expect(issue.searchParams.get("body")).toContain("E2E feedback details");
+  await expect(dialog.getByRole("link", { name: "Send by email" })).toHaveAttribute("href", /^mailto:.+subject=.*E2E%20feedback%20title/);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send feedback" })).toBeFocused();
+  expect(tracker.errors).toEqual([]);
+});
+
 test("search overlay finds the fixture task and opens it in Tasks", async ({ page }) => {
   const tracker = trackConsoleErrors(page);
   await gotoView(page, "analyze");
