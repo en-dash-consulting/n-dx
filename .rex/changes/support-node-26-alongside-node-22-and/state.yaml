@@ -1,5 +1,8 @@
 schema: "rex/v2"
 items:
+  "1e9e9575-7d47-41da-91ae-269b682c69d7":
+    lastModified: "2026-12-14T20:17:36.643Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3cceb7d7-53b2-4d97-ba4f-74ab53723f5f":
     status: "completed"
     startedAt: "2026-12-09T18:06:16.109Z"
@@ -10,11 +13,13 @@ items:
     lastModified: "2026-12-09T18:20:48.607Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5caa774a-2e1a-465b-a290-4a280e91bc9e":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-14T19:02:15.520Z"
-    activeIntervals: [{"end":"2026-12-14T19:02:41.426Z","start":"2026-12-14T19:02:15.520Z"},{"end":"2026-12-14T19:10:34.131Z","start":"2026-12-14T19:08:44.966Z"},{"start":"2026-12-14T19:16:02.738Z"}]
-    failureReason: "Blocked by the environment: the sandbox needs approval for pnpm audit, pnpm install and registry access, so the lockfile cannot be regenerated or the audit verified. The exact override plan is in the execution log (task_blocked_environment). Run pnpm install and pnpm audit outside the sandbox, as was done for sibling ecc40afd."
-    lastModified: "2026-12-14T19:16:03.731Z"
+    completedAt: "2026-12-14T20:55:06.618Z"
+    endedAt: "2026-12-14T20:55:06.618Z"
+    activeIntervals: [{"end":"2026-12-14T19:02:41.426Z","start":"2026-12-14T19:02:15.520Z"},{"end":"2026-12-14T19:10:34.131Z","start":"2026-12-14T19:08:44.966Z"},{"end":"2026-12-14T19:43:21.357Z","start":"2026-12-14T19:16:02.738Z"},{"end":"2026-12-14T20:55:06.618Z","start":"2026-12-14T20:55:06.618Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 70dce0ba8621e7c818a739592bf2d6878275e0c0]: `node scripts/run-all-tests.mjs affected 70dce0ba8621e7c818a739592bf2d6878275e0c0` was killed by SIGKILL from outside hench after…\nFailing tests (66):\n- names the project's branch, not the branch of the checkout n-dx runs from\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n… and 58 more"
+    lastModified: "2026-12-14T20:55:06.618Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "da21c645-9f65-4347-8c00-408d9979d99c":
     status: "completed"
@@ -29,7 +34,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e56a43b5-2ebd-4d58-86f8-7d089082cd97":
     createdAt: "2026-12-04T17:59:39.316Z"
-    lastModified: "2026-12-14T18:49:24.396Z"
+    lastModified: "2026-12-14T20:17:27.180Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc40afd-5ba7-4a1a-854e-4b7b209a62c8":
     status: "completed"
