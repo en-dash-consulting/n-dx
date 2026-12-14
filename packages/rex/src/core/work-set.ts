@@ -31,7 +31,8 @@
  *   every live node under it, whatever its status, so the units inheriting
  *   from the change drop out with it. A named task that only inherits keeps
  *   its branch; it is reported with the change it inherits from.
- * - **Read.** {@link readWorkSet}: the open units on a branch, and whether the
+ * - **Read.** {@link readWorkSet}: the unfinished units on a branch (only a
+ *   completed, cancelled or deleted unit leaves the set), and whether the
  *   branch has any assignment at all, since a branch without one has no work
  *   set and selection there is unchanged.
  * - **Earlier use.** `delivery` is never cleared on merge; it stays as

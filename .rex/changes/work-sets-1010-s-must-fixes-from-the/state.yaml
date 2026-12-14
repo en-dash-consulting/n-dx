@@ -1,10 +1,14 @@
 schema: "rex/v2"
 items:
   "539b83b4-bb39-4240-bb37-7fba683cd698":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-14T19:34:50.316Z"
-    activeIntervals: [{"start":"2026-12-14T19:34:50.316Z"}]
-    lastModified: "2026-12-14T19:34:50.666Z"
+    completedAt: "2026-12-14T19:44:48.302Z"
+    endedAt: "2026-12-14T19:44:48.302Z"
+    activeIntervals: [{"end":"2026-12-14T19:44:48.302Z","start":"2026-12-14T19:34:50.316Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "readWorkSet keeps every assigned unit not completed/cancelled/deleted in ids; readers report blocked with \"it is blocked\"."
+    lastModified: "2026-12-14T19:44:48.302Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8cd81635-5d21-4f5f-b3f3-ec71a2cd0a66":
     lastModified: "2026-12-14T19:29:36.858Z"
