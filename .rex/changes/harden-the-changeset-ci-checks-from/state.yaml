@@ -1,8 +1,15 @@
 schema: "rex/v2"
 items:
   "24e92eaa-8cab-42af-868e-d020fe42278d":
+    status: "completed"
+    startedAt: "2026-12-14T19:10:38.733Z"
+    completedAt: "2026-12-14T19:10:38.733Z"
+    endedAt: "2026-12-14T19:10:38.733Z"
+    activeIntervals: [{"end":"2026-12-14T19:10:38.733Z","start":"2026-12-14T19:10:38.733Z"}]
+    appliedAt: "2026-12-14T19:10:38.733Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-04T19:08:30.156Z"
-    lastModified: "2026-12-04T19:08:56.015Z"
+    lastModified: "2026-12-14T19:10:38.733Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "919b0e78-cc53-409f-9b65-d7468f85c311":
     status: "completed"
@@ -14,10 +21,13 @@ items:
     lastModified: "2026-12-09T18:37:15.677Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "aa0fccd8-cdb8-4995-bad2-40275628d0c3":
+    status: "completed"
     startedAt: "2026-12-09T18:37:51.925Z"
-    activeIntervals: [{"end":"2026-12-09T19:23:17.787Z","start":"2026-12-09T18:37:51.925Z"}]
+    completedAt: "2026-12-14T19:10:38.733Z"
+    endedAt: "2026-12-14T19:10:38.733Z"
+    activeIntervals: [{"end":"2026-12-09T19:23:17.787Z","start":"2026-12-09T18:37:51.925Z"},{"end":"2026-12-14T19:10:38.733Z","start":"2026-12-14T19:10:38.733Z"}]
     failureReason: "Test gate failed [command: npm run test]: `npm run test` did not finish within 30m 0s and was killed; the whole process tree was gone 0.2s after the kill began (ran for 30m 0s in all). If the suite legitimately takes longer, raise `hench.f…\nFailing tests (29):\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n- includes feedback object in llm-review result\n… and 21 more"
-    lastModified: "2026-12-09T19:23:20.162Z"
+    lastModified: "2026-12-14T19:10:38.733Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d01b2c86-1d21-447c-8ad9-c6931d65abc1":
     status: "completed"
