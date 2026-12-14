@@ -64,7 +64,7 @@ if (!bindAvailable) {
   const excludes = excludesForProfile(profile);
   if (excludes.length > 0) {
     console.log(
-      `[vitest-bind-aware] local socket bind unavailable; excluding ${profile} network suites.`,
+      `[vitest-bind-aware] local socket bind unavailable; excluding ${profile} network suites: ${excludes.join(", ")}`,
     );
     // Through the environment rather than `--exclude`: the isolation split in
     // tests/vitest-isolation.mjs gives each project its own `exclude`, and a
@@ -79,7 +79,6 @@ const result = spawnSync(process.execPath, [VITEST_BIN, ...vitestArgs], {
   env: childEnv,
   stdio: "inherit",
   windowsHide: true,
-  env: process.env,
 });
 
 if (result.error) {
