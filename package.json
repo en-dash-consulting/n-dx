@@ -21,7 +21,7 @@
     "verify": "pnpm security:obfuscation && vitest run tests/e2e && node packages/core/cli.js ci .",
     "security:obfuscation": "node scripts/check-obfuscated-code.mjs",
     "security:audit": "pnpm audit --audit-level high",
-    "security:lockfile":"node scripts/check-lockfile-integrity.mjs",
+    "security:lockfile": "node scripts/check-lockfile-integrity.mjs",
     "prompt-census": "node scripts/prompt-census.mjs",
     "gauntlet": "vitest run tests/gauntlet --exclude '**/sourcevision-evals/evals.test.js'",
     "gauntlet:evals": "vitest run tests/gauntlet/sourcevision-evals/evals.test.js",
