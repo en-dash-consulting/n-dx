@@ -9,6 +9,9 @@ items:
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 4241a015c88d46a276ea121501c1c33a2b254ebe]: graview, graview-face, hench, lang-go, lang-java, lang-kit, lang-php, lang-python, lang-runtime, lang-sql, lang-terraform, llm-cl…\nFailing tests (63):\n- prints a reason per suite in affected mode\n- exits non-zero with codex guidance when the codex preflight fails\n- ndx auth does not run an untrusted repository's llm.codex.cli_path\n- ndx config llm.vendor does not run an untrusted repository's cli_path\n- ndx auth's codex preflight\n- ndx config llm.vendor's soft preflight\n- ndx config llm.codex.cli_path's command check\n- ndx auth reports the missing codex key instead of throwing\n… and 55 more"
     lastModified: "2026-12-09T18:20:48.607Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5caa774a-2e1a-465b-a290-4a280e91bc9e":
+    lastModified: "2026-12-14T18:49:06.883Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "da21c645-9f65-4347-8c00-408d9979d99c":
     status: "completed"
     startedAt: "2026-12-04T18:03:15.348Z"
@@ -22,10 +25,14 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e56a43b5-2ebd-4d58-86f8-7d089082cd97":
     createdAt: "2026-12-04T17:59:39.316Z"
-    lastModified: "2026-12-04T18:01:37.220Z"
+    lastModified: "2026-12-14T18:49:24.396Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc40afd-5ba7-4a1a-854e-4b7b209a62c8":
-    lastModified: "2026-12-04T18:02:09.736Z"
+    status: "blocked"
+    startedAt: "2026-12-09T19:36:12.714Z"
+    activeIntervals: [{"end":"2026-12-09T20:39:22.001Z","start":"2026-12-09T19:36:12.714Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected ddfb39f148814444b5f338393f36617265f25235]: `node scripts/run-all-tests.mjs affected ddfb39f148814444b5f338393f36617265f25235` did not finish within 30m 0s and was killed; t…\nFailing tests (97):\n- names the project's branch, not the branch of the checkout n-dx runs from\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- preserves both vendor pins through config and init switch-backs and reports real mismatches\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 89 more"
+    lastModified: "2026-12-10T04:04:42.167Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f847cbba-d88f-42f0-9f2a-1c547bfac219":
     status: "completed"

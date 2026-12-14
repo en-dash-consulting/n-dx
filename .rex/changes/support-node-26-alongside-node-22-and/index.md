@@ -12,6 +12,7 @@ acceptanceCriteria:
   - "Every package compiles and typechecks with TypeScript 7; the emitted JavaScript is unchanged"
   - "sourcevision and hench keep loading a TypeScript 6 compiler at runtime, and their analyzer tests pass"
   - "Routine minor and patch dependency bumps are applied with the lockfile updated"
+  - "pnpm audit reports no known vulnerabilities, or each remaining advisory is named with the reason it stays"
 touches:
   - "84562611-0193-412e-8642-7f5b0fab1d85"
 priority: "high"
