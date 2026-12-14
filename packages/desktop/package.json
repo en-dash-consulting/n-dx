@@ -1,0 +1,23 @@
+{
+  "name": "@n-dx/desktop",
+  "version": "1.0.1",
+  "private": true,
+  "description": "n-dx Desktop (macOS beta): an Electron shell around the hub-served dashboard. Private; never a dependency of another package.",
+  "license": "Elastic-2.0",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "validate": "pnpm run typecheck && vitest run",
+    "dev": "tsc && node scripts/ensure-electron.mjs && electron dist/main.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "electron": "45.7.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.0.5"
+  }
+}
