@@ -1818,6 +1818,8 @@ function chargeSpawnToRun(
 /** Per-invocation inputs that only exist once the task has actually run. */
 export interface ReviewPassInvocation {
   run: RunRecord;
+  /** On a gate-only retry the executor belonged to the earlier run. */
+  executorRun?: RunRecord;
   taskId: string;
   projectDir: string;
   startingHead: string | undefined;
@@ -2122,8 +2124,25 @@ export async function runAdversarialReviewPass(
     model: ctx.reviewModel, policy: ctx.policy, permissionMode: ctx.permissionMode,
   }) : undefined;
   const firstReviewerIdentity = reviewerIdentity();
+  const executorRun = inv.executorRun ?? inv.run;
+  const workSessions = executorRun.codexWorkSessionIds;
+  const reviewingCodexWork = !pair && (executorRun.vendor ?? ctx.vendor) === "codex";
+  if (ctx.vendor === "codex" && reviewingCodexWork && !resumeSessionId &&
+      (!workSessions?.length || workSessions.includes(null))) {
+    return failReview({ ok: false, reason: "spawn-failed",
+      detail: "Codex executor session id is missing; cannot verify a distinct reviewer session id" });
+  }
   const first = await spawnReviewer(spawnConfig);
   if (!first.ok) return failReview(first);
+  // Fresh argv is only a request. Require the CLI's actual thread identity
+  // before accepting a report or attempting no-report recovery.
+  const reviewerId = first.spawned.sessionId;
+  if (ctx.vendor === "codex" && !resumeSessionId &&
+      (!reviewerId || reviewerId.trim() !== reviewerId || reviewerId === inv.sessionId ||
+       workSessions?.includes(reviewerId) || (reviewingCodexWork && reviewerId === executorRun.parentSessionId))) {
+    return failReview({ ok: false, reason: "spawn-failed",
+      detail: "Codex fresh review did not confirm a distinct reviewer session id; refusing to accept its report or resume the executor" });
+  }
   if (ctx.vendor === "codex" && resumeSessionId && first.spawned.sessionId !== resumeSessionId) {
     return failReview({ ok: false, reason: "spawn-failed",
       detail: "Codex review did not confirm the work session id; refusing to accept its report" });
@@ -2245,6 +2264,7 @@ export async function runAdversarialReviewPass(
     ...(pair ? { mode: "pair" as const, vendor: ctx.vendor } : {}),
     model: ctx.reviewModel,
     resumedSession: !!resumeSessionId,
+    sessionId: first.spawned.sessionId,
     findingCount: report.findings.length,
     unresolvedCount: unresolved.all.length,
     unrepairedMustFixCount: unresolved.unrepairedMustFix.length,
@@ -3016,7 +3036,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
       review: reviewPassContext
         ? async (base) => {
             await runReview(reviewPassContext, {
-              run, taskId, projectDir, startingHead: base, sessionId: undefined,
+              run, executorRun: gateOnly.source, taskId, projectDir, startingHead: base, sessionId: undefined,
               validate: () =>
                 validateCompletion(projectDir, {
                   testCommand: brief.project.testCommand,
@@ -3591,6 +3611,12 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
         }
 
         if (vendor === "codex") {
+          if (result.sessionId || !result.error || result.turns || result.toolCalls.length) {
+            const reported = result.sessionId;
+            const id = reported && reported.trim() === reported ? reported : null;
+            const workSessions = run.codexWorkSessionIds ??= [];
+            if (!workSessions.includes(id)) workSessions.push(id);
+          }
           codexWorkSession = result.sessionId ? { id: result.sessionId, identity: codexSpawnIdentity } : undefined;
           if (codexContinuation && !result.error && result.sessionId !== expectedContinuationSession) {
             result.error = "Codex did not confirm the resumed work session id; refusing to replay this task";

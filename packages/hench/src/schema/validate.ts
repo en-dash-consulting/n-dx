@@ -549,6 +549,7 @@ export const RunRecordSchema = z.object({
     .passthrough()
     .optional(),
   parentSessionId: z.string().optional(),
+  codexWorkSessionIds: z.array(z.string().nullable()).optional(),
   session: RunSessionRecordSchema.optional(),
   contextCondensations: z.number().optional(),
   // `"cli" | "api"` in the type, a bare string here: an enum would reject a

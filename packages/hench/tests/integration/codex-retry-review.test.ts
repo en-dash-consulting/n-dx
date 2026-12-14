@@ -258,6 +258,72 @@ describe("Codex retry and self-review loop contract", () => {
       detail: expect.stringContaining("Codex MCP binding refused") });
   });
 
+  it.each(["reused", "missing", "blank", "reused-without-report"])("refuses %s identity from a fresh distinct reviewer after executor retry", async kind => {
+    cli.script(() => failed("work"), works("done.ts", "work"), call => {
+      if (kind !== "reused-without-report") writesReport(call);
+      return kind === "missing"
+        ? { lines: result("unused").lines.filter(line => line.type !== "thread.started") }
+        : result(kind === "blank" ? "   " : "work");
+    });
+    const outcome = await run("task-1", "gpt-6.2-astra");
+    expect(cli.invocations).toHaveLength(3);
+    expect(cli.invocations[1].args.slice(0, 3)).toEqual(["exec", "resume", "work"]);
+    expect(cli.invocations[2].args).not.toContain("resume");
+    for (const call of cli.invocations) expectAssignedBinding(call.args);
+    expect(outcome.run.status).toBe("failed");
+    expect(outcome.run.review).toMatchObject({ gated: true, failed: "spawn-failed",
+      detail: expect.stringContaining("distinct reviewer session id") });
+  });
+
+  it("gates fresh self-review when the executor omitted its identity", async () => {
+    cli.script(call => {
+      const work = works("done.ts", "work")(call);
+      return { lines: work.lines.slice(1) };
+    }, writesReport);
+    const outcome = await run("task-1", "gpt-6.2-astra");
+    expect(outcome.run.review).toMatchObject({ gated: true, failed: "spawn-failed" });
+    expect(outcome.run.status).toBe("failed");
+  });
+
+  it("gates a fresh reviewer that identifies as the executor before a cold retry", async () => {
+    cli.script(() => {
+      supported = false;
+      return failed("first-work");
+    }, works("done.ts", "second-work"), call => {
+      writesReport(call);
+      return result("first-work");
+    });
+    const outcome = await run("task-1", "gpt-6.2-astra");
+    expect(cli.invocations).toHaveLength(3);
+    expect(cli.invocations[1].args).not.toContain("resume");
+    expect(outcome.run.review).toMatchObject({ gated: true, failed: "spawn-failed" });
+    expect(outcome.run.status).toBe("failed");
+  });
+
+  it.each(["parent", "child", "review"])("checks fresh reviewer identity %s after a forked executor", async reviewerId => {
+    await saveConfig(henchDir, { ...await loadConfig(henchDir), sessionStrategy: "fork" });
+    execFileSync("git", ["add", ".hench/config.json"], { cwd: projectDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "fixture fork strategy"], { cwd: projectDir, stdio: "ignore" });
+    const { codexSessionDriver } = await import("../../src/prd/llm-gateway.js");
+    vi.spyOn(codexSessionDriver, "probeFork").mockReturnValue({
+      supported: true, reusable: true, identity, reason: "fixture", version: "fixture-version", orientationFlags: [],
+    });
+    cli.script(() => result("parent"), works("done.ts", "child"), call => {
+      writesReport(call);
+      return result(reviewerId);
+    });
+    const outcome = await run("task-1", "gpt-6.2-astra");
+    expect(cli.invocations).toHaveLength(3);
+    expect(cli.invocations[1].args.slice(0, 3)).toEqual(["exec", "fork", "parent"]);
+    expect(cli.invocations[2].args).not.toContain("fork");
+    expect(cli.invocations[2].args).not.toContain("resume");
+    expectAssignedBinding(cli.invocations[1].args);
+    expectAssignedBinding(cli.invocations[2].args);
+    expect(outcome.run.status).toBe(reviewerId === "review" ? "completed" : "failed");
+    if (reviewerId !== "review") expect(outcome.run.review).toMatchObject({ gated: true, failed: "spawn-failed" });
+    else expect(outcome.run.review).toMatchObject({ sessionId: "review", resumedSession: false });
+  });
+
   it.each([true, false])("self-review respects model identity (same model: %s)", async (sameModel) => {
     cli.script(works("done.ts", "work"), (call) => {
       const path = call.stdin.match(/(\S+[\\/]\.hench[\\/]reviews[\\/][\w-]+\.json)/)?.[1];
@@ -443,6 +509,7 @@ describe("Codex retry and self-review loop contract", () => {
     for (const call of cli.invocations) expectAssignedBinding(call.args);
     expect(cli.invocations[2].stdin).toContain("Write the JSON report now");
     expect(outcome.run.review?.backgroundResumed).toBe(true);
+    expect(outcome.run.review).toMatchObject({ sessionId: "review", resumedSession: false });
   });
 
   it.each(["no-report", "wrong-thread", "error", "identity", "cancel"])("keeps %s review recovery gated", async (kind) => {

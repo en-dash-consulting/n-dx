@@ -68,6 +68,7 @@ describe("runs store — review round-trip", () => {
     const review = {
       model: "claude-opus-5",
       resumedSession: true,
+      sessionId: "actual-review-thread",
       findingCount: 2,
       unresolvedCount: 1,
       unrepairedMustFixCount: 1,
@@ -78,9 +79,12 @@ describe("runs store — review round-trip", () => {
       repairCommit: "abc1234",
     };
 
-    await saveRun(henchDir, makeRun({ id: "run-reviewed", review }));
+    const codexWorkSessionIds = ["first-work", "second-work"];
+    await saveRun(henchDir, makeRun({ id: "run-reviewed", review, codexWorkSessionIds }));
 
-    expect((await loadRun(henchDir, "run-reviewed")).review).toEqual(review);
+    const loaded = await loadRun(henchDir, "run-reviewed");
+    expect(loaded.review).toEqual(review);
+    expect(loaded.codexWorkSessionIds).toEqual(codexWorkSessionIds);
   });
 
   it("keeps a run whose review predates the newest fields", async () => {
