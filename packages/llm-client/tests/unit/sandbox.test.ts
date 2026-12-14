@@ -461,6 +461,18 @@ posixOnly("toolchain roots and credentials", () => {
     expect(args).not.toContain("--ro-bind-try / /");
   });
 
+  it("keeps a toolchain root that does not exist, which grants nothing and does not stop the child", () => {
+    // GOPATH, CARGO_HOME and the rest are taken verbatim from the environment
+    // and may name a directory nobody created. The root is kept as given:
+    // seatbelt's subpath matches nothing there, and bwrap's --ro-bind-try
+    // skips a source that is absent instead of failing the spawn.
+    const missing: SandboxPolicy = { ...policy, readOnlyRoots: ["/Users/op/go-never-created"] };
+    expect(buildSeatbeltProfile(missing)).toContain('(subpath "/Users/op/go-never-created")');
+    const args = buildBwrapArgs(missing, () => false).join(" ");
+    expect(args).toContain("--ro-bind-try /Users/op/go-never-created /Users/op/go-never-created");
+    expect(args).not.toContain("--ro-bind /Users/op/go-never-created");
+  });
+
   it("denies the added credential files and ndx home", () => {
     const deny = buildSeatbeltProfile(roots).split("\n").find((l) => l.startsWith("(deny file-read* file-write*"))!;
     for (const p of [".git-credentials", ".cargo/credentials.toml", ".codex/auth.json", ".pypirc"]) {
@@ -649,7 +661,11 @@ posixOnly("the validation slot inside ndx home", () => {
     writeFileSync(join(home, "auth.token"), "secret");
     writeFileSync(join(home, "credentials.json"), "{}");
     const project = realTemp("sbx-slot-live-proj-");
-    const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-slot-live-tmp-"), ndxHome: home, readOnlyRoots: nodeToolchainRoots().map((r) => realpathSync(r)) };
+    // A missing root (a GOPATH nobody created) stays as given, as hench's
+    // realOr does, and the confined child must still start.
+    const missingRoot = join(tmpdir(), "sbx-no-such-toolchain-root");
+    const readOnlyRoots = [...nodeToolchainRoots(), missingRoot].map((r) => (existsSync(r) ? realpathSync(r) : r));
+    const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-slot-live-tmp-"), ndxHome: home, readOnlyRoots };
     const probe = [
       "const fs = require('fs');",
       "const tryIt = (f) => { try { f(); return 'ok'; } catch (e) { return e.code; } };",

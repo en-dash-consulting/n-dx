@@ -95,6 +95,11 @@ process.env.NDX_TEST_NO_SHORT_TITLE_CALLS = "1";
 // gitconfig) cannot run inside a fixture. No test installs a real hook; the
 // ones that test hook failures mock the git boundary.
 //
+// `core.excludesFile` and `core.attributesFile` point at empty files. Unset,
+// git falls back to `$XDG_CONFIG_HOME/git/ignore` (`~/.config/git/ignore`)
+// and `git/attributes`, which GIT_CONFIG_GLOBAL does not replace: a host
+// ignore file listing `.env` hid it from every fixture's `git status`.
+//
 // Written to a stable path and only when the content differs, through a
 // rename, so the thousands of worker processes a run forks do not each leave
 // a file behind and do not race each other writing the same one.
@@ -128,9 +133,12 @@ function userSegment() {
 const gitTestDir = join(tmpdir(), `ndx-test-git-${userSegment()}`);
 const gitHooksDir = join(gitTestDir, "no-hooks");
 const gitConfigPath = join(gitTestDir, "gitconfig");
+const gitExcludesPath = join(gitTestDir, "ignore");
+const gitAttributesPath = join(gitTestDir, "attributes");
 
 // Forward slashes: git parses backslashes in config values as escapes.
-const hooksPathValue = gitHooksDir.split("\\").join("/");
+const gitConfigPathValue = (path) => path.split("\\").join("/");
+const hooksPathValue = gitConfigPathValue(gitHooksDir);
 const gitConfigContent = [
   "# Written by tests/setup-session-env.js for every vitest worker. Safe to delete.",
   "[user]",
@@ -140,12 +148,18 @@ const gitConfigContent = [
   "\tautocrlf = false",
   "\teol = lf",
   `\thooksPath = ${hooksPathValue}`,
+  `\texcludesFile = ${gitConfigPathValue(gitExcludesPath)}`,
+  `\tattributesFile = ${gitConfigPathValue(gitAttributesPath)}`,
   "[commit]",
   "\tgpgsign = false",
   "",
 ].join("\n");
 
 mkdirSync(gitHooksDir, { recursive: true });
+// Empty by design; created once, never rewritten, so workers cannot race on them.
+for (const path of [gitExcludesPath, gitAttributesPath]) {
+  if (!existsSync(path)) writeFileSync(path, "", { flag: "a" });
+}
 let current = null;
 try {
   current = readFileSync(gitConfigPath, "utf-8");
