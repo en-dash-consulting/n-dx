@@ -29,7 +29,7 @@ import { PruneConfirmation } from "../components/prd-tree/prune-confirmation.js"
 import { DeleteConfirmation } from "../components/prd-tree/delete-confirmation.js";
 import { BrandedHeader, WorkspaceWriteStrip, InfoTip, FloatingNotice } from "../components/index.js";
 import { CompletionTimeline } from "../components/prd-tree/completion-timeline.js";
-import { TimelineGraph } from "../components/prd-tree/timeline-graph.js";
+import { TimelineGraph, readPRDArrangement, savePRDArrangement, type PRDArrangement } from "../components/prd-tree/timeline-graph.js";
 import type { PRDDocumentData, ItemStatus } from "../components/prd-tree/index.js";
 import type { DetailItem, NavigateTo } from "../types.js";
 import {
@@ -74,14 +74,7 @@ export function pickInboxIds(body: Record<string, unknown>): ReadonlySet<string>
 
 const NO_INBOX: ReadonlySet<string> = new Set();
 
-/** The PRD's two arrangements: the hierarchy, or completions laid out along a time axis. */
-export type PRDArrangement = "tree" | "timeline";
-
-const ARRANGEMENT_KEY = "ndx.prd.layout";
-
-function readArrangement(): PRDArrangement {
-  try { return localStorage.getItem(ARRANGEMENT_KEY) === "timeline" ? "timeline" : "tree"; } catch { return "tree"; }
-}
+export type { PRDArrangement };
 
 /** The detail panel for the selected item: rendered here so usePRDActions imports no component. */
 function renderDetail(props: PRDDetailProps) {
@@ -90,10 +83,10 @@ function renderDetail(props: PRDDetailProps) {
 
 export function PRDView({ prdData, onSelectItem, onDetailContent, initialTaskId, navigateTo, onSelectedItemChange }: PRDViewProps) {
   // ── Arrangement (tree or timeline; remembered per browser) ─────
-  const [arrangement, setArrangementState] = useState<PRDArrangement>(readArrangement);
+  const [arrangement, setArrangementState] = useState<PRDArrangement>(readPRDArrangement);
   const setArrangement = useCallback((next: PRDArrangement) => {
     setArrangementState(next);
-    try { localStorage.setItem(ARRANGEMENT_KEY, next); } catch { /* storage unavailable: the choice lasts for the page */ }
+    savePRDArrangement(next);
   }, []);
 
   // ── Toast notifications ────────────────────────────────────────
@@ -217,15 +210,16 @@ export function PRDView({ prdData, onSelectItem, onDetailContent, initialTaskId,
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "f") {
-        // Only intercept when the PRD view is rendered (data exists)
-        if (!data) return;
+        // Only intercept while the tree, and so its search box, is shown; the
+        // timeline has no search, so the browser's own find stays available.
+        if (!data || arrangement !== "tree" || !searchInputRef.current) return;
         e.preventDefault();
-        searchInputRef.current?.focus();
+        searchInputRef.current.focus();
       }
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [data]);
+  }, [data, arrangement]);
 
   // Clear search and facets on Escape when input is focused
   const handleSearchKeyDown = useCallback((e: KeyboardEvent) => {
@@ -296,6 +290,31 @@ export function PRDView({ prdData, onSelectItem, onDetailContent, initialTaskId,
     );
   }
 
+  // Item actions: in the tree's controls row, or beside the switch on the timeline,
+  // so Add, Prune and the PRD Graph stay in reach in either arrangement.
+  const itemActions = h("div", { class: "prd-filter-actions" },
+    h("button", {
+      class: `prd-search-action${actions.activeTab === "add" ? " active" : ""}`,
+      onClick: () => { actions.setActiveTab(actions.activeTab === "add" ? null : "add"); actions.setAddParentId(null); },
+      title: "Add item",
+      "aria-label": "Add a new item to the PRD",
+    }, "+"),
+    h("button", {
+      class: `prd-search-action${actions.activeTab === "prune" ? " active" : ""}`,
+      onClick: () => { actions.setActiveTab(actions.activeTab === "prune" ? null : "prune"); },
+      title: "Prune completed",
+      "aria-label": "Remove completed subtrees",
+    }, "\u2702"),
+    navigateTo
+      ? h("button", {
+          class: "prd-search-action",
+          onClick: () => navigateTo("merge-graph"),
+          title: "PRD Graph \u2014 view PRD/merge linkage",
+          "aria-label": "Open PRD graph",
+        }, "\u29c9")
+      : null,
+  );
+
   return h(
     "div",
     { class: "prd-view" },
@@ -348,8 +367,11 @@ export function PRDView({ prdData, onSelectItem, onDetailContent, initialTaskId,
         })
       : null,
 
-    // Arrangement switch: the tree, or the same items along a time axis.
+    // Arrangement switch: the tree, or the same items along a time axis. The
+    // timeline has no search or filters (they narrow the tree), but keeps the
+    // item actions here.
     h("div", { class: "prd-layout-bar" },
+      arrangement === "timeline" ? itemActions : null,
       h("div", { class: "prd-layout-toggle", role: "group", "aria-label": "PRD layout" },
         (["tree", "timeline"] as const).map((a) =>
           h("button", {
@@ -450,28 +472,7 @@ export function PRDView({ prdData, onSelectItem, onDetailContent, initialTaskId,
           onClearAll: () => { clearFacets(); setActiveStatuses(new Set(ALL_STATUSES)); },
         }),
         // Item actions, last so they wrap together on a narrow screen
-        h("div", { class: "prd-filter-actions" },
-          h("button", {
-            class: `prd-search-action${actions.activeTab === "add" ? " active" : ""}`,
-            onClick: () => { actions.setActiveTab(actions.activeTab === "add" ? null : "add"); actions.setAddParentId(null); },
-            title: "Add item",
-            "aria-label": "Add a new item to the PRD",
-          }, "+"),
-          h("button", {
-            class: `prd-search-action${actions.activeTab === "prune" ? " active" : ""}`,
-            onClick: () => { actions.setActiveTab(actions.activeTab === "prune" ? null : "prune"); },
-            title: "Prune completed",
-            "aria-label": "Remove completed subtrees",
-          }, "\u2702"),
-          navigateTo
-            ? h("button", {
-                class: "prd-search-action",
-                onClick: () => navigateTo("merge-graph"),
-                title: "PRD Graph \u2014 view PRD/merge linkage",
-                "aria-label": "Open PRD graph",
-              }, "\u29c9")
-            : null,
-        ),
+        itemActions,
       ),
     }),
 

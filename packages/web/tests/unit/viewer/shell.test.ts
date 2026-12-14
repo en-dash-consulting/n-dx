@@ -680,6 +680,27 @@ describe("StagePage", () => {
     expect(navigateTo).toHaveBeenCalledWith("work");
   });
 
+  it("opens Tune's Shipped tile full-screen on its Timeline, with the Merge Graph as its Graph tab", async () => {
+    await mount(h(StagePage, {
+      stage: "work", view: "tune", validViews: ALL, navigateTo: vi.fn(), renderView,
+      renderPanel: (panel, opened) => h("div", { "data-panel": panel, "data-opened": String(opened) }),
+    }));
+    const tile = root.querySelector('.stage-tile[data-tile="shipped-timeline"]')!;
+    expect(tile.querySelector(".stage-tile-title")?.textContent).toBe("Shipped");
+    // The preview is the timeline alone.
+    expect(tile.querySelector('[role="tab"]')).toBeNull();
+    expect(tile.querySelector('[data-panel="shipped-timeline"]')?.getAttribute("data-opened")).toBe("false");
+    act(() => { tile.querySelector<HTMLButtonElement>(".stage-tile-head")!.click(); });
+    const full = root.querySelector(".stage-tile-fullscreen")!;
+    const tabs = Array.from(full.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    expect(tabs.map((t) => t.textContent)).toEqual(["Timeline", "Graph"]);
+    expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(full.querySelector('[data-panel="shipped-timeline"]')?.getAttribute("data-opened")).toBe("true");
+    act(() => { tabs[1]!.click(); });
+    expect(full.querySelector('[data-rendered="merge-graph"]')).not.toBeNull();
+    expect(full.querySelector('[data-panel="shipped-timeline"]')).toBeNull();
+  });
+
   it("splits Plan into Create and Preparation, remembering the mode picked", async () => {
     stubApi([], STATUS);
     await mount(page("plan"));

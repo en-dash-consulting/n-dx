@@ -50,6 +50,58 @@ function readScale(): TimelineScale {
   try { return localStorage.getItem(SCALE_KEY) === "week" ? "week" : "day"; } catch { return "day"; }
 }
 
+/** The Tasks page's two arrangements: the hierarchy, or this timeline. */
+export type PRDArrangement = "tree" | "timeline";
+
+const ARRANGEMENT_KEY = "ndx.prd.layout";
+
+/** The arrangement the Tasks page opens in, remembered per browser. */
+export function readPRDArrangement(): PRDArrangement {
+  try { return localStorage.getItem(ARRANGEMENT_KEY) === "timeline" ? "timeline" : "tree"; } catch { return "tree"; }
+}
+
+/**
+ * Remember the Tasks page's arrangement. Its own switch calls this, and so does
+ * a link elsewhere that sends the user to the tree ("+N more in the tree").
+ */
+export function savePRDArrangement(next: PRDArrangement): void {
+  try { localStorage.setItem(ARRANGEMENT_KEY, next); } catch { /* storage unavailable: the choice lasts for the page */ }
+}
+
+/** Local midnight of the day holding `time`. */
+function localDayStart(time: number): number {
+  const d = new Date(time);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/**
+ * The local day, kept current while the view stays mounted: a timer fires
+ * just after each midnight, and a tab made visible again re-reads the clock,
+ * since a sleeping machine or a throttled background tab can miss the timer.
+ */
+function useLocalDay(): number {
+  const [day, setDay] = useState(() => localDayStart(Date.now()));
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => setDay(localDayStart(Date.now()));
+    const schedule = () => {
+      const next = new Date();
+      next.setHours(24, 0, 0, 0);
+      // A second past midnight, so the clock has certainly moved on.
+      timer = setTimeout(() => { check(); schedule(); }, Math.max(1_000, next.getTime() - Date.now() + 1_000));
+    };
+    const onVisibility = () => { if (document.visibilityState === "visible") check(); };
+    schedule();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+  return day;
+}
+
 function itemHref(id: string): string {
   return appUrl(viewPathname("prd", id));
 }
@@ -89,7 +141,9 @@ export function TimelineGraph({ items, onSelectItem, onShowTree }: TimelineGraph
     try { localStorage.setItem(SCALE_KEY, next); } catch { /* storage unavailable */ }
   };
 
-  const graph = useMemo(() => buildTimelineGraph(items, scale), [items, scale]);
+  // `today` is not read here, but a new day must rebuild the columns up to it.
+  const today = useLocalDay();
+  const graph = useMemo(() => buildTimelineGraph(items, scale), [items, scale, today]);
   const open = useMemo(() => summarizeOpenItems(items, OPEN_LIMIT), [items]);
 
   const lanes = LANES[scale];
