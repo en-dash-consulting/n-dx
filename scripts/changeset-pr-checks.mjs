@@ -32,10 +32,19 @@
  * merge_group, HEAD holds every earlier queue entry, so a PR queued behind the
  * version PR would see its deletions.
  *
+ * Both guards also read CHANGESET_EDIT_OK, `true` or `false`: whether the PR
+ * carries the `changeset:edit-ok` label, the deliberate way to edit, rename or
+ * delete a changeset on main (rewording notes before a release, reverting a
+ * feature whose changeset is pending). With it, a guard that finds files
+ * answers yes with a `::notice::` naming them and the label. ci.yml computes
+ * it from the event payload as a boolean, so no label text reaches the shell,
+ * and runs both guards under pull_request only, where the labels are known.
+ *
  * Usage: CHANGESET_ADDED=… CHANGESET_DELETED=… RELEASE_PACKAGE_DIFF=… RELEASE_CHANGELOGS=… \
  *          node scripts/changeset-pr-checks.mjs is-version-pr
- *        CHANGESET_EDITED=… node scripts/changeset-pr-checks.mjs no-changeset-edits
- *        (the is-version-pr variables) node scripts/changeset-pr-checks.mjs no-changeset-deletions
+ *        CHANGESET_EDITED=… CHANGESET_EDIT_OK=false node scripts/changeset-pr-checks.mjs no-changeset-edits
+ *        (the is-version-pr variables) CHANGESET_EDIT_OK=false \
+ *          node scripts/changeset-pr-checks.mjs no-changeset-deletions
  */
 
 import { readdirSync } from "node:fs";
@@ -44,6 +53,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHANGESET_DIR = ".changeset";
+/** The pull-request label that lets a branch edit, rename or delete a changeset on main. */
+export const EDIT_OK_LABEL = "changeset:edit-ok";
+/** The guards' way out. The ci:run run reads the labels the PR has when ci:run is added. */
+const EDIT_OK_HINT =
+  "If this is deliberate (rewording notes before a release, reverting a feature whose changeset is pending), " +
+  `add the ${EDIT_OK_LABEL} label to the PR, then add ci:run again: a run sees only the labels the PR carried when ci:run was added.`;
 
 /** A changeset file: `.changeset/<name>.md`, not the directory's README.md. */
 export function isChangesetFile(path) {
@@ -132,6 +147,7 @@ export function findEditedChangesets(statusLines) {
     `This branch edits ${edited.length} changeset(s) already on main:`,
     ...edited.map((file) => `  ${file}`),
     "Restore them and add a new changeset instead (pnpm changeset): a changeset already on main may be consumed by the next release, which deletes it and loses the edit.",
+    EDIT_OK_HINT,
   ].join("\n");
   return { edited, message };
 }
@@ -153,11 +169,37 @@ export function findDeletedChangesets(branch) {
     `This branch deletes ${del.length} changeset(s) already on main and is not the version PR (it ${reason}):`,
     ...del.map((file) => `  ${file}`),
     "Restore them: only the Changesets version PR consumes changesets, and a deleted one loses its release note.",
+    EDIT_OK_HINT,
   ].join("\n");
   return { deleted: del, message };
 }
 
+/**
+ * The `::notice::` line a guard prints instead of failing when the PR carries
+ * the label, for the files it found (`action`: "edits" or "deletes").
+ * Workflow-command data escapes `%`, CR and LF, so no path ends the line early.
+ */
+export function editOkNotice(action, files) {
+  const text = `The ${EDIT_OK_LABEL} label is on this PR, so it ${action} ${files.length} changeset(s) already on main deliberately: ${files.join(", ")}`;
+  return `::notice title=${EDIT_OK_LABEL}::${text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")}`;
+}
+
 class UsageError extends Error {}
+
+/**
+ * CHANGESET_EDIT_OK as a boolean: exactly `true` or `false`. Unset or anything
+ * else is a usage error, so a step that stops setting it fails every PR.
+ */
+function envEditOk(env) {
+  const value = env.CHANGESET_EDIT_OK;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new UsageError(
+    value === undefined
+      ? `CHANGESET_EDIT_OK is not set; the workflow step must set it to whether the PR carries the ${EDIT_OK_LABEL} label`
+      : `CHANGESET_EDIT_OK must be true or false, got ${JSON.stringify(value)}`,
+  );
+}
 
 /**
  * Newline-separated lines from `env[name]`. Empty is no paths; unset is a
@@ -203,11 +245,15 @@ const COMMANDS = {
     return { yes: versionPr, line: `Branch ${reason}.` };
   },
   "no-changeset-edits": (env) => {
+    const editOk = envEditOk(env);
     const { edited, message } = findEditedChangesets(envPaths(env, "CHANGESET_EDITED"));
+    if (edited.length > 0 && editOk) return { yes: true, line: editOkNotice("edits", edited) };
     return { yes: edited.length === 0, line: message || "Branch edits no changeset already on main." };
   },
   "no-changeset-deletions": (env) => {
+    const editOk = envEditOk(env);
     const { deleted, message } = findDeletedChangesets(branchFromEnv(env));
+    if (deleted.length > 0 && editOk) return { yes: true, line: editOkNotice("deletes", deleted) };
     return { yes: deleted.length === 0, line: message || "Branch deletes no changeset already on main." };
   },
 };

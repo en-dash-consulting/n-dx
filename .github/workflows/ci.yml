@@ -295,16 +295,25 @@ jobs:
         # already on main: the next release may consume and delete that file,
         # so the edit is lost or conflicts (PR #1094, .changeset/hench-php-guards.md).
         # Additions pass, and so do deletions here: the next step judges those.
-        # Runs in every event, not gated to pull_request: the three-dot diff
-        # against origin/main (fetch-depth 0 on this leg) is the PR's diff under
-        # pull_request and merge_group (HEAD is the queue's merge commit) and
-        # empty on push to main. Rename detection stays on so a renamed
+        # pull_request only, like the deletion guard: merge_group carries no
+        # labels, and the PR's own run already enforced this before its
+        # required checks let it into the queue; on push to main the diff is
+        # empty. The three-dot diff against origin/main (fetch-depth 0 on this
+        # leg) is the PR's diff. Rename detection stays on so a renamed
         # changeset is not read as a delete plus an add.
+        # Deliberate edits (rewording notes before a release) pass with the
+        # changeset:edit-ok label, which this run reads from the `labeled`
+        # event's payload: the label must be on the PR when ci:run is added.
+        # CHANGESET_EDIT_OK is a boolean expression in env:, so no label or PR
+        # text reaches the shell; never interpolate either into run:.
         # scripts/changeset-pr-checks.mjs classifies the lines and spawns
-        # nothing; it exits non-zero on an edit, a crash, or an unset
-        # CHANGESET_EDITED (keep the export). core.quotePath=false keeps a
-        # non-ASCII path raw; quoted, the classifier would skip it.
-        if: runner.os == 'Linux'
+        # nothing; it exits non-zero on an edit without the label, a crash, or
+        # an unset CHANGESET_EDITED or CHANGESET_EDIT_OK (keep the export and
+        # the env). core.quotePath=false keeps a non-ASCII path raw; quoted,
+        # the classifier would skip it.
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        env:
+          CHANGESET_EDIT_OK: ${{ contains(github.event.pull_request.labels.*.name, 'changeset:edit-ok') }}
         run: |
           CHANGESET_EDITED=$(git -c core.quotePath=false diff --find-renames --diff-filter=MR --name-status origin/main...HEAD -- '.changeset/*.md')
           export CHANGESET_EDITED
@@ -319,9 +328,14 @@ jobs:
         # (the release evidence, as in "Validate changesets" below).
         # pull_request only: in merge_group, HEAD holds every earlier queue
         # entry, so a PR queued behind the version PR would see its deletions
-        # and fail; on push to main the diff is empty. The script classifies
-        # and spawns nothing; keep all four exports.
+        # and fail; on push to main the diff is empty. A deliberate deletion
+        # (reverting a feature whose changeset is pending) passes with the
+        # changeset:edit-ok label, read as in the step above: it must be on the
+        # PR when ci:run is added. The script classifies and spawns nothing;
+        # keep all four exports and CHANGESET_EDIT_OK.
         if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        env:
+          CHANGESET_EDIT_OK: ${{ contains(github.event.pull_request.labels.*.name, 'changeset:edit-ok') }}
         run: |
           CHANGESET_ADDED=$(git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only origin/main...HEAD -- '.changeset/*.md')
           CHANGESET_DELETED=$(git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only origin/main...HEAD -- '.changeset/*.md')

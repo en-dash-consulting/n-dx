@@ -20,6 +20,8 @@ import {
   findDeletedChangesets,
   versionBumps,
   runCommand,
+  editOkNotice,
+  EDIT_OK_LABEL,
 } from "../../scripts/changeset-pr-checks.mjs";
 
 const FIXTURE = join(import.meta.dirname, "../fixtures/changeset-version-pr-0.10.5");
@@ -60,26 +62,77 @@ const NO_EVIDENCE = { bumped: [], changelogs: [] };
 const EMPTY_ENV = { CHANGESET_ADDED: "", CHANGESET_DELETED: "", RELEASE_PACKAGE_DIFF: "", RELEASE_CHANGELOGS: "" };
 
 describe("runCommand", () => {
+  const NO_LABEL = { CHANGESET_EDIT_OK: "false" };
+  const LABEL = { CHANGESET_EDIT_OK: "true" };
+
   it("no-changeset-edits exits 2 naming CHANGESET_EDITED when it is unset", () => {
-    const { code, line } = runCommand("no-changeset-edits", {});
+    const { code, line } = runCommand("no-changeset-edits", NO_LABEL);
     expect(code).toBe(2);
     expect(line).toContain("CHANGESET_EDITED is not set");
   });
 
   it("no-changeset-edits exits 0 on an empty CHANGESET_EDITED", () => {
-    expect(runCommand("no-changeset-edits", { CHANGESET_EDITED: "" })).toEqual({
+    expect(runCommand("no-changeset-edits", { CHANGESET_EDITED: "", ...NO_LABEL })).toEqual({
       code: 0,
       line: "Branch edits no changeset already on main.",
     });
   });
 
-  it("no-changeset-edits exits 1 on an edit", () => {
-    expect(runCommand("no-changeset-edits", { CHANGESET_EDITED: "M\t.changeset/a.md" }).code).toBe(1);
+  it("no-changeset-edits exits 1 on an edit, naming the label as the way out", () => {
+    const { code, line } = runCommand("no-changeset-edits", { CHANGESET_EDITED: "M\t.changeset/a.md", ...NO_LABEL });
+    expect(code).toBe(1);
+    expect(line).toContain(EDIT_OK_LABEL);
+    expect(line).toContain("ci:run");
+  });
+
+  it("no-changeset-edits passes an edit and a rename under the label, with a notice naming the files and the label", () => {
+    const { code, line } = runCommand("no-changeset-edits", {
+      CHANGESET_EDITED: "M\t.changeset/a.md\nR090\t.changeset/b.md\t.changeset/c.md",
+      ...LABEL,
+    });
+    expect(code).toBe(0);
+    expect(line).toMatch(/^::notice title=changeset:edit-ok::/);
+    expect(line).toContain(".changeset/a.md, .changeset/b.md (renamed to .changeset/c.md)");
+    expect(line).toContain("The changeset:edit-ok label is on this PR");
+  });
+
+  it("no-changeset-deletions passes a deletion under the label, with a notice naming the file and the label", () => {
+    const { code, line } = runCommand("no-changeset-deletions", {
+      ...EMPTY_ENV,
+      CHANGESET_DELETED: ".changeset/reverted-feature.md",
+      ...LABEL,
+    });
+    expect(code).toBe(0);
+    expect(line).toMatch(/^::notice title=changeset:edit-ok::/);
+    expect(line).toContain("deletes 1 changeset(s) already on main deliberately: .changeset/reverted-feature.md");
+  });
+
+  it("no-changeset-deletions fails a deletion without the label, naming the label as the way out", () => {
+    const { code, line } = runCommand("no-changeset-deletions", {
+      ...EMPTY_ENV,
+      CHANGESET_DELETED: ".changeset/reverted-feature.md",
+      ...NO_LABEL,
+    });
+    expect(code).toBe(1);
+    expect(line).toContain("  .changeset/reverted-feature.md");
+    expect(line).toContain(EDIT_OK_LABEL);
+  });
+
+  it.each(["no-changeset-edits", "no-changeset-deletions"])("%s exits 2 when CHANGESET_EDIT_OK is unset, even with nothing found", (command) => {
+    const { code, line } = runCommand(command, { ...EMPTY_ENV, CHANGESET_EDITED: "" });
+    expect(code).toBe(2);
+    expect(line).toContain("CHANGESET_EDIT_OK is not set");
+  });
+
+  it.each(["", "yes", "changeset:edit-ok"])("no-changeset-edits exits 2 on CHANGESET_EDIT_OK=%j", (value) => {
+    const { code, line } = runCommand("no-changeset-edits", { CHANGESET_EDITED: "M\t.changeset/a.md", CHANGESET_EDIT_OK: value });
+    expect(code).toBe(2);
+    expect(line).toContain("CHANGESET_EDIT_OK must be true or false");
   });
 
   const unsetCases = Object.keys(EMPTY_ENV).flatMap((name) =>
     ["is-version-pr", "no-changeset-deletions"].map((command) => {
-      const env = { ...EMPTY_ENV };
+      const env = { ...EMPTY_ENV, ...NO_LABEL };
       delete env[name];
       return [command, name, env];
     }),
@@ -99,7 +152,7 @@ describe("runCommand", () => {
   });
 
   it("no-changeset-deletions exits 0 when the branch deletes nothing", () => {
-    expect(runCommand("no-changeset-deletions", EMPTY_ENV)).toEqual({
+    expect(runCommand("no-changeset-deletions", { ...EMPTY_ENV, ...NO_LABEL })).toEqual({
       code: 0,
       line: "Branch deletes no changeset already on main.",
     });
@@ -109,6 +162,14 @@ describe("runCommand", () => {
     const { code, line } = runCommand("nope", {});
     expect(code).toBe(2);
     expect(line).toMatch(/^usage: /);
+  });
+});
+
+describe("editOkNotice", () => {
+  it("escapes %, CR and LF so a path cannot end the workflow command early", () => {
+    expect(editOkNotice("edits", [".changeset/100%.md", ".changeset/a\nb.md"])).toBe(
+      "::notice title=changeset:edit-ok::The changeset:edit-ok label is on this PR, so it edits 2 changeset(s) already on main deliberately: .changeset/100%25.md, .changeset/a%0Ab.md",
+    );
   });
 });
 

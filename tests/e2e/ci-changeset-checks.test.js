@@ -2,8 +2,10 @@
  * ci.yml's two changeset steps must keep their fixes: "Forbid edits to
  * existing changesets" fails a PR that edits a changeset already on main,
  * "Forbid deleting changesets outside the version PR" fails one that deletes
- * one (under pull_request only: a merge_group HEAD carries the version PR's
- * deletions to every PR queued behind it), and "Validate changesets" skips
+ * one (both under pull_request only: merge_group carries no labels, and its
+ * HEAD carries the version PR's deletions to every PR queued behind it; both
+ * read the changeset:edit-ok label as a boolean env expression, never as text
+ * interpolated into run:), and "Validate changesets" skips
  * `changeset status` on the version PR, detected by content because
  * merge_group runs have no head_ref; it must stay ungated by pull_request so
  * the merge queue runs it. Every step that asks whether the branch is the
@@ -32,6 +34,9 @@ const STEP_START = /^ {6}- name: /;
 const PULL_REQUEST_ONLY = "github.event_name == 'pull_request'";
 /** The commands that classify the branch as the version PR, and what they read. */
 const VERSION_PR_COMMANDS = ["is-version-pr", "no-changeset-deletions"];
+/** The guards, which the changeset:edit-ok label lets through. */
+const GUARD_COMMANDS = ["no-changeset-edits", "no-changeset-deletions"];
+const EDIT_OK_ENV = "CHANGESET_EDIT_OK: ${{ contains(github.event.pull_request.labels.*.name, 'changeset:edit-ok') }}";
 const VERSION_PR_VARS = ["CHANGESET_ADDED", "CHANGESET_DELETED", "RELEASE_PACKAGE_DIFF", "RELEASE_CHANGELOGS"];
 const EVIDENCE_DIFFS = [
   ["RELEASE_PACKAGE_DIFF", "diff -U0 origin/main...HEAD -- 'packages/*/package.json'"],
@@ -66,6 +71,18 @@ function ifCondition(lines) {
     parts.push(l);
   }
   return parts.join(" ").trim();
+}
+
+/** The step's `run: |` block lines, comments included (an expression there still expands). */
+function runBlock(lines) {
+  const start = lines.findIndex((l) => /^ {8}run:/.test(l));
+  if (start < 0) return [];
+  const body = [lines[start]];
+  for (const l of lines.slice(start + 1)) {
+    if (/^ {0,9}\S/.test(l)) break;
+    body.push(l);
+  }
+  return body;
 }
 
 /** The step without comment lines, so prose cannot satisfy a check. */
@@ -136,14 +153,24 @@ function changesetStepProblems(text) {
       }
     }
   }
-  // The deletion rule must not run in merge_group (HEAD holds earlier queue
-  // entries, the version PR's deletions among them) or on push.
+  // Both guards run under pull_request only: merge_group carries no labels
+  // (and its HEAD holds earlier queue entries, the version PR's deletions
+  // among them); push has an empty diff. Each reads the changeset:edit-ok
+  // label as the boolean env expression, and no label or PR text is
+  // interpolated into its run: block.
   for (const name of stepNames(text)) {
     const lines = stepLines(text, name);
-    if (!code(lines).includes("no-changeset-deletions")) continue;
+    const commands = GUARD_COMMANDS.filter((command) => code(lines).includes(`changeset-pr-checks.mjs ${command}`));
+    if (commands.length === 0) continue;
     const condition = ifCondition(lines);
     if (!condition.includes(PULL_REQUEST_ONLY) || condition.includes("||")) {
-      problems.push(`"${name}" applies the deletion rule outside pull_request`);
+      problems.push(`"${name}" runs ${commands.join(" and ")} outside pull_request`);
+    }
+    if (!lines.some((l) => l === `          ${EDIT_OK_ENV}`)) {
+      problems.push(`"${name}" does not set ${EDIT_OK_ENV} in env:`);
+    }
+    for (const l of runBlock(lines)) {
+      if (l.includes("${{")) problems.push(`"${name}" interpolates an expression into run: ${l.trim()}`);
     }
   }
   const validate = stepLines(text, VALIDATE);
@@ -281,21 +308,40 @@ describe("ci.yml changeset steps", () => {
     expect(changesetStepProblems(mutated)).toEqual([`no "${DELETIONS}" step`]);
   });
 
-  it.each([
-    ["no event gate", (l) => l.replace(` && ${PULL_REQUEST_ONLY}`, "")],
-    ["merge_group added", (l) => l.replace(PULL_REQUEST_ONLY, `(${PULL_REQUEST_ONLY} || github.event_name == 'merge_group')`)],
-  ])("rejects a copy that applies the deletion rule outside pull_request (%s)", (_, edit) => {
-    const mutated = editStep(ci, DELETIONS, (lines) => lines.map((l) => (/^ {8}if:/.test(l) ? edit(l) : l)));
+  const GUARD_STEPS = [[GUARD, "no-changeset-edits"], [DELETIONS, "no-changeset-deletions"]];
+
+  it.each(
+    GUARD_STEPS.flatMap(([name, command]) => [
+      [name, command, "no event gate", (l) => l.replace(` && ${PULL_REQUEST_ONLY}`, "")],
+      [name, command, "merge_group added", (l) => l.replace(PULL_REQUEST_ONLY, `(${PULL_REQUEST_ONLY} || github.event_name == 'merge_group')`)],
+    ]),
+  )("rejects a copy of %s that runs %s outside pull_request (%s)", (name, command, _, edit) => {
+    const mutated = editStep(ci, name, (lines) => lines.map((l) => (/^ {8}if:/.test(l) ? edit(l) : l)));
     expect(mutated).not.toBe(ci);
-    expect(changesetStepProblems(mutated)).toEqual([`"${DELETIONS}" applies the deletion rule outside pull_request`]);
+    expect(changesetStepProblems(mutated)).toEqual([`"${name}" runs ${command} outside pull_request`]);
   });
 
-  it("rejects a copy that runs the deletion rule in the every-event guard", () => {
-    const mutated = editStep(ci, GUARD, (lines) => [
+  it.each(GUARD_STEPS)("rejects a copy of %s without the changeset:edit-ok env", (name) => {
+    const mutated = editStep(ci, name, (lines) => lines.filter((l) => !l.includes("CHANGESET_EDIT_OK:")));
+    expect(mutated).not.toBe(ci);
+    expect(changesetStepProblems(mutated)).toEqual([`"${name}" does not set ${EDIT_OK_ENV} in env:`]);
+  });
+
+  it.each(GUARD_STEPS)("rejects a copy of %s that interpolates label text into run:", (name) => {
+    const injected = "          LABELS='${{ join(github.event.pull_request.labels.*.name, ' ') }}'";
+    const mutated = editStep(ci, name, (lines) => {
+      const run = lines.findIndex((l) => /^ {8}run:/.test(l));
+      return [...lines.slice(0, run + 1), injected, ...lines.slice(run + 1)];
+    });
+    expect(changesetStepProblems(mutated)).toEqual([`"${name}" interpolates an expression into run: ${injected.trim()}`]);
+  });
+
+  it("rejects a copy that runs the deletion rule in a step without the pull_request gate", () => {
+    const mutated = editStep(ci, VALIDATE, (lines) => [
       ...lines,
       "          node scripts/changeset-pr-checks.mjs no-changeset-deletions",
     ]);
-    expect(changesetStepProblems(mutated)).toContain(`"${GUARD}" applies the deletion rule outside pull_request`);
+    expect(changesetStepProblems(mutated)).toContain(`"${VALIDATE}" runs no-changeset-deletions outside pull_request`);
   });
 
   it("rejects a copy of the guard that runs no git diff", () => {
@@ -310,7 +356,7 @@ describe("ci.yml changeset steps", () => {
     ]);
   });
 
-  it.each([GUARD, VALIDATE])("rejects a bare github.head_ref condition on %s", (name) => {
+  it.each([VALIDATE])("rejects a bare github.head_ref condition on %s", (name) => {
     const mutated = editStep(ci, name, (lines) =>
       lines.map((l) => (/^ {8}if:/.test(l) ? `${l} && github.head_ref != 'changeset-release/main'` : l)),
     );
