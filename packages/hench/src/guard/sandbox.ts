@@ -217,7 +217,7 @@ export async function execRepoShellCmd(
   opts: ExecOptions,
   sandboxOptions: CreateToolSandboxOptions = {},
 ): Promise<ExecResult> {
-  const roots = validationGitRoots(realOr(opts.cwd));
+  const { roots, refusal } = validationGitRoots(realOr(opts.cwd));
   const sandbox = buildToolSandbox(opts.cwd, sandboxOptions, roots ?? []);
   if (!sandbox) {
     await reclaimSlot(sandboxOptions);
@@ -232,8 +232,11 @@ export async function execRepoShellCmd(
       npm_config_cache: join(sandbox.tmpDir, "npm-cache"),
     };
     const result = await exec(inv.file, inv.args, { ...opts, env });
-    if (!roots && result.exitCode !== 0) {
-      result.stderr += "\nValidation could not verify Git worktree metadata. Check the checkout with git worktree list.";
+    // Git's generic fatal message otherwise hides the refusal in the gate
+    // summary. A refused grant alone does not explain an unrelated failure.
+    if (refusal && result.exitCode !== 0 &&
+        /fatal: .*(?:gitfile|\.git\b|repository|worktree|gitdir)/i.test(result.stderr)) {
+      result.stderr = "Validation could not verify Git worktree metadata: " + refusal + "\n" + result.stderr;
     }
     return result;
   } finally {

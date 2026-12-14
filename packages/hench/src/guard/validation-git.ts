@@ -46,10 +46,13 @@ const settings = new Map<string, RegExp>([
 
 // Git opens local configuration even for ls-files. Deliberately support a
 // subset of Git syntax. Refuse includes, continuations and unknown settings.
-function plainConfig(file: string): boolean {
-  if (lstatSync(file).size > 256 * 1024) return false;
+// Never interpolate arbitrary keys, values, subsections or filesystem errors.
+const knownBlocked = new Set(["core.fsmonitor", "core.hookspath", "core.sshcommand"]);
+
+function configRefusal(file: string): string | undefined {
+  if (lstatSync(file).size > 256 * 1024) return "exceeds 256 KiB";
   let section = "";
-  for (const raw of readFileSync(file, "utf8").split(/\r?\n/)) {
+  for (const [index, raw] of readFileSync(file, "utf8").split(/\r?\n/).entries()) {
     const line = raw.trim();
     if (!line) continue;
     const header = /^\[(?:(core|extensions|diff|user|init|pull)|(branch|remote|submodule) "[\w./-]+")\]$/i.exec(line);
@@ -58,28 +61,37 @@ function plainConfig(file: string): boolean {
       continue;
     }
     const pair = /^([a-z][a-z0-9-]*)\s*=\s*(.+)$/i.exec(line);
-    if (!pair || /[\\#;\0]/.test(pair[2])) return false;
-    const allowed = settings.get(section + "." + pair[1].toLowerCase());
-    if (!allowed?.test(pair[2])) return false;
+    const where = "line " + (index + 1);
+    if (!pair || /[\\#;\0]/.test(pair[2])) return where + " uses unsupported syntax or section";
+    const key = section + "." + pair[1].toLowerCase();
+    const allowed = settings.get(key);
+    if (!allowed) return where + " contains " + (knownBlocked.has(key) ? "a blocked setting (" + key + ")" : "an unrecognized key");
+    if (!allowed.test(pair[2])) return where + " has an unsupported value for " + key;
   }
-  return true;
+  return undefined;
 }
 
-/** Null means an unverifiable pointer. No external roots are then admitted. */
-export function validationGitRoots(project: string): string[] | null {
+type Verification = { roots: string[]; refusal?: never } | { roots: null; refusal: string };
+
+const linkMismatch: Verification = {
+  roots: null, refusal: "link mismatch. Check the checkout with git worktree list.",
+};
+
+/** On refusal, discard every candidate grant, including previously verified paths. */
+export function validationGitRoots(project: string): Verification {
   try {
     const entry = join(project, ".git");
     const stat = lstatSync(entry, { throwIfNoEntry: false });
-    if (!stat || stat.isDirectory()) return [];
+    if (!stat || stat.isDirectory()) return { roots: [] };
     const match = /^gitdir: (.+)$/.exec(pointer(entry));
-    if (!match) return null;
+    if (!match) return linkMismatch;
     const admin = resolve(project, match[1]);
     const worktrees = dirname(admin);
     const common = dirname(worktrees);
     if (basename(worktrees) !== "worktrees" || basename(common) !== ".git" ||
         realpathSync(admin) !== admin ||
         resolve(admin, pointer(join(admin, "commondir"))) !== common ||
-        resolve(admin, pointer(join(admin, "gitdir"))) !== entry) return null;
+        resolve(admin, pointer(join(admin, "gitdir"))) !== entry) return linkMismatch;
 
     // Keep the original checkout's index, hooks and other worktrees private.
     const roots: string[] = [];
@@ -89,13 +101,20 @@ export function validationGitRoots(project: string): string[] | null {
       join(common, "info", "attributes")]) {
       const info = lstatSync(file, { throwIfNoEntry: false });
       if (!info) continue;
-      const directory = ["refs", "objects"].includes(basename(file));
-      if (realpathSync(file) !== file || (directory ? !info.isDirectory() : !info.isFile())) return null;
-      if (["config", "config.worktree"].includes(basename(file)) && !plainConfig(file)) return null;
+      // Each basename comes from the fixed list above.
+      const name = basename(file);
+      const directory = name === "refs" || name === "objects";
+      if (realpathSync(file) !== file || (directory ? !info.isDirectory() : !info.isFile())) {
+        return { roots: null, refusal: "unsafe " + name + ". Check for a redirected or unexpected file type." };
+      }
+      if (name === "config" || name === "config.worktree") {
+        const reason = configRefusal(file);
+        if (reason) return { roots: null, refusal: name + " " + reason + ". Review the file locally." };
+      }
       roots.push(file);
     }
-    return roots;
+    return { roots };
   } catch {
-    return null;
+    return { roots: null, refusal: "metadata unavailable or invalid. Check Git worktree registration and file access." };
   }
 }

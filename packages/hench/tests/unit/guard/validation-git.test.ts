@@ -49,7 +49,7 @@ describe.skipIf(process.platform === "win32")("validation Git roots", () => {
       ["submodule.example.url", "git@example.com:owner/project.git"],
     ]) git(anchor, "config", "--local", key, value);
     git(linked, "config", "--worktree", "core.untrackedCache", "true");
-    expect(validationGitRoots(linked)).toContain(join(admin, "config.worktree"));
+    expect(validationGitRoots(linked).roots).toContain(join(admin, "config.worktree"));
   });
 
   it("refuses valid Git config that carries credentials or unknown behavior", () => {
@@ -74,17 +74,17 @@ describe.skipIf(process.platform === "win32")("validation Git roots", () => {
       writeFileSync(config, original);
       git(anchor, "config", "--file", config, key, value);
       expect(git(anchor, "config", "--file", config, "--no-includes", "--get", key).trim()).toBe(value);
-      expect(validationGitRoots(linked), key).toBeNull();
+      expect(validationGitRoots(linked).roots, key).toBeNull();
     }
     writeFileSync(config, original);
-    expect(validationGitRoots(linked)).toContain(join(admin, "index"));
-    expect(validationGitRoots(linked)).not.toContain(join(anchor, ".git"));
+    expect(validationGitRoots(linked).roots).toContain(join(admin, "index"));
+    expect(validationGitRoots(linked).roots).not.toContain(join(anchor, ".git"));
   });
 
   it("refuses a well-formed pointer to an unregistered directory", () => {
     const { linked, root } = fixture();
     writeFileSync(join(linked, ".git"), "gitdir: " + root + "\n");
-    expect(validationGitRoots(linked)).toBeNull();
+    expect(validationGitRoots(linked).roots).toBeNull();
   });
 });
 
@@ -120,17 +120,42 @@ describe.skipIf(!detectSandboxBackend().available)("validation with native Git c
     expect(result.exitCode, result.stderr).toBe(0);
   });
 
-  it.each(["backlink", "common", "symlink"])("rejects a redirected %s before granting access", async kind => {
+  it("identifies a refused worktree setting without printing values or masking unrelated failures", async () => {
+    const { linked, admin, git } = fixture();
+    const config = join(admin, "config.worktree");
+    git(linked, "config", "--file", config, "core.fsmonitor", "PRIVATE");
+    const result = await run(linked, "git ls-files");
+    expect(result.exitCode).not.toBe(0);
+    const hint = result.stderr.split("\n")[0];
+    expect(hint).toMatch(/^Validation could not verify Git worktree metadata.*config.worktree.*core.fsmonitor/);
+    expect(hint).not.toContain("PRIVATE");
+    expect(hint).not.toContain(admin);
+    const unrelated = await run(linked, "echo 'AssertionError: expected true' >&2; exit 1");
+    expect(unrelated.stderr.trim()).toBe("AssertionError: expected true");
+  });
+
+  it("does not expose unrecognized keys, subsection names or control characters", async () => {
+    const { linked, anchor } = fixture();
+    writeFileSync(join(anchor, ".git", "config"), '[remote "PRIVATE"]\n  secret-key = value\u001b[2J\n');
+    const result = await run(linked, "git ls-files");
+    const hint = result.stderr.split("\n")[0];
+    expect(hint).toMatch(/^Validation could not verify Git worktree metadata.*config.*line 2/);
+    expect(hint).not.toMatch(/PRIVATE|secret-key|value|\u001b/);
+  });
+
+  it.each(["backlink", "common", "symlink", "missing"])("rejects a redirected %s before granting access", async kind => {
     const { linked, admin, root } = fixture();
     if (kind === "backlink") writeFileSync(join(admin, "gitdir"), join(root, "sibling", ".git"));
     if (kind === "common") writeFileSync(join(admin, "commondir"), root);
+    if (kind === "missing") rmSync(join(admin, "commondir"));
     if (kind === "symlink") {
       rmSync(join(admin, "index"));
       symlinkSync(join(root, "sibling", "tracked"), join(admin, "index"));
     }
     const result = await run(linked, "git ls-files");
     expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).toContain("worktree");
+    const reason = kind === "symlink" ? "unsafe index" : kind === "missing" ? "unavailable" : "link mismatch";
+    expect(result.stderr.split("\n")[0]).toContain(reason);
     expect(readFileSync(join(root, "sibling", "tracked"), "utf8")).toBe("initial\n");
   });
 });
