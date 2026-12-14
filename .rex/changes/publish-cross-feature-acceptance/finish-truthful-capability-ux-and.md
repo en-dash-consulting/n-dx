@@ -17,5 +17,4 @@ tags:
 source: "ndx-capture"
 blockedBy:
   - "97acf4e3-73db-474a-9ee4-8f79e4b88241"
-  - "5e12c9b2-f2d7-4933-a04e-6cfa15992879"
 ---

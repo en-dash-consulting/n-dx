@@ -1,17 +1,14 @@
 # Codex hardening follow-up coordinator
 
-Captured 2026-11-24 from the approved PR 0 brief. Implementation has not started.
-Draft root: [PR 0 #1104](https://github.com/en-dash-consulting/n-dx/pull/1104), base `main`, branch `codex/codex-hardening-pr0`.
-The coordinator stops after the draft PRD root and launch-ready first-owner handoff.
-
 ## Baseline and scope
 
-Live `origin/main` was fetched twice during preparation and is
-`3de0afbd9d34289779a7c8e832c3c3e6d0e48986`, the historical minimum confirmed on
-November 24, 2026. Re-fetch at dispatch; a later main is preserved and any baseline
-change is coordinated explicitly. PRs #1029, #1050, #1058, #1062, #1072, #1080,
-#1084, #1086, #1087 and #1093 are historical landed work, not new implementation.
-The nine `codex-parity-*` changes and completed catalog follow-up `55f8ac69` remain closed.
+On 2026-12-04 the user chose to keep main's completed work when
+[PR 0 #1104](https://github.com/en-dash-consulting/n-dx/pull/1104) was restacked
+on `7e6097a3c`. The 2026-12-14 reconciliation uses main `3901c045b`. The
+nine parity changes and catalog follow-up `55f8ac69` remain closed.
+The November startup packet and validation JSON are historical records.
+The separate per-command vendor selection request `c3afd658` is outside
+the ordered stack.
 
 Users bring personal or company-provided Claude/Codex access. Preserve their
 authentication, explicit model/provider/binary selections and organizational
@@ -20,21 +17,9 @@ accounts, general API-model expansion, new OS-keystore backends and direct API
 adversarial review are excluded. A blocked criterion remains open until proven or
 the user explicitly narrows the scope.
 
-The original checkout `/Users/ryankeith/ndx-core/n-dx` is on
-`codex/pr-stack-review-remediation` and had unrelated `.n-dx.json`, two changesets,
-usage-cleanup and pnpm-store changes. None belongs to this PR. PR 0 is isolated at
-`/private/tmp/ndx-codex-hardening-pr0`, branch `codex/codex-hardening-pr0`.
-Rex MCP `get_capabilities` verified startup binding to this exact worktree;
-`get_prd_status` verified schema `rex/v2`, adapter `v2-change-layer`, and legacy
-directory layout: `.rex/product/` and `.rex/changes/` with `state.yaml`. All PRD
-mutations use the built current-main Rex stdio MCP API, sequentially. No cache,
-export or legacy `prd.json` is a backend.
-
-The user separately authorized a runner refresh after pausing its active Claude
-run. The clean, idle `/Users/ryankeith/ndx-core/ndx-runner` was advanced to the same
-main SHA, dependencies refreshed with the frozen lockfile, all packages rebuilt,
-dependency drift checked and CLI version `0.10.4` verified. The unused local
-`main` ref was advanced too. The original dirty checkout was not switched.
+Use the current checkout's Rex v2 change layer. Verify the canonical
+project root with `get_capabilities` before writing. Keep one writer per
+checkout and leave the product contracts unchanged.
 
 ## Product placement
 
@@ -64,18 +49,16 @@ subagent has been created.
 
 | PR slot | Change | Work units in execution order | Predecessor change | Owner/status |
 | --- | --- | --- | --- | --- |
-| 1 | `1db22861-16c4-4361-92a5-692d63fc46c8` | 1. `25270990-b5b0-413c-9719-6f70e9c3d38f`<br>2. `722f0341-7454-4ac9-bd16-cf97cd090e24`<br>3. `5d599339-5a76-42db-a124-5d816c4161b8` | `e1f1750a-083b-4e37-83df-ab92e2fd90de` | codex-hardening-pr-1 — NOT STARTED |
-| 2 | `cf5b4ccc-b418-41db-b2ad-a0c38097e8a9` | 1. `946c5cd9-4b76-4901-bd01-6649a70e284a`<br>2. `054e2c9c-61a9-4ab8-9fb6-908f29fba024`<br>3. `04dc7d8a-253c-449f-8a9c-70fa5cfbb878`<br>4. `c06702da-6729-4f88-831f-cf016b95b984` | `1db22861-16c4-4361-92a5-692d63fc46c8` | codex-hardening-pr-2 — NOT STARTED |
-| 3 | `7fe76a6f-78e4-4289-b7a5-4d41bc24d5fd` | 1. `262fd7de-b9da-4954-9cc8-bd159e25e3de`<br>2. `cde3b8f7-640e-472b-9b96-a3f578edefa6`<br>3. `64c4375c-fb8f-486d-99e2-2d8308d76a9c` | `cf5b4ccc-b418-41db-b2ad-a0c38097e8a9` | codex-hardening-pr-3 — NOT STARTED |
+| 1 | `1db22861-16c4-4361-92a5-692d63fc46c8` | 1. `25270990-b5b0-413c-9719-6f70e9c3d38f`<br>2. `722f0341-7454-4ac9-bd16-cf97cd090e24`<br>3. `5d599339-5a76-42db-a124-5d816c4161b8` | `e1f1750a-083b-4e37-83df-ab92e2fd90de` | codex-hardening-pr-1 — BLOCKED at executor admission |
+| 2 | `cf5b4ccc-b418-41db-b2ad-a0c38097e8a9` | 1. `946c5cd9-4b76-4901-bd01-6649a70e284a`<br>2. `04dc7d8a-253c-449f-8a9c-70fa5cfbb878`<br>3. `c06702da-6729-4f88-831f-cf016b95b984` | `1db22861-16c4-4361-92a5-692d63fc46c8` | codex-hardening-pr-2 — NOT STARTED |
+| 3 | `7fe76a6f-78e4-4289-b7a5-4d41bc24d5fd` | 1. `262fd7de-b9da-4954-9cc8-bd159e25e3de`<br>2. `64c4375c-fb8f-486d-99e2-2d8308d76a9c` | `cf5b4ccc-b418-41db-b2ad-a0c38097e8a9` | codex-hardening-pr-3 — NOT STARTED |
 | 4 | `9c0f7809-98cf-49be-a03a-3b1646c2e29a` | 1. `cae39f80-8664-4bac-ae6e-226972e1adac`<br>2. `2d86d1ce-55f0-4930-8804-f046785cc81c`<br>3. `8e8ad8de-6cae-44b8-afe3-7f2d44ea5d73` | `7fe76a6f-78e4-4289-b7a5-4d41bc24d5fd` | codex-hardening-pr-4 — NOT STARTED |
 | 5 | `0231fd52-2bcb-483f-bf77-bd89bb24d939` | 1. `4fb6419e-6d59-4e91-836f-e759c79fe327`<br>2. `fc02c0b7-84e9-4f2f-9bf0-62687ac0933b`<br>3. `bc1816c6-3449-4d0f-b48a-a87347104a58` | `9c0f7809-98cf-49be-a03a-3b1646c2e29a` | codex-hardening-pr-5 — NOT STARTED |
-| 6 | `3d8ec610-aa8a-4983-8053-00cdd7d2a0b7` | 1. `f3311428-10bf-4ed0-a4e5-ec6c92722575`<br>2. `97acf4e3-73db-474a-9ee4-8f79e4b88241`<br>3. `5e12c9b2-f2d7-4933-a04e-6cfa15992879`<br>4. `5992c343-1ce0-4745-bdd7-efe08c8e3b5a` | `0231fd52-2bcb-483f-bf77-bd89bb24d939` | codex-hardening-pr-6 — NOT STARTED |
+| 6 | `3d8ec610-aa8a-4983-8053-00cdd7d2a0b7` | 1. `f3311428-10bf-4ed0-a4e5-ec6c92722575`<br>2. `97acf4e3-73db-474a-9ee4-8f79e4b88241`<br>3. `5992c343-1ce0-4745-bdd7-efe08c8e3b5a` | `0231fd52-2bcb-483f-bf77-bd89bb24d939` | codex-hardening-pr-6 — NOT STARTED |
 
 Run one work unit per invocation and stop; one owner may retain context for its
 remaining work units. Each new change blocks the next numbered change. Task edges
-and reused backlog edges express internal order too. Existing UX items may be
-executed serially in the listed order even though both are graph-blocked only by
-the integration audit task. An explicit `--task` can bypass blockers, so launch
+and reused backlog edges express internal order too. An explicit `--task` can bypass blockers, so launch
 with `--require-unblocked` and check the predecessor's review/evidence handoff as
 well as its PRD status. PRD completion alone is not integration approval.
 
@@ -100,7 +83,7 @@ and resolve the effective settings before execution; there is no supported
 | Gate command | `node scripts/run-all-tests.mjs affected {base}` | Main `.n-dx.json` `hench.testGate.command` |
 | Gate rerun | `node scripts/run-all-tests.mjs {suites}` | Main `hench.testGate.rerunCommand` |
 | Login | Existing Codex CLI login; no API key/account creation | User scope; explicit local `llm.codex.auth=cli` |
-| Binary | Selected installed Codex CLI, no replacement | Resolve actual path/version at dispatch; observed `codex-cli 0.167.0-alpha.3.2` on macOS |
+| Binary | Selected installed Codex CLI, no replacement | Resolve actual path/version at dispatch; originally `0.167.0-alpha.3.2`, now `0.178.0-alpha.5` on the review Mac |
 | Permission mode | No Claude permission-mode override on Codex | Resolver reports vendor-unsupported; native Codex policy must remain truthful |
 | Max turns | Configured 200, subject to trust-safe resolver fallback | Main `.hench/config.json`; exact effective value recorded in filled packet |
 | Token budget | 0 (unlimited) unless effective existing config says otherwise | Built-in default; never invent a new cap silently |
@@ -119,19 +102,19 @@ reason instead of substituting a model/provider/auth mechanism or weakening a ga
 | Item | Current evidence | Ownership/disposition |
 | --- | --- | --- |
 | `fc02c0b7-84e9-4f2f-9bf0-62687ac0933b` | Pending. Provider forwarding and isolation landed in #1093; original real Azure-account criterion remains unproven. | Reuse under PR 5 owner; predecessor is managed-config task. Preserve the Azure criterion unchanged. No paid account was inspected or created. |
-| `350dbd5a-c148-4ba1-ab80-683fa5c2ac0d` | Mixed pending credential-store leftovers, including deferred keystores. | Keep parent and unrelated tasks intact. Only existing shell-policy evidence task `054e2c9c` is assigned to PR 2 and wired into its task order. |
+| `350dbd5a-c148-4ba1-ab80-683fa5c2ac0d` | Shell credential evidence `054e2c9c` completed in `48304632b`. | Keep remaining credential-store work separate. PR 2 continues from `946c5cd9` to `04dc7d8a`. |
 | `bd53209a-99f9-4ad6-863d-7512e66a1c2e` | Historical exported-key policy complaint; title is not proof of current behavior. | PR 2 boundary-evidence owner reproduces and documents current safe posture. Existing task stays open outside automatic completion; exposing more credentials requires an explicit substantive policy decision. |
 | `cb238ec9` / `7ce15d95` / `a10f7f31` / `68b2709d` | Claude deny abbreviations, API-store wording, Claude scrub claims, OS keystores. | Retained outside this stack; no wholesale credential-store absorption. |
-| `cde3b8f7-640e-472b-9b96-a3f578edefa6` | Current `sidecar-drawer.ts` still matches first open ID across transcript; real resumed-turn ID reuse is not yet verified. | PR 3 owner; deterministic two-turn interruption reproduction and actual CLI observation required. Preserve both criteria. No feature code changed in PR 0. |
-| `97acf4e3-73db-474a-9ee4-8f79e4b88241` | Current `tooling-summary.ts` still hardcodes Claude label/default; UI reproduction not performed here. | PR 6 owner; preserve original criteria and verify actual configured/session pins in UX. |
-| `5e12c9b2-f2d7-4933-a04e-6cfa15992879` | Current config help lacks a Codex codes section while auth/no-key code generation remains. | PR 6 owner; current CLI reproduction and parity regression required, retaining criteria. |
+| `cde3b8f7-640e-472b-9b96-a3f578edefa6` | Main pairs results within a turn as of `cb21e6073`. | Completed. PR 3 continues from `262fd7de` to `64c4375c`. |
+| `97acf4e3-73db-474a-9ee4-8f79e4b88241` | The original label no longer reproduces. `d0f11344b` removed the tile. The picker in `packages/web/src/viewer/components/sidecar-drawer.ts:493,557–568` uses `agent.vendor` and `sidecar-agent-names.ts` maps Codex by name. | PR 6 verifies configured and pinned models in the current UI. Keep open pending browser evidence. |
+| `5e12c9b2-f2d7-4933-a04e-6cfa15992879` | Codex preflight codes shipped in help in `beee0ca75`. | Completed. Only `97acf4e3` blocks `5992c343` directly. |
 | `55f8ac69-075a-427f-b600-5b705496ff76` | Completed catalog/picker validation repair in first stack. | Preserve completed status and behavior. No generalized opaque-model expansion. |
 
 Existing changes remain in their original folders to preserve provenance; owner,
 dependency and reconciliation notes were edited through supported tools. No old
 failureReason or title is used as a current completion or defect verdict.
 
-## Evidence, validation and warnings
+## Historical evidence, validation and warnings (November 2026)
 
 The [support matrix](codex-hardening-support-matrix.md) assigns every coverage gap
 and describes required evidence. [Validation evidence](codex-hardening-pr0-validation.json)
@@ -157,12 +140,15 @@ commits, and a final contiguous `N-DX`, bare `N-DX-Item`, `Co-Authored-By` block
 
 ## Dispatch, integration and remediation
 
-Only PR 1 is launch-ready after this root is committed and its draft exists.
-The filled external handoff records the exact root SHA (a commit cannot embed its
-own SHA). Its checkout is `/private/tmp/ndx-codex-hardening-pr1`, branch
-`codex/codex-hardening-pr1`, draft target `codex/codex-hardening-pr0`.
-The [PR 1 startup contract](codex-hardening-pr1-startup.md) is completed with that
-SHA, actual resolver output and root PR URL in the final handoff.
+[PR 1 #1107](https://github.com/en-dash-consulting/n-dx/pull/1107) targets
+`codex/codex-hardening-pr0`. Its executor task remains blocked. The selected
+CLI is newer than the verified version. Recheck native configuration with
+the actual executable and preserve account and policy settings. Confirm
+`llm.vendor`, a compatible `llm.model` and CLI authentication in the ignored
+local overlay. A successful `--resolve` previews settings only. Verify the
+test command under the checkout's trust policy before launching. Use the
+[original startup contract](codex-hardening-pr1-startup.md) for historical
+requirements only. Resolve paths and revisions again for each handoff.
 
 Owners 2–6 are **NOT STARTED / NOT DISPATCHABLE**. Reserved branches/checkouts are
 `codex/codex-hardening-pr-N` and `/private/tmp/ndx-codex-hardening-prN`.
@@ -190,7 +176,7 @@ checkout, mutate shared real auth/global config, merge or enable auto-merge.
 | PR/head | Task IDs | Comment/evidence | Severity | Owner | Disposition |
 | --- | --- | --- | --- | --- | --- |
 | PR 0, recorded by final handoff | Root planning change | Schema, graph, placement, warning comparison and startup evidence | — | coordinator | Capture only; independent feature review not claimed |
-| PR 1–6, no heads assigned | See work table | No implementation/review session started | — | numbered owner | NOT STARTED |
+| PR 1, published `f7813a74d` | `25270990` | Native CLI admission and Windows fixture failures | High | PR 1 | BLOCKED |
 
 Use this remediation packet for each concrete finding: introducing PR and exact
 head; affected task IDs; linked comment and minimal reproduction; severity and
@@ -203,6 +189,5 @@ session count alone is not a cost measure.
 
 ### Stop boundary
 
-PR 0 publishes only planning/PRD/documentation. No user-owned Codex chat, subagent,
-PR 1 implementation, merge or auto-merge is started. The coordinator ends its
-active turn after the launch-ready handoff and remains idle until requested.
+PR 0 covers planning and documentation only. Keep PR 1 implementation and
+validation on its own branch. Do not dispatch PR 2 before the PR 1 handoff.
