@@ -11,6 +11,7 @@ import {
   LEGACY_STATUSES,
   PRODUCED_FACT_KINDS,
   SYMBOL_KINDS,
+  TEST_BEHAVIOR_KINDS,
   compareLanguageVersions,
   isFactKind,
   normalizeFlagName,
@@ -19,11 +20,16 @@ import {
 } from "../../src/index.js";
 
 describe("pack contract", () => {
-  it("names imports, symbols, calls, resources, routes, outbound calls, entry points, config reads, flag checks, the version floor, legacy constructs and dynamic code as produced", () => {
+  it("names imports, symbols, calls, resources, routes, outbound calls, entry points, config reads, flag checks, the version floor, legacy constructs, dynamic code and test behaviours as produced", () => {
     expect([...PRODUCED_FACT_KINDS]).toEqual([
       "imports", "symbols", "calls", "resources", "routes", "outboundCalls", "entryPoints", "configReads", "flagChecks", "versionFloor",
-      "legacyConstructs", "dynamicCode",
+      "legacyConstructs", "dynamicCode", "testBehaviors",
     ]);
+  });
+
+  it("names test behaviour kinds", () => {
+    expect([...TEST_BEHAVIOR_KINDS]).toEqual(["spawn", "bind", "network", "sleep", "wall-clock"]);
+    expect(isFactKind("testBehaviors")).toBe(true);
   });
 
   it("names dynamic code kinds", () => {

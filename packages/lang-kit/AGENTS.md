@@ -21,7 +21,7 @@ the small TOML/XML/YAML parsers, and the IaC resource-kind table (`IAC_KINDS`,
 which the iso-map bundle aliases to `src/iac-kinds.ts` alone), and the
 facts-out pack contract (`src/pack-contract.ts`): the per-file `FileFacts` a
 pack returns, with `PRODUCED_FACT_KINDS` (imports, symbols, calls, resources,
-routes, outbound calls, entry points, config reads, flag checks, version floor, legacy constructs, dynamic code) and `DECLARED_FACT_KINDS` (components, typed but not
+routes, outbound calls, entry points, config reads, flag checks, version floor, legacy constructs, dynamic code, test behaviors) and `DECLARED_FACT_KINDS` (components, typed but not
 yet produced). `VersionFloorFact` is one per file: the oldest language
 version its syntax needs, the rule and construct that set it and the
 language's own page (migration guide or changelog); versions compare with `compareLanguageVersions`.
@@ -31,7 +31,9 @@ deprecated (`LEGACY_STATUSES`; `notice` is never a removal), each version a
 string as code or chooses what to run from a value (`DYNAMIC_CODE_KINDS`),
 with the expression as written and never a value; its optional `database`
 names the tables, `table.column`s and query calls a database-driven site
-reads. `ConfigReadFact` and `FlagCheckFact` are language-neutral and
+reads. `matchTestBehavior` makes a `TestBehaviorFact` (a test's spawn, bind,
+network, sleep, clock read) from pack or JS/TS patterns
+(`typescriptTestBehaviorPatterns`). `ConfigReadFact` and `FlagCheckFact` are language-neutral and
 never carry a value; a flag's `normalized` name comes from
 `normalizeFlagName`, so every pack spells one flag alike. `OutboundCallFact.confidence` means what sourcevision's
 `Confidence` means: how sure the pack is that it is an outbound call at all. `ResourceFact`'s optional `module`, `provider`, `references`

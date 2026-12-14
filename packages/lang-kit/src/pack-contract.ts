@@ -534,6 +534,106 @@ export interface DynamicCodeSource {
   readonly position: SourcePosition;
 }
 
+// ── Test behaviours (produced) ──────────────────────────────────────────────
+
+/**
+ * What a call in a test does that a unit test should not: `spawn` starts a
+ * process, `bind` opens a listening port, `network` makes an outbound call,
+ * `sleep` waits on a real timer, `wall-clock` reads the real time.
+ */
+export const TEST_BEHAVIOR_KINDS = ["spawn", "bind", "network", "sleep", "wall-clock"] as const;
+export type TestBehaviorKind = (typeof TEST_BEHAVIOR_KINDS)[number];
+
+/** One call in a test file that does a {@link TestBehaviorKind}. */
+export interface TestBehaviorFact {
+  readonly kind: TestBehaviorKind;
+  /** One-based line of the call. */
+  readonly line: number;
+  /** The callee as written, without its arguments: `cp.execSync`, `server.listen`, `new Date`. */
+  readonly callee: string;
+  /** The module the callee resolves to, when known, so a consumer can tell whether the test mocks it. */
+  readonly module?: string;
+  /** Set when the call's result is awaited. */
+  readonly awaited?: true;
+}
+
+/**
+ * One rule of a {@link TestBehaviorPatternTable}. `callee` is read by where
+ * the call resolves: with `module`, the name it resolves to in that module
+ * (`execSync` for `cp.execSync`, `spawn` for an aliased import) or `*` for
+ * any of it; without, the callee as written for a global (`Date.now`,
+ * `new Date`), or `.name` for a method of that name on any receiver.
+ */
+export interface TestBehaviorPattern {
+  readonly kind: TestBehaviorKind;
+  /** Without the `node:` prefix; it matches with or without it. */
+  readonly module?: string;
+  readonly callee: string;
+  /** Matches only an awaited call. */
+  readonly awaited?: true;
+  /** Matches only a call with no arguments (`new Date()`, not `new Date(0)`). */
+  readonly noArguments?: true;
+}
+
+/**
+ * A language's test-behaviour patterns as data, for a language sourcevision
+ * parses itself; a pack applies its own through {@link matchTestBehavior}
+ * too, so both yield one fact shape.
+ */
+export interface TestBehaviorPatternTable {
+  /** In match order: the first pattern that matches a call decides its kind. */
+  readonly patterns: readonly TestBehaviorPattern[];
+  /** Calls whose first argument names a module the test replaces; a behaviour resolving to it is mocked. */
+  readonly mockCalls: readonly string[];
+  /** Calls that put the file's timers on a fake clock; its timer waits are then not real sleeps. */
+  readonly fakeTimerCalls: readonly string[];
+}
+
+/** One call in a test file as the consumer resolved it, for {@link matchTestBehavior}. */
+export interface TestBehaviorCall {
+  readonly line: number;
+  /** The callee as written, without its arguments. */
+  readonly callee: string;
+  /** The module the callee resolves to; absent for a global or an unresolved receiver. */
+  readonly module?: string;
+  /** The name the callee resolves to in `module`; defaults to the callee's last `.` segment. */
+  readonly resolvedName?: string;
+  readonly awaited?: boolean;
+  readonly argumentCount?: number;
+}
+
+const withoutNodePrefix = (module: string): string =>
+  module.startsWith("node:") ? module.slice("node:".length) : module;
+
+function patternMatches(pattern: TestBehaviorPattern, call: TestBehaviorCall): boolean {
+  if (pattern.awaited && call.awaited !== true) return false;
+  if (pattern.noArguments && (call.argumentCount ?? 0) > 0) return false;
+  if (pattern.module !== undefined) {
+    if (call.module === undefined || withoutNodePrefix(call.module) !== pattern.module) return false;
+    if (pattern.callee === "*") return true;
+    const name = call.resolvedName ?? call.callee.slice(call.callee.lastIndexOf(".") + 1);
+    return name === pattern.callee;
+  }
+  if (pattern.callee.startsWith(".")) return call.callee.endsWith(pattern.callee);
+  return call.module === undefined && call.callee === pattern.callee;
+}
+
+/** The fact `call` is under `table`'s first matching pattern; undefined when none matches. */
+export function matchTestBehavior(
+  table: TestBehaviorPatternTable,
+  call: TestBehaviorCall,
+): TestBehaviorFact | undefined {
+  const pattern = table.patterns.find((p) => patternMatches(p, call));
+  if (pattern === undefined) return undefined;
+  return {
+    kind: pattern.kind,
+    line: call.line,
+    callee: call.callee,
+    ...(call.module === undefined ? {} : { module: call.module }),
+    ...(call.awaited === true ? { awaited: true as const } : {}),
+  };
+}
+
 // ── Resources (produced) ────────────────────────────────────────────────────
 
 /** The provider a resource belongs to. */
@@ -658,6 +758,8 @@ export interface FileFacts {
   readonly legacyConstructs?: readonly LegacyConstructFact[];
   /** In document order. */
   readonly dynamicCode?: readonly DynamicCodeFact[];
+  /** In document order; test files only. */
+  readonly testBehaviors?: readonly TestBehaviorFact[];
 }
 
 /** Fact kinds a pack produces today. */
@@ -674,6 +776,7 @@ export const PRODUCED_FACT_KINDS = [
   "versionFloor",
   "legacyConstructs",
   "dynamicCode",
+  "testBehaviors",
 ] as const;
 
 /** Fact kinds typed in this contract that no pack produces yet. */

@@ -9,6 +9,7 @@
  * @module lang-kit/typescript
  */
 
+import type { TestBehaviorPatternTable } from "./pack-contract.js";
 import type { LanguageConfig } from "./registry.js";
 
 /**
@@ -172,4 +173,48 @@ export const typescriptConfig: LanguageConfig = {
   ],
 
   moduleFile: "package.json",
+};
+
+/**
+ * The calls that make a JavaScript or TypeScript test spawn, bind a port, use
+ * the network, sleep or read the clock. JS/TS has no pack (sourcevision parses
+ * it itself), so its patterns live here, as data, and are applied through
+ * `matchTestBehavior` like any pack's.
+ *
+ * `setTimeout` is a sleep only when awaited: `await setTimeout(n)` from
+ * `timers/promises`, or a global `setTimeout` resolving an awaited
+ * `new Promise(r => setTimeout(r, n))`, which the caller reports as an
+ * awaited `setTimeout`. Fake-timer calls (`vi.useFakeTimers`,
+ * `vi.advanceTimersByTime`) are not sleeps; a file that calls one of
+ * `fakeTimerCalls` waits on a fake clock. A behaviour whose module a
+ * `mockCalls` call names (`vi.mock("node:child_process")`) is mocked.
+ */
+export const typescriptTestBehaviorPatterns: TestBehaviorPatternTable = {
+  patterns: [
+    ...["spawn", "exec", "execFile", "fork", "spawnSync", "execSync", "execFileSync"].map(
+      (callee) => ({ kind: "spawn", module: "child_process", callee }) as const,
+    ),
+    { kind: "spawn", module: "execa", callee: "*" },
+    ...["net", "http", "https", "http2"].map(
+      (module) => ({ kind: "bind", module, callee: "createServer" }) as const,
+    ),
+    { kind: "bind", module: "http2", callee: "createSecureServer" },
+    { kind: "bind", callee: ".listen" },
+    { kind: "network", callee: "fetch" },
+    ...["http", "https"].flatMap((module) =>
+      ["request", "get"].map((callee) => ({ kind: "network", module, callee }) as const),
+    ),
+    { kind: "network", module: "net", callee: "connect" },
+    { kind: "network", module: "net", callee: "createConnection" },
+    { kind: "network", module: "undici", callee: "*" },
+    { kind: "network", module: "axios", callee: "*" },
+    { kind: "sleep", module: "timers/promises", callee: "setTimeout" },
+    { kind: "sleep", callee: "setTimeout", awaited: true },
+    { kind: "wall-clock", callee: "Date.now" },
+    { kind: "wall-clock", callee: "new Date", noArguments: true },
+    { kind: "wall-clock", callee: "performance.now" },
+    { kind: "wall-clock", module: "perf_hooks", callee: "now" },
+  ],
+  mockCalls: ["vi.mock", "vi.doMock", "jest.mock", "jest.doMock"],
+  fakeTimerCalls: ["vi.useFakeTimers", "vi.advanceTimersByTime", "jest.useFakeTimers", "jest.advanceTimersByTime"],
 };
