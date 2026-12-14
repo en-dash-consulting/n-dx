@@ -414,7 +414,9 @@ describe.skipIf(process.platform !== "darwin" || !live.available)("live vendor-c
     const project = tempProject();
     const sandbox = createVendorCliSandbox(project, "claude", { cliBinary: process.execPath, setting: on })!;
     try {
-      const inv = sandbox.wrap("/usr/bin/security", ["find-generic-password", "-s", `n-dx-absent-${process.pid}-${Date.now()}`]);
+      // wrapShell, not wrap: wrap appends the Claude-only CLAUDE_INNER_SANDBOX_OFF_ARGS,
+      // which security rejects. wrapShell runs under the same vendor-cli policy.
+      const inv = sandbox.wrapShell(`/usr/bin/security find-generic-password -s n-dx-absent-${process.pid}-${Date.now()}`);
       const base = await sandbox.prepareSpawn(process.env);
       const result = await exec(inv.file, inv.args, { cwd: project, timeout: 30_000, env: { ...base, ...inv.env } });
       expect(result.stderr).not.toMatch(/Module Directory Service/i);
