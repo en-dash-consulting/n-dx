@@ -23,8 +23,10 @@ import { createHash } from "node:crypto";
 import { execFileSyncCli, spawnCli } from "./win-spawn.js";
 import { terminateTree, treeKillSpawnOptions } from "./child-lifecycle.js";
 import { existsSync, readFileSync, writeFileSync, mkdtempSync } from "fs";
-import { join } from "path";
+import { createRequire } from "node:module";
+import { dirname, join } from "path";
 import { tmpdir } from "os";
+import { fileURLToPath } from "node:url";
 import { relativeToRoot, resolveLayout } from "./layout.js";
 import { isRepoRestricted, loadCodexReviewerFlags, loadShellTestEnv, loadVendorCliEnv, loadVendorCliPath } from "./config.js";
 
@@ -149,6 +151,28 @@ export function readContextMd(dir) {
 }
 
 /**
+ * The rex CLI script of this core's own install, or null.
+ *
+ * Run with the current Node rather than as `rex` from PATH, which may be
+ * another checkout's or a global install's rex at another version. rex beside
+ * core first (`packages/rex` in the monorepo, `node_modules/@n-dx/rex` in a
+ * flat install), then `@n-dx/rex` as core resolves it — core depends on rex,
+ * so that covers pnpm. The same order as `bin/rex.js`.
+ *
+ * @returns {string | null}
+ */
+export function resolveCoreRexCli() {
+  const sibling = join(dirname(fileURLToPath(import.meta.url)), "..", "rex", "dist", "cli", "index.js");
+  if (existsSync(sibling)) return sibling;
+  try {
+    return createRequire(import.meta.url).resolve("@n-dx/rex/dist/cli/index.js");
+  } catch {
+    // core's own rex is not installed; the caller reports it.
+    return null;
+  }
+}
+
+/**
  * Build a compact PRD status excerpt from the folder-tree (current source of
  * truth) or from legacy prd.json. Includes only epic/feature/task titles and
  * their statuses — no descriptions or acceptance criteria, to keep the payload
@@ -166,13 +190,16 @@ export function buildPrdStatusExcerpt(dir) {
   let doc = null;
 
   if (existsSync(prdTreePath)) {
+    const rexCli = resolveCoreRexCli();
+    if (!rexCli) {
+      return { content: null, warning: "Could not load PRD status: no rex CLI in this n-dx install" };
+    }
     try {
-      const out = execFileSyncCli("rex", ["status", "--format=json", dir], {
+      const out = execFileSync(process.execPath, [rexCli, "status", "--format=json", dir], {
         encoding: "utf-8",
         stdio: ["pipe", "pipe", "pipe"],
-        // rex may be the project's own dev dependency, on PATH through its
-        // node_modules/.bin; the Windows PATH-only lookup would skip it.
-        searchPathOnly: false,
+        windowsHide: true,
+        shell: false,
       });
       doc = JSON.parse(out);
     } catch (err) {

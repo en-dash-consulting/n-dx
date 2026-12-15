@@ -1,49 +1,161 @@
-import { describe, it, expect } from "vitest";
-import { join } from "node:path";
+import { afterEach, describe, it, expect } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { resolveRexCli } from "../../../src/analyzers/rex-cli.js";
+import {
+  execRexCli,
+  resolveRexCli,
+  RexCliNotFoundError,
+  REX_CLI_MISSING_MESSAGE,
+} from "../../../src/analyzers/rex-cli.js";
 
-// Every input is injected: no file is read and nothing is resolved for real.
-const ROOT = join("/", "install", "node_modules", "@n-dx");
-const MODULE_URL = pathToFileURL(join(ROOT, "sourcevision", "dist", "analyzers", "rex-cli.js")).href;
-const SIBLING = join(ROOT, "rex", "dist", "cli", "index.js");
+const REX_ENTRY = join("dist", "cli", "index.js");
 
-function lookup(existing: string[], extra: Parameters<typeof resolveRexCli>[0] = {}) {
-  return resolveRexCli({
-    moduleUrl: MODULE_URL,
-    env: {},
-    exists: (path) => existing.includes(path),
-    resolveFrom: () => null,
-    ...extra,
-  });
-}
+describe("resolveRexCli with injected lookups", () => {
+  // No file is read and nothing is resolved for real.
+  const ROOT = join("/", "install", "node_modules", "@n-dx");
+  const OWN = join(ROOT, "sourcevision");
+  const MODULE_URL = pathToFileURL(join(OWN, "dist", "analyzers", "rex-cli.js")).href;
+  const SIBLING = join(ROOT, "rex", REX_ENTRY);
 
-describe("resolveRexCli", () => {
+  function lookup(existing: string[], extra: Parameters<typeof resolveRexCli>[0] = {}) {
+    return resolveRexCli({
+      moduleUrl: MODULE_URL,
+      env: {},
+      exists: (path) => existing.includes(path),
+      realpath: (path) => path,
+      resolveFrom: () => null,
+      packageRootFrom: () => null,
+      ...extra,
+    });
+  }
+
   it("prefers the rex beside this package", () => {
-    const resolved = join("/", "elsewhere", "rex.js");
-    expect(lookup([SIBLING, resolved], { resolveFrom: () => resolved })).toBe(SIBLING);
+    expect(lookup([SIBLING])).toBe(SIBLING);
   });
 
-  it("falls back to module resolution from this package", () => {
-    const resolved = join("/", "hoisted", "rex", "dist", "cli", "index.js");
-    const asked: [string, string][] = [];
-    const result = lookup([resolved], {
+  it("does not resolve @n-dx/rex from this package", () => {
+    const hoisted = join("/", "hoisted", "rex", REX_ENTRY);
+    const asked: string[] = [];
+    const result = lookup([hoisted], {
       resolveFrom: (from, specifier) => {
-        asked.push([from, specifier]);
-        return resolved;
+        asked.push(from);
+        return specifier.startsWith("@n-dx/rex/") ? hoisted : null;
       },
     });
-    expect(result).toBe(resolved);
-    expect(asked[0][1]).toBe("@n-dx/rex/dist/cli/index.js");
+    expect(result).toBeNull();
+    expect(asked).toEqual([]);
   });
 
-  it("falls back to the rex of the ndx that launched the run", () => {
+  it("uses the rex of a launcher that would load this sourcevision", () => {
     const ndxCli = join("/", "store", "@n-dx", "core", "cli.js");
-    const coreRex = join("/", "store", "@n-dx", "rex", "dist", "cli", "index.js");
-    expect(lookup([coreRex], { env: { NDX_CLI_PATH: ndxCli } })).toBe(coreRex);
+    const coreRex = join("/", "store", "@n-dx", "rex", REX_ENTRY);
+    const result = lookup([ndxCli, coreRex], {
+      env: { NDX_CLI_PATH: ndxCli },
+      packageRootFrom: () => OWN,
+    });
+    expect(result).toBe(coreRex);
+  });
+
+  it("reads N_DX_CLI_PATH when NDX_CLI_PATH is unset", () => {
+    const ndxCli = join("/", "store", "@n-dx", "core", "cli.js");
+    const coreRex = join("/", "store", "@n-dx", "rex", REX_ENTRY);
+    const result = lookup([ndxCli, coreRex], {
+      env: { N_DX_CLI_PATH: ndxCli },
+      packageRootFrom: () => OWN,
+    });
+    expect(result).toBe(coreRex);
+  });
+
+  it("ignores a launcher that resolves another sourcevision", () => {
+    const ndxCli = join("/", "other", "@n-dx", "core", "cli.js");
+    const otherRex = join("/", "other", "@n-dx", "rex", REX_ENTRY);
+    const result = lookup([ndxCli, otherRex], {
+      env: { NDX_CLI_PATH: ndxCli },
+      packageRootFrom: () => join("/", "other", "@n-dx", "sourcevision"),
+    });
+    expect(result).toBeNull();
   });
 
   it("returns null rather than anything on PATH when this install has no rex", () => {
     expect(lookup([], { env: { PATH: join("/", "decoy", "bin") } })).toBeNull();
+  });
+});
+
+describe("resolveRexCli against installs on disk", () => {
+  let dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+    dirs = [];
+  });
+
+  function tempRoot(): string {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "sv-rex-cli-")));
+    dirs.push(dir);
+    return dir;
+  }
+
+  function writeFile(path: string, content: string): string {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+    return path;
+  }
+
+  /** A package root holding a package.json named `name`. */
+  function pkg(root: string, name: string): string {
+    writeFile(join(root, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
+    return root;
+  }
+
+  function link(target: string, path: string): void {
+    mkdirSync(dirname(path), { recursive: true });
+    symlinkSync(target, path, process.platform === "win32" ? "junction" : "dir");
+  }
+
+  /** The URL rex-cli.ts would have inside the sourcevision at `root`. */
+  function moduleUrlIn(root: string): string {
+    return pathToFileURL(join(root, "dist", "analyzers", "rex-cli.js")).href;
+  }
+
+  it("does not use a foreign launcher's rex, and reports the missing rex", () => {
+    const root = tempRoot();
+    // This sourcevision, alone: no rex beside it.
+    const own = pkg(join(root, "own", "node_modules", "@n-dx", "sourcevision"), "@n-dx/sourcevision");
+    // Another install, complete and working: its ndx loads its own sourcevision.
+    const foreign = join(root, "foreign", "node_modules", "@n-dx");
+    pkg(join(foreign, "sourcevision"), "@n-dx/sourcevision");
+    pkg(join(foreign, "rex"), "@n-dx/rex");
+    writeFile(join(foreign, "rex", REX_ENTRY), "process.stdout.write('{\"items\":[]}');\n");
+    const ndxCli = writeFile(join(pkg(join(foreign, "core"), "@n-dx/core"), "cli.js"), "");
+
+    const lookup = { moduleUrl: moduleUrlIn(own), env: { NDX_CLI_PATH: ndxCli } };
+
+    expect(resolveRexCli(lookup)).toBeNull();
+    expect(() => execRexCli(["tree"], {}, lookup)).toThrow(RexCliNotFoundError);
+    expect(() => execRexCli(["tree"], {}, lookup)).toThrow(REX_CLI_MISSING_MESSAGE);
+  });
+
+  it("uses the rex of a pnpm-style launcher that resolves this sourcevision", () => {
+    const root = tempRoot();
+    const store = join(root, "node_modules", ".pnpm");
+    // Each package in its own store directory, its dependencies linked beside it.
+    const sv = pkg(join(store, "@n-dx+sourcevision@1.0.0", "node_modules", "@n-dx", "sourcevision"), "@n-dx/sourcevision");
+    const rex = pkg(join(store, "@n-dx+rex@1.0.0", "node_modules", "@n-dx", "rex"), "@n-dx/rex");
+    const rexCli = writeFile(join(rex, REX_ENTRY), "");
+    const coreDeps = join(store, "@n-dx+core@1.0.0", "node_modules", "@n-dx");
+    const core = pkg(join(coreDeps, "core"), "@n-dx/core");
+    writeFile(join(core, "cli.js"), "");
+    link(sv, join(coreDeps, "sourcevision"));
+    link(rex, join(coreDeps, "rex"));
+    // The project links only core; NDX_CLI_PATH may name it through that link.
+    link(core, join(root, "node_modules", "@n-dx", "core"));
+
+    const resolved = resolveRexCli({
+      moduleUrl: moduleUrlIn(sv),
+      env: { NDX_CLI_PATH: join(root, "node_modules", "@n-dx", "core", "cli.js") },
+    });
+
+    expect(resolved && realpathSync(resolved)).toBe(rexCli);
   });
 });

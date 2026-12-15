@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 
-vi.mock("../../../src/analyzers/rex-cli.js", () => ({ execRexCli: vi.fn() }));
+vi.mock("../../../src/analyzers/rex-cli.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/analyzers/rex-cli.js")>()),
+  execRexCli: vi.fn(),
+}));
 
 import {
   collectBranchWork,
@@ -18,7 +21,11 @@ import type {
   CollectorOptions,
   RexBridge,
 } from "../../../src/analyzers/branch-work-collector.js";
-import { execRexCli } from "../../../src/analyzers/rex-cli.js";
+import {
+  execRexCli,
+  RexCliNotFoundError,
+  REX_CLI_MISSING_MESSAGE,
+} from "../../../src/analyzers/rex-cli.js";
 
 const mockedExecRexCli = vi.mocked(execRexCli);
 
@@ -382,7 +389,25 @@ describe("branch-work-collector", () => {
       });
 
       expect(result.items).toEqual([]);
-      expect(result.errors?.length).toBeGreaterThan(0);
+      expect(result.errors).toEqual([
+        expect.stringContaining("rex tree --format=json returned nothing usable"),
+      ]);
+    });
+
+    it("reports a missing rex CLI as its own error, pointing at ndx", async () => {
+      await setupGitRepo(tmpDir);
+      mockedExecRexCli.mockImplementation(() => {
+        throw new RexCliNotFoundError();
+      });
+
+      // The real reader, so the error travels the path production takes.
+      const result = await collectBranchWork({ dir: tmpDir });
+      mockedExecRexCli.mockReset();
+
+      expect(result.items).toEqual([]);
+      expect(result.errors).toEqual([REX_CLI_MISSING_MESSAGE]);
+      expect(REX_CLI_MISSING_MESSAGE).toContain("No rex CLI in this install");
+      expect(REX_CLI_MISSING_MESSAGE).toContain("through ndx");
     });
 
     it("falls back to every completed item when the diff fails, and says why", async () => {

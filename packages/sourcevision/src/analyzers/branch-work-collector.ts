@@ -63,7 +63,7 @@
 
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { execRexCli } from "./rex-cli.js";
+import { execRexCli, RexCliNotFoundError, type RexCliLookup } from "./rex-cli.js";
 import { getCurrentBranch } from "@n-dx/llm-client";
 
 // ---------------------------------------------------------------------------
@@ -170,7 +170,10 @@ export interface DiffCompletedAnswer {
  * wiring is covered end-to-end by the `sv pr-markdown` e2e test.
  */
 export interface RexBridge {
-  /** The PRD as it stands in `dir`, or null when there is none to read. */
+  /**
+   * The PRD as it stands in `dir`, or null when there is none to read.
+   * Throws {@link RexCliNotFoundError} when this install has no rex to ask.
+   */
   readPRD: (dir: string) => PRDDocumentShape | null;
   /**
    * Diff `dir` against `baseBranch` when given, or let rex pick its own
@@ -216,19 +219,47 @@ const REX_STDOUT_MAX_BUFFER = 64 * 1024 * 1024;
  * This is the folder-tree replacement for the `rex parse-md --stdin` seam that
  * used to serve `.rex/prd.md`: one command, canonical JSON on stdout, rex's own
  * parser on the other side of it. Returns null on any spawn / parse failure —
- * an uninitialised project is the common cause and is not an error here.
+ * an uninitialised project is the common cause and is not an error here —
+ * but throws {@link RexCliNotFoundError} when this install has no rex, so a
+ * caller can tell "no PRD" from "nothing to ask". `lookup` reaches
+ * `resolveRexCli`; tests use it to run a stand-in rex.
  */
-export function readPRDViaRex(dir: string): PRDDocumentShape | null {
+export function readPRDFromInstalledRex(
+  dir: string,
+  lookup?: RexCliLookup,
+): PRDDocumentShape | null {
+  let out: string;
   try {
-    const out = execRexCli(["tree", "--format=json", dir], {
-      stdio: ["pipe", "pipe", "pipe"],
-      maxBuffer: REX_STDOUT_MAX_BUFFER,
-    });
+    out = execRexCli(
+      ["tree", "--format=json", dir],
+      { stdio: ["pipe", "pipe", "pipe"], maxBuffer: REX_STDOUT_MAX_BUFFER },
+      lookup,
+    );
+  } catch (err) {
+    if (err instanceof RexCliNotFoundError) throw err;
+    // rex ran and failed: an uninitialised project, most often.
+    return null;
+  }
+  try {
     const parsed = JSON.parse(out);
     if (!parsed || !Array.isArray(parsed.items)) return null;
     return { schema: "rex/v1", title: "", ...parsed } as PRDDocumentShape;
   } catch {
+    // Not JSON: rex answered with something other than a tree.
     return null;
+  }
+}
+
+/**
+ * {@link readPRDFromInstalledRex}, with a missing rex read as "no PRD" too,
+ * for callers that do not report the difference.
+ */
+export function readPRDViaRex(dir: string, lookup?: RexCliLookup): PRDDocumentShape | null {
+  try {
+    return readPRDFromInstalledRex(dir, lookup);
+  } catch (err) {
+    if (err instanceof RexCliNotFoundError) return null;
+    throw err;
   }
 }
 
@@ -447,6 +478,7 @@ function buildEpicSummaries(
  *
  * Gracefully handles:
  * - Non-git directories (returns all completed items)
+ * - No rex CLI in this install (returns empty result with that error)
  * - No readable PRD (returns empty result with an error)
  * - Missing or unresolvable base branch (treats all completions as branch
  *   work, and records why in `errors`)
@@ -457,7 +489,7 @@ export async function collectBranchWork(
   const dir = resolve(options.dir);
   const errors: string[] = [];
   const now = new Date().toISOString();
-  const readPRD = options.rex?.readPRD ?? readPRDViaRex;
+  const readPRD = options.rex?.readPRD ?? readPRDFromInstalledRex;
   const diffCompleted = options.rex?.diffCompleted ?? diffCompletedViaRex;
 
   // ── 1. Determine branch context ──────────────────────────────
@@ -479,10 +511,20 @@ export async function collectBranchWork(
   // Spawned before the diff because `rex tree` migrates a legacy prd.json to
   // the folder tree on the way past, and tree-diff reads the folder tree.
 
-  const currentDoc = readPRD(dir);
+  let currentDoc: PRDDocumentShape | null;
+  let missingRex: string | null = null;
+  try {
+    currentDoc = readPRD(dir);
+  } catch (err) {
+    if (!(err instanceof RexCliNotFoundError)) throw err;
+    missingRex = err.message;
+    currentDoc = null;
+  }
 
   if (!currentDoc) {
-    errors.push(`No readable PRD in ${dir} (rex tree --format=json returned nothing usable)`);
+    errors.push(
+      missingRex ?? `No readable PRD in ${dir} (rex tree --format=json returned nothing usable)`,
+    );
     return {
       branch,
       baseBranch: localBaseGuess,
