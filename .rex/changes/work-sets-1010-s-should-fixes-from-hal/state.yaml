@@ -11,8 +11,8 @@ items:
     lastModified: "2026-12-15T01:48:23.442Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c3ac3865-d558-4264-a5fc-a8856dc7748e":
-    status: "in_progress"
     startedAt: "2026-12-15T01:50:26.630Z"
-    activeIntervals: [{"start":"2026-12-15T01:50:26.630Z"}]
-    lastModified: "2026-12-15T01:50:28.308Z"
+    activeIntervals: [{"end":"2026-12-15T02:18:18.068Z","start":"2026-12-15T01:50:26.630Z"}]
+    failureReason: "The completion was refused: the run left work uncommitted."
+    lastModified: "2026-12-15T02:18:25.760Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
