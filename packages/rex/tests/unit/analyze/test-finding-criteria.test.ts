@@ -1,5 +1,36 @@
 import { describe, it, expect } from "vitest";
-import { testFindingCriteria } from "../../../src/analyze/test-finding-criteria.js";
+import { isGeneratedCriterion, mergeGeneratedCriteria, testFindingCriteria } from "../../../src/analyze/test-finding-criteria.js";
+
+const reach = (file: string) =>
+  testFindingCriteria({ text: `Untested: ${file} exports 1 function no test reaches (x)` })[0];
+const exercise = (what: string) => `A named existing test or a new one exercises ${what}`;
+
+describe("isGeneratedCriterion and mergeGeneratedCriteria", () => {
+  const generated = testFindingCriteria({ text: "Untested: src/p.ts exports 2 functions no test reaches (a, b)" });
+
+  it("recognises every generated line, the wording of commit 645745989 included, and no hand-written one", () => {
+    for (const line of [
+      ...generated,
+      "Tests reach src/p.ts",
+      "Tests exercise a",
+      "Tests exercise 2 more untested exports of src/p.ts",
+      "tests/unit/s.test.ts no longer spawns a process at the unit tier, or moves to tests/integration",
+    ]) expect(isGeneratedCriterion(line), line).toBe(true);
+    expect(isGeneratedCriterion("Parsing an empty file returns no tokens")).toBe(false);
+    expect(isGeneratedCriterion("Tests exercise the error path of a")).toBe(false);
+  });
+
+  it("replaces a list of only generated lines, or none", () => {
+    expect(mergeGeneratedCriteria(["Tests reach src/p.ts", "Tests exercise a"], generated)).toEqual(generated);
+    expect(mergeGeneratedCriteria(undefined, generated)).toEqual(generated);
+    expect(mergeGeneratedCriteria([], generated)).toEqual(generated);
+  });
+
+  it("keeps a hand-written list whole and adds only missing generated lines", () => {
+    const mine = ["Parsing an empty file returns no tokens", generated[1]];
+    expect(mergeGeneratedCriteria(mine, generated)).toEqual([...mine, generated[0], generated[2]]);
+  });
+});
 
 describe("testFindingCriteria", () => {
   it("names the untested file and each export from the anchors, then counts the rest", () => {
@@ -8,13 +39,9 @@ describe("testFindingCriteria", () => {
       related: ["src/p.ts"],
       anchors: ["a", "b", "c", "d", "e", "f", "g"].map((symbol) => ({ file: "src/p.ts", symbol })),
     })).toEqual([
-      "Tests reach src/p.ts",
-      "Tests exercise a",
-      "Tests exercise b",
-      "Tests exercise c",
-      "Tests exercise d",
-      "Tests exercise e",
-      "Tests exercise 2 more untested exports of src/p.ts",
+      reach("src/p.ts"),
+      ...["a", "b", "c", "d", "e"].map(exercise),
+      exercise("2 more untested exports of src/p.ts"),
     ]);
   });
 
@@ -22,18 +49,23 @@ describe("testFindingCriteria", () => {
     expect(testFindingCriteria({
       text: "Untested: src/p.ts exports 1 function no test reaches (fromText)",
       anchors: [{ file: "src/p.ts", symbol: "fromAnchor" }],
-    })).toEqual(["Tests reach src/p.ts", "Tests exercise fromAnchor"]);
+    })).toEqual([reach("src/p.ts"), exercise("fromAnchor")]);
   });
 
   it("falls back to the text, counting exports the capped list leaves out", () => {
     expect(testFindingCriteria({
       text: "Untested: src/q.ts exports 12 functions no test reaches (one, two, …)",
     })).toEqual([
-      "Tests reach src/q.ts",
-      "Tests exercise one",
-      "Tests exercise two",
-      "Tests exercise 10 more untested exports of src/q.ts",
+      reach("src/q.ts"),
+      exercise("one"),
+      exercise("two"),
+      exercise("10 more untested exports of src/q.ts"),
     ]);
+  });
+
+  it("asks first for an existing test, including one through a spawned CLI, since the finding is static", () => {
+    expect(reach("src/p.ts")).toBe("An existing test that already covers src/p.ts, including through a spawned CLI, is named; if none does, a test reaches it");
+    expect(exercise("parse")).toBe("A named existing test or a new one exercises parse");
   });
 
   it("names the unit test and each behavior of a tier mismatch", () => {

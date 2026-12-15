@@ -5,11 +5,11 @@ import { join } from "node:path";
 
 import { cmdValidate } from "../../../src/cli/commands/validate.js";
 import { DATA_FILES } from "../../../src/schema/data-files.js";
-import { TESTS_MAP_SCHEMA_VERSION } from "../../../src/schema/index.js";
+import { SCHEMA_VERSION } from "../../../src/schema/index.js";
 import type { TestsMap } from "../../../src/schema/index.js";
 
 const testsMap = (): TestsMap => ({
-  schemaVersion: TESTS_MAP_SCHEMA_VERSION,
+  schemaVersion: SCHEMA_VERSION,
   summary: { testFiles: 0, sourceFiles: 1, sourceFilesReached: 0, byTier: { unit: 0, integration: 0, e2e: 0, unknown: 0 }, pairsByDepth: {} },
   tests: [],
   sources: [{

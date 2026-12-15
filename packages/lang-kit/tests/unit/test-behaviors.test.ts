@@ -3,6 +3,7 @@ import {
   matchTestBehavior,
   typescriptTestBehaviorPatterns as table,
   typescriptTestMockPatterns as mocks,
+  typescriptTestTimingPatterns as timing,
   type TestBehaviorCall,
 } from "../../src/index.js";
 
@@ -77,5 +78,24 @@ describe("typescriptTestMockPatterns (experimental, outside the pack contract)",
       expect(mocks.spyReplacements).toEqual(expect.arrayContaining([m, `${m}Once`]));
     }
     expect(mocks.spyReplacements).toHaveLength(8);
+  });
+});
+
+describe("typescriptTestTimingPatterns (experimental, outside the pack contract)", () => {
+  it("names each setTimeout form's delay argument; the pack contract's table and fact keep their fields", () => {
+    expect(timing.sleepDelays).toEqual([
+      { module: "timers/promises", callee: "setTimeout", delayArgument: 0 },
+      { callee: "setTimeout", delayArgument: 1 },
+    ]);
+    expect(Object.keys(table).sort()).toEqual(["fakeTimerCalls", "mockCalls", "patterns"]);
+    // A zero delay is the consumer's rule: the contract's matcher still matches it, with no new field.
+    expect(matchTestBehavior(table, { line: 1, callee: "setTimeout", awaited: true, argumentCount: 2 }))
+      .toEqual({ kind: "sleep", line: 1, callee: "setTimeout", awaited: true });
+  });
+
+  it("names test bodies and assertions", () => {
+    expect(timing.testCalls).toEqual(["it", "test"]);
+    expect(timing.assertionCalls).toEqual(["expect", "assert"]);
+    expect(timing.assertionModules).toEqual(["assert", "assert/strict"]);
   });
 });

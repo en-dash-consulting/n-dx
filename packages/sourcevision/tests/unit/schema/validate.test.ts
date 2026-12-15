@@ -10,7 +10,8 @@ import {
   ComponentsSchema,
   ClassificationsSchema,
 } from "../../../src/schema/validate.js";
-import { TESTS_MAP_SCHEMA_VERSION } from "../../../src/schema/index.js";
+import * as schema from "../../../src/schema/index.js";
+import { SCHEMA_VERSION } from "../../../src/schema/index.js";
 import type { TestsMap } from "../../../src/schema/index.js";
 
 // Test-local convenience wrappers. The production validate*() helpers were
@@ -1027,7 +1028,7 @@ describe("formatValidationErrors", () => {
 
 describe("validateTestsMap", () => {
   const map = (): TestsMap => ({
-    schemaVersion: TESTS_MAP_SCHEMA_VERSION,
+    schemaVersion: SCHEMA_VERSION,
     summary: {
       testFiles: 1,
       sourceFiles: 2,
@@ -1071,8 +1072,17 @@ describe("validateTestsMap", () => {
     ],
   });
 
-  it("has its own semver schema version", () => {
-    expect(TESTS_MAP_SCHEMA_VERSION).toBe("1.0.0");
+  it("uses sourcevision's shared schema version, with no version of its own", () => {
+    expect(SCHEMA_VERSION).toBe("1.0.0");
+    expect("TESTS_MAP_SCHEMA_VERSION" in schema).toBe(false);
+  });
+
+  it("accepts a behaviour's beforeAssertion and asserted flags only as true", () => {
+    const m = map();
+    m.tests[0].behaviors[0] = { ...m.tests[0].behaviors[0], kind: "sleep", beforeAssertion: true };
+    m.tests[0].behaviors.push({ kind: "wall-clock", file: "tests/unit/a.test.ts", line: 5, callee: "Date.now", source: "builtin", mocked: false, asserted: true });
+    expect(validateModule("tests", m).ok).toBe(true);
+    expect(validateModule("tests", { ...m, tests: [{ ...m.tests[0], behaviors: [{ ...m.tests[0].behaviors[1], asserted: false }] }] }).ok).toBe(false);
   });
 
   it("accepts a valid map through its registry key", () => {

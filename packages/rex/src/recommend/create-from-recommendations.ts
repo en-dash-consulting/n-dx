@@ -20,6 +20,7 @@ import type { PRDItem, ItemLevel } from "../schema/index.js";
 import { LEVEL_HIERARCHY, CHILD_LEVEL, getLevelLabel } from "../schema/index.js";
 import { findItem, insertChild } from "../core/tree.js";
 import { validateDAG } from "../core/dag.js";
+import { mergeGeneratedCriteria } from "../analyze/test-finding-criteria.js";
 import {
   detectRecommendationConflicts,
 } from "./conflict-detection.js";
@@ -273,7 +274,10 @@ export async function createItemsFromRecommendations(
           if (matched && matched.item.source === rec.source) {
             matched.item.description = rec.description;
             matched.item.priority = rec.priority;
-            if (rec.acceptanceCriteria?.length) matched.item.acceptanceCriteria = rec.acceptanceCriteria;
+            // A person's criteria survive: only generated lines are replaced.
+            if (rec.acceptanceCriteria?.length) {
+              matched.item.acceptanceCriteria = mergeGeneratedCriteria(matched.item.acceptanceCriteria, rec.acceptanceCriteria);
+            }
             if (rec.meta) matched.item.recommendationMeta = rec.meta;
             updated.push({
               index: idx,

@@ -1354,6 +1354,7 @@ describe("cmdRecommend tags what it creates as code-health", () => {
  * real sleep, wall-clock). Only the warnings become tasks.
  */
 describe("cmdRecommend over tests-map findings", () => {
+  const REACH_PARSE = "An existing test that already covers src/parse.ts, including through a spawned CLI, is named; if none does, a test reaches it";
   const FIXTURE = fileURLToPath(new URL("../../../fixtures/tests-map-findings/zones.json", import.meta.url));
   let tmpDir: string;
   let resultCalls: string[];
@@ -1393,10 +1394,10 @@ describe("cmdRecommend over tests-map findings", () => {
   it("gives the untested finding's task criteria naming the file and functions", async () => {
     const task = (await recommend()).find((r) => r.level === "task" && r.description.includes("Untested: src/parse.ts"))!;
     expect(task.acceptanceCriteria).toEqual(expect.arrayContaining([
-      "Tests reach src/parse.ts",
-      "Tests exercise parseA",
-      "Tests exercise parseE",
-      "Tests exercise 2 more untested exports of src/parse.ts",
+      REACH_PARSE,
+      "A named existing test or a new one exercises parseA",
+      "A named existing test or a new one exercises parseE",
+      "A named existing test or a new one exercises 2 more untested exports of src/parse.ts",
     ]));
     expect(task.acceptanceCriteria).toContain(
       "tests/unit/server.test.ts no longer binds a port at the unit tier, or moves to tests/integration",
@@ -1416,7 +1417,6 @@ describe("cmdRecommend over tests-map findings", () => {
   it("writes the criteria onto the created task and never the generic one", async () => {
     await cmdRecommend(tmpDir, { accept: "=all" });
     const [task] = filterByLevel(await readPrdItems(tmpDir), "task");
-    expect(task.acceptanceCriteria).toContain("Tests reach src/parse.ts");
+    expect(task.acceptanceCriteria).toContain(REACH_PARSE);
     expect(JSON.stringify(await readPrdItems(tmpDir))).not.toContain("critical code paths");
-  });
-});
+  });});

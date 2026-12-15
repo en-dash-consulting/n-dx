@@ -4,9 +4,12 @@
  * sourcevision).
  *
  * Two kinds become criteria:
- * - `Untested: <file> exports N functions no test reaches (a, b, …)` →
- *   `Tests reach <file>`, `Tests exercise <fn>` per named export (the first
- *   {@link SHOWN_EXPORTS}), then `Tests exercise <n> more untested exports of <file>`.
+ * - `Untested: <file> exports N functions no test reaches (a, b, …)` → first
+ *   a check, since the finding is static and misses coverage through a
+ *   spawned CLI: `An existing test that already covers <file>, including
+ *   through a spawned CLI, is named; if none does, a test reaches it`; then
+ *   `A named existing test or a new one exercises <fn>` per named export (the
+ *   first {@link SHOWN_EXPORTS}) and one line counting the rest.
  * - `Tier mismatch: <test> is a unit test but <behavior> (<callee>, <file>:<line>)…` →
  *   `<test> no longer <behavior> at the unit tier, or moves to tests/integration`
  *   per distinct behavior.
@@ -56,12 +59,44 @@ function untestedCriteria(finding: TestFindingLike, text: string): string[] {
   const total = Math.max(parsed ? Number(parsed[2]) : 0, names.length);
 
   const shown = names.slice(0, SHOWN_EXPORTS);
-  const criteria = [`Tests reach ${file}`, ...shown.map((fn) => `Tests exercise ${fn}`)];
+  // The finding is static: coverage through a spawned CLI reads as untested,
+  // so the first criterion asks for an existing test before a new one.
+  const criteria = [
+    `An existing test that already covers ${file}, including through a spawned CLI, is named; if none does, a test reaches it`,
+    ...shown.map((fn) => `A named existing test or a new one exercises ${fn}`),
+  ];
   const more = total - shown.length;
   if (more > 0 && shown.length > 0) {
-    criteria.push(`Tests exercise ${more} more untested export${more === 1 ? "" : "s"} of ${file}`);
+    criteria.push(`A named existing test or a new one exercises ${more} more untested export${more === 1 ? "" : "s"} of ${file}`);
   }
   return criteria;
+}
+
+/**
+ * The lines {@link testFindingCriteria} writes, and the earlier wording
+ * (`Tests reach <file>`, `Tests exercise <fn>`), each matched whole.
+ */
+const GENERATED_CRITERIA: readonly RegExp[] = [
+  /^An existing test that already covers \S+, including through a spawned CLI, is named; if none does, a test reaches it$/,
+  /^A named existing test or a new one exercises (?:\S+|\d+ more untested exports? of \S+)$/,
+  /^Tests reach \S+$/,
+  /^Tests exercise (?:\S+|\d+ more untested exports? of \S+)$/,
+  /^\S+ no longer .+ at the unit tier, or moves to tests\/integration$/,
+];
+
+/** True when `line` is one this module generates, in its current or earlier wording. */
+export const isGeneratedCriterion = (line: string): boolean => GENERATED_CRITERIA.some((re) => re.test(line.trim()));
+
+/**
+ * The criteria a pending item keeps when a recommendation is accepted again:
+ * `generated` when the item has none or only generated lines; otherwise all
+ * of `existing`, a person's lines included, plus the generated lines missing
+ * from it.
+ */
+export function mergeGeneratedCriteria(existing: readonly string[] | undefined, generated: readonly string[]): string[] {
+  if (existing === undefined || existing.every(isGeneratedCriterion)) return [...generated];
+  const have = new Set(existing.map((l) => l.trim()));
+  return [...existing, ...generated.filter((l) => !have.has(l.trim()))];
 }
 
 function tierMismatchCriteria(finding: TestFindingLike, text: string): string[] {

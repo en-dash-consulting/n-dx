@@ -73,6 +73,57 @@ describe("extractJsTsTestBehaviors", () => {
     expect(got.facts.map((f) => [f.kind, f.line])).toEqual([["sleep", 2], ["sleep", 3]]);
   });
 
+  it("does not count a zero or missing delay as a sleep, but counts a variable or computed one", () => {
+    const got = facts([
+      'import { setTimeout as sleep } from "node:timers/promises";',
+      "await new Promise((r) => setTimeout(r, 0));",
+      "await new Promise((r) => setTimeout(r));",
+      "await sleep(0);",
+      "await sleep();",
+      "await new Promise((r) => setTimeout(r, ms));",
+      "await sleep(ms * 2);",
+      "await sleep(5);",
+    ].join("\n"));
+    expect(got.facts.map((f) => [f.kind, f.line])).toEqual([["sleep", 6], ["sleep", 7], ["sleep", 8]]);
+  });
+
+  it("marks a sleep an assertion follows in the same test body, and only that one", () => {
+    const got = facts([
+      'import { it, expect } from "vitest";',
+      'import { strictEqual } from "node:assert";',
+      'it("a", async () => {',
+      "  await new Promise((r) => setTimeout(r, 10));",
+      "  expect(x).toBe(1);",
+      "});",
+      'it("b", async () => {',
+      "  expect(x).toBe(1);",
+      "  await new Promise((r) => setTimeout(r, 10));",
+      "});",
+      'it.each([1])("c", async () => {',
+      "  await new Promise((r) => setTimeout(r, 10));",
+      "  strictEqual(x, 1);",
+      "});",
+      "beforeEach(async () => { await new Promise((r) => setTimeout(r, 10)); });",
+    ].join("\n"));
+    expect(got.facts.map((f) => [f.line, f.beforeAssertion])).toEqual([[4, true], [9, undefined], [12, true], [15, undefined]]);
+  });
+
+  it("marks a wall-clock read whose value reaches an assertion, directly or through variables", () => {
+    const got = facts([
+      'test("t", async () => {',
+      "  const start = Date.now();",
+      "  await work();",
+      "  const elapsed = performance.now() - start;",
+      "  expect(elapsed).toBeLessThan(100);",
+      "  expect(new Date().getFullYear()).toBe(2026);",
+      "  const id = `run-${Date.now()}`;",
+      "  expect(result.ok).toBe(true);",
+      "  log({ elapsed: Date.now() });",
+      "});",
+    ].join("\n"));
+    expect(got.facts.map((f) => [f.line, f.asserted])).toEqual([[2, true], [4, true], [6, true], [7, undefined], [9, undefined]]);
+  });
+
   it("reads the table's mock and fake-timer calls", () => {
     const got = facts('vi.mock("node:net"); vi.useFakeTimers();');
     expect(got.mocks).toEqual([{ kind: "module", module: "net" }, { kind: "timers" }]);

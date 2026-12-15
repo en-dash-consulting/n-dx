@@ -4,6 +4,8 @@ import {
   REDUNDANT_CLUSTERS_PER_ZONE_CAP,
   TESTS_FINDING_PREFIX,
   TESTS_FINDING_PREFIXES,
+  TIER_MISMATCH_BEHAVIORS_CAP,
+  TIER_MISMATCH_FINDINGS_CAP,
   UNTESTED_FINDINGS_CAP,
   generateTestsFindings,
   isTestsFinding,
@@ -20,6 +22,7 @@ import type {
   Imports,
   SourceTestEntry,
   SourceTestedBy,
+  TestBehavior,
   TestEntry,
   TestTier,
   TestsMap,
@@ -235,8 +238,152 @@ describe("generateTestsFindings: tier coverage", () => {
   });
 });
 
+type B = TestBehavior;
+const behavior = (kind: B["kind"], line: number, mocked: boolean | undefined, extra: Partial<B> = {}): B => ({
+  kind,
+  file: "tests/unit/a.test.ts",
+  line,
+  callee: { spawn: "spawnSync", bind: "server.listen", network: "fetch", sleep: "setTimeout", "wall-clock": "Date.now" }[kind],
+  source: mocked === undefined ? "pack" : "builtin",
+  ...(mocked === undefined ? {} : { mocked }),
+  ...extra,
+});
+const withBehaviors = (path: string, behaviors: B[], tier: TestTier = "unit"): TestEntry =>
+  ({ ...test(path, [], []), tier, behaviors: behaviors.map((b) => ({ ...b, file: b.file === "tests/unit/a.test.ts" ? path : b.file })) });
+
+describe("generateTestsFindings: tier mismatch", () => {
+  it("warns once per unit test with a real spawn, bind, network or sleep, naming each and a helper's file", () => {
+    const t = withBehaviors("tests/unit/a.test.ts", [
+      behavior("spawn", 4, false),
+      behavior("network", 9, false, { file: "tests/helpers/http.ts", callee: "fetch" }),
+      behavior("wall-clock", 12, false),
+    ]);
+    const findings = run({ testsMap: map([], [t]), fileToZone: zones({ "tests/unit/a.test.ts": "core" }) });
+    expect(withPrefix(findings, TESTS_FINDING_PREFIX.tierMismatch)).toEqual([{
+      type: "anti-pattern",
+      pass: 0,
+      scope: "core",
+      text: "Tier mismatch: tests/unit/a.test.ts is a unit test but spawns a process (spawnSync, tests/unit/a.test.ts:4); calls the network (fetch, tests/helpers/http.ts:9)",
+      severity: "warning",
+      category: "tests",
+      related: ["tests/unit/a.test.ts", "tests/helpers/http.ts"],
+      anchors: [{ file: "tests/unit/a.test.ts", lineRange: [4, 4] }, { file: "tests/helpers/http.ts", lineRange: [9, 9] }],
+    }]);
+  });
+
+  it("names a bind and a sleep", () => {
+    const t = withBehaviors("tests/unit/a.test.ts", [behavior("bind", 2, false), behavior("sleep", 3, false)]);
+    const [f] = run({ testsMap: map([], [t]) });
+    expect(f.text).toBe("Tier mismatch: tests/unit/a.test.ts is a unit test but binds a port (server.listen, tests/unit/a.test.ts:2); awaits a real sleep (setTimeout, tests/unit/a.test.ts:3)");
+  });
+
+  it("reports nothing for mocked behaviours (fake timers included), other tiers, or a test with no behaviours", () => {
+    const tests = [
+      withBehaviors("tests/unit/mocked.test.ts", (["spawn", "bind", "network", "sleep"] as const).map((k, i) => behavior(k, i + 1, true))),
+      // A temp-directory write is not a behaviour: the test has none at all.
+      withBehaviors("tests/unit/tmp-write.test.ts", []),
+      withBehaviors("tests/integration/real.test.ts", [behavior("spawn", 1, false)], "integration"),
+      withBehaviors("tests/unit/clock.test.ts", [behavior("wall-clock", 1, false)]),
+    ];
+    expect(run({ testsMap: map([], tests) })).toEqual([]);
+  });
+
+  it("lists a capped number of behaviours and states the count", () => {
+    const n = TIER_MISMATCH_BEHAVIORS_CAP + 2;
+    const t = withBehaviors("tests/unit/a.test.ts", Array.from({ length: n }, (_, i) => behavior("spawn", i + 1, false)));
+    const [f] = run({ testsMap: map([], [t]) });
+    expect(f.anchors).toHaveLength(TIER_MISMATCH_BEHAVIORS_CAP);
+    expect(f.text).toMatch(new RegExp(`tests/unit/a\\.test\\.ts:${TIER_MISMATCH_BEHAVIORS_CAP}\\); 2 more not listed, ${n} in all$`));
+  });
+
+  it(`shows at most ${TIER_MISMATCH_FINDINGS_CAP}, most real behaviours first, then path, with the total stated`, () => {
+    const n = TIER_MISMATCH_FINDINGS_CAP + 3;
+    const paths = Array.from({ length: n }, (_, i) => `tests/unit/t${String(i).padStart(2, "0")}.test.ts`);
+    // The last test has three real behaviours and the one before it two; the rest one each.
+    const tests = paths.map((p, i) => withBehaviors(p, Array.from({ length: Math.max(1, i - n + 4) }, (_, j) => behavior("spawn", j + 1, false))));
+    const findings = run({ testsMap: map([], tests) });
+    const shown = withPrefix(findings, `${TESTS_FINDING_PREFIX.tierMismatch} `);
+    expect(shown).toHaveLength(TIER_MISMATCH_FINDINGS_CAP);
+    expect(shown.slice(0, 3).map((f) => f.related![0])).toEqual([paths[n - 1], paths[n - 2], paths[0]]);
+    const [summary] = withPrefix(findings, TESTS_FINDING_PREFIX.tierMismatchSummary);
+    const rest = paths.slice(TIER_MISMATCH_FINDINGS_CAP - 2, n - 2);
+    expect(summary).toMatchObject({ scope: "global", severity: "info", category: "tests", related: rest });
+    expect(summary.text).toBe(`Tier mismatch summary: ${TIER_MISMATCH_FINDINGS_CAP} of ${n} shown, most real spawn, bind, network and sleep calls first; the other 3 unit tests are not (${rest.join(", ")})`);
+  });
+});
+
+describe("generateTestsFindings: mock state unknown", () => {
+  it("gives a unit test whose behaviours carry no mocked field no warning, only one info line per zone", () => {
+    const tests = [
+      withBehaviors("tests/unit/a_test.py", [behavior("spawn", 1, undefined), behavior("sleep", 2, undefined)]),
+      withBehaviors("tests/unit/b_test.py", [behavior("network", 1, undefined)]),
+      withBehaviors("tests/integration/c_test.py", [behavior("network", 1, undefined)], "integration"),
+    ];
+    const findings = run({ testsMap: map([], tests), fileToZone: zones({ "tests/unit/a_test.py": "py", "tests/unit/b_test.py": "py" }) });
+    expect(findings).toEqual([expect.objectContaining({
+      scope: "py",
+      severity: "info",
+      category: "tests",
+      text: "Mock state unknown: 2 unit-tier tests call spawn, network or sleep APIs; this language's analysis cannot see mocks, so they may be mocked (tests/unit/a_test.py, tests/unit/b_test.py)",
+      related: ["tests/unit/a_test.py", "tests/unit/b_test.py"],
+    })]);
+  });
+
+  it("warns a test with both a false and an absent behaviour for the false ones only", () => {
+    const t = withBehaviors("tests/unit/a.test.ts", [behavior("spawn", 1, false), behavior("network", 2, undefined)]);
+    const findings = run({ testsMap: map([], [t]) });
+    expect(withPrefix(findings, TESTS_FINDING_PREFIX.tierMismatch).map((f) => f.text)).toEqual([
+      "Tier mismatch: tests/unit/a.test.ts is a unit test but spawns a process (spawnSync, tests/unit/a.test.ts:1)",
+    ]);
+    expect(withPrefix(findings, TESTS_FINDING_PREFIX.mockUnknown).map((f) => f.text)).toEqual([
+      "Mock state unknown: 1 unit-tier test calls network APIs; this language's analysis cannot see mocks, so they may be mocked (tests/unit/a.test.ts)",
+    ]);
+  });
+});
+
+describe("generateTestsFindings: timing", () => {
+  it("counts real sleeps before an assertion and real wall-clock values reaching one, per zone, in any tier", () => {
+    const tests = [
+      withBehaviors("tests/unit/a.test.ts", [
+        behavior("sleep", 3, false, { beforeAssertion: true }),
+        behavior("sleep", 8, false),
+        behavior("sleep", 9, true, { beforeAssertion: true }),
+        behavior("wall-clock", 4, false, { asserted: true }),
+        behavior("wall-clock", 5, true, { asserted: true }),
+      ]),
+      withBehaviors("tests/e2e/b.test.ts", [behavior("sleep", 7, false, { beforeAssertion: true }), behavior("wall-clock", 2, false, { asserted: true })], "e2e"),
+    ];
+    const findings = run({ testsMap: map([], tests), fileToZone: zones({ "tests/unit/a.test.ts": "core", "tests/e2e/b.test.ts": "core" }) });
+    expect(withPrefix(findings, TESTS_FINDING_PREFIX.sleepBeforeAssertion)).toEqual([{
+      type: "observation",
+      pass: 0,
+      scope: "core",
+      text: "Real sleep before assertion: 2 real sleeps are awaited before an assertion in the same test (tests/unit/a.test.ts:3, tests/e2e/b.test.ts:7)",
+      severity: "info",
+      category: "tests",
+      related: ["tests/unit/a.test.ts", "tests/e2e/b.test.ts"],
+      anchors: [{ file: "tests/unit/a.test.ts", lineRange: [3, 3] }, { file: "tests/e2e/b.test.ts", lineRange: [7, 7] }],
+    }]);
+    expect(withPrefix(findings, TESTS_FINDING_PREFIX.wallClockAssertion).map((f) => f.text)).toEqual([
+      "Wall-clock assertion: 2 real wall-clock reads reach an assertion (tests/unit/a.test.ts:4, tests/e2e/b.test.ts:2)",
+    ]);
+  });
+
+  it("caps the site list and counts one helper call reached by two tests once", () => {
+    const helper = { file: "tests/helpers/wait.ts" };
+    const many = Array.from({ length: FINDING_LIST_CAP + 1 }, (_, i) => behavior("sleep", i + 1, false, { beforeAssertion: true }));
+    const tests = [
+      withBehaviors("tests/unit/a.test.ts", [...many, behavior("sleep", 50, false, { ...helper, beforeAssertion: true })]),
+      withBehaviors("tests/unit/b.test.ts", [behavior("sleep", 50, false, { ...helper, beforeAssertion: true })]),
+    ];
+    const [f] = withPrefix(run({ testsMap: map([], tests) }), TESTS_FINDING_PREFIX.sleepBeforeAssertion);
+    expect(f.text).toMatch(new RegExp(`^Real sleep before assertion: ${FINDING_LIST_CAP + 2} real sleeps .*, …\\)$`));
+    expect(f.anchors).toHaveLength(FINDING_LIST_CAP);
+  });
+});
+
 describe("generateTestsFindings: category", () => {
-  it("gives every kind the tests category, and Untested its warning", () => {
+  it("gives every kind the tests category, and Untested and Tier mismatch their warning", () => {
     const n = UNTESTED_FINDINGS_CAP + 1;
     const fns: Array<[string, string]> = [["src/r.ts", "f"]];
     const testsMap = map(
@@ -245,12 +392,24 @@ describe("generateTestsFindings: category", () => {
         source("src/deep.ts", ["f"], [{ test: "t/unit/x.test.ts", tier: "unit", depth: 2 }]),
         source("src/every.ts", ["f"], (["unit", "integration", "e2e"] as const).map((tier) => ({ test: `t/${tier}/x.test.ts`, tier, depth: 1 }))),
       ],
-      [test("t/unit/r.test.ts", ["src/r.ts"], fns), test("t/unit/r2.test.ts", ["src/r.ts"], fns)],
+      [
+        test("t/unit/r.test.ts", ["src/r.ts"], fns),
+        test("t/unit/r2.test.ts", ["src/r.ts"], fns),
+        ...Array.from({ length: TIER_MISMATCH_FINDINGS_CAP + 1 }, (_, i) => withBehaviors(`t/unit/s${String(i).padStart(2, "0")}.test.ts`, [
+          behavior("spawn", 1, false),
+          behavior("network", 2, undefined),
+          behavior("sleep", 3, false, { beforeAssertion: true }),
+          behavior("wall-clock", 4, false, { asserted: true }),
+        ])),
+      ],
     );
     const findings = run({ testsMap });
     expect(new Set(findings.map((f) => TESTS_FINDING_PREFIXES.find((p) => f.text.startsWith(p))))).toEqual(new Set(TESTS_FINDING_PREFIXES));
-    expect(findings.every((f) => f.category === "tests")).toBe(true);
-    expect(withPrefix(findings, `${TESTS_FINDING_PREFIX.untested} `).every((f) => f.severity === "warning")).toBe(true);
+    expect(findings.every((f) => f.category === "tests" && isTestsFinding(f))).toBe(true);
+    expect(findings.filter((f) => f.severity === "warning").map((f) => f.text.split(" ")[0])).toEqual([
+      ...Array(UNTESTED_FINDINGS_CAP).fill("Untested:"),
+      ...Array(TIER_MISMATCH_FINDINGS_CAP).fill("Tier"),
+    ]);
   });
 });
 

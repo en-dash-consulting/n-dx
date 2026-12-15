@@ -1,8 +1,19 @@
 /**
  * Findings from the tests map (pass 0, deterministic): untested source,
- * source reached only indirectly, candidate redundant tests and a per-zone
- * tier summary. The tests phase merges them into zones.json `findings`
- * ({@link mergeTestsFindings}), replacing the previous run's.
+ * source reached only indirectly, candidate redundant tests, a per-zone
+ * tier summary, unit tests that spawn, bind, call the network or sleep for
+ * real (tier mismatch), unit tests whose mocks the analysis cannot see, real
+ * sleeps before an assertion and wall-clock values reaching one. The tests
+ * phase merges them into zones.json `findings` ({@link mergeTestsFindings}),
+ * replacing the previous run's.
+ *
+ * All of it is static. "Untested" can miss coverage through a spawned CLI.
+ * Only `mocked === false` counts as real behaviour. The timing findings use
+ * the JS/TS parse alone (`markTimingFacts` in tests-map.ts): they miss a
+ * sleep in a hook or a helper function, an assertion inside a helper, a
+ * value passed through a function or an object, and a comparison asserted by
+ * hand, and they never count a pack's facts, which carry no assertion
+ * information.
  *
  * Every finding is anchored and scoped to a zone (or `global` for a file no
  * zone holds), and starts with one of {@link TESTS_FINDING_PREFIXES}, which
@@ -17,6 +28,7 @@ import type {
   Classifications,
   Finding,
   FindingAnchor,
+  TestBehavior,
   TestEntry,
   TestsMap,
   TestTier,
@@ -55,7 +67,17 @@ export const TESTS_FINDING_PREFIX = {
   indirect: "Reached only indirectly:",
   redundant: "Candidate redundant tests:",
   tiers: "Tier coverage:",
+  tierMismatch: "Tier mismatch:",
+  tierMismatchSummary: "Tier mismatch summary:",
+  mockUnknown: "Mock state unknown:",
+  sleepBeforeAssertion: "Real sleep before assertion:",
+  wallClockAssertion: "Wall-clock assertion:",
 } as const;
+
+/** Most tier-mismatch findings per run: most real behaviours first, then path. */
+export const TIER_MISMATCH_FINDINGS_CAP = 12;
+/** Most behaviours one tier-mismatch finding lists; its text states the rest. */
+export const TIER_MISMATCH_BEHAVIORS_CAP = 5;
 
 export const TESTS_FINDING_PREFIXES: readonly string[] = Object.values(TESTS_FINDING_PREFIX);
 
@@ -104,6 +126,9 @@ export function generateTestsFindings(input: TestsFindingsInput): Finding[] {
     ...indirectFindings(reportable.filter((s) => s.reach.total > 0 && !s.testedBy.some((t) => t.depth === 1)).map((s) => s.path), zoneOf),
     ...redundancyFindings(input.testsMap.tests, zoneOf),
     ...tierFindings(input.testsMap, zoneOf),
+    ...tierMismatchFindings(input.testsMap.tests, zoneOf),
+    ...mockUnknownFindings(input.testsMap.tests, zoneOf),
+    ...timingFindings(input.testsMap.tests, zoneOf),
   ];
 }
 
@@ -287,6 +312,141 @@ function tierFindings(testsMap: TestsMap, zoneOf: (path: string) => string): Fin
     related: files.slice(0, FINDING_LIST_CAP),
     anchors: files.slice(0, FINDING_LIST_CAP).map((file) => ({ file })),
   }));
+}
+
+// ── Tier mismatch ────────────────────────────────────────────────────────────
+
+/** The behaviours a unit test should not have, in the order findings name them. */
+const UNIT_TIER_KINDS: readonly TestBehavior["kind"][] = ["spawn", "bind", "network", "sleep"];
+
+const BEHAVIOR_PHRASE: Readonly<Record<TestBehavior["kind"], string>> = {
+  spawn: "spawns a process",
+  bind: "binds a port",
+  network: "calls the network",
+  sleep: "awaits a real sleep",
+  "wall-clock": "reads the wall clock",
+};
+
+const isUnitTierKind = (b: TestBehavior): boolean => UNIT_TIER_KINDS.includes(b.kind);
+
+/**
+ * One `warning` per unit-tier test with a spawn, bind, network or sleep the
+ * analysis found real (`mocked === false`; never a truthiness check, as
+ * absent means "cannot tell"): `Tier mismatch: <test> is a unit test but
+ * <behavior> (<callee>, <file>:<line>); …`, `<file>` being the helper when
+ * the call sits in one. A temp-directory write is no behaviour, so it never
+ * shows. At most {@link TIER_MISMATCH_FINDINGS_CAP}, most real behaviours
+ * first, then path, with a `Tier mismatch summary:` stating "12 of N shown";
+ * tests.json is never capped.
+ */
+function tierMismatchFindings(tests: readonly TestEntry[], zoneOf: (path: string) => string): Finding[] {
+  const offending = tests
+    .filter((t) => t.tier === "unit")
+    .map((t) => ({ test: t.path, real: t.behaviors.filter((b) => isUnitTierKind(b) && b.mocked === false) }))
+    .filter((t) => t.real.length > 0)
+    .sort((a, b) => b.real.length - a.real.length || cmp(a.test, b.test));
+  const shown = offending.slice(0, TIER_MISMATCH_FINDINGS_CAP);
+  const findings: Finding[] = shown.map(({ test, real }) => {
+    const listed = real.slice(0, TIER_MISMATCH_BEHAVIORS_CAP);
+    const sites = listed.map((b) => `${BEHAVIOR_PHRASE[b.kind]} (${b.callee}, ${b.file}:${b.line})`).join("; ");
+    const more = real.length - listed.length;
+    const tail = more > 0 ? `; ${more} more not listed, ${real.length} in all` : "";
+    return {
+      type: "anti-pattern",
+      pass: 0,
+      scope: zoneOf(test),
+      text: `${TESTS_FINDING_PREFIX.tierMismatch} ${test} is a unit test but ${sites}${tail}`,
+      severity: "warning",
+      category: CATEGORY,
+      related: [...new Set([test, ...listed.map((b) => b.file)])],
+      anchors: listed.map((b) => ({ file: b.file, lineRange: [b.line, b.line] as [number, number] })),
+    };
+  });
+  const rest = offending.slice(TIER_MISMATCH_FINDINGS_CAP).map((t) => t.test);
+  if (rest.length > 0) {
+    findings.push({
+      type: "observation",
+      pass: 0,
+      scope: GLOBAL,
+      text: `${TESTS_FINDING_PREFIX.tierMismatchSummary} ${shown.length} of ${offending.length} shown, most real spawn, bind, network and sleep calls first; the other ${rest.length} unit tests are not (${capped(rest)})`,
+      severity: "info",
+      category: CATEGORY,
+      related: rest.slice(0, FINDING_LIST_CAP),
+      anchors: rest.slice(0, FINDING_LIST_CAP).map((file) => ({ file })),
+    });
+  }
+  return findings;
+}
+
+/** `a`, `a or b`, `a, b or c`. */
+const orList = (items: readonly string[]): string =>
+  items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+
+/**
+ * Unit-tier tests with a spawn, bind, network or sleep whose mock state the
+ * analysis cannot tell (no `mocked` field: pack facts): no per-test finding
+ * and no warning, one `info` per zone counting the test files and naming the
+ * kinds present. A test that also has a `mocked === false` behaviour still
+ * gets its warning, for those alone.
+ */
+function mockUnknownFindings(tests: readonly TestEntry[], zoneOf: (path: string) => string): Finding[] {
+  const unknown = tests
+    .filter((t) => t.tier === "unit")
+    .map((t) => ({ test: t.path, kinds: new Set(t.behaviors.filter((b) => isUnitTierKind(b) && b.mocked === undefined).map((b) => b.kind)) }))
+    .filter((t) => t.kinds.size > 0);
+  return byZone(unknown, (t) => zoneOf(t.test)).map(([zone, list]) => {
+    const present = new Set(list.flatMap((t) => [...t.kinds]));
+    const kinds = UNIT_TIER_KINDS.filter((k) => present.has(k));
+    const paths = list.map((t) => t.test);
+    return {
+      type: "observation",
+      pass: 0,
+      scope: zone,
+      text: `${TESTS_FINDING_PREFIX.mockUnknown} ${plural(list.length, "unit-tier test")} ${list.length === 1 ? "calls" : "call"} ${orList(kinds)} APIs; this language's analysis cannot see mocks, so they may be mocked (${capped(paths)})`,
+      severity: "info",
+      category: CATEGORY,
+      related: paths.slice(0, FINDING_LIST_CAP),
+      anchors: paths.slice(0, FINDING_LIST_CAP).map((file) => ({ file })),
+    };
+  });
+}
+
+/**
+ * Real sleeps followed by an assertion in the same test body, and real
+ * wall-clock values reaching an assertion, in any tier: `info`, one per zone
+ * with a count and a capped list of `file:line` sites. The flags come from
+ * the built-in JS/TS detection (`markTimingFacts` in tests-map.ts, where its
+ * limits are stated); pack facts carry no assertion information, so other
+ * languages' tests are never counted here.
+ */
+function timingFindings(tests: readonly TestEntry[], zoneOf: (path: string) => string): Finding[] {
+  const kinds = [
+    { prefix: TESTS_FINDING_PREFIX.sleepBeforeAssertion, pick: (b: TestBehavior) => b.kind === "sleep" && b.beforeAssertion === true, what: (n: number) => `${plural(n, "real sleep")} ${n === 1 ? "is" : "are"} awaited before an assertion in the same test` },
+    { prefix: TESTS_FINDING_PREFIX.wallClockAssertion, pick: (b: TestBehavior) => b.kind === "wall-clock" && b.asserted === true, what: (n: number) => `${plural(n, "real wall-clock read")} ${n === 1 ? "reaches" : "reach"} an assertion` },
+  ];
+  return kinds.flatMap(({ prefix, pick, what }) => {
+    // A helper's call reached by several tests is one site, zoned by its first test.
+    const sites = new Map<string, { test: string; file: string; line: number }>();
+    for (const t of tests) {
+      for (const b of t.behaviors) {
+        const key = `${b.file}:${b.line}`;
+        if (b.mocked === false && pick(b) && !sites.has(key)) sites.set(key, { test: t.path, file: b.file, line: b.line });
+      }
+    }
+    return byZone([...sites.values()], (s) => zoneOf(s.test)).map(([zone, list]) => {
+      const files = [...new Set(list.map((s) => s.file))];
+      return {
+        type: "observation" as const,
+        pass: 0,
+        scope: zone,
+        text: `${prefix} ${what(list.length)} (${capped(list.map((s) => `${s.file}:${s.line}`))})`,
+        severity: "info" as const,
+        category: CATEGORY,
+        related: files.slice(0, FINDING_LIST_CAP),
+        anchors: list.slice(0, FINDING_LIST_CAP).map((s) => ({ file: s.file, lineRange: [s.line, s.line] as [number, number] })),
+      };
+    });
+  });
 }
 
 // ── Merge ────────────────────────────────────────────────────────────────────

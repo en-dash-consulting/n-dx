@@ -32,6 +32,8 @@ describe("readCodeHealthMetrics", () => {
   const code = { type: "anti-pattern", pass: 0, scope: "core", text: "God function: x", severity: "warning", category: "code" };
   const untested = { type: "anti-pattern", pass: 0, scope: "core", text: "Untested: src/new.ts exports 1 function no test reaches (fn)", severity: "warning", category: "tests" };
 
+  const tierMismatch = { type: "anti-pattern", pass: 0, scope: "core", text: "Tier mismatch: tests/unit/a.test.ts is a unit test but spawns a process (spawnSync, tests/unit/a.test.ts:4)", severity: "warning", category: "tests" };
+
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "ndx-self-heal-findings-"));
     mkdirSync(svDir(), { recursive: true });
@@ -44,6 +46,17 @@ describe("readCodeHealthMetrics", () => {
     writeFindings([code, untested]);
     expect(readCodeHealthMetrics(dir)).toEqual(before);
     expect(before.codeFindingCount).toBe(1);
+  });
+
+  it("does not count a tier-mismatch warning or the timing info findings", () => {
+    writeFindings([code]);
+    const before = readCodeHealthMetrics(dir);
+    writeFindings([
+      code,
+      tierMismatch,
+      { ...tierMismatch, severity: "info", type: "observation", text: "Real sleep before assertion: 1 real sleep is awaited before an assertion in the same test (tests/unit/a.test.ts:3)" },
+    ]);
+    expect(readCodeHealthMetrics(dir)).toEqual(before);
   });
 
   it("counts warning-or-worse code findings and reads the other signals", () => {

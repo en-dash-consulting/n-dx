@@ -36,14 +36,16 @@ import {
   matchTestBehavior,
   typescriptTestBehaviorPatterns,
   typescriptTestMockPatterns,
+  typescriptTestTimingPatterns,
   type TestBehaviorCall,
   type TestBehaviorFact,
   type TestBehaviorPatternTable,
   type TypescriptTestMockPatterns,
+  type TypescriptTestTimingPatterns,
 } from "@n-dx/lang-kit";
 import {
   NEAREST_TESTS_CAP,
-  TESTS_MAP_SCHEMA_VERSION,
+  SCHEMA_VERSION,
   type CallGraph,
   type Classifications,
   type FileEntry,
@@ -111,6 +113,10 @@ export type TestMock =
 export interface ResolvedTestBehaviorFact extends TestBehaviorFact {
   readonly resolvedName?: string;
   readonly globalPath?: string;
+  /** A sleep an assertion follows in the same test body ({@link markTimingFacts}). */
+  readonly beforeAssertion?: true;
+  /** A wall-clock read whose value reaches an assertion ({@link markTimingFacts}). */
+  readonly asserted?: true;
 }
 
 /** One file's test-behaviour facts, whatever produced them. */
@@ -314,6 +320,134 @@ function heldBy(value: ts.Expression): string | undefined {
   return undefined;
 }
 
+/** The leftmost identifier of a call chain: `expect` in `expect(x).not.toBe(1)`, `it` in `it.each(t)(…)`. */
+function callChainRoot(expr: ts.Expression): ts.Identifier | undefined {
+  let e = expr;
+  for (;;) {
+    if (ts.isIdentifier(e)) return e;
+    if (ts.isPropertyAccessExpression(e) || ts.isCallExpression(e) || ts.isNonNullExpression(e) || ts.isParenthesizedExpression(e)) e = e.expression;
+    else return undefined;
+  }
+}
+
+/** True when `delay` is a literal zero (casts and parentheses peeled). */
+function isZeroLiteral(delay: ts.Expression): boolean {
+  const e = peel(delay);
+  return ts.isNumericLiteral(e) && Number(e.text) === 0;
+}
+
+const within = (outer: ts.Node, inner: ts.Node): boolean => outer.pos <= inner.pos && inner.end <= outer.end;
+
+/** Identifiers in `node` naming one of `names`; a property name (`x.elapsed`, `{ elapsed: 1 }`) is not a reference. */
+function references(node: ts.Node, names: ReadonlySet<string>): boolean {
+  if (ts.isIdentifier(node)) {
+    const p = node.parent;
+    const isPropertyName = (ts.isPropertyAccessExpression(p) && p.name === node) || (ts.isPropertyAssignment(p) && p.name === node);
+    return names.has(node.text) && !isPropertyName;
+  }
+  return ts.forEachChild(node, (child) => references(child, names) || undefined) ?? false;
+}
+
+/** The variable `node`'s value is stored in: `const v = … node …` or `v = … node …`, within one statement. */
+function storedIn(node: ts.Node): string | undefined {
+  for (let n = node.parent; n !== undefined && !ts.isBlock(n) && !ts.isSourceFile(n) && !ts.isFunctionLike(n); n = n.parent) {
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name)) return n.name.text;
+    if (
+      ts.isBinaryExpression(n) && ts.isIdentifier(n.left) && within(n.right, node) &&
+      n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    ) return n.left.text;
+  }
+  return undefined;
+}
+
+/**
+ * Marks a file's real-time facts for the timing findings, from its parse:
+ * - a sleep gets `beforeAssertion` when an assertion call starts after it in
+ *   the same test body (a function passed to a `testCalls` call);
+ * - a wall-clock read gets `asserted` when it sits in an assertion's
+ *   arguments, or the variable it is stored in, or one computed from that
+ *   (`elapsed = Date.now() - start`), within its test body (or the file, outside
+ *   one), is named in an assertion's arguments.
+ *
+ * Approximate, and it misses: a sleep in a hook or in a helper function the
+ * test calls (no test body), assertions made inside a helper, a value passed
+ * through a function, an object or a `let` reassigned in another statement,
+ * and a comparison asserted by hand (`if (ms > 50) throw …`). Shadowed names
+ * are not told apart. Pack facts carry no assertion information, so other
+ * languages get neither flag.
+ */
+function markTimingFacts(
+  sf: ts.SourceFile,
+  facts: readonly ResolvedTestBehaviorFact[],
+  nodes: readonly ts.Node[],
+  bindings: ReadonlyMap<string, Binding>,
+  timing: TypescriptTestTimingPatterns,
+): ResolvedTestBehaviorFact[] {
+  if (!facts.some((f) => f.kind === "sleep" || f.kind === "wall-clock")) return [...facts];
+  const assertionCalls = new Set(timing.assertionCalls);
+  const assertionModules = new Set(timing.assertionModules);
+  const testCalls = new Set(timing.testCalls);
+  const assertions: ts.CallExpression[] = [];
+  const assignments: Array<{ name: string; value: ts.Node }> = [];
+  const collect = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const root = callChainRoot(node.expression);
+      const binding = root === undefined ? undefined : bindings.get(root.text);
+      if (root !== undefined && (assertionCalls.has(root.text) || (binding !== undefined && assertionModules.has(moduleKey(binding.module))))) {
+        assertions.push(node);
+      }
+    }
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer !== undefined) {
+      assignments.push({ name: node.name.text, value: node.initializer });
+    } else if (
+      ts.isBinaryExpression(node) && ts.isIdentifier(node.left) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    ) {
+      assignments.push({ name: node.left.text, value: node.right });
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(sf);
+
+  const testBody = (node: ts.Node): ts.Node | undefined => {
+    for (let n = node.parent; n !== undefined; n = n.parent) {
+      if (!(ts.isArrowFunction(n) || ts.isFunctionExpression(n))) continue;
+      const call = n.parent;
+      const root = call !== undefined && ts.isCallExpression(call) && call.arguments.includes(n as ts.Expression)
+        ? callChainRoot(call.expression)
+        : undefined;
+      if (root !== undefined && testCalls.has(root.text)) return n;
+    }
+    return undefined;
+  };
+
+  return facts.map((fact, i) => {
+    const node = nodes[i];
+    if (fact.kind === "sleep") {
+      const body = testBody(node);
+      const followed = body !== undefined && assertions.some((a) => within(body, a) && a.getStart(sf) >= node.end);
+      return followed ? { ...fact, beforeAssertion: true } : fact;
+    }
+    if (fact.kind !== "wall-clock") return fact;
+    const scope = testBody(node) ?? sf;
+    const inScope = assertions.filter((a) => within(scope, a));
+    if (inScope.some((a) => a.arguments.some((arg) => within(arg, node)))) return { ...fact, asserted: true };
+    const first = storedIn(node);
+    if (first === undefined) return fact;
+    const tainted = new Set([first]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const { name, value } of assignments) {
+        if (!tainted.has(name) && within(scope, value) && references(value, tainted)) {
+          tainted.add(name);
+          grew = true;
+        }
+      }
+    }
+    return inScope.some((a) => a.arguments.some((arg) => references(arg, tainted))) ? { ...fact, asserted: true } : fact;
+  });
+}
+
 const mockKey = (m: TestMock): string =>
   m.kind === "module" ? `module\0${m.module}\0${m.member ?? ""}` : m.kind === "global" ? `global\0${m.path}` : "timers";
 
@@ -326,15 +460,31 @@ const mockKey = (m: TestMock): string =>
  * spy-only, a stubbed or assigned global, a spy given a replacement (chained
  * or later on the variable holding it; a bare spy calls the real code), fake
  * timers, and a set system time (`Date`).
+ *
+ * `timing` (lang-kit's, experimental) drops a sleep whose delay is a literal
+ * `0` or absent, which only yields to the event loop, and marks sleeps
+ * followed by an assertion and wall-clock values reaching one
+ * ({@link markTimingFacts}).
  */
 export function extractJsTsTestBehaviors(
   sourceText: string,
   filePath: string,
   table: TestBehaviorPatternTable = typescriptTestBehaviorPatterns,
   mockPatterns: TypescriptTestMockPatterns = typescriptTestMockPatterns,
+  timing: TypescriptTestTimingPatterns = typescriptTestTimingPatterns,
 ): FileTestBehaviors {
   const sf = parseJsTsSource(filePath, sourceText);
   const bindings = collectBindings(sf);
+  const factNodes: ts.Node[] = [];
+  /** True for a sleep whose delay argument is a literal zero or missing: it only yields. */
+  const onlyYields = (node: ts.CallExpression | ts.NewExpression, written: string, binding: Binding | undefined, resolvedName: string | undefined): boolean => {
+    const form = timing.sleepDelays.find((d) => d.module === undefined
+      ? binding === undefined && written === d.callee
+      : binding !== undefined && moduleKey(binding.module) === d.module && resolvedName === d.callee);
+    if (form === undefined) return false;
+    const delay = node.arguments?.[form.delayArgument];
+    return delay === undefined || isZeroLiteral(delay);
+  };
   const mockCalls = new Set(table.mockCalls);
   const fakeTimerCalls = new Set(table.fakeTimerCalls);
   const globalStubCalls = new Set(mockPatterns.globalStubCalls);
@@ -419,7 +569,8 @@ export function extractJsTsTestBehaviors(
         argumentCount: node.arguments?.length ?? 0,
       };
       const fact = matchTestBehavior(table, call);
-      if (fact !== undefined) {
+      if (fact !== undefined && !(fact.kind === "sleep" && onlyYields(node, written, binding, resolvedName))) {
+        factNodes.push(node);
         const path = binding === undefined ? namePath(node.expression) : undefined;
         const global = path === undefined ? undefined : globalPath(path.root.text, path.members);
         facts.push({
@@ -433,7 +584,11 @@ export function extractJsTsTestBehaviors(
   };
   visit(sf);
   for (const [variable, targets] of heldSpies) if (replacedVariables.has(variable)) targets.forEach(addMock);
-  return { source: "builtin", facts, mocks: [...mocks.keys()].sort(cmp).map((k) => mocks.get(k)!) };
+  return {
+    source: "builtin",
+    facts: markTimingFacts(sf, facts, factNodes, bindings, timing),
+    mocks: [...mocks.keys()].sort(cmp).map((k) => mocks.get(k)!),
+  };
 }
 
 // ── File selection ───────────────────────────────────────────────────────────
@@ -646,6 +801,8 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
           source: found.source,
           // A pack's facts carry no mock information: absent means "cannot tell".
           ...(found.source === "pack" ? {} : { mocked: mocks.some((m) => mockCovers(m, fact)) }),
+          ...(fact.beforeAssertion ? { beforeAssertion: true as const } : {}),
+          ...(fact.asserted ? { asserted: true as const } : {}),
         });
       }
     }
@@ -698,7 +855,7 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
   const byTier = tierCounts();
   for (const t of tests) byTier[t.tier]++;
   return {
-    schemaVersion: TESTS_MAP_SCHEMA_VERSION,
+    schemaVersion: SCHEMA_VERSION,
     summary: {
       testFiles: tests.length,
       sourceFiles: sourceEntries.length,

@@ -913,6 +913,8 @@ export const TestsMapSchema = z.object({
       source: z.enum(["pack", "builtin"]),
       // true mocked, false determined real, absent cannot tell (pack facts).
       mocked: z.boolean().optional(),
+      beforeAssertion: z.literal(true).optional(),
+      asserted: z.literal(true).optional(),
     })),
   })),
   sources: z.array(z.object({

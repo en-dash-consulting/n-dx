@@ -1358,6 +1358,43 @@ describe("createItemsFromRecommendations", () => {
 
   // ── Conflict detection: skip strategy ──────────────────────────────
 
+  describe("accepting a tests-map recommendation again", () => {
+    const rec = {
+      title: "Address untested code: src/p.ts",
+      level: "task" as const,
+      description: "Untested: src/p.ts exports 2 functions no test reaches (a, b)",
+      priority: "high" as const,
+      source: "sourcevision",
+      acceptanceCriteria: [
+        "An existing test that already covers src/p.ts, including through a spawned CLI, is named; if none does, a test reaches it",
+        "A named existing test or a new one exercises a",
+        "A named existing test or a new one exercises b",
+      ],
+    };
+    const acceptTwice = async (edit: (criteria: string[]) => string[]): Promise<string[] | undefined> => {
+      await writeFixtureProject(tmpDir, [{ id: "e1", title: "Code health", status: "pending", level: "epic" } as PRDItem]);
+      const store = await resolveStore(join(tmpDir, ".rex"));
+      const [created] = (await createItemsFromRecommendations(store, [rec], { parentId: "e1" })).created;
+      await store.updateItem(created.id, { acceptanceCriteria: edit(rec.acceptanceCriteria) });
+      const again = await createItemsFromRecommendations(store, [rec], { parentId: "e1", conflictStrategy: "skip" });
+      expect(again.updated?.map((u) => u.existingItemId)).toEqual([created.id]);
+      return (await store.getItem(created.id))?.acceptanceCriteria;
+    };
+
+    it("keeps a hand-written criterion and adds only the generated lines missing", async () => {
+      expect(await acceptTwice((c) => ["Parsing an empty file returns no tokens", c[1]])).toEqual([
+        "Parsing an empty file returns no tokens",
+        rec.acceptanceCriteria[1],
+        rec.acceptanceCriteria[0],
+        rec.acceptanceCriteria[2],
+      ]);
+    });
+
+    it("replaces a list of only generated lines, the earlier wording included", async () => {
+      expect(await acceptTwice(() => ["Tests reach src/p.ts", "Tests exercise a"])).toEqual(rec.acceptanceCriteria);
+    });
+  });
+
   describe("conflict strategy: skip", () => {
     it("skips recommendations that conflict with existing items", async () => {
       await writeFixtureProject(tmpDir, [

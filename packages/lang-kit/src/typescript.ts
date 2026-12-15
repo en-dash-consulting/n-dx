@@ -184,7 +184,12 @@ export const typescriptConfig: LanguageConfig = {
  * `setTimeout` is a sleep only when awaited: `await setTimeout(n)` from
  * `timers/promises`, or a global `setTimeout` resolving an awaited
  * `new Promise(r => setTimeout(r, n))`, which the caller reports as an
- * awaited `setTimeout`. Fake-timer calls (`vi.useFakeTimers`,
+ * awaited `setTimeout`. One with a literal `0` delay, or none
+ * (`setTimeout(r, 0)`, `setTimeout(r)`, `timers/promises` `setTimeout(0)` and
+ * `setTimeout()`), only yields to the event loop and is not a sleep; a
+ * variable or computed delay is, as its value is unknown. The table cannot
+ * see arguments, so the consumer applies that rule through
+ * {@link typescriptTestTimingPatterns}. Fake-timer calls (`vi.useFakeTimers`,
  * `vi.advanceTimersByTime`) are not sleeps; a file that calls one of
  * `fakeTimerCalls` waits on, and reads the time from, a fake clock. A
  * behaviour whose module a `mockCalls` call names
@@ -253,4 +258,38 @@ export const typescriptTestMockPatterns: TypescriptTestMockPatterns = {
   spyReplacements: ["mockImplementation", "mockReturnValue", "mockResolvedValue", "mockRejectedValue"]
     .flatMap((m) => [m, `${m}Once`]),
   systemTimeCalls: ["vi.setSystemTime", "jest.setSystemTime"],
+};
+
+/**
+ * What a JavaScript or TypeScript test's timing findings read beyond
+ * {@link TestBehaviorPatternTable}: which sleeps only yield, what a test body
+ * is, and which calls assert.
+ *
+ * @experimental Internal to sourcevision's tests map; not part of the pack
+ * contract, and it may change in any release.
+ */
+export interface TypescriptTestTimingPatterns {
+  /**
+   * Sleep calls and the index of their delay argument. A literal `0` there,
+   * or no argument, only yields to the event loop: not a sleep. `module` and
+   * `callee` read as in a behaviour pattern; without `module`, a global.
+   */
+  readonly sleepDelays: ReadonlyArray<{ readonly module?: string; readonly callee: string; readonly delayArgument: number }>;
+  /** Calls (and chains on them: `it.only`, `test.each(t)`) whose function argument is a test body. */
+  readonly testCalls: readonly string[];
+  /** Names whose calls, and chains on them, assert: `expect(x).toBe(1)`, `assert.equal(a, b)`. */
+  readonly assertionCalls: readonly string[];
+  /** Modules (without `node:`) whose imported functions assert: `strictEqual` from `node:assert`. */
+  readonly assertionModules: readonly string[];
+}
+
+/** @experimental See {@link TypescriptTestTimingPatterns}. */
+export const typescriptTestTimingPatterns: TypescriptTestTimingPatterns = {
+  sleepDelays: [
+    { module: "timers/promises", callee: "setTimeout", delayArgument: 0 },
+    { callee: "setTimeout", delayArgument: 1 },
+  ],
+  testCalls: ["it", "test"],
+  assertionCalls: ["expect", "assert"],
+  assertionModules: ["assert", "assert/strict"],
 };

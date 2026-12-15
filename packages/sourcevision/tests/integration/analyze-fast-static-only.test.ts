@@ -150,11 +150,11 @@ describe("sv analyze --fast: tests.json", () => {
     expect(integration.behaviors).toEqual([
       { kind: "bind", file: "tests/helpers/server.ts", line: 4, callee: "createServer", source: "builtin", mocked: false },
       { kind: "bind", file: "tests/helpers/server.ts", line: 5, callee: "server.listen", source: "builtin", mocked: false },
-      { kind: "sleep", file: "tests/integration/invoice.test.ts", line: 5, callee: "setTimeout", source: "builtin", mocked: false },
+      { kind: "sleep", file: "tests/integration/invoice.test.ts", line: 5, callee: "setTimeout", source: "builtin", mocked: false, beforeAssertion: true },
     ]);
 
     expect(e2e.reaches.files).toEqual([]);
-    expect(e2e.behaviors.map((b) => [b.kind, b.callee, b.mocked])).toEqual([["spawn", "spawnSync", false], ["wall-clock", "Date.now", false]]);
+    expect(e2e.behaviors.map((b) => [b.kind, b.callee, b.mocked, b.asserted])).toEqual([["spawn", "spawnSync", false, undefined], ["wall-clock", "Date.now", false, true]]);
 
     // One compact line per tests[] and sources[] entry.
     const entryLines = first.split("\n").filter((l) => l.startsWith('    {"path":'));

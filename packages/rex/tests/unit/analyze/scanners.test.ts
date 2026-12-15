@@ -1448,10 +1448,10 @@ describe("scanSourceVision over tests-map findings", () => {
     const { results } = await scanSourceVision(tempDir);
     const untested = results.find((r) => r.name.includes("Untested: src/parse.ts"))!;
     expect(untested.acceptanceCriteria).toEqual(expect.arrayContaining([
-      "• Tests reach src/parse.ts",
-      "• Tests exercise parseA",
-      "• Tests exercise parseE",
-      "• Tests exercise 2 more untested exports of src/parse.ts",
+      "• An existing test that already covers src/parse.ts, including through a spawned CLI, is named; if none does, a test reaches it",
+      "• A named existing test or a new one exercises parseA",
+      "• A named existing test or a new one exercises parseE",
+      "• A named existing test or a new one exercises 2 more untested exports of src/parse.ts",
     ]));
     const mismatch = results.find((r) => r.name.includes("Tier mismatch:"))!;
     expect(mismatch.acceptanceCriteria).toContain(

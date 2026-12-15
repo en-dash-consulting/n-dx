@@ -1771,9 +1771,6 @@ export interface LegacyData {
 // small on large repositories. A `byDepth` record's keys are depths ("1",
 // "2", …) in numeric order, each with a non-zero count.
 
-/** `tests.json`'s own version, bumped on a breaking change to its shape. */
-export const TESTS_MAP_SCHEMA_VERSION = "1.0.0";
-
 /**
  * The most tests a source's `testedBy` lists when it has no depth-1 test: its
  * tests at the minimum depth that reaches it, ordered unit, integration, e2e,
@@ -1813,9 +1810,15 @@ export interface TestBehavior {
    * this call. `false`: the analysis looked and found none. Absent: it cannot
    * tell (behaviours from pack facts). Only `mocked === false` counts as real
    * behaviour. Detection is per file, and an injected fake passed as an
-   * argument is not seen.
+   * argument is not seen. A partial module mock (one function faked, the rest
+   * real) marks every call into that module as mocked, so it can hide a real
+   * call but not cause a false warning.
    */
   mocked?: boolean;
+  /** Built-in JS/TS sleeps only: an assertion follows the call in the same test body. */
+  beforeAssertion?: true;
+  /** Built-in JS/TS wall-clock reads only: the value reaches an assertion. */
+  asserted?: true;
 }
 
 /** One test file. */
@@ -1871,7 +1874,7 @@ export interface SourceTestEntry {
 
 /** `tests.json`. */
 export interface TestsMap {
-  /** `TESTS_MAP_SCHEMA_VERSION`. */
+  /** `SCHEMA_VERSION`, shared with sourcevision's other data files. */
   schemaVersion: string;
   summary: {
     testFiles: number;
