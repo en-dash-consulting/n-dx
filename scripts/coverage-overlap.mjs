@@ -11,7 +11,9 @@
  * - test files that cover no line some other test file does not also cover;
  * - pairs of test files whose covered lines are at least 90% identical
  *   (shared lines over all lines either covers), each covering at least
- *   `--min-lines` lines, since small footprints match by accident.
+ *   `--min-lines` lines, since small footprints match by accident;
+ * - unit test files that execute more than `--max-sources` source files
+ *   (default 30), report-only.
  *
  * Usage:
  *   node scripts/coverage-overlap.mjs <package|root> [--record] [--min-lines <n>]
@@ -25,6 +27,7 @@
  *                  on its own. A failing suite or floor still leaves a report;
  *                  the script prints it and exits with the suite's status
  *   --min-lines    smallest footprint compared for near-identical pairs (default 30)
+ *   --max-sources  list unit test files executing more source files than this (default 30)
  *
  * The recorder runs only here; `test:coverage` and plain test runs never load it.
  */
@@ -93,10 +96,40 @@ export function overlapReport(perTest, { minLines = 30 } = {}) {
   return { testFiles: tests.length, coveredLines: coverers.size, byCoveringFiles, noUniqueLine, nearDuplicates };
 }
 
+/** Unit test files that execute more source files than this are listed. */
+export const MAX_UNIT_SOURCES = 30;
+
+/**
+ * Unit test files (under a `tests/unit/` directory) that execute more than
+ * `maxSources` source files: a unit test should exercise one piece of logic,
+ * so a wide footprint marks one that is an integration test in practice.
+ * Report-only. A key naming several test files (one vitest batch) is listed
+ * when any of them is a unit test.
+ *
+ * @param {Record<string, Record<string, number[]>>} perTest  Parsed per-test.json.
+ * @param {{ maxSources?: number }} [options]
+ */
+export function wideUnitTests(perTest, { maxSources = MAX_UNIT_SOURCES } = {}) {
+  return Object.entries(perTest)
+    .filter(([test]) => test.split(",").some((t) => /(^|\/)tests\/unit\//.test(t)))
+    .map(([test, files]) => ({ test, sources: Object.keys(files).length }))
+    .filter((t) => t.sources > maxSources)
+    .sort((a, b) => b.sources - a.sources || a.test.localeCompare(b.test));
+}
+
 function usage(message) {
   if (message) console.error(message);
-  console.error("Usage: node scripts/coverage-overlap.mjs <package|root> [--record] [--min-lines <n>]");
+  console.error("Usage: node scripts/coverage-overlap.mjs <package|root> [--record] [--min-lines <n>] [--max-sources <n>]");
   process.exit(2);
+}
+
+/** The positive whole number after `flag`, or `fallback` when absent. */
+function numberFlag(argv, flag, fallback) {
+  const at = argv.indexOf(flag);
+  if (at < 0) return fallback;
+  const n = Number(argv[at + 1]);
+  if (!(Number.isInteger(n) && n > 0)) usage(`${flag} takes a positive whole number`);
+  return n;
 }
 
 /** Run the suite in `dir` with coverage and the recorder; returns its exit status. */
@@ -120,10 +153,10 @@ function record(target, dir) {
 const pct = (n, total) => (total === 0 ? "0.0" : ((100 * n) / total).toFixed(1));
 
 function main(argv) {
-  const minAt = argv.indexOf("--min-lines");
-  const minLines = minAt >= 0 ? Number(argv[minAt + 1]) : 30;
-  if (!(Number.isInteger(minLines) && minLines > 0)) usage("--min-lines takes a positive whole number");
-  const [target] = argv.filter((a, i) => !a.startsWith("--") && !(minAt >= 0 && i === minAt + 1));
+  const minLines = numberFlag(argv, "--min-lines", 30);
+  const maxSources = numberFlag(argv, "--max-sources", MAX_UNIT_SOURCES);
+  const valueAt = new Set(["--min-lines", "--max-sources"].map((f) => argv.indexOf(f)).filter((i) => i >= 0).map((i) => i + 1));
+  const [target] = argv.filter((a, i) => !a.startsWith("--") && !valueAt.has(i));
   if (!target) usage();
 
   const dir = target === "root" ? ROOT : resolve(ROOT, "packages", target);
@@ -135,7 +168,8 @@ function main(argv) {
     usage(`No per-test report at ${relative(ROOT, reportPath) || reportPath}. Run: node scripts/coverage-overlap.mjs ${target} --record`);
   }
 
-  const report = overlapReport(JSON.parse(readFileSync(reportPath, "utf8")), { minLines });
+  const perTest = JSON.parse(readFileSync(reportPath, "utf8"));
+  const report = overlapReport(perTest, { minLines });
   console.log(`\n${target}: ${report.testFiles} test files, ${report.coveredLines} covered lines`);
   console.log("\nCovered lines by number of covering test files:");
   for (const bucket of BUCKETS) {
@@ -148,6 +182,10 @@ function main(argv) {
   for (const p of report.nearDuplicates) {
     console.log(`  ${p.similarity.toFixed(3)} ${String(p.lines).padStart(7)}  ${p.a}  ~  ${p.b}`);
   }
+  // Report-only: nothing here changes the exit status.
+  const wide = wideUnitTests(perTest, { maxSources });
+  console.log(`\nUnit test files executing more than ${maxSources} source files: ${wide.length}`);
+  for (const { test, sources } of wide) console.log(`  ${String(sources).padStart(7)}  ${test}`);
   if (status !== 0) {
     console.error(`\nThe suite exited ${status}; the report above is from that run.`);
     process.exit(status);
