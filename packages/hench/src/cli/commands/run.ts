@@ -1800,6 +1800,7 @@ async function runOne(
     autonomous: autonomous === true,
     gateSkipped: skipTestGate === true || trusted.config.skipFullTestGate === true,
     gateForced,
+    warn: (message) => warn(message),
   });
   if (testGateBootstrap) {
     info(colorWarn("Test gate: no test command found — this first run skips the gate and sets up a test suite."));

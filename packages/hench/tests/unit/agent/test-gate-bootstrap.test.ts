@@ -2,13 +2,16 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 
 import {
   planTestGateBootstrap,
   TEST_GATE_BOOTSTRAP_BRIEF,
   TEST_GATE_BOOTSTRAP_REASON,
+  TEST_GATE_BOOTSTRAP_TRAILER,
   type TestGateBootstrapInput,
 } from "../../../src/agent/planning/test-gate-bootstrap.js";
+import { buildRunTrailers } from "../../../src/agent/lifecycle/shared.js";
 import { probeTestCommand, TEST_ENTRY_POINTS } from "../../../src/tools/test-command-resolver.js";
 import type { RunRecord } from "../../../src/schema/index.js";
 
@@ -99,6 +102,108 @@ describe("planTestGateBootstrap", () => {
   it("does not bootstrap a checkout whose test commands repository trust withheld", async () => {
     const resolver = { projectDir, henchDir, config: { repositoryTestCommandsWithheld: true } };
     expect(await planTestGateBootstrap(input({ resolver }))).toBeUndefined();
+  });
+});
+
+/**
+ * `.hench/runs/` is gitignored, so run history alone would bootstrap every
+ * fresh clone, worktree and CI runner again. The bootstrap commit's trailer is
+ * the record that travels with the code.
+ */
+describe("planTestGateBootstrap against git history", () => {
+  let projectDir: string;
+  let henchDir: string;
+
+  const git = (...args: string[]): void => {
+    execFileSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args],
+      { cwd: projectDir, stdio: "pipe" },
+    );
+  };
+
+  beforeEach(async () => {
+    projectDir = await mkdtemp(join(tmpdir(), "gate-bootstrap-git-"));
+    henchDir = join(projectDir, ".hench");
+    await mkdir(henchDir, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(projectDir, { recursive: true, force: true });
+  });
+
+  function input(over: Partial<TestGateBootstrapInput> = {}): TestGateBootstrapInput {
+    return {
+      resolver: { projectDir, henchDir, config: {} },
+      runs: [],
+      autonomous: true,
+      gateSkipped: false,
+      gateForced: false,
+      ...over,
+    };
+  }
+
+  it("does not bootstrap a fresh checkout whose history has a bootstrap commit", async () => {
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", `feat: first task\n\nN-DX-Item: task-1\n${TEST_GATE_BOOTSTRAP_TRAILER}`);
+    expect(await planTestGateBootstrap(input())).toBeUndefined();
+  });
+
+  it("finds the trailer in a squash merge's body, where the original commit messages are kept", async () => {
+    git("init", "-q");
+    git(
+      "commit", "-q", "--allow-empty", "-m",
+      `feat: first task (#12)\n\n* feat: first task\n\n${TEST_GATE_BOOTSTRAP_TRAILER}\nCo-Authored-By: A <a@example.com>\n\n* fix: tidy`,
+    );
+    expect(await planTestGateBootstrap(input())).toBeUndefined();
+  });
+
+  it("bootstraps a repository whose history has no bootstrap commit", async () => {
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", "chore: init\n\nN-DX-Test-Gate: something else");
+    expect(await planTestGateBootstrap(input())).toBe(TEST_GATE_BOOTSTRAP_REASON);
+  });
+
+  it("bootstraps a repository with no commits yet", async () => {
+    git("init", "-q");
+    expect(await planTestGateBootstrap(input())).toBe(TEST_GATE_BOOTSTRAP_REASON);
+  });
+
+  it("falls back to run history in a directory that is not a git repository", async () => {
+    const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = tmpdir();
+    try {
+      expect(await planTestGateBootstrap(input())).toBe(TEST_GATE_BOOTSTRAP_REASON);
+    } finally {
+      if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = ceiling;
+    }
+  });
+
+  it("does not bootstrap, and says why, when git history cannot be read", async () => {
+    const missing = join(projectDir, "gone");
+    const warnings: string[] = [];
+    const result = await planTestGateBootstrap(
+      input({ resolver: { projectDir: missing, henchDir, config: {} }, warn: (m) => warnings.push(m) }),
+    );
+    expect(result).toBeUndefined();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/git/i);
+  });
+});
+
+describe("the bootstrap trailer", () => {
+  const base = { id: "run-1", vendor: "claude" as const, model: "sonnet", weight: "standard" as const };
+
+  it("goes on every commit of a bootstrap run, inside the n-dx trailer block", () => {
+    const trailers = buildRunTrailers({ ...base, testGateBootstrap: true }, "task-1");
+    expect(trailers).toContain(TEST_GATE_BOOTSTRAP_TRAILER);
+    expect(trailers.indexOf(TEST_GATE_BOOTSTRAP_TRAILER)).toBe(trailers.indexOf("N-DX-Item: task-1") + 1);
+    expect(trailers.at(-1)).toMatch(/^Co-Authored-By:/);
+  });
+
+  it("is absent from any other run's commits", () => {
+    expect(buildRunTrailers(base, "task-1")).not.toContain(TEST_GATE_BOOTSTRAP_TRAILER);
   });
 });
 

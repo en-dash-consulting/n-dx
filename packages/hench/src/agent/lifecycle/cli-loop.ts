@@ -2798,6 +2798,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     model,
     henchDir,
     projectDir,
+    testGateBootstrap: config.testGateBootstrap !== undefined,
     vendor,
     sandbox: policy.sandbox,
     ...(vendorCliSandbox ? { vendorCliSandbox } : {}),

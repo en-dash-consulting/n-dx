@@ -21,9 +21,23 @@ items:
     lastModified: "2026-12-15T19:44:47.824Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "a64835b2-4a69-4148-91ed-a585482749a2":
-    lastModified: "2026-12-15T19:20:16.827Z"
+    status: "completed"
+    startedAt: "2026-12-15T20:06:41.967Z"
+    completedAt: "2026-12-15T20:17:02.079Z"
+    endedAt: "2026-12-15T20:17:02.079Z"
+    activeIntervals: [{"end":"2026-12-15T20:17:02.079Z","start":"2026-12-15T20:06:41.967Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Bootstrap runs' commits carry an N-DX-Test-Gate: bootstrap trailer; the planner checks HEAD's history for it, so the record travels with the code."
+    lastModified: "2026-12-15T20:17:02.079Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "c63c5449-cbf2-4feb-9297-40f84713d3e3":
+    status: "completed"
+    startedAt: "2026-12-15T20:17:02.079Z"
+    completedAt: "2026-12-15T20:17:02.079Z"
+    endedAt: "2026-12-15T20:17:02.079Z"
+    activeIntervals: [{"end":"2026-12-15T20:17:02.079Z","start":"2026-12-15T20:17:02.079Z"}]
+    appliedAt: "2026-12-15T20:17:02.079Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-15T19:14:18.404Z"
-    lastModified: "2026-12-15T19:15:01.918Z"
+    lastModified: "2026-12-15T20:17:02.079Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

@@ -12,12 +12,20 @@
  * @module hench/agent/planning/test-gate-bootstrap
  */
 
+import { exec } from "../../process/exec.js";
 import type { RunRecord } from "../../schema/index.js";
 import {
   probeTestCommand,
   TEST_ENTRY_POINTS,
   type TestCommandResolverOptions,
 } from "../../tools/test-command-resolver.js";
+
+/**
+ * The trailer on every commit a bootstrap run makes (lifecycle/shared.ts,
+ * `buildRunTrailers`). Run history is gitignored, so this is the record that
+ * reaches a fresh clone, a new worktree or a CI runner.
+ */
+export const TEST_GATE_BOOTSTRAP_TRAILER = "N-DX-Test-Gate: bootstrap";
 
 /** Written to `run.testGate.skipReason` on a bootstrap run. */
 export const TEST_GATE_BOOTSTRAP_REASON =
@@ -49,20 +57,60 @@ export interface TestGateBootstrapInput {
   gateSkipped: boolean;
   /** The gate was forced on: `--no-skip-test-gate`, an explicit `hench.skipFullTestGate: false`, or the task saved `skipTestGate: false`. */
   gateForced: boolean;
+  /** Told why no bootstrap was planned when git history could not be read. */
+  warn?: (message: string) => void;
+}
+
+const GIT_TIMEOUT_MS = 10_000;
+
+type BootstrapCommit = { found: boolean } | { error: string };
+
+/**
+ * Whether HEAD's history holds a bootstrap commit. Not a repository, or one
+ * with no commits yet: nothing to find. `--grep` matches any line of the
+ * message, so a squash merge that keeps the original messages in its body
+ * still counts.
+ */
+async function findBootstrapCommit(projectDir: string): Promise<BootstrapCommit> {
+  const git = (args: string[]) => exec("git", args, { cwd: projectDir, timeout: GIT_TIMEOUT_MS });
+  const describe = (r: Awaited<ReturnType<typeof git>>) =>
+    r.error?.message ?? (r.stderr.trim() || `exit ${r.exitCode}`);
+
+  const inside = await git(["rev-parse", "--is-inside-work-tree"]);
+  if (!inside.launched || inside.exitCode === null) return { error: describe(inside) };
+  if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") return { found: false };
+
+  const head = await git(["rev-parse", "--verify", "--quiet", "HEAD"]);
+  if (!head.launched || head.exitCode === null) return { error: describe(head) };
+  if (head.exitCode !== 0) return { found: false };
+
+  const pattern = `^${TEST_GATE_BOOTSTRAP_TRAILER}$`;
+  const log = await git(["log", "-n", "1", "--format=%H", `--grep=${pattern}`, "HEAD"]);
+  if (log.exitCode !== 0) return { error: describe(log) };
+  return { found: log.stdout.trim() !== "" };
 }
 
 /**
  * The reason to bootstrap this run, or undefined to gate it as usual.
  *
- * Only a completed bootstrap run counts as done: a failed one is rolled back,
- * so whatever suite it started was thrown away. A checkout whose test
- * commands repository trust withheld is never bootstrapped — its commands
- * exist, they are only not trusted yet.
+ * A project is bootstrapped once: a completed bootstrap run in this
+ * checkout's history, or a commit carrying {@link TEST_GATE_BOOTSTRAP_TRAILER}
+ * in HEAD's, ends it. A failed run is rolled back, taking its commits and
+ * whatever suite it started with it. A checkout whose test commands
+ * repository trust withheld is never bootstrapped — its commands exist, they
+ * are only not trusted yet. Git history that cannot be read means no
+ * bootstrap, with a warning: an unknown answer must not skip the gate.
  */
 export async function planTestGateBootstrap(input: TestGateBootstrapInput): Promise<string | undefined> {
   if (!input.autonomous || input.gateSkipped || input.gateForced) return undefined;
   if (input.resolver.config?.repositoryTestCommandsWithheld) return undefined;
   if (input.runs.some((r) => r.testGateBootstrap && r.status === "completed")) return undefined;
   if (await probeTestCommand(input.resolver)) return undefined;
+  const commit = await findBootstrapCommit(input.resolver.projectDir);
+  if ("error" in commit) {
+    input.warn?.(`Test gate: no bootstrap, because git history could not be read to check for an earlier one (${commit.error}).`);
+    return undefined;
+  }
+  if (commit.found) return undefined;
   return TEST_GATE_BOOTSTRAP_REASON;
 }

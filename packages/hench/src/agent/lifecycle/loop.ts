@@ -559,6 +559,7 @@ function initApiRunRecord(
     ...fields,
     henchDir: opts.henchDir,
     projectDir: opts.projectDir,
+    testGateBootstrap: opts.config.testGateBootstrap !== undefined,
     sandbox: DEFAULT_EXECUTION_POLICY.sandbox,
     approvals: DEFAULT_EXECUTION_POLICY.approvals,
     invocationContext: "api",

@@ -35,6 +35,7 @@ import type { ClaimLostEvent, TaskClaims } from "../../process/task-claims.js";
 import { assembleTaskBrief, formatTaskBrief } from "../planning/brief.js";
 import type { AssembleBriefOptions } from "../planning/brief.js";
 import { buildSystemPrompt, buildPromptEnvelope } from "../planning/prompt.js";
+import { TEST_GATE_BOOTSTRAP_TRAILER } from "../planning/test-gate-bootstrap.js";
 import { PROJECT_SKILL_DIRS, resolveProjectSkills } from "../planning/project-skills.js";
 import type { LLMVendor, PromptEnvelope } from "../../prd/llm-gateway.js";
 import {
@@ -125,12 +126,14 @@ export function buildCoAuthoredByTrailerLine(): string {
 /**
  * The trailers hench puts on a commit it makes for a run, in block order:
  * N-DX-Status (when the commit records a status change), N-DX (vendor, model,
- * run), N-DX-Item (the item id, which rex's `computeChangeCommits` reads) and
- * Co-Authored-By. Shared by the normal commit path and the timer-expiry
- * auto-commit so both land the same trailers.
+ * run), N-DX-Item (the item id, which rex's `computeChangeCommits` reads),
+ * N-DX-Test-Gate (on a test-gate bootstrap run, the record the next checkout's
+ * planner reads) and Co-Authored-By. Shared by the normal commit path, the
+ * timer-expiry auto-commit and the agent's own commits, so all land the same
+ * trailers.
  */
 export function buildRunTrailers(
-  run: Pick<RunRecord, "id" | "vendor" | "model" | "weight" | "diagnostics">,
+  run: Pick<RunRecord, "id" | "vendor" | "model" | "weight" | "diagnostics" | "testGateBootstrap">,
   taskId: string | undefined,
   opts: { status?: { from: string; to: string } } = {},
 ): string[] {
@@ -143,6 +146,7 @@ export function buildRunTrailers(
   const weight = run.weight && run.weight !== "standard" ? ` (${run.weight})` : "";
   trailers.push(`N-DX: ${vendor}/${model}${weight} · run ${run.id}`);
   if (taskId) trailers.push(`N-DX-Item: ${taskId}`);
+  if (run.testGateBootstrap) trailers.push(TEST_GATE_BOOTSTRAP_TRAILER);
   trailers.push(buildCoAuthoredByTrailerLine());
   return trailers;
 }
@@ -174,7 +178,7 @@ export function commitMsgWatcherOptions(
  * Co-Authored-By — the agent adds its own.
  */
 export function buildAgentCommitTrailers(
-  run: Pick<RunRecord, "id" | "taskId" | "vendor" | "model" | "weight" | "diagnostics">,
+  run: Pick<RunRecord, "id" | "taskId" | "vendor" | "model" | "weight" | "diagnostics" | "testGateBootstrap">,
 ): string[] {
   const coAuthor = buildCoAuthoredByTrailerLine();
   return buildRunTrailers(run, run.taskId).filter((line) => line !== coAuthor);
@@ -188,7 +192,7 @@ export function buildAgentCommitTrailers(
  */
 export function withCommitTrailers(
   brief: TaskBrief,
-  run: Pick<RunRecord, "id" | "taskId" | "vendor" | "model" | "weight" | "diagnostics">,
+  run: Pick<RunRecord, "id" | "taskId" | "vendor" | "model" | "weight" | "diagnostics" | "testGateBootstrap">,
 ): TaskBrief {
   return { ...brief, commitTrailers: buildAgentCommitTrailers(run) };
 }
@@ -196,7 +200,7 @@ export function withCommitTrailers(
 /** {@link withCommitTrailers}, rendered both as text and as a prompt envelope. */
 export function briefForRun(
   brief: TaskBrief,
-  run: Pick<RunRecord, "id" | "taskId" | "vendor" | "model" | "weight" | "diagnostics">,
+  run: Pick<RunRecord, "id" | "taskId" | "vendor" | "model" | "weight" | "diagnostics" | "testGateBootstrap">,
   config: HenchConfig,
   extraContext?: string,
 ): { brief: TaskBrief; briefText: string; envelope: PromptEnvelope } {
@@ -575,6 +579,12 @@ export interface InitRunOptions {
   model: string;
   henchDir: string;
   /**
+   * A test-gate bootstrap run (`HenchConfig.testGateBootstrap`). Set on the
+   * record from the start, so every commit the run makes carries the
+   * bootstrap trailer, the agent's own included.
+   */
+  testGateBootstrap?: boolean;
+  /**
    * Project directory to resolve actor identity from (git `user.name`/
    * `user.email` config). Defaults to the process cwd when omitted.
    */
@@ -820,6 +830,7 @@ export async function initRunRecord(opts: InitRunOptions): Promise<{ run: RunRec
     ...gitOrigin,
     trust: captureRunTrust(opts.projectDir ?? "."),
     ...(opts.vendorCliSandbox ? { vendorCliSandbox: opts.vendorCliSandbox } : {}),
+    ...(opts.testGateBootstrap ? { testGateBootstrap: true } : {}),
   };
 
   // Emit invocation context to the output stream for CLI and dashboard visibility
