@@ -11,7 +11,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -34,6 +34,14 @@ describe("setup-session-env git config", () => {
 
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it("runs with the setupFile's GIT_CONFIG_GLOBAL in place", () => {
+    // Without it the cases below would read the host's gitconfig and could
+    // pass or fail for reasons of that machine.
+    const path = process.env.GIT_CONFIG_GLOBAL;
+    expect(path, "GIT_CONFIG_GLOBAL is unset").toBeTruthy();
+    expect(existsSync(path), `GIT_CONFIG_GLOBAL names no file: ${path}`).toBe(true);
   });
 
   it("does not apply a host XDG git/ignore", () => {

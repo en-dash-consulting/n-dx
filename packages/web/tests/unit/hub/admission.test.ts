@@ -242,15 +242,16 @@ describe("AdmissionGate", () => {
   });
 
   it("derives pressure from the injected total, not the host's", async () => {
-    // 8 GB available is "normal" of 16 GB and not of 64 GB; a gate given only
-    // free memory took the total from whatever machine ran the test.
+    // 8 GB available is 50% used of 16 GB ("normal") and 87.5% of 64 GB
+    // ("warn": at or above 75, below 90); a gate given only free memory took
+    // the total from whatever machine ran the test.
     const small = makeGate({ totalMemory: 16 * GIB }).gate;
     await small.admit({ projectId: "alpha", workspace: null, taskId: "t1" });
     expect(small.snapshot().pressure).toBe("normal");
 
     const large = makeGate({ totalMemory: 64 * GIB }).gate;
     await large.admit({ projectId: "alpha", workspace: null, taskId: "t1" });
-    expect(large.snapshot().pressure).not.toBe("normal");
+    expect(large.snapshot().pressure).toBe("warn");
   });
 
   it("admits on macOS with 115 MB free but 3.9 GB available", async () => {
