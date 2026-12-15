@@ -49,6 +49,10 @@ electron to a build-script allowlist.
   setup state from `src/shared/setup-model.ts`. Start the hub only for
   `--project` or a folder the user picked, with `ndx start <dir>` detached.
   Show install and update commands; never run them.
+- **The packaged Mac app is sealed** (`src/main/sealed-app.ts`, README "The
+  sealed Mac app"): only its own `Contents/MacOS/ndx`, env stripped, after a
+  `codesign --verify` of itself, and a hub only from Applications. Never let a
+  setting pick another `ndx` there.
 - `MIN_NDX_VERSION` in `setup-model.ts` is the oldest supported n-dx, CLI and
   hub alike. An older hub gets a warning, never a block.
 - `src/main/hub-launch.ts` is the **only** module that may import
@@ -104,7 +108,7 @@ review blocks): Electron comes from `@electron/get`, reached through the
   maps would ship. Packaged, `src/main` must not assume a checkout: `build/`
   and `scripts/` are not in the bundle (`dock-icon.ts` already no-ops).
 - Signing is ad-hoc unless `NDX_DESKTOP_SIGN_IDENTITY` names a Developer ID
-  Application identity: then every nested binary, framework and helper is
+  Application identity (full name, ending in `(<TEAMID>)`): then every nested binary, framework and helper is
   signed inside out, with hardened runtime, timestamp and
   `build/entitlements.mac.plist`, which grants only `allow-jit` (tested
   without `allow-unsigned-executable-memory`; `RELEASING.md` step 5 says what to
@@ -134,9 +138,10 @@ review blocks): Electron comes from `@electron/get`, reached through the
 - Both scripts put the standalone `ndx` in the app (`Contents/MacOS/ndx`,
   `resources/ndx/ndx.exe`) through `scripts/standalone-ndx.mjs`, which runs the
   root `scripts/build-exe.mjs` (fresh unless `--reuse-ndx`) and checks its
-  version. `src/main/bundled-ndx.ts` runs a per-user copy per version, so
-  the hub never depends on where the app is or locks its folder; `ndx-locate.ts`
-  tries it after `NDX_BIN` and the saved choice, with no Node lookup.
+  version against a throwaway runtime cache.
+- macOS ships build-exe's sealed `ndx`; `scripts/sealed-runtime.mjs` seals its
+  runtime in `Contents/Resources/ndx-runtime/`. Nothing may write there at run
+  time. Windows runs a per-user copy (`src/main/bundled-ndx.ts`).
 - The window frame per platform is `src/shared/window-chrome.ts`: macOS
   `hiddenInset`, Windows `titleBarOverlay` in the strip's colours, else the
   system frame. The shell gets it as `?chrome=` for its padding.

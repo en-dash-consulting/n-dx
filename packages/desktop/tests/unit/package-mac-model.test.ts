@@ -16,7 +16,9 @@ import {
   mainPlistEdits,
   PLIST_REMOVALS,
   parseArgs,
+  SEALED_RUNTIME_ROOT,
   signOrder,
+  teamIdFromIdentity,
 } from "../../scripts/package-mac-model.mjs";
 
 const mac = { platform: "darwin", defaultOut: "/pkg/release" };
@@ -128,6 +130,22 @@ describe("what goes into the app", () => {
     expect(appPackageJson(pkg)).toEqual(fields);
     expect(appPackageJson(pkg, { releaseSigned: false })).toEqual(fields);
     expect(appPackageJson(pkg, { releaseSigned: true })).toEqual({ ...fields, ndxDesktop: { releaseSigned: true } });
+    // A Developer ID Mac build records the team the app requires of its own signature.
+    expect(appPackageJson(pkg, { teamId: "ABCDE12345" })).toEqual({ ...fields, ndxDesktop: { releaseSigned: true, teamId: "ABCDE12345" } });
+  });
+
+  it("takes the team ID from the Developer ID identity, and refuses an identity without one", () => {
+    expect(teamIdFromIdentity("Developer ID Application: En Dash Consulting (ABCDE12345)")).toBe("ABCDE12345");
+    expect(() => teamIdFromIdentity("Developer ID Application: En Dash Consulting")).toThrow(/team ID/);
+  });
+
+  it("seals the runtime under Resources, beside the ndx in MacOS", () => {
+    expect(SEALED_RUNTIME_ROOT).toBe("Contents/Resources/ndx-runtime");
+    // Mach-O files in it are signed inside out, before the bundle.
+    expect(signOrder([".", "Contents/MacOS/ndx", `${SEALED_RUNTIME_ROOT}/1.0.0-ab/node_modules/x/build/x.node`]).slice(0, 2)).toEqual([
+      `${SEALED_RUNTIME_ROOT}/1.0.0-ab/node_modules/x/build/x.node`,
+      "Contents/MacOS/ndx",
+    ]);
   });
 
   it("flags maps, tests, scripts, fixtures and sources, not the app", () => {

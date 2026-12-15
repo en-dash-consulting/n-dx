@@ -14,7 +14,14 @@ items:
     lastModified: "2026-12-15T21:43:28.511Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "52609e46-8522-46b0-9782-9acd0175ade8":
-    lastModified: "2026-12-15T19:48:38.804Z"
+    status: "completed"
+    startedAt: "2026-12-15T21:49:52.154Z"
+    completedAt: "2026-12-15T22:11:01.854Z"
+    endedAt: "2026-12-15T22:11:01.854Z"
+    activeIntervals: [{"end":"2026-12-15T22:11:01.854Z","start":"2026-12-15T21:49:52.154Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Sealed runtime in Contents/Resources/ndx-runtime (build-exe sealed copy without payload, launcher uses only bundle runtime and refuses outside scripts), package:mac and release verify run sealed-runtime.mjs --check; app runs Contents/MacOS/ndx in place, ignores NDX_BIN/saved/PATH/login shell, strips code-loading env, codesign-verifies itself once per launch, starts a hub only from Applications."
+    lastModified: "2026-12-15T22:11:01.854Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "62e8b756-2396-4a65-8c72-7b0f41bf8b88":
     lastModified: "2026-12-15T19:48:51.146Z"

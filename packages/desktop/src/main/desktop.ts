@@ -15,6 +15,7 @@
 import { dirname, join } from "node:path";
 
 import {
+  app,
   BrowserWindow,
   Menu,
   autoUpdater,
@@ -42,7 +43,16 @@ import {
   type WorkspaceSection,
 } from "../shared/ipc.js";
 import { EMPTY_MONITOR } from "../shared/monitor-model.js";
-import { hubVersionWarning, setupNotice, startFailedNotice, unresponsiveNotice, type SetupNotice } from "../shared/setup-model.js";
+import {
+  appChangedNotice,
+  appCheckFailedNotice,
+  appLocationNotice,
+  hubVersionWarning,
+  setupNotice,
+  startFailedNotice,
+  unresponsiveNotice,
+  type SetupNotice,
+} from "../shared/setup-model.js";
 import { dashboardBounds } from "../shared/layout.js";
 import { titleBarOverlay, windowChrome, windowChromeOptions, type WindowChrome } from "../shared/window-chrome.js";
 import { classifyNavigation, permissionGranted } from "../shared/nav-guard.js";
@@ -58,7 +68,8 @@ import {
 import { updateSource } from "../shared/update-model.js";
 import { locateHub } from "./connection.js";
 import type { HubClient } from "./hub-client.js";
-import { startHubDetached, type SpawnEnv } from "./hub-launch.js";
+import { startHubDetached, verifyCodeSignature, type SpawnEnv } from "./hub-launch.js";
+import { anyLocationAllowed, appBundlePath, appLocationProblem, codesignVerifyArgs, isSealedMacApp, sealedNdxEnv } from "./sealed-app.js";
 import type { LaunchOptions } from "./launch-options.js";
 import { Monitor } from "./monitor.js";
 import { defaultLocateDeps, locateNdx, type LocatedNdx } from "./ndx-locate.js";
@@ -93,6 +104,8 @@ export interface DesktopOptions {
     version: string;
     /** Signed for release by `package:mac` (Developer ID) or `package:win` (Authenticode); such a build ignores a test feed. */
     releaseSigned: boolean;
+    /** The Developer ID team a release-signed Mac build must still be signed by; null otherwise. */
+    teamId: string | null;
     arch: string;
   };
 }
@@ -148,11 +161,16 @@ export class Desktop {
   readonly #updater: Updater;
   readonly #chrome: WindowChrome;
   #bundled: Promise<string | null> | null = null;
+  /** The packaged Mac app, which runs only its own signed n-dx (sealed-app.ts). */
+  readonly #sealed: boolean;
+  /** The sealed app's check of its own signature, once per launch: null when it passed. A timeout is not kept, so Retry checks again. */
+  #integrity: Promise<SetupNotice | null> | null = null;
   /** The theme Windows' caption buttons were last drawn in. */
   #overlayTheme: Theme | null = null;
 
   constructor(opts: DesktopOptions) {
     this.#opts = opts;
+    this.#sealed = isSealedMacApp({ isPackaged: opts.build.isPackaged, platform: process.platform });
     const prefs = loadPrefs(opts.prefsFile);
     this.#projectDir = opts.launch.projectDir;
     this.#ndxChoice = prefs.ndxBin;
@@ -382,6 +400,8 @@ export class Desktop {
 
   /** Pick the `ndx` binary by hand; remembered, and used after `NDX_BIN`. */
   async #chooseNdx(): Promise<void> {
+    // The sealed app runs only its own ndx; no notice there offers this.
+    if (this.#sealed) return;
     const { canceled, filePaths } = await dialog.showOpenDialog(this.#window, {
       title: "Choose ndx",
       message: "Choose the ndx command (for example ~/.nvm/versions/node/<version>/bin/ndx).",
@@ -432,18 +452,81 @@ export class Desktop {
       return;
     }
 
-    if (reprobe || !this.#located) this.#located = await locateNdx(defaultLocateDeps(this.#opts.env, this.#ndxChoice, await this.#bundledNdx()));
+    if (this.#sealed) {
+      // Nothing of n-dx runs from a bundle whose signature no longer holds, not even `--version`.
+      const changed = await this.#checkIntegrity();
+      if (generation !== this.#generation) return;
+      if (changed) {
+        this.#disconnected(changed);
+        return;
+      }
+    }
+    if (reprobe || !this.#located) {
+      const env = this.#ndxEnv();
+      this.#located = await locateNdx(defaultLocateDeps(env, this.#sealed ? null : this.#ndxChoice, await this.#bundledNdx(), this.#sealed));
+    }
     if (generation !== this.#generation) return;
-    const notice = setupNotice(this.#located.probe, this.#connectCommand());
+    const notice = setupNotice(this.#located.probe, this.#connectCommand(), { sealed: this.#sealed });
 
     const autoStart = !this.#startAttempted ? this.#projectDir : null;
     const dir = startDir ?? autoStart;
     if (notice.kind === "hub-stopped" && dir) {
       this.#startAttempted = true;
+      if (!(await this.#locationAllowsHub())) return;
+      if (generation !== this.#generation) return;
       await this.#startHub(this.#located, dir, location.port, generation);
       return;
     }
     this.#disconnected(notice);
+  }
+
+  /** The environment `ndx` runs with: without what makes Node load other code, in the sealed app. */
+  #ndxEnv(): SpawnEnv {
+    return this.#sealed ? sealedNdxEnv(this.#opts.env) : this.#opts.env;
+  }
+
+  /** The sealed app's `codesign --verify` of itself; a notice when it failed. */
+  #checkIntegrity(): Promise<SetupNotice | null> {
+    this.#integrity ??= (async () => {
+      const result = await verifyCodeSignature(codesignVerifyArgs(appBundlePath(process.resourcesPath), this.#opts.build.teamId));
+      if (result.ok) return null;
+      console.warn(`n-dx desktop: the app's signature check failed: ${result.reason}`);
+      if (result.timedOut) {
+        this.#integrity = null;
+        return appCheckFailedNotice(result.reason);
+      }
+      return appChangedNotice(result.reason);
+    })();
+    return this.#integrity;
+  }
+
+  /**
+   * Whether a hub may be started from where the sealed app is. On a disk
+   * image, translocated or outside Applications it offers to move the app
+   * (which relaunches it) and starts nothing. Always true elsewhere.
+   */
+  async #locationAllowsHub(): Promise<boolean> {
+    if (!this.#sealed || anyLocationAllowed(this.#opts.env, this.#opts.build.releaseSigned)) return true;
+    const problem = appLocationProblem(appBundlePath(process.resourcesPath), app.isInApplicationsFolder());
+    if (!problem) return true;
+    const { response } = await dialog.showMessageBox(this.#window, {
+      type: "question",
+      buttons: ["Move to Applications", "Not Now"],
+      defaultId: 0,
+      cancelId: 1,
+      message: "Move n-dx Desktop to the Applications folder?",
+      detail: "The n-dx hub runs from inside the app, so the app starts it only from Applications. Moving it relaunches the app.",
+    });
+    if (response === 0) {
+      try {
+        // Relaunches from Applications on success.
+        if (app.moveToApplicationsFolder()) return false;
+      } catch (err) {
+        console.warn(`n-dx desktop: could not move the app (${errorCode(err)})`);
+      }
+    }
+    this.#disconnected(appLocationNotice(problem));
+    return false;
   }
 
   /** The packaged app's own `ndx`, prepared once; null from a checkout or if it cannot be prepared. */
@@ -482,7 +565,7 @@ export class Desktop {
     const command = this.#connectCommand();
     let exitCode: number | null | undefined;
     try {
-      const started = await startHubDetached({ ndxBin: ndx.path, projectDir: dir, port: hubPort, env: { ...this.#opts.env, PATH: located.spawnPath } });
+      const started = await startHubDetached({ ndxBin: ndx.path, projectDir: dir, port: hubPort, env: { ...this.#ndxEnv(), PATH: located.spawnPath } });
       void started.exited.then((code) => {
         exitCode = code;
       });

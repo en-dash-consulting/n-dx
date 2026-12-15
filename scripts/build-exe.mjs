@@ -8,6 +8,9 @@
  *
  * Output: `dist-exe/<target>/ndx` (`ndx.exe` on Windows). Copy or rename it to
  * `rex`, `hench`, `sourcevision` or `sv` and it runs that tool directly.
+ * For macOS targets it also writes `dist-exe/<target>/app/ndx`, n-dx Desktop's
+ * sealed copy with no payload, and every run writes the payload and manifest
+ * to `dist-exe/runtime/` for the app's packaging to unpack into the bundle.
  *
  * How it works (see scripts/exe/launcher.cjs for the runtime half):
  *
@@ -215,8 +218,13 @@ function packPayload(stageDir) {
 
 // ── SEA blob ─────────────────────────────────────────────────────────────────
 
-function buildBlob(payload) {
-  const seaDir = join(WORK, "sea");
+/**
+ * The SEA blob. `sealed` builds n-dx Desktop's Mac copy: the manifest says
+ * `sealed: true` and the payload is left out, because that copy runs only the
+ * runtime its app bundle carries (scripts/exe/launcher.cjs) and never unpacks.
+ */
+function buildBlob(payload, { sealed = false } = {}) {
+  const seaDir = join(WORK, sealed ? "sea-app" : "sea");
   rmSync(seaDir, { recursive: true, force: true });
   mkdirSync(seaDir, { recursive: true });
 
@@ -227,8 +235,9 @@ function buildBlob(payload) {
     hash: createHash("sha256").update(payload).digest("hex"),
     node: process.version,
     entries: ENTRIES,
+    ...(sealed && { sealed: true }),
   };
-  writeFileSync(join(seaDir, "payload.br"), payload);
+  if (!sealed) writeFileSync(join(seaDir, "payload.br"), payload);
   writeFileSync(join(seaDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   copyFileSync(LAUNCHER, join(seaDir, "launcher.cjs"));
   writeFileSync(join(seaDir, "sea-config.json"), JSON.stringify({
@@ -238,10 +247,23 @@ function buildBlob(payload) {
     // Both tie the blob to one platform; without them it injects into any target.
     useSnapshot: false,
     useCodeCache: false,
-    assets: { "manifest.json": "manifest.json", "payload.br": "payload.br" },
+    assets: sealed ? { "manifest.json": "manifest.json" } : { "manifest.json": "manifest.json", "payload.br": "payload.br" },
   }, null, 2));
   run(process.execPath, ["--experimental-sea-config", "sea-config.json"], { cwd: seaDir });
   return { blob: readFileSync(join(seaDir, "sea-prep.blob")), manifest };
+}
+
+/**
+ * `dist-exe/runtime/{manifest.json,payload.br}`: what the executables carry,
+ * for n-dx Desktop's packaging to unpack into the app without running an
+ * executable of another architecture (packages/desktop/scripts/sealed-runtime.mjs).
+ */
+function writeRuntimeSource(payload, manifest) {
+  const dir = join(OUT, "runtime");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "payload.br"), payload);
+  writeFileSync(join(dir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 // ── Node binaries ────────────────────────────────────────────────────────────
@@ -334,10 +356,11 @@ export function stripAuthenticode(image) {
   return out;
 }
 
-async function buildTarget(target, blob) {
+/** `app` builds n-dx Desktop's sealed copy into `dist-exe/<target>/app/`, after the plain one. */
+async function buildTarget(target, blob, { app = false } = {}) {
   const { inject } = (await import("postject")).default;
   const isMac = target.startsWith("darwin");
-  const outDir = join(OUT, target);
+  const outDir = app ? join(OUT, target, "app") : join(OUT, target);
   const outFile = join(outDir, target.startsWith("win") ? "ndx.exe" : "ndx");
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
@@ -377,8 +400,14 @@ async function main(argv) {
     run("pnpm", ["build"]);
   }
   const stageDir = stageInstall();
-  const { blob, manifest } = buildBlob(packPayload(stageDir));
-  for (const target of targets) await buildTarget(target, blob);
+  const payload = packPayload(stageDir);
+  const { blob, manifest } = buildBlob(payload);
+  writeRuntimeSource(payload, manifest);
+  const appBlob = targets.some((t) => t.startsWith("darwin")) ? buildBlob(payload, { sealed: true }).blob : null;
+  for (const target of targets) {
+    await buildTarget(target, blob);
+    if (appBlob && target.startsWith("darwin")) await buildTarget(target, appBlob, { app: true });
+  }
   if (targets.includes(hostTarget())) checkHostExecutable(manifest);
   log(`done — n-dx ${manifest.version} on Node ${manifest.node}`);
 }

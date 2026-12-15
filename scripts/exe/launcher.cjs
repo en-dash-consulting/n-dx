@@ -35,6 +35,20 @@
  * where the index is `{ files: [[relPath, size, executable], ...] }` and the
  * file bytes follow in index order.
  *
+ * A build for n-dx Desktop's Mac app (`dist-exe/<target>/app/ndx`) has
+ * `sealed: true` in its manifest and no payload: it runs only the runtime the
+ * app carries.
+ *
+ * ## Sealed runtime (n-dx Desktop for macOS)
+ *
+ * Inside `<name>.app/Contents/MacOS/` beside `Contents/Resources/ndx-runtime/`,
+ * the runtime is the one the app's packaging unpacked and signed there, at
+ * `ndx-runtime/<version>-<hash16>/` with its marker. That one only: the cache
+ * and `NDX_EXE_CACHE` are ignored, a missing or different runtime is an error
+ * and never a reason to unpack, and Node mode runs only scripts inside it, so
+ * every n-dx process the app's hub starts runs code the bundle's signature
+ * covers. Nothing here writes to it.
+ *
  * Builtins only: a SEA's embedded script cannot `require` from disk.
  */
 
@@ -64,6 +78,62 @@ function readManifest() {
   } catch (err) {
     fail(`this executable is damaged: its manifest cannot be read (${err.message})`);
   }
+}
+
+/** The directory name of a runtime, in the cache or in an app bundle. */
+function runtimeDirName(manifest) {
+  return `${manifest.version}-${manifest.hash.slice(0, 16)}`;
+}
+
+/**
+ * The app bundle's runtime root (`<name>.app/Contents/Resources/ndx-runtime`)
+ * when this executable is `<name>.app/Contents/MacOS/<exe>` on macOS and the
+ * bundle has one; null otherwise, and on every other OS.
+ * @param {string} execPath
+ * @param {{ platform?: string, isDirectory?: (p: string) => boolean }} [opts]
+ */
+function sealedRuntimeRoot(execPath, opts = {}) {
+  if ((opts.platform || process.platform) !== "darwin") return null;
+  const macos = path.dirname(execPath);
+  const contents = path.dirname(macos);
+  if (path.basename(macos) !== "MacOS" || path.basename(contents) !== "Contents" || !/\.app$/i.test(path.basename(path.dirname(contents)))) return null;
+  const root = path.join(contents, "Resources", "ndx-runtime");
+  return (opts.isDirectory || isDirectory)(root) ? root : null;
+}
+
+/**
+ * The bundle's runtime for this executable, or why it cannot be used. Never
+ * unpacks: the bundle is signed, and a runtime that is not the one this
+ * executable was built with means the app was changed.
+ * @param {{ version: string, hash: string }} manifest
+ * @param {string} root
+ * @param {{ readFile?: (p: string) => string }} [opts]
+ * @returns {{ dir: string } | { error: string }}
+ */
+function sealedRuntime(manifest, root, opts = {}) {
+  const dir = path.join(root, runtimeDirName(manifest));
+  let marker;
+  try {
+    marker = (opts.readFile || ((p) => fs.readFileSync(p, "utf8")))(path.join(dir, COMPLETE_MARKER));
+  } catch {
+    return { error: `the app's n-dx runtime ${dir} is missing` };
+  }
+  if (marker.trim() !== manifest.hash) return { error: `the app's n-dx runtime ${dir} is not the one this ndx was built with` };
+  return { dir };
+}
+
+/** Whether `file` is inside `dir`, after following links in both. */
+function isInsideReal(file, dir) {
+  let realFile;
+  let realDir;
+  try {
+    realFile = fs.realpathSync(file);
+    realDir = fs.realpathSync(dir);
+  } catch {
+    return false;
+  }
+  const rel = path.relative(realDir, realFile);
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
 /** Where unpacked runtimes live. `NDX_EXE_CACHE` overrides the OS default. */
@@ -130,8 +200,9 @@ function unpack(payload, targetDir) {
  * interrupted part-way, never leaves a half-written runtime that looks done.
  */
 function ensureRuntime(manifest) {
+  if (manifest.sealed) fail("this ndx is n-dx Desktop's own and runs only inside the app; install the standalone ndx to use n-dx elsewhere");
   const root = cacheRoot();
-  const runtimeDir = path.join(root, `${manifest.version}-${manifest.hash.slice(0, 16)}`);
+  const runtimeDir = path.join(root, runtimeDirName(manifest));
   try {
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   } catch (err) {
@@ -193,6 +264,14 @@ function importFromDisk(url) {
   return load(url);
 }
 
+function isDirectory(p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function isFile(p) {
   try {
     return fs.statSync(p).isFile();
@@ -201,23 +280,37 @@ function isFile(p) {
   }
 }
 
+/** The runtime to run: the app bundle's when there is one, else the cache's. */
+function resolveRuntime(manifest) {
+  const sealedRoot = sealedRuntimeRoot(process.execPath);
+  if (!sealedRoot) return { dir: ensureRuntime(manifest), sealed: false };
+  const found = sealedRuntime(manifest, sealedRoot);
+  if ("error" in found) fail(`${found.error}. The app has been changed; download n-dx Desktop again.`);
+  return { dir: found.dir, sealed: true };
+}
+
 function main() {
   const manifest = readManifest();
   const args = process.argv.slice(2);
 
   if (args[0] === "--standalone-info") {
-    const info = { version: manifest.version, node: process.version, hash: manifest.hash, executable: process.execPath, runtime: ensureRuntime(manifest) };
+    const runtime = resolveRuntime(manifest);
+    const info = { version: manifest.version, node: process.version, hash: manifest.hash, executable: process.execPath, runtime: runtime.dir, sealed: runtime.sealed };
     process.stdout.write(`${JSON.stringify(info, null, 2)}\n`);
     return;
   }
 
-  const runtimeDir = ensureRuntime(manifest);
+  const runtime = resolveRuntime(manifest);
+  const runtimeDir = runtime.dir;
   let entry;
   let rest;
   if (args.length > 0 && SCRIPT_EXTENSION.test(args[0]) && isFile(path.resolve(args[0]))) {
     // Node mode: n-dx spawning one of its own scripts through process.execPath.
     entry = path.resolve(args[0]);
     rest = args.slice(1);
+    if (runtime.sealed && !isInsideReal(entry, runtimeDir)) {
+      fail(`n-dx Desktop's ndx runs only n-dx's own scripts, not ${entry}. Extensions and other scripts need an ndx you installed: start its hub from a terminal and the app joins it.`);
+    }
   } else {
     const invokedAs = path.basename(process.execPath).replace(/\.exe$/i, "").toLowerCase();
     entry = path.join(runtimeDir, manifest.entries[TOOL_ALIASES[invokedAs] || "ndx"]);
@@ -238,4 +331,4 @@ function main() {
 // Outside the executable the file is a module, so tests can unpack what
 // scripts/build-exe.mjs packs.
 if (sea.isSea()) main();
-else module.exports = { unpack, untrustedCacheRoot };
+else module.exports = { COMPLETE_MARKER, unpack, untrustedCacheRoot, runtimeDirName, sealedRuntimeRoot, sealedRuntime, isInsideReal };

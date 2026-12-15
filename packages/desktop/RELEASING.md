@@ -167,9 +167,12 @@ has leaked.
       App Store Connect key is on disk only while `notarytool` runs. If
       Apple returns any status but `Accepted`, the job prints Apple's log and
       stops;
-   7. runs the signed `Contents/MacOS/ndx --version` in every artifact (the
-      x64 one under Rosetta), so a missing entitlement fails here and not on
-      a user's Mac, then checks every zip and dmg, and the app inside each, for Electron's
+   7. checks the sealed n-dx runtime in every artifact
+      (`scripts/sealed-runtime.mjs --check --require-run`): it must be the
+      payload `Contents/MacOS/ndx` was built with, byte for byte, and running
+      that signed ndx (the x64 one under Rosetta, so a missing entitlement fails
+      here and not on a user's Mac) must use only it, refuse a script from
+      outside the bundle, and write no runtime cache; then checks every zip and dmg, and the app inside each, for Electron's
       RunAsNode, `NODE_OPTIONS` and `--inspect` fuses being off
       (`electron-fuses.mjs --check`), and with
       `codesign --verify --deep --strict` (`--strict` for the dmg),

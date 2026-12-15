@@ -1,7 +1,8 @@
 /**
- * Every process the desktop runs: `ndx start <dir>` when no hub runs, and the
+ * Every process the desktop runs: `ndx start <dir>` when no hub runs, the
  * bounded probes that find `ndx` and Node — `--version` runs and one read of
- * the login shell's PATH.
+ * the login shell's PATH — and the sealed Mac app's `codesign --verify` of
+ * its own bundle.
  *
  * The only module in the desktop that touches `node:child_process`
  * (packages/core/child-process-allowlist.json). No shell parses anything the
@@ -101,6 +102,40 @@ export function runBounded(file: string, args: readonly string[], opts: RunOptio
     }, timeoutMs);
     child.once("error", () => finish(null));
     child.once("close", (code) => finish(code === 0 ? out : null));
+  });
+}
+
+export type SignatureCheck = { ok: true } | { ok: false; reason: string; timedOut: boolean };
+
+/** How long the app's own signature check may take: a deep check reads the whole bundle. */
+export const SIGNATURE_TIMEOUT_MS = 60_000;
+
+/**
+ * `codesign <args>` (from sealed-app.ts's `codesignVerifyArgs`), as the sealed
+ * Mac app's check of its own bundle before it starts n-dx. Not ok on a non-zero
+ * exit, a timeout or a missing `codesign`, with codesign's own words.
+ */
+export function verifyCodeSignature(args: readonly string[], timeoutMs = SIGNATURE_TIMEOUT_MS): Promise<SignatureCheck> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: SignatureCheck) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const child = spawn("/usr/bin/codesign", args, { stdio: ["ignore", "ignore", "pipe"], detached: true, windowsHide: true });
+    let err = "";
+    child.stderr.setEncoding("utf-8");
+    child.stderr.on("data", (chunk: string) => {
+      if (err.length < PROBE_MAX_BYTES) err += chunk.slice(0, PROBE_MAX_BYTES - err.length);
+    });
+    const timer = setTimeout(() => {
+      if (child.pid !== undefined) killGroup(child.pid);
+      finish({ ok: false, reason: `the check did not finish within ${Math.round(timeoutMs / 1000)} s`, timedOut: true });
+    }, timeoutMs);
+    child.once("error", (e) => finish({ ok: false, reason: `codesign could not run (${(e as NodeJS.ErrnoException).code ?? e.message})`, timedOut: false }));
+    child.once("close", (code) => finish(code === 0 ? { ok: true } : { ok: false, reason: err.trim().split("\n").slice(-2).join(" ") || `codesign exited ${code}`, timedOut: false }));
   });
 }
 

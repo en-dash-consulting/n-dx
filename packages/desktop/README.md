@@ -78,16 +78,44 @@ with nvm, Homebrew or pnpm is not on it. With no hub running, the app looks for
 
 1. `NDX_BIN`
 2. the binary you picked with **Choose ndx…**, remembered between launches
-3. the `ndx` built into a packaged app (`Contents/MacOS/ndx`,
-   `resources\ndx\ndx.exe`), run from a per-user copy for each app version:
-   `~/Library/Application Support/n-dx Desktop/ndx/` on macOS,
-   `%LOCALAPPDATA%\n-dx Desktop\ndx\` on Windows. The hub outlives the app, so
-   it keeps working when the app is moved, updated or its disk image ejected.
-   It needs no Node.js.
-   Its first run unpacks its runtime once, so it is given two minutes.
+3. the `ndx` built into a packaged Windows app (`resources\ndx\ndx.exe`), run
+   from a per-user copy for each app version in `%LOCALAPPDATA%\n-dx Desktop\ndx\`,
+   so a running hub never locks the app's folder. It needs no Node.js. Its
+   first run unpacks its runtime once, so it is given two minutes.
 4. PATH
 5. the PATH your login shell sets up (`$SHELL -i -l`, 5 s timeout; not on
    Windows). The app reads only that one line of output and runs nothing from it.
+
+The packaged **Mac** app does none of this: it runs only the `ndx` inside its
+own signed bundle. See [The sealed Mac app](#the-sealed-mac-app).
+
+## The sealed Mac app
+
+The packaged Mac app runs n-dx only from inside its signed bundle, so another
+program cannot slip its own code into n-dx and use the file access you gave
+the app.
+
+- `Contents/MacOS/ndx` runs only the runtime sealed at
+  `Contents/Resources/ndx-runtime/`, which the app's signature covers. It
+  never unpacks one into `~/Library/Caches/n-dx/runtime`, ignores
+  `NDX_EXE_CACHE`, and refuses any script from outside the bundle, so every
+  n-dx process under a hub the app starts runs the bundle's code.
+- `NDX_BIN`, the saved **Choose ndx…** path, PATH and the login shell never
+  choose which `ndx` it runs: a setting any program can edit would undo the
+  seal. `NODE_OPTIONS`, `NODE_PATH`, `DYLD_*` and the other variables that make
+  Node load other code are removed before it starts.
+- Before starting n-dx it checks its own bundle (`codesign --verify --deep
+  --strict`, and on a release build that the n-dx team signed it). If a file
+  was changed, it starts nothing and says to download the app again.
+- A hub started from the app runs from inside it, so the app starts one only
+  from an Applications folder. Opened from the disk image, Downloads or
+  anywhere else, it offers to move itself there first.
+- A hub you started from a terminal with your own `ndx` is joined as before,
+  wherever the app is. Use one for n-dx extensions or a custom `graview.bin`:
+  the app's `ndx` runs no script from outside the bundle.
+
+Sealing covers n-dx's own code only. Agent CLIs, git, hooks and a repository's
+test commands are your programs, and still run as children of the hub.
 
 An installed `ndx` runs under the first `node` beside it or on those paths. The
 connect screen then shows one state, each with one next step:
@@ -200,7 +228,10 @@ checks the signed-in landing, the sidebar, worktree switching, All runs and its
 groupings, a run deep link and Back, sidebar collapse, the theme link, that
 quitting leaves the hub, project servers and fixture processes alive, and that a
 relaunch reconnects. Screenshots of each step go to `packages/desktop/smoke-output/`
-(gitignored), and the fixture is torn down on success or failure.
+(gitignored), and the fixture is torn down on success or failure. It runs a
+packaged Mac app from `release/<arch>/` with `NDX_DESKTOP_ALLOW_ANY_LOCATION=1`,
+which lets an ad-hoc build start a hub outside Applications; a release-signed
+build ignores it.
 
 It opens a window, so run it from a desktop session, not from a sandbox or CI.
 It is not part of `pnpm test` or CI.
@@ -260,13 +291,13 @@ leaves the hub, project servers and agent runs going.
   is unsigned (and on macOS not notarised).
 - Windows: a portable zip, no installer. An update opens the new zip in the
   browser, and the user replaces the app's folder with it.
-- macOS: the built-in `ndx` runs its code from a runtime it unpacks once into
-  `~/Library/Caches/n-dx/runtime`, outside the signed app, and does not check
-  those files again. A program running as you could change them, and its code
-  would then run with whatever file access you gave n-dx Desktop (Documents,
-  Desktop). Sealing the runtime inside the app would close this, but an update
-  would then have to restart the hub and stop runs in progress; that decision
-  is open with the macOS packaging.
+- The Mac app's seal covers n-dx's own code only: agent CLIs, git, hooks and
+  a repository's test commands are your programs and run as the hub's
+  children. Windows has no equivalent: a portable zip can always be edited by
+  your own programs, so a protected Windows install needs an installer into
+  Program Files.
+- The Mac app's `ndx` runs no n-dx extension or custom `graview.bin` script;
+  start a hub with your own `ndx` from a terminal for those.
 - The built-in `ndx` is not put on PATH, so a terminal or an MCP client
   outside the app does not see it. `ndx init` run by the app's `ndx` writes
   `ndx` as the MCP command, which then needs an `ndx` on PATH.

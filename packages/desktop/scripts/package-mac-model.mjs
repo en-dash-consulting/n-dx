@@ -18,6 +18,11 @@ export const APP_EXECUTABLE = APP_NAME;
  * `Resources` is not expected and can fail notarization.
  */
 export const BUNDLED_NDX = "Contents/MacOS/ndx";
+/**
+ * The runtime that ndx runs, unpacked before signing so the bundle's seal
+ * covers it (scripts/sealed-runtime.mjs). The launcher uses only this one.
+ */
+export const SEALED_RUNTIME_ROOT = "Contents/Resources/ndx-runtime";
 /** Where Electron's fuse wire is in the app; patched before signing (scripts/electron-fuses.mjs). */
 export const ELECTRON_FRAMEWORK_BINARY = "Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework";
 
@@ -144,14 +149,27 @@ export function includeDistFile(relPath) {
 
 /**
  * The generated `Contents/Resources/app/package.json`: only what Electron reads
- * to start, plus `ndxDesktop.releaseSigned` on a Developer ID build. The app
- * reads that marker (inside the sealed bundle) to ignore a test update feed;
- * an ad-hoc build has none.
+ * to start, plus `ndxDesktop.releaseSigned` on a release-signed build. The app
+ * reads that marker (inside the sealed bundle) to ignore a test update feed.
+ * A Developer ID build also records its `teamId`, which the Mac app requires of
+ * its own signature before it starts n-dx; an ad-hoc build has neither.
  * @param {{ name: string, version: string, main: string, type: string }} pkg
- * @param {{ releaseSigned?: boolean }} [opts]
+ * @param {{ releaseSigned?: boolean, teamId?: string | null }} [opts]
  */
-export function appPackageJson(pkg, { releaseSigned = false } = {}) {
-  return { name: pkg.name, version: pkg.version, main: pkg.main, type: pkg.type, ...(releaseSigned && { ndxDesktop: { releaseSigned: true } }) };
+export function appPackageJson(pkg, { releaseSigned = false, teamId = null } = {}) {
+  const marker = releaseSigned || teamId ? { ndxDesktop: { releaseSigned: true, ...(teamId && { teamId }) } } : {};
+  return { name: pkg.name, version: pkg.version, main: pkg.main, type: pkg.type, ...marker };
+}
+
+/**
+ * The team ID in a Developer ID identity name, `Developer ID Application: Name (TEAMID)`.
+ * The app checks its own signature against it, so a build without one is refused.
+ * @param {string} identity
+ */
+export function teamIdFromIdentity(identity) {
+  const match = /\(([A-Z0-9]{10})\)\s*$/.exec(identity);
+  if (!match) throw new Error(`NDX_DESKTOP_SIGN_IDENTITY must be the full identity name ending in the team ID, "Developer ID Application: <name> (<TEAMID>)", got "${identity}"`);
+  return match[1];
 }
 
 /**
