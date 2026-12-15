@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { app } from "electron";
 
 import { Desktop } from "./main/desktop.js";
+import { applyDockIcon } from "./main/dock-icon.js";
 import { resolveNdxHome } from "./main/home.js";
 import { parseLaunchOptions } from "./main/launch-options.js";
 
@@ -24,6 +25,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   void app.whenReady().then(() => {
+    applyDockIcon(app, distDir);
     const desktop = new Desktop({
       ndxHome: resolveNdxHome(process.env),
       launch: parseLaunchOptions(process.argv, process.env, process.cwd()),
