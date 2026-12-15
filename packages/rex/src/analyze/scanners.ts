@@ -8,6 +8,7 @@ import type { AcknowledgedStore } from "./acknowledge.js";
 import { cleanHeading, extractJsonItems, extractYamlItems } from "./analyze-shared.js";
 import { resolveRexPaths } from "../store/index.js";
 import { CODE_HEALTH_TAG } from "../core/placement.js";
+import { testFindingCriteria } from "./test-finding-criteria.js";
 
 export interface ScanResult {
   name: string;
@@ -341,6 +342,8 @@ interface SVFinding {
   text: string;
   severity?: "info" | "warning" | "critical";
   related?: string[];
+  /** Locations the finding is about; an untested finding names each export here. */
+  anchors?: Array<{ file: string; symbol?: string }>;
   /** `tests` comes from sourcevision's tests map; `ndx self-heal` excludes it. */
   category?: "structural" | "code" | "documentation" | "tests";
   // move-file specific fields
@@ -476,10 +479,9 @@ function generateFixSuggestion(finding: SVFinding, zone?: SVZone): string[] {
     suggestions.push("Extract to configuration or constants file");
     suggestions.push("Consider making values configurable via environment or config");
   }
-  if (text.includes("missing test") || text.includes("no test") || text.includes("untested")) {
-    suggestions.push("Add unit tests for critical code paths");
-    suggestions.push("Consider TDD approach for new additions");
-  }
+  // Tests-map findings name their subject: the untested file and exports, or
+  // the unit test and the behavior that does not belong at its tier.
+  suggestions.push(...testFindingCriteria(finding));
   if (text.includes("coupling") && text.includes("high")) {
     suggestions.push("Reduce coupling by introducing abstraction layers");
     suggestions.push("Apply interface segregation to minimize dependencies");

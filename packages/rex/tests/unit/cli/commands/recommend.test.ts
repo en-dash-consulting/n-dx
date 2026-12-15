@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm, copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import type { PRDDocument } from "../../../../src/schema/index.js";
 import { readPRD, writePRD } from "../../../helpers/rex-dir-test-support.js";
 
@@ -1341,5 +1342,81 @@ describe("cmdRecommend tags what it creates as code-health", () => {
     for (const item of items) {
       expect(item.tags).toContain("code-health");
     }
+  });
+});
+
+// ── tests-map findings ───────────────────────────────────────────────────────
+
+/**
+ * The fixture holds one finding of every tests-map kind: an untested warning,
+ * a tier-mismatch warning, and each info kind (untested summary, reached only
+ * indirectly, candidate redundant tests, tier coverage, mock state unknown,
+ * real sleep, wall-clock). Only the warnings become tasks.
+ */
+describe("cmdRecommend over tests-map findings", () => {
+  const FIXTURE = fileURLToPath(new URL("../../../fixtures/tests-map-findings/zones.json", import.meta.url));
+  let tmpDir: string;
+  let resultCalls: string[];
+  let cmdRecommend: typeof import("../../../../src/cli/commands/recommend.js")["cmdRecommend"];
+
+  beforeEach(async () => {
+    resultCalls = [];
+    vi.resetModules();
+    vi.doMock("@n-dx/llm-client", async () => ({
+      ...(await vi.importActual<typeof import("@n-dx/llm-client")>("@n-dx/llm-client")),
+      PROJECT_DIRS: { REX: ".rex", SOURCEVISION: ".sourcevision" },
+      formatUsage: () => "",
+      toCanonicalJSON: (value: unknown) => JSON.stringify(value, null, 2),
+      result: (...args: unknown[]) => { resultCalls.push(args.map(String).join(" ")); },
+      info: () => {},
+      setQuiet: () => {},
+      isQuiet: () => false,
+    }));
+    ({ cmdRecommend } = await import("../../../../src/cli/commands/recommend.js"));
+
+    tmpDir = await mkdtemp(join(tmpdir(), "rex-recommend-tests-map-"));
+    await writeFixtureProject(tmpDir);
+    await copyFile(FIXTURE, join(tmpDir, ".sourcevision", "zones.json"));
+  });
+
+  afterEach(async () => {
+    vi.doUnmock("@n-dx/llm-client");
+    await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  type Rec = { level: string; description: string; acceptanceCriteria?: string[] };
+  const recommend = async (): Promise<Rec[]> => {
+    await cmdRecommend(tmpDir, { format: "json" });
+    return JSON.parse(resultCalls.at(-1)!) as Rec[];
+  };
+
+  it("gives the untested finding's task criteria naming the file and functions", async () => {
+    const task = (await recommend()).find((r) => r.level === "task" && r.description.includes("Untested: src/parse.ts"))!;
+    expect(task.acceptanceCriteria).toEqual(expect.arrayContaining([
+      "Tests reach src/parse.ts",
+      "Tests exercise parseA",
+      "Tests exercise parseE",
+      "Tests exercise 2 more untested exports of src/parse.ts",
+    ]));
+    expect(task.acceptanceCriteria).toContain(
+      "tests/unit/server.test.ts no longer binds a port at the unit tier, or moves to tests/integration",
+    );
+  });
+
+  it("turns none of the info kinds into a task or recommendation", async () => {
+    const recs = await recommend();
+    const text = recs.map((r) => r.description).join("\n");
+    expect(text).toContain("Untested: src/parse.ts");
+    expect(text).toContain("Tier mismatch:");
+    for (const info of ["Untested summary:", "Reached only indirectly:", "Candidate redundant tests:", "Tier coverage:", "Mock state unknown:", "cannot see mocks", "Real sleep", "Wall-clock"]) {
+      expect(text).not.toContain(info);
+    }
+  });
+
+  it("writes the criteria onto the created task and never the generic one", async () => {
+    await cmdRecommend(tmpDir, { accept: "=all" });
+    const [task] = filterByLevel(await readPrdItems(tmpDir), "task");
+    expect(task.acceptanceCriteria).toContain("Tests reach src/parse.ts");
+    expect(JSON.stringify(await readPrdItems(tmpDir))).not.toContain("critical code paths");
   });
 });

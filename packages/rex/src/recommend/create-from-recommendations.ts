@@ -273,6 +273,7 @@ export async function createItemsFromRecommendations(
           if (matched && matched.item.source === rec.source) {
             matched.item.description = rec.description;
             matched.item.priority = rec.priority;
+            if (rec.acceptanceCriteria?.length) matched.item.acceptanceCriteria = rec.acceptanceCriteria;
             if (rec.meta) matched.item.recommendationMeta = rec.meta;
             updated.push({
               index: idx,
@@ -359,6 +360,10 @@ export async function createItemsFromRecommendations(
 
     if (rec.tags && rec.tags.length > 0) {
       item.tags = rec.tags;
+    }
+
+    if (rec.acceptanceCriteria && rec.acceptanceCriteria.length > 0) {
+      item.acceptanceCriteria = rec.acceptanceCriteria;
     }
 
     // Preserve recommendation metadata for traceability

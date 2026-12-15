@@ -1,8 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, mkdir, copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { scanTests, scanDocs, scanSourceVision, scanPackageJson } from "../../../src/analyze/scanners.js";
+
+/** zones.json holding one finding of every tests-map kind. */
+const TESTS_MAP_FIXTURE = fileURLToPath(new URL("../../fixtures/tests-map-findings/zones.json", import.meta.url));
 
 describe("scanTests", () => {
   let tempDir: string;
@@ -1417,5 +1421,47 @@ describe("scanPackageJson", () => {
     // No tasks since no scripts/engines
     const tasks = results.filter((r) => r.kind === "task");
     expect(tasks.length).toBe(0);
+  });
+});
+
+// Tests-map findings: the two warnings become tasks whose criteria name their
+// subject; every info kind stays out; the old generic criterion is gone.
+describe("scanSourceVision over tests-map findings", () => {
+  let tempDir: string;
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "rex-scan-sv-tests-"));
+    await mkdir(join(tempDir, ".sourcevision"), { recursive: true });
+    await copyFile(TESTS_MAP_FIXTURE, join(tempDir, ".sourcevision", "zones.json"));
+  });
+
+  afterEach(async () => {
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("turns only the untested and tier-mismatch warnings into tasks", async () => {
+    const tasks = (await scanSourceVision(tempDir)).results.filter((r) => r.kind === "task");
+    expect(tasks.map((t) => t.name.split(": ")[1])).toEqual(["Untested", "Tier mismatch"]);
+  });
+
+  it("names the untested file and functions, and the mismatched test, in the criteria", async () => {
+    const { results } = await scanSourceVision(tempDir);
+    const untested = results.find((r) => r.name.includes("Untested: src/parse.ts"))!;
+    expect(untested.acceptanceCriteria).toEqual(expect.arrayContaining([
+      "• Tests reach src/parse.ts",
+      "• Tests exercise parseA",
+      "• Tests exercise parseE",
+      "• Tests exercise 2 more untested exports of src/parse.ts",
+    ]));
+    const mismatch = results.find((r) => r.name.includes("Tier mismatch:"))!;
+    expect(mismatch.acceptanceCriteria).toContain(
+      "• tests/unit/server.test.ts no longer spawns a process at the unit tier, or moves to tests/integration",
+    );
+  });
+
+  it("never emits the generic 'Add unit tests for critical code paths'", async () => {
+    const text = JSON.stringify((await scanSourceVision(tempDir)).results);
+    expect(text).not.toContain("critical code paths");
+    expect(text).not.toContain("TDD approach");
   });
 });

@@ -5,7 +5,7 @@ import { resolveLayout } from "@n-dx/llm-client";
 import { resolveStore, resolveRexPaths } from "../../store/index.js";
 import { CODE_HEALTH_TAG } from "../../core/placement.js";
 import { isV2Dir } from "./v2-cli.js";
-import { scheduleShortTitles } from "../../analyze/index.js";
+import { scheduleShortTitles, testFindingCriteria } from "../../analyze/index.js";
 import { addChanges, report } from "./add-change.js";
 import { changeInputsFromRecommendations } from "../../recommend/changes-from-proposals.js";
 
@@ -47,6 +47,8 @@ interface Finding {
   file?: string;
   scope?: string;
   hash: string;
+  /** What done means for this finding, when it names a subject (tests-map findings). */
+  criteria: string[];
 }
 
 interface Recommendation {
@@ -55,6 +57,8 @@ interface Recommendation {
   title: string;
   level: ItemLevel;
   description: string;
+  /** Tasks only: criteria naming the subject of their findings. */
+  acceptanceCriteria?: string[];
   priority: "critical" | "high" | "medium" | "low";
   source: string;
   /** Tags for the created item. Every recommendation here is finding-derived. */
@@ -226,6 +230,8 @@ interface RawFinding {
   scope?: string;
   category?: string;
   file?: string;
+  related?: string[];
+  anchors?: Array<{ file?: string; symbol?: string }>;
 }
 
 async function readFindings(
@@ -253,6 +259,7 @@ async function readFindings(
         scope: f.scope ?? "global",
         text: f.message ?? f.text ?? "",
       }),
+      criteria: testFindingCriteria({ text: f.message ?? f.text, related: f.related, anchors: f.anchors }),
     }));
 }
 
@@ -376,11 +383,13 @@ function mapFindingsToRecommendations(
         ? `Fix ${category} in ${zone}: ${firstSummary}`
         : `Fix ${category} in ${zone}: ${firstSummary} (+${chunk.length - 1} more)`;
 
+      const acceptanceCriteria = chunk.flatMap((f) => f.criteria);
       recommendations.push({
         parentId: featureId,
         title,
         level: "task",
         description: chunk.map((f) => `- ${f.message}`).join("\n"),
+        ...(acceptanceCriteria.length > 0 ? { acceptanceCriteria } : {}),
         priority: hasCritical ? "critical" : "high",
         source: "sourcevision",
         tags: [CODE_HEALTH_TAG],
@@ -407,6 +416,7 @@ function toEnrichedRecommendation(rec: Recommendation): EnrichedRecommendation {
     title: rec.title,
     level: rec.level,
     description: rec.description,
+    acceptanceCriteria: rec.acceptanceCriteria,
     priority: rec.priority,
     source: rec.source,
     tags: rec.tags,

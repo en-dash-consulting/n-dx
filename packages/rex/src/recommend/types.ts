@@ -71,6 +71,8 @@ export interface EnrichedRecommendation {
   level: ItemLevel;
   /** Description text for the PRD item. */
   description: string;
+  /** Acceptance criteria for the PRD item, when the findings name a subject. */
+  acceptanceCriteria?: string[];
   /** Priority derived from finding severities. */
   priority: Priority;
   /** Source identifier (e.g. "sourcevision"). */

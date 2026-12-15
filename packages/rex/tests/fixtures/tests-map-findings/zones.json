@@ -1,0 +1,59 @@
+{
+  "zones": [
+    { "id": "core", "name": "Core", "description": "Core", "files": ["src/parse.ts", "src/server.ts", "tests/unit/server.test.ts"], "entryPoints": [], "cohesion": 0.9, "coupling": 0.1 }
+  ],
+  "findings": [
+    {
+      "type": "anti-pattern", "pass": 0, "scope": "core", "severity": "warning", "category": "tests",
+      "text": "Untested: src/parse.ts exports 7 functions no test reaches (parseA, parseB, parseC, parseD, parseE, parseF, parseG)",
+      "related": ["src/parse.ts"],
+      "anchors": [
+        { "file": "src/parse.ts", "symbol": "parseA" }, { "file": "src/parse.ts", "symbol": "parseB" },
+        { "file": "src/parse.ts", "symbol": "parseC" }, { "file": "src/parse.ts", "symbol": "parseD" },
+        { "file": "src/parse.ts", "symbol": "parseE" }, { "file": "src/parse.ts", "symbol": "parseF" },
+        { "file": "src/parse.ts", "symbol": "parseG" }
+      ]
+    },
+    {
+      "type": "anti-pattern", "pass": 0, "scope": "core", "severity": "warning", "category": "tests",
+      "text": "Tier mismatch: tests/unit/server.test.ts is a unit test but spawns a process (spawn, tests/helpers/run.ts:12), binds a port (listen, tests/unit/server.test.ts:30)",
+      "related": ["tests/unit/server.test.ts", "tests/helpers/run.ts"],
+      "anchors": [{ "file": "tests/unit/server.test.ts" }, { "file": "tests/helpers/run.ts" }]
+    },
+    {
+      "type": "observation", "pass": 0, "scope": "global", "severity": "info", "category": "tests",
+      "text": "Untested summary: 12 of 20 source files exporting functions no test reaches are shown, most incoming calls first; the other 8 are not (src/a.ts, src/b.ts)",
+      "related": ["src/a.ts", "src/b.ts"], "anchors": [{ "file": "src/a.ts" }, { "file": "src/b.ts" }]
+    },
+    {
+      "type": "observation", "pass": 0, "scope": "core", "severity": "info", "category": "tests",
+      "text": "Reached only indirectly: 2 source files with exported functions are reached by tests only through other files, with no test importing them directly (src/c.ts, src/d.ts)",
+      "related": ["src/c.ts", "src/d.ts"], "anchors": [{ "file": "src/c.ts" }, { "file": "src/d.ts" }]
+    },
+    {
+      "type": "observation", "pass": 0, "scope": "core", "severity": "info", "category": "tests",
+      "text": "Candidate redundant tests: tests/unit/a.test.ts, tests/unit/b.test.ts reach near-identical code; check whether they assert different things",
+      "related": ["tests/unit/a.test.ts", "tests/unit/b.test.ts"], "anchors": [{ "file": "tests/unit/a.test.ts" }, { "file": "tests/unit/b.test.ts" }]
+    },
+    {
+      "type": "observation", "pass": 0, "scope": "core", "severity": "info", "category": "tests",
+      "text": "Tier coverage: 1 source file is imported directly by unit, integration and e2e tests (src/server.ts)",
+      "related": ["src/server.ts"], "anchors": [{ "file": "src/server.ts" }]
+    },
+    {
+      "type": "observation", "pass": 0, "scope": "core", "severity": "info", "category": "tests",
+      "text": "Mock state unknown: 3 unit-tier tests call spawn or network APIs; this language's analysis cannot see mocks, so they may be mocked (tests/unit/x_test.py, tests/unit/y_test.py, tests/unit/z_test.py)",
+      "related": ["tests/unit/x_test.py", "tests/unit/y_test.py", "tests/unit/z_test.py"]
+    },
+    {
+      "type": "anti-pattern", "pass": 0, "scope": "core", "severity": "info", "category": "tests",
+      "text": "Real sleep before an assertion: 4 sites in this zone wait on real time before asserting (tests/unit/a.test.ts:10, tests/unit/b.test.ts:22)",
+      "related": ["tests/unit/a.test.ts", "tests/unit/b.test.ts"]
+    },
+    {
+      "type": "anti-pattern", "pass": 0, "scope": "core", "severity": "info", "category": "tests",
+      "text": "Wall-clock assertion: 2 sites in this zone assert on elapsed real time (tests/unit/a.test.ts:40, tests/unit/c.test.ts:8)",
+      "related": ["tests/unit/a.test.ts", "tests/unit/c.test.ts"]
+    }
+  ]
+}

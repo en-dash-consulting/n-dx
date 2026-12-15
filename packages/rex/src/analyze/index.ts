@@ -1,6 +1,7 @@
 export { getUsageScope } from "./llm-bridge.js";
 export type { ScanResult, ScanOptions, ScanSourceVisionResult, GoModData } from "./scanners.js";
 export { scanTests, scanDocs, scanSourceVision, scanPackageJson, scanGoMod, parseGoMod } from "./scanners.js";
+export { testFindingCriteria } from "./test-finding-criteria.js";
 
 export type { ReconcileStats, UpdateCandidate, ReconcileOptions } from "./reconcile.js";
 export { reconcile } from "./reconcile.js";
