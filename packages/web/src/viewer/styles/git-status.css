@@ -19,14 +19,32 @@
   right: 0;
 }
 
-/* Below ~700px the chip sits too far from the right edge for a 420px panel
-   to open leftward from it (it ran off the left edge). Anchor to the viewport
-   instead, just above the bottom bar. */
-@media (max-width: 700px) {
+/* The chip's right edge sits the bar's controls' width (~380px: theme, help,
+   Feedback, Commands) from the viewport's right edge, so below ~820px a 420px
+   panel opening leftward from it ran off the left edge. Anchor to the
+   viewport instead, just above the bottom bar, with room to spare for a
+   larger density's wider controls. */
+@media (max-width: 960px) {
   .git-status-chip .git-status-panel {
     position: fixed;
     right: 1rem;
     bottom: calc(var(--bottombar-h) + 0.5rem);
+  }
+}
+
+/* At phone width the chip shows the count alone, so the controls beside it
+   keep Commands on screen; the word stays in the button's accessible name. */
+@media (max-width: 480px) {
+  .git-status-toggle-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 }
 
