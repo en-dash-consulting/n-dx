@@ -37,8 +37,13 @@ items:
     lastModified: "2026-12-14T22:33:39.435Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fa36d94b-b2aa-40f3-b7c6-448fe01e507b":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-14T22:56:48.058Z"
-    activeIntervals: [{"start":"2026-12-14T22:56:48.058Z"}]
-    lastModified: "2026-12-14T22:56:51.627Z"
+    completedAt: "2026-12-15T02:32:56.558Z"
+    endedAt: "2026-12-15T02:32:56.558Z"
+    activeIntervals: [{"end":"2026-12-14T23:30:41.908Z","start":"2026-12-14T22:56:48.058Z"},{"end":"2026-12-15T02:32:56.558Z","start":"2026-12-15T02:32:56.558Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected d734754af4ca2910e976c1196051e2c9010c2124]: `node scripts/run-all-tests.mjs affected d734754af4ca2910e976c1196051e2c9010c2124` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- commits nothing that appeared outside init's paths while init ran\n- emits a persistent auto-commit warning when the target is not a git repo (non-interactive)\n- stays silent about git when the target is already inside a git working tree\n- creates the repository when --git answers the prompt in a non-interactive run\n- keeps the warning and writes nothing when --no-git declines the prompt\n- does not attempt the baseline commit in non-interactive runs (no consent)\n- web really does compose no prompt text\n- marks the stamp when --allow-dirty overrides the refusal\n… and 22 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Work is commit 74984fc3f. Completion was recorded by hand under the user's sandbox hand-close rule. Hench run da311b82: the gate (`run-all-tests.mjs affected d734754af`, 16 suites) ran in the sandbox (\"[vitest-bind-aware] local socket bind unavailable\", \"fatal: gitfile does not point to a valid repository\") and was killed at 30m after 1/16 suites. It is no evidence (timed out). My runs outside the sandbox, all on 74984fc3f:\n(1) affected feat/ndx-test-coverage-review-705dfb, 18:20-19:50: root 5408/5409 (git-preflight .env), hench 6348/6350 (rollback #303 .env, plus one ERR_INVALID_STATE FileHandle-GC unhandled error, an accepted pre-existing flake), sourcevision 3677/3678 (PHP credentials), web 9765/9766 (hub-admission). graview, lang-go, lang-java, lang-kit 388/388, lang-php, lang-python, lang-runtime, lang-sql, lang-terraform and rex 7507/7529 PASS.\n(2) hench, 20:41-21:31: 6348/6350, only rollback #303; no unhandled error.\n(3) graview-face + llm-client + required tests, 21:31-21:32: graview-face 47/47 PASS; llm-client 3081/3102 with 1 failure, sandbox.test.ts \"the validation slot inside ndx home > seatbelt\" (realpathSync on a missing GOPATH root); tests/e2e/cli-dev.test.js + tests/integration/scheduler-startup.test.js 14/14 PASS.\nEvery failure is on the known host-dependent list (git-preflight, hench rollback #303, PHP credentials, hub-admission, llm-client sandbox validation slot), fixed by PR 1's split (#1195, 72307d8b1). 74984fc3f touches only lang-kit."
+    lastModified: "2026-12-15T02:32:56.558Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
