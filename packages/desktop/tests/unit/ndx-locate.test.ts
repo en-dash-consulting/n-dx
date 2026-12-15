@@ -11,7 +11,15 @@ import {
   startHubDetached,
   type SpawnEnv,
 } from "../../src/main/hub-launch.js";
-import { findOnPath, isExecutableFile, locateNdx, loginShell, pathDirs, type LocateNdxDeps } from "../../src/main/ndx-locate.js";
+import {
+  BUNDLED_FIRST_RUN_TIMEOUT_MS,
+  findOnPath,
+  isExecutableFile,
+  locateNdx,
+  loginShell,
+  pathDirs,
+  type LocateNdxDeps,
+} from "../../src/main/ndx-locate.js";
 
 /** What launchd gives an app opened from Finder. */
 const FINDER_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(delimiter);
@@ -22,13 +30,14 @@ const PNPM = normalize("/Users/me/Library/pnpm");
 
 interface Fake {
   deps: LocateNdxDeps;
-  runs: Array<{ file: string; args: string[]; path: string | undefined }>;
+  runs: Array<{ file: string; args: string[]; path: string | undefined; timeoutMs?: number }>;
   loginReads: () => number;
 }
 
 function fake(opts: {
   env?: SpawnEnv;
   saved?: string | null;
+  bundled?: string | null;
   executables: string[];
   loginPath?: string | null;
   versions?: Record<string, string | null>;
@@ -42,13 +51,14 @@ function fake(opts: {
     deps: {
       env: opts.env ?? { PATH: FINDER_PATH },
       saved: opts.saved ?? null,
+      bundled: opts.bundled ?? null,
       isExecutable: (path) => executables.has(path),
       loginShellPath: async () => {
         loginReads++;
         return opts.loginPath ?? null;
       },
-      run: async (file, args, env) => {
-        runs.push({ file, args, path: env.PATH });
+      run: async (file, args, env, timeoutMs) => {
+        runs.push({ file, args, path: env.PATH, ...(timeoutMs !== undefined && { timeoutMs }) });
         const versions = opts.versions ?? {};
         if (file in versions) return versions[file];
         return file.endsWith("node") ? "v22.12.0\n" : "1.0.1\n";
@@ -262,5 +272,39 @@ describe.skipIf(process.platform === "win32")("bounded probes", () => {
     expect(isExecutableFile(plain)).toBe(false);
     expect(isExecutableFile(dir)).toBe(false);
     expect(isExecutableFile(join(dir, "missing"))).toBe(false);
+  });
+});
+
+describe("locateNdx: the ndx built into the app", () => {
+  const BUNDLED = normalize("/Applications/n-dx Desktop.app/Contents/Resources/ndx/ndx");
+
+  it("needs no Node.js and no install, and is used before PATH", async () => {
+    const f = fake({ env: { PATH: BREW }, bundled: BUNDLED, executables: [BUNDLED, at(BREW, "ndx"), at(BREW, "node")], loginPath: NVM });
+    const { probe, spawnPath } = await locateNdx(f.deps);
+    expect(probe).toEqual({ ndx: { path: BUNDLED, source: "bundled" }, problem: null, node: null, ndxVersion: "1.0.1" });
+    // Its own directory, then PATH and the login shell's, for the git and agent CLIs the hub runs.
+    expect(spawnPath!.split(delimiter)).toEqual([normalize("/Applications/n-dx Desktop.app/Contents/Resources/ndx"), BREW, NVM]);
+    // Its first run unpacks the runtime, so it gets far longer than the 5 s probe.
+    expect(f.runs).toEqual([{ file: BUNDLED, args: ["--version"], path: spawnPath, timeoutMs: BUNDLED_FIRST_RUN_TIMEOUT_MS }]);
+    expect(BUNDLED_FIRST_RUN_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
+  });
+
+  it("gives way to NDX_BIN and to the user's saved choice", async () => {
+    const saved = at(PNPM, "ndx");
+    const chosen = fake({ env: { PATH: BREW }, saved, bundled: BUNDLED, executables: [saved, BUNDLED, at(BREW, "node")] });
+    expect((await locateNdx(chosen.deps)).probe.ndx).toEqual({ path: saved, source: "saved" });
+    const custom = "/work/cli.js";
+    const explicit = fake({ env: { PATH: BREW, NDX_BIN: custom }, bundled: BUNDLED, executables: [custom, BUNDLED, at(BREW, "node")] });
+    expect((await locateNdx(explicit.deps)).probe.ndx).toEqual({ path: custom, source: "NDX_BIN" });
+  });
+
+  it("takes over from a saved choice that is gone, without a terminal install", async () => {
+    const f = fake({ env: { PATH: FINDER_PATH }, saved: "/gone/ndx", bundled: BUNDLED, executables: [BUNDLED] });
+    expect((await locateNdx(f.deps)).probe).toMatchObject({ ndx: { source: "bundled" }, node: null });
+  });
+
+  it("is skipped when the app has none", async () => {
+    const f = fake({ env: { PATH: BREW }, bundled: null, executables: [at(BREW, "ndx"), at(BREW, "node")] });
+    expect((await locateNdx(f.deps)).probe.ndx).toEqual({ path: at(BREW, "ndx"), source: "PATH" });
   });
 });

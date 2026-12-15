@@ -1,0 +1,61 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { bundledNdxPath, prepareBundledNdx, stagedNdxPath } from "../../src/main/bundled-ndx.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function layout() {
+  const root = mkdtempSync(join(tmpdir(), "ndx-bundled-"));
+  dirs.push(root);
+  const resourcesPath = join(root, "resources");
+  const userData = join(root, "userData");
+  mkdirSync(join(resourcesPath, "ndx"), { recursive: true });
+  return { root, resourcesPath, userData };
+}
+
+describe("bundledNdxPath", () => {
+  it("is resources/ndx/ndx(.exe) in a packaged app, and nothing from a checkout", () => {
+    expect(bundledNdxPath({ isPackaged: true, resourcesPath: "/A.app/Contents/Resources", platform: "darwin" })).toBe(join("/A.app/Contents/MacOS", "ndx"));
+    expect(bundledNdxPath({ isPackaged: true, resourcesPath: "/r", platform: "linux" })).toBe(join("/r", "ndx", "ndx"));
+    expect(bundledNdxPath({ isPackaged: true, resourcesPath: "C:\\r", platform: "win32" })).toBe(join("C:\\r", "ndx", "ndx.exe"));
+    expect(bundledNdxPath({ isPackaged: false, resourcesPath: "/r", platform: "darwin" })).toBeNull();
+  });
+});
+
+describe("prepareBundledNdx", () => {
+  it("runs the macOS and Linux copy where it is", async () => {
+    const { resourcesPath, userData } = layout();
+    writeFileSync(join(resourcesPath, "ndx", "ndx"), "binary");
+    const path = await prepareBundledNdx({ isPackaged: true, resourcesPath, platform: "linux", userData, appVersion: "1.0.1" });
+    expect(path).toBe(join(resourcesPath, "ndx", "ndx"));
+    expect(existsSync(userData)).toBe(false);
+  });
+
+  it("copies it per user and per version on Windows, so a running hub never locks the app folder", async () => {
+    const { resourcesPath, userData } = layout();
+    writeFileSync(join(resourcesPath, "ndx", "ndx.exe"), "version one");
+    const input = { isPackaged: true, resourcesPath, platform: "win32" as const, userData, appVersion: "1.0.1" };
+    const path = await prepareBundledNdx(input);
+    expect(path).toBe(stagedNdxPath(input));
+    expect(readFileSync(path!, "utf-8")).toBe("version one");
+
+    // An update brings a new version: a new copy, and the old one goes once nothing holds it.
+    writeFileSync(join(resourcesPath, "ndx", "ndx.exe"), "version two!");
+    const next = await prepareBundledNdx({ ...input, appVersion: "1.0.2" });
+    expect(readFileSync(next!, "utf-8")).toBe("version two!");
+    expect(readdirSync(join(userData, "ndx"))).toEqual(["1.0.2"]);
+  });
+
+  it("is null when the app carries none, so the usual lookup applies", async () => {
+    const { resourcesPath, userData } = layout();
+    expect(await prepareBundledNdx({ isPackaged: true, resourcesPath, platform: "win32", userData, appVersion: "1.0.1" })).toBeNull();
+    expect(await prepareBundledNdx({ isPackaged: false, resourcesPath, platform: "win32", userData, appVersion: "1.0.1" })).toBeNull();
+  });
+});

@@ -4,12 +4,14 @@ export const APP_CATEGORY: string;
 export const ARCHES: string[];
 export const APP_EXECUTABLE: string;
 export const HELPER_SUFFIXES: string[];
+export const BUNDLED_NDX: string;
 
 export interface PackageArgs {
   arches: string[];
   out: string;
   dirOnly: boolean;
   archiveOnly: boolean;
+  reuseNdx: boolean;
 }
 export function parseArgs(argv: string[], env: { platform: string; defaultOut: string }): PackageArgs;
 export function artifactName(version: string, arch: string, ext: string): string;

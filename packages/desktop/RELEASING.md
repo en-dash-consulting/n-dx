@@ -1,9 +1,16 @@
-# Releasing n-dx Desktop for macOS
+# Releasing n-dx Desktop for macOS and Windows
 
-`.github/workflows/desktop-release.yml` builds both architectures, then signs,
-notarizes and staples them, verifies them, and attaches them to a **draft**
-GitHub release. You start it by hand from `main`. It is separate from the npm
-release (`release.yml`), so a signing problem never holds up `@n-dx/core`.
+`.github/workflows/desktop-release.yml` builds the Mac app (arm64 and x64:
+signed, notarized, stapled and verified) and the Windows app (x64 and arm64:
+Authenticode-signed and verified), then attaches both to one **draft** GitHub
+release. You start it by hand from `main` and choose `mac-and-windows`, `mac`
+or `windows`. It is separate from the npm release (`release.yml`), so a
+signing problem never holds up `@n-dx/core`.
+
+Every app carries n-dx itself: the standalone `ndx` executable with Node.js
+inside (`scripts/standalone-ndx.mjs` builds it with the root
+`scripts/build-exe.mjs`), so a user installs nothing else. It is signed with
+the app, and the workflow checks it is in every artifact.
 
 ## Version scheme
 
@@ -15,12 +22,16 @@ release (`release.yml`), so a signing problem never holds up `@n-dx/core`.
   and writes `packages/desktop/CHANGELOG.md`. Changesets creates no tag and no
   npm release for a private package.
 - That version is the app's `CFBundleShortVersionString` and `CFBundleVersion`,
-  part of each artifact's name (`n-dx-Desktop-<version>-<arch>.dmg|zip`), and
-  the release tag: **`desktop-v<version>`**. The workflow refuses a version
+  the Windows executable's product version (its file version is the same
+  without a prerelease suffix, plus `.0`), part of each artifact's name
+  (`n-dx-Desktop-<version>-<arch>.dmg|zip` for the Mac,
+  `n-dx-Desktop-<version>-win32-<arch>.zip` for Windows), and the release tag:
+  **`desktop-v<version>`**. The workflow refuses a version
   whose tag or release (including a draft) already exists.
 - The update feed compares this version, so it must only go up. A Developer ID
-  build carries `ndxDesktop.releaseSigned` in its generated `package.json`;
-  only a build without it reads the `NDX_DESKTOP_UPDATE_FEED` test feed.
+  or Authenticode build carries `ndxDesktop.releaseSigned` in its generated
+  `package.json`; only a build without it reads the `NDX_DESKTOP_UPDATE_FEED`
+  test feed.
 
 ### Why the npm release ignores these tags
 
@@ -72,7 +83,7 @@ credentials and making the first signed build.
      | `APPLE_API_ISSUER_ID` | the Issuer ID shown above the keys list |
 
    Then delete the local `.p12` and `.p8` copies, or move them to the team's
-   password manager.
+   password manager. The Windows secrets go in the same environment (below).
 5. **First signed build.** Run the release (below) and install the dmg on a Mac
    that has never seen the app. `build/entitlements.mac.plist` grants only
    `allow-jit`.
@@ -96,6 +107,37 @@ credentials and making the first signed build.
    4. Note the change in the release's draft notes. Never add an entitlement
       without its reason written in the plist.
 
+### Windows
+
+1. **Code-signing certificate.** An OV or EV code-signing certificate for En
+   Dash Consulting from a public CA. Unsigned builds work, but SmartScreen
+   warns on every download until a signed build earns reputation.
+
+   **Decide first how the key is held.** Since June 2023 a CA issues a public
+   code-signing certificate only with its private key on hardware: a USB token
+   or a cloud HSM. So a new certificate normally cannot be exported as a
+   `.pfx`. `package-win.mjs` signs with whatever certificate the Windows
+   certificate store holds under `NDX_DESKTOP_WIN_SIGN_THUMBPRINT`, so it works
+   with a `.pfx` and with a cloud HSM whose tool registers the certificate in
+   that store (DigiCert KeyLocker and SSL.com eSigner both do). The workflow's
+   **Import the code-signing certificate** step imports a `.pfx`. For a cloud
+   HSM, replace that step with the provider's setup, and keep its output: the
+   thumbprint. Azure Artifact Signing signs through its own signtool plug-in
+   instead, and would need `package-win.mjs` changed.
+2. **Environment secrets** in `desktop-release`, for the `.pfx` route:
+
+   | Secret | Value |
+   |--------|-------|
+   | `WINDOWS_CERTIFICATE_PFX_BASE64` | `base64 -w0 certificate.pfx` (or `[Convert]::ToBase64String([IO.File]::ReadAllBytes("certificate.pfx"))`) |
+   | `WINDOWS_CERTIFICATE_PASSWORD` | the `.pfx` password |
+
+   Until they exist, run the workflow with `platforms: mac`. A run that
+   includes Windows fails without them, before it checks out anything.
+3. **First signed build.** Download the win32-x64 zip from the draft onto a
+   Windows PC that has never had the app, unzip it, and run
+   `n-dx Desktop.exe`. Check its Properties > Digital Signatures and the
+   SmartScreen prompt.
+
 Rotate credentials by replacing the secret. Revoking a certificate in the
 developer portal invalidates every app signed with it, including installed
 copies, so let a certificate expire rather than revoke it, unless its key
@@ -106,9 +148,9 @@ has leaked.
 1. Merge a changeset that bumps `@n-dx/desktop`, then the Version Packages PR
    that applies it. `packages/desktop/package.json` on `main` now has the new
    version.
-2. Under Actions > **Desktop release** > Run workflow, choose `main`. A reviewer
-   approves the `desktop-release` deployment.
-3. The job:
+2. Under Actions > **Desktop release** > Run workflow, choose `main` and the
+   platforms. A reviewer approves the `desktop-release` deployment.
+3. The **mac** job:
    1. fails, naming every missing secret, before it checks out anything;
    2. refuses a version that has already been released;
    3. typechecks, tests and builds `@n-dx/desktop`;
@@ -124,13 +166,31 @@ has leaked.
       `codesign --verify --deep --strict` (`--strict` for the dmg),
       `spctl --assess` (which must report `source=Notarized Developer ID`) and
       `xcrun stapler validate`;
-   8. creates the draft prerelease `desktop-v<version>` from the workflow's
-      commit, attaching both dmgs, both zips and `SHA256SUMS.txt`. Nothing is
-      published before this step, and a failure in any earlier step skips it.
+   8. uploads both dmgs, both zips and their checksums as a workflow artifact;
    9. deletes the keychain and the key files whatever happened.
+
+   The **windows** job:
+   1. fails, naming every missing secret, before it checks out anything;
+   2. refuses a version that has already been released;
+   3. typechecks, tests and builds `@n-dx/desktop`;
+   4. imports the certificate into the runner user's store and checks that it
+      is valid for code signing and not about to expire;
+   5. builds both apps and signs every executable in them with SHA-256 and a
+      timestamp (`package-win.mjs`), each verified with `signtool verify`;
+   6. unpacks each zip and checks every `.exe` in it with
+      `Get-AuthenticodeSignature`: valid, signed by that certificate, and
+      timestamped;
+   7. uploads both zips and their checksums as a workflow artifact;
+   8. removes the certificate and the key file whatever happened.
+
+   The **publish** job runs only when every chosen platform's job succeeded.
+   It checks the checksums again and creates the draft prerelease
+   `desktop-v<version>` from the workflow's commit, with every file and one
+   `SHA256SUMS.txt`. Nothing is published before this step.
 4. Open the draft. Install the dmg for your architecture on a clean Mac, and
    check that it opens without a security prompt beyond the usual "downloaded
-   from the internet" one.
+   from the internet" one. On Windows, unzip the win32-x64 zip and run
+   `n-dx Desktop.exe`.
 5. Publish the draft. Keep **Set as a pre-release** ticked, and leave **Set as
    the latest release** unticked. Publishing creates the tag.
 6. Offer the update (below). Installed apps see nothing until you do.
@@ -140,12 +200,15 @@ was created but is wrong, delete the draft before you run it again.
 
 ## Offering an update
 
-Installed apps read `https://docs.n-dx.dev/desktop/darwin-arm64.json` and
-`darwin-x64.json`, built from `docs/public/desktop/` in this repository.
-Squirrel.Mac's static JSON format; the app offers the version in
-`currentRelease` when it is newer than its own and downloads only after the
-user agrees. Until the first signed release no feed is committed, and the app
-treats the 404 as "no update".
+Installed apps read `https://docs.n-dx.dev/desktop/darwin-arm64.json`,
+`darwin-x64.json`, `win32-x64.json` and `win32-arm64.json`, built from
+`docs/public/desktop/` in this repository. Squirrel.Mac's static JSON format;
+the app offers the version in `currentRelease` when it is newer than its own,
+and does nothing until the user agrees. The Mac app then downloads and installs
+the update through Squirrel. The Windows app opens the release's zip in the
+browser and tells the user to replace the app's folder with it: there is no
+Windows installer, so nothing can update the app in place. Until the first
+signed release no feed is committed, and the app treats the 404 as "no update".
 
 1. After the release is published (step 5), on a branch from `main`:
 
@@ -153,15 +216,17 @@ treats the 404 as "no update".
    node packages/desktop/scripts/update-feed.mjs --version=<version> --notes="<one or two plain sentences>"
    ```
 
-   It writes both feeds, each pointing at the `.zip` the workflow attached to
-   `desktop-v<version>` (`n-dx-Desktop-<version>-<arch>.zip`; pass
-   `--arm64=`/`--x64=` only if the names differ). The notes are shown as
-   plain text.
-2. Check that both download URLs in the files answer (a `HEAD` request
+   It writes every feed, each pointing at the `.zip` the workflow attached to
+   `desktop-v<version>` (`n-dx-Desktop-<version>-<arch>.zip` and
+   `n-dx-Desktop-<version>-win32-<arch>.zip`; pass `--arm64=`, `--x64=`,
+   `--win32-x64=` or `--win32-arm64=` only if the names differ). For a release
+   without one system's build, pass `--platforms=darwin` or `--platforms=win32`:
+   never offer a download that does not exist. The notes are shown as plain text.
+2. Check that every download URL in the files answers (a `HEAD` request
    redirects to GitHub's asset storage), then merge. The docs workflow
    publishes the site; the files are live once it finishes.
 3. On a Mac that has the previous version, choose **Check for Updates…** and
-   install it.
+   install it. On Windows, the same menu item opens the zip in the browser.
 
 The app accepts only a `https://github.com/en-dash-consulting/n-dx/releases/download/desktop-v<version>/<name>.zip`
 URL for the version in the feed, so a feed edited by hand any other way is
@@ -186,3 +251,12 @@ update back from a Mac that already has it.
 runs on Apple silicon but cannot be distributed. To run the workflow's two
 halves locally, run `package:mac --dir`, then `node scripts/package-mac.mjs --archive`
 (with `NDX_DESKTOP_SIGN_IDENTITY` set for a signed dmg).
+
+On Windows, `pnpm --filter @n-dx/desktop package:win` builds unsigned zips for
+x64 and arm64 in `release/`. Add `--arch=x64 --dir` to stop at the app folder,
+then run `node tests/smoke/desktop.smoke.mjs --app="release/win32-x64/n-dx Desktop"`.
+With `NDX_DESKTOP_WIN_SIGN_THUMBPRINT` set to a certificate in your store, it
+signs as the workflow does (signtool from the Windows SDK, or
+`NDX_DESKTOP_SIGNTOOL`). The first build downloads rcedit once into the temp
+folder and refuses it unless its SHA-256 matches the pin in
+`scripts/package-win-model.mjs`.

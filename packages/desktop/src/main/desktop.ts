@@ -12,7 +12,7 @@
  * the hub, project servers, MCP sessions and runs carry on.
  */
 
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import {
   BrowserWindow,
@@ -38,11 +38,13 @@ import {
   type Connection,
   type ShellCommand,
   type ShellState,
+  type Theme,
   type WorkspaceSection,
 } from "../shared/ipc.js";
 import { EMPTY_MONITOR } from "../shared/monitor-model.js";
 import { hubVersionWarning, setupNotice, startFailedNotice, unresponsiveNotice, type SetupNotice } from "../shared/setup-model.js";
 import { dashboardBounds } from "../shared/layout.js";
+import { titleBarOverlay, windowChrome, windowChromeOptions, type WindowChrome } from "../shared/window-chrome.js";
 import { classifyNavigation, permissionGranted } from "../shared/nav-guard.js";
 import {
   buildSidebar,
@@ -60,6 +62,7 @@ import { startHubDetached, type SpawnEnv } from "./hub-launch.js";
 import type { LaunchOptions } from "./launch-options.js";
 import { Monitor } from "./monitor.js";
 import { defaultLocateDeps, locateNdx, type LocatedNdx } from "./ndx-locate.js";
+import { prepareBundledNdx } from "./bundled-ndx.js";
 import { loadPrefs, savePrefs } from "./prefs.js";
 import { deriveProjectId, locateCheckout, projectName } from "./project-id.js";
 import { Updater, fetchFeedText, type UpdatePrompts } from "./updater.js";
@@ -88,7 +91,7 @@ export interface DesktopOptions {
     /** False when running from a source checkout, which never checks for updates. */
     isPackaged: boolean;
     version: string;
-    /** Signed by `package:mac` with a Developer ID; such a build ignores a test feed. */
+    /** Signed for release by `package:mac` (Developer ID) or `package:win` (Authenticode); such a build ignores a test feed. */
     releaseSigned: boolean;
     arch: string;
   };
@@ -143,6 +146,10 @@ export class Desktop {
   /** Automatic update checks, remembered between launches. */
   #updateChecks: boolean;
   readonly #updater: Updater;
+  readonly #chrome: WindowChrome;
+  #bundled: Promise<string | null> | null = null;
+  /** The theme Windows' caption buttons were last drawn in. */
+  #overlayTheme: Theme | null = null;
 
   constructor(opts: DesktopOptions) {
     this.#opts = opts;
@@ -170,6 +177,7 @@ export class Desktop {
       },
     });
 
+    this.#chrome = windowChrome(process.platform, this.#state.theme);
     this.#window = new BrowserWindow({
       width: 1440,
       height: 920,
@@ -177,8 +185,7 @@ export class Desktop {
       minHeight: 560,
       show: false,
       title: "n-dx",
-      titleBarStyle: "hiddenInset",
-      trafficLightPosition: { x: 14, y: 13 },
+      ...windowChromeOptions(this.#chrome),
       webPreferences: {
         preload: join(opts.distDir, "preload", "shell.cjs"),
         sandbox: true,
@@ -203,11 +210,12 @@ export class Desktop {
 
     const { build } = opts;
     this.#updater = new Updater({
-      source: updateSource({ isPackaged: build.isPackaged, releaseSigned: build.releaseSigned, arch: build.arch, env: opts.env }),
+      source: updateSource({ isPackaged: build.isPackaged, releaseSigned: build.releaseSigned, arch: build.arch, platform: process.platform, env: opts.env }),
       currentVersion: build.version,
       releaseSigned: build.releaseSigned,
       fetchFeed: (url) => fetchFeedText(url),
       squirrel: autoUpdater,
+      openDownload: (url) => shell.openExternal(url),
       prompts: this.#updatePrompts(),
       getAutoChecks: () => this.#updateChecks,
       setAutoChecks: (on) => this.#setUpdateChecks(on),
@@ -236,7 +244,8 @@ export class Desktop {
       this.#state.theme = nativeTheme.shouldUseDarkColors ? "dark" : "light";
       this.#publish();
     });
-    void this.#window.loadFile(join(opts.distDir, "renderer", "index.html"));
+    // The shell leaves room for the frame's own controls: traffic lights on the left, or Windows' buttons on the right.
+    void this.#window.loadFile(join(opts.distDir, "renderer", "index.html"), { query: { chrome: this.#chrome.kind } });
     this.#layout();
   }
 
@@ -423,7 +432,7 @@ export class Desktop {
       return;
     }
 
-    if (reprobe || !this.#located) this.#located = await locateNdx(defaultLocateDeps(this.#opts.env, this.#ndxChoice));
+    if (reprobe || !this.#located) this.#located = await locateNdx(defaultLocateDeps(this.#opts.env, this.#ndxChoice, await this.#bundledNdx()));
     if (generation !== this.#generation) return;
     const notice = setupNotice(this.#located.probe, this.#connectCommand());
 
@@ -435,6 +444,22 @@ export class Desktop {
       return;
     }
     this.#disconnected(notice);
+  }
+
+  /** The packaged app's own `ndx`, prepared once; null from a checkout or if it cannot be prepared. */
+  #bundledNdx(): Promise<string | null> {
+    this.#bundled ??= prepareBundledNdx({
+      isPackaged: this.#opts.build.isPackaged,
+      resourcesPath: process.resourcesPath,
+      platform: process.platform,
+      userData: dirname(this.#opts.prefsFile),
+      appVersion: this.#opts.build.version,
+    }).catch((err: unknown) => {
+      console.warn(`n-dx desktop: could not prepare the built-in ndx (${err instanceof Error ? err.message : String(err)})`);
+      this.#bundled = null;
+      return null;
+    });
+    return this.#bundled;
   }
 
   #disconnected(notice: SetupNotice): void {
@@ -745,6 +770,11 @@ export class Desktop {
   }
 
   #publish(): void {
+    // Windows draws its caption buttons itself; keep them in the strip's colours.
+    if (this.#chrome.kind === "windows" && this.#overlayTheme !== this.#state.theme && !this.#window.isDestroyed()) {
+      this.#overlayTheme = this.#state.theme;
+      this.#window.setTitleBarOverlay(titleBarOverlay(this.#state.theme));
+    }
     const wc = this.#window.webContents;
     if (!wc.isDestroyed()) wc.send(IPC.state, this.#state);
   }

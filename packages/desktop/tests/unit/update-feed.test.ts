@@ -15,14 +15,27 @@ afterEach(() => {
 });
 
 describe("parseFeedArgs", () => {
-  it("derives both artifact names from the version", () => {
+  it("derives every artifact name, Mac and Windows, from the version", () => {
     expect(parseFeedArgs(["--version=1.2.0"], env)).toEqual({
       version: "1.2.0",
       notes: "",
       pubDate: "2026-12-15T12:00:00.000Z",
       out: env.defaultOut,
-      artifacts: { arm64: "n-dx-Desktop-1.2.0-arm64.zip", x64: "n-dx-Desktop-1.2.0-x64.zip" },
+      artifacts: {
+        arm64: "n-dx-Desktop-1.2.0-arm64.zip",
+        x64: "n-dx-Desktop-1.2.0-x64.zip",
+        "win32-x64": "n-dx-Desktop-1.2.0-win32-x64.zip",
+        "win32-arm64": "n-dx-Desktop-1.2.0-win32-arm64.zip",
+      },
     });
+  });
+
+  it("writes only the systems named, so a release without a Windows build offers Windows nothing", () => {
+    expect(Object.keys(parseFeedArgs(["--version=1.2.0", "--platforms=darwin"], env).artifacts)).toEqual(["arm64", "x64"]);
+    expect(Object.keys(parseFeedArgs(["--version=1.2.0", "--platforms=win32"], env).artifacts)).toEqual(["win32-x64", "win32-arm64"]);
+    expect(parseFeedArgs(["--version=1.2.0", "--win32-x64=w-1.2.0.zip"], env).artifacts["win32-x64"]).toBe("w-1.2.0.zip");
+    expect(() => parseFeedArgs(["--version=1.2.0", "--platforms=linux"], env)).toThrow(/--platforms/);
+    expect(() => parseFeedArgs(["--version=1.2.0", "--platforms="], env)).toThrow(/--platforms/);
   });
 
   it("takes notes, a date, artifact names and an output directory", () => {
@@ -71,12 +84,18 @@ describe("the feed", () => {
     expect(parseFeed(JSON.stringify(written))).toMatchObject({ ok: true, offer: { version: "1.2.0", notes: "Faster" } });
   });
 
-  it("writes one file per architecture, at the paths the app reads", () => {
+  it("writes one file per system and architecture, at the paths the app reads", () => {
     const out = mkdtempSync(join(tmpdir(), "ndx-feed-"));
     dirs.push(out);
     const files = writeFeeds({ ...parseFeedArgs(["--version=1.2.0"], env), out });
-    expect(readdirSync(out).sort()).toEqual(["darwin-arm64.json", "darwin-x64.json"]);
-    expect(files.map((f) => f.slice(out.length + 1)).sort()).toEqual(["darwin-arm64.json", "darwin-x64.json"]);
+    const all = ["darwin-arm64.json", "darwin-x64.json", "win32-arm64.json", "win32-x64.json"];
+    expect(readdirSync(out).sort()).toEqual(all);
+    expect(files.map((f) => f.slice(out.length + 1)).sort()).toEqual(all);
+    for (const arch of ["arm64", "x64"] as const) {
+      expect(feedUrl(arch, "win32").endsWith(`/desktop/${feedFileName(`win32-${arch}`)}`)).toBe(true);
+      const parsed = parseFeed(readFileSync(join(out, feedFileName(`win32-${arch}`)), "utf-8"));
+      expect(parsed).toMatchObject({ ok: true, offer: { url: downloadUrl("1.2.0", `n-dx-Desktop-1.2.0-win32-${arch}.zip`) } });
+    }
     for (const arch of ["arm64", "x64"] as const) {
       expect(feedUrl(arch).endsWith(`/desktop/${feedFileName(arch)}`)).toBe(true);
       const parsed = parseFeed(readFileSync(join(out, feedFileName(arch)), "utf-8"));

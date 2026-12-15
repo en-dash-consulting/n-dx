@@ -19,7 +19,7 @@ const FEED = JSON.stringify({
 });
 /** What Squirrel.Mac reports when the update's signature is not the running app's developer's. */
 const SQUIRREL_SIGNATURE_ERROR = "Code signature at URL … did not pass validation: code failed to satisfy specified code requirement(s)";
-const OFFICIAL: UpdateSource = { kind: "feed", url: feedUrl("arm64"), testFeed: false };
+const OFFICIAL: UpdateSource = { kind: "feed", url: feedUrl("arm64"), testFeed: false, install: "squirrel" };
 
 class FakeSquirrel implements Squirrel {
   readonly calls: string[] = [];
@@ -73,6 +73,8 @@ interface Setup {
   answer?: OfferAnswer;
   restart?: boolean;
   autoChecks?: boolean;
+  /** Windows' browser download; absent means the copy has none. */
+  openDownload?: ((url: string) => Promise<void>) | null;
 }
 
 function setup(opts: Setup = {}) {
@@ -84,6 +86,14 @@ function setup(opts: Setup = {}) {
   const fetched: string[] = [];
   let autoChecks = opts.autoChecks ?? true;
   const changes: string[] = [];
+  const opened: string[] = [];
+  const openDownload =
+    opts.openDownload === null
+      ? undefined
+      : (opts.openDownload ??
+        (async (url: string) => {
+          opened.push(url);
+        }));
   const updater: Updater = new Updater({
     source: opts.source ?? OFFICIAL,
     currentVersion: opts.current ?? "1.1.0",
@@ -95,6 +105,7 @@ function setup(opts: Setup = {}) {
       return feed;
     },
     squirrel,
+    openDownload,
     prompts: {
       offer: async (offer, current, auto) => {
         offered.push({ version: offer.version, notes: offer.notes, current, autoChecks: auto });
@@ -115,7 +126,7 @@ function setup(opts: Setup = {}) {
     onChange: () => changes.push(updater.phase),
     timers,
   });
-  return { updater, squirrel, timers, informed, offered, readyAsked, fetched, changes, autoChecks: () => autoChecks };
+  return { updater, squirrel, timers, informed, offered, readyAsked, fetched, changes, opened, autoChecks: () => autoChecks };
 }
 
 describe("asking before downloading", () => {
@@ -221,7 +232,7 @@ describe("when there is nothing to offer", () => {
   });
 
   it("refuses a feed address off the allow-list without fetching it", async () => {
-    const t = setup({ source: { kind: "feed", url: "https://evil.example/desktop/darwin-arm64.json", testFeed: false } });
+    const t = setup({ source: { kind: "feed", url: "https://evil.example/desktop/darwin-arm64.json", testFeed: false, install: "squirrel" } });
     await t.updater.check({ manual: true });
     expect(t.fetched).toEqual([]);
     expect(t.informed[0]).toMatch(/allow-list/);
@@ -312,7 +323,7 @@ describe("builds that cannot install", () => {
     const local = "http://127.0.0.1:8000/darwin-arm64.json";
     const t = setup({
       releaseSigned: false,
-      source: { kind: "feed", url: local, testFeed: true },
+      source: { kind: "feed", url: local, testFeed: true, install: "squirrel" },
       feed: { status: 200, text: FEED.replace(ZIP, "http://127.0.0.1:8000/n-dx-Desktop-1.2.0-arm64.zip") },
     });
     await t.updater.check({ manual: true });
@@ -353,5 +364,48 @@ describe("fetchFeedText", () => {
     expect(await fetchFeedText(feedUrl("x64"), notFound as unknown as typeof fetch)).toEqual({ status: 404, text: "" });
     const huge = vi.fn(async () => new Response("x".repeat(MAX_FEED_BYTES + 1), { status: 200 }));
     await expect(fetchFeedText(feedUrl("x64"), huge as unknown as typeof fetch)).rejects.toThrow(/too large/);
+  });
+});
+
+describe("Windows: the browser downloads, the app replaces nothing", () => {
+  const WIN_ZIP = "https://github.com/en-dash-consulting/n-dx/releases/download/desktop-v1.2.0/n-dx-Desktop-1.2.0-win32-x64.zip";
+  const WIN_FEED = JSON.stringify({ currentRelease: "1.2.0", releases: [{ version: "1.2.0", updateTo: { version: "1.2.0", url: WIN_ZIP } }] });
+  const WINDOWS: UpdateSource = { kind: "feed", url: feedUrl("x64", "win32"), testFeed: false, install: "browser" };
+
+  it("opens the release zip only after Update, never touching Squirrel, signed or not", async () => {
+    for (const releaseSigned of [true, false]) {
+      const t = setup({ source: WINDOWS, releaseSigned, feed: { status: 200, text: WIN_FEED } });
+      await t.updater.check({ manual: true });
+      expect(t.fetched).toEqual([feedUrl("x64", "win32")]);
+      expect(t.opened).toEqual([WIN_ZIP]);
+      expect(t.squirrel.calls).toEqual([]);
+      expect(t.updater.phase).toBe("idle");
+      expect(t.informed).toEqual([expect.stringMatching(/^Downloading version 1\.2\.0 in your browser — .*replace its folder/)]);
+    }
+  });
+
+  it("opens nothing when the user says Not Now", async () => {
+    const t = setup({ source: WINDOWS, feed: { status: 200, text: WIN_FEED }, answer: { update: false, autoChecks: false } });
+    await t.updater.check({ manual: false });
+    expect(t.opened).toEqual([]);
+    expect(t.autoChecks()).toBe(false);
+  });
+
+  it("never opens a download outside the allow-list", async () => {
+    const evil = WIN_FEED.replace(WIN_ZIP, "https://evil.example/n-dx-Desktop-1.2.0-win32-x64.zip");
+    const t = setup({ source: WINDOWS, feed: { status: 200, text: evil } });
+    await t.updater.check({ manual: true });
+    expect(t.opened).toEqual([]);
+    expect(t.informed).toEqual([expect.stringMatching(/download address is not allowed/)]);
+  });
+
+  it("points to the download page when the browser cannot be opened", async () => {
+    const failing = setup({ source: WINDOWS, feed: { status: 200, text: WIN_FEED }, openDownload: async () => Promise.reject(new Error("no browser")) });
+    await failing.updater.check({ manual: true });
+    expect(failing.informed).toEqual([expect.stringMatching(/^The download could not be opened — Download version 1\.2\.0 from https:\/\/docs\.n-dx\.dev/)]);
+    const none = setup({ source: WINDOWS, feed: { status: 200, text: WIN_FEED }, openDownload: null });
+    await none.updater.check({ manual: true });
+    expect(none.informed).toEqual([expect.stringMatching(/^This copy cannot open the download/)]);
+    expect(none.updater.phase).toBe("idle");
   });
 });

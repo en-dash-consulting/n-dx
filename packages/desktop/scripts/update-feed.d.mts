@@ -1,5 +1,8 @@
 export const RELEASE_REPO: string;
-export function feedFileName(arch: string): string;
+export const PLATFORMS: string[];
+export function feedTargets(platforms?: string[]): string[];
+export function defaultArtifact(version: string, target: string): string;
+export function feedFileName(target: string): string;
 export function downloadUrl(version: string, artifact: string): string;
 
 export interface SquirrelFeed {

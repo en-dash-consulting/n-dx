@@ -1,6 +1,8 @@
 # @n-dx/desktop
 
-n-dx Desktop macOS beta: a thin Electron shell around the hub-served dashboard.
+n-dx Desktop beta (macOS and Windows): a thin Electron shell around the
+hub-served dashboard. A packaged app carries the standalone `ndx` (Node.js
+inside), so it needs nothing installed.
 Private workspace package (`"private": true`, no `bin`, never published).
 
 ## Boundaries
@@ -114,6 +116,23 @@ review blocks): Electron comes from `@electron/get`, reached through the
   its rules.
 - Check a build: `node tests/smoke/desktop.smoke.mjs --app="release/arm64/n-dx Desktop.app"`
   (after `package:mac --dir`).
+- Windows: `package:win [--arch=x64|arm64|all] [--out=<dir>] [--dir] [--reuse-ndx]`
+  makes `n-dx-Desktop-<version>-win32-<arch>.zip`, same rules: Electron through
+  `@electron/get`, zips by Windows' own `tar.exe`, icon and version resource by
+  rcedit downloaded and pinned by SHA-256 in `scripts/package-win-model.mjs`
+  (never the `rcedit` npm package), Authenticode by signtool when
+  `NDX_DESKTOP_WIN_SIGN_THUMBPRINT` names a certificate in the user store.
+  Pure decisions in `package-win-model.mjs`; smoke with
+  `--app="release/win32-x64/n-dx Desktop"`.
+- Both scripts put the standalone `ndx` in the app (`Contents/MacOS/ndx`,
+  `resources/ndx/ndx.exe`) through `scripts/standalone-ndx.mjs`, which runs the
+  root `scripts/build-exe.mjs` (fresh unless `--reuse-ndx`) and checks its
+  version. `src/main/bundled-ndx.ts` finds it (on Windows, a per-user copy
+  per version so a running hub never locks the app folder); `ndx-locate.ts`
+  tries it after `NDX_BIN` and the saved choice, with no Node lookup.
+- The window frame per platform is `src/shared/window-chrome.ts`: macOS
+  `hiddenInset`, Windows `titleBarOverlay` in the strip's colours, else the
+  system frame. The shell gets it as `?chrome=` for its padding.
 
 ## Updates
 
@@ -123,7 +142,10 @@ review blocks): Electron comes from `@electron/get`, reached through the
 - Squirrel installs whatever it downloaded on the next quit, so it is called
   only after the user chooses Update; never call `checkForUpdates()` or
   `quitAndInstall()` from anywhere else. Packaged builds only.
-- Feeds (`docs/public/desktop/darwin-<arch>.json`) come from
+- Windows has no Squirrel installer: its source is `install: "browser"`, and
+  Update opens the allow-listed release zip with `shell.openExternal`, nothing
+  more.
+- Feeds (`docs/public/desktop/darwin-<arch>.json`, `win32-<arch>.json`) come from
   `scripts/update-feed.mjs`; commit none before a signed release. Offering and
   withdrawing an update: `RELEASING.md`.
 

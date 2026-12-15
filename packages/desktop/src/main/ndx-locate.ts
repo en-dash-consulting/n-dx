@@ -3,9 +3,14 @@
  *
  * An app opened from Finder gets launchd's PATH (`/usr/bin:/bin:/usr/sbin:/sbin`),
  * not the shell's, so `ndx` from nvm, Homebrew or pnpm is not on it. Lookup
- * order: `NDX_BIN`, the user's saved choice, PATH, then the PATH the user's
- * login shell sets up (read once, bounded by a timeout, and used only as a
- * list of directories to look in).
+ * order: `NDX_BIN`, the user's saved choice, the `ndx` built into a packaged
+ * app (src/main/bundled-ndx.ts), PATH, then the PATH the user's login shell
+ * sets up (read once, bounded by a timeout, and used only as a list of
+ * directories to look in).
+ *
+ * The built-in `ndx` has Node.js inside it, so no `node` is looked for. It
+ * still gets the login shell's PATH (on macOS and Linux), because the hub it
+ * starts runs git and the agent CLIs the user installed.
  *
  * The `ndx` script starts with `#!/usr/bin/env node`, so it runs under the
  * first `node` on the PATH it is given: its own directory first (nvm and
@@ -28,11 +33,13 @@ export interface LocateNdxDeps {
   env: SpawnEnv;
   /** The path the user chose with "Choose ndx…", or null. */
   saved: string | null;
+  /** The packaged app's own `ndx` (prepared by bundled-ndx.ts), or null. */
+  bundled?: string | null;
   isExecutable(path: string): boolean;
   /** The login shell's PATH, or null when it could not be read in time. */
   loginShellPath(): Promise<string | null>;
-  /** Stdout of `file args` when it exits 0 within the probe timeout; null otherwise. */
-  run(file: string, args: string[], env: SpawnEnv): Promise<string | null>;
+  /** Stdout of `file args` when it exits 0 within the timeout (the probe timeout unless given); null otherwise. */
+  run(file: string, args: string[], env: SpawnEnv, timeoutMs?: number): Promise<string | null>;
 }
 
 export interface LocatedNdx {
@@ -67,13 +74,15 @@ export function loginShell(env: SpawnEnv): string {
   return "/bin/zsh";
 }
 
-export function defaultLocateDeps(env: SpawnEnv, saved: string | null): LocateNdxDeps {
+export function defaultLocateDeps(env: SpawnEnv, saved: string | null, bundled: string | null = null): LocateNdxDeps {
   return {
     env,
     saved,
+    bundled,
     isExecutable: isExecutableFile,
-    loginShellPath: () => readLoginShellPath(loginShell(env), { env: { ...env, TERM: "dumb" } }),
-    run: (file, args, childEnv) => runBounded(file, args, { env: childEnv }),
+    // Windows has no login shell: an app there gets the user's whole PATH already.
+    loginShellPath: async () => (process.platform === "win32" ? null : readLoginShellPath(loginShell(env), { env: { ...env, TERM: "dumb" } })),
+    run: (file, args, childEnv, timeoutMs) => runBounded(file, args, { env: childEnv, ...(timeoutMs !== undefined && { timeoutMs }) }),
   };
 }
 
@@ -95,6 +104,13 @@ export function findOnPath(name: string, dirs: readonly string[], isExecutable: 
   }
   return null;
 }
+
+/**
+ * The built-in `ndx` unpacks its runtime (Node.js and n-dx, about 85 MB) into
+ * a per-user cache the first time it runs, which takes far longer than the
+ * probe timeout; later runs answer at once.
+ */
+export const BUNDLED_FIRST_RUN_TIMEOUT_MS = 120_000;
 
 export async function locateNdx(deps: LocateNdxDeps): Promise<LocatedNdx> {
   const ownDirs = pathDirs(deps.env.PATH);
@@ -119,6 +135,10 @@ export async function locateNdx(deps: LocateNdxDeps): Promise<LocatedNdx> {
       if (deps.isExecutable(deps.saved)) ndx = { path: deps.saved, source: "saved" };
       else problem = `The ndx you chose, ${deps.saved}, is no longer an executable file.`;
     }
+    if (!ndx && deps.bundled && deps.isExecutable(deps.bundled)) {
+      // The user's choice above failing is still worth saying; the app carries on with its own.
+      ndx = { path: deps.bundled, source: "bundled" };
+    }
     if (!ndx) {
       const onPath = findOnPath("ndx", ownDirs, deps.isExecutable);
       const found = onPath ? { path: onPath, source: "PATH" as const } : null;
@@ -126,6 +146,14 @@ export async function locateNdx(deps: LocateNdxDeps): Promise<LocatedNdx> {
       ndx = found ?? (fromLogin ? { path: fromLogin, source: "login-shell" } : null);
       if (ndx) problem = null;
     }
+  }
+
+  if (ndx?.source === "bundled") {
+    // Node.js is built in. PATH is for what the hub runs: git, the agent CLIs.
+    const spawnPath = pathDirs(dirname(ndx.path), ownDirs.join(delimiter), (await login()).join(delimiter)).join(delimiter);
+    const ndxVersion = await deps.run(ndx.path, ["--version"], { ...deps.env, PATH: spawnPath }, BUNDLED_FIRST_RUN_TIMEOUT_MS);
+    console.log(`n-dx desktop: using ndx at ${ndx.path} (from ${NDX_SOURCE_LABELS[ndx.source]})`);
+    return { probe: { ndx, problem, node: null, ndxVersion: ndxVersion?.trim() || null }, spawnPath };
   }
 
   // Where `/usr/bin/env node` looks once ndx runs: ndx's own directory, then PATH, then the login shell's.

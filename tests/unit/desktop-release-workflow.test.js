@@ -1,7 +1,8 @@
 /**
- * The Mac app's release workflow: started by hand from main only, Apple
- * credentials only inside the protected environment, a failure anywhere before
- * the release step stops publishing, and the npm release never sees desktop tags.
+ * The desktop release workflow: started by hand from main only, Apple and
+ * Windows credentials only inside the protected environment and only in the
+ * job that signs for that system, a failure in any chosen platform's job stops
+ * publishing, and the npm release never sees desktop tags.
  *
  * Read as text, like release-validation.test.js: there is no YAML dependency at the root.
  */
@@ -15,7 +16,7 @@ const workflow = read(".github/workflows/desktop-release.yml");
 const npmRelease = read(".github/workflows/release.yml");
 const releasing = read("packages/desktop/RELEASING.md");
 
-const SECRETS = [
+const APPLE_SECRETS = [
   "APPLE_CERTIFICATE_P12_BASE64",
   "APPLE_CERTIFICATE_PASSWORD",
   "APPLE_SIGNING_IDENTITY",
@@ -23,6 +24,9 @@ const SECRETS = [
   "APPLE_API_KEY_ID",
   "APPLE_API_ISSUER_ID",
 ];
+const WINDOWS_SECRETS = ["WINDOWS_CERTIFICATE_PFX_BASE64", "WINDOWS_CERTIFICATE_PASSWORD"];
+const SECRETS = [...APPLE_SECRETS, ...WINDOWS_SECRETS];
+const secretsIn = (text) => new Set([...text.matchAll(/secrets\.(\w+)/g)].map(([, name]) => name));
 
 /** Top-level block `name:` → its text without comment lines, up to the next top-level key. */
 function topLevel(text, name) {
@@ -65,38 +69,55 @@ function runScripts(text) {
 }
 
 describe("desktop release workflow", () => {
-  it("starts only by hand and grants nothing at file level", () => {
-    expect(topLevel(workflow, "on").trim()).toBe("workflow_dispatch:");
+  it("starts only by hand, choosing the platforms, and grants nothing at file level", () => {
+    const on = topLevel(workflow, "on");
+    expect(on.trim().split("\n")[0]).toBe("workflow_dispatch:");
+    expect(on).toMatch(/^ {6}platforms:\n(?: {8}.*\n)*? {8}options: \[mac-and-windows, mac, windows\]\n/m);
+    expect(on).toMatch(/^ {8}default: mac-and-windows$/m);
     expect(workflow).not.toMatch(/pull_request|push:|schedule:|workflow_run:|workflow_call:/);
     expect(workflow).toMatch(/^permissions: \{\}$/m);
   });
 
-  it("refuses any ref but main before the credentialed job, and repeats the check on it", () => {
+  it("has exactly the guard, one signing job per system and one publish job", () => {
+    expect(Object.keys(jobs)).toEqual(["guard", "mac", "windows", "publish"]);
+  });
+
+  it("refuses any ref but main before a credentialed job, and repeats the check on each", () => {
     expect(jobs.guard).toMatch(/^ {4}permissions: \{\}$/m);
     expect(jobs.guard).not.toMatch(/secrets\.|environment:/);
     expect(jobs.guard).toContain('if [ "$REF" != "refs/heads/main" ]; then');
-    expect(jobs.release).toMatch(/^ {4}needs: guard$/m);
-    expect(jobs.release).toMatch(/^ {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'$/m);
+    expect(jobs.mac).toMatch(/^ {4}needs: guard$/m);
+    expect(jobs.windows).toMatch(/^ {4}needs: guard$/m);
+    expect(jobs.mac).toMatch(/^ {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main' && inputs\.platforms != 'windows'$/m);
+    expect(jobs.windows).toMatch(/^ {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main' && inputs\.platforms != 'mac'$/m);
+    expect(jobs.publish).toContain("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'");
   });
 
-  it("reads Apple credentials only in the release job, inside the desktop-release environment", () => {
-    expect(jobs.release).toMatch(/^ {4}environment: desktop-release$/m);
-    expect(jobs.release).toMatch(/^ {4}permissions:\n(?: {6}#.*\n)* {6}contents: write\n(?! {6}\w)/m);
-    const used = new Set([...workflow.matchAll(/secrets\.(\w+)/g)].map(([, name]) => name));
-    expect([...used].sort()).toEqual([...SECRETS].sort());
-    for (const [name, body] of Object.entries(jobs)) if (name !== "release") expect(body).not.toContain("secrets.");
+  it("reads each system's credentials only in its own job, inside the desktop-release environment, which cannot publish", () => {
+    for (const job of ["mac", "windows", "publish"]) expect(jobs[job], job).toMatch(/^ {4}environment: desktop-release$/m);
+    for (const job of ["mac", "windows"]) expect(jobs[job], job).toMatch(/^ {4}permissions:\n(?: {6}#.*\n)* {6}contents: read\n(?! {6}\w)/m);
+    expect([...secretsIn(workflow)].sort()).toEqual([...SECRETS].sort());
+    expect([...secretsIn(jobs.mac)].sort()).toEqual([...APPLE_SECRETS].sort());
+    expect([...secretsIn(jobs.windows)].sort()).toEqual([...WINDOWS_SECRETS].sort());
+    expect(jobs.guard).not.toContain("secrets.");
+    expect(jobs.publish).not.toContain("secrets.");
   });
 
   it("checks every credential first, before checkout or any build", () => {
-    const [first, second] = steps(jobs.release);
-    expect(first.name).toBe("Check every credential is present");
-    for (const name of SECRETS) {
-      expect(first.text).toContain(`${name}: \${{ secrets.${name} }}`);
-      expect(first.text).toMatch(new RegExp(`for name in [^;]*\\b${name}\\b`));
+    for (const [job, names, title] of [
+      ["mac", APPLE_SECRETS, "Check every credential is present"],
+      ["windows", WINDOWS_SECRETS, "Check every Windows credential is present"],
+    ]) {
+      const [first, second] = steps(jobs[job]);
+      expect(first.name, job).toBe(title);
+      for (const name of names) {
+        expect(first.text).toContain(`${name}: \${{ secrets.${name} }}`);
+        expect(first.text).toMatch(new RegExp(`for name in [^;]*\\b${name}\\b`));
+      }
+      expect(first.text).toContain("::error::Secret $name is not set");
+      expect(first.text).toContain("exit 1");
+      expect(second.name, job).toBe("Checkout");
     }
-    expect(first.text).toContain("::error::Secret $name is not set");
-    expect(first.text).toContain("exit 1");
-    expect(second.name).toBe("Checkout");
   });
 
   it("pins every action by commit SHA and passes values into scripts only through env", () => {
@@ -106,34 +127,77 @@ describe("desktop release workflow", () => {
     for (const script of runScripts(workflow)) expect(script).not.toContain("${{");
   });
 
-  it("notarizes, staples and verifies before the only step that publishes, with no way past a failure", () => {
-    const names = steps(jobs.release).map((s) => s.name);
+  it("notarizes, staples and verifies before handing the Mac files on, with no way past a failure", () => {
+    const names = steps(jobs.mac).map((s) => s.name);
     const at = (name) => {
       const i = names.indexOf(name);
       expect(i, name).toBeGreaterThanOrEqual(0);
       return i;
     };
-    const publish = at("Create the draft release");
     expect(at("Build and sign the apps")).toBeLessThan(at("Notarize and staple"));
     expect(at("Notarize and staple")).toBeLessThan(at("Verify signatures, Gatekeeper and tickets"));
-    expect(at("Verify signatures, Gatekeeper and tickets")).toBeLessThan(publish);
-    expect(names.filter((n) => /release/i.test(n))).toEqual(["Read the desktop version and refuse one already released", "Create the draft release"]);
-    expect(workflow.match(/gh release create/g)).toHaveLength(1);
+    expect(at("Verify signatures, Gatekeeper and tickets")).toBeLessThan(at("Upload the Mac artifacts"));
     expect(workflow).not.toMatch(/continue-on-error/);
-    // Only the cleanup after publishing runs whatever happened.
-    const always = steps(jobs.release).filter((s) => /if: (always|failure|!cancelled)\(/.test(s.text));
+    const always = steps(jobs.mac).filter((s) => /if: (always|failure|!cancelled)\(/.test(s.text));
     expect(always.map((s) => s.name)).toEqual(["Remove the keychain and key files"]);
-    expect(jobs.release).toMatch(/^ {8}shell: bash$/m); // bash -eo pipefail
+    expect(jobs.mac).toMatch(/^ {8}shell: bash$/m); // bash -eo pipefail
+  });
+
+  it("signs and verifies every Windows executable before handing the files on, and removes the certificate whatever happened", () => {
+    const list = steps(jobs.windows);
+    const names = list.map((s) => s.name);
+    const at = (name) => {
+      const i = names.indexOf(name);
+      expect(i, name).toBeGreaterThanOrEqual(0);
+      return i;
+    };
+    expect(at("Import the code-signing certificate")).toBeLessThan(at("Build and sign the apps"));
+    expect(at("Build and sign the apps")).toBeLessThan(at("Verify Authenticode signatures"));
+    expect(at("Verify Authenticode signatures")).toBeLessThan(at("Upload the Windows artifacts"));
+    const always = list.filter((s) => /if: (always|failure|!cancelled)\(/.test(s.text));
+    expect(always.map((s) => s.name)).toEqual(["Remove the certificate"]);
+    const imported = list.find((s) => s.name === "Import the code-signing certificate").text;
+    expect(imported).toContain("Cert:\\CurrentUser\\My");
+    expect(imported).toContain('"1.3.6.1.5.5.7.3.3"'); // code-signing EKU
+    expect(imported).toContain("Remove-Item $pfx -Force");
+    const build = list.find((s) => s.name === "Build and sign the apps").text;
+    expect(build).toContain("NDX_DESKTOP_WIN_SIGN_THUMBPRINT: ${{ steps.certificate.outputs.thumbprint }}");
+    expect(build).not.toMatch(/PASSWORD|PFX/);
+    const verify = list.find((s) => s.name === "Verify Authenticode signatures").text;
+    expect(verify).toContain("Get-AuthenticodeSignature");
+    expect(verify).toContain('$sig.Status -ne "Valid"');
+    expect(verify).toContain("$sig.SignerCertificate.Thumbprint -ne $env:THUMBPRINT");
+    expect(verify).toContain("-not $sig.TimeStamperCertificate");
+    expect(verify).toContain("if ($count -ne 2)");
+    expect(verify).toContain('-like "*\\resources\\ndx\\ndx.exe"'); // the built-in n-dx ships in every zip
+    for (const step of list.filter((s) => /shell: pwsh/.test(s.text) && s.name !== "Remove the certificate")) {
+      expect(step.text, step.name).toContain('$ErrorActionPreference = "Stop"');
+    }
+  });
+
+  it("publishes once, only after every chosen platform succeeded", () => {
+    expect(jobs.publish).toMatch(/^ {4}needs: \[guard, mac, windows\]$/m);
+    expect(jobs.publish).toContain("needs.guard.result == 'success'");
+    expect(jobs.publish).toContain("(needs.mac.result == 'success' || (needs.mac.result == 'skipped' && inputs.platforms == 'windows'))");
+    expect(jobs.publish).toContain("(needs.windows.result == 'success' || (needs.windows.result == 'skipped' && inputs.platforms == 'mac'))");
+    expect(jobs.publish).toMatch(/^ {4}permissions:\n(?: {6}#.*\n)* {6}contents: write\n(?! {6}\w)/m);
+    const names = steps(jobs.publish).map((s) => s.name);
+    expect(names.filter((n) => /release/i.test(n))).toEqual(["Read the desktop version and refuse one already released", "Create the draft release"]);
+    expect(names.indexOf("Download the signed artifacts")).toBeLessThan(names.indexOf("Create the draft release"));
+    expect(workflow.match(/gh release create/g)).toHaveLength(1);
+    expect(jobs.publish).toContain("sha256sum --check --strict SHA256SUMS.txt");
+    expect(steps(jobs.publish).filter((s) => /if: (always|failure)\(/.test(s.text))).toEqual([]);
   });
 
   it("runs the three Apple checks on every artifact", () => {
-    const verify = steps(jobs.release).find((s) => s.name === "Verify signatures, Gatekeeper and tickets").text;
+    const verify = steps(jobs.mac).find((s) => s.name === "Verify signatures, Gatekeeper and tickets").text;
     expect(verify).toContain("codesign --verify --deep --strict");
     expect(verify).toContain("spctl --assess --type execute");
     expect(verify).toContain("spctl --assess --type open");
     expect(verify).toContain("xcrun stapler validate");
     expect(verify).toContain('grep -q "source=Notarized Developer ID"');
-    const notarize = steps(jobs.release).find((s) => s.name === "Notarize and staple").text;
+    expect(verify).toContain('codesign --verify --strict --verbose=2 "$app/Contents/MacOS/ndx"'); // the built-in n-dx ships in every app
+    const notarize = steps(jobs.mac).find((s) => s.name === "Notarize and staple").text;
     expect(notarize).toContain('if [ "$status" != "Accepted" ]; then');
     expect(notarize).toContain("xcrun stapler staple");
     // The app is stapled before it is archived, so the update zip carries its ticket.
@@ -141,7 +205,7 @@ describe("desktop release workflow", () => {
   });
 
   it("publishes a draft prerelease tagged desktop-v<version>, never Latest", () => {
-    const publish = steps(jobs.release).find((s) => s.name === "Create the draft release").text;
+    const publish = steps(jobs.publish).find((s) => s.name === "Create the draft release").text;
     expect(publish).toContain("--draft --prerelease --latest=false");
     expect(publish).toContain("TAG: ${{ steps.version.outputs.tag }}");
     expect(workflow).toContain('tag="desktop-v$version"');

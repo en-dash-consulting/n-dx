@@ -45,11 +45,21 @@ button {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  /* Clear of the macOS traffic lights (titleBarStyle: hiddenInset). */
-  padding: 0 var(--space-3) 0 78px;
+  padding: 0 var(--space-3);
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
   -webkit-app-region: drag;
+}
+
+:root[data-chrome="mac"] .strip {
+  /* Clear of the macOS traffic lights (titleBarStyle: hiddenInset). */
+  padding-left: 78px;
+}
+
+:root[data-chrome="windows"] .strip {
+  /* Clear of the minimize, maximize and close buttons Windows draws over the
+     strip (titleBarOverlay); the fallback is their width at 100% scale. */
+  padding-right: calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100% - 138px)) + var(--space-3));
 }
 
 .strip-controls {

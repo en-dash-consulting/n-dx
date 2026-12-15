@@ -23,12 +23,16 @@ export const NDX_UPDATE_COMMAND = "npm install -g @n-dx/core@latest";
 /** Not `node@<major>`: that formula is keg-only and never puts `node` on PATH. */
 export const NODE_INSTALL_COMMAND = "brew install node";
 
-/** Where the `ndx` in use was found, in lookup order. */
-export type NdxSource = "NDX_BIN" | "saved" | "PATH" | "login-shell";
+/**
+ * Where the `ndx` in use was found, in lookup order. `bundled` is the
+ * standalone executable inside a packaged app, with Node.js built in.
+ */
+export type NdxSource = "NDX_BIN" | "saved" | "bundled" | "PATH" | "login-shell";
 
 export const NDX_SOURCE_LABELS: Record<NdxSource, string> = {
   NDX_BIN: "NDX_BIN",
   saved: "your saved choice",
+  bundled: "this app",
   PATH: "PATH",
   "login-shell": "your login shell's PATH",
 };
@@ -38,7 +42,7 @@ export interface NdxProbe {
   ndx: { path: string; source: NdxSource } | null;
   /** Why an explicit choice (NDX_BIN, the saved path) could not be used. */
   problem: string | null;
-  /** The `node` the `ndx` script would run under; version null when `node --version` failed. */
+  /** The `node` the `ndx` script would run under; version null when `node --version` failed. Null for the bundled `ndx`, which needs none. */
   node: { path: string; version: string | null } | null;
   /** `ndx --version`; null when it could not be run or answered nothing usable. */
   ndxVersion: string | null;
@@ -101,8 +105,11 @@ export function isSupportedNdxVersion(text: string): boolean | null {
  */
 export function setupNotice(probe: NdxProbe, startCommand: string): SetupNotice {
   const { ndx, node } = probe;
+  const selfContained = ndx?.source === "bundled";
   const nodeVersion = node?.version ? parseVersion(node.version) : null;
-  if (!node || !nodeVersion) {
+  if (selfContained) {
+    // Node.js is inside the bundled executable: nothing to install.
+  } else if (!node || !nodeVersion) {
     return {
       kind: "node-missing",
       title: "Node.js is not installed",
@@ -113,8 +120,7 @@ export function setupNotice(probe: NdxProbe, startCommand: string): SetupNotice 
       command: NODE_INSTALL_COMMAND,
       actions: ["retry"],
     };
-  }
-  if (nodeVersion.major < MIN_NODE_MAJOR) {
+  } else if (nodeVersion.major < MIN_NODE_MAJOR) {
     return {
       kind: "node-old",
       title: "Node.js is too old",
@@ -136,6 +142,15 @@ export function setupNotice(probe: NdxProbe, startCommand: string): SetupNotice 
     };
   }
   const ndxVersion = probe.ndxVersion ? parseVersion(probe.ndxVersion) : null;
+  if (!ndxVersion && selfContained) {
+    return {
+      kind: "ndx-missing",
+      title: "The n-dx built into this app did not run",
+      lines: [`${ndx.path} did not report its version. Download n-dx Desktop again from https://docs.n-dx.dev, or choose an installed ndx.`],
+      command: null,
+      actions: ["retry", "choose-ndx"],
+    };
+  }
   if (!ndxVersion) {
     return {
       kind: "ndx-missing",

@@ -1,6 +1,8 @@
 # @n-dx/desktop
 
-n-dx Desktop macOS beta: a thin Electron shell around the hub-served dashboard.
+n-dx Desktop beta for macOS and Windows: a thin Electron shell around the
+hub-served dashboard. A packaged app carries n-dx itself, with Node.js built
+in, so it needs nothing else installed.
 Private workspace package; see `AGENTS.md` for its boundaries.
 
 ## What the beta is
@@ -20,10 +22,18 @@ project servers, MCP sessions and agent runs running.
 
 ## Requirements
 
-- macOS (the only platform the beta targets)
+**The packaged app** (`package:mac`, `package:win`) needs nothing installed:
+it carries the standalone n-dx executable (Node.js and every n-dx package
+inside, from `scripts/build-exe.mjs`) and starts the hub with it. macOS 12+
+or Windows 10 1809+ (64-bit, x64 or Arm). What n-dx itself drives stays the
+user's own: `git` for worktrees, and Claude Code or Codex (or an API key) for
+agent runs.
+
+**From source** (`pnpm desktop`):
+
+- macOS or Windows
 - Node ≥ 22 and pnpm ≥ 10
-- A built checkout of this repository: the app is launched from source, there is
-  no installer
+- A built checkout of this repository
 - An installed `ndx`, n-dx 1.0.0 or later, to register repositories and start
   the hub. See [First run](#first-run) for how the app finds it.
 
@@ -68,12 +78,16 @@ with nvm, Homebrew or pnpm is not on it. With no hub running, the app looks for
 
 1. `NDX_BIN`
 2. the binary you picked with **Choose ndx…**, remembered between launches
-3. PATH
-4. the PATH your login shell sets up (`$SHELL -i -l`, 5 s timeout). The app
-   reads only that one line of output and runs nothing from it.
+3. the `ndx` built into a packaged app (`Contents/MacOS/ndx`, or on Windows a
+   per-user copy of `resources\ndx\ndx.exe` under the app's data folder, so a
+   running hub never stops the app folder being replaced). It needs no Node.js.
+   Its first run unpacks its runtime once, so it is given two minutes.
+4. PATH
+5. the PATH your login shell sets up (`$SHELL -i -l`, 5 s timeout; not on
+   Windows). The app reads only that one line of output and runs nothing from it.
 
-`ndx` runs under the first `node` beside it or on those paths. The connect
-screen then shows one state, each with one next step:
+An installed `ndx` runs under the first `node` beside it or on those paths. The
+connect screen then shows one state, each with one next step:
 
 | State | Next step |
 |-------|-----------|
@@ -239,8 +253,13 @@ leaves the hub, project servers and agent runs going.
 
 ## Known limitations
 
-- macOS only. Until the first signed release a checkout build is unsigned and
-  not notarised, and there is no bundled Node.
+- macOS and Windows; Linux is planned. Until the first signed release a build
+  is unsigned (and on macOS not notarised).
+- Windows: a portable zip, no installer. An update opens the new zip in the
+  browser, and the user replaces the app's folder with it.
+- The built-in `ndx` is not put on PATH, so a terminal or an MCP client
+  outside the app does not see it. `ndx init` run by the app's `ndx` writes
+  `ndx` as the MCP command, which then needs an `ndx` on PATH.
 - The monitor polls (4 s / 15 s) rather than receiving pushes.
 - The monitor is read-only: no start, stop, retry or approval outside a project's
   dashboard, and no global approvals.

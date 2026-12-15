@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUNDLED_NDX,
+  takesEntitlements,
   APP_CATEGORY,
   APP_EXECUTABLE,
   BUNDLE_ID,
@@ -21,10 +23,10 @@ const mac = { platform: "darwin", defaultOut: "/pkg/release" };
 
 describe("parseArgs", () => {
   it("defaults to both architectures and the default output", () => {
-    expect(parseArgs([], mac)).toEqual({ arches: ["arm64", "x64"], out: "/pkg/release", dirOnly: false, archiveOnly: false });
+    expect(parseArgs([], mac)).toEqual({ arches: ["arm64", "x64"], out: "/pkg/release", dirOnly: false, archiveOnly: false, reuseNdx: false });
   });
   it("takes one architecture, an output directory and --dir", () => {
-    expect(parseArgs(["--arch=x64", "--out=/tmp/o", "--dir"], mac)).toEqual({ arches: ["x64"], out: "/tmp/o", dirOnly: true, archiveOnly: false });
+    expect(parseArgs(["--arch=x64", "--out=/tmp/o", "--dir"], mac)).toEqual({ arches: ["x64"], out: "/tmp/o", dirOnly: true, archiveOnly: false, reuseNdx: false });
   });
   it("takes --archive, to pack apps an earlier --dir run left (the release workflow staples in between)", () => {
     expect(parseArgs(["--archive"], mac)).toMatchObject({ dirOnly: false, archiveOnly: true });
@@ -158,6 +160,13 @@ describe("signing", () => {
     expect(order.indexOf("Contents/Frameworks/Electron Framework.framework/Versions/A/Frameworks/Mantle.framework")).toBeLessThan(
       order.indexOf("Contents/Frameworks/Electron Framework.framework"),
     );
+  });
+
+  it("gives the bundled ndx the app's entitlements: its V8 needs allow-jit too", () => {
+    expect(BUNDLED_NDX).toBe("Contents/MacOS/ndx");
+    expect(takesEntitlements(BUNDLED_NDX)).toBe(true);
+    expect(codesignArgs({ identity: "Developer ID Application: X", entitlements: "/e.plist", relPath: BUNDLED_NDX })).toContain("--entitlements");
+    expect(takesEntitlements("Contents/MacOS/other")).toBe(false);
   });
 
   it("signs ad hoc without an identity", () => {

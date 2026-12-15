@@ -217,6 +217,9 @@ function renderMain(state: ShellState): void {
   }
 }
 
+/** `mac`, `windows` or `system`: which frame controls the strip leaves room for (set by the main process). */
+document.documentElement.dataset.chrome = new URLSearchParams(location.search).get("chrome") ?? "system";
+
 function render(state: ShellState): void {
   document.documentElement.setAttribute("data-theme", state.theme);
   document.body.classList.toggle("sidebar-closed", !state.sidebarOpen);

@@ -108,6 +108,24 @@ describe("setupNotice: one state, one next step", () => {
   });
 });
 
+describe("setupNotice: the ndx built into the app", () => {
+  const BUNDLED: NdxProbe = { ndx: { path: "C:\\Users\\me\\AppData\\Roaming\\n-dx Desktop\\ndx\\1.0.1\\ndx.exe", source: "bundled" }, problem: null, node: null, ndxVersion: "1.0.1" };
+
+  it("never asks for Node.js or an install: it goes straight to Start Hub", () => {
+    const notice = setupNotice(BUNDLED, START);
+    expect(notice.kind).toBe("hub-stopped");
+    expect(notice.actions[0]).toBe("start-hub");
+    expect(notice.command).not.toBe(NODE_INSTALL_COMMAND);
+    expect(notice.command).not.toBe(NDX_INSTALL_COMMAND);
+  });
+
+  it("says to download the app again, not to npm install, when its own ndx does not run", () => {
+    const notice = setupNotice({ ...BUNDLED, ndxVersion: null }, START);
+    expect(notice).toMatchObject({ kind: "ndx-missing", command: null, actions: ["retry", "choose-ndx"] });
+    expect(notice.lines.join(" ")).toMatch(/Download n-dx Desktop again/);
+  });
+});
+
 describe("hubVersionWarning", () => {
   it("is silent for a supported hub", () => {
     expect(hubVersionWarning("1.0.1")).toBeNull();

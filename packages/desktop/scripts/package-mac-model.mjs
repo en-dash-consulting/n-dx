@@ -12,6 +12,13 @@ export const ARCHES = ["arm64", "x64"];
 /** The executable inside the bundle; Electron's own is `Electron`. */
 export const APP_EXECUTABLE = APP_NAME;
 
+/**
+ * The standalone n-dx (Node.js inside) in the bundle; see scripts/standalone-ndx.mjs.
+ * Beside the app's executable, where Apple puts helper tools: code under
+ * `Resources` is not expected and can fail notarization.
+ */
+export const BUNDLED_NDX = "Contents/MacOS/ndx";
+
 /** Electron's helper apps, by their suffix after `Electron Helper`. "" is the plain helper. */
 export const HELPER_SUFFIXES = ["", " (GPU)", " (Plugin)", " (Renderer)"];
 
@@ -20,8 +27,9 @@ export const HELPER_SUFFIXES = ["", " (GPU)", " (Plugin)", " (Renderer)"];
  * @param {{ platform: string, defaultOut: string }} env
  * `--dir` stops after the signed app (`<out>/<arch>/n-dx Desktop.app`);
  * `--archive` starts from that app and only makes the zip and dmg, so the
- * release workflow can notarize and staple the app in between.
- * @returns {{ arches: string[], out: string, dirOnly: boolean, archiveOnly: boolean }}
+ * release workflow can notarize and staple the app in between. `--reuse-ndx`
+ * takes the standalone `ndx` an earlier build left in `dist-exe/`.
+ * @returns {{ arches: string[], out: string, dirOnly: boolean, archiveOnly: boolean, reuseNdx: boolean }}
  */
 export function parseArgs(argv, { platform, defaultOut }) {
   if (platform !== "darwin") {
@@ -31,19 +39,21 @@ export function parseArgs(argv, { platform, defaultOut }) {
   let out = defaultOut;
   let dirOnly = false;
   let archiveOnly = false;
+  let reuseNdx = false;
   for (const arg of argv) {
     if (arg === "--dir") dirOnly = true;
     else if (arg === "--archive") archiveOnly = true;
+    else if (arg === "--reuse-ndx") reuseNdx = true;
     else if (arg.startsWith("--arch=")) arch = arg.slice("--arch=".length);
     else if (arg.startsWith("--out=")) out = arg.slice("--out=".length);
-    else throw new Error(`Unknown option "${arg}". Options: --arch=arm64|x64|all, --out=<dir>, --dir, --archive`);
+    else throw new Error(`Unknown option "${arg}". Options: --arch=arm64|x64|all, --out=<dir>, --dir, --archive, --reuse-ndx`);
   }
   if (out === "") throw new Error("--out needs a directory");
   if (dirOnly && archiveOnly) throw new Error("--dir and --archive are two halves of one build; pass one");
   if (arch !== "all" && !ARCHES.includes(arch)) {
     throw new Error(`--arch must be arm64, x64 or all, got "${arch}"`);
   }
-  return { arches: arch === "all" ? [...ARCHES] : [arch], out, dirOnly, archiveOnly };
+  return { arches: arch === "all" ? [...ARCHES] : [arch], out, dirOnly, archiveOnly, reuseNdx };
 }
 
 /** `n-dx-Desktop-<version>-<arch>.<ext>`: no spaces, so it is safe in a URL and a feed. */
@@ -171,9 +181,13 @@ export function signOrder(relPaths) {
     .map(({ p }) => p);
 }
 
-/** Entitlements apply to the executables in an app, not to a dylib or a framework. */
+/**
+ * Entitlements apply to the executables in an app, not to a dylib or a
+ * framework: the app, its helpers, and the bundled `ndx`, whose V8 needs
+ * `allow-jit` just as Electron's does.
+ */
 export function takesEntitlements(relPath) {
-  return relPath === "." || posix.extname(relPath) === ".app";
+  return relPath === "." || posix.extname(relPath) === ".app" || relPath === BUNDLED_NDX;
 }
 
 /**

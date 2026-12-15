@@ -12,8 +12,14 @@
  * while the user leaves them on) are quiet when they fail. A check from the
  * menu always answers.
  *
- * No Electron import: desktop.ts passes in `autoUpdater` and the dialogs, so
- * tests drive the whole flow.
+ * On Windows (`install: "browser"`) there is no Squirrel to hand the feed to:
+ * "Update" opens the release's zip, already checked against the allow-list,
+ * in the browser, and says how to replace the app. Nothing is downloaded or
+ * replaced by the app itself, so no signature check is needed here; Windows
+ * checks the signature of the copy the user opens.
+ *
+ * No Electron import: desktop.ts passes in `autoUpdater`, `shell.openExternal`
+ * and the dialogs, so tests drive the whole flow.
  */
 
 import {
@@ -73,6 +79,8 @@ export interface UpdaterOptions {
   releaseSigned: boolean;
   fetchFeed(url: string): Promise<FeedAnswer>;
   squirrel: Squirrel;
+  /** Opens a download in the browser; used when the source's `install` is `browser`. */
+  openDownload?(url: string): Promise<void>;
   prompts: UpdatePrompts;
   getAutoChecks(): boolean;
   setAutoChecks(on: boolean): void;
@@ -173,7 +181,8 @@ export class Updater {
       this.#setPhase("idle");
       return;
     }
-    await this.#download(offer, source.url, source.testFeed);
+    if (source.install === "browser") await this.#openInBrowser(offer);
+    else await this.#download(offer, source.url, source.testFeed);
   }
 
   /** "Restart to Update": the user's own action, and the only path to `quitAndInstall`. */
@@ -232,6 +241,27 @@ export class Updater {
     } catch (err) {
       await this.#downloadFailed(err);
     }
+  }
+
+  /** Windows: the browser downloads the zip parseFeed allowed; the app changes nothing. */
+  async #openInBrowser(offer: UpdateOffer): Promise<void> {
+    this.#setPhase("idle");
+    if (!this.#opts.openDownload) {
+      await this.#opts.prompts.inform("This copy cannot open the download", `Download version ${offer.version} from ${DOWNLOAD_PAGE}.`);
+      return;
+    }
+    try {
+      await this.#opts.openDownload(offer.url);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.#opts.log?.(`n-dx desktop: could not open the update download (${message})`);
+      await this.#opts.prompts.inform("The download could not be opened", `Download version ${offer.version} from ${DOWNLOAD_PAGE}.`);
+      return;
+    }
+    await this.#opts.prompts.inform(
+      `Downloading version ${offer.version} in your browser`,
+      "When it finishes, quit n-dx Desktop, then replace its folder with the n-dx Desktop folder from the downloaded zip. Your settings are kept. The hub and any runs keep going.",
+    );
   }
 
   async #unsigned(version: string | null): Promise<void> {

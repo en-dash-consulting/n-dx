@@ -2,7 +2,8 @@
  * Desktop smoke test: the built app, a real Electron window, the fixture hub.
  *
  *   pnpm --filter @n-dx/desktop smoke
- *   node tests/smoke/desktop.smoke.mjs --app=<release/arm64/n-dx Desktop.app>   (the packaged app)
+ *   node tests/smoke/desktop.smoke.mjs --app=<release/arm64/n-dx Desktop.app>   (the packaged Mac app)
+ *   node tests/smoke/desktop.smoke.mjs --app="<release/win32-x64/n-dx Desktop>"  (the packaged Windows app)
  *
  * An operator script, not a vitest file and not part of CI: it opens a GUI
  * window, so it needs a desktop session (a sandbox without a window server
@@ -34,6 +35,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { APP_EXECUTABLE } from "../../scripts/package-mac-model.mjs";
+import { packagedExecutable } from "../../scripts/package-win-model.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG = resolve(HERE, "../..");
@@ -41,11 +43,12 @@ const FIXTURE = join(PKG, "scripts/fixture-workspace.mjs");
 const OUTPUT = join(PKG, "smoke-output");
 const SIDEBAR_WIDTH = 260;
 
-/** `--app=<path to n-dx Desktop.app>`: run the packaged app instead of `electron dist/main.js`. */
+/** `--app=<n-dx Desktop.app, or the Windows app folder>`: run the packaged app instead of `electron dist/main.js`. */
 const APP_ARG = process.argv.slice(2).find((a) => a.startsWith("--app="));
 const APP_BUNDLE = APP_ARG ? resolve(APP_ARG.slice("--app=".length)) : null;
-if (APP_BUNDLE && !existsSync(join(APP_BUNDLE, "Contents", "MacOS", APP_EXECUTABLE))) {
-  console.error(`[smoke] --app is not a packaged ${APP_EXECUTABLE}.app: ${APP_BUNDLE}`);
+const APP_BINARY = APP_BUNDLE ? join(...packagedExecutable(APP_BUNDLE, APP_EXECUTABLE)) : null;
+if (APP_BINARY && !existsSync(APP_BINARY)) {
+  console.error(`[smoke] --app is not a packaged ${APP_EXECUTABLE} (no ${APP_BINARY})`);
   process.exit(1);
 }
 const STEP_TIMEOUT_MS = 30_000;
@@ -176,8 +179,8 @@ class App {
   async launch() {
     this.debugPort = await freePort();
     // A packaged app starts its own code; the checkout's electron needs dist/main.js named.
-    const [executable, entry] = APP_BUNDLE
-      ? [join(APP_BUNDLE, "Contents", "MacOS", APP_EXECUTABLE), []]
+    const [executable, entry] = APP_BINARY
+      ? [APP_BINARY, []]
       : [createRequire(import.meta.url)("electron"), [join(PKG, "dist/main.js")]];
     const env = { ...process.env, NDX_HOME: this.fx.ndxHome, NDX_DESKTOP_HUB_PORT: String(this.fx.port) };
     delete env.ELECTRON_RUN_AS_NODE;

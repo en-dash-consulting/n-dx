@@ -3,7 +3,13 @@
  * may say. Pure; `src/main/updater.ts` does the fetching, asking and Squirrel.
  *
  * The feed is Squirrel.Mac's static JSON (`serverType: "json"`) on the docs
- * site, one file per architecture, written by `scripts/update-feed.mjs`. It is
+ * site, one file per system and architecture (`darwin-arm64.json`,
+ * `win32-x64.json`, …), written by `scripts/update-feed.mjs`.
+ *
+ * How an accepted update is installed depends on the system: on macOS
+ * Squirrel downloads it and installs it on restart; on Windows, which has no
+ * Squirrel installer to update (no new dependency), the browser downloads the
+ * release's zip and the user replaces the app with it. It is
  * untrusted data: every field is checked here, and its text is only ever shown
  * as plain text.
  *
@@ -18,8 +24,13 @@ import { compareVersions, parseVersion } from "./setup-model.js";
 export const UPDATE_FEED_HOST = "docs.n-dx.dev";
 export const RELEASE_REPO = "en-dash-consulting/n-dx";
 export const UPDATE_FEED_ENV = "NDX_DESKTOP_UPDATE_FEED";
+const DOWNLOAD_SITE = "https://docs.n-dx.dev";
 export const UPDATE_ARCHES = ["arm64", "x64"] as const;
 export type UpdateArch = (typeof UPDATE_ARCHES)[number];
+export const UPDATE_PLATFORMS = ["darwin", "win32"] as const;
+export type UpdatePlatform = (typeof UPDATE_PLATFORMS)[number];
+/** `squirrel`: Squirrel.Mac downloads and installs. `browser`: the release zip opens in the browser. */
+export type UpdateInstall = "squirrel" | "browser";
 
 /** A feed larger than this is refused unread; the real one is well under 2 KiB. */
 export const MAX_FEED_BYTES = 64 * 1024;
@@ -30,8 +41,16 @@ const MAX_NOTES = 4000;
 const STRICT_VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z.-]{1,40})?$/;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-export function feedUrl(arch: UpdateArch): string {
-  return `https://${UPDATE_FEED_HOST}/desktop/darwin-${arch}.json`;
+export function feedUrl(arch: UpdateArch, platform: UpdatePlatform = "darwin"): string {
+  return `https://${UPDATE_FEED_HOST}/desktop/${platform}-${arch}.json`;
+}
+
+export function isUpdatePlatform(value: string): value is UpdatePlatform {
+  return (UPDATE_PLATFORMS as readonly string[]).includes(value);
+}
+
+export function installMethod(platform: UpdatePlatform): UpdateInstall {
+  return platform === "darwin" ? "squirrel" : "browser";
 }
 
 export function releaseTag(version: string): string {
@@ -73,18 +92,18 @@ function isLoopbackHttp(url: URL): boolean {
 }
 
 /**
- * Whether the app may read an update feed at `raw`: `https://docs.n-dx.dev/desktop/darwin-<arch>.json`
+ * Whether the app may read an update feed at `raw`: `https://docs.n-dx.dev/desktop/<darwin|win32>-<arch>.json`
  * on the default port, or with `testFeed`, any http(s) address on this machine.
  */
 export function allowedFeedUrl(raw: unknown, { testFeed = false }: { testFeed?: boolean } = {}): boolean {
   const url = parseUrl(raw);
   if (!url) return false;
   if (testFeed && isLoopbackHttp(url)) return true;
-  return url.protocol === "https:" && url.port === "" && url.hostname === UPDATE_FEED_HOST && /^\/desktop\/darwin-(?:arm64|x64)\.json$/.test(url.pathname);
+  return url.protocol === "https:" && url.port === "" && url.hostname === UPDATE_FEED_HOST && /^\/desktop\/(?:darwin|win32)-(?:arm64|x64)\.json$/.test(url.pathname);
 }
 
 /**
- * Whether Squirrel may be pointed at a download at `raw`: a `.zip` asset of this
+ * Whether Squirrel (or, on Windows, the browser) may be pointed at a download at `raw`: a `.zip` asset of this
  * repository's `desktop-v<version>` release, over https on the default port, or
  * with `testFeed`, a `.zip` on this machine.
  */
@@ -98,7 +117,7 @@ export function allowedDownloadUrl(raw: unknown, version: string, { testFeed = f
 }
 
 export type UpdateSource =
-  | { kind: "feed"; url: string; testFeed: boolean }
+  | { kind: "feed"; url: string; testFeed: boolean; install: UpdateInstall }
   /** This copy cannot check: `reason` says why, for a check the user asked for. */
   | { kind: "unavailable"; reason: string };
 
@@ -106,24 +125,28 @@ export interface UpdateSourceInput {
   isPackaged: boolean;
   releaseSigned: boolean;
   arch: string;
+  /** `process.platform`; macOS when omitted. */
+  platform?: string;
   /** Only {@link UPDATE_FEED_ENV} is read. */
   env: Record<string, string | undefined>;
 }
 
 /** Where this copy of the app reads its feed, or why it reads none. */
-export function updateSource({ isPackaged, releaseSigned, arch, env }: UpdateSourceInput): UpdateSource {
+export function updateSource({ isPackaged, releaseSigned, arch, platform = "darwin", env }: UpdateSourceInput): UpdateSource {
   if (!isPackaged) return { kind: "unavailable", reason: "This copy runs from a source checkout. Update it with git, not from the app." };
+  if (!isUpdatePlatform(platform)) return { kind: "unavailable", reason: `There are no app updates for this system (${platform}) yet. Download new versions from ${DOWNLOAD_SITE}.` };
   if (!isUpdateArch(arch)) return { kind: "unavailable", reason: `There are no updates for this architecture (${arch}).` };
+  const install = installMethod(platform);
   const override = env[UPDATE_FEED_ENV];
   if (override && !releaseSigned) {
     return allowedFeedUrl(override, { testFeed: true })
-      ? { kind: "feed", url: override, testFeed: true }
+      ? { kind: "feed", url: override, testFeed: true, install }
       : { kind: "unavailable", reason: `${UPDATE_FEED_ENV} must be an http address on this machine, without a query.` };
   }
-  return { kind: "feed", url: feedUrl(arch), testFeed: false };
+  return { kind: "feed", url: feedUrl(arch, platform), testFeed: false, install };
 }
 
-/** Whether the app's generated `package.json` marks a release-signed build (set by `scripts/package-mac.mjs`). */
+/** Whether the app's generated `package.json` marks a release-signed build (set by `scripts/package-mac.mjs` or `package-win.mjs`). */
 export function isReleaseSignedManifest(manifest: unknown): boolean {
   const marker = (manifest as { ndxDesktop?: { releaseSigned?: unknown } } | null)?.ndxDesktop;
   return typeof marker === "object" && marker !== null && marker.releaseSigned === true;

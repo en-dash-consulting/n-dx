@@ -339,12 +339,14 @@ async function up(opts) {
   // `unreachable` when it did not exit cleanly), so a monitor marks it unavailable.
   const listed = await (await hubFetch(state, token, "/api/hub/projects")).json();
   const gammaPid = listed.projects.find((p) => p.id === "gamma")?.pid;
-  rmSync(gamma, { recursive: true, force: true });
+  // Server first, and its directory only once the hub reports it gone: Windows
+  // refuses to remove a directory a running process sits in.
   if (Number.isInteger(gammaPid)) process.kill(gammaPid, "SIGTERM");
   await waitFor("gamma to lose its server", async () => {
     const now = await (await hubFetch(state, token, "/api/hub/projects")).json();
     return ["stopped", "unreachable"].includes(now.projects.find((p) => p.id === "gamma")?.status?.state);
   }, 60_000);
+  rmSync(gamma, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 });
 
   const sleepers = {};
   for (const role of ["anchor", "worktree", "stale"]) sleepers[role] = spawnOwned(state, `sleeper-${role}`, ["-e", SLEEP_SCRIPT]);

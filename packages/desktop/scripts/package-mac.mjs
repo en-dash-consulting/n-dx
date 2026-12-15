@@ -21,6 +21,11 @@
  * Notarization is the release workflow's job, not this script's
  * (see packages/desktop/RELEASING.md).
  *
+ * Self-contained: `Contents/MacOS/ndx` is the standalone n-dx
+ * executable (scripts/standalone-ndx.mjs), with Node.js inside, so the app
+ * needs neither Node.js nor n-dx installed. It is signed with the app, with
+ * the same entitlements.
+ *
  * The decisions that do not need a Mac live in package-mac-model.mjs, tested
  * on every OS. This file is the macOS side and is exercised by the operator:
  * `package:mac --dir`, then `node tests/smoke/desktop.smoke.mjs --app=<the .app>`.
@@ -47,9 +52,11 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { ensureStandaloneNdx } from "./standalone-ndx.mjs";
 import {
   APP_EXECUTABLE,
   APP_NAME,
+  BUNDLED_NDX,
   appPackageJson,
   artifactName,
   codesignArgs,
@@ -130,7 +137,7 @@ const plist = (file) => ({
 });
 
 /** Unpack Electron and turn it into `<stage>/n-dx Desktop.app`; returns the app path and Electron's top-level files. */
-function buildApp({ zip, stage, pkg, year, identity }) {
+function buildApp({ zip, stage, pkg, year, identity, ndx }) {
   rmSync(stage, { recursive: true, force: true });
   mkdirSync(stage, { recursive: true });
   run("ditto", ["-x", "-k", zip, stage]);
@@ -166,6 +173,9 @@ function buildApp({ zip, stage, pkg, year, identity }) {
   if (!existsSync(join(dist, pkg.main.replace(/^dist\//, "")))) throw new Error(`${pkg.main} is missing: build first (pnpm --filter @n-dx/desktop build)`);
   cpSync(dist, join(appCode, "dist"), { recursive: true, filter: (src) => includeDistFile(relative(dist, src)) });
   writeFileSync(join(appCode, "package.json"), `${JSON.stringify(appPackageJson(pkg, { releaseSigned: Boolean(identity) }), null, 2)}\n`);
+
+  // n-dx itself, with Node.js inside: the user installs nothing else.
+  cpSync(ndx, join(app, BUNDLED_NDX));
 
   // Licenses: n-dx's own, then Electron's and Chromium's from its zip.
   cpSync(join(REPO, "LICENSE"), join(resources, "LICENSE"));
@@ -277,6 +287,7 @@ async function main() {
   const year = new Date().getFullYear();
   mkdirSync(out, { recursive: true });
 
+  const ndxByArch = options.archiveOnly ? {} : ensureStandaloneNdx({ repo: REPO, platform: "darwin", arches: options.arches, reuse: options.reuseNdx, log });
   const artifacts = [];
   for (const arch of options.arches) {
     const stage = join(out, ".stage", arch);
@@ -294,7 +305,7 @@ async function main() {
       continue;
     }
     const { zip } = await downloadElectron(arch);
-    const app = buildApp({ zip, stage, pkg, year, identity });
+    const app = buildApp({ zip, stage, pkg, year, identity, ndx: ndxByArch[arch] });
     sign(app, identity);
     if (options.dirOnly) {
       const kept = join(out, arch, APP_DIR);
