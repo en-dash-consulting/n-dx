@@ -6,10 +6,11 @@ items:
   "57a77175-6fc8-4adb-8c74-a57aec324a69":
     status: "completed"
     startedAt: "2026-12-15T01:21:46.397Z"
-    completedAt: "2026-12-15T01:22:52.880Z"
-    endedAt: "2026-12-15T01:22:52.880Z"
-    activeIntervals: [{"end":"2026-12-15T01:22:52.880Z","start":"2026-12-15T01:21:46.397Z"}]
-    lastModified: "2026-12-15T01:22:52.880Z"
+    completedAt: "2026-12-15T02:33:05.182Z"
+    endedAt: "2026-12-15T02:33:05.182Z"
+    activeIntervals: [{"end":"2026-12-15T01:22:52.880Z","start":"2026-12-15T01:21:46.397Z"},{"end":"2026-12-15T02:33:05.182Z","start":"2026-12-15T02:31:30.527Z"}]
+    failureReason: "Linux CI job 152200654267 on #1185 failed the linked metadata write probe. Recheck isolation with host file evidence."
+    lastModified: "2026-12-15T02:33:05.182Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9a975dd0-2b91-44fd-91de-d2f0c31695df":
     createdAt: "2026-12-15T01:21:00.096Z"

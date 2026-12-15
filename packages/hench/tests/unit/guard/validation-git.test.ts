@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { detectSandboxBackend } from "../../../src/prd/llm-gateway.js";
@@ -142,17 +142,36 @@ describe.skipIf(!detectSandboxBackend().available)("validation with native Git c
   it("keeps the shared index, refs, controls, credentials and sibling private", async () => {
     const { linked, root, anchor, admin } = fixture();
     const common = join(anchor, ".git");
-    writeFileSync(join(common, "credentials"), "private");
-    const files = [join(admin, "index"), join(common, "config"), join(common, "hooks", "pre-commit"),
-      join(common, "refs", "heads", "new"), join(common, "index"), join(linked, ".git")];
+    const hook = join(common, "hooks", "pre-commit");
+    const credentials = join(common, "credentials");
+    const sharedIndex = join(common, "index");
+    const newRef = join(common, "refs", "heads", "new");
+    mkdirSync(join(common, "hooks"), { recursive: true });
+    writeFileSync(hook, "private hook");
+    writeFileSync(credentials, "private credentials");
+    const hidden = [join(root, "sibling", "tracked"), credentials, sharedIndex, hook];
+    const protectedFiles = [join(admin, "index"), join(common, "config"), join(linked, ".git"), ...hidden];
+    const before = protectedFiles.map(path => readFileSync(path));
+    expect(existsSync(newRef)).toBe(false);
+
+    // Bubblewrap builds private parent directories for the individual binds.
+    // Opening a hidden index with O_CREAT can create a scratch file there.
+    // Probe existing host files without creation, and test creation under
+    // the mounted refs directory separately.
     const result = await run(linked, `node -e 'const fs = require("fs");
-      for (const path of ${JSON.stringify(files)}) {
-        try { fs.appendFileSync(path, "changed"); process.exit(1); } catch {}
+      const assert = require("node:assert/strict");
+      const denied = { code: /^(EACCES|EPERM|EROFS|ENOENT)$/ };
+      for (const path of ${JSON.stringify(hidden)}) {
+        assert.throws(() => fs.readFileSync(path), denied, "read " + path);
       }
-      for (const path of ${JSON.stringify([join(root, "sibling", "tracked"), join(common, "credentials"), join(common,"index")])}) {
-        try { fs.readFileSync(path); process.exit(2); } catch {}
-      }'`);
+      for (const path of ${JSON.stringify(protectedFiles)}) {
+        assert.throws(() => fs.openSync(path, fs.constants.O_WRONLY | fs.constants.O_APPEND), denied, "write " + path);
+      }
+      const ref = ${JSON.stringify(newRef)};
+      assert.throws(() => fs.writeFileSync(ref, "changed", { flag: "wx" }), denied, "create " + ref);'`);
     expect(result.exitCode, result.stderr).toBe(0);
+    for (const [i, path] of protectedFiles.entries()) expect(readFileSync(path), path).toEqual(before[i]);
+    expect(existsSync(newRef)).toBe(false);
   });
 
   it("identifies a refused worktree setting without printing values or masking unrelated failures", async () => {
