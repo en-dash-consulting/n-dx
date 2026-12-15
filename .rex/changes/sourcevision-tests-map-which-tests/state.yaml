@@ -88,6 +88,9 @@ items:
     resolutionDetail: "Closed by hand under the sandbox rule. Work commit 5d7c4d26b; hench run 64b7e440-b0c1-4520-b505-61520e7b6a97. The gate gave no usable evidence: \"did not finish within 30m 0s and was killed\", \"Stopped by SIGTERM after 1/16 suites\". Own runs outside the sandbox on 5d7c4d26b, 2026-12-15 05:22-05:42: every test passes in all 16 suites (root 5417, 192 s; sourcevision 3763; lang-kit 390); hench 6349/6349 exits 1 only from the accepted FileHandle flake, naming a file of run-record-model-provenance.test.ts; cli-dev and scheduler-startup pass; the 19 root files that failed in the sandbox run by name, 851 passed, 0 failed, 1 skipped. Measured on this repository: tests.json 3,199,146 bytes (5,174,340 before), about 980 bytes per test file (2225) and 621 per source file (1601); tests.json byte-identical over repeated runs; 303 sources reached only above depth 1, 63 unreached. mocked true before to after: spawn 155 to 155, bind 0 to 0, network 0 to 33, sleep 0 to 32 (these sleeps were dropped before), wall-clock 0 to 58; false after: spawn 1931, bind 667, network 1379, sleep 565, wall-clock 1907; none absent here. Known gap, to be fixed in 59001070 if the hub agrees: an awaited setTimeout of 0 ms is recorded as a sleep (98 of the 565)."
     lastModified: "2026-12-15T10:45:47.694Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "9a874cb6-d9f8-4d64-845d-36152b872b7b":
+    lastModified: "2026-12-15T23:23:15.507Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c3795b0a-7e1c-4692-8187-f213ea64e281":
     status: "completed"
     startedAt: "2026-12-15T02:33:58.023Z"
@@ -137,7 +140,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc868bc-3613-4769-ab19-d5cc360260ec":
     createdAt: "2026-12-14T20:43:24.983Z"
-    lastModified: "2026-12-15T16:07:24.018Z"
+    lastModified: "2026-12-15T23:23:15.507Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fa36d94b-b2aa-40f3-b7c6-448fe01e507b":
     status: "completed"
