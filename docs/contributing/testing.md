@@ -92,4 +92,10 @@ When a feature has a standalone utility with a framework hook wrapper, **both la
 pnpm test           # all packages
 pnpm build && pnpm test  # build first (required for e2e)
 pnpm --filter <pkg> test # single package
+pnpm test:hostile   # root suite on an awkward machine (macOS, Linux)
 ```
+
+E2E tests spawn CLIs through the hermetic harness, which gives every child an
+allow-listed PATH, a temp home and no network unless the test opts in. See
+[Hermetic Harness](https://github.com/en-dash-consulting/n-dx/blob/main/TESTING.md#hermetic-harness)
+in `TESTING.md`.

@@ -1,14 +1,15 @@
 /**
- * The root setupFile hides ambient agent-run state from the suite, so a test
- * run inside an `ndx work` gate behaves as it does in CI.
+ * The harness's worker env hides ambient agent-run state from the suite, so a
+ * test run inside an `ndx work` gate behaves as it does in CI.
  *
- * @see tests/setup-session-env.js
+ * The file keeps its old name until the superseded setup files are deleted.
+ *
+ * @see tests/hermetic-harness.mjs
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-const SETUP = new URL("../setup-session-env.js", import.meta.url).href;
+import { installWorkerEnv } from "../hermetic-harness.mjs";
 
 // Location values must be paths that do not exist, so nothing can act on a
 // real repository if the setup failed to clear them.
@@ -24,8 +25,8 @@ const GIT_HOST_ENV = {
   GIT_COMMON_DIR: join(noSuchGitDir, "common"),
 };
 
-describe("setup-session-env", () => {
-  const names = ["NDX_AGENT_RUN", ...Object.keys(GIT_HOST_ENV)];
+describe("installWorkerEnv", () => {
+  const names = ["NDX_AGENT_RUN", "NDX_HOME", "NDX_VALIDATION_SLOT_DIR", ...Object.keys(GIT_HOST_ENV)];
   const prev = Object.fromEntries(names.map((name) => [name, process.env[name]]));
 
   afterEach(() => {
@@ -35,18 +36,27 @@ describe("setup-session-env", () => {
     }
   });
 
-  it("clears NDX_AGENT_RUN, which an ndx work run's test gate inherits", async () => {
+  it("clears NDX_AGENT_RUN, which an ndx work run's test gate inherits", () => {
     process.env.NDX_AGENT_RUN = "1";
-    // A query string makes a fresh module instance; the setupFile already ran the plain URL.
-    await import(`${SETUP}?agent-run`);
+    installWorkerEnv();
     expect(process.env.NDX_AGENT_RUN).toBeUndefined();
   });
 
-  it("clears git's command-line config and repository location inherited from the host", async () => {
+  it("clears git's command-line config and repository location inherited from the host", () => {
     Object.assign(process.env, GIT_HOST_ENV);
-    await import(`${SETUP}?git-local-env`);
+    installWorkerEnv();
     for (const name of Object.keys(GIT_HOST_ENV)) {
       expect(process.env[name], name).toBeUndefined();
     }
+  });
+
+  it("keeps the same temp ndx home across calls and clears the inherited slot", () => {
+    const home = process.env.N_DX_HOME;
+    process.env.NDX_HOME = join(noSuchGitDir, "real-home");
+    process.env.NDX_VALIDATION_SLOT_DIR = join(noSuchGitDir, "slot");
+    installWorkerEnv();
+    expect(process.env.N_DX_HOME).toBe(home);
+    expect(process.env.NDX_HOME).toBeUndefined();
+    expect(process.env.NDX_VALIDATION_SLOT_DIR).toBeUndefined();
   });
 });

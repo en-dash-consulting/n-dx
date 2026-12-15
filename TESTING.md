@@ -631,6 +631,69 @@ bound that matches the failure mode:
   helper polling with a fixed deadline. Those suites are already fail-fast and
   should not accumulate redundant timeout layers without a new hang mode.
 
+## Hermetic Harness
+
+`tests/hermetic-harness.mjs` decides the environment a test worker runs in
+and the environment of every CLI it spawns. Every suite loads it through the
+setupFile `tests/setup-hermetic-env.js`. It replaces `setup-session-env.js`,
+`setup-ndx-home.js`, `setup-sandbox-env.js` and `withSandboxedClaudeConfig`,
+which stay on disk, unreferenced, until a CI run is green on all three
+operating systems with the harness, and are then deleted.
+
+**The worker** (`installWorkerEnv`) clears ambient session and git variables,
+points `GIT_CONFIG_GLOBAL` at the fixture gitconfig, gives a temp ndx home and
+sets `NDX_SANDBOX=off`. PATH and the home are left alone, so in-process tests
+find real tools as before.
+
+**A spawned CLI** (`hermeticEnv(env, options)`, or `withHarnessEnv(opts)` on
+spawn options) also gets:
+
+- **An allow-listed PATH**, computed once per worker by file lookups. POSIX: a
+  directory of `node` and `git` symlinks, then `/usr/bin`, `/bin`, `/usr/sbin`,
+  `/sbin`; node's own directory is left out because a global
+  `npm i -g @n-dx/core` puts `ndx` and `rex` there. Windows: node's directory,
+  git's, Git for Windows' `usr\bin` (for `sh`) and the system directories;
+  `PATHEXT`, `SystemRoot` and `ComSpec` are kept. A bin directory the test adds
+  to the ambient PATH stays in front; a PATH that leaves ambient entries out is
+  the test's own and is kept as is.
+- **A temp home and TMPDIR**, realpath'd (macOS `/var` is a symlink): `HOME`,
+  `XDG_*_HOME`, and on Windows `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`
+  and `TMP`. The temp dir holds a fresh update-check cache, so `ndx` does not
+  ask the registry. A value the test sets that differs from the worker's own
+  wins.
+- **A throwaway `CLAUDE_CONFIG_DIR`**, always ([Family 5](#family-5--the-suite-leaking-into-the-developers-environment)).
+- **The fetch recorder** (`tests/fixtures/no-network/fetch-recorder.mjs`,
+  through `NODE_OPTIONS`). A non-loopback `fetch` in the child is refused and
+  logged, and the setupFile fails the test afterwards, naming each URL.
+  Loopback passes through.
+
+The root `run*` helpers in `tests/e2e/e2e-helpers.js` and the package e2e
+helpers spawn through it. A test opts in **on its own spawn** only:
+
+| Needs | Option (`hermeticEnv` second argument, or `harness:` on the `run*` helpers) |
+|---|---|
+| The network | `{ network: true }` |
+| A real tool (npm, go, php) | `{ tools: ["npm"] }`, which adds only that tool's directory |
+| PATH lookup itself | `{ ambientPath: true }` |
+
+Never widen the allow-list itself to get a test green.
+
+### Hostile profile
+
+`pnpm test:hostile` (`node scripts/hostile-profile.mjs [vitest args]`, macOS
+and Linux) runs the root suite as an awkward developer machine would:
+
+- decoy `ndx` and `rex` first on PATH, which log and exit 97;
+- a global git ignore file that lists `.env`;
+- a GOPATH that does not exist;
+- an unusual memory size injected into every node process.
+
+It must pass, and a decoy that ran fails the run even when every test passed.
+Pass test files to narrow it: `node scripts/hostile-profile.mjs tests/e2e/cli-init.test.js`.
+This is not hench's sandbox. Run it outside the sandbox: a failure that comes
+only from refused ports or a refused read under the home is not a profile
+finding.
+
 ## Flake Resistance
 
 A test that passes alone but fails inside the full suite — or on one developer's
@@ -985,7 +1048,7 @@ an agent running the suite inside Claude Code — ever saw the failure.
 
 - **Pin the variable in a setupFile, not in each test.** `setupFiles` run inside
   every worker before it loads any test module, which is early enough to beat
-  memoised reads. `tests/setup-color-env.js` and `tests/setup-session-env.js` do
+  memoised reads. `tests/setup-color-env.js` and `tests/setup-hermetic-env.js` do
   this, and every package's `vitest.config.ts` registers both. `globalSetup` is
   the wrong hook — it runs in another process and does not affect the workers.
 - **Test files share a worker unless they mock.** Each package's `vitest.config.ts`
@@ -1001,14 +1064,15 @@ an agent running the suite inside Claude Code — ever saw the failure.
   puts every file back in its own worker: a failure that disappears is a leak
   in the shared project, one that stays is the test's own.
 - **`rex init` gives fixtures a v1 tree.** A new project gets an empty v2 PRD,
-  but most fixtures init and then `rex add epic`, so `tests/setup-session-env.js`
-  sets `NDX_INIT_LAYOUT=v1`. A test of what users get deletes it from its spawn
+  but most fixtures init and then `rex add epic`, so the harness
+  (`tests/hermetic-harness.mjs`) sets `NDX_INIT_LAYOUT=v1`. A test of what users get deletes it from its spawn
   env (`packages/rex/tests/e2e/cli-init.test.ts`). Playwright loads no vitest
   setup, so its fixture passes it explicitly.
 - **Fixture repos get their git config from one file, not from `git config`.**
-  `tests/setup-session-env.js` writes a gitconfig (identity `Test
+  The harness writes a gitconfig (identity `Test
   <test@test.com>`, `core.autocrlf=false`, `core.eol=lf`, `commit.gpgsign=false`,
-  `core.hooksPath` at an empty directory) and points `GIT_CONFIG_GLOBAL` at it,
+  `core.hooksPath` at an empty directory, `core.excludesFile` and
+  `core.attributesFile` at empty files) and points `GIT_CONFIG_GLOBAL` at it,
   so every `git` the worker or its spawned CLIs run sees the same settings. A
   fixture is `git init` and nothing more; do not add per-repo `git config`
   calls for those keys. A test that needs a different identity sets it at local
@@ -1100,11 +1164,11 @@ under whichever directory the suite was launched from.
 **Rules:**
 
 - **Sandbox the config directory, do not rely on stubbing the binary.**
-  `CLAUDE_CONFIG_DIR` points claude at a throwaway config; `withSandboxedClaudeConfig()`
-  in `tests/e2e/e2e-helpers.js` applies it to every CLI spawn and overrides a
-  test-supplied `env`, because no E2E test has a reason to write the real
-  config. A file that defines its own runners must route them through it too —
-  `cli-init.test.js` does.
+  `CLAUDE_CONFIG_DIR` points claude at a throwaway config; `hermeticEnv()`
+  ([Hermetic harness](#hermetic-harness)) applies it to every CLI spawn and
+  overrides a test-supplied `env`, because no E2E test has a reason to write
+  the real config. A file that defines its own runners must route them through
+  `withHarnessEnv()` too.
 - **A stub that fails is not a stub.** Discovery escalates on failure. When a
   test needs a vendor CLI to fail, make it fail at the operation under test and
   still answer `--version`, or pin discovery with `CLAUDE_CLI_PATH`.

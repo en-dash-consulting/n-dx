@@ -174,7 +174,7 @@ if (process.env.FAKE_PNPM === "build") {
   /**
    * The runner's environment. A suite run by a hench gate inherits the gate's
    * slot token and directory; the runner under test must see only those a
-   * test gives it (tests/setup-ndx-home.js clears them too).
+   * test gives it (tests/hermetic-harness.mjs clears them too).
    */
   const gateEnv = (mode, extraEnv = {}) => {
     const { NDX_VALIDATION_SLOT: _token, NDX_VALIDATION_SLOT_DIR: _dir, ...base } = process.env;
@@ -267,7 +267,7 @@ if (process.env.FAKE_PNPM === "build") {
     };
     const holderFile = () => join(slotDir, "holder.json");
     const readHolderRecord = () => JSON.parse(readFileSync(holderFile(), "utf-8"));
-    // tests/setup-ndx-home.js clears NDX_HOME, so N_DX_HOME decides the ndx home.
+    // tests/hermetic-harness.mjs clears NDX_HOME, so N_DX_HOME decides the ndx home.
     const homeEnv = (extra = {}) => ({ N_DX_HOME: home, ...extra });
     /**
      * A tests-only edit: selects llm-client and root-policy, both stand-ins

@@ -261,7 +261,7 @@ describe("rex init", () => {
   });
 });
 
-// The suites default `rex init` to v1 (tests/setup-session-env.js); these runs
+// The suites default `rex init` to v1 (tests/hermetic-harness.mjs); these runs
 // clear that opt-in to see what a user gets.
 describe("rex init on a new project (v2 default)", () => {
   let tmpDir: string;

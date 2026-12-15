@@ -74,6 +74,10 @@
       "reason": "Development scripts"
     },
     {
+      "path": "scripts/hostile-profile.mjs",
+      "reason": "Development script: runs vitest under an awkward environment with inherited stdio. It must not depend on llm-client being built, since it runs the suite that checks the build."
+    },
+    {
       "path": "scripts/prompt-census.mjs",
       "reason": "Needs `git status --porcelain` to refuse recording a prompt-token baseline from a dirty tree. Establishing that from `.git/` alone would mean reimplementing git's index and object store, and the mtime shortcut can report clean after a `touch` \u2014 a false clean being the exact bug it fixes."
     },

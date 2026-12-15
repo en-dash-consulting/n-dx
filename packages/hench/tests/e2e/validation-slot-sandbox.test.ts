@@ -22,7 +22,7 @@
  * Skipped where no usable backend exists (Windows, a Linux host without
  * bwrap, a harness that is itself sandboxed).
  *
- * Uses the per-worker temp ndx home (tests/setup-ndx-home.js), never the
+ * Uses the per-worker temp ndx home (tests/hermetic-harness.mjs), never the
  * real one. The gate case runs the built hench (`dist/`).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";

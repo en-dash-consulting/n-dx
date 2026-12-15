@@ -25,7 +25,7 @@ const run = promisify(execFile);
  * The round-trip case is the one that matters: asserting the config value alone
  * would not catch a future git that ignored it.
  *
- * The pin lives in the gitconfig that tests/setup-session-env.js writes and
+ * The pin lives in the gitconfig that tests/hermetic-harness.mjs writes and
  * points GIT_CONFIG_GLOBAL at, not in each repo, so the values are read as git
  * resolves them (the effective value, every level considered) rather than with
  * `--local`. A fixture repo's own config is empty by design.
@@ -52,7 +52,7 @@ describe("git fixture repos", () => {
     // The setup file is what pins every value below; if it stopped running,
     // the other cases would pass or fail on the machine's own config instead.
     const globalPath = process.env["GIT_CONFIG_GLOBAL"];
-    expect(globalPath, "tests/setup-session-env.js did not set GIT_CONFIG_GLOBAL").toBeTruthy();
+    expect(globalPath, "tests/hermetic-harness.mjs did not set GIT_CONFIG_GLOBAL").toBeTruthy();
     expect(await readFile(globalPath!, "utf-8")).toContain("gpgsign = false");
 
     const { stdout } = await run("git", ["config", "--local", "--list"], { cwd: dir });
