@@ -58,7 +58,7 @@ function speakMcp(args, env, frames, timeoutMs = 60_000) {
   return new Promise((resolvePromise) => {
     const child = spawn("node", [CLI_PATH, "mcp", ...args], {
       cwd: REPO_ROOT,
-      env: { ...process.env, ...env },
+      ...withHarnessEnv({ env: { ...process.env, ...env } }),
       stdio: ["pipe", "pipe", "pipe"],
     });
 

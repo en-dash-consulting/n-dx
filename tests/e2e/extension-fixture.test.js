@@ -203,7 +203,7 @@ describe("the fixture extension through the CLI", () => {
   });
 
   it.skipIf(process.platform === "win32")("forwards SIGTERM and passes the extension's exit code through", async () => {
-    const child = spawn(process.execPath, [CLI_PATH, "fixture", "wait"], { cwd: workDir, env: env(), stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [CLI_PATH, "fixture", "wait"], { ...withHarnessEnv({ cwd: workDir, env: env() }), stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
