@@ -81,5 +81,12 @@ items:
     lastModified: "2026-12-15T05:50:43.069Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f54c9d20-8ac5-49a9-963f-4e29ac05e7f2":
-    lastModified: "2026-12-15T07:02:29.272Z"
+    status: "completed"
+    startedAt: "2026-12-15T07:02:50.656Z"
+    completedAt: "2026-12-15T07:04:06.292Z"
+    endedAt: "2026-12-15T07:04:06.292Z"
+    activeIntervals: [{"end":"2026-12-15T07:04:06.292Z","start":"2026-12-15T07:02:50.656Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "updater.ts #downloadFailed splits signature errors: release-signed copy gets \"The update was not installed\" with issues link and no download; unsigned copy keeps the present message. Tests cover both with Squirrel's error text."
+    lastModified: "2026-12-15T07:04:06.292Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

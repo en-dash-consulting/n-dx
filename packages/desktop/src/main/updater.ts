@@ -31,6 +31,7 @@ export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 15_000;
 
 export const DOWNLOAD_PAGE = "https://docs.n-dx.dev";
+export const ISSUES_PAGE = "https://github.com/en-dash-consulting/n-dx/issues";
 
 /** The part of Electron's `autoUpdater` this uses. */
 export interface Squirrel {
@@ -240,14 +241,24 @@ export class Updater {
     );
   }
 
+  /** A release-signed copy refused the update: its signature is not this app's developer's. No download link, since the file cannot be trusted. */
+  async #signatureRejected(): Promise<void> {
+    await this.#opts.prompts.inform(
+      "The update was not installed",
+      `Its signature does not match this app's developer. Nothing was changed. Please report this at ${ISSUES_PAGE}.`,
+    );
+  }
+
   async #downloadFailed(err: unknown): Promise<void> {
     const version = this.#version;
     this.#version = null;
     this.#setPhase("idle");
     const message = err instanceof Error ? err.message : String(err);
     this.#opts.log?.(`n-dx desktop: update download failed (${message})`);
-    if (SIGNATURE_ERROR.test(message)) await this.#unsigned(version);
-    else await this.#opts.prompts.inform("The update could not be downloaded", `${message || "Unknown error."} Try again later.`);
+    if (SIGNATURE_ERROR.test(message)) {
+      if (this.#opts.releaseSigned) await this.#signatureRejected();
+      else await this.#unsigned(version);
+    } else await this.#opts.prompts.inform("The update could not be downloaded", `${message || "Unknown error."} Try again later.`);
   }
 
   #onSquirrelError(error: Error): void {

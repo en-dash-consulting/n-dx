@@ -17,6 +17,8 @@ const FEED = JSON.stringify({
   currentRelease: "1.2.0",
   releases: [{ version: "1.2.0", updateTo: { version: "1.2.0", url: ZIP, name: "n-dx Desktop 1.2.0", notes: "<b>bold</b>", pub_date: "2026-12-15T00:00:00Z" } }],
 });
+/** What Squirrel.Mac reports when the update's signature is not the running app's developer's. */
+const SQUIRREL_SIGNATURE_ERROR = "Code signature at URL … did not pass validation: code failed to satisfy specified code requirement(s)";
 const OFFICIAL: UpdateSource = { kind: "feed", url: feedUrl("arm64"), testFeed: false };
 
 class FakeSquirrel implements Squirrel {
@@ -296,6 +298,16 @@ describe("builds that cannot install", () => {
     expect(t.informed[0]).toMatch(/^This copy cannot install updates — .*not signed for release.*1\.2\.0.*docs\.n-dx\.dev/);
   });
 
+  it("on a release-signed copy, says a signature mismatch was rejected and offers no download", async () => {
+    const t = setup({ releaseSigned: true });
+    await t.updater.check({ manual: true });
+    t.squirrel.emit("error", new Error(SQUIRREL_SIGNATURE_ERROR));
+    await vi.waitFor(() => expect(t.informed).toHaveLength(1));
+    expect(t.informed[0]).toMatch(/^The update was not installed — .*signature does not match.*developer.*Nothing was changed.*github\.com\/en-dash-consulting\/n-dx\/issues/);
+    expect(t.informed[0]).not.toMatch(/Download|docs\.n-dx\.dev|cannot install/);
+    expect(t.updater.phase).toBe("idle");
+  });
+
   it("with a local test feed, goes as far as Squirrel and reports its signature refusal plainly", async () => {
     const local = "http://127.0.0.1:8000/darwin-arm64.json";
     const t = setup({
@@ -305,7 +317,7 @@ describe("builds that cannot install", () => {
     });
     await t.updater.check({ manual: true });
     expect(t.squirrel.feed).toEqual({ url: local, serverType: "json" });
-    t.squirrel.emit("error", new Error("Code signature at URL … did not pass validation: code failed to satisfy specified code requirement(s)"));
+    t.squirrel.emit("error", new Error(SQUIRREL_SIGNATURE_ERROR));
     await vi.waitFor(() => expect(t.informed).toHaveLength(1));
     expect(t.informed[0]).toMatch(/^This copy cannot install updates/);
     expect(t.updater.phase).toBe("idle");
