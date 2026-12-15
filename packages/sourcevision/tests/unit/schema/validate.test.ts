@@ -1121,13 +1121,26 @@ describe("validateTestsMap", () => {
     expect(validateModule("tests", zero).ok).toBe(false);
   });
 
-  it("rejects an unknown tier and a mocked flag other than true", () => {
+  it("rejects an unknown tier", () => {
     const tier = map();
     (tier.tests[0] as { tier: unknown }).tier = "smoke";
     expect(validateModule("tests", tier).ok).toBe(false);
+  });
 
-    const mocked = map();
-    (mocked.tests[0].behaviors[0] as { mocked: unknown }).mocked = false;
-    expect(validateModule("tests", mocked).ok).toBe(false);
+  it("accepts mocked true, false and absent under schema 1.0.0, and nothing else", () => {
+    const withMocked = (value: unknown) => {
+      const data = map();
+      const behavior = data.tests[0].behaviors[0] as { mocked?: unknown };
+      if (value === undefined) delete behavior.mocked;
+      else behavior.mocked = value;
+      return data;
+    };
+    for (const value of [true, false, undefined]) {
+      const data = withMocked(value);
+      expect(data.schemaVersion).toBe("1.0.0");
+      expect(validateModule("tests", data).ok).toBe(true);
+    }
+    expect(validateModule("tests", withMocked("false")).ok).toBe(false);
+    expect(validateModule("tests", withMocked(null)).ok).toBe(false);
   });
 });

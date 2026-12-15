@@ -230,4 +230,54 @@ describe("toCanonicalJSON", () => {
     const result = toCanonicalJSON({ a: 1 });
     expect(result).toBe('{\n  "a": 1\n}\n');
   });
+
+  const sample = {
+    schemaVersion: "1.0.0",
+    summary: { n: 2, byTier: { unit: 1 }, empty: {}, none: [] },
+    skipped: undefined,
+    tests: [
+      { path: "a\nb \"q\" é.test.ts", reaches: { files: [{ path: "x.ts", depth: 1 }] }, behaviors: [] },
+      { path: "c.test.ts", target: "https://user:hunter2@example.com/v1?token=abc123def456ghi789", gone: undefined },
+    ],
+    sources: [{ path: "x.ts", testedBy: [] }],
+    nested: { tests: [{ deep: [1, 2] }] },
+  };
+
+  it("prints the default form byte for byte without the option", () => {
+    expect(toCanonicalJSON(sample)).toBe(JSON.stringify(JSON.parse(toCanonicalJSON(sample)), null, 2) + "\n");
+    expect(toCanonicalJSON(sample, {})).toBe(toCanonicalJSON(sample));
+    expect(toCanonicalJSON(sample, { compactArrays: [] })).toBe(toCanonicalJSON(sample));
+    expect(toCanonicalJSON({ a: [{ b: 1 }] })).toBe('{\n  "a": [\n    {\n      "b": 1\n    }\n  ]\n}\n');
+  });
+
+  it("prints each entry of a named array on one line, parsing to the default form's data", () => {
+    const compact = toCanonicalJSON(sample, { compactArrays: ["tests", "sources"] });
+    expect(JSON.parse(compact)).toEqual(JSON.parse(toCanonicalJSON(sample)));
+    expect(toCanonicalJSON(sample, { compactArrays: ["tests", "sources"] })).toBe(compact);
+    const lines = compact.split("\n");
+    expect(lines.filter((l) => l.startsWith('    {"path":'))).toHaveLength(3);
+    expect(lines).toContain('    {"path":"x.ts","testedBy":[]}');
+    // The rest, nested `tests` included, keeps the default layout.
+    expect(compact).toContain('  "summary": {\n    "n": 2,\n    "byTier": {\n      "unit": 1\n    },\n    "empty": {},\n    "none": []\n  },');
+    expect(compact).toContain('"nested": {\n    "tests": [\n      {\n        "deep": [');
+    expect(compact).toContain('  "sources": [\n    {"path":"x.ts","testedBy":[]}\n  ],\n');
+    expect(compact.endsWith("\n  }\n}\n")).toBe(true);
+  });
+
+  it("round-trips a newline, a quote and a non-ASCII character in a compact entry", () => {
+    const compact = toCanonicalJSON(sample, { compactArrays: ["tests"] });
+    expect(JSON.parse(compact).tests[0].path).toBe(sample.tests[0].path);
+    expect(compact.split("\n").filter((l) => l.includes("a\\nb"))).toHaveLength(1);
+  });
+
+  it("redacts secrets in compact entries too", () => {
+    const compact = toCanonicalJSON(sample, { compactArrays: ["tests"] });
+    expect(compact).not.toContain("hunter2");
+    expect(compact).not.toContain("abc123def456ghi789");
+    expect(JSON.parse(compact).tests[1].target).toBe(JSON.parse(toCanonicalJSON(sample)).tests[1].target);
+  });
+
+  it("prints an empty named array as []", () => {
+    expect(toCanonicalJSON({ tests: [] }, { compactArrays: ["tests"] })).toBe('{\n  "tests": []\n}\n');
+  });
 });

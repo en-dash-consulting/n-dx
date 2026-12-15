@@ -408,13 +408,14 @@ function anchorKey(f: Finding): string {
 }
 
 /**
- * True for two pass-0 findings anchored to different code. Deterministic
- * findings follow one text template per kind, so two of them about different
- * files read near-identical ("Untested: a.ts exports …", "Untested: b.ts
- * exports …") and text similarity alone would merge them.
+ * A pass-0 finding's anchor key, the identity a cluster may hold only one of;
+ * undefined for an LLM finding or an unanchored one. Deterministic findings
+ * follow one text template per kind, so two of them about different files
+ * read near-identical ("Untested: a.ts exports …", "Untested: b.ts exports …")
+ * and text similarity alone would merge them.
  */
-function distinctAnchored(a: Finding, b: Finding, aKey: string, bKey: string): boolean {
-  return a.pass === 0 && b.pass === 0 && aKey !== "" && bKey !== "" && aKey !== bKey;
+function pass0Anchor(f: Finding, key: string): string | undefined {
+  return f.pass === 0 && key !== "" ? key : undefined;
 }
 
 /** Similarity threshold above which two findings are considered near-duplicates. */
@@ -487,9 +488,14 @@ export function deduplicateFindings(findings: Finding[]): Finding[] {
       continue;
     }
 
-    // Union-find clustering for near-duplicate detection
+    // Union-find clustering for near-duplicate detection. Each root carries
+    // the one pass-0 anchor its cluster holds, and a union that would put two
+    // different ones in a cluster is refused — also when an LLM finding is
+    // what links them, which a pairwise check alone would let through.
     const n = group.length;
     const parent = Array.from({ length: n }, (_, i) => i);
+    const normalized = group.map((f) => normalizeText(f.text));
+    const anchor = group.map((f) => pass0Anchor(f, anchorKey(f)));
 
     function find(i: number): number {
       while (parent[i] !== i) {
@@ -502,22 +508,23 @@ export function deduplicateFindings(findings: Finding[]): Finding[] {
     function union(a: number, b: number): void {
       const ra = find(a);
       const rb = find(b);
-      if (ra !== rb) parent[ra] = rb;
+      if (ra === rb) return;
+      if (anchor[ra] !== undefined && anchor[rb] !== undefined && anchor[ra] !== anchor[rb]) return;
+      parent[ra] = rb;
+      anchor[rb] ??= anchor[ra];
     }
 
-    // Pre-normalize texts once
-    const normalized = group.map((f) => normalizeText(f.text));
-    const anchorKeys = group.map(anchorKey);
-
-    // Compare all pairs within this group
+    // Most similar pairs join first, so an LLM finding similar to two
+    // anchored findings joins the closer one whatever the input order.
+    const pairs: { i: number; j: number; sim: number }[] = [];
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
-        if (distinctAnchored(group[i], group[j], anchorKeys[i], anchorKeys[j])) continue;
-        if (bigramSimilarity(normalized[i], normalized[j]) >= FINDING_SIMILARITY_THRESHOLD) {
-          union(i, j);
-        }
+        const sim = bigramSimilarity(normalized[i], normalized[j]);
+        if (sim >= FINDING_SIMILARITY_THRESHOLD) pairs.push({ i, j, sim });
       }
     }
+    pairs.sort((a, b) => b.sim - a.sim);
+    for (const { i, j } of pairs) union(i, j);
 
     // Collect clusters and pick best from each
     const clusters = new Map<number, Finding[]>();

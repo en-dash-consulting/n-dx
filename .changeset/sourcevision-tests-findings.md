@@ -8,4 +8,4 @@
 
 These findings have the new category `tests`. The LLM passes and the judge never assign it, and never change such a finding's category or severity. `ndx self-heal` leaves them out because code covered only through spawned end-to-end runs reads as untested; analysis, `rex recommend`, the dashboard and MCP still show them. tests.json's `summary.untestedSourceFiles` carries the same N as `Untested summary:`.
 
-Pass-0 findings anchored to different code are no longer merged as near-duplicates because their text follows the same template.
+Pass-0 findings anchored to different code are no longer merged as near-duplicates because their text follows the same template, nor through an LLM finding similar to both.

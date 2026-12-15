@@ -57,7 +57,7 @@ import type {
   TestsMap,
   Zones,
 } from "../sourcevision-core.js";
-import { buildTestsMap, collectTestBehaviors, selectTestsMapFiles } from "../../analyzers/tests-map.js";
+import { buildTestsMap, collectTestBehaviors, selectTestsMapFiles, testsMapJSON } from "../../analyzers/tests-map.js";
 import { info } from "../output.js";
 import { bold, cyan, dim, yellow, green, red, loadProjectOverrides } from "@n-dx/llm-client";
 import { buildProjectProfile, stripProjectProfileForDisk } from "../../analyzers/project-profile.js";
@@ -795,7 +795,7 @@ export async function runTestsPhase(ctx: AnalyzeContext): Promise<void> {
     // One read for the map's untested total and the findings, so the two agree.
     const classifications: Classifications | undefined = loadPreviousData(join(ctx.svDir, DATA_FILES.classifications));
     const testsMap = buildTestsMap({ files, imports: importsData, callGraph, behaviors, classifications });
-    const text = toCanonicalJSON(testsMap);
+    const text = testsMapJSON(testsMap);
     writeFileSync(outPath, text);
     updateManifestModule(ctx.absDir, "tests", "complete");
     const { testFiles, sourceFiles, sourceFilesReached } = testsMap.summary;

@@ -186,8 +186,10 @@ export const typescriptConfig: LanguageConfig = {
  * `new Promise(r => setTimeout(r, n))`, which the caller reports as an
  * awaited `setTimeout`. Fake-timer calls (`vi.useFakeTimers`,
  * `vi.advanceTimersByTime`) are not sleeps; a file that calls one of
- * `fakeTimerCalls` waits on a fake clock. A behaviour whose module a
- * `mockCalls` call names (`vi.mock("node:child_process")`) is mocked.
+ * `fakeTimerCalls` waits on, and reads the time from, a fake clock. A
+ * behaviour whose module a `mockCalls` call names
+ * (`vi.mock("node:child_process")`) is mocked; the other ways a JS/TS test
+ * replaces a behaviour are in {@link typescriptTestMockPatterns}.
  */
 export const typescriptTestBehaviorPatterns: TestBehaviorPatternTable = {
   patterns: [
@@ -217,4 +219,38 @@ export const typescriptTestBehaviorPatterns: TestBehaviorPatternTable = {
   ],
   mockCalls: ["vi.mock", "vi.doMock", "jest.mock", "jest.doMock"],
   fakeTimerCalls: ["vi.useFakeTimers", "vi.advanceTimersByTime", "jest.useFakeTimers", "jest.advanceTimersByTime"],
+};
+
+/**
+ * How a JavaScript or TypeScript test replaces one behaviour, beyond the
+ * module mocks and fake timers of {@link TestBehaviorPatternTable}. Each
+ * covers only what it replaces: a global's calls, one member, or `Date`.
+ *
+ * @experimental Internal to sourcevision's tests map; not part of the pack
+ * contract, and it may change in any release.
+ */
+export interface TypescriptTestMockPatterns {
+  /** Calls whose first argument names a global they replace (`vi.stubGlobal("fetch", …)`). */
+  readonly globalStubCalls: readonly string[];
+  /** Objects through which an assignment replaces a global (`globalThis.fetch = …`). */
+  readonly globalObjects: readonly string[];
+  /** The option that makes a module mock call keep the real code (`vi.mock(m, { spy: true })`). */
+  readonly spyOnlyMockOption: string;
+  /** Calls `(target, "member")` that watch one member, calling the real one until replaced. */
+  readonly spyCalls: readonly string[];
+  /** Methods that give a spy a replacement, chained or called later on the variable holding it. */
+  readonly spyReplacements: readonly string[];
+  /** Calls that set the fake clock's time: `Date` reads are then not the wall clock. */
+  readonly systemTimeCalls: readonly string[];
+}
+
+/** @experimental See {@link TypescriptTestMockPatterns}. */
+export const typescriptTestMockPatterns: TypescriptTestMockPatterns = {
+  globalStubCalls: ["vi.stubGlobal"],
+  globalObjects: ["globalThis", "global", "window"],
+  spyOnlyMockOption: "spy",
+  spyCalls: ["vi.spyOn", "jest.spyOn"],
+  spyReplacements: ["mockImplementation", "mockReturnValue", "mockResolvedValue", "mockRejectedValue"]
+    .flatMap((m) => [m, `${m}Once`]),
+  systemTimeCalls: ["vi.setSystemTime", "jest.setSystemTime"],
 };

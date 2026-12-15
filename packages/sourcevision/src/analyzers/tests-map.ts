@@ -18,8 +18,9 @@
  *   ({@link FileTestBehaviors}): JS/TS from lang-kit's table applied to the
  *   TypeScript parse ({@link extractJsTsTestBehaviors}), other languages from
  *   their pack's `testBehaviors` facts. Each sits in the test or a helper it
- *   imports; the test file's mocks mark a behaviour mocked, and its fake-timer
- *   calls make its waits not real sleeps.
+ *   imports. A JS/TS behaviour is `mocked` true when a mock in the test file,
+ *   or in the file holding the call, replaces it ({@link TestMock}), else
+ *   false; a pack behaviour omits `mocked`, as packs report no mocks.
  *
  * Files the call graph leaves out (third-party, mirror copies, minified,
  * generated) are left out here too. Every array is sorted, so the file is
@@ -34,9 +35,11 @@ import ts from "typescript";
 import {
   matchTestBehavior,
   typescriptTestBehaviorPatterns,
+  typescriptTestMockPatterns,
   type TestBehaviorCall,
   type TestBehaviorFact,
   type TestBehaviorPatternTable,
+  type TypescriptTestMockPatterns,
 } from "@n-dx/lang-kit";
 import {
   NEAREST_TESTS_CAP,
@@ -53,7 +56,7 @@ import {
   type TestTier,
   type TestsMap,
 } from "../schema/index.js";
-import { cmp } from "../util/sort.js";
+import { cmp, toCanonicalJSON } from "../util/sort.js";
 import { isCallGraphSource, selectCallGraphFiles } from "./callgraph.js";
 import { UNMAPPED_ROLES } from "./minified.js";
 import type { PackFrameworkFacts } from "./pack-framework-facts.js";
@@ -84,18 +87,57 @@ export function tierFromPath(path: string): TestTier {
 
 // ── Behaviour facts ──────────────────────────────────────────────────────────
 
+/**
+ * What one mock in a test file replaces, and so the behaviours it covers:
+ * - `module`: calls resolving to the module (`vi.mock("node:child_process")`),
+ *   or to one `member` of it (`vi.spyOn(cp, "spawn").mockReturnValue(…)`);
+ *   `module` without the `node:` scheme.
+ * - `global`: calls through a global (`fetch`, for `vi.stubGlobal("fetch", …)`)
+ *   or one member of it (`Date.now`), covering that path and below it.
+ * - `timers`: a fake clock (`vi.useFakeTimers()`), covering sleeps and
+ *   wall-clock reads.
+ */
+export type TestMock =
+  | { readonly kind: "module"; readonly module: string; readonly member?: string }
+  | { readonly kind: "global"; readonly path: string }
+  | { readonly kind: "timers" };
+
+/**
+ * A behaviour fact with what the built-in JS/TS detection resolved for it, so
+ * a mock can be matched to it: the name the call resolves to in its module,
+ * or, for a call through a global, the global's path (`Date.now` for
+ * `new Date`'s `Date`, `fetch` for `globalThis.fetch`).
+ */
+export interface ResolvedTestBehaviorFact extends TestBehaviorFact {
+  readonly resolvedName?: string;
+  readonly globalPath?: string;
+}
+
 /** One file's test-behaviour facts, whatever produced them. */
 export interface FileTestBehaviors {
+  /** `pack` facts carry no mock information: their behaviours omit `mocked`. */
   readonly source: TestBehavior["source"];
-  readonly facts: readonly TestBehaviorFact[];
-  /** Modules the file replaces with a mock. */
-  readonly mockedModules: readonly string[];
-  /** The file puts timers on a fake clock, so its waits are not real sleeps. */
-  readonly fakeTimers: boolean;
+  readonly facts: readonly ResolvedTestBehaviorFact[];
+  /** What the file's mocks replace; always empty for `pack`. */
+  readonly mocks: readonly TestMock[];
 }
 
 /** A module name without the `node:` scheme, so `node:fs` and `fs` compare equal. */
 const moduleKey = (module: string): string => (module.startsWith("node:") ? module.slice("node:".length) : module);
+
+/** True when `mock` replaces the behaviour `fact` records. */
+export function mockCovers(mock: TestMock, fact: ResolvedTestBehaviorFact): boolean {
+  switch (mock.kind) {
+    case "timers":
+      return fact.kind === "sleep" || fact.kind === "wall-clock";
+    case "module":
+      return fact.module !== undefined && moduleKey(fact.module) === mock.module &&
+        (mock.member === undefined || fact.resolvedName === mock.member);
+    case "global":
+      return fact.globalPath !== undefined &&
+        (fact.globalPath === mock.path || fact.globalPath.startsWith(`${mock.path}.`));
+  }
+}
 
 interface Binding {
   readonly module: string;
@@ -207,35 +249,161 @@ function resolvesWaitedPromise(call: ts.CallExpression): boolean {
   return false;
 }
 
+/** `expr` without parentheses, `!`, `as`, `satisfies` and `<T>` casts around it. */
+function peel(expr: ts.Expression): ts.Expression {
+  while (
+    ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr) || ts.isAsExpression(expr) ||
+    ts.isSatisfiesExpression(expr) || ts.isTypeAssertionExpression(expr)
+  ) expr = expr.expression;
+  return expr;
+}
+
+/** `a.b["c"]` (casts peeled) as its root identifier and member names; undefined for anything else. */
+function namePath(expr: ts.Expression): { root: ts.Identifier; members: string[] } | undefined {
+  const members: string[] = [];
+  let e = peel(expr);
+  for (;;) {
+    if (ts.isPropertyAccessExpression(e)) {
+      members.unshift(e.name.text);
+      e = peel(e.expression);
+    } else if (ts.isElementAccessExpression(e) && stringArg(e.argumentExpression) !== undefined) {
+      members.unshift(stringArg(e.argumentExpression)!);
+      e = peel(e.expression);
+    } else break;
+  }
+  return ts.isIdentifier(e) ? { root: e, members } : undefined;
+}
+
+/** The module a mock call's first argument names: `"m"` or `import("m")`. */
+const mockedModule = (arg: ts.Expression | undefined): string | undefined =>
+  stringArg(arg) ?? loadedModule(arg);
+
+/** True when `options` is an object literal setting `name: true`. */
+function setsOption(options: ts.Expression | undefined, name: string): boolean {
+  if (options === undefined || !ts.isObjectLiteralExpression(peel(options))) return false;
+  return (peel(options) as ts.ObjectLiteralExpression).properties.some((p) =>
+    ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) &&
+    p.name.text === name && p.initializer.kind === ts.SyntaxKind.TrueKeyword);
+}
+
+/**
+ * The call at the top of `call`'s method chain (`spy.mockName(…).x(…)`), and
+ * whether a method in the chain is one of `replacements`.
+ */
+function methodChain(call: ts.CallExpression, replacements: ReadonlySet<string>): { top: ts.Expression; replaced: boolean } {
+  let top: ts.Expression = call;
+  for (;;) {
+    const access = valueParent(top);
+    if (access === undefined || !ts.isPropertyAccessExpression(access)) break;
+    const next = access.parent;
+    if (!ts.isCallExpression(next) || next.expression !== access) break;
+    if (replacements.has(access.name.text)) return { top: next, replaced: true };
+    top = next;
+  }
+  return { top, replaced: false };
+}
+
+/** The variable `value` is stored in: `const s = value` or `s = value`. */
+function heldBy(value: ts.Expression): string | undefined {
+  const parent = valueParent(value);
+  if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) return parent.name.text;
+  if (
+    ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isIdentifier(parent.left)
+  ) return parent.left.text;
+  return undefined;
+}
+
+const mockKey = (m: TestMock): string =>
+  m.kind === "module" ? `module\0${m.module}\0${m.member ?? ""}` : m.kind === "global" ? `global\0${m.path}` : "timers";
+
 /**
  * A JS/TS file's test-behaviour facts: each call resolved against the file's
  * imports and `require`s, then matched with lang-kit's `matchTestBehavior`
  * against `table` (lang-kit's TypeScript table by default). The table's mock
- * and fake-timer calls give the file's mocked modules and fake clock.
+ * and fake-timer calls and `mockPatterns` (lang-kit's, experimental) give what
+ * the file's mocks replace ({@link TestMock}): a module mock that is not
+ * spy-only, a stubbed or assigned global, a spy given a replacement (chained
+ * or later on the variable holding it; a bare spy calls the real code), fake
+ * timers, and a set system time (`Date`).
  */
 export function extractJsTsTestBehaviors(
   sourceText: string,
   filePath: string,
   table: TestBehaviorPatternTable = typescriptTestBehaviorPatterns,
+  mockPatterns: TypescriptTestMockPatterns = typescriptTestMockPatterns,
 ): FileTestBehaviors {
   const sf = parseJsTsSource(filePath, sourceText);
   const bindings = collectBindings(sf);
   const mockCalls = new Set(table.mockCalls);
   const fakeTimerCalls = new Set(table.fakeTimerCalls);
-  const facts: TestBehaviorFact[] = [];
-  const mocked = new Set<string>();
-  let fakeTimers = false;
+  const globalStubCalls = new Set(mockPatterns.globalStubCalls);
+  const globalObjects = new Set(mockPatterns.globalObjects);
+  const spyCalls = new Set(mockPatterns.spyCalls);
+  const replacements = new Set(mockPatterns.spyReplacements);
+  const systemTimeCalls = new Set(mockPatterns.systemTimeCalls);
+  const facts: ResolvedTestBehaviorFact[] = [];
+  const mocks = new Map<string, TestMock>();
+  const addMock = (m: TestMock): void => void mocks.set(mockKey(m), m);
+  /** Spies held in a variable, by its name, until a replacement on it is seen. */
+  const heldSpies = new Map<string, TestMock[]>();
+  const replacedVariables = new Set<string>();
+
+  /** A global path written through a global object (`globalThis.fetch` → `fetch`), if `root` is not imported. */
+  const globalPath = (root: string, members: readonly string[]): string | undefined => {
+    if (bindings.has(root)) return undefined;
+    const path = globalObjects.has(root) ? members : [root, ...members];
+    return path.length > 0 ? path.join(".") : undefined;
+  };
+
+  /** What `vi.spyOn(target, member)` replaces, once given a replacement. */
+  const spyTarget = (target: ts.Expression | undefined, member: string | undefined): TestMock | undefined => {
+    const path = target === undefined ? undefined : namePath(target);
+    if (path === undefined || member === undefined) return undefined;
+    const binding = bindings.get(path.root.text);
+    if (binding !== undefined) return path.members.length === 0 ? { kind: "module", module: moduleKey(binding.module), member } : undefined;
+    const global = globalPath(path.root.text, [...path.members, member]);
+    return global === undefined ? undefined : { kind: "global", path: global };
+  };
 
   const visit = (node: ts.Node): void => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const path = namePath(node.left);
+      if (path !== undefined && globalObjects.has(path.root.text) && path.members.length > 0) {
+        const global = globalPath(path.root.text, path.members);
+        if (global !== undefined) addMock({ kind: "global", path: global });
+      }
+    }
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       const isNew = ts.isNewExpression(node);
       const written = calleeText(node.expression);
       const callee = isNew ? `new ${written}` : written;
-      if (!isNew && mockCalls.has(callee)) {
-        const module = stringArg(node.arguments?.[0]);
-        if (module !== undefined) mocked.add(moduleKey(module));
+      if (ts.isCallExpression(node)) {
+        const [first, second] = node.arguments;
+        if (mockCalls.has(callee)) {
+          const module = mockedModule(first);
+          if (module !== undefined && !setsOption(second, mockPatterns.spyOnlyMockOption)) addMock({ kind: "module", module: moduleKey(module) });
+        }
+        if (fakeTimerCalls.has(callee)) addMock({ kind: "timers" });
+        if (systemTimeCalls.has(callee)) addMock({ kind: "global", path: "Date" });
+        if (globalStubCalls.has(callee)) {
+          const name = stringArg(first);
+          if (name !== undefined) addMock({ kind: "global", path: name });
+        }
+        if (spyCalls.has(callee)) {
+          const target = spyTarget(first, stringArg(second));
+          if (target !== undefined) {
+            const { top, replaced } = methodChain(node, replacements);
+            const variable = heldBy(top);
+            if (replaced) addMock(target);
+            else if (variable !== undefined) heldSpies.set(variable, [...(heldSpies.get(variable) ?? []), target]);
+          }
+        }
+        const access = node.expression;
+        if (ts.isPropertyAccessExpression(access) && replacements.has(access.name.text) && ts.isIdentifier(access.expression)) {
+          replacedVariables.add(access.expression.text);
+        }
       }
-      if (!isNew && fakeTimerCalls.has(callee)) fakeTimers = true;
 
       const root = chainRoot(node.expression);
       const binding = root === undefined ? undefined : bindings.get(root.text);
@@ -251,12 +419,21 @@ export function extractJsTsTestBehaviors(
         argumentCount: node.arguments?.length ?? 0,
       };
       const fact = matchTestBehavior(table, call);
-      if (fact !== undefined) facts.push(fact);
+      if (fact !== undefined) {
+        const path = binding === undefined ? namePath(node.expression) : undefined;
+        const global = path === undefined ? undefined : globalPath(path.root.text, path.members);
+        facts.push({
+          ...fact,
+          ...(resolvedName === undefined ? {} : { resolvedName }),
+          ...(global === undefined ? {} : { globalPath: global }),
+        });
+      }
     }
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return { source: "builtin", facts, mockedModules: [...mocked].sort(cmp), fakeTimers };
+  for (const [variable, targets] of heldSpies) if (replacedVariables.has(variable)) targets.forEach(addMock);
+  return { source: "builtin", facts, mocks: [...mocks.keys()].sort(cmp).map((k) => mocks.get(k)!) };
 }
 
 // ── File selection ───────────────────────────────────────────────────────────
@@ -305,7 +482,7 @@ export async function collectTestBehaviors(
   const testSide = new Set(files.filter(isTestSide).map((f) => f.path));
   for (const fact of packFacts) {
     if (!testSide.has(fact.path) || !fact.testBehaviors?.length) continue;
-    byFile.set(fact.path, { source: "pack", facts: fact.testBehaviors, mockedModules: [], fakeTimers: false });
+    byFile.set(fact.path, { source: "pack", facts: fact.testBehaviors, mocks: [] });
   }
   for (const path of testSide) {
     if (byFile.has(path) || !JS_TS_EXTENSIONS.test(path)) continue;
@@ -316,7 +493,7 @@ export async function collectTestBehaviors(
       continue; // unreadable: the call graph skips it too
     }
     const behaviors = extractJsTsTestBehaviors(text, path);
-    if (behaviors.facts.length > 0 || behaviors.mockedModules.length > 0 || behaviors.fakeTimers) byFile.set(path, behaviors);
+    if (behaviors.facts.length > 0 || behaviors.mocks.length > 0) byFile.set(path, behaviors);
   }
   return byFile;
 }
@@ -453,23 +630,22 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
       }
     }
 
-    const own = input.behaviors.get(test);
-    const mocked = new Set((own?.mockedModules ?? []).map(moduleKey));
+    // The test's mocks cover its own calls and its helpers'; a helper's mocks its own.
+    const ownMocks = input.behaviors.get(test)?.mocks ?? [];
     const behaviors: TestBehavior[] = [];
     for (const file of [test, ...helpers]) {
       const found = input.behaviors.get(file);
       if (found === undefined) continue;
-      const fileMocks = new Set(found.mockedModules.map(moduleKey));
+      const mocks = file === test ? ownMocks : [...ownMocks, ...found.mocks];
       for (const fact of found.facts) {
-        if (fact.kind === "sleep" && (own?.fakeTimers || found.fakeTimers)) continue;
-        const isMocked = fact.module !== undefined && (mocked.has(moduleKey(fact.module)) || fileMocks.has(moduleKey(fact.module)));
         behaviors.push({
           kind: fact.kind,
           file,
           line: fact.line,
           callee: fact.callee,
           source: found.source,
-          ...(isMocked ? { mocked: true as const } : {}),
+          // A pack's facts carry no mock information: absent means "cannot tell".
+          ...(found.source === "pack" ? {} : { mocked: mocks.some((m) => mockCovers(m, fact)) }),
         });
       }
     }
@@ -537,6 +713,13 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
 }
 
 const tierCounts = (): Record<TestTier, number> => ({ unit: 0, integration: 0, e2e: 0, unknown: 0 });
+
+/**
+ * tests.json's text: canonical JSON with one compact line per `tests[]` and
+ * `sources[]` entry, so line tools can read entries; the layout is not a
+ * contract, the JSON document is.
+ */
+export const testsMapJSON = (map: TestsMap): string => toCanonicalJSON(map, { compactArrays: ["tests", "sources"] });
 
 /**
  * Every file `test` reaches with its shortest source depth (a 0-1 BFS: a hop

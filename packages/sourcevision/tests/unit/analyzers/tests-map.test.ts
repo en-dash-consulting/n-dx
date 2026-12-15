@@ -12,6 +12,7 @@ import {
 import {
   buildTestsMap,
   extractJsTsTestBehaviors,
+  testsMapJSON,
   tierFromPath,
   type FileTestBehaviors,
 } from "../../../src/analyzers/tests-map.js";
@@ -74,15 +75,66 @@ describe("extractJsTsTestBehaviors", () => {
 
   it("reads the table's mock and fake-timer calls", () => {
     const got = facts('vi.mock("node:net"); vi.useFakeTimers();');
-    expect(got.mockedModules).toEqual(["net"]);
-    expect(got.fakeTimers).toBe(true);
+    expect(got.mocks).toEqual([{ kind: "module", module: "net" }, { kind: "timers" }]);
   });
 
   it("takes every pattern from the table it is given", () => {
     const table: TestBehaviorPatternTable = { patterns: [{ kind: "network", callee: "ping" }], mockCalls: ["mockIt"], fakeTimerCalls: [] };
     const got = extractJsTsTestBehaviors('ping(); fetch("u"); mockIt("m");', "t.test.ts", table);
     expect(got.facts.map((f) => f.callee)).toEqual(["ping"]);
-    expect(got.mockedModules).toEqual(["m"]);
+    expect(got.mocks).toEqual([{ kind: "module", module: "m" }]);
+  });
+});
+
+describe("mocked: each mock marks only the behaviour it replaces", () => {
+  /** `mocked` per behaviour callee for a one-file test. */
+  const mockedByCallee = (text: string): Record<string, boolean | undefined> => {
+    const path = "tests/unit/t.test.ts";
+    const map = buildTestsMap({
+      files: [{ path, role: "test", language: "TypeScript", size: 1, lineCount: 1, hash: "h" } as FileEntry],
+      imports: { edges: [], external: [], summary: {} as Imports["summary"] },
+      callGraph: { functions: [], edges: [], summary: {} as CallGraph["summary"] },
+      behaviors: new Map([[path, extractJsTsTestBehaviors(text, path)]]),
+    });
+    expect(validateModule("tests", map).ok).toBe(true);
+    return Object.fromEntries(map.tests[0].behaviors.map((b) => [b.callee, b.mocked]));
+  };
+  const net = 'import http from "node:http"; import * as cp from "node:child_process";';
+  const calls = 'fetch("u"); http.request("u"); cp.spawn("x"); Date.now(); new Date(); performance.now(); await setTimeout(1);';
+  const timers = 'import { setTimeout } from "node:timers/promises";';
+
+  it("writes false for every built-in behaviour no mock replaces", () => {
+    expect(mockedByCallee(`${net}${timers}${calls}`)).toEqual({
+      fetch: false, "http.request": false, "cp.spawn": false, "Date.now": false,
+      "new Date": false, "performance.now": false, setTimeout: false,
+    });
+  });
+
+  it.each([
+    ['vi.stubGlobal("fetch", vi.fn());', ["fetch"]],
+    ["globalThis.fetch = vi.fn();", ["fetch"]],
+    ["(globalThis as any).fetch = vi.fn();", ["fetch"]],
+    ["(global as unknown as { fetch: unknown }).fetch = vi.fn();", ["fetch"]],
+    ['window["fetch"] = vi.fn();', ["fetch"]],
+    ['vi.stubGlobal("Date", FakeDate);', ["Date.now", "new Date"]],
+    ['vi.stubGlobal("performance", { now: () => 0 });', ["performance.now"]],
+    ['vi.mock("child_process");', ["cp.spawn"]],
+    ['vi.doMock("node:http");', ["http.request"]],
+    ['jest.mock("node:child_process");', ["cp.spawn"]],
+    ['vi.mock(import("node:child_process"));', ["cp.spawn"]],
+    ['vi.mock("node:child_process", { spy: true });', []],
+    ['vi.spyOn(cp, "spawn").mockImplementation(() => ({}));', ["cp.spawn"]],
+    ['vi.spyOn(cp, "exec").mockReturnValue({});', []],
+    ['const s = vi.spyOn(globalThis, "fetch"); s.mockResolvedValueOnce(new Response());', ["fetch"]],
+    ['let s; beforeEach(() => { s = jest.spyOn(Date, "now"); }); s.mockReturnValue(0);', ["Date.now"]],
+    ['vi.spyOn(cp, "spawn");', []],
+    ['const s = vi.spyOn(cp, "spawn"); expect(s).toHaveBeenCalled();', []],
+    ["vi.useFakeTimers();", ["Date.now", "new Date", "performance.now", "setTimeout"]],
+    ["vi.setSystemTime(0);", ["Date.now", "new Date"]],
+  ])("%s marks %j", (mock, marked) => {
+    const got = mockedByCallee(`${net}${timers}${mock}\n${calls}`);
+    const expected = Object.fromEntries(Object.keys(got).map((c) => [c, (marked as string[]).includes(c)]));
+    expect(got).toEqual(expected);
   });
 });
 
@@ -142,8 +194,13 @@ describe("buildTestsMap", () => {
       [call("tests/unit/a.test.ts", "src/a.ts", "alpha"), call("tests/helpers/h.ts", "src/c.ts", "gamma"), call("src/a.ts", "src/a.ts", "beta")],
     ),
     behaviors: new Map<string, FileTestBehaviors>([
-      ["tests/unit/a.test.ts", { source: "builtin", facts: [{ kind: "sleep", line: 3, callee: "setTimeout" }], mockedModules: ["net"], fakeTimers: true }],
-      ["tests/helpers/deep.ts", { source: "pack", facts: [{ kind: "network", line: 9, callee: "net.connect", module: "node:net" }], mockedModules: [], fakeTimers: false }],
+      ["tests/unit/a.test.ts", {
+        source: "builtin",
+        facts: [{ kind: "sleep", line: 3, callee: "setTimeout", globalPath: "setTimeout" }, { kind: "network", line: 4, callee: "fetch", globalPath: "fetch" }],
+        mocks: [{ kind: "module", module: "net" }, { kind: "timers" }],
+      }],
+      ["tests/helpers/h.ts", { source: "builtin", facts: [{ kind: "network", line: 2, callee: "net.connect", module: "node:net", resolvedName: "connect" }], mocks: [] }],
+      ["tests/helpers/deep.ts", { source: "pack", facts: [{ kind: "network", line: 9, callee: "net.connect", module: "node:net" }], mocks: [] }],
     ]),
   };
 
@@ -246,11 +303,26 @@ describe("buildTestsMap", () => {
     expect(validateModule("tests", { ...map, sources: [withoutReach, ...map.sources.slice(1)] }).ok).toBe(false);
   });
 
-  it("puts a helper's behaviour on the test, marks the test's mocks and drops sleeps under fake timers", () => {
+  it("puts a helper's behaviour on the test, marks what the test's mocks replace, and leaves pack facts unjudged", () => {
     const [t] = buildTestsMap(input).tests;
     expect(t.behaviors).toEqual([
-      { kind: "network", file: "tests/helpers/deep.ts", line: 9, callee: "net.connect", source: "pack", mocked: true },
+      { kind: "network", file: "tests/helpers/deep.ts", line: 9, callee: "net.connect", source: "pack" },
+      { kind: "network", file: "tests/helpers/h.ts", line: 2, callee: "net.connect", source: "builtin", mocked: true },
+      { kind: "sleep", file: "tests/unit/a.test.ts", line: 3, callee: "setTimeout", source: "builtin", mocked: true },
+      { kind: "network", file: "tests/unit/a.test.ts", line: 4, callee: "fetch", source: "builtin", mocked: false },
     ]);
+  });
+
+  it("writes tests.json with one line per tests[] and sources[] entry, parsing to the map", () => {
+    const map = buildTestsMap(input);
+    const text = testsMapJSON(map);
+    expect(JSON.parse(text)).toEqual(JSON.parse(JSON.stringify(map)));
+    expect(testsMapJSON(buildTestsMap(input))).toBe(text);
+    const lines = text.split("\n");
+    for (const entry of [...map.tests, ...map.sources]) {
+      expect(lines.filter((l) => l.startsWith(`    {"path":${JSON.stringify(entry.path)},`))).toHaveLength(1);
+    }
+    expect(lines.filter((l) => l.startsWith('    {"path":'))).toHaveLength(map.tests.length + map.sources.length);
   });
 
   it("is the same whatever order its inputs come in", () => {

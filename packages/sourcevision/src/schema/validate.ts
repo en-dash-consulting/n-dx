@@ -911,7 +911,8 @@ export const TestsMapSchema = z.object({
       line: LineSchema,
       callee: z.string().min(1),
       source: z.enum(["pack", "builtin"]),
-      mocked: z.literal(true).optional(),
+      // true mocked, false determined real, absent cannot tell (pack facts).
+      mocked: z.boolean().optional(),
     })),
   })),
   sources: z.array(z.object({

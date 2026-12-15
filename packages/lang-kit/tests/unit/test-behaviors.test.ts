@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   matchTestBehavior,
   typescriptTestBehaviorPatterns as table,
+  typescriptTestMockPatterns as mocks,
   type TestBehaviorCall,
 } from "../../src/index.js";
 
@@ -61,5 +62,20 @@ describe("matchTestBehavior with the TypeScript table", () => {
     expect(kindOf({ callee: "vi.advanceTimersByTime" })).toBeUndefined();
     expect(table.fakeTimerCalls).toContain("vi.useFakeTimers");
     expect(table.mockCalls).toEqual(expect.arrayContaining(["vi.mock", "jest.mock"]));
+  });
+});
+
+describe("typescriptTestMockPatterns (experimental, outside the pack contract)", () => {
+  it("is a separate table, so the pack contract's table keeps its own fields", () => {
+    expect(Object.keys(table).sort()).toEqual(["fakeTimerCalls", "mockCalls", "patterns"]);
+    expect(mocks.spyCalls).toEqual(["vi.spyOn", "jest.spyOn"]);
+    expect(mocks.globalObjects).toEqual(["globalThis", "global", "window"]);
+  });
+
+  it("names each spy replacement with its Once form", () => {
+    for (const m of ["mockImplementation", "mockReturnValue", "mockResolvedValue", "mockRejectedValue"]) {
+      expect(mocks.spyReplacements).toEqual(expect.arrayContaining([m, `${m}Once`]));
+    }
+    expect(mocks.spyReplacements).toHaveLength(8);
   });
 });

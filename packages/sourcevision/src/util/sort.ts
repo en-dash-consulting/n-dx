@@ -278,12 +278,56 @@ export function sortOutbound(data: OutboundData): OutboundData {
   };
 }
 
+export interface CanonicalJSONOptions {
+  /**
+   * Dotted key paths from the root (`"tests"`, `"a.b"`) of arrays whose
+   * entries each print as one compact JSON line, keys in the order the
+   * default form has them. Everything else prints as the default form. A path
+   * that does not lead through plain objects to an array compacts nothing.
+   */
+  readonly compactArrays?: readonly string[];
+}
+
 /**
- * Canonical JSON for a sourcevision artifact: llm-client's key-sorted form,
+ * Canonical JSON for a sourcevision artifact: llm-client's 2-space form,
  * after URL userinfo and secret-shaped parameter values are removed from
  * every string (`redact-literals.ts`). Every `.sourcevision/*.json` artifact
  * is written through here, so no literal credential from source reaches one.
+ * Without `compactArrays` the output is exactly llm-client's.
  */
-export function toCanonicalJSON(value: unknown): string {
-  return canonicalJSON(redactLiteralsDeep(value));
+export function toCanonicalJSON(value: unknown, options: CanonicalJSONOptions = {}): string {
+  const redacted = redactLiteralsDeep(value);
+  const paths = options.compactArrays ?? [];
+  if (paths.length === 0) return canonicalJSON(redacted);
+  return (printCompacting(redacted, paths.map((p) => p.split(".")), "") ?? "null") + "\n";
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v) &&
+  typeof (v as { toJSON?: unknown }).toJSON !== "function";
+
+/** `JSON.stringify(v, null, 2)` with every line after the first indented by `indent`. */
+const pretty = (v: unknown, indent: string): string | undefined =>
+  JSON.stringify(v, null, 2)?.replace(/\n/g, `\n${indent}`);
+
+/**
+ * `value` printed as `JSON.stringify(value, null, 2)` would, at `indent`,
+ * except that an array a remaining path ends on prints one compact entry per
+ * line. Undefined where JSON.stringify would drop the value.
+ */
+function printCompacting(value: unknown, paths: readonly string[][], indent: string): string | undefined {
+  const inner = `${indent}  `;
+  if (Array.isArray(value) && paths.some((p) => p.length === 0)) {
+    if (value.length === 0) return "[]";
+    const lines = value.map((entry) => inner + (JSON.stringify(entry) ?? "null"));
+    return `[\n${lines.join(",\n")}\n${indent}]`;
+  }
+  if (!isPlainObject(value)) return pretty(value, indent);
+  const members: string[] = [];
+  for (const [key, item] of Object.entries(value)) {
+    const below = paths.filter((p) => p[0] === key).map((p) => p.slice(1));
+    const text = below.length > 0 ? printCompacting(item, below, inner) : pretty(item, inner);
+    if (text !== undefined) members.push(`${inner}${JSON.stringify(key)}: ${text}`);
+  }
+  return members.length === 0 ? "{}" : `{\n${members.join(",\n")}\n${indent}}`;
 }

@@ -249,4 +249,19 @@ describe("deduplicateFindings: anchored pass-0 findings", () => {
     expect(out).toHaveLength(1);
     expect(out[0].pass).toBe(0);
   });
+
+  it("never lets one LLM finding link two differently anchored pass-0 findings, in any input order", () => {
+    const a = untested("foo.ts", "alpha");
+    const b = untested("foo-x.ts", "alpha");
+    const llm = untested("foo-.ts", "alpha", { pass: 1, anchors: [] });
+    expect(deduplicateFindings([a, llm])).toHaveLength(1);
+    expect(deduplicateFindings([b, llm])).toHaveLength(1);
+    const orders = [[a, b, llm], [a, llm, b], [b, a, llm], [b, llm, a], [llm, a, b], [llm, b, a]];
+    for (const order of orders) {
+      const out = deduplicateFindings(order);
+      expect(out).toHaveLength(2);
+      expect(out.every((f) => f.pass === 0)).toBe(true);
+      expect(out.map((f) => f.anchors?.[0].file).sort()).toEqual(["src/analyzers/foo-x.ts", "src/analyzers/foo.ts"]);
+    }
+  });
 });

@@ -1808,8 +1808,14 @@ export interface TestBehavior {
   callee: string;
   /** `builtin` is lang-kit's JavaScript/TypeScript table; `pack` a language pack's facts. */
   source: "pack" | "builtin";
-  /** Present when the test file mocks the call's module. */
-  mocked?: true;
+  /**
+   * `true`: a mock in the test file (or in the file holding the call) replaces
+   * this call. `false`: the analysis looked and found none. Absent: it cannot
+   * tell (behaviours from pack facts). Only `mocked === false` counts as real
+   * behaviour. Detection is per file, and an injected fake passed as an
+   * argument is not seen.
+   */
+  mocked?: boolean;
 }
 
 /** One test file. */

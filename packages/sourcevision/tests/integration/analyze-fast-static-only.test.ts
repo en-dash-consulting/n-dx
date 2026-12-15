@@ -148,13 +148,17 @@ describe("sv analyze --fast: tests.json", () => {
     expect(integration.reaches.files).toContainEqual({ path: "src/accounts/session.ts", depth: 1 });
     expect(integration.reaches.files).toContainEqual({ path: "src/billing/invoice.ts", depth: 1 });
     expect(integration.behaviors).toEqual([
-      { kind: "bind", file: "tests/helpers/server.ts", line: 4, callee: "createServer", source: "builtin" },
-      { kind: "bind", file: "tests/helpers/server.ts", line: 5, callee: "server.listen", source: "builtin" },
-      { kind: "sleep", file: "tests/integration/invoice.test.ts", line: 5, callee: "setTimeout", source: "builtin" },
+      { kind: "bind", file: "tests/helpers/server.ts", line: 4, callee: "createServer", source: "builtin", mocked: false },
+      { kind: "bind", file: "tests/helpers/server.ts", line: 5, callee: "server.listen", source: "builtin", mocked: false },
+      { kind: "sleep", file: "tests/integration/invoice.test.ts", line: 5, callee: "setTimeout", source: "builtin", mocked: false },
     ]);
 
     expect(e2e.reaches.files).toEqual([]);
-    expect(e2e.behaviors.map((b) => [b.kind, b.callee])).toEqual([["spawn", "spawnSync"], ["wall-clock", "Date.now"]]);
+    expect(e2e.behaviors.map((b) => [b.kind, b.callee, b.mocked])).toEqual([["spawn", "spawnSync", false], ["wall-clock", "Date.now", false]]);
+
+    // One compact line per tests[] and sources[] entry.
+    const entryLines = first.split("\n").filter((l) => l.startsWith('    {"path":'));
+    expect(entryLines).toHaveLength(map.tests.length + map.sources.length);
 
     const sources = new Map(map.sources.map((s) => [s.path, s]));
     // No direct test: testedBy holds the minimum-depth tests; reach counts them all.
