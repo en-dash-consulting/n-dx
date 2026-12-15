@@ -22,10 +22,15 @@ items:
     lastModified: "2026-12-15T03:29:32.470Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1882c1b1-40b6-4fe3-b1b5-3a300105dc51":
+    status: "completed"
     startedAt: "2026-12-15T06:44:43.113Z"
-    activeIntervals: [{"end":"2026-12-15T08:22:00.294Z","start":"2026-12-15T06:44:43.113Z"},{"end":"2026-12-15T09:31:53.435Z","start":"2026-12-15T09:01:46.588Z"}]
-    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected da5d9130a2281fa6313cb657593b2619a2718528]: `node scripts/run-all-tests.mjs affected da5d9130a2281fa6313cb657593b2619a2718528` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- web really does compose no prompt text\n- marks the stamp when --allow-dirty overrides the refusal\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n… and 22 more"
-    lastModified: "2026-12-15T09:31:54.065Z"
+    completedAt: "2026-12-15T10:31:25.550Z"
+    endedAt: "2026-12-15T10:31:25.550Z"
+    activeIntervals: [{"end":"2026-12-15T08:22:00.294Z","start":"2026-12-15T06:44:43.113Z"},{"end":"2026-12-15T09:31:53.435Z","start":"2026-12-15T09:01:46.588Z"},{"end":"2026-12-15T10:08:31.999Z","start":"2026-12-15T09:34:13.773Z"},{"end":"2026-12-15T10:31:25.550Z","start":"2026-12-15T10:31:25.550Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 418abdc949a54f2d4f8551055931fe636c3dc4d0]: `node scripts/run-all-tests.mjs affected 418abdc949a54f2d4f8551055931fe636c3dc4d0` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n- proposed README.proposed.md mirrors all four sections in order\n… and 22 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's gate timed out at 30 min in the sandbox on all three runs. Code: aed8749d1 (658fef9d7 and its revert 1df5d5dd2 cancel out) and aaaaf1881. Own run outside the sandbox at aaaaf1881: affected 16/16 suites, root 5423 passed, 14 skipped, 0 failed (172.8s); all 48 test names the gates listed pass by name; cli-dev, scheduler-startup, architecture-policy and domain-isolation pass. Root with --coverage exits 0 in 221.3s; packages/core measured 73.64/61.80/76.49/74.65 (statements/branches/functions/lines) against floors 72/60/75/73; a partial run below the floor exits 1. Recorder on the full web suite: exit 0, 666 of 666 files. Coverage is its own command (--coverage only); plain test runs and the gate are unchanged. Not covered here: Windows is untested until CI; language-pack tests that need compiled grammars skip in this worktree, so lang-go and lang-runtime missed their own floors under test:coverage. CI builds the grammars and fails if a grammar test skips, so the PR's ci:run covers that."
+    lastModified: "2026-12-15T10:31:25.550Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1cdcd4f3-52f0-4769-b2ec-0d10f7c68020":
     status: "completed"
