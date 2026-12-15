@@ -4,9 +4,10 @@
 
 On 2026-12-04 the user chose to keep main's completed work when
 [PR 0 #1104](https://github.com/en-dash-consulting/n-dx/pull/1104) was restacked
-on `7e6097a3c`. The 2026-12-14 reconciliation uses main `3901c045b`. The
+on `7e6097a3c`. On 2026-12-15 the planning stack incorporates main
+`3852591ce` through [#1189](https://github.com/en-dash-consulting/n-dx/pull/1189). The
 nine parity changes and catalog follow-up `55f8ac69` remain closed.
-The November startup packet and validation JSON are historical records.
+The November validation JSON is historical.
 The separate per-command vendor selection request `c3afd658` is outside
 the ordered stack.
 
@@ -40,16 +41,34 @@ C/T/K; slot 3 C/T/S/M; slot 4 C/T/S; slot 5 C/T/S/M/K; slot 6 C/T/S/M.
 
 ## Ordered work and ownership
 
-The root planning change is `e1f1750a-083b-4e37-83df-ab92e2fd90de`. Dependencies enforce a linear
-stack: root → MCP isolation → policy → login/session identity → hub portability
-→ managed configuration → integration evidence/UX. Each task has structured
-acceptance criteria, priority, provenance and explicit logical owner. An owner is
-a launch role, not a running chat or cross-worktree claim. No owner chat or
-subagent has been created.
+The Git review order is #1189 → #1104 → #1107. The first two are plans.
+Their merge alone cannot satisfy a Rex implementation dependency. Integrate
+the reviewed #1189 implementations into #1107 before resuming its owner.
+
+| #1189 task | Owner | Delivery |
+| --- | --- | --- |
+| `4dd8c664-c160-4616-a4e0-75200a486fe0` | Codex | Tool, argument and role contract with access tests |
+| `432c7959-495b-4bac-861d-9e8642308c68` | Codex | Narrow unattended reads with verified servers, explicit tool allowlist and per-tool approval |
+| `f5b938b9-2dd2-4196-8295-d2753b50bd85` | Claude | Server checks for both vendors, including tools, resources and continuations |
+| `c4c1b3ff-329a-4643-83cb-7c3e34c5cf0a` | Claude | Hench persists validated findings and supplies scripted fixtures |
+
+Each row blocks the next. Start from the reviewed predecessor in a clean
+worktree, with one `feat/` draft per task. Claude reviews the Codex handoff
+and Codex reviews the Claude handoff. Neither replaces required run review.
+A reviewer with independent authority reports only. Self-repair may retain
+unchanged executor authority. Shared Git claims remain visible by design.
+
+Slot 1 depends on completed planning root `e1f1750a` and applied change
+`79595df8-b15d-4de9-8306-1f4b2836c917`. Task `722f0341` also names the
+last Claude task directly. Its successor `5d599339` owns the only installed
+MCP acceptance campaign. Slot 2 owns native controls over direct file,
+shell, network, Git and credential access. Each later slot waits for the
+previous change and its reviewed handoff. Assignees identify responsibility,
+independently of runtime vendor selection or temporary worktree claims.
 
 | PR slot | Change | Work units in execution order | Predecessor change | Owner/status |
 | --- | --- | --- | --- | --- |
-| 1 | `1db22861-16c4-4361-92a5-692d63fc46c8` | 1. `25270990-b5b0-413c-9719-6f70e9c3d38f`<br>2. `722f0341-7454-4ac9-bd16-cf97cd090e24`<br>3. `5d599339-5a76-42db-a124-5d816c4161b8` | `e1f1750a-083b-4e37-83df-ab92e2fd90de` | codex-hardening-pr-1 — BLOCKED at executor admission |
+| 1 | `1db22861-16c4-4361-92a5-692d63fc46c8` | 1. `25270990-b5b0-413c-9719-6f70e9c3d38f`<br>2. `722f0341-7454-4ac9-bd16-cf97cd090e24`<br>3. `5d599339-5a76-42db-a124-5d816c4161b8` | `e1f1750a-083b-4e37-83df-ab92e2fd90de` + `79595df8` | Codex — waiting for #1189, review gate and proof on #1107 |
 | 2 | `cf5b4ccc-b418-41db-b2ad-a0c38097e8a9` | 1. `946c5cd9-4b76-4901-bd01-6649a70e284a`<br>2. `04dc7d8a-253c-449f-8a9c-70fa5cfbb878`<br>3. `c06702da-6729-4f88-831f-cf016b95b984` | `1db22861-16c4-4361-92a5-692d63fc46c8` | codex-hardening-pr-2 — NOT STARTED |
 | 3 | `7fe76a6f-78e4-4289-b7a5-4d41bc24d5fd` | 1. `262fd7de-b9da-4954-9cc8-bd159e25e3de`<br>2. `64c4375c-fb8f-486d-99e2-2d8308d76a9c` | `cf5b4ccc-b418-41db-b2ad-a0c38097e8a9` | codex-hardening-pr-3 — NOT STARTED |
 | 4 | `9c0f7809-98cf-49be-a03a-3b1646c2e29a` | 1. `cae39f80-8664-4bac-ae6e-226972e1adac`<br>2. `2d86d1ce-55f0-4930-8804-f046785cc81c`<br>3. `8e8ad8de-6cae-44b8-afe3-7f2d44ea5d73` | `7fe76a6f-78e4-4289-b7a5-4d41bc24d5fd` | codex-hardening-pr-4 — NOT STARTED |
@@ -92,8 +111,7 @@ and resolve the effective settings before execution; there is no supported
 
 Saved run blocks preserve both literal Codex pins. They do not select the vendor
 by themselves. Historical per-invocation `--skip-test-gate` exceptions and obsolete
-context notes are not carried forward. Pair reviewers are PR 2 implementation
-coverage; they do not change the chosen owner-review mode. If a pin, login,
+context notes are not carried forward. Pair routing belongs to PR 1 and native policy to PR 2; they do not change the chosen owner-review mode. If a pin, login,
 enforcement capability or required review is unavailable, stop with the exact
 reason instead of substituting a model/provider/auth mechanism or weakening a gate.
 
@@ -141,23 +159,15 @@ commits, and a final contiguous `N-DX`, bare `N-DX-Item`, `Co-Authored-By` block
 ## Dispatch, integration and remediation
 
 [PR 1 #1107](https://github.com/en-dash-consulting/n-dx/pull/1107) targets
-`codex/codex-hardening-pr0`. Its executor task remains blocked. The selected
-CLI is newer than the verified version. Recheck native configuration with
-the actual executable and preserve account and policy settings. Confirm
-`llm.vendor`, a compatible `llm.model` and CLI authentication in the ignored
-local overlay. A successful `--resolve` previews settings only. Verify the
-test command under the checkout's trust policy before launching. Use the
-[original startup contract](codex-hardening-pr1-startup.md) for historical
-requirements only. Resolve paths and revisions again for each handoff.
+`codex/codex-hardening-pr0`. Its branch records completed executor work
+and an unfinished reviewer task after a gate timeout. Follow the
+[current startup contract](codex-hardening-pr1-startup.md). Use the
+implementation branch for run state. Never dispatch from this planning copy.
 
-Owners 2–6 are **NOT STARTED / NOT DISPATCHABLE**. Reserved branches/checkouts are
-`codex/codex-hardening-pr-N` and `/private/tmp/ndx-codex-hardening-prN`.
-Each permitted draft target is the immediately preceding branch. Exact base SHA
-and predecessor handoff/head remain UNASSIGNED until the predecessor finishes;
-never invent future SHAs or dispatch on the planning root to keep a session busy.
-Their work unit order and inherited settings are in the tables above. Scope is
-the numbered change plus specifically assigned retained items; exclusions apply
-to all. Required evidence is the slot's structured criteria and support matrix.
+Owners 2–6 have no dispatch yet. Use new `feat/` branches in isolated
+worktrees from the reviewed predecessor. Each draft targets its predecessor.
+Confirm the exact base and handoff before starting. Follow the task order,
+pins and evidence requirements above and in the support matrix.
 
 Before dispatching a successor, read a compact handoff containing committed owned
 paths, exact base/head and PR target, task IDs/status, validation commands/results,
@@ -176,7 +186,8 @@ checkout, mutate shared real auth/global config, merge or enable auto-merge.
 | PR/head | Task IDs | Comment/evidence | Severity | Owner | Disposition |
 | --- | --- | --- | --- | --- | --- |
 | PR 0, recorded by final handoff | Root planning change | Schema, graph, placement, warning comparison and startup evidence | — | coordinator | Capture only; independent feature review not claimed |
-| PR 1, published `f7813a74d` | `25270990` | Native CLI admission and Windows fixture failures | High | PR 1 | BLOCKED |
+| PR 1, historical `f7813a74d` | `25270990` | Old CLI admission and Windows fixture failures | High | Codex | See December evidence on #1107. Platform claims need platform evidence. |
+| PR 1, checkpoint `e97119c50` | `722f0341` | Gate timed out after 30 minutes | High | Codex | Waiting for #1189 and successful gate before live proof |
 
 Use this remediation packet for each concrete finding: introducing PR and exact
 head; affected task IDs; linked comment and minimal reproduction; severity and

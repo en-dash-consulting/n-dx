@@ -3,7 +3,7 @@ id: "04dc7d8a-253c-449f-8a9c-70fa5cfbb878"
 type: "task"
 title: "Apply enforced policy to self and pair reviewers"
 slug: "apply-enforced-policy-to-self-and-pair"
-description: "Approved Codex hardening follow-up, 2026-11-24. Users retain personal or company-provided Claude/Codex login and explicit binary/model/provider pins and organizational restrictions. Ordinary CLI use requires no separate API account/key. Excludes new billing/accounts, general API-model expansion, new OS keystores and direct API adversarial review. Preserve completed first-stack repairs. One owner per numbered PR; linear handoff only after committed work, required fresh distinct review, declared validation and stable interfaces. See docs/coordination/codex-hardening-stack.md for matrix, evidence and reconciliation. No global auth/config writes or parallel writers in one checkout.\n\n"
+description: "Slot 2 owns native reviewer policy after #1107. Verify filesystem, shell, Git, network, process and credential restrictions independently of MCP. Consume #1189 operation rules and #1107 launch identity and evidence. Do not duplicate the server policy, finding persistence or two-worktree MCP campaign. Preserve all user and organization controls."
 acceptanceCriteria:
   - "Fresh distinct self-review and cross-vendor pair reviewers receive the intended read/write/network/tool/credential boundary without trusting executor session state."
   - "Reviewer cancellation, retry, unsupported capability and missing required report cannot turn a failed/skipped review into a pass."

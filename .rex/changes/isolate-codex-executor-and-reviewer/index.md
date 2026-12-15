@@ -3,11 +3,11 @@ id: "1db22861-16c4-4361-92a5-692d63fc46c8"
 type: "change"
 title: "Isolate Codex executor and reviewer MCP by worktree"
 slug: "isolate-codex-executor-and-reviewer"
-intent: "Approved Codex hardening follow-up, 2026-11-24. Users retain personal or company-provided Claude/Codex login and explicit binary/model/provider pins and organizational restrictions. Ordinary CLI use requires no separate API account/key. Excludes new billing/accounts, general API-model expansion, new OS keystores and direct API adversarial review. Preserve completed first-stack repairs. One owner per numbered PR; linear handoff only after committed work, required fresh distinct review, declared validation and stable interfaces. See docs/coordination/codex-hardening-stack.md for matrix, evidence and reconciliation. No global auth/config writes or parallel writers in one checkout.\n\nPR 1 owns worktree MCP identity and its runtime launch interface; later policy and session work consumes that interface."
+intent: "Codex owns strict launch configuration, canonical endpoint identity, reviewer session identity and the single installed-client proof in #1107. Integrate the reviewed permissions contract from #1189. Its two Codex and two Claude tasks can proceed without this change. Preserve existing login, model and binary pins, managed controls and the test gate. Follow docs/coordination/codex-hardening-pr1-startup.md before dispatch."
 acceptanceCriteria:
-  - "Executor and fresh reviewer use only the assigned canonical worktree Rex/SourceVision MCP bindings across fresh, resumed and forked launches."
-  - "Two-worktree negative fixtures prove that reads, writes, claims and logs never target the sibling checkout; unrelated MCP configuration stays excluded."
-  - "Commit scoped regressions, real selected-CLI evidence, required startup gates, affected gate and distinct review outcome before successor handoff."
+  - "Bind each launch to the assigned Rex and Sourcevision endpoints and verified role. Refuse unverified or inherited fallback servers on fresh, resumed, forked and retried launches."
+  - "Keep sibling PRD and analysis data, writes and log attribution isolated. Shared Git claim visibility is intentional. Prove ownership checks on changes to claims."
+  - "Task 5d599339 owns the installed-client evidence for #1189 and #1107. Require startup checks, affected gate, fresh distinct review and independent Claude review of the evidence before policy handoff."
 touches:
   - "7e14ce05-95ad-4fa4-adc9-73d0c6742566"
   - "1bb0333a-d834-4e68-81d6-d728c2f8fcef"
@@ -20,4 +20,5 @@ tags:
 source: "ndx-capture"
 blockedBy:
   - "e1f1750a-083b-4e37-83df-ab92e2fd90de"
+  - "79595df8-b15d-4de9-8306-1f4b2836c917"
 ---
