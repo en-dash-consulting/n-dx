@@ -15,7 +15,7 @@ acceptanceCriteria:
   - "Quitting the app leaves the hub and project servers running"
   - "Unit tests cover address building, navigation guard and sidebar model; typecheck and build pass"
 priority: "high"
-run: {"tier":"heavy","models":{"claude":"claude-opus-5-5"}}
+run: {"tier":"heavy","models":{"claude":"claude-opus-5-5"},"contextNotes":"Operator notes: (1) Electron 45.7.0 binary is already installed (packages/desktop/node_modules/electron/dist/Electron.app); your sandbox has no network, so never try to download it. (2) packages/core/child-process-allowlist.json governs node:child_process imports (tests/e2e/architecture-policy.test.js). Put the detached `ndx start` spawn in ONE main-process module and add that file to the allowlist with a precise reason, as 391064222 did for scripts/ensure-electron.mjs; document the rule in packages/desktop/AGENTS.md. (3) This run uses --skip-test-gate because the hench sandbox cannot run git in this Claude worktree, so the affected gate falls back to every suite; the operator runs scoped checks afterwards. You must still run and read: pnpm --filter @n-dx/desktop typecheck, build, exec vitest run; node_modules/.bin/vitest run tests/e2e/architecture-policy.test.js tests/e2e/instruction-alignment.test.js tests/e2e/agents-md-size-budget.test.js tests/e2e/domain-isolation.test.js. (4) You likely cannot open a GUI window in the sandbox; the operator launches and screenshots the app after your run, so make `pnpm desktop` work and describe what to check."}
 tags:
   - "desktop"
 blockedBy:
