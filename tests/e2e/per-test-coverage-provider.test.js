@@ -10,6 +10,9 @@ import { join } from "node:path";
  * workers, and files sharing one non-isolated worker. The fixture lives inside
  * the repository on purpose — a recorder outside the root fails to load in
  * jsdom workers — and its third file spawns a CLI, for subprocess coverage.
+ * A fourth, in an isolated project, fakes node:module, node:fs, node:path and
+ * node:url; vitest re-imports the provider after that file's mocks, so the
+ * recorder fails to load there if it imports a built-in the ordinary way.
  */
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -47,6 +50,9 @@ describe("per-test coverage recorder", () => {
       "mul.fixture.js": { "src/math.js": [6] },
       // Line 5 is the branch the CLI's arguments do not take.
       "cli.fixture.js": { "src/cli.mjs": [1, 2, 3] },
+      // Loads at all only because the provider modules take their built-ins
+      // around the module runner, past this file's vi.mock fakes.
+      "fake-builtins.fixture.js": { "src/math.js": [10] },
     });
     // The stock report is still written beside it.
     expect(Object.keys(JSON.parse(readFileSync(join(reports, "coverage-final.json"), "utf-8")))).toHaveLength(2);

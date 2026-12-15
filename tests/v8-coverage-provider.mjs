@@ -13,12 +13,28 @@
  * stock object rather than a copy (shared workers keep their inspector
  * session on it). `tests/per-test-coverage-provider.mjs` builds on it.
  *
+ * Neither module imports a Node built-in. Vitest loads a custom provider in
+ * each worker through its module runner, and an isolated test file has its
+ * modules reset before it runs, so the provider is evaluated again after that
+ * file's `vi.mock("node:fs")` (or node:module, node:path, node:url) is in
+ * place, and a static import would get the fake. {@link nodeBuiltin} goes
+ * around the runner instead.
+ *
  * @module tests/v8-coverage-provider
  */
 
-import { realpathSync } from "node:fs";
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+/**
+ * The real Node built-in `id`, whatever a test file has mocked.
+ * `process.getBuiltinModule` arrived in Node 22.3; on an older Node this falls
+ * back to an import, which a test file's fake of that module can still reach.
+ */
+export async function nodeBuiltin(id) {
+  return process.getBuiltinModule?.(id) ?? (await import(id));
+}
+
+const { realpathSync } = await nodeBuiltin("node:fs");
+const { createRequire } = await nodeBuiltin("node:module");
+const { pathToFileURL } = await nodeBuiltin("node:url");
 
 const fromVitest = createRequire(realpathSync(createRequire(import.meta.url).resolve("vitest/package.json")));
 

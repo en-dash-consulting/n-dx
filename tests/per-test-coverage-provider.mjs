@@ -34,16 +34,16 @@
  * @module tests/per-test-coverage-provider
  */
 
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
-import stock, { stockCoverageUrl } from "./v8-coverage-provider.mjs";
-
-/** Forward-slash path of `file` relative to `root`. */
-const rel = (root, file) => relative(root, file).split("\\").join("/");
+import stock, { nodeBuiltin, stockCoverageUrl } from "./v8-coverage-provider.mjs";
 
 stock.getProvider = async () => {
   // Main process only: workers never call getProvider, so they never load the
-  // provider class or vitest/node.
+  // provider class or vitest/node. Built-ins come through nodeBuiltin, as in
+  // v8-coverage-provider.mjs, so no test file's fake of them can reach here.
+  const { mkdir, readFile, writeFile } = await nodeBuiltin("node:fs/promises");
+  const { join, relative } = await nodeBuiltin("node:path");
+  /** Forward-slash path of `file` relative to `root`. */
+  const rel = (root, file) => relative(root, file).split("\\").join("/");
   const { V8CoverageProvider } = await import(stockCoverageUrl("@vitest/coverage-v8/dist/provider.js"));
   const { lineHits } = await import("../scripts/coverage-lines.mjs");
 
