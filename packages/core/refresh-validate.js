@@ -16,6 +16,9 @@ const SOURCEVISION_SNAPSHOT_FILES = [
   "zones.json",
   "components.json",
   "callgraph.json",
+  // Optional: a failed tests-map step removes it without failing the analysis,
+  // so it is restored when captured but never required by STEP_OUTPUT_FILES.
+  "tests.json",
   "dashboard-artifacts.json",
 ];
 

@@ -29,4 +29,22 @@ describe("refreshSourcevisionDashboardArtifacts", () => {
     expect(new Date(artifact.refreshedAt).getTime()).not.toBeNaN();
     expect(artifact.sourcevision.presentInputCount).toBeGreaterThan(0);
   });
+
+  it("lists tests.json as an input whether or not it exists", async () => {
+    const svDir = join(tmpDir, ".sourcevision");
+    await mkdir(svDir, { recursive: true });
+
+    const readEntry = async () => {
+      const { artifactPath } = refreshSourcevisionDashboardArtifacts(tmpDir);
+      const artifact = JSON.parse(await readFile(artifactPath, "utf-8"));
+      return artifact.sourcevision.inputFiles.find((f) => f.name === "tests.json");
+    };
+
+    expect(await readEntry()).toEqual({ name: "tests.json", exists: false, mtime: null });
+
+    await writeFile(join(svDir, "tests.json"), '{"tests":[]}\n', "utf-8");
+    const present = await readEntry();
+    expect(present.exists).toBe(true);
+    expect(new Date(present.mtime).getTime()).not.toBeNaN();
+  });
 });

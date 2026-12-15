@@ -12,6 +12,7 @@ const SOURCEVISION_DASHBOARD_INPUT_FILES = [
   "zones.json",
   "components.json",
   "callgraph.json",
+  "tests.json",
 ];
 
 /**

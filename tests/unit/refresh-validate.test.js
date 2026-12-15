@@ -210,6 +210,17 @@ describe("validateRefreshCompletion", () => {
     expect(prefixes.some((p) => p.includes("sourcevision-analyze"))).toBe(true);
   });
 
+  it("succeeds without tests.json: a failed tests-map step does not fail the refresh", async () => {
+    const svDir = join(tmpDir, ".sourcevision");
+    await mkdir(svDir, { recursive: true });
+    await writeFile(join(svDir, "manifest.json"), JSON.stringify({ ok: true }), "utf-8");
+    await writeFile(join(svDir, "dashboard-artifacts.json"), JSON.stringify({ ok: true }), "utf-8");
+
+    expect(validateRefreshStep("sourcevision-analyze", tmpDir)).toEqual({ valid: true, issues: [] });
+    const plan = { steps: [{ kind: "sourcevision-analyze" }, { kind: "sourcevision-dashboard-artifacts" }] };
+    expect(validateRefreshCompletion(tmpDir, plan)).toEqual({ valid: true, issues: [] });
+  });
+
   it("succeeds immediately for an empty plan (no steps to validate)", () => {
     const plan = { steps: [] };
     const result = validateRefreshCompletion(tmpDir, plan);
@@ -314,6 +325,47 @@ describe("rollbackRefreshState", () => {
     expect(result.restored).toBe(0);
     expect(result.failed).toBe(0);
     expect(result.errors).toHaveLength(0);
+  });
+
+  it("restores the previous tests.json byte for byte when a refresh fails after writing a new one", async () => {
+    const svDir = join(tmpDir, ".sourcevision");
+    await mkdir(svDir, { recursive: true });
+    await writeFile(join(svDir, "zones.json"), JSON.stringify({ zones: ["old"] }), "utf-8");
+    const before = Buffer.from('{"schemaVersion":"1.0.0","tests":[\n{"file":"a.test.ts","tier":"unit"}\n]}\n', "utf-8");
+    await writeFile(join(svDir, "tests.json"), before);
+
+    const snapshot = await snapshotRefreshState(tmpDir, { steps: [{ kind: "sourcevision-analyze" }] });
+    expect(Object.keys(snapshot.files)).toContain("tests.json");
+
+    await writeFile(join(svDir, "zones.json"), JSON.stringify({ zones: ["new"] }), "utf-8");
+    await writeFile(join(svDir, "tests.json"), '{"schemaVersion":"1.0.0","tests":[]}\n', "utf-8");
+
+    const result = await rollbackRefreshState(snapshot);
+    expect(result.failed).toBe(0);
+
+    expect((await readFile(join(svDir, "tests.json"))).equals(before)).toBe(true);
+    expect(await readFile(join(svDir, "zones.json"), "utf-8")).toBe(JSON.stringify({ zones: ["old"] }));
+  });
+
+  it("treats a tests.json absent before the refresh like any other uncaptured file", async () => {
+    const svDir = join(tmpDir, ".sourcevision");
+    await mkdir(svDir, { recursive: true });
+    await writeFile(join(svDir, "manifest.json"), JSON.stringify({ v: 1 }), "utf-8");
+
+    const snapshot = await snapshotRefreshState(tmpDir, { steps: [{ kind: "sourcevision-analyze" }] });
+    expect(Object.keys(snapshot.files)).not.toContain("tests.json");
+    expect(Object.keys(snapshot.files)).not.toContain("callgraph.json");
+
+    // The failed run writes both; neither was captured.
+    await writeFile(join(svDir, "tests.json"), "from failed run", "utf-8");
+    await writeFile(join(svDir, "callgraph.json"), "from failed run", "utf-8");
+
+    const result = await rollbackRefreshState(snapshot);
+    expect(result).toEqual({ restored: 1, failed: 0, errors: [] });
+
+    // Rollback restores only captured files, so both are left as the run wrote them.
+    expect(await readFile(join(svDir, "tests.json"), "utf-8")).toBe("from failed run");
+    expect(await readFile(join(svDir, "callgraph.json"), "utf-8")).toBe("from failed run");
   });
 
   it("recreates .sourcevision directory if it was deleted before rollback", async () => {
