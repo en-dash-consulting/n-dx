@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { listenLoopback } from "../helpers/listen-loopback.js";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -397,7 +398,7 @@ describe("n-dx refresh", () => {
 
   async function listenOnFreePort() {
     const server = createServer();
-    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    await listenLoopback(server);
     return { server, port: server.address().port };
   }
 
