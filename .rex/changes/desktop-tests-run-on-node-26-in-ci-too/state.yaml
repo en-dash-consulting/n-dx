@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "c02af2d5-0425-467b-bebb-5162bbe6f687":
+    status: "completed"
+    startedAt: "2026-12-15T20:03:12.707Z"
+    completedAt: "2026-12-15T20:04:22.942Z"
+    endedAt: "2026-12-15T20:04:22.942Z"
+    activeIntervals: [{"end":"2026-12-15T20:04:22.942Z","start":"2026-12-15T20:03:12.707Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added desktop to the Node 26 rex+sourcevision matrix entry in .github/workflows/ci.yml so it matches the Node 22 suites list. tests/e2e/ci-node-versions.test.js passes (7/7)."
+    appliedAt: "2026-12-15T20:04:22.942Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-15T20:02:33.889Z"
-    lastModified: "2026-12-15T20:02:33.889Z"
+    lastModified: "2026-12-15T20:04:22.942Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

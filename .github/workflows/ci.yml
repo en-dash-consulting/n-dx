@@ -412,7 +412,7 @@ jobs:
           - os: ubuntu-latest
             node: 26
             group: rex+sourcevision
-            suites: rex,sourcevision,graview,graview-face
+            suites: rex,sourcevision,graview,graview-face,desktop
             runner: Linux, Node 26
             timeout: 15
           - os: ubuntu-latest
