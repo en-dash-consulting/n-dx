@@ -274,6 +274,11 @@ export class Updater {
     this.#dispatch({ type: "offer", version: this.#opts.currentVersion, job: "restart", consent: true });
   }
 
+  /** `quitAndInstall` is under way: the hub is already stopped, so the quit is never held. */
+  get installing(): boolean {
+    return this.#quiet.current.phase === "installing";
+  }
+
   /** Whether quitting now needs {@link beforeQuit}: a hold to release, or a downloaded update with the hub not yet stopped. */
   get quitNeedsWork(): boolean {
     const p = this.#quiet.current;

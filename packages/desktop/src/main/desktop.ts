@@ -81,6 +81,7 @@ import { defaultLocateDeps, locateNdx, type LocatedNdx } from "./ndx-locate.js";
 import { localDataDir, prepareBundledNdx } from "./bundled-ndx.js";
 import { loadPrefs, savePrefs } from "./prefs.js";
 import { deriveProjectId, locateCheckout, projectName } from "./project-id.js";
+import { QuitGate } from "./quit-gate.js";
 import { Updater, fetchFeedText, type UpdatePrompts } from "./updater.js";
 
 /** Repository list refresh while connected. */
@@ -169,7 +170,7 @@ export class Desktop {
   #resumeHub: boolean;
   readonly #updater: Updater;
   /** Quit work done (hold released, hub stopped for a downloaded update): the next quit goes through. */
-  #quitReady = false;
+  readonly #quitGate = new QuitGate((err) => console.warn(`n-dx desktop: the step before quitting failed (${err instanceof Error ? err.name : "error"})`));
   readonly #chrome: WindowChrome;
   #bundled: Promise<string | null> | null = null;
   /** The packaged Mac app, which runs only its own signed n-dx (sealed-app.ts). */
@@ -261,11 +262,8 @@ export class Desktop {
       log: (line) => console.warn(line),
     });
     app.on("before-quit", (event) => {
-      if (this.#quitReady || !this.#updater.quitNeedsWork) return;
       // Release the hold, and stop the app's own hub before Squirrel installs a download at this quit.
-      event.preventDefault();
-      this.#quitReady = true;
-      void this.#updater.beforeQuit().finally(() => app.quit());
+      if (this.#quitGate.handle(this.#updater, () => app.quit())) event.preventDefault();
     });
 
     this.#guardShell();

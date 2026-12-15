@@ -61,7 +61,14 @@ items:
     lastModified: "2026-12-15T22:24:01.311Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d8b6f4e4-a47b-4a85-a3f6-aa91e29db6de":
-    lastModified: "2026-12-15T23:22:30.870Z"
+    status: "completed"
+    startedAt: "2026-12-15T23:22:45.733Z"
+    completedAt: "2026-12-15T23:24:12.301Z"
+    endedAt: "2026-12-15T23:24:12.301Z"
+    activeIntervals: [{"end":"2026-12-15T23:24:12.301Z","start":"2026-12-15T23:22:45.733Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "QuitGate (src/main/quit-gate.ts) holds every quit while beforeQuit runs, once; settles on success or failure; installing is never held."
+    lastModified: "2026-12-15T23:24:12.301Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ed3528a5-0784-42d3-b993-0f55f6e3b07f":
     status: "completed"
