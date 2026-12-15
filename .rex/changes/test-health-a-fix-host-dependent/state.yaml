@@ -12,7 +12,15 @@ items:
     lastModified: "2026-12-15T02:28:13.207Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "12803025-c6d4-465b-8771-1aeabdd1f8f3":
-    lastModified: "2026-12-15T17:33:06.747Z"
+    status: "completed"
+    startedAt: "2026-12-15T18:00:53.256Z"
+    completedAt: "2026-12-15T18:47:35.475Z"
+    endedAt: "2026-12-15T18:47:35.475Z"
+    activeIntervals: [{"end":"2026-12-15T18:27:23.882Z","start":"2026-12-15T18:00:53.256Z"},{"end":"2026-12-15T18:47:35.475Z","start":"2026-12-15T18:47:35.475Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected b707c2a4ec28511dd23fc92c1b5acdae0f1221f7]: graview-face, hench, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- records the gate command's child in holder.json while it runs, for each attempt and the re-run\n- records the post-task and completion test commands' child in holder.json while they run\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n… and 16 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 384 s, not a timeout), only on sandbox errors. Refused to start because local ports are blocked: root (4 files), sourcevision (1), web (121). Failed on blocked ports: graview-face tests/serve.test.ts, and 14 llm-client tests in local-provider-retry and local-provider-streaming. Failed on other sandbox limits: test-gate-kill-tree x2 (ps refused, so the product misses a detached process), test-gate holder.json x2 (the test runs ps itself; bbfb3daf), repo-trust x1 (the sandbox hides .hench/). A full run outside the sandbox on 98957e1be passed all 16 suites, including every one of these tests. With ~/.codex unreadable, part 1 alone took llm-client from 47 to 1 failures and hench from 91 to 4. Every package suite loads the harness; graview-face was the only one that did not and is now wired in. Windows is not verified: two of the new tests have Windows-only assertion bugs, fixed in the next task."
+    lastModified: "2026-12-15T18:47:35.475Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "13a7f022-d38a-492a-acc0-0def360fc77c":
     status: "completed"
