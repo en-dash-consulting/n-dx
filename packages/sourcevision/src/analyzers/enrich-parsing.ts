@@ -398,6 +398,24 @@ function bigramSimilarity(a: string, b: string): number {
   return (2 * intersection) / (bigramsA.size + bigramsB.size);
 }
 
+/** A finding's anchors as one comparable string; empty when it has none. */
+function anchorKey(f: Finding): string {
+  return (f.anchors ?? [])
+    .map((a) => `${a.file}\0${a.symbol ?? ""}\0${a.lineRange?.join("-") ?? ""}`)
+    .sort()
+    .join("\n");
+}
+
+/**
+ * True for two pass-0 findings anchored to different code. Deterministic
+ * findings follow one text template per kind, so two of them about different
+ * files read near-identical ("Untested: a.ts exports …", "Untested: b.ts
+ * exports …") and text similarity alone would merge them.
+ */
+function distinctAnchored(a: Finding, b: Finding, aKey: string, bKey: string): boolean {
+  return a.pass === 0 && b.pass === 0 && aKey !== "" && bKey !== "" && aKey !== bKey;
+}
+
 /** Similarity threshold above which two findings are considered near-duplicates. */
 const FINDING_SIMILARITY_THRESHOLD = 0.8;
 
@@ -488,10 +506,12 @@ export function deduplicateFindings(findings: Finding[]): Finding[] {
 
     // Pre-normalize texts once
     const normalized = group.map((f) => normalizeText(f.text));
+    const anchorKeys = group.map(anchorKey);
 
     // Compare all pairs within this group
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
+        if (distinctAnchored(group[i], group[j], anchorKeys[i], anchorKeys[j])) continue;
         if (bigramSimilarity(normalized[i], normalized[j]) >= FINDING_SIMILARITY_THRESHOLD) {
           union(i, j);
         }

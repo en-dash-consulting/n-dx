@@ -29,6 +29,8 @@ import {
   analyzeCallGraph,
   computeZoneCallStats,
   generateCallGraphFindings,
+  generateTestsFindings,
+  mergeTestsFindings,
   deduplicateFindings,
   enforceSeverityRules,
   readManifest,
@@ -52,6 +54,8 @@ import type {
   Imports,
   Inventory,
   InventoryResult,
+  TestsMap,
+  Zones,
 } from "../sourcevision-core.js";
 import { buildTestsMap, collectTestBehaviors, selectTestsMapFiles } from "../../analyzers/tests-map.js";
 import { info } from "../output.js";
@@ -794,9 +798,34 @@ export async function runTestsPhase(ctx: AnalyzeContext): Promise<void> {
     updateManifestModule(ctx.absDir, "tests", "complete");
     const { testFiles, sourceFiles, sourceFilesReached } = testsMap.summary;
     info(`  ${bold(String(testFiles))} test files, ${bold(String(sourceFilesReached))} of ${bold(String(sourceFiles))} source files reached (${formatBytes(Buffer.byteLength(text))}) → ${dim(outPath)}`);
+    enrichZonesWithTests(ctx.svDir, testsMap, callGraph);
   } catch (err) {
     rmSync(outPath, { force: true });
     failPhase(ctx, 7, "tests", err);
+  }
+}
+
+/**
+ * Replace zones.json's tests findings with this run's. A failure warns and
+ * leaves zones.json as it was: tests.json is already written.
+ */
+function enrichZonesWithTests(svDir: string, testsMap: TestsMap, callGraph: CallGraph): void {
+  const zonesPath = join(svDir, DATA_FILES.zones);
+  if (!existsSync(zonesPath)) return;
+  try {
+    const zonesData: Zones = JSON.parse(readFileSync(zonesPath, "utf-8"));
+    if (!Array.isArray(zonesData.zones)) return;
+    const fileToZone = new Map<string, string>();
+    for (const zone of zonesData.zones) for (const file of zone.files) fileToZone.set(file, zone.id);
+    const classifications: Classifications | undefined = loadPreviousData(join(svDir, DATA_FILES.classifications));
+    const fresh = generateTestsFindings({ testsMap, fileToZone, callGraph, classifications });
+    const findings = mergeTestsFindings(zonesData.findings ?? [], fresh);
+    zonesData.findings = findings.length > 0 ? findings : undefined;
+    writeFileSync(zonesPath, toCanonicalJSON(zonesData));
+    if (fresh.length > 0) info(`  ${green("Enriched")} zones.json with ${bold(String(fresh.length))} tests finding${fresh.length !== 1 ? "s" : ""}`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`  ${yellow("Warning:")} tests zone enrichment failed: ${msg}`);
   }
 }
 

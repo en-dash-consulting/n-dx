@@ -30,6 +30,7 @@ export type {
   Manifest,
   RiskJustificationEntry,
   WorkspaceConfig,
+  TestsMap,
   WorkspaceMember,
   Zones,
 } from "../schema/index.js";
@@ -47,6 +48,7 @@ export type { ZoneAnchor, ZonePinSkip } from "../analyzers/zones.js";
 export { analyzeComponents } from "../analyzers/components.js";
 export { analyzeCallGraph, computeZoneCallStats } from "../analyzers/callgraph.js";
 export { generateCallGraphFindings } from "../analyzers/callgraph-findings.js";
+export { generateTestsFindings, mergeTestsFindings } from "../analyzers/tests-findings.js";
 export { deduplicateFindings, enforceSeverityRules } from "../analyzers/enrich-parsing.js";
 export { readManifest, writeManifest, updateManifestModule, updateManifestError } from "../analyzers/manifest.js";
 export { detectSubAnalyses, buildSubAnalysisRefs } from "../analyzers/workspace.js";

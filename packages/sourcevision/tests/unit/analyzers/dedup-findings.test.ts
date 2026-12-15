@@ -223,3 +223,30 @@ describe("deduplicateFindings — across scopes", () => {
     expect(out.map((f) => f.scope).sort()).toEqual(["a", "b", "global"]);
   });
 });
+
+describe("deduplicateFindings: anchored pass-0 findings", () => {
+  const untested = (file: string, fn: string, overrides: Partial<Finding> = {}) =>
+    makeFinding({
+      type: "anti-pattern",
+      scope: "zone-a",
+      severity: "warning",
+      text: `Untested: src/analyzers/${file} exports 1 function(s) no test reaches (${fn})`,
+      anchors: [{ file: `src/analyzers/${file}`, symbol: fn }],
+      ...overrides,
+    });
+
+  it("keeps same-template pass-0 findings anchored to different files", () => {
+    const out = deduplicateFindings([untested("foo.ts", "alpha"), untested("foo-x.ts", "alpha"), untested("bar.ts", "beta")]);
+    expect(out).toHaveLength(3);
+  });
+
+  it("still merges pass-0 findings with the same anchors", () => {
+    expect(deduplicateFindings([untested("foo.ts", "alpha"), untested("foo.ts", "alpha")])).toHaveLength(1);
+  });
+
+  it("still merges an LLM finding into an anchored pass-0 twin", () => {
+    const out = deduplicateFindings([untested("foo.ts", "alpha"), untested("foo.ts", "alpha", { pass: 1, anchors: [] })]);
+    expect(out).toHaveLength(1);
+    expect(out[0].pass).toBe(0);
+  });
+});

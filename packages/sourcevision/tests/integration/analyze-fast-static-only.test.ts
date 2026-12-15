@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cmdAnalyze } from "../../src/cli/commands/analyze.js";
 import { readAnalyzeProgress } from "../../src/analyzers/analyze-progress.js";
 import { validateModule } from "../../src/schema/validate.js";
-import type { TestsMap } from "../../src/schema/index.js";
+import type { Finding, TestsMap } from "../../src/schema/index.js";
 
 /** Set to make the tests-map step throw, as any analyzer failure would. */
 const testsMapFails = vi.hoisted(() => ({ value: false }));
@@ -172,6 +172,31 @@ describe("sv analyze --fast: tests.json", () => {
 
     await cmdAnalyze(dir, ["--fast"]);
     expect(readFileSync(testsJson(dir), "utf-8")).toBe(first);
+  }, 120_000);
+
+  it("reports untested and indirectly reached source in zones.json, replacing them on a re-run", async () => {
+    dir = project({ ...FILES, "src/billing/refund.ts": "export function refund() { return 1; }\nexport function void_() { return 0; }\n" });
+    const zonesPath = join(dir, ".sourcevision", "zones.json");
+    const testsFindings = () =>
+      (JSON.parse(readFileSync(zonesPath, "utf-8")).findings as Finding[])
+        .filter((f) => f.pass === 0 && /^(Untested|Reached only indirectly|Candidate redundant tests|Tier coverage)/.test(f.text));
+
+    await cmdAnalyze(dir, ["--fast"]);
+    const first = testsFindings();
+    const untested = first.filter((f) => f.text.startsWith("Untested:"));
+    expect(untested).toEqual([expect.objectContaining({
+      text: "Untested: src/billing/refund.ts exports 2 functions no test reaches (refund, void_)",
+      severity: "warning",
+      category: "code",
+      anchors: [{ file: "src/billing/refund.ts", symbol: "refund" }, { file: "src/billing/refund.ts", symbol: "void_" }],
+    })]);
+    // rate.ts is reached only through tax.ts: counted, not reported untested.
+    const indirect = first.filter((f) => f.text.startsWith("Reached only indirectly:"));
+    expect(indirect.flatMap((f) => f.related)).toContain("src/billing/rate.ts");
+    expect(indirect.every((f) => f.severity === "info")).toBe(true);
+
+    await cmdAnalyze(dir, ["--fast"]);
+    expect(testsFindings()).toEqual(first);
   }, 120_000);
 
   it("warns, finishes the run and leaves no stale tests.json when the step fails", async () => {
