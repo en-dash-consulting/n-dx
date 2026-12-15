@@ -12,10 +12,14 @@ items:
     lastModified: "2026-12-15T02:28:13.207Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "13a7f022-d38a-492a-acc0-0def360fc77c":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T00:32:52.413Z"
-    activeIntervals: [{"start":"2026-12-15T00:32:52.413Z"}]
-    lastModified: "2026-12-15T00:32:54.935Z"
+    completedAt: "2026-12-15T03:29:32.470Z"
+    endedAt: "2026-12-15T03:29:32.470Z"
+    activeIntervals: [{"end":"2026-12-15T03:29:32.470Z","start":"2026-12-15T00:32:52.413Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hand-closed on bf566cf33eddcb00f49df6e52369e085c18731b3. Code: b17852eda (run 67116ba7-483d-403d-90bb-02500b59068b) plus bf566cf33 (task 5826dcbb, pair-programming via execFileSyncCli and the stronger Windows spawn guard). This task's own gate never ran: the old-build run was stopped unrun by the user's decision (\"Stop, close on own run\") while queued for the validation slot. My earlier own run on b17852eda found only windows-spawn-compat failing, fixed by 5826dcbb. Own run on bf566cf33 outside the sandbox, 21:54-22:28: affected 14/15 suites; root 259 files / 5413 tests, 0 failed; hench 6349/6349 plus the accepted pre-existing FileHandle GC flake (run-token-index.test.ts); all other suites passed; cli-dev, scheduler-startup, domain-isolation, architecture-policy, windows-spawn-compat passed (246 tests). Group B: \"gets its answers from this checkout's rex\" -> \"answers with this install's rex, never a decoy rex first on PATH\"; \"sv pr-markdown on a PRD larger than the default stdout buffer > still reports the completed work\" -> sourcevision tests/integration/rex-cli-resolution.test.ts \"readPRDFromInstalledRex on output over 1 MiB > parses the whole tree\"."
+    lastModified: "2026-12-15T03:29:32.470Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1882c1b1-40b6-4fe3-b1b5-3a300105dc51":
     lastModified: "2026-12-14T20:46:51.823Z"
@@ -34,16 +38,26 @@ items:
     lastModified: "2026-12-15T02:54:59.075Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
+    status: "completed"
     startedAt: "2026-12-14T22:31:55.646Z"
-    activeIntervals: [{"end":"2026-12-14T22:48:07.650Z","start":"2026-12-14T22:31:55.646Z"}]
+    completedAt: "2026-12-15T03:29:38.327Z"
+    endedAt: "2026-12-15T03:29:38.327Z"
+    activeIntervals: [{"end":"2026-12-14T22:48:07.650Z","start":"2026-12-14T22:31:55.646Z"},{"end":"2026-12-15T03:29:38.327Z","start":"2026-12-15T03:29:38.327Z"}]
     failureReason: "The agent's completion is held: the run did not finish its gates."
-    lastModified: "2026-12-15T00:30:17.031Z"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed with its follow-ups on bf566cf33eddcb00f49df6e52369e085c18731b3. Code: 88e605374 (this task), b17852eda (follow-up 13a7f022: launcher identity check, distinct no-rex error, core runs its own rex, group B rewrites) and bf566cf33 (5826dcbb). This task's hench gate and review never ran on 88e605374: the first run was stopped on the user's instruction, the rerun hit \"No changes detected\" (completion-held). Own run on bf566cf33 outside the sandbox, 21:54-22:28: affected 14/15 suites, root 0 failures (incl. tests/e2e/cli-init.test.js no-llm network cases with decoy rex and ndx on PATH, rex-cli tests), hench 6349/6349 plus the accepted pre-existing FileHandle GC flake; all other suites, cli-dev, scheduler-startup, domain-isolation, architecture-policy passed."
+    lastModified: "2026-12-15T03:29:38.327Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5826dcbb-1520-4a06-9e9c-ecbe04ba0f78":
+    status: "completed"
     startedAt: "2026-12-15T02:22:12.236Z"
-    activeIntervals: [{"end":"2026-12-15T02:54:19.864Z","start":"2026-12-15T02:22:12.236Z"}]
+    completedAt: "2026-12-15T03:29:26.143Z"
+    endedAt: "2026-12-15T03:29:26.143Z"
+    activeIntervals: [{"end":"2026-12-15T02:54:19.864Z","start":"2026-12-15T02:22:12.236Z"},{"end":"2026-12-15T03:29:26.143Z","start":"2026-12-15T03:29:26.143Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 66c043e1c74508c9a0201e4b62985d63fb500b4b]: `node scripts/run-all-tests.mjs affected 66c043e1c74508c9a0201e4b62985d63fb500b4b` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n- includes feedback object in llm-review result\n… and 22 more"
-    lastModified: "2026-12-15T02:54:20.492Z"
+    resolutionType: "code-change"
+    resolutionDetail: "Hand-closed on bf566cf33eddcb00f49df6e52369e085c18731b3 (code commit bf566cf33, run 9f3fcebf-66b9-48aa-b158-98e2e4379051). Gate stopped unrun by the sandbox: `run-all-tests.mjs affected 66c043e1c` did not finish within 30m 0s and was killed after 1 of 16 suites, output carries \"fatal: gitfile does not point to a valid repository: .../exciting-albattani-78e990/.git\". Own run outside the sandbox, build 2761bb01d, 21:54-22:28: affected 14/15 suites; root 259 files / 5413 tests passed, 0 failed (incl. the 30 tests/integration/pair-programming.test.js reviewer tests the gate listed as failing, and windows-spawn-compat); hench 6349/6349 passed plus 1 unhandled ERR_INVALID_STATE FileHandle GC error blamed on tests/unit/store/run-token-index.test.ts (pre-existing flake, standing exception accepted by the user); graview, all lang-* packs, llm-client 3083, rex 7507, sourcevision 3680, web 9767 passed. cli-dev, scheduler-startup, domain-isolation, architecture-policy, windows-spawn-compat: 5 files / 246 tests passed."
+    lastModified: "2026-12-15T03:29:26.143Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     lastModified: "2026-12-14T20:47:25.946Z"
