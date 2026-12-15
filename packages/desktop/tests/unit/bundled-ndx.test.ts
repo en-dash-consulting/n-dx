@@ -67,10 +67,13 @@ describe("prepareBundledNdx", () => {
     expect(existsSync(path!)).toBe(true);
   });
 
+  // Runs on any POSIX host; the platform is "linux" because the fixture uses the
+  // resources/ndx layout, and "darwin" would look in Contents/MacOS instead.
   it.runIf(process.platform !== "win32")("keeps the copy executable", async () => {
     const { resourcesPath, userData } = layout();
     writeFileSync(join(resourcesPath, "ndx", "ndx"), "binary", { mode: 0o644 });
     const path = await prepareBundledNdx({ isPackaged: true, resourcesPath, platform: "linux", userData, appVersion: "1.0.1" });
+    expect(path).toBe(join(userData, "ndx", "1.0.1", "ndx"));
     expect(statSync(path!).mode & 0o111).not.toBe(0);
   });
 
