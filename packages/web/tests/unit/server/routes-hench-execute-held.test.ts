@@ -24,7 +24,7 @@ vi.mock("@n-dx/llm-client", async (importOriginal) => {
 
 import { heldForUpdateOutcome } from "@n-dx/llm-client";
 import type { ServerContext } from "../../../src/server/types.js";
-import { handleHenchRoute, resetHenchRouteStateForTests } from "../../../src/server/routes-hench.js";
+import { handleHenchRoute, resetHenchRouteStateForTests, untakenHeldExecutions } from "../../../src/server/routes-hench.js";
 import { startRouteTestServer, closeRouteTestServer } from "../../helpers/server-route-test-support.js";
 
 describe("POST /api/hench/execute — paused for an update", () => {
@@ -53,9 +53,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
   async function runAndHold(body: Record<string, unknown>, stdout: string) {
     expect((await post("execute", { taskId: "task-1", ...body })).status).toBe(202);
     finish({ exitCode: 0, stdout, stderr: "" });
-    for (let i = 0; i < 50 && (await statusOf())?.status !== "held"; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    await vi.waitFor(async () => expect((await statusOf())?.status).toBe("held"), { timeout: 20_000 });
   }
 
   beforeEach(async () => {
@@ -127,6 +125,43 @@ describe("POST /api/hench/execute — paused for an update", () => {
     expect((await post("execute", { taskId: "task-1", mode: "loop", resume: true })).status).toBe(410);
   });
 
+  it("counts a held run as untaken until the hub takes it", async () => {
+    await runAndHold({ mode: "loop" }, heldForUpdateOutcome(null));
+    expect(untakenHeldExecutions()).toBe(1);
+    await post("execute/held/take");
+    expect(untakenHeldExecutions()).toBe(0);
+  });
+
+  it("takes a held run back after a restart: shown paused, resumed unpinned, removed by Stop", async () => {
+    // A new server: nothing in memory. The hub gives back what it took from the old one.
+    const restored = await post("execute/held/restore", {
+      held: [{ workspace: null, taskId: "task-1", options: { requireUnblocked: true }, mode: "iterations", iterations: 3 }],
+    });
+    expect(restored).toMatchObject({ status: 200, data: { restored: 1 } });
+    expect(await statusOf()).toMatchObject({ status: "held", remaining: 3, taskTitle: "Add dark mode toggle", mode: "iterations", iterations: 3 });
+    // Already in the hub's queue: not handed over again, and not counted as waiting for it.
+    expect((await post("execute/held/take")).data.held).toEqual([]);
+    expect(untakenHeldExecutions()).toBe(0);
+
+    const resumed = await post("execute", { taskId: "task-1", mode: "iterations", iterations: 3, options: { requireUnblocked: true }, resume: true });
+    expect(resumed.status).toBe(202);
+    const args = (spawnManagedMock.mock.calls[0] as [string, string[]])[1];
+    expect(args).toContain("--iterations=3");
+    expect(args.some((a) => a.startsWith("--task="))).toBe(false);
+  });
+
+  it("removes a restored held run on Stop, after which its replay is 410", async () => {
+    await post("execute/held/restore", { held: [{ workspace: null, taskId: "task-1", mode: "loop" }] });
+    expect((await post("execute/task-1/terminate")).data.method).toBe("held-removed");
+    expect((await post("execute", { taskId: "task-1", mode: "loop", resume: true })).status).toBe(410);
+  });
+
+  it("refuses a restore whose options this server would refuse", async () => {
+    const refused = await post("execute/held/restore", { held: [{ workspace: null, taskId: "task-1", options: { "--evil": true } }] });
+    expect(refused.status).toBe(400);
+    expect(await statusOf()).toBeUndefined();
+  });
+
   it("refuses a resume the server never held", async () => {
     expect((await post("execute", { taskId: "task-1", resume: true })).status).toBe(410);
     expect(spawnManagedMock).not.toHaveBeenCalled();
@@ -135,9 +170,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
   it("treats an ordinary clean exit as completed", async () => {
     await post("execute", { taskId: "task-1" });
     finish({ exitCode: 0, stdout: "done\n", stderr: "" });
-    for (let i = 0; i < 50 && (await statusOf())?.status === "running"; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    await vi.waitFor(async () => expect((await statusOf())?.status).not.toBe("running"), { timeout: 20_000 });
     expect((await statusOf())?.status).not.toBe("held");
     expect((await post("execute/held/take")).data.held).toEqual([]);
   });

@@ -371,6 +371,13 @@ export class AdmissionQueue {
     return removed;
   }
 
+  /** Remove and return every entry `match` accepts, in queue order. */
+  removeWhere(match: (entry: QueueEntry) => boolean): QueueEntry[] {
+    const removed = this.entries.filter(match);
+    for (const entry of removed) this.entries.splice(this.entries.indexOf(entry), 1);
+    return removed;
+  }
+
   /** 1-based position of a matching entry, or 0 when it is not queued. */
   positionOf(entry: Pick<QueueEntry, "projectId" | "workspace" | "taskId">): number {
     return this.entries.findIndex((e) => sameQueueEntry(e, entry)) + 1;
@@ -439,6 +446,14 @@ export class AdmissionGate {
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
   /** Admitted requests not yet answered by their server, plus queued entries being replayed. */
   private starting = 0;
+  /**
+   * The holder whose hand-over for an update sealed the gate ({@link seal}):
+   * the hub admits and forwards nothing more until it exits, or until that
+   * hold ends, when it returns to normal.
+   */
+  private sealedBy: string | null = null;
+  /** Entries handed over by the hub this one replaced wait for their servers ({@link beginRestore}). */
+  private restoring = false;
 
   constructor(options: AdmissionGateOptions) {
     this.options = options;
@@ -488,9 +503,83 @@ export class AdmissionGate {
     const running = await this.options.countRunning().catch(() => 0);
     const memory = this.measureMemory();
     // Read after the await, so a hold taken while the count was in flight is seen.
-    this.lastSnapshot = { running, freeMemoryBytes: memory.availableBytes, held: this.currentHold() !== null };
+    this.lastSnapshot = { running, freeMemoryBytes: memory.availableBytes, held: this.isHeld() };
     this.lastPressure = memory.pressure;
     return this.lastSnapshot;
+  }
+
+  /** Nothing starts: a hold is in force, or handed-over entries still wait for their servers. */
+  private isHeld(): boolean {
+    return this.currentHold() !== null || this.restoring;
+  }
+
+  /**
+   * Admit and replay nothing more, for the hand-over before an update. Only
+   * the holder of the hold in force can seal, and the seal ends with that
+   * hold: a hub its command then failed to stop returns to normal once the
+   * hold is released or expires. False when the holder holds nothing.
+   */
+  seal(holder: string): boolean {
+    const hold = this.currentHold();
+    if (!hold || hold.holder !== holder) return false;
+    if (this.sealedBy !== holder) this.log(`[hub] admission: sealed for an update by ${holder}; nothing more starts`);
+    this.sealedBy = holder;
+    return true;
+  }
+
+  /** Lift a seal whose hand-over was refused. */
+  unseal(): void {
+    if (this.sealedBy === null) return;
+    this.log(`[hub] admission: seal by ${this.sealedBy} lifted`);
+    this.sealedBy = null;
+  }
+
+  /** Sealed for an update ({@link seal}); reading it ends a seal whose hold has lapsed. */
+  get sealed(): boolean {
+    this.currentHold();
+    return this.sealedBy !== null;
+  }
+
+  /**
+   * Put the entries the hub this one replaced handed over at the head of the
+   * queue, in their order, and its dropped entries before this hub's, and
+   * start nothing until {@link endRestore}: their servers are not up yet.
+   * An entry already queued here is not added twice.
+   */
+  beginRestore(entries: readonly QueueEntry[], dropped: readonly DroppedEntry[]): void {
+    this.restoring = true;
+    this.lastSnapshot = { ...this.lastSnapshot, held: true };
+    for (const entry of [...entries].reverse()) {
+      if (this.queue.positionOf(entry) === 0) this.queue.unshift(entry);
+    }
+    this.dropped = [...dropped, ...this.dropped].slice(-MAX_DROPPED_ENTRIES);
+    if (entries.length > 0) this.log(`[hub] admission: ${entries.length} queued run(s) handed over; they start once their projects are back`);
+    this.emitChange();
+  }
+
+  /**
+   * Keep queued entries `match` accepts as dropped, with why: their project
+   * did not come back after a hand-over, or its server would not take a
+   * held run back.
+   */
+  dropQueued(match: (entry: QueueEntry) => boolean, error: string): number {
+    const removed = this.queue.removeWhere(match);
+    for (const entry of removed) {
+      this.log(`[hub] admission: dropped queued ${entry.projectId}/${entry.taskId} — ${error}`);
+      this.recordDropped(entry, { started: false, status: null, error });
+    }
+    if (removed.length > 0) this.emitChange();
+    return removed.length;
+  }
+
+  /** The handed-over entries are in place: drain as usual. */
+  endRestore(): void {
+    if (!this.restoring) return;
+    this.restoring = false;
+    this.lastSnapshot = { ...this.lastSnapshot, held: this.currentHold() !== null };
+    this.emitChange();
+    if (this.queue.length > 0) this.armDrain();
+    void this.drain();
   }
 
   /** The hold in force, or null. One past its expiry ends here, whatever its timer did. */
@@ -553,8 +642,12 @@ export class AdmissionGate {
 
   private endHold(): void {
     this.hold = null;
+    if (this.sealedBy !== null) {
+      this.log(`[hub] admission: the hold sealing this hub ended; back to normal`);
+      this.sealedBy = null;
+    }
     this.clearHoldTimer();
-    this.lastSnapshot = { ...this.lastSnapshot, held: false };
+    this.lastSnapshot = { ...this.lastSnapshot, held: this.restoring };
     this.options.onHoldChange?.(null);
     this.emitChange();
     void this.drain();
@@ -690,7 +783,7 @@ export class AdmissionGate {
       availableBytes: this.lastSnapshot.freeMemoryBytes,
       pressure: this.lastPressure,
       limits: this.options.limits,
-      held: this.hold !== null,
+      held: this.hold !== null || this.restoring,
       memoryPaused: !decision.admit && decision.reason === "low-memory",
     };
   }

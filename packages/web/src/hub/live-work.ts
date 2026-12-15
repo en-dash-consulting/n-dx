@@ -20,6 +20,11 @@
  *   answered, and it is read *before* the servers are asked: a start that
  *   finished in between was answered, so its server already counts it. It is
  *   read again after, for one that began meanwhile.
+ * - **A loop that stopped for the hold.** It has exited, so it is not a run,
+ *   and it reaches the hub's queue only at the next sweep. Each server says
+ *   how many it holds untaken (`pausedRuns`), and any is not quiet.
+ * - **A request on its way.** Anything the proxy forwarded and the server has
+ *   not answered (`forwarding`) may start work the server cannot report yet.
  * - **A server that cannot be read.** It goes in `unchecked`, and the answer
  *   is not quiet: "could not tell" is not "idle". A project whose server is
  *   stopped has nothing to end and is skipped.
@@ -36,6 +41,8 @@ export interface ProjectLiveWork {
   commands: number;
   mcp: { open: number; active: number };
   sidecarTurns: number;
+  /** Runs paused for the hold that the hub has not taken into its queue yet. */
+  pausedRuns: number;
 }
 
 /** What `GET /api/hub/live-work` answers. */
@@ -44,7 +51,16 @@ export interface HubLiveWork {
   quiet: boolean;
   /** A hold is in force: no new run starts. */
   held: boolean;
+  /** Who holds it, so `ndx hub stop --for-update` can tell its own hold from another's; null when none. */
+  holder: string | null;
   runs: number;
+  /**
+   * Dashboard loops that stopped for the hold and have not reached the hub's
+   * queue yet. Not quiet while any have: stopping now would lose them.
+   */
+  pausedRuns: number;
+  /** Requests the hub has forwarded to a project server and not seen answered. */
+  forwarding: number;
   commands: number;
   mcpSessions: { open: number; active: number };
   sidecarTurns: number;
@@ -76,6 +92,8 @@ export function parseProjectLiveWork(body: unknown): ProjectLiveWork | null {
     commands,
     mcp: { open: mcp.open, active: mcp.active },
     sidecarTurns: sidecarTurns.worktree + sidecarTurns.hub,
+    // A server older than paused runs has none.
+    pausedRuns: isCount(body.pausedRuns) ? body.pausedRuns : 0,
   };
 }
 
@@ -101,7 +119,10 @@ export interface CollectLiveWorkInput {
   projects: ProjectView[];
   /** Starts the servers may not count yet; read before any server is asked. */
   startsInFlight: () => number;
-  held: () => boolean;
+  /** Who holds new runs, or null. */
+  holder: () => string | null;
+  /** Requests forwarded to a project server and not yet answered; read after the servers. */
+  forwarding?: () => number;
   read: (port: number) => Promise<ProjectLiveWork | null>;
 }
 
@@ -111,7 +132,10 @@ export async function collectLiveWork(input: CollectLiveWorkInput): Promise<HubL
   const total: HubLiveWork = {
     quiet: false,
     held: false,
+    holder: null,
     runs: starting,
+    pausedRuns: 0,
+    forwarding: 0,
     commands: 0,
     mcpSessions: { open: 0, active: 0 },
     sidecarTurns: 0,
@@ -132,13 +156,18 @@ export async function collectLiveWork(input: CollectLiveWorkInput): Promise<HubL
     total.mcpSessions.open += work.mcp.open;
     total.mcpSessions.active += work.mcp.active;
     total.sidecarTurns += work.sidecarTurns;
+    total.pausedRuns += work.pausedRuns;
   }
   // A start that began while the servers were asked (only possible without a
   // hold) is counted too.
   total.runs += Math.max(0, input.startsInFlight() - starting);
-  total.held = input.held();
+  total.forwarding = input.forwarding?.() ?? 0;
+  total.holder = input.holder();
+  total.held = total.holder !== null;
   total.quiet = total.unchecked.length === 0
     && total.runs === 0
+    && total.pausedRuns === 0
+    && total.forwarding === 0
     && total.commands === 0
     && total.sidecarTurns === 0
     && total.mcpSessions.active === 0;

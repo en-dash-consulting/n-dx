@@ -19,6 +19,17 @@ import type { ProjectView, RegisterProjectInput, WorktreeRemoval } from "./proje
 import type { HubSessionHostPicker } from "./session-host.js";
 import type { SidecarManager } from "./sidecars.js";
 
+/** `POST /api/hub/handover`'s body: an update names the holder whose hold must be in force. */
+export interface HandOverRequest {
+  forUpdate?: boolean;
+  holder?: string;
+}
+
+/** How a hand-over went: what was written, or why nothing was. */
+export type HandOverOutcome =
+  | { ok: true; written: number; queued: number; dropped: number; epicRuns: number }
+  | { ok: false; status: 403 | 409; error: string; liveWork?: HubLiveWork };
+
 export interface HubHost {
   readonly admission: AdmissionGate;
   readonly credentials: CredentialStore | null;
@@ -35,10 +46,11 @@ export interface HubHost {
   readonly listeningPort: number;
   readonly projectCount: number;
 
+  beginForward(): () => void;
   exitIfEmpty(): void;
   faults(): string[];
   getProject(id: string): ProjectView | null;
-  handOverSessions(): number;
+  handOver(request?: HandOverRequest): Promise<HandOverOutcome>;
   listProjects(): ProjectView[];
   liveWork(): Promise<HubLiveWork>;
   queueSnapshot(projectId?: string): PublicQueueSnapshot;

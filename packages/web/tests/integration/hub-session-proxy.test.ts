@@ -150,6 +150,8 @@ beforeEach(async () => {
     listProjects: () => projects,
     getProject: (id: string) => projects.find((p) => p.id === id) ?? null,
     sessionHosts: new HubSessionHostPicker(home),
+    // Not sealed for an update: the proxy forwards as usual.
+    admission: { sealed: false },
   } as unknown as Hub;
   hubServer = createServer((req, res) => {
     if (guardHubRequest(req, res, hubPort, TOKEN)) return;

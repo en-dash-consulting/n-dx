@@ -23,7 +23,7 @@ function project(id: string, port: number | null, state: ChildState = "healthy")
   } as unknown as ProjectView;
 }
 
-const IDLE: ProjectLiveWork = { runs: 0, commands: 0, mcp: { open: 0, active: 0 }, sidecarTurns: 0 };
+const IDLE: ProjectLiveWork = { runs: 0, commands: 0, mcp: { open: 0, active: 0 }, sidecarTurns: 0, pausedRuns: 0 };
 
 function reader(byPort: Record<number, ProjectLiveWork | null>) {
   return async (port: number) => byPort[port] ?? null;
@@ -34,13 +34,16 @@ describe("collectLiveWork", () => {
     const result = await collectLiveWork({
       projects: [project("a", 1), project("b", 2)],
       startsInFlight: () => 0,
-      held: () => true,
+      holder: () => "app",
       read: reader({ 1: IDLE, 2: { ...IDLE, mcp: { open: 3, active: 0 } } }),
     });
     expect(result).toEqual({
       quiet: true,
       held: true,
+      holder: "app",
       runs: 0,
+      pausedRuns: 0,
+      forwarding: 0,
       commands: 0,
       mcpSessions: { open: 3, active: 0 },
       sidecarTurns: 0,
@@ -52,10 +55,10 @@ describe("collectLiveWork", () => {
     const result = await collectLiveWork({
       projects: [project("a", 1), project("b", 2)],
       startsInFlight: () => 0,
-      held: () => false,
+      holder: () => null,
       read: reader({
-        1: { runs: 1, commands: 0, mcp: { open: 1, active: 1 }, sidecarTurns: 0 },
-        2: { runs: 1, commands: 2, mcp: { open: 2, active: 0 }, sidecarTurns: 1 },
+        1: { runs: 1, commands: 0, mcp: { open: 1, active: 1 }, sidecarTurns: 0, pausedRuns: 0 },
+        2: { runs: 1, commands: 2, mcp: { open: 2, active: 0 }, sidecarTurns: 1, pausedRuns: 0 },
       }),
     });
     expect(result).toMatchObject({ quiet: false, runs: 2, commands: 2, mcpSessions: { open: 3, active: 1 }, sidecarTurns: 1 });
@@ -66,16 +69,37 @@ describe("collectLiveWork", () => {
       { ...IDLE, sidecarTurns: 1 },
       { ...IDLE, mcp: { open: 1, active: 1 } },
     ]) {
-      const one = await collectLiveWork({ projects: [project("a", 1)], startsInFlight: () => 0, held: () => true, read: reader({ 1: busy }) });
+      const one = await collectLiveWork({ projects: [project("a", 1)], startsInFlight: () => 0, holder: () => "app", read: reader({ 1: busy }) });
       expect(one.quiet).toBe(false);
     }
+  });
+
+  it("is not quiet while a loop paused by the hold has not reached the hub's queue", async () => {
+    const result = await collectLiveWork({
+      projects: [project("a", 1), project("b", 2)],
+      startsInFlight: () => 0,
+      holder: () => "app",
+      read: reader({ 1: IDLE, 2: { ...IDLE, pausedRuns: 1 } }),
+    });
+    expect(result).toMatchObject({ quiet: false, runs: 0, pausedRuns: 1 });
+  });
+
+  it("is not quiet while a request the hub forwarded is unanswered", async () => {
+    const result = await collectLiveWork({
+      projects: [project("a", 1)],
+      startsInFlight: () => 0,
+      holder: () => "app",
+      forwarding: () => 1,
+      read: reader({ 1: IDLE }),
+    });
+    expect(result).toMatchObject({ quiet: false, forwarding: 1 });
   });
 
   it("puts a server it cannot read in unchecked, which is never quiet", async () => {
     const result = await collectLiveWork({
       projects: [project("a", 1), project("b", 2), project("starting", null, "starting")],
       startsInFlight: () => 0,
-      held: () => true,
+      holder: () => "app",
       read: reader({ 1: IDLE, 2: null }),
     });
     expect(result.unchecked).toEqual(["b", "starting"]);
@@ -86,7 +110,7 @@ describe("collectLiveWork", () => {
     const result = await collectLiveWork({
       projects: [project("a", 1, "stopped")],
       startsInFlight: () => 0,
-      held: () => true,
+      holder: () => "app",
       read: async () => { throw new Error("must not be asked"); },
     });
     expect(result).toMatchObject({ quiet: true, unchecked: [] });
@@ -100,7 +124,7 @@ describe("collectLiveWork", () => {
     const result = await collectLiveWork({
       projects: [project("a", 1)],
       startsInFlight: () => inFlight,
-      held: () => true,
+      holder: () => "app",
       read: async () => {
         inFlight = 0;
         return IDLE;
@@ -114,7 +138,7 @@ describe("collectLiveWork", () => {
     const result = await collectLiveWork({
       projects: [project("a", 1)],
       startsInFlight: () => inFlight,
-      held: () => false,
+      holder: () => null,
       read: async () => {
         inFlight = 1;
         return IDLE;
@@ -132,7 +156,17 @@ describe("parseProjectLiveWork", () => {
       sidecarTurns: { worktree: 1, hub: 1 },
       runs: 2,
       commands: 1,
-    })).toEqual({ runs: 2, commands: 1, mcp: { open: 1, active: 1 }, sidecarTurns: 2 });
+    })).toEqual({ runs: 2, commands: 1, mcp: { open: 1, active: 1 }, sidecarTurns: 2, pausedRuns: 0 });
+  });
+
+  it("reads the paused runs a server has not handed over", () => {
+    expect(parseProjectLiveWork({
+      mcp: { open: 0, active: 0 },
+      sidecarTurns: { worktree: 0, hub: 0 },
+      runs: 0,
+      commands: 0,
+      pausedRuns: 2,
+    })?.pausedRuns).toBe(2);
   });
 
   it("refuses an older server's answer, which cannot say what runs, rather than reading it as idle", () => {

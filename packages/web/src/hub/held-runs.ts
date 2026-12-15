@@ -31,6 +31,83 @@ export function readHeldRun(raw: unknown): HeldRunEntry | null {
   };
 }
 
+function workspaceHeader(workspace: string | null): Record<string, string> {
+  return workspace ? { "x-ndx-workspace": workspace } : {};
+}
+
+async function postJson(port: number, path: string, token: string | null, workspace: string | null, body: unknown, timeoutMs: number): Promise<Response> {
+  return fetch(loopbackUrl(port, path), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...tokenHeaders(token), ...workspaceHeader(workspace) },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}
+
+/**
+ * Give a restarted project server back the held runs the hub took from its
+ * predecessor (`POST /api/hench/execute/held/restore`), so it shows them as
+ * paused, Stop removes them, and the hub's replay resumes them. Null on
+ * success; otherwise why not.
+ */
+export async function restoreHeldExecutions(
+  port: number,
+  token: string | null,
+  workspace: string | null,
+  runs: readonly HeldRunEntry[],
+  timeoutMs = 10_000,
+): Promise<string | null> {
+  try {
+    const res = await postJson(port, "/api/hench/execute/held/restore", token, workspace, { held: runs }, timeoutMs);
+    if (res.ok) return null;
+    const body: unknown = await res.json().catch(() => null);
+    return isRecord(body) && typeof body.error === "string" ? body.error : `HTTP ${res.status}`;
+  } catch (err) {
+    return `its server could not be reached: ${(err as Error).message}`;
+  }
+}
+
+/** One paused epic-by-epic run as a project server exports it. */
+export interface PausedEpicRun {
+  workspace: string | null;
+  state: Record<string, unknown>;
+}
+
+/**
+ * The epic-by-epic runs a project server has paused
+ * (`POST /api/rex/execute/handover/export`); they are recorded nowhere else.
+ * A server that predates the route (404) has none; null when it could not be
+ * read.
+ */
+export async function exportPausedEpicRuns(port: number, token: string | null, timeoutMs = 3_000): Promise<PausedEpicRun[] | null> {
+  try {
+    const res = await postJson(port, "/api/rex/execute/handover/export", token, null, {}, timeoutMs);
+    if (res.status === 404) return [];
+    if (!res.ok) return null;
+    const body: unknown = await res.json();
+    if (!isRecord(body) || !Array.isArray(body.runs)) return null;
+    return body.runs.filter((run): run is PausedEpicRun =>
+      isRecord(run) && isRecord(run.state) && (run.workspace === null || typeof run.workspace === "string"));
+  } catch {
+    return null;
+  }
+}
+
+/** Give a restarted project server back an epic-by-epic run it had paused. Null on success; otherwise why not. */
+export async function restoreEpicRun(
+  port: number,
+  token: string | null,
+  run: PausedEpicRun,
+  timeoutMs = 10_000,
+): Promise<string | null> {
+  try {
+    const res = await postJson(port, "/api/rex/execute/handover/restore", token, run.workspace, { state: run.state }, timeoutMs);
+    return res.ok ? null : `HTTP ${res.status}`;
+  } catch (err) {
+    return `its server could not be reached: ${(err as Error).message}`;
+  }
+}
+
 /**
  * Take the held runs a project server recorded. An unreachable server, one
  * that predates the route (404) or any other failure answers none: the next

@@ -4,7 +4,14 @@ items:
     lastModified: "2026-12-15T19:48:58.089Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3656843a-1468-42e7-b289-6b3e3b5e4ee3":
-    lastModified: "2026-12-15T20:56:23.274Z"
+    status: "completed"
+    startedAt: "2026-12-15T20:57:20.333Z"
+    completedAt: "2026-12-15T21:43:28.511Z"
+    endedAt: "2026-12-15T21:43:28.511Z"
+    activeIntervals: [{"end":"2026-12-15T21:43:28.511Z","start":"2026-12-15T20:57:20.333Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hand-over v2 carries queue, dropped entries and paused epic runs; hub seals and makes the final quiet check; ndx hub stop --for-update (exit 75) and ndx hub start; held runs and epic runs restored on the new hub; real-restart integration test."
+    lastModified: "2026-12-15T21:43:28.511Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "52609e46-8522-46b0-9782-9acd0175ade8":
     lastModified: "2026-12-15T19:48:38.804Z"

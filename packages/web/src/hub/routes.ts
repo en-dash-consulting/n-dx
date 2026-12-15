@@ -5,8 +5,10 @@
  *                                     the build it runs (version, build-stamp hash, package root),
  *                                     and `faults`: what it cannot do ("no-ndx-bin", "no-ndx-cli")
  *   GET    /api/hub/projects        — registered projects with live child status
- *   POST   /api/hub/handover        — token only: write the live browser sessions for the hub
- *                                     `ndx start` replaces this one with (session-handover.ts)
+ *   POST   /api/hub/handover        — token only: write the live browser sessions, the queue and
+ *                                     paused epic-by-epic runs for the hub that replaces this one
+ *                                     (session-handover.ts); { forUpdate: true, holder } first
+ *                                     makes the update's last quiet check and seals the hub
  *   POST   /api/hub/hold            — token only: take or renew the hold on new runs
  *                                     { holder, reason?, ttlMs? } (admission.ts)
  *   DELETE /api/hub/hold            — token only: release it { holder }; the queue drains at once
@@ -517,15 +519,34 @@ export async function handleHubRoute(req: IncomingMessage, res: ServerResponse, 
     return true;
   }
 
-  // `ndx start`, just before it stops this hub to replace it: write the live
-  // browser sessions for the new hub. The per-user token only — a browser
-  // session can never ask a hub to write its sessions anywhere.
+  // `ndx start` replacing this hub, or `ndx hub stop --for-update`, just
+  // before it stops it: write the sessions and queue for the new hub. The
+  // per-user token only — a browser session can never ask a hub to write its
+  // sessions anywhere. `{ forUpdate: true, holder }` is the update's last
+  // quiet check, made here (Hub.handOver).
   if (path === "/handover" && method === "POST" && scopedProjectId === null) {
     if (requestAccess(req.headers, hub.token, hub.credentials) !== "token" || !hub.token) {
       error(res, 403, "Only the per-user token can ask the hub to hand its sessions over");
       return true;
     }
-    json(res, 200, { written: hub.handOverSessions() });
+    const body = await readJsonBodyOr400(req, res);
+    if (body === undefined) return true;
+    const { forUpdate, holder } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+    if (forUpdate !== undefined && typeof forUpdate !== "boolean") {
+      error(res, 400, "forUpdate must be true or false");
+      return true;
+    }
+    if (forUpdate && (typeof holder !== "string" || !holder.trim() || holder.length > MAX_HOLDER_LENGTH)) {
+      error(res, 400, `holder must be a non-empty string of at most ${MAX_HOLDER_LENGTH} characters`);
+      return true;
+    }
+    const outcome = await hub.handOver(forUpdate ? { forUpdate: true, holder: holder as string } : {});
+    if (!outcome.ok) {
+      json(res, outcome.status, { error: outcome.error, ...(outcome.liveWork ? { liveWork: outcome.liveWork } : {}) });
+      return true;
+    }
+    const { ok: _ok, ...written } = outcome;
+    json(res, 200, written);
     return true;
   }
 

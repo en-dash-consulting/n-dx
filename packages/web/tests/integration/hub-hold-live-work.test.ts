@@ -17,7 +17,7 @@
  * @see packages/web/src/hub/live-work.ts
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { createServer, type Server } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -267,7 +267,10 @@ describe("hub hold and live work", () => {
     expect(quiet.body).toEqual({
       quiet: true,
       held: false,
+      holder: null,
       runs: 0,
+      pausedRuns: 0,
+      forwarding: 0,
       commands: 0,
       mcpSessions: { open: 0, active: 0 },
       sidecarTurns: 0,
@@ -326,10 +329,10 @@ describe("hub hold and live work", () => {
 
     alpha.held.push({ taskId: "task-1", workspace: null, mode: "iterations", iterations: 2, options: { model: "m" } });
     let entries: Array<Record<string, unknown>> = [];
-    while (entries.length < 2) {
+    await vi.waitFor(async () => {
       entries = (await call("GET", "/api/hub/queue")).body.entries;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+      expect(entries).toHaveLength(2);
+    }, { timeout: 20_000 });
     expect(entries.map((e) => e.taskId)).toEqual(["task-1", "task-later"]);
     expect(entries[0]).toMatchObject({ resume: true, mode: "iterations", iterations: 2 });
 
@@ -343,15 +346,13 @@ describe("hub hold and live work", () => {
     await call("POST", "/api/hub/hold", { holder: "desktop", ttlMs: 60_000 });
     alpha.stoppedResume = true;
     alpha.held.push({ taskId: "task-1", workspace: null, mode: "loop" });
-    while ((await call("GET", "/api/hub/queue")).body.entries.length === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await vi.waitFor(async () => expect((await call("GET", "/api/hub/queue")).body.entries).toHaveLength(1), { timeout: 20_000 });
     await call("DELETE", "/api/hub/hold", { holder: "desktop" });
     let queue = (await call("GET", "/api/hub/queue")).body;
-    while (queue.entries.length > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.waitFor(async () => {
       queue = (await call("GET", "/api/hub/queue")).body;
-    }
+      expect(queue.entries).toEqual([]);
+    }, { timeout: 20_000 });
     expect(queue.dropped).toEqual([]);
     expect(alpha.received).toEqual([]);
   });

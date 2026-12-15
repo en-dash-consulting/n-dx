@@ -942,12 +942,47 @@ async function upgradeHubSession(req: IncomingMessage, socket: Duplex, head: Buf
   }
 }
 
+function isReadMethod(req: IncomingMessage): boolean {
+  const method = req.method || "GET";
+  return method === "GET" || method === "HEAD" || method === "OPTIONS";
+}
+
+/**
+ * After the hand-over for an update (`Hub.handOver`) the hub forwards nothing
+ * that could start work — no execute, command or MCP request, nothing to the
+ * hub-scope Sidecar — until it exits, or the hold that sealed it ends. Reads
+ * still pass, so open tabs keep rendering until the hub goes.
+ */
+function refuseWhileSealed(req: IncomingMessage, res: ServerResponse, hub: HubHost): boolean {
+  if (isReadMethod(req) || !hub.admission.sealed) return false;
+  writeJson(res, 503, { error: "n-dx is about to restart for an update; nothing new starts until it is back.", held: true });
+  return true;
+}
+
+/**
+ * Project-server routes only the hub calls, on loopback with the per-user
+ * token: taking and restoring held runs, exporting and restoring paused
+ * epic-by-epic runs. The proxy replaces a browser's credential with that
+ * same token, so the server cannot tell the two apart; they are refused here
+ * instead, whatever the caller presented.
+ */
+const HUB_ONLY_SERVER_PATH = /^\/api\/(hench\/execute\/held|rex\/execute\/handover)(\/|$)/;
+
+function refuseHubOnlyPath(res: ServerResponse, path: string): boolean {
+  if (!HUB_ONLY_SERVER_PATH.test(stripWorkspaceSlot(path.split("?")[0]).url)) return false;
+  writeJson(res, 403, { error: "Only the hub calls this route" });
+  return true;
+}
+
 /** Handle any request that is not `/api/hub/*`. Always responds. */
 export async function handleProxyRequest(req: IncomingMessage, res: ServerResponse, hub: HubHost): Promise<void> {
   if (await handleReloadSignal(req, res, hub)) return;
   const decision = decideProxy(hub, req.url || "/");
   // Every keyed answer — redirect, refusal or the sidecar's own — is sandboxed.
   if (parseKeyedPath((req.url || "/").split("?")[0])) setFrameResponseHeaders(res);
+  if ((decision.kind === "proxy" || decision.kind === "hub-session") && refuseWhileSealed(req, res, hub)) return;
+  if (decision.kind === "proxy" && refuseHubOnlyPath(res, decision.path)) return;
+  if (decision.kind === "proxy" && !isReadMethod(req)) res.once("close", hub.beginForward());
   switch (decision.kind) {
     case "sidecar": {
       // A cold start can take seconds; a client gone by its end is neither
@@ -1293,6 +1328,11 @@ export function handleProxyUpgrade(req: IncomingMessage, socket: Duplex, head: B
     return;
   }
   if (decision.kind === "hub-session") {
+    // A new Sidecar socket could start a turn the hand-over did not count.
+    if (hub.admission.sealed) {
+      socket.end(bareResponse("503 Service Unavailable"));
+      return;
+    }
     void upgradeHubSession(req, socket, head, hub, decision.path);
     return;
   }

@@ -18,6 +18,8 @@
  *   hosts it;
  * - `runs`: dashboard-started agent runs, single-task and epic-by-epic,
  *   including one between its checks and its spawn;
+ * - `pausedRuns`: dashboard loops that stopped for the hub's update hold and
+ *   that the hub has not taken into its queue yet;
  * - `commands`: dashboard-started commands — analyze, refresh, plan, CI,
  *   reshape, recommend, self-heal, init and a Sidecar's command.
  *
@@ -30,7 +32,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { mcpActivity, mcpSessionCounts } from "./routes-mcp.js";
 import { sidecarTurnsInFlight } from "./sidecar/session-registry.js";
-import { dashboardRunsInFlight } from "./routes-hench.js";
+import { dashboardRunsInFlight, untakenHeldExecutions } from "./routes-hench.js";
 import { rexExecutionsInFlight } from "./routes-rex/index.js";
 import { commandJobsInFlight } from "./routes-commands.js";
 import { rexAnalyzeJobStatus } from "./routes-rex-analysis.js";
@@ -44,6 +46,7 @@ export interface LiveWorkReport {
   sidecarTurns: { worktree: number; hub: number };
   runs: number;
   commands: number;
+  pausedRuns: number;
 }
 
 /** The live work in this process. */
@@ -54,6 +57,7 @@ export function liveWorkReport(): LiveWorkReport {
     sidecarTurns: sidecarTurnsInFlight(),
     runs: dashboardRunsInFlight() + rexExecutionsInFlight(),
     commands: commandJobsInFlight() + (rexAnalyzeJobStatus().running ? 1 : 0),
+    pausedRuns: untakenHeldExecutions(),
   };
 }
 

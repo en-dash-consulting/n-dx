@@ -663,6 +663,49 @@ describe("AdmissionGate hold", () => {
     gate.stop();
   });
 
+  it("seals only for the holder of the hold in force, and the seal ends with that hold", () => {
+    const { gate } = makeGate();
+    expect(gate.seal("desktop")).toBe(false);
+    gate.takeHold("other", "x");
+    expect(gate.seal("desktop")).toBe(false);
+    gate.releaseHold("other");
+    gate.takeHold("desktop", "update");
+    expect(gate.seal("desktop")).toBe(true);
+    expect(gate.sealed).toBe(true);
+    gate.unseal();
+    expect(gate.sealed).toBe(false);
+    gate.seal("desktop");
+    gate.releaseHold("desktop");
+    expect(gate.sealed).toBe(false);
+    gate.stop();
+  });
+
+  it("puts handed-over entries first in their order, starts nothing until the restore ends, and keeps dropped ones", async () => {
+    const { gate, started } = makeGate();
+    const at = "2026-12-15T00:00:00.000Z";
+    gate.beginRestore(
+      [
+        { projectId: "alpha", workspace: null, taskId: "loop", resume: true, mode: "loop", enqueuedAt: at },
+        { projectId: "gone", workspace: null, taskId: "orphan", enqueuedAt: at },
+        { projectId: "alpha", workspace: null, taskId: "queued", enqueuedAt: at },
+      ],
+      [{ projectId: "alpha", workspace: null, taskId: "old", enqueuedAt: at, droppedAt: at, status: 409, error: "refused" }],
+    );
+    // A request made meanwhile waits behind them.
+    expect(await gate.admit({ projectId: "alpha", workspace: null, taskId: "late" })).toMatchObject({ admitted: false, reason: "held" });
+    expect(await gate.drain()).toBe(0);
+    expect(gate.snapshot().held).toBe(true);
+
+    expect(gate.dropQueued((e) => e.projectId === "gone", "Its project did not come back.")).toBe(1);
+    gate.endRestore();
+    // Two sessions at most, filled in queue order.
+    await vi.waitFor(() => expect(started).toEqual(["loop", "queued"]));
+    const snapshot = gate.snapshot();
+    expect(snapshot.entries.map((e) => e.taskId)).toEqual(["late"]);
+    expect(snapshot.dropped.map((d) => [d.taskId, d.error])).toEqual([["old", "refused"], ["orphan", "Its project did not come back."]]);
+    gate.stop();
+  });
+
   it("forgets a resume its server discards, without recording it as dropped", async () => {
     const gate = new AdmissionGate({
       limits: LIMITS,

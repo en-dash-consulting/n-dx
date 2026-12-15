@@ -1,5 +1,6 @@
 /**
- * Execution routes: epic-by-epic orchestration, status, pause, resume.
+ * Execution routes: epic-by-epic orchestration, status, pause, resume, and
+ * the hub's hand-over of a paused run across a restart.
  *
  * Manages the in-memory execution state machine that runs hench
  * sequentially across epics, with pause/resume support.
@@ -16,8 +17,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseHeldForUpdateOutcome, spawnManaged, terminateManagedTree, type ManagedChild } from "@n-dx/llm-client";
 import type { ServerContext } from "../types.js";
 import { resolveOwnPackageCli } from "../own-cli.js";
-import { refuseWhileRestricted } from "../trust-gate.js";
-import { refuseWhileHeldForUpdate, UPDATE_PAUSED_MESSAGE } from "../update-hold.js";
+import { isProjectRestricted, refuseWhileRestricted } from "../trust-gate.js";
+import { heldForUpdate, refuseWhileHeldForUpdate, UPDATE_PAUSED_MESSAGE } from "../update-hold.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
 import { jsonResponse, errorResponse, readBody, errorMessage } from "../response-utils.js";
 import type { WebSocketBroadcaster } from "../websocket.js";
@@ -293,6 +294,15 @@ export function routeExecution(
     return handleExecutionResume(res, ctx, broadcast);
   }
 
+  // The hub's hand-over across a restart; the proxy refuses both from anyone else.
+  if (path === "execute/handover/export" && method === "POST") {
+    jsonResponse(res, 200, { runs: exportPausedEpicRuns() });
+    return true;
+  }
+  if (path === "execute/handover/restore" && method === "POST") {
+    return handleRestorePausedRun(req, res, ctx, broadcast);
+  }
+
   return false;
 }
 
@@ -457,6 +467,118 @@ function handleExecutionResume(
     broadcastExecutionState(slot, broadcast);
   });
 
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Hand-over across a hub restart
+// ---------------------------------------------------------------------------
+
+/**
+ * Every paused epic-by-epic run, for the hub to hand to its successor
+ * (`POST /api/rex/execute/handover/export`). Its place is kept only in this
+ * server's memory, which the restart ends. A running one is not here: it is
+ * live work, and the hub does not restart while there is any.
+ */
+export function exportPausedEpicRuns(): Array<{ workspace: string | null; state: ExecutionState }> {
+  const runs: Array<{ workspace: string | null; state: ExecutionState }> = [];
+  for (const slot of executionSlots.values()) {
+    if (slot.state.status !== "paused") continue;
+    runs.push({ workspace: slot.savedCtx?.workspace ?? null, state: structuredClone(slot.state) });
+  }
+  return runs;
+}
+
+const EPIC_STATUSES = new Set<EpicExecutionProgress["status"]>(["pending", "running", "completed", "skipped", "failed"]);
+
+/** A handed-over paused run read back; null for anything that is not one. */
+export function readPausedRun(raw: unknown): ExecutionState | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const state = raw as Record<string, unknown>;
+  if (state.status !== "paused" || !Number.isInteger(state.currentEpicIndex) || !Array.isArray(state.epics)) return null;
+  const epics: EpicExecutionProgress[] = [];
+  for (const e of state.epics as Array<Record<string, unknown> | null>) {
+    if (!e || typeof e.id !== "string" || typeof e.title !== "string") return null;
+    if (typeof e.status !== "string" || !EPIC_STATUSES.has(e.status as EpicExecutionProgress["status"])) return null;
+    if (!Number.isInteger(e.tasksTotal) || !Number.isInteger(e.tasksCompleted)) return null;
+    epics.push({
+      id: e.id,
+      title: e.title,
+      status: e.status as EpicExecutionProgress["status"],
+      tasksTotal: e.tasksTotal as number,
+      tasksCompleted: e.tasksCompleted as number,
+      ...(typeof e.startedAt === "string" ? { startedAt: e.startedAt } : {}),
+      ...(typeof e.finishedAt === "string" ? { finishedAt: e.finishedAt } : {}),
+      ...(typeof e.error === "string" ? { error: e.error } : {}),
+    });
+  }
+  const index = state.currentEpicIndex as number;
+  if (index < 0 || index > epics.length) return null;
+  return {
+    status: "paused",
+    currentEpicIndex: index,
+    epics,
+    ...(typeof state.startedAt === "string" ? { startedAt: state.startedAt } : {}),
+    ...(typeof state.currentEpicId === "string" ? { currentEpicId: state.currentEpicId } : {}),
+    ...(typeof state.error === "string" ? { error: state.error } : {}),
+  };
+}
+
+/**
+ * POST /api/rex/execute/handover/restore `{ state }` — the hub, after a
+ * restart: a run this workspace's previous server had paused. One the hold
+ * paused (its error is {@link UPDATE_PAUSED_MESSAGE}) continues where it
+ * stopped, unless a hold is in force again; one the operator paused stays
+ * paused for them to resume.
+ */
+async function handleRestorePausedRun(
+  req: IncomingMessage,
+  res: ServerResponse,
+  ctx: ServerContext,
+  broadcast?: WebSocketBroadcaster,
+): Promise<boolean> {
+  let state: ExecutionState | null;
+  try {
+    state = readPausedRun((JSON.parse(await readBody(req, res)) as { state?: unknown }).state);
+  } catch (err) {
+    errorResponse(res, 400, errorMessage(err));
+    return true;
+  }
+  if (!state) {
+    errorResponse(res, 400, "state must be a paused epic-by-epic run");
+    return true;
+  }
+  const slot = executionSlots.get(ctx);
+  if (slot.state.status === "running" || slot.state.status === "paused") {
+    errorResponse(res, 409, `Execution already ${slot.state.status}`);
+    return true;
+  }
+  slot.state = state;
+  slot.savedCtx = ctx;
+  slot.savedBroadcast = broadcast;
+  // Continuing runs the agent, so it faces what a Resume press faces.
+  const resume = state.error === UPDATE_PAUSED_MESSAGE && !heldForUpdate() && !isProjectRestricted(ctx.projectDir);
+  appendLog(ctx, {
+    timestamp: new Date().toISOString(),
+    event: "epic_by_epic_handed_over",
+    detail: resume
+      ? "Epic-by-epic execution paused for an update continues after the restart."
+      : "Epic-by-epic execution paused before the restart stays paused.",
+  });
+  jsonResponse(res, 200, { ok: true, status: resume ? "running" : "paused" });
+  if (!resume) {
+    broadcastExecutionState(slot, broadcast);
+    return true;
+  }
+  slot.state.status = "running";
+  slot.state.error = undefined;
+  broadcastExecutionState(slot, broadcast);
+  executeEpicSequence(ctx, broadcast).catch((err) => {
+    slot.state.status = "failed";
+    slot.state.error = errorMessage(err);
+    slot.state.finishedAt = new Date().toISOString();
+    broadcastExecutionState(slot, broadcast);
+  });
   return true;
 }
 

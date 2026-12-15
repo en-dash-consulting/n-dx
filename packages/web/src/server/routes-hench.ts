@@ -28,6 +28,8 @@
  *                                            run is stopped by its recorded pid); for a run
  *                                            paused for an update, forget it
  * POST   /api/hench/execute/held/take    — the hub: hand over each run paused for an update, once
+ * POST   /api/hench/execute/held/restore — the hub, after a restart: record the held runs it took
+ *                                           from this server's predecessor
  * GET    /api/hench/config                — current workflow configuration with field metadata
  * PUT    /api/hench/config                — update workflow configuration (partial or full)
  * POST   /api/hench/config/accept         — take n-dx's own config as reviewed, without a run
@@ -283,6 +285,103 @@ export function takeHeldExecutions(): HeldExecution["request"][] {
     }
   }
   return taken;
+}
+
+/**
+ * Held runs the hub has not taken yet, across every workspace. Such a run has
+ * exited, so it is not live, and it is not in the hub's queue either: the
+ * hub's live-work must not read quiet while any is here (`pausedRuns`).
+ */
+export function untakenHeldExecutions(): number {
+  let total = 0;
+  for (const state of workspaceStates.values()) {
+    for (const held of state.heldExecutions.values()) if (!held.taken) total++;
+  }
+  return total;
+}
+
+/**
+ * POST /api/hench/execute/held/restore `{ held: [{ taskId, options?, mode?, iterations? }] }`
+ * — the hub, after a restart: the held runs its predecessor took from this
+ * workspace's previous server, which kept them only in memory. Recorded as
+ * held and already taken (the hub has them queued), so the run views show
+ * them paused, Stop removes them, and the hub's replay resumes them through
+ * {@link judgeResume} with the checks every run faces. A task already running
+ * or held here is left as it is. Only the hub calls it: the proxy refuses the
+ * path from anyone else.
+ */
+async function handleRestoreHeld(
+  req: IncomingMessage,
+  res: ServerResponse,
+  ctx: ServerContext,
+  broadcast: WebSocketBroadcaster | undefined,
+): Promise<boolean> {
+  const body = await readJsonBody(req, res);
+  if (!body) return true;
+  const list = body.held;
+  if (!Array.isArray(list)) {
+    errorResponse(res, 400, "held must be a list of runs");
+    return true;
+  }
+  const restored: HeldExecution[] = [];
+  for (const raw of list as Array<Record<string, unknown> | null>) {
+    const taskId = raw?.taskId;
+    if (typeof taskId !== "string" || !taskId) {
+      errorResponse(res, 400, "Each held run needs a taskId");
+      return true;
+    }
+    const options = await validateRunOptions(ctx.projectDir, raw!.options);
+    if (!options.ok) {
+      errorResponse(res, 400, `${taskId}: ${options.error}`);
+      return true;
+    }
+    const mode = checkRunMode(raw!);
+    if (!mode.ok) {
+      errorResponse(res, 400, `${taskId}: ${mode.error}`);
+      return true;
+    }
+    const remaining = mode.mode === "loop" ? null : mode.mode === "iterations" ? mode.iterations ?? null : 1;
+    const now = new Date().toISOString();
+    restored.push({
+      state: {
+        taskId,
+        taskTitle: heldTaskTitle(ctx, taskId),
+        runId: `held-${Date.now().toString(36)}`,
+        status: "held",
+        startedAt: now,
+        finishedAt: now,
+        remaining,
+        ...(mode.mode !== "single" ? { mode: mode.mode } : {}),
+        ...(mode.iterations !== undefined ? { iterations: mode.iterations } : {}),
+      },
+      request: {
+        workspace: ctx.workspace ?? null,
+        taskId,
+        options: options.options,
+        mode: mode.mode,
+        ...(mode.iterations !== undefined ? { iterations: mode.iterations } : {}),
+      },
+      taken: true,
+    });
+  }
+  const { heldExecutions, activeExecutions } = stateForCtx(ctx);
+  let count = 0;
+  for (const held of restored) {
+    const { taskId } = held.request;
+    if (heldExecutions.has(taskId) || activeExecutions.has(taskId)) continue;
+    heldExecutions.set(taskId, held);
+    broadcastExecState(broadcast, { ...held.state });
+    count++;
+  }
+  jsonResponse(res, 200, { restored: count });
+  return true;
+}
+
+/** A held run's task title for the run views, or its id when the PRD cannot say. */
+function heldTaskTitle(ctx: ServerContext, taskId: string): string {
+  const items = loadPRDForExecute(ctx)?.items as Array<Record<string, unknown>> | undefined;
+  const task = items ? findPRDItem(items, taskId) : null;
+  return typeof task?.title === "string" ? task.title : taskId;
 }
 
 /** Runs of the workspace served from `projectDir` paused for an update, as the run views show them. */
@@ -1022,6 +1121,9 @@ function routeExecute(rc: RouteContext): boolean | Promise<boolean> | null {
   if (rc.path === "execute/held/take" && rc.method === "POST") {
     jsonResponse(rc.res, 200, { held: takeHeldExecutions() });
     return true;
+  }
+  if (rc.path === "execute/held/restore" && rc.method === "POST") {
+    return handleRestoreHeld(rc.req, rc.res, rc.ctx, rc.broadcast);
   }
   if (rc.path === "execute" && rc.method === "POST") {
     // Runs the agent under this repository's execution config (see trust-gate.ts).
