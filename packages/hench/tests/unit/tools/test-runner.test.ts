@@ -640,6 +640,56 @@ describe("runTestGate — launched vs failed", () => {
     return (await import("../../../src/tools/test-runner.js")).runTestGate;
   }
 
+  const blocked = { profile: "web", reason: "loopback unavailable", files: ["tests/unit/server/port.test.ts"] };
+  const marker = "test-gate: excluded=" + JSON.stringify(blocked);
+
+  it.each([0, 1, null])("holds excluded tests even with exit %s and a noisy tail", async exitCode => {
+    const run = await withExecResult({
+      stdout: "test-gate: selected-suites=web\n" + marker + "\ntest-gate: failed-suites=web\n" + "noise\n".repeat(300),
+      stderr: "", exitCode, error: null, launched: true,
+    });
+    const result = await run({ projectDir, filesChanged: ["changed.ts"], testCommand: "check", rerunTemplate: "retry {suites}" });
+    expect(result).toMatchObject({ ran: true, passed: false, exitCode, suites: ["web"], excluded: [blocked] });
+    expect(result.rerun).toBeUndefined();
+    expect(result.outputTail).not.toContain(marker);
+    const { describeTestGate } = await import("../../../src/process/validation-run.js");
+    const shown = describeTestGate(JSON.parse(JSON.stringify(result)));
+    for (const part of ["failed", "web", "excluded", blocked.reason, blocked.files[0]]) expect(shown).toContain(part);
+  });
+
+  it("keeps exclusions from stderr even with a passing JSON report", async () => {
+    const root = { ...blocked, profile: "root", files: ["tests/e2e/cli-web.test.js"] };
+    const run = await withExecResult({
+      stdout: JSON.stringify({ testResults: [], numFailedTests: 0, numTotalTests: 1 }),
+      stderr: "\u001b[32m" + marker + "\u001b[0m\r\ntest-gate: excluded=" + JSON.stringify(root),
+      exitCode: 0, error: null, launched: true,
+    });
+    const result = await run({ projectDir, filesChanged: ["changed.ts"] });
+    expect(result.excluded).toEqual([blocked, root]);
+    expect(result.packages.some(pkg => !pkg.passed)).toBe(true);
+    expect(result.passed).toBe(false);
+  });
+
+  it("never absorbs a retry that excluded a required file", async () => {
+    const execShellCmd = vi.fn()
+      .mockResolvedValueOnce({ stdout: "test-gate: failed-suites=web", stderr: "", exitCode: 1, launched: true })
+      .mockResolvedValueOnce({ stdout: marker, stderr: "", exitCode: 0, launched: true });
+    vi.doMock("../../../src/process/exec.js", () => ({ execShellCmd }));
+    const { runTestGate } = await import("../../../src/tools/test-runner.js");
+    const result = await runTestGate({ projectDir, filesChanged: ["changed.ts"], rerunTemplate: "retry {suites}" });
+    expect(result).toMatchObject({ passed: false, excluded: [blocked], rerun: { passed: false, exitCode: 0 } });
+    expect(result.flakyRerun).toBeUndefined();
+  });
+
+  it("fails closed on an unreadable exclusion but ignores incidental words in prose", async () => {
+    const run = await withExecResult({
+      stdout: "example: " + marker + "\ntest-gate: excluded={", stderr: "", exitCode: 0, error: null, launched: true,
+    });
+    const result = await run({ projectDir, filesChanged: ["changed.ts"] });
+    expect(result.passed).toBe(false);
+    expect(result.excluded).toEqual([{ profile: "unknown", reason: "invalid exclusion marker", files: [] }]);
+  });
+
   it("reports a suite that never launched as inconclusive, not as failing tests", async () => {
     const runTestGate = await withExecResult({
       stdout: "",
@@ -667,6 +717,47 @@ describe("runTestGate — launched vs failed", () => {
     // which is what "spawn sh ENOENT" carries — so an operator can act on it.
     expect(result.error).toContain("never launched");
     expect(result.error).toContain("spawn sh ENOENT");
+    expect(result.exitCode).toBeUndefined();
+    const { describeTestGate } = await import("../../../src/process/validation-run.js");
+    expect(describeTestGate(result)).toContain("not launched");
+  });
+
+  it.each([
+    "Error: Required loopback fixture unavailable (EPERM)",
+    "fatal: unable to read .git/index: Permission denied",
+    "Validation could not verify Git worktree metadata. Check the checkout with git worktree list.",
+    "AssertionError: wrong output",
+  ])("retains the cause before a noisy tail and safely renders %s", async reason => {
+    const run = await withExecResult({
+      stdout: "FAIL workspace\n" + reason + "\n" + "noise\n".repeat(300),
+      stderr: "", exitCode: 2, error: null, launched: true,
+    });
+    const result = await run({ projectDir, filesChanged: ["changed.ts"], testCommand: "check\u001b[2J" });
+    expect(result).toMatchObject({ ran: true, passed: false, failureReason: reason, exitCode: 2 });
+    expect(result.outputTail).not.toContain(reason);
+    const { describeTestGate } = await import("../../../src/process/validation-run.js");
+    const line = describeTestGate({ ...result, source: "auto-detect", queueMs: 25, executionMs: 80 });
+    for (const part of [reason, "auto-detect", "check\\x1b", "queued 25 ms", "ran 80 ms", "exit 2"]) {
+      expect(line).toContain(part);
+    }
+    expect(line).not.toContain("\u001b");
+  });
+
+  it("reports Node's assertion diagnostic after the source excerpt on Node 22", async () => {
+    const reason = "AssertionError [ERR_ASSERTION]: deliberate gate assertion";
+    const run = await withExecResult({
+      stdout: "> node check.cjs\n",
+      stderr: [
+        "node:assert:150", "  throw new AssertionError(obj);", "  ^", "",
+        "\u001b[31m" + reason + "\u001b[0m", "", "false !== true",
+      ].join("\r\n"),
+      exitCode: 1, error: null, launched: true,
+    });
+    const result = await run({ projectDir, filesChanged: ["changed.ts"], testCommand: "check" });
+    expect(result).toMatchObject({ passed: false, exitCode: 1, failureReason: reason });
+    const { describeTestGate } = await import("../../../src/process/validation-run.js");
+    expect(describeTestGate(result)).toContain(reason);
+    expect(describeTestGate(result)).not.toContain("throw new");
   });
 
   it("still reports a genuine non-zero exit as a test failure", async () => {
@@ -846,6 +937,7 @@ describe("runTestGate — launched vs failed", () => {
     expect(result.ran).toBe(true);
     expect(result.passed).toBe(false);
     expect(result.error).toContain("did not finish within 1m 30s");
+    expect(result.exitCode).toBeNull();
     expect(result.error).toContain("hench.fullTestTimeoutMs");
 
     // Distinct from a never-launched suite, which reports `ran: false`.
