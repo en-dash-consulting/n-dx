@@ -249,7 +249,7 @@ All output is written to `.sourcevision/`:
 | `callgraph.json` | Function/method definitions and call edges, for JavaScript and TypeScript only: PHP call facts are not in it yet. Files with role `generated` or `asset` are left out, minified bundles included (`*.min.js`, `*-min.js`, `*.bundle.js`, or lines over 2,000 characters, with almost no spaces, filling half the first 64 KiB); `--include-minified` maps minified ones |
 | `config.json` | **New.** Config reads and feature-flag checks from language packs, per file, with flag and config-key indexes; no values. Only written when a pack produces them |
 | `legacy.json` | **New.** Per language and file, the version floor and each legacy-construct use (rule, status, versions, position) behind `sdlc-profile.json`'s `ecosystem`; third-party files apart. Only written when a pack finds a floor or a use |
-| `tests.json` | **New; schema only, not yet written.** Which tests reach which source, by tier and import depth, with each test's I/O and timing calls; no LLM call. hench reads `schemaVersion`, `sources[].path` and `sources[].testedBy[]` as a contract |
+| `tests.json` | **New.** Written by phase 7, also under `--fast`. Which tests reach which source, by tier and import depth, with each test's I/O and timing calls; no LLM call. hench reads `schemaVersion`, `sources[].path` and `sources[].testedBy[]` as a contract |
 | `llms.txt` | Structured Markdown summary for LLM consumption |
 | `CONTEXT.md` | Dense XML-tagged summary optimized for Claude |
 | `zones/{zone-id}/context.md` | Detailed per-zone context |

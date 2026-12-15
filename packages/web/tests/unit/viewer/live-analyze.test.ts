@@ -122,7 +122,7 @@ function changes(over: Partial<AnalysisChanges> = {}): AnalysisChanges {
 describe("reading phases", () => {
   it("shows each phase's time against the previous run's, counting the running one", () => {
     const rows = phaseRows(snapshot(), NOW);
-    expect(rows.map((r) => r.state)).toEqual(["done", "done", "done", "active", "pending", "pending"]);
+    expect(rows.map((r) => r.state)).toEqual(["done", "done", "done", "active", "pending", "pending", "pending"]);
     expect(rows[0].previousMs).toBe(25_000);
     expect(phaseTimeLabel(rows[0])).toBe("20s · last 25s");
     // Zones began at 10:01:00; it is 10:03:00.
@@ -150,7 +150,7 @@ describe("reading phases", () => {
 
   it("leaves unreached phases of a finished run as not run, not waiting", () => {
     const done = progress({ running: false, status: "complete", phase: null, phases: progress().phases.slice(0, 3) });
-    expect(phaseRows(snapshot({ progress: done }), NOW).map((r) => r.state)).toEqual(["done", "done", "done", "skipped", "skipped", "skipped"]);
+    expect(phaseRows(snapshot({ progress: done }), NOW).map((r) => r.state)).toEqual(["done", "done", "done", "skipped", "skipped", "skipped", "skipped"]);
   });
 
   it("formats durations", () => {
@@ -362,7 +362,7 @@ describe("the rendered page", () => {
     return navigateTo;
   }
 
-  it("shows the title, chips, six labelled segments, the phases with their times, and the output", async () => {
+  it("shows the title, chips, seven labelled segments, the phases with their times, and the output", async () => {
     await mount();
     expect(root.querySelector(".live-task-title")?.textContent).toBe("Deep analysis");
     expect(root.querySelector(".live-analyze-command")?.textContent).toBe("sv analyze --full");
@@ -370,9 +370,9 @@ describe("the rendered page", () => {
     expect(root.textContent).toContain("feat/x");
     expect(root.textContent).toContain("started from the dashboard");
     expect([...root.querySelectorAll(".live-analyze-seg-label")].map((n) => n.textContent))
-      .toEqual(["Inventory", "Imports", "Classifications", "Zones", "Components", "Call graph"]);
+      .toEqual(["Inventory", "Imports", "Classifications", "Zones", "Components", "Call graph", "Tests map"]);
     const phases = [...root.querySelectorAll(".live-analyze-phase")];
-    expect(phases).toHaveLength(6);
+    expect(phases).toHaveLength(7);
     expect(phases[0].textContent).toContain("20s · last 25s");
     expect(phases[0].textContent).toContain("1,204 files");
     expect(phases[3].getAttribute("aria-current")).toBe("step");

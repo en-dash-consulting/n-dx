@@ -282,6 +282,14 @@ const PHASE_RESULTS: readonly PhaseResultSource[] = [
       return { text: `${plural(num(summary.totalFunctions), "function")} · ${plural(num(summary.totalCalls), "call")}` };
     },
   },
+  {
+    phase: "tests",
+    file: "tests.json",
+    describe: (d) => {
+      const summary = asRecord(d.summary);
+      return { text: `${plural(num(summary.testFiles), "test file")} · ${num(summary.sourceFilesReached)} of ${plural(num(summary.sourceFiles), "source file")} reached` };
+    },
+  },
 ];
 
 /** A data file is parsed once per write; its description is kept against the mtime it was made from. */

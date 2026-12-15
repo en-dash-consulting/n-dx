@@ -33,7 +33,8 @@ import { csharpMembersByFile, extractCSharpCalls, resolveCSharpCallee, type CSha
 const JS_TS_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
 const CSHARP_EXTENSION = ".cs";
 
-const isCallGraphSource = (path: string) => {
+/** JS/TS and C# files: the languages the call graph parses itself. */
+export const isCallGraphSource = (path: string) => {
   const ext = extname(path).toLowerCase();
   return JS_TS_EXTENSIONS.has(ext) || ext === CSHARP_EXTENSION;
 };

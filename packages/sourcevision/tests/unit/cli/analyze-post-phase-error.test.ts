@@ -11,6 +11,7 @@ vi.mock("../../../src/cli/commands/analyze-phases.js", async (importOriginal) =>
   runZonesPhase: async () => {},
   runComponentsPhase: async () => {},
   runCallGraphPhase: async () => {},
+  runTestsPhase: async () => {},
 }));
 
 // An error after the last phase: carrying a previous narrator's work forward.

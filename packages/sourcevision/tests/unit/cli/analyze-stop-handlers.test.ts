@@ -39,6 +39,7 @@ vi.mock("../../../src/cli/commands/analyze-phases.js", async (importOriginal) =>
   runZonesPhase: async () => {},
   runComponentsPhase: async () => {},
   runCallGraphPhase: async () => {},
+  runTestsPhase: async () => {},
 }));
 
 import { cmdAnalyze } from "../../../src/cli/commands/analyze.js";

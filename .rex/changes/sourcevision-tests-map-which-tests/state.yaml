@@ -13,7 +13,10 @@ items:
     lastModified: "2026-12-14T22:38:07.793Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c3795b0a-7e1c-4692-8187-f213ea64e281":
-    lastModified: "2026-12-14T22:37:04.078Z"
+    status: "blocked"
+    startedAt: "2026-12-15T02:33:58.023Z"
+    activeIntervals: [{"end":"2026-12-15T02:58:08.301Z","start":"2026-12-15T02:33:58.023Z"}]
+    lastModified: "2026-12-15T02:58:08.907Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c49d7763-04d0-45b3-af08-b9c8c75c20f7":
     lastModified: "2026-12-14T22:38:44.102Z"

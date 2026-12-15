@@ -24,7 +24,7 @@ export interface PhaseSpec {
   file: string;
 }
 
-/** The six phases of `sv analyze`, in order (`executePhases` in sourcevision's analyze command). */
+/** The seven phases of `sv analyze`, in order (`executePhases` in sourcevision's analyze command). */
 export const ANALYZE_PHASES: readonly PhaseSpec[] = [
   { name: "inventory", label: "Inventory", does: "Walks the tree and lists every source file with its language and role.", optional: false, file: "inventory.json" },
   { name: "imports", label: "Imports", does: "Resolves import statements into a file-to-file graph.", optional: false, file: "imports.json" },
@@ -32,6 +32,7 @@ export const ANALYZE_PHASES: readonly PhaseSpec[] = [
   { name: "zones", label: "Zones", does: "Groups files into architectural zones, then enriches them in passes.", optional: false, file: "zones.json" },
   { name: "components", label: "Components", does: "Catalogs UI components, their usage and the route structure.", optional: false, file: "components.json" },
   { name: "callgraph", label: "Call graph", does: "Maps which functions call which. Optional: a failure here does not fail the run.", optional: true, file: "callgraph.json" },
+  { name: "tests", label: "Tests map", does: "Maps which tests reach which source files, statically. Optional: a failure here does not fail the run.", optional: true, file: "tests.json" },
 ];
 
 /** Mirrors `describePass` in sourcevision's enrich-config for passes 0–4. */

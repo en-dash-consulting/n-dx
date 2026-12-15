@@ -39,22 +39,26 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
     summary: "run the analysis pipeline",
     usage: "sourcevision analyze [options] [dir]",
     description:
-      "Runs the full four-phase analysis pipeline: inventory, imports, zone\n" +
-      "detection, and component cataloging. Generates CONTEXT.md, llms.txt,\n" +
-      "and structured JSON data files in .sourcevision/.",
+      "Runs the seven-phase analysis pipeline: inventory, imports,\n" +
+      "classifications, zone detection, component cataloging, the call graph\n" +
+      "and the tests map. Generates CONTEXT.md, llms.txt, and structured JSON\n" +
+      "data files in .sourcevision/.",
     sections: [
       {
         title: "Phases",
         content:
-          "1. Inventory    File listing with metadata and classifications\n" +
-          "2. Imports      Dependency graph and import edges\n" +
-          "3. Zones        Architectural zone detection (Louvain community detection)\n" +
-          "4. Components   React component catalog and prop analysis",
+          "1. Inventory        File listing with metadata and roles\n" +
+          "2. Imports          Dependency graph and import edges\n" +
+          "3. Classifications  File archetypes\n" +
+          "4. Zones            Architectural zone detection (Louvain community detection)\n" +
+          "5. Components       React component catalog and prop analysis\n" +
+          "6. Call graph       Function definitions and call edges (optional)\n" +
+          "7. Tests map        Which tests reach which source (optional)",
       },
     ],
     options: [
-      { flag: "--phase=<N>", description: "Run only phase N (1–4)" },
-      { flag: "--only=<module>", description: "Run only a named module: inventory, imports, zones, components" },
+      { flag: "--phase=<N>", description: "Run only phase N (1–7)" },
+      { flag: "--only=<module>", description: "Run only a named module: inventory, imports, classifications, zones, components, callgraph, tests" },
       { flag: "--fast", description: "Static only: no model or network calls (algorithmic names, no judgment)" },
       { flag: "--narrate", description: "Generative prompts over every zone, even when a TypeSafe key selects the judgment cascade" },
       { flag: "--wait", description: "Narrate escalated zones before returning instead of in a background child (cascade mode)" },

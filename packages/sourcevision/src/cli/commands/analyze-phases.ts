@@ -11,7 +11,7 @@
  * Returns false if prerequisites are missing, true on success, throws on error.
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   DATA_FILES,
@@ -49,9 +49,11 @@ import type {
   Classifications,
   ConvergenceReport,
   ImportEdge,
+  Imports,
   Inventory,
   InventoryResult,
 } from "../sourcevision-core.js";
+import { buildTestsMap, collectTestBehaviors, selectTestsMapFiles } from "../../analyzers/tests-map.js";
 import { info } from "../output.js";
 import { bold, cyan, dim, yellow, green, red, loadProjectOverrides } from "@n-dx/llm-client";
 import { buildProjectProfile, stripProjectProfileForDisk } from "../../analyzers/project-profile.js";
@@ -757,6 +759,52 @@ export async function runCallGraphPhase(ctx: AnalyzeContext): Promise<void> {
   } catch (err) {
     failPhase(ctx, 6, "callgraph", err);
   }
+}
+
+// ── Phase 7: Tests map ───────────────────────────────────────────────
+
+/**
+ * Write tests.json from inventory, imports, the call graph and test-behaviour
+ * facts. Static: no model call, so it runs under `--fast`. Recomputed in full
+ * each run. The previous tests.json is removed first, so a failure leaves none.
+ */
+export async function runTestsPhase(ctx: AnalyzeContext): Promise<void> {
+  const outPath = join(ctx.svDir, DATA_FILES.tests);
+  rmSync(outPath, { force: true });
+  const { inventoryPath, importsPath } = requireGraphFiles(ctx, 7, "tests");
+  const callGraphPath = join(ctx.svDir, DATA_FILES.callGraph);
+
+  info(`${bold(cyan("[phase 7]"))} Tests map...`);
+  updateManifestModule(ctx.absDir, "tests", "running");
+
+  try {
+    // Not a prerequisite error: that stops a full run, and the call graph phase may fail without stopping it.
+    if (!existsSync(callGraphPath)) throw new Error("callgraph.json is missing — the call graph phase did not write it");
+    const inventory: Inventory = JSON.parse(readFileSync(inventoryPath, "utf-8"));
+    const importsData: Imports = JSON.parse(readFileSync(importsPath, "utf-8"));
+    const callGraph: CallGraph = JSON.parse(readFileSync(callGraphPath, "utf-8"));
+    const files = await selectTestsMapFiles(ctx.absDir, inventory.files, {
+      includeMinified: ctx.includeMinified,
+      includeThirdParty: ctx.includeThirdParty,
+    });
+    const behaviors = await collectTestBehaviors(ctx.absDir, files, await packFrameworkFacts(ctx, inventory));
+    const testsMap = buildTestsMap({ files, imports: importsData, callGraph, behaviors });
+    const text = toCanonicalJSON(testsMap);
+    writeFileSync(outPath, text);
+    updateManifestModule(ctx.absDir, "tests", "complete");
+    const { testFiles, sourceFiles, sourceFilesReached } = testsMap.summary;
+    info(`  ${bold(String(testFiles))} test files, ${bold(String(sourceFilesReached))} of ${bold(String(sourceFiles))} source files reached (${formatBytes(Buffer.byteLength(text))}) → ${dim(outPath)}`);
+  } catch (err) {
+    rmSync(outPath, { force: true });
+    failPhase(ctx, 7, "tests", err);
+  }
+}
+
+/** `n` bytes as B, KB or MB, one decimal above bytes. */
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 // ── Zone enrichment with call graph data ─────────────────────────────

@@ -165,7 +165,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     expect(first.pid).not.toBe(process.pid);
     expect(first.endedAt).toBeDefined();
     expect(first.phases.map((p) => [p.index, p.name])).toEqual([
-      [1, "inventory"], [2, "imports"], [3, "classifications"], [4, "zones"], [5, "components"], [6, "callgraph"],
+      [1, "inventory"], [2, "imports"], [3, "classifications"], [4, "zones"], [5, "components"], [6, "callgraph"], [7, "tests"],
     ]);
     for (const p of first.phases.slice(0, 5)) expect(p).toMatchObject({ outcome: "ok" });
     expect(first.previous).toBeNull();

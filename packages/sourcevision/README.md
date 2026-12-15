@@ -47,8 +47,8 @@ sourcevision mcp [dir]         Start MCP server for AI tool integration
 | Flag | Description |
 |------|-------------|
 | `--port=N` | Server port for serve (default: 3117) |
-| `--phase=N` | Run only phase N (1=inventory, 2=imports, 3=zones, 4=components) |
-| `--only=MODULE` | Run only named module (inventory, imports, zones, components) |
+| `--phase=N` | Run only phase N (1=inventory, 2=imports, 3=classifications, 4=zones, 5=components, 6=callgraph, 7=tests) |
+| `--only=MODULE` | Run only named module (inventory, imports, classifications, zones, components, callgraph, tests) |
 | `--fast` | Static only: no model or network calls (algorithmic names, no judgment) |
 | `--include-minified` | Map minified bundles in `callgraph.json` too (left out by default) |
 
@@ -64,6 +64,7 @@ All output is written to `.sourcevision/`:
 | `zones.json` | Architectural zones with metrics and findings |
 | `components.json` | Component definitions, usage graph, route modules |
 | `callgraph.json` | JavaScript, TypeScript and C# functions and call edges; no PHP or other pack call facts yet. Generated files, assets and minified bundles are left out |
+| `tests.json` | Each test file's tier, the source files it reaches (with import depth) and the calls that spawn, bind, use the network, sleep or read the clock; each source file's tests. Static, no LLM call |
 | `pr-markdown.md` | Regenerated PR-ready markdown based on git diff |
 | `llms.txt` | Structured Markdown summary for LLM consumption |
 | `CONTEXT.md` | Dense summary with XML markers for Claude parsing |
