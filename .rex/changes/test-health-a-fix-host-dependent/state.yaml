@@ -85,10 +85,15 @@ items:
     lastModified: "2026-12-15T05:32:48.667Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7e599435-191f-41c3-a0b3-17e15b29a735":
+    status: "completed"
     startedAt: "2026-12-15T12:54:48.334Z"
-    activeIntervals: [{"end":"2026-12-15T13:48:26.511Z","start":"2026-12-15T12:54:48.334Z"}]
+    completedAt: "2026-12-15T15:07:26.014Z"
+    endedAt: "2026-12-15T15:07:26.014Z"
+    activeIntervals: [{"end":"2026-12-15T13:48:26.511Z","start":"2026-12-15T12:54:48.334Z"},{"end":"2026-12-15T15:07:26.014Z","start":"2026-12-15T15:07:26.014Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected f73a7baa55ff26d44ec2df6de0ae9bef20923bf4]: `node scripts/run-all-tests.mjs affected f73a7baa55ff26d44ec2df6de0ae9bef20923bf4` did not finish within 30m 0s and was killed; t…\nFailing tests (29):\n- web really does compose no prompt text\n- marks the stamp when --allow-dirty overrides the refusal\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n… and 21 more"
-    lastModified: "2026-12-15T13:48:27.127Z"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand at 71a0d1517, which includes the one file this run missed (verify-script-ci-step, task f48001e2). hench's gate ran and timed out at 30 minutes in its sandbox (24 \"gitfile does not point to a valid repository\" errors, 29 tests named). Outside the sandbox at 71a0d1517: affected 16/16 suites, root 5452 passed and 0 failed, hostile profile 5452 passed with a clean tree, and every gate-named test passes by name, with cli-dev and scheduler-startup. macOS only; Linux and Windows need CI."
+    lastModified: "2026-12-15T15:07:26.014Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     startedAt: "2026-12-15T11:42:38.165Z"
@@ -108,8 +113,13 @@ items:
     lastModified: "2026-12-15T06:44:21.283Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f48001e2-442c-4baa-b570-61232224a245":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T14:09:13.342Z"
-    activeIntervals: [{"start":"2026-12-15T14:09:13.342Z"}]
-    lastModified: "2026-12-15T14:09:13.951Z"
+    completedAt: "2026-12-15T15:07:21.146Z"
+    endedAt: "2026-12-15T15:07:21.146Z"
+    activeIntervals: [{"end":"2026-12-15T14:40:13.863Z","start":"2026-12-15T14:09:13.342Z"},{"end":"2026-12-15T15:07:21.146Z","start":"2026-12-15T15:07:21.146Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected f7b879b34d985d4c00207ff357a4618f2f4063db]: `node scripts/run-all-tests.mjs affected f7b879b34d985d4c00207ff357a4618f2f4063db` did not finish within 30m 0s and was killed; t…\nFailing tests (29):\n- web really does compose no prompt text\n- marks the stamp when --allow-dirty overrides the refusal\n- prints a reason per suite in affected mode\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n… and 21 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand at 71a0d1517. hench's gate ran and timed out at 30 minutes in its sandbox (24 \"gitfile does not point to a valid repository\" errors, 29 tests named). Outside the sandbox at the same commit: affected 16/16 suites, root 5452 passed and 0 failed, hostile profile 5452 passed, and every gate-named test passes by name, with cli-dev and scheduler-startup. macOS only; Linux and Windows need CI."
+    lastModified: "2026-12-15T15:07:21.146Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
