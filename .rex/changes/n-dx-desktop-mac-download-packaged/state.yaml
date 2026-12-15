@@ -49,7 +49,14 @@ items:
     lastModified: "2026-12-15T04:46:44.096Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "659fd97a-ac1c-4fa7-885d-a58bdb35c2a1":
-    lastModified: "2026-12-15T16:10:41.173Z"
+    status: "completed"
+    startedAt: "2026-12-15T16:11:11.188Z"
+    completedAt: "2026-12-15T16:12:03.337Z"
+    endedAt: "2026-12-15T16:12:03.337Z"
+    activeIntervals: [{"end":"2026-12-15T16:12:03.337Z","start":"2026-12-15T16:11:11.188Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Entitlements test parses the plist with indexOf (no regex matches comment delimiters). Throws on an unclosed comment. Lists every <key> with its value tag, so added entitlements of any type fail. Added cases: key in comment ignored, unclosed comment throws, array-valued key reported. Committed as 0f5a3c7f5 (test file only). Desktop unit suite 19 files / 220 tests pass; desktop typecheck passes."
+    lastModified: "2026-12-15T16:12:03.337Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7eb6ba91-2efc-43d0-9c70-227d1cd62eca":
     lastModified: "2026-12-15T04:43:33.147Z"
