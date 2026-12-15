@@ -121,11 +121,23 @@ export const PLIST_REMOVALS = [
 ];
 
 /**
+ * Environment macOS gives the app when it opens it (`LSEnvironment`). Electron's
+ * main process honours `NODE_COMPILE_CACHE` from the environment and would read
+ * compiled code from outside the bundle; this turns Node's compile cache off.
+ * It does not apply to a binary run directly, so the app also strips the
+ * variable itself (src/main/sealed-app.ts).
+ */
+export const LS_ENVIRONMENT = { NODE_DISABLE_COMPILE_CACHE: "1" };
+
+/**
  * Main-app keys replaced by a JSON value (`plutil -replace key -json`). The hub
  * is plain HTTP on 127.0.0.1 and everything else is HTTPS, so App Transport
  * Security allows local networking, not arbitrary loads.
  */
-export const MAIN_PLIST_JSON_EDITS = [["NSAppTransportSecurity", { NSAllowsLocalNetworking: true }]];
+export const MAIN_PLIST_JSON_EDITS = [
+  ["NSAppTransportSecurity", { NSAllowsLocalNetworking: true }],
+  ["LSEnvironment", LS_ENVIRONMENT],
+];
 
 /** Info.plist keys for one helper (an entry of {@link helperApps}). */
 export function helperPlistEdits(helper) {

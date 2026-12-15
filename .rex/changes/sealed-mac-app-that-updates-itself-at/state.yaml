@@ -51,7 +51,14 @@ items:
     lastModified: "2026-12-15T20:21:58.886Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b425c1b1-e5d6-4e04-b2e9-b00b05524b9e":
-    lastModified: "2026-12-15T22:20:08.612Z"
+    status: "completed"
+    startedAt: "2026-12-15T22:20:54.547Z"
+    completedAt: "2026-12-15T22:24:01.311Z"
+    endedAt: "2026-12-15T22:24:01.311Z"
+    activeIntervals: [{"end":"2026-12-15T22:24:01.311Z","start":"2026-12-15T22:20:54.547Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Sealed ndx built with SEA execArgvExtension none (probe fails the build on a Node without it); sealed-runtime --check runs it with a preloading NODE_OPTIONS; Info.plist LSEnvironment sets NODE_DISABLE_COMPILE_CACHE=1, checked in package-mac.mjs and the release workflow."
+    lastModified: "2026-12-15T22:24:01.311Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ed3528a5-0784-42d3-b993-0f55f6e3b07f":
     lastModified: "2026-12-15T22:20:21.158Z"

@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extractFromTar, isPrunable, packFiles, parseTargets, hostTarget, stripAuthenticode, TARGETS } from "../../scripts/build-exe.mjs";
+import { extractFromTar, isPrunable, packFiles, parseTargets, hostTarget, seaConfig, stripAuthenticode, TARGETS } from "../../scripts/build-exe.mjs";
 
 const { unpack, untrustedCacheRoot, runtimeDirName, sealedRuntimeRoot, sealedRuntime, isInsideReal } = createRequire(import.meta.url)("../../scripts/exe/launcher.cjs");
 
@@ -229,6 +229,13 @@ describe("untrustedCacheRoot", () => {
 
   it("leaves Windows to LOCALAPPDATA's ACL", () => {
     expect(untrustedCacheRoot("C:\\x", { platform: "win32", stat: () => { throw new Error("not called"); } })).toBeNull();
+  });
+});
+
+describe("seaConfig", () => {
+  it("stops NODE_OPTIONS in the sealed copy only", () => {
+    expect(seaConfig({ sealed: true }).execArgvExtension).toBe("none");
+    expect(seaConfig()).not.toHaveProperty("execArgvExtension");
   });
 });
 

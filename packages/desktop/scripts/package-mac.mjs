@@ -308,6 +308,9 @@ async function main() {
   const ndxByArch = options.archiveOnly ? {} : ensureStandaloneNdx({ repo: REPO, platform: "darwin", arches: options.arches, reuse: options.reuseNdx, log });
   const runtime = readRuntimeSource(runtimeSource(REPO));
   const checkRuntime = (app) => {
+    // Opened by macOS, the app must get NODE_DISABLE_COMPILE_CACHE (Info.plist LSEnvironment).
+    const compileCache = plist(join(app, "Contents", "Info.plist")).read("LSEnvironment.NODE_DISABLE_COMPILE_CACHE");
+    if (compileCache !== "1") throw new Error(`${app}: Info.plist LSEnvironment does not set NODE_DISABLE_COMPILE_CACHE=1 (found "${compileCache}")`);
     const problems = checkSealedRuntime(app, runtime, { log });
     if (problems.length > 0) throw new Error(`${app}: the sealed n-dx runtime is wrong:\n  ${problems.join("\n  ")}`);
     log("n-dx runs only its sealed runtime, and running it wrote nothing");

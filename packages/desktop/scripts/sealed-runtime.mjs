@@ -17,7 +17,8 @@
  * the app was built with, or differs from the payload by one byte or one file;
  * where this Mac can run that ndx (natively or under Rosetta) it then runs it
  * with an empty home and runtime cache and fails if it used another runtime,
- * ran a script from outside the bundle, wrote a runtime cache, or changed
+ * ran a script from outside the bundle, loaded one through `NODE_OPTIONS`,
+ * wrote a runtime cache, or changed
  * anything in the bundle. package-mac.mjs runs it after signing, and the
  * release workflow on every artifact with `--require-run`.
  */
@@ -151,9 +152,9 @@ function runChecks(app, manifest, runner) {
   for (const dir of [home, temp]) mkdirSync(dir);
   const env = { PATH: "/usr/bin:/bin", HOME: home, NDX_HOME: join(home, ".ndx"), TMPDIR: temp, NDX_EXE_CACHE: cache };
   const ndx = join(app, BUNDLED_NDX);
-  const run = (args) => {
+  const run = (args, extraEnv = {}) => {
     const [file, ...prefix] = runner.length > 0 ? [...runner, ndx] : [ndx];
-    return spawnSync(file, [...prefix, ...args], { encoding: "utf-8", env, cwd: scratch, timeout: 120_000 });
+    return spawnSync(file, [...prefix, ...args], { encoding: "utf-8", env: { ...env, ...extraEnv }, cwd: scratch, timeout: 120_000 });
   };
   try {
     const info = run(["--standalone-info"]);
@@ -174,6 +175,14 @@ function runChecks(app, manifest, runner) {
     writeFileSync(probe, `require("node:fs").writeFileSync(${JSON.stringify(ran)}, "ran");\n`);
     const outside = run([probe]);
     if (outside.status === 0 || existsSync(ran)) problems.push("ndx ran a script from outside the app bundle");
+    // NODE_OPTIONS must not load code into the signed program (build-exe's
+    // execArgvExtension "none"). Only this run gets the variable.
+    const marker = join(scratch, "preload-ran");
+    const preload = join(scratch, "preload.cjs");
+    writeFileSync(preload, `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran");\n`);
+    const preloaded = run(["--version"], { NODE_OPTIONS: `--require ${preload}` });
+    if (existsSync(marker)) problems.push("NODE_OPTIONS loaded a script into ndx (--require ran code from outside the app bundle)");
+    else if (preloaded.status !== 0) problems.push(`ndx --version with NODE_OPTIONS exited ${preloaded.status}: ${(preloaded.stderr || "").trim()}`);
     if (existsSync(cache)) problems.push(`ndx wrote a runtime cache at NDX_EXE_CACHE (${cache})`);
     const userCache = join(home, "Library", "Caches", "n-dx");
     if (existsSync(userCache)) problems.push(`ndx wrote to the user's cache (${userCache})`);

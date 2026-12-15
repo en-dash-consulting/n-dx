@@ -51,7 +51,7 @@ import {
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, brotliCompressSync, constants as zlibConstants } from "node:zlib";
-import { execFileSyncCli } from "../packages/core/win-spawn.js";
+import { execFileSyncCli, spawnSyncCli } from "../packages/core/win-spawn.js";
 import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -240,17 +240,45 @@ function buildBlob(payload, { sealed = false } = {}) {
   if (!sealed) writeFileSync(join(seaDir, "payload.br"), payload);
   writeFileSync(join(seaDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   copyFileSync(LAUNCHER, join(seaDir, "launcher.cjs"));
-  writeFileSync(join(seaDir, "sea-config.json"), JSON.stringify({
+  if (sealed) assertSealedSeaSupport(seaDir);
+  writeFileSync(join(seaDir, "sea-config.json"), JSON.stringify(seaConfig({ sealed }), null, 2));
+  run(process.execPath, ["--experimental-sea-config", "sea-config.json"], { cwd: seaDir });
+  return { blob: readFileSync(join(seaDir, "sea-prep.blob")), manifest };
+}
+
+/**
+ * The SEA config. The sealed copy sets `execArgvExtension: "none"`, so
+ * `NODE_OPTIONS` cannot load a script into the signed program; the standalone ndx keeps Node's default and honours it.
+ */
+export function seaConfig({ sealed = false } = {}) {
+  return {
     main: "launcher.cjs",
     output: "sea-prep.blob",
     disableExperimentalSEAWarning: true,
     // Both tie the blob to one platform; without them it injects into any target.
     useSnapshot: false,
     useCodeCache: false,
+    ...(sealed && { execArgvExtension: "none" }),
     assets: sealed ? { "manifest.json": "manifest.json" } : { "manifest.json": "manifest.json", "payload.br": "payload.br" },
-  }, null, 2));
-  run(process.execPath, ["--experimental-sea-config", "sea-config.json"], { cwd: seaDir });
-  return { blob: readFileSync(join(seaDir, "sea-prep.blob")), manifest };
+  };
+}
+
+/**
+ * Fail the sealed build when this Node would ignore `execArgvExtension`: an
+ * older Node skips unknown SEA config fields, which would leave `NODE_OPTIONS`
+ * working in the signed program without a word. A Node that knows the field
+ * rejects a value it does not allow, so a bogus one tells the two apart.
+ */
+function assertSealedSeaSupport(dir) {
+  const probe = join(dir, "probe-config.json");
+  writeFileSync(probe, JSON.stringify({ main: "launcher.cjs", output: "probe.blob", execArgvExtension: "unsupported-probe" }));
+  const res = spawnSyncCli(process.execPath, ["--experimental-sea-config", probe], { cwd: dir, encoding: "utf8" });
+  if (res.status === 0 || !String(res.stderr).includes("execArgvExtension")) {
+    throw new Error(
+      `The sealed ndx needs a Node.js whose SEA config supports "execArgvExtension" (it stops NODE_OPTIONS loading code into the signed program); Node ${process.version} does not. ` +
+        `Build with Node 22.23.5 or newer (the version this was verified on), or a Node that accepts that field.`,
+    );
+  }
 }
 
 /**

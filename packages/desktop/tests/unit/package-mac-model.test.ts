@@ -101,7 +101,11 @@ describe("bundle names", () => {
   });
 
   it("allows local networking only, in place of arbitrary loads", () => {
-    expect(Object.fromEntries(MAIN_PLIST_JSON_EDITS)).toEqual({ NSAppTransportSecurity: { NSAllowsLocalNetworking: true } });
+    expect(Object.fromEntries(MAIN_PLIST_JSON_EDITS)).toMatchObject({ NSAppTransportSecurity: { NSAllowsLocalNetworking: true } });
+  });
+
+  it("turns Node's compile cache off for the app macOS opens", () => {
+    expect(Object.fromEntries(MAIN_PLIST_JSON_EDITS).LSEnvironment).toEqual({ NODE_DISABLE_COMPILE_CACHE: "1" });
   });
 
   it("points each helper's plist at its renamed executable", () => {
