@@ -29,10 +29,15 @@ items:
     lastModified: "2026-12-15T06:55:41.005Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8d7196a5-7793-4f0d-8c78-71d0addd173f":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T08:08:07.130Z"
-    activeIntervals: [{"start":"2026-12-15T08:08:07.130Z"}]
-    lastModified: "2026-12-15T08:08:07.803Z"
+    completedAt: "2026-12-15T09:40:08.442Z"
+    endedAt: "2026-12-15T09:40:08.442Z"
+    activeIntervals: [{"end":"2026-12-15T08:57:58.144Z","start":"2026-12-15T08:08:07.130Z"},{"end":"2026-12-15T09:40:08.442Z","start":"2026-12-15T09:40:08.442Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 7c18eca21a5d97262201eeb050f77e9a859d84b3]: `node scripts/run-all-tests.mjs affected 7c18eca21a5d97262201eeb050f77e9a859d84b3` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n- proposed README.proposed.md mirrors all four sections in order\n… and 22 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand under the sandbox rule. Work commit 7d85ab320; hench run 803397dd-90bd-423f-a197-62139a1c9613. The gate gave no usable evidence: \"did not finish within 30m 0s and was killed\", \"Stopped by SIGTERM after 1/16 suites\". Own runs outside the sandbox on 7d85ab320, 2026-12-15 03:58-04:37: run-all-tests affected, 15/15 suites pass (root 5417 passed, 177 s; hench 6349 with no FileHandle flake; rex 7510; sourcevision 3734); graview-face passes; cli-dev and scheduler-startup pass; the 20 root files that failed in the sandbox run by name, 723 passed, 0 failed, 1 skipped. Measured on this repository: self-heal's code-finding count is 11, as before these findings existed (23 at 89b9213d1); self-heal's recommend filters list no tests findings, with and without --include-structural; plain rex recommend still lists them; the summary finding and tests.json both say 19 untested files."
+    lastModified: "2026-12-15T09:40:08.442Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "950e86d2-38ac-4447-aee3-faf5231a68a0":
     lastModified: "2026-12-15T08:07:24.770Z"
