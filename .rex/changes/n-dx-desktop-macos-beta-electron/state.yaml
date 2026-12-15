@@ -7,10 +7,11 @@ items:
     lastModified: "2026-12-14T22:52:22.506Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3e98b145-7570-4af8-8e2d-9123d19912cd":
+    status: "in_progress"
     startedAt: "2026-12-14T22:53:41.492Z"
-    activeIntervals: [{"end":"2026-12-15T00:00:42.757Z","start":"2026-12-14T22:53:41.492Z"}]
+    activeIntervals: [{"end":"2026-12-15T00:00:42.757Z","start":"2026-12-14T22:53:41.492Z"},{"start":"2026-12-15T00:27:09.859Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 1864012cf444f0f3096815e84f6d24d8a40950e4]: `node scripts/run-all-tests.mjs affected 1864012cf444f0f3096815e84f6d24d8a40950e4` did not finish within 30m 0s and was killed; t…\nFailing tests (29):\n- no direct child_process imports outside allowed files\n- ndx ci's architecture-policy step reaches the same verdict as this test\n- ndx ci's step enforces the allowlist on the monorepo\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n… and 21 more"
-    lastModified: "2026-12-15T00:01:42.821Z"
+    lastModified: "2026-12-15T00:27:10.541Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5b188528-4f04-4813-8069-c809e73cc5a2":
     lastModified: "2026-12-14T22:52:50.505Z"
