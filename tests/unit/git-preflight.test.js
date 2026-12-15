@@ -339,6 +339,10 @@ describe.skipIf(!GIT_OK)("git-preflight: committing init's paths in an existing 
     vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
     tmpDir = await mkdtemp(join(tmpdir(), "git-preflight-inside-"));
     initRepo(tmpDir);
+    // Even with GIT_CONFIG_GLOBAL isolated, Git reads XDG's git/ignore.
+    const excludes = join(tmpDir, ".git", "empty-ignore");
+    await writeFile(excludes, "");
+    git("config", "core.excludesFile", excludes);
     await writeFile(join(tmpDir, ".gitignore"), "node_modules\n");
     await writeFile(join(tmpDir, "app.js"), "one\n");
     await writeFile(join(tmpDir, "lib.js"), "one\n");

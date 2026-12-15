@@ -8,7 +8,7 @@ import { formatTokenReport } from "../token-logging.js";
 import { formatSessionDecision } from "../session-report.js";
 import { formatRunReviewStatus } from "../../agent/analysis/adversarial-review.js";
 import { repointRun, formatRunRepointReport } from "../../store/repoint-runs.js";
-import { describeValidationSlotTiming } from "../../process/validation-run.js";
+import { describeValidationSlotTiming, describeTestGate } from "../../process/validation-run.js";
 
 /** The queue/execution split of a run that took the validation slot; undefined for one that did not. */
 export function formatSlotTiming(timing: { queueMs?: number; executionMs?: number }): string | undefined {
@@ -155,9 +155,7 @@ export async function cmdShow(
     }
   }
 
-  // Present only when the run took the host-wide validation slot.
-  const gateSlot = run.testGate ? formatSlotTiming(run.testGate) : undefined;
-  if (gateSlot) info(`\nTest gate: ${gateSlot}`);
+  if (run.testGate) info("\nTest gate: " + describeTestGate(run.testGate));
 
   // Runtime diagnostics snapshot
   const diag = run.diagnostics;
