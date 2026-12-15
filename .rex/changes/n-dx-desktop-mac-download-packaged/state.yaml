@@ -5,7 +5,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "37a9e55c-d227-4c2d-ac5a-3230795ef5b9":
     createdAt: "2026-12-15T04:26:07.933Z"
-    lastModified: "2026-12-15T07:08:21.170Z"
+    lastModified: "2026-12-15T16:10:41.173Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "39fb8b0e-2b88-4d86-8f0c-953c8f562bf2":
     status: "completed"
@@ -47,6 +47,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "make-icon.mjs generates build/icon.png (1024, RGBA) and icon.svg; Dock icon set from source on macOS; unit tests cover size, transparency, colors, drift."
     lastModified: "2026-12-15T04:46:44.096Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "659fd97a-ac1c-4fa7-885d-a58bdb35c2a1":
+    lastModified: "2026-12-15T16:10:41.173Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7eb6ba91-2efc-43d0-9c70-227d1cd62eca":
     lastModified: "2026-12-15T04:43:33.147Z"
