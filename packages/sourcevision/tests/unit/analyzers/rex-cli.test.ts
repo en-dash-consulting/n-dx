@@ -78,6 +78,46 @@ describe("resolveRexCli with injected lookups", () => {
     expect(result).toBeNull();
   });
 
+  it("falls through a foreign NDX_CLI_PATH to a valid N_DX_CLI_PATH", () => {
+    const foreignCli = join("/", "other", "@n-dx", "core", "cli.js");
+    const foreignRex = join("/", "other", "@n-dx", "rex", REX_ENTRY);
+    const ownCli = join("/", "store", "@n-dx", "core", "cli.js");
+    const ownRex = join("/", "store", "@n-dx", "rex", REX_ENTRY);
+    const result = lookup([foreignCli, foreignRex, ownCli, ownRex], {
+      env: { NDX_CLI_PATH: foreignCli, N_DX_CLI_PATH: ownCli },
+      packageRootFrom: (from) =>
+        from === ownCli ? OWN : join("/", "other", "@n-dx", "sourcevision"),
+    });
+    expect(result).toBe(ownRex);
+  });
+
+  describe("launcher roots that differ only in drive-letter case", () => {
+    const ndxCli = join("/", "store", "@n-dx", "core", "cli.js");
+    const coreRex = join("/", "store", "@n-dx", "rex", REX_ENTRY);
+    // realpath keeps each input's drive-letter case on Windows: the launcher's
+    // resolution reached `c:`, this package's own root is `C:`.
+    const realpath = (path: string) =>
+      path === ndxCli ? path : path === "reached" ? "c:\\install\\sv" : "C:\\install\\sv";
+
+    function resolveOn(platform: NodeJS.Platform) {
+      return lookup([ndxCli, coreRex], {
+        env: { NDX_CLI_PATH: ndxCli },
+        realpath,
+        packageRootFrom: () => "reached",
+        platform,
+      });
+    }
+
+    it("match on win32", () => {
+      expect(resolveOn("win32")).toBe(coreRex);
+    });
+
+    it("are compared exactly elsewhere", () => {
+      expect(resolveOn("linux")).toBeNull();
+      expect(resolveOn("darwin")).toBeNull();
+    });
+  });
+
   it("returns null rather than anything on PATH when this install has no rex", () => {
     expect(lookup([], { env: { PATH: join("/", "decoy", "bin") } })).toBeNull();
   });

@@ -60,7 +60,10 @@ items:
     lastModified: "2026-12-15T03:29:26.143Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7b1c9ac9-bbe9-4e72-96fb-eca3d00b0b35":
-    lastModified: "2026-12-15T03:32:21.692Z"
+    startedAt: "2026-12-15T04:02:31.405Z"
+    activeIntervals: [{"end":"2026-12-15T04:56:15.622Z","start":"2026-12-15T04:02:31.405Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 62788b891c76785444cf8da476350546fce9865b]: `node scripts/run-all-tests.mjs affected 62788b891c76785444cf8da476350546fce9865b` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n- proposed README.proposed.md mirrors all four sections in order\n… and 22 more"
+    lastModified: "2026-12-15T04:56:53.266Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     lastModified: "2026-12-14T20:47:25.946Z"
