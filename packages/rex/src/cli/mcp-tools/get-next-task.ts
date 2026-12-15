@@ -121,13 +121,14 @@ function noneLeft(
       : skippedClaimed.length > 0
         ? `No actionable tasks remaining that are not claimed by another worktree (${skippedClaimed.length} claimed elsewhere)`
         : "No actionable tasks remaining";
+  // A blocked set is an error, as `rex next` exits 1 on it; finished and nothing-left answers are not.
   return textResult(JSON.stringify({
     next: null,
     message,
     ...workSetField,
     ...(blocked ? { blocked } : {}),
     ...(skippedClaimed.length > 0 ? { skippedClaimed } : {}),
-  }));
+  }), blocked !== null);
 }
 
 export const getNextTaskTool = defineTool({

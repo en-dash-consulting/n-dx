@@ -11,11 +11,25 @@ items:
     lastModified: "2026-12-15T02:28:58.988Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "2700057d-5391-48aa-b292-8211c9fe2d1c":
+    status: "completed"
+    startedAt: "2026-12-15T02:32:07.034Z"
+    completedAt: "2026-12-15T02:32:07.034Z"
+    endedAt: "2026-12-15T02:32:07.034Z"
+    activeIntervals: [{"end":"2026-12-15T02:32:07.034Z","start":"2026-12-15T02:32:07.034Z"}]
+    appliedAt: "2026-12-15T02:32:07.034Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-15T01:47:37.728Z"
-    lastModified: "2026-12-15T01:48:35.813Z"
+    lastModified: "2026-12-15T02:32:07.034Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "34327deb-ebb4-4c14-87ab-30a92e48f802":
-    lastModified: "2026-12-15T01:48:23.442Z"
+    status: "completed"
+    startedAt: "2026-12-15T02:29:28.189Z"
+    completedAt: "2026-12-15T02:32:07.034Z"
+    endedAt: "2026-12-15T02:32:07.034Z"
+    activeIntervals: [{"end":"2026-12-15T02:32:07.034Z","start":"2026-12-15T02:29:28.189Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "get_next_task sets isError: true when the work set is blocked (blocked field and message kept). Finished and nothing-left stay non-error. Test added in mcp-next-work-set.test.ts; patch changeset for @n-dx/rex. Commit 17176d766."
+    lastModified: "2026-12-15T02:32:07.034Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c3ac3865-d558-4264-a5fc-a8856dc7748e":
     status: "completed"

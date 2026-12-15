@@ -64,6 +64,13 @@ async function call(name: string, args: Record<string, unknown> = {}) {
   return JSON.parse(result.content[0].text);
 }
 
+/** A call whose answer is a blocked work set: an error, carrying the same fields as any other answer. */
+async function blockedCall(name: string, args: Record<string, unknown> = {}) {
+  const result = (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+  expect(result.isError, result.content[0].text).toBe(true);
+  return JSON.parse(result.content[0].text);
+}
+
 describe("get_next_task with a branch work set", () => {
   it("is unchanged on the default branch and on a branch with no assignment", async () => {
     const onMain = await call("get_next_task");
@@ -131,7 +138,7 @@ describe("get_next_task with a branch work set", () => {
       `"Polish the sheet" (${LOW_TASK}) is blocked by "Wire the button" (${FIXTURE_TASK}) (pending), which is not in this branch's work set: it cannot be picked until that is done or assigned here`,
     ]);
 
-    const blocked = await call("get_next_task");
+    const blocked = await blockedCall("get_next_task");
     expect(blocked.next).toBeNull();
     expect(blocked.workSetBranch).toBe("feat/polish");
     expect(blocked.blocked).toEqual([
@@ -147,7 +154,7 @@ describe("get_next_task with a branch work set", () => {
     await call("assign_to_branch", { ids: [LOW_TASK] });
     await call("update_task_status", { id: LOW_TASK, status: "blocked" });
 
-    const blocked = await call("get_next_task");
+    const blocked = await blockedCall("get_next_task");
     expect(blocked.next).toBeNull();
     expect(blocked.workSetBranch).toBe("feat/polish");
     expect(blocked.blocked).toEqual([expect.objectContaining({ id: LOW_TASK, status: "blocked", reasons: ["it is blocked"] })]);
@@ -160,10 +167,19 @@ describe("get_next_task with a branch work set", () => {
     await call("assign_to_branch", { ids: [LOW_TASK] });
     await openClaimsStore(tmp).claim(LOW_TASK, { worktreeRoot: "/elsewhere", pid: process.pid });
 
-    const blocked = await call("get_next_task");
+    const blocked = await blockedCall("get_next_task");
     expect(blocked.next).toBeNull();
     expect(blocked.blocked).toEqual([expect.objectContaining({ id: LOW_TASK, reasons: ["claimed by another worktree: /elsewhere"] })]);
     expect(blocked.skippedClaimed).toEqual([expect.objectContaining({ taskId: LOW_TASK, worktreeRoot: "/elsewhere" })]);
+  });
+
+  it("with nothing actionable and no work set, the answer is not an error", async () => {
+    await call("update_task_status", { id: FIXTURE_TASK, status: "completed" });
+    await call("update_task_status", { id: LOW_TASK, status: "completed" });
+    const none = await call("get_next_task");
+    expect(none.next).toBeNull();
+    expect(none.message).toBe("No actionable tasks remaining");
+    expect(none.blocked).toBeUndefined();
   });
 
   it("assign_to_branch refuses a change awaiting placement in the Inbox", async () => {
