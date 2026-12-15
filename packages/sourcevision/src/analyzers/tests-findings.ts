@@ -2,7 +2,7 @@
  * Findings from the tests map (pass 0, deterministic): untested source,
  * source reached only indirectly, candidate redundant tests, a per-zone
  * tier summary, unit tests that spawn, bind, call the network or sleep for
- * real (tier mismatch), unit tests whose mocks the analysis cannot see, real
+ * real (tier mismatch), unit tests with such calls it cannot confirm, real
  * sleeps before an assertion and wall-clock values reaching one. The tests
  * phase merges them into zones.json `findings` ({@link mergeTestsFindings}),
  * replacing the previous run's.
@@ -69,7 +69,7 @@ export const TESTS_FINDING_PREFIX = {
   tiers: "Tier coverage:",
   tierMismatch: "Tier mismatch:",
   tierMismatchSummary: "Tier mismatch summary:",
-  mockUnknown: "Mock state unknown:",
+  unconfirmed: "Unconfirmed behaviors:",
   sleepBeforeAssertion: "Real sleep before assertion:",
   wallClockAssertion: "Wall-clock assertion:",
 } as const;
@@ -127,7 +127,7 @@ export function generateTestsFindings(input: TestsFindingsInput): Finding[] {
     ...redundancyFindings(input.testsMap.tests, zoneOf),
     ...tierFindings(input.testsMap, zoneOf),
     ...tierMismatchFindings(input.testsMap.tests, zoneOf),
-    ...mockUnknownFindings(input.testsMap.tests, zoneOf),
+    ...unconfirmedFindings(input.testsMap.tests, zoneOf),
     ...timingFindings(input.testsMap.tests, zoneOf),
   ];
 }
@@ -362,7 +362,9 @@ function tierMismatchFindings(tests: readonly TestEntry[], zoneOf: (path: string
       severity: "warning",
       category: CATEGORY,
       related: [...new Set([test, ...listed.map((b) => b.file)])],
-      anchors: listed.map((b) => ({ file: b.file, lineRange: [b.line, b.line] as [number, number] })),
+      // The test first: tests sharing one helper's call would otherwise share
+      // every anchor, and de-duplication would merge their findings.
+      anchors: [{ file: test }, ...listed.map((b) => ({ file: b.file, lineRange: [b.line, b.line] as [number, number] }))],
     };
   });
   const rest = offending.slice(TIER_MISMATCH_FINDINGS_CAP).map((t) => t.test);
@@ -386,13 +388,14 @@ const orList = (items: readonly string[]): string =>
   items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
 
 /**
- * Unit-tier tests with a spawn, bind, network or sleep whose mock state the
- * analysis cannot tell (no `mocked` field: pack facts): no per-test finding
- * and no warning, one `info` per zone counting the test files and naming the
- * kinds present. A test that also has a `mocked === false` behaviour still
- * gets its warning, for those alone.
+ * Unit-tier tests with a spawn, bind, network or sleep the analysis could not
+ * confirm as real (no `mocked` field): real but perhaps mocked (a pack's
+ * facts), or perhaps not this behaviour at all (`history.listen(cb)`). No
+ * per-test finding and no warning, one `info` per zone counting the test
+ * files and naming the kinds present. A test that also has a
+ * `mocked === false` behaviour still gets its warning, for those alone.
  */
-function mockUnknownFindings(tests: readonly TestEntry[], zoneOf: (path: string) => string): Finding[] {
+function unconfirmedFindings(tests: readonly TestEntry[], zoneOf: (path: string) => string): Finding[] {
   const unknown = tests
     .filter((t) => t.tier === "unit")
     .map((t) => ({ test: t.path, kinds: new Set(t.behaviors.filter((b) => isUnitTierKind(b) && b.mocked === undefined).map((b) => b.kind)) }))
@@ -405,7 +408,7 @@ function mockUnknownFindings(tests: readonly TestEntry[], zoneOf: (path: string)
       type: "observation",
       pass: 0,
       scope: zone,
-      text: `${TESTS_FINDING_PREFIX.mockUnknown} ${plural(list.length, "unit-tier test")} ${list.length === 1 ? "calls" : "call"} ${orList(kinds)} APIs; this language's analysis cannot see mocks, so they may be mocked (${capped(paths)})`,
+      text: `${TESTS_FINDING_PREFIX.unconfirmed} ${plural(list.length, "unit-tier test")} ${list.length === 1 ? "has" : "have"} ${orList(kinds)} calls that could not be confirmed as real: they may be mocked, or not that behaviour at all (${capped(paths)})`,
       severity: "info",
       category: CATEGORY,
       related: paths.slice(0, FINDING_LIST_CAP),

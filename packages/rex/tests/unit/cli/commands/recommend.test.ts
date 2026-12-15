@@ -1409,7 +1409,7 @@ describe("cmdRecommend over tests-map findings", () => {
     const text = recs.map((r) => r.description).join("\n");
     expect(text).toContain("Untested: src/parse.ts");
     expect(text).toContain("Tier mismatch:");
-    for (const info of ["Untested summary:", "Reached only indirectly:", "Candidate redundant tests:", "Tier coverage:", "Mock state unknown:", "cannot see mocks", "Real sleep", "Wall-clock"]) {
+    for (const info of ["Untested summary:", "Reached only indirectly:", "Candidate redundant tests:", "Tier coverage:", "Unconfirmed behaviors:", "could not be confirmed", "Real sleep", "Wall-clock"]) {
       expect(text).not.toContain(info);
     }
   });

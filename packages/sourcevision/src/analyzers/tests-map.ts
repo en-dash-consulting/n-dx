@@ -13,14 +13,18 @@
  *   keep depth 1 (a source's nearest tests when it has no direct one); the
  *   rest of the closure is only counted, so the file stays small.
  * - **Functions** are the exported functions the test and its helpers call
- *   directly, per callgraph.json.
+ *   directly, per callgraph.json: only through a plain named import, so calls
+ *   through a namespace, renamed or default import, a re-exporting index
+ *   file, a class method or a dynamic call are missed.
  * - **Behaviours** come through one path for every language
  *   ({@link FileTestBehaviors}): JS/TS from lang-kit's table applied to the
  *   TypeScript parse ({@link extractJsTsTestBehaviors}), other languages from
  *   their pack's `testBehaviors` facts. Each sits in the test or a helper it
  *   imports. A JS/TS behaviour is `mocked` true when a mock in the test file,
  *   or in the file holding the call, replaces it ({@link TestMock}), else
- *   false; a pack behaviour omits `mocked`, as packs report no mocks.
+ *   false, except a name-only match (`.listen`) on a receiver not known to be
+ *   a server, which omits it; a global pattern never matches a name the file
+ *   binds itself. A pack behaviour omits `mocked`, as packs report no mocks.
  *
  * Files the call graph leaves out (third-party, mirror copies, minified,
  * generated) are left out here too. Every array is sorted, so the file is
@@ -117,6 +121,17 @@ export interface ResolvedTestBehaviorFact extends TestBehaviorFact {
   readonly beforeAssertion?: true;
   /** A wall-clock read whose value reaches an assertion ({@link markTimingFacts}). */
   readonly asserted?: true;
+  /**
+   * For a call matched by method name alone (`.listen`): what its receiver
+   * is. `mock` when built from fakes or a mocked module, `server` when its
+   * origin or the call's form shows a server, `unknown` otherwise
+   * (`history.listen(cb)`); `unknown` leaves `mocked` out.
+   */
+  readonly receiver?: "mock" | "server" | "unknown";
+  /** The module the receiver's origin call resolves to, so a mock of it covers this call. */
+  readonly receiverModule?: string;
+  /** The name that origin call resolves to in `receiverModule`. */
+  readonly receiverName?: string;
 }
 
 /** One file's test-behaviour facts, whatever produced them. */
@@ -136,9 +151,11 @@ export function mockCovers(mock: TestMock, fact: ResolvedTestBehaviorFact): bool
   switch (mock.kind) {
     case "timers":
       return fact.kind === "sleep" || fact.kind === "wall-clock";
-    case "module":
-      return fact.module !== undefined && moduleKey(fact.module) === mock.module &&
-        (mock.member === undefined || fact.resolvedName === mock.member);
+    case "module": {
+      const hit = (module: string | undefined, name: string | undefined): boolean =>
+        module !== undefined && moduleKey(module) === mock.module && (mock.member === undefined || name === mock.member);
+      return hit(fact.module, fact.resolvedName) || hit(fact.receiverModule, fact.receiverName);
+    }
     case "global":
       return fact.globalPath !== undefined &&
         (fact.globalPath === mock.path || fact.globalPath.startsWith(`${mock.path}.`));
@@ -448,6 +465,65 @@ function markTimingFacts(
   });
 }
 
+/** Every name a binding pattern (`a`, `{ a, b: [c] }`) declares. */
+function boundNames(name: ts.BindingName, out: Set<string>): void {
+  if (ts.isIdentifier(name)) out.add(name.text);
+  else for (const el of name.elements) if (!ts.isOmittedExpression(el)) boundNames(el.name, out);
+}
+
+/** The names `scope` declares itself: its statements' variables, functions and classes, and a function's parameters. */
+function scopeNames(scope: ts.Node): Set<string> {
+  const names = new Set<string>();
+  if (ts.isFunctionLike(scope)) for (const p of scope.parameters) boundNames(p.name, names);
+  if (ts.isCatchClause(scope) && scope.variableDeclaration) boundNames(scope.variableDeclaration.name, names);
+  if ((ts.isForStatement(scope) || ts.isForOfStatement(scope) || ts.isForInStatement(scope)) &&
+    scope.initializer !== undefined && ts.isVariableDeclarationList(scope.initializer)) {
+    for (const d of scope.initializer.declarations) boundNames(d.name, names);
+  }
+  const statements = ts.isSourceFile(scope) || ts.isBlock(scope) || ts.isModuleBlock(scope) ? scope.statements : [];
+  for (const s of statements) {
+    if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) boundNames(d.name, names);
+    else if ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && s.name) names.add(s.name.text);
+  }
+  return names;
+}
+
+/** True when a scope around `id` declares its name: a global pattern must not match it. */
+function isLocallyBound(id: ts.Identifier, cache: Map<ts.Node, Set<string>>): boolean {
+  for (let n: ts.Node | undefined = id.parent; n !== undefined; n = n.parent) {
+    let names = cache.get(n);
+    if (names === undefined) cache.set(n, (names = scopeNames(n)));
+    if (names.has(id.text)) return true;
+  }
+  return false;
+}
+
+/** `expr` without casts, parentheses and `await`. */
+function peelAwait(expr: ts.Expression): ts.Expression {
+  let e = peel(expr);
+  while (ts.isAwaitExpression(e)) e = peel(e.expression);
+  return e;
+}
+
+/** Every value assigned to each name in the file: declarations and `=` assignments. */
+function assignedValues(sf: ts.SourceFile): Map<string, ts.Expression[]> {
+  const values = new Map<string, ts.Expression[]>();
+  const add = (name: string, value: ts.Expression): void => {
+    let list = values.get(name);
+    if (list === undefined) values.set(name, (list = []));
+    list.push(peelAwait(value));
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) add(node.name.text, node.initializer);
+    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left)) {
+      add(node.left.text, node.right);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return values;
+}
+
 const mockKey = (m: TestMock): string =>
   m.kind === "module" ? `module\0${m.module}\0${m.member ?? ""}` : m.kind === "global" ? `global\0${m.path}` : "timers";
 
@@ -492,6 +568,13 @@ export function extractJsTsTestBehaviors(
   const spyCalls = new Set(mockPatterns.spyCalls);
   const replacements = new Set(mockPatterns.spyReplacements);
   const systemTimeCalls = new Set(mockPatterns.systemTimeCalls);
+  const mockValueCalls = new Set(mockPatterns.mockValueCalls);
+  /** Name-only patterns (`.listen`): a match through them alone needs its receiver judged. */
+  const isMemberPattern = (p: TestBehaviorPatternTable["patterns"][number]): boolean => p.module === undefined && p.callee.startsWith(".");
+  const memberTable: TestBehaviorPatternTable = { ...table, patterns: table.patterns.filter(isMemberPattern) };
+  const otherTable: TestBehaviorPatternTable = { ...table, patterns: table.patterns.filter((p) => !isMemberPattern(p)) };
+  const scopeCache = new Map<ts.Node, Set<string>>();
+  const values = assignedValues(sf);
   const facts: ResolvedTestBehaviorFact[] = [];
   const mocks = new Map<string, TestMock>();
   const addMock = (m: TestMock): void => void mocks.set(mockKey(m), m);
@@ -514,6 +597,60 @@ export function extractJsTsTestBehaviors(
     if (binding !== undefined) return path.members.length === 0 ? { kind: "module", module: moduleKey(binding.module), member } : undefined;
     const global = globalPath(path.root.text, [...path.members, member]);
     return global === undefined ? undefined : { kind: "global", path: global };
+  };
+
+  /** `call` and the calls its callee chains on: `b()` and `a()` for `a().use().b()`. */
+  const chainCalls = (call: ts.Expression): Array<ts.CallExpression | ts.NewExpression> => {
+    const out: Array<ts.CallExpression | ts.NewExpression> = [];
+    let e: ts.Expression = peelAwait(call);
+    while (ts.isCallExpression(e) || ts.isNewExpression(e)) {
+      out.push(e);
+      const callee = peel(e.expression);
+      e = ts.isPropertyAccessExpression(callee) ? peelAwait(callee.expression) : callee;
+    }
+    return out;
+  };
+  const lastName = (call: ts.CallExpression | ts.NewExpression): string => {
+    const written = calleeText(call.expression);
+    return written.slice(written.lastIndexOf(".") + 1);
+  };
+  const isMockValue = (value: ts.Expression): boolean => {
+    if (chainCalls(value).some((c) => mockValueCalls.has(calleeText(c.expression)))) return true;
+    const found = (n: ts.Node): boolean =>
+      ((ts.isCallExpression(n) && mockValueCalls.has(calleeText(n.expression))) || ts.forEachChild(n, found)) === true;
+    return ts.isObjectLiteralExpression(value) && found(value);
+  };
+
+  /**
+   * What a name-only match's receiver is ({@link ResolvedTestBehaviorFact.receiver}):
+   * its origin is every value the file assigns to it (or the call it chains
+   * on), and its call's form a numeric port or a `{ port }` argument.
+   */
+  const judgeReceiver = (node: ts.CallExpression | ts.NewExpression): Pick<ResolvedTestBehaviorFact, "receiver" | "receiverModule" | "receiverName"> => {
+    const access = peel(node.expression);
+    if (!ts.isPropertyAccessExpression(access)) return { receiver: "unknown" };
+    const receiver = peelAwait(access.expression);
+    const origins = ts.isIdentifier(receiver) ? values.get(receiver.text) ?? [] : [receiver];
+    let mock = false;
+    let server = false;
+    let origin: Pick<ResolvedTestBehaviorFact, "receiverModule" | "receiverName"> = {};
+    for (const value of origins) {
+      if (isMockValue(value)) mock = true;
+      const calls = chainCalls(value);
+      if (calls.some((c) => mockPatterns.serverFactory.test(lastName(c)))) server = true;
+      const innermost = calls[calls.length - 1];
+      const root = innermost === undefined ? undefined : chainRoot(innermost.expression);
+      const binding = root === undefined ? undefined : bindings.get(root.text);
+      if (innermost !== undefined && binding !== undefined) {
+        origin = { receiverModule: binding.module, receiverName: root === innermost.expression ? binding.imported ?? "default" : lastName(innermost) };
+      }
+    }
+    // `listen(0)`, `listen({ port })`, or a host after the port: `listen(port, "127.0.0.1")`.
+    const [first, second] = (node.arguments ?? []).map(peel);
+    const portForm = first !== undefined && (ts.isNumericLiteral(first) || (ts.isObjectLiteralExpression(first) &&
+      first.properties.some((p) => p.name !== undefined && ts.isIdentifier(p.name) && p.name.text === "port")) ||
+      (second !== undefined && stringArg(second) !== undefined));
+    return { receiver: mock ? "mock" : server || portForm ? "server" : "unknown", ...origin };
   };
 
   const visit = (node: ts.Node): void => {
@@ -568,15 +705,20 @@ export function extractJsTsTestBehaviors(
         awaited: ts.isAwaitExpression(valueParent(node)) || (!isNew && resolvesWaitedPromise(node)),
         argumentCount: node.arguments?.length ?? 0,
       };
-      const fact = matchTestBehavior(table, call);
+      // A global pattern does not match a name the file binds (`const fetch = …`).
+      const locallyBound = binding === undefined && root !== undefined && isLocallyBound(root, scopeCache);
+      const other = locallyBound ? undefined : matchTestBehavior(otherTable, call);
+      const byName = other === undefined ? matchTestBehavior(memberTable, call) : undefined;
+      const fact = other ?? byName;
       if (fact !== undefined && !(fact.kind === "sleep" && onlyYields(node, written, binding, resolvedName))) {
         factNodes.push(node);
         const path = binding === undefined ? namePath(node.expression) : undefined;
-        const global = path === undefined ? undefined : globalPath(path.root.text, path.members);
+        const global = path === undefined || locallyBound ? undefined : globalPath(path.root.text, path.members);
         facts.push({
           ...fact,
           ...(resolvedName === undefined ? {} : { resolvedName }),
           ...(global === undefined ? {} : { globalPath: global }),
+          ...(byName === undefined ? {} : judgeReceiver(node)),
         });
       }
     }
@@ -699,24 +841,52 @@ const TIER_ORDER: readonly TestTier[] = ["unit", "integration", "e2e", "unknown"
 const byTierThenTest = (a: SourceTestedBy, b: SourceTestedBy): number =>
   TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier) || cmp(a.test, b.test);
 
-/** How many of `depths` sit at each depth, keyed in numeric order, zero counts left out. */
-function countByDepth(depths: Iterable<number>): Record<string, number> {
-  const counts = new Map<number, number>();
-  for (const d of depths) counts.set(d, (counts.get(d) ?? 0) + 1);
+/** Running counts by depth as a record keyed in numeric order, zero counts left out. */
+function depthRecord(counts: ReadonlyMap<number, number>): Record<string, number> {
   const out: Record<string, number> = {};
   for (const d of [...counts.keys()].sort((a, b) => a - b)) out[String(d)] = counts.get(d)!;
   return out;
 }
 
 /**
- * A source's nearest tests from every test that reaches it: all depth-1 tests,
- * or, with none, up to {@link NEAREST_TESTS_CAP} at the minimum depth.
+ * What the map keeps per source while tests are walked: running counts, and
+ * only its nearest tests — every depth-1 test, or, with none, at most
+ * {@link NEAREST_TESTS_CAP} at the minimum depth seen so far. Never one entry
+ * per (test, source) pair: on a very large repository those exhaust the heap.
  */
-function nearestTests(all: readonly SourceTestedBy[]): SourceTestedBy[] {
-  if (all.length === 0) return [];
-  const min = Math.min(...all.map((t) => t.depth));
-  const nearest = all.filter((t) => t.depth === min).sort(byTierThenTest);
-  return min === 1 ? nearest : nearest.slice(0, NEAREST_TESTS_CAP);
+export class SourceReach {
+  readonly byDepth = new Map<number, number>();
+  readonly byTier = tierCounts();
+  total = 0;
+  private min = Infinity;
+  private near: SourceTestedBy[] = [];
+
+  add(entry: SourceTestedBy): void {
+    this.byDepth.set(entry.depth, (this.byDepth.get(entry.depth) ?? 0) + 1);
+    this.byTier[entry.tier]++;
+    this.total++;
+    if (entry.depth > this.min) return;
+    if (entry.depth < this.min) {
+      this.min = entry.depth;
+      this.near = [];
+    }
+    this.near.push(entry);
+    // Above depth 1 only the first NEAREST_TESTS_CAP in output order are kept.
+    if (this.min > 1 && this.near.length > NEAREST_TESTS_CAP) {
+      this.near.sort(byTierThenTest);
+      this.near.length = NEAREST_TESTS_CAP;
+    }
+  }
+
+  /** How many tests this keeps by name; bounded except at depth 1. */
+  get kept(): number {
+    return this.near.length;
+  }
+
+  /** The nearest tests in output order. */
+  nearest(): SourceTestedBy[] {
+    return [...this.near].sort(byTierThenTest);
+  }
 }
 
 /**
@@ -770,7 +940,8 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
   }
 
   const tests: TestEntry[] = [];
-  const testedBy = new Map<string, SourceTestEntry["testedBy"]>();
+  const testedBy = new Map<string, SourceReach>();
+  const pairsByDepth = new Map<number, number>();
   const reachedFunctions = new Map<string, Set<string>>();
   for (const test of testPaths) {
     const tier = tierFromPath(test);
@@ -799,8 +970,7 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
           line: fact.line,
           callee: fact.callee,
           source: found.source,
-          // A pack's facts carry no mock information: absent means "cannot tell".
-          ...(found.source === "pack" ? {} : { mocked: mocks.some((m) => mockCovers(m, fact)) }),
+          ...mockedField(found.source, fact, mocks),
           ...(fact.beforeAssertion ? { beforeAssertion: true as const } : {}),
           ...(fact.asserted ? { asserted: true as const } : {}),
         });
@@ -808,17 +978,18 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
     }
     behaviors.sort((a, b) => cmp(a.file, b.file) || a.line - b.line || cmp(a.kind, b.kind) || cmp(a.callee, b.callee));
 
-    const reachedSources = [...reached].filter(([path]) => sources.has(path));
-    for (const [path, depth] of reachedSources) {
-      let list = testedBy.get(path);
-      if (list === undefined) testedBy.set(path, (list = []));
-      list.push({ test, tier, depth });
+    const fileDepths = new Map<number, number>();
+    const direct: string[] = [];
+    for (const [path, depth] of reached) {
+      if (!sources.has(path)) continue;
+      let acc = testedBy.get(path);
+      if (acc === undefined) testedBy.set(path, (acc = new SourceReach()));
+      acc.add({ test, tier, depth });
+      fileDepths.set(depth, (fileDepths.get(depth) ?? 0) + 1);
+      pairsByDepth.set(depth, (pairsByDepth.get(depth) ?? 0) + 1);
+      if (depth === 1) direct.push(path);
     }
-    const directFiles = reachedSources
-      .filter(([, depth]) => depth === 1)
-      .map(([path]) => ({ path, depth: 1 }))
-      .sort((a, b) => cmp(a.path, b.path));
-    const fileDepths = reachedSources.map(([, depth]) => depth);
+    const directFiles = direct.sort(cmp).map((path) => ({ path, depth: 1 }));
     const reachedFns = [...functions]
       .flatMap(([file, names]) => [...names].map((name) => ({ file, name })))
       .sort((a, b) => cmp(a.file, b.file) || cmp(a.name, b.name));
@@ -832,7 +1003,7 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
       path: test,
       tier,
       tierSource: "path",
-      reaches: { files: directFiles, byDepth: countByDepth(fileDepths), functions: reachedFns },
+      reaches: { files: directFiles, byDepth: depthRecord(fileDepths), functions: reachedFns },
       behaviors,
     });
   }
@@ -840,13 +1011,11 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
   const sourceEntries: SourceTestEntry[] = sourcePaths.map((path) => {
     const names = exported.get(path) ?? new Set<string>();
     const hit = reachedFunctions.get(path) ?? new Set<string>();
-    const all = testedBy.get(path) ?? [];
-    const byTier = tierCounts();
-    for (const t of all) byTier[t.tier]++;
+    const acc = testedBy.get(path) ?? new SourceReach();
     return {
       path,
-      testedBy: nearestTests(all),
-      reach: { byDepth: countByDepth(all.map((t) => t.depth)), byTier, total: all.length },
+      testedBy: acc.nearest(),
+      reach: { byDepth: depthRecord(acc.byDepth), byTier: acc.byTier, total: acc.total },
       exportedFunctions: names.size,
       untestedExports: [...names].filter((n) => !hit.has(n)).sort(cmp),
     };
@@ -861,7 +1030,7 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
       sourceFiles: sourceEntries.length,
       sourceFilesReached: sourceEntries.filter((s) => s.reach.total > 0).length,
       byTier,
-      pairsByDepth: countByDepth([...testedBy.values()].flatMap((list) => list.map((t) => t.depth))),
+      pairsByDepth: depthRecord(pairsByDepth),
       untestedSourceFiles: untestedSources(sourceEntries, input.classifications).length,
     },
     tests,
@@ -870,6 +1039,23 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
 }
 
 const tierCounts = (): Record<TestTier, number> => ({ unit: 0, integration: 0, e2e: 0, unknown: 0 });
+
+/**
+ * A behaviour's `mocked`: absent when the analysis could not confirm a real
+ * behaviour of this kind (a pack's facts carry no mock information; a
+ * name-only match on a receiver not known to be a server may be no bind at
+ * all), `true` when a mock replaces it or its receiver is built from mocks,
+ * else `false`.
+ */
+function mockedField(
+  source: TestBehavior["source"],
+  fact: ResolvedTestBehaviorFact,
+  mocks: readonly TestMock[],
+): { mocked?: boolean } {
+  if (source === "pack") return {};
+  if (fact.receiver === "mock" || mocks.some((m) => mockCovers(m, fact))) return { mocked: true };
+  return fact.receiver === "unknown" ? {} : { mocked: false };
+}
 
 /**
  * tests.json's text: canonical JSON with one compact line per `tests[]` and

@@ -423,8 +423,8 @@ const FINDING_SIMILARITY_THRESHOLD = 0.8;
 
 /**
  * Pick the "best" finding from a cluster of near-duplicates.
- * Prefers: pass 0 findings (calibrated heuristics) → highest severity →
- * most related items → lowest pass number.
+ * Prefers: pass 0 findings (calibrated heuristics) → anchored pass 0 →
+ * highest severity → most related items → lowest pass number.
  *
  * Pass 0 findings have severity calibrated by code thresholds, so LLM
  * duplicates should never override them. This prevents the meta-evaluation
@@ -437,6 +437,11 @@ function pickBest(cluster: Finding[]): Finding {
     // Pass 0 findings are authoritative — prefer them over LLM duplicates
     if (best.pass === 0 && f.pass !== 0) return best;
     if (f.pass === 0 && best.pass !== 0) return f;
+    // An anchored pass-0 finding is the cluster's identity; an unanchored
+    // near-duplicate must not replace it.
+    const bestAnchored = best.pass === 0 && (best.anchors?.length ?? 0) > 0;
+    const fAnchored = f.pass === 0 && (f.anchors?.length ?? 0) > 0;
+    if (bestAnchored !== fAnchored) return bestAnchored ? best : f;
 
     const bestSev = SEVERITY_RANK[best.severity ?? ""] ?? 3;
     const fSev = SEVERITY_RANK[f.severity ?? ""] ?? 3;

@@ -1807,10 +1807,12 @@ export interface TestBehavior {
   source: "pack" | "builtin";
   /**
    * `true`: a mock in the test file (or in the file holding the call) replaces
-   * this call. `false`: the analysis looked and found none. Absent: it cannot
-   * tell (behaviours from pack facts). Only `mocked === false` counts as real
-   * behaviour. Detection is per file, and an injected fake passed as an
-   * argument is not seen. A partial module mock (one function faked, the rest
+   * this call. `false`: the analysis looked and found none. Absent: it could
+   * not confirm a real behaviour of this kind — real but perhaps mocked (pack
+   * facts), or perhaps not this behaviour at all (JS/TS too: `.listen` on a
+   * receiver not known to be a server, as `history.listen(cb)`). Only
+   * `mocked === false` counts as real behaviour. Detection is per file, and
+   * an injected fake passed as an argument is not seen. A partial module mock (one function faked, the rest
    * real) marks every call into that module as mocked, so it can hide a real
    * call but not cause a false warning.
    */
@@ -1835,7 +1837,11 @@ export interface TestEntry {
     /** Sorted by file, then name. */
     functions: TestReachedFunction[];
   };
-  /** Spelled as lang-kit's `testBehaviors` fact kind. Sorted by file, line, then kind. */
+  /**
+   * Spelled as lang-kit's `testBehaviors` fact kind. Sorted by file, line,
+   * then kind. A helper's calls count for every test that imports the
+   * helper, whether or not the test uses the function that makes them.
+   */
   behaviors: TestBehavior[];
 }
 
@@ -1868,7 +1874,13 @@ export interface SourceTestEntry {
   testedBy: SourceTestedBy[];
   reach: SourceTestReach;
   exportedFunctions: number;
-  /** Exported function names no test reaches, sorted by name. */
+  /**
+   * Exported function names no test reaches, sorted by name. A call counts
+   * only through a plain named import of the function: calls through a
+   * namespace (`ns.fn()`), renamed or default import, an index file that
+   * re-exports it, a class method or a dynamic call are missed, so the list
+   * can include functions tests do call.
+   */
   untestedExports: string[];
 }
 

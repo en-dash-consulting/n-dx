@@ -250,6 +250,14 @@ describe("deduplicateFindings: anchored pass-0 findings", () => {
     expect(out[0].pass).toBe(0);
   });
 
+  it("keeps the anchored pass-0 finding when an unanchored pass-0 near-duplicate outranks it", () => {
+    const anchored = untested("foo.ts", "alpha", { severity: "info" });
+    const bare = untested("foo.ts", "alpha", { severity: "critical", anchors: [], related: ["a", "b"] });
+    for (const order of [[anchored, bare], [bare, anchored]]) {
+      expect(deduplicateFindings(order)).toEqual([anchored]);
+    }
+  });
+
   it("never lets one LLM finding link two differently anchored pass-0 findings, in any input order", () => {
     const a = untested("foo.ts", "alpha");
     const b = untested("foo-x.ts", "alpha");

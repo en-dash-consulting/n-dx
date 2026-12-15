@@ -726,12 +726,17 @@ export async function runCallGraphPhase(ctx: AnalyzeContext): Promise<void> {
   const { inventoryPath, importsPath } = requireGraphFiles(ctx, 6, "callgraph");
 
   info(`${bold(cyan("[phase 6]"))} Call graph...`);
+  // The previous callgraph.json is reused only when its run completed: after
+  // an error or an interrupted run the inventory is already current, so no
+  // file would look changed and every stale entry would be kept. The old file
+  // stays on disk meanwhile, because other tools read it.
+  const lastRunCompleted = readManifest(ctx.absDir).modules.callgraph?.status === "complete";
   updateManifestModule(ctx.absDir, "callgraph", "running");
 
   try {
     const inventory = JSON.parse(readFileSync(inventoryPath, "utf-8"));
     const importsData = JSON.parse(readFileSync(importsPath, "utf-8"));
-    const previousCallGraph = loadPreviousData(join(ctx.svDir, DATA_FILES.callGraph));
+    const previousCallGraph = lastRunCompleted ? loadPreviousData(join(ctx.svDir, DATA_FILES.callGraph)) : undefined;
 
     const fileSetChanged = didFileSetChange(ctx);
 
@@ -784,6 +789,12 @@ export async function runTestsPhase(ctx: AnalyzeContext): Promise<void> {
   try {
     // Not a prerequisite error: that stops a full run, and the call graph phase may fail without stopping it.
     if (!existsSync(callGraphPath)) throw new Error("callgraph.json is missing — the call graph phase did not write it");
+    // A failed or interrupted call graph phase leaves the previous run's calls
+    // on disk; mapping this run's imports with them would be wrong.
+    const callGraphStatus = readManifest(ctx.absDir).modules.callgraph?.status;
+    if (callGraphStatus !== undefined && callGraphStatus !== "complete") {
+      throw new Error(`the call graph phase did not complete (${callGraphStatus}); callgraph.json is out of date`);
+    }
     const inventory: Inventory = JSON.parse(readFileSync(inventoryPath, "utf-8"));
     const importsData: Imports = JSON.parse(readFileSync(importsPath, "utf-8"));
     const callGraph: CallGraph = JSON.parse(readFileSync(callGraphPath, "utf-8"));

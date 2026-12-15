@@ -42,7 +42,7 @@
     },
     {
       "type": "observation", "pass": 0, "scope": "core", "severity": "info", "category": "tests",
-      "text": "Mock state unknown: 3 unit-tier tests call spawn or network APIs; this language's analysis cannot see mocks, so they may be mocked (tests/unit/x_test.py, tests/unit/y_test.py, tests/unit/z_test.py)",
+      "text": "Unconfirmed behaviors: 3 unit-tier tests have spawn or network calls that could not be confirmed as real: they may be mocked, or not that behaviour at all (tests/unit/x_test.py, tests/unit/y_test.py, tests/unit/z_test.py)",
       "related": ["tests/unit/x_test.py", "tests/unit/y_test.py", "tests/unit/z_test.py"]
     },
     {

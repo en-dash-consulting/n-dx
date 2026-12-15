@@ -10,6 +10,7 @@ import {
   type AnalyzeContext,
 } from "../../../src/cli/commands/analyze-phases.js";
 import {
+  SourceReach,
   buildTestsMap,
   extractJsTsTestBehaviors,
   testsMapJSON,
@@ -189,6 +190,93 @@ describe("mocked: each mock marks only the behaviour it replaces", () => {
   });
 });
 
+describe("mocked: behaviours the analysis cannot confirm", () => {
+  const file = (path: string) => ({ path, role: "test", language: "TypeScript", size: 1, lineCount: 1, hash: "h" }) as FileEntry;
+  /** [callee, mocked] per behaviour of the test `text`, with `helper` imported by it when given. */
+  const behaviorsOf = (text: string, helper?: string): Array<[string, boolean | undefined]> => {
+    const test = "tests/unit/t.test.ts";
+    const help = "tests/helpers/h.ts";
+    const behaviors = new Map([[test, extractJsTsTestBehaviors(text, test)]]);
+    if (helper !== undefined) behaviors.set(help, extractJsTsTestBehaviors(helper, help));
+    const map = buildTestsMap({
+      files: [file(test), ...(helper === undefined ? [] : [file(help)])],
+      imports: { edges: helper === undefined ? [] : [{ from: test, to: help, type: "static", symbols: [] }], external: [], summary: {} as Imports["summary"] },
+      callGraph: { functions: [], edges: [], summary: {} as CallGraph["summary"] },
+      behaviors,
+    });
+    expect(validateModule("tests", map).ok).toBe(true);
+    return map.tests[0].behaviors.map((b) => [b.callee, b.mocked]);
+  };
+
+  it("leaves mocked out for .listen on a receiver not known to be a server", () => {
+    expect(behaviorsOf([
+      'import { createMemoryHistory } from "history";',
+      "const history = createMemoryHistory();",
+      "history.listen(() => {});",
+      "store.listen((s) => s);",
+    ].join("\n"))).toEqual([["history.listen", undefined], ["store.listen", undefined]]);
+  });
+
+  it("marks .listen on a fake object, or on a server from a mocked module, as mocked", () => {
+    expect(behaviorsOf("const server = { listen: vi.fn() };\nserver.listen(3000);")).toEqual([["server.listen", true]]);
+    expect(behaviorsOf([
+      'import { createServer } from "node:http";',
+      'vi.mock("node:http");',
+      "const server = createServer(() => {});",
+      "server.listen(0);",
+    ].join("\n"))).toEqual([["createServer", true], ["server.listen", true]]);
+  });
+
+  it("marks a helper's server.listen mocked when the test mocks the module its server came from", () => {
+    const helper = 'import http from "node:http";\nexport const start = () => { const s = http.createServer(); s.listen(0); return s; };';
+    expect(behaviorsOf('vi.mock("node:http");', helper)).toEqual([["http.createServer", true], ["s.listen", true]]);
+    expect(behaviorsOf("", helper)).toEqual([["http.createServer", false], ["s.listen", false]]);
+  });
+
+  it("keeps real port openings: an app factory, createServer, express(), a numeric port or { port }", () => {
+    expect(behaviorsOf([
+      'import { createApp } from "../../src/app.js";',
+      'import { createServer } from "node:http";',
+      'import express from "express";',
+      "const app = createApp();",
+      "app.listen(0);",
+      "let server;",
+      "beforeAll(async () => { server = createServer(handler); await new Promise((r) => server.listen(port, r)); });",
+      "express().use(json()).listen(port);",
+      "other.listen({ port: 0 });",
+      'chatServer().listen(port, "127.0.0.1");',
+    ].join("\n"))).toEqual([
+      ["app.listen", false],
+      ["createServer", false],
+      ["server.listen", false],
+      ["express().use().listen", false],
+      ["other.listen", false],
+      ["chatServer().listen", false],
+    ]);
+  });
+
+  it("does not match a global pattern to a name the file binds: its own fetch, Date or setTimeout", () => {
+    expect(behaviorsOf([
+      "const fetch = vi.fn();",
+      'fetch("u");',
+      'function get(fetch) { return fetch("u"); }',
+      "it('t', () => { const Date = FakeDate; Date.now(); });",
+    ].join("\n"))).toEqual([]);
+    // A global the file does not bind is still read.
+    expect(behaviorsOf('function get(f) { return f("u"); }\nfetch("u");')).toEqual([["fetch", false]]);
+  });
+
+  it("records no network call for undici's MockAgent or axios.isAxiosError, only for request-making exports", () => {
+    expect(behaviorsOf([
+      'import { MockAgent, setGlobalDispatcher, request } from "undici";',
+      'import axios from "axios";',
+      "setGlobalDispatcher(new MockAgent());",
+      "if (axios.isAxiosError(e)) throw e;",
+      'await request("u"); await axios.get("u"); await axios("u");',
+    ].join("\n"))).toEqual([["axios", false], ["axios.get", false], ["request", false]]);
+  });
+});
+
 describe("runTestsPhase", () => {
   it("fails as an ordinary phase error, removing the old tests.json, when callgraph.json is missing", async () => {
     const absDir = mkdtempSync(join(tmpdir(), "sv-tests-phase-"));
@@ -346,6 +434,37 @@ describe("buildTestsMap", () => {
       behaviors: new Map(),
     });
     expect(Object.keys(map.tests[0].reaches.byDepth)).toEqual(chain.map((_, i) => String(i + 1)));
+  });
+
+  it(`keeps per source only counts and at most ${NEAREST_TESTS_CAP} tests above depth 1, agreeing with every pair kept`, () => {
+    const order: TestTier[] = ["unit", "integration", "e2e", "unknown"];
+    let seed = 7;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31);
+    const all = Array.from({ length: 20_000 }, (_, i) => ({
+      test: `tests/t${next() % 5000}-${i}.test.ts`,
+      tier: order[next() % 4],
+      depth: 2 + (next() % 4),
+    }));
+    const acc = new SourceReach();
+    let mostKept = 0;
+    for (const entry of all) {
+      acc.add(entry);
+      mostKept = Math.max(mostKept, acc.kept);
+    }
+    expect(mostKept).toBeLessThanOrEqual(NEAREST_TESTS_CAP + 1);
+    // The same answer the whole pair list gave.
+    const min = Math.min(...all.map((t) => t.depth));
+    const expected = all
+      .filter((t) => t.depth === min)
+      .sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier) || (a.test < b.test ? -1 : a.test > b.test ? 1 : 0))
+      .slice(0, NEAREST_TESTS_CAP);
+    expect(acc.nearest()).toEqual(expected);
+    expect(acc.total).toBe(all.length);
+    expect([...acc.byDepth.values()].reduce((a, b) => a + b, 0)).toBe(all.length);
+
+    // A direct test resets the list; every direct test is kept.
+    for (let i = 0; i < NEAREST_TESTS_CAP + 3; i++) acc.add({ test: `tests/d${i}.test.ts`, tier: "e2e", depth: 1 });
+    expect(acc.nearest()).toHaveLength(NEAREST_TESTS_CAP + 3);
   });
 
   it("is rejected by the schema without a source's reach", () => {

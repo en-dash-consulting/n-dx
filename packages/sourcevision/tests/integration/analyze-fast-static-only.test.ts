@@ -28,6 +28,18 @@ vi.mock("../../src/analyzers/tests-map.js", async (importOriginal) => {
     },
   };
 });
+/** Set to make the call graph step throw. */
+const callGraphFails = vi.hoisted(() => ({ value: false }));
+vi.mock("../../src/analyzers/callgraph.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/analyzers/callgraph.js")>();
+  return {
+    ...actual,
+    analyzeCallGraph: (...args: Parameters<typeof actual.analyzeCallGraph>) => {
+      if (callGraphFails.value) throw new Error("call graph exploded");
+      return actual.analyzeCallGraph(...args);
+    },
+  };
+});
 import { getJudgmentRoute, isStaticOnly, setStaticOnly } from "../../src/analyzers/claude-client.js";
 import { snapshotRunLedger } from "../../src/analyzers/run-ledger.js";
 
@@ -228,4 +240,42 @@ describe("sv analyze --fast: tests.json", () => {
     expect(manifest.modules.tests).toMatchObject({ status: "error", error: "tests map exploded" });
     expect(manifest.modules.callgraph.status).toBe("complete");
   }, 120_000);
+
+  it("removes tests.json when the call graph step fails, and the next run rebuilds both to match a full run", async () => {
+    dir = project(FILES);
+    const sv = join(dir, ".sourcevision");
+    const read = (name: string) => readFileSync(join(sv, name), "utf-8");
+    await cmdAnalyze(dir, ["--fast"]);
+    const oldCallGraph = read("callgraph.json");
+
+    // The unit test now also calls rate(): a new import and a new call.
+    writeFileSync(join(dir, "tests/unit/tax.test.ts"), FILES["tests/unit/tax.test.ts"].replace(
+      'it("taxes"',
+      'import { rate } from "../../src/billing/rate.js";\nit("rates", () => expect(rate()).toBe(0.2));\nit("taxes"',
+    ));
+    callGraphFails.value = true;
+    try {
+      await cmdAnalyze(dir, ["--fast"]);
+    } finally {
+      callGraphFails.value = false;
+    }
+    expect(existsSync(testsJson(dir))).toBe(false);
+    expect(existsSync(join(sv, "pr-markdown.md"))).toBe(true);
+    // Other tools read callgraph.json: the old one stays until a run replaces it.
+    expect(read("callgraph.json")).toBe(oldCallGraph);
+    const progress = readAnalyzeProgress(sv)!;
+    expect(progress.phases.find((p) => p.name === "callgraph")).toMatchObject({ outcome: "failed" });
+    expect(progress.phases.find((p) => p.name === "tests")).toMatchObject({ outcome: "failed" });
+
+    // Nothing changed since: the inventory is current, yet the call graph is rebuilt.
+    await cmdAnalyze(dir, ["--fast"]);
+    const callGraph = read("callgraph.json");
+    const tests = read("tests.json");
+    expect((JSON.parse(tests) as TestsMap).tests.find((t) => t.path === "tests/unit/tax.test.ts")!.reaches.functions)
+      .toContainEqual({ file: "src/billing/rate.ts", name: "rate" });
+
+    await cmdAnalyze(dir, ["--fast", "--full"]);
+    expect(callGraph).toBe(read("callgraph.json"));
+    expect(tests).toBe(read("tests.json"));
+  }, 180_000);
 });

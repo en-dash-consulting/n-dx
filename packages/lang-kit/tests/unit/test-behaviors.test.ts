@@ -39,6 +39,16 @@ describe("matchTestBehavior with the TypeScript table", () => {
     expect(kindOf({ callee: "net.connect", module: "net" })).toBe("network");
     expect(kindOf({ callee: "request", module: "undici" })).toBe("network");
     expect(kindOf({ callee: "axios.get", module: "axios" })).toBe("network");
+    expect(kindOf({ callee: "axios", module: "axios", resolvedName: "default" })).toBe("network");
+  });
+
+  it("matches only the undici and axios exports that make a request", () => {
+    expect(kindOf({ callee: "new MockAgent", module: "undici", resolvedName: "MockAgent" })).toBeUndefined();
+    expect(kindOf({ callee: "setGlobalDispatcher", module: "undici" })).toBeUndefined();
+    expect(kindOf({ callee: "axios.isAxiosError", module: "axios" })).toBeUndefined();
+    expect(kindOf({ callee: "axios.create", module: "axios" })).toBeUndefined();
+    expect(kindOf({ callee: "undici.fetch", module: "undici" })).toBe("network");
+    expect(kindOf({ callee: "axios.post", module: "axios" })).toBe("network");
   });
 
   it("counts setTimeout as a sleep only when awaited or from timers/promises", () => {
@@ -78,6 +88,16 @@ describe("typescriptTestMockPatterns (experimental, outside the pack contract)",
       expect(mocks.spyReplacements).toEqual(expect.arrayContaining([m, `${m}Once`]));
     }
     expect(mocks.spyReplacements).toHaveLength(8);
+  });
+
+  it("names calls that make fakes and the server and app factories whose .listen binds", () => {
+    expect(mocks.mockValueCalls).toEqual(expect.arrayContaining(["vi.fn", "jest.fn"]));
+    for (const name of ["createServer", "createSecureServer", "express", "fastify", "createApp", "buildServer", "startServer"]) {
+      expect(mocks.serverFactory.test(name), name).toBe(true);
+    }
+    for (const name of ["createMemoryHistory", "createStore", "useHistory", "listen"]) {
+      expect(mocks.serverFactory.test(name), name).toBe(false);
+    }
   });
 });
 

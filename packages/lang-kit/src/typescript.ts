@@ -213,8 +213,14 @@ export const typescriptTestBehaviorPatterns: TestBehaviorPatternTable = {
     ),
     { kind: "network", module: "net", callee: "connect" },
     { kind: "network", module: "net", callee: "createConnection" },
-    { kind: "network", module: "undici", callee: "*" },
-    { kind: "network", module: "axios", callee: "*" },
+    // Only the exports that make a request: `new MockAgent()` and
+    // `axios.isAxiosError(e)` are no network call.
+    ...["request", "stream", "pipeline", "connect", "upgrade", "fetch"].map(
+      (callee) => ({ kind: "network", module: "undici", callee }) as const,
+    ),
+    ...["default", "request", "get", "delete", "head", "options", "post", "put", "patch", "postForm", "putForm", "patchForm"].map(
+      (callee) => ({ kind: "network", module: "axios", callee }) as const,
+    ),
     { kind: "sleep", module: "timers/promises", callee: "setTimeout" },
     { kind: "sleep", callee: "setTimeout", awaited: true },
     { kind: "wall-clock", callee: "Date.now" },
@@ -247,6 +253,14 @@ export interface TypescriptTestMockPatterns {
   readonly spyReplacements: readonly string[];
   /** Calls that set the fake clock's time: `Date` reads are then not the wall clock. */
   readonly systemTimeCalls: readonly string[];
+  /** Calls that make a fake: a receiver built from one (`{ listen: vi.fn() }`) is a mock. */
+  readonly mockValueCalls: readonly string[];
+  /**
+   * The name (last segment, without `new`) of a call whose result is a server
+   * or app, so a name-only method on it (`.listen`) really binds:
+   * `createServer`, `express()`, `fastify()`, an app factory (`createApp`).
+   */
+  readonly serverFactory: RegExp;
 }
 
 /** @experimental See {@link TypescriptTestMockPatterns}. */
@@ -258,6 +272,8 @@ export const typescriptTestMockPatterns: TypescriptTestMockPatterns = {
   spyReplacements: ["mockImplementation", "mockReturnValue", "mockResolvedValue", "mockRejectedValue"]
     .flatMap((m) => [m, `${m}Once`]),
   systemTimeCalls: ["vi.setSystemTime", "jest.setSystemTime"],
+  mockValueCalls: ["vi.fn", "jest.fn", "vi.mocked", "jest.mocked"],
+  serverFactory: /^(?:create(?:Secure)?Server|express|fastify|polka|Koa|Hono|Server|(?:create|make|build|start|setup)\w*(?:App|Application|Server))$/,
 };
 
 /**

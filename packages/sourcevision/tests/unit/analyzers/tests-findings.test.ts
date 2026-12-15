@@ -267,8 +267,30 @@ describe("generateTestsFindings: tier mismatch", () => {
       severity: "warning",
       category: "tests",
       related: ["tests/unit/a.test.ts", "tests/helpers/http.ts"],
-      anchors: [{ file: "tests/unit/a.test.ts", lineRange: [4, 4] }, { file: "tests/helpers/http.ts", lineRange: [9, 9] }],
+      anchors: [{ file: "tests/unit/a.test.ts" }, { file: "tests/unit/a.test.ts", lineRange: [4, 4] }, { file: "tests/helpers/http.ts", lineRange: [9, 9] }],
     }]);
+  });
+
+  it("keeps one finding per test when several share one helper's call, through mergeTestsFindings", () => {
+    const helper = { file: "tests/helpers/run-cli.ts", callee: "spawnSync" };
+    const paths = ["a", "b", "c", "d"].map((n) => `tests/unit/${n}.test.ts`);
+    const tests = paths.map((p) => withBehaviors(p, [behavior("spawn", 5, false, helper)]));
+    const merged = mergeTestsFindings([], run({ testsMap: map([], tests), fileToZone: zones(Object.fromEntries(paths.map((p) => [p, "core"]))) }));
+    const shown = withPrefix(merged, `${TESTS_FINDING_PREFIX.tierMismatch} `);
+    expect(shown.map((f) => f.anchors![0].file)).toEqual(paths);
+    expect(shown.every((f) => f.text.includes("tests/helpers/run-cli.ts:5"))).toBe(true);
+  });
+
+  it(`keeps ${TIER_MISMATCH_FINDINGS_CAP} and a correct total when more tests share one helper's call`, () => {
+    const helper = { file: "tests/helpers/run-cli.ts", callee: "spawnSync" };
+    const n = TIER_MISMATCH_FINDINGS_CAP + 4;
+    const paths = Array.from({ length: n }, (_, i) => `tests/unit/t${String(i).padStart(2, "0")}.test.ts`);
+    const tests = paths.map((p) => withBehaviors(p, [behavior("spawn", 5, false, helper)]));
+    const merged = mergeTestsFindings([], run({ testsMap: map([], tests) }));
+    expect(withPrefix(merged, `${TESTS_FINDING_PREFIX.tierMismatch} `)).toHaveLength(TIER_MISMATCH_FINDINGS_CAP);
+    const summaries = withPrefix(merged, TESTS_FINDING_PREFIX.tierMismatchSummary);
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0].text).toMatch(new RegExp(`^Tier mismatch summary: ${TIER_MISMATCH_FINDINGS_CAP} of ${n} shown`));
   });
 
   it("names a bind and a sleep", () => {
@@ -292,7 +314,7 @@ describe("generateTestsFindings: tier mismatch", () => {
     const n = TIER_MISMATCH_BEHAVIORS_CAP + 2;
     const t = withBehaviors("tests/unit/a.test.ts", Array.from({ length: n }, (_, i) => behavior("spawn", i + 1, false)));
     const [f] = run({ testsMap: map([], [t]) });
-    expect(f.anchors).toHaveLength(TIER_MISMATCH_BEHAVIORS_CAP);
+    expect(f.anchors).toHaveLength(TIER_MISMATCH_BEHAVIORS_CAP + 1);
     expect(f.text).toMatch(new RegExp(`tests/unit/a\\.test\\.ts:${TIER_MISMATCH_BEHAVIORS_CAP}\\); 2 more not listed, ${n} in all$`));
   });
 
@@ -312,7 +334,7 @@ describe("generateTestsFindings: tier mismatch", () => {
   });
 });
 
-describe("generateTestsFindings: mock state unknown", () => {
+describe("generateTestsFindings: unconfirmed behaviors", () => {
   it("gives a unit test whose behaviours carry no mocked field no warning, only one info line per zone", () => {
     const tests = [
       withBehaviors("tests/unit/a_test.py", [behavior("spawn", 1, undefined), behavior("sleep", 2, undefined)]),
@@ -324,7 +346,7 @@ describe("generateTestsFindings: mock state unknown", () => {
       scope: "py",
       severity: "info",
       category: "tests",
-      text: "Mock state unknown: 2 unit-tier tests call spawn, network or sleep APIs; this language's analysis cannot see mocks, so they may be mocked (tests/unit/a_test.py, tests/unit/b_test.py)",
+      text: "Unconfirmed behaviors: 2 unit-tier tests have spawn, network or sleep calls that could not be confirmed as real: they may be mocked, or not that behaviour at all (tests/unit/a_test.py, tests/unit/b_test.py)",
       related: ["tests/unit/a_test.py", "tests/unit/b_test.py"],
     })]);
   });
@@ -335,8 +357,8 @@ describe("generateTestsFindings: mock state unknown", () => {
     expect(withPrefix(findings, TESTS_FINDING_PREFIX.tierMismatch).map((f) => f.text)).toEqual([
       "Tier mismatch: tests/unit/a.test.ts is a unit test but spawns a process (spawnSync, tests/unit/a.test.ts:1)",
     ]);
-    expect(withPrefix(findings, TESTS_FINDING_PREFIX.mockUnknown).map((f) => f.text)).toEqual([
-      "Mock state unknown: 1 unit-tier test calls network APIs; this language's analysis cannot see mocks, so they may be mocked (tests/unit/a.test.ts)",
+    expect(withPrefix(findings, TESTS_FINDING_PREFIX.unconfirmed).map((f) => f.text)).toEqual([
+      "Unconfirmed behaviors: 1 unit-tier test has network calls that could not be confirmed as real: they may be mocked, or not that behaviour at all (tests/unit/a.test.ts)",
     ]);
   });
 });
