@@ -43,6 +43,7 @@ import type { ExecOptions, ExecResult } from "../process/exec.js";
 import { reclaimHostValidationSlot, withHostValidationSlotDir } from "../process/validation-run.js";
 import { hostIdentity, type HostIdentityCache } from "../process/validation-slot-dir.js";
 import { GuardError } from "./paths.js";
+import { validationGitRoots } from "./validation-git.js";
 import { gitConfigReadRoots } from "./git-config-roots.js";
 
 /** What a tool spawn site needs: wrap one argv, and say what it is running under. */
@@ -139,6 +140,14 @@ export function createToolSandbox(
   projectDir: string,
   options: CreateToolSandboxOptions = {},
 ): ToolSandbox | null {
+  return buildToolSandbox(projectDir, options, []);
+}
+
+function buildToolSandbox(
+  projectDir: string,
+  options: CreateToolSandboxOptions,
+  validationRoots: readonly string[],
+): ToolSandbox | null {
   const { posture, setting, backend } = resolveSandboxPosture(projectDir, options);
   if (posture.state !== "confined") return null;
 
@@ -154,6 +163,7 @@ export function createToolSandbox(
     // git reads the operator's identity from here; `.config/git/credentials`
     // stays denied by the policy's credential list, which is applied last.
     readOnlyRoots: [
+      ...validationRoots,
       ...nodeToolchainRoots(env).map(realOr),
       ...gitConfigReadRoots(realOr(homedir())),
     ],
@@ -207,7 +217,8 @@ export async function execRepoShellCmd(
   opts: ExecOptions,
   sandboxOptions: CreateToolSandboxOptions = {},
 ): Promise<ExecResult> {
-  const sandbox = createToolSandbox(opts.cwd, sandboxOptions);
+  const { roots, refusal } = validationGitRoots(realOr(opts.cwd));
+  const sandbox = buildToolSandbox(opts.cwd, sandboxOptions, roots ?? []);
   if (!sandbox) {
     await reclaimSlot(sandboxOptions);
     return execShellCmd(command, opts);
@@ -220,7 +231,16 @@ export async function execRepoShellCmd(
       ...inv.env,
       npm_config_cache: join(sandbox.tmpDir, "npm-cache"),
     };
-    return await exec(inv.file, inv.args, { ...opts, env });
+    const result = await exec(inv.file, inv.args, { ...opts, env });
+    // Git's generic fatal message otherwise hides the refusal in the gate
+    // summary. A refused grant alone does not explain an unrelated failure.
+    if (refusal && result.exitCode !== 0) {
+      const gitFailure = /fatal: .*(?:gitfile|repository|worktree|gitdir|index file)/i;
+      const hint = "Validation could not verify Git worktree metadata: " + refusal + "\n";
+      if (gitFailure.test(result.stdout)) result.stdout = hint + result.stdout;
+      else if (gitFailure.test(result.stderr)) result.stderr = hint + result.stderr;
+    }
+    return result;
   } finally {
     sandbox.dispose();
   }
@@ -309,7 +329,8 @@ export const CLAUDE_INNER_SANDBOX_OFF_ARGS: readonly string[] = [
  * its config directory and `~/.claude.json`, the git common directory when
  * the project is a linked worktree, read-only access to the toolchain, the
  * n-dx install its MCP servers start from and (macOS) the keychain
- * directory, the vendor network profile, and no access to the operator's
+ * directory, read-write to (macOS) the Security MDS cache every keychain
+ * lookup opens, the vendor network profile, and no access to the operator's
  * other credential directories. `wrap` appends
  * {@link CLAUDE_INNER_SANDBOX_OFF_ARGS}, because the CLI's own sandbox cannot
  * start inside this one.
@@ -352,6 +373,10 @@ export function createVendorCliSandbox(
   // file permissions. Keep such tokens out of the login keychain, or run
   // with a vendor that confines itself, where that matters. SECURITY.md
   // states the same.
+  //
+  // Every keychain lookup also opens the Security MDS cache read-write; the
+  // vendor-cli Seatbelt profile opens that one folder itself
+  // (llm-client's darwinUserSecurityCacheDir).
   if (process.platform === "darwin") readOnlyRoots.push(join(home, "Library", "Keychains"));
   const ndxCli = env.NDX_CLI_PATH ?? env.N_DX_CLI_PATH;
   if (ndxCli) readOnlyRoots.push(installRoot(realOr(ndxCli), home));

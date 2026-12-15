@@ -353,7 +353,7 @@ import {
   type ValidationSlotRunOptions,
   type ValidationSlotTiming,
 } from "../process/validation-run.js";
-import { parseSelectedSuites, planRerun } from "./test-gate-template.js";
+import { parseExcludedTests, parseSelectedSuites, planRerun } from "./test-gate-template.js";
 
 // ---------------------------------------------------------------------------
 // Main entry point
@@ -895,6 +895,8 @@ export async function runTestGate(
   // Use provided command or default to pnpm test with JSON reporter
   const command = testCommand || "pnpm test --reporter=json";
   const first = await run(command);
+  // A subset retry cannot certify coverage missing from the first attempt.
+  if (first.result.excluded) return first.result;
   if (!rerunTemplate || first.result.passed || !first.result.ran || first.timedOut) {
     return first.result;
   }
@@ -910,6 +912,8 @@ export async function runTestGate(
   const withTiming = <R extends TestGateResult>(result: R): R => (timing ? { ...result, ...timing } : result);
   const rerun = {
     command: plan.command,
+    exitCode: second.result.exitCode,
+    failureReason: second.result.failureReason,
     suites: plan.suites,
     passed: second.result.passed,
     totalDurationMs: second.result.totalDurationMs,
@@ -930,6 +934,8 @@ export async function runTestGate(
       })),
       firstAttempt: {
         command: first.result.command,
+        exitCode: first.result.exitCode,
+        failureReason: first.result.failureReason,
         totalDurationMs: first.result.totalDurationMs,
         failedSuites: plan.suites,
         ...(selected ? { suites: selected } : {}),
@@ -942,6 +948,7 @@ export async function runTestGate(
   const { outputTail, failureDigest, packages } = second.result;
   return withTiming({
     ...first.result,
+    ...(second.result.excluded ? { excluded: second.result.excluded } : {}),
     ...(packages.length > 0 ? { packages } : {}),
     ...(outputTail ? { outputTail } : {}),
     ...(failureDigest ? { failureDigest } : {}),
@@ -1015,7 +1022,10 @@ async function runGateCommand(
   testMaxWorkers: number | undefined,
   slot: ValidationSlotRunOptions | undefined,
 ): Promise<GateCommandOutcome> {
-  const env = withTestMaxWorkers(repoCommandEnv(projectDir), testMaxWorkers);
+  const env = {
+    ...withTestMaxWorkers(repoCommandEnv(projectDir), testMaxWorkers),
+    NDX_TEST_GATE_REQUIRED: "1",
+  };
   const slotRun = await runInValidationSlot(slot, (withSlot) =>
     executeGateCommand(command, withSlot({ cwd: projectDir, timeout, env })));
   if (!slotRun.ok) {
@@ -1109,6 +1119,10 @@ async function executeGateCommand(
     };
   }
 
+  const output = combineStreams(stdout, stderr);
+  const suites = parseSelectedSuites(output);
+  const excluded = output.includes("test-gate: excluded=") ? parseExcludedTests(output.replace(ANSI_SGR, "")) : undefined;
+
   // Timed out.
   //
   // Still FAILS the run, deliberately — unlike a suite that never launched. A
@@ -1124,11 +1138,10 @@ async function executeGateCommand(
   if (exitCode === null) {
     // Combined for the same reason as the parse path below: a runner splits its
     // output across both streams, and preferring one drops half the evidence.
-    const combined = combineStreams(stdout, stderr);
+    const combined = output;
     const partial = truncateOutput(combined, "", RAW_OUTPUT_CHARS);
     // A suite that failed before it hung has already said what failed.
     const digest = combined ? extractFailureDigest(combined) : undefined;
-    const suites = parseSelectedSuites(combined);
     return {
       output: combined,
       timedOut: true,
@@ -1146,6 +1159,7 @@ async function executeGateCommand(
         ],
         command,
         totalDurationMs,
+        exitCode: null,
         error: describeTermination({
           command,
           error,
@@ -1157,14 +1171,21 @@ async function executeGateCommand(
         outputTail: combined ? lastLines(combined, OUTPUT_TAIL_LINES) : undefined,
         ...(digest ? { failureDigest: digest } : {}),
         ...(suites ? { suites } : {}),
+        ...(excluded ? { excluded } : {}),
       },
     };
   }
 
-  const overallPassed = exitCode === 0;
+  const overallPassed = exitCode === 0 && !excluded;
   const packages = parseVitestOutput(stdout, stderr, overallPassed);
-  const output = combineStreams(stdout, stderr);
-  const suites = parseSelectedSuites(output);
+  // A JSON reporter only describes the files that ran. Keep its counts,
+  // but never report all packages green when mandatory coverage was lost.
+  if (excluded && packages.every(pkg => pkg.passed)) {
+    const failure = { name: "workspace", passed: false, failureOutput: "Required tests were excluded." };
+    const workspace = packages.find(pkg => pkg.name === "workspace");
+    if (workspace) Object.assign(workspace, failure);
+    else packages.push(failure);
+  }
   // No post-mortem for a green gate — attaching output to a pass is noise, and
   // it matches parseVitestOutput's own rule for the same case.
   const combined = overallPassed ? "" : output;
@@ -1176,6 +1197,9 @@ async function executeGateCommand(
     result: {
       ran: true,
       passed: overallPassed,
+      exitCode,
+      ...(excluded ? { excluded } : {}),
+      ...(combined ? { failureReason: gateFailureReason(combined, digest) } : {}),
       packages,
       command,
       totalDurationMs,
@@ -1184,6 +1208,19 @@ async function executeGateCommand(
       ...(suites ? { suites } : {}),
     },
   };
+}
+
+// Inspect the full output before taking its tail. Prefer a specific cause
+// over a runner's FAIL header or a list of packages. Never infer a verdict.
+function gateFailureReason(output: string, digest?: string): string | undefined {
+  // Node 22 prints the throwing source line before the diagnostic. Match
+  // the error label (with or without a code), not the constructor call.
+  const specific = /Required loopback fixture unavailable|listen (?:EACCES|EPERM)|Validation could not verify Git worktree metadata|fatal: |\bAssertionError(?:\s+\[[\w-]+\])?:|Assertion failed|expect\(received\)/i;
+  const lines = output.replace(ANSI_SGR, "").split(/\r?\n/);
+  const first = lines.find(line => specific.test(line))
+    ?? digest?.split("\n").find(line => line.trim())
+    ?? lines.find(line => /\berror\b|^FAIL\b/i.test(line));
+  return first?.trim().slice(0, 320);
 }
 
 /** See the `maxBuffer` note in {@link runTestGate}. */

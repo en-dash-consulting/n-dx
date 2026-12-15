@@ -13,6 +13,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { listenLoopback } from "../helpers/listen-loopback.js";
 import { createServer } from "node:http";
 import { PassThrough } from "node:stream";
 import { randomUUID } from "node:crypto";
@@ -119,9 +120,7 @@ describe("bridgeStdio against a fake hub", () => {
       });
     });
 
-    const port = await new Promise((resolve) => {
-      server.listen(0, "127.0.0.1", () => resolve(server.address().port));
-    });
+    const port = await listenLoopback(server);
     url = `http://127.0.0.1:${port}/p/alpha/mcp/rex`;
   });
 

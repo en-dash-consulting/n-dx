@@ -6,6 +6,8 @@
  * No I/O here — the resolver and the gate own the side effects.
  */
 
+import type { TestGateResult } from "../schema/index.js";
+
 /** Placeholder replaced by the commit the run's diff is measured from. */
 export const GATE_BASE_PLACEHOLDER = "{base}";
 
@@ -69,6 +71,30 @@ function parseSuitesLine(output: string, pattern: RegExp): string[] | undefined 
  */
 export function parseSelectedSuites(output: string): string[] | undefined {
   return parseSuitesLine(output, SELECTED_SUITES_LINE);
+}
+
+// One marker per affected profile. Unlike a selection summary these are
+// cumulative. A truncated marker is evidence of incomplete coverage too.
+export function parseExcludedTests(output: string): TestGateResult["excluded"] {
+  const prefix = "test-gate: excluded=";
+  const excluded: NonNullable<TestGateResult["excluded"]> = [];
+  for (const raw of output.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line.startsWith(prefix)) continue;
+    try {
+      const { profile, reason, files } = JSON.parse(line.slice(prefix.length));
+      if (typeof profile === "string" && /^[\w-]{1,64}$/.test(profile) &&
+          typeof reason === "string" && reason.length > 0 && reason.length <= 160 &&
+          Array.isArray(files) && files.length && files.every(f => typeof f === "string" && f.length && f.length <= 512)) {
+        excluded.push({ profile, reason, files });
+        continue;
+      }
+    } catch {
+      // Keep the failure without echoing unparseable command output.
+    }
+    excluded.push({ profile: "unknown", reason: "invalid exclusion marker", files: [] });
+  }
+  return excluded.length ? excluded : undefined;
 }
 
 /** Suites named by the last `test-gate: failed-suites=<comma list>` line. */
