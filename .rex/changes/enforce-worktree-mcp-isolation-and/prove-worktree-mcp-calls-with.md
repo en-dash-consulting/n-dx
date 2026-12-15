@@ -1,16 +1,18 @@
 ---
 id: "c4c1b3ff-329a-4643-83cb-7c3e34c5cf0a"
 type: "task"
-title: "Prove worktree MCP calls with installed clients and an independent reviewer"
+title: "Have Hench persist review findings and verify role isolation"
 slug: "prove-worktree-mcp-calls-with"
-shortTitle: "Verify live project access"
-summary: "Demonstrate that workers can use the assigned project and reviewers cannot change it. Show any remaining access problems separately."
-description: "Execute disposable two-worktree probes through ndx work after the binding and permission changes. Record transport, versions, role, redacted checkout identity, method, response class and independent store observations. Keep raw sessions and credentials private."
+shortTitle: "Let Hench save reviewer findings"
+summary: "Reviewers report findings once. The runner saves the right findings and keeps independent reviews separate from repairs."
+description: "Claude owns the review handoff and scripted two-worktree fixtures. Keep existing self-review repairs and pair fix rounds. Move direct finding capture and placement from reviewer prompts to Hench through the Rex gateway. Supply reusable fixtures to #1107 task 5d599339 for one live proof after integration."
 acceptanceCriteria:
-  - "Show actual task and analysis reads for each role, one approved executor workflow, and rejected reviewer and sibling writes. Inspect both stores before and after. Use fixtures for denied operations without touching real user data."
-  - "Run installed Codex with a distinct fresh reviewer, and compare Claude on the supported path. Report unavailable clients or policy denials per vendor. Scripted passes cannot meet live proof."
-  - "Document supported combinations, scoped tests, startup checks and the mandatory validation outcome. Reconcile evidence with #1107 before declaring its handoff complete."
+  - "Self-review may repair and run scoped checks with executor authority. Preserve Claude resume when identity and rights match. Respect mandatory fresh distinct review when configured. Independent reviewers start fresh, get only permitted reads and report output, and send repairs to the executor."
+  - "Validate the report before any Rex mutation. Hench alone deduplicates, saves and places eligible unattended findings in the assigned store. Preserve severity, provenance and existing IDs. Interactive findings wait for operator approval. Do not capture interim must-fix findings sent back for repair."
+  - "Test rechecks, retry after partial placement, interrupted or malformed reports, missing mandatory review, recovery and both PRD layouts. Do not duplicate, lose or falsely mark a finding captured. Keep writes serialized and report a failed save explicitly."
+  - "Script both vendors with distinct sibling data, allowed reads, denied independent writes and verified lifecycle and log attribution. Hand the fixture and expected changes to the single installed-client proof in #1107. Do not run a duplicate live campaign here."
 priority: "high"
+run: {"provider":"cli","review":true,"reviewMode":"self","reviewOptional":false,"skipTestGate":false,"contextNotes":"Claude owns this shared implementation. Resolve Claude in a separate assigned checkout. Preserve the configured login, model, trust, required review and test gate. Request independent Codex review before handoff. Do not promote scripted evidence to a live proof."}
 tags:
   - "hench"
   - "worktrees"

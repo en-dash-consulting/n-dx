@@ -5,17 +5,19 @@ title: "Apply scoped MCP permissions to fresh, resumed and forked Hench children
 slug: "apply-scoped-mcp-permissions-to-fresh"
 shortTitle: "Enforce the assigned project and role"
 summary: "Keep access limited when an assistant starts, resumes work or hands it to an independent reviewer."
-description: "Consume the canonical worktree launch contract from #1107. Implement the minimal supported permissions per adapter, keeping the shared rules independent of vendor flag spelling. Where binding and permissions cannot both be enforced, refuse that operation with a useful diagnostic."
+description: "Claude owns enforcement in the managed server launch and request handlers for both vendors. Use the approved contract and the worktree binding from the preceding adapter task. Derive role and canonical project from trusted launch context. A tool argument cannot choose a more powerful role. Preserve ordinary unmanaged MCP behavior."
 acceptanceCriteria:
-  - "Test two worktrees with distinct data and task sentinels, mismatched roots, aliases, symlinks, changed endpoints and an ambient server of the same name. A wrong root cannot read or write. Neither project can affect its sibling."
-  - "Exercise fresh, resumed, forked and fallback sessions. Refuse stale sessions when role, checkout or authority changes. Verify claims, status, writes and logs reach only the intended store through their declared owner."
-  - "Required approved reads work unattended where supported. Denied calls do not auto-approve, hang, switch projects, leak tokens or invoke an alternate unrestricted command."
+  - "Check the effective operation and validated arguments at the server on every managed call, before dispatch. Restrict execution separately from lookup, keep repository trust checks, deny undeclared mutations and test the three preview/apply tools, verify_criteria and set_file_archetype."
+  - "Enforce binding on tool calls and resource reads over supported transports. Wrong, missing or changed binding must refuse without returning startup data. Test aliases, symlinks, client root changes, duplicate server names and changed endpoints."
+  - "Use distinct sibling PRD and analysis sentinels. Preserve legitimate cross-worktree claim visibility while refusing foreign releases and sibling writes, logs and reads. Check files and store results independently."
+  - "Script both adapters across fresh, resumed, forked and retried sessions. Unchanged self-review authority may resume. A change of authority, identity or checkout requires revalidation and a safe fresh binding or refusal. Never resume an executor as an independent reviewer."
 priority: "high"
+run: {"provider":"cli","review":true,"reviewMode":"self","reviewOptional":false,"skipTestGate":false,"contextNotes":"Claude owns this shared implementation. Resolve Claude in a separate assigned checkout. Preserve the configured login, model, trust, required review and test gate. Request independent Codex review before handoff. Do not promote scripted evidence to a live proof."}
 tags:
   - "hench"
   - "worktrees"
   - "mcp"
 source: "ndx-capture"
 blockedBy:
-  - "4dd8c664-c160-4616-a4e0-75200a486fe0"
+  - "432c7959-495b-4bac-861d-9e8642308c68"
 ---
