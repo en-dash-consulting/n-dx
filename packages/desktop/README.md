@@ -8,6 +8,17 @@ pnpm desktop                       # build, ensure the Electron binary, launch a
 pnpm desktop -- --project <dir>    # also start the hub for <dir> when none is running
 ```
 
+## Global monitor
+
+The sidebar's Workspace entries are a read-only, machine-wide view of agent runs:
+
+- **Overview** — a card per repository (online or unavailable, worktrees, running and attention counts) and a machine strip: dashboard slots in use, terminal runs, queued, admission.
+- **All runs** — Needs attention, Running and Queue, grouped by status or by repository (remembered).
+- **Attention** — failed runs from the last hour, runs with no heartbeat (stale or process gone; not failed), and queue entries the hub dropped, with their error.
+- **Queue** — the hub's machine-wide queue in FIFO order, with wait time and reason (all slots in use, or paused for low memory).
+
+It polls every 4 s while one of these views shows and every 15 s otherwise, again on window focus and on reconnecting to the hub; a project that fails backs off and shows as unavailable while the rest keep updating. Clicking a run opens `/p/<id>/[w/<key>/]live/task/<taskId>?run=<runId>` (a run without a task: `hench-runs/<runId>`; a queued entry: that worktree's Work page). Back (⌘[) from there returns to the view with its grouping and scroll position. Start, stop, retry and approval stay in the project dashboard.
+
 ## Fixture workspace
 
 Try the app against throwaway data instead of your real projects. The fixture

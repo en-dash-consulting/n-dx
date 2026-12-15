@@ -7,7 +7,8 @@
  * nonce or a credentialed URL.
  */
 
-import type { Selection } from "./addresses.js";
+import type { RunTarget, Selection } from "./addresses.js";
+import { GROUPINGS, type Grouping, type MonitorModel } from "./monitor-model.js";
 import type { SidebarRepo } from "./sidebar-model.js";
 
 export const IPC = {
@@ -23,7 +24,7 @@ export const IPC = {
 
 export type Theme = "light" | "dark";
 
-/** The Workspace section's entries. Their views are the global monitor's (a later task). */
+/** The Workspace section's entries: the global monitor's views. */
 export const WORKSPACE_SECTIONS = ["overview", "all-runs", "attention", "queue"] as const;
 export type WorkspaceSection = (typeof WORKSPACE_SECTIONS)[number];
 
@@ -56,12 +57,19 @@ export interface ShellState {
   theme: Theme;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** The machine-wide monitor, refreshed while connected. Read-only. */
+  monitor: MonitorModel;
+  /** All runs' grouping, remembered between launches. */
+  grouping: Grouping;
 }
 
 export type ShellCommand =
   | { type: "select-repo"; projectId: string }
   | { type: "select-worktree"; projectId: string; worktreeKey: string | null }
   | { type: "select-section"; section: WorkspaceSection }
+  /** Open a monitor row in its project's dashboard; Back returns to the monitor. */
+  | ({ type: "open-run" } & RunTarget)
+  | { type: "set-grouping"; grouping: Grouping }
   | { type: "toggle-sidebar" }
   | { type: "back" }
   | { type: "forward" }
@@ -83,6 +91,14 @@ function isSection(value: unknown): value is WorkspaceSection {
   return typeof value === "string" && (WORKSPACE_SECTIONS as readonly string[]).includes(value);
 }
 
+function optionalId(value: unknown): value is string | null {
+  return value === null || (typeof value === "string" && value.length > 0);
+}
+
+export function isGrouping(value: unknown): value is Grouping {
+  return typeof value === "string" && (GROUPINGS as readonly string[]).includes(value);
+}
+
 /** A command from the renderer, validated field by field; null when malformed. */
 export function parseShellCommand(value: unknown): ShellCommand | null {
   if (!isRecord(value) || typeof value.type !== "string") return null;
@@ -95,6 +111,14 @@ export function parseShellCommand(value: unknown): ShellCommand | null {
       return { type: value.type, projectId: value.projectId, worktreeKey: value.worktreeKey };
     case "select-section":
       return isSection(value.section) ? { type: value.type, section: value.section } : null;
+    case "open-run": {
+      if (typeof value.projectId !== "string" || !value.projectId) return null;
+      const { worktreeKey, taskId, runId } = value;
+      if (!optionalId(worktreeKey) || !optionalId(taskId) || !optionalId(runId)) return null;
+      return { type: value.type, projectId: value.projectId, worktreeKey, taskId, runId };
+    }
+    case "set-grouping":
+      return isGrouping(value.grouping) ? { type: value.type, grouping: value.grouping } : null;
     case "toggle-sidebar":
     case "back":
     case "forward":

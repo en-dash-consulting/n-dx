@@ -1,16 +1,18 @@
 /**
  * The shell renderer: title strip, sidebar, and whatever the main area shows
- * when the dashboard view is hidden (connect screen, Workspace placeholders).
+ * when the dashboard view is hidden (connect screen, the global monitor).
  *
  * Sandboxed with no Node and no network (CSP `connect-src 'none'`); it knows
  * only the state main sends and talks back through `window.ndxDesktop`. All
- * text goes in through `textContent` — repository names and branches come from
- * the hub and are never parsed as markup.
+ * text goes in through `textContent` — repository names, branches and task
+ * titles come from the hub and are never parsed as markup.
  */
 
 import { SIDEBAR_WIDTH, TITLE_STRIP_HEIGHT } from "../shared/layout.js";
 import { WORKSPACE_SECTIONS, WORKSPACE_SECTION_LABELS, type ShellApi, type ShellState } from "../shared/ipc.js";
 import type { SidebarRepo } from "../shared/sidebar-model.js";
+import { el, icon } from "./dom.js";
+import { renderMonitor, sectionCount } from "./monitor-view.js";
 
 declare global {
   interface Window {
@@ -19,37 +21,11 @@ declare global {
 }
 
 const api = window.ndxDesktop;
-const SVG_NS = "http://www.w3.org/2000/svg";
 
 function byId<T extends HTMLElement>(id: string): T {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`shell markup is missing #${id}`);
-  return el as T;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-/** A 16px stroke icon from path data, in the text colour. */
-function icon(paths: string[]): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.5");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  for (const d of paths) {
-    const path = document.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", d);
-    svg.append(path);
-  }
-  return svg;
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`shell markup is missing #${id}`);
+  return node as T;
 }
 
 const toggleButton = byId<HTMLButtonElement>("toggle-sidebar");
@@ -58,7 +34,19 @@ const forwardButton = byId<HTMLButtonElement>("forward");
 const stripTitle = byId("strip-title");
 const workspaceList = byId<HTMLUListElement>("workspace-list");
 const repoList = byId<HTMLUListElement>("repo-list");
+const sidebarFooter = byId("sidebar-footer");
 const main = byId("main");
+
+/**
+ * Each monitor view's scroll position (All runs per grouping), kept while the
+ * dashboard is shown so Back lands where the operator left, and across the
+ * re-render every poll causes.
+ */
+const scrollByView = new Map<string, number>();
+let shownView: string | null = null;
+main.addEventListener("scroll", () => {
+  if (shownView) scrollByView.set(shownView, main.scrollTop);
+});
 
 document.documentElement.style.setProperty("--strip-h", `${TITLE_STRIP_HEIGHT}px`);
 document.documentElement.style.setProperty("--sidebar-w", `${SIDEBAR_WIDTH}px`);
@@ -85,10 +73,34 @@ function renderWorkspace(state: ShellState): void {
     ...WORKSPACE_SECTIONS.map((section) => {
       const current = state.view.kind === "section" && state.view.section === section;
       const item = el("li");
-      item.append(sidebarButton(WORKSPACE_SECTION_LABELS[section], current, () => api.send({ type: "select-section", section })));
+      const button = sidebarButton(WORKSPACE_SECTION_LABELS[section], current, () => api.send({ type: "select-section", section }));
+      const count = state.connection.kind === "connected" ? sectionCount(state.monitor, section) : null;
+      if (count) {
+        const badge = el("span", "sidebar-count", String(count.value));
+        if (count.tone) badge.dataset.tone = count.tone;
+        button.append(badge);
+      }
+      item.append(button);
       return item;
     }),
   );
+}
+
+function renderFooter(state: ShellState): void {
+  const { connection, monitor } = state;
+  const lines: string[] = [];
+  if (connection.kind === "connected") {
+    lines.push(`Hub on port ${connection.port}`);
+    if (monitor.loaded) {
+      const slots = monitor.hub.slots;
+      lines.push(slots ? `${slots.inUse} / ${slots.max} dashboard slots` : "Dashboard slots unknown");
+      const n = monitor.counts.terminalRuns;
+      lines.push(`${n} terminal ${n === 1 ? "run" : "runs"}`);
+    }
+  } else {
+    lines.push(connection.kind === "disconnected" ? "Hub not connected" : "Connecting to the hub…");
+  }
+  sidebarFooter.replaceChildren(...lines.map((line) => el("p", undefined, line)));
 }
 
 function renderRepo(repo: SidebarRepo, dashboardShown: boolean): HTMLLIElement {
@@ -146,6 +158,15 @@ function notice(title: string, lines: string[], command?: string, retry = false)
 
 function renderMain(state: ShellState): void {
   const { connection } = state;
+  const monitorView =
+    connection.kind === "connected" && state.view.kind === "section"
+      ? state.view.section === "all-runs"
+        ? `all-runs:${state.grouping}`
+        : state.view.section
+      : null;
+  main.classList.toggle("main-monitor", monitorView !== null);
+  // Not recorded while the content is swapped; set again once restored.
+  shownView = null;
   if (connection.kind === "connecting") {
     main.replaceChildren(notice("Connecting to n-dx…", ["Looking for the n-dx hub."]));
   } else if (connection.kind === "starting") {
@@ -155,8 +176,11 @@ function renderMain(state: ShellState): void {
       notice("Not connected to n-dx", [connection.reason, "Start the hub from a repository, then retry:"], connection.command, true),
     );
   } else if (state.view.kind === "section") {
-    const label = WORKSPACE_SECTION_LABELS[state.view.section];
-    main.replaceChildren(notice(label, ["The machine-wide monitor is not in this build yet. Pick a repository to open its dashboard."]));
+    main.replaceChildren(renderMonitor(api, state, state.view.section));
+    if (monitorView) {
+      main.scrollTop = scrollByView.get(monitorView) ?? 0;
+      shownView = monitorView;
+    }
   } else if (state.repositories.length === 0) {
     main.replaceChildren(
       notice("No repositories", ["The hub has no repositories registered. Register one from its directory:"], "ndx start .", true),
@@ -196,6 +220,7 @@ function render(state: ShellState): void {
 
   renderWorkspace(state);
   renderRepos(state);
+  renderFooter(state);
   renderMain(state);
 }
 

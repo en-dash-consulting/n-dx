@@ -11,7 +11,14 @@ items:
     lastModified: "2026-12-15T02:23:46.192Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "2ee216ed-3ed9-4639-8ed0-10f873a9c6d8":
-    lastModified: "2026-12-15T02:27:22.610Z"
+    status: "completed"
+    startedAt: "2026-12-15T02:28:27.708Z"
+    completedAt: "2026-12-15T02:39:37.730Z"
+    endedAt: "2026-12-15T02:39:37.730Z"
+    activeIntervals: [{"end":"2026-12-15T02:39:37.730Z","start":"2026-12-15T02:28:27.708Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Read-only global monitor in packages/desktop: main-process aggregator (hub queue + one /api/live per healthy project, bounded polling with per-project backoff), pure normaliser/classifier, Overview/All runs/Attention/Queue views, sidebar counts and slot footer, run deep links with Back to the originating view."
+    lastModified: "2026-12-15T02:39:37.730Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3e98b145-7570-4af8-8e2d-9123d19912cd":
     status: "completed"

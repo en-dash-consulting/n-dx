@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dashboardPath, dashboardUrl, hubOrigin, sameSelection, selectionFromUrl } from "../../src/shared/addresses.js";
+import { dashboardPath, dashboardUrl, hubOrigin, runView, sameSelection, selectionFromUrl } from "../../src/shared/addresses.js";
 import { dashboardBounds, SIDEBAR_WIDTH, TITLE_STRIP_HEIGHT } from "../../src/shared/layout.js";
 
 const ORIGIN = hubOrigin(3117);
@@ -30,6 +30,33 @@ describe("dashboardUrl", () => {
 
   it("omits the nonce when the hub runs without auth", () => {
     expect(dashboardUrl(4000, { projectId: "app", worktreeKey: "k" }, null)).toBe("http://127.0.0.1:4000/p/app/w/k/work");
+  });
+
+  it("appends the nonce to a view that carries a query", () => {
+    expect(dashboardUrl(3117, { projectId: "app", worktreeKey: null }, "n", "live/task/t1?run=r1")).toBe(
+      "http://127.0.0.1:3117/p/app/live/task/t1?run=r1&ndx_nonce=n",
+    );
+  });
+});
+
+describe("runView (monitor deep links)", () => {
+  it("opens a task's run on the running-task page, selecting it with ?run=", () => {
+    const target = { projectId: "app", worktreeKey: "feat-x", taskId: "t1", runId: "r1" };
+    expect(dashboardPath(target, runView(target))).toBe("/p/app/w/feat-x/live/task/t1?run=r1");
+    expect(dashboardPath({ ...target, worktreeKey: null }, runView(target))).toBe("/p/app/live/task/t1?run=r1");
+  });
+
+  it("falls back to the run's own page when the run has no task", () => {
+    const target = { projectId: "app", worktreeKey: null, taskId: null, runId: "r1" };
+    expect(dashboardPath(target, runView(target))).toBe("/p/app/hench-runs/r1");
+  });
+
+  it("opens a queued request's worktree on Work, where its queue strip is", () => {
+    expect(runView({ projectId: "app", worktreeKey: "k", taskId: "t1", runId: null })).toBe("work");
+  });
+
+  it("encodes ids so an untrusted value cannot leave its segment or add a parameter", () => {
+    expect(runView({ projectId: "app", worktreeKey: null, taskId: "a/b?c", runId: "r&x=1" })).toBe("live/task/a%2Fb%3Fc?run=r%26x%3D1");
   });
 });
 

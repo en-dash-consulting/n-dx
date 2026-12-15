@@ -8,13 +8,17 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import type { Selection } from "../shared/addresses.js";
+import { isGrouping } from "../shared/ipc.js";
+import type { Grouping } from "../shared/monitor-model.js";
 
 export interface Prefs {
   sidebarOpen: boolean;
   selection: Selection | null;
+  /** All runs' grouping. */
+  grouping: Grouping;
 }
 
-export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null };
+export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status" };
 
 export function parsePrefs(value: unknown): Prefs {
   if (typeof value !== "object" || value === null) return { ...DEFAULT_PREFS };
@@ -24,7 +28,11 @@ export function parsePrefs(value: unknown): Prefs {
     sel && typeof sel === "object" && typeof sel.projectId === "string" && sel.projectId
       ? { projectId: sel.projectId, worktreeKey: typeof sel.worktreeKey === "string" && sel.worktreeKey ? sel.worktreeKey : null }
       : null;
-  return { sidebarOpen: typeof raw.sidebarOpen === "boolean" ? raw.sidebarOpen : DEFAULT_PREFS.sidebarOpen, selection };
+  return {
+    sidebarOpen: typeof raw.sidebarOpen === "boolean" ? raw.sidebarOpen : DEFAULT_PREFS.sidebarOpen,
+    selection,
+    grouping: isGrouping(raw.grouping) ? raw.grouping : DEFAULT_PREFS.grouping,
+  };
 }
 
 export function loadPrefs(file: string): Prefs {
