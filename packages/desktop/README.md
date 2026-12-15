@@ -257,6 +257,13 @@ leaves the hub, project servers and agent runs going.
   is unsigned (and on macOS not notarised).
 - Windows: a portable zip, no installer. An update opens the new zip in the
   browser, and the user replaces the app's folder with it.
+- macOS: the built-in `ndx` runs its code from a runtime it unpacks once into
+  `~/Library/Caches/n-dx/runtime`, outside the signed app, and does not check
+  those files again. A program running as you could change them, and its code
+  would then run with whatever file access you gave n-dx Desktop (Documents,
+  Desktop). Sealing the runtime inside the app would close this, but an update
+  would then have to restart the hub and stop runs in progress; that decision
+  is open with the macOS packaging.
 - The built-in `ndx` is not put on PATH, so a terminal or an MCP client
   outside the app does not see it. `ndx init` run by the app's `ndx` writes
   `ndx` as the MCP command, which then needs an `ndx` on PATH.

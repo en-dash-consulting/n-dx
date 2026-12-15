@@ -59,7 +59,10 @@ items:
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "f2398b7d-b8b0-48bd-9aac-6d062c5fc4d9":
     createdAt: "2026-12-15T18:45:16.000Z"
-    lastModified: "2026-12-15T18:45:16.000Z"
+    status: "deferred"
+    resolutionType: "deferred"
+    resolutionDetail: "Documented in packages/desktop/README.md (Known limitations) and raised on PR #1199 for the macOS packaging to decide; needs a Mac to build and test either option."
+    lastModified: "2026-12-15T19:14:52.000Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "dfe223fa-8174-45b5-a44d-3c61788fc6d9":
     createdAt: "2026-12-15T18:45:16.000Z"
