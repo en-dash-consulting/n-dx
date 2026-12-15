@@ -75,9 +75,26 @@ credentials and making the first signed build.
    password manager.
 5. **First signed build.** Run the release (below) and install the dmg on a Mac
    that has never seen the app. `build/entitlements.mac.plist` grants only
-   `allow-jit` and `allow-unsigned-executable-memory`. If the app starts and
-   renders without the second one, remove it: the rule is the fewest
-   entitlements that work, each with its reason written in the file.
+   `allow-jit`.
+
+   **What was tested.** A build signed locally with the hardened runtime, with
+   `allow-jit` and no `allow-unsigned-executable-memory`, passed the full smoke
+   test (`tests/smoke/desktop.smoke.mjs --app=...`): arm64 natively and x64
+   under Rosetta. That local signature had no team, so it also carried
+   `disable-library-validation`, which the shipping plist leaves out. The first
+   Developer ID build must confirm the app still starts without it. No Intel
+   Mac has run the x64 build directly.
+
+   **If an Intel Mac fails to start** (renderer crash, blank window, or a
+   code-signing or JIT message in `Console.app`):
+   1. Add `com.apple.security.cs.allow-unsigned-executable-memory` back to the
+      plist, with a comment giving the reason it was needed.
+   2. Rebuild with `package:mac --dir`, then re-run the smoke test on that Intel
+      Mac, before anything is published.
+   3. If the failure is on the Developer ID build only, check whether
+      `disable-library-validation` is the entitlement it needs, and record which.
+   4. Note the change in the release's draft notes. Never add an entitlement
+      without its reason written in the plist.
 
 Rotate credentials by replacing the secret. Revoking a certificate in the
 developer portal invalidates every app signed with it, including installed

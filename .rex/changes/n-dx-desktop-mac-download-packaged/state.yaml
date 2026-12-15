@@ -18,7 +18,14 @@ items:
     lastModified: "2026-12-15T06:55:40.884Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5b4b5c86-12d8-47da-9213-11f4388d2057":
-    lastModified: "2026-12-15T06:56:06.024Z"
+    status: "completed"
+    startedAt: "2026-12-15T06:56:22.440Z"
+    completedAt: "2026-12-15T06:57:45.848Z"
+    endedAt: "2026-12-15T06:57:45.848Z"
+    activeIntervals: [{"end":"2026-12-15T06:57:45.848Z","start":"2026-12-15T06:56:22.440Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Removed allow-unsigned-executable-memory from packages/desktop/build/entitlements.mac.plist (grants only allow-jit). RELEASING.md step 5 now records what was tested and what to do if an Intel Mac fails to start. AGENTS.md points at the tested state. New unit test packages/desktop/tests/unit/entitlements.test.ts pins the granted list. Commit 00d2a07f0."
+    lastModified: "2026-12-15T06:57:45.848Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5d95b2dc-9c19-407e-a6e4-643fcf9019bd":
     status: "completed"

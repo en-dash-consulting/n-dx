@@ -103,8 +103,11 @@ review blocks): Electron comes from `@electron/get`, reached through the
 - Signing is ad-hoc unless `NDX_DESKTOP_SIGN_IDENTITY` names a Developer ID
   Application identity: then every nested binary, framework and helper is
   signed inside out, with hardened runtime, timestamp and
-  `build/entitlements.mac.plist`. Every entitlement there needs a written
-  reason. Notarization belongs to the release workflow.
+  `build/entitlements.mac.plist`, which grants only `allow-jit` (tested
+  without `allow-unsigned-executable-memory`; `RELEASING.md` step 5 says what to
+  do if an Intel Mac fails). Every entitlement there needs a written reason,
+  and `tests/unit/entitlements.test.ts` pins the granted list. Notarization
+  belongs to the release workflow.
 - Releases: `.github/workflows/desktop-release.yml`, run by hand from `main`,
   never part of `release.yml`. Version scheme, secrets and steps are in
   `RELEASING.md`; `tests/unit/desktop-release-workflow.test.js` (root) holds

@@ -12,11 +12,9 @@
          runtime refuses that without this, and the renderer would not start. -->
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
-    <!-- Chromium and V8 also make executable pages outside MAP_JIT (WebAssembly,
-         its own stubs); Electron's signing guide lists this beside allow-jit. -->
-    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-    <true/>
-    <!-- Deliberately absent: disable-library-validation. Every framework here is
+    <!-- Deliberately absent: allow-unsigned-executable-memory. The full smoke test
+         passed without it, arm64 natively and x64 under Rosetta; see RELEASING.md step 5.
+         Deliberately absent: disable-library-validation. Every framework here is
          signed with the same identity as the app, so library validation passes.
          Native modules are not loaded. -->
   </dict>
