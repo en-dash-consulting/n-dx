@@ -6,6 +6,10 @@
   "license": "Elastic-2.0",
   "type": "module",
   "main": "dist/main.js",
+  "files": [
+    "dist",
+    "!dist/**/*.map"
+  ],
   "scripts": {
     "build": "tsc && node scripts/copy-assets.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
