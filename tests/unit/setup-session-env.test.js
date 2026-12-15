@@ -27,7 +27,7 @@ const GIT_HOST_ENV = {
 };
 
 describe("setup-session-env", () => {
-  const names = ["NDX_AGENT_RUN", ...Object.keys(GIT_HOST_ENV)];
+  const names = ["NDX_AGENT_RUN", "NDX_VALIDATION_SLOTS", ...Object.keys(GIT_HOST_ENV)];
   const prev = Object.fromEntries(names.map((name) => [name, process.env[name]]));
 
   afterEach(() => {
@@ -123,6 +123,12 @@ describe("setup-session-env", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("clears NDX_VALIDATION_SLOTS, which a machine may set in its shell profile", async () => {
+    process.env.NDX_VALIDATION_SLOTS = "3";
+    await import(`${SETUP}?validation-slots`);
+    expect(process.env.NDX_VALIDATION_SLOTS).toBeUndefined();
   });
 
   it("clears git's command-line config and repository location inherited from the host", async () => {
