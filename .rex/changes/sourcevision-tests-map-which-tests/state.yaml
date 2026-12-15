@@ -87,10 +87,15 @@ items:
     lastModified: "2026-12-15T09:40:16.162Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e8b0dbb1-9c39-47ce-b3f4-7a4b7d2b0405":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T13:54:51.130Z"
-    activeIntervals: [{"start":"2026-12-15T13:54:51.130Z"}]
-    lastModified: "2026-12-15T13:54:52.682Z"
+    completedAt: "2026-12-15T14:52:31.122Z"
+    endedAt: "2026-12-15T14:52:31.122Z"
+    activeIntervals: [{"end":"2026-12-15T14:32:13.074Z","start":"2026-12-15T13:54:51.130Z"},{"end":"2026-12-15T14:52:31.122Z","start":"2026-12-15T14:52:31.122Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected a7f5022cbd297ae27691348e35870c798f6702cc]: `node scripts/run-all-tests.mjs affected a7f5022cbd297ae27691348e35870c798f6702cc` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n- proposed README.proposed.md mirrors all four sections in order\n… and 22 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand under the sandbox rule. Work commit 267dde8eb; hench run fd1f14aa-7c96-4963-ad5e-661358ba3252. The gate gave no usable evidence: \"did not finish within 30m 0s and was killed\", \"Stopped by SIGTERM after 1/16 suites\". Own runs outside the sandbox on 267dde8eb, 2026-12-15 09:32-09:52: every test passes in all 16 suites (root 5426, 191 s); hench 6349/6349 exits 1 only from the accepted FileHandle flake, naming a hench-model-provenance- temp file (run-record-model-provenance.test.ts); cli-dev and scheduler-startup pass; the 19 root files that failed in the sandbox run by name, 701 passed, 0 failed, 1 skipped. The exported dashboard does not need tests.json: its viewer (packages/web/src/viewer/loader/data-loader.ts) loads only manifest, inventory, imports, zones, components and callgraph, so export.js is unchanged. classifications.json, config.json and legacy.json were already missing from the refresh lists and stay so."
+    lastModified: "2026-12-15T14:52:31.122Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ebb78250-00a4-48e6-a4cb-0a0792af8c1c":
     status: "completed"
