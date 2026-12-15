@@ -4,7 +4,7 @@ items:
     startedAt: "2026-12-15T19:34:34.074Z"
     activeIntervals: [{"end":"2026-12-15T20:30:30.707Z","start":"2026-12-15T19:34:34.074Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 49cc75b535deedf3edbdb593b32a0e44afc915d2]: graview-face, hench, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n… and 16 more"
-    lastModified: "2026-12-15T20:30:32.459Z"
+    lastModified: "2026-12-15T22:26:49.106Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "069a8b4f-6f5b-4ac5-baaa-5963d1ed0e0b":
     status: "completed"
@@ -56,7 +56,7 @@ items:
     lastModified: "2026-12-15T03:43:10.907Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1f640218-7444-4424-ab05-9e9f72db2c1e":
-    lastModified: "2026-12-15T21:10:30.566Z"
+    lastModified: "2026-12-15T22:26:53.237Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
