@@ -68,3 +68,7 @@ dashboard's `tokens.css` at build time; shell styles use only those tokens.
   Flags after `--`: `--project <dir>`, `--hub-port <n>`; env `NDX_BIN`,
   `NDX_DESKTOP_PROJECT`, `NDX_DESKTOP_HUB_PORT`. Smoke-test with a temporary
   `NDX_HOME` and another port, never the live hub on 3117.
+- `pnpm desktop:fixture up|down [--dir <tmp>] [--port <n>]` (root) builds and
+  tears down an isolated hub with two repos, a worktree and simulated runs; see
+  `README.md`. Needs the built core CLI. It is a `child_process` user, so it is
+  allowlisted like the others.

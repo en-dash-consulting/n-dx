@@ -13,6 +13,7 @@
     "build": "pnpm -r run build",
     "dev": "pnpm -r run dev",
     "desktop": "pnpm --filter @n-dx/desktop dev",
+    "desktop:fixture": "node packages/desktop/scripts/fixture-workspace.mjs",
     "typecheck": "node scripts/check-dependency-drift.mjs && pnpm -r run typecheck",
     "deps:check": "node scripts/check-dependency-drift.mjs",
     "test": "node scripts/run-all-tests.mjs",
