@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { listenLoopback } from "../helpers/listen-loopback.js";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createServer } from "node:net";
@@ -12,7 +13,7 @@ afterEach(() => vi.restoreAllMocks());
 /** A loopback listener on a free port, standing in for another account's live server. */
 async function listen() {
   const server = createServer();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listenLoopback(server);
   return { server, port: server.address().port };
 }
 

@@ -70,6 +70,7 @@ import { LLM_VENDOR } from "../../prd/llm-gateway.js";
 import { runPostTaskTests, runTestGate, DEFAULT_TEST_GATE_TIMEOUT_MS, OUTPUT_TAIL_LINES } from "../../tools/test-runner.js";
 import {
   describeValidationSlotTiming,
+  describeTestGate,
   validationSlotFromConfig,
   type ValidationSlotRunOptions,
 } from "../../process/validation-run.js";
@@ -3937,6 +3938,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // On failure, prompts for rerun/abort/skip actions with interactive feedback.
   let testGateFailed = false;
   let resolvedTestCommand: string | undefined;
+  let gateSource: TestGateResult["source"];
   let gateBase: string | undefined;
   let gateScopeFallback: string | undefined;
 
@@ -3954,6 +3956,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         autonomous,
       );
       resolvedTestCommand = resolution.command;
+      gateSource = resolution.source;
       gateBase = resolution.base;
       gateScopeFallback = resolution.scopeFallback;
 
@@ -4017,15 +4020,14 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
 
       run.testGate = {
         ...testGate,
+        source: gateSource,
         ...(gateBase ? { base: gateBase } : {}),
         ...(gateScopeFallback ? { scopeFallback: gateScopeFallback } : {}),
       };
       if (testGate.suites) {
         detail(`Test gate selected: ${testGate.suites.join(", ") || "(none)"}`);
       }
-      if (testGate.queueMs !== undefined && testGate.executionMs !== undefined) {
-        detail(describeValidationSlotTiming({ queueMs: testGate.queueMs, executionMs: testGate.executionMs }));
-      }
+      info("Test gate: " + describeTestGate(run.testGate));
       if (testGate.rerunSkipped) {
         detail(`Test gate re-run skipped: ${testGate.rerunSkipped}`);
       }
