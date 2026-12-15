@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { classifyRun, countAttempts } from "../../../src/agent/analysis/run-verdict.js";
+import { classifyRun, countAttempts, TEST_SUITE_ITEM_TITLE } from "../../../src/agent/analysis/run-verdict.js";
+import { resolveTestCommand } from "../../../src/tools/test-command-resolver.js";
 import {
   formatReviewRepairsUncommittedRefusal,
   formatUncommittedWorkRefusal,
@@ -416,6 +419,25 @@ describe("classifyRun — one fixture per class", () => {
 
   it("a failed gate with no file in its digest is not guessed at either", () => {
     expect(classify(run({ testGate: failedGate("Process exited with code 1") })).class).toBe("unclassified");
+  });
+
+  it("no-test-command: the resolver's own error recommends a PRD item that sets up a test suite", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "verdict-no-test-"));
+    try {
+      const message = await resolveTestCommand({ projectDir: dir, henchDir: join(dir, ".hench"), config: {} }, true)
+        .then(() => "", (err: Error) => err.message);
+      const d = classify(run({ error: `Test command resolution failed: ${message}` }));
+      expect(d.class).toBe("no-test-command");
+      expect(d.actions[0]!.kind).toBe("add-prd-item");
+      expect(d.actions[0]!.label).toContain(`ndx add "${TEST_SUITE_ITEM_TITLE}"`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("no-test-command keeps the PRD item first on the last attempt: a follow-up run cannot add a command", () => {
+    const d = classify(run({ error: "Test command resolution failed: No test command configured and none could be auto-detected.\n…" }), { attempt: 2 });
+    expect(d.actions[0]!.kind).toBe("add-prd-item");
   });
 
   it("every class it returns is a declared class", () => {

@@ -66,6 +66,13 @@ export function countAttempts(run: RunRecord, runs: readonly RunRecord[]): numbe
  */
 const DIRTY_TREE_REFUSAL = /Refusing to mark this task completed: .*uncommitted/;
 
+/**
+ * The autonomous gate's "no test command" error (tools/test-command-resolver.ts),
+ * which the lifecycle writes into `run.error`. A test feeds the resolver's own
+ * error through the classifier so the wording cannot drift from this pattern.
+ */
+const NO_TEST_COMMAND = /No test command configured and none could be auto-detected/;
+
 /** The local loop's brief-too-large refusal (agent/lifecycle/loop.ts). */
 const OVERSIZED = /Brief too large for configured context window/;
 
@@ -265,6 +272,31 @@ const budgetTimeout: Rule = ({ run }) => {
   };
 };
 
+/** The PRD item {@link noTestCommand} recommends. */
+export const TEST_SUITE_ITEM_TITLE = "Set up a test suite and a test command the test gate can run";
+
+/**
+ * The gate found no test command to run. Re-running cannot help until the
+ * project has one, so the action is a PRD item that sets it up. The first
+ * autonomous run of such a project bootstraps instead of landing here
+ * (agent/planning/test-gate-bootstrap.ts).
+ */
+const noTestCommand: Rule = ({ run }) => {
+  if (!run.error || !NO_TEST_COMMAND.test(run.error)) return null;
+  return {
+    class: "no-test-command",
+    summary: "The test gate had no test command to run, so the work could not be checked.",
+    evidence: ["No test command configured or auto-detected"],
+    actions: [
+      {
+        kind: "add-prd-item",
+        label: `Add a PRD item to set up a test suite and test command: ndx add "${TEST_SUITE_ITEM_TITLE}" .`,
+      },
+      { kind: "hand-fix", label: "Or set hench.fullTestCommand (or a package.json test script) by hand" },
+    ],
+  };
+};
+
 const reviewBlocked: Rule = ({ run, review }) => {
   const record = run.review;
   const recordCount = record && record.failed === undefined ? record.unrepairedMustFixCount : 0;
@@ -367,7 +399,7 @@ const noChanges: Rule = ({ run, rexDir }, changed) => {
 };
 
 /** Most specific first: a lost claim or a vendor outage makes the rest moot. */
-const RULES: readonly Rule[] = [claimLost, uncommittedRefusal, vendorTransient, budgetTimeout, reviewBlocked, testGate, completionHeld, noChanges];
+const RULES: readonly Rule[] = [claimLost, uncommittedRefusal, vendorTransient, budgetTimeout, noTestCommand, reviewBlocked, testGate, completionHeld, noChanges];
 
 const RERUN_KINDS = new Set(["re-run", "fresh", "retry-later"]);
 
@@ -379,7 +411,14 @@ function lastAttemptActions(actions: RunVerdictAction[]): RunVerdictAction[] {
   const kept = actions.filter((a) => !RERUN_KINDS.has(a.kind));
   const first = kept[0]?.kind;
   // A logged-out vendor CLI fails every attempt alike; no follow-up fixes it.
-  if (first === "follow-up-run" || first === "split-task" || first === "re-authenticate" || first === "sandbox-login") return kept;
+  // Nor does one fix a project with no test command: that needs its own item.
+  if (
+    first === "follow-up-run" ||
+    first === "split-task" ||
+    first === "re-authenticate" ||
+    first === "sandbox-login" ||
+    first === "add-prd-item"
+  ) return kept;
   return [{ kind: "follow-up-run", label: "Follow-up run that fixes the cause above; do not re-run as is" }, ...kept];
 }
 

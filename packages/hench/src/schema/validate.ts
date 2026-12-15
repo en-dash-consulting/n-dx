@@ -557,6 +557,9 @@ export const RunRecordSchema = z.object({
   // recognise, and rejecting means losing the run.
   invocationContext: z.string().optional(),
   testGate: OpaqueRunSectionSchema.optional(),
+  // Read back by the next run's bootstrap planner: stripping it would
+  // bootstrap every run of a project that still has no test command.
+  testGateBootstrap: z.boolean().optional(),
   dependencyAudit: OpaqueRunSectionSchema.optional(),
   cleanupTransformations: OpaqueRunSectionSchema.optional(),
   // Read back by the next retry's loop guard: a gate-only retry is never

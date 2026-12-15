@@ -34,6 +34,7 @@ import {
 import { resolveLauncherCli } from "../../process/agent-mcp-config.js";
 import { getActionableTasks, collectEpicTaskIds } from "../../agent/planning/brief.js";
 import { actionableV2Entries, findV2Entry, loadV2Tree, nextV2Entry, TaskNotFoundError, v2RefPriority, V2_HAS_NO_EPICS } from "../../agent/planning/work-selection.js";
+import { planTestGateBootstrap, TEST_GATE_BOOTSTRAP_BRIEF } from "../../agent/planning/test-gate-bootstrap.js";
 import { getStuckTaskIds } from "../../agent/analysis/stuck.js";
 import { decideEscalation, isEscalationPending } from "../../agent/analysis/escalation.js";
 import { formatRunReviewStatus } from "../../agent/analysis/adversarial-review.js";
@@ -1784,6 +1785,21 @@ async function runOne(
     : undefined;
   if (runEscalation) info(colorWarn(formatEscalationLine(selected.item.title, selected.item.id, runEscalation)));
 
+  // A project with no test command yet: its first autonomous run skips the
+  // gate and builds a suite, rather than failing for want of one.
+  const gateForcedSource = settings?.skipTestGate.value === false ? settings.skipTestGate.source : undefined;
+  const testGateBootstrap = await planTestGateBootstrap({
+    resolver: { projectDir: dir, henchDir, config: trusted.config },
+    runs,
+    autonomous: autonomous === true,
+    gateSkipped: skipTestGate === true || trusted.config.skipFullTestGate === true,
+    gateForced: gateForcedSource === "cli-flag" || gateForcedSource === "task.run",
+  });
+  if (testGateBootstrap) {
+    info(colorWarn("Test gate: no test command found — this first run skips the gate and sets up a test suite."));
+    extraContext = extraContext ? `${extraContext}\n\n${TEST_GATE_BOOTSTRAP_BRIEF}` : TEST_GATE_BOOTSTRAP_BRIEF;
+  }
+
   // Apply CLI overrides (--token-budget, --skip-test-gate) to config
   const effectiveConfig = {
     ...trusted.config,
@@ -1800,6 +1816,7 @@ async function runOne(
     // the resolver may lower the config's `true`, so an absent setting still
     // leaves the config alone.
     ...(settings && settings.skipTestGate.value === false ? { skipFullTestGate: false } : {}),
+    ...(testGateBootstrap ? { skipFullTestGate: true, testGateBootstrap } : {}),
   };
 
   result = provider === "cli"

@@ -328,10 +328,22 @@ export async function resolveTestCommand(
   return scopeFallback ? { ...resolved, scopeFallback } : resolved;
 }
 
-async function resolveUntemplatedTestCommand(
+/**
+ * The command the gate would run without asking anyone: `testGate.command`,
+ * `.hench/config.json`, `.n-dx.json`, then auto-detection. Never prompts and
+ * never writes. Undefined when the gate would have to prompt or fail.
+ */
+export async function probeTestCommand(
   options: TestCommandResolverOptions,
-  autonomous?: boolean,
-): Promise<TestCommandResolveResult> {
+): Promise<string | undefined> {
+  if (options.config?.testGate?.command) return options.config.testGate.command;
+  return (await findTestCommand(options))?.command;
+}
+
+/** Steps 1-3 of the untemplated chain. */
+async function findTestCommand(
+  options: TestCommandResolverOptions,
+): Promise<TestCommandResolveResult | undefined> {
   // 1. Check .hench/config.json
   if (options.config?.fullTestCommand) {
     return {
@@ -360,10 +372,20 @@ async function resolveUntemplatedTestCommand(
       source: "auto-detect",
     };
   }
+  return undefined;
+}
+
+async function resolveUntemplatedTestCommand(
+  options: TestCommandResolverOptions,
+  autonomous?: boolean,
+): Promise<TestCommandResolveResult> {
+  const found = await findTestCommand(options);
+  if (found) return found;
 
   // 4. No command found — prompt or error
   if (autonomous) {
     throw new Error(
+      // The run classifier (agent/analysis/run-verdict.ts) matches this line.
       `No test command configured and none could be auto-detected.\n` +
       `Provide a command in one of these ways:\n` +
       `  1. Edit .hench/config.json and add: { "fullTestCommand": "..." }\n` +

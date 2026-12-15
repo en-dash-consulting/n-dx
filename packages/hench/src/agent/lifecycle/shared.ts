@@ -3942,6 +3942,15 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   let gateBase: string | undefined;
   let gateScopeFallback: string | undefined;
 
+  // A bootstrap run (agent/planning/test-gate-bootstrap.ts) skips the gate on
+  // a project with no test command. Recorded whatever the run's outcome: the
+  // planner counts only completed ones, and the skip reason says why no gate ran.
+  if (config?.testGateBootstrap) {
+    run.testGateBootstrap = true;
+    run.testGate = { ran: false, passed: false, packages: [], skipReason: config.testGateBootstrap };
+    stream("Test Gate", `Skipped — ${config.testGateBootstrap}`);
+  }
+
   if (run.status === "completed" && !skipFullTestGate && run.structuredSummary) {
     // Resolve test command first (before attempting gate)
     // This will prompt the user if no command is configured

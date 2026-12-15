@@ -51,6 +51,7 @@ export const RUN_VERDICT_CLASS_LABELS: Readonly<Record<string, string>> = {
   "budget-timeout": "Out of budget or time",
   "vendor-transient": "Vendor outage",
   "no-changes": "No changes made",
+  "no-test-command": "No test command",
   "unclassified": "Unclassified failure",
 };
 
