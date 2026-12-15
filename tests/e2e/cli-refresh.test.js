@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
 import { resolveLayout } from "../../packages/core/layout.js";
+import { hermeticEnv, withHarnessEnv } from "../hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 
@@ -22,7 +23,7 @@ function runRefresh(args, opts = {}) {
     // execFileSync inherits the parent's stderr unless stdio is set, which
     // leaks this fixture's CLI notices into the vitest report.
     stdio: "pipe",
-    ...opts,
+    ...withHarnessEnv(opts),
   });
 }
 
@@ -144,7 +145,7 @@ describe("n-dx refresh", () => {
     const stdout = execFileSync(
       "node",
       ["--import", pathToFileURL(mockPath).href, CLI_PATH, "refresh", "--ui-only", "--no-build", tmpDir],
-      { encoding: "utf-8", timeout: 60000, stdio: "pipe" },
+      { encoding: "utf-8", timeout: 60000, stdio: "pipe", env: hermeticEnv() },
     );
     expect(stdout).toContain(`Live reload: attempted on :${port} and succeeded (2 WebSocket clients notified).`);
   });
@@ -179,7 +180,7 @@ describe("n-dx refresh", () => {
     const stdout = execFileSync(
       "node",
       ["--import", pathToFileURL(mockPath).href, CLI_PATH, "refresh", "--ui-only", "--no-build", tmpDir],
-      { encoding: "utf-8", timeout: 60000, stdio: "pipe", env },
+      { encoding: "utf-8", timeout: 60000, stdio: "pipe", env: hermeticEnv(env) },
     );
     expect(stdout).toContain("Live reload: skipped");
     expect(stdout).toContain("nothing was sent");
@@ -201,7 +202,7 @@ describe("n-dx refresh", () => {
     const stdout = execFileSync(
       "node",
       ["--import", pathToFileURL(mockPath).href, CLI_PATH, "refresh", "--ui-only", "--no-build", tmpDir],
-      { encoding: "utf-8", timeout: 60000, stdio: "pipe" },
+      { encoding: "utf-8", timeout: 60000, stdio: "pipe", env: hermeticEnv() },
     );
 
     expect(stdout).toContain(`Live reload: unavailable on :${port} (server does not support reload signaling).`);
@@ -387,7 +388,7 @@ describe("n-dx refresh", () => {
         encoding: "utf-8",
         timeout: 60000,
         stdio: "pipe",
-        env,
+        env: hermeticEnv(env),
       });
       return { stdout, stderr: "", code: 0 };
     } catch (err) {

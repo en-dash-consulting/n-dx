@@ -17,7 +17,7 @@ import { mkdtemp, rm, writeFile, chmod } from "node:fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 import { setupAssistantIntegrations, formatInitReport } from "../../packages/core/assistant-integration.js";
-import { DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { DEFAULT_TIMEOUT, withHarnessEnv } from "./e2e-helpers.js";
 import {
   getMcpServers,
   getSkillNames,
@@ -61,7 +61,7 @@ function run(args, opts = {}) {
     encoding: "utf-8",
     timeout: DEFAULT_TIMEOUT,
     stdio: "pipe",
-    ...opts,
+    ...withHarnessEnv(opts),
   });
 }
 
@@ -596,7 +596,7 @@ describe("ndx init --no-codex", () => {
         writeFileSync(file, JSON.stringify({ llm: { vendor: "codex", claude: { model: "gpt-5.2" }, codex: pins.codex } }));
         const args = command === "config" ? ["config", "llm.vendor", "claude", "--soft-preflight", tmpDir]
           : ["init", "--provider=claude", "--no-claude", "--no-codex", "--no-commit", tmpDir];
-        const result = spawnSync(process.execPath, [CLI_PATH, ...args], { ...options, encoding: "utf8", timeout: DEFAULT_TIMEOUT });
+        const result = spawnSync(process.execPath, [CLI_PATH, ...args], { ...withHarnessEnv(options), encoding: "utf8", timeout: DEFAULT_TIMEOUT });
         expect(result.status, result.stderr).toBe(0);
         const config = JSON.parse(readFileSync(file, "utf8"));
         expect(config.llm.claude.model).toBeUndefined();

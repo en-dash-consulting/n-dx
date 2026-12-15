@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import {
   createTmpDir,
+  hermeticEnv,
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
@@ -92,7 +93,7 @@ function spawnCLI(cliPath, args, env) {
       encoding: "utf-8",
       timeout: TIMEOUT,
       stdio: "pipe",
-      env,
+      env: hermeticEnv(env),
     });
   } catch (err) {
     // Capture whatever was written to stdout before non-zero exit
