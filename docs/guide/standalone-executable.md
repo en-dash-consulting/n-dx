@@ -12,6 +12,11 @@ Nothing else is needed on the machine: no Node.js, no npm, no pnpm.
 What you still need is what n-dx drives: `git`, and the assistant CLI you
 configure (`claude` or `codex`) for analysis and `ndx work`.
 
+n-dx Desktop (macOS and Windows) carries this same executable inside the app
+and starts the hub with it, so the app needs no separate install either. That
+copy is the app's own and is not put on your `PATH`; install this archive too
+if you want `ndx` in a terminal.
+
 ## Install
 
 Unpack the archive for your platform and put `ndx` (`ndx.exe` on Windows) in a

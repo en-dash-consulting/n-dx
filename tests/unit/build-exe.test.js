@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extractFromTar, isPrunable, packFiles, parseTargets, hostTarget, TARGETS } from "../../scripts/build-exe.mjs";
+import { extractFromTar, isPrunable, packFiles, parseTargets, hostTarget, stripAuthenticode, TARGETS } from "../../scripts/build-exe.mjs";
 
 const { unpack } = createRequire(import.meta.url)("../../scripts/exe/launcher.cjs");
 
@@ -130,5 +130,56 @@ describe("parseTargets", () => {
 
   it("rejects an unknown target", () => {
     expect(() => parseTargets(["--target=freebsd-x64"])).toThrow(/unknown target/);
+  });
+});
+
+/** A minimal PE32+ image: headers, a body, and optionally an 8-byte-aligned certificate table at the end. */
+function peImage({ certificate = true } = {}) {
+  const pe = 0x80;
+  const optional = pe + 24;
+  const security = optional + 112 + 4 * 8;
+  const body = 0x200;
+  const table = certificate ? Buffer.alloc(0x48, 0xcc) : Buffer.alloc(0);
+  const image = Buffer.concat([Buffer.alloc(body), table]);
+  image.write("MZ", 0, "latin1");
+  image.writeUInt32LE(pe, 0x3c);
+  image.write("PE\0\0", pe, "latin1");
+  image.writeUInt16LE(0x20b, optional);
+  image.writeUInt32LE(0x1234, optional + 64); // CheckSum
+  if (certificate) {
+    image.writeUInt32LE(body, security);
+    image.writeUInt32LE(table.length, security + 4);
+  }
+  return { image, optional, security, body };
+}
+
+describe("stripAuthenticode", () => {
+  it("drops the certificate table and its directory entry, so signtool can sign the result", () => {
+    const { image, optional, security, body } = peImage();
+    const out = stripAuthenticode(image);
+    expect(out.length).toBe(body);
+    expect(out.readUInt32LE(security)).toBe(0);
+    expect(out.readUInt32LE(security + 4)).toBe(0);
+    expect(out.readUInt32LE(optional + 64)).toBe(0);
+    expect(image.readUInt32LE(security)).toBe(body); // the input is not modified
+  });
+
+  it("returns an unsigned image unchanged", () => {
+    const { image } = peImage({ certificate: false });
+    expect(stripAuthenticode(image)).toBe(image);
+  });
+
+  it("refuses what is not a PE image, or a table past the end", () => {
+    expect(() => stripAuthenticode(Buffer.alloc(0x100))).toThrow(/MZ/);
+    const { image, security } = peImage();
+    image.writeUInt32LE(0xffff, security + 4);
+    expect(() => stripAuthenticode(image)).toThrow(/past the end/);
+  });
+
+  it.runIf(process.platform === "win32")("removes the signature of the real node.exe", () => {
+    const node = readFileSync(process.execPath);
+    const out = stripAuthenticode(node);
+    expect(out.length).toBeLessThan(node.length);
+    expect(stripAuthenticode(out)).toBe(out);
   });
 });

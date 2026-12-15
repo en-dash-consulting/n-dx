@@ -25,9 +25,11 @@
  *
  * macOS: a binary must be signed to run on Apple silicon. On a Mac this script
  * signs it ad hoc (`codesign --sign -`); built elsewhere, sign it on a Mac
- * before running or shipping it. Windows: postject invalidates node.exe's
- * Authenticode signature (the build prints a warning); sign with your own
- * certificate to ship.
+ * before running or shipping it. Windows: node.exe's own Authenticode
+ * signature is removed before the payload goes in (stripAuthenticode), since
+ * injecting would leave it corrupt and signtool refuses to sign over a
+ * corrupt one; the result is unsigned, so sign it with your own certificate
+ * to ship (n-dx Desktop's package-win.mjs does).
  */
 
 import { createHash } from "node:crypto";
@@ -302,6 +304,36 @@ async function nodeBinaryFor(target) {
 
 // ── Assemble ─────────────────────────────────────────────────────────────────
 
+/**
+ * A Windows PE image without its Authenticode signature: the security data
+ * directory zeroed, the certificate table cut off the end of the file, and the
+ * optional header's checksum zeroed (only drivers need it). The same as
+ * `signtool remove /s`, without needing the Windows SDK, so a cross-build works
+ * too. An image with no signature comes back unchanged.
+ * @param {Buffer} image
+ * @returns {Buffer}
+ */
+export function stripAuthenticode(image) {
+  if (image.length < 0x40 || image.toString("latin1", 0, 2) !== "MZ") throw new Error("not a PE image (no MZ header)");
+  const pe = image.readUInt32LE(0x3c);
+  if (pe + 24 > image.length || image.toString("latin1", pe, pe + 4) !== "PE\0\0") throw new Error("not a PE image (no PE signature)");
+  const optional = pe + 24;
+  const magic = image.readUInt16LE(optional);
+  const directories = magic === 0x20b ? optional + 112 : magic === 0x10b ? optional + 96 : -1;
+  if (directories < 0) throw new Error(`unknown PE optional header magic 0x${magic.toString(16)}`);
+  const security = directories + 4 * 8; // IMAGE_DIRECTORY_ENTRY_SECURITY
+  const offset = image.readUInt32LE(security);
+  const size = image.readUInt32LE(security + 4);
+  if (offset === 0 && size === 0) return image;
+  if (offset + size > image.length) throw new Error("the PE certificate table runs past the end of the file");
+  // The table is normally the file's tail (8-byte aligned); keep anything after it.
+  const out = Buffer.from(offset + size === image.length ? image.subarray(0, offset) : image);
+  out.writeUInt32LE(0, security);
+  out.writeUInt32LE(0, security + 4);
+  out.writeUInt32LE(0, optional + 64); // CheckSum
+  return out;
+}
+
 async function buildTarget(target, blob) {
   const { inject } = (await import("postject")).default;
   const isMac = target.startsWith("darwin");
@@ -309,7 +341,8 @@ async function buildTarget(target, blob) {
   const outFile = join(outDir, target.startsWith("win") ? "ndx.exe" : "ndx");
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
-  writeFileSync(outFile, await nodeBinaryFor(target));
+  const binary = await nodeBinaryFor(target);
+  writeFileSync(outFile, target.startsWith("win") ? stripAuthenticode(binary) : binary);
   chmodSync(outFile, 0o755);
 
   const signHere = isMac && process.platform === "darwin";

@@ -11,6 +11,11 @@
 #    Run by hand after a release: changesets/action creates releases with
 #    GITHUB_TOKEN, and events from that token start no other workflow.
 #  - pull_request touching the build: catch a broken build before merge.
+#
+# Same rules as desktop-release.yml: actions pinned by SHA, values reach
+# `run:` only through `env:`, checkout keeps no credentials, and only a run
+# from main may attach anything to a release. n-dx Desktop carries these same
+# executables inside the app (packages/desktop/scripts/standalone-ndx.mjs).
 
 name: Standalone executables
 
@@ -54,6 +59,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -75,15 +82,18 @@ jobs:
           key: grammars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/lang-runtime/scripts/build-grammars.mjs') }}
 
       - name: Build executable
-        run: node scripts/build-exe.mjs --target=${{ matrix.target }}
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node scripts/build-exe.mjs --target="$TARGET"
 
       - name: Smoke test
         shell: bash
         env:
           NDX_EXE_CACHE: ${{ runner.temp }}/ndx-exe-cache
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          dir="dist-exe/${{ matrix.target }}"
+          dir="dist-exe/$TARGET"
           exe="$dir/ndx"; [ -f "$exe.exe" ] && exe="$exe.exe"
           "$exe" --standalone-info
           expected=$(node -p "require('./packages/core/package.json').version")
@@ -95,11 +105,13 @@ jobs:
 
       - name: Archive
         shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           version=$(node -p "require('./packages/core/package.json').version")
-          name="ndx-${version}-${{ matrix.target }}"
-          cd "dist-exe/${{ matrix.target }}"
+          name="ndx-${version}-${TARGET}"
+          cd "dist-exe/$TARGET"
           if [ -f ndx.exe ]; then
             7z a -tzip "../${name}.zip" ndx.exe > /dev/null
           else
@@ -118,7 +130,7 @@ jobs:
   attach:
     name: Attach to release
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.release-tag != ''
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release-tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
