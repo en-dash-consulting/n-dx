@@ -130,7 +130,15 @@ items:
     lastModified: "2026-12-15T12:35:41.862Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
-    lastModified: "2026-12-15T19:10:57.514Z"
+    status: "completed"
+    startedAt: "2026-12-15T19:11:16.464Z"
+    completedAt: "2026-12-15T19:32:58.029Z"
+    endedAt: "2026-12-15T19:32:58.029Z"
+    activeIntervals: [{"end":"2026-12-15T19:16:26.304Z","start":"2026-12-15T19:11:16.464Z"},{"end":"2026-12-15T19:32:58.029Z","start":"2026-12-15T19:32:58.029Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 586e505a5073bc8179e69edc3f47ff30bd6a55f3]: hench\nFailing tests (4):\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- tests/integration/test-gate-kill-tree.test.ts > test gate timeout kills the whole tree > terminates every process, detached grandchild included, within a few seconds of the timeout\n  AssertionError: expected [ 4384 ] to deeply equal []\n- tests/integration/test-gate-kill-tree.test.ts > test gate timeout kills the whole tree > escalates past a worker that ignores SIGTERM, within the kill's grace period\n  AssertionError: expected [ 6138 ] to deeply equal []"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 149 s, not a timeout, 0 of 2 suites), only on sandbox errors. Refused to start because local ports are blocked: root (4 files). Failed in hench: the two test-gate-kill-tree tests, unchanged here, because the product cannot read the process table when ps is refused (634515dc). A full run outside the sandbox on acf8fdf02 passed all 16 suites, both of those tests included. Direct ps calls in tests: test-gate.test.ts and exec-interrupt-forwarding.test.js replaced; web tests/e2e-ui/helpers/fixture-project.ts left, because it needs the whole process list and neither pnpm test nor the gate runs it. No sourcevision test calls ps. With ps refused, the old interrupt test fails 2 of 3 and the new one passes 3 of 3, and the two holder.json tests now pass in the gate. Linux, macOS and Windows CI have not run this commit yet."
+    lastModified: "2026-12-15T19:32:58.029Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
     status: "completed"
