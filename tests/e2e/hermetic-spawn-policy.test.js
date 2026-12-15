@@ -14,8 +14,9 @@
  * three levels.
  *
  * What it cannot see: a CLI path computed at run time and never written as a
- * path (`resolveToolPath(pkgDir)`, `join(ROOT, entry)`, a symlinked shim), and
- * an env helper defined in another module. Following those would need data
+ * path (`resolveToolPath(pkgDir)`, `join(ROOT, entry)`, a symlinked shim), a
+ * command read from package.json (verify-script-ci-step takes the `verify`
+ * script's CI step), and an env helper defined in another module. Following those would need data
  * flow, not text; review covers them. Run against this change's base, the
  * scanner found 36 of the 40 files the change converted; the other four
  * (cli-contract, cli-spawn-boundary, cli-which, cli-cwd-command-search) build

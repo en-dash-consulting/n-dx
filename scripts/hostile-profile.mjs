@@ -41,7 +41,7 @@ export const HOSTILE_FREEMEM = 2 * 1024 ** 3 + 7 * 4096;
 export const DECOYS = ["ndx", "rex"];
 
 /**
- * The sourcevision evals make real LLM calls, write .gitignore files into
+ * The sourcevision evals are slow, write .gitignore files into
  * tests/fixtures/sv-evals, and run only through `pnpm gauntlet:evals`. The
  * root runner (scripts/run-vitest-bind-aware.mjs, profile "root") excludes
  * them with this glob; the profile does too, so it runs the same files.
