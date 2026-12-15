@@ -6,9 +6,9 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 
 const SETUP = new URL("../setup-session-env.js", import.meta.url).href;
 
@@ -55,6 +55,68 @@ describe("setup-session-env", () => {
       mkdirSync(repo);
       writeFileSync(join(repo, ".env"), "SECRET=1\n");
       const env = { ...process.env, XDG_CONFIG_HOME: xdg, GIT_CONFIG_NOSYSTEM: "1" };
+      const git = (...args) => execFileSync("git", args, { cwd: repo, env, encoding: "utf-8", stdio: "pipe" });
+      git("init", "-q");
+      expect(git("status", "--porcelain")).toContain("?? .env");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("names the shared git config by its content", async () => {
+    const { gitConfigFileName } = await import(SETUP);
+    const a = "[core]\n\texcludesFile = /x/no-excludes\n";
+    const b = "[core]\n\tautocrlf = false\n";
+    expect(gitConfigFileName(a)).toMatch(/^gitconfig-[0-9a-f]{12}$/);
+    expect(gitConfigFileName(a)).toBe(gitConfigFileName("[core]\n\texcludesFile = /x/no-excludes\n"));
+    expect(gitConfigFileName(a)).not.toBe(gitConfigFileName(b));
+  });
+
+  it("gives identical content one file and different content its own", async () => {
+    const { writeSharedGitConfig } = await import(SETUP);
+    const dir = mkdtempSync(join(tmpdir(), "setup-session-shared-"));
+    try {
+      const a = writeSharedGitConfig(dir, "[user]\n\tname = A\n");
+      expect(writeSharedGitConfig(dir, "[user]\n\tname = A\n")).toBe(a);
+      const b = writeSharedGitConfig(dir, "[user]\n\tname = B\n");
+      expect(b).not.toBe(a);
+      expect(readFileSync(a, "utf-8")).toBe("[user]\n\tname = A\n");
+      // No staging file is left behind.
+      expect(readdirSync(dir).sort()).toEqual([basename(a), basename(b)].sort());
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps its git config when another revision's setup shares the tmpdir", async () => {
+    // Reproduces the cross-revision overwrite: this revision's setup loads in a
+    // child with its own tmpdir, then a revision without core.excludesFile
+    // (main before the excludes fix) writes its config into the same directory.
+    const { writeSharedGitConfig } = await import(SETUP);
+    const root = mkdtempSync(join(tmpdir(), "setup-session-revisions-"));
+    try {
+      const tmp = join(root, "tmp");
+      mkdirSync(tmp);
+      const tmpEnv = { TMPDIR: tmp, TMP: tmp, TEMP: tmp };
+      const globalPath = execFileSync(
+        process.execPath,
+        ["--input-type=module", "-e", `await import(${JSON.stringify(SETUP)}); process.stdout.write(process.env.GIT_CONFIG_GLOBAL);`],
+        { env: { ...process.env, ...tmpEnv }, encoding: "utf-8" },
+      );
+      const ours = readFileSync(globalPath, "utf-8");
+      expect(ours).toContain("excludesFile");
+
+      const otherRevision = "[user]\n\tname = Test\n\temail = test@test.com\n[core]\n\tautocrlf = false\n";
+      writeSharedGitConfig(dirname(globalPath), otherRevision);
+      expect(readFileSync(globalPath, "utf-8")).toBe(ours);
+
+      const xdg = join(root, "xdg");
+      mkdirSync(join(xdg, "git"), { recursive: true });
+      writeFileSync(join(xdg, "git", "ignore"), ".env\n");
+      const repo = join(root, "repo");
+      mkdirSync(repo);
+      writeFileSync(join(repo, ".env"), "SECRET=1\n");
+      const env = { ...process.env, XDG_CONFIG_HOME: xdg, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: globalPath };
       const git = (...args) => execFileSync("git", args, { cwd: repo, env, encoding: "utf-8", stdio: "pipe" });
       git("init", "-q");
       expect(git("status", "--porcelain")).toContain("?? .env");
