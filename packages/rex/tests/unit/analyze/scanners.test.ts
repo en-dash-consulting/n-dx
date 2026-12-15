@@ -1459,6 +1459,40 @@ describe("scanSourceVision over tests-map findings", () => {
     );
   });
 
+  it("gives a finding whose file names hold a scanner keyword only its own criteria", async () => {
+    const untested = (file: string) => ({
+      type: "anti-pattern", pass: 0, scope: "core", severity: "warning", category: "tests",
+      text: `Untested: ${file} exports 1 function no test reaches (run)`, related: [file],
+    });
+    await writeFile(join(tempDir, ".sourcevision", "zones.json"), JSON.stringify({
+      zones: [{ id: "core", name: "Core", description: "Core", files: [], entryPoints: [], cohesion: 0.9, coupling: 0.1 }],
+      findings: [
+        untested("src/lifecycle.ts"),
+        untested("src/god-mode.ts"),
+        untested("src/unused-flags.ts"),
+        {
+          type: "anti-pattern", pass: 0, scope: "core", severity: "warning", category: "tests",
+          text: "Tier mismatch: tests/unit/cycle.test.ts is a unit test but spawns a process (spawn, tests/unit/cycle.test.ts:3)",
+          related: ["tests/unit/cycle.test.ts"],
+        },
+      ],
+    }));
+    const tasks = (await scanSourceVision(tempDir)).results.filter((r) => r.kind === "task");
+    const suggested = (file: string) => {
+      const criteria = tasks.find((t) => t.name.includes(` ${file} `))!.acceptanceCriteria!;
+      return criteria.slice(criteria.indexOf("Suggested fixes:") + 1);
+    };
+    for (const file of ["src/lifecycle.ts", "src/god-mode.ts", "src/unused-flags.ts"]) {
+      expect(suggested(file)).toEqual([
+        `• An existing test that already covers ${file}, including through a spawned CLI, is named; if none does, a test reaches it`,
+        "• A named existing test or a new one exercises run",
+      ]);
+    }
+    expect(suggested("tests/unit/cycle.test.ts")).toEqual([
+      "• tests/unit/cycle.test.ts no longer spawns a process at the unit tier, or moves to tests/integration",
+    ]);
+  });
+
   it("never emits the generic 'Add unit tests for critical code paths'", async () => {
     const text = JSON.stringify((await scanSourceVision(tempDir)).results);
     expect(text).not.toContain("critical code paths");

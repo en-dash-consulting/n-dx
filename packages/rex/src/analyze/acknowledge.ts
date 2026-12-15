@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { testFindingSubject } from "./test-finding-criteria.js";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -160,21 +161,52 @@ function bigramSimilarity(a: string, b: string): number {
 /** Similarity threshold for fuzzy cross-run finding matching. */
 const FUZZY_SIMILARITY_THRESHOLD = 0.65;
 
+/** `kind file` of a tests-map finding's text, or `undefined` for any other. */
+function subjectKey(text: string | undefined): string | undefined {
+  const subject = testFindingSubject(text ?? "");
+  return subject && `${subject.kind} ${subject.file}`;
+}
+
+/**
+ * How `acked` decides `finding` when both are tests-map findings: the same
+ * kind and subject file, whatever their counts, names or call sites. The
+ * shared sentence template defeats fuzzy matching and the digit-blind hash
+ * (`v1.ts` and `v2.ts`). `undefined` when either is another finding.
+ */
+function subjectMatch(acked: AcknowledgedFinding, findingKey: string | undefined): boolean | undefined {
+  if (findingKey === undefined) return undefined;
+  const ackedKey = subjectKey(acked.text);
+  return ackedKey === undefined ? undefined : ackedKey === findingKey;
+}
+
+/**
+ * Check if a finding is acknowledged by exact hash, or for two tests-map
+ * findings by kind and subject file.
+ */
+export function isAcknowledgedExact(
+  store: AcknowledgedStore,
+  finding: { hash: string; text: string },
+): boolean {
+  const key = subjectKey(finding.text);
+  return store.findings.some((acked) => subjectMatch(acked, key) ?? acked.hash === finding.hash);
+}
+
 /**
  * Check if a finding is acknowledged, using fuzzy text matching as a fallback
  * when exact hash match fails. Finds matches among acknowledged findings with
  * the same type+scope, then compares normalized text via bigram Dice similarity.
+ * Two tests-map findings match by kind and subject file only.
  */
 export function isAcknowledgedFuzzy(
   store: AcknowledgedStore,
   finding: { hash: string; type: string; scope: string; text: string },
 ): boolean {
-  // Fast path: exact hash match
-  if (store.findings.some((f) => f.hash === finding.hash)) return true;
+  if (isAcknowledgedExact(store, finding)) return true;
 
-  // Fuzzy path: compare text against acknowledged findings with same type+scope
+  const key = subjectKey(finding.text);
   const normalizedText = normalizeText(finding.text);
   for (const acked of store.findings) {
+    if (subjectMatch(acked, key) !== undefined) continue;
     if (acked.type !== finding.type || acked.scope !== finding.scope) continue;
     const similarity = bigramSimilarity(normalizedText, normalizeText(acked.text));
     if (similarity >= FUZZY_SIMILARITY_THRESHOLD) return true;

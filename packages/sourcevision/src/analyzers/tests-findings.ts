@@ -327,6 +327,9 @@ const BEHAVIOR_PHRASE: Readonly<Record<TestBehavior["kind"], string>> = {
   "wall-clock": "reads the wall clock",
 };
 
+/** The phrases a tier mismatch names, in order; rex reads these from the text. */
+export const UNIT_TIER_BEHAVIOR_PHRASES: readonly string[] = UNIT_TIER_KINDS.map((k) => BEHAVIOR_PHRASE[k]);
+
 const isUnitTierKind = (b: TestBehavior): boolean => UNIT_TIER_KINDS.includes(b.kind);
 
 /**

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isGeneratedCriterion, mergeGeneratedCriteria, testFindingCriteria } from "../../../src/analyze/test-finding-criteria.js";
+import { isGeneratedCriterion, mergeGeneratedCriteria, testFindingCriteria, testFindingSubject } from "../../../src/analyze/test-finding-criteria.js";
 
 const reach = (file: string) =>
   testFindingCriteria({ text: `Untested: ${file} exports 1 function no test reaches (x)` })[0];
@@ -76,6 +76,24 @@ describe("testFindingCriteria", () => {
       "tests/unit/s.test.ts no longer spawns a process at the unit tier, or moves to tests/integration",
       "tests/unit/s.test.ts no longer binds a port at the unit tier, or moves to tests/integration",
     ]);
+  });
+
+  it("reads only known behavior phrases, never the parentheses of a chained callee", () => {
+    expect(testFindingCriteria({
+      text: "Tier mismatch: tests/unit/app.test.ts is a unit test but binds a port (express().use(x).listen, tests/unit/app.test.ts:9); calls the network (fetch, tests/unit/app.test.ts:12)",
+    })).toEqual([
+      "tests/unit/app.test.ts no longer binds a port at the unit tier, or moves to tests/integration",
+      "tests/unit/app.test.ts no longer calls the network at the unit tier, or moves to tests/integration",
+    ]);
+    expect(testFindingCriteria({ text: "Tier mismatch: tests/unit/a.test.ts is a unit test but juggles (x, a:1)" })).toEqual([]);
+  });
+
+  it("reads the kind and subject file from the text alone", () => {
+    expect(testFindingSubject("Untested: src/v1.ts exports 2 functions no test reaches (a, b)")).toEqual({ kind: "untested", file: "src/v1.ts" });
+    expect(testFindingSubject("Tier mismatch: tests/unit/s.test.ts is a unit test but spawns a process (spawn, x:1)"))
+      .toEqual({ kind: "tier-mismatch", file: "tests/unit/s.test.ts" });
+    expect(testFindingSubject("Untested summary: 12 of 20 source files …")).toBeUndefined();
+    expect(testFindingSubject("God object detected")).toBeUndefined();
   });
 
   it("returns nothing for any other finding, the untested summary included", () => {

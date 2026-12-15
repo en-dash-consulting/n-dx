@@ -275,6 +275,7 @@ export async function createItemsFromRecommendations(
             matched.item.description = rec.description;
             matched.item.priority = rec.priority;
             // A person's criteria survive: only generated lines are replaced.
+            // `rex recommend --accept` never takes this path (see mergeGeneratedCriteria).
             if (rec.acceptanceCriteria?.length) {
               matched.item.acceptanceCriteria = mergeGeneratedCriteria(matched.item.acceptanceCriteria, rec.acceptanceCriteria);
             }

@@ -3,12 +3,12 @@ import { join, relative, dirname, basename, extname } from "node:path";
 import { PROJECT_DIRS, relativeToRoot, resolveLayout } from "@n-dx/llm-client";
 import { parseGoMod as parseGoModule } from "@n-dx/lang-kit";
 import type { Priority } from "../schema/index.js";
-import { computeFindingHash, loadAcknowledged, isAcknowledged } from "./acknowledge.js";
+import { computeFindingHash, loadAcknowledged, isAcknowledgedExact } from "./acknowledge.js";
 import type { AcknowledgedStore } from "./acknowledge.js";
 import { cleanHeading, extractJsonItems, extractYamlItems } from "./analyze-shared.js";
 import { resolveRexPaths } from "../store/index.js";
 import { CODE_HEALTH_TAG } from "../core/placement.js";
-import { testFindingCriteria } from "./test-finding-criteria.js";
+import { testFindingCriteria, testFindingSubject } from "./test-finding-criteria.js";
 
 export interface ScanResult {
   name: string;
@@ -453,6 +453,11 @@ function findingPrefix(type: SVFinding["type"]): string {
 
 /** Generate a concrete fix suggestion based on finding text patterns */
 function generateFixSuggestion(finding: SVFinding, zone?: SVZone): string[] {
+  // A tests-map finding names its subject: the untested file and exports, or
+  // the unit test and the behavior that does not belong at its tier. The
+  // keyword checks below would read words in its file names (`lifecycle.ts`).
+  if (finding.category === "tests" || testFindingSubject(finding.text)) return testFindingCriteria(finding);
+
   const suggestions: string[] = [];
   const text = finding.text.toLowerCase();
 
@@ -479,9 +484,6 @@ function generateFixSuggestion(finding: SVFinding, zone?: SVZone): string[] {
     suggestions.push("Extract to configuration or constants file");
     suggestions.push("Consider making values configurable via environment or config");
   }
-  // Tests-map findings name their subject: the untested file and exports, or
-  // the unit test and the behavior that does not belong at its tier.
-  suggestions.push(...testFindingCriteria(finding));
   if (text.includes("coupling") && text.includes("high")) {
     suggestions.push("Reduce coupling by introducing abstraction layers");
     suggestions.push("Apply interface segregation to minimize dependencies");
@@ -635,7 +637,7 @@ export async function scanSourceVision(
 
           // Compute stable hash and skip acknowledged findings
           const hash = computeFindingHash(finding);
-          if (ackStore && isAcknowledged(ackStore, hash)) continue;
+          if (ackStore && isAcknowledgedExact(ackStore, { hash, text: finding.text })) continue;
 
           // Skip stale findings whose referenced files no longer exist
           if (isStaleFinding(finding, knownFiles)) {

@@ -72,6 +72,20 @@ describe("rex criteria from sourcevision's tests findings", () => {
     expect(rex.testFindingCriteria(f).every(rex.isGeneratedCriterion)).toBe(true);
   });
 
+  it("knows every unit-tier behavior phrase sourcevision writes", () => {
+    expect(rex.UNIT_TIER_BEHAVIORS).toEqual(sv.UNIT_TIER_BEHAVIOR_PHRASES);
+  });
+
+  it("reads a tier mismatch whose callee is a chain of calls", () => {
+    const [f] = findingsFor({
+      "tests/unit/app.test.ts": 'import express from "express";\nit("x", () => { express().use(x).listen(0); });',
+    });
+    expect(f.text).toMatch(/^Tier mismatch: .* binds a port \(express\(\)\.use\(\)\.listen, /);
+    expect(rex.testFindingCriteria(f)).toEqual([
+      "tests/unit/app.test.ts no longer binds a port at the unit tier, or moves to tests/integration",
+    ]);
+  });
+
   it("reads an untested finding, its first criterion a check for an existing test", () => {
     const callGraph = {
       functions: ["parse", "print"].map((name) => ({ file: "src/p.ts", name, qualifiedName: name, line: 1, column: 1, isExported: true })),

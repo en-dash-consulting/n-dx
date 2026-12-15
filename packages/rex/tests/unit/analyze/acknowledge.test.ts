@@ -9,6 +9,7 @@ import {
   acknowledgeFinding,
   isAcknowledged,
   isAcknowledgedFuzzy,
+  isAcknowledgedExact,
 } from "../../../src/analyze/acknowledge.js";
 
 describe("computeFindingHash", () => {
@@ -148,6 +149,58 @@ describe("isAcknowledgedFuzzy", () => {
     expect(isAcknowledgedFuzzy(store, {
       hash: "h1", type: "anti-pattern", scope: "core", text: "some finding",
     })).toBe(false);
+  });
+});
+
+// Tests-map findings share one sentence template per kind, so fuzzy text and
+// the digit-blind hash would let one acknowledgement hide another file's.
+describe("isAcknowledgedFuzzy / isAcknowledgedExact over tests-map findings", () => {
+  const finding = (text: string) => {
+    const f = { type: "anti-pattern", scope: "core", text };
+    return { ...f, hash: computeFindingHash(f) };
+  };
+  const ackOf = (text: string) => {
+    const f = finding(text);
+    return acknowledgeFinding({ version: 1, findings: [] }, f.hash, f.text, "doesnt-apply", "user", f.type, f.scope);
+  };
+  const both = (store: ReturnType<typeof ackOf>, text: string) =>
+    [isAcknowledgedFuzzy(store, finding(text)), isAcknowledgedExact(store, finding(text))];
+
+  it("leaves another file's untested finding visible", () => {
+    const store = ackOf("Untested: src/alpha.ts exports 2 functions no test reaches (parse, print)");
+    expect(both(store, "Untested: src/omega.ts exports 2 functions no test reaches (parse, print)")).toEqual([false, false]);
+  });
+
+  it("leaves another test's tier mismatch visible", () => {
+    const store = ackOf("Tier mismatch: tests/unit/alpha.test.ts is a unit test but spawns a process (spawn, tests/unit/alpha.test.ts:4)");
+    expect(both(store, "Tier mismatch: tests/unit/omega.test.ts is a unit test but spawns a process (spawn, tests/unit/omega.test.ts:4)"))
+      .toEqual([false, false]);
+  });
+
+  it("leaves visible a file whose name differs only in a digit, though the hashes collide", () => {
+    const store = ackOf("Untested: src/v1.ts exports 1 function no test reaches (run)");
+    const other = finding("Untested: src/v2.ts exports 1 function no test reaches (run)");
+    expect(other.hash).toBe(store.findings[0].hash);
+    expect(both(store, other.text)).toEqual([false, false]);
+  });
+
+  it("keeps the same file acknowledged when its counts, names or call sites change", () => {
+    const untested = ackOf("Untested: src/alpha.ts exports 2 functions no test reaches (parse, print)");
+    expect(both(untested, "Untested: src/alpha.ts exports 9 functions no test reaches (load, save, …)")).toEqual([true, true]);
+    const tier = ackOf("Tier mismatch: tests/unit/a.test.ts is a unit test but spawns a process (spawn, tests/unit/a.test.ts:4)");
+    expect(both(tier, "Tier mismatch: tests/unit/a.test.ts is a unit test but binds a port (listen, tests/helpers/h.ts:80); 2 more not listed, 3 in all"))
+      .toEqual([true, true]);
+  });
+
+  it("does not let one kind acknowledge the other for the same file", () => {
+    const store = ackOf("Untested: tests/unit/a.test.ts exports 1 function no test reaches (run)");
+    expect(both(store, "Tier mismatch: tests/unit/a.test.ts is a unit test but spawns a process (spawn, x:1)")).toEqual([false, false]);
+  });
+
+  it("still matches any other finding fuzzily and by hash", () => {
+    const store = ackOf("bidirectional coupling between game-engine and world-ui");
+    expect(both(store, "bidirectional coupling between game-engine and world-inventory-ui")).toEqual([true, false]);
+    expect(both(store, "bidirectional coupling between game-engine and world-ui")).toEqual([true, true]);
   });
 });
 
