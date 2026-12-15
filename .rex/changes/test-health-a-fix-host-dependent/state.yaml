@@ -31,7 +31,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-15T02:21:32.045Z"
+    lastModified: "2026-12-15T02:54:59.075Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     startedAt: "2026-12-14T22:31:55.646Z"
@@ -40,11 +40,14 @@ items:
     lastModified: "2026-12-15T00:30:17.031Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5826dcbb-1520-4a06-9e9c-ecbe04ba0f78":
-    status: "in_progress"
     startedAt: "2026-12-15T02:22:12.236Z"
-    activeIntervals: [{"start":"2026-12-15T02:22:12.236Z"}]
-    lastModified: "2026-12-15T02:22:14.234Z"
+    activeIntervals: [{"end":"2026-12-15T02:54:19.864Z","start":"2026-12-15T02:22:12.236Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 66c043e1c74508c9a0201e4b62985d63fb500b4b]: `node scripts/run-all-tests.mjs affected 66c043e1c74508c9a0201e4b62985d63fb500b4b` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n- includes feedback object in llm-review result\n… and 22 more"
+    lastModified: "2026-12-15T02:54:20.492Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     lastModified: "2026-12-14T20:47:25.946Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d7ebbb45-76d0-409b-a665-76a515a47ade":
+    lastModified: "2026-12-15T02:54:59.075Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
