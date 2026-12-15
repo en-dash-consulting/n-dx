@@ -18,6 +18,7 @@ import { cp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   createTmpDir,
+  hermeticEnv,
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
@@ -101,7 +102,7 @@ describe("MCP HTTP transport (e2e)", { timeout: 120_000 }, () => {
     // endpoints. The hub-proxied ones are covered by mcp-transport-hub.test.js.
     serverProcess = spawn("node", [CLI_PATH, "start", "--here", "--no-auth", "--port=" + port, tmpDir], {
       stdio: "pipe",
-      env: { ...process.env },
+      env: hermeticEnv({ ...process.env }),
     });
 
     let stderr = "";
