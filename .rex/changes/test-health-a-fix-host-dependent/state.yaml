@@ -15,10 +15,13 @@ items:
     lastModified: "2026-12-14T20:46:51.823Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1cdcd4f3-52f0-4769-b2ec-0d10f7c68020":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T02:34:41.461Z"
-    activeIntervals: [{"start":"2026-12-15T02:34:41.461Z"}]
-    lastModified: "2026-12-15T02:34:45.668Z"
+    completedAt: "2026-12-15T03:43:10.907Z"
+    endedAt: "2026-12-15T03:43:10.907Z"
+    activeIntervals: [{"end":"2026-12-15T03:08:47.506Z","start":"2026-12-15T02:34:41.461Z"},{"end":"2026-12-15T03:43:10.907Z","start":"2026-12-15T03:43:10.907Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected e0bed9a8db49c11d9147716feb2b65f8519c7f28]: `node scripts/run-all-tests.mjs affected e0bed9a8db49c11d9147716feb2b65f8519c7f28` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- names the project's branch, not the branch of the checkout n-dx runs from\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- sends no request to an untrusted repository's llm.claude.api_endpoint\n- sends no request to an untrusted repository's legacy claude.api_endpoint\n- uses an api_endpoint from .n-dx.local.json\n- tests the stored key under auth api\n- does not test a stored key under auth cli\n… and 22 more"
+    lastModified: "2026-12-15T03:43:10.907Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
