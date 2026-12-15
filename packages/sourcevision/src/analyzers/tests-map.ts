@@ -62,7 +62,7 @@ import {
   type TestTier,
   type TestsMap,
 } from "../schema/index.js";
-import { cmp, toCanonicalJSON } from "../util/sort.js";
+import { cmp, toFactFileJSON } from "../util/sort.js";
 import { isCallGraphSource, selectCallGraphFiles } from "./callgraph.js";
 import { UNMAPPED_ROLES } from "./minified.js";
 import type { PackFrameworkFacts } from "./pack-framework-facts.js";
@@ -1062,7 +1062,7 @@ function mockedField(
  * `sources[]` entry, so line tools can read entries; the layout is not a
  * contract, the JSON document is.
  */
-export const testsMapJSON = (map: TestsMap): string => toCanonicalJSON(map, { compactArrays: ["tests", "sources"] });
+export const testsMapJSON = (map: TestsMap): string => toFactFileJSON(map, { compactArrays: ["tests", "sources"] });
 
 /**
  * Every file `test` reaches with its shortest source depth (a 0-1 BFS: a hop

@@ -324,11 +324,11 @@ describe("workspace members outside the project root", () => {
   afterEach(() => { rmSync(tmpDir, { recursive: true, force: true }); });
 
   /** Runs `sv workspace` on `proj` with `api` plus `member`; returns the error it throws. */
-  function aggregateWith(member: string): Error {
+  async function aggregateWith(member: string): Promise<Error> {
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }, { path: member }] });
     let error: unknown;
     try {
-      cmdWorkspace(proj, []);
+      await cmdWorkspace([proj]);
     } catch (e) {
       error = e;
     }
@@ -339,19 +339,19 @@ describe("workspace members outside the project root", () => {
     return error as Error;
   }
 
-  it("refuses a member listed by a relative path that leaves the root", () => {
-    expect(aggregateWith("../other-project").message).toMatch(/Member "\.\.\/other-project" resolves outside the project root/);
+  it("refuses a member listed by a relative path that leaves the root", async () => {
+    expect((await aggregateWith("../other-project")).message).toMatch(/Member "\.\.\/other-project" resolves outside the project root/);
   });
 
-  it("refuses a member that is a symlink inside the root pointing out", () => {
+  it("refuses a member that is a symlink inside the root pointing out", async () => {
     link(outside, join(proj, "vendor", "other"));
-    expect(aggregateWith("vendor/other").message).toMatch(/Member "vendor\/other" resolves outside the project root/);
+    expect((await aggregateWith("vendor/other")).message).toMatch(/Member "vendor\/other" resolves outside the project root/);
   });
 
-  it("refuses a member whose analysis directory is a symlink pointing out", () => {
+  it("refuses a member whose analysis directory is a symlink pointing out", async () => {
     mkdirSync(join(proj, "packages", "inner"), { recursive: true });
     link(join(outside, ".sourcevision"), join(proj, "packages", "inner", ".sourcevision"));
-    expect(aggregateWith("packages/inner").message).toMatch(/Member "packages\/inner" has its analysis directory outside the project root/);
+    expect((await aggregateWith("packages/inner")).message).toMatch(/Member "packages\/inner" has its analysis directory outside the project root/);
   });
 
   it("reports a refused member in the status without reading its analysis", () => {
@@ -361,33 +361,33 @@ describe("workspace members outside the project root", () => {
     expect(statuses[1]).toEqual({ name: "other", path: "vendor/other", analyzed: false, refused: "resolves outside the project root" });
   });
 
-  it("refuses to add an outside member with --add, and saves nothing", () => {
+  it("refuses to add an outside member with --add, and saves nothing", async () => {
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }] });
     link(outside, join(proj, "vendor", "other"));
     for (const member of ["../other-project", "vendor/other"]) {
-      expect(() => cmdWorkspace(proj, ["--add", "packages/web", "--add", member]))
-        .toThrow(`Member "${member}" resolves outside the project root`);
+      await expect(cmdWorkspace(["--add", "packages/web", "--add", member, proj]))
+        .rejects.toThrow(`Member "${member}" resolves outside the project root`);
       expect(loadWorkspaceConfig(proj)).toEqual({ members: [{ path: "packages/api" }] });
     }
-    cmdWorkspace(proj, ["--add", "packages/web"]);
+    await cmdWorkspace(["--add", "packages/web", proj]);
     expect(loadWorkspaceConfig(proj)?.members.map((m) => m.path)).toEqual(["packages/api", "packages/web"]);
   });
 
-  it("adds a member that does not exist yet when the project is reached through a symlinked parent", () => {
+  it("adds a member that does not exist yet when the project is reached through a symlinked parent", async () => {
     // macOS's temp directory is /var/folders/…, really /private/var/folders/…:
     // the root resolves through the link while a missing member cannot.
     const viaLink = join(tmpDir, "via-link");
     link(tmpDir, viaLink);
     const linkedProj = join(viaLink, "proj");
     saveWorkspaceConfig(linkedProj, { members: [{ path: "packages/api" }] });
-    cmdWorkspace(linkedProj, ["--add", "packages/not-yet"]);
+    await cmdWorkspace(["--add", "packages/not-yet", linkedProj]);
     expect(loadWorkspaceConfig(linkedProj)?.members.map((m) => m.path)).toEqual(["packages/api", "packages/not-yet"]);
-    expect(() => cmdWorkspace(linkedProj, ["--add", "../other-project"])).toThrow(/resolves outside the project root/);
+    await expect(cmdWorkspace(["--add", "../other-project", linkedProj])).rejects.toThrow(/resolves outside the project root/);
   });
 
-  it("still aggregates members inside the root", () => {
+  it("still aggregates members inside the root", async () => {
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }] });
-    cmdWorkspace(proj, []);
+    await cmdWorkspace([proj]);
     expect(readFileSync(join(proj, ".sourcevision", "zones.json"), "utf-8")).toContain("packages/api");
   });
 
@@ -406,12 +406,12 @@ describe("workspace members outside the project root", () => {
     }
   }
 
-  it("does not read an analysis file that is a symlink pointing out of the root", (ctx) => {
+  it("does not read an analysis file that is a symlink pointing out of the root", async (ctx) => {
     setupMemberDir(proj, "packages/inner", undefined, undefined, makeInventory(["src/inner.ts"]));
     fileLink(join(outside, ".sourcevision", "zones.json"), join(proj, "packages", "inner", ".sourcevision", "zones.json"), () => ctx.skip());
     saveWorkspaceConfig(proj, { members: [{ path: "packages/api" }, { path: "packages/inner" }] });
 
-    cmdWorkspace(proj, []);
+    await cmdWorkspace([proj]);
 
     const zones = readFileSync(join(proj, ".sourcevision", "zones.json"), "utf-8");
     expect(zones).toContain("packages/api");
@@ -420,10 +420,10 @@ describe("workspace members outside the project root", () => {
     expect(getWorkspaceStatus(proj, { members: [{ path: "packages/inner" }] })[0].zoneCount).toBeUndefined();
   });
 
-  it("refuses a member whose manifest is a symlink pointing out of the root", (ctx) => {
+  it("refuses a member whose manifest is a symlink pointing out of the root", async (ctx) => {
     mkdirSync(join(proj, "packages", "inner", ".sourcevision"), { recursive: true });
     fileLink(join(outside, ".sourcevision", "manifest.json"), join(proj, "packages", "inner", ".sourcevision", "manifest.json"), () => ctx.skip());
-    expect(aggregateWith("packages/inner").message).toMatch(/Member "packages\/inner" has its analysis manifest outside the project root/);
+    expect((await aggregateWith("packages/inner")).message).toMatch(/Member "packages\/inner" has its analysis manifest outside the project root/);
   });
 
   it("leaves a symlinked analysis file out of an auto-detected sub-analysis", (ctx) => {

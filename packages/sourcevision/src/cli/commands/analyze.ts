@@ -15,6 +15,7 @@ import {
   deduplicateFindings,
   enforceSeverityRules,
   toCanonicalJSON,
+  toFactFileJSON,
   emptyAnalyzeTokenUsage,
   formatTokenUsage,
   detectSubAnalyses,
@@ -50,6 +51,7 @@ import { markOutboundThirdParty, outsideStructurePredicate, parseThirdPartyGlobF
 import { buildProjectProfile, stripProjectProfileForDisk } from "../../analyzers/project-profile.js";
 import { computeInfrastructure, toInfrastructureData } from "../../analyzers/infrastructure.js";
 import { enrichTerraformInfrastructure } from "../../analyzers/terraform-infrastructure.js";
+import { withPackRun } from "../../analyzers/manifest.js";
 import { setJevRequestByteCeiling } from "../../analyzers/jev-split.js";
 import { terraformConfig } from "@n-dx/lang-kit";
 import { loadInventoryConfig } from "../../language/detect.js";
@@ -59,6 +61,8 @@ import { detectOutbound } from "../../analyzers/outbound-detection.js";
 import { withPackOutbound } from "../../analyzers/pack-framework-facts.js";
 import { packConfigData, writeConfigData } from "../../analyzers/pack-config-facts.js";
 import { packLegacyData, writeLegacyData } from "../../analyzers/pack-legacy-files.js";
+import { packSitesData, writeSitesData } from "../../analyzers/pack-sites-files.js";
+import { packDeclarationsData, writeDeclarationsData } from "../../analyzers/pack-declarations-files.js";
 import { packEcosystem, withEcosystem } from "../../analyzers/pack-ecosystem.js";
 import { computeAnalysisFingerprint, generatePrimer, PRIMER_FILE } from "../../analyzers/primer.js";
 import { callClaude } from "../../analyzers/claude-client.js";
@@ -908,7 +912,7 @@ export async function generateOutputFiles(ctx: AnalyzeContext): Promise<void> {
     // Compute architectural risk scoring and attach metrics to zones
     if (zonesData.zones.length > 0) {
       applyZoneRisks(zonesData, { justifications: riskJustifications, zoneTypes });
-      writeFileSync(zonesPath, toCanonicalJSON(zonesData));
+      writeFileSync(zonesPath, toFactFileJSON(zonesData));
     }
 
     // Project profile — primary language, frameworks, release/build/CI surfaces
@@ -928,6 +932,7 @@ export async function generateOutputFiles(ctx: AnalyzeContext): Promise<void> {
     // With the Terraform pack, Terraform resources gain the model's optional
     // fields; without it the file is exactly what the scan found.
     const inventoryPaths = (inventory.files as Array<{ path: string }>).map((f) => f.path);
+    let terraformVersion: string | undefined;
     const infrastructure = await enrichTerraformInfrastructure(
       toInfrastructureData(computeInfrastructure(ctx.absDir, inventoryPaths)),
       ctx.absDir,
@@ -935,9 +940,14 @@ export async function generateOutputFiles(ctx: AnalyzeContext): Promise<void> {
       {
         listed: ((await loadInventoryConfig(ctx.absDir)).packs ?? []).includes(terraformConfig.id),
         suggest: (id) => suggestPack(ctx, id),
+        analysed: (_id, version) => { terraformVersion = version; },
       },
     );
-    writeFileSync(join(ctx.svDir, DATA_FILES.infrastructure), toCanonicalJSON(infrastructure));
+    writeFileSync(join(ctx.svDir, DATA_FILES.infrastructure), toFactFileJSON(infrastructure));
+    // The imports phase listed the packs it ran; Terraform runs here, so its entry is set here.
+    const packs = withPackRun(manifest.packs, terraformConfig.id, terraformVersion);
+    if (packs === undefined) delete manifest.packs;
+    else manifest.packs = packs;
 
     // SDLC readiness — commands, CI, deployment, quality gates and the rest,
     // each claim carrying the file that proves it. Its own bounded walk,
@@ -957,6 +967,10 @@ export async function generateOutputFiles(ctx: AnalyzeContext): Promise<void> {
     // The same facts per file: each file's floor and legacy-construct uses,
     // only when a pack found any; otherwise a stale legacy.json is removed.
     writeLegacyData(ctx.svDir, packLegacyData(packFacts, inventory));
+    // Each dynamic-code site behind `ecosystem.<lang>.dynamicCode`, likewise.
+    writeSitesData(ctx.svDir, packSitesData(packFacts, inventory));
+    // Each file's namespaces and named types, likewise.
+    writeDeclarationsData(ctx.svDir, packDeclarationsData(packFacts, inventory));
 
     // The judgement computed from that profile, persisted so a reader that
     // only wants the headline — the dashboard's status poll, the hub card —
@@ -967,7 +981,7 @@ export async function generateOutputFiles(ctx: AnalyzeContext): Promise<void> {
     // weight change shows up without a re-analysis.
     writeFileSync(
       join(ctx.svDir, DATA_FILES.readiness),
-      toCanonicalJSON(computeReadinessScore(sdlcProfile)),
+      toFactFileJSON(computeReadinessScore(sdlcProfile)),
     );
 
     // Outbound dependencies and declared contracts — the consumer half of the
@@ -976,7 +990,7 @@ export async function generateOutputFiles(ctx: AnalyzeContext): Promise<void> {
     // `--fast`, and is written canonically for the same reason as the file
     // above it. Language packs' outbound calls join the detectors' entries.
     const outbound = applicationOutbound(withPackOutbound(await detectOutbound(ctx.absDir, inventory), inventory, packFacts), inventory);
-    writeFileSync(join(ctx.svDir, DATA_FILES.outbound), toCanonicalJSON(outbound));
+    writeFileSync(join(ctx.svDir, DATA_FILES.outbound), toFactFileJSON(outbound));
     const targetsLine = describeOutboundTargets(outbound.dependencies);
     if (targetsLine) info(targetsLine);
 

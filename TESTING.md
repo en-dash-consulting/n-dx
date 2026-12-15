@@ -209,6 +209,7 @@ One definition, duplicated across a tier boundary where neither side may import 
 | `tests/integration/effective-agent-config-contract.test.js` | `web/src/server/effective-agent-config.ts` vs hench's own resolution |
 | `tests/integration/prd-delta-cli-agreement.test.js` | `web/src/server/prd-delta.ts` vs `rex`'s `tree-diff` |
 | `tests/integration/command-effects-manifest-contract.test.js` | `core/command-effects.js` vs the dashboard's command manifest |
+| `tests/integration/analyze-help-parity.test.js` | `core/help.js` vs `sourcevision/src/cli/help.ts` (`ANALYZE_MODEL_USE`) |
 
 A gateway's re-export surface against the upstream public API:
 
@@ -298,7 +299,7 @@ reside under a directory corresponding to X, not a sibling zone's directory.
 
 Examples:
 - Tests for `src/shared/node-culler.ts` belong in `tests/unit/shared/`, not `tests/unit/viewer/`
-- Tests for `src/server/routes/` belong in `tests/unit/server/`, not `tests/unit/viewer/`
+- Tests for `src/server/routes/` belong in `tests/unit/server/`, not `tests/unit/viewer/`; one that opens a real listener (`startRouteTestServer`, `.listen`) belongs in `tests/integration/server/`, which `scripts/run-vitest-bind-aware.mjs` skips where loopback bind is refused
 - Tests for `src/viewer/messaging/` belong in `tests/unit/viewer/` (messaging is a viewer sub-zone)
 
 ### Web-Shared Admission Criteria
@@ -350,17 +351,21 @@ coverage.
 
 ## Code Coverage
 
-Every package with a vitest suite can measure which source lines its tests
-execute, and how many times each one ran:
+Every package with a vitest suite, and the root suites, can measure which
+source lines their tests execute, and how many times each one ran:
 
 ```sh
-pnpm test:coverage                          # every package suite, with coverage
+pnpm test:coverage                          # root and every package suite, with coverage
 pnpm --filter @n-dx/rex test:coverage       # one package
+node scripts/run-all-tests.mjs root --coverage  # the root suites only
 pnpm coverage:lines rex                     # per-file table, most missed lines first
+pnpm coverage:lines root                    # the same for packages/core and scripts
 pnpm coverage:lines rex store/ --uncovered  # lines under src/store/ that never ran
 pnpm coverage:lines rex parser.ts           # each line of parser.ts with its hit count
 pnpm coverage:lines web --hot 20            # the 20 most-executed lines in web
 ```
+
+`pnpm test:coverage` needs the language grammars built first (`pnpm -r --workspace-concurrency=1 run build:grammars`); without them the lang packages skip tests and miss their floors.
 
 Coverage is off in a plain `vitest run`; `--coverage` turns it on. The
 settings live in one helper, `tests/vitest-coverage.mjs`
@@ -382,9 +387,51 @@ coverage rises past it; lower one only with the reason in the commit that does
 it. The floors apply only to a whole-package run, so `vitest run <file>` never
 trips them.
 
-**Root suites are not measured.** `tests/**` drives the built CLIs in child
-processes, which the runner's V8 coverage cannot see, so `pnpm test:coverage`
-runs only the package suites.
+**Root suites.** `tests/**` drives `packages/core` and `scripts/` mostly
+through CLIs it spawns, so the root `vitest.config.js` sets
+`coverage.autoAttachSubprocess`: under `--coverage`, every child process a
+test starts inherits `NODE_V8_COVERAGE`, and the lines it executed are merged
+into the report. The report covers `packages/core/**` and `scripts/**` and is
+written to `coverage/` at the repository root. The root does not depend on
+`@vitest/coverage-v8`, so the config names `tests/v8-coverage-provider.mjs`,
+which re-exports the copy vitest itself links. `CORE_COVERAGE_FLOORS` in the
+same config is the floor for `packages/core`, set by the policy above;
+`scripts/` is measured but has no floor. Only the `root` label runs with
+coverage: the `root-*` subsets run unchanged under `--coverage`, since a
+partial run cannot meet the floor. Coverage stays its own command —
+`pnpm test`, `run-all-tests.mjs` without `--coverage` and hench's test gate
+never enable it, and no vitest config sets `coverage.enabled`.
+
+### Overlap between test files
+
+`pnpm coverage:overlap <package|root>` reports how much a suite's test files
+duplicate each other, from the covered lines of each test file:
+
+```sh
+pnpm coverage:overlap rex --record   # run rex's suite with the recorder, then report
+pnpm coverage:overlap rex            # report again from the last recording
+pnpm coverage:overlap root --record  # the root suites, for packages/core and scripts
+```
+
+It prints covered lines by the number of test files that cover them (1, 2–4,
+5–9, 10+), the test files that cover no line another file does not also cover,
+and the pairs of test files whose covered lines are at least 90% identical
+(each covering at least `--min-lines`, default 30). A file with no unique line
+is not automatically redundant — it may assert what the others only execute —
+but it is where to look first.
+
+`--record` runs the suite with `--coverage` and the recorder,
+`tests/per-test-coverage-provider.mjs`: vitest's v8 provider, extended to
+convert each test file's coverage separately and write
+`coverage/per-test.json` beside the normal report. Each file converted on its
+own makes it slower than `test:coverage`, which is why it runs only from this
+script. Two rules keep it working, and
+`tests/e2e/per-test-coverage-provider.test.js` holds it to both: it exports
+the stock runtime module object with only `getProvider` replaced (a copy loses
+the inspector session in shared, non-isolated workers), and it lives inside
+the repository root (jsdom workers cannot load a provider from outside it).
+In a shared worker a module's top-level code is credited to the first test
+file that imported it there.
 
 ## Capping Test Workers
 
@@ -584,6 +631,88 @@ bound that matches the failure mode:
   such as `execFileSync(..., { timeout })`, fake-timer driven progression, or
   helper polling with a fixed deadline. Those suites are already fail-fast and
   should not accumulate redundant timeout layers without a new hang mode.
+
+## Hermetic Harness
+
+`tests/hermetic-harness.mjs` decides the environment a test worker runs in
+and the environment of every CLI it spawns. Every suite loads it through the
+setupFile `tests/setup-hermetic-env.js` (`tests/e2e/hermetic-harness.test.js`
+fails a vitest config that does not). It replaces `setup-session-env.js`,
+`setup-ndx-home.js`, `setup-sandbox-env.js` and `withSandboxedClaudeConfig`,
+which stay on disk, unreferenced, until a CI run is green on all three
+operating systems with the harness, and are then deleted.
+
+**The worker** (`installWorkerEnv`) clears ambient session and git variables,
+points `GIT_CONFIG_GLOBAL` at its own fixture gitconfig (inside the worker's
+harness temp directory, removed on exit; a path shared on the machine let
+another checkout rewrite it mid-run), clears the inherited validation-slot
+variables (`NDX_VALIDATION_SLOT`, `NDX_VALIDATION_SLOT_DIR` and the slot count
+`NDX_VALIDATION_SLOTS`), gives a temp ndx home and
+an empty temp `CODEX_HOME` (removed on exit), and sets `NDX_SANDBOX=off`. PATH
+and the home are left alone, so in-process tests find real tools as before. An
+in-process call that passes its own env without `CODEX_HOME` still reads
+`~/.codex` under the real home; such a test stubs `HOME` and `USERPROFILE` to a
+temp directory in its setup (`packages/llm-client/tests/unit/child-env.test.ts`).
+
+**A spawned CLI** (`hermeticEnv(env, options)`, or `withHarnessEnv(opts)` on
+spawn options) also gets:
+
+- **An allow-listed PATH**, computed once per worker by file lookups. POSIX: a
+  directory of `node` and `git` symlinks, then `/usr/bin`, `/bin`, `/usr/sbin`,
+  `/sbin`; node's own directory is left out because a global
+  `npm i -g @n-dx/core` puts `ndx` and `rex` there. Windows: node's directory,
+  git's, Git for Windows' `usr\bin` (for `sh`) and the system directories;
+  `PATHEXT`, `SystemRoot` and `ComSpec` are kept. A bin directory the test adds
+  to the ambient PATH stays in front; a PATH that leaves ambient entries out is
+  the test's own and is kept as is.
+- **A temp home and TMPDIR**, realpath'd (macOS `/var` is a symlink): `HOME`,
+  `XDG_*_HOME`, and on Windows `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`
+  and `TMP`. The temp dir holds a fresh update-check cache, so `ndx` does not
+  ask the registry. A value the test sets that differs from the worker's own
+  wins.
+- **A throwaway `CLAUDE_CONFIG_DIR`**, always ([Family 5](#family-5--the-suite-leaking-into-the-developers-environment)).
+- **No inherited `CODEX_HOME`.** The worker's empty one is dropped, so the
+  child reads `.codex` under its own home (the temp one, or one the test set);
+  a `CODEX_HOME` the test sets is kept.
+- **The worker's `GIT_CONFIG_GLOBAL`**, added when the test's env leaves it
+  out, so the child and every git it starts use the fixture gitconfig; a value
+  the test sets is kept.
+- **The fetch recorder** (`tests/fixtures/no-network/fetch-recorder.mjs`,
+  through `NODE_OPTIONS`). A non-loopback `fetch` in the child is refused and
+  logged, and the setupFile fails the test afterwards, naming each URL.
+  Loopback passes through.
+
+The root `run*` helpers in `tests/e2e/e2e-helpers.js` and the package e2e
+helpers spawn through it. A test opts in **on its own spawn** only:
+
+| Needs | Option (`hermeticEnv` second argument, or `harness:` on the `run*` helpers) |
+|---|---|
+| The network | `{ network: true }` |
+| A real tool (npm, go, php) | `{ tools: ["npm"] }`, which adds only that tool's directory |
+| PATH lookup itself | `{ ambientPath: true }` |
+
+Never widen the allow-list itself to get a test green.
+
+A test under `tests/e2e` or `tests/integration` that spawns one of our CLIs
+itself builds the env with `hermeticEnv` or the options with
+`withHarnessEnv`. `tests/e2e/hermetic-spawn-policy.test.js` fails a spawn
+that does not; its header says what a text scan cannot see.
+
+### Hostile profile
+
+`pnpm test:hostile` (`node scripts/hostile-profile.mjs [vitest args]`, macOS
+and Linux) runs the root suite as an awkward developer machine would:
+
+- decoy `ndx` and `rex` first on PATH, which log and exit 97;
+- a global git ignore file that lists `.env`;
+- a GOPATH that does not exist;
+- an unusual memory size injected into every node process.
+
+It must pass, and a decoy that ran fails the run even when every test passed.
+Pass test files to narrow it: `node scripts/hostile-profile.mjs tests/e2e/cli-init.test.js`.
+This is not hench's sandbox. Run it outside the sandbox: a failure that comes
+only from refused ports or a refused read under the home is not a profile
+finding.
 
 ## Flake Resistance
 
@@ -939,7 +1068,7 @@ an agent running the suite inside Claude Code — ever saw the failure.
 
 - **Pin the variable in a setupFile, not in each test.** `setupFiles` run inside
   every worker before it loads any test module, which is early enough to beat
-  memoised reads. `tests/setup-color-env.js` and `tests/setup-session-env.js` do
+  memoised reads. `tests/setup-color-env.js` and `tests/setup-hermetic-env.js` do
   this, and every package's `vitest.config.ts` registers both. `globalSetup` is
   the wrong hook — it runs in another process and does not affect the workers.
 - **Test files share a worker unless they mock.** Each package's `vitest.config.ts`
@@ -955,14 +1084,15 @@ an agent running the suite inside Claude Code — ever saw the failure.
   puts every file back in its own worker: a failure that disappears is a leak
   in the shared project, one that stays is the test's own.
 - **`rex init` gives fixtures a v1 tree.** A new project gets an empty v2 PRD,
-  but most fixtures init and then `rex add epic`, so `tests/setup-session-env.js`
-  sets `NDX_INIT_LAYOUT=v1`. A test of what users get deletes it from its spawn
+  but most fixtures init and then `rex add epic`, so the harness
+  (`tests/hermetic-harness.mjs`) sets `NDX_INIT_LAYOUT=v1`. A test of what users get deletes it from its spawn
   env (`packages/rex/tests/e2e/cli-init.test.ts`). Playwright loads no vitest
   setup, so its fixture passes it explicitly.
 - **Fixture repos get their git config from one file, not from `git config`.**
-  `tests/setup-session-env.js` writes a gitconfig (identity `Test
+  The harness writes a gitconfig (identity `Test
   <test@test.com>`, `core.autocrlf=false`, `core.eol=lf`, `commit.gpgsign=false`,
-  `core.hooksPath` at an empty directory) and points `GIT_CONFIG_GLOBAL` at it,
+  `core.hooksPath` at an empty directory, `core.excludesFile` and
+  `core.attributesFile` at empty files) and points `GIT_CONFIG_GLOBAL` at it,
   so every `git` the worker or its spawned CLIs run sees the same settings. A
   fixture is `git init` and nothing more; do not add per-repo `git config`
   calls for those keys. A test that needs a different identity sets it at local
@@ -1054,11 +1184,11 @@ under whichever directory the suite was launched from.
 **Rules:**
 
 - **Sandbox the config directory, do not rely on stubbing the binary.**
-  `CLAUDE_CONFIG_DIR` points claude at a throwaway config; `withSandboxedClaudeConfig()`
-  in `tests/e2e/e2e-helpers.js` applies it to every CLI spawn and overrides a
-  test-supplied `env`, because no E2E test has a reason to write the real
-  config. A file that defines its own runners must route them through it too —
-  `cli-init.test.js` does.
+  `CLAUDE_CONFIG_DIR` points claude at a throwaway config; `hermeticEnv()`
+  ([Hermetic harness](#hermetic-harness)) applies it to every CLI spawn and
+  overrides a test-supplied `env`, because no E2E test has a reason to write
+  the real config. A file that defines its own runners must route them through
+  `withHarnessEnv()` too.
 - **A stub that fails is not a stub.** Discovery escalates on failure. When a
   test needs a vendor CLI to fail, make it fail at the operation under test and
   still answer `--version`, or pin discovery with `CLAUDE_CLI_PATH`.

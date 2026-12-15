@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CLI_PATH } from "./e2e-helpers.js";
+import { CLI_PATH, hermeticEnv } from "./e2e-helpers.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const CORE_PKG_DIR = "packages/core";
@@ -48,6 +48,7 @@ function capture(scriptPath, args = []) {
     encoding: "utf-8",
     timeout: 10_000,
     cwd: ROOT,
+    env: hermeticEnv(),
   });
   const stdout = result.stdout ?? "";
   const stderr = result.stderr ?? "";

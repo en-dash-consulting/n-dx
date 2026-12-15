@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { buildBundle } from "../../src/core/prd-bundle.js";
 import type { PRDItem } from "../../src/schema/index.js";
 import { copyV2Fixture, editText } from "../helpers/v2-fixture.js";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 
@@ -21,7 +22,7 @@ const EPIC = "11111111-1111-4111-8111-111111111111";
 const TASK = "33333333-3333-4333-8333-333333333333";
 
 function run(args: string[], expectFail = false): string {
-  const proc = spawnSync("node", [cliPath, ...args], { encoding: "utf-8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] });
+  const proc = spawnSync("node", [cliPath, ...args], { env: hermeticEnv(), encoding: "utf-8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] });
   const output = (proc.stdout ?? "") + (proc.stderr ?? "");
   if (proc.status !== 0 && !expectFail) throw new Error(`rex ${args.join(" ")} exited ${proc.status}:\n${output}`);
   if (proc.status === 0 && expectFail) throw new Error(`rex ${args.join(" ")} should have failed:\n${output}`);

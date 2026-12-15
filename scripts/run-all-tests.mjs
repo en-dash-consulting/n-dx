@@ -38,8 +38,10 @@
  *   add --no-slot to run without the host validation slot (a deliberate parallel run)
  *   add --coverage to run each package suite as its `test:coverage` script, which
  *     writes <package>/coverage/ and fails below the package's coverage floors
- *     (tests/vitest-coverage.mjs). Root suites run unchanged: they exercise the
- *     built CLIs in child processes, which V8 coverage of the runner cannot see.
+ *     (tests/vitest-coverage.mjs), and the `root` suite with `--coverage`, which
+ *     also measures the CLIs its tests spawn and writes coverage/ (floor for
+ *     packages/core in vitest.config.js). The root subsets run unchanged: a
+ *     partial run would trip the floor it cannot meet.
  *
  * Selection rules live in scripts/lib/select-suites.mjs. Besides the human
  * summary, the run prints `test-gate: …` lines (selected, reasons, failed) for
@@ -180,7 +182,7 @@ function suiteFor(label, manifests, coverage = false) {
       label: "root (tests/**)",
       // process.execPath avoids the shim question entirely for this one.
       binary: process.execPath,
-      args: [resolve(ROOT, "scripts/run-vitest-bind-aware.mjs"), "root"],
+      args: [resolve(ROOT, "scripts/run-vitest-bind-aware.mjs"), "root", ...(coverage ? ["--coverage"] : [])],
     };
   }
   if (ROOT_SUBSET_LABELS.includes(label)) {
@@ -366,7 +368,7 @@ if (positional[0] === "affected") {
       `Unknown suite "${resolved.unknown.join('", "')}". ` +
       `Valid: all | packages | ${resolved.valid.join(" | ")} ` +
       `(comma- or space-separated; @n-dx/<name> also accepted), or: affected <baseRef>. ` +
-      `Options: --list (print the selection, run nothing), --no-slot (skip the host validation slot), --coverage (package suites with coverage)`,
+      `Options: --list (print the selection, run nothing), --no-slot (skip the host validation slot), --coverage (root and package suites with coverage)`,
     );
     process.exit(2);
   }

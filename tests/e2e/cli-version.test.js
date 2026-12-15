@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { run, runResult, DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { run, runResult, DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 
@@ -15,6 +15,7 @@ function runVersion(flags = []) {
     encoding: "utf-8",
     timeout: DEFAULT_TIMEOUT,
     stdio: "pipe",
+    env: hermeticEnv(),
   }).trim();
 }
 

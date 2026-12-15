@@ -317,7 +317,8 @@ export function GitStatusChip({ status, onCommitted }: GitStatusChipProps) {
       onClick: () => setExpanded((v) => !v),
     },
       h("span", { class: "git-status-badge-icon", "aria-hidden": "true" }, "⚠"),
-      h("span", null, `${status.files.length} uncommitted`),
+      // The word drops visually at phone width (git-status.css), not from the name.
+      h("span", null, `${status.files.length}`, h("span", { class: "git-status-toggle-word" }, " uncommitted")),
     ),
     expanded
       ? h(GitStatusPanel, {

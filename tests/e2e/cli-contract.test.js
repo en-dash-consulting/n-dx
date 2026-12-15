@@ -14,6 +14,7 @@ import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
+import { hermeticEnv } from "../hermetic-harness.mjs";
 
 const root = join(import.meta.dirname, "../..");
 
@@ -46,6 +47,7 @@ function getSupportedCommands(toolPath) {
       // arrives as null there, so the fallback would silently lose the usage
       // text it is trying to recover.
       stdio: "pipe",
+      env: hermeticEnv(),
     });
   } catch (err) {
     // Some CLIs exit with non-zero on --help but still print usage

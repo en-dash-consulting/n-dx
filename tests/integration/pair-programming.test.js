@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -642,6 +642,35 @@ describe("buildPrdStatusExcerpt", () => {
     expect(result.content).toBeNull();
     expect(result.warning).toContain("Could not read");
   });
+
+  it("reads a folder tree with core's own rex, never a decoy rex first on PATH", async () => {
+    const { serializeFolderTree } = await import("../../packages/rex/dist/public.js");
+    const treeRoot = join(tmpDir, ".rex", "prd_tree");
+    mkdirSync(treeRoot, { recursive: true });
+    await serializeFolderTree(
+      [{ id: "e1", title: "Real Epic", level: "epic", status: "pending", children: [] }],
+      treeRoot,
+    );
+
+    const binDir = join(tmpDir, "decoy-bin");
+    mkdirSync(binDir, { recursive: true });
+    const marker = join(binDir, "decoy-ran.log");
+    const decoyPrd = '{"title":"Decoy","items":[{"id":"d","title":"Decoy Epic","level":"epic","status":"pending"}]}';
+    writeFileSync(join(binDir, "rex"), `#!/bin/sh\necho ran >> "${marker}"\necho '${decoyPrd}'\n`);
+    chmodSync(join(binDir, "rex"), 0o755);
+    writeFileSync(join(binDir, "rex.cmd"), `@echo off\r\n>>"${marker}" echo ran\r\necho ${decoyPrd}\r\n`);
+    vi.stubEnv("PATH", `${binDir}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`);
+
+    try {
+      const result = buildPrdStatusExcerpt(tmpDir);
+      expect(existsSync(marker)).toBe(false);
+      expect(result.warning).toBeUndefined();
+      expect(result.content).toContain("Real Epic");
+      expect(result.content).not.toContain("Decoy");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }, 60_000);
 });
 
 // ---------------------------------------------------------------------------

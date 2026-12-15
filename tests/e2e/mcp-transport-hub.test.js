@@ -20,6 +20,7 @@ import { readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   createTmpDir,
+  hermeticEnv,
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
@@ -125,7 +126,7 @@ describe("MCP HTTP transport through the hub (e2e)", { timeout: 180_000 }, () =>
     const { CLAUDECODE: _cc, ...env } = process.env;
     hubProcess = spawn(process.execPath, [WEB_CLI, "hub", `--port=${hubPort}`], {
       stdio: "pipe",
-      env: { ...env, N_DX_HOME: home },
+      env: hermeticEnv({ ...env, N_DX_HOME: home }),
     });
     hubProcess.stdout.on("data", () => {});
     hubProcess.stderr.on("data", () => {});

@@ -7,7 +7,6 @@ import { coverageConfig } from "../../tests/vitest-coverage.mjs";
 
 const llmClientRoot = resolve(import.meta.dirname, "../llm-client");
 const packagesRoot = resolve(import.meta.dirname, "..");
-const sandboxBlocksNetwork = process.env["CODEX_SANDBOX_NETWORK_DISABLED"] === "1";
 
 // Coverage floors for `test:coverage`: what this suite reached, rounded down, less one point.
 // Raise them as coverage rises. See tests/vitest-coverage.mjs.
@@ -38,7 +37,7 @@ export default defineConfig({
     // shell cannot change test verdicts. See tests/setup-color-env.js.
     setupFiles: [
       "../../tests/setup-color-env.js",
-      "../../tests/setup-session-env.js", "../../tests/setup-exit-trace.js",
+      "../../tests/setup-hermetic-env.js", "../../tests/setup-exit-trace.js",
       // Clears TYPESAFE_API_KEY so no test resolves a live judgment route.
       "../../tests/setup-judgment-env.js",
       // Keeps a pack installed in the developer's ndx home out of the tests.
@@ -51,7 +50,6 @@ export default defineConfig({
       // Fixture repositories under tests/fixtures/ contain *.test.ts files that
       // exist to be detected by the sdlc-profile analyzer, not to run here.
       "tests/fixtures/**",
-      ...(sandboxBlocksNetwork ? ["tests/e2e/cli-serve.test.ts"] : []),
     ],
     // Raised from 5000ms, matching hench and rex. Three suites
     // (branch-work-collector, pr-markdown, pr-markdown-reviewer-output) build

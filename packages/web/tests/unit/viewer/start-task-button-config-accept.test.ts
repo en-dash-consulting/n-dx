@@ -10,7 +10,7 @@
  * the button.
  *
  * @see packages/web/src/viewer/components/config-changed-accept.ts
- * @see packages/web/tests/unit/server/routes-hench-config-accept.test.ts — the server side
+ * @see packages/web/tests/integration/server/routes-hench-config-accept.test.ts — the server side
  */
 
 import { describe, it, expect, afterEach, vi } from "vitest";

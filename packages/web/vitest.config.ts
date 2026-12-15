@@ -10,7 +10,6 @@ const svRoot = resolve(import.meta.dirname, "../sourcevision");
 const claudeClientRoot = resolve(import.meta.dirname, "../claude-client");
 const llmClientRoot = resolve(import.meta.dirname, "../llm-client");
 const packagesRoot = resolve(import.meta.dirname, "..");
-const sandboxBlocksNetwork = process.env["CODEX_SANDBOX_NETWORK_DISABLED"] === "1";
 
 // Coverage floors for `test:coverage`: what this suite reached, rounded down, less one point.
 // Raise them as coverage rises. See tests/vitest-coverage.mjs.
@@ -58,18 +57,10 @@ export default defineConfig({
       // Start routes answer for the sandbox gate; keep them host-independent.
       "tests/setup/sandbox-env.ts",
       "../../tests/setup-color-env.js",
-      "../../tests/setup-session-env.js", "../../tests/setup-exit-trace.js",
-      "../../tests/setup-ndx-home.js",
+      "../../tests/setup-hermetic-env.js", "../../tests/setup-exit-trace.js",
       // Clears TYPESAFE_API_KEY so no test resolves a live judgment route.
       "../../tests/setup-judgment-env.js",
     ],
-    exclude: sandboxBlocksNetwork
-      ? [
-          "tests/unit/server/**/*.test.ts",
-          "tests/integration/smart-add-dispatch.test.ts",
-          "tests/integration/ws-health-integration.test.ts",
-        ]
-      : [],
     // Matches hench, rex and sourcevision, which raised these for the same
     // reason: server and worktree fixtures bind ports and spawn git, and on the
     // Windows CI runner process creation plus on-access AV scanning multiplies

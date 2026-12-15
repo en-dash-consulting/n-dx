@@ -2903,6 +2903,10 @@ var DATA_FILES = {
   config: "config.json",
   /** Written only when a language pack produced version floors or legacy-construct uses. */
   legacy: "legacy.json",
+  /** Written only when a language pack produced dynamic-code sites. */
+  sites: "sites.json",
+  /** Written only when a language pack produced declarations (namespaces, named types). */
+  declarations: "declarations.json",
   /** Which tests reach which source; hench reads it as a contract (`TestsMap`). */
   tests: "tests.json"
 };

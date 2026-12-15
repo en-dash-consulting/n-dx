@@ -25,7 +25,7 @@ import {
   createTmpDir,
   removeTmpDir,
   setupFullProject,
-  withSandboxedClaudeConfig,
+  withHarnessEnv,
   DEFAULT_TIMEOUT,
 } from "./e2e-helpers.js";
 
@@ -43,7 +43,7 @@ function runResult(args, opts = {}) {
   const res = spawnSync("node", [CLI_PATH, ...args], {
     encoding: "utf-8",
     timeout: DEFAULT_TIMEOUT,
-    ...withSandboxedClaudeConfig(opts),
+    ...withHarnessEnv(opts),
   });
   return { stdout: res.stdout ?? "", stderr: res.stderr ?? "", code: res.status };
 }

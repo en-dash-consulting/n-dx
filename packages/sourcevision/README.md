@@ -50,6 +50,7 @@ sourcevision mcp [dir]         Start MCP server for AI tool integration
 | `--phase=N` | Run only phase N (1=inventory, 2=imports, 3=classifications, 4=zones, 5=components, 6=callgraph, 7=tests) |
 | `--only=MODULE` | Run only named module (inventory, imports, classifications, zones, components, callgraph, tests) |
 | `--fast` | Static only: no model or network calls (algorithmic names, no judgment) |
+| `--narrate` | Send every zone's facts to the text model, even when a TypeSafe key selects the judgment cascade |
 | `--include-minified` | Map minified bundles in `callgraph.json` too (left out by default) |
 
 ## Output Files

@@ -170,7 +170,7 @@ describe("listWorktrees against real repositories", () => {
   });
 
   // The helper honours the host's git policy rather than overriding it. The
-  // Claude desktop Terminal panel exports this variable; tests/setup-session-env.js
+  // Claude desktop Terminal panel exports this variable; tests/hermetic-harness.mjs
   // drops it so the test above sees git's default policy.
   it("a bare repository lists nothing when the host sets safe.bareRepository=explicit", async () => {
     const bare = join(tmpRoot, "bare-explicit.git");

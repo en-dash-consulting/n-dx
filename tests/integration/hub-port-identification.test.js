@@ -24,7 +24,7 @@ import {
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
-  withSandboxedClaudeConfig,
+  withHarnessEnv,
 } from "../e2e/e2e-helpers.js";
 import { identifyTokenTarget } from "../../packages/core/web.js";
 
@@ -80,7 +80,7 @@ describe("hub port identification before the token is sent", { timeout: 120_000 
       execFile(
         "node",
         [CLI_PATH, "start", ...args],
-        { encoding: "utf-8", timeout: 60_000, ...withSandboxedClaudeConfig({ env: { ...process.env, N_DX_HOME: home } }) },
+        { encoding: "utf-8", timeout: 60_000, ...withHarnessEnv({ env: { ...process.env, N_DX_HOME: home } }) },
         (err, stdout, stderr) => resolvePromise({ stdout: stdout ?? "", stderr: stderr ?? "", code: err ? (err.code ?? 1) : 0 }),
       );
     });

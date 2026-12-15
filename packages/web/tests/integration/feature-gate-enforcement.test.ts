@@ -1,7 +1,7 @@
 /**
  * The feature gate is actually on the dispatch path.
  *
- * `tests/unit/server/route-feature-gates.test.ts` proves the gate refuses the
+ * `tests/integration/server/route-feature-gates.test.ts` proves the gate refuses the
  * right paths for the right flags. It mounts `enforceRouteFeatureGate` itself,
  * so it would pass unchanged if the call in `handleApiRoutes` were deleted —
  * which is the failure mode that matters, because it restores exactly the state
