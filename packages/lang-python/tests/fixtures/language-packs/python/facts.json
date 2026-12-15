@@ -33,7 +33,8 @@
       ],
       "calls": [],
       "routes": [],
-      "outboundCalls": []
+      "outboundCalls": [],
+      "testBehaviors": []
     },
     {
       "path": "src/common/helpers.py",
@@ -171,7 +172,8 @@
         }
       ],
       "routes": [],
-      "outboundCalls": []
+      "outboundCalls": [],
+      "testBehaviors": []
     },
     {
       "path": "src/common/util.py",
@@ -220,7 +222,8 @@
       ],
       "calls": [],
       "routes": [],
-      "outboundCalls": []
+      "outboundCalls": [],
+      "testBehaviors": []
     },
     {
       "path": "src/shop/__init__.py",
@@ -292,7 +295,8 @@
       ],
       "calls": [],
       "routes": [],
-      "outboundCalls": []
+      "outboundCalls": [],
+      "testBehaviors": []
     },
     {
       "path": "src/shop/models.pyi",
@@ -368,7 +372,8 @@
         }
       ],
       "routes": [],
-      "outboundCalls": []
+      "outboundCalls": [],
+      "testBehaviors": []
     },
     {
       "path": "src/shop/orders.py",
@@ -1074,7 +1079,8 @@
         }
       ],
       "routes": [],
-      "outboundCalls": []
+      "outboundCalls": [],
+      "testBehaviors": []
     }
   ],
   "unparsed": [],

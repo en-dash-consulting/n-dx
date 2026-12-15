@@ -4,9 +4,10 @@
  *
  * A framework pack (lang-runtime's `FrameworkPack`): its query
  * (`queries/python-clients/python-clients.scm`) runs in the Python parse
- * only when outbound calls are wanted, and these rules read its captures
- * together with the Python queries' `calls`, `definitions` and `imports`,
- * through `python-web.ts`. Rules (keys of {@link PROVENANCE}):
+ * only when outbound calls or test behaviours (`python-test-behaviors.ts`)
+ * are wanted, and these rules read its captures together with the Python
+ * queries' `calls`, `definitions` and `imports`, through `python-calls.ts`
+ * and `python-web.ts`. Rules (keys of {@link PROVENANCE}):
  *
  * - `requests`: `requests.get/post/put/patch/delete/head/options(url)` and
  *   `requests.request(method, url)`, and the same methods on a
@@ -44,7 +45,7 @@
  * comprehension binding the name other than by import makes it local; the
  * module scope may rebind it, as `try: import x / except: x = None` does),
  * or the receiver is a name that, in the scope Python resolves it
- * to ({@link readScopes}), is bound only to one client's constructor (an
+ * to (`python-calls.ts`), is bound only to one client's constructor (an
  * assignment, or the target of `with … as`/`async with … as`). A parameter
  * or any other binding of the name in that scope makes the receiver
  * unknown. A call whose receiver is not known is
@@ -63,12 +64,13 @@
 
 import { join } from "node:path";
 import type { FactKind, OutboundCallFact } from "@n-dx/lang-kit";
-import { innermostEach, type Capture, type FrameworkFacts, type FrameworkPack, type PackSourceFile, type RuleProvenance } from "@n-dx/lang-runtime";
+import type { Capture, FrameworkFacts, FrameworkPack, PackSourceFile, RuleProvenance } from "@n-dx/lang-runtime";
 import { PYTHON_PACKAGE } from "./package-paths.js";
-import { argument, dotted, readWebFile, stringParts, stringValue, type WebCall, type WebFile } from "./python-web.js";
+import { distinct, PREFIX, PYTHON_CLIENTS_QUERY, resolvePythonCalls, spanKey, type ClientTypes } from "./python-calls.js";
+import { PYTHON_TEST_BEHAVIOR_PROVENANCE, readPythonTestBehaviors } from "./python-test-behaviors.js";
+import { argument, dotted, stringParts, stringValue, type WebCall, type WebFile } from "./python-web.js";
 
-export const PYTHON_CLIENTS_QUERY = "python-clients";
-const PREFIX = "clients";
+export { PYTHON_CLIENTS_QUERY } from "./python-calls.js";
 
 // ── Provenance ──────────────────────────────────────────────────────────────
 
@@ -103,7 +105,6 @@ type Target = Pick<OutboundCallFact, "target" | "targetSource">;
 
 const UNKNOWN: Target = { target: "", targetSource: "unknown" };
 
-const IDENTIFIER = /^[A-Za-z_]\w*$/;
 /** `settings.X`, `django.conf.settings.X`, `self.settings.X`. */
 const SETTING = /^(?:[A-Za-z_]\w*\.)*settings\.([A-Za-z_]\w*)$/;
 /** How deep a target is unwrapped (parentheses, first parts, f-string fields). */
@@ -374,189 +375,25 @@ export const PYTHON_CLIENT_CALLEES: readonly string[] = [
   ),
 ];
 
-// ── One file ────────────────────────────────────────────────────────────────
-
-const spanKey = (c: Capture): string => `${c.start.line}:${c.start.column}-${c.end.line}:${c.end.column}`;
-
-/** Each node once, in document order. */
-function distinct(captures: readonly Capture[], name: string): Capture[] {
-  const seen = new Set<string>();
-  return captures.filter((c) => {
-    if (c.name !== name || seen.has(spanKey(c))) return false;
-    seen.add(spanKey(c));
-    return true;
-  });
-}
-
-/** A file's scopes, keyed by span; "" is the module. */
-interface Scopes {
-  /** The innermost scope of each node. */
-  scopeOf(nodes: readonly Capture[]): string[];
-  /** The scope whose binding a name written in `scope` refers to. */
-  resolve(scope: string, name: string): string;
-  /** Every node that binds `name` in `scope`, `global` and `nonlocal` followed. */
-  bindings(scope: string, name: string): readonly Capture[];
-  /** True when `node` is a name an import binds. */
-  isImport(node: Capture): boolean;
-}
-
-type ScopeKind = "function" | "class" | "comprehension";
-
-/**
- * Python's scopes over one file: a function, lambda, class body or
- * comprehension. A name bound anywhere in a scope is local to all of it,
- * unless the scope declares it `global` (the module's) or `nonlocal` (the
- * nearest enclosing function's that binds it). A name a scope does not bind
- * is looked up in the enclosing functions, then the module; a class body is
- * not enclosing. A walrus target binds outside its comprehensions.
- */
-function readScopes(file: PackSourceFile, own: readonly Capture[]): Scopes {
-  const kinds = new Map<string, ScopeKind>();
-  const nodes: Capture[] = [];
-  const addScopes = (captures: readonly Capture[], kind: ScopeKind): void => {
-    for (const c of captures) {
-      if (kinds.has(spanKey(c))) continue;
-      kinds.set(spanKey(c), kind);
-      nodes.push(c);
-    }
-  };
-  const definitions = file.captures.definitions ?? [];
-  addScopes(distinct(definitions, "function.declaration"), "function");
-  addScopes(distinct(definitions, "class.declaration"), "class");
-  addScopes(distinct(own, `${PREFIX}.lambda`), "function");
-  addScopes(distinct(own, `${PREFIX}.comprehension`), "comprehension");
-  const scopeOf = (captured: readonly Capture[]): string[] => innermostEach(nodes, captured).map((s) => (s ? spanKey(s) : ""));
-  const parents = new Map(innermostEach(nodes, nodes, true).map((p, i) => [spanKey(nodes[i]!), p ? spanKey(p) : ""]));
-  const parent = (scope: string): string => parents.get(scope) ?? "";
-
-  // Names each scope binds or declares, in that scope.
-  const local = new Map<string, Map<string, Capture[]>>();
-  const declared = new Map<string, Map<string, "global" | "nonlocal">>();
-  const bindingNodes = distinct(own, `${PREFIX}.binding`);
-  scopeOf(bindingNodes).forEach((scope, i) => addTo(local, scope, bindingNodes[i]!));
-  const walruses = distinct(own, `${PREFIX}.walrus`);
-  scopeOf(walruses).forEach((scope, i) => {
-    let at = scope;
-    while (kinds.get(at) === "comprehension") at = parent(at);
-    addTo(local, at, walruses[i]!);
-  });
-  for (const declaration of ["global", "nonlocal"] as const) {
-    const names = distinct(own, `${PREFIX}.${declaration}`);
-    scopeOf(names).forEach((scope, i) => {
-      const map = declared.get(scope) ?? new Map<string, "global" | "nonlocal">();
-      declared.set(scope, map);
-      map.set(names[i]!.text, declaration);
-    });
-  }
-
-  /** `written`: the name is written in `scope` itself, so a class body there counts. */
-  const resolveFrom = (scope: string, name: string, written: boolean): string => {
-    for (let key = scope, first = written; key !== ""; key = parent(key), first = false) {
-      if (!first && kinds.get(key) === "class") continue;
-      const declaration = declared.get(key)?.get(name);
-      if (declaration === "global") return "";
-      if (declaration === undefined && local.get(key)?.has(name)) return key;
-    }
-    return "";
-  };
-
-  // Each binding under the scope that owns it.
-  const owned = new Map<string, Map<string, Capture[]>>();
-  for (const [scope, names] of local) {
-    for (const [name, bound] of names) {
-      const declaration = declared.get(scope)?.get(name);
-      const owner = declaration === "global" ? "" : declaration === "nonlocal" ? resolveFrom(parent(scope), name, false) : scope;
-      for (const node of bound) addTo(owned, owner, node);
-    }
-  }
-
-  const imports = new Set(distinct(own, `${PREFIX}.import`).map(spanKey));
-  return {
-    scopeOf,
-    resolve: (scope, name) => resolveFrom(scope, name, true),
-    bindings: (scope, name) => owned.get(scope)?.get(name) ?? [],
-    isImport: (node) => imports.has(spanKey(node)),
-  };
-}
-
-/** Adds a binding node under its scope and name. */
-function addTo(map: Map<string, Map<string, Capture[]>>, scope: string, node: Capture): void {
-  const names = map.get(scope) ?? new Map<string, Capture[]>();
-  map.set(scope, names);
-  const list = names.get(node.text);
-  if (list) list.push(node);
-  else names.set(node.text, [node]);
-}
+/** The outbound clients' types: {@link CONSTRUCTORS} and {@link METHOD_CONSTRUCTORS}. */
+const CLIENT_TYPES: ClientTypes = {
+  constructed: (name) => CONSTRUCTORS.get(name),
+  returned: (receiver, method) => METHOD_CONSTRUCTORS.get(receiver)?.get(method),
+};
 
 /** One parsed file's outbound calls; its captures must include the `python-clients` query's. */
 export function readPythonClientFile(file: PackSourceFile): OutboundCallFact[] {
   const own = file.captures[PYTHON_CLIENTS_QUERY] ?? [];
   // Every call the rules report has an argument, and every env subscript is captured.
   if (!own.some((c) => c.name === `${PREFIX}.argument` || c.name === `${PREFIX}.env`)) return [];
-  const web = readWebFile({ path: file.path, captures: { ...file.captures, [PREFIX]: own } }, PREFIX);
-
-  const scopes = readScopes(file, own);
-  // The qualified name `text` is written for in `scope`, through the file's imports. A name a
-  // function binds other than by import is that function's own, not the module (a parameter,
-  // `os = make()`); the module scope keeps `try: import x / except: x = None`.
-  const qualify = (text: string, scope: string): string | undefined => {
-    const segments = dotted(text).split(".");
-    if (!segments.every((s) => IDENTIFIER.test(s))) return undefined;
-    const first = segments[0]!;
-    const owner = scopes.resolve(scope, first);
-    if (owner !== "" && !scopes.bindings(owner, first).every(scopes.isImport)) return undefined;
-    const binding = web.bindings.get(first);
-    if (!binding) return undefined;
-    const base = binding.name === undefined ? binding.module : `${binding.module}.${binding.name}`;
-    return [base, ...segments.slice(1)].join(".");
-  };
+  const { web, scopes, callScopes, qualify, typeOf } = resolvePythonCalls(file, CLIENT_TYPES);
   const targetsIn = (scope: string): TargetReader => new TargetReader((text) => qualify(text, scope));
-
-  // Binding nodes assigned a constructor's call, with the scope the call is in.
-  const valueScopes = scopes.scopeOf(web.assignments.map((a) => a.value));
-  const clientAt = new Map(web.assignments.map((a, i) => [spanKey(a.targetNode), { value: a.value, scope: valueScopes[i]! }]));
-  // The client a scope's name is: every binding of it there is to the same client's constructor.
-  // Memoised; the entry is unknown while it is being read, so a cycle (`c = c.channel()`) ends.
-  const clients = new Map<string, string | undefined>();
-  const clientOf = (scope: string, name: string): string | undefined => {
-    const key = `${scope}\u0000${name}`;
-    if (clients.has(key)) return clients.get(key);
-    clients.set(key, undefined);
-    let type: string | undefined;
-    for (const node of scopes.bindings(scope, name)) {
-      const assignment = clientAt.get(spanKey(node));
-      const call = assignment && web.callAt(assignment.value);
-      const found = call && typeOfCall(call, assignment.scope, 0);
-      if (found === undefined || (type !== undefined && found !== type)) {
-        type = undefined;
-        break;
-      }
-      type = found;
-    }
-    clients.set(key, type);
-    return type;
-  };
-  const typeOfCall = (call: WebCall, scope: string, depth: number): string | undefined => {
-    if (call.receiverNode !== undefined) {
-      const receiver = typeOf(call.receiverNode, scope, depth + 1);
-      if (receiver !== undefined) return METHOD_CONSTRUCTORS.get(receiver)?.get(call.callee);
-    }
-    const name = qualify(call.receiver === undefined ? call.callee : `${call.receiver}.${call.callee}`, scope);
-    return name === undefined ? undefined : CONSTRUCTORS.get(name);
-  };
-  const typeOf = (node: Capture, scope: string, depth = 0): string | undefined => {
-    if (depth > MAX_DEPTH) return undefined;
-    if (node.nodeType === "identifier") return clientOf(scopes.resolve(scope, node.text), node.text);
-    const call = node.nodeType === "call" ? web.callAt(node) : undefined;
-    return call && typeOfCall(call, scope, depth);
-  };
 
   const facts: OutboundCallFact[] = [];
   const add = (node: Capture, rule: ClientRule, found: readonly Target[], confidence: "certain" | "likely"): void => {
     for (const target of found) facts.push({ kind: rule.kind, ...target, client: rule.client, confidence, position: node.start });
   };
 
-  const callScopes = scopes.scopeOf(web.calls.map((c) => c.invocation));
   web.calls.forEach((call, i) => {
     if (call.arity === 0) return;
     const scope = callScopes[i]!;
@@ -599,16 +436,33 @@ export function readPythonClientFile(file: PackSourceFile): OutboundCallFact[] {
 
 // ── The framework ───────────────────────────────────────────────────────────
 
+/**
+ * Outbound calls, and the test behaviours of `python-test-behaviors.ts`,
+ * which resolve calls through the same query and {@link resolvePythonCalls}.
+ */
 export const pythonClients: FrameworkPack = {
   id: "python-clients",
-  produces: ["outboundCalls"],
+  produces: ["outboundCalls", "testBehaviors"],
   // A getter, so the path is computed on first use rather than at import.
   get queries() {
     return [{ name: PYTHON_CLIENTS_QUERY, path: join(PYTHON_PACKAGE.queryDir("python-clients"), `${PYTHON_CLIENTS_QUERY}.scm`) }];
   },
-  provenance: PROVENANCE,
+  provenance: { ...PROVENANCE, ...PYTHON_TEST_BEHAVIOR_PROVENANCE },
   read(files: readonly PackSourceFile[], kinds: readonly FactKind[]): FrameworkFacts {
-    if (!kinds.includes("outboundCalls")) return { facts: new Map(), notices: [] };
-    return { facts: new Map(files.map((file) => [file.path, { outboundCalls: readPythonClientFile(file) }])), notices: [] };
+    const outbound = kinds.includes("outboundCalls");
+    const behaviors = kinds.includes("testBehaviors");
+    if (!outbound && !behaviors) return { facts: new Map(), notices: [] };
+    return {
+      facts: new Map(
+        files.map((file) => [
+          file.path,
+          {
+            ...(outbound ? { outboundCalls: readPythonClientFile(file) } : {}),
+            ...(behaviors ? { testBehaviors: readPythonTestBehaviors(file) } : {}),
+          },
+        ]),
+      ),
+      notices: [],
+    };
   },
 };

@@ -6,7 +6,7 @@
  * the golden in `pack-golden.test.ts`.
  */
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import { join } from "node:path";
@@ -15,7 +15,7 @@ import { createPackEntry, listFixtureFiles, skipUnlessGrammar } from "@n-dx/lang
 
 import { PYTHON_PACKAGE } from "../../src/package-paths.js";
 import { pack } from "../../src/pack.js";
-import { PYTHON_CLIENT_CALLEES, PYTHON_CLIENT_CONSTRUCTORS, pythonClients } from "../../src/python-clients.js";
+import { pythonClients } from "../../src/python-clients.js";
 import { pythonGrammarPath, pythonPack } from "../../src/python-pack.js";
 import { PYTHON_SYMBOL_RULES } from "../../src/python-symbols.js";
 import { PACK_FIXTURE_ROOT } from "../helpers/pack-fixtures.js";
@@ -193,20 +193,9 @@ describe("the python-clients framework", () => {
     for (const query of pythonClients.queries) expect(pythonClients.provenance[query.name], query.name).toBeDefined();
   });
 
-  it("captures arguments and constructors for exactly the names its rules read", () => {
-    const query = readFileSync(pythonClients.queries[0]!.path, "utf-8");
-    const alternatives = (anchor: string): string[] =>
-      [...query.matchAll(new RegExp(`#match\\? ${anchor} "\\(\\^\\|\\[\\.\\]\\)\\(([^)]*)\\)\\$"`, "g"))].map((m) => m[1]!);
-    const sorted = (names: readonly string[]): string[] => [...names].sort();
-    const callees = alternatives("@_function");
-    expect(callees.length).toBeGreaterThan(0);
-    for (const list of callees) expect(sorted(list.split("|"))).toEqual(sorted(PYTHON_CLIENT_CALLEES));
-    const constructors = alternatives("@_constructor");
-    expect(constructors.length).toBeGreaterThan(0);
-    for (const list of constructors) expect(sorted(list.split("|"))).toEqual(sorted(PYTHON_CLIENT_CONSTRUCTORS));
-  });
+  // The query's names, shared with the test-behaviour rules, are checked in python-test-behaviors.test.ts.
 
-  it("runs only when outbound calls are wanted", async (ctx) => {
+  it("runs only when outbound calls or test behaviours are wanted", async (ctx) => {
     skipUnlessGrammar(ctx, pythonGrammarPath());
     const read = vi.fn(pythonClients.read);
     const entry = createPackEntry({

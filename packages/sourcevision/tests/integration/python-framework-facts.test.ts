@@ -91,7 +91,7 @@ describe("Python routes in serverRoutes and outbound calls in outbound.json", ()
     const { components, outbound, imports } = await pipeline(countingPython(requests));
 
     expect(requests).toHaveLength(1);
-    expect(requests[0].kinds).toEqual(["imports", "routes", "outboundCalls"]);
+    expect(requests[0].kinds).toEqual(["imports", "routes", "outboundCalls", "testBehaviors"]);
     expect(components.serverRoutes).toEqual([
       // The detectors' prefix rule (inferPrefix).
       { file: "shop/main.py", prefix: "/", routes: [{ file: "shop/main.py", method: "GET", path: "/health", handler: "health" }] },

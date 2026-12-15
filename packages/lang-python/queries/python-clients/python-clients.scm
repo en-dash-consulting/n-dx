@@ -1,18 +1,21 @@
-; What the outbound-call rules (src/python-clients.ts) need beyond the Python
-; queries: the arguments of the calls they read, the clients a file makes,
-; the names each scope binds, import aliases and environment lookups. Run
-; only when outbound calls are wanted.
+; What the outbound-call rules (src/python-clients.ts) and the test-behaviour
+; rules (src/python-test-behaviors.ts) need beyond the Python queries, read
+; through src/python-calls.ts: the arguments of the calls they read, the
+; clients a file makes, the names each scope binds, import aliases,
+; environment lookups and awaited calls. Run only when outbound calls or test
+; behaviours are wanted.
 ;
 ; @clients.argument is one argument of a call whose callee ends in a name
 ; the rules read (`requests.get(…)`, `channel.basic_publish(…)`,
-; `KafkaConsumer(…)`), positional or `keyword_argument`; pair it with its
-; call by the innermost @call.arguments (calls.scm) that contains it. Inside
-; a keyword argument, @clients.keyword is the name and @clients.value the value.
+; `KafkaConsumer(…)`, `asyncio.sleep(…)`, `httpx.Client(…)`), positional or
+; `keyword_argument`; pair it with its call by the innermost @call.arguments
+; (calls.scm) that contains it. Inside a keyword argument, @clients.keyword is
+; the name and @clients.value the value.
 (call
   function: (_) @_function
   arguments: (argument_list
     (_) @clients.argument)
-  (#match? @_function "(^|[.])(get|post|put|patch|delete|head|options|request|urlopen|Request|insecure_channel|secure_channel|produce|subscribe|send|KafkaConsumer|basic_publish|basic_consume|send_task|getenv)$"))
+  (#match? @_function "(^|[.])(get|post|put|patch|delete|head|options|request|urlopen|Request|insecure_channel|secure_channel|produce|subscribe|send|KafkaConsumer|basic_publish|basic_consume|send_task|getenv|sleep|Client|AsyncClient)$"))
 
 (call
   function: (_) @_function
@@ -20,7 +23,11 @@
     (keyword_argument
       name: (identifier) @clients.keyword
       value: (_) @clients.value))
-  (#match? @_function "(^|[.])(get|post|put|patch|delete|head|options|request|urlopen|Request|insecure_channel|secure_channel|produce|subscribe|send|KafkaConsumer|basic_publish|basic_consume|send_task|getenv)$"))
+  (#match? @_function "(^|[.])(get|post|put|patch|delete|head|options|request|urlopen|Request|insecure_channel|secure_channel|produce|subscribe|send|KafkaConsumer|basic_publish|basic_consume|send_task|getenv|sleep|Client|AsyncClient)$"))
+
+; A call whose result is awaited (@clients.awaited): `await asyncio.sleep(1)`.
+(await
+  (call) @clients.awaited)
 
 ; Each entry of the topic list or tuple passed to `subscribe(…)`, positional
 ; or as `topics=` (@clients.sequence). Comments are captured too; readers skip them.
@@ -48,21 +55,21 @@
   (#eq? @_name "topics"))
 
 ; A name bound to a new client: `session = requests.Session()`,
-; `channel = connection.channel()`, and the target of `with … as c:` or
-; `async with … as c:`. @clients.assignment spans the binding,
-; @clients.target is the name, @clients.assigned the call.
+; `channel = connection.channel()`, `sock = socket.socket()`, and the target
+; of `with … as c:` or `async with … as c:`. @clients.assignment spans the
+; binding, @clients.target is the name, @clients.assigned the call.
 (assignment
   left: (identifier) @clients.target
   right: (call
     function: (_) @_constructor) @clients.assigned
-  (#match? @_constructor "(^|[.])(Session|Client|AsyncClient|ClientSession|Request|Producer|Consumer|KafkaProducer|KafkaConsumer|BlockingConnection|SelectConnection|channel|Celery)$")) @clients.assignment
+  (#match? @_constructor "(^|[.])(Session|Client|AsyncClient|ClientSession|Request|Producer|Consumer|KafkaProducer|KafkaConsumer|BlockingConnection|SelectConnection|channel|Celery|socket)$")) @clients.assignment
 
 (as_pattern
   (call
     function: (_) @_constructor) @clients.assigned
   alias: (as_pattern_target
     (identifier) @clients.target)
-  (#match? @_constructor "(^|[.])(Session|Client|AsyncClient|ClientSession|Request|Producer|Consumer|KafkaProducer|KafkaConsumer|BlockingConnection|SelectConnection|channel|Celery)$")) @clients.assignment
+  (#match? @_constructor "(^|[.])(Session|Client|AsyncClient|ClientSession|Request|Producer|Consumer|KafkaProducer|KafkaConsumer|BlockingConnection|SelectConnection|channel|Celery|socket)$")) @clients.assignment
 
 ; Python's scopes beyond the functions and classes of definitions.scm: a
 ; lambda (@clients.lambda) and a comprehension (@clients.comprehension).

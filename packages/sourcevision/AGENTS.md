@@ -68,8 +68,10 @@ lang-kit's build readers, `python-resolve-report.mjs` the resolver, and
 `python-routes-report.mjs` and `python-outbound-report.mjs` the route and
 outbound rules; the last three print a hand-check sample. With the pack, components.json gains a `serverRoutes` group per
 Python file with routes (and `totalServerRoutes`), and
-outbound.json a dependency per Python outbound call; no sourcevision code
-is Python-specific.
+outbound.json a dependency per Python outbound call, and a Python test's
+tests.json `behaviors` come from the pack's `testBehaviors` facts with
+`source: "pack"` (`tests/integration/python-test-behaviors.test.ts`); no
+sourcevision code is Python-specific.
 
 ### PHP
 

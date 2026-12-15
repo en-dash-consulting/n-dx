@@ -48,8 +48,8 @@ export const pythonPack: LanguagePack = {
     return QUERY_NAMES.map((name) => ({ name, path: queryPath(`${name}.scm`) }));
   },
   resolver: pythonResolver,
-  // Routes and outbound calls come from the framework packs, whose queries run only when those kinds are wanted.
-  produces: ["imports", "symbols", "calls", "routes", "outboundCalls"],
+  // Routes, outbound calls and test behaviours come from the framework packs, whose queries run only when those kinds are wanted.
+  produces: ["imports", "symbols", "calls", "routes", "outboundCalls", "testBehaviors"],
   frameworks: [fastapi, flask, django, pythonClients],
   provenance: {
     ...Object.fromEntries(QUERY_NAMES.map((name) => [name, VERIFIED])),
