@@ -40,10 +40,15 @@ items:
     lastModified: "2026-12-15T09:40:08.442Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "950e86d2-38ac-4447-aee3-faf5231a68a0":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T09:41:05.614Z"
-    activeIntervals: [{"start":"2026-12-15T09:41:05.614Z"}]
-    lastModified: "2026-12-15T09:41:07.029Z"
+    completedAt: "2026-12-15T10:45:47.694Z"
+    endedAt: "2026-12-15T10:45:47.694Z"
+    activeIntervals: [{"end":"2026-12-15T10:21:38.027Z","start":"2026-12-15T09:41:05.614Z"},{"end":"2026-12-15T10:45:47.694Z","start":"2026-12-15T10:45:47.694Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 2564cd1524ebabddc6464e492003d173d81679b2]: `node scripts/run-all-tests.mjs affected 2564cd1524ebabddc6464e492003d173d81679b2` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- all production zones meet minimum cohesion threshold (0.5)\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n… and 22 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand under the sandbox rule. Work commit 5d7c4d26b; hench run 64b7e440-b0c1-4520-b505-61520e7b6a97. The gate gave no usable evidence: \"did not finish within 30m 0s and was killed\", \"Stopped by SIGTERM after 1/16 suites\". Own runs outside the sandbox on 5d7c4d26b, 2026-12-15 05:22-05:42: every test passes in all 16 suites (root 5417, 192 s; sourcevision 3763; lang-kit 390); hench 6349/6349 exits 1 only from the accepted FileHandle flake, naming a file of run-record-model-provenance.test.ts; cli-dev and scheduler-startup pass; the 19 root files that failed in the sandbox run by name, 851 passed, 0 failed, 1 skipped. Measured on this repository: tests.json 3,199,146 bytes (5,174,340 before), about 980 bytes per test file (2225) and 621 per source file (1601); tests.json byte-identical over repeated runs; 303 sources reached only above depth 1, 63 unreached. mocked true before to after: spawn 155 to 155, bind 0 to 0, network 0 to 33, sleep 0 to 32 (these sleeps were dropped before), wall-clock 0 to 58; false after: spawn 1931, bind 667, network 1379, sleep 565, wall-clock 1907; none absent here. Known gap, to be fixed in 59001070 if the hub agrees: an awaited setTimeout of 0 ms is recorded as a sleep (98 of the 565)."
+    lastModified: "2026-12-15T10:45:47.694Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c3795b0a-7e1c-4692-8187-f213ea64e281":
     status: "completed"
