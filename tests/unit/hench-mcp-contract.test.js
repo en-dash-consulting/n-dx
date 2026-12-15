@@ -57,7 +57,8 @@ const binding = (role = 'executor') => ({
     toolNames: contractToolNames(name), resourceUris: entry.resources,
   })),
 });
-const verified = { argumentsValid: true, identityVerified: true, holdRecorded: true };
+const verified = { argumentsValid: true, identityVerified: true, holdRecorded: true, storedChangeVerified: true, storedChangeHasAmends: false,
+  addContext: { verified: true, type: 'change', assignedChangeId: 'assigned-change' } };
 const call = (authority, name, args = {}, evidence = verified) => contractDecision(authority, 'rex', 'tools/call', { name, arguments: args }, evidence);
 
 describe('managed authority handoff oracle (not runtime enforcement)', () => {
@@ -74,7 +75,7 @@ describe('managed authority handoff oracle (not runtime enforcement)', () => {
     const completion = { id: 'assigned-task', status: 'completed', resolutionType: 'code-change' };
     expect(call(authority, 'update_task_status', completion)).toBe('hold');
     expect(call(authority, 'update_task_status', { ...completion, force: true })).toBe('hold');
-    expect(call(authority, 'add_item', { title: 'Follow-up' })).toBe('allow');
+    expect(call(authority, 'add_item', { title: 'Follow-up', discoveredFrom: { item: 'assigned-task' } })).toBe('allow');
     expect(call(authority, 'place_change', { id: 'CH-1', target: 'A1.1', relation: 'touches' })).toBe('allow');
     for (const name of ['claim_task', 'release_task', 'edit_item', 'apply_change', 'merge_items']) {
       expect(call(authority, name)).toBe('deny');
@@ -126,12 +127,73 @@ describe('managed authority handoff oracle (not runtime enforcement)', () => {
     expect(contractCanContinue(before, binding('independent-review'), true)).toBe(false);
     expect(contractCanContinue(binding('independent-review'), before, true)).toBe(false);
     expect(contractCanContinue(binding('independent-review'), binding('independent-review'), true)).toBe(false);
-    expect(contractCanContinue(before, { ...before, mandatoryFresh: true }, true)).toBe(false);
+    expect(contractCanContinue(before, { ...before, mandatoryFresh: true }, true)).toBe(true);
     expect(contractCanContinue(before, { ...before, assignedTaskId: undefined }, true)).toBe(false);
   });
 });
 
 describe('revised contract boundaries', () => {
+  it('requires nonempty events and strictly mapping-only verification', () => {
+    for (const role of ['executor', 'self-review']) {
+      for (const event of [undefined, null, '', ' ', 42])
+        expect(call(binding(role), 'append_log', { itemId: 'assigned-task', event })).toBe('deny');
+      expect(call(binding(role), 'append_log', { itemId: 'assigned-task', event: 'progress' })).toBe('allow');
+    }
+    for (const role of Object.keys(ROLE_OPERATIONS)) {
+      for (const runTests of [undefined, null, '', 'false', 0, true])
+        expect(call(binding(role), 'verify_criteria', { runTests })).toBe('deny');
+      expect(call(binding(role), 'verify_criteria', { runTests: false })).toBe('allow');
+      expect(call(binding(role), 'verify_criteria', {})).toBe('allow');
+    }
+  });
+  it.each(['executor', 'self-review'])('%s resolves aliases and confines follow-up capture', role => {
+    const b = binding(role);
+    const args = { title: 'Follow-up', type: 'change', discoveredFrom: { item: b.assignedTaskId } };
+    expect(call(b, 'add_item', args)).toBe('allow');
+    for (const key of ['run', 'amends', 'status', 'unknown'])
+      for (const value of [null, {}, '', []])
+        expect(call(b, 'add_item', { ...args, [key]: value })).toBe('deny');
+    for (const type of ['area', 'capability', 'constraint', 'epic', null, ''])
+      expect(call(b, 'add_item', { ...args, type })).toBe('deny');
+    expect(call(b, 'add_item', {
+      ...args, shortTitle: 'Follow-up', summary: 'Track this finding', description: 'Found during review',
+      priority: 'high', prioritized: true, acceptanceCriteria: ['Fix verified'], tags: ['review'],
+      source: 'review', assignee: 'codex', blockedBy: [b.assignedTaskId], touches: ['capability-id'],
+    })).toBe('allow');
+    expect(call(b, 'add_item', args, { ...verified, addContext: undefined })).toBe('deny');
+    expect(call(b, 'add_item', { ...args, discoveredFrom: { item: b.assignedTaskId, run: 'hench-run' } })).toBe('allow');
+    for (const discoveredFrom of [b.assignedTaskId, { item: 'foreign' }, { run: 'hench-run' }, {}])
+      expect(call(b, 'add_item', { ...args, discoveredFrom })).toBe('deny');
+    const context = { verified: true, type: 'task', assignedChangeId: 'assigned-change', parentId: 'assigned-change' };
+    for (const parentId of ['assigned-change', 'CH-alias']) {
+      expect(call(b, 'add_item', { title: 'Next', type: 'task', parentId }, { ...verified, addContext: context })).toBe('deny');
+      expect(call(b, 'add_item', { title: 'Next', level: 'task', parentId }, { ...verified, addContext: context })).toBe('deny');
+    }
+    const followup = { ...context, parentId: 'separate-change', separateFollowupVerified: true };
+    expect(call(b, 'add_item', { title: 'Next', type: 'task', parentId: 'separate-alias' }, { ...verified, addContext: followup })).toBe('allow');
+    expect(call(b, 'add_item', { title: 'Next', type: 'task', parentId: 'separate-alias' }, { ...verified, addContext: { ...followup, separateFollowupVerified: false } })).toBe('deny');
+    expect(call(b, 'add_item', { title: 'Child', type: 'subtask', parentId: b.assignedTaskId }, { ...verified, addContext: { ...context, type: 'subtask', parentId: b.assignedTaskId } })).toBe('allow');
+    for (const evidence of [{ ...verified, storedChangeVerified: false }, { ...verified, storedChangeHasAmends: true }, { ...verified, storedChangeHasAmends: undefined }])
+      expect(call(b, 'place_change', { id: 'CH-1', target: 'A1', relation: 'touches' }, evidence)).toBe('deny');
+  });
+  it('permits executor retries and ordinary self-review, never review-to-review reuse', () => {
+    const executor = { ...binding(), mandatoryFresh: true };
+    expect(contractCanContinue(executor, executor, true)).toBe(true);
+    expect(contractCanContinue(executor, binding('self-review'), true, 'new-review')).toBe(true);
+    expect(contractCanContinue(executor, binding('self-review'), false, 'new-review')).toBe(false);
+    expect(contractCanContinue(executor, { ...binding('self-review'), assignedTaskId: 'other' }, true, 'new-review')).toBe(false);
+    for (const role of ['self-review', 'independent-review'])
+      expect(contractCanContinue(binding(role), binding('self-review'), true, 'new-review')).toBe(false);
+  });
+  it('requires a verified confinement subset and a fork without inheritance', () => {
+    const b = { ...binding(), confinementDigest: 'workspace-write' };
+    const source = { assignedRoot: b.assignedRoot, checkoutIdentity: b.checkoutIdentity, confinementDigest: 'read-only' };
+    const proof = { mode: 'fork', cliPreservesAuthority: true, orientationVerified: true, freshBindingVerified: true, sourceNoBroader: true, inheritsConfinement: false };
+    expect(contractOrientationFork(source, b, proof)).toBe(true);
+    expect(contractOrientationFork({ ...source, confinementDigest: 'workspace-write' }, { ...b, confinementDigest: 'read-only' }, { ...proof, sourceNoBroader: false })).toBe(false);
+    expect(contractOrientationFork(source, b, { ...proof, inheritsConfinement: true })).toBe(false);
+    expect(contractOrientationFork(source, b, { ...proof, sourceNoBroader: undefined })).toBe(false);
+  });
   it.each(['executor', 'self-review'])('%s denies destructive state, run overrides and amendments', role => {
     const b = binding(role);
     for (const status of ['in_progress', 'pending', 'failing', 'blocked', 'deferred'])
@@ -141,7 +203,7 @@ describe('revised contract boundaries', () => {
     expect(call(b, 'update_task_status', { id: b.assignedTaskId, status: 'completed' }, { ...verified, holdRecorded: false })).toBe('deny');
     for (const run of [null, {}, { tier: 'heavy' }])
       expect(call(b, 'add_item', { title: 'Next', run })).toBe('deny');
-    expect(call(b, 'add_item', { title: 'Next' })).toBe('allow');
+    expect(call(b, 'add_item', { title: 'Next', discoveredFrom: { item: 'assigned-task' } })).toBe('allow');
     expect(call(b, 'place_change', { id: 'CH-1' })).toBe('allow');
     expect(call(b, 'place_change', { id: 'CH-1', target: 'A1', relation: 'touches' })).toBe('allow');
     for (const args of [{ target: '', relation: 'touches' }, { target: 'A1' }, { target: 'A1', relation: 'amends' }, { relation: 'touches' },
@@ -197,8 +259,9 @@ describe('revised contract boundaries', () => {
     b.servers.at(-1).transport = 'http';
     expect(call(b, 'get_capabilities')).toBe('deny');
   });
-  it('starts every new review fresh but permits one verified missing-report recovery', () => {
-    expect(contractCanContinue(binding(), binding('self-review'), true, 'new-review')).toBe(false);
+  it('starts independent and mandatory-fresh reviews fresh and permits one missing-report recovery', () => {
+    expect(contractCanContinue(binding(), binding('self-review'), true, 'new-review')).toBe(true);
+    expect(contractCanContinue(binding(), { ...binding('self-review'), mandatoryFresh: true }, true, 'new-review')).toBe(false);
     for (const role of ['self-review', 'independent-review']) {
       const b = { ...binding(role), mandatoryFresh: true };
       const regular = binding(role);
@@ -219,13 +282,13 @@ describe('revised contract boundaries', () => {
   it('forks authority-free orientation only into a freshly verified task on the same checkout', () => {
     const b = binding();
     const orientation = { assignedRoot: b.assignedRoot, checkoutIdentity: b.checkoutIdentity, confinementDigest: b.confinementDigest };
-    const evidence = { mode: 'fork', cliPreservesAuthority: true, orientationVerified: true, freshBindingVerified: true };
+    const evidence = { mode: 'fork', cliPreservesAuthority: true, orientationVerified: true, freshBindingVerified: true, sourceNoBroader: true, inheritsConfinement: false };
     expect(contractOrientationFork(orientation, b, evidence)).toBe(true);
     for (const change of [{ role: 'executor' }, { assignedTaskId: 'old' }, { servers: [] }, { toolNames: ['get_item'] },
-      { checkoutIdentity: 'sibling' }, { assignedRoot: '/other' }, { confinementDigest: 'other' }])
+      { checkoutIdentity: 'sibling' }, { assignedRoot: '/other' }])
       expect(contractOrientationFork({ ...orientation, ...change }, b, evidence)).toBe(false);
     expect(contractOrientationFork(orientation, b, { ...evidence, mode: 'resume' })).toBe(false);
-    for (const key of ['cliPreservesAuthority', 'orientationVerified', 'freshBindingVerified'])
+    for (const key of ['cliPreservesAuthority', 'orientationVerified', 'freshBindingVerified', 'sourceNoBroader'])
       expect(contractOrientationFork(orientation, b, { ...evidence, [key]: false })).toBe(false);
     expect(contractOrientationFork(orientation, binding('self-review'), evidence)).toBe(false);
     expect(contractCanContinue(b, { ...b, assignedTaskId: 'next-batch-task' }, true)).toBe(false);
@@ -233,6 +296,25 @@ describe('revised contract boundaries', () => {
 });
 
 describe('server identity projection', () => {
+  it('preserves slot positions, keys and kinds and rejects malformed slots', () => {
+    const raw = { executable: '/node', installation: 'install', project: '/project', argv: ['a', 'b'], env: { ROLE: 'executor', TEMP: 'one' } };
+    const slots = { argv: [{ index: 0, kind: 'role' }], env: [{ key: 'TEMP', kind: 'temporary' }] };
+    const identity = contractServerIdentity(raw, slots);
+    expect(contractServerIdentity({ ...raw, argv: ['self-review', 'b'], env: { ...raw.env, TEMP: 'two' } }, slots)).toBe(identity);
+    for (const changed of [
+      { ...slots, argv: [{ index: 1, kind: 'role' }] },
+      { ...slots, argv: [{ index: 0, kind: 'task' }] },
+      { ...slots, env: [{ key: 'ROLE', kind: 'temporary' }] },
+    ]) expect(contractServerIdentity(raw, changed)).not.toBe(identity);
+    for (const changed of [
+      { ...slots, argv: [{ index: 0, kind: 'unknown' }] },
+      { ...slots, argv: [slots.argv[0], slots.argv[0]] },
+      { ...slots, env: [slots.env[0], slots.env[0]] },
+      { ...slots, argv: [{ index: 2, kind: 'role' }] },
+      { ...slots, env: [{ key: 'MISSING', kind: 'task' }] },
+      { ...slots, argv: [0] },
+    ]) expect(contractServerIdentity(raw, changed)).toBeNull();
+  });
   // Example launcher layout, independent of any vendor's flag spelling.
   const launch = {
     executable: '/verified/node', installation: 'install-digest', project: '/verified/checkout',
@@ -242,14 +324,14 @@ describe('server identity projection', () => {
     function authority(role, assignedTaskId = 'assigned-task', argumentPolicyDigest = 'args-1') {
       const b = { ...binding(role), assignedTaskId, argumentPolicyDigest };
       const raw = structuredClone(launch);
-      const slots = { argv: [], env: ['TMPDIR'] };
+      const slots = { argv: [], env: [{ key: 'TMPDIR', kind: 'temporary' }] };
       raw.env.TMPDIR = '/tmp/' + role;
       if (carrier === 'argv') {
         raw.argv.push('--role', role, '--task', assignedTaskId, '--policy', argumentPolicyDigest);
-        slots.argv = [3, 5, 7];
+        slots.argv = [{ index: 3, kind: 'role' }, { index: 5, kind: 'task' }, { index: 7, kind: 'policy' }];
       } else {
         Object.assign(raw.env, { ROLE: role, TASK: assignedTaskId, POLICY: argumentPolicyDigest });
-        slots.env.push('ROLE', 'TASK', 'POLICY');
+        slots.env.push({ key: 'ROLE', kind: 'role' }, { key: 'TASK', kind: 'task' }, { key: 'POLICY', kind: 'policy' });
       }
       b.servers[0].identity = contractServerIdentity(raw, slots);
       return b;
@@ -263,7 +345,7 @@ describe('server identity projection', () => {
   });
 
   it('pins executable, installation, project, ordered stable arguments and stable environment', () => {
-    const slots = { argv: [], env: ['TMPDIR'] };
+    const slots = { argv: [], env: [{ key: 'TMPDIR', kind: 'temporary' }] };
     const digest = changes => contractServerIdentity({ ...launch, ...changes }, slots);
     const identity = digest({});
     expect(identity).toMatch(/^[a-f0-9]{64}$/);

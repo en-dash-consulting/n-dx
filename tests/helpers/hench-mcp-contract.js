@@ -38,7 +38,8 @@ export function contractOperation(server, name, args = {}) {
   if (entry.persist.includes(name)) return 'persist';
   if (server !== 'rex') return 'deny';
   switch (name) {
-    case 'verify_criteria': return args.runTests === true ? 'execute' : 'read';
+    case 'verify_criteria': return args.runTests === true ? 'execute'
+      : !Object.hasOwn(args, 'runTests') || args.runTests === false ? 'read' : 'deny';
     case 'merge_items': return args.preview === true ? 'preview' : 'persist';
     case 'reorganize': return args.accept ? 'persist' : 'preview';
     case 'place_change': return args.target === undefined && args.propose === undefined ? 'preview' : 'persist';
@@ -75,19 +76,36 @@ export function contractDecision(binding, server, method, params = {}, evidence 
   if (operation === 'deny' || operation === 'execute') return 'deny';
   const scoped = server === 'rex' && ['executor', 'self-review'].includes(binding.role);
   if (scoped && params.name === 'add_item') {
-    return text(args.title) && !Object.hasOwn(args, 'run') ? 'allow' : 'deny';
+    const fields = ['title', 'type', 'level', 'parentId', 'shortTitle', 'summary',
+      'description', 'priority', 'prioritized', 'acceptanceCriteria', 'tags',
+      'source', 'assignee', 'blockedBy', 'touches', 'discoveredFrom'];
+    if (!text(args.title) || Object.keys(args).some(key => !fields.includes(key))
+      || (Object.hasOwn(args, 'type') && !['change', 'task', 'subtask'].includes(args.type))) return 'deny';
+    // Trusted store resolution includes legacy level/parent aliases. Callers
+    // cannot supply assertions about ancestry or a stored follow-up origin.
+    const context = evidence.addContext;
+    if (!context || context.verified !== true || !text(context.assignedChangeId)
+      || !['change', 'task', 'subtask'].includes(context.type)
+      || (args.type !== undefined && args.type !== context.type)) return 'deny';
+    if (args.parentId !== undefined && !text(context.parentId)) return 'deny';
+    if (context.type === 'change') return args.discoveredFrom?.item === binding.assignedTaskId ? 'allow' : 'deny';
+    if (!text(context.parentId)) return 'deny';
+    if (context.type === 'task' && context.parentId === context.assignedChangeId) return 'deny';
+    if (context.type === 'subtask' && context.parentId === binding.assignedTaskId) return 'allow';
+    return context.separateFollowupVerified === true ? 'allow' : 'deny';
   }
   if (scoped && params.name === 'place_change') {
     if (!text(args.id) || Object.keys(args).some(key => !['id', 'target', 'relation'].includes(key))) return 'deny';
     if (!Object.hasOwn(args, 'target')) return Object.hasOwn(args, 'relation') ? 'deny' : 'allow';
-    return text(args.target) && Object.hasOwn(args, 'relation') && args.relation === 'touches' ? 'allow' : 'deny';
+    return text(args.target) && Object.hasOwn(args, 'relation') && args.relation === 'touches'
+      && evidence.storedChangeVerified === true && evidence.storedChangeHasAmends === false ? 'allow' : 'deny';
   }
   if (ROLE_OPERATIONS[binding.role].includes(operation)) return 'allow';
   if (!scoped) return 'deny';
   const taskId = params.name === 'append_log' ? args.itemId : args.id;
   if (!['update_task_status', 'append_log'].includes(params.name)
     || !binding.assignedTaskId || taskId !== binding.assignedTaskId) return 'deny';
-  if (params.name === 'append_log') return 'allow';
+  if (params.name === 'append_log') return text(args.event) ? 'allow' : 'deny';
   if (args.status === 'completed') return evidence.holdRecorded === true ? 'hold' : 'deny';
   return ['in_progress', 'pending', 'failing', 'blocked', 'deferred'].includes(args.status) ? 'allow' : 'deny';
 }
@@ -95,11 +113,13 @@ export function contractDecision(binding, server, method, params = {}, evidence 
 /** Compare effective authority, not executor/self-review labels. The digests
  * cover validated argument policy, execution trust and process confinement. */
 export function contractCanContinue(previous, next, cliPreservesAuthority, purpose = 'continuation') {
-  if (purpose !== 'continuation' || ![previous, next].every(contractValidBinding)) return false;
+  if (!['continuation', 'new-review'].includes(purpose) || ![previous, next].every(contractValidBinding)) return false;
   // The launcher supplies verified capability for this CLI and continuation mode.
   if (cliPreservesAuthority !== true) return false;
-  if (previous.role === 'independent-review' || ['self-review', 'independent-review'].includes(next.role)
-    || previous.mandatoryFresh || next.mandatoryFresh) return false;
+  if (previous.role !== 'executor') return false;
+  if (next.role === 'self-review') {
+    if (purpose !== 'new-review' || next.mandatoryFresh) return false;
+  } else if (next.role !== 'executor' || purpose !== 'continuation') return false;
   return contractSameAuthority(previous, next);
 }
 
@@ -161,7 +181,9 @@ export function contractOrientationFork(orientation, next, evidence = {}) {
     && evidence.orientationVerified === true && evidence.freshBindingVerified === true
     && orientation.assignedRoot === next.assignedRoot
     && orientation.checkoutIdentity === next.checkoutIdentity
-    && orientation.confinementDigest === next.confinementDigest);
+    && text(orientation.confinementDigest)
+    && evidence.sourceNoBroader === true
+    && evidence.inheritsConfinement === false);
 }
 
 /** Only the verified launcher can identify handoff and temporary slots.
@@ -169,15 +191,27 @@ export function contractOrientationFork(orientation, next, evidence = {}) {
  */
 export function contractServerIdentity(launch, slots) {
   const { executable, installation, project, argv, env } = launch ?? {};
+  const kinds = ['role', 'task', 'policy', 'temporary'];
+  const validSlots = (values, key, validKey) => Array.isArray(values)
+    && values.every(slot => slot && Object.keys(slot).length === 2
+      && kinds.includes(slot.kind) && validKey(slot[key]))
+    && new Set(values.map(slot => slot[key])).size === values.length;
   if (![executable, installation, project].every(text)
+    || !isAbsolute(executable) || !isAbsolute(project)
     || !Array.isArray(argv) || !argv.every(arg => typeof arg === 'string')
     || !env || typeof env !== 'object' || Array.isArray(env)
     || !Object.values(env).every(value => typeof value === 'string')
-    || !Array.isArray(slots?.argv) || !Array.isArray(slots.env)
-    || !slots.argv.every(i => Number.isInteger(i) && i >= 0 && i < argv.length)
-    || !slots.env.every(key => text(key) && Object.hasOwn(env, key))) return null;
-  const stableArgs = argv.filter((_, i) => !slots.argv.includes(i));
-  const stableEnv = Object.keys(env).sort().filter(key => !slots.env.includes(key)).map(key => [key, env[key]]);
+    || !validSlots(slots?.argv, 'index', i => Number.isInteger(i) && i >= 0 && i < argv.length)
+    || !validSlots(slots?.env, 'key', key => text(key) && Object.hasOwn(env, key))) return null;
+  // Tagged values prevent literal strings from colliding with placeholders.
+  const stableArgs = argv.map((value, index) => {
+    const slot = slots.argv.find(slot => slot.index === index);
+    return slot ? ['slot', slot.kind] : ['literal', value];
+  });
+  const stableEnv = Object.keys(env).sort().map(key => {
+    const slot = slots.env.find(slot => slot.key === key);
+    return [key, slot ? ['slot', slot.kind] : ['literal', env[key]]];
+  });
   const identity = [executable, installation, project, stableArgs, stableEnv];
   return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
