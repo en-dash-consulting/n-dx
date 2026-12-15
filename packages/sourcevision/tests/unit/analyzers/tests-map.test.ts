@@ -1,14 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { TestBehaviorPatternTable } from "@n-dx/lang-kit";
-import {
-  PhaseError,
-  PhasePrerequsiteError,
-  runTestsPhase,
-  type AnalyzeContext,
-} from "../../../src/cli/commands/analyze-phases.js";
 import {
   SourceReach,
   buildTestsMap,
@@ -274,28 +265,6 @@ describe("mocked: behaviours the analysis cannot confirm", () => {
       "if (axios.isAxiosError(e)) throw e;",
       'await request("u"); await axios.get("u"); await axios("u");',
     ].join("\n"))).toEqual([["axios", false], ["axios.get", false], ["request", false]]);
-  });
-});
-
-describe("runTestsPhase", () => {
-  it("fails as an ordinary phase error, removing the old tests.json, when callgraph.json is missing", async () => {
-    const absDir = mkdtempSync(join(tmpdir(), "sv-tests-phase-"));
-    try {
-      const svDir = join(absDir, ".sourcevision");
-      mkdirSync(svDir);
-      writeFileSync(join(svDir, "inventory.json"), JSON.stringify({ files: [], summary: {} }));
-      writeFileSync(join(svDir, "imports.json"), JSON.stringify({ edges: [], external: [], summary: {} }));
-      writeFileSync(join(svDir, "tests.json"), "{}");
-      const ctx = { absDir, svDir, fullMode: false, fastMode: true, narrate: false, wait: false, tokenUsage: {}, inventoryResult: null } as unknown as AnalyzeContext;
-
-      // A PhasePrerequsiteError would stop a full run; a PhaseError only warns for a non-critical phase.
-      const err = await runTestsPhase(ctx).catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(PhaseError);
-      expect(err).not.toBeInstanceOf(PhasePrerequsiteError);
-      expect(existsSync(join(svDir, "tests.json"))).toBe(false);
-    } finally {
-      rmSync(absDir, { recursive: true, force: true });
-    }
   });
 });
 

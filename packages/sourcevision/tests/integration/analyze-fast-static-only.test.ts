@@ -12,6 +12,12 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { cmdAnalyze } from "../../src/cli/commands/analyze.js";
+import {
+  PhaseError,
+  PhasePrerequsiteError,
+  runTestsPhase,
+  type AnalyzeContext,
+} from "../../src/cli/commands/analyze-phases.js";
 import { readAnalyzeProgress } from "../../src/analyzers/analyze-progress.js";
 import { validateModule } from "../../src/schema/validate.js";
 import type { Finding, TestsMap } from "../../src/schema/index.js";
@@ -278,4 +284,20 @@ describe("sv analyze --fast: tests.json", () => {
     expect(callGraph).toBe(read("callgraph.json"));
     expect(tests).toBe(read("tests.json"));
   }, 180_000);
+
+  it("fails as an ordinary phase error, removing the old tests.json, when callgraph.json is missing", async () => {
+    const absDir = (dir = mkdtempSync(join(tmpdir(), "sv-tests-phase-")));
+    const svDir = join(absDir, ".sourcevision");
+    mkdirSync(svDir);
+    writeFileSync(join(svDir, "inventory.json"), JSON.stringify({ files: [], summary: {} }));
+    writeFileSync(join(svDir, "imports.json"), JSON.stringify({ edges: [], external: [], summary: {} }));
+    writeFileSync(join(svDir, "tests.json"), "{}");
+    const ctx = { absDir, svDir, fullMode: false, fastMode: true, narrate: false, wait: false, tokenUsage: {}, inventoryResult: null } as unknown as AnalyzeContext;
+
+    // A PhasePrerequsiteError would stop a full run; a PhaseError only warns for a non-critical phase.
+    const err = await runTestsPhase(ctx).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PhaseError);
+    expect(err).not.toBeInstanceOf(PhasePrerequsiteError);
+    expect(existsSync(join(svDir, "tests.json"))).toBe(false);
+  });
 });
