@@ -48,7 +48,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-15T16:35:49.730Z"
+    lastModified: "2026-12-15T16:48:32.879Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -130,4 +130,7 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand at 71a0d1517. hench's gate ran and timed out at 30 minutes in its sandbox (24 \"gitfile does not point to a valid repository\" errors, 29 tests named). Outside the sandbox at the same commit: affected 16/16 suites, root 5452 passed and 0 failed, hostile profile 5452 passed, and every gate-named test passes by name, with cli-dev and scheduler-startup. macOS only; Linux and Windows need CI."
     lastModified: "2026-12-15T15:07:21.146Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
+    lastModified: "2026-12-15T16:48:32.879Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
