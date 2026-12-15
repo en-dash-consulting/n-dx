@@ -35,12 +35,12 @@
   },
   "dependencies": {
     "@n-dx/lang-kit": "workspace:*",
-    "web-tree-sitter": "0.27.1"
+    "web-tree-sitter": "0.27.2"
   },
   "devDependencies": {
-    "@types/node": "^26.6.4",
-    "@vitest/coverage-v8": "^5.0.5",
-    "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
