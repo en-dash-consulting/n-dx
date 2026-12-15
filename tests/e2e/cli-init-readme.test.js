@@ -33,6 +33,7 @@ import { mkdtemp, rm, readFile, writeFile, chmod, stat } from "node:fs/promises"
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { withHarnessEnv } from "../hermetic-harness.mjs";
 
 const isWin = process.platform === "win32";
 const PATH_SEP = isWin ? ";" : ":";
@@ -65,7 +66,7 @@ function run(args, opts = {}) {
     encoding: "utf-8",
     timeout: 25000,
     stdio: "pipe",
-    ...opts,
+    ...withHarnessEnv(opts),
   });
 }
 

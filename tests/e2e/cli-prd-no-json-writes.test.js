@@ -15,6 +15,7 @@ import { mkdtemp, rm, access, stat, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { hermeticEnv, withHarnessEnv } from "../hermetic-harness.mjs";
 
 // ---------------------------------------------------------------------------
 // CLI paths
@@ -31,7 +32,7 @@ function ndx(args, opts = {}) {
     encoding: "utf-8",
     timeout: 10_000,
     stdio: "pipe",
-    ...opts,
+    ...withHarnessEnv(opts),
   });
 }
 
@@ -40,6 +41,7 @@ function rex(args) {
     encoding: "utf-8",
     timeout: 10_000,
     stdio: "pipe",
+    env: hermeticEnv(),
   });
 }
 

@@ -18,7 +18,7 @@ import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 
@@ -54,6 +54,7 @@ function runTool(toolPath, args) {
       encoding: "utf-8",
       timeout: DEFAULT_TIMEOUT,
       stdio: "pipe",
+      env: hermeticEnv(),
     });
     return { stdout, stderr: "", code: 0 };
   } catch (err) {
