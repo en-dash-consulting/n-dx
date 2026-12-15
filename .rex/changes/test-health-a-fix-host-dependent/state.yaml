@@ -2,9 +2,9 @@ schema: "rex/v2"
 items:
   "0083c82a-8768-48ac-8374-8171d8ff8dd7":
     startedAt: "2026-12-15T19:34:34.074Z"
-    activeIntervals: [{"end":"2026-12-15T20:30:30.707Z","start":"2026-12-15T19:34:34.074Z"}]
-    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 49cc75b535deedf3edbdb593b32a0e44afc915d2]: graview-face, hench, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n… and 16 more"
-    lastModified: "2026-12-15T22:26:49.106Z"
+    activeIntervals: [{"end":"2026-12-15T20:30:30.707Z","start":"2026-12-15T19:34:34.074Z"},{"end":"2026-12-15T22:33:51.815Z","start":"2026-12-15T22:27:19.134Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 49cc75b535deedf3edbdb593b32a0e44afc915d2]: graview-face, hench, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- requires review of this repository's own run posture and assistant grants\n- asks for a stream with usage and returns the assembled completion\n… and 16 more"
+    lastModified: "2026-12-15T22:33:53.169Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "069a8b4f-6f5b-4ac5-baaa-5963d1ed0e0b":
     status: "completed"
