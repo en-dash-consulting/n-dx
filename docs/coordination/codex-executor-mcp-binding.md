@@ -1,4 +1,37 @@
-# Executor MCP binding — work unit 25270990
+# Worktree MCP binding on #1107
+
+## December 15 reconciliation
+
+**Draft, blocked for handoff.** This branch includes #1104 at `1d0fb2acc`
+and #1189 at `3e8c99498` on main `3852591ce`. The executor task
+`25270990` is complete here. The mandatory test gate timed out on
+`722f0341` despite a distinct live review. Its failed run is preserved.
+The resolver still reports an untrusted checkout. No permissions changed.
+
+Codex owns strict launch configuration and reviewer identity. The shared
+operation contract and narrow read grant belong to the first two #1189
+tasks. Claude owns server enforcement and Hench persistence in the next
+two. Integrate those reviewed changes before resuming `722f0341`.
+Resolution with `--require-unblocked` reports both the final Claude task
+`c4c1b3ff` and change `79595df8` as unfinished. The [startup
+contract](codex-hardening-pr1-startup.md) describes the next checks.
+
+Use the shared fixture once for installed-client acceptance in `5d599339`.
+Compare both vendors and preserve the Git claim visibility exception.
+Independent reviewers report findings with scoped reads. Hench persists
+eligible findings. Self-repair retains only authorized executor rights.
+Native file and shell policy belongs to slot 2.
+
+Local verification used Node 22.23.5. Both package builds and Hench
+typecheck passed. The changed Hench suites plus adapter and schema checks
+passed 395 tests with one Windows-only skip. The disposable Codex
+`0.178.0-alpha.5` fixture passed 11 tests. The llm-client suite passed 33
+and the seven root suites passed 606, including required startup checks.
+Rex validation matched the pre-edit baseline. The duplicate bind-aware
+launcher and test are left to #1186. These checks do not clear the failed
+Hench gate or supply account-backed MCP acceptance evidence.
+
+## Historical executor checkpoint for 25270990
 
 **PR 1 remains blocked for handoff.** The December 14 assisted executor
 repair targets main `3901c045b` through PR 0 `51f24949c`. Historical failures

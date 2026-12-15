@@ -3,7 +3,7 @@ id: "722f0341-7454-4ac9-bd16-cf97cd090e24"
 type: "task"
 title: "Carry worktree MCP isolation into distinct reviewer launches"
 slug: "carry-worktree-mcp-isolation-into"
-description: "Resume only on the integrated #1107 branch after #1189 is accepted. Codex owns strict launch identity and binding for self and pair review. Consume Claude’s shared server policy and Hench finding persistence. Preserve the existing failed-gate record. Follow docs/coordination/codex-hardening-pr1-startup.md and check the actual test gate and fresh review identity."
+description: "Codex owns strict reviewer launch identity and the #1189 integration on this branch. Run dcd53ca4 recorded distinct executor and reviewer IDs and four repairs, then timed out in the mandatory gate. The task remains unfinished. Review docs/coordination/codex-executor-mcp-binding.md and the current startup contract. Integrate the shared server checks and Hench persistence only after the Claude handoff, retain all guardrails and pins, and verify a fresh review and passing gate on the integrated result."
 acceptanceCriteria:
   - "Bind each reviewer to the same canonical checkout as the executor with only its permitted tools. Independent review starts fresh and returns a report. Only authorized self-repair may reuse unchanged executor rights."
   - "Test resumed and forked history, review and retry. Reject foreign claim changes, sibling logs and wrong roots while preserving shared Git claim visibility."
