@@ -548,15 +548,23 @@ describe("ndx init --no-llm", () => {
     if (git) execFileSync("git", ["init", "-q"], { cwd: projectDir, stdio: "ignore" });
     const binDir = await mkdtemp(join(tmpdir(), `${prefix}-bin-`));
     const tmp = await mkdtemp(join(tmpdir(), `${prefix}-tmp-`));
+    // Sourcevision can invoke rex tree by name. A developer's rex alias or
+    // wrapper can route it through ndx, introducing an unrelated update check.
+    const rex = join(import.meta.dirname, "../../packages/rex/dist/cli/index.js");
+    const shim = join(binDir, isWin ? "rex.cmd" : "rex");
+    await writeFile(shim, isWin
+      ? '@echo off\r\n"' + process.execPath + '" "' + rex + '" %*\r\n'
+      : '#!/bin/sh\nexec "' + process.execPath + '" "' + rex + '" "$@"\n', { mode: 0o755 });
     const fakes = [join(binDir, "claude"), join(binDir, "codex")];
     await writeFakeBinary(fakes[0], { stdout: '{"result":"ok"}', captureArgs: true });
     await writeFakeBinary(fakes[1], { stdout: "ok", captureArgs: true });
     const fetchLog = join(tmp, "fetch.log");
     const { CLAUDE_CLI_PATH: _omit, ...base } = pathEnvWith(binDir);
+    const fixtureEnv = { ...base, HOME: tmp, USERPROFILE: tmp, NDX_HOME: tmp, XDG_CONFIG_HOME: tmp };
     const result = runCapture(["init", "--no-llm", ...extraArgs, "."], {
       cwd: projectDir,
       env: {
-        ...base,
+        ...fixtureEnv,
         TMPDIR: tmp,
         TEMP: tmp,
         TMP: tmp,
@@ -567,6 +575,7 @@ describe("ndx init --no-llm", () => {
     return {
       result,
       projectDir,
+      fixtureEnv,
       spawned: fakes.filter((bin) => existsSync(fakeBinaryArgsPath(bin))),
       fetched: existsSync(fetchLog) ? readFileSync(fetchLog, "utf-8").trim().split("\n") : [],
       cleanup: () => removeDirs(projectDir, binDir, tmp),
@@ -662,7 +671,7 @@ describe("ndx init --no-llm", () => {
         const result = runCapture(args, {
           cwd: init.projectDir,
           env: {
-            ...process.env,
+            ...init.fixtureEnv,
             TMPDIR: tmp,
             TEMP: tmp,
             TMP: tmp,
