@@ -385,6 +385,14 @@ describe("tool list parity with manifest", { timeout: 30000 }, () => {
         [distCliFor(server), "mcp", "."], method, params, 10000, tmpDir);
       const tools = await exchange("tools/list");
       expect(tools.result.tools.map(t => t.name).sort()).toEqual(contractToolNames(server));
+      // Unmanaged baseline: current schemas strip undeclared keys. Managed
+      // dispatch must reject them before classification, not inherit this behavior.
+      const extraArgument = await exchange("tools/call", {
+        name: server === "rex" ? "get_capabilities" : "get_overview",
+        arguments: { undeclaredAuthority: "hench" },
+      });
+      expect(extraArgument.error).toBeUndefined();
+      expect(extraArgument.result.isError).not.toBe(true);
       const resources = await exchange("resources/list");
       expect(resources.result.resources.map(r => r.uri).sort()).toEqual([...MCP_CONTRACT[server].resources].sort());
       const templates = await exchange("resources/templates/list");

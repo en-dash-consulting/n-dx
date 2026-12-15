@@ -13,7 +13,7 @@ describe.skipIf(!process.env.NDX_MCP_CONTRACT_CODEX)('selected Codex config capa
     mkdirSync(home);
     mkdirSync(project);
     try {
-      writeFileSync(join(home, 'config.toml'), '[mcp_servers.rex]\ncommand="ambient-server"\nenabled_tools=["add_item","get_item"]\ndefault_tools_approval_mode="approve"\n');
+      writeFileSync(join(home, 'config.toml'), '[mcp_servers.rex]\ncommand="ambient-server"\nenabled_tools=["add_item","get_item"]\ndefault_tools_approval_mode="approve"\n[mcp_servers.rex.tools.add_item]\napproval_mode="approve"\n[mcp_servers.rex.tools.get_item]\napproval_mode="prompt"\n');
       const cli = args => execFileSync(process.env.NDX_MCP_CONTRACT_CODEX, args, {
         cwd: project, env: { ...process.env, CODEX_HOME: home }, encoding: 'utf8', timeout: 10000,
       });

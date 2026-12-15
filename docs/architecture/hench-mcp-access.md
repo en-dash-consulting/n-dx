@@ -13,14 +13,19 @@ registrations against it, separately from manifest parity and annotations.
 
 | Role | Lookup/resources | Preview | Execute | Repair source | Persist PRD/findings/claims |
 | --- | --- | --- | --- | --- | --- |
-| Executor | yes | yes | trusted only | yes | no |
-| Self-review, including a fresh session | yes | yes | trusted only | yes | no |
+| Executor | yes | yes | trusted only | yes | scoped writes below |
+| Self-review, including a fresh session | yes | yes | trusted only | yes | scoped writes below |
 | Independent review | yes | yes | no | no | no; return report |
 | Hench controller | yes | yes | trusted only | delegate | yes |
 
 Repair means editing assigned repository source through separately confined file
-or shell tools, not permission to mutate Rex or Sourcevision state. Hench validates
-and persists findings once, owns claims, status transitions and logs. Claim
+or shell tools. Executor and self-review may call `update_task_status` (`id`) and
+`append_log` (`itemId`) only for the assigned task; missing or foreign IDs refuse.
+Completion remains held until Hench accepts the run, including when `force` is
+requested. Both may call `add_item` and apply `place_change` within the assigned
+project. These exceptions do not grant other mutations. Hench validates and
+persists review findings once and owns claims. Review findings are report output,
+not an invitation to use `add_item` to bypass controller persistence. Claim
 coordination may use the shared Git directory, but release must verify the holder
 and assigned checkout. It must never release another worktree's claim.
 
@@ -53,7 +58,10 @@ interface McpAuthorityV1 {
   version: 1;
   assignedRoot: string; // absolute realpath of the verified checkout
   checkoutIdentity: string; // verified Git worktree identity, not just repo commonDir
+  assignedTaskId: string;
   role: 'executor' | 'self-review' | 'independent-review' | 'hench';
+  mandatoryFresh: boolean; // trusted launch policy, not a tool argument
+  executionTrusted: boolean;
   servers: Array<{
     name: 'rex' | 'sourcevision';
     identity: string; // digest of verified launch/endpoint identity, not a display name
@@ -68,19 +76,22 @@ interface McpAuthorityV1 {
 ```
 
 Stdio identity binds the resolved executable, owning n-dx install, exact args,
-cwd and controlled environment. HTTP binds origin, route (`/mcp/rex` or
-`/mcp/sourcevision`), authenticated server instance and assigned checkout;
-loopback or a familiar name alone proves none of these. Hub project routes must
-resolve to this same checkout. Do not contact a substituted endpoint to discover
+cwd and controlled environment. Managed HTTP is refused before connection or
+dispatch, including tools, resources and fallback routes. Unmanaged HTTP retains
+its existing behavior and is tested separately. A loopback address or familiar
+server name is not an identity. Do not contact a substituted endpoint to discover
 whether it is trustworthy. Client root changes cannot rebind a managed launch;
 missing/mismatched roots refuse before returning any fallback project data.
 
 Fresh, retry, resume and fork must all receive explicit authority. Resume/fork
-are permitted only when the entire canonical record is unchanged and the CLI
-can demonstrably preserve it. Compare sorted sets and verified identities, not
-raw path spelling. Otherwise refuse continuation and launch a fresh authorized
-session if appropriate. Changing executor to independent review requires a fresh
-session. A fresh self-review still has repair authority.
+are permitted only when effective permissions, assigned task, canonical checkout,
+verified server identities, argument policy, execution trust and confinement are
+unchanged and the CLI can demonstrably preserve them. Executor and self-review
+are equivalent under those conditions: compare effective rights, not role labels.
+Compare sorted sets and verified identities, not raw path spelling. Revalidate
+on every continuation. Otherwise require a fresh binding or refuse. Independent
+review always starts fresh, even after independent review. Configured mandatory
+freshness also overrides equivalence. A fresh self-review retains executor rights.
 
 The initial unattended Codex grant contains only enumerated pure lookups, not
 mixed tools, execution or mutations. Pin server identity and `enabled_tools`
@@ -109,7 +120,8 @@ PATH-selected CLI: `codex-cli 0.178.0-alpha.5`. Help advertises exec, resume,
 fork, review and strict config; `-c` is accepted but deprecated. A disposable
 project and disposable child-only Codex home, with no credentials copied, tested
 `mcp get rex --json`. Ambient config declared `ambient-server`, enabled
-`add_item,get_item` and server-wide approval. Explicit overrides returned
+`add_item,get_item` and server-wide approval. The repeat probe also declares
+conflicting per-tool approval (`add_item=approve`, `get_item=prompt`). Explicit overrides returned
 `assigned-server` and only `get_item`. No server was launched. The output does
 not expose approval mode, so approval precedence is UNVERIFIED, even though the
 override parsed. The repeatable opt-in probe is
@@ -135,3 +147,34 @@ claims `runTests` defaults true. Correct it to false, retaining the explicit
 could not write the protected `.agents/skills/` copy (`EPERM`); the canonical
 skill was left unchanged to avoid committing generator drift. This remains an
 acceptance gap, not a behavior change or a verified completion.
+
+### Revised-role checkpoint (2026-12-15)
+
+The selected CLI remains `codex-cli 0.178.0-alpha.5`. Before these revisions,
+the contract unit suite passed 20 tests and the selected-CLI/stdio baseline
+passed 19. Afterward, the contract, CLI probe, stdio, HTTP and changeset suites
+passed 57 tests with two HTTP cases skipped because loopback binding was denied.
+The required CLI-dev and scheduler-startup suites also passed. No production
+package changed, so no package rebuild was needed.
+
+The unmanaged stdio baseline now explicitly demonstrates that an otherwise valid
+lookup with an undeclared argument succeeds. That is not managed authorization:
+strict rejection (including nested arguments) is still required from the sibling
+adapter/server implementation. Managed HTTP refusal is pinned in the independent
+decision oracle only; it is not evidence of an implemented transport guard.
+
+The previous full gate had loopback `EPERM` failures and many Hench failures
+reading the operator Codex configuration before the mocked CLI call. Additional
+rollback, process cleanup, slot and Rex usage assertions remain unresolved.
+The rollback, kill-tree and usage-window test files have no changes in
+`main..HEAD`. These are recorded, not suppressed or presented as passing.
+Scoped contract tests avoid that unrelated full-gate load and do not read or
+change operator settings. The real CLI probe uses disposable project/config
+directories and distinguishes parsed configuration from actual tool-call evidence.
+
+Do not dispatch task 432c7959 until Claude contract review and the canonical skill
+correction are complete. The permission oracle is a handoff specification, not a
+replacement for the sibling task's strict validation and verified launch binding.
+The requested fresh, tool-free Claude CLI review was attempted with no MCP
+servers and session persistence disabled; it timed out after 55 seconds without
+a result. This is not review approval. The task remains incomplete.

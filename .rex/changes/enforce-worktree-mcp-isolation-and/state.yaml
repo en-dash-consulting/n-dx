@@ -5,11 +5,12 @@ items:
     lastModified: "2026-12-15T16:49:35.938Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4dd8c664-c160-4616-a4e0-75200a486fe0":
+    status: "failing"
     startedAt: "2026-12-15T16:26:48.966Z"
-    activeIntervals: [{"end":"2026-12-15T16:51:49.798Z","start":"2026-12-15T16:26:48.966Z"}]
-    failureReason: "Test gate failed [command: npm run test]: graview-face, hench, llm-client, rex, sourcevision, web\nFailing tests (35):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- completes a Codex self-heal batch and populates run.testGate\n- retries Codex generic non-zero exit (no matching stderr) as transient\n- logs transient retry with vendor name and attempt info\n- returns error_transient status after max retries so outer loop can skip\n- fails immediately on auth/session loss without retrying, and surfaces re-auth guidance\n- retries on 429 rate-limit error and continues the self-heal pipeline\n… and 27 more"
+    activeIntervals: [{"end":"2026-12-15T16:51:49.798Z","start":"2026-12-15T16:26:48.966Z"},{"end":"2026-12-15T16:58:37.912Z","start":"2026-12-15T16:53:34.939Z"}]
+    failureReason: "Test gate failed [command: npm run test]: graview-face, hench, llm-client, rex, sourcevision, web\nFailing tests (35):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- fails a ChatGPT model rejection once with an explicit migration choice\n- accumulates Codex token totals across retries and enforces budget using cumulative totals\n- extracts tokens from text output when JSON usage is absent\n- extracts tokens from text output under the event pipeline (non-JSON stdout)\n- emits no token event when Codex output contains no token line\n- extracts tokens from two-line Codex format and accumulates in run record\n… and 27 more"
     assignee: "codex"
-    lastModified: "2026-12-15T16:51:51.280Z"
+    lastModified: "2026-12-15T17:08:02.654Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "79595df8-b15d-4de9-8306-1f4b2836c917":
     assignee: "codex"

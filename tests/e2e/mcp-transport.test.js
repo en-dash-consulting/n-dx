@@ -82,6 +82,13 @@ describe("MCP HTTP transport (e2e)", { timeout: 120_000 }, () => {
       const call = async (method, params = {}) => (await jsonRpc(url, method, params, init.sessionId)).body;
       const tools = await call("tools/list");
       expect(tools.result.tools.map(t => t.name).sort()).toEqual(contractToolNames(server));
+      // Unmanaged baseline only; managed HTTP must refuse before connection.
+      const extraArgument = await call("tools/call", {
+        name: server === "rex" ? "get_capabilities" : "get_overview",
+        arguments: { undeclaredAuthority: "hench" },
+      });
+      expect(extraArgument.error).toBeUndefined();
+      expect(extraArgument.result.isError).not.toBe(true);
       const resources = await call("resources/list");
       expect(resources.result.resources.map(r => r.uri).sort()).toEqual([...MCP_CONTRACT[server].resources].sort());
       expect((await call("resources/templates/list")).result.resourceTemplates).toEqual([]);
