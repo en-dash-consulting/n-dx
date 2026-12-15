@@ -14,6 +14,7 @@ acceptanceCriteria:
   - "The two `test-gate-kill-tree` tests pass with `ps` refused on macOS, without changing what they assert"
   - "`packages/core/child-lifecycle.js` is checked for the same gap, and the closing note says what was found and what, if anything, changed there"
   - "Behaviour where `ps` works is unchanged on Linux, macOS and Windows, shown by the existing process-tree tests passing"
+amends: [{"target":"321d16f7-f93f-4479-a2e1-a76c762d2356","delta":"added","summary":"Process-tree kill reports an unreadable process table and falls back when ps is refused","criteria":{"add":[{"id":"c1","text":"Stopping a command also stops children that started a process group of their own."},{"id":"c2","text":"When the list of running processes cannot be read, the stop does not report full success, and the user is warned."},{"id":"c3","text":"Where the usual process lookup is refused, as inside a sandbox on macOS, another lookup is tried before giving up."}]},"proposed":"When n-dx stops a command it started, every process that command started is stopped too, or n-dx says which it could not confirm.","under":"e4095b61-f0b8-4aa2-b233-47ebfde64dba","title":"Stopping a command stops every process it started","type":"capability"}]
 priority: "medium"
 tags:
   - "llm-client"
