@@ -26,10 +26,15 @@ items:
     lastModified: "2026-12-15T08:07:29.998Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "63128fab-b9a7-47f7-8034-8d28b3eeae9a":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T10:46:23.288Z"
-    activeIntervals: [{"start":"2026-12-15T10:46:23.288Z"}]
-    lastModified: "2026-12-15T10:46:24.040Z"
+    completedAt: "2026-12-15T11:42:01.365Z"
+    endedAt: "2026-12-15T11:42:01.365Z"
+    activeIntervals: [{"end":"2026-12-15T11:22:36.916Z","start":"2026-12-15T10:46:23.288Z"},{"end":"2026-12-15T11:42:01.365Z","start":"2026-12-15T11:42:01.365Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 6e212a035f9c2c12784923c39844c505f21123e4]: `node scripts/run-all-tests.mjs affected 6e212a035f9c2c12784923c39844c505f21123e4` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n- proposed README.proposed.md mirrors all four sections in order\n… and 22 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand under the sandbox rule. Work commit 645745989; hench run eeb586fc-638b-4488-87e6-fadd9a4a0918. The gate gave no usable evidence: \"did not finish within 30m 0s and was killed\", \"Stopped by SIGTERM after 1/16 suites\". Own runs outside the sandbox on 645745989, 2026-12-15 06:23-06:42: run-all-tests affected, 15/15 suites pass (root 5417, 185 s; rex 7521; hench 6349 with no FileHandle flake); graview-face passes; cli-dev and scheduler-startup pass; the 19 root files that failed in the sandbox run by name, 718 passed, 0 failed, 1 skipped. Two follow-ups go into 59001070 before the PR: accepting recommendations again must not replace acceptance criteria a person wrote, and the criteria must treat \"untested\" as something to check, because static analysis misses coverage through a spawned CLI."
+    lastModified: "2026-12-15T11:42:01.365Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8d7196a5-7793-4f0d-8c78-71d0addd173f":
     status: "completed"
