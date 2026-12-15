@@ -684,10 +684,14 @@ describe("on a v2 tree", () => {
     git(projectDir, "checkout", "-q", "-b", "feat/ws");
     const r = await resolve({ task: WIRE_ID });
     expect(r.workSet).toBeNull();
+    // WIRE_ID is still open and this checkout records no fork point for feat/ws: it may be this branch's own.
     expect(r.earlierUse).toEqual({
       branch: "feat/ws",
       ids: [WIRE_ID],
-      message: "1 task on feat/ws comes from an earlier branch of this name; it is not in this branch's set",
+      readopt: [WIRE_ID],
+      message:
+        "Every task on feat/ws (1) reads as an earlier branch of this name, 1 of them still open, and this checkout records no fork point " +
+        `for the branch (git config branch.feat/ws.ndxWorkSetBase; a fresh clone or another machine); if they are this branch's, 'rex branch add ${WIRE_ID}' takes them back`,
     });
   });
 

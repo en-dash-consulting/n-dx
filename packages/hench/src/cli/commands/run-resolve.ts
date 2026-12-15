@@ -175,7 +175,7 @@ export interface RunResolution {
    * (merged before this one was cut): not in `workSet`, as `rex branch show`
    * and `rex next` report them; `null` when there are none or under `--any`.
    */
-  earlierUse: { branch: string; ids: string[]; message: string } | null;
+  earlierUse: { branch: string; ids: string[]; message: string; readopt?: readonly string[] } | null;
   /**
    * The task's `run` block as stored, once rex's validator has accepted it;
    * `null` when the task carries none or when the block was ignored (a

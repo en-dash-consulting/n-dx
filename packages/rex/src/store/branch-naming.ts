@@ -166,6 +166,46 @@ export function workSetForkPoint(projectDir: string): string | null {
 }
 
 /**
+ * The git config key holding the fork point a branch's work set was first
+ * assigned at: `branch.<name>.ndxWorkSetBase`. It lives in the branch's own
+ * config section because git deletes that section with the branch and moves
+ * it on `git branch -m`, so a branch cut again under a merged name starts
+ * without it. See `earlierUseRows` (`core/work-set.ts`).
+ */
+export function workSetBaseKey(branch: string): string {
+  return `branch.${branch}.${WORK_SET_BASE_NAME}`;
+}
+
+const WORK_SET_BASE_NAME = "ndxWorkSetBase";
+const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * The fork point recorded for `branch` ({@link workSetBaseKey}) in the
+ * checkout at `projectDir`; null when none is recorded, the value is not a
+ * full commit id, or the commit no longer exists.
+ */
+export function readWorkSetBase(projectDir: string, branch: string): string | null {
+  let value: string;
+  try {
+    value = execFileSync("git", ["config", "--get", workSetBaseKey(branch)], { cwd: projectDir, encoding: "utf-8", ...QUIET_GIT }).trim();
+  } catch {
+    return null;
+  }
+  return COMMIT_ID.test(value) && refExists(projectDir, value) ? value : null;
+}
+
+/** Record `base` as `branch`'s work-set fork point ({@link workSetBaseKey}). False when git refused the write. */
+export function recordWorkSetBase(projectDir: string, branch: string, base: string): boolean {
+  if (!COMMIT_ID.test(base)) return false;
+  try {
+    execFileSync("git", ["config", workSetBaseKey(branch), base], { cwd: projectDir, ...QUIET_GIT });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The text of every `state.yaml` under `dir` at `ref` that contains `needle`,
  * by repository path. `dir` is relative to `projectDir`. Empty when none
  * matches; null when git cannot read the tree at `ref`.

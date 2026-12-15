@@ -346,6 +346,81 @@ describe("on a branch with a work set", () => {
     });
   });
 
+  /**
+   * Hal's trigger: main takes in the branch's rows by a squash-merge with
+   * DOCS_ID open, and the branch merges main, so its merge-base is main's tip.
+   * `marker` records the fork point as `rex branch add` does on first assign.
+   */
+  function squashIntoMainAndMergeBack(marker: boolean): void {
+    if (marker) git("config", `branch.${BRANCH}.ndxWorkSetBase`, git("merge-base", "HEAD", "main"));
+    git("checkout", "-q", "main");
+    git("merge", "-q", "--squash", BRANCH);
+    git("commit", "-q", "-m", "squash");
+    git("checkout", "-q", BRANCH);
+    git("merge", "-q", "--no-edit", "main");
+  }
+
+  describe("after the default branch takes in the set's rows", () => {
+    beforeEach(async () => {
+      await writeFile(join(root, ".n-dx.json"), JSON.stringify({ llm: { vendor: "claude" } }));
+      await writeFile(join(root, ".n-dx.local.json"), JSON.stringify({ llm: { claude: { cli_path: process.execPath } } }));
+      await writeFile(join(root, ".gitignore"), ".n-dx.local.json\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "vendor");
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** A dry `hench run`: stdout and stderr lines. */
+    async function dryRun(flags: Record<string, string>): Promise<{ out: string; err: string }> {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const lines = (spy: typeof log) => spy.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
+      try {
+        await cmdRun(root, { ...flags, "dry-run": "true" });
+        return { out: lines(log), err: lines(error) };
+      } finally {
+        log.mockRestore();
+        error.mockRestore();
+      }
+    }
+
+    it("with the git config marker, selection still narrows to the set", async () => {
+      squashIntoMainAndMergeBack(true);
+      const seen: string[] = [];
+      const s = await store();
+      const entry = await selectTaskEntry((await s.loadDocument()).items, {
+        tree: (await loadV2Tree(s))!,
+        workSetDir: root,
+        onEarlierUse: (use) => seen.push(use.message),
+      });
+      expect(entry.item.id).toBe(DOCS_ID);
+      expect(seen).toEqual([]);
+      expect((await dryRun({ auto: "true" })).out).toContain(`ID: ${DOCS_ID}`);
+      expect((await dryRun({ loop: "true", iterations: "1" })).out).toContain(`ID: ${DOCS_ID}`);
+    });
+
+    it("without it, single, --auto and --loop runs warn naming rex branch add", async () => {
+      squashIntoMainAndMergeBack(false);
+      const readd = `rex branch add ${DOCS_ID}`;
+      const seen: Array<{ message: string; readopt?: readonly string[] }> = [];
+      const s = await store();
+      const entry = await selectTaskEntry((await s.loadDocument()).items, {
+        tree: (await loadV2Tree(s))!,
+        workSetDir: root,
+        onEarlierUse: (use) => seen.push(use),
+      });
+      expect(entry.item.id).toBe(WIRE_ID);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({ readopt: [DOCS_ID] });
+      expect(seen[0].message).toContain(readd);
+      for (const flags of [{}, { auto: "true" }, { loop: "true", iterations: "1" }]) {
+        expect((await dryRun(flags)).err).toContain(readd);
+      }
+    });
+  });
+
   it("--epic-by-epic is still refused: a v2 tree has no epics to walk", async () => {
     const refusal = await refuseEpicFlagsOnV2(rexDir, { "epic-by-epic": "true" });
     expect(refusal?.message).toMatch(/no epic level/);

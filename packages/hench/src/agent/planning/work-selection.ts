@@ -126,6 +126,12 @@ export interface EarlierBranchUse {
   ids: readonly string[];
   /** The line rex next and `rex branch show` print for them. */
   message: string;
+  /**
+   * Set when this checkout records no fork point for the branch and every row
+   * naming it reads as earlier use while these are open: they may be the
+   * branch's own, and `message` names `rex branch add` to take them back.
+   */
+  readopt?: readonly string[];
 }
 
 /**
@@ -182,12 +188,13 @@ export function nextV2Entry(tree: V2Tree, options: V2SelectOptions = {}): V2Entr
 /**
  * {@link nextV2Entry} for a checkout: given `workspace` (absent under `--any`),
  * rex's selector narrows to that checkout's branch work set and returns the
- * set with the unit. `workSet` is null when selection was not narrowed.
+ * set with the unit. `workSet` is null when selection was not narrowed;
+ * `earlierUse` is rex's line for units an earlier branch of the name left.
  */
 export function nextV2Selection(
   tree: V2Tree,
   options: V2SelectOptions & { workspace?: string } = {},
-): { entry: V2Entry | null; workSet: BranchWorkSet | null } {
+): { entry: V2Entry | null; workSet: BranchWorkSet | null; earlierUse: EarlierBranchUse | null } {
   const select = {
     ...(options.excludeIds?.size ? { excludeIds: options.excludeIds } : {}),
     ...(options.claims?.size ? { claims: options.claims } : {}),
@@ -195,10 +202,10 @@ export function nextV2Selection(
     ...(options.tags?.length ? { tags: options.tags } : {}),
     ...(options.workSet ? { workSet: options.workSet } : {}),
   };
-  const { task, workSet } = options.workspace
+  const { task, workSet, earlierUse } = options.workspace
     ? findNextWorkTask(tree, { ...select, workspace: options.workspace })
-    : { task: findNextWorkTask(tree, select), workSet: null };
-  return { entry: task ? { item: task.item, parents: task.parents, explanation: task.explanation } : null, workSet };
+    : { task: findNextWorkTask(tree, select), workSet: null, earlierUse: null };
+  return { entry: task ? { item: task.item, parents: task.parents, explanation: task.explanation } : null, workSet, earlierUse };
 }
 
 /** Every actionable unit, best first, as entries of `items` (the projected change layer). */

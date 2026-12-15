@@ -1708,6 +1708,8 @@ async function runOne(
     ...(tags ? { tags } : {}),
     ...(assignee ? { assignee } : {}),
     ...withWorkSetDir(dir, settingsCtx?.flags),
+    // rex next prints this line too; a set lost to a moved merge-base is a warning.
+    onEarlierUse: (use) => (use.readopt?.length ? warn(use.message) : info(use.message)),
     ...(wouldResetIds ? { wouldResetIds } : {}),
     // A queue-plan lane step: refuse the explicit task while a blocker is open,
     // so `&&` stops even when the step before exited 0 without completing.

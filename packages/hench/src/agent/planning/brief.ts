@@ -26,6 +26,7 @@ import {
   V2_HAS_NO_EPICS,
   WorkSetExhaustedError,
 } from "./work-selection.js";
+import type { EarlierBranchUse } from "./work-selection.js";
 import { isAbsolute, relative, sep } from "node:path";
 import { resolveProjectCliName, DEFAULT_CLI_NAME } from "./cli-identity.js";
 import type {
@@ -280,6 +281,12 @@ export interface SelectTaskOptions {
    * bypasses it, as it does `assignee`.
    */
   workSetDir?: string;
+  /**
+   * Told once per selection, before a pick or a refusal, about units an
+   * earlier branch of this name left (rex's `earlierUse`), so the run prints
+   * the line `rex next` prints. Only autoselection under `workSetDir` reads it.
+   */
+  onEarlierUse?: (use: EarlierBranchUse) => void;
   /** Cross-worktree claims. The selected task is claimed before it is returned. */
   claims?: TaskClaims;
   /** The project's CLI command name, for the refusal's advice. */
@@ -393,13 +400,14 @@ export async function selectTaskEntry(
     if (tree) {
       // rex's selector narrows to the checkout's branch work set and returns
       // it, with why each open unit cannot be picked when none was.
-      const { entry, workSet } = nextV2Selection(tree, {
+      const { entry, workSet, earlierUse } = nextV2Selection(tree, {
         ...(excludeIds?.size ? { excludeIds } : {}),
         claims: claimedElsewhere,
         ...(tags?.length ? { tags } : {}),
         ...(assignee ? { assignee } : {}),
         ...(options.workSetDir ? { workspace: options.workSetDir } : {}),
       });
+      if (earlierUse && attempt === 0) options.onEarlierUse?.(earlierUse);
       candidate = entry;
       if (!candidate) throw workSet ? new WorkSetExhaustedError(workSet) : new Error("No actionable tasks found in PRD");
     } else if (epicId) {

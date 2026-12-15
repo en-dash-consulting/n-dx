@@ -41,6 +41,20 @@
  *   so a branch cut again under a merged branch's name has no work set.
  *   Assigning one of their units there adopts it: the row gets `since`, this
  *   branch's fork point, so it no longer matches the earlier one.
+ *   The fork point is the one recorded in the checkout's git config at the
+ *   branch's first assignment, `branch.<name>.ndxWorkSetBase`
+ *   (`workSetBaseKey`), else the current merge-base. The merge-base alone
+ *   moves once the default branch takes in this branch's own rows (a
+ *   squash-merge with tasks still open, a stacked child landing first) and
+ *   the branch merges or rebases onto it: every row would then read as
+ *   earlier use. Git config, not `state.yaml`, because the marker must belong
+ *   to this instance of the branch: git deletes a `branch.<name>` section with
+ *   the branch and moves it on `git branch -m`, so a branch cut again under a
+ *   merged name starts without one, and nothing committed carries it to the
+ *   next branch of the name. Without a marker (a fresh clone, another
+ *   machine), a branch whose rows all read as earlier use while some are open
+ *   is reported with `rex branch add` to take them back
+ *   ({@link WorkSet.readopt}).
  * - **Select.** {@link currentWorkSet}: the checked-out branch's set, which
  *   `get_next_task`, `rex next` and `ndx work` narrow selection to unless
  *   asked for `any`. {@link branchWorkState} is the same read for a branch
@@ -61,7 +75,7 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import type { ItemStatus } from "../schema/v1.js";
 import { DeliverySchema, type Delivery, type ItemState } from "../schema/v2.js";
 import { awaitsPlacement, indexTree, type RuleNode, type V2Tree } from "../schema/v2-rules.js";
-import { currentWorkSetBranch, readStateFilesAt, workSetForkPoint } from "../store/branch-naming.js";
+import { currentWorkSetBranch, readStateFilesAt, readWorkSetBase, recordWorkSetBase, workSetBaseKey, workSetForkPoint } from "../store/branch-naming.js";
 import { resolveRexPaths } from "../store/paths.js";
 import { CHANGES_DIRNAME } from "../store/prd-model-reader.js";
 import { parseStateYaml } from "../store/state-writer.js";
@@ -92,6 +106,8 @@ export interface EarlierRows {
   ids: ReadonlySet<string>;
   /** Where the checked-out branch left the default branch. */
   since: string;
+  /** Whether `since` is the fork point recorded in git config (`readWorkSetBase`), not the current merge-base. */
+  recorded: boolean;
 }
 
 export interface AssignReport {
@@ -139,6 +155,13 @@ export interface WorkSet {
    * They are not in the set and count toward neither `ids` nor `hasAssignments`.
    */
   earlier: string[];
+  /**
+   * Set by {@link branchWorkState} only when the checkout records no fork
+   * point for the branch, every row naming it reads as earlier use, and some
+   * of those units are open: the open ones, which may be this branch's own
+   * after its merge-base moved. Readers point at `rex branch add`.
+   */
+  readopt?: string[];
 }
 
 /** Assign the units `refs` name to `branch`. Throws {@link WorkSetError} on a refusal. */
@@ -352,28 +375,39 @@ export function currentWorkSet(tree: V2Tree, projectDir: string): WorkSet | null
  * The checked-out branch's work set as every reader states it, whether or not
  * it has one: {@link readWorkSet} with the rows {@link earlierUseRows} finds.
  * Null only on the default branch, a detached HEAD or outside git.
- * {@link currentWorkSet} is this, for a branch that has assignments.
+ * {@link currentWorkSet} is this, for a branch that has assignments. When no
+ * row in `tree` names the branch, git is not asked about earlier use.
  */
 export function branchWorkState(tree: V2Tree, projectDir: string, branch: string | null = currentWorkSetBranch(projectDir)): WorkSet | null {
   if (branch === null) return null;
-  return readWorkSet(tree, branch, earlierUseRows(projectDir, branch, tree)?.ids ?? new Set());
+  const index = indexTree(tree);
+  if (!index.entries.some(({ node }) => node.delivery?.branch === branch)) return readWorkSet(tree, branch);
+  const earlier = earlierUseRows(projectDir, branch, tree);
+  const state = readWorkSet(tree, branch, earlier?.ids ?? new Set());
+  if (earlier && !earlier.recorded && !state.hasAssignments) {
+    const open = state.earlier.filter((id) => isActionableStatus(index.resolve(id)?.status));
+    if (open.length > 0) state.readopt = open;
+  }
+  return state;
 }
 
 /**
  * The `state.yaml` rows whose `delivery` already named `branch` at its fork
- * point (`workSetForkPoint`) and still does in `tree` with the same `since`:
+ * point and still does in `tree` with the same `since`. The fork point is the
+ * one recorded at the branch's first assignment (`readWorkSetBase`), else the
+ * current merge-base (`workSetForkPoint`); the module doc says why. These are
  * assignments of an earlier branch of this name, merged into the default
  * branch before this one was cut. Their `delivery` stays as provenance; it is
  * just not this branch's. A row this branch assigned again carries this
  * fork point as `since` (`planAssignToBranch` with `earlier`), so it differs
- * and counts. A branch rebased onto a newer default branch keeps its own rows,
- * which are not on the default branch yet. Null when the fork point cannot be
+ * and counts. Null when the fork point cannot be
  * read (no default branch, a shallow clone, a rex directory outside the
  * checkout, a row this build cannot parse); every row then counts, as it did
  * before.
  */
 export function earlierUseRows(projectDir: string, branch: string, tree: V2Tree): EarlierRows | null {
-  const base = workSetForkPoint(projectDir);
+  const marker = readWorkSetBase(projectDir, branch);
+  const base = marker ?? workSetForkPoint(projectDir);
   if (base === null) return null;
   const changesDir = relative(projectDir, join(resolveRexPaths(projectDir).rexDir, CHANGES_DIRNAME));
   if (changesDir === "" || changesDir.startsWith("..") || isAbsolute(changesDir)) return null;
@@ -391,7 +425,7 @@ export function earlierUseRows(projectDir: string, branch: string, tree: V2Tree)
       ids.add(id);
     }
   }
-  return { ids, since: base };
+  return { ids, since: base, recorded: marker !== null };
 }
 
 /** A `state.yaml` read at the fork point; null when this build cannot parse it. */
@@ -407,18 +441,29 @@ function parseForkPointRows(text: string, source: string): Record<string, ItemSt
 export interface EarlierUse {
   branch: string;
   ids: string[];
-  /** The line readers print, naming the count and the branch. */
+  /** The line readers print, naming the count and the branch; with `readopt`, how to take the open ones back. */
   message: string;
+  /** {@link WorkSet.readopt}: open units that may be this branch's own. Absent when the warning does not apply. */
+  readopt?: string[];
 }
 
 /** `state`'s units from an earlier use of its branch name; null when it has none. */
 export function earlierUseOf(state: WorkSet | null): EarlierUse | null {
   if (!state || state.earlier.length === 0) return null;
   const n = state.earlier.length;
+  const ids = [...state.earlier];
+  if (state.readopt?.length) {
+    const open = state.readopt;
+    const message =
+      `Every task on ${state.branch} (${n}) reads as an earlier branch of this name, ${open.length} of them still open, ` +
+      `and this checkout records no fork point for the branch (git config ${workSetBaseKey(state.branch)}; a fresh clone or another machine); ` +
+      `if they are this branch's, 'rex branch add ${open.join(" ")}' takes them back`;
+    return { branch: state.branch, ids, message, readopt: [...open] };
+  }
   const message = n === 1
     ? `1 task on ${state.branch} comes from an earlier branch of this name; it is not in this branch's set`
     : `${n} tasks on ${state.branch} come from an earlier branch of this name; they are not in this branch's set`;
-  return { branch: state.branch, ids: [...state.earlier], message };
+  return { branch: state.branch, ids, message };
 }
 
 /** Said when a branch's work set has no open unit left: every one is done. */
@@ -497,15 +542,21 @@ export interface AssignToBranchOptions extends Omit<AssignOptions, "earlier"> {
   workspace?: string;
 }
 
-/** {@link planAssignToBranch} on the tree under `rexDir`, inside the PRD transaction. */
+/**
+ * {@link planAssignToBranch} on the tree under `rexDir`, inside the PRD
+ * transaction. With `workspace`, the first assignment to `branch` in that
+ * checkout records its fork point in git config (`recordWorkSetBase`), so
+ * later reads keep finding this branch's own rows after its merge-base moves.
+ */
 export async function assignToBranch(rexDir: string, refs: readonly string[], branch: string, options: AssignToBranchOptions = {}): Promise<AssignReport> {
   const { workspace, ...rest } = options;
   const { result } = await withPrdModelTransaction(rexDir, ({ tree }) => {
     const earlier = workspace === undefined ? null : earlierUseRows(workspace, branch, tree);
     const plan = planAssignToBranch(tree, refs, branch, earlier ? { ...rest, earlier } : rest);
-    return { tree: plan.tree, result: plan.report };
+    return { tree: plan.tree, result: { report: plan.report, earlier } };
   });
-  return result;
+  if (workspace !== undefined && result.earlier && !result.earlier.recorded) recordWorkSetBase(workspace, branch, result.earlier.since);
+  return result.report;
 }
 
 /** {@link planUnassignFromBranch} on the tree under `rexDir`, inside the PRD transaction. */

@@ -13,6 +13,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { FIXTURE_TASK, copyV2Fixture } from "../helpers/v2-fixture.js";
 import { handleAssignToBranch } from "../../src/cli/mcp-tools/assign-to-branch.js";
+import { handleGetNextTask } from "../../src/cli/mcp-tools/get-next-task.js";
+import { resolveStore } from "../../src/store/index.js";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 /** A second, low-priority task in the fixture change: picked only through a work set. */
@@ -182,6 +184,89 @@ describe("a work set and an earlier branch of the same name", () => {
     expect(body.assigned.map((u: { id: string }) => u.id)).toEqual([LOW_TASK]);
     expect(body.unchanged).toEqual([]);
     expectAdopted();
+  });
+
+  /**
+   * Hal's trigger: feat/x holds FIXTURE_TASK done and LOW_TASK pending, main
+   * takes in both rows by a squash-merge with LOW_TASK open, and feat/x merges
+   * main. Its merge-base is now main's tip, where every row names feat/x.
+   */
+  function squashIntoMainAndMergeBack(): void {
+    git("checkout", "-q", "-b", "feat/x");
+    rex("branch", "add", FIXTURE_TASK, LOW_TASK);
+    rex("update", FIXTURE_TASK, "--status=completed");
+    git("add", "-A");
+    git("commit", "-q", "-m", "work");
+    git("checkout", "-q", "main");
+    git("merge", "-q", "--squash", "feat/x");
+    git("commit", "-q", "-m", "squash feat/x");
+    git("checkout", "-q", "feat/x");
+    git("merge", "-q", "--no-edit", "main");
+  }
+
+  /** Every reader narrows to feat/x's set, with LOW_TASK in it. */
+  async function expectNarrowedToLowTask(): Promise<void> {
+    const shown = json("branch", "show");
+    expect(shown).toMatchObject({ hasWorkSet: true, finished: false });
+    expect(shown.earlierUse).toBeUndefined();
+    expect(shown.changes.flatMap((c: { units: Array<{ id: string }> }) => c.units.map((u) => u.id))).toEqual([LOW_TASK]);
+    const next = json("next");
+    expect(next.item.id).toBe(LOW_TASK);
+    expect(next.workSetBranch).toBe("feat/x");
+    expect(next.earlierUse).toBeUndefined();
+    const mcp = await handleGetNextTask(await resolveStore(join(dir, ".rex")), {}, undefined, dir);
+    const body = JSON.parse(mcp.content[0].text);
+    expect(body).toMatchObject({ item: { id: LOW_TASK }, workSetBranch: "feat/x" });
+    expect(body.earlierUse).toBeUndefined();
+  }
+
+  it("the first assignment records the branch's fork point in its git config section", async () => {
+    await init("main");
+    git("checkout", "-q", "-b", "feat/x");
+    rex("branch", "add", LOW_TASK);
+    expect(git("config", "--get", "branch.feat/x.ndxWorkSetBase")).toBe(git("merge-base", "HEAD", "main"));
+  });
+
+  it("a live branch keeps its set after the default branch takes in its rows and it merges them back", async () => {
+    await init("main");
+    squashIntoMainAndMergeBack();
+    await expectNarrowedToLowTask();
+  });
+
+  it("without the git config marker, a set lost to a moved merge-base is reported with rex branch add, which takes it back", async () => {
+    await init("main");
+    squashIntoMainAndMergeBack();
+    // A fresh clone or another machine: the marker is checkout-local.
+    git("config", "--unset", "branch.feat/x.ndxWorkSetBase");
+
+    const readd = `rex branch add ${LOW_TASK}`;
+    const next = json("next");
+    expect(next.workSetBranch).toBeUndefined();
+    expect(next.earlierUse).toMatchObject({ readopt: [LOW_TASK] });
+    expect([...next.earlierUse.ids].sort()).toEqual([FIXTURE_TASK, LOW_TASK].sort());
+    expect(next.earlierUse.message).toContain(readd);
+    expect(rex("next")).toContain(readd);
+    const shown = json("branch", "show");
+    expect(shown).toMatchObject({ hasWorkSet: false, earlierUse: { readopt: [LOW_TASK] } });
+    expect(rex("branch", "show")).toContain(readd);
+    const mcp = await handleGetNextTask(await resolveStore(join(dir, ".rex")), {}, undefined, dir);
+    expect(JSON.parse(mcp.content[0].text).earlierUse).toMatchObject({ readopt: [LOW_TASK] });
+
+    expect(rex("branch", "add", LOW_TASK)).toContain("Added to feat/x");
+    // Re-adopted, LOW_TASK is in the set; the done task it did not take back stays earlier use, without the warning.
+    const after = json("next");
+    expect(after).toMatchObject({ item: { id: LOW_TASK }, workSetBranch: "feat/x", earlierUse: { ids: [FIXTURE_TASK] } });
+    expect(after.earlierUse.readopt).toBeUndefined();
+    expect(json("branch", "show")).toMatchObject({ hasWorkSet: true, finished: false });
+    expect(git("config", "--get", "branch.feat/x.ndxWorkSetBase")).toBe(git("merge-base", "HEAD", "main"));
+  });
+
+  it("an earlier branch whose rows are all done gets the plain earlier-use line, not the warning", async () => {
+    await init("main");
+    finishMergeAndReuse("main");
+    const next = json("next");
+    expect(next.earlierUse).toMatchObject({ message: EARLIER_LINE });
+    expect(next.earlierUse.readopt).toBeUndefined();
   });
 
   it("without a default branch to read the fork point from, every row counts, as before", async () => {
