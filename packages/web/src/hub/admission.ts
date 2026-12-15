@@ -134,11 +134,17 @@ export interface QueueEntry {
    * dropped at its turn never leaves settings behind.
    */
   saveRun?: Record<string, unknown>;
+  /**
+   * A dashboard run that stopped between tasks for an update hold, put back
+   * at the head of the queue with what it had left ({@link AdmissionGate.requeueHeld}).
+   * `taskId` names the task it started on; the server resumes without pinning it.
+   */
+  resume?: true;
   enqueuedAt: string;
 }
 
 /** What a queued request replays besides its task. */
-export type ReplayedRunFields = Pick<QueueEntry, "options" | "mode" | "iterations" | "saveRun">;
+export type ReplayedRunFields = Pick<QueueEntry, "options" | "mode" | "iterations" | "saveRun" | "resume">;
 
 /** The {@link ReplayedRunFields} a request carried, each only when it did, in the order the execute body lists them. */
 export function replayedRunFields(fields: ReplayedRunFields): ReplayedRunFields {
@@ -147,6 +153,7 @@ export function replayedRunFields(fields: ReplayedRunFields): ReplayedRunFields 
     ...(fields.mode ? { mode: fields.mode } : {}),
     ...(fields.iterations !== undefined ? { iterations: fields.iterations } : {}),
     ...(fields.saveRun ? { saveRun: fields.saveRun } : {}),
+    ...(fields.resume ? { resume: true as const } : {}),
   };
 }
 
@@ -167,6 +174,11 @@ export type StartOutcome =
     status: number | null;
     /** Why, in the server's words when it gave any. */
     error: string;
+    /**
+     * Forget the entry rather than keep it as dropped: a held run the
+     * operator stopped while it waited is gone by their choice, not refused.
+     */
+    discard?: true;
   };
 
 /**
@@ -386,6 +398,11 @@ export interface AdmissionGateOptions {
   drainIntervalMs?: number;
   /** Called after every change, for anything reporting queue state. */
   onChange?: (snapshot: QueueSnapshot) => void;
+  /**
+   * Called on every take and renewal with the hold, and with null when it
+   * ends — the hub keeps the hold file the runs it spawned read between tasks.
+   */
+  onHoldChange?: (hold: AdmissionHold | null) => void;
   log?: (message: string) => void;
 }
 
@@ -500,6 +517,7 @@ export class AdmissionGate {
     this.holdTimer = setTimeout(() => this.currentHold(), ttl);
     this.holdTimer.unref?.();
     this.lastSnapshot = { ...this.lastSnapshot, held: true };
+    this.options.onHoldChange?.({ ...this.hold });
     if (!current) {
       this.log(`[hub] admission: held by ${holder}${reason ? ` (${reason})` : ""}`);
       this.emitChange();
@@ -537,6 +555,7 @@ export class AdmissionGate {
     this.hold = null;
     this.clearHoldTimer();
     this.lastSnapshot = { ...this.lastSnapshot, held: false };
+    this.options.onHoldChange?.(null);
     this.emitChange();
     void this.drain();
   }
@@ -590,6 +609,25 @@ export class AdmissionGate {
   }
 
   /**
+   * Put a run that stopped between tasks for a hold back at the head of the
+   * queue, with what it has left: it was admitted once, and waiting behind
+   * work asked for after it would lose its place. It starts once the hold
+   * ends and the machine has room, like any queued entry. Not added again
+   * when the same task is already queued in that workspace.
+   *
+   * @returns true when it was added.
+   */
+  requeueHeld(entry: Omit<QueueEntry, "enqueuedAt" | "resume">): boolean {
+    if (this.queue.positionOf(entry) > 0) return false;
+    this.queue.unshift({ ...entry, resume: true, enqueuedAt: new Date().toISOString() });
+    this.forgetDropped(entry);
+    this.log(`[hub] admission: ${entry.projectId}/${entry.taskId} stopped for the hold; resumes first when it ends`);
+    this.armDrain();
+    this.emitChange();
+    return true;
+  }
+
+  /**
    * Release as many queued entries as the machine now has room for.
    *
    * Re-measures between starts: two entries released against one free slot is
@@ -617,6 +655,8 @@ export class AdmissionGate {
         }
         if (outcome.started) {
           released++;
+        } else if (outcome.discard) {
+          this.log(`[hub] admission: forgot queued ${entry.projectId}/${entry.taskId} — ${outcome.error}`);
         } else {
           // Its project may have gone, or its server now refuses the request;
           // drop it rather than spin on it forever, and keep why.

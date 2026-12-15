@@ -44,6 +44,19 @@ import { ConsecutiveFailureCounter, isFailureStatus } from "./consecutive-failur
 import { CLIError, EpicNotFoundError, requireLLMCLI } from "../errors.js";
 import { offerSlugMigration } from "../slug-migration-offer.js";
 import { info, result as output, setQuiet, warn } from "../output.js";
+import { takeUpdateHoldFile, updateHoldStop } from "../../process/update-hold.js";
+
+/**
+ * Between tasks: true when the hub holds new work for an update, after saying
+ * so and printing the outcome the project server reads (process/update-hold.ts).
+ */
+function stopForUpdateHold(remaining: number | null): boolean {
+  const stop = updateHoldStop(remaining);
+  if (!stop) return false;
+  info(stop.message);
+  output(stop.outcome);
+  return true;
+}
 import { readRunQueue, removeFromRunQueue, takeFromRunQueue } from "../../queue/run-queue.js";
 
 /** Statuses a queued task never leaves by itself: the queue drops it. Blocked and deferred keep it queued. */
@@ -2089,6 +2102,8 @@ export async function cmdRun(
   // Argument errors come before environment errors (config, PRD folder, git
   // config): a contradictory invocation fails on its arguments alone.
   const reviewOpts = validateRunFlags(flags);
+  // Before anything is spawned, so no child inherits it (process/update-hold.ts).
+  takeUpdateHoldFile();
   // Before any of n-dx's config is read: a write that landed after the last
   // run ended is not applied unreviewed.
   if (flags["dry-run"] !== "true") reviewConfigSinceLastRun(dir, flags["accept-config-changes"] === "true");
@@ -2793,6 +2808,7 @@ async function runIterations(
     if (i > 0) {
       info(`\n${formatIterationBanner(i + 1, iterations)}`);
       if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty)) break;
+      if (stopForUpdateHold(iterations - i)) break;
     }
 
     // For autoselected iterations, skip stuck tasks
@@ -2964,6 +2980,7 @@ async function runLoop(
       if (completed > 1) {
         info(`\n${formatIterationBanner(completed)}`);
         if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty)) break;
+        if (stopForUpdateHold(null)) break;
       }
 
       // Show queue status if there are pending tasks
@@ -3270,7 +3287,9 @@ async function runEpicByEpic(
     }
 
     for (let epicIdx = 0; epicIdx < actionableEpics.length; epicIdx++) {
-      if (interrupt.stopping) {
+      // `stopping` too: a between-task refusal or an update hold ends the
+      // invocation, not just the epic it happened in.
+      if (interrupt.stopping || stopping) {
         // Mark remaining epics as interrupted
         for (let j = epicIdx; j < actionableEpics.length; j++) {
           summaries.push({
@@ -3332,6 +3351,10 @@ async function runEpicByEpic(
         // (#363). `stopping` ends the outer epic loop too, so the refusal
         // stops the invocation rather than just this epic.
         if (tasksStarted > 0 && await shouldStopForUncommittedWork(dir, autonomous, allowDirty)) {
+          stopping = true;
+          break;
+        }
+        if (tasksStarted > 0 && stopForUpdateHold(null)) {
           stopping = true;
           break;
         }

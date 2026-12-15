@@ -27,7 +27,7 @@ import { isPackageNamed, WEB_PACKAGE_ROOT } from "./build-identity.js";
 import { ProjectSupervisor } from "./children.js";
 import type { ChildStatus, SupervisorOptions } from "./children.js";
 import { AdmissionGate, countProjectExecutions, redactQueueEntry, replayedRunFields } from "./admission.js";
-import type { AdmissionLimits, ExecuteRefusal, PublicQueueSnapshot, QueueEntry, StartOutcome } from "./admission.js";
+import type { AdmissionHold, AdmissionLimits, ExecuteRefusal, PublicQueueSnapshot, QueueEntry, StartOutcome } from "./admission.js";
 import {
   HUB_CONFIG_DEFAULTS,
   hubConfigPath,
@@ -57,9 +57,10 @@ import type { ProjectView, RegisterProjectInput, WorktreeRemoval } from "./proje
 import type { HubHost } from "./hub-host.js";
 import { proxiedTickPost, TrackerSyncClock } from "./tracker-sync.js";
 import type { TrackerSyncClockOptions } from "./tracker-sync.js";
-import { ensureAuthToken } from "@n-dx/llm-client";
+import { ensureAuthToken, removeUpdateHold, UPDATE_HOLD_FILENAME, writeUpdateHold } from "@n-dx/llm-client";
 import { sha256Hex, takeSessionHandover, writeSessionHandover } from "./session-handover.js";
 import { collectLiveWork, fetchProjectLiveWork } from "./live-work.js";
+import { takeHeldExecutions } from "./held-runs.js";
 import type { HubLiveWork } from "./live-work.js";
 import { loopbackUrl, tokenHeaders } from "./loopback.js";
 
@@ -302,6 +303,15 @@ export class Hub implements HubHost {
   private readonly onEmpty: (() => void) | undefined;
   /** Projects whose saved record named a binary other than {@link selfBin}; their live server is replaced, not adopted. */
   private readonly replaceOnAttach = new Set<string>();
+  /**
+   * `<hub home>/update-hold.json`: present while a hold is in force, for the
+   * runs the project servers spawned to read between tasks (llm-client
+   * `update-hold.ts`). Every child is started with its path.
+   */
+  readonly holdFile: string;
+  /** Asks the project servers for runs that stopped for the hold, while one is in force. */
+  private heldSweepTimer: ReturnType<typeof setInterval> | undefined;
+  private readonly heldSweepMs: number;
   private port = 0;
 
   constructor(options: HubOptions = {}) {
@@ -319,11 +329,17 @@ export class Hub implements HubHost {
     this.explicitSelfBin = options.selfBin;
     this.selfBin = resolveSelfBin(options.selfBin);
     this.ndxCli = resolveNdxCli(options.ndxCli);
+    this.holdFile = join(this.hubHome, UPDATE_HOLD_FILENAME);
+    this.heldSweepMs = options.drainIntervalMs ?? 2_000;
+    // A hold lives in this process's memory, so one an earlier hub left on
+    // disk is stale whatever expiry it names.
+    this.writeHoldFile(null);
     // `ndxBin` last: the binary is the hub's, whatever a caller's supervisor options say.
     this.supervisorOptions = {
       log: this.log,
       tokenFile: options.tokenFile,
       token: this.token,
+      holdFile: this.holdFile,
       ...options.supervisor,
       ndxBin: this.selfBin,
       ndxBinOf: () => (this.repairSelfBin() ? this.selfBin : ""),
@@ -344,6 +360,7 @@ export class Hub implements HubHost {
       validate: (request) => this.validateQueuedExecution(request),
       freeMemory: options.freeMemory,
       drainIntervalMs: options.drainIntervalMs,
+      onHoldChange: (hold) => this.onHoldChange(hold),
       log: this.log,
     });
     this.sessionHosts = new HubSessionHostPicker(this.hubHome);
@@ -433,6 +450,56 @@ export class Hub implements HubHost {
     });
   }
 
+  /** Keep the hold file in step with the hold, and look for held runs while one is in force. */
+  private onHoldChange(hold: AdmissionHold | null): void {
+    this.writeHoldFile(hold);
+    if (hold) {
+      if (this.heldSweepTimer === undefined) {
+        this.heldSweepTimer = setInterval(() => void this.sweepHeldExecutions(), this.heldSweepMs);
+        this.heldSweepTimer.unref?.();
+      }
+    } else {
+      this.stopHeldSweep();
+      // A run that stopped just before the release is not left behind.
+      void this.sweepHeldExecutions();
+    }
+  }
+
+  /** Write the hold file, or remove it for null. A failure is logged: the in-memory hold still gates the queue. */
+  private writeHoldFile(hold: AdmissionHold | null): void {
+    try {
+      if (hold) writeUpdateHold(this.holdFile, hold);
+      else removeUpdateHold(this.holdFile);
+    } catch (err) {
+      this.log(`[hub] could not ${hold ? "write" : "remove"} ${this.holdFile}: ${(err as Error).message}`);
+    }
+  }
+
+  /** Stop looking for held runs (the hold ended, or the hub is closing). */
+  stopHeldSweep(): void {
+    if (this.heldSweepTimer === undefined) return;
+    clearInterval(this.heldSweepTimer);
+    this.heldSweepTimer = undefined;
+  }
+
+  /**
+   * Take the runs each project server recorded as stopped for the hold and
+   * put them back at the head of the queue (`AdmissionGate.requeueHeld`).
+   * Each server hands a run over once; a server that cannot be reached, or
+   * predates the route, is asked again on the next sweep.
+   */
+  async sweepHeldExecutions(): Promise<number> {
+    let requeued = 0;
+    await Promise.all(this.listProjects().map(async (project) => {
+      const port = project.status.port ?? project.port;
+      if (typeof port !== "number") return;
+      for (const run of await takeHeldExecutions(port, this.token)) {
+        if (this.admission.requeueHeld({ projectId: project.id, ...run })) requeued++;
+      }
+    }));
+    return requeued;
+  }
+
   /** Dashboard-started runs in flight across every project that has a server. */
   private async countRunningExecutions(): Promise<number> {
     const ports = this.listProjects()
@@ -457,7 +524,9 @@ export class Hub implements HubHost {
         const body = await readJsonObject(res);
         const error = typeof body?.error === "string" && body.error ? body.error : `HTTP ${res.status}`;
         this.log(`[hub] admission: ${entry.projectId}/${entry.taskId} refused by its server (HTTP ${res.status})`);
-        return { started: false, status: res.status, error };
+        // 410: the held run was stopped while it waited, so there is nothing to resume.
+        const discard = entry.resume && res.status === 410 ? { discard: true as const } : {};
+        return { started: false, status: res.status, error, ...discard };
       }
       this.log(`[hub] admission: started queued ${entry.projectId}/${entry.taskId}`);
       return { started: true };
@@ -814,7 +883,8 @@ export async function startHub(options: HubOptions = {}): Promise<HubHandle> {
   void hub.trackerSync.sweep();
 
   const healthTimer = setInterval(() => {
-    void hub.healthCheckAll().then(() => hub.trackerSync.sweep());
+    // Held runs too: one that stopped after a hold ended is put back within a tick.
+    void hub.healthCheckAll().then(() => Promise.all([hub.trackerSync.sweep(), hub.sweepHeldExecutions()]));
   }, healthIntervalMs);
   healthTimer.unref();
   const sidecarTimer = setInterval(() => {
@@ -834,6 +904,7 @@ export async function startHub(options: HubOptions = {}): Promise<HubHandle> {
       clearInterval(healthTimer);
       clearInterval(sidecarTimer);
       hub.admission.stop();
+      hub.stopHeldSweep();
       // Stop accepting connections first: the stops below take seconds, and a
       // request arriving meanwhile could start what they are tearing down.
       const serverClosed = new Promise<void>((resolve) => {

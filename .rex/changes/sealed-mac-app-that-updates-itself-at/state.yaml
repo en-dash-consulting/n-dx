@@ -17,7 +17,14 @@ items:
     lastModified: "2026-12-15T19:48:58.089Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "892a7bd4-9bde-466a-921a-4b9e804f4044":
-    lastModified: "2026-12-15T20:23:38.892Z"
+    status: "completed"
+    startedAt: "2026-12-15T20:24:34.326Z"
+    completedAt: "2026-12-15T20:47:00.540Z"
+    endedAt: "2026-12-15T20:47:00.540Z"
+    activeIntervals: [{"end":"2026-12-15T20:47:00.540Z","start":"2026-12-15T20:24:34.326Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hub keeps an owner-only update-hold.json while held and passes its path to project servers in NDX_UPDATE_HOLD_FILE; hench reads it between tasks (runLoop/runIterations/runEpicByEpic) via process/update-hold.ts and exits 0 with NDX_RUN_OUTCOME: held-for-update; the server records the run as held, the hub requeues it at the head with resume:true and the original options/mode, the replay runs unpinned; Stop forgets it (410 on replay); Live and the job tray show it paused; unqueued work (epic-by-epic, commands, rex analyze) gets 503 while held."
+    lastModified: "2026-12-15T20:47:00.540Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b11bf36-02fc-4fad-a4a3-6ae1418ba6d9":
     status: "completed"

@@ -359,6 +359,27 @@ describe("the rendered page", () => {
     expect(navigateTo).toHaveBeenCalledWith("live-task", { taskId: "n1" });
   });
 
+  it("shows a run paused for an update, and Stop forgets it in its own worktree", async () => {
+    body = snapshot({
+      queue: {
+        next: [], starting: [],
+        paused: [{ taskId: "t9", taskTitle: "Loop on the backlog", pausedAt: null, remaining: null, worktree: OTHER }],
+      },
+    });
+    await mount();
+    const section = root.querySelector('[aria-labelledby="live-paused-h"]')!;
+    expect(section.textContent).toContain("Paused for an update");
+    expect(section.textContent).toContain("Loop on the backlog");
+    expect(section.textContent).toContain("the rest of the loop");
+    expect(section.textContent).not.toMatch(/failed|completed/i);
+
+    const stop = [...section.querySelectorAll("button")].find((b) => b.textContent === "Stop")!;
+    await act(async () => { stop.click(); await flush(); });
+    const post = calls.find((c) => c.url === "/api/hench/execute/t9/terminate");
+    expect(post?.init?.method).toBe("POST");
+    expect((post?.init?.headers as Record<string, string>)["X-Ndx-Workspace"]).toBe("feat");
+  });
+
   it("runs a fast analysis and a deep one", async () => {
     await mount();
     const press = async (label: string) => {

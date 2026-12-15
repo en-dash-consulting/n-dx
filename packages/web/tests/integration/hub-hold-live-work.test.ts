@@ -20,7 +20,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EventEmitter } from "node:events";
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readUpdateHold } from "@n-dx/llm-client";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { registryPath, startHub } from "../../src/hub/index.js";
@@ -40,6 +41,12 @@ interface FakeChild {
   release: Array<() => void>;
   /** Emits "change" whenever an execute arrives or is answered. */
   changes: EventEmitter;
+  /** Every execute body answered, in order. */
+  bodies: Array<Record<string, unknown>>;
+  /** What the next `POST /api/hench/execute/held/take` hands over (then emptied). */
+  held: Array<Record<string, unknown>>;
+  /** Answer a resume 410, as a server does once its held run was stopped. */
+  stoppedResume: boolean;
 }
 
 const IDLE_WORK = {
@@ -59,6 +66,9 @@ async function startFakeChild(dir: string): Promise<FakeChild> {
     holdExecute: false,
     release: [],
     changes: new EventEmitter(),
+    bodies: [],
+    held: [],
+    stoppedResume: false,
   };
   const server = createServer((req, res) => {
     const url = (req.url || "/").split("?")[0];
@@ -81,12 +91,27 @@ async function startFakeChild(dir: string): Promise<FakeChild> {
       req.on("end", () => json(200, { ok: true }));
       return;
     }
+    if (url === "/api/hench/execute/held/take" && req.method === "POST") {
+      req.resume();
+      req.on("end", () => {
+        json(200, { held: child.held.splice(0) });
+        child.changes.emit("change");
+      });
+      return;
+    }
     if (url === "/api/hench/execute" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => { body += c; });
       req.on("end", () => {
-        const taskId = (JSON.parse(body || "{}") as { taskId?: string }).taskId ?? "";
+        const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
+        const taskId = typeof parsed.taskId === "string" ? parsed.taskId : "";
+        if (parsed.resume === true && child.stoppedResume) {
+          json(410, { error: "stopped" });
+          child.changes.emit("change");
+          return;
+        }
         const answer = (): void => {
+          child.bodies.push(parsed);
           child.received.push(taskId);
           child.running.add(taskId);
           json(200, { taskId });
@@ -145,6 +170,10 @@ describe("hub hold and live work", () => {
     alpha = await startFakeChild(join(dir, "alpha"));
     beta = await startFakeChild(join(dir, "beta"));
     mkdirSync(home, { recursive: true });
+    // Left by an earlier hub: a new one holds nothing, whatever the file says.
+    writeFileSync(join(home, "update-hold.json"), JSON.stringify({
+      holder: "desktop", reason: "", since: "", expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }));
     writeFileSync(registryPath(home), JSON.stringify({
       version: 1,
       projects: { alpha: record("alpha", alpha.dir, alpha.port), beta: record("beta", beta.dir, beta.port) },
@@ -272,6 +301,59 @@ describe("hub hold and live work", () => {
 
     alpha.running.clear();
     expect((await call("GET", "/api/hub/live-work")).body).toMatchObject({ quiet: true, held: true, runs: 0 });
+  });
+
+  it("keeps the hold file while held, and removes a stale one at start", async () => {
+    const holdFile = join(home, "update-hold.json");
+    expect(existsSync(holdFile)).toBe(false);
+
+    await call("POST", "/api/hub/hold", { holder: "desktop", reason: "update", ttlMs: 60_000 });
+    const hold = readUpdateHold(holdFile);
+    expect(hold).toMatchObject({ holder: "desktop", reason: "update" });
+    if (process.platform !== "win32") expect(statSync(holdFile).mode & 0o777).toBe(0o600);
+
+    // A renewal moves the expiry in the file too.
+    await call("POST", "/api/hub/hold", { holder: "desktop", ttlMs: 120_000 });
+    expect(Date.parse(readUpdateHold(holdFile)!.expiresAt)).toBeGreaterThan(Date.parse(hold!.expiresAt));
+
+    await call("DELETE", "/api/hub/hold", { holder: "desktop" });
+    expect(existsSync(holdFile)).toBe(false);
+  });
+
+  it("puts a run held for the update back at the head of the queue, and resumes it on release", async () => {
+    await call("POST", "/api/hub/hold", { holder: "desktop", ttlMs: 60_000 });
+    expect((await execute("alpha", "task-later")).body).toMatchObject({ queued: true, reason: "held" });
+
+    alpha.held.push({ taskId: "task-1", workspace: null, mode: "iterations", iterations: 2, options: { model: "m" } });
+    let entries: Array<Record<string, unknown>> = [];
+    while (entries.length < 2) {
+      entries = (await call("GET", "/api/hub/queue")).body.entries;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(entries.map((e) => e.taskId)).toEqual(["task-1", "task-later"]);
+    expect(entries[0]).toMatchObject({ resume: true, mode: "iterations", iterations: 2 });
+
+    await call("DELETE", "/api/hub/hold", { holder: "desktop" });
+    await until(alpha, () => alpha.received.length === 2);
+    expect(alpha.received).toEqual(["task-1", "task-later"]);
+    expect(alpha.bodies[0]).toEqual({ taskId: "task-1", options: { model: "m" }, mode: "iterations", iterations: 2, resume: true });
+  });
+
+  it("forgets a held run its server says was stopped, without reporting it dropped", async () => {
+    await call("POST", "/api/hub/hold", { holder: "desktop", ttlMs: 60_000 });
+    alpha.stoppedResume = true;
+    alpha.held.push({ taskId: "task-1", workspace: null, mode: "loop" });
+    while ((await call("GET", "/api/hub/queue")).body.entries.length === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await call("DELETE", "/api/hub/hold", { holder: "desktop" });
+    let queue = (await call("GET", "/api/hub/queue")).body;
+    while (queue.entries.length > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      queue = (await call("GET", "/api/hub/queue")).body;
+    }
+    expect(queue.dropped).toEqual([]);
+    expect(alpha.received).toEqual([]);
   });
 
   it("lets only the per-user token hold, release or read live work", async () => {

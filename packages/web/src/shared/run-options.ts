@@ -265,6 +265,12 @@ export interface WorkCommand {
    * first come from the queue or the run ends, and the first is taken off it.
    */
   queueOnly?: boolean;
+  /**
+   * Leave `--task` off: the run autoselects from its first task. Only a run
+   * resuming after an update hold asks for it, because the task it started on
+   * was already worked.
+   */
+  unpinned?: boolean;
 }
 
 /** A run mode read off a request body, or the refusal it earns. */
@@ -346,12 +352,12 @@ export function resetsDeferred(status: string | null | undefined): boolean {
 export function workCommandArgs(command: WorkCommand): string[] {
   return [
     "work",
-    `--task=${command.taskId}`,
+    ...(command.unpinned ? [] : [`--task=${command.taskId}`]),
     "--auto",
     ...runModeArgs(command.mode, command.iterations),
     ...(command.queueOnly ? ["--queue-only"] : []),
     ...runOptionArgs(command.options, command.contextFile),
-    ...(resetsDeferred(command.taskStatus) ? ["--reset-deferred"] : []),
+    ...(!command.unpinned && resetsDeferred(command.taskStatus) ? ["--reset-deferred"] : []),
     command.dir,
   ];
 }

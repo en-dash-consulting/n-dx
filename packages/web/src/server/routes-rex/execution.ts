@@ -13,10 +13,11 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { spawnManaged, terminateManagedTree, type ManagedChild } from "@n-dx/llm-client";
+import { parseHeldForUpdateOutcome, spawnManaged, terminateManagedTree, type ManagedChild } from "@n-dx/llm-client";
 import type { ServerContext } from "../types.js";
 import { resolveOwnPackageCli } from "../own-cli.js";
 import { refuseWhileRestricted } from "../trust-gate.js";
+import { refuseWhileHeldForUpdate, UPDATE_PAUSED_MESSAGE } from "../update-hold.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
 import { jsonResponse, errorResponse, readBody, errorMessage } from "../response-utils.js";
 import type { WebSocketBroadcaster } from "../websocket.js";
@@ -134,7 +135,7 @@ function refreshEpicProgress(ctx: ServerContext): void {
  * Run the hench CLI for one epic.
  * Returns a promise that resolves when hench exits.
  */
-async function runHenchForEpic(ctx: ServerContext, epicId: string): Promise<{ code: number | null; signal: string | null }> {
+async function runHenchForEpic(ctx: ServerContext, epicId: string): Promise<{ code: number | null; signal: string | null; held: boolean }> {
   const slot = executionSlots.get(ctx);
   // This server's own hench, never one under the analyzed project.
   const { bin: binPath, args: prefixArgs } = resolveOwnPackageCli("@n-dx/hench", "hench", "hench");
@@ -156,7 +157,10 @@ async function runHenchForEpic(ctx: ServerContext, epicId: string): Promise<{ co
 
   const result = await handle.done;
   if (slot.henchProcess === handle) slot.henchProcess = null;
-  return { code: result.exitCode, signal: null };
+  // The loop stopped between tasks for the hub's update hold (it inherits
+  // NDX_UPDATE_HOLD_FILE from this server).
+  const held = result.exitCode === 0 && parseHeldForUpdateOutcome(result.stdout ?? "") !== null;
+  return { code: result.exitCode, signal: null, held };
 }
 
 /**
@@ -201,7 +205,13 @@ async function executeEpicSequence(ctx: ServerContext, broadcast?: WebSocketBroa
     // Check if we were paused/stopped while hench was running
     // (status can change via pause endpoint during the await above)
     const currentStatus = slot.state.status as ExecutionState["status"];
-    if (currentStatus === "paused") {
+    // Stopped for an update: pause where it is, as the Pause button would.
+    // Resume is refused until the hold ends, then picks this epic up again.
+    if (result.held && currentStatus === "running") {
+      slot.state.status = "paused";
+      slot.state.error = UPDATE_PAUSED_MESSAGE;
+    }
+    if (slot.state.status === "paused") {
       epic.status = "pending"; // Revert to pending — will resume later
       epic.startedAt = undefined;
       broadcastExecutionState(slot, broadcast);
@@ -254,6 +264,12 @@ export function routeExecution(
   // config, so both wait until it has been accepted (see trust-gate.ts).
   if (method === "POST" && (path === "execute/epic-by-epic" || path === "execute/resume")
     && refuseWhileRestricted(res, ctx.projectDir)) {
+    return true;
+  }
+  // Neither goes through the hub's queue, so neither sees its update hold:
+  // refused here while it is in force (update-hold.ts).
+  if (method === "POST" && (path === "execute/epic-by-epic" || path === "execute/resume")
+    && refuseWhileHeldForUpdate(res)) {
     return true;
   }
 
@@ -426,6 +442,7 @@ function handleExecutionResume(
   }
 
   slot.state.status = "running";
+  slot.state.error = undefined;
   slot.savedCtx = ctx;
   slot.savedBroadcast = broadcast;
 
@@ -447,18 +464,18 @@ function handleExecutionResume(
 // Shutdown
 // ---------------------------------------------------------------------------
 
-/**
- * Result returned by {@link shutdownRexExecution}.
- *
- * Callers (e.g. `gracefulShutdown` in start.ts) use this to build a final
- * verification summary for the rex epic-by-epic execution component.
- */
 /** Epic-by-epic executions running (or holding a hench process) across every workspace. */
 export function rexExecutionsInFlight(): number {
   return Array.from(executionSlots.values())
     .filter((slot) => slot.henchProcess !== null || slot.state.status === "running").length;
 }
 
+/**
+ * Result returned by {@link shutdownRexExecution}.
+ *
+ * Callers (e.g. `gracefulShutdown` in start.ts) use this to build a final
+ * verification summary for the rex epic-by-epic execution component.
+ */
 export interface ShutdownRexResult {
   /** Whether a rex epic-by-epic hench process was running at shutdown time. */
   hadActiveProcess: boolean;

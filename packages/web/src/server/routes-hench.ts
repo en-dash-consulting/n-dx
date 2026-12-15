@@ -25,7 +25,9 @@
  * GET    /api/hench/memory/leaks          — leak detection summary for all active processes
  * GET    /api/hench/concurrency           — concurrent execution count, limits, and queue status
  * POST   /api/hench/execute/:taskId/terminate — terminate a running task (a terminal-started
- *                                            run is stopped by its recorded pid)
+ *                                            run is stopped by its recorded pid); for a run
+ *                                            paused for an update, forget it
+ * POST   /api/hench/execute/held/take    — the hub: hand over each run paused for an update, once
  * GET    /api/hench/config                — current workflow configuration with field metadata
  * PUT    /api/hench/config                — update workflow configuration (partial or full)
  * POST   /api/hench/config/accept         — take n-dx's own config as reviewed, without a run
@@ -76,6 +78,8 @@ import {
   protectedConfigChanges,
   withConfigWriteLock,
   CLI_ERROR_CODES,
+  parseHeldForUpdateOutcome,
+  HELD_FOR_UPDATE_MARKER,
   type ManagedChild,
   type GitWorktree,
 } from "@n-dx/llm-client";
@@ -188,7 +192,7 @@ import { validateRunOptions, writeContextNotesFile } from "./run-options.js";
 import { checkSaveRunRequest, runConflictBody, savedRunVersion, writeTaskRun } from "./task-run-settings.js";
 import type { SaveRunRequest } from "./task-run-settings.js";
 import { readDiagnosis, type RunDiagnosisSummary } from "./run-diagnosis.js";
-import { resetsDeferred, workCommandArgs, checkRunMode, itemTypeOf, MAX_DASHBOARD_ITERATIONS, type QueuePlan, type RunOptions, type RunMode } from "../shared/index.js";
+import { resetsDeferred, workCommandArgs, checkRunMode, itemTypeOf, MAX_DASHBOARD_ITERATIONS, MIN_DASHBOARD_ITERATIONS, type QueuePlan, type RunOptions, type RunMode } from "../shared/index.js";
 
 const HENCH_PREFIX = "/api/hench/";
 
@@ -230,6 +234,61 @@ interface HenchWorkspaceState {
   processMemoryTracker: ProcessMemoryTracker;
   /** Time-series snapshots of concurrent process counts and per-task resource metrics. */
   executionMetrics: ConcurrentExecutionMetrics;
+  /** Runs that stopped between tasks for an update hold, by the task they started on. */
+  heldExecutions: Map<string, HeldExecution>;
+}
+
+/**
+ * A dashboard run that stopped between tasks for the hub's update hold, kept
+ * until it resumes or the operator stops it. The hub takes it once
+ * (`POST /api/hench/execute/held/take`) and queues {@link HeldExecution.request}
+ * at the head of its queue; the replayed execute carries `resume: true`.
+ */
+interface HeldExecution {
+  /** What the run views show: status `held`. */
+  state: TaskExecutionStatus;
+  /** What the hub queues: the original options and mode, with what is left. */
+  request: {
+    workspace: string | null;
+    taskId: string;
+    options: RunOptions;
+    mode: RunMode;
+    iterations?: number;
+  };
+  /** Handed to the hub; not handed again. */
+  taken: boolean;
+}
+
+/**
+ * How a held run resumes: a loop as a loop, a fixed count with what is left
+ * (one left is a single run, which `iterations` cannot express).
+ */
+function resumeMode(remaining: number | null): { mode: RunMode; iterations?: number } {
+  if (remaining === null) return { mode: "loop" };
+  return remaining >= MIN_DASHBOARD_ITERATIONS ? { mode: "iterations", iterations: remaining } : { mode: "single" };
+}
+
+/**
+ * Hand the hub every held run it has not taken yet, from every workspace, and
+ * mark each taken: the hub queues it once. It stays recorded, and shown as
+ * paused, until it resumes or the operator stops it.
+ */
+export function takeHeldExecutions(): HeldExecution["request"][] {
+  const taken: HeldExecution["request"][] = [];
+  for (const state of workspaceStates.values()) {
+    for (const held of state.heldExecutions.values()) {
+      if (held.taken) continue;
+      held.taken = true;
+      taken.push(held.request);
+    }
+  }
+  return taken;
+}
+
+/** Runs of the workspace served from `projectDir` paused for an update, as the run views show them. */
+export function heldExecutionsFor(projectDir: string): TaskExecutionStatus[] {
+  const state = workspaceStates.get(runsDirOf({ projectDir }));
+  return state ? Array.from(state.heldExecutions.values(), (held) => ({ ...held.state })) : [];
 }
 
 const workspaceStates = new Map<string, HenchWorkspaceState>();
@@ -238,6 +297,7 @@ function stateFor(runsDir: string): HenchWorkspaceState {
   let state = workspaceStates.get(runsDir);
   if (!state) {
     state = {
+      heldExecutions: new Map(),
       activeExecutions: new Map(),
       startingTasks: new Set(),
       processMemoryTracker: new ProcessMemoryTracker(),
@@ -959,6 +1019,10 @@ function routeExecute(rc: RouteContext): boolean | Promise<boolean> | null {
   if (terminateMatch && rc.method === "POST") {
     return handleTerminate(terminateMatch[1], rc.res, rc.runsDir, rc.broadcast, rc.onStatusInvalidate);
   }
+  if (rc.path === "execute/held/take" && rc.method === "POST") {
+    jsonResponse(rc.res, 200, { held: takeHeldExecutions() });
+    return true;
+  }
   if (rc.path === "execute" && rc.method === "POST") {
     // Runs the agent under this repository's execution config (see trust-gate.ts).
     if (refuseWhileRestricted(rc.res, rc.ctx.projectDir)) return true;
@@ -1548,10 +1612,13 @@ export interface TaskExecutionStatus {
   taskId: string;
   taskTitle: string;
   runId: string;
-  status: "starting" | "running" | "completed" | "failed";
+  /** `held`: stopped between tasks for an update, and resumes once it is installed. */
+  status: "starting" | "running" | "completed" | "failed" | "held";
   startedAt: string;
   finishedAt?: string;
   lastOutput?: string;
+  /** Set with `held`: tasks of a fixed count still to run, or null for a loop. */
+  remaining?: number | null;
   /** Live tokens/sec metric from the most recent LLM turn (API-mode vendors only). */
   tokensPerSecond?: number;
   error?: string;
@@ -2035,6 +2102,8 @@ type ExecuteVerdict =
     iterations?: number;
     /** The request is the queue's Run button: the run is confined to the planned queue (`--queue-only`). */
     queueOnly?: true;
+    /** The hub's replay of a run held for an update: it runs unpinned (see {@link judgeResume}). */
+    resume?: true;
     /**
      * Run settings to save on the task before it starts (`saveRun`), checked
      * against the same validator and version as `PUT /api/hench/prep`. Saved
@@ -2130,6 +2199,8 @@ async function judgeExecuteRequest(
         "The task was not started — press Start to run it.",
     });
   }
+
+  if (body.resume === true) return judgeResume(ctx, taskId, options, checkedMode);
 
   // Validate task exists in PRD
   const doc = loadPRDForExecute(ctx);
@@ -2229,24 +2300,8 @@ async function judgeExecuteRequest(
     }
   }
 
-  // n-dx's config changed after the last run ended and no n-dx command wrote
-  // it: `ndx work` would refuse before reading any config. Judged here so the
-  // caller gets the paths and the accept action, and `execute/check` (the hub,
-  // before it queues) answers for it too.
-  const configRefusal = configChangedRefusal(ctx.projectDir);
-  if (configRefusal) return refused(409, configRefusal);
-
-  // Every dashboard start is unattended, and hench stops an unattended run
-  // where no OS sandbox is usable. Judged here so the caller gets the file,
-  // the command and the offer instead of a run that exits at once. A task
-  // whose saved settings move it off the gated loop is not known here; hench
-  // still decides for the run itself.
-  const gate = sandboxGateFor(ctx.projectDir, { cli: readCliName(ctx.projectDir) });
-  if (gate) {
-    const { effective } = resolveEffectiveAgentConfigFrom(readConfigSnapshot(ctx.projectDir));
-    const provider = typeof options.provider === "string" ? options.provider : effective.provider;
-    if (sandboxGateApplies(effective.vendor, provider)) return refused(409, sandboxGateRefusal(gate));
-  }
+  const setupRefusal = runSetupRefusal(ctx, options);
+  if (setupRefusal) return setupRefusal;
 
   // Last gate: settings the request would save must still be saving over the
   // block it read. Judged read-only here so `execute/check` (and the hub, before
@@ -2268,6 +2323,74 @@ async function judgeExecuteRequest(
     ...(checkedMode.iterations !== undefined ? { iterations: checkedMode.iterations } : {}),
     ...(body.queueOnly === true ? { queueOnly: true as const } : {}),
     ...(saveRun ? { saveRun } : {}),
+  };
+}
+
+/**
+ * What would stop any dashboard run in this checkout before it reached a
+ * task: n-dx's config changed since the last run, or the sandbox gate.
+ */
+function runSetupRefusal(ctx: ServerContext, options: RunOptions): ExecuteVerdict | null {
+  // n-dx's config changed after the last run ended and no n-dx command wrote
+  // it: `ndx work` would refuse before reading any config. Judged here so the
+  // caller gets the paths and the accept action, and `execute/check` (the hub,
+  // before it queues) answers for it too.
+  const configRefusal = configChangedRefusal(ctx.projectDir);
+  if (configRefusal) return refused(409, configRefusal);
+
+  // Every dashboard start is unattended, and hench stops an unattended run
+  // where no OS sandbox is usable. Judged here so the caller gets the file,
+  // the command and the offer instead of a run that exits at once. A task
+  // whose saved settings move it off the gated loop is not known here; hench
+  // still decides for the run itself.
+  const gate = sandboxGateFor(ctx.projectDir, { cli: readCliName(ctx.projectDir) });
+  if (gate) {
+    const { effective } = resolveEffectiveAgentConfigFrom(readConfigSnapshot(ctx.projectDir));
+    const provider = typeof options.provider === "string" ? options.provider : effective.provider;
+    if (sandboxGateApplies(effective.vendor, provider)) return refused(409, sandboxGateRefusal(gate));
+  }
+  return null;
+}
+
+/**
+ * The hub's replay of a run that stopped between tasks for an update hold.
+ *
+ * Only a run this server recorded as held resumes, and it resumes without
+ * `--task`: the task it started on was worked already, so pinning it again
+ * would repeat a completed task or hand the loop one it had moved past.
+ * The task-level checks are therefore not made; the checks every run in this
+ * checkout faces still are. A held run the operator stopped meanwhile is 410,
+ * which the hub forgets rather than keeps as dropped.
+ */
+function judgeResume(
+  ctx: ServerContext,
+  taskId: string,
+  options: RunOptions,
+  mode: { mode: RunMode; iterations?: number },
+): ExecuteVerdict {
+  const { heldExecutions, activeExecutions } = stateForCtx(ctx);
+  const held = heldExecutions.get(taskId);
+  if (!held) {
+    return refused(410, { error: "This run was stopped while it was paused for an update, so it does not resume.", taskId });
+  }
+  if (!loadPRDForExecute(ctx)) return refused(404, { error: "PRD not found. Run 'rex init' first." });
+  if (throttleState.paused) {
+    return refused(503, { error: "New executions are paused. Resume via the throttle controls before starting new tasks." });
+  }
+  if (activeExecutions.has(taskId)) {
+    return refused(409, { error: "Task is already being executed", runId: activeExecutions.get(taskId)!.runId, taskId });
+  }
+  const setupRefusal = runSetupRefusal(ctx, options);
+  if (setupRefusal) return setupRefusal;
+  return {
+    kind: "runnable",
+    taskId,
+    task: { title: held.state.taskTitle },
+    status: "",
+    options,
+    mode: mode.mode,
+    ...(mode.iterations !== undefined ? { iterations: mode.iterations } : {}),
+    resume: true,
   };
 }
 
@@ -2582,14 +2705,15 @@ async function startExecution(
   broadcast: WebSocketBroadcaster | undefined,
   startingPhaseMs: number,
 ): Promise<ExecuteOutcome> {
-  const { activeExecutions, executionMetrics, processMemoryTracker } = stateForCtx(ctx);
+  const { activeExecutions, executionMetrics, processMemoryTracker, heldExecutions } = stateForCtx(ctx);
   const verdict = await judgeExecuteRequest(ctx, body, { holdsReservation: true });
   if (verdict.kind === "refused") return { kind: "answer", status: verdict.status, body: verdict.body };
   if (verdict.kind === "migrate") return verdict;
   // How many tasks this one request works through, judged above with the rest
   // of the request so `execute/check` answers for it too. Every mode starts on
-  // this task; the modes that continue past it autoselect from there.
-  const { taskId, task, status, options, mode, iterations, queueOnly, saveRun } = verdict;
+  // this task; the modes that continue past it autoselect from there. A
+  // resumed run starts unpinned (judgeResume).
+  const { taskId, task, status, options, mode, iterations, queueOnly, saveRun, resume } = verdict;
 
   // Go through the `ndx` orchestrator's `work` command rather than spawning
   // hench directly. `ndx work` forwards flags straight to `hench run` (see
@@ -2623,6 +2747,7 @@ async function startExecution(
     mode,
     iterations,
     ...(queueOnly ? { queueOnly } : {}),
+    ...(resume ? { unpinned: true } : {}),
   });
   const binArgs = [...prefixArgs, ...workArgs];
 
@@ -2713,6 +2838,9 @@ async function startExecution(
   }
   const handle = spawned.value;
 
+  // A resumed run is under way: nothing is held for its task any more.
+  if (resume) heldExecutions.delete(taskId);
+
   // Track active execution
   activeExecutions.set(taskId, { runId, handle, state: execState });
 
@@ -2762,11 +2890,29 @@ async function startExecution(
         // this non-zero check as the actual success signal rather than
         // re-deriving it from stdout text.
         const isSuccess = result.exitCode === 0;
-        entry.state.status = isSuccess ? "completed" : "failed";
+        // Stopped between tasks for the hub's update hold: neither failed nor
+        // done. Kept, with what is left, for the hub to put back at the head
+        // of its queue (`execute/held/take`).
+        const held = isSuccess ? parseHeldForUpdateOutcome(result.stdout ?? "") : null;
+        entry.state.status = held ? "held" : isSuccess ? "completed" : "failed";
         entry.state.finishedAt = new Date().toISOString();
         entry.state.exitCode = result.exitCode;
+        if (held) {
+          entry.state.remaining = held.remaining;
+          heldExecutions.set(taskId, {
+            state: entry.state,
+            request: { workspace: ctx.workspace ?? null, taskId, options, ...resumeMode(held.remaining) },
+            taken: false,
+          });
+          appendLog(ctx, {
+            timestamp: entry.state.finishedAt,
+            event: "task_execution_held",
+            itemId: taskId,
+            detail: `"${taskTitle}" paused for an update; ${held.remaining === null ? "the loop" : `${held.remaining} task(s)`} resume once it is installed`,
+          });
+        }
         const lastOutLine = result.stdout
-          ? result.stdout.split("\n").filter((l) => l.trim()).at(-1)
+          ? result.stdout.split("\n").filter((l) => l.trim() && !l.includes(HELD_FOR_UPDATE_MARKER)).at(-1)
           : undefined;
         if (!isSuccess) {
           // hench logs most failure reasons on stdout (info()), but warns on
@@ -2870,9 +3016,15 @@ export function dashboardExecutionsFor(projectDir: string): TaskExecutionStatus[
 
 /** GET /api/hench/execute/status — return status of all active executions. */
 function handleExecuteStatus(res: ServerResponse, runsDir: string): boolean {
+  const { activeExecutions, heldExecutions } = stateFor(runsDir);
   const executions: TaskExecutionStatus[] = [];
-  for (const entry of stateFor(runsDir).activeExecutions.values()) {
+  for (const entry of activeExecutions.values()) {
     executions.push({ ...entry.state });
+  }
+  // Paused for an update: listed with status `held`, so the run views show it
+  // paused. The hub counts only `starting` and `running`.
+  for (const held of heldExecutions.values()) {
+    if (!activeExecutions.has(held.state.taskId)) executions.push({ ...held.state });
   }
   jsonResponse(res, 200, { executions });
   return true;
@@ -2880,12 +3032,9 @@ function handleExecuteStatus(res: ServerResponse, runsDir: string): boolean {
 
 /** GET /api/hench/execute/status/:taskId — return status of a specific task execution. */
 function handleExecuteStatusForTask(taskId: string, res: ServerResponse, runsDir: string): boolean {
-  const entry = stateFor(runsDir).activeExecutions.get(taskId);
-  if (!entry) {
-    jsonResponse(res, 200, { execution: null });
-    return true;
-  }
-  jsonResponse(res, 200, { execution: { ...entry.state } });
+  const { activeExecutions, heldExecutions } = stateFor(runsDir);
+  const state = activeExecutions.get(taskId)?.state ?? heldExecutions.get(taskId)?.state;
+  jsonResponse(res, 200, { execution: state ? { ...state } : null });
   return true;
 }
 
@@ -4061,8 +4210,25 @@ async function handleTerminate(
   broadcast?: WebSocketBroadcaster,
   onStatusInvalidate?: () => void,
 ): Promise<boolean> {
-  const { activeExecutions, executionMetrics, processMemoryTracker } = stateFor(runsDir);
+  const { activeExecutions, executionMetrics, processMemoryTracker, heldExecutions } = stateFor(runsDir);
   const entry = activeExecutions.get(taskId);
+
+  // A run paused for an update has no process: Stop forgets it, and the hub
+  // forgets its queued resume when the server answers it 410.
+  const held = entry ? undefined : heldExecutions.get(taskId);
+  if (held) {
+    heldExecutions.delete(taskId);
+    const stopped: TaskExecutionStatus = {
+      ...held.state,
+      status: "failed",
+      finishedAt: new Date().toISOString(),
+      error: "Stopped while paused for an update",
+    };
+    broadcastExecState(broadcast, stopped);
+    onStatusInvalidate?.();
+    jsonResponse(res, 200, { taskId, runId: held.state.runId, terminated: true, method: "held-removed", message: "Paused run removed" });
+    return true;
+  }
 
   if (!entry) {
     // Check if there's a disk-based running run we can at least mark as failed

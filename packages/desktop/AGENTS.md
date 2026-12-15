@@ -63,6 +63,7 @@ electron to a build-script allowlist.
   per healthy project — it covers every worktree, so never fetch per worktree.
   Runs are keyed by project + run id; queued requests come from the hub queue
   only. It is read-only: a row opens `runView()` in the project's dashboard.
+  Dashboard runs paused for an update are in that answer's `queue.paused`.
 - Never log the token, a nonce or a URL carrying one; log error codes.
 
 ## Layout

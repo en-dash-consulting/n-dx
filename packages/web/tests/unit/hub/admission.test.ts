@@ -623,4 +623,59 @@ describe("AdmissionGate hold", () => {
     await vi.waitFor(() => expect(gate.startsInFlight()).toBe(0));
     gate.stop();
   });
+
+  it("tells its listener of every take, renewal and release", () => {
+    const seen: Array<string | null> = [];
+    const gate = new AdmissionGate({
+      limits: LIMITS,
+      countRunning: async () => 0,
+      freeMemory: () => 8 * GIB,
+      start: async () => STARTED,
+      drainIntervalMs: 10_000,
+      onHoldChange: (hold) => seen.push(hold ? hold.expiresAt : null),
+    });
+    const now = Date.now();
+    gate.takeHold("desktop", "update", 30_000, now);
+    gate.takeHold("desktop", "update", 60_000, now + 1_000);
+    gate.takeHold("someone-else", "x");
+    gate.releaseHold("desktop");
+    expect(seen).toEqual([
+      new Date(now + 30_000).toISOString(),
+      new Date(now + 61_000).toISOString(),
+      null,
+    ]);
+    gate.stop();
+  });
+
+  it("puts a held run back at the head of the queue, once, marked as a resume", async () => {
+    const { gate, started } = makeGate();
+    gate.takeHold("desktop", "update");
+    await gate.admit({ projectId: "alpha", workspace: null, taskId: "later" });
+    const held = { projectId: "alpha", workspace: null, taskId: "loop", mode: "loop" as const };
+    expect(gate.requeueHeld(held)).toBe(true);
+    expect(gate.requeueHeld(held)).toBe(false);
+    const entries = gate.snapshot().entries;
+    expect(entries.map((e) => e.taskId)).toEqual(["loop", "later"]);
+    expect(entries[0]).toMatchObject({ resume: true, mode: "loop" });
+
+    gate.releaseHold("desktop");
+    await vi.waitFor(() => expect(started).toEqual(["loop", "later"]));
+    gate.stop();
+  });
+
+  it("forgets a resume its server discards, without recording it as dropped", async () => {
+    const gate = new AdmissionGate({
+      limits: LIMITS,
+      countRunning: async () => 0,
+      freeMemory: () => 8 * GIB,
+      start: async () => ({ started: false, status: 410, error: "stopped", discard: true }),
+      drainIntervalMs: 10_000,
+    });
+    gate.requeueHeld({ projectId: "alpha", workspace: null, taskId: "loop" });
+    await gate.drain();
+    const snapshot = gate.snapshot();
+    expect(snapshot.entries).toEqual([]);
+    expect(snapshot.dropped).toEqual([]);
+    gate.stop();
+  });
 });

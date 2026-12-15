@@ -380,6 +380,37 @@ the per-user token only, as `/api/hub/handover` does.
   `AdmissionGate.startsInFlight` counts it until its upstream closes (and a
   replayed queue entry until its start returns). `hub/live-work.ts` reads that
   count before and after asking the servers.
+- **A running loop stops between tasks.** While held, the hub keeps
+  `<ndx home>/update-hold.json` (owner-only: holder, reason, expiry), rewrites
+  it on renewal, removes it on release or expiry, and removes a stale one when
+  it starts. It gives each project server it spawns the path in
+  `NDX_UPDATE_HOLD_FILE`, and dashboard runs inherit it; a terminal run does
+  not. hench (`src/process/update-hold.ts`) takes the variable out of its own
+  env, so the agent and gates never see it, and reads the file only between
+  tasks in `runLoop`, `runIterations` and `runEpicByEpic`, before choosing the
+  next task. A missing, expired, unreadable or malformed file is no hold. On a
+  hold it does the usual between-task work, says it stopped for an update and
+  what is left, prints `NDX_RUN_OUTCOME: held-for-update remaining=<n|loop>`
+  and exits 0. The reader and the marker are in llm-client `update-hold.ts`.
+- **A held run keeps its place.** The project server records such an exit as
+  `held` (not completed or failed), with the original options, mode,
+  workspace and what is left (a loop stays a loop; one task left resumes as a
+  single run). The hub collects new held runs with `POST
+  /api/hench/execute/held/take` every drain interval while held and at each
+  health tick, and `AdmissionGate.requeueHeld` puts each at the head of the
+  queue with `resume: true`. The replay starts unpinned (no `--task`, no
+  `--reset-deferred`), so no finished task runs again. Stop on a held run
+  forgets it; its replay then gets 410, and the gate drops it without listing
+  it as dropped. Live (`queue.paused`) and the job tray show it as paused for
+  an update.
+- **Work outside the queue is refused.** The hub's gate sees only `POST
+  /api/hench/execute`. While the hold file is in force the project server
+  answers 503 with "New work is paused for an update…" to an epic-by-epic
+  start or resume, the background commands (`init`, `sv-analyze`,
+  `recommend`, `self-heal`, `refresh`, `ci`, `reshape`, and a Sidecar command
+  start) and `POST /api/rex/analyze` (`server/update-hold.ts`). A legacy
+  epic-by-epic run whose hench stopped for the hold is left paused with that
+  message.
 
 ## Writes are workspace-scoped
 
