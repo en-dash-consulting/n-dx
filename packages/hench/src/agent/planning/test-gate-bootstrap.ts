@@ -15,6 +15,7 @@
 import type { RunRecord } from "../../schema/index.js";
 import {
   probeTestCommand,
+  TEST_ENTRY_POINTS,
   type TestCommandResolverOptions,
 } from "../../tools/test-command-resolver.js";
 
@@ -22,12 +23,19 @@ import {
 export const TEST_GATE_BOOTSTRAP_REASON =
   "bootstrap: no test command is configured or detectable, so this first run skips the gate and sets up a test suite";
 
-/** Appended to the brief's context section on a bootstrap run. */
+/**
+ * Appended to the brief's context section on a bootstrap run. It names only
+ * the entry points auto-detection finds: a suite behind any other (`./gradlew
+ * test`) would end bootstrapping and leave every later run without a command.
+ */
 export const TEST_GATE_BOOTSTRAP_BRIEF = [
-  "This project has no test command yet, so the full test suite gate is skipped for this run only.",
-  "Besides the task, set up a minimal test suite the gate can run from now on:",
-  "- add a test runner suited to the project's language and tooling;",
-  "- expose it as a `test` script in package.json, or the project's usual entry point (Makefile `validate`, `cargo test`, `go test ./...`, `pytest`);",
+  "The test gate found no test command in this project, so the full test suite gate is skipped for this run only.",
+  "Besides the task, make the project's tests runnable by the gate from now on:",
+  "- the gate only finds tests through one of these, checked in this order:",
+  ...TEST_ENTRY_POINTS.map((e) => `  - ${e.marker} → \`${e.command}\``),
+  "- for any other stack, add a Makefile `validate` target that runs the tests;",
+  "- if the project already has tests, wire them to one of the above rather than adding a second suite;",
+  "- otherwise add a test runner suited to the project's language and tooling;",
   "- write at least one meaningful test for the code this task touches, and make sure it passes.",
   "Later runs are gated on this suite.",
 ].join("\n");

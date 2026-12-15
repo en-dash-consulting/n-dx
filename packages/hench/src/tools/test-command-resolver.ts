@@ -14,7 +14,7 @@ import { access, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { resolveLayout } from "../prd/llm-gateway.js";
 import { applyGateTemplate } from "./test-gate-template.js";
-import { detectPhpunitCommand } from "./php-guards.js";
+import { detectPhpunitCommand, PHPUNIT_BINARY, PHPUNIT_CONFIG_FILES } from "./php-guards.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -67,7 +67,7 @@ async function loadProjectConfig(projectDir: string): Promise<string | undefined
 }
 
 // ---------------------------------------------------------------------------
-// Auto-detection from package.json
+// Auto-detection from the project shape
 // ---------------------------------------------------------------------------
 
 /** True when the file at `path` exists. */
@@ -108,23 +108,61 @@ async function hasXcodeProjectMarker(projectDir: string): Promise<boolean> {
   }
 }
 
+/** True when package.json declares a non-empty `name` script. */
+async function hasPackageScript(projectDir: string, name: string): Promise<boolean> {
+  try {
+    const pkg = JSON.parse(await readFile(join(projectDir, "package.json"), "utf-8")) as Record<string, unknown>;
+    const scripts = pkg.scripts as Record<string, string> | undefined;
+    return Boolean(scripts?.[name]);
+  } catch {
+    return false;
+  }
+}
+
+/** One project shape auto-detection recognises, and the command it runs. */
+export interface TestEntryPoint {
+  /** What the project needs, as the bootstrap brief names it. */
+  marker: string;
+  command: string;
+  detect(projectDir: string): Promise<boolean>;
+}
+
 /**
- * Auto-detect a full-suite test command from the project shape. Tries, in
- * order:
+ * Every test entry point the gate auto-detects, first match winning. The
+ * bootstrap brief (agent/planning/test-gate-bootstrap.ts) lists these to the
+ * agent, so a suite it sets up is one the next run's gate finds.
  *
- * 1. A Makefile `validate` target — this is the canonical "full gate" wrapper
- *    in many projects (Swift, Go, mixed). If present, prefer it over the
- *    raw language toolchain so the agent runs the project's actual gate.
- * 2. `package.json` test:all → npm run test:all.
- * 3. `package.json` test → npm run test.
- * 4. `Package.swift` or `.xcodeproj/.xcworkspace` → swift test.
- * 5. `Cargo.toml` → cargo test.
- * 6. `go.mod` → go test ./....
- * 7. `phpunit.xml` / `phpunit.xml.dist` with `vendor/bin/phpunit` → vendor/bin/phpunit.
- * 8. `pyproject.toml` or `requirements.txt` → pytest.
- *
- * Returns undefined when no signal matches; the resolver then prompts or
- * surfaces a clear "configure a test command" error.
+ * A Makefile `validate` target comes first: it is the canonical "full gate"
+ * wrapper in many projects (Swift, Go, mixed), so it is preferred over the raw
+ * language toolchain. PHPUnit needs both a config and the installed binary.
+ */
+export const TEST_ENTRY_POINTS: readonly TestEntryPoint[] = [
+  { marker: "a Makefile `validate` target", command: "make validate", detect: makefileHasValidateTarget },
+  { marker: "a package.json `test:all` script", command: "npm run test:all", detect: (dir) => hasPackageScript(dir, "test:all") },
+  { marker: "a package.json `test` script", command: "npm run test", detect: (dir) => hasPackageScript(dir, "test") },
+  {
+    marker: "Package.swift or an .xcodeproj/.xcworkspace",
+    command: "swift test",
+    detect: async (dir) => (await fileExists(join(dir, "Package.swift"))) || hasXcodeProjectMarker(dir),
+  },
+  { marker: "Cargo.toml", command: "cargo test", detect: (dir) => fileExists(join(dir, "Cargo.toml")) },
+  { marker: "go.mod", command: "go test ./...", detect: (dir) => fileExists(join(dir, "go.mod")) },
+  {
+    marker: `${PHPUNIT_CONFIG_FILES.join(" or ")} with ${PHPUNIT_BINARY} installed`,
+    command: PHPUNIT_BINARY,
+    detect: async (dir) => (await detectPhpunitCommand(dir)) !== undefined,
+  },
+  {
+    marker: "pyproject.toml or requirements.txt",
+    command: "pytest",
+    detect: async (dir) => (await fileExists(join(dir, "pyproject.toml"))) || fileExists(join(dir, "requirements.txt")),
+  },
+];
+
+/**
+ * Auto-detect a full-suite test command from the project shape: the first of
+ * {@link TEST_ENTRY_POINTS} that matches. Returns undefined when none does;
+ * the resolver then prompts or surfaces a clear "configure a test command" error.
  *
  * ## Contract with the gate's output parser
  *
@@ -143,45 +181,9 @@ async function hasXcodeProjectMarker(projectDir: string): Promise<boolean> {
  * with no reason attached.
  */
 async function autoDetectTestCommand(projectDir: string): Promise<string | undefined> {
-  // 1. Makefile `validate` target — strong project-author intent signal.
-  if (await makefileHasValidateTarget(projectDir)) {
-    return "make validate";
+  for (const entry of TEST_ENTRY_POINTS) {
+    if (await entry.detect(projectDir)) return entry.command;
   }
-
-  // 2-3. package.json scripts (existing behaviour, unchanged ordering).
-  try {
-    const packagePath = join(projectDir, "package.json");
-    const content = await readFile(packagePath, "utf-8");
-    const pkg = JSON.parse(content) as Record<string, unknown>;
-    const scripts = pkg.scripts as Record<string, string> | undefined;
-    if (scripts?.["test:all"]) return "npm run test:all";
-    if (scripts?.["test"]) return "npm run test";
-  } catch {
-    // No package.json — continue.
-  }
-
-  // 4. Swift project.
-  if (await fileExists(join(projectDir, "Package.swift"))) return "swift test";
-  if (await hasXcodeProjectMarker(projectDir)) return "swift test";
-
-  // 5. Rust.
-  if (await fileExists(join(projectDir, "Cargo.toml"))) return "cargo test";
-
-  // 6. Go.
-  if (await fileExists(join(projectDir, "go.mod"))) return "go test ./...";
-
-  // 7. PHP: the project's own PHPUnit, only with a config and the installed binary.
-  const phpunit = await detectPhpunitCommand(projectDir);
-  if (phpunit) return phpunit;
-
-  // 8. Python (pyproject or requirements).
-  if (
-    (await fileExists(join(projectDir, "pyproject.toml"))) ||
-    (await fileExists(join(projectDir, "requirements.txt")))
-  ) {
-    return "pytest";
-  }
-
   return undefined;
 }
 

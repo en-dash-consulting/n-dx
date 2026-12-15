@@ -93,6 +93,7 @@ vi.mock("../../src/agent/lifecycle/loop.js", () => ({
 }));
 
 const { cmdRun } = await import("../../src/cli/commands/run.js");
+const { TEST_GATE_BOOTSTRAP_BRIEF } = await import("../../src/agent/planning/test-gate-bootstrap.js");
 
 /** Two sibling tasks, each with its own saved `run` block. */
 function doc(first: unknown, second: unknown): unknown {
@@ -221,7 +222,7 @@ describe("each task in a loop runs with its own saved settings", () => {
     await cmdRun(projectDir, { auto: "true", iterations: "2" });
 
     expect(calls[0].skipFullTestGate).toBe(true);
-    expect(calls[0].extraContext).toContain("set up a minimal test suite");
+    expect(calls[0].extraContext).toContain(TEST_GATE_BOOTSTRAP_BRIEF);
     // The stubbed loop records no run, so the second task still finds no
     // completed bootstrap run and is bootstrapped too; a recorded one ends it
     // (tests/unit/agent/test-gate-bootstrap.test.ts).

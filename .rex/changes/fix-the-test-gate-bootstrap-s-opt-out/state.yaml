@@ -11,7 +11,14 @@ items:
     lastModified: "2026-12-15T19:26:55.065Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "20677d23-499c-4868-bc89-8eda91505d51":
-    lastModified: "2026-12-15T19:14:52.825Z"
+    status: "completed"
+    startedAt: "2026-12-15T19:42:22.498Z"
+    completedAt: "2026-12-15T19:44:47.824Z"
+    endedAt: "2026-12-15T19:44:47.824Z"
+    activeIntervals: [{"end":"2026-12-15T19:44:47.824Z","start":"2026-12-15T19:42:22.498Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Bootstrap brief built from the gate's own auto-detection list, with a Makefile validate fallback; tests keep the two in step."
+    lastModified: "2026-12-15T19:44:47.824Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "a64835b2-4a69-4148-91ed-a585482749a2":
     lastModified: "2026-12-15T19:20:16.827Z"
