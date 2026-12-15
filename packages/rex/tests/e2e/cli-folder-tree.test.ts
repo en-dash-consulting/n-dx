@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { PRD_TREE_DIRNAME } from "../../src/store/index.js";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -30,6 +31,7 @@ const cliPath = join(
 function run(args: string[], expectFail = false): string {
   try {
     return execFileSync("node", [cliPath, ...args], {
+      env: hermeticEnv(),
       encoding: "utf-8",
       timeout: 10000,
     });

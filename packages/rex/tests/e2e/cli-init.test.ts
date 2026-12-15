@@ -15,6 +15,7 @@ import { SCHEMA_VERSION_V2 } from "../../src/schema/v2.js";
 import { loadPrdModel } from "../../src/store/prd-model-reader.js";
 import { INIT_LAYOUT_ENV } from "../../src/cli/commands/init.js";
 import { LEGACY_LAYOUT_NOTICE, LEGACY_NOTICE_ENV } from "../../src/cli/legacy-layout-notice.js";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -29,6 +30,7 @@ const cliPath = join(
 function run(args: string[], expectFail = false): string {
   try {
     return execFileSync("node", [cliPath, ...args], {
+      env: hermeticEnv(),
       encoding: "utf-8",
       timeout: 10000,
     });
