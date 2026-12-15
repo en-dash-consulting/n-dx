@@ -35,7 +35,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-15T02:54:59.075Z"
+    lastModified: "2026-12-15T03:32:21.692Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -58,6 +58,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Hand-closed on bf566cf33eddcb00f49df6e52369e085c18731b3 (code commit bf566cf33, run 9f3fcebf-66b9-48aa-b158-98e2e4379051). Gate stopped unrun by the sandbox: `run-all-tests.mjs affected 66c043e1c` did not finish within 30m 0s and was killed after 1 of 16 suites, output carries \"fatal: gitfile does not point to a valid repository: .../exciting-albattani-78e990/.git\". Own run outside the sandbox, build 2761bb01d, 21:54-22:28: affected 14/15 suites; root 259 files / 5413 tests passed, 0 failed (incl. the 30 tests/integration/pair-programming.test.js reviewer tests the gate listed as failing, and windows-spawn-compat); hench 6349/6349 passed plus 1 unhandled ERR_INVALID_STATE FileHandle GC error blamed on tests/unit/store/run-token-index.test.ts (pre-existing flake, standing exception accepted by the user); graview, all lang-* packs, llm-client 3083, rex 7507, sourcevision 3680, web 9767 passed. cli-dev, scheduler-startup, domain-isolation, architecture-policy, windows-spawn-compat: 5 files / 246 tests passed."
     lastModified: "2026-12-15T03:29:26.143Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "7b1c9ac9-bbe9-4e72-96fb-eca3d00b0b35":
+    lastModified: "2026-12-15T03:32:21.692Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     lastModified: "2026-12-14T20:47:25.946Z"
