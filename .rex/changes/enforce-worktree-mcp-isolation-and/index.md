@@ -9,8 +9,10 @@ intent: "Hench binds each managed launch to one verified workspace and grants on
 acceptanceCriteria:
   - "Use the same role and operation rules for Codex and Claude. Distinguish pure lookup, preview, execution and mutation. Deny unknown authority and fail required calls promptly with redacted evidence distinguishing unavailable tool, wrong project, approval required and permission denied."
   - "Prevent access to sibling project data, including MCP resources. Shared Git task claims coordinate worktrees by design. Verify the holder and assigned checkout, and prevent releasing another worktree’s claim."
-  - "An independent reviewer produces only a report. Self-review may repair as the executor. Hench owns claims, lifecycle updates, logs and finding persistence. Tests cover interactive and unattended runs without duplicate captures."
+  - "Executor and self-review may call update_task_status and append_log only for the assigned task. Keep the existing completion hold until Hench accepts the run. Both may use add_item and place_change in the assigned project. Hench owns claims and review-finding persistence. Independent reviewers have no writes."
   - "State the limit of these guarantees. MCP authorization governs calls to these servers. Filesystem, shell, server process confinement and native credentials require separate controls. Scripted tests do not establish live parity."
+  - "Treat executor and self-review as the same authority when effective rights, assigned task, canonical checkout and server identities match. Compare effective permissions instead of role labels. Revalidate continuation and require a fresh binding or refusal on changes. Independent review always starts fresh. Honor configured mandatory freshness."
+  - "Managed sessions use verified stdio only. Refuse managed HTTP before connection or dispatch, including resources and fallback paths. Leave unmanaged HTTP behavior unchanged."
 touches:
   - "1bb0333a-d834-4e68-81d6-d728c2f8fcef"
   - "7e14ce05-95ad-4fa4-adc9-73d0c6742566"
