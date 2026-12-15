@@ -12,8 +12,9 @@ import { createScriptedClaudeCli, initLine, resultLine, setupScriptedProject } f
 const host = detectSandboxBackend();
 const cases = (["claude", "codex"] as const).flatMap(vendor => [
   ...[false, true].flatMap(linked => [false, true].flatMap(trusted =>
-    [false, true].map(pass => ({ vendor, linked, trusted, pass, refused: false })))),
-  { vendor, linked: true, trusted: true, pass: false, refused: true },
+    [false, true].map(pass => ({ vendor, linked, trusted, pass, refused: false, excluded: false })))),
+  { vendor, linked: true, trusted: true, pass: false, refused: true, excluded: false },
+  { vendor, linked: true, trusted: false, pass: false, refused: false, excluded: true },
 ]);
 
 describe.skipIf(!host.available)("confined mandatory gate", () => {
@@ -41,7 +42,7 @@ describe.skipIf(!host.available)("confined mandatory gate", () => {
     if (scratch) rmSync(scratch, { force: true, recursive: true });
   });
 
-  it.each(cases)("$vendor linked=$linked trusted=$trusted pass=$pass refused=$refused", async ({ vendor, linked, trusted, pass, refused }) => {
+  it.each(cases)("$vendor linked=$linked trusted=$trusted pass=$pass refused=$refused excluded=$excluded", async ({ vendor, linked, trusted, pass, refused, excluded }) => {
     scratch = realpathSync(mkdtempSync(join(tmpdir(), "gate-proof-")));
     const home = join(scratch, "home");
     vi.stubEnv("NDX_HOME", home);
@@ -72,7 +73,12 @@ describe.skipIf(!host.available)("confined mandatory gate", () => {
       git("diff", "HEAD~1", "HEAD", "--", "made.ts");
       assert.throws(() => require("node:fs").readFileSync(".hench/config.json"), { code: /^(EPERM|EACCES|ENOENT)$/ });
       assert.equal(process.argv[2], "${trusted ? "configured" : "detected"}");
-      assert.equal(${pass}, true, "deliberate gate assertion");
+      if (${excluded}) {
+        assert.equal(process.env.NDX_TEST_GATE_REQUIRED, "1");
+        console.log('test-gate: excluded={"profile":"web","reason":"loopback unavailable","files":["tests/unit/server/port.test.ts"]}');
+      } else {
+        assert.equal(${pass}, true, "deliberate gate assertion");
+      }
     `);
     git(dir, "add", "-A");
     git(dir, "commit", "-qm", "fixture gate");
@@ -113,16 +119,26 @@ describe.skipIf(!host.available)("confined mandatory gate", () => {
     expect(gate).toMatchObject({
       command: trusted ? command : "npm run test", source: trusted ? "config" : "auto-detect",
       queueMs: expect.any(Number), executionMs: expect.any(Number), ran: true, passed: pass,
-      exitCode: pass ? 0 : 1,
+      exitCode: pass || excluded ? 0 : 1,
     });
+    if (excluded) {
+      expect(gate?.excluded).toEqual([{ profile: "web", reason: "loopback unavailable", files: ["tests/unit/server/port.test.ts"] }]);
+    }
     if (refused) {
       expect(gate?.failureReason).toMatch(/^Validation could not verify Git worktree metadata.*config.worktree.*core.sshcommand/);
       expect(gate?.failureReason).not.toContain("PRIVATE_SETTING");
+    }
+    if (refused || excluded) {
       const { cmdShow } = await import("../../src/cli/commands/show.js");
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       await cmdShow(dir, run.id, {});
       const shown = log.mock.calls.flat().join("\n");
-      expect(shown).toContain(gate!.failureReason!);
+      if (refused) expect(shown).toContain(gate!.failureReason!);
+      if (excluded) {
+        for (const word of ["failed", "exit 0", "excluded", "loopback unavailable", "tests/unit/server/port.test.ts"]) {
+          expect(shown).toContain(word);
+        }
+      }
       expect(shown).not.toContain("PRIVATE_SETTING");
     } else if (!pass) {
       expect(gate?.failureReason).toContain("deliberate gate assertion");

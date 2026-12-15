@@ -640,6 +640,56 @@ describe("runTestGate — launched vs failed", () => {
     return (await import("../../../src/tools/test-runner.js")).runTestGate;
   }
 
+  const blocked = { profile: "web", reason: "loopback unavailable", files: ["tests/unit/server/port.test.ts"] };
+  const marker = "test-gate: excluded=" + JSON.stringify(blocked);
+
+  it.each([0, 1, null])("holds excluded tests even with exit %s and a noisy tail", async exitCode => {
+    const run = await withExecResult({
+      stdout: "test-gate: selected-suites=web\n" + marker + "\ntest-gate: failed-suites=web\n" + "noise\n".repeat(300),
+      stderr: "", exitCode, error: null, launched: true,
+    });
+    const result = await run({ projectDir, filesChanged: ["changed.ts"], testCommand: "check", rerunTemplate: "retry {suites}" });
+    expect(result).toMatchObject({ ran: true, passed: false, exitCode, suites: ["web"], excluded: [blocked] });
+    expect(result.rerun).toBeUndefined();
+    expect(result.outputTail).not.toContain(marker);
+    const { describeTestGate } = await import("../../../src/process/validation-run.js");
+    const shown = describeTestGate(JSON.parse(JSON.stringify(result)));
+    for (const part of ["failed", "web", "excluded", blocked.reason, blocked.files[0]]) expect(shown).toContain(part);
+  });
+
+  it("keeps exclusions from stderr even with a passing JSON report", async () => {
+    const root = { ...blocked, profile: "root", files: ["tests/e2e/cli-web.test.js"] };
+    const run = await withExecResult({
+      stdout: JSON.stringify({ testResults: [], numFailedTests: 0, numTotalTests: 1 }),
+      stderr: "\u001b[32m" + marker + "\u001b[0m\r\ntest-gate: excluded=" + JSON.stringify(root),
+      exitCode: 0, error: null, launched: true,
+    });
+    const result = await run({ projectDir, filesChanged: ["changed.ts"] });
+    expect(result.excluded).toEqual([blocked, root]);
+    expect(result.packages.some(pkg => !pkg.passed)).toBe(true);
+    expect(result.passed).toBe(false);
+  });
+
+  it("never absorbs a retry that excluded a required file", async () => {
+    const execShellCmd = vi.fn()
+      .mockResolvedValueOnce({ stdout: "test-gate: failed-suites=web", stderr: "", exitCode: 1, launched: true })
+      .mockResolvedValueOnce({ stdout: marker, stderr: "", exitCode: 0, launched: true });
+    vi.doMock("../../../src/process/exec.js", () => ({ execShellCmd }));
+    const { runTestGate } = await import("../../../src/tools/test-runner.js");
+    const result = await runTestGate({ projectDir, filesChanged: ["changed.ts"], rerunTemplate: "retry {suites}" });
+    expect(result).toMatchObject({ passed: false, excluded: [blocked], rerun: { passed: false, exitCode: 0 } });
+    expect(result.flakyRerun).toBeUndefined();
+  });
+
+  it("fails closed on an unreadable exclusion but ignores incidental words in prose", async () => {
+    const run = await withExecResult({
+      stdout: "example: " + marker + "\ntest-gate: excluded={", stderr: "", exitCode: 0, error: null, launched: true,
+    });
+    const result = await run({ projectDir, filesChanged: ["changed.ts"] });
+    expect(result.passed).toBe(false);
+    expect(result.excluded).toEqual([{ profile: "unknown", reason: "invalid exclusion marker", files: [] }]);
+  });
+
   it("reports a suite that never launched as inconclusive, not as failing tests", async () => {
     const runTestGate = await withExecResult({
       stdout: "",

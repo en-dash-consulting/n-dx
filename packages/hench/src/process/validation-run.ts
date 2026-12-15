@@ -397,6 +397,12 @@ export function describeTestGate(gate: TestGateResult): string {
   if (gate.queueMs !== undefined) parts.push("queued " + gate.queueMs + " ms");
   const elapsed = gate.executionMs ?? gate.totalDurationMs;
   if (elapsed !== undefined) parts.push("ran " + elapsed + " ms");
+  for (const { profile, files, reason } of gate.excluded ?? []) {
+    const sample = files.slice(0, 3).join(", ");
+    const more = files.length > 3 ? " and " + (files.length - 3) + " more" : "";
+    const count = files.length ? files.length + " required " + (files.length === 1 ? "file" : "files") : "required tests";
+    parts.push(profile + " excluded " + count + " (" + reason + ")" + (sample ? " — " + sample + more : ""));
+  }
   const reason = gate.error ?? gate.skipReason ?? initial.failureReason;
   if (reason) parts.push(reason);
   if (gate.rerun) {

@@ -1230,7 +1230,7 @@ export interface TestPackageResult {
  * Three outcomes, and `ran` is what distinguishes them — check it before
  * `passed`:
  *
- * - `ran: true`  — the suite executed. `passed` is a real verdict on the code.
+ * - `ran: true`  — the command executed. Missing required coverage fails the gate.
  * - `ran: false` + `skipReason` — deliberately not run (e.g. no files changed).
  * - `ran: false` + `error` — INCONCLUSIVE. The gate could not be executed at
  *   all (the command could not be spawned). `passed` is meaningless here and is
@@ -1246,6 +1246,8 @@ export interface TestGateResult {
   packages: TestPackageResult[];
   /** Reason gate was deliberately skipped, if applicable */
   skipReason?: string;
+  /** Required files excluded by the launcher, including on a failed retry. */
+  excluded?: Array<{ profile: string; reason: string; files: string[] }>;
   /** Selection before any optional retry. Absent on older records. */
   source?: "test-gate-template" | "config" | "project-config" | "auto-detect" | "user-prompt";
   /** Null for interrupted processes, absent when no process started. */
