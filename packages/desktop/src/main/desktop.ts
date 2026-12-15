@@ -41,7 +41,7 @@ import {
 import { EMPTY_MONITOR } from "../shared/monitor-model.js";
 import { hubVersionWarning, setupNotice, startFailedNotice, unresponsiveNotice, type SetupNotice } from "../shared/setup-model.js";
 import { dashboardBounds } from "../shared/layout.js";
-import { classifyNavigation } from "../shared/nav-guard.js";
+import { classifyNavigation, permissionGranted } from "../shared/nav-guard.js";
 import {
   buildSidebar,
   parseProjectsAnswer,
@@ -69,8 +69,6 @@ const START_TIMEOUT_MS = 120_000;
 const START_POLL_MS = 500;
 /** The dashboard's own storage (theme, density) survives relaunches here; its sign-in does not. */
 const DASHBOARD_PARTITION = "persist:ndx-dashboard";
-/** The one permission a hub page may have: writing to the clipboard (copy-link buttons). */
-const CLIPBOARD_WRITE = "clipboard-sanitized-write";
 
 export interface DesktopOptions {
   ndxHome: string;
@@ -256,9 +254,9 @@ export class Desktop {
 
     const ses = wc.session;
     ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
-      callback(permission === CLIPBOARD_WRITE && classifyNavigation(details.requestingUrl, this.#origin()) === "allow");
+      callback(permissionGranted(permission, details.requestingUrl, this.#origin()));
     });
-    ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => permission === CLIPBOARD_WRITE && requestingOrigin === this.#origin());
+    ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => permissionGranted(permission, requestingOrigin, this.#origin()));
   }
 
   // ── IPC ───────────────────────────────────────────────────────────────

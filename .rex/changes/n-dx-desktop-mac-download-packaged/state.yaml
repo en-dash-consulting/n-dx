@@ -37,7 +37,14 @@ items:
     lastModified: "2026-12-15T06:02:27.904Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "cced7b55-aa6e-4aa1-a33a-bb8c483f67c4":
-    lastModified: "2026-12-15T06:08:20.029Z"
+    status: "completed"
+    startedAt: "2026-12-15T06:08:34.163Z"
+    completedAt: "2026-12-15T06:10:30.039Z"
+    endedAt: "2026-12-15T06:10:30.039Z"
+    activeIntervals: [{"end":"2026-12-15T06:10:30.039Z","start":"2026-12-15T06:08:34.163Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Plist removals and local-networking ATS in package-mac-model.mjs (applied to main and helpers); permission decision extracted to nav-guard.ts with tests; Node command is brew install node."
+    lastModified: "2026-12-15T06:10:30.039Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d3b05bed-e248-48fd-ae4a-644c61dc4766":
     status: "completed"

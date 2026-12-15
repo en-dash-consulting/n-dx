@@ -20,7 +20,8 @@ export const MIN_NDX_VERSION = "1.0.0";
 
 export const NDX_INSTALL_COMMAND = "npm install -g @n-dx/core";
 export const NDX_UPDATE_COMMAND = "npm install -g @n-dx/core@latest";
-export const NODE_INSTALL_COMMAND = `brew install node@${MIN_NODE_MAJOR}`;
+/** Not `node@<major>`: that formula is keg-only and never puts `node` on PATH. */
+export const NODE_INSTALL_COMMAND = "brew install node";
 
 /** Where the `ndx` in use was found, in lookup order. */
 export type NdxSource = "NDX_BIN" | "saved" | "PATH" | "login-shell";

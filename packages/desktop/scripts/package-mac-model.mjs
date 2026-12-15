@@ -82,6 +82,28 @@ export function mainPlistEdits({ version, year }) {
   ];
 }
 
+/**
+ * Keys of Electron's template that n-dx Desktop does not use: it asks for no
+ * camera, microphone, audio capture or Bluetooth, and `ElectronAsarIntegrity`
+ * describes the `default_app.asar` the script deletes. Removed from the main
+ * app and each helper (`plutil -remove`, skipping a key a newer Electron lacks).
+ */
+export const PLIST_REMOVALS = [
+  "NSAudioCaptureUsageDescription",
+  "NSBluetoothAlwaysUsageDescription",
+  "NSBluetoothPeripheralUsageDescription",
+  "NSCameraUsageDescription",
+  "NSMicrophoneUsageDescription",
+  "ElectronAsarIntegrity",
+];
+
+/**
+ * Main-app keys replaced by a JSON value (`plutil -replace key -json`). The hub
+ * is plain HTTP on 127.0.0.1 and everything else is HTTPS, so App Transport
+ * Security allows local networking, not arbitrary loads.
+ */
+export const MAIN_PLIST_JSON_EDITS = [["NSAppTransportSecurity", { NSAllowsLocalNetworking: true }]];
+
 /** Info.plist keys for one helper (an entry of {@link helperApps}). */
 export function helperPlistEdits(helper) {
   return [

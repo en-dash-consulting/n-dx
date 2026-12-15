@@ -1,8 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { classifyNavigation } from "../../src/shared/nav-guard.js";
+import { classifyNavigation, permissionGranted } from "../../src/shared/nav-guard.js";
 
 const HUB = "http://127.0.0.1:3117";
+
+describe("permissionGranted", () => {
+  it("grants clipboard write to the hub page only", () => {
+    expect(permissionGranted("clipboard-sanitized-write", `${HUB}/p/app/`, HUB)).toBe(true);
+    expect(permissionGranted("clipboard-sanitized-write", "https://example.com/", HUB)).toBe(false);
+    expect(permissionGranted("clipboard-sanitized-write", "not a url", HUB)).toBe(false);
+  });
+  it("denies every other permission, even to the hub page", () => {
+    for (const permission of ["media", "audioCapture", "videoCapture", "bluetooth", "geolocation", "notifications", "clipboard-read", "midi", ""]) {
+      expect(permissionGranted(permission, `${HUB}/p/app/`, HUB)).toBe(false);
+    }
+  });
+});
 
 describe("classifyNavigation", () => {
   it("allows the hub's own origin", () => {

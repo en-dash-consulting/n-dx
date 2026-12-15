@@ -51,6 +51,8 @@ import {
   forbiddenAppEntries,
   helperApps,
   helperPlistEdits,
+  MAIN_PLIST_JSON_EDITS,
+  PLIST_REMOVALS,
   includeDistFile,
   mainPlistEdits,
   parseArgs,
@@ -103,9 +105,19 @@ async function downloadElectron(arch) {
 
 // ── the app ────────────────────────────────────────────────────────────────
 
+/** Whether the plist has a top-level key. */
+const hasKey = (file, key) => spawnSync("plutil", ["-type", key, file], { stdio: "ignore" }).status === 0;
+
 const plist = (file) => ({
   set(key, value) {
     run("plutil", ["-replace", key, "-string", value, file]);
+  },
+  setJson(key, value) {
+    run("plutil", ["-replace", key, "-json", JSON.stringify(value), file]);
+  },
+  /** Remove a key; one the Electron template no longer has is already gone. */
+  remove(key) {
+    if (hasKey(file, key)) run("plutil", ["-remove", key, file]);
   },
   read(key) {
     return run("plutil", ["-extract", key, "raw", "-o", "-", file], { capture: true });
@@ -127,6 +139,8 @@ function buildApp({ zip, stage, pkg, year }) {
   const main = plist(join(contents, "Info.plist"));
   const minimumSystem = main.read("LSMinimumSystemVersion"); // Electron's own floor, kept
   for (const [key, value] of mainPlistEdits({ version: pkg.version, year })) main.set(key, value);
+  for (const [key, value] of MAIN_PLIST_JSON_EDITS) main.setJson(key, value);
+  for (const key of PLIST_REMOVALS) main.remove(key);
 
   // Helper apps.
   for (const helper of helperApps()) {
@@ -134,6 +148,7 @@ function buildApp({ zip, stage, pkg, year }) {
     renameSync(join(from, "Contents", "MacOS", helper.fromExecutable), join(from, "Contents", "MacOS", helper.toExecutable));
     const info = plist(join(from, "Contents", "Info.plist"));
     for (const [key, value] of helperPlistEdits(helper)) info.set(key, value);
+    for (const key of PLIST_REMOVALS) info.remove(key);
     renameSync(from, join(contents, "Frameworks", helper.toApp));
   }
 

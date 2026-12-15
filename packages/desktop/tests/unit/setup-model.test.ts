@@ -65,6 +65,10 @@ describe("setupNotice: one state, one next step", () => {
     expect(setupNotice({ ...READY, node: { path: "/usr/local/bin/node", version: null } }, START).kind).toBe("node-missing");
   });
 
+  it("installs the unversioned formula: node@<major> is keg-only and leaves node off PATH", () => {
+    expect(NODE_INSTALL_COMMAND).toBe("brew install node");
+  });
+
   it("is node-old below Node 22, naming the version found", () => {
     const notice = setupNotice({ ...READY, node: { path: "/usr/local/bin/node", version: "v20.11.1" } }, START);
     expect(notice).toMatchObject({ kind: "node-old", command: NODE_INSTALL_COMMAND });

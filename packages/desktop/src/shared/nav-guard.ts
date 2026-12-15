@@ -20,3 +20,11 @@ export function classifyNavigation(target: string, hubOrigin: string): Navigatio
   if (url.protocol !== "http:" && url.protocol !== "https:") return "deny";
   return url.origin === hubOrigin ? "allow" : "external";
 }
+
+/** The one permission a hub page may have: writing to the clipboard (copy-link buttons). */
+export const CLIPBOARD_WRITE = "clipboard-sanitized-write";
+
+/** Whether a page at `requestingUrl` is granted `permission`: only clipboard write, only from the hub. */
+export function permissionGranted(permission: string, requestingUrl: string, hubOrigin: string): boolean {
+  return permission === CLIPBOARD_WRITE && classifyNavigation(requestingUrl, hubOrigin) === "allow";
+}

@@ -10,7 +10,9 @@ import {
   helperApps,
   helperPlistEdits,
   includeDistFile,
+  MAIN_PLIST_JSON_EDITS,
   mainPlistEdits,
+  PLIST_REMOVALS,
   parseArgs,
   signOrder,
 } from "../../scripts/package-mac-model.mjs";
@@ -75,6 +77,23 @@ describe("bundle names", () => {
     });
     expect(edits.NSHumanReadableCopyright).toContain("2026");
     expect(edits).not.toHaveProperty("LSMinimumSystemVersion");
+  });
+
+  it("removes Electron's unused permission and asar keys, and keeps them out of the edits", () => {
+    expect(PLIST_REMOVALS).toEqual([
+      "NSAudioCaptureUsageDescription",
+      "NSBluetoothAlwaysUsageDescription",
+      "NSBluetoothPeripheralUsageDescription",
+      "NSCameraUsageDescription",
+      "NSMicrophoneUsageDescription",
+      "ElectronAsarIntegrity",
+    ]);
+    const set = mainPlistEdits({ version: "1.2.3", year: 2026 }).map(([key]) => key);
+    for (const key of PLIST_REMOVALS) expect(set).not.toContain(key);
+  });
+
+  it("allows local networking only, in place of arbitrary loads", () => {
+    expect(Object.fromEntries(MAIN_PLIST_JSON_EDITS)).toEqual({ NSAppTransportSecurity: { NSAllowsLocalNetworking: true } });
   });
 
   it("points each helper's plist at its renamed executable", () => {
