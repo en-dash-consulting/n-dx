@@ -3,10 +3,94 @@
 n-dx Desktop macOS beta: a thin Electron shell around the hub-served dashboard.
 Private workspace package; see `AGENTS.md` for its boundaries.
 
+## What the beta is
+
+One window that shows the real dashboard the hub already serves, signed in for
+you, with a machine-wide workspace around it:
+
+- a collapsible sidebar listing every repository registered with the hub and
+  its linked worktrees, with status;
+- a read-only global monitor — Overview, All runs, Attention, Queue — built from
+  the hub's project list, its queue and each project's live runs;
+- a click on any run lands in that project's dashboard on the run's page.
+
+It is not a second scheduler or PRD store. Starting, stopping, retrying and
+approving stay in the project dashboard. Quitting the app leaves the hub,
+project servers, MCP sessions and agent runs running.
+
+## Requirements
+
+- macOS (the only platform the beta targets)
+- Node ≥ 22 and pnpm ≥ 10
+- A built checkout of this repository: the app is launched from source, there is
+  no installer
+- The `ndx` CLI on `PATH` (`pnpm --filter @n-dx/core build`, then `pnpm link`,
+  or use `NDX_BIN=<path>`) to register repositories and start the hub
+
+## Install, build, launch, stop, relaunch
+
+From the repository root:
+
 ```sh
-pnpm desktop                       # build, ensure the Electron binary, launch against the live hub
-pnpm desktop -- --project <dir>    # also start the hub for <dir> when none is running
+pnpm install                       # dependencies; never downloads the Electron binary
+pnpm build                         # builds every package, desktop included
+pnpm desktop                       # builds desktop, fetches Electron if missing, launches
 ```
+
+The Electron binary (a pinned `45.7.0`) is fetched by `pnpm desktop` on first
+launch only, by `packages/desktop/scripts/ensure-electron.mjs`; `pnpm install`
+and CI never download it.
+
+`pnpm desktop` finds the per-user hub through `$NDX_HOME/hub.pid` (default
+`~/.ndx`, port 3117). It never starts or replaces a hub on its own, except when
+asked for one:
+
+```sh
+pnpm desktop -- --project <dir>    # start the hub for <dir> if none runs, register <dir> if it is new
+pnpm desktop -- --hub-port <n>     # look for, or start, a hub on another port
+```
+
+Environment: `NDX_BIN` (the `ndx` to spawn), `NDX_DESKTOP_PROJECT`,
+`NDX_DESKTOP_HUB_PORT`. Only one app instance runs; launching again focuses the
+open window.
+
+**Stop** the app with ⌘Q or by closing the window. Nothing else stops: the hub
+and agent runs keep going. To stop the hub too: `ndx hub stop`.
+
+**Relaunch** with `pnpm desktop` again. The app reconnects to the running hub,
+reopens your last repository, worktree, sidebar state and grouping, and signs in again with a fresh single-use link.
+
+## Two-repository walkthrough
+
+```sh
+ndx start ~/code/repo-a            # starts the hub and registers repo-a
+ndx start ~/code/repo-b            # registers repo-b with the same hub
+pnpm desktop                       # from the n-dx checkout
+```
+
+1. The sidebar lists `repo-a` and `repo-b`, each with a status dot. A repository
+   with linked git worktrees shows them beneath it.
+2. Click `repo-a`: its dashboard opens on Work → Now. Click `repo-b`: the same
+   window switches repositories; each keeps its own sign-in and page.
+3. Click a worktree to open `/p/<id>/w/<key>/work` for that checkout.
+4. Start a task in `repo-a`'s dashboard (or `ndx work` in a terminal), then open
+   **All runs**: the run appears under Running. Click it to land on its live page;
+   ⌘[ (Back) returns to All runs.
+5. Quit the app (⌘Q) mid-run, relaunch with `pnpm desktop`: the run is still
+   going and the monitor shows it again.
+
+## Five-minute manual test
+
+Against two real repositories as above, or against the fixture below.
+
+1. `pnpm desktop`: the window opens on a dashboard, Work → Now, with no sign-in notice.
+2. Sidebar: both repositories listed; an unreachable one is marked unavailable, the rest keep working.
+3. Click a worktree: the title strip shows `repo · branch` and the dashboard address ends `/w/<key>/work`.
+4. **All runs**: running runs, runs with no heartbeat and failures sit under the right headings, none twice. Switch **By repo** and back.
+5. Click a run, then Back (⌘[): the same grouping and scroll position return.
+6. Toggle the sidebar: the dashboard widens by the sidebar's width and narrows again.
+7. In the dashboard's bottom bar choose Light then Dark: the shell follows.
+8. Quit with ⌘Q. In a terminal `ndx hub status` still shows the hub; runs keep going. Relaunch and confirm it reconnects.
 
 ## Global monitor
 
@@ -58,3 +142,50 @@ pnpm desktop:fixture down --dir <tmp>
 
 `down` stops only the pids recorded in `<tmp>/fixture.json` (each re-checked
 against its command line) and deletes the temp dir.
+
+## Smoke test
+
+```sh
+pnpm --filter @n-dx/desktop smoke
+```
+
+Builds the app, brings up a fixture in its own temp dir, launches the real
+Electron window and drives both web contents over Chromium's DevTools protocol
+(no extra dependency; Playwright's `_electron` hangs on some machines). It
+checks the signed-in landing, the sidebar, worktree switching, All runs and its
+groupings, a run deep link and Back, sidebar collapse, the theme link, that
+quitting leaves the hub, project servers and fixture processes alive, and that a
+relaunch reconnects. Screenshots of each step go to `packages/desktop/smoke-output/`
+(gitignored), and the fixture is torn down on success or failure.
+
+It opens a window, so run it from a desktop session, not from a sandbox or CI.
+It is not part of `pnpm test` or CI.
+
+## Security model
+
+- The hub token is read in the main process only. The renderers get a
+  single-use nonce link (`POST /api/auth/nonce`, one per top-level dashboard
+  load), never the token; neither is logged.
+- Every web contents runs with `contextIsolation`, no Node integration and the
+  Chromium sandbox. The shell's preload exposes a small allow-listed API, not
+  `ipcRenderer`.
+- The shell page has no network (`connect-src 'none'`); all of its text is set
+  as text, never parsed as markup.
+- Navigation and `window.open` are limited to the hub's origin; anything else
+  opens in the system browser.
+- The app only reads from the hub (plus the nonce request and registering a
+  repository you ask for). It has no stop, delete or hand-over call, so it can
+  never be why a hub restarts, and quitting leaves the hub running.
+
+## Known limitations
+
+- macOS only; unsigned and not notarised, so there is no installer, no
+  auto-update and no bundled Node: run it from a built checkout.
+- The monitor polls (4 s / 15 s) rather than receiving pushes.
+- The monitor is read-only: no start, stop, retry or approval outside a project's
+  dashboard, and no global approvals.
+- No native notifications.
+- Dashboard-started runs and queued requests need a real agent run, so the
+  fixture and the smoke test cover them only through unit tests.
+- A repository whose server stops answering shows as unavailable; the app never
+  restarts servers or the hub.

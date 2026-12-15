@@ -66,6 +66,7 @@ scripts/HENCH_CALLGRAPH_FINDINGS.md
 .DS_Store
 
 # Playwright UI test suite (packages/web/tests/e2e-ui) artifacts
+packages/desktop/smoke-output/
 packages/web/test-results/
 packages/web/playwright-report/
 packages/web/blob-report/
