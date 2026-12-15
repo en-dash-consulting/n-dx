@@ -1,7 +1,7 @@
 schema: "rex/v2"
 items:
   "0083c82a-8768-48ac-8374-8171d8ff8dd7":
-    lastModified: "2026-12-14T20:47:18.113Z"
+    lastModified: "2026-12-15T10:32:31.644Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "069a8b4f-6f5b-4ac5-baaa-5963d1ed0e0b":
     status: "completed"
@@ -43,7 +43,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-15T03:32:21.692Z"
+    lastModified: "2026-12-15T10:32:12.413Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -55,6 +55,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed with its follow-ups on bf566cf33eddcb00f49df6e52369e085c18731b3. Code: 88e605374 (this task), b17852eda (follow-up 13a7f022: launcher identity check, distinct no-rex error, core runs its own rex, group B rewrites) and bf566cf33 (5826dcbb). This task's hench gate and review never ran on 88e605374: the first run was stopped on the user's instruction, the rerun hit \"No changes detected\" (completion-held). Own run on bf566cf33 outside the sandbox, 21:54-22:28: affected 14/15 suites, root 0 failures (incl. tests/e2e/cli-init.test.js no-llm network cases with decoy rex and ndx on PATH, rex-cli tests), hench 6349/6349 plus the accepted pre-existing FileHandle GC flake; all other suites, cli-dev, scheduler-startup, domain-isolation, architecture-policy passed."
     lastModified: "2026-12-15T03:29:38.327Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4915decd-e0c0-476d-91d6-6414cf2895ab":
+    lastModified: "2026-12-15T10:32:12.413Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5826dcbb-1520-4a06-9e9c-ecbe04ba0f78":
     status: "completed"
