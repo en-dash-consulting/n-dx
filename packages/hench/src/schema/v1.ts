@@ -1230,7 +1230,7 @@ export interface TestPackageResult {
  * Three outcomes, and `ran` is what distinguishes them — check it before
  * `passed`:
  *
- * - `ran: true`  — the suite executed. `passed` is a real verdict on the code.
+ * - `ran: true`  — the command executed. Missing required coverage fails the gate.
  * - `ran: false` + `skipReason` — deliberately not run (e.g. no files changed).
  * - `ran: false` + `error` — INCONCLUSIVE. The gate could not be executed at
  *   all (the command could not be spawned). `passed` is meaningless here and is
@@ -1246,7 +1246,15 @@ export interface TestGateResult {
   packages: TestPackageResult[];
   /** Reason gate was deliberately skipped, if applicable */
   skipReason?: string;
-  /** The full pnpm test command executed */
+  /** Required files excluded by the launcher, including on a failed retry. */
+  excluded?: Array<{ profile: string; reason: string; files: string[] }>;
+  /** Selection before any optional retry. Absent on older records. */
+  source?: "test-gate-template" | "config" | "project-config" | "auto-detect" | "user-prompt";
+  /** Null for interrupted processes, absent when no process started. */
+  exitCode?: number | null;
+  /** First actionable output line from a failing suite. */
+  failureReason?: string;
+  /** The full test command executed */
   command?: string;
   /** Total elapsed time (ms) */
   totalDurationMs?: number;
@@ -1317,6 +1325,8 @@ export interface TestGateFlakyRerun {
 
 /** See {@link TestGateResult.firstAttempt}. */
 export interface TestGateFirstAttempt {
+  exitCode?: number | null;
+  failureReason?: string;
   command?: string;
   totalDurationMs?: number;
   failedSuites: string[];
@@ -1326,6 +1336,8 @@ export interface TestGateFirstAttempt {
 
 /** See {@link TestGateResult.rerun}. */
 export interface TestGateRerun {
+  exitCode?: number | null;
+  failureReason?: string;
   command: string;
   suites: string[];
   passed: boolean;
