@@ -12,10 +12,15 @@ items:
     lastModified: "2026-12-15T06:52:24.578Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "57def60c-3aee-4245-878c-e6e00668fdf7":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T06:56:11.080Z"
-    activeIntervals: [{"start":"2026-12-15T06:56:11.080Z"}]
-    lastModified: "2026-12-15T06:56:11.841Z"
+    completedAt: "2026-12-15T08:06:00.833Z"
+    endedAt: "2026-12-15T08:06:00.833Z"
+    activeIntervals: [{"end":"2026-12-15T07:32:54.762Z","start":"2026-12-15T06:56:11.080Z"},{"end":"2026-12-15T08:06:00.833Z","start":"2026-12-15T08:06:00.833Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected b679212753a0311cb6644bbed72d0766e529df06]: `node scripts/run-all-tests.mjs affected b679212753a0311cb6644bbed72d0766e529df06` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n… and 22 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand under the sandbox rule. Work commit 89b9213d1; hench run 616db406-2636-4bf0-bdee-7aaaac8ee210. The gate gave no usable evidence: \"did not finish within 30m 0s and was killed\", \"Stopped by SIGTERM after 1/16 suites\", with 19 root files showing failures and no error text because it was killed first. Own runs outside the sandbox on 89b9213d1, 2026-12-15 02:33-03:00: run-all-tests affected, 15/15 suites pass (root 5412 passed, 177 s); graview-face passes; cli-dev and scheduler-startup 14/14; the 19 root files run by name, 701 passed, 0 failed, 1 skipped. Measured on this repository with the old and new deduplication: the 161 findings that are not from this task are identical (140 of them pass 0); the change keeps 12 Untested instead of 8 and 38 Candidate redundant tests instead of 20. Two follow-ups land before the PR: self-heal must leave these findings out (its code-finding count goes from 11 to 23 here), and deduplicateFindings can still lose one of two anchored findings when one LLM finding is similar to both (fixed in 950e86d2)."
+    lastModified: "2026-12-15T08:06:00.833Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "59001070-8247-4544-b0af-8e7cdc80d231":
     lastModified: "2026-12-15T06:55:14.903Z"
