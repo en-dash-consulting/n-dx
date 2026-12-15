@@ -8,7 +8,13 @@ items:
     lastModified: "2026-12-15T00:28:31.037Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "98fec8a7-dc74-48d1-88cb-492d161efe52":
-    lastModified: "2026-12-15T00:28:26.021Z"
+    status: "completed"
+    startedAt: "2026-12-15T00:28:54.668Z"
+    completedAt: "2026-12-15T01:17:34.103Z"
+    endedAt: "2026-12-15T01:17:34.103Z"
+    activeIntervals: [{"end":"2026-12-15T01:01:16.101Z","start":"2026-12-15T00:28:54.668Z"},{"end":"2026-12-15T01:17:34.103Z","start":"2026-12-15T01:17:34.103Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 2e0a62b9a5807e0d9c76148773b0d053cbada709]: `node scripts/run-all-tests.mjs affected 2e0a62b9a5807e0d9c76148773b0d053cbada709` did not finish within 30m 0s and was killed; t…\nFailing tests (64):\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n- includes feedback object in llm-review result\n… and 56 more"
+    lastModified: "2026-12-15T01:17:34.103Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "de3f8944-43e9-431c-97a5-36d8b5cb37ff":
     lastModified: "2026-12-15T00:28:28.541Z"
