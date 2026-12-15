@@ -11,6 +11,9 @@ items:
     resolutionDetail: "Work is commit 49bc72b44. Completion was recorded by hand under the user's sandbox hand-close rule. Hench run 87b04f2a-adea-4574-83e6-8fd602bc7bcc: the gate (`run-all-tests.mjs affected 984b80a41`, 16 suites) ran in the sandbox and was killed at 30m with 0 suites finished (\"did not finish within 30m 0s and was killed\"). It is no evidence (timed out).\nMy runs outside the sandbox on 49bc72b44, 01:34-01:52, with #1195 in the base:\n(1) affected feat/ndx-test-coverage-review-705dfb (15 suites): all tests pass. root 5412 (209 s), graview 110, lang-kit 388, lang-python 148, llm-client 3083, rex 7507, sourcevision 3711, web 9767, the other lang-* packs and lang-runtime PASS. hench 6349/6349 tests pass; the suite exited 1 only on the FileHandle garbage-collection unhandled error (ERR_INVALID_STATE), the flake the user accepted stack-wide.\n(2) graview-face 47 and llm-client 3083 PASS.\n(3) tests/e2e/cli-dev.test.js + tests/integration/scheduler-startup.test.js 14/14 PASS.\nAll five former host-dependent tests pass.\nKnown limits: pack facts carry no mock information; a zero-second sleep called through an import alias is still reported (documented in a follow-up task)."
     lastModified: "2026-12-15T06:52:24.578Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "1e46b62c-2b02-4436-a63e-1056ae444779":
+    lastModified: "2026-12-15T16:07:24.018Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4d844421-b59a-4fd2-ae81-26ad67a2d8b7":
     status: "completed"
     startedAt: "2026-12-15T15:02:19.179Z"
