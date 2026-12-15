@@ -97,6 +97,13 @@ class Cdp {
       if (msg.error) waiter.fail(new Error(`${waiter.method}: ${msg.error.message}`));
       else waiter.ok(msg.result);
     });
+    // A closed or failed socket never answers: settle what is still waiting.
+    const settle = () => {
+      for (const waiter of this.#pending.values()) waiter.fail(new Error(`${waiter.method}: DevTools socket closed before it answered`));
+      this.#pending.clear();
+    };
+    ws.addEventListener("close", settle);
+    ws.addEventListener("error", settle);
   }
 
   send(method, params = {}) {
@@ -197,8 +204,8 @@ class App {
     this.dash?.close();
     const version = await (await fetch(`http://127.0.0.1:${this.debugPort}/json/version`)).json();
     const browser = await Cdp.connect(version.webSocketDebuggerUrl);
-    await browser.send("Browser.close").catch(() => {});
-    browser.close();
+    // Electron drops the socket instead of answering Browser.close; wait for the exit, not the reply.
+    browser.send("Browser.close").catch(() => {});
     const code = await Promise.race([this.exited, sleep(15_000).then(() => "timeout")]);
     assert(code !== "timeout", `${this.label}: the app did not exit within 15 s of Browser.close`);
   }
@@ -451,6 +458,7 @@ async function main() {
     }
     rmSync(root, { recursive: true, force: true });
   };
+  process.on("exit", teardown); // last resort: runs even when the event loop drains mid-await
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { teardown(); process.exit(130); });
 
   rmSync(OUTPUT, { recursive: true, force: true });
