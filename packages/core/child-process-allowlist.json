@@ -162,6 +162,10 @@
       "reason": "Developer launch script — runs electron's own install.js to fetch the Electron binary when it is missing, so a plain `pnpm install` never downloads it. @n-dx/desktop imports no other @n-dx package at runtime, so it cannot use @n-dx/llm-client's exec()."
     },
     {
+      "path": "packages/desktop/scripts/package-mac.mjs",
+      "reason": "Operator-run packaging script — runs the macOS tools that build the app and its archives (ditto, plutil, sips, iconutil, codesign, hdiutil) with argument arrays, so the desktop package needs no packaging dependency. Standalone, never part of a build or test run, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+    },
+    {
       "path": "packages/desktop/scripts/fixture-workspace.mjs",
       "reason": "Operator-run test fixture — builds a throwaway workspace under a temp dir by running the built `ndx` (init, rex add, start, hub stop), `git` and `ps`, and spawns detached node sleepers and a heartbeat ticker it records for `down` to stop. Standalone, never part of a build or test run, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
     },

@@ -1,0 +1,155 @@
+/**
+ * The pure decisions behind `package-mac.mjs`: argument parsing, bundle names
+ * and Info.plist values, the file filter, signing order and artifact names.
+ * No I/O, so the unit tests run them on every OS; the script does the macOS work.
+ */
+import { posix } from "node:path";
+
+export const APP_NAME = "n-dx Desktop";
+export const BUNDLE_ID = "dev.n-dx.desktop";
+export const APP_CATEGORY = "public.app-category.developer-tools";
+export const ARCHES = ["arm64", "x64"];
+/** The executable inside the bundle; Electron's own is `Electron`. */
+export const APP_EXECUTABLE = APP_NAME;
+
+/** Electron's helper apps, by their suffix after `Electron Helper`. "" is the plain helper. */
+export const HELPER_SUFFIXES = ["", " (GPU)", " (Plugin)", " (Renderer)"];
+
+/**
+ * @param {string[]} argv arguments after the script name
+ * @param {{ platform: string, defaultOut: string }} env
+ * @returns {{ arches: string[], out: string, dirOnly: boolean }}
+ */
+export function parseArgs(argv, { platform, defaultOut }) {
+  if (platform !== "darwin") {
+    throw new Error(`package:mac builds a macOS app and runs only on macOS (this is ${platform}).`);
+  }
+  let arch = "all";
+  let out = defaultOut;
+  let dirOnly = false;
+  for (const arg of argv) {
+    if (arg === "--dir") dirOnly = true;
+    else if (arg.startsWith("--arch=")) arch = arg.slice("--arch=".length);
+    else if (arg.startsWith("--out=")) out = arg.slice("--out=".length);
+    else throw new Error(`Unknown option "${arg}". Options: --arch=arm64|x64|all, --out=<dir>, --dir`);
+  }
+  if (out === "") throw new Error("--out needs a directory");
+  if (arch !== "all" && !ARCHES.includes(arch)) {
+    throw new Error(`--arch must be arm64, x64 or all, got "${arch}"`);
+  }
+  return { arches: arch === "all" ? [...ARCHES] : [arch], out, dirOnly };
+}
+
+/** `n-dx-Desktop-<version>-<arch>.<ext>`: no spaces, so it is safe in a URL and a feed. */
+export function artifactName(version, arch, ext) {
+  return `${APP_NAME.replace(/[^A-Za-z0-9.-]+/g, "-")}-${version}-${arch}.${ext}`;
+}
+
+/** The bundle name for each of Electron's helpers: old and new `.app` names and executables. */
+export function helperApps() {
+  return HELPER_SUFFIXES.map((suffix) => {
+    const from = `Electron Helper${suffix}`;
+    const to = `${APP_NAME} Helper${suffix}`;
+    const role = suffix.replace(/[^A-Za-z]/g, "");
+    return {
+      fromApp: `${from}.app`,
+      toApp: `${to}.app`,
+      fromExecutable: from,
+      toExecutable: to,
+      /** `com.github.Electron.helper.GPU` becomes `dev.n-dx.desktop.helper.GPU`. */
+      bundleId: role ? `${BUNDLE_ID}.helper.${role}` : `${BUNDLE_ID}.helper`,
+      name: to,
+    };
+  });
+}
+
+/**
+ * Info.plist keys to set on the main app, as [key, value] strings for
+ * `plutil -replace key -string value`. `LSMinimumSystemVersion` is deliberately
+ * absent: Electron's own plist carries the right floor for its Chromium.
+ */
+export function mainPlistEdits({ version, year }) {
+  return [
+    ["CFBundleExecutable", APP_EXECUTABLE],
+    ["CFBundleName", APP_NAME],
+    ["CFBundleDisplayName", APP_NAME],
+    ["CFBundleIdentifier", BUNDLE_ID],
+    ["CFBundleShortVersionString", version],
+    ["CFBundleVersion", version],
+    ["CFBundleIconFile", "icon.icns"],
+    ["LSApplicationCategoryType", APP_CATEGORY],
+    ["NSHumanReadableCopyright", `Copyright © ${year} En Dash Consulting`],
+  ];
+}
+
+/** Info.plist keys for one helper (an entry of {@link helperApps}). */
+export function helperPlistEdits(helper) {
+  return [
+    ["CFBundleExecutable", helper.toExecutable],
+    ["CFBundleName", helper.name],
+    ["CFBundleDisplayName", helper.name],
+    ["CFBundleIdentifier", helper.bundleId],
+  ];
+}
+
+/**
+ * Whether a path under the checkout's `dist/` goes into the app. Source maps
+ * and type declarations stay out; everything else tsc and copy-assets emitted
+ * is the app.
+ */
+export function includeDistFile(relPath) {
+  const p = relPath.split("\\").join("/");
+  return !(p.endsWith(".map") || p.endsWith(".d.ts") || p.endsWith(".d.mts") || p.endsWith(".d.cts") || p.endsWith(".tsbuildinfo"));
+}
+
+/** The generated `Contents/Resources/app/package.json`: only what Electron reads to start. */
+export function appPackageJson(pkg) {
+  return { name: pkg.name, version: pkg.version, main: pkg.main, type: pkg.type };
+}
+
+/**
+ * Entries of `Contents/Resources/app` that must not ship: source maps, tests,
+ * scripts, fixtures and TypeScript sources.
+ * @param {string[]} relPaths paths relative to `Contents/Resources/app`
+ */
+export function forbiddenAppEntries(relPaths) {
+  return relPaths.filter((raw) => {
+    const p = raw.split("\\").join("/");
+    const segments = p.split("/");
+    if (p.endsWith(".map")) return true;
+    if (/\.(ts|mts|cts)$/.test(p) && !/\.d\.(ts|mts|cts)$/.test(p)) return true;
+    return segments.some((s) => ["tests", "test", "scripts", "fixtures", "src", "__tests__"].includes(s));
+  });
+}
+
+/**
+ * Order in which to sign the nodes of a bundle: deepest first, so a nested
+ * dylib, framework or helper is sealed before the bundle that contains it, and
+ * the app itself (".") last. Ties keep the order given.
+ * @param {string[]} relPaths bundle-relative paths of every nested code node
+ */
+export function signOrder(relPaths) {
+  const depth = (p) => (p === "." ? -1 : p.split("/").length);
+  return [...relPaths.filter((p) => p !== "."), "."]
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => depth(b.p) - depth(a.p) || a.i - b.i)
+    .map(({ p }) => p);
+}
+
+/** Entitlements apply to the executables in an app, not to a dylib or a framework. */
+export function takesEntitlements(relPath) {
+  return relPath === "." || posix.extname(relPath) === ".app";
+}
+
+/**
+ * `codesign` arguments for one node. Without an identity the result is an
+ * ad-hoc signature (enough to run on Apple silicon, never distributable); with
+ * one it is a release signature: hardened runtime, secure timestamp, and the
+ * entitlements file on apps.
+ */
+export function codesignArgs({ identity, entitlements, relPath }) {
+  if (!identity) return ["--force", "--sign", "-"];
+  const args = ["--force", "--sign", identity, "--options", "runtime", "--timestamp"];
+  if (entitlements && takesEntitlements(relPath)) args.push("--entitlements", entitlements);
+  return args;
+}

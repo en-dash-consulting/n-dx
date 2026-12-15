@@ -1,0 +1,37 @@
+export const APP_NAME: string;
+export const BUNDLE_ID: string;
+export const APP_CATEGORY: string;
+export const ARCHES: string[];
+export const APP_EXECUTABLE: string;
+export const HELPER_SUFFIXES: string[];
+
+export interface PackageArgs {
+  arches: string[];
+  out: string;
+  dirOnly: boolean;
+}
+export function parseArgs(argv: string[], env: { platform: string; defaultOut: string }): PackageArgs;
+export function artifactName(version: string, arch: string, ext: string): string;
+
+export interface HelperApp {
+  fromApp: string;
+  toApp: string;
+  fromExecutable: string;
+  toExecutable: string;
+  bundleId: string;
+  name: string;
+}
+export function helperApps(): HelperApp[];
+export function mainPlistEdits(opts: { version: string; year: number }): [string, string][];
+export function helperPlistEdits(helper: HelperApp): [string, string][];
+export function includeDistFile(relPath: string): boolean;
+export function appPackageJson(pkg: { name: string; version: string; main: string; type: string }): {
+  name: string;
+  version: string;
+  main: string;
+  type: string;
+};
+export function forbiddenAppEntries(relPaths: string[]): string[];
+export function signOrder(relPaths: string[]): string[];
+export function takesEntitlements(relPath: string): boolean;
+export function codesignArgs(opts: { identity?: string; entitlements?: string; relPath: string }): string[];

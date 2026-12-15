@@ -2,6 +2,7 @@
  * Desktop smoke test: the built app, a real Electron window, the fixture hub.
  *
  *   pnpm --filter @n-dx/desktop smoke
+ *   node tests/smoke/desktop.smoke.mjs --app=<release/arm64/n-dx Desktop.app>   (the packaged app)
  *
  * An operator script, not a vitest file and not part of CI: it opens a GUI
  * window, so it needs a desktop session (a sandbox without a window server
@@ -25,18 +26,28 @@
  * prints a URL that carries a nonce.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { APP_EXECUTABLE } from "../../scripts/package-mac-model.mjs";
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG = resolve(HERE, "../..");
 const FIXTURE = join(PKG, "scripts/fixture-workspace.mjs");
 const OUTPUT = join(PKG, "smoke-output");
 const SIDEBAR_WIDTH = 260;
+
+/** `--app=<path to n-dx Desktop.app>`: run the packaged app instead of `electron dist/main.js`. */
+const APP_ARG = process.argv.slice(2).find((a) => a.startsWith("--app="));
+const APP_BUNDLE = APP_ARG ? resolve(APP_ARG.slice("--app=".length)) : null;
+if (APP_BUNDLE && !existsSync(join(APP_BUNDLE, "Contents", "MacOS", APP_EXECUTABLE))) {
+  console.error(`[smoke] --app is not a packaged ${APP_EXECUTABLE}.app: ${APP_BUNDLE}`);
+  process.exit(1);
+}
 const STEP_TIMEOUT_MS = 30_000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -164,10 +175,13 @@ class App {
 
   async launch() {
     this.debugPort = await freePort();
-    const electron = createRequire(import.meta.url)("electron");
+    // A packaged app starts its own code; the checkout's electron needs dist/main.js named.
+    const [executable, entry] = APP_BUNDLE
+      ? [join(APP_BUNDLE, "Contents", "MacOS", APP_EXECUTABLE), []]
+      : [createRequire(import.meta.url)("electron"), [join(PKG, "dist/main.js")]];
     const env = { ...process.env, NDX_HOME: this.fx.ndxHome, NDX_DESKTOP_HUB_PORT: String(this.fx.port) };
     delete env.ELECTRON_RUN_AS_NODE;
-    this.child = spawn(electron, [join(PKG, "dist/main.js"), `--remote-debugging-port=${this.debugPort}`, `--user-data-dir=${this.userData}`], {
+    this.child = spawn(executable, [...entry, `--remote-debugging-port=${this.debugPort}`, `--user-data-dir=${this.userData}`], {
       cwd: PKG,
       env,
       stdio: ["ignore", "ignore", "pipe"],

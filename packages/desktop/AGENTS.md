@@ -80,6 +80,33 @@ dashboard's `tokens.css` at build time; shell styles use only those tokens.
 fails when they drift. `src/main/dock-icon.ts` sets the Dock icon from
 `build/icon.png` when running from source on macOS.
 
+## Packaging
+
+`pnpm --filter @n-dx/desktop package:mac [--arch=arm64|x64|all] [--out=<dir>] [--dir]`
+builds `n-dx Desktop.app` and, unless `--dir`, `n-dx-Desktop-<version>-<arch>.dmg|zip`
+into `release/` (gitignored). macOS only, **no packaging dependency**
+(`electron-builder` was dropped: 200+ packages, advisories that dependency
+review blocks): Electron comes from `@electron/get`, reached through the
+`electron` package and checked against its `checksums.json`, and the rest is
+`ditto`, `plutil`, `sips`, `iconutil`, `codesign`, `hdiutil`. It never touches
+`node_modules/electron/dist`. One build per architecture, never universal.
+
+- The decisions that need no Mac (arguments, plist values, file filter, signing
+  order, names) are in `scripts/package-mac-model.mjs`, unit-tested on every
+  OS. `package-mac.mjs` is the macOS side; only an operator runs it.
+- The app is `dist/` minus maps and declarations plus a generated
+  `package.json` in `Contents/Resources/app/`; it has no runtime dependency, so
+  keep it that way. The script fails if tests, scripts, fixtures, sources or
+  maps would ship. Packaged, `src/main` must not assume a checkout: `build/`
+  and `scripts/` are not in the bundle (`dock-icon.ts` already no-ops).
+- Signing is ad-hoc unless `NDX_DESKTOP_SIGN_IDENTITY` names a Developer ID
+  Application identity: then every nested binary, framework and helper is
+  signed inside out, with hardened runtime, timestamp and
+  `build/entitlements.mac.plist`. Every entitlement there needs a written
+  reason. Notarization belongs to the release workflow.
+- Check a build: `node tests/smoke/desktop.smoke.mjs --app="release/arm64/n-dx Desktop.app"`
+  (after `package:mac --dir`).
+
 ## Commands
 
 - `pnpm --filter @n-dx/desktop build | typecheck | test`
