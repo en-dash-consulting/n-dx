@@ -444,8 +444,15 @@ export interface Imports {
 
 export type FindingType = "observation" | "pattern" | "relationship" | "anti-pattern" | "suggestion" | "move-file";
 
-/** Category distinguishes what kind of issue a finding describes. */
-export type FindingCategory = "structural" | "code" | "documentation";
+/**
+ * Category distinguishes what kind of issue a finding describes. `tests` is
+ * written only by the tests map (`analyzers/tests-findings.ts`); an LLM pass
+ * never assigns it ({@link LlmFindingCategory}).
+ */
+export type FindingCategory = "structural" | "code" | "documentation" | "tests";
+
+/** The categories an LLM pass or the judge may assign. */
+export type LlmFindingCategory = Exclude<FindingCategory, "tests">;
 
 /**
  * Concrete code anchor for a finding — file:line(:symbol) coordinates that
@@ -471,7 +478,7 @@ export interface Finding {
   severity?: "info" | "warning" | "critical";
   /** Related zone IDs or file paths */
   related?: string[];
-  /** Category: structural (zone boundary opinions), code (real bugs/duplication), documentation (naming/conventions) */
+  /** Category: structural (zone boundary opinions), code (real bugs/duplication), documentation (naming/conventions), tests (the tests map's gaps and redundancy) */
   category?: FindingCategory;
   /**
    * Concrete anchors (file/line/symbol) supporting this finding. Empty or
@@ -1867,6 +1874,12 @@ export interface TestsMap {
     byTier: Record<TestTier, number>;
     /** Test→source pairs by shortest depth over the whole import closure. */
     pairsByDepth: Record<string, number>;
+    /**
+     * Source files with exported functions no test reaches, after the same
+     * skips as the `Untested:` findings (`untestedSources`): the total the
+     * `Untested summary:` finding states. Absent in files written before it.
+     */
+    untestedSourceFiles?: number;
   };
   /** Sorted by path. */
   tests: TestEntry[];

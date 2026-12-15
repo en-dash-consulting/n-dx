@@ -23,8 +23,16 @@ import type {
 } from "../schema/index.js";
 import { cmp } from "../util/sort.js";
 import { deduplicateFindings, enforceSeverityRules } from "./enrich-parsing.js";
+import { reportableSources, untestedSources } from "./tests-map.js";
 
-/** Most untested-file findings per run, chosen by call-graph fan-in. */
+/**
+ * Every finding here has this category. `ndx self-heal` leaves it out
+ * (`rex recommend --exclude-tests`) because a static "untested" can be wrong:
+ * code covered only through spawned end-to-end runs reads as untested.
+ */
+const CATEGORY = "tests";
+
+/** Most untested-file findings per run: most incoming calls first, then path. */
 export const UNTESTED_FINDINGS_CAP = 12;
 /** Most files, tests or names an aggregated finding lists; its count covers all. */
 export const FINDING_LIST_CAP = 10;
@@ -39,9 +47,6 @@ export const REDUNDANT_CLUSTERS_PER_ZONE_CAP = 5;
  * one entry point share almost all of it whatever they assert.
  */
 export const REDUNDANT_TEST_SIMILARITY = 0.9;
-
-/** Archetypes whose files are not expected to have unit tests of their own. */
-const UNTESTED_SKIP_ARCHETYPES: ReadonlySet<string> = new Set(["entrypoint", "config", "types"]);
 
 /** The text every finding of this module starts with, by kind. */
 export const TESTS_FINDING_PREFIX = {
@@ -92,14 +97,10 @@ function byZone<T>(items: readonly T[], zoneOf: (item: T) => string): Array<[str
 /** Pass-0 findings for `input`. Pure and sorted: the same input gives the same output. */
 export function generateTestsFindings(input: TestsFindingsInput): Finding[] {
   const zoneOf = (path: string): string => input.fileToZone.get(path) ?? GLOBAL;
-  const archetype = new Map((input.classifications?.files ?? []).map((f) => [f.path, f.archetype]));
-  const reportable = input.testsMap.sources.filter((s) => {
-    const a = archetype.get(s.path);
-    return s.exportedFunctions > 0 && !(a != null && UNTESTED_SKIP_ARCHETYPES.has(a));
-  });
+  const reportable = reportableSources(input.testsMap.sources, input.classifications);
 
   return [
-    ...untestedFindings(reportable.filter((s) => s.reach.total === 0 && s.untestedExports.length > 0), input, zoneOf),
+    ...untestedFindings(untestedSources(reportable), input, zoneOf),
     ...indirectFindings(reportable.filter((s) => s.reach.total > 0 && !s.testedBy.some((t) => t.depth === 1)).map((s) => s.path), zoneOf),
     ...redundancyFindings(input.testsMap.tests, zoneOf),
     ...tierFindings(input.testsMap, zoneOf),
@@ -125,7 +126,7 @@ function untestedFindings(
     scope: zoneOf(s.path),
     text: `${TESTS_FINDING_PREFIX.untested} ${s.path} exports ${plural(s.untestedExports.length, "function")} no test reaches (${capped(s.untestedExports)})`,
     severity: "warning",
-    category: "code",
+    category: CATEGORY,
     related: [s.path],
     anchors: s.untestedExports.slice(0, FINDING_LIST_CAP).map((symbol) => ({ file: s.path, symbol })),
   }));
@@ -135,9 +136,9 @@ function untestedFindings(
       type: "observation",
       pass: 0,
       scope: GLOBAL,
-      text: `${TESTS_FINDING_PREFIX.untestedSummary} ${plural(ranked.length, "source file")} export functions no test reaches; the ${shown.length} with the most incoming calls are listed, ${rest.length} more are not (${capped(rest)})`,
+      text: `${TESTS_FINDING_PREFIX.untestedSummary} ${shown.length} of ${ranked.length} source files exporting functions no test reaches are shown, most incoming calls first; the other ${rest.length} are not (${capped(rest)})`,
       severity: "info",
-      category: "code",
+      category: CATEGORY,
       related: rest.slice(0, FINDING_LIST_CAP),
       anchors: rest.slice(0, FINDING_LIST_CAP).map((file) => ({ file })),
     });
@@ -154,7 +155,7 @@ function indirectFindings(paths: readonly string[], zoneOf: (path: string) => st
     scope: zone,
     text: `${TESTS_FINDING_PREFIX.indirect} ${plural(files.length, "source file")} with exported functions ${files.length === 1 ? "is" : "are"} reached by tests only through other files, with no test importing ${files.length === 1 ? "it" : "them"} directly (${capped(files)})`,
     severity: "info",
-    category: "code",
+    category: CATEGORY,
     related: files.slice(0, FINDING_LIST_CAP),
     anchors: files.slice(0, FINDING_LIST_CAP).map((file) => ({ file })),
   }));
@@ -242,7 +243,7 @@ function redundancyFindings(tests: readonly TestEntry[], zoneOf: (path: string) 
           scope: zone,
           text: `${TESTS_FINDING_PREFIX.redundant} ${capped(cluster)} reach near-identical code; check whether they assert different things`,
           severity: "info",
-          category: "code",
+          category: CATEGORY,
           related: cluster,
           anchors: anchorsOf(cluster),
         });
@@ -257,7 +258,7 @@ function redundancyFindings(tests: readonly TestEntry[], zoneOf: (path: string) 
       scope: zone,
       text: `${TESTS_FINDING_PREFIX.redundant} ${list.length} clusters of tests in this zone reach near-identical code (${capped(listed)}); check whether they assert different things`,
       severity: "info",
-      category: "code",
+      category: CATEGORY,
       related: tests,
       anchors: anchorsOf(tests),
     });
@@ -282,7 +283,7 @@ function tierFindings(testsMap: TestsMap, zoneOf: (path: string) => string): Fin
     scope: zone,
     text: `${TESTS_FINDING_PREFIX.tiers} ${plural(files.length, "source file")} ${files.length === 1 ? "is" : "are"} imported directly by unit, integration and e2e tests (${capped(files)})`,
     severity: "info",
-    category: "code",
+    category: CATEGORY,
     related: files.slice(0, FINDING_LIST_CAP),
     anchors: files.slice(0, FINDING_LIST_CAP).map((file) => ({ file })),
   }));

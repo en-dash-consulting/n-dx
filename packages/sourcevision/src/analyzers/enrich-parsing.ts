@@ -6,7 +6,7 @@ import type {
   Zone,
   Finding,
   FindingType,
-  FindingCategory,
+  LlmFindingCategory,
   AnalyzeTokenUsage,
 } from "../schema/index.js";
 
@@ -83,7 +83,7 @@ const DOCUMENTATION_PATTERNS = [
  * Classify a finding as structural, code, or documentation based on text patterns.
  * Returns undefined if no pattern matches (callers should treat as unclassified).
  */
-export function classifyFinding(text: string): FindingCategory | undefined {
+export function classifyFinding(text: string): LlmFindingCategory | undefined {
   // Code patterns take priority — a finding about "circular dependency in zone X"
   // is a code issue, not a structural one
   if (CODE_PATTERNS.some(p => p.test(text))) return "code";
@@ -141,7 +141,8 @@ export function extractFindings(
   const defaultType = expectedTypes[0] ?? "observation";
   const validTypes: FindingType[] = ["observation", "pattern", "relationship", "anti-pattern", "suggestion"];
   const validSeverities = ["info", "warning", "critical"];
-  const validCategories: FindingCategory[] = ["structural", "code", "documentation"];
+  // `tests` is the tests map's alone: an LLM finding claiming it gets a keyword category.
+  const validCategories: LlmFindingCategory[] = ["structural", "code", "documentation"];
   let speculativeDropped = 0;
 
   const parseFinding = (f: any, fallbackScope: string) => {
@@ -151,7 +152,7 @@ export function extractFindings(
         return;
       }
       const type: FindingType = validTypes.includes(f.type) ? f.type : defaultType;
-      const explicitCategory: FindingCategory | undefined = validCategories.includes(f.category) ? f.category : undefined;
+      const explicitCategory: LlmFindingCategory | undefined = validCategories.includes(f.category) ? f.category : undefined;
       const category = explicitCategory ?? classifyFinding(f.text);
       findings.push({
         type,

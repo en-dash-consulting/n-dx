@@ -3,6 +3,7 @@ import {
   FINDING_LIST_CAP,
   REDUNDANT_CLUSTERS_PER_ZONE_CAP,
   TESTS_FINDING_PREFIX,
+  TESTS_FINDING_PREFIXES,
   UNTESTED_FINDINGS_CAP,
   generateTestsFindings,
   isTestsFinding,
@@ -10,10 +11,13 @@ import {
   redundantTestClusters,
   type TestsFindingsInput,
 } from "../../../src/analyzers/tests-findings.js";
+import { buildTestsMap } from "../../../src/analyzers/tests-map.js";
 import type {
   CallGraph,
   Classifications,
+  FileEntry,
   Finding,
+  Imports,
   SourceTestEntry,
   SourceTestedBy,
   TestEntry,
@@ -70,7 +74,7 @@ describe("generateTestsFindings: untested", () => {
       scope: "core",
       text: "Untested: src/a.ts exports 2 functions no test reaches (alpha, beta)",
       severity: "warning",
-      category: "code",
+      category: "tests",
       related: ["src/a.ts"],
       anchors: [{ file: "src/a.ts", symbol: "alpha" }, { file: "src/a.ts", symbol: "beta" }],
     }]);
@@ -128,7 +132,34 @@ describe("generateTestsFindings: untested", () => {
     expect(untested.slice(0, 3).map((f) => f.related![0])).toEqual([paths[n - 1], paths[n - 2], paths[0]]);
     const [summary] = withPrefix(findings, TESTS_FINDING_PREFIX.untestedSummary);
     expect(summary).toMatchObject({ scope: "global", severity: "info", related: paths.slice(UNTESTED_FINDINGS_CAP - 2, n - 2) });
-    expect(summary.text).toBe(`Untested summary: ${n} source files export functions no test reaches; the ${UNTESTED_FINDINGS_CAP} with the most incoming calls are listed, 3 more are not (${paths.slice(UNTESTED_FINDINGS_CAP - 2, n - 2).join(", ")})`);
+    expect(summary.text).toBe(`Untested summary: ${UNTESTED_FINDINGS_CAP} of ${n} source files exporting functions no test reaches are shown, most incoming calls first; the other 3 are not (${paths.slice(UNTESTED_FINDINGS_CAP - 2, n - 2).join(", ")})`);
+  });
+
+  it("states the same total as tests.json's summary, after the same skips", () => {
+    const n = UNTESTED_FINDINGS_CAP + 2;
+    const paths = Array.from({ length: n }, (_, i) => `src/f${String(i).padStart(2, "0")}.ts`);
+    const file = (path: string) => ({ path, role: "source", language: "TypeScript", size: 1, lineCount: 1, hash: "h" }) as FileEntry;
+    const callGraph = {
+      functions: [...paths, "src/main.ts"].map((f) => ({ file: f, name: "fn", qualifiedName: "fn", line: 1, column: 1, isExported: true })),
+      edges: [],
+      summary: {},
+    } as unknown as CallGraph;
+    // src/main.ts is untested too, but an entrypoint: neither number counts it.
+    const classifications = {
+      archetypes: [],
+      files: [{ path: "src/main.ts", archetype: "entrypoint", confidence: 1, source: "algorithmic" }],
+      summary: { totalClassified: 1, totalUnclassified: 0, byArchetype: {}, bySource: {} },
+    } as Classifications;
+    const testsMap = buildTestsMap({
+      files: [...paths, "src/main.ts"].map(file),
+      imports: { edges: [], external: [], summary: {} } as unknown as Imports,
+      callGraph,
+      behaviors: new Map(),
+      classifications,
+    });
+    expect(testsMap.summary.untestedSourceFiles).toBe(n);
+    const [summary] = withPrefix(run({ testsMap, callGraph, classifications }), TESTS_FINDING_PREFIX.untestedSummary);
+    expect(summary.text).toMatch(new RegExp(`^Untested summary: ${UNTESTED_FINDINGS_CAP} of ${testsMap.summary.untestedSourceFiles} source files `));
   });
 
   it("caps a long name list in the text and anchors", () => {
@@ -201,6 +232,25 @@ describe("generateTestsFindings: tier coverage", () => {
       severity: "info",
       text: "Tier coverage: 2 source files are imported directly by unit, integration and e2e tests (src/a.ts, src/b.ts)",
     })]);
+  });
+});
+
+describe("generateTestsFindings: category", () => {
+  it("gives every kind the tests category, and Untested its warning", () => {
+    const n = UNTESTED_FINDINGS_CAP + 1;
+    const fns: Array<[string, string]> = [["src/r.ts", "f"]];
+    const testsMap = map(
+      [
+        ...Array.from({ length: n }, (_, i) => source(`src/u${String(i).padStart(2, "0")}.ts`, ["f"])),
+        source("src/deep.ts", ["f"], [{ test: "t/unit/x.test.ts", tier: "unit", depth: 2 }]),
+        source("src/every.ts", ["f"], (["unit", "integration", "e2e"] as const).map((tier) => ({ test: `t/${tier}/x.test.ts`, tier, depth: 1 }))),
+      ],
+      [test("t/unit/r.test.ts", ["src/r.ts"], fns), test("t/unit/r2.test.ts", ["src/r.ts"], fns)],
+    );
+    const findings = run({ testsMap });
+    expect(new Set(findings.map((f) => TESTS_FINDING_PREFIXES.find((p) => f.text.startsWith(p))))).toEqual(new Set(TESTS_FINDING_PREFIXES));
+    expect(findings.every((f) => f.category === "tests")).toBe(true);
+    expect(withPrefix(findings, `${TESTS_FINDING_PREFIX.untested} `).every((f) => f.severity === "warning")).toBe(true);
   });
 });
 

@@ -1147,6 +1147,35 @@ describe("cmdRecommend --actionable-only", () => {
     const tasks = resultCalls.filter((c) => /^\s+\d+\./.test(c));
     expect(tasks).toHaveLength(2);
   });
+
+  describe("--exclude-tests", () => {
+    const untested = { type: "anti-pattern", pass: 0, severity: "warning", category: "tests", text: "Untested: src/a.ts exports 1 function no test reaches (fn)", scope: "core" };
+    const code = { type: "anti-pattern", pass: 0, severity: "warning", category: "code", text: "God object detected", scope: "core" };
+    const structural = { type: "suggestion", pass: 1, severity: "warning", category: "structural", text: "Split this zone", scope: "core" };
+    const listed = async (flags: Record<string, string>): Promise<string[]> => {
+      await writeFile(join(tmpDir, ".sourcevision", "zones.json"), JSON.stringify({ findings: [untested, code, structural] }), "utf-8");
+      await cmdRecommend(tmpDir, { "actionable-only": "", "format": "json", ...flags });
+      const recs = JSON.parse(resultCalls.at(-1)!) as Array<{ level: string; meta?: { category?: string } }>;
+      return recs.filter((r) => r.level === "task").map((r) => r.meta?.category ?? "").sort();
+    };
+
+    it("leaves the tests map's findings out, with or without --exclude-structural", async () => {
+      expect(await listed({ "exclude-tests": "" })).toEqual(["code", "structural"]);
+      expect(await listed({ "exclude-tests": "", "exclude-structural": "" })).toEqual(["code"]);
+    });
+
+    it("still lists them in a plain run", async () => {
+      expect(await listed({})).toEqual(["code", "structural", "tests"]);
+      expect(await listed({ "exclude-structural": "" })).toEqual(["code", "tests"]);
+    });
+
+    it("says how many it excluded", async () => {
+      await writeFile(join(tmpDir, ".sourcevision", "zones.json"), JSON.stringify({ findings: [untested] }), "utf-8");
+      await cmdRecommend(tmpDir, { "exclude-tests": "" });
+      expect(resultCalls).toContain("No findings to recommend.");
+      expect(infoCalls).toContain("(1 tests finding excluded, use without --exclude-tests to include)");
+    });
+  });
 });
 
 // ── Feature-title distinctiveness ────────────────────────────────────────────

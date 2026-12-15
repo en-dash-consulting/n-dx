@@ -188,7 +188,7 @@ rex recommend myproject
 rex recommend --accept myproject   # add recommendations to PRD
 ```
 
-**Flags:** `--accept`, `--format=json`
+**Flags:** `--accept`, `--format=json`, `--actionable-only`, `--exclude-structural`, `--exclude-tests` (skip the tests map's findings; `ndx self-heal` always passes it)
 
 ### `rex analyze [dir]`
 

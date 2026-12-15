@@ -943,6 +943,15 @@ async function runRecommend(
     structuralSkipped = before - filteredFindings.length;
   }
 
+  // --exclude-tests: skip the tests map's findings. A static "untested" can be
+  // wrong (code covered only by spawned e2e runs), so self-heal never acts on them.
+  let testsSkipped = 0;
+  if (flags["exclude-tests"] !== undefined) {
+    const before = filteredFindings.length;
+    filteredFindings = filteredFindings.filter((f) => f.category !== "tests");
+    testsSkipped = before - filteredFindings.length;
+  }
+
   // --accept=hashes:h1,h2 partial-accept mode: filter the finding list down to
   // just the selected hashes BEFORE grouping into recommendations, then
   // implicitly switch the selector to =all so every regenerated recommendation
@@ -977,6 +986,9 @@ async function runRecommend(
     if (structuralSkipped > 0) {
       info(`(${structuralSkipped} structural finding${structuralSkipped === 1 ? "" : "s"} excluded, use without --exclude-structural to include)`);
     }
+    if (testsSkipped > 0) {
+      info(`(${testsSkipped} tests finding${testsSkipped === 1 ? "" : "s"} excluded, use without --exclude-tests to include)`);
+    }
     return;
   }
 
@@ -994,6 +1006,9 @@ async function runRecommend(
 
   if (structuralSkipped > 0) {
     info(`(${structuralSkipped} structural finding${structuralSkipped === 1 ? "" : "s"} excluded by --exclude-structural)`);
+  }
+  if (testsSkipped > 0) {
+    info(`(${testsSkipped} tests finding${testsSkipped === 1 ? "" : "s"} excluded by --exclude-tests)`);
   }
 
   // Hint about zone pins when structural findings are present

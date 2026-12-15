@@ -1851,7 +1851,7 @@ const ORCHESTRATOR_HELP_DEFS = {
     usage: "ndx self-heal [N] [options] [dir]",
     options: [
       { flag: "--capture-only", description: "Analyze + recommend + persist to PRD, then exit — no hench run. Use to preview or audit findings before autonomous execution." },
-      { flag: "--include-structural", description: "Include structural findings (excluded by default)" },
+      { flag: "--include-structural", description: "Include structural findings (excluded by default). Tests-map findings (untested source and the like) are always excluded." },
       { flag: "--auto", description: "Skip the pre-execution confirmation prompt (overrides selfHeal.autoConfirm)" },
       { flag: "--yes", description: "Skip the pre-execution prompt AND auto-confirm commits inside the hench loop (overrides selfHeal.autoConfirm)" },
     ],

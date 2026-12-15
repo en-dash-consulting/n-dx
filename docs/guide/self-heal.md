@@ -63,6 +63,15 @@ Self-heal uses `--actionable-only` to filter findings to types that represent co
 
 This prevents the agent from spending time on findings that describe metrics rather than problems.
 
+## Excluded Categories
+
+Every recommend listing self-heal makes (step 2, the preview before confirmation, the accept step, capture-only included, and the remaining count) passes two category filters:
+
+- `--exclude-structural` — zone boundary opinions and file placement. `--include-structural` turns this one off.
+- `--exclude-tests` — the tests map's findings (`Untested:`, `Reached only indirectly:`, `Candidate redundant tests:`, `Tier coverage:`). Always on. A static "untested" can be wrong: code covered only through spawned end-to-end runs reads as untested, so self-heal would write tests for covered code.
+
+The regression guard counts only `code` findings, so new tests findings never read as a regression. `rex recommend`, the dashboard and MCP still show them.
+
 ## Fuzzy Acknowledgment
 
 When the agent fixes a finding, the code change often alters zone structure — renamed zones produce conceptually identical findings with different text and different hashes. Without fuzzy matching, these appear as "new" findings and re-enter the PRD.

@@ -187,9 +187,12 @@ describe("sv analyze --fast: tests.json", () => {
     expect(untested).toEqual([expect.objectContaining({
       text: "Untested: src/billing/refund.ts exports 2 functions no test reaches (refund, void_)",
       severity: "warning",
-      category: "code",
+      category: "tests",
       anchors: [{ file: "src/billing/refund.ts", symbol: "refund" }, { file: "src/billing/refund.ts", symbol: "void_" }],
     })]);
+    expect(first.every((f) => f.category === "tests")).toBe(true);
+    // tests.json states the untested total the findings are drawn from.
+    expect((JSON.parse(readFileSync(testsJson(dir), "utf-8")) as TestsMap).summary.untestedSourceFiles).toBe(untested.length);
     // rate.ts is reached only through tax.ts: counted, not reported untested.
     const indirect = first.filter((f) => f.text.startsWith("Reached only indirectly:"));
     expect(indirect.flatMap((f) => f.related)).toContain("src/billing/rate.ts");

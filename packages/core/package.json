@@ -82,6 +82,7 @@
     "gitattributes-pins.js",
     "gitignore.js",
     "self-heal-confirm.js",
+    "self-heal-findings.js",
     "stale-check.js",
     "narration-status.js",
     "commit-trailers.js",

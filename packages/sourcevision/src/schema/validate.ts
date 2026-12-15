@@ -894,6 +894,7 @@ export const TestsMapSchema = z.object({
     sourceFilesReached: COUNT,
     byTier: BY_TEST_TIER,
     pairsByDepth: BY_DEPTH,
+    untestedSourceFiles: COUNT.optional(),
   }),
   tests: z.array(z.object({
     path: z.string().min(1),

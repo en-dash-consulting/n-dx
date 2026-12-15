@@ -591,6 +591,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       { flag: "--force", description: "Create items even when conflicts with existing PRD items are detected" },
       { flag: "--actionable-only", description: "Only include anti-patterns, suggestions, and move-file findings" },
       { flag: "--exclude-structural", description: "Skip structural findings (zone boundary opinions, file placement)" },
+      { flag: "--exclude-tests", description: "Skip tests findings (untested source, redundant tests, tier coverage)" },
       { flag: "--show-all", description: "Include acknowledged findings in recommendation output" },
       { flag: "--acknowledge=<all|1,2>", description: "Acknowledge all or selected findings by index (hides from future runs)" },
       { flag: "--format=json", description: "Machine-readable output" },

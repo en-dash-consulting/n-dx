@@ -20,8 +20,8 @@
 
 import type {
   Finding,
-  FindingCategory,
   FindingType,
+  LlmFindingCategory,
   Imports,
   MoveFileFinding,
   TokenUsage,
@@ -116,8 +116,11 @@ const SEVERITY_CRITERIA: JsonValue[] = [
   },
 ];
 
-/** Drawn from the doc comment on `FindingCategory` in schema/v1.ts. */
-const CATEGORY_CRITERIA: Record<FindingCategory, JsonValue> = {
+/**
+ * Drawn from the doc comment on `FindingCategory` in schema/v1.ts. `tests` is
+ * written by the tests map alone, so it is never offered.
+ */
+const CATEGORY_CRITERIA: Record<LlmFindingCategory, JsonValue> = {
   structural: {
     what: "An opinion about zone boundaries, module placement, or layering — where code lives and what depends on what.",
     not_for: "A defect in the code itself, or a naming and documentation remark.",
@@ -132,7 +135,13 @@ const CATEGORY_CRITERIA: Record<FindingCategory, JsonValue> = {
   },
 };
 
-const CATEGORY_IDS = Object.keys(CATEGORY_CRITERIA) as FindingCategory[];
+const CATEGORY_IDS = Object.keys(CATEGORY_CRITERIA) as LlmFindingCategory[];
+
+/**
+ * A tests-map finding: no judgment or text-model re-rating changes its
+ * category or severity (`analyzers/tests-findings.ts`).
+ */
+export const isJudgeExempt = (f: Pick<Finding, "category">): boolean => f.category === "tests";
 
 /** Selectable finding types; `move-file` is emitted by code, never by a judgment. */
 const TYPE_CRITERIA: Record<Exclude<FindingType, "move-file">, string> = {
@@ -334,11 +343,12 @@ export async function judgeFindings(
 
   // Pass 0 findings come from deterministic heuristics whose severities are
   // calibrated by code thresholds — the same rule enforceSeverityRules
-  // follows. They are left exactly as they are and never sent.
+  // follows. They are left exactly as they are and never sent, and so are
+  // tests-map findings whatever their pass.
   const out = [...findings];
   const candidates = findings
     .map((f, index) => ({ f, index }))
-    .filter(({ f }) => f.pass >= 1);
+    .filter(({ f }) => f.pass >= 1 && !isJudgeExempt(f));
   if (candidates.length === 0) return { findings, calls: 0 };
 
   const usage: TokenUsage = { input: 0, output: 0 };
@@ -372,7 +382,7 @@ export async function judgeFindings(
         }
       }
       if (cat?.type === "choice" && (CATEGORY_IDS as string[]).includes(cat.choice)) {
-        const category = cat.choice as FindingCategory;
+        const category = cat.choice as LlmFindingCategory;
         if (f.category === undefined) {
           next = { ...next, category };
           filled++;
@@ -694,7 +704,8 @@ export const HEURISTIC_REAL_MIN_PROBABILITY = 0.7;
 
 /**
  * Ask Jev, per zone-scoped pass 0 finding at `warning` or above, whether it
- * describes a real problem. Move-file findings are left to {@link judgeMoves}.
+ * describes a real problem. Move-file findings are left to {@link judgeMoves};
+ * tests-map findings are never asked ({@link isJudgeExempt}).
  */
 export async function judgeHeuristicFindings(
   findings: Finding[],
@@ -703,7 +714,7 @@ export async function judgeHeuristicFindings(
   const zoneIds = new Set(evidence.zones.map((z) => z.id));
   const candidates = findings
     .map((f, index) => ({ f, index }))
-    .filter(({ f }) => f.pass === 0 && f.type !== "move-file" && (f.severity === "warning" || f.severity === "critical") && zoneIds.has(f.scope));
+    .filter(({ f }) => f.pass === 0 && f.type !== "move-file" && !isJudgeExempt(f) && (f.severity === "warning" || f.severity === "critical") && zoneIds.has(f.scope));
   if (candidates.length === 0 || getJudgmentRoute("finding.judge") !== "typesafe") {
     return { findings, calls: 0 };
   }

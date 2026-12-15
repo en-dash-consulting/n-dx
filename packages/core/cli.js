@@ -50,6 +50,7 @@ import {
   resolveAutoConfirm,
   runConfirmationPrompt,
 } from "./self-heal-confirm.js";
+import { readCodeHealthMetrics, selfHealRecommendFilters } from "./self-heal-findings.js";
 import { resolveCommandTimeout, subcommandOf, withCommandTimeout } from "./cli-timeout.js";
 import { runCI } from "./ci.js";
 import {
@@ -2844,44 +2845,6 @@ function countPrdTreeItems(dir) {
 }
 
 /**
- * Read file-level code health metrics for self-heal regression detection.
- * These are zone-independent signals that don't fluctuate with zone reassignment.
- */
-function readCodeHealthMetrics(dir) {
-  try {
-    const svDir = resolveLayout(dir).sourcevisionDir;
-    let circularDeps = 0;
-    let codeFindingCount = 0;
-    let unusedExports = 0;
-
-    // Circular dependency count from imports.json
-    try {
-      const importsData = JSON.parse(readFileSync(resolve(svDir, "imports.json"), "utf-8"));
-      circularDeps = importsData.summary?.circularCount ?? 0;
-    } catch { /* imports.json may not exist */ }
-
-    // Code-category finding count from zones.json
-    try {
-      const zonesData = JSON.parse(readFileSync(resolve(svDir, "zones.json"), "utf-8"));
-      const findings = zonesData.findings ?? [];
-      codeFindingCount = findings.filter(
-        (f) => f.category === "code" && (f.severity === "warning" || f.severity === "critical")
-      ).length;
-    } catch { /* zones.json may not exist */ }
-
-    // Unused export count from callgraph.json
-    try {
-      const callgraphData = JSON.parse(readFileSync(resolve(svDir, "callgraph.json"), "utf-8"));
-      unusedExports = callgraphData.summary?.unusedExportCount ?? 0;
-    } catch { /* callgraph.json may not exist */ }
-
-    return { circularDeps, codeFindingCount, unusedExports };
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Read zone metrics for informational logging (not used as termination signals).
  */
 function readZoneMetrics(dir) {
@@ -2968,9 +2931,9 @@ async function handleSelfHeal(rest) {
         return !isNaN(n) && n > 0 ? n : found;
       }, 1);
 
-  // --include-structural opts in to structural findings; excluded by default
+  // --include-structural opts in to structural findings; tests findings are always excluded
   const includeStructural = rest.includes("--include-structural");
-  const structuralFlag = includeStructural ? [] : ["--exclude-structural"];
+  const findingFilters = selfHealRecommendFilters({ includeStructural });
 
   // --yes suppresses interactive prompts (commit confirmation, rollback) inside the hench loop
   const yes = rest.includes("--yes");
@@ -2990,10 +2953,11 @@ async function handleSelfHeal(rest) {
   const autoConfirmResolution = resolveAutoConfirm({ argv: rest, configAutoConfirm });
 
   const shTag = cyan("[self-heal]");
+  const excluded = dim(includeStructural ? " (excluding tests findings)" : " (excluding structural and tests findings)");
   if (captureOnly) {
-    console.log(`${shTag} ${bold("capture-only")} — analyze → recommend → persist to PRD (no hench run)${includeStructural ? "" : dim(" (excluding structural findings)")}`);
+    console.log(`${shTag} ${bold("capture-only")} — analyze → recommend → persist to PRD (no hench run)${excluded}`);
   } else {
-    console.log(`${shTag} starting ${bold(String(iterCount))} iteration${iterCount === 1 ? "" : "s"}${includeStructural ? "" : dim(" (excluding structural findings)")}`);
+    console.log(`${shTag} starting ${bold(String(iterCount))} iteration${iterCount === 1 ? "" : "s"}${excluded}`);
   }
 
   // Mark every child process spawned by this command so that newly-created
@@ -3028,7 +2992,7 @@ async function handleSelfHeal(rest) {
     }
 
     console.log(`\n${shTag} step 2/${stepTotal}: rex recommend --actionable-only`);
-    await runOrDie(tools.rex, ["recommend", "--actionable-only", ...structuralFlag, ...verboseFlag, dir]);
+    await runOrDie(tools.rex, ["recommend", "--actionable-only", ...findingFilters, ...verboseFlag, dir]);
 
     // Pre-execution approval gate (iteration 1 only, skipped in capture-only mode):
     // print the queued task list and require user confirmation before any PRD
@@ -3037,7 +3001,7 @@ async function handleSelfHeal(rest) {
     if (!captureOnly && i === 1) {
       const { code: jsonCode, stdout: jsonOut } = await runCapture(
         tools.rex,
-        ["recommend", "--actionable-only", ...structuralFlag, "--format=json", dir],
+        ["recommend", "--actionable-only", ...findingFilters, "--format=json", dir],
       );
       const summary = jsonCode === 0
         ? parseRecommendationsJson(jsonOut)
@@ -3071,7 +3035,7 @@ async function handleSelfHeal(rest) {
     const acceptStartedAt = new Date();
     const beforeItemCount = countPrdTreeItems(dir);
     console.log(`\n${shTag} step 3/${stepTotal}: rex recommend --actionable-only --accept ${dim(`(started ${acceptStartedAt.toISOString()}, tree size ${beforeItemCount ?? "?"})`)}`);
-    await runOrDie(tools.rex, ["recommend", "--actionable-only", "--accept", ...structuralFlag, ...verboseFlag, dir]);
+    await runOrDie(tools.rex, ["recommend", "--actionable-only", "--accept", ...findingFilters, ...verboseFlag, dir]);
     const acceptFinishedAt = new Date();
     const afterItemCount = countPrdTreeItems(dir);
     if (beforeItemCount !== null && afterItemCount !== null) {
@@ -3094,7 +3058,7 @@ async function handleSelfHeal(rest) {
     await runOrDie(tools.rex, ["recommend", "--acknowledge-completed", ...verboseFlag, dir]);
 
     // Check progress: count remaining findings (same filter as accept step)
-    const { code, stdout } = await runCapture(tools.rex, ["recommend", "--actionable-only", ...structuralFlag, "--format=json", dir]);
+    const { code, stdout } = await runCapture(tools.rex, ["recommend", "--actionable-only", ...findingFilters, "--format=json", dir]);
     if (code === 0 && stdout.trim()) {
       try {
         const remaining = JSON.parse(stdout.trim());

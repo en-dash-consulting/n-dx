@@ -189,6 +189,37 @@ describe("judgeFindings", () => {
     expect(res.findings[1]).toMatchObject({ severity: "warning", category: "code", confidence: 0.9 });
   });
 
+  it("never sends, re-categorises or re-grades a tests finding, whatever its pass", async () => {
+    const input = [
+      finding("Untested: src/a.ts exports 1 function no test reaches (fn)", { pass: 2, severity: "warning", category: "tests" }),
+      finding("model: duplicated normaliser", { pass: 2, severity: "info", category: "code" }),
+    ];
+    mockedAskJev.mockResolvedValueOnce({
+      model: "jev",
+      answers: { s0: scoreAnswer(0, 0.99), c0: choiceAnswer("structural", 0.99) },
+    });
+
+    const res = await judgeFindings(input);
+
+    const sent = mockedAskJev.mock.calls[0][0];
+    expect((sent.state as { findings: Record<string, { text: string }> }).findings.f0.text).toBe("model: duplicated normaliser");
+    expect(Object.keys(sent.questions)).toEqual(["s0", "c0"]);
+    expect(res.findings[0]).toBe(input[0]);
+  });
+
+  it("never assigns the tests category, even when Jev answers it", async () => {
+    const input = [finding("model: x", { severity: "info" }), finding("model: y", { severity: "info", category: "code" })];
+    mockedAskJev.mockResolvedValueOnce({
+      model: "jev",
+      answers: { s0: scoreAnswer(0, 0.9), c0: choiceAnswer("tests", 0.99), s1: scoreAnswer(0, 0.9), c1: choiceAnswer("tests", 0.99) },
+    });
+
+    const res = await judgeFindings(input);
+
+    expect(res.findings[0].category).toBeUndefined();
+    expect(res.findings[1].category).toBe("code");
+  });
+
   it("makes no request when every finding is pass 0", async () => {
     const res = await judgeFindings([finding("h", { pass: 0, severity: "info" })]);
     expect(mockedAskJev).not.toHaveBeenCalled();
@@ -461,6 +492,13 @@ describe("judgeHeuristicFindings", () => {
     const inert = await judgeHeuristicFindings(heuristics, evidence);
     expect(inert.findings).toBe(heuristics);
     expect(inert.calls).toBe(0);
+  });
+
+  it("never asks about a tests finding, so its warning is never demoted", async () => {
+    const untested = finding("Untested: a.ts exports 1 function no test reaches (fn)", { type: "anti-pattern", pass: 0, scope: "web-viewer", severity: "warning", category: "tests" });
+    const res = await judgeHeuristicFindings([untested], evidence);
+    expect(mockedAskJev).not.toHaveBeenCalled();
+    expect(res.findings[0]).toBe(untested);
   });
 });
 

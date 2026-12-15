@@ -174,6 +174,7 @@ describe("buildTestsMap", () => {
       sourceFilesReached: 3,
       byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 },
       pairsByDepth: { "1": 2, "2": 1 },
+      untestedSourceFiles: 0,
     });
   });
 

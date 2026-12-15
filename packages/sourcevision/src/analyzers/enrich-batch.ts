@@ -39,7 +39,7 @@ import {
   findingTypesHint,
   withHint,
 } from "./prompt-envelope.js";
-import { judgeFindings } from "./enrich-judge.js";
+import { isJudgeExempt, judgeFindings } from "./enrich-judge.js";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -124,7 +124,8 @@ export async function runMetaEvaluation(
       if (
         update && typeof update.findingIndex === "number" &&
         update.findingIndex >= 0 && update.findingIndex < updatedFindings.length &&
-        validSeverities.includes(update.newSeverity)
+        validSeverities.includes(update.newSeverity) &&
+        !isJudgeExempt(updatedFindings[update.findingIndex])
       ) {
         updatedFindings[update.findingIndex] = {
           ...updatedFindings[update.findingIndex],

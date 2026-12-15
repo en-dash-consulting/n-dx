@@ -626,6 +626,14 @@ describe("extractFindings", () => {
     expect(findings[0].category).toBeUndefined();
   });
 
+  it("never gives an LLM finding the tests category, which only the tests map writes", () => {
+    const parsed = {
+      findings: [{ type: "observation", scope: "global", text: "Clean architecture", severity: "info", category: "tests" }],
+      zones: [],
+    };
+    expect(extractFindings(parsed, 1, ["observation"])[0].category).toBeUndefined();
+  });
+
   it("classifies legacy insight strings via heuristic", () => {
     const parsed = {
       zones: [

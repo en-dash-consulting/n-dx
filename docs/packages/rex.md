@@ -122,6 +122,8 @@ On a v2 PRD, `rex health` runs the tree rules instead of scoring, and prints the
 rex recommend .                      # show findings
 rex recommend --accept .             # add all to PRD
 rex recommend --actionable-only .    # anti-patterns, suggestions, move-files only
+rex recommend --exclude-structural . # skip zone boundary and file placement findings
+rex recommend --exclude-tests .      # skip tests-map findings (untested source, redundant tests)
 rex recommend --acknowledge=1,2 .    # skip specific findings
 rex recommend --acknowledge-completed .  # acknowledge completed tasks' findings
 ```

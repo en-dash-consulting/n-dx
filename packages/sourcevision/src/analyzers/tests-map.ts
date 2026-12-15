@@ -42,6 +42,7 @@ import {
   NEAREST_TESTS_CAP,
   TESTS_MAP_SCHEMA_VERSION,
   type CallGraph,
+  type Classifications,
   type FileEntry,
   type Imports,
   type Inventory,
@@ -329,6 +330,35 @@ export interface TestsMapInput {
   readonly callGraph: CallGraph;
   /** Behaviour facts per test-side file ({@link collectTestBehaviors}). */
   readonly behaviors: ReadonlyMap<string, FileTestBehaviors>;
+  /** For `summary.untestedSourceFiles` ({@link untestedSources}). */
+  readonly classifications?: Classifications;
+}
+
+/** Archetypes whose files are not expected to have unit tests of their own. */
+const UNTESTED_SKIP_ARCHETYPES: ReadonlySet<string> = new Set(["entrypoint", "config", "types"]);
+
+/**
+ * Sources that export functions, minus entrypoint, config and types files:
+ * the sources the tests findings judge. One definition, so tests.json's
+ * `untestedSourceFiles` and the `Untested summary:` finding count alike.
+ */
+export function reportableSources(
+  sources: readonly SourceTestEntry[],
+  classifications?: Classifications,
+): SourceTestEntry[] {
+  const archetype = new Map((classifications?.files ?? []).map((f) => [f.path, f.archetype]));
+  return sources.filter((s) => {
+    const a = archetype.get(s.path);
+    return s.exportedFunctions > 0 && !(a != null && UNTESTED_SKIP_ARCHETYPES.has(a));
+  });
+}
+
+/** Reportable sources with exported functions no test reaches at any depth, in input order. */
+export function untestedSources(
+  sources: readonly SourceTestEntry[],
+  classifications?: Classifications,
+): SourceTestEntry[] {
+  return reportableSources(sources, classifications).filter((s) => s.reach.total === 0 && s.untestedExports.length > 0);
 }
 
 const TIER_ORDER: readonly TestTier[] = ["unit", "integration", "e2e", "unknown"];
@@ -499,6 +529,7 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
       sourceFilesReached: sourceEntries.filter((s) => s.reach.total > 0).length,
       byTier,
       pairsByDepth: countByDepth([...testedBy.values()].flatMap((list) => list.map((t) => t.depth))),
+      untestedSourceFiles: untestedSources(sourceEntries, input.classifications).length,
     },
     tests,
     sources: sourceEntries,

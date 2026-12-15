@@ -341,7 +341,8 @@ interface SVFinding {
   text: string;
   severity?: "info" | "warning" | "critical";
   related?: string[];
-  category?: "structural" | "code" | "documentation";
+  /** `tests` comes from sourcevision's tests map; `ndx self-heal` excludes it. */
+  category?: "structural" | "code" | "documentation" | "tests";
   // move-file specific fields
   from?: string;
   to?: string;

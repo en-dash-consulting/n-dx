@@ -792,13 +792,15 @@ export async function runTestsPhase(ctx: AnalyzeContext): Promise<void> {
       includeThirdParty: ctx.includeThirdParty,
     });
     const behaviors = await collectTestBehaviors(ctx.absDir, files, await packFrameworkFacts(ctx, inventory));
-    const testsMap = buildTestsMap({ files, imports: importsData, callGraph, behaviors });
+    // One read for the map's untested total and the findings, so the two agree.
+    const classifications: Classifications | undefined = loadPreviousData(join(ctx.svDir, DATA_FILES.classifications));
+    const testsMap = buildTestsMap({ files, imports: importsData, callGraph, behaviors, classifications });
     const text = toCanonicalJSON(testsMap);
     writeFileSync(outPath, text);
     updateManifestModule(ctx.absDir, "tests", "complete");
     const { testFiles, sourceFiles, sourceFilesReached } = testsMap.summary;
     info(`  ${bold(String(testFiles))} test files, ${bold(String(sourceFilesReached))} of ${bold(String(sourceFiles))} source files reached (${formatBytes(Buffer.byteLength(text))}) → ${dim(outPath)}`);
-    enrichZonesWithTests(ctx.svDir, testsMap, callGraph);
+    enrichZonesWithTests(ctx.svDir, testsMap, callGraph, classifications);
   } catch (err) {
     rmSync(outPath, { force: true });
     failPhase(ctx, 7, "tests", err);
@@ -809,7 +811,12 @@ export async function runTestsPhase(ctx: AnalyzeContext): Promise<void> {
  * Replace zones.json's tests findings with this run's. A failure warns and
  * leaves zones.json as it was: tests.json is already written.
  */
-function enrichZonesWithTests(svDir: string, testsMap: TestsMap, callGraph: CallGraph): void {
+function enrichZonesWithTests(
+  svDir: string,
+  testsMap: TestsMap,
+  callGraph: CallGraph,
+  classifications: Classifications | undefined,
+): void {
   const zonesPath = join(svDir, DATA_FILES.zones);
   if (!existsSync(zonesPath)) return;
   try {
@@ -817,7 +824,6 @@ function enrichZonesWithTests(svDir: string, testsMap: TestsMap, callGraph: Call
     if (!Array.isArray(zonesData.zones)) return;
     const fileToZone = new Map<string, string>();
     for (const zone of zonesData.zones) for (const file of zone.files) fileToZone.set(file, zone.id);
-    const classifications: Classifications | undefined = loadPreviousData(join(svDir, DATA_FILES.classifications));
     const fresh = generateTestsFindings({ testsMap, fileToZone, callGraph, classifications });
     const findings = mergeTestsFindings(zonesData.findings ?? [], fresh);
     zonesData.findings = findings.length > 0 ? findings : undefined;
