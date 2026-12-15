@@ -12,10 +12,15 @@ items:
     lastModified: "2026-12-15T06:52:24.578Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4d844421-b59a-4fd2-ae81-26ad67a2d8b7":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T15:02:19.179Z"
-    activeIntervals: [{"start":"2026-12-15T15:02:19.179Z"}]
-    lastModified: "2026-12-15T15:02:20.612Z"
+    completedAt: "2026-12-15T16:07:04.454Z"
+    endedAt: "2026-12-15T16:07:04.454Z"
+    activeIntervals: [{"end":"2026-12-15T15:39:02.029Z","start":"2026-12-15T15:02:19.179Z"},{"end":"2026-12-15T16:07:04.454Z","start":"2026-12-15T16:07:04.454Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 073554938979ffd905c03304e4853581eb7817fb]: `node scripts/run-all-tests.mjs affected 073554938979ffd905c03304e4853581eb7817fb` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n- proposed README.proposed.md mirrors all four sections in order\n… and 22 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand under the sandbox rule. Work commit 8f50c9092; hench run 331ed35d-aec9-4fb0-9f6e-f106d48f2789. The gate \"did not finish within 30m 0s and was killed\" and was \"Stopped by SIGTERM after 1/16 suites\". It had reported only the root suite, as failed; the other 15 suites never ran in it. Root files it listed with failures (failed tests): e2e assistant-parity-smoke (3), cli-agent-run-env (1), cli-auth (16), cli-config (8), cli-init-git-preflight (5), cli-init-readme (10), cli-init (12), cli-refresh (3), cli-which (1), cli-work-identity (1), codex-integration (2), prompt-census (2), skill-tracking-parity (22); integration mcp-shim-bridge (10), pair-programming (13), run-all-tests-selection (1), vendor-cli-env-trust (4); unit hub-faults (4), web-stop-permission (3). Own runs outside the sandbox on 8f50c9092, 2026-12-15 10:39-11:07: run-all-tests affected, 15/15 suites pass (root 5428, 180 s; rex 7537; hench 6349 with no FileHandle flake); graview-face passes; cli-dev and scheduler-startup pass; the 19 root files above run by name, 720 passed, 0 failed, 1 skipped. rex analyze-usage-window.test.ts, which the agent saw fail 2 tests in the sandbox, passes 2/2 by name."
+    lastModified: "2026-12-15T16:07:04.454Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "57def60c-3aee-4245-878c-e6e00668fdf7":
     status: "completed"
@@ -116,7 +121,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc868bc-3613-4769-ab19-d5cc360260ec":
     createdAt: "2026-12-14T20:43:24.983Z"
-    lastModified: "2026-12-15T15:01:41.781Z"
+    lastModified: "2026-12-15T16:07:24.018Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fa36d94b-b2aa-40f3-b7c6-448fe01e507b":
     status: "completed"
