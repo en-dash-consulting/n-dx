@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { matrixCombinations, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
+import { jobScalar, matrixCombinations, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 const FLOOR = "22";
@@ -47,9 +47,22 @@ describe("ci.yml test job", () => {
     }
   });
 
+  // Check names as GitHub renders them, from the job's own `name:` template.
+  const template = jobScalar(job, "name");
+  const checks = matrixCombinations(job).map((combo) => ({ combo, name: substitute(template, combo, "job test name") }));
+
   it("keeps a distinct check name for each leg", () => {
-    const names = matrixCombinations(job).map((c) => `${c.runner}, ${c.group}`);
+    expect(template).toMatch(/\$\{\{\s*matrix\./);
+    const names = checks.map((c) => c.name);
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("keeps the Node 22 check names branch protection requires", () => {
+    const expected = ["Linux", "macOS", "Windows"].flatMap((os) =>
+      ["root+llm-client", "rex+sourcevision", "hench", "web"].map((group) => `Tests (${os}, ${group})`),
+    );
+    const floor = checks.filter((c) => String(c.combo.node) === FLOOR).map((c) => c.name);
+    expect(floor.sort()).toEqual(expected.sort());
   });
 });
 

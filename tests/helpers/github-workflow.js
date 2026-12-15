@@ -29,6 +29,15 @@ export function parseJobs(text) {
   return jobs;
 }
 
+/** A job-level scalar (`name`, `runs-on`, …), or null when the job does not set it. */
+export function jobScalar(jobLines, key) {
+  for (const line of jobLines) {
+    const kv = /^ {4}([\w-]+):\s*(.*)$/.exec(line);
+    if (kv && kv[1] === key) return unquote(kv[2].replace(/\s+#.*$/, ""));
+  }
+  return null;
+}
+
 /** The lines nested under `key:` at `indent` inside `lines`. */
 export function block(lines, key, indent) {
   const at = lines.findIndex((l) => l === `${" ".repeat(indent)}${key}:` || l.startsWith(`${" ".repeat(indent)}${key}: #`));
