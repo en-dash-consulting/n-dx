@@ -203,11 +203,44 @@ It is not part of `pnpm test` or CI.
 - The app only reads from the hub (plus the nonce request and registering a
   repository you ask for). It has no stop, delete or hand-over call, so it can
   never be why a hub restarts, and quitting leaves the hub running.
+- Update checks send nothing about you or your projects, and read only the
+  allow-listed feed (see Updates).
+
+## Updates
+
+A packaged app checks `https://docs.n-dx.dev/desktop/darwin-<arch>.json` 30
+seconds after launch and then daily. When the feed offers a newer version it
+asks, and downloads nothing until you choose **Update**. Once the download is
+ready it asks again; **Restart to Update** is the only way it restarts.
+Choosing Later installs it the next time you quit. Restarting, like quitting,
+leaves the hub, project servers and agent runs going.
+
+- **n-dx Desktop > Check for Updates…** always checks and always answers.
+  **Check for Updates Automatically** (also a box in the offer) turns the
+  daily checks off. Automatic checks that fail, or find no feed, say nothing.
+- A source checkout (`pnpm desktop`) never checks.
+- Only a Developer ID build can install an update; an ad-hoc build says so and
+  points to the download page.
+- The feed is untrusted: it must point at a `.zip` of this repository's
+  `desktop-v<version>` release, and its text is shown as plain text.
+- **Trying it locally:**
+  1. `pnpm --filter @n-dx/desktop package:mac --arch=arm64 --dir`, then
+     `node scripts/package-mac.mjs --arch=arm64 --archive` for a zip.
+  2. `node scripts/update-feed.mjs --version=9.9.9 --out=/tmp/feed`; in
+     `/tmp/feed/darwin-arm64.json` set `url` to
+     `http://127.0.0.1:8000/app-9.9.9.zip`, and copy the zip from step 1 to
+     `/tmp/feed/app-9.9.9.zip`.
+  3. `python3 -m http.server 8000 --bind 127.0.0.1 -d /tmp/feed`
+  4. `NDX_DESKTOP_UPDATE_FEED=http://127.0.0.1:8000/darwin-arm64.json "release/arm64/n-dx Desktop.app/Contents/MacOS/n-dx Desktop"`
+
+  The offer, Not Now and Update work. Squirrel then refuses the ad-hoc
+  signature, and the app says this copy cannot install updates. Only a build
+  that is not release-signed reads the variable.
 
 ## Known limitations
 
-- macOS only; unsigned and not notarised, so there is no installer, no
-  auto-update and no bundled Node: run it from a built checkout.
+- macOS only. Until the first signed release a checkout build is unsigned and
+  not notarised, and there is no bundled Node.
 - The monitor polls (4 s / 15 s) rather than receiving pushes.
 - The monitor is read-only: no start, stop, retry or approval outside a project's
   dashboard, and no global approvals.

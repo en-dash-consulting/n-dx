@@ -130,7 +130,7 @@ const plist = (file) => ({
 });
 
 /** Unpack Electron and turn it into `<stage>/n-dx Desktop.app`; returns the app path and Electron's top-level files. */
-function buildApp({ zip, stage, pkg, year }) {
+function buildApp({ zip, stage, pkg, year, identity }) {
   rmSync(stage, { recursive: true, force: true });
   mkdirSync(stage, { recursive: true });
   run("ditto", ["-x", "-k", zip, stage]);
@@ -165,7 +165,7 @@ function buildApp({ zip, stage, pkg, year }) {
   const dist = join(PKG, "dist");
   if (!existsSync(join(dist, pkg.main.replace(/^dist\//, "")))) throw new Error(`${pkg.main} is missing: build first (pnpm --filter @n-dx/desktop build)`);
   cpSync(dist, join(appCode, "dist"), { recursive: true, filter: (src) => includeDistFile(relative(dist, src)) });
-  writeFileSync(join(appCode, "package.json"), `${JSON.stringify(appPackageJson(pkg), null, 2)}\n`);
+  writeFileSync(join(appCode, "package.json"), `${JSON.stringify(appPackageJson(pkg, { releaseSigned: Boolean(identity) }), null, 2)}\n`);
 
   // Licenses: n-dx's own, then Electron's and Chromium's from its zip.
   cpSync(join(REPO, "LICENSE"), join(resources, "LICENSE"));
@@ -294,7 +294,7 @@ async function main() {
       continue;
     }
     const { zip } = await downloadElectron(arch);
-    const app = buildApp({ zip, stage, pkg, year });
+    const app = buildApp({ zip, stage, pkg, year, identity });
     sign(app, identity);
     if (options.dirOnly) {
       const kept = join(out, arch, APP_DIR);

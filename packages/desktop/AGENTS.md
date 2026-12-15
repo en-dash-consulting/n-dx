@@ -112,6 +112,18 @@ review blocks): Electron comes from `@electron/get`, reached through the
 - Check a build: `node tests/smoke/desktop.smoke.mjs --app="release/arm64/n-dx Desktop.app"`
   (after `package:mac --dir`).
 
+## Updates
+
+- Electron's own `autoUpdater` (Squirrel.Mac, `serverType: "json"`); no updater
+  dependency. Feed and allow-list rules are in `src/shared/update-model.ts`, the
+  flow in `src/main/updater.ts` (no Electron import, so tests drive it).
+- Squirrel installs whatever it downloaded on the next quit, so it is called
+  only after the user chooses Update; never call `checkForUpdates()` or
+  `quitAndInstall()` from anywhere else. Packaged builds only.
+- Feeds (`docs/public/desktop/darwin-<arch>.json`) come from
+  `scripts/update-feed.mjs`; commit none before a signed release. Offering and
+  withdrawing an update: `RELEASING.md`.
+
 ## Commands
 
 - `pnpm --filter @n-dx/desktop build | typecheck | test`

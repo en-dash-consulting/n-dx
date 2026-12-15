@@ -120,13 +120,12 @@ describe("what goes into the app", () => {
     expect(includeDistFile("renderer\\shell.css")).toBe(true);
   });
 
-  it("writes only the fields Electron reads", () => {
-    expect(appPackageJson({ name: "@n-dx/desktop", version: "1.0.1", main: "dist/main.js", type: "module", scripts: {}, devDependencies: {} } as never)).toEqual({
-      name: "@n-dx/desktop",
-      version: "1.0.1",
-      main: "dist/main.js",
-      type: "module",
-    });
+  it("writes only the fields Electron reads, and marks a Developer ID build as release-signed", () => {
+    const pkg = { name: "@n-dx/desktop", version: "1.0.1", main: "dist/main.js", type: "module", scripts: {}, devDependencies: {} } as never;
+    const fields = { name: "@n-dx/desktop", version: "1.0.1", main: "dist/main.js", type: "module" };
+    expect(appPackageJson(pkg)).toEqual(fields);
+    expect(appPackageJson(pkg, { releaseSigned: false })).toEqual(fields);
+    expect(appPackageJson(pkg, { releaseSigned: true })).toEqual({ ...fields, ndxDesktop: { releaseSigned: true } });
   });
 
   it("flags maps, tests, scripts, fixtures and sources, not the app", () => {

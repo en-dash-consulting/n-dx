@@ -97,22 +97,31 @@ describe("parseLaunchOptions", () => {
 });
 
 describe("prefs", () => {
-  it("round-trips the selection, sidebar state, All runs grouping and chosen ndx", () => {
+  it("round-trips the selection, sidebar state, All runs grouping, chosen ndx and update checks", () => {
     const file = join(tempDir(), "nested", "desktop-state.json");
-    expect(loadPrefs(file)).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null });
-    const prefs = { sidebarOpen: false, selection: { projectId: "app", worktreeKey: "k" }, grouping: "repo" as const, ndxBin: resolve("/opt/bin/ndx") };
+    expect(loadPrefs(file)).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true });
+    const prefs = {
+      sidebarOpen: false,
+      selection: { projectId: "app", worktreeKey: "k" },
+      grouping: "repo" as const,
+      ndxBin: resolve("/opt/bin/ndx"),
+      updateChecks: false,
+    };
     savePrefs(file, prefs);
     expect(loadPrefs(file)).toEqual(prefs);
   });
 
   it("repairs malformed fields field by field", () => {
-    expect(parsePrefs({ sidebarOpen: "yes", selection: { projectId: "a", worktreeKey: 3 }, grouping: "colour", ndxBin: "relative/ndx" })).toEqual({
+    expect(
+      parsePrefs({ sidebarOpen: "yes", selection: { projectId: "a", worktreeKey: 3 }, grouping: "colour", ndxBin: "relative/ndx", updateChecks: "no" }),
+    ).toEqual({
       sidebarOpen: true,
       selection: { projectId: "a", worktreeKey: null },
       grouping: "status",
       ndxBin: null,
+      updateChecks: true,
     });
     expect(parsePrefs({ selection: { projectId: "" } }).selection).toBeNull();
-    expect(parsePrefs("junk")).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null });
+    expect(parsePrefs("junk")).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true });
   });
 });

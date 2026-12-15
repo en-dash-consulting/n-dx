@@ -17,6 +17,7 @@ import { join } from "node:path";
 import {
   BrowserWindow,
   Menu,
+  autoUpdater,
   dialog,
   WebContentsView,
   ipcMain,
@@ -25,6 +26,7 @@ import {
   type Event as ElectronEvent,
   type IpcMainEvent,
   type MenuItemConstructorOptions,
+  type MessageBoxOptions,
   type Session,
 } from "electron";
 
@@ -51,6 +53,7 @@ import {
   type HubProject,
   type Workspace,
 } from "../shared/sidebar-model.js";
+import { updateSource } from "../shared/update-model.js";
 import { locateHub } from "./connection.js";
 import type { HubClient } from "./hub-client.js";
 import { startHubDetached, type SpawnEnv } from "./hub-launch.js";
@@ -59,6 +62,7 @@ import { Monitor } from "./monitor.js";
 import { defaultLocateDeps, locateNdx, type LocatedNdx } from "./ndx-locate.js";
 import { loadPrefs, savePrefs } from "./prefs.js";
 import { deriveProjectId, locateCheckout, projectName } from "./project-id.js";
+import { Updater, fetchFeedText, type UpdatePrompts } from "./updater.js";
 
 /** Repository list refresh while connected. */
 const POLL_MS = 5_000;
@@ -79,6 +83,15 @@ export interface DesktopOptions {
   prefsFile: string;
   /** The package's `dist/`. */
   distDir: string;
+  /** What the updater needs to know about this copy of the app. */
+  build: {
+    /** False when running from a source checkout, which never checks for updates. */
+    isPackaged: boolean;
+    version: string;
+    /** Signed by `package:mac` with a Developer ID; such a build ignores a test feed. */
+    releaseSigned: boolean;
+    arch: string;
+  };
 }
 
 function shellQuote(arg: string): string {
@@ -127,12 +140,16 @@ export class Desktop {
    * its first navigation) — not from pages the operator went on to.
    */
   #returnTo: { section: WorkspaceSection; entryIndex: number | null } | null = null;
+  /** Automatic update checks, remembered between launches. */
+  #updateChecks: boolean;
+  readonly #updater: Updater;
 
   constructor(opts: DesktopOptions) {
     this.#opts = opts;
     const prefs = loadPrefs(opts.prefsFile);
     this.#projectDir = opts.launch.projectDir;
     this.#ndxChoice = prefs.ndxBin;
+    this.#updateChecks = prefs.updateChecks;
     this.#state = {
       connection: { kind: "connecting" },
       sidebarOpen: prefs.sidebarOpen,
@@ -184,6 +201,20 @@ export class Desktop {
     this.#window.contentView.addChildView(this.#view);
     this.#view.setVisible(false);
 
+    const { build } = opts;
+    this.#updater = new Updater({
+      source: updateSource({ isPackaged: build.isPackaged, releaseSigned: build.releaseSigned, arch: build.arch, env: opts.env }),
+      currentVersion: build.version,
+      releaseSigned: build.releaseSigned,
+      fetchFeed: (url) => fetchFeedText(url),
+      squirrel: autoUpdater,
+      prompts: this.#updatePrompts(),
+      getAutoChecks: () => this.#updateChecks,
+      setAutoChecks: (on) => this.#setUpdateChecks(on),
+      onChange: () => this.#installMenu(),
+      log: (line) => console.warn(line),
+    });
+
     this.#guardShell();
     this.#guardDashboard();
     this.#wireIpc();
@@ -195,7 +226,10 @@ export class Desktop {
       this.#pollNow();
       this.#monitor.pollNow();
     });
-    this.#window.on("closed", () => this.#monitor.stop());
+    this.#window.on("closed", () => {
+      this.#monitor.stop();
+      this.#updater.stop();
+    });
     this.#window.once("ready-to-show", () => this.#window.show());
     nativeTheme.on("updated", () => {
       if (this.#themeReported) return;
@@ -209,6 +243,7 @@ export class Desktop {
   start(): void {
     for (const problem of this.#opts.launch.problems) console.warn(`n-dx desktop: ${problem}`);
     void this.#connect();
+    this.#updater.start();
   }
 
   focus(): void {
@@ -721,17 +756,100 @@ export class Desktop {
         selection: this.#state.selection,
         grouping: this.#state.grouping,
         ndxBin: this.#ndxChoice,
+        updateChecks: this.#updateChecks,
       });
     } catch (err) {
       console.warn(`n-dx desktop: could not save ${this.#opts.prefsFile} (${errorCode(err)})`);
     }
   }
 
+  // ── Updates ───────────────────────────────────────────────────────────
+
+  #setUpdateChecks(on: boolean): void {
+    if (on === this.#updateChecks) return;
+    this.#updateChecks = on;
+    this.#savePrefs();
+    this.#installMenu();
+  }
+
+  /** Native message boxes: their text is never markup, so the feed's name and notes show as plain text. */
+  #updatePrompts(): UpdatePrompts {
+    const show = (options: MessageBoxOptions) => dialog.showMessageBox(this.#window, options);
+    return {
+      offer: async (offer, current, autoChecks) => {
+        const { response, checkboxChecked } = await show({
+          type: "info",
+          message: `Version ${offer.version} is available`,
+          detail: [`You have version ${current}. Nothing is downloaded until you choose Update.`, offer.notes].filter(Boolean).join("\n\n"),
+          buttons: ["Update", "Not Now"],
+          defaultId: 0,
+          cancelId: 1,
+          checkboxLabel: "Check for updates automatically",
+          checkboxChecked: autoChecks,
+        });
+        return { update: response === 0, autoChecks: checkboxChecked };
+      },
+      ready: async (version) => {
+        const { response } = await show({
+          type: "info",
+          message: `Version ${version} is ready`,
+          detail:
+            "Restart n-dx Desktop to finish updating. The hub, project servers and agent runs keep running. If you choose Later, it installs the next time you quit.",
+          buttons: ["Restart to Update", "Later"],
+          defaultId: 0,
+          cancelId: 1,
+        });
+        return response === 0;
+      },
+      inform: async (message, detail) => {
+        await show({ type: "info", message, ...(detail && { detail }), buttons: ["OK"] });
+      },
+    };
+  }
+
   // ── Menu ──────────────────────────────────────────────────────────────
+
+  #updateMenuItems(): MenuItemConstructorOptions[] {
+    const updater = this.#updater;
+    const phase = updater.phase;
+    const check: MenuItemConstructorOptions =
+      phase === "ready"
+        ? { label: `Restart to Update to ${updater.version}`, click: () => updater.restartToUpdate() }
+        : {
+            label: phase === "downloading" ? `Downloading ${updater.version}…` : "Check for Updates…",
+            enabled: phase === "idle" || phase === "downloading",
+            click: () => void updater.check({ manual: true }),
+          };
+    return [
+      check,
+      {
+        label: "Check for Updates Automatically",
+        type: "checkbox",
+        checked: this.#updateChecks,
+        enabled: updater.available,
+        click: (item) => this.#setUpdateChecks(item.checked),
+      },
+    ];
+  }
 
   #installMenu(): void {
     const template: MenuItemConstructorOptions[] = [
-      { role: "appMenu" },
+      {
+        role: "appMenu",
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          ...this.#updateMenuItems(),
+          { type: "separator" },
+          { role: "services" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "unhide" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
       { role: "editMenu" },
       {
         label: "View",

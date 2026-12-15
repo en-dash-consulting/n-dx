@@ -18,7 +18,9 @@ release (`release.yml`), so a signing problem never holds up `@n-dx/core`.
   part of each artifact's name (`n-dx-Desktop-<version>-<arch>.dmg|zip`), and
   the release tag: **`desktop-v<version>`**. The workflow refuses a version
   whose tag or release (including a draft) already exists.
-- The update feed compares this version, so it must only go up.
+- The update feed compares this version, so it must only go up. A Developer ID
+  build carries `ndxDesktop.releaseSigned` in its generated `package.json`;
+  only a build without it reads the `NDX_DESKTOP_UPDATE_FEED` test feed.
 
 ### Why the npm release ignores these tags
 
@@ -114,9 +116,52 @@ has leaked.
    from the internet" one.
 5. Publish the draft. Keep **Set as a pre-release** ticked, and leave **Set as
    the latest release** unticked. Publishing creates the tag.
+6. Offer the update (below). Installed apps see nothing until you do.
 
 A failed run publishes nothing, and you can simply run it again. If a draft
 was created but is wrong, delete the draft before you run it again.
+
+## Offering an update
+
+Installed apps read `https://docs.n-dx.dev/desktop/darwin-arm64.json` and
+`darwin-x64.json`, built from `docs/public/desktop/` in this repository.
+Squirrel.Mac's static JSON format; the app offers the version in
+`currentRelease` when it is newer than its own and downloads only after the
+user agrees. Until the first signed release no feed is committed, and the app
+treats the 404 as "no update".
+
+1. After the release is published (step 5), on a branch from `main`:
+
+   ```sh
+   node packages/desktop/scripts/update-feed.mjs --version=<version> --notes="<one or two plain sentences>"
+   ```
+
+   It writes both feeds, each pointing at the `.zip` the workflow attached to
+   `desktop-v<version>` (`n-dx-Desktop-<version>-<arch>.zip`; pass
+   `--arm64=`/`--x64=` only if the names differ). The notes are shown as
+   plain text.
+2. Check that both download URLs in the files answer (a `HEAD` request
+   redirects to GitHub's asset storage), then merge. The docs workflow
+   publishes the site; the files are live once it finishes.
+3. On a Mac that has the previous version, choose **Check for Updates…** and
+   install it.
+
+The app accepts only a `https://github.com/en-dash-consulting/n-dx/releases/download/desktop-v<version>/<name>.zip`
+URL for the version in the feed, so a feed edited by hand any other way is
+refused, quietly for automatic checks.
+
+## Withdrawing an update
+
+Squirrel installs only a build signed by the same team, but it cannot take an
+update back from a Mac that already has it.
+
+1. **Stop offering it.** Run `update-feed.mjs` again with the last good
+   version and merge. No one else is offered the bad version. This downgrades
+   no one: the app never offers a version older than its own. A Mac that has
+   already downloaded it installs it the next time the app quits.
+2. **Ship a fix for those who have it.** Release a higher version (a patch
+   bump, with the fix or a revert) and offer that. The bad release can stay
+   published or be deleted; deleting it breaks only its own download links.
 
 ## Building without credentials
 

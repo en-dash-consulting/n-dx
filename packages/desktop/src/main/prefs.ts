@@ -1,7 +1,7 @@
 /**
  * What the app remembers between launches, in `<userData>/desktop-state.json`:
- * the last repository and worktree, whether the sidebar was open, and the
- * `ndx` the user chose. Nothing credential-shaped is ever written here.
+ * the last repository and worktree, whether the sidebar was open, the `ndx`
+ * the user chose, and whether the app checks for updates on its own. Nothing credential-shaped is ever written here.
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -18,9 +18,11 @@ export interface Prefs {
   grouping: Grouping;
   /** The `ndx` picked with "Choose ndx…": an absolute path, or null. */
   ndxBin: string | null;
+  /** Automatic update checks (packaged builds only); "Check for Updates…" works either way. */
+  updateChecks: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status", ndxBin: null };
+export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true };
 
 export function parsePrefs(value: unknown): Prefs {
   if (typeof value !== "object" || value === null) return { ...DEFAULT_PREFS };
@@ -35,6 +37,7 @@ export function parsePrefs(value: unknown): Prefs {
     selection,
     grouping: isGrouping(raw.grouping) ? raw.grouping : DEFAULT_PREFS.grouping,
     ndxBin: typeof raw.ndxBin === "string" && isAbsolute(raw.ndxBin) ? raw.ndxBin : null,
+    updateChecks: typeof raw.updateChecks === "boolean" ? raw.updateChecks : DEFAULT_PREFS.updateChecks,
   };
 }
 

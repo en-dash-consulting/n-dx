@@ -130,9 +130,16 @@ export function includeDistFile(relPath) {
   return !(p.endsWith(".map") || p.endsWith(".d.ts") || p.endsWith(".d.mts") || p.endsWith(".d.cts") || p.endsWith(".tsbuildinfo"));
 }
 
-/** The generated `Contents/Resources/app/package.json`: only what Electron reads to start. */
-export function appPackageJson(pkg) {
-  return { name: pkg.name, version: pkg.version, main: pkg.main, type: pkg.type };
+/**
+ * The generated `Contents/Resources/app/package.json`: only what Electron reads
+ * to start, plus `ndxDesktop.releaseSigned` on a Developer ID build. The app
+ * reads that marker (inside the sealed bundle) to ignore a test update feed;
+ * an ad-hoc build has none.
+ * @param {{ name: string, version: string, main: string, type: string }} pkg
+ * @param {{ releaseSigned?: boolean }} [opts]
+ */
+export function appPackageJson(pkg, { releaseSigned = false } = {}) {
+  return { name: pkg.name, version: pkg.version, main: pkg.main, type: pkg.type, ...(releaseSigned && { ndxDesktop: { releaseSigned: true } }) };
 }
 
 /**

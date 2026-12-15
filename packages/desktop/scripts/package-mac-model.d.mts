@@ -28,11 +28,15 @@ export const PLIST_REMOVALS: string[];
 export const MAIN_PLIST_JSON_EDITS: [string, Record<string, unknown>][];
 export function helperPlistEdits(helper: HelperApp): [string, string][];
 export function includeDistFile(relPath: string): boolean;
-export function appPackageJson(pkg: { name: string; version: string; main: string; type: string }): {
+export function appPackageJson(
+  pkg: { name: string; version: string; main: string; type: string },
+  opts?: { releaseSigned?: boolean },
+): {
   name: string;
   version: string;
   main: string;
   type: string;
+  ndxDesktop?: { releaseSigned: true };
 };
 export function forbiddenAppEntries(relPaths: string[]): string[];
 export function signOrder(relPaths: string[]): string[];

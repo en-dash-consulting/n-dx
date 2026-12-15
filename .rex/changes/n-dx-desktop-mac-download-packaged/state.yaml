@@ -8,7 +8,14 @@ items:
     lastModified: "2026-12-15T06:08:20.029Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "39fb8b0e-2b88-4d86-8f0c-953c8f562bf2":
-    lastModified: "2026-12-15T05:22:29.259Z"
+    status: "completed"
+    startedAt: "2026-12-15T06:34:17.981Z"
+    completedAt: "2026-12-15T06:55:40.884Z"
+    endedAt: "2026-12-15T06:55:40.884Z"
+    activeIntervals: [{"end":"2026-12-15T06:55:40.884Z","start":"2026-12-15T06:34:17.981Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Electron autoUpdater (serverType json) behind an ask-first flow: src/shared/update-model.ts (feed URL, allow-list, feed validation), src/main/updater.ts (checks, prompts, Squirrel only after Update), menu items and native dialogs in desktop.ts, updateChecks pref, release-signed marker from package:mac, scripts/update-feed.mjs, RELEASING.md offer/withdraw. Unit-tested; not run against a real Squirrel on a packaged build."
+    lastModified: "2026-12-15T06:55:40.884Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5d95b2dc-9c19-407e-a6e4-643fcf9019bd":
     status: "completed"
