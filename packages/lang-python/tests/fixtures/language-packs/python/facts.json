@@ -1080,5 +1080,13 @@
   "unparsed": [],
   "notices": [
     "Python: 2 dynamic imports name their module at run time and are not import facts: src/shop/orders.py:58 (importlib.import_module), src/shop/orders.py:62 (__import__)."
-  ]
+  ],
+  "parse": {
+    "files": 6,
+    "sizeLimitBytes": 1048576,
+    "syntaxErrors": [],
+    "oversized": [],
+    "unreadable": [],
+    "notUtf8": []
+  }
 }

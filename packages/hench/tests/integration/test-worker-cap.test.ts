@@ -64,6 +64,22 @@ function commitThenChange(): void {
 }
 
 describeNeedsPosixShell("test commands receive the worker cap", () => {
+  it("marks mandatory commands and their retries as requiring complete coverage", async () => {
+    vi.stubEnv("NDX_TEST_GATE_REQUIRED", "0");
+    try {
+      const probe = `node -e "process.exit(process.env.NDX_TEST_GATE_REQUIRED === '1' ? 0 : 4)"`;
+      const result = await runTestGate({
+        projectDir, filesChanged: ["src/a.ts"],
+        testCommand: `${probe} && node -e "console.log('test-gate: failed-suites=root'); process.exit(1)"`,
+        rerunTemplate: `${probe} {suites}`,
+      });
+      expect(result.rerun?.passed).toBe(true);
+      expect(process.env.NDX_TEST_GATE_REQUIRED).toBe("0");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("the test gate", async () => {
     const result = await runTestGate({
       projectDir, filesChanged: ["src/a.ts"], testCommand: probe(String(CAP)), testMaxWorkers: CAP,

@@ -2,6 +2,20 @@
 
 export const SCHEMA_VERSION = "1.0.0";
 
+// ── Fact files ──────────────────────────────────────────────────────────────
+
+/**
+ * The version every fact file under the analysis directory carries at its top
+ * level. Optional on read, because analyses written before the field existed
+ * leave it out; {@link WrittenFactFile} makes it required on write.
+ */
+export interface FactFile {
+  schemaVersion?: string;
+}
+
+/** A fact file as written: `schemaVersion` always present. */
+export type WrittenFactFile<T extends FactFile> = T & { schemaVersion: string };
+
 // ── Manifest ────────────────────────────────────────────────────────────────
 
 export type ModuleStatus = "pending" | "running" | "complete" | "error";
@@ -163,6 +177,12 @@ export interface NarrationState {
  * remote field is nullable rather than optional: `null` says the analyser
  * looked and there was no remote, which an absent key cannot say.
  */
+/** A language pack that ran in an analysis: its id (`php`) and its package version. */
+export interface PackRun {
+  id: string;
+  version: string;
+}
+
 export interface RepoIdentity {
   /**
    * The repository's name: the last segment of the remote path when there is
@@ -211,6 +231,13 @@ export interface Manifest {
    * @see util/git-remote.ts — the one reader of the remote
    */
   repo?: RepoIdentity;
+  /**
+   * The language packs that loaded and ran in this analysis, each with its
+   * package version, sorted by id. A pack that is installed but had no files,
+   * or that degraded, is not listed; `[]` means none ran. Absent on
+   * manifests written before the field existed.
+   */
+  packs?: PackRun[];
   modules: Record<string, ModuleInfo>;
   /** Aggregate token usage from the most recent analyze run. */
   tokenUsage?: AnalyzeTokenUsage;
@@ -351,7 +378,7 @@ export interface InventorySummary {
   mirrored?: InventoryExcludedSummary;
 }
 
-export interface Inventory {
+export interface Inventory extends FactFile {
   files: FileEntry[];
   summary: InventorySummary;
 }
@@ -393,8 +420,12 @@ export interface ImportsSummary {
   mostImported: Array<{ path: string; count: number }>;
   avgImportsPerFile: number;
   /**
-   * Pack id → the files of that language that did not parse cleanly. Absent
-   * when every pack-parsed file parsed cleanly.
+   * Pack id → how that pack's files parsed, one entry for every pack that ran.
+   * - Field absent: an analysis made before the field existed, or one in which
+   *   no pack ran.
+   * - Pack absent: that pack did not run (no files of its language, or missing
+   *   or degraded).
+   * - Zero counts and empty `examples`: the pack parsed every file cleanly.
    */
   parseIssues?: Record<string, PackParseIssues>;
 }
@@ -434,7 +465,7 @@ export interface PackParseIssues {
 /** How many example paths {@link ParseIssueSample} keeps. */
 export const MAX_PARSE_ISSUE_EXAMPLES = 50;
 
-export interface Imports {
+export interface Imports extends FactFile {
   edges: ImportEdge[];
   external: ExternalImport[];
   summary: ImportsSummary;
@@ -655,7 +686,7 @@ export interface ZoneCrossing {
   evidence?: string;
 }
 
-export interface Zones {
+export interface Zones extends FactFile {
   zones: Zone[];
   crossings: ZoneCrossing[];
   unzoned: string[];
@@ -877,7 +908,7 @@ export interface ComponentsSummary {
   layoutDepth: number;
 }
 
-export interface Components {
+export interface Components extends FactFile {
   components: ComponentDefinition[];
   usageEdges: ComponentUsageEdge[];
   routeModules: RouteModule[];
@@ -939,7 +970,7 @@ export interface CallGraphSummary {
   cycleCount: number;
 }
 
-export interface CallGraph {
+export interface CallGraph extends FactFile {
   /** All function/method definitions discovered */
   functions: FunctionNode[];
   /** All call edges between functions */
@@ -983,6 +1014,15 @@ export interface ClassificationEvidence {
   signalKind: ArchetypeSignal["kind"] | "pack";
   detail: string;
   weight: number;
+  /** `pack` evidence for a file a cron job runs: the job's schedule and where it is written. */
+  schedule?: CronSchedule;
+}
+
+/** A cron job's schedule as the crontab spells it (`*\/5 * * * *`, `@daily`), with the crontab's path and 1-based line. */
+export interface CronSchedule {
+  expression: string;
+  file: string;
+  line: number;
 }
 
 export interface FileClassification {
@@ -1001,7 +1041,7 @@ export interface ClassificationsSummary {
   bySource: Record<string, number>;
 }
 
-export interface Classifications {
+export interface Classifications extends FactFile {
   archetypes: ArchetypeDefinition[];
   files: FileClassification[];
   summary: ClassificationsSummary;
@@ -1296,7 +1336,7 @@ export interface InfraLink {
 }
 
 /** `infrastructure.json` — the full discovery for one analysis. */
-export interface InfrastructureData {
+export interface InfrastructureData extends FactFile {
   resources: InfraResource[];
   seams: InfraSeam[];
   links: InfraLink[];
@@ -1745,8 +1785,102 @@ export interface LegacyLanguageFiles {
 }
 
 /** `legacy.json` — per language (the inventory's, lower-cased), each file's floor and legacy-construct uses. */
-export interface LegacyData {
+export interface LegacyData extends FactFile {
   languages: Record<string, LegacyLanguageFiles>;
+}
+
+// ── Dynamic-code sites per file ─────────────────────────────────────────────
+// The per-file facts behind `SdlcLanguageEcosystem`'s `dynamicCode`, written
+// to `sites.json` only when a pack reported a site. Positions and names only:
+// never the expression as written, a value or row data.
+
+/** The files a dynamic include could load; never import edges. */
+export interface CodeSiteCandidates {
+  /** Sorted, distinct, at most 50 (`MAX_SITE_CANDIDATES`). */
+  files: string[];
+  /** How many files matched; more than `files.length` only when `truncated`. */
+  total: number;
+  /** Set when `files` stops at the cap. */
+  truncated?: true;
+}
+
+/** One place a file runs a string as code, chooses what to run from a value, or builds an include path (lang-kit's `DynamicCodeFact`). */
+export interface CodeSite {
+  /** The pack notice that counts the site (`php-db-dispatch`); the site's kind when the pack names none. */
+  code: string;
+  kind: "exec" | "dispatch" | "include";
+  /** What matched, a stable id (`eval`, `variable-function`, `host-include`). */
+  construct: string;
+  /** 1-indexed. */
+  line: number;
+  /** 0-indexed, in UTF-16 code units. */
+  column: number;
+  /** The enclosing function, `Class::method` or closure; absent at a file's top level. */
+  scope?: string;
+  /** Set when an `exec` site's code is written as literals alone. */
+  literal?: true;
+  /** An include's candidate files. */
+  candidates?: CodeSiteCandidates;
+  /** A database-fed site's tables and `table.column` names, each sorted. */
+  database?: { tables: string[]; columns: string[] };
+}
+
+/** One file's sites, sorted by line, then column. */
+export interface SiteFileEntry {
+  path: string;
+  sites: CodeSite[];
+}
+
+/** One language's files with a site; the split is `SdlcLanguageEcosystem`'s, mirror copies left out. */
+export interface SiteLanguageFiles {
+  /** The application's own files, sorted by path. */
+  files: SiteFileEntry[];
+  /** Third-party files likewise; absent when there are none. */
+  thirdParty?: SiteFileEntry[];
+}
+
+/** `sites.json` — per language (the inventory's, lower-cased), each file's dynamic-code sites. */
+export interface SitesData extends FactFile {
+  languages: Record<string, SiteLanguageFiles>;
+}
+
+// ── Declarations per file ───────────────────────────────────────────────────
+// lang-kit's `DeclarationsFact`, written to `declarations.json` only when a
+// pack reported one: what each file declares, including a type nothing
+// imports, without callgraph.json's size.
+
+/** A named type a file declares; an anonymous one is never listed. */
+export interface DeclaredTypeEntry {
+  /** A type kind of lang-kit's `SymbolKind` (`class`, `interface`, `trait`, `enum`). */
+  kind: string;
+  /** Simple name as declared. */
+  name: string;
+  /** Qualified by its namespace in the language's spelling (`Acme\Billing\Invoice`); `name` when global. */
+  qualifiedName: string;
+  /** 1-indexed line of the name. */
+  line: number;
+}
+
+/** One file's declarations. */
+export interface DeclarationFileEntry {
+  path: string;
+  /** Namespaces the file opens, in document order; empty when it declares globally. */
+  namespaces: string[];
+  /** Sorted by line, then qualified name. */
+  types: DeclaredTypeEntry[];
+}
+
+/** One language's files with declarations; the split is `SdlcLanguageEcosystem`'s, mirror copies left out. */
+export interface DeclarationLanguageFiles {
+  /** The application's own files, sorted by path. */
+  files: DeclarationFileEntry[];
+  /** Third-party files likewise; absent when there are none. */
+  thirdParty?: DeclarationFileEntry[];
+}
+
+/** `declarations.json` — per language (the pack id: the inventory's language, lower-cased), each file's namespaces and named types. */
+export interface DeclarationsData extends FactFile {
+  languages: Record<string, DeclarationLanguageFiles>;
 }
 
 /**
@@ -1864,7 +1998,7 @@ export interface DeclaredContract {
 }
 
 /** `outbound.json` — the full outbound picture for one analysis. */
-export interface OutboundData {
+export interface OutboundData extends FactFile {
   dependencies: OutboundDependency[];
   contracts: DeclaredContract[];
 }
@@ -1952,7 +2086,7 @@ export interface ConfigKeyEntry {
 }
 
 /** `config.json` — config reads and flag checks for one analysis. */
-export interface ConfigData {
+export interface ConfigData extends FactFile {
   /** Files with at least one read or check, sorted by path. */
   files: ConfigFileEntry[];
   /** Sorted by `normalized`. */
