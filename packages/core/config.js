@@ -2606,6 +2606,9 @@ Hench test-gate settings (mandatory full-suite gate before commit):
                                      completion check's test run one at a time per OS user,
                                      across worktrees (default: false). Queue wait does not
                                      count against fullTestTimeoutMs; Ctrl-C stops it.
+                                     NDX_VALIDATION_SLOTS in the environment (1-64, default 1)
+                                     lets this machine run that many at once, e.g. export
+                                     NDX_VALIDATION_SLOTS=3 in your shell profile.
   hench.fullTestTimeoutMs  number    How long that command may run before it is killed and the
                                      run fails (default: 900000 — 15 minutes; 0 means no limit).
                                      Raise it for a large monorepo: the gate runs while an agent
