@@ -5,7 +5,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "37a9e55c-d227-4c2d-ac5a-3230795ef5b9":
     createdAt: "2026-12-15T04:26:07.933Z"
-    lastModified: "2026-12-15T06:08:20.029Z"
+    lastModified: "2026-12-15T06:56:06.024Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "39fb8b0e-2b88-4d86-8f0c-953c8f562bf2":
     status: "completed"
@@ -16,6 +16,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Electron autoUpdater (serverType json) behind an ask-first flow: src/shared/update-model.ts (feed URL, allow-list, feed validation), src/main/updater.ts (checks, prompts, Squirrel only after Update), menu items and native dialogs in desktop.ts, updateChecks pref, release-signed marker from package:mac, scripts/update-feed.mjs, RELEASING.md offer/withdraw. Unit-tested; not run against a real Squirrel on a packaged build."
     lastModified: "2026-12-15T06:55:40.884Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5b4b5c86-12d8-47da-9213-11f4388d2057":
+    lastModified: "2026-12-15T06:56:06.024Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5d95b2dc-9c19-407e-a6e4-643fcf9019bd":
     status: "completed"
