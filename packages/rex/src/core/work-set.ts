@@ -52,9 +52,11 @@
  *   the branch and moves it on `git branch -m`, so a branch cut again under a
  *   merged name starts without one, and nothing committed carries it to the
  *   next branch of the name. Without a marker (a fresh clone, another
- *   machine), a branch whose rows all read as earlier use while some are open
- *   is reported with `rex branch add` to take them back
- *   ({@link WorkSet.readopt}).
+ *   machine), open units read as earlier use at the merge-base may be the
+ *   branch's own: readers name `rex branch add` to take them back
+ *   ({@link WorkSet.readopt}). An assignment then records the marker and,
+ *   with it, the open units it did not take back (`workSetReadoptKey`), so
+ *   the warning outlives it until each is re-added or finished.
  * - **Select.** {@link currentWorkSet}: the checked-out branch's set, which
  *   `get_next_task`, `rex next` and `ndx work` narrow selection to unless
  *   asked for `any`. {@link branchWorkState} is the same read for a branch
@@ -75,7 +77,16 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import type { ItemStatus } from "../schema/v1.js";
 import { DeliverySchema, type Delivery, type ItemState } from "../schema/v2.js";
 import { awaitsPlacement, indexTree, type RuleNode, type V2Tree } from "../schema/v2-rules.js";
-import { currentWorkSetBranch, readStateFilesAt, readWorkSetBase, recordWorkSetBase, workSetBaseKey, workSetForkPoint } from "../store/branch-naming.js";
+import {
+  currentWorkSetBranch,
+  readStateFilesAt,
+  readWorkSetBase,
+  readWorkSetReadopt,
+  recordWorkSetBase,
+  recordWorkSetReadopt,
+  workSetBaseKey,
+  workSetForkPoint,
+} from "../store/branch-naming.js";
 import { resolveRexPaths } from "../store/paths.js";
 import { CHANGES_DIRNAME } from "../store/prd-model-reader.js";
 import { parseStateYaml } from "../store/state-writer.js";
@@ -120,6 +131,12 @@ export interface AssignReport {
   unchanged: string[];
   /** Named units blocked by an unfinished item outside the set, each naming it: assigned, but not pickable yet. */
   warnings: string[];
+  /**
+   * Set by {@link assignToBranch} when open units the call did not take back
+   * still carry the earlier-use warning ({@link WorkSet.readopt}): the line
+   * readers print for them, naming `rex branch add`.
+   */
+  earlierUse?: EarlierUse;
 }
 
 export interface UnassignReport {
@@ -156,10 +173,11 @@ export interface WorkSet {
    */
   earlier: string[];
   /**
-   * Set by {@link branchWorkState} only when the checkout records no fork
-   * point for the branch, every row naming it reads as earlier use, and some
-   * of those units are open: the open ones, which may be this branch's own
-   * after its merge-base moved. Readers point at `rex branch add`.
+   * Set by {@link branchWorkState} when open units read as earlier use and
+   * either the read used the merge-base (no recorded fork point) or the fork
+   * point was recorded while they read so (`workSetReadoptKey`): those open
+   * units, which may be this branch's own after its merge-base moved.
+   * Readers point at `rex branch add`.
    */
   readopt?: string[];
 }
@@ -384,11 +402,23 @@ export function branchWorkState(tree: V2Tree, projectDir: string, branch: string
   if (!index.entries.some(({ node }) => node.delivery?.branch === branch)) return readWorkSet(tree, branch);
   const earlier = earlierUseRows(projectDir, branch, tree);
   const state = readWorkSet(tree, branch, earlier?.ids ?? new Set());
-  if (earlier && !earlier.recorded && !state.hasAssignments) {
-    const open = state.earlier.filter((id) => isActionableStatus(index.resolve(id)?.status));
+  if (earlier) {
+    const open = readoptUnits(projectDir, branch, earlier, state, index);
     if (open.length > 0) state.readopt = open;
   }
   return state;
+}
+
+/**
+ * {@link WorkSet.readopt} for `state`: its open earlier units when `earlier`
+ * was read at the merge-base; with a recorded fork point, only those the
+ * marker listed when it was recorded (`readWorkSetReadopt`).
+ */
+function readoptUnits(projectDir: string, branch: string, earlier: EarlierRows, state: WorkSet, index: ReturnType<typeof indexTree>): string[] {
+  if (state.earlier.length === 0) return [];
+  const listed = earlier.recorded ? new Set(readWorkSetReadopt(projectDir, branch)) : null;
+  if (listed?.size === 0) return [];
+  return state.earlier.filter((id) => (listed === null || listed.has(id)) && isActionableStatus(index.resolve(id)?.status));
 }
 
 /**
@@ -455,8 +485,9 @@ export function earlierUseOf(state: WorkSet | null): EarlierUse | null {
   if (state.readopt?.length) {
     const open = state.readopt;
     const message =
-      `Every task on ${state.branch} (${n}) reads as an earlier branch of this name, ${open.length} of them still open, ` +
-      `and this checkout records no fork point for the branch (git config ${workSetBaseKey(state.branch)}; a fresh clone or another machine); ` +
+      `${n === 1 ? "1 task" : `${n} tasks`} on ${state.branch} ${n === 1 ? "reads" : "read"} as an earlier branch of this name, ` +
+      `${open.length} of them still open, and this checkout had no fork point recorded for the branch when they were read ` +
+      `(git config ${workSetBaseKey(state.branch)}; a fresh clone or another machine); ` +
       `if they are this branch's, 'rex branch add ${open.join(" ")}' takes them back`;
     return { branch: state.branch, ids, message, readopt: [...open] };
   }
@@ -547,16 +578,35 @@ export interface AssignToBranchOptions extends Omit<AssignOptions, "earlier"> {
  * transaction. With `workspace`, the first assignment to `branch` in that
  * checkout records its fork point in git config (`recordWorkSetBase`), so
  * later reads keep finding this branch's own rows after its merge-base moves.
+ * Open units that carry the earlier-use warning ({@link WorkSet.readopt})
+ * and that the call does not take back are named in the report
+ * (`earlierUse`) and listed with the marker (`recordWorkSetReadopt`), so
+ * readers keep warning until each is re-added or finished.
  */
 export async function assignToBranch(rexDir: string, refs: readonly string[], branch: string, options: AssignToBranchOptions = {}): Promise<AssignReport> {
   const { workspace, ...rest } = options;
   const { result } = await withPrdModelTransaction(rexDir, ({ tree }) => {
     const earlier = workspace === undefined ? null : earlierUseRows(workspace, branch, tree);
     const plan = planAssignToBranch(tree, refs, branch, earlier ? { ...rest, earlier } : rest);
-    return { tree: plan.tree, result: { report: plan.report, earlier } };
+    let after: WorkSet | null = null;
+    if (workspace !== undefined && earlier) {
+      const assigned = new Set(plan.report.assigned);
+      after = readWorkSet(plan.tree, branch, new Set([...earlier.ids].filter((id) => !assigned.has(id))));
+      after.readopt = readoptUnits(workspace, branch, earlier, after, indexTree(plan.tree));
+    }
+    return { tree: plan.tree, result: { report: plan.report, earlier, after } };
   });
-  if (workspace !== undefined && result.earlier && !result.earlier.recorded) recordWorkSetBase(workspace, branch, result.earlier.since);
-  return result.report;
+  const { report, earlier, after } = result;
+  if (workspace === undefined || !earlier || !after) return report;
+  const open = after.readopt ?? [];
+  if (!earlier.recorded) {
+    if (recordWorkSetBase(workspace, branch, earlier.since) && open.length > 0) recordWorkSetReadopt(workspace, branch, open);
+  } else {
+    // Drops the units re-added or finished since the marker was recorded; removes the key once none is left.
+    recordWorkSetReadopt(workspace, branch, open);
+  }
+  const use = open.length > 0 ? earlierUseOf(after) : null;
+  return use ? { ...report, earlierUse: use } : report;
 }
 
 /** {@link planUnassignFromBranch} on the tree under `rexDir`, inside the PRD transaction. */

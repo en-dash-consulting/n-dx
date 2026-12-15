@@ -690,8 +690,8 @@ describe("on a v2 tree", () => {
       ids: [WIRE_ID],
       readopt: [WIRE_ID],
       message:
-        "Every task on feat/ws (1) reads as an earlier branch of this name, 1 of them still open, and this checkout records no fork point " +
-        `for the branch (git config branch.feat/ws.ndxWorkSetBase; a fresh clone or another machine); if they are this branch's, 'rex branch add ${WIRE_ID}' takes them back`,
+        "1 task on feat/ws reads as an earlier branch of this name, 1 of them still open, and this checkout had no fork point recorded " +
+        `for the branch when they were read (git config branch.feat/ws.ndxWorkSetBase; a fresh clone or another machine); if they are this branch's, 'rex branch add ${WIRE_ID}' takes them back`,
     });
   });
 

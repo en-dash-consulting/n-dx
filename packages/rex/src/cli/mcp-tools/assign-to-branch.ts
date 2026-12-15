@@ -47,7 +47,8 @@ export async function handleAssignToBranch(projectDir: string, rexDir: string, a
     const from = new Map(report.moved.map((m) => [m.id, m.from]));
     const assigned = describeUnits(tree, report.assigned).map((u) => (from.has(u.id) ? { ...u, movedFrom: from.get(u.id) } : u));
     const warnings = report.warnings.length > 0 ? { warnings: report.warnings } : {};
-    return textResult(JSON.stringify({ branch, assigned, unchanged: describeUnits(tree, report.unchanged), ...warnings }));
+    const earlierUse = report.earlierUse ? { earlierUse: report.earlierUse } : {};
+    return textResult(JSON.stringify({ branch, assigned, unchanged: describeUnits(tree, report.unchanged), ...warnings, ...earlierUse }));
   } catch (err) {
     if (err instanceof WorkSetError) return textResult(err.message, true);
     return textResult(`Error: ${(err as Error).message}`, true);
@@ -66,7 +67,8 @@ export const assignToBranchTool = defineTool({
     "with a warning naming it. Removing a change " +
     "takes off the tasks that inherit from it; a task that only inherits is listed under inherited with its change, unchanged. Acts on the checked-out branch of the session's workspace; refused on the default branch and on a " +
     "detached HEAD. Writes the PRD; commits nothing. Returns what was written (id, title, status; movedFrom for a moved task), " +
-    "and warnings when there are any.",
+    "and warnings when there are any; earlierUse names open tasks that may be this branch's own but read as an earlier " +
+    "branch's, with the rex branch add command that takes them back.",
   schema: {
     ids: z.array(z.string()).describe("Change or task ids, display ids (e.g. CH-12) or aliases"),
     remove: z.boolean().optional().describe("Take the named tasks off this branch's work set instead of adding them"),

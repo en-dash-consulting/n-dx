@@ -1,9 +1,23 @@
 schema: "rex/v2"
 items:
   "874a3b63-18a8-4af3-8b6b-efc3856892e3":
-    lastModified: "2026-12-15T02:26:13.538Z"
+    status: "completed"
+    startedAt: "2026-12-15T02:32:41.010Z"
+    completedAt: "2026-12-15T02:42:08.753Z"
+    endedAt: "2026-12-15T02:42:08.753Z"
+    activeIntervals: [{"end":"2026-12-15T02:42:08.753Z","start":"2026-12-15T02:32:41.010Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "assignToBranch names open earlier-use units it leaves out (report.earlierUse; rex branch add warns, MCP returns it) and records them under branch.<name>.ndxWorkSetReadopt with the marker; branchWorkState warns without the hasAssignments gate, from the merge-base read or that key, until each unit is re-added or finished."
+    lastModified: "2026-12-15T02:42:08.753Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bfcc74a4-1ee2-4d10-b17d-6b8679789723":
+    status: "completed"
+    startedAt: "2026-12-15T02:42:08.753Z"
+    completedAt: "2026-12-15T02:42:08.753Z"
+    endedAt: "2026-12-15T02:42:08.753Z"
+    activeIntervals: [{"end":"2026-12-15T02:42:08.753Z","start":"2026-12-15T02:42:08.753Z"}]
+    appliedAt: "2026-12-15T02:42:08.753Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-15T02:17:35.782Z"
-    lastModified: "2026-12-15T02:26:13.538Z"
+    lastModified: "2026-12-15T02:42:08.753Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

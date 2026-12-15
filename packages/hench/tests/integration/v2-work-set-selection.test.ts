@@ -446,6 +446,19 @@ describe("on a branch with a work set", () => {
         expect((await dryRun(flags)).err).toContain(readd);
       }
     });
+
+    it("after an assignment records the marker at the moved merge-base, runs keep warning about the task it listed", async () => {
+      squashIntoMainAndMergeBack(false);
+      // What `rex branch add` records on a markerless branch when DOCS_ID stays out of the set.
+      git("config", `branch.${BRANCH}.ndxWorkSetBase`, git("merge-base", "HEAD", "main"));
+      git("config", `branch.${BRANCH}.ndxWorkSetReadopt`, DOCS_ID);
+      const readd = `rex branch add ${DOCS_ID}`;
+      for (const flags of [{}, { auto: "true" }, { loop: "true", iterations: "1" }]) {
+        expect((await dryRun(flags)).err).toContain(readd);
+      }
+      await (await store()).updateItem(DOCS_ID, { status: "completed" });
+      expect((await dryRun({})).err).not.toContain(readd);
+    });
   });
 
   it("--epic-by-epic is still refused: a v2 tree has no epics to walk", async () => {

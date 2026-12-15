@@ -261,6 +261,78 @@ describe("a work set and an earlier branch of the same name", () => {
     expect(git("config", "--get", "branch.feat/x.ndxWorkSetBase")).toBe(git("merge-base", "HEAD", "main"));
   });
 
+  /** A third open task, for new work on feat/x that does not take LOW_TASK back. */
+  const NEW_TASK = "c0000000-0000-4000-8000-0000000000a2";
+  async function addNewTask(): Promise<void> {
+    await writeFile(
+      join(dir, ".rex", "changes", "add-apple-pay", "wire-the-receipt.md"),
+      `---\nid: "${NEW_TASK}"\ntype: "task"\ntitle: "Wire the receipt"\nslug: "wire-the-receipt"\npriority: "high"\n---\n`,
+    );
+    git("add", "-A");
+    git("commit", "-q", "-m", "new task");
+  }
+
+  /** Every reader still names LOW_TASK with `rex branch add`, while narrowing to NEW_TASK. */
+  async function expectReaddWarning(): Promise<void> {
+    const readd = `rex branch add ${LOW_TASK}`;
+    const next = json("next");
+    expect(next).toMatchObject({ item: { id: NEW_TASK }, workSetBranch: "feat/x", earlierUse: { readopt: [LOW_TASK] } });
+    expect(next.earlierUse.message).toContain(readd);
+    expect(next.earlierUse.message).toContain("if they are this branch's");
+    expect(rex("next")).toContain(readd);
+    expect(json("branch", "show")).toMatchObject({ hasWorkSet: true, earlierUse: { readopt: [LOW_TASK] } });
+    expect(rex("branch", "show")).toContain(readd);
+    const mcp = await handleGetNextTask(await resolveStore(join(dir, ".rex")), {}, undefined, dir);
+    expect(JSON.parse(mcp.content[0].text)).toMatchObject({ item: { id: NEW_TASK }, earlierUse: { readopt: [LOW_TASK] } });
+  }
+
+  /** No reader warns any more. */
+  async function expectNoWarning(): Promise<void> {
+    expect(json("next").earlierUse?.readopt).toBeUndefined();
+    expect(json("branch", "show").earlierUse?.readopt).toBeUndefined();
+    const mcp = await handleGetNextTask(await resolveStore(join(dir, ".rex")), {}, undefined, dir);
+    expect(JSON.parse(mcp.content[0].text).earlierUse?.readopt).toBeUndefined();
+    expect(spawnSync("git", ["config", "--get", "branch.feat/x.ndxWorkSetReadopt"], { cwd: dir }).status).not.toBe(0);
+  }
+
+  it("without the marker, assigning other work names the open task it does not take back, and readers keep naming it until it is re-added", async () => {
+    await init("main");
+    await addNewTask();
+    squashIntoMainAndMergeBack();
+    git("config", "--unset", "branch.feat/x.ndxWorkSetBase");
+
+    const added = spawnSync("node", [cliPath, "branch", "add", NEW_TASK, dir], { encoding: "utf-8", timeout: 20000 });
+    expect(added.status, added.stderr).toBe(0);
+    expect(added.stdout).toContain("Added to feat/x");
+    expect(added.stdout + added.stderr).toContain(`rex branch add ${LOW_TASK}`);
+    expect(git("config", "--get", "branch.feat/x.ndxWorkSetBase")).toBe(git("merge-base", "HEAD", "main"));
+    await expectReaddWarning();
+
+    expect(rex("branch", "add", LOW_TASK)).toContain("Added to feat/x");
+    await expectNoWarning();
+  });
+
+  it("without the marker, MCP assign_to_branch names the open task it does not take back, and the warning ends when it is finished", async () => {
+    await init("main");
+    await addNewTask();
+    squashIntoMainAndMergeBack();
+    git("config", "--unset", "branch.feat/x.ndxWorkSetBase");
+
+    const res = await handleAssignToBranch(dir, join(dir, ".rex"), { ids: [NEW_TASK] });
+    expect(res.isError).toBeFalsy();
+    const body = JSON.parse(res.content[0].text);
+    expect(body.assigned.map((u: { id: string }) => u.id)).toEqual([NEW_TASK]);
+    expect(body.earlierUse).toMatchObject({ branch: "feat/x", readopt: [LOW_TASK] });
+    expect(body.earlierUse.message).toContain(`rex branch add ${LOW_TASK}`);
+    await expectReaddWarning();
+
+    rex("update", LOW_TASK, "--status=completed");
+    expect(json("next").earlierUse?.readopt).toBeUndefined();
+    // The next assignment drops the finished task from the marker.
+    rex("branch", "add", NEW_TASK);
+    await expectNoWarning();
+  });
+
   it("an earlier branch whose rows are all done gets the plain earlier-use line, not the warning", async () => {
     await init("main");
     finishMergeAndReuse("main");

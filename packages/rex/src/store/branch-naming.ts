@@ -206,6 +206,38 @@ export function recordWorkSetBase(projectDir: string, branch: string, base: stri
 }
 
 /**
+ * The git config key listing, space-separated, the open units that read as
+ * earlier use when `branch`'s fork point was first recorded from its
+ * merge-base ({@link workSetBaseKey}): they may be the branch's own, so
+ * readers keep naming `rex branch add` for them. Same section, same lifetime.
+ */
+export function workSetReadoptKey(branch: string): string {
+  return `branch.${branch}.ndxWorkSetReadopt`;
+}
+
+/** The ids recorded under {@link workSetReadoptKey}; empty when none. */
+export function readWorkSetReadopt(projectDir: string, branch: string): string[] {
+  try {
+    const value = execFileSync("git", ["config", "--get", workSetReadoptKey(branch)], { cwd: projectDir, encoding: "utf-8", ...QUIET_GIT });
+    return value.split(/\s+/).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** Record `ids` under {@link workSetReadoptKey}, or remove the key when `ids` is empty. False when git refused the write. */
+export function recordWorkSetReadopt(projectDir: string, branch: string, ids: readonly string[]): boolean {
+  const key = workSetReadoptKey(branch);
+  try {
+    if (ids.length > 0) execFileSync("git", ["config", key, ids.join(" ")], { cwd: projectDir, ...QUIET_GIT });
+    else if (readWorkSetReadopt(projectDir, branch).length > 0) execFileSync("git", ["config", "--unset", key], { cwd: projectDir, ...QUIET_GIT });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The text of every `state.yaml` under `dir` at `ref` that contains `needle`,
  * by repository path. `dir` is relative to `projectDir`. Empty when none
  * matches; null when git cannot read the tree at `ref`.

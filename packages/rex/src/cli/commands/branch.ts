@@ -115,12 +115,14 @@ async function add(dir: string, rexDir: string, branch: string, refs: string[], 
   const written = describeUnits(tree, report.assigned).map((u) => ({ ...u, ...(from.has(u.id) ? { movedFrom: from.get(u.id) } : {}) }));
   const unchanged = describeUnits(tree, report.unchanged);
   const warnings = report.warnings.length > 0 ? { warnings: report.warnings } : {};
-  if (json) return result(JSON.stringify({ branch, assigned: written, unchanged, ...warnings }, null, 2));
+  const earlierUse = report.earlierUse ? { earlierUse: report.earlierUse } : {};
+  if (json) return result(JSON.stringify({ branch, assigned: written, unchanged, ...warnings, ...earlierUse }, null, 2));
   for (const u of written) {
     result(`Added to ${branch}: ${unitLine(u)}${u.movedFrom ? ` (moved from ${u.movedFrom})` : ""}`);
   }
   for (const u of unchanged) result(`Already on ${branch}: ${unitLine(u)}`);
   for (const w of report.warnings) warn(`Warning: ${w}.`);
+  if (report.earlierUse) warn(`Warning: ${report.earlierUse.message}.`);
 }
 
 async function remove(rexDir: string, branch: string, refs: string[], json: boolean): Promise<void> {
