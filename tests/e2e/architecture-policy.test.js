@@ -748,26 +748,72 @@ describe("architecture policy: packs are loaded, never imported", () => {
 describe("architecture policy: TypeScript compiler API", () => {
   const TS_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)["']typescript["']/;
   const API_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)["']@typescript\/typescript6["']/;
-  const sources = () => ["packages", "scripts", "tests"].flatMap((dir) => walk(join(ROOT, dir)));
+
+  /**
+   * Every JS/TS variant under `dir` (.ts .tsx .mts .cts .js .jsx .mjs .cjs,
+   * declarations included), skipping SKIP_DIRS. walk() takes only .ts/.js/.mjs,
+   * which would miss graview-face's .tsx sources.
+   */
+  function codeFiles(dir, files = []) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) codeFiles(full, files);
+      else if (/\.(?:[cm]?[jt]s|[jt]sx)$/.test(entry.name)) files.push(full);
+    }
+    return files;
+  }
+
+  /** Files under `root`'s packages/, scripts/ and tests/ that import `typescript`, relative to `root`. */
+  function typescriptImporters(root) {
+    return ["packages", "scripts", "tests"]
+      .filter((dir) => existsSync(join(root, dir)))
+      .flatMap((dir) => codeFiles(join(root, dir)))
+      .filter((file) => TS_IMPORT.test(readFileSync(file, "utf-8")))
+      .map((file) => relative(root, file).replace(/\\/g, "/"));
+  }
+
+  /** Packages under `root`/packages whose src loads @typescript/typescript6, and those not declaring it. */
+  function compilerApiUsers(root) {
+    const packagesDir = join(root, "packages");
+    const users = readdirSync(packagesDir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && existsSync(join(packagesDir, e.name, "src")))
+      .filter((e) => codeFiles(join(packagesDir, e.name, "src")).some((f) => API_IMPORT.test(readFileSync(f, "utf-8"))))
+      .map((e) => e.name);
+    const undeclared = users.filter((name) => {
+      const pkg = JSON.parse(readFileSync(join(packagesDir, name, "package.json"), "utf-8"));
+      return !("@typescript/typescript6" in (pkg.dependencies ?? {}));
+    });
+    return { users, undeclared };
+  }
 
   it("nothing imports the compiler API from `typescript`", () => {
-    const offenders = sources()
-      .filter((file) => TS_IMPORT.test(readFileSync(file, "utf-8")))
-      .map((file) => relative(ROOT, file));
-    expect(offenders, "import the compiler API from @typescript/typescript6").toEqual([]);
+    expect(typescriptImporters(ROOT), "import the compiler API from @typescript/typescript6").toEqual([]);
   });
 
   it("a package whose src loads the compiler API declares @typescript/typescript6 as a runtime dependency", () => {
-    const users = readdirSync(join(ROOT, "packages"), { withFileTypes: true })
-      .filter((e) => e.isDirectory() && existsSync(join(ROOT, "packages", e.name, "src")))
-      .filter((e) => walk(join(ROOT, "packages", e.name, "src")).some((f) => API_IMPORT.test(readFileSync(f, "utf-8"))))
-      .map((e) => e.name);
+    const { users, undeclared } = compilerApiUsers(ROOT);
     expect(users, "no package loads the compiler API: update this test").toEqual(expect.arrayContaining(["hench", "sourcevision"]));
-    const undeclared = users.filter((name) => {
-      const pkg = JSON.parse(readFileSync(join(ROOT, "packages", name, "package.json"), "utf-8"));
-      return !("@typescript/typescript6" in (pkg.dependencies ?? {}));
-    });
     expect(undeclared).toEqual([]);
+  });
+
+  it("both checks scan .tsx sources", () => {
+    const root = mkdtempSync(join(tmpdir(), "ndx-ts-api-policy-"));
+    try {
+      const src = join(root, "packages", "face", "src");
+      mkdirSync(src, { recursive: true });
+      writeFileSync(join(root, "packages", "face", "package.json"), JSON.stringify({ name: "face" }));
+      // Specifier interpolated so this file does not itself match TS_IMPORT.
+      const spec = "typescript";
+      writeFileSync(join(src, "main.tsx"), `import ts from "${spec}";\nexport const App = () => <div>{ts.version}</div>;\n`);
+      writeFileSync(join(src, "parse.tsx"), 'export const load = () => import("@typescript/typescript6");\n');
+      // walk() alone would see neither file.
+      expect(walk(root)).toEqual([]);
+      expect(typescriptImporters(root)).toEqual(["packages/face/src/main.tsx"]);
+      expect(compilerApiUsers(root)).toEqual({ users: ["face"], undeclared: ["face"] });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
