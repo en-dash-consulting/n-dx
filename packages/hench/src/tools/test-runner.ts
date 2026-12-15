@@ -1015,7 +1015,10 @@ async function runGateCommand(
   testMaxWorkers: number | undefined,
   slot: ValidationSlotRunOptions | undefined,
 ): Promise<GateCommandOutcome> {
-  const env = withTestMaxWorkers(repoCommandEnv(projectDir), testMaxWorkers);
+  const env = {
+    ...withTestMaxWorkers(repoCommandEnv(projectDir), testMaxWorkers),
+    NDX_TEST_GATE_REQUIRED: "1",
+  };
   const slotRun = await runInValidationSlot(slot, (withSlot) =>
     executeGateCommand(command, withSlot({ cwd: projectDir, timeout, env })));
   if (!slotRun.ok) {

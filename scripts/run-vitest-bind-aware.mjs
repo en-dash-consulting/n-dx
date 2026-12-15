@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -21,6 +22,17 @@ async function canBindLoopback() {
   });
 }
 
+// Like the isolation split, scan for fixture calls so a new pure server test
+// runs by default. A missed helper runs its test and can never hide a failure.
+function webServerFixtures() {
+  const dir = resolve(ROOT_DIR, "packages/web/tests/unit/server");
+  return readdirSync(dir, { recursive: true })
+    .filter(file => file.endsWith(".test.ts") &&
+      /(?:\.listen|\bstartRouteTestServer)\s*\(/.test(readFileSync(resolve(dir, file), "utf8")))
+    .map(file => "tests/unit/server/" + file.split(sep).join("/"))
+    .sort();
+}
+
 function excludesForProfile(profile) {
   switch (profile) {
     case "root":
@@ -32,7 +44,7 @@ function excludesForProfile(profile) {
       ];
     case "web":
       return [
-        "tests/unit/server/**",
+        ...webServerFixtures(),
         "tests/integration/smart-add-dispatch.test.ts",
         "tests/integration/ws-health-integration.test.ts",
       ];
@@ -58,31 +70,48 @@ if (profile === "root") {
   vitestArgs.push("--exclude", "**/sourcevision-evals/evals.test.js");
 }
 
-const childEnv = { ...process.env };
+// Let Vitest separate positional filters from option values. Scope plain
+// substrings (including root-policy and root-drift) to the requested files.
+// For globs or unfamiliar selectors conservatively keep the full profile.
+async function selectedFixtures(files, args) {
+  if (!args.length || !files.length) return files;
+  const { parseCLI } = await import("vitest/node");
+  const { filter } = parseCLI(["vitest", "run", ...args]);
+  const filters = filter.map(arg => arg.replaceAll("\\", "/").replace(/^\.\//, "").toLowerCase());
+  if (!filters.length || !filters.every(f => /^[\w./-]+$/.test(f) && !f.includes(".."))) return files;
+  return files.filter(file => filters.some(f => resolve(file).split(sep).join("/").toLowerCase().includes(f)));
+}
 
-if (!bindAvailable) {
-  const excludes = excludesForProfile(profile);
-  if (excludes.length > 0) {
-    console.log(
-      `[vitest-bind-aware] local socket bind unavailable; excluding ${profile} network suites: ${excludes.join(", ")}`,
-    );
-    // Through the environment rather than `--exclude`: the isolation split in
-    // tests/vitest-isolation.mjs gives each project its own `exclude`, and a
-    // project's list replaces the CLI flag instead of adding to it — so these
-    // patterns never reached a project and the network suites ran anyway.
-    childEnv["NDX_TEST_EXTRA_EXCLUDE"] = excludes.join("\n");
+// The probe is authoritative. A parent Vitest process may have been running
+// a different profile or under different bind permissions.
+const childEnv = { ...process.env };
+delete childEnv.NDX_TEST_EXTRA_EXCLUDE;
+const excludes = bindAvailable ? [] : await selectedFixtures(excludesForProfile(profile), passthroughArgs);
+if (excludes.length) {
+  const marker = { profile, reason: "loopback unavailable", files: excludes };
+  console.log("test-gate: excluded=" + JSON.stringify(marker));
+  if (childEnv.NDX_TEST_GATE_REQUIRED === "1") {
+    console.log("[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.");
+    process.exitCode = 1;
+  } else {
+    console.log("[vitest-bind-aware] Local socket bind unavailable. Excluding " + excludes.length + " " + profile + " files.");
+    // Root has no projects. The package projects read their own excludes
+    // from tests/vitest-isolation.mjs, overriding Vitest's CLI excludes.
+    if (profile === "root") {
+      for (const file of excludes) vitestArgs.push("--exclude", "**/" + file);
+    } else {
+      childEnv.NDX_TEST_EXTRA_EXCLUDE = excludes.join("\n");
+    }
   }
 }
 
-const result = spawnSync(process.execPath, [VITEST_BIN, ...vitestArgs], {
-  cwd: process.cwd(),
-  env: childEnv,
-  stdio: "inherit",
-  windowsHide: true,
-});
-
-if (result.error) {
-  throw result.error;
+if (!process.exitCode) {
+  const result = spawnSync(process.execPath, [VITEST_BIN, ...vitestArgs], {
+    cwd: process.cwd(),
+    env: childEnv,
+    stdio: "inherit",
+    windowsHide: true,
+  });
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? 1;
 }
-
-process.exit(result.status ?? 1);
