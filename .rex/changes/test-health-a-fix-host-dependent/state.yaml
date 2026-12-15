@@ -127,7 +127,15 @@ items:
     lastModified: "2026-12-15T15:07:26.014Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8c659e6a-ec1b-4678-bd24-4ce26a8befb3":
-    lastModified: "2026-12-15T21:26:21.654Z"
+    status: "completed"
+    startedAt: "2026-12-15T21:26:42.979Z"
+    completedAt: "2026-12-15T21:54:45.146Z"
+    endedAt: "2026-12-15T21:54:45.146Z"
+    activeIntervals: [{"end":"2026-12-15T21:32:50.360Z","start":"2026-12-15T21:26:42.979Z"},{"end":"2026-12-15T21:54:45.146Z","start":"2026-12-15T21:54:45.146Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 11f9d83898991bfcecb23782de569f0e37a90d7c]: hench, llm-client, sourcevision, web\nFailing tests (25):\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n- passes a plain JSON answer through when the server does not stream\n- holds llm.local.timeoutMs over the whole read: headers at once, first token too late, not retried\n… and 17 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 280 s, not a timeout, 3 of 8 suites passed), only on sandbox errors. Local ports are blocked: web left out 121 files and sourcevision 1 (cli-serve), root's command-effects-manifest-contract test failed, and 14 llm-client local-provider-retry and local-provider-streaming tests failed. ps is blocked: the two hench test-gate-kill-tree tests failed. .hench/ is hidden: one llm-client repo-trust test failed. A full run outside the sandbox on f5391f22f passed 15 of 16 suites and every test in them. The exception is llm-client, where every test passed but the unit-tier guard reports two register rows as out of date: codex-effort.test.ts and codex-scratch-cleanup.test.ts. That is a known gap in the open task 0083c82a. Linux in a container on this Mac (ARM, node:22-bookworm, normal user): credential-store.test.ts passed 10 of 10 runs with the fix and failed 3 of 3 without it (4 of 4 before). CI, GitHub's Linux, macOS and Windows have not run this commit."
+    lastModified: "2026-12-15T21:54:45.146Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     startedAt: "2026-12-15T11:42:38.165Z"
