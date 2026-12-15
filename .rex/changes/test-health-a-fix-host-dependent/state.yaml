@@ -12,7 +12,8 @@ items:
     lastModified: "2026-12-15T02:28:13.207Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "12803025-c6d4-465b-8771-1aeabdd1f8f3":
-    lastModified: "2026-12-15T16:35:49.730Z"
+    lastModified: "2026-12-15T17:33:06.747Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "13a7f022-d38a-492a-acc0-0def360fc77c":
     status: "completed"
     startedAt: "2026-12-15T00:32:52.413Z"
@@ -109,6 +110,9 @@ items:
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 8cac1b617103fbf3b4cb10002fb3f7761d8e7c98]: `node scripts/run-all-tests.mjs affected 8cac1b617103fbf3b4cb10002fb3f7761d8e7c98` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- exits non-zero with codex guidance when the codex preflight fails\n- ndx auth does not send the variable an untrusted repository names\n- ndx config llm.vendor google does not send the variable an untrusted repository names\n- ndx auth uses an apiKeyEnv from .n-dx.local.json\n- ndx config llm.vendor google passes with the key only in the store\n- ndx auth reports Google authenticated with the key only in the store\n- an exported GEMINI_API_KEY takes precedence over the stored key\n- with no key anywhere the preflight fails with NDX_GOOGLE_PREFLIGHT_NO_KEY and names the store command\n… and 22 more"
     lastModified: "2026-12-15T12:35:41.862Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
+    lastModified: "2026-12-15T16:48:32.879Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
     status: "completed"
     startedAt: "2026-12-15T03:30:10.373Z"
@@ -130,7 +134,4 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand at 71a0d1517. hench's gate ran and timed out at 30 minutes in its sandbox (24 \"gitfile does not point to a valid repository\" errors, 29 tests named). Outside the sandbox at the same commit: affected 16/16 suites, root 5452 passed and 0 failed, hostile profile 5452 passed, and every gate-named test passes by name, with cli-dev and scheduler-startup. macOS only; Linux and Windows need CI."
     lastModified: "2026-12-15T15:07:21.146Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
-  "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
-    lastModified: "2026-12-15T16:48:32.879Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
