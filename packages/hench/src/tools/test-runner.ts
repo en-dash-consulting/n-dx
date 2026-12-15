@@ -1213,7 +1213,9 @@ async function executeGateCommand(
 // Inspect the full output before taking its tail. Prefer a specific cause
 // over a runner's FAIL header or a list of packages. Never infer a verdict.
 function gateFailureReason(output: string, digest?: string): string | undefined {
-  const specific = /Required loopback fixture unavailable|listen (?:EACCES|EPERM)|Validation could not verify Git worktree metadata|fatal: |AssertionError|Assertion failed|expect\(received\)/i;
+  // Node 22 prints the throwing source line before the diagnostic. Match
+  // the error label (with or without a code), not the constructor call.
+  const specific = /Required loopback fixture unavailable|listen (?:EACCES|EPERM)|Validation could not verify Git worktree metadata|fatal: |\bAssertionError(?:\s+\[[\w-]+\])?:|Assertion failed|expect\(received\)/i;
   const lines = output.replace(ANSI_SGR, "").split(/\r?\n/);
   const first = lines.find(line => specific.test(line))
     ?? digest?.split("\n").find(line => line.trim())

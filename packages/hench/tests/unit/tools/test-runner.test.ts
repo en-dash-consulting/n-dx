@@ -743,6 +743,23 @@ describe("runTestGate — launched vs failed", () => {
     expect(line).not.toContain("\u001b");
   });
 
+  it("reports Node's assertion diagnostic after the source excerpt on Node 22", async () => {
+    const reason = "AssertionError [ERR_ASSERTION]: deliberate gate assertion";
+    const run = await withExecResult({
+      stdout: "> node check.cjs\n",
+      stderr: [
+        "node:assert:150", "  throw new AssertionError(obj);", "  ^", "",
+        "\u001b[31m" + reason + "\u001b[0m", "", "false !== true",
+      ].join("\r\n"),
+      exitCode: 1, error: null, launched: true,
+    });
+    const result = await run({ projectDir, filesChanged: ["changed.ts"], testCommand: "check" });
+    expect(result).toMatchObject({ passed: false, exitCode: 1, failureReason: reason });
+    const { describeTestGate } = await import("../../../src/process/validation-run.js");
+    expect(describeTestGate(result)).toContain(reason);
+    expect(describeTestGate(result)).not.toContain("throw new");
+  });
+
   it("still reports a genuine non-zero exit as a test failure", async () => {
     const runTestGate = await withExecResult({
       stdout: "",
