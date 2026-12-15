@@ -43,7 +43,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-15T10:32:12.413Z"
+    lastModified: "2026-12-15T12:54:18.829Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -84,8 +84,14 @@ items:
     resolutionDetail: "Closed by hand on an own run at 17e1a58f8, outside hench's sandbox. Hench's gate ran on a slightly different tree (it still held the dropped epic-resolver change), was killed at 30 min, and named 30 failures in cli-init, cli-init-readme, cli-config and codex-integration, so the own run is the evidence. Own run: run-all-tests affected against feat/ndx-test-coverage-review-705dfb, 15/15 suites passed (root 5413 passed, 0 failed, 184 s; hench 6349 passed, no FileHandle error), plus cli-dev, scheduler-startup, domain-isolation and architecture-policy, 241 passed. All 30 gate-named tests pass by name."
     lastModified: "2026-12-15T05:32:48.667Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "7e599435-191f-41c3-a0b3-17e15b29a735":
+    lastModified: "2026-12-15T12:54:18.829Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
-    lastModified: "2026-12-15T11:42:23.731Z"
+    startedAt: "2026-12-15T11:42:38.165Z"
+    activeIntervals: [{"end":"2026-12-15T12:35:41.238Z","start":"2026-12-15T11:42:38.165Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 8cac1b617103fbf3b4cb10002fb3f7761d8e7c98]: `node scripts/run-all-tests.mjs affected 8cac1b617103fbf3b4cb10002fb3f7761d8e7c98` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- exits non-zero with codex guidance when the codex preflight fails\n- ndx auth does not send the variable an untrusted repository names\n- ndx config llm.vendor google does not send the variable an untrusted repository names\n- ndx auth uses an apiKeyEnv from .n-dx.local.json\n- ndx config llm.vendor google passes with the key only in the store\n- ndx auth reports Google authenticated with the key only in the store\n- an exported GEMINI_API_KEY takes precedence over the stored key\n- with no key anywhere the preflight fails with NDX_GOOGLE_PREFLIGHT_NO_KEY and names the store command\n… and 22 more"
+    lastModified: "2026-12-15T12:35:41.862Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
     status: "completed"
