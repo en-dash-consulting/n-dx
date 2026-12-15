@@ -195,11 +195,9 @@ export function buildPrdStatusExcerpt(dir) {
       return { content: null, warning: "Could not load PRD status: no rex CLI in this n-dx install" };
     }
     try {
-      const out = execFileSync(process.execPath, [rexCli, "status", "--format=json", dir], {
+      const out = execFileSyncCli(process.execPath, [rexCli, "status", "--format=json", dir], {
         encoding: "utf-8",
         stdio: ["pipe", "pipe", "pipe"],
-        windowsHide: true,
-        shell: false,
       });
       doc = JSON.parse(out);
     } catch (err) {
