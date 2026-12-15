@@ -13,7 +13,7 @@ acceptanceCriteria:
   - "README documents up/down and the desktop launch command for the fixture"
   - "Unit tests for the pure helpers pass"
 priority: "high"
-run: {"tier":"standard","models":{"claude":"claude-sonnet-5-5"}}
+run: {"tier":"standard","models":{"claude":"claude-sonnet-5-5"},"contextNotes":"Operator notes: (1) The shell is in 375acc424 (packages/desktop/src/main/*: hub discovery via $NDX_HOME/hub.pid, --hub-port / NDX_DESKTOP_HUB_PORT, NDX_HOME). The fixture must produce exactly what that app reads, so read packages/desktop/src/main/{home,hub-client,connection}.ts first. (2) Runs use --skip-test-gate: hench's tool sandbox cannot run git in this Claude worktree (PR #1185 fixes it), so the affected gate falls back to every suite. The operator runs scoped checks afterwards; you must still run and read pnpm --filter @n-dx/desktop typecheck/build/exec vitest run and node_modules/.bin/vitest run tests/e2e/architecture-policy.test.js tests/e2e/instruction-alignment.test.js. (3) node:child_process in the fixture script is allowed only through packages/core/child-process-allowlist.json with a precise reason, like 391064222 and 375acc424. (4) Loopback works in your sandbox; outbound network does not. Never touch port 3117 or ~/.ndx. Use the built CLI from this worktree (node packages/core/cli.js) with NDX_HOME set; if a built dist is stale, pnpm --filter <pkg> build. (5) The operator will run `up`, launch the desktop app against it and screenshot it, so print the exact launch env and keep `down` safe."}
 tags:
   - "desktop"
   - "testing"
