@@ -182,8 +182,11 @@ export interface LiveSnapshot extends LiveSummary {
     queued: LiveQueuedRequest[];
   };
   machine: {
-    /** `machine`: the hub's admission gate; `repository`: live runs in every worktree. */
-    slots: { scope: "machine" | "repository"; inUse: number; max: number; available: number; queued: number };
+    /**
+     * `machine`: the hub's admission gate; `repository`: live runs in every worktree.
+     * `held`: the hub holds new runs while the app updates n-dx.
+     */
+    slots: { scope: "machine" | "repository"; inUse: number; max: number; available: number; queued: number; held?: boolean };
     /** `freeBytes` and `availableBytes` are the shared reading; null when the machine could not be read. */
     memory: {
       freeBytes: number | null;

@@ -55,7 +55,7 @@
  */
 
 import { request as httpRequest } from "node:http";
-import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
+import type { ClientRequest, IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { connect } from "node:net";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -499,6 +499,8 @@ export function sidecarHeaderValue(lowerName: string, value: string, forward: Si
  * @param onUpstreamHeaders Called with the upstream's status line and headers
  *   before anything is written to the client. Returning true takes the answer
  *   over: the upstream's response is discarded and nothing is sent to `res`.
+ * @returns The upstream request; it emits `close` once the exchange with the
+ *   upstream is over, however it ended.
  */
 export function proxyHttp(
   req: IncomingMessage,
@@ -511,7 +513,7 @@ export function proxyHttp(
   sidecar?: SidecarForward,
   onUpstreamError?: () => void,
   onUpstreamHeaders?: (status: number, headers: IncomingHttpHeaders) => boolean | void,
-): void {
+): ClientRequest {
   const headers: OutgoingHttpHeaders = { ...req.headers, host: `${UPSTREAM_HOST}:${port}` };
   // Only the hub states its admission state; a client's copy never reaches the child.
   delete headers[HUB_ADMISSION_HEADER];
@@ -581,6 +583,7 @@ export function proxyHttp(
   req.on("aborted", () => upstream.destroy());
   if (body) upstream.end(body);
   else req.pipe(upstream);
+  return upstream;
 }
 
 /**
@@ -1059,6 +1062,7 @@ async function admissionHeadersFor(
       availableBytes: snapshot.availableBytes,
       pressure: snapshot.pressure,
       memoryPaused: snapshot.memoryPaused,
+      held: snapshot.held,
     }),
   };
 }
@@ -1173,7 +1177,10 @@ async function handleExecuteAdmission(
     ...replayedRunFields({ options, mode, iterations, saveRun }),
   });
   if (result.admitted) {
-    proxyHttp(req, res, decision.project.port!, decision.path, decision.prefix, body, upstreamAuth(hub));
+    // Counted as a start until the server has answered: before that it may
+    // not have registered the run, and live-work must not read quiet.
+    const upstream = proxyHttp(req, res, decision.project.port!, decision.path, decision.prefix, body, upstreamAuth(hub));
+    if (result.settle) upstream.once("close", result.settle);
     return true;
   }
   // The server would refuse it when its turn came: say so now, in its words.

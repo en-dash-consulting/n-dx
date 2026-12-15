@@ -453,6 +453,12 @@ function handleExecutionResume(
  * Callers (e.g. `gracefulShutdown` in start.ts) use this to build a final
  * verification summary for the rex epic-by-epic execution component.
  */
+/** Epic-by-epic executions running (or holding a hench process) across every workspace. */
+export function rexExecutionsInFlight(): number {
+  return Array.from(executionSlots.values())
+    .filter((slot) => slot.henchProcess !== null || slot.state.status === "running").length;
+}
+
 export interface ShutdownRexResult {
   /** Whether a rex epic-by-epic hench process was running at shutdown time. */
   hadActiveProcess: boolean;

@@ -59,6 +59,8 @@ import { proxiedTickPost, TrackerSyncClock } from "./tracker-sync.js";
 import type { TrackerSyncClockOptions } from "./tracker-sync.js";
 import { ensureAuthToken } from "@n-dx/llm-client";
 import { sha256Hex, takeSessionHandover, writeSessionHandover } from "./session-handover.js";
+import { collectLiveWork, fetchProjectLiveWork } from "./live-work.js";
+import type { HubLiveWork } from "./live-work.js";
 import { loopbackUrl, tokenHeaders } from "./loopback.js";
 
 /** The port `hub.port` in the per-user config defaults to. */
@@ -419,6 +421,16 @@ export class Hub implements HubHost {
     } else if (taken.reason) {
       this.log(`[hub] ignored a session hand-over: ${taken.reason}`);
     }
+  }
+
+  /** What stopping this hub now would end, for `GET /api/hub/live-work` (live-work.ts). */
+  liveWork(): Promise<HubLiveWork> {
+    return collectLiveWork({
+      projects: this.listProjects(),
+      startsInFlight: () => this.admission.startsInFlight(),
+      held: () => this.admission.currentHold() !== null,
+      read: (port) => fetchProjectLiveWork(port, this.token),
+    });
   }
 
   /** Dashboard-started runs in flight across every project that has a server. */

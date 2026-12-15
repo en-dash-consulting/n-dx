@@ -120,6 +120,13 @@ describe("reading the snapshot", () => {
     expect(machineTiles(tight, 0, 0).filter((t) => t.warn).map((t) => t.key)).toEqual(["slots", "memory"]);
   });
 
+  it("says new work is paused for an update while the hub holds runs, with slots to spare", () => {
+    const m = snapshot().machine;
+    const held = { ...m, slots: { ...m.slots, queued: 2, held: true } };
+    expect(machineTiles(held, 0, 0).find((t) => t.key === "slots"))
+      .toMatchObject({ detail: "New work is paused for an update", warn: true });
+  });
+
   it("shows the memory tile's pressure level and available/floor detail", () => {
     const m = snapshot().machine;
     const tile = machineTiles(m, 0, 0).find((t) => t.key === "memory");

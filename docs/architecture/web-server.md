@@ -353,6 +353,34 @@ look, and leave what they started through a shell with nothing alive above it.
 `tests/integration/server-teardown-children.test.ts` kills a real server both
 ways and checks a shell-started grandchild is gone.
 
+## Holding new runs for an update
+
+The desktop app updates n-dx at a quiet moment, and an update restarts the
+hub. It first takes a hold (`POST /api/hub/hold { holder, reason, ttlMs }`,
+renewed by the same holder, released by `DELETE /api/hub/hold { holder }`),
+then polls `GET /api/hub/live-work` until it answers `quiet`. All three take
+the per-user token only, as `/api/hub/handover` does.
+
+- **One hold, always on a timer.** It lives in the hub's `AdmissionGate`, in
+  memory. Another holder gets 409 naming the first. `ttlMs` defaults to 60 s
+  and is clamped to 5 min, so a crashed app cannot leave the machine paused.
+- **Held means nothing starts.** `decideAdmission` stays the only decision: a
+  held snapshot admits nothing, so new and queued runs wait with reason
+  `"held"` and the drain releases nothing. Releasing or expiring drains at
+  once. The queue snapshot, the admission header and the dashboard say new
+  work is paused for an update.
+- **Quiet counts what a restart would end.** Dashboard runs (epic-by-epic
+  too), dashboard commands, Sidecar turns and MCP sessions with a request in
+  flight or one in the last 2 minutes, summed from each project server's
+  `GET /api/live-work`. A merely connected MCP client is reported as `open` and
+  does not block. A run started in a terminal is not the hub's child and is not
+  counted. A server that cannot be read is `unchecked`, never idle.
+- **No gap between the gate and the server.** A run admitted just before the
+  hold is invisible to its server until the request arrives, so
+  `AdmissionGate.startsInFlight` counts it until its upstream closes (and a
+  replayed queue entry until its start returns). `hub/live-work.ts` reads that
+  count before and after asking the servers.
+
 ## Writes are workspace-scoped
 
 Every PRD-writing route resolves its target from `ctx.rexDir` — through

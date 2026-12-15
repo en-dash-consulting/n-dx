@@ -46,13 +46,57 @@ export interface AdmissionLimits {
 export interface AdmissionSnapshot {
   running: number;
   /**
+   * A hold is in force (see {@link AdmissionHold}): nothing is admitted until
+   * it is released or expires. Absent means not held.
+   */
+  held?: boolean;
+  /**
    * The shared reading's `availableBytes`, or `null` when the machine could not
    * be read — which is not the same as "none left", and never holds a run back.
    */
   freeMemoryBytes: number | null;
 }
 
-export type AdmissionReason = "at-capacity" | "low-memory";
+export type AdmissionReason = "held" | "at-capacity" | "low-memory";
+
+/**
+ * A pause on new runs, taken by the desktop app before it updates n-dx: runs
+ * already going finish, nothing new starts, and the queue waits. One at a
+ * time, in memory, and always on a timer, so a holder that crashes cannot
+ * leave the machine paused past {@link MAX_HOLD_TTL_MS}.
+ */
+export interface AdmissionHold {
+  /** Who holds it; only the same holder renews or releases it. */
+  holder: string;
+  /** Why, in the holder's words. */
+  reason: string;
+  since: string;
+  /** When it lapses unless renewed. */
+  expiresAt: string;
+}
+
+/** How long a hold lasts when the request names no `ttlMs`. */
+export const DEFAULT_HOLD_TTL_MS = 60_000;
+/** The longest a hold lasts without renewal. */
+export const MAX_HOLD_TTL_MS = 5 * 60_000;
+/** The shortest: a hold that lapses before its holder can renew it is no hold. */
+export const MIN_HOLD_TTL_MS = 1_000;
+
+/** A requested hold length, clamped to [{@link MIN_HOLD_TTL_MS}, {@link MAX_HOLD_TTL_MS}]. */
+export function boundHoldTtl(ttlMs: number | undefined): number {
+  if (ttlMs === undefined || !Number.isFinite(ttlMs)) return DEFAULT_HOLD_TTL_MS;
+  return Math.min(MAX_HOLD_TTL_MS, Math.max(MIN_HOLD_TTL_MS, Math.round(ttlMs)));
+}
+
+/** How a request to take or renew a hold went. */
+export type HoldOutcome =
+  | { ok: true; hold: AdmissionHold; renewed: boolean }
+  | { ok: false; heldBy: AdmissionHold };
+
+/** How a request to release a hold went. */
+export type ReleaseOutcome =
+  | { ok: true; released: boolean }
+  | { ok: false; heldBy: AdmissionHold };
 
 export type AdmissionDecision =
   | { admit: true }
@@ -195,6 +239,12 @@ export interface QueueSnapshot {
   pressure: MemoryPressure;
   limits: AdmissionLimits;
   /**
+   * A hold is in force: new work is paused for an update, whatever the
+   * machine has room for. Who holds it is not here, because this snapshot
+   * reaches every project's viewer; only that it is held.
+   */
+  held: boolean;
+  /**
    * True when the gate is holding everything back for memory rather than for
    * the session cap — the distinction the Overview strip shows as
    * "admission paused: low memory", because waiting behind other runs and
@@ -209,6 +259,9 @@ export interface QueueSnapshot {
  * Whether a request can start now. Pure, so the policy is testable without a
  * machine in a particular state.
  *
+ * A hold comes first: while one is in force nothing starts, however much room
+ * there is, and the reason says so rather than blaming the machine.
+ *
  * Capacity is checked before memory only so the reason is the more actionable
  * of the two: at the cap, finishing a run releases the next one; below the
  * floor, nothing the operator does inside n-dx helps.
@@ -221,6 +274,7 @@ export function decideAdmission(
   snapshot: AdmissionSnapshot,
   limits: AdmissionLimits,
 ): AdmissionDecision {
+  if (snapshot.held) return { admit: false, reason: "held" };
   if (snapshot.running >= limits.maxSessions) return { admit: false, reason: "at-capacity" };
   if (snapshot.freeMemoryBytes !== null && snapshot.freeMemoryBytes <= limits.memoryFloorBytes) {
     return { admit: false, reason: "low-memory" };
@@ -337,6 +391,13 @@ export interface AdmissionGateOptions {
 
 export interface AdmitResult {
   admitted: boolean;
+  /**
+   * Present when admitted: the caller forwards the request and calls this
+   * once the project server has answered it, or could not be reached. Until
+   * then the start counts in {@link AdmissionGate.startsInFlight}, because the
+   * server cannot report a run it has not yet received.
+   */
+  settle?: () => void;
   /** 1-based queue position when it was queued; 0 when admitted or refused. */
   position: number;
   reason?: AdmissionReason;
@@ -357,6 +418,10 @@ export class AdmissionGate {
   private draining = false;
   private lastSnapshot: AdmissionSnapshot = { running: 0, freeMemoryBytes: null };
   private lastPressure: MemoryPressure = "unknown";
+  private hold: AdmissionHold | null = null;
+  private holdTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Admitted requests not yet answered by their server, plus queued entries being replayed. */
+  private starting = 0;
 
   constructor(options: AdmissionGateOptions) {
     this.options = options;
@@ -405,9 +470,92 @@ export class AdmissionGate {
   async measure(): Promise<AdmissionSnapshot> {
     const running = await this.options.countRunning().catch(() => 0);
     const memory = this.measureMemory();
-    this.lastSnapshot = { running, freeMemoryBytes: memory.availableBytes };
+    // Read after the await, so a hold taken while the count was in flight is seen.
+    this.lastSnapshot = { running, freeMemoryBytes: memory.availableBytes, held: this.currentHold() !== null };
     this.lastPressure = memory.pressure;
     return this.lastSnapshot;
+  }
+
+  /** The hold in force, or null. One past its expiry ends here, whatever its timer did. */
+  currentHold(now = Date.now()): AdmissionHold | null {
+    if (this.hold && Date.parse(this.hold.expiresAt) <= now) this.lapse();
+    return this.hold ? { ...this.hold } : null;
+  }
+
+  /**
+   * Take a hold, or renew the one this holder already has. Another holder's
+   * hold is not replaced: the answer names it.
+   */
+  takeHold(holder: string, reason: string, ttlMs?: number, now = Date.now()): HoldOutcome {
+    const current = this.currentHold(now);
+    if (current && current.holder !== holder) return { ok: false, heldBy: current };
+    const ttl = boundHoldTtl(ttlMs);
+    this.hold = {
+      holder,
+      reason,
+      since: current?.since ?? new Date(now).toISOString(),
+      expiresAt: new Date(now + ttl).toISOString(),
+    };
+    this.clearHoldTimer();
+    this.holdTimer = setTimeout(() => this.currentHold(), ttl);
+    this.holdTimer.unref?.();
+    this.lastSnapshot = { ...this.lastSnapshot, held: true };
+    if (!current) {
+      this.log(`[hub] admission: held by ${holder}${reason ? ` (${reason})` : ""}`);
+      this.emitChange();
+    }
+    return { ok: true, hold: { ...this.hold }, renewed: current !== null };
+  }
+
+  /** Release this holder's hold and drain the queue at once. Not an error when nothing is held. */
+  releaseHold(holder: string): ReleaseOutcome {
+    const current = this.currentHold();
+    if (!current) return { ok: true, released: false };
+    if (current.holder !== holder) return { ok: false, heldBy: current };
+    this.log(`[hub] admission: hold released by ${holder}`);
+    this.endHold();
+    return { ok: true, released: true };
+  }
+
+  /**
+   * Starts the project servers may not count yet: admitted requests still
+   * being forwarded, and queued entries being replayed. Read this before
+   * asking the servers what they run, and a run admitted just before a hold
+   * is counted by one or the other.
+   */
+  startsInFlight(): number {
+    return this.starting;
+  }
+
+  private lapse(): void {
+    if (!this.hold) return;
+    this.log(`[hub] admission: hold by ${this.hold.holder} expired`);
+    this.endHold();
+  }
+
+  private endHold(): void {
+    this.hold = null;
+    this.clearHoldTimer();
+    this.lastSnapshot = { ...this.lastSnapshot, held: false };
+    this.emitChange();
+    void this.drain();
+  }
+
+  private clearHoldTimer(): void {
+    if (this.holdTimer === undefined) return;
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
+  }
+
+  /** Count one start until the returned function is called; calling it again does nothing. */
+  private beginStart(): () => void {
+    this.starting++;
+    let settled = false;
+    return () => {
+      if (settled) return;
+      settled = true;
+      this.starting--;
+    };
   }
 
   /**
@@ -422,8 +570,10 @@ export class AdmissionGate {
     const decision = decideAdmission(snapshot, this.options.limits);
 
     if (decision.admit && this.queue.length === 0) {
+      // Counted in the same tick as the decision, so no hold lands between them.
+      const settle = this.beginStart();
       if (this.forgetDropped(request)) this.emitChange();
-      return { admitted: true, position: 0 };
+      return { admitted: true, position: 0, settle };
     }
 
     // Queuing a request its server will refuse turns a 4xx the operator would
@@ -457,10 +607,13 @@ export class AdmissionGate {
 
         const entry = this.queue.shift()!;
         let outcome: StartOutcome;
+        const settle = this.beginStart();
         try {
           outcome = await this.options.start(entry);
         } catch (err) {
           outcome = { started: false, status: null, error: (err as Error).message };
+        } finally {
+          settle();
         }
         if (outcome.started) {
           released++;
@@ -497,13 +650,15 @@ export class AdmissionGate {
       availableBytes: this.lastSnapshot.freeMemoryBytes,
       pressure: this.lastPressure,
       limits: this.options.limits,
+      held: this.hold !== null,
       memoryPaused: !decision.admit && decision.reason === "low-memory",
     };
   }
 
-  /** Stop the drain timer. The hub calls this on close. */
+  /** Stop the drain and hold timers. The hub calls this on close. */
   stop(): void {
     this.disarmDrain();
+    this.clearHoldTimer();
   }
 
   private recordDropped(entry: QueueEntry, outcome: Extract<StartOutcome, { started: false }>): void {

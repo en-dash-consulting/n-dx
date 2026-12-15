@@ -252,6 +252,8 @@ export interface LiveSlots {
   level: ConcurrencyLevel;
   /** Execute requests the hub has queued; always 0 standalone. */
   queued: number;
+  /** The hub holds new runs while the app updates n-dx. Absent standalone and from older hubs. */
+  held?: boolean;
 }
 
 function liveSlots(scope: LiveSlots["scope"], inUse: number, max: number, queued = 0): LiveSlots {
@@ -264,7 +266,8 @@ function liveSlots(scope: LiveSlots["scope"], inUse: number, max: number, queued
  * sessions, so a terminal-started run would otherwise be listed but not counted.
  */
 function hubSlots(admission: HubAdmissionHeader, repositoryInUse: number): LiveSlots {
-  return liveSlots("machine", Math.max(admission.running, repositoryInUse), admission.maxSessions, admission.queued);
+  const slots = liveSlots("machine", Math.max(admission.running, repositoryInUse), admission.maxSessions, admission.queued);
+  return admission.held ? { ...slots, held: true } : slots;
 }
 
 export interface LiveSnapshot {

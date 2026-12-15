@@ -2528,6 +2528,24 @@ export function hasExecutionInFlight(projectDir: string): boolean {
   return (workspaceStates.get(runsDir)?.activeExecutions.size ?? 0) > 0;
 }
 
+/**
+ * Dashboard executions this server is starting or running, across every
+ * workspace it serves — what `GET /api/live-work` reports as `runs`. A task
+ * that is both reserved and spawned counts once; a start that names no task
+ * still counts while it is between its checks and its spawn.
+ */
+export function dashboardRunsInFlight(): number {
+  let total = 0;
+  for (const [runsDir, state] of workspaceStates) {
+    const tasks = new Set(state.startingTasks);
+    for (const [taskId, entry] of state.activeExecutions) {
+      if (entry.state.status === "running" || entry.state.status === "starting") tasks.add(taskId);
+    }
+    total += tasks.size + Math.max(0, (startsInFlight.get(runsDir) ?? 0) - state.startingTasks.size);
+  }
+  return total;
+}
+
 /** Remove a run's context-notes file in the background, warning when it cannot be. */
 function removeContextFile(contextFile: Awaited<ReturnType<typeof writeContextNotesFile>> | null): void {
   contextFile?.remove().catch((err: unknown) => {

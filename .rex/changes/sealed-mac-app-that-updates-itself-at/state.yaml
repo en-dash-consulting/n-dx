@@ -20,7 +20,14 @@ items:
     lastModified: "2026-12-15T19:48:29.790Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b11bf36-02fc-4fad-a4a3-6ae1418ba6d9":
-    lastModified: "2026-12-15T19:48:26.395Z"
+    status: "completed"
+    startedAt: "2026-12-15T19:50:52.783Z"
+    completedAt: "2026-12-15T20:21:58.886Z"
+    endedAt: "2026-12-15T20:21:58.886Z"
+    activeIntervals: [{"end":"2026-12-15T20:21:58.886Z","start":"2026-12-15T19:50:52.783Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hub hold (POST/DELETE /api/hub/hold) in AdmissionGate with decideAdmission reason \"held\"; GET /api/hub/live-work summing extended project /api/live-work; startsInFlight closes the admit-to-server race; dashboard says paused for an update."
+    lastModified: "2026-12-15T20:21:58.886Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ed3528a5-0784-42d3-b993-0f55f6e3b07f":
     lastModified: "2026-12-15T19:48:44.598Z"
