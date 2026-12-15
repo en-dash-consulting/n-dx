@@ -25,7 +25,7 @@ const report = {
   homedir: homedir(),
   tmpdir: tmpdir(),
   env: Object.fromEntries(
-    ["HOME", "XDG_CONFIG_HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "CLAUDE_CONFIG_DIR"].map((k) => [k, process.env[k] ?? null]),
+    ["HOME", "XDG_CONFIG_HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "CLAUDE_CONFIG_DIR", "CODEX_HOME"].map((k) => [k, process.env[k] ?? null]),
   ),
   which: Object.fromEntries(process.argv.slice(2).map((name) => [name, which(name)])),
 };

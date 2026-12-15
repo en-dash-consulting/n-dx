@@ -643,8 +643,11 @@ operating systems with the harness, and are then deleted.
 
 **The worker** (`installWorkerEnv`) clears ambient session and git variables,
 points `GIT_CONFIG_GLOBAL` at the fixture gitconfig, gives a temp ndx home and
-sets `NDX_SANDBOX=off`. PATH and the home are left alone, so in-process tests
-find real tools as before.
+an empty temp `CODEX_HOME` (removed on exit), and sets `NDX_SANDBOX=off`. PATH
+and the home are left alone, so in-process tests find real tools as before. An
+in-process call that passes its own env without `CODEX_HOME` still reads
+`~/.codex` under the real home; such a test stubs `HOME` and `USERPROFILE` to a
+temp directory in its setup (`packages/llm-client/tests/unit/child-env.test.ts`).
 
 **A spawned CLI** (`hermeticEnv(env, options)`, or `withHarnessEnv(opts)` on
 spawn options) also gets:
@@ -663,6 +666,9 @@ spawn options) also gets:
   ask the registry. A value the test sets that differs from the worker's own
   wins.
 - **A throwaway `CLAUDE_CONFIG_DIR`**, always ([Family 5](#family-5--the-suite-leaking-into-the-developers-environment)).
+- **No inherited `CODEX_HOME`.** The worker's empty one is dropped, so the
+  child reads `.codex` under its own home (the temp one, or one the test set);
+  a `CODEX_HOME` the test sets is kept.
 - **The fetch recorder** (`tests/fixtures/no-network/fetch-recorder.mjs`,
   through `NODE_OPTIONS`). A non-loopback `fetch` in the child is refused and
   logged, and the setupFile fails the test afterwards, naming each URL.

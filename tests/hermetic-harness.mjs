@@ -7,7 +7,7 @@
  * 1. `installWorkerEnv()` — the worker's own `process.env`, applied by the
  *    setupFile `tests/setup-hermetic-env.js` before any test module loads. It
  *    removes ambient session and git variables, writes the shared fixture
- *    gitconfig, points the ndx home at a temp directory and turns hench's OS
+ *    gitconfig, points the ndx home and CODEX_HOME at temp directories and turns hench's OS
  *    sandbox off. In-process code and every child inherits it. PATH and the
  *    user's home are left alone here: in-process tests find real tools (go,
  *    php, pnpm) the way they always have.
@@ -109,6 +109,7 @@ export function installWorkerEnv() {
     if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(name)) delete process.env[name];
   }
   installNdxHome();
+  installCodexHome();
   // Production confines every agent command in an OS sandbox and refuses an
   // autonomous run when no backend is usable. Many hosts that run the suite
   // have none (Linux CI without bubblewrap, Seatbelt nested inside an agent
@@ -128,8 +129,8 @@ function clearSessionEnv() {
   // record path asserted against a real, growing transcript. Codex-assisted
   // tests must likewise never discover the ambient rollout. Tests that want a
   // transcript pass `--transcript=<fixture>`.
+  // CODEX_HOME is replaced, not cleared: see installCodexHome().
   delete process.env.CODEX_THREAD_ID;
-  delete process.env.CODEX_HOME;
   delete process.env.CLAUDE_CODE_SESSION_ID;
   delete process.env.CLAUDE_CONFIG_DIR;
   // `ndx work` marks its hench run with NDX_AGENT_RUN=1 and hench's test gate
@@ -263,6 +264,31 @@ function installNdxHome() {
   delete process.env.NDX_HOME;
   delete process.env.NDX_VALIDATION_SLOT;
   delete process.env.NDX_VALIDATION_SLOT_DIR;
+}
+
+/**
+ * Point `CODEX_HOME` at an empty temp directory. Unset, llm-client reads
+ * `~/.codex/config.toml` (packages/llm-client/src/codex-user-config.ts): a
+ * developer's real config would steer the provider tests, and inside hench's
+ * sandbox the read is refused and rethrown, failing every Codex path.
+ *
+ * A test that wants a Codex config of its own sets `CODEX_HOME` (or unsets it
+ * and points `HOME` at a fixture). Spawned CLIs do not inherit this one; see
+ * {@link hermeticEnv}.
+ */
+function installCodexHome() {
+  const s = state();
+  if (s.codexHome === undefined) {
+    const home = mkdtempSync(join(tmpdir(), "ndx-test-codex-"));
+    s.codexHome = home;
+    process.on("exit", () => rmSync(home, { recursive: true, force: true }));
+  }
+  process.env.CODEX_HOME = s.codexHome;
+}
+
+/** The worker's empty `CODEX_HOME`, or undefined before `installWorkerEnv()`. */
+export function workerCodexHome() {
+  return state().codexHome;
 }
 
 // ---------------------------------------------------------------------------
@@ -519,6 +545,8 @@ function toolDirs(tools, ambient) {
  * value is replaced by the harness's. `CLAUDE_CONFIG_DIR` is always the
  * throwaway one: no test has a reason to write the developer's real Claude
  * config, and `ndx init` registers MCP servers through the real `claude`.
+ * The worker's own `CODEX_HOME` is dropped, so the child reads `.codex` under
+ * its home; a `CODEX_HOME` the test set is kept.
  *
  * @param {Record<string, string | undefined>} [env]
  * @param {HarnessOptions} [options]
@@ -558,6 +586,11 @@ export function hermeticEnv(env = process.env, { network = false, ambientPath: k
     const log = readVar(out, "NDX_TEST_FETCH_LOG").value;
     setVar(out, "NDX_TEST_FETCH_LOG", log && log !== process.env.NDX_TEST_FETCH_LOG ? log : fetchLogPath());
   }
+
+  // CODEX_HOME outranks HOME. The worker's empty one, copied through, would
+  // hide `.codex` under the child's home (the temp home, or one the test
+  // chose); a value the test set is kept.
+  if (readVar(out, "CODEX_HOME").value === state().codexHome) setVar(out, "CODEX_HOME", undefined);
 
   out.CLAUDE_CONFIG_DIR = claudeConfigDir();
   return out;

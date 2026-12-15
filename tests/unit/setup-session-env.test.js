@@ -7,9 +7,10 @@
  * @see tests/hermetic-harness.mjs
  */
 import { describe, it, expect, afterEach } from "vitest";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { installWorkerEnv } from "../hermetic-harness.mjs";
+import { readdirSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
+import { installWorkerEnv, workerCodexHome } from "../hermetic-harness.mjs";
 
 // Location values must be paths that do not exist, so nothing can act on a
 // real repository if the setup failed to clear them.
@@ -26,7 +27,7 @@ const GIT_HOST_ENV = {
 };
 
 describe("installWorkerEnv", () => {
-  const names = ["NDX_AGENT_RUN", "NDX_HOME", "NDX_VALIDATION_SLOT_DIR", ...Object.keys(GIT_HOST_ENV)];
+  const names = ["NDX_AGENT_RUN", "NDX_HOME", "NDX_VALIDATION_SLOT_DIR", "CODEX_HOME", ...Object.keys(GIT_HOST_ENV)];
   const prev = Object.fromEntries(names.map((name) => [name, process.env[name]]));
 
   afterEach(() => {
@@ -58,5 +59,16 @@ describe("installWorkerEnv", () => {
     expect(process.env.N_DX_HOME).toBe(home);
     expect(process.env.NDX_HOME).toBeUndefined();
     expect(process.env.NDX_VALIDATION_SLOT_DIR).toBeUndefined();
+  });
+
+  it("points CODEX_HOME at the worker's empty temp directory, outside the real home, replacing an inherited one", () => {
+    const codexHome = workerCodexHome();
+    expect(process.env.CODEX_HOME).toBe(codexHome);
+    expect(dirname(resolve(codexHome))).toBe(resolve(tmpdir()));
+    expect(resolve(codexHome).startsWith(resolve(homedir()) + sep)).toBe(false);
+    expect(readdirSync(codexHome)).toEqual([]);
+    process.env.CODEX_HOME = join(homedir(), ".codex");
+    installWorkerEnv();
+    expect(process.env.CODEX_HOME).toBe(codexHome);
   });
 });

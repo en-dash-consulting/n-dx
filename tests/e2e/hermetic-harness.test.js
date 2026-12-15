@@ -19,6 +19,7 @@ import {
   hermeticEnv,
   hermeticPathEntries,
   takeFetchedUrls,
+  workerCodexHome,
 } from "../hermetic-harness.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -144,6 +145,22 @@ describe("temp home", () => {
     const own = join(harnessHome().tmp, "own-home");
     const report = probe([], { env: { ...process.env, HOME: own, USERPROFILE: own } });
     expect(report.homedir).toBe(own);
+  });
+});
+
+describe("Codex home", () => {
+  it("is not the worker's: a spawned CLI reads .codex under its own home", () => {
+    expect(process.env.CODEX_HOME).toBe(workerCodexHome());
+    expect(probe().env.CODEX_HOME).toBeNull();
+    const own = join(harnessHome().tmp, "own-home");
+    const report = probe([], { env: { ...process.env, HOME: own, USERPROFILE: own } });
+    expect(report.env.CODEX_HOME).toBeNull();
+    expect(report.homedir).toBe(own);
+  });
+
+  it("is kept when the test sets one", () => {
+    const own = join(harnessHome().tmp, "own-codex-home");
+    expect(probe([], { env: { ...process.env, CODEX_HOME: own } }).env.CODEX_HOME).toBe(own);
   });
 });
 
