@@ -9,9 +9,12 @@
  * renderer — log lines name error codes, never URLs.
  *
  * The app owns no process of the hub's. Quitting closes the window and exits;
- * the hub, project servers, MCP sessions and runs carry on.
+ * the hub, project servers, MCP sessions and runs carry on. The one exception
+ * is the Mac's update at a quiet moment (updater.ts), which stops a hub
+ * running from this app's bundle, held and quiet, and starts it again.
  */
 
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import {
@@ -66,9 +69,11 @@ import {
   type Workspace,
 } from "../shared/sidebar-model.js";
 import { updateSource } from "../shared/update-model.js";
+import { INSTALL_MODES, type InstallMode } from "../shared/quiet-update.js";
 import { locateHub } from "./connection.js";
 import type { HubClient } from "./hub-client.js";
-import { startHubDetached, verifyCodeSignature, type SpawnEnv } from "./hub-launch.js";
+import { runHubCommand, startHubDetached, verifyCodeSignature, type SpawnEnv } from "./hub-launch.js";
+import { DesktopUpdateHub } from "./update-hub.js";
 import { anyLocationAllowed, appBundlePath, appLocationProblem, codesignVerifyArgs, isSealedMacApp, sealedNdxEnv } from "./sealed-app.js";
 import type { LaunchOptions } from "./launch-options.js";
 import { Monitor } from "./monitor.js";
@@ -158,7 +163,13 @@ export class Desktop {
   #returnTo: { section: WorkspaceSection; entryIndex: number | null } | null = null;
   /** Automatic update checks, remembered between launches. */
   #updateChecks: boolean;
+  /** "Install updates", remembered between launches. */
+  #installMode: InstallMode;
+  /** The hub was stopped for an update: run `ndx hub start` once no hub answers. */
+  #resumeHub: boolean;
   readonly #updater: Updater;
+  /** Quit work done (hold released, hub stopped for a downloaded update): the next quit goes through. */
+  #quitReady = false;
   readonly #chrome: WindowChrome;
   #bundled: Promise<string | null> | null = null;
   /** The packaged Mac app, which runs only its own signed n-dx (sealed-app.ts). */
@@ -175,6 +186,8 @@ export class Desktop {
     this.#projectDir = opts.launch.projectDir;
     this.#ndxChoice = prefs.ndxBin;
     this.#updateChecks = prefs.updateChecks;
+    this.#installMode = prefs.installUpdates;
+    this.#resumeHub = prefs.resumeHub;
     this.#state = {
       connection: { kind: "connecting" },
       sidebarOpen: prefs.sidebarOpen,
@@ -187,6 +200,7 @@ export class Desktop {
       canGoForward: false,
       monitor: EMPTY_MONITOR,
       grouping: prefs.grouping,
+      update: null,
     };
     this.#monitor = new Monitor({
       onUpdate: (model) => {
@@ -235,10 +249,23 @@ export class Desktop {
       squirrel: autoUpdater,
       openDownload: (url) => shell.openExternal(url),
       prompts: this.#updatePrompts(),
+      ...(this.#sealed && { hub: this.#updateHub() }),
       getAutoChecks: () => this.#updateChecks,
       setAutoChecks: (on) => this.#setUpdateChecks(on),
-      onChange: () => this.#installMenu(),
+      getInstallMode: () => this.#installMode,
+      onChange: () => {
+        this.#state.update = this.#updater.status;
+        this.#installMenu();
+        this.#publish();
+      },
       log: (line) => console.warn(line),
+    });
+    app.on("before-quit", (event) => {
+      if (this.#quitReady || !this.#updater.quitNeedsWork) return;
+      // Release the hold, and stop the app's own hub before Squirrel installs a download at this quit.
+      event.preventDefault();
+      this.#quitReady = true;
+      void this.#updater.beforeQuit().finally(() => app.quit());
     });
 
     this.#guardShell();
@@ -378,6 +405,12 @@ export class Desktop {
         return this.#startHubFromPicker();
       case "choose-ndx":
         return this.#chooseNdx();
+      case "update-now":
+        this.#updater.updateNow();
+        return;
+      case "update-later":
+        this.#updater.notNow();
+        return;
     }
   }
 
@@ -468,6 +501,15 @@ export class Desktop {
     if (generation !== this.#generation) return;
     const notice = setupNotice(this.#located.probe, this.#connectCommand(), { sealed: this.#sealed });
 
+    // The hub this app stopped for its update: `ndx hub start` brings it back with its queue.
+    if (notice.kind === "hub-stopped" && this.#resumeHub && this.#sealed && !startDir) {
+      this.#setResumeHub(false);
+      this.#startAttempted = true;
+      if (!(await this.#locationAllowsHub())) return;
+      if (generation !== this.#generation) return;
+      await this.#startHub(this.#located, null, location.port, generation);
+      return;
+    }
     const autoStart = !this.#startAttempted ? this.#projectDir : null;
     const dir = startDir ?? autoStart;
     if (notice.kind === "hub-stopped" && dir) {
@@ -509,24 +551,29 @@ export class Desktop {
     if (!this.#sealed || anyLocationAllowed(this.#opts.env, this.#opts.build.releaseSigned)) return true;
     const problem = appLocationProblem(appBundlePath(process.resourcesPath), app.isInApplicationsFolder());
     if (!problem) return true;
+    if (await this.#offerMove("The n-dx hub runs from inside the app, so the app starts it only from Applications. Moving it relaunches the app.")) return false;
+    this.#disconnected(appLocationNotice(problem));
+    return false;
+  }
+
+  /** Offer to move the app to Applications; true when it is moving (and relaunching). */
+  async #offerMove(detail: string): Promise<boolean> {
     const { response } = await dialog.showMessageBox(this.#window, {
       type: "question",
       buttons: ["Move to Applications", "Not Now"],
       defaultId: 0,
       cancelId: 1,
       message: "Move n-dx Desktop to the Applications folder?",
-      detail: "The n-dx hub runs from inside the app, so the app starts it only from Applications. Moving it relaunches the app.",
+      detail,
     });
-    if (response === 0) {
-      try {
-        // Relaunches from Applications on success.
-        if (app.moveToApplicationsFolder()) return false;
-      } catch (err) {
-        console.warn(`n-dx desktop: could not move the app (${errorCode(err)})`);
-      }
+    if (response !== 0) return false;
+    try {
+      // Relaunches from Applications on success.
+      return app.moveToApplicationsFolder();
+    } catch (err) {
+      console.warn(`n-dx desktop: could not move the app (${errorCode(err)})`);
+      return false;
     }
-    this.#disconnected(appLocationNotice(problem));
-    return false;
   }
 
   /** The packaged app's own `ndx`, prepared once; null from a checkout or if it cannot be prepared. */
@@ -556,13 +603,16 @@ export class Desktop {
     this.#backoff = Math.min(this.#backoff * 2, MAX_BACKOFF_MS);
   }
 
-  /** `ndx start <dir>`, detached, then wait for the hub it brings up. Never asks it to replace a hub. */
-  async #startHub(located: LocatedNdx, dir: string, port: number, generation: number): Promise<void> {
+  /**
+   * `ndx start <dir>` — or with no dir, `ndx hub start` after an update —
+   * detached, then wait for the hub it brings up. Never asks it to replace a hub.
+   */
+  async #startHub(located: LocatedNdx, dir: string | null, port: number, generation: number): Promise<void> {
     const ndx = located.probe.ndx;
     if (!ndx || located.spawnPath === null) return;
     this.#setConnection({ kind: "starting", projectDir: dir });
     const { hubPort } = this.#opts.launch;
-    const command = this.#connectCommand();
+    const command = dir === null ? `ndx hub start${hubPort === null ? "" : ` --port=${hubPort}`}` : this.#connectCommand();
     let exitCode: number | null | undefined;
     try {
       const started = await startHubDetached({ ndxBin: ndx.path, projectDir: dir, port: hubPort, env: { ...this.#ndxEnv(), PATH: located.spawnPath } });
@@ -573,7 +623,7 @@ export class Desktop {
       this.#disconnected(startFailedNotice(`Could not run ${ndx.path} (${errorCode(err)}).`, command));
       return;
     }
-    console.log(`n-dx desktop: started "ndx start" for ${dir}; waiting for the hub on port ${port}`);
+    console.log(`n-dx desktop: started ${dir === null ? '"ndx hub start"' : `"ndx start" for ${dir}`}; waiting for the hub on port ${port}`);
     const deadline = Date.now() + START_TIMEOUT_MS;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, START_POLL_MS));
@@ -605,6 +655,8 @@ export class Desktop {
     this.#state.connection = { kind: "connected", port: client.port, warning };
     if (!this.#registrationDone && this.#projectDir) await this.#ensureRegistered(client, this.#projectDir);
     await this.#refresh();
+    // A hub left running from a runtime this app was updated away from restarts at the next quiet moment.
+    if (this.#sealed) void this.#updater.checkRunningHub();
   }
 
   /**
@@ -870,6 +922,8 @@ export class Desktop {
         grouping: this.#state.grouping,
         ndxBin: this.#ndxChoice,
         updateChecks: this.#updateChecks,
+        installUpdates: this.#installMode,
+        resumeHub: this.#resumeHub,
       });
     } catch (err) {
       console.warn(`n-dx desktop: could not save ${this.#opts.prefsFile} (${errorCode(err)})`);
@@ -885,10 +939,81 @@ export class Desktop {
     this.#installMenu();
   }
 
+  #setInstallMode(mode: InstallMode): void {
+    if (mode === this.#installMode) return;
+    this.#installMode = mode;
+    this.#savePrefs();
+    this.#state.update = this.#updater.status;
+    this.#installMenu();
+    this.#publish();
+  }
+
+  #setResumeHub(on: boolean): void {
+    if (on === this.#resumeHub) return;
+    this.#resumeHub = on;
+    this.#savePrefs();
+  }
+
+  /** The running hub for the Mac's quiet-moment update; the sealed app only. */
+  #updateHub(): DesktopUpdateHub {
+    return new DesktopUpdateHub({
+      blocked: () => this.#updateBlocked(),
+      locate: () => locateHub(this.#opts.ndxHome, this.#opts.launch.hubPort),
+      appBundle: appBundlePath(process.resourcesPath),
+      exists: existsSync,
+      ndx: async () => {
+        this.#located ??= await locateNdx(defaultLocateDeps(this.#ndxEnv(), null, await this.#bundledNdx(), true));
+        const ndx = this.#located.probe.ndx;
+        return ndx && this.#located.spawnPath !== null ? { bin: ndx.path, env: { ...this.#ndxEnv(), PATH: this.#located.spawnPath } } : null;
+      },
+      hubPort: this.#opts.launch.hubPort,
+      run: (bin, args, env) => runHubCommand(bin, args, env),
+      setResumeAfterUpdate: (on) => this.#setResumeHub(on),
+      onStarted: () => {
+        this.#setResumeHub(false);
+        void this.#connect();
+      },
+      log: (line) => console.warn(line),
+    });
+  }
+
+  /**
+   * Whether this copy must not update in place: nothing runs while its own
+   * signature check fails, and an app on a disk image, translocated or
+   * outside Applications cannot be replaced, so it offers the move instead.
+   */
+  async #updateBlocked(): Promise<boolean> {
+    if (await this.#checkIntegrity()) return true;
+    if (anyLocationAllowed(this.#opts.env, this.#opts.build.releaseSigned)) return false;
+    if (!appLocationProblem(appBundlePath(process.resourcesPath), app.isInApplicationsFolder())) return false;
+    await this.#offerMove("An update can only be installed over the app in Applications. Moving it relaunches the app; the hub and agent runs keep going.");
+    return true;
+  }
+
   /** Native message boxes: their text is never markup, so the feed's name and notes show as plain text. */
   #updatePrompts(): UpdatePrompts {
     const show = (options: MessageBoxOptions) => dialog.showMessageBox(this.#window, options);
     return {
+      ask: async (version, reason, signal) => {
+        const options: MessageBoxOptions =
+          reason === "busy"
+            ? {
+                type: "question",
+                message: `Version ${version} is waiting for a quiet moment`,
+                detail:
+                  "Agents have kept running through three tries of an hour each. Pause new tasks until the running ones finish, then update? Running tasks are never stopped. If you choose Later, you are asked again tomorrow.",
+                buttons: ["Pause and Update", "Later"],
+              }
+            : {
+                type: "question",
+                message: `Install version ${version} now?`,
+                detail:
+                  "No agent run is in progress and new tasks are paused. n-dx Desktop and the n-dx hub restart on the new version, and the queue and loops carry on where they stopped. If you choose Later, work resumes now and you are asked again tomorrow.",
+                buttons: ["Update Now", "Later"],
+              };
+        const { response } = await show({ ...options, defaultId: 0, cancelId: 1, signal });
+        return signal.aborted ? null : response === 0;
+      },
       offer: async (offer, current, autoChecks) => {
         const { response, checkboxChecked } = await show({
           type: "info",
@@ -902,18 +1027,6 @@ export class Desktop {
         });
         return { update: response === 0, autoChecks: checkboxChecked };
       },
-      ready: async (version) => {
-        const { response } = await show({
-          type: "info",
-          message: `Version ${version} is ready`,
-          detail:
-            "Restart n-dx Desktop to finish updating. The hub, project servers and agent runs keep running. If you choose Later, it installs the next time you quit.",
-          buttons: ["Restart to Update", "Later"],
-          defaultId: 0,
-          cancelId: 1,
-        });
-        return response === 0;
-      },
       inform: async (message, detail) => {
         await show({ type: "info", message, ...(detail && { detail }), buttons: ["OK"] });
       },
@@ -924,25 +1037,33 @@ export class Desktop {
 
   #updateMenuItems(): MenuItemConstructorOptions[] {
     const updater = this.#updater;
-    const phase = updater.phase;
-    const check: MenuItemConstructorOptions =
-      phase === "ready"
-        ? { label: `Restart to Update to ${updater.version}`, click: () => updater.restartToUpdate() }
-        : {
-            label: phase === "downloading" ? `Downloading ${updater.version}…` : "Check for Updates…",
-            enabled: phase === "idle" || phase === "downloading",
-            click: () => void updater.check({ manual: true }),
-          };
-    return [
-      check,
-      {
-        label: "Check for Updates Automatically",
-        type: "checkbox",
-        checked: this.#updateChecks,
+    const status = updater.status;
+    const items: MenuItemConstructorOptions[] = [];
+    if (status?.canUpdateNow) items.push({ label: `Install Update ${status.version}…`, click: () => updater.updateNow() });
+    items.push({
+      // While one is in progress, this says what it waits for.
+      label: status ? `Update to ${status.version}…` : "Check for Updates…",
+      enabled: !updater.checking,
+      click: () => void updater.check({ manual: true }),
+    });
+    if (status?.canPutOff) items.push({ label: "Not Now — Update Tomorrow", click: () => updater.notNow() });
+    items.push({
+      label: "Check for Updates Automatically",
+      type: "checkbox",
+      checked: this.#updateChecks,
+      enabled: updater.available,
+      click: (item) => this.#setUpdateChecks(item.checked),
+    });
+    // The Mac's choice; Windows opens the download in the browser either way.
+    if (process.platform === "darwin") {
+      const labels: Record<InstallMode, string> = { auto: "Automatically When Agents Are Quiet", ask: "Ask Me First" };
+      items.push({
+        label: "Install Updates",
         enabled: updater.available,
-        click: (item) => this.#setUpdateChecks(item.checked),
-      },
-    ];
+        submenu: INSTALL_MODES.map((mode) => ({ label: labels[mode], type: "radio" as const, checked: this.#installMode === mode, click: () => this.#setInstallMode(mode) })),
+      });
+    }
+    return items;
   }
 
   #installMenu(): void {

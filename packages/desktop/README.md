@@ -249,23 +249,55 @@ It is not part of `pnpm test` or CI.
 - Navigation and `window.open` are limited to the hub's origin; anything else
   opens in the system browser.
 - The app only reads from the hub (plus the nonce request and registering a
-  repository you ask for). It has no stop, delete or hand-over call, so it can
-  never be why a hub restarts, and quitting leaves the hub running.
+  repository you ask for). It has no stop, delete or hand-over call, and
+  quitting leaves the hub running. The one exception is a Mac update, which
+  restarts a hub running from the app itself, only once nothing runs
+  (see Updates).
 - Update checks send nothing about you or your projects, and read only the
   allow-listed feed (see Updates).
 
 ## Updates
 
 A packaged app checks `https://docs.n-dx.dev/desktop/darwin-<arch>.json` 30
-seconds after launch and then daily. When the feed offers a newer version it
-asks, and downloads nothing until you choose **Update**. Once the download is
-ready it asks again; **Restart to Update** is the only way it restarts.
-Choosing Later installs it the next time you quit. Restarting, like quitting,
-leaves the hub, project servers and agent runs going.
+seconds after launch and then daily.
 
+On the Mac the hub runs from inside the app, so replacing the app would break
+a hub still running from it. A new version therefore waits for a quiet moment:
+
+1. The app holds new runs: tasks already running finish, nothing new starts,
+   and a loop stops after its current task and keeps its place. The sidebar
+   says so ("Update ready. Waiting for 2 tasks to finish. New tasks are
+   paused.") with **Update now** and **Not now**.
+2. Once no run is in progress it downloads the update, or with **Install
+   Updates > Ask Me First**, asks first. Nothing is downloaded before then.
+3. `ndx hub stop --for-update` writes the hub's queue and signed-in tabs for
+   its successor and stops it; the app installs and relaunches, and runs
+   `ndx hub start`, which brings back the projects, tabs and queue.
+
+- **Install Updates** (n-dx Desktop menu): **Automatically When Agents Are
+  Quiet** (the default) or **Ask Me First**. In ask mode **Later** lets the
+  queue go and asks again the next day; a question left unanswered for five
+  minutes lets the queue go and leaves **Install Update…** in the menu.
+- **Update now** only skips the question; it never stops a running task.
+  **Not now** lets the queue go until the next day.
+- If no quiet moment comes within an hour, the app lets the queue go and
+  tries again six hours later; after three tries it asks whether to pause new
+  tasks until the running ones finish, with no time limit.
+- A failed check, download or stop, a declined question, or quitting the app
+  lets the queue go, and work continues on the current version. If installing
+  fails after the hub stopped, the app starts the hub again with its queue.
+- A hub started by your own `ndx` (from a terminal) is never held or stopped:
+  the app just updates itself. Runs started from a terminal use that
+  terminal's `ndx`, so they neither block an update nor are stopped by one.
+- An app on a disk image, translocated or outside Applications offers to move
+  instead, and nothing happens while the app's own signature check fails.
+- Quitting after the download but before the hub stopped first stops the hub
+  the same way. If that is refused (something started running), the app quits
+  anyway and macOS replaces the app under the running hub; the next launch
+  restarts that hub at the next quiet moment.
 - **n-dx Desktop > Check for Updates…** always checks and always answers.
-  **Check for Updates Automatically** (also a box in the offer) turns the
-  daily checks off. Automatic checks that fail, or find no feed, say nothing.
+  **Check for Updates Automatically** turns the daily checks off. Automatic
+  checks that fail, or find no feed, say nothing.
 - A source checkout (`pnpm desktop`) never checks.
 - Only a Developer ID build can install an update; an ad-hoc build says so and
   points to the download page.
@@ -281,9 +313,11 @@ leaves the hub, project servers and agent runs going.
   3. `python3 -m http.server 8000 --bind 127.0.0.1 -d /tmp/feed`
   4. `NDX_DESKTOP_UPDATE_FEED=http://127.0.0.1:8000/darwin-arm64.json "release/arm64/n-dx Desktop.app/Contents/MacOS/n-dx Desktop"`
 
-  The offer, Not Now and Update work. Squirrel then refuses the ad-hoc
-  signature, and the app says this copy cannot install updates. Only a build
-  that is not release-signed reads the variable.
+  Use a temporary `NDX_HOME` and another hub port, never the live hub on
+  3117. The hold, the wait for quiet and the download work; Squirrel then
+  refuses the ad-hoc signature, the hold is released, and the app says this
+  copy is not signed for release. Only a build that is not release-signed
+  reads the variable.
 
 ## Known limitations
 

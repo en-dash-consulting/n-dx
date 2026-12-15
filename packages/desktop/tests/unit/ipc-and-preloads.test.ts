@@ -88,9 +88,20 @@ describe("startHubArgs", () => {
     expect(users.map((f) => f.split(sep).join("/"))).toEqual(["main/hub-launch.ts"]);
   });
 
-  it("calls no hub route that stops, deletes or hands over", () => {
-    for (const file of ["main/hub-client.ts", "main/desktop.ts", "main/connection.ts"]) {
-      expect(read(file)).not.toMatch(/"(DELETE|PUT)"|\/api\/hub\/(stop|shutdown|handover)|replace-hub/);
+  it("calls no hub route that stops, deletes or hands over; its one DELETE releases the update hold", () => {
+    for (const file of ["main/hub-client.ts", "main/desktop.ts", "main/connection.ts", "main/update-hub.ts"]) {
+      const source = read(file);
+      expect(source).not.toMatch(/"PUT"|\/api\/hub\/(stop|shutdown|handover)|replace-hub|\/api\/hub\/projects\/|\/extensions\//);
+      // A DELETE only ever names the hold.
+      for (const match of source.matchAll(/"DELETE", ("[^"]*")/g)) expect(match[1]).toBe('"/api/hub/hold"');
     }
+  });
+
+  it("stops a hub only with ndx hub stop --for-update, which refuses unless held and quiet", () => {
+    const source = read("main/update-hub.ts");
+    const stops = [...source.matchAll(/"stop"(.{0,40})/g)];
+    expect(stops).toHaveLength(1);
+    expect(stops[0][1]).toMatch(/^, "--for-update"/);
+    for (const file of ["main/hub-client.ts", "main/desktop.ts", "main/connection.ts", "main/updater.ts"]) expect(read(file)).not.toMatch(/"stop"/);
   });
 });

@@ -61,5 +61,12 @@ items:
     lastModified: "2026-12-15T22:24:01.311Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ed3528a5-0784-42d3-b993-0f55f6e3b07f":
-    lastModified: "2026-12-15T22:20:21.158Z"
+    status: "completed"
+    startedAt: "2026-12-15T22:24:40.123Z"
+    completedAt: "2026-12-15T22:41:22.579Z"
+    endedAt: "2026-12-15T22:41:22.579Z"
+    activeIntervals: [{"end":"2026-12-15T22:41:22.579Z","start":"2026-12-15T22:24:40.123Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Pure quiet-moment state machine (src/shared/quiet-update.ts) driven by updater.ts; real hub port update-hub.ts; Install updates setting; sidebar banner; hub health execPath (token only). Unit-tested; not run against a real signed Mac build."
+    lastModified: "2026-12-15T22:41:22.579Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

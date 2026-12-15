@@ -15,7 +15,8 @@ Private workspace package (`"private": true`, no `bin`, never published).
   re-declared here or read from the hub's API.
 - **Not a second scheduler or PRD store.** Execution, mutation and approval
   controls stay in the project dashboard it hosts. Quitting or restarting the
-  app must leave the hub, project servers, MCP sessions and agent runs running.
+  app must leave the hub, project servers, MCP sessions and agent runs running
+  (except the Mac update).
 
 ## Electron binary
 
@@ -41,9 +42,9 @@ electron to a build-script allowlist.
 - Find the hub as core does: `hub.pid` in the per-user dir (`src/main/home.ts`,
   a twin of `resolveNdxHome`) names pid and port. The token goes only to that
   port while the pid is alive and ours, and health must answer with that pid.
-- Use only GETs, `POST /api/auth/nonce` (one per top-level dashboard load) and
-  `POST /api/hub/projects`. Never a stop, delete or handover route, never
-  `--replace-hub`: the app must not be why a live hub restarts.
+- Use only GETs, `POST /api/auth/nonce` (one per dashboard load),
+  `POST /api/hub/projects` and `/api/hub/hold`. Never a stop, delete or
+  handover route or `--replace-hub`, except the Mac update (Updates).
 - No hub: find `ndx` (`src/main/ndx-locate.ts`: `NDX_BIN`, the saved choice,
   PATH, then the login shell's PATH, read as data under a timeout) and show one
   setup state from `src/shared/setup-model.ts`. Start the hub only for
@@ -146,16 +147,17 @@ earlier `--dir` run left, so the app can be stapled in between. macOS only, **no
 
 ## Updates
 
-- Electron's own `autoUpdater` (Squirrel.Mac, `serverType: "json"`); no updater
-  dependency. Feed and allow-list rules are in `src/shared/update-model.ts`, the
-  flow in `src/main/updater.ts` (no Electron import, so tests drive it).
-- Squirrel installs whatever it downloaded on the next quit, so it is called
-  only after the user chooses Update; never call `checkForUpdates()` or
-  `quitAndInstall()` from anywhere else. Packaged builds only.
-- Windows has no Squirrel installer: its source is `install: "browser"`, and
-  Update only opens the allow-listed release zip with `shell.openExternal`.
-- Feeds (`docs/public/desktop/darwin-<arch>.json`, `win32-<arch>.json`) come from
-  `scripts/update-feed.mjs`; commit none before a signed release (`RELEASING.md`).
+- Electron's `autoUpdater` (Squirrel.Mac), no updater dependency. Feed rules:
+  `src/shared/update-model.ts`; flow: `src/main/updater.ts` (no Electron).
+- **Mac, at a quiet moment** (`src/shared/quiet-update.ts`, README
+  "Updates"): `checkForUpdates()` only once held and quiet, `quitAndInstall()`
+  only after `ndx hub stop --for-update`; call neither elsewhere. Only a hub
+  whose health `execPath`/`packageRoot` is in the bundle is held or stopped.
+  Left open: a quit after the download whose stop refuses; the next launch
+  restarts that hub.
+- Windows (`install: "browser"`) only opens the allow-listed zip.
+- Feeds (`docs/public/desktop/*.json`) come from `scripts/update-feed.mjs`;
+  commit none before a signed release (`RELEASING.md`).
 
 ## Commands
 

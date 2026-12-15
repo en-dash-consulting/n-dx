@@ -3,7 +3,8 @@
  *
  *   GET    /api/hub/health          — hub liveness: pid, port, uptime, project count,
  *                                     the build it runs (version, build-stamp hash, package root),
- *                                     and `faults`: what it cannot do ("no-ndx-bin", "no-ndx-cli")
+ *                                     and `faults`: what it cannot do ("no-ndx-bin", "no-ndx-cli");
+ *                                     with the per-user token, also the `execPath` it runs under
  *   GET    /api/hub/projects        — registered projects with live child status
  *   POST   /api/hub/handover        — token only: write the live browser sessions, the queue and
  *                                     paused epic-by-epic runs for the hub that replaces this one
@@ -515,6 +516,9 @@ export async function handleHubRoute(req: IncomingMessage, res: ServerResponse, 
       // What this hub cannot do — no n-dx binary for project servers, no
       // n-dx CLI for extensions. `ndx start` replaces a hub that reports any.
       faults: hub.faults(),
+      // The executable this hub runs under, for the per-user token only: the
+      // desktop app stops for an update only a hub running from its own bundle.
+      ...(requestAccess(req.headers, hub.token, hub.credentials) === "token" && { execPath: process.execPath }),
     });
     return true;
   }
