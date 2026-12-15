@@ -130,7 +130,13 @@ describe("n-dx ci", () => {
         // The harness PATH holds no pnpm, so the docs build cannot start.
         const docs = report.steps.find((step) => step.name === "docs-build");
         expect(docs).toMatchObject({ ok: false, detail: "docs build failed" });
-        expect(docs.stderr).toContain("ENOENT");
+        // Each system names the missing command in its own words: Windows runs
+        // the step through cmd.exe, elsewhere the spawn itself fails.
+        expect(docs.stderr).toContain(
+          process.platform === "win32"
+            ? "'pnpm' is not recognized as an internal or external command"
+            : "spawn pnpm ENOENT",
+        );
         expect(json.code).toBe(0);
       });
 

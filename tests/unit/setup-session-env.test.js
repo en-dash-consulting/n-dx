@@ -7,7 +7,7 @@
  * @see tests/hermetic-harness.mjs
  */
 import { describe, it, expect, afterEach } from "vitest";
-import { readdirSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { installWorkerEnv, workerCodexHome } from "../hermetic-harness.mjs";
@@ -67,11 +67,18 @@ describe("installWorkerEnv", () => {
     expect(process.env.NDX_VALIDATION_SLOTS).toBeUndefined();
   });
 
-  it("points CODEX_HOME at the worker's empty temp directory, outside the real home, replacing an inherited one", () => {
+  it("points CODEX_HOME at the worker's empty temp directory, neither the real ~/.codex nor inside it, replacing an inherited one", () => {
     const codexHome = workerCodexHome();
     expect(process.env.CODEX_HOME).toBe(codexHome);
     expect(dirname(resolve(codexHome))).toBe(resolve(tmpdir()));
-    expect(resolve(codexHome).startsWith(resolve(homedir()) + sep)).toBe(false);
+    // Real paths, case-folded on Windows, so a short (8.3) or differently cased
+    // spelling of ~/.codex cannot slip past. The temp folder may itself be
+    // inside the home folder (the Windows default), so only ~/.codex is barred.
+    const fold = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
+    const realCodex = fold(join(realpathSync.native(homedir()), ".codex"));
+    const home = fold(realpathSync.native(codexHome));
+    expect(home).not.toBe(realCodex);
+    expect(home.startsWith(realCodex + sep)).toBe(false);
     expect(readdirSync(codexHome)).toEqual([]);
     process.env.CODEX_HOME = join(homedir(), ".codex");
     installWorkerEnv();

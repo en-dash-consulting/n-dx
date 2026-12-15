@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect } from "vitest";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   execRexCli,
@@ -13,8 +13,12 @@ import {
 const REX_ENTRY = join("dist", "cli", "index.js");
 
 describe("resolveRexCli with injected lookups", () => {
-  // No file is read and nothing is resolved for real.
-  const ROOT = join("/", "install", "node_modules", "@n-dx");
+  // No file is read and nothing is resolved for real. Every fake path is
+  // absolute with the current drive on Windows (`resolve`, not `join`), as the
+  // paths the code derives from MODULE_URL through pathToFileURL are; a
+  // drive-less path could never match there, so a test expecting null would
+  // pass whatever the lookup did.
+  const ROOT = resolve("/", "install", "node_modules", "@n-dx");
   const OWN = join(ROOT, "sourcevision");
   const MODULE_URL = pathToFileURL(join(OWN, "dist", "analyzers", "rex-cli.js")).href;
   const SIBLING = join(ROOT, "rex", REX_ENTRY);
@@ -36,7 +40,7 @@ describe("resolveRexCli with injected lookups", () => {
   });
 
   it("does not resolve @n-dx/rex from this package", () => {
-    const hoisted = join("/", "hoisted", "rex", REX_ENTRY);
+    const hoisted = resolve("/", "hoisted", "rex", REX_ENTRY);
     const asked: string[] = [];
     const result = lookup([hoisted], {
       resolveFrom: (from, specifier) => {
@@ -49,8 +53,8 @@ describe("resolveRexCli with injected lookups", () => {
   });
 
   it("uses the rex of a launcher that would load this sourcevision", () => {
-    const ndxCli = join("/", "store", "@n-dx", "core", "cli.js");
-    const coreRex = join("/", "store", "@n-dx", "rex", REX_ENTRY);
+    const ndxCli = resolve("/", "store", "@n-dx", "core", "cli.js");
+    const coreRex = resolve("/", "store", "@n-dx", "rex", REX_ENTRY);
     const result = lookup([ndxCli, coreRex], {
       env: { NDX_CLI_PATH: ndxCli },
       packageRootFrom: () => OWN,
@@ -59,8 +63,8 @@ describe("resolveRexCli with injected lookups", () => {
   });
 
   it("reads N_DX_CLI_PATH when NDX_CLI_PATH is unset", () => {
-    const ndxCli = join("/", "store", "@n-dx", "core", "cli.js");
-    const coreRex = join("/", "store", "@n-dx", "rex", REX_ENTRY);
+    const ndxCli = resolve("/", "store", "@n-dx", "core", "cli.js");
+    const coreRex = resolve("/", "store", "@n-dx", "rex", REX_ENTRY);
     const result = lookup([ndxCli, coreRex], {
       env: { N_DX_CLI_PATH: ndxCli },
       packageRootFrom: () => OWN,
@@ -69,31 +73,31 @@ describe("resolveRexCli with injected lookups", () => {
   });
 
   it("ignores a launcher that resolves another sourcevision", () => {
-    const ndxCli = join("/", "other", "@n-dx", "core", "cli.js");
-    const otherRex = join("/", "other", "@n-dx", "rex", REX_ENTRY);
+    const ndxCli = resolve("/", "other", "@n-dx", "core", "cli.js");
+    const otherRex = resolve("/", "other", "@n-dx", "rex", REX_ENTRY);
     const result = lookup([ndxCli, otherRex], {
       env: { NDX_CLI_PATH: ndxCli },
-      packageRootFrom: () => join("/", "other", "@n-dx", "sourcevision"),
+      packageRootFrom: () => resolve("/", "other", "@n-dx", "sourcevision"),
     });
     expect(result).toBeNull();
   });
 
   it("falls through a foreign NDX_CLI_PATH to a valid N_DX_CLI_PATH", () => {
-    const foreignCli = join("/", "other", "@n-dx", "core", "cli.js");
-    const foreignRex = join("/", "other", "@n-dx", "rex", REX_ENTRY);
-    const ownCli = join("/", "store", "@n-dx", "core", "cli.js");
-    const ownRex = join("/", "store", "@n-dx", "rex", REX_ENTRY);
+    const foreignCli = resolve("/", "other", "@n-dx", "core", "cli.js");
+    const foreignRex = resolve("/", "other", "@n-dx", "rex", REX_ENTRY);
+    const ownCli = resolve("/", "store", "@n-dx", "core", "cli.js");
+    const ownRex = resolve("/", "store", "@n-dx", "rex", REX_ENTRY);
     const result = lookup([foreignCli, foreignRex, ownCli, ownRex], {
       env: { NDX_CLI_PATH: foreignCli, N_DX_CLI_PATH: ownCli },
       packageRootFrom: (from) =>
-        from === ownCli ? OWN : join("/", "other", "@n-dx", "sourcevision"),
+        from === ownCli ? OWN : resolve("/", "other", "@n-dx", "sourcevision"),
     });
     expect(result).toBe(ownRex);
   });
 
   describe("launcher roots that differ only in drive-letter case", () => {
-    const ndxCli = join("/", "store", "@n-dx", "core", "cli.js");
-    const coreRex = join("/", "store", "@n-dx", "rex", REX_ENTRY);
+    const ndxCli = resolve("/", "store", "@n-dx", "core", "cli.js");
+    const coreRex = resolve("/", "store", "@n-dx", "rex", REX_ENTRY);
     // realpath keeps each input's drive-letter case on Windows: the launcher's
     // resolution reached `c:`, this package's own root is `C:`.
     const realpath = (path: string) =>
@@ -119,7 +123,10 @@ describe("resolveRexCli with injected lookups", () => {
   });
 
   it("returns null rather than anything on PATH when this install has no rex", () => {
-    expect(lookup([], { env: { PATH: join("/", "decoy", "bin") } })).toBeNull();
+    const decoyBin = resolve("/", "decoy", "bin");
+    // The decoy rex exists, so a lookup that searched PATH would return it.
+    const decoys = [join(decoyBin, "rex"), join(decoyBin, "rex.cmd"), join(decoyBin, "rex.js")];
+    expect(lookup(decoys, { env: { PATH: decoyBin } })).toBeNull();
   });
 });
 

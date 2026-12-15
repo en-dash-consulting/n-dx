@@ -35,10 +35,13 @@ const report = {
 if (process.env.PROBE_GIT) {
   // Where the git this CLI starts reads its global config from.
   report.env.GIT_CONFIG_GLOBAL = process.env.GIT_CONFIG_GLOBAL ?? null;
-  report.gitGlobalOrigin = execFileSync("git", ["config", "--global", "--show-origin", "--get", "user.email"], {
+  // --null: git quotes and escapes an origin path holding a backslash (every
+  // Windows path) unless each field is NUL-terminated instead.
+  const [origin, value] = execFileSync("git", ["config", "--global", "--show-origin", "--null", "--get", "user.email"], {
     encoding: "utf-8",
     windowsHide: true,
-  }).trim();
+  }).split("\0");
+  report.gitGlobalOrigin = { origin, value };
 }
 
 if (process.env.PROBE_FETCH) {

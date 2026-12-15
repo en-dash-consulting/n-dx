@@ -166,28 +166,35 @@ describe("Codex home", () => {
 });
 
 describe("git config", () => {
-  /** git prints the origin as `file:<path>\t<value>`; separators normalised for Windows. */
+  /**
+   * The probe reports git's unquoted (`--null`) origin as `file:<path>` beside
+   * the value; separators normalised for Windows.
+   */
   const slashes = (text) => text.split("\\").join("/");
-  const origin = (path) => slashes(`file:${path}\ttest@test.com`);
+  const origin = (path) => ({ origin: slashes(`file:${path}`), value: "test@test.com" });
+  const reported = ({ gitGlobalOrigin }) => ({ ...gitGlobalOrigin, origin: slashes(gitGlobalOrigin.origin) });
 
   it("is the worker's for a spawned CLI and the git it starts", () => {
     const report = probe([], { env: { ...process.env, PROBE_GIT: "1" } });
     expect(report.env.GIT_CONFIG_GLOBAL).toBe(process.env.GIT_CONFIG_GLOBAL);
-    expect(slashes(report.gitGlobalOrigin)).toBe(origin(process.env.GIT_CONFIG_GLOBAL));
+    expect(reported(report)).toEqual(origin(process.env.GIT_CONFIG_GLOBAL));
   });
 
   it("is added when the test's env leaves GIT_CONFIG_GLOBAL out", () => {
     const report = probe([], { env: { PATH: process.env.PATH, PROBE_GIT: "1" } });
     expect(report.env.GIT_CONFIG_GLOBAL).toBe(process.env.GIT_CONFIG_GLOBAL);
-    expect(slashes(report.gitGlobalOrigin)).toBe(origin(process.env.GIT_CONFIG_GLOBAL));
+    expect(reported(report)).toEqual(origin(process.env.GIT_CONFIG_GLOBAL));
   });
 
-  it("yields to one the test sets", () => {
-    const own = join(harnessHome().tmp, "own-gitconfig");
+  it("yields to one the test sets, read back unquoted though its path holds a backslash", () => {
+    // A backslash in the name, as every Windows path has one, so each system
+    // exercises the path git would quote without --null.
+    const own = join(harnessHome().tmp, process.platform === "win32" ? "own-gitconfig" : "own\\gitconfig");
     writeFileSync(own, "[user]\n\temail = test@test.com\n");
     try {
       const report = probe([], { env: { ...process.env, GIT_CONFIG_GLOBAL: own, PROBE_GIT: "1" } });
-      expect(slashes(report.gitGlobalOrigin)).toBe(origin(own));
+      expect(own).toContain("\\");
+      expect(reported(report)).toEqual(origin(own));
     } finally {
       rmSync(own, { force: true });
     }
