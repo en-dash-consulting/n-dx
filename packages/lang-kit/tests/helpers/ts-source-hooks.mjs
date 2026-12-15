@@ -1,14 +1,15 @@
 /**
  * Module hooks that let a worker thread import lang-kit's TypeScript sources the
  * way vitest does: a relative `./x.js` import from a `.ts` file resolves to
- * `./x.ts`, and `.ts` is transpiled with the package's own `typescript`.
+ * `./x.ts`, and `.ts` is transpiled with the TypeScript 6 compiler API
+ * (`@typescript/typescript6`); TypeScript 7, which builds the package, has none.
  *
  * Registered by bounded-worker.mjs. Plain JS, because Node loads it directly.
  */
 
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 export async function resolve(specifier, context, nextResolve) {
   if (/^\.\.?\//.test(specifier) && specifier.endsWith(".js") && context.parentURL?.endsWith(".ts")) {

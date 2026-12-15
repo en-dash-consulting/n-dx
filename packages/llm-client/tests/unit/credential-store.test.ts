@@ -16,6 +16,7 @@ import {
   createFilled,
   credentialStatus,
   credentialStorePath,
+  credentialStoreStatKey,
   inspectLock,
   parseIcaclsOutput,
   takeOverStaleLock,
@@ -307,6 +308,16 @@ describe("read cache", () => {
     expect(resolveCredential("typesafe", options)).toBeDefined();
     rmSync(storePath());
     expect(resolveCredential("typesafe", options)).toBeUndefined();
+  });
+
+  // On Linux two chmods close together often leave the change time unmoved,
+  // so the mode itself must be part of the key.
+  it("keys a permission change apart even when no timestamp moved", () => {
+    setCredential("typesafe", PLACEHOLDER, options);
+    const stats = statSync(storePath());
+    const opened = { ...stats, mode: stats.mode | 0o044 } as typeof stats;
+    expect(credentialStoreStatKey(opened)).not.toBe(credentialStoreStatKey(stats));
+    expect(credentialStoreStatKey({ ...stats } as typeof stats)).toBe(credentialStoreStatKey(stats));
   });
 });
 

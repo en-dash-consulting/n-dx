@@ -1,7 +1,10 @@
 schema: "rex/v2"
 items:
   "0083c82a-8768-48ac-8374-8171d8ff8dd7":
-    lastModified: "2026-12-15T10:32:31.644Z"
+    startedAt: "2026-12-15T19:34:34.074Z"
+    activeIntervals: [{"end":"2026-12-15T20:30:30.707Z","start":"2026-12-15T19:34:34.074Z"},{"end":"2026-12-15T22:33:51.815Z","start":"2026-12-15T22:27:19.134Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 49cc75b535deedf3edbdb593b32a0e44afc915d2]: graview-face, hench, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- requires review of this repository's own run posture and assistant grants\n- asks for a stream with usage and returns the assembled completion\n… and 16 more"
+    lastModified: "2026-12-15T22:33:53.169Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "069a8b4f-6f5b-4ac5-baaa-5963d1ed0e0b":
     status: "completed"
@@ -53,11 +56,11 @@ items:
     lastModified: "2026-12-15T03:43:10.907Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1f640218-7444-4424-ab05-9e9f72db2c1e":
-    lastModified: "2026-12-15T16:35:54.791Z"
+    lastModified: "2026-12-15T22:26:53.237Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-15T18:48:02.904Z"
+    lastModified: "2026-12-15T21:26:21.654Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -122,6 +125,17 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand at 71a0d1517, which includes the one file this run missed (verify-script-ci-step, task f48001e2). hench's gate ran and timed out at 30 minutes in its sandbox (24 \"gitfile does not point to a valid repository\" errors, 29 tests named). Outside the sandbox at 71a0d1517: affected 16/16 suites, root 5452 passed and 0 failed, hostile profile 5452 passed with a clean tree, and every gate-named test passes by name, with cli-dev and scheduler-startup. macOS only; Linux and Windows need CI."
     lastModified: "2026-12-15T15:07:26.014Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "8c659e6a-ec1b-4678-bd24-4ce26a8befb3":
+    status: "completed"
+    startedAt: "2026-12-15T21:26:42.979Z"
+    completedAt: "2026-12-15T21:54:45.146Z"
+    endedAt: "2026-12-15T21:54:45.146Z"
+    activeIntervals: [{"end":"2026-12-15T21:32:50.360Z","start":"2026-12-15T21:26:42.979Z"},{"end":"2026-12-15T21:54:45.146Z","start":"2026-12-15T21:54:45.146Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 11f9d83898991bfcecb23782de569f0e37a90d7c]: hench, llm-client, sourcevision, web\nFailing tests (25):\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n- passes a plain JSON answer through when the server does not stream\n- holds llm.local.timeoutMs over the whole read: headers at once, first token too late, not retried\n… and 17 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 280 s, not a timeout, 3 of 8 suites passed), only on sandbox errors. Local ports are blocked: web left out 121 files and sourcevision 1 (cli-serve), root's command-effects-manifest-contract test failed, and 14 llm-client local-provider-retry and local-provider-streaming tests failed. ps is blocked: the two hench test-gate-kill-tree tests failed. .hench/ is hidden: one llm-client repo-trust test failed. A full run outside the sandbox on f5391f22f passed 15 of 16 suites and every test in them. The exception is llm-client, where every test passed but the unit-tier guard reports two register rows as out of date: codex-effort.test.ts and codex-scratch-cleanup.test.ts. That is a known gap in the open task 0083c82a. Linux in a container on this Mac (ARM, node:22-bookworm, normal user): credential-store.test.ts passed 10 of 10 runs with the fix and failed 3 of 3 without it (4 of 4 before). CI, GitHub's Linux, macOS and Windows have not run this commit."
+    lastModified: "2026-12-15T21:54:45.146Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     startedAt: "2026-12-15T11:42:38.165Z"

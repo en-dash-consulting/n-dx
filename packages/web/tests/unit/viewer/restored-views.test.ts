@@ -120,9 +120,9 @@ describe("views on Work's Tune mode", () => {
     for (const view of MOVED) expect(placed).not.toContain(view);
   });
 
-  it("Tune's tiles are Ready to run, Agent settings, Runs (Execution Log tab), Spend, Audit, Suggestions (Adaptive), Shipped and Outcomes by tier", () => {
+  it("Tune's tiles are Ready to run, Agent settings, Runs (Execution Log tab), Spend, Audit, Suggestions (Adaptive), Outcomes by tier and Shipped", () => {
     const all = tune().tiles;
-    expect(all.map((t) => tileTitle(t, "v1"))).toEqual(["Ready to run", "Agent settings", "Runs", "Spend", "Audit", "Suggestions", "Shipped", "Outcomes by tier"]);
+    expect(all.map((t) => tileTitle(t, "v1"))).toEqual(["Ready to run", "Agent settings", "Runs", "Spend", "Audit", "Suggestions", "Outcomes by tier", "Shipped"]);
     // Ready to run leads Tune, moved from Now.
     expect(all[0]).toMatchObject({ view: "hench-runs", panel: "up-next", cols: 12 });
     const tiles = all.slice(1);
@@ -134,7 +134,9 @@ describe("views on Work's Tune mode", () => {
     expect(tiles[3]).toMatchObject({ view: "hench-audit", cols: 8, rows: 2 });
     expect(stageForView("hench-audit")).toBe("work");
     // Outcomes is a 4×2 panel tile whose "Open" goes to the Runs view.
-    expect(tiles[6]).toMatchObject({ view: "hench-runs", panel: "outcomes", rows: 2 });
-    expect(tiles[6].cols ?? 4).toBe(4);
+    expect(tiles[5]).toMatchObject({ view: "hench-runs", panel: "outcomes", rows: 2 });
+    expect(tiles[5].cols ?? 4).toBe(4);
+    // Shipped is the PRD's timeline, full width; "Open" still goes to the Merge Graph.
+    expect(tiles[6]).toMatchObject({ view: "merge-graph", panel: "shipped-timeline", cols: 12, rows: 2 });
   });
 });

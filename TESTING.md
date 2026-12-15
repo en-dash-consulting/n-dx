@@ -27,6 +27,106 @@ packages/<name>/tests/
   fixtures/       # Shared test data
 ```
 
+### Unit-tier guard
+
+"No I/O, no network" is enforced while the tests run, by
+`tests/unit-tier-guard.mjs`, which `tests/setup-hermetic-env.js` installs in
+every suite. In a test file under any `tests/unit/` directory it refuses:
+
+| Reason | What it catches |
+|---|---|
+| `spawns-git`, `spawns-process` | Any `child_process` spawn, checked in the alias every vitest config uses (`tests/hidden-child-process.js`) before the OS sees it, plus `ChildProcess.prototype.spawn` for untransformed modules |
+| `listens` | `net.Server#listen` (so every HTTP server) and `dgram` bind |
+| `network` | A socket connect or in-process `fetch` to a host that is not loopback. Loopback is the fetch recorder's rule (`tests/fixtures/no-network/loopback.mjs`), so the two never disagree |
+| `sleeps` | A timer with a delay above 0 that settles a promise and is never cancelled (rule below) |
+
+A refused spawn, listen or connect throws at the call. Every violation,
+sleeps included, also fails the test in `afterEach`, so code that catches the
+error cannot hide it. The message names the rule and says to move the test to
+`tests/integration/`. Reading and writing files, temp directories included,
+is allowed.
+
+**What a sleep is.** A timer settles a promise when its callback is a
+promise's own resolve or reject (`new Promise((r) => setTimeout(r, ms))`), or
+when it comes from `node:timers/promises` (so `util.promisify(setTimeout)`).
+Delay 0 or none is a yield, never a sleep. The verdict is reached at the end
+of each test, in the guard's `afterEach` (after the file's own `afterEach`):
+a timer set during the test that nobody has cleared by then is a sleep,
+whether or not it fired; a cleared one is not, even if it ran out first.
+Timers set in `beforeAll` or `afterAll` are judged the same way at the end of
+the file. Whether a timer fired is never asked, so machine load cannot change
+a verdict. A `timers/promises` timer is cancelled only when its abort signal
+was aborted. So a time limit that is never cancelled fails too: the message
+says to cancel it, or to move the test to `tests/integration/` if the wait is
+real. Fake timers are never sleeps.
+
+**The code check.** The run-time rule cannot see a timer whose callback wraps
+the resolve (`setTimeout(() => resolve(v), ms)`), nor a wait that only runs
+on a slow machine. `tests/unit-tier-wait-scan.mjs` reads each unit test
+file's own code, without a compiler, for a `setTimeout` above 0 ms inside
+`new Promise(...)` that settles it, directly or through such a wrapper. A
+timer whose handle is kept in a variable is skipped, because that is how a
+limit gets cancelled; this is acceptable only because the run-time rule still
+catches such a timer when it is never cancelled. The policy test fails a file
+with such a wait and no `sleeps` row; only the guard's own test file is
+exempt, by name, because it waits on purpose.
+
+**Known limit: a test that waits for a limit to run out passes,** because the
+code cancels the timer afterwards. Three files do this:
+hench `tests/unit/process/validation-run-session-slot-dir.test.ts`,
+llm-client `tests/unit/codex-scratch-env.test.ts` and
+rex `tests/unit/cli/mcp-workspace.test.ts`. They are acceptable because the
+wait is the behaviour under test, and it is short: 10 ms, once. A long limit,
+such as 5 seconds, cannot cite them as a precedent; give it an injectable
+clock or fake timers, or move the test to `tests/integration/`.
+
+**The register.** Files that broke the rule when it was enforced are listed in
+[`tests/unit-tier-register.md`](tests/unit-tier-register.md), one row per file
+and reason from the fixed set above, with the systems the row applies to.
+`spawns-git` rows read `to move to integration`: that move is deferred, not
+waived. The register only shrinks:
+
+- An unregistered offender fails at the call (a sleep, at the end of the test).
+- Every registered file runs in a worker of its own: `tests/vitest-isolation.mjs`
+  reads the register when vitest starts and puts each listed file in the
+  package's isolated project. There is no second list, and a missing or
+  malformed register is an error. A memoised host probe (`which sh`,
+  `vm_stat`, `ioreg`) therefore runs for every listed file that reaches it.
+- A listed file that ran every test, passed, and never did what its row says
+  fails in `afterAll` as stale, in any ordinary run. A `sleeps` row is stale
+  only when the run never waited *and* the code check finds no wait in the
+  file. A file that still lands in a shared (`isolate: false`) worker is never
+  judged stale.
+- `tests/e2e/unit-tier-register-policy.test.js` (in `root-policy`) fails a row
+  whose file is gone, whose reason is outside the set, or whose note is wrong;
+  a registered file left in a shared worker; and a file the code check flags
+  without a `sleeps` row.
+
+Isolating the listed files costs about 18 s on top of 117 s for all unit
+tests on one Mac, and falls as the register shrinks.
+
+**Recording it again.** One command runs every unit tier with the guard
+recording instead of refusing, each file in a worker of its own, and prints
+offending files per suite and reason, sleep calls per delay, and the
+differences from the register:
+
+```sh
+node scripts/unit-tier-register.mjs record           # all suites; `record rex,web` for some
+node scripts/unit-tier-register.mjs report --write   # apply the last recording to the register
+```
+
+`--write` adds each new offence and drops each row the run proved stale, and
+keeps rows for other systems. Its `Systems` for a `spawns-process` row comes
+from the programs the file started (`sandbox-exec`, `vm_stat`, `sysctl` and
+`getconf` run only on macOS; the sandbox probe is `which bwrap` on Linux;
+`ioreg` is `reg` on Windows). A recording covers
+only the system it ran on; record on Linux and Windows too before trusting a
+row's systems.
+
+**Footprint report.** `pnpm coverage:overlap <suite> --record` also lists unit
+test files that execute more than `--max-sources` source files (default 30).
+It never fails the run.
+
 ### Browser suites (web only)
 
 The web package has two Playwright suites beside its vitest tiers. Both drive
@@ -153,9 +253,9 @@ node scripts/run-all-tests.mjs root-policy --no-slot # skip the host validation 
 `affected` compares the working tree to `<baseRef>` (committed, staged, unstaged and untracked files). Rules live in `scripts/lib/select-suites.mjs`:
 
 - A change to a package's sources selects that package and every workspace package that depends on it. A change under `src/cli/` also selects `root`, whose e2e tests spawn the CLIs. Tests-only changes select that package; docs and Markdown select nothing, **except for the checked-in artifacts a root test validates** (next rule).
-- Some Markdown and JSON under `tests/` and `docs/` is not prose — a root test parses it and fails when it disagrees with the code. The files whose test runs in a root subset are listed in `VALIDATED_ARTIFACTS` (`scripts/lib/select-suites.mjs`) against that subset, and select only it: the two inventories `tests/shell-spawn-inventory.md` and `tests/wall-clock-assertion-inventory.md` select `root-policy`; `docs/analysis/prompt-token-baseline.md` and `.json` select `root-drift` (`prompt-census`). It is an explicit list, not a `tests/*-inventory.md` glob, so a unit test can check each entry against the test that actually reads it; `tests/unit-test-constant-inventory.md` is absent because no test reads it, and `tests/layout-literal-inventory.md` left the list when its `.n-dx*` ratchet became a wall — the policy test no longer parses it for ceilings, so it is prose now too. A unit test also fails when a root-policy test reads a `tests/*.md` file that has no entry. Before this, such a file changed on its own selected no suite at all and the gate went green on a change CI fails (#546 review finding F2).
+- Some Markdown and JSON under `tests/` and `docs/` is not prose — a root test parses it and fails when it disagrees with the code. The files whose test runs in a root subset are listed in `VALIDATED_ARTIFACTS` (`scripts/lib/select-suites.mjs`) against that subset, and select only it: the inventories `tests/shell-spawn-inventory.md` and `tests/wall-clock-assertion-inventory.md` and the register `tests/unit-tier-register.md` select `root-policy`; `docs/analysis/prompt-token-baseline.md` and `.json` select `root-drift` (`prompt-census`). It is an explicit list, not a `tests/*-inventory.md` glob, so a unit test can check each entry against the test that actually reads it; `tests/unit-test-constant-inventory.md` is absent because no test reads it, and `tests/layout-literal-inventory.md` left the list when its `.n-dx*` ratchet became a wall — the policy test no longer parses it for ceilings, so it is prose now too. A unit test also fails when a root-policy test reads a `tests/*.md` file that has no entry. Before this, such a file changed on its own selected no suite at all and the gate went green on a change CI fails (#546 review finding F2).
 - Documentation pages that a root test reads select the `root-docs` subset (`ROOT_DOCS_TEST_FILES`, about 2 s: `command-docs-parity`, `docs-skill-refs`, `docs-command-refs`, `cli-ui-gap-drift`, `cli-smoke-parity`, `docs-skill-table-drift`), never full `root`. `VALIDATED_DOC_PAGES` maps them as groups, because a list of pages would go stale the day one is added: `README.md`, `packages/core/README.md` and `docs/guide/commands.md` (`command-docs-parity`); every `docs/guide/*.md` except `skills.md`, which it exempts (`docs-skill-refs`); `docs/index.md` and every page under `docs/guide/` and `docs/packages/`, `skills.md` and nested pages included (`docs-command-refs`); `docs/cli-ui-gap.md` (`cli-ui-gap-drift`); `docs/contributing/cli-smoke-parity.md` (`cli-smoke-parity`); `docs/guide/skills.md` (`docs-skill-table-drift`, whose Purpose cells must equal the manifest descriptions verbatim). Other `docs/` pages (architecture, analysis, archive, the rest of contributing) are prose. The groups are hand-written but checked: `tests/unit/select-suites.test.js` scans every root test for the docs pages and directories, and the root and package READMEs, it reads from the repository root (a `join`/`resolve` of a `const` whose name contains `ROOT` or `Root`, or of a path built from one, up to its first non-literal segment; a path constant imported by name from a relative module, as `DOC_PATH` from `scripts/build-cli-ui-gap.mjs`; or `new URL(…, import.meta.url)`; a path built inside a called helper is not seen) and fails on a read no group maps to a subset running that test, so a test that starts reading a new page must add a group. `docs/guide/troubleshooting.md` and `packages/web/README.md` also select `root-drift`, which runs `assistant-parity-smoke`, the test that reads them. `node scripts/run-all-tests.mjs root-docs` runs the subset alone.
-- Any change under `packages/<dir>/src/` or `packages/<dir>/tests/` also selects `root-policy`. `root-policy` is the ~2 s set of static root tests that police package sources and tests: `architecture-policy`, `domain-isolation`, `shell-spawn-inventory-policy`, `wall-clock-inventory-policy`, `layout-literal-policy`, `obfuscated-code-policy` and `integration-coverage-policy` (`ROOT_POLICY_TEST_FILES` in `scripts/lib/select-suites.mjs`). Run it alone with `node scripts/run-all-tests.mjs root-policy`.
+- Any change under `packages/<dir>/src/` or `packages/<dir>/tests/` also selects `root-policy`. `root-policy` is the ~2 s set of static root tests that police package sources and tests: `architecture-policy`, `domain-isolation`, `shell-spawn-inventory-policy`, `wall-clock-inventory-policy`, `layout-literal-policy`, `obfuscated-code-policy`, `integration-coverage-policy`, `windows-hide-policy`, `credential-isolation-setup-policy` and `unit-tier-register-policy` (`ROOT_POLICY_TEST_FILES` in `scripts/lib/select-suites.mjs`). Run it alone with `node scripts/run-all-tests.mjs root-policy`.
 - A change under `packages/<dir>/src/` *also* selects `root-drift` — the ~14 s set of root tests a package-source change can break on its own, because they assert that two definitions agree rather than that code behaves (`ROOT_DRIFT_TEST_FILES`). Its members and the audit that chose them are in [Root-drift membership](#root-drift-membership) below. It is a separate label from `root-policy` because it costs seven times as much; keeping them apart means the cheap policy gate stays cheap and can still be run on its own with `node scripts/run-all-tests.mjs root-drift`. A `tests/`-only change does not select it: no checked-in artifact is generated from a test file.
 - A change to a web hub source that serves extensions — `proxy.ts`, `sidecars.ts`, `extensions.ts` under `packages/web/src/hub/` (`EXTENSION_HUB_FILES`) — also selects `root-extensions`, which runs `tests/e2e/extension-fixture.test.js`, a required test. Dispatch and discovery are core, which selects `root` and so runs it already.
 - The subsets are dropped when `root` is selected (root runs their files already, so they never run twice), and `all` and `packages` include none of them.
@@ -172,7 +272,7 @@ node scripts/run-all-tests.mjs root-policy --no-slot # skip the host validation 
 - **`--list` never waits.** It prints the selection and exits without taking the slot or rebuilding.
 - **Nothing to run, no wait.** An `affected` run that selects no suite and has no stale package to rebuild does not take the slot.
 - **Opt-out.** `--no-slot` runs without the slot, for a deliberate parallel run (for example two worktrees on a machine with the cores to spare). Apart from the cases above, nothing skips it.
-- **Two copies of the protocol.** The runner's `scripts/lib/validation-slot.mjs` is plain JS because the runner cannot import hench; `tests/e2e/validation-slot-parity.test.js` (in `root-drift`) fails if it and `packages/hench/src/process/validation-slot.ts` (with `validation-slot-dir.ts`) disagree on the per-host slot directory, exclusion, release, token and directory nesting, stale-holder reclaim, own-pid leftovers or reclaim-lock ownership. Change both together.
+- **Two copies of the protocol.** The runner's `scripts/lib/validation-slot.mjs` is plain JS because the runner cannot import hench; `tests/e2e/validation-slot-parity.test.js` (in `root-drift`) fails if it and `packages/hench/src/process/validation-slot.ts` (with `validation-slot-dir.ts`) disagree on the per-host slot directory, exclusion, lanes (`NDX_VALIDATION_SLOTS`), release, token and directory nesting, stale-holder reclaim, own-pid leftovers or reclaim-lock ownership. Change both together.
 
 The runner prints `test-gate: selected-suites=…` and, on failure, `test-gate: failed-suites=…`. Hench reads these for `hench.testGate.command` / `rerunCommand` (see [`docs/packages/hench.md`](docs/packages/hench.md)). This repo opts in through `.n-dx.json`. CI still runs everything.
 
@@ -487,6 +587,14 @@ commands are not serialized; only the worker cap bounds those.
   30 s. A holder marked `(exited; its tests still run)` has died but its test
   child is still alive. Only an interrupt (Ctrl-C, SIGTERM) stops a wait; there
   is no maximum wait, and the gate's timeout starts after admission.
+- **More than one at a time.** `NDX_VALIDATION_SLOTS` in the environment (a
+  whole number from 1 to 64; unset or empty is 1, anything else warns once and
+  is 1) lets the slot admit that many runs at once, hench's and
+  `run-all-tests.mjs`'s alike. It is per machine: export it in the shell
+  profile, beside `NDX_TEST_MAX_WORKERS` (for example 3 runs × 4 workers on
+  10 cores). Run 2 and up each hold `lane-<k>/holder.json` under the slot
+  directory, and a waiting run prints `Waiting for one of <N> validation
+  slots, held by …` listing every holder.
 - **How long did it wait?** `hench show <run-id> .` prints
   `Validation slot: queued <n>s, ran <n>s`; the run record stores `queueMs` and
   `executionMs`.

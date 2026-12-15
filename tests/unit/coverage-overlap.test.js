@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { overlapReport } from "../../scripts/coverage-overlap.mjs";
+import { MAX_UNIT_SOURCES, overlapReport, wideUnitTests } from "../../scripts/coverage-overlap.mjs";
 
 /** `count` consecutive lines starting at `from`. */
 const lines = (from, count) => Array.from({ length: count }, (_, i) => from + i);
@@ -47,5 +47,34 @@ describe("overlapReport", () => {
 
   it("counts every test file, including ones that covered nothing", () => {
     expect(overlapReport({ "a.test.js": {}, "b.test.js": { "s.js": [1] } }).testFiles).toBe(2);
+  });
+});
+
+describe("wideUnitTests", () => {
+  const sources = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`src/f${i}.js`, [1]]));
+
+  it("lists unit test files executing more source files than the limit, widest first", () => {
+    const wide = wideUnitTests(
+      {
+        "tests/unit/a.test.js": sources(4),
+        "tests/unit/b.test.js": sources(3),
+        "packages/x/tests/unit/c.test.ts": sources(6),
+        "tests/integration/d.test.js": sources(9),
+      },
+      { maxSources: 3 },
+    );
+    expect(wide).toEqual([
+      { test: "packages/x/tests/unit/c.test.ts", sources: 6 },
+      { test: "tests/unit/a.test.js", sources: 4 },
+    ]);
+  });
+
+  it("lists a batch of test files when any of them is a unit test", () => {
+    expect(wideUnitTests({ "tests/e2e/a.test.js,tests/unit/b.test.js": sources(2) }, { maxSources: 1 })).toHaveLength(1);
+  });
+
+  it(`defaults the limit to ${MAX_UNIT_SOURCES}`, () => {
+    expect(wideUnitTests({ "tests/unit/a.test.js": sources(MAX_UNIT_SOURCES) })).toEqual([]);
+    expect(wideUnitTests({ "tests/unit/a.test.js": sources(MAX_UNIT_SOURCES + 1) })).toHaveLength(1);
   });
 });

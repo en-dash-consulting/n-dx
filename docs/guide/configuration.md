@@ -341,6 +341,15 @@ ndx config hench.testGate.maxWorkers 2 .
 ndx config hench.testGate.hostSlot true .
 ```
 
+How many runs the slot admits at once is a property of the machine, not the project, so it is set in the environment rather than in `.n-dx.json`: `NDX_VALIDATION_SLOTS`, a whole number from 1 to 64. Unset or empty means 1. Any other value (`0`, `-1`, `2.5`, `abc`, `65`) is warned about once per run and read as 1. Export it in your shell profile so every terminal, Claude and Codex session on the machine inherits it; hench passes it on to the test commands it runs and to the vendor CLI session. Pair it with `NDX_TEST_MAX_WORKERS` so the runs together fit the cores, for example 3 runs × 4 workers on a 10-core machine:
+
+```sh
+export NDX_VALIDATION_SLOTS=3
+export NDX_TEST_MAX_WORKERS=4
+```
+
+With more than one slot, each extra run holds a `lane-<k>` subdirectory of the slot directory, and a waiting run lists every holder. `scripts/run-all-tests.mjs` in the n-dx repository reads the same variable.
+
 `hench.projectSkills` names project skills an agent should follow during `ndx work`, by directory name under `.claude/skills/` or `.agents/skills/`. A run cannot invoke a skill by name, so each run's system prompt lists the named skills by path and tells the agent to read the file before the work it covers. The setting is opt-in because those directories also hold operator workflows such as `ndx-work` that a running agent must not follow:
 
 ```sh

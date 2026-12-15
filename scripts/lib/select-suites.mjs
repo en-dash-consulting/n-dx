@@ -52,6 +52,9 @@ export const ROOT_POLICY_TEST_FILES = [
   // Reads every package's vitest config and package.json; a package that
   // gains an llm-client dependency breaks it from a package change alone.
   "tests/e2e/credential-isolation-setup-policy.test.js",
+  // Checks tests/unit-tier-register.md's rows against the unit test files;
+  // deleting or renaming a registered unit test breaks it. 0.1 s.
+  "tests/e2e/unit-tier-register-policy.test.js",
 ];
 
 /**
@@ -208,6 +211,13 @@ export const VALIDATED_ARTIFACTS = {
   "tests/wall-clock-assertion-inventory.md": {
     label: ROOT_POLICY_LABEL,
     test: "tests/e2e/wall-clock-inventory-policy.test.js",
+  },
+  // Also read at run time by the guard in every unit tier; a row removed
+  // without fixing its file fails there, which the file's own package catches
+  // when the fix lands in the same change.
+  "tests/unit-tier-register.md": {
+    label: ROOT_POLICY_LABEL,
+    test: "tests/e2e/unit-tier-register-policy.test.js",
   },
   // `tests/layout-literal-inventory.md` was here while the `.n-dx*` half was a
   // ratchet and the policy test parsed its rows for ceilings. That sweep

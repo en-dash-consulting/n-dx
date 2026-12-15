@@ -525,3 +525,24 @@ describe("default credential name coverage", () => {
     expect(sanitizeChildEnv(source, compileEnvPolicy({ deny: ["ssh_auth_sock", "GIT_ASKPASS"] }))).toEqual({ PWD: "/project" });
   });
 });
+
+describe("host validation slot settings", () => {
+  // The per-machine settings every test command and vendor CLI session inherits.
+  const slotEnv = {
+    NDX_VALIDATION_SLOTS: "3",
+    NDX_TEST_MAX_WORKERS: "4",
+    NDX_VALIDATION_SLOT_DIR: "/home/operator/.ndx/validation-slot/m-0123456789abcdef",
+  };
+  const names = Object.keys(slotEnv);
+  const script = `process.stdout.write(JSON.stringify(Object.fromEntries(${JSON.stringify(names)}.map(k => [k, process.env[k]]))))`;
+
+  it("reach a real child through the default policy (hench's test commands)", () => {
+    const env = sanitizeChildEnv({ ...source, ...slotEnv }, compileEnvPolicy(undefined));
+    expect(JSON.parse(execFileSync(process.execPath, ["-e", script], { env, encoding: "utf8" }))).toEqual(slotEnv);
+  });
+
+  it("reach the vendor CLI session", () => {
+    const env = resolveVendorCliEnv({}, undefined, { ...source, ...slotEnv }, () => {});
+    expect(JSON.parse(execFileSync(process.execPath, ["-e", script], { env, encoding: "utf8" }))).toEqual(slotEnv);
+  });
+});

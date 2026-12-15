@@ -101,12 +101,23 @@ export interface PRDDataState {
   fetchTaskUsage: () => Promise<void>;
 }
 
+export interface PRDDataOptions {
+  /**
+   * Fetch and poll run usage (`/api/hench/task-usage`, `/api/token/utilization`).
+   * Default true. A reader of the items alone (Tune's Shipped tile) passes
+   * false: no usage request is made, and `fetchTaskUsage` does nothing.
+   */
+  taskUsage?: boolean;
+}
+
 /**
  * Hook managing all PRD data loading, polling, and state.
  *
  * @param prdData - Optional pre-loaded PRD data (skips initial fetch).
+ * @param options - See `PRDDataOptions`.
  */
-export function usePRDData(prdData?: PRDDocumentData | null): PRDDataState {
+export function usePRDData(prdData?: PRDDocumentData | null, options: PRDDataOptions = {}): PRDDataState {
+  const withUsage = options.taskUsage !== false;
   const [data, setData] = useState<PRDDocumentData | null>(prdData ?? null);
   const [loading, setLoading] = useState(!prdData);
   const [error, setError] = useState<string | null>(null);
@@ -184,8 +195,8 @@ export function usePRDData(prdData?: PRDDocumentData | null): PRDDataState {
   );
 
   const fetchTaskUsage = useCallback(async () => {
-    await usagePipeline.execute();
-  }, []);
+    if (withUsage) await usagePipeline.execute();
+  }, [withUsage]);
 
   // ── Initial fetch ────────────────────────────────────────────────
 
@@ -203,7 +214,10 @@ export function usePRDData(prdData?: PRDDocumentData | null): PRDDataState {
 
   // ── Visibility-aware polling ─────────────────────────────────────
 
-  usePolling("prd:task-usage", fetchTaskUsage, 10_000);
+  // Pollers are keyed globally and a disabled one unregisters its key, so a
+  // reader without usage takes a key of its own rather than stopping the Tasks
+  // page's poller.
+  usePolling(withUsage ? "prd:task-usage" : "prd:task-usage:off", fetchTaskUsage, 10_000, withUsage);
 
   // ── Cleanup ──────────────────────────────────────────────────────
 

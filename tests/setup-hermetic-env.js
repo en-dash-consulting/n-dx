@@ -8,12 +8,19 @@
  * `hermeticEnv(env, { network: true })`, or `harness: { network: true }` on
  * the e2e `run*` helpers.
  *
+ * It also installs the unit-tier guard, which refuses spawns, listeners,
+ * network calls and real sleeps in a test file under tests/unit/
+ * (TESTING.md#unit-tier-guard), using the same loopback rule as the fetch
+ * recorder. Installed here because every suite loads this file.
+ *
  * @see TESTING.md#hermetic-harness
  */
-import { afterEach } from "vitest";
+import { afterAll, afterEach, beforeEach, expect } from "vitest";
 import { installWorkerEnv, takeFetchedUrls } from "./hermetic-harness.mjs";
+import { installUnitTierGuard } from "./unit-tier-guard.mjs";
 
 installWorkerEnv();
+installUnitTierGuard({ beforeEach, afterEach, afterAll, testPath: expect.getState().testPath });
 
 afterEach(() => {
   const urls = takeFetchedUrls();

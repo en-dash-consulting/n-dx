@@ -77,10 +77,11 @@ const BASELINE_JSON = join(ROOT, "docs/analysis/prompt-token-baseline.json");
 const BASELINE_MD = join(ROOT, "docs/analysis/prompt-token-baseline.md");
 
 /**
- * TypeScript resolves from the web package, the workspace member that depends
- * on it most directly. Same resolution trick as scripts/build-iso-skill.mjs.
+ * The TypeScript compiler API resolves from sourcevision, which depends on
+ * `@typescript/typescript6` at run time. TypeScript 7, which the packages
+ * build with, ships no compiler API.
  */
-const require = createRequire(join(ROOT, "packages/web/package.json"));
+const require = createRequire(join(ROOT, "packages/sourcevision/package.json"));
 
 // ── Registry: declared LLM prompt surfaces ───────────────────────────────────
 
@@ -929,7 +930,7 @@ async function loadDist(relative) {
 // ── Measurement ──────────────────────────────────────────────────────────────
 
 async function measure(model) {
-  const ts = require("typescript");
+  const ts = require("@typescript/typescript6");
   const { budgetPreflight } = await loadDist("llm-client/dist/budget-preflight.js");
 
   const tokens = (text) => budgetPreflight(model, text.length).tokenEstimate;

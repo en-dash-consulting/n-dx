@@ -82,6 +82,23 @@ function applyHidden(args, minArgs) {
   return args;
 }
 
+/** Where tests/unit-tier-guard.mjs keeps its worker state. */
+const UNIT_TIER_GUARD = Symbol.for("n-dx.unit-tier-guard");
+
+/**
+ * Run a spawn through the unit-tier guard, which refuses it in a file under
+ * tests/unit/ before the operating system sees it (TESTING.md#unit-tier-guard).
+ * Without the guard installed, just run it.
+ *
+ * @param {string} name   the `child_process` function called
+ * @param {unknown[]} args its arguments as the caller passed them
+ * @param {() => unknown} run
+ */
+function guarded(name, args, run) {
+  const guard = globalThis[UNIT_TIER_GUARD];
+  return guard?.through ? guard.through(name, args, run) : run();
+}
+
 /**
  * Wrap a `child_process` function so its spawn is hidden.
  *
@@ -99,14 +116,14 @@ function applyHidden(args, minArgs) {
  */
 function withHidden(fn, minArgs) {
   const wrapped = function (...args) {
-    return fn.apply(this, applyHidden(args, minArgs));
+    return guarded(fn.name, args, () => fn.apply(this, applyHidden(args, minArgs)));
   };
 
   const custom = fn[promisify.custom];
   if (typeof custom === "function") {
     Object.defineProperty(wrapped, promisify.custom, {
       value: function (...args) {
-        return custom.apply(this, applyHidden(args, minArgs));
+        return guarded(fn.name, args, () => custom.apply(this, applyHidden(args, minArgs)));
       },
       configurable: true,
     });
