@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { initConfig } from "../../../src/store/config.js";
 import { RM_RETRY } from "../../helpers/index.js";
 
-const { mockResolveActor, mockResolveHost, streamFailed, markStreamFailed } = vi.hoisted(() => {
+const { mockResolveActor, mockResolveHost, streamFailed, markStreamFailed, runLogHandles } = vi.hoisted(() => {
   let resolveFailed!: () => void;
   /** Resolves once the run log stream has emitted its 'error' event. */
   const streamFailed = new Promise<void>((resolve) => {
@@ -17,6 +17,8 @@ const { mockResolveActor, mockResolveHost, streamFailed, markStreamFailed } = vi
     mockResolveHost: vi.fn(() => "test-host"),
     streamFailed,
     markStreamFailed: () => resolveFailed(),
+    /** Every run-log FileHandle the mock opened; `fd` is -1 once closed. */
+    runLogHandles: [] as { readonly fd: number }[],
   };
 });
 
@@ -29,6 +31,10 @@ vi.mock("../../../src/process/actor-identity.js", async (importOriginal) => {
  * A run log's stream is opened with `open(path).createWriteStream()`. Wrap that
  * for `.run-logs/*.log` only, so every write fails with ENOSPC — the disk
  * filling up mid-run. The file itself is still created, as it would be.
+ *
+ * A real FileHandle write stream closes its handle when destroyed, and
+ * `append-stream.ts` relies on that. The broken stream must too, or the handle
+ * reaches the garbage collector open — an error on Node 26, not just a warning.
  */
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -37,10 +43,14 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     open: (async (...args: Parameters<typeof actual.open>) => {
       const handle = await actual.open(...args);
       if (!String(args[0]).includes(".run-logs") || !String(args[0]).endsWith(".log")) return handle;
+      runLogHandles.push(handle);
       handle.createWriteStream = (() => {
         const broken = new Writable({
           write(_chunk, _encoding, callback) {
             callback(Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }));
+          },
+          destroy(error, callback) {
+            handle.close().then(() => callback(error), callback);
           },
         });
         broken.once("error", markStreamFailed);
@@ -116,5 +126,9 @@ describe("run log end-of-run fallback", () => {
     const finished = await readFile(run.logPath!, "utf-8");
     expect(finished).toContain("first line");
     expect(finished).toContain("second line");
+
+    // The broken stream's handle is closed, not left to the garbage collector.
+    expect(runLogHandles).toHaveLength(1);
+    expect(runLogHandles[0].fd).toBe(-1);
   });
 });

@@ -22,7 +22,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -43,12 +43,13 @@ const DEAD_PID = 2 ** 30;
  * Takes the slot through the module at argv[1], prints its token and the
  * environment it hands its children, releases when stdin closes. argv[3] and
  * argv[4], when given, are the /proc it reads its PID namespace from and its
- * NDX_OUTER_PID_NAMESPACES.
+ * NDX_OUTER_PID_NAMESPACES; argv[5] its lane count (rule 8).
  */
 const HOLDER_SCRIPT = `
 const { acquireValidationSlot } = await import(process.argv[1]);
 const env = process.argv[4] ? { NDX_OUTER_PID_NAMESPACES: process.argv[4] } : {};
-const lease = await acquireValidationSlot({ slotDir: process.argv[2], projectDir: "/holder", env, procRoot: process.argv[3] || undefined });
+const capacity = process.argv[5] ? Number(process.argv[5]) : undefined;
+const lease = await acquireValidationSlot({ slotDir: process.argv[2], projectDir: "/holder", env, capacity, procRoot: process.argv[3] || undefined });
 process.stdout.write(JSON.stringify({ token: lease.token, childEnv: lease.childEnv({}) }) + "\\n");
 process.stdin.on("end", async () => { await lease.release(); process.stdout.write("released\\n"); });
 process.stdin.resume();
@@ -276,6 +277,8 @@ describe.each(DIRECTIONS)("validation slot parity: $name", ({ holderModule, cont
   let home;
   let slotDir;
   let holder;
+  /** Holders started by `startLaneHolder`, killed after each test. */
+  const laneHolders = [];
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "slot-parity-home-"));
@@ -284,13 +287,14 @@ describe.each(DIRECTIONS)("validation slot parity: $name", ({ holderModule, cont
   afterEach(() => {
     holder?.child.kill("SIGKILL");
     holder = undefined;
+    for (const h of laneHolders.splice(0)) h.child.kill("SIGKILL");
     rmSync(home, { recursive: true, force: true });
   });
 
   /** Start the holder process; resolves once it holds the slot. */
-  const startHolder = (procRoot = "", outer = "") =>
+  const startHolder = (procRoot = "", outer = "", capacity = "") =>
     new Promise((resolvePromise, reject) => {
-      const child = spawn(process.execPath, ["--input-type=module", "-e", HOLDER_SCRIPT, holderModule, slotDir, procRoot, outer], {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", HOLDER_SCRIPT, holderModule, slotDir, procRoot, outer, String(capacity)], {
         stdio: ["pipe", "pipe", "inherit"],
         windowsHide: true,
       });
@@ -337,6 +341,17 @@ describe.each(DIRECTIONS)("validation slot parity: $name", ({ holderModule, cont
     // The variable bubblewrap sets for a confined child is the one both read (rule 4a).
     expect(scripts.OUTER_PID_NAMESPACES_ENV).toBe(hench.OUTER_PID_NAMESPACES_ENV);
     expect(sandbox.OUTER_PID_NAMESPACES_ENV).toBe(hench.OUTER_PID_NAMESPACES_ENV);
+    expect(scripts.VALIDATION_SLOTS_ENV).toBe(hench.VALIDATION_SLOTS_ENV);
+    expect(scripts.MAX_VALIDATION_SLOTS).toBe(hench.MAX_VALIDATION_SLOTS);
+  });
+
+  it("reads NDX_VALIDATION_SLOTS the same way, warning about the same values", () => {
+    for (const value of [undefined, "", "1", "3", " 3 ", "64", "0", "-1", "2.5", "abc", "65"]) {
+      const env = value === undefined ? {} : { NDX_VALIDATION_SLOTS: value };
+      expect(scripts.validationSlotCapacity(env), String(value)).toEqual(hench.validationSlotCapacity(env));
+    }
+    expect(scripts.validationSlotLaneRoot(join(home, "lane-2"))).toBe(hench.validationSlotLaneRoot(join(home, "lane-2")));
+    expect(scripts.validationSlotLaneRoot(join(home, "lane-2"))).toBe(home);
   });
 
   // Rule 4a against fake /proc trees: OUTER is the host, INNER a bubblewrap
@@ -639,6 +654,97 @@ describe.each(DIRECTIONS)("validation slot parity: $name", ({ holderModule, cont
       writeSlotFile("reclaim.lock", JSON.stringify({ pid: process.pid, token: "previous-reclaimer", startedAt: "2026-11-14T00:00:00.000Z" }));
       const lease = await contend();
       expect(existsSync(join(slotDir, "reclaim.lock"))).toBe(false);
+      await lease.release();
+    });
+  });
+
+  // Rule 8: NDX_VALIDATION_SLOTS lanes, held across the two implementations.
+  describe("lanes (rule 8)", () => {
+    const lane = (k) => (k === 0 ? slotDir : join(slotDir, `lane-${k}`));
+    /** A holder process of the other implementation with `capacity` lanes. */
+    const startLaneHolder = async (capacity) => {
+      const started = await startHolder("", "", capacity);
+      holder = undefined;
+      laneHolders.push(started);
+      return started;
+    };
+    const contend = (capacity, extra = {}) =>
+      contender.acquireValidationSlot({
+        slotDir, projectDir: "/contender", env: {}, capacity, pollIntervalMs: 10, signal: AbortSignal.timeout(10_000), ...extra,
+      });
+
+    it("with one lane, both write only the slot directory's holder.json", async () => {
+      const other = await startLaneHolder(1);
+      const wait = await contendUntilWait();
+      expect(wait.holder.pid).toBe(other.child.pid);
+      other.child.stdin.end();
+      expect(await other.next()).toBe("released");
+      const lease = await contend(undefined);
+      expect(lease.slotDir).toBe(slotDir);
+      expect(readdirSync(slotDir).filter((e) => !e.endsWith(".tmp"))).toEqual(["holder.json"]);
+      await lease.release();
+    });
+
+    it("with three lanes, three hold at once and a fourth waits naming all three until one releases", async () => {
+      const first = await startLaneHolder(3);
+      const second = await startLaneHolder(3);
+      expect([first.childEnv.NDX_VALIDATION_SLOT_DIR, second.childEnv.NDX_VALIDATION_SLOT_DIR]).toEqual([lane(0), lane(1)]);
+      const third = await contend(3);
+      expect(third.slotDir).toBe(lane(2));
+
+      let wait;
+      const fourth = await contend(3, {
+        onWait: (w) => {
+          wait ??= w;
+          second.child.stdin.end();
+        },
+      });
+      expect(wait.capacity).toBe(3);
+      expect(wait.holders.map((h) => [h.lane, h.holder.pid, h.holderPath])).toEqual([
+        [0, first.child.pid, join(lane(0), "holder.json")],
+        [1, second.child.pid, join(lane(1), "holder.json")],
+        [2, process.pid, join(lane(2), "holder.json")],
+      ]);
+      expect(scripts.describeValidationSlotWait(wait)).toBe(
+        "Waiting for one of 3 validation slots, held by " +
+          wait.holders.map((h) => `pid ${h.holder.pid} in ${h.holder.projectDir} since ${h.holder.startedAt} (${h.holderPath})`).join("; "),
+      );
+      expect(fourth.slotDir).toBe(lane(1));
+      expect((await hench.readValidationSlotHolder(lane(1)))?.token).toBe(fourth.token);
+      await Promise.all([third.release(), fourth.release()]);
+    });
+
+    it.skipIf(process.platform === "win32")("reclaims the other's dead holder in a lane above 0", async () => {
+      await startLaneHolder(2);
+      const dead = await startLaneHolder(2);
+      const exited = new Promise((r) => dead.child.once("exit", r));
+      dead.child.kill("SIGKILL");
+      await exited;
+      const lease = await contend(2);
+      expect(lease.slotDir).toBe(lane(1));
+      expect((await scripts.readValidationSlotHolder(lane(1)))?.token).toBe(lease.token);
+      await lease.release();
+    });
+
+    it("nests under the other's lane holder without taking a lane", async () => {
+      await startLaneHolder(2);
+      const laneHolder = await startLaneHolder(2);
+      expect(laneHolder.childEnv).toEqual({ NDX_VALIDATION_SLOT: laneHolder.token, NDX_VALIDATION_SLOT_DIR: lane(1) });
+      const nested = await contend(2, { env: laneHolder.childEnv });
+      expect(nested.nested).toBe(true);
+      expect(nested.slotDir).toBe(lane(1));
+      expect(readdirSync(slotDir).filter((e) => e.startsWith("lane-"))).toEqual(["lane-1"]);
+      await nested.release();
+      expect((await hench.readValidationSlotHolder(lane(1)))?.token).toBe(laneHolder.token);
+    });
+
+    it("counts a one-lane holder of the other as lane 0, never sharing it", async () => {
+      const preLanes = await startLaneHolder(1);
+      const raw = readFileSync(join(slotDir, "holder.json"), "utf-8");
+      const lease = await contend(2);
+      expect(lease.slotDir).toBe(lane(1));
+      expect(readFileSync(join(slotDir, "holder.json"), "utf-8")).toBe(raw);
+      expect(JSON.parse(raw)).toMatchObject({ version: 1, pid: preLanes.child.pid });
       await lease.release();
     });
   });

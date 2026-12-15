@@ -43,8 +43,8 @@ const CENSUS = join(ROOT, "scripts/prompt-census.mjs");
 const BASELINE_MD = join(ROOT, "docs/analysis/prompt-token-baseline.md");
 const BASELINE_JSON = join(ROOT, "docs/analysis/prompt-token-baseline.json");
 
-const require = createRequire(join(ROOT, "packages/web/package.json"));
-const ts = require("typescript");
+const require = createRequire(join(ROOT, "packages/sourcevision/package.json"));
+const ts = require("@typescript/typescript6");
 
 /** Run the census and return parsed JSON. */
 function census(args = []) {
