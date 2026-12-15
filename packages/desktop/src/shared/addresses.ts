@@ -24,7 +24,7 @@ export function hubOrigin(port: number): string {
   return `http://127.0.0.1:${port}`;
 }
 
-/** `/p/<id>/[w/<key>/]<view>`, with each segment encoded. */
+/** `/p/<id>/[w/<key>/]<view>`; the id and key are encoded here, `view` arrives encoded. */
 export function dashboardPath(selection: Selection, view: string = LANDING_VIEW): string {
   const project = `/p/${encodeURIComponent(selection.projectId)}/`;
   const slot = selection.worktreeKey === null ? "" : `w/${encodeURIComponent(selection.worktreeKey)}/`;
@@ -38,7 +38,32 @@ export function dashboardPath(selection: Selection, view: string = LANDING_VIEW)
  */
 export function dashboardUrl(port: number, selection: Selection, nonce: string | null, view?: string): string {
   const url = `${hubOrigin(port)}${dashboardPath(selection, view)}`;
-  return nonce ? `${url}?${NONCE_QUERY_PARAM}=${encodeURIComponent(nonce)}` : url;
+  // The session script strips only the nonce and keeps the rest of the query (`?run=`).
+  return nonce ? `${url}${url.includes("?") ? "&" : "?"}${NONCE_QUERY_PARAM}=${encodeURIComponent(nonce)}` : url;
+}
+
+/** What a monitor row opens in its project's dashboard. */
+export interface RunTarget {
+  projectId: string;
+  /** Null for the main checkout. */
+  worktreeKey: string | null;
+  taskId: string | null;
+  /** Null for a queued request, which has no run yet. */
+  runId: string | null;
+}
+
+/**
+ * The dashboard view a monitor row opens:
+ * - a run of a task: `live/task/<taskId>?run=<runId>` — the running-task page
+ *   selects the run named by `?run=` (packages/web/src/viewer/views/live-task-model.ts `RUN_PARAM`);
+ * - a run without a task: `hench-runs/<runId>`, the run's own page (a deep-link
+ *   view in packages/web/src/viewer/route-state.ts);
+ * - a queued request: `work`, where the project's queue strip lists it.
+ */
+export function runView(target: RunTarget): string {
+  if (!target.runId) return LANDING_VIEW;
+  const run = encodeURIComponent(target.runId);
+  return target.taskId ? `live/task/${encodeURIComponent(target.taskId)}?run=${run}` : `hench-runs/${run}`;
 }
 
 const PROJECT_SLOT = /^\/p\/([^/?#]+)(?:\/w\/([^/?#]+))?/;

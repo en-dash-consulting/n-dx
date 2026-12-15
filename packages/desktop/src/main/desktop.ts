@@ -27,8 +27,17 @@ import {
   type Session,
 } from "electron";
 
-import { dashboardUrl, sameSelection, selectionFromUrl, type Selection } from "../shared/addresses.js";
-import { IPC, parseShellCommand, parseTheme, type Connection, type ShellCommand, type ShellState } from "../shared/ipc.js";
+import { dashboardUrl, runView, sameSelection, selectionFromUrl, type RunTarget, type Selection } from "../shared/addresses.js";
+import {
+  IPC,
+  parseShellCommand,
+  parseTheme,
+  type Connection,
+  type ShellCommand,
+  type ShellState,
+  type WorkspaceSection,
+} from "../shared/ipc.js";
+import { EMPTY_MONITOR } from "../shared/monitor-model.js";
 import { dashboardBounds } from "../shared/layout.js";
 import { classifyNavigation } from "../shared/nav-guard.js";
 import {
@@ -44,6 +53,7 @@ import { locateHub } from "./connection.js";
 import type { HubClient } from "./hub-client.js";
 import { startHubDetached } from "./hub-launch.js";
 import type { LaunchOptions } from "./launch-options.js";
+import { Monitor } from "./monitor.js";
 import { loadPrefs, savePrefs } from "./prefs.js";
 import { deriveProjectId, locateCheckout, projectName } from "./project-id.js";
 
@@ -98,6 +108,15 @@ export class Desktop {
   /** Bumped by each connect; a stale connect's result is dropped. */
   #generation = 0;
   #themeReported = false;
+  readonly #monitor: Monitor;
+  /** The dashboard view the next load opens, when not the landing page (a monitor row's run). */
+  #pendingView: string | null = null;
+  /**
+   * The monitor view a run was opened from. Back returns to it from the page
+   * the run opened on (`entryIndex`, the history index it landed at, set on
+   * its first navigation) — not from pages the operator went on to.
+   */
+  #returnTo: { section: WorkspaceSection; entryIndex: number | null } | null = null;
 
   constructor(opts: DesktopOptions) {
     this.#opts = opts;
@@ -112,7 +131,15 @@ export class Desktop {
       theme: nativeTheme.shouldUseDarkColors ? "dark" : "light",
       canGoBack: false,
       canGoForward: false,
+      monitor: EMPTY_MONITOR,
+      grouping: prefs.grouping,
     };
+    this.#monitor = new Monitor({
+      onUpdate: (model) => {
+        this.#state.monitor = model;
+        this.#publish();
+      },
+    });
 
     this.#window = new BrowserWindow({
       width: 1440,
@@ -152,7 +179,11 @@ export class Desktop {
     this.#installMenu();
 
     this.#window.on("resize", () => this.#layout());
-    this.#window.on("focus", () => this.#pollNow());
+    this.#window.on("focus", () => {
+      this.#pollNow();
+      this.#monitor.pollNow();
+    });
+    this.#window.on("closed", () => this.#monitor.stop());
     this.#window.once("ready-to-show", () => this.#window.show());
     nativeTheme.on("updated", () => {
       if (this.#themeReported) return;
@@ -245,8 +276,17 @@ export class Desktop {
       case "select-worktree":
         return this.#select({ projectId: command.projectId, worktreeKey: command.worktreeKey });
       case "select-section":
+        this.#returnTo = null;
         this.#state.view = { kind: "section", section: command.section };
         this.#update();
+        return;
+      case "open-run":
+        this.#openRun(command);
+        return;
+      case "set-grouping":
+        this.#state.grouping = command.grouping;
+        this.#savePrefs();
+        this.#publish();
         return;
       case "toggle-sidebar":
         this.#toggleSidebar();
@@ -302,6 +342,8 @@ export class Desktop {
     this.#client = null;
     this.#hubPid = null;
     this.#loaded = null;
+    this.#monitor.setSource(null);
+    this.#state.monitor = EMPTY_MONITOR;
     this.#setConnection({ kind: "disconnected", reason, command: this.#connectCommand() });
     this.#schedule(this.#backoff);
     this.#backoff = Math.min(this.#backoff * 2, MAX_BACKOFF_MS);
@@ -411,6 +453,9 @@ export class Desktop {
     if (client !== this.#client) return;
     this.#projects = projects;
     this.#workspaces = workspaces;
+    this.#monitor.setInventory(projects, workspaces);
+    // A new client is a (re)connected hub: the monitor reads it at once.
+    this.#monitor.setSource(client);
 
     const pending = this.#pendingWorktree;
     const selection = this.#state.selection;
@@ -454,6 +499,7 @@ export class Desktop {
   // ── Selection and the dashboard view ──────────────────────────────────
 
   async #select(selection: Selection): Promise<void> {
+    this.#returnTo = null;
     const wasSection = this.#state.view.kind === "section";
     this.#state.view = { kind: "dashboard" };
     if (!sameSelection(selection, this.#state.selection)) {
@@ -470,26 +516,51 @@ export class Desktop {
     return this.#state.repositories.some((r) => r.selected && r.status === "reachable");
   }
 
+  /**
+   * A monitor row: select its repository and worktree, and open the run's page
+   * (`runView`) in the dashboard. Only a registered project id is followed.
+   */
+  #openRun(target: RunTarget): void {
+    if (!this.#projects.some((p) => p.id === target.projectId)) return;
+    const from = this.#state.view;
+    this.#returnTo = from.kind === "section" ? { section: from.section, entryIndex: null } : null;
+    const selection: Selection = { projectId: target.projectId, worktreeKey: target.worktreeKey };
+    if (!sameSelection(selection, this.#state.selection)) {
+      this.#state.selection = selection;
+      this.#savePrefs();
+    }
+    this.#state.view = { kind: "dashboard" };
+    // Load even when this worktree's dashboard is already showing: the page differs.
+    this.#loaded = null;
+    this.#pendingView = runView(target);
+    this.#update();
+  }
+
   /** Rebuild the sidebar, load the dashboard when the selection moved, place the view, publish. */
   #update(): void {
     this.#state.repositories = buildSidebar(this.#projects, this.#workspaces, this.#state.selection);
     const { selection, connection, view } = this.#state;
     if (connection.kind === "connected" && view.kind === "dashboard" && selection && !sameSelection(selection, this.#loaded) && this.#selectedReachable()) {
-      void this.#loadDashboard(selection);
+      void this.#loadDashboard(selection, this.#pendingView ?? undefined);
     }
+    this.#pendingView = null;
     this.#state.dashboardVisible = connection.kind === "connected" && view.kind === "dashboard" && this.#loaded !== null;
+    const history = this.#view.webContents.navigationHistory;
+    this.#state.canGoBack = view.kind === "dashboard" && (this.#returnTo !== null || history.canGoBack());
+    this.#state.canGoForward = view.kind === "dashboard" && history.canGoForward();
+    this.#monitor.setVisible(view.kind === "section");
     this.#layout();
     this.#publish();
   }
 
-  async #loadDashboard(selection: Selection): Promise<void> {
+  async #loadDashboard(selection: Selection, view?: string): Promise<void> {
     const client = this.#client;
     if (!client) return;
     this.#loaded = selection;
     const nonce = await client.mintNonce();
     if (client !== this.#client || !sameSelection(selection, this.#loaded)) return;
     try {
-      await this.#view.webContents.loadURL(dashboardUrl(client.port, selection, nonce));
+      await this.#view.webContents.loadURL(dashboardUrl(client.port, selection, nonce, view));
     } catch (err) {
       // The error text quotes the URL, nonce included: report the code only.
       console.warn(`n-dx desktop: dashboard load failed (${errorCode(err)})`);
@@ -499,9 +570,7 @@ export class Desktop {
   #wireDashboardEvents(): void {
     const wc = this.#view.webContents;
     const onNavigated = (url: string) => {
-      const history = wc.navigationHistory;
-      this.#state.canGoBack = history.canGoBack();
-      this.#state.canGoForward = history.canGoForward();
+      if (this.#returnTo && this.#returnTo.entryIndex === null) this.#returnTo.entryIndex = wc.navigationHistory.getActiveIndex();
       // The dashboard's own workspace switcher, a deep link, back/forward:
       // follow whichever repository and worktree the page now shows.
       const shown = selectionFromUrl(url, this.#origin());
@@ -531,8 +600,17 @@ export class Desktop {
   }
 
   #goBack(): void {
+    if (this.#state.view.kind !== "dashboard") return;
     const history = this.#view.webContents.navigationHistory;
-    if (this.#state.view.kind === "dashboard" && history.canGoBack()) history.goBack();
+    const back = this.#returnTo;
+    if (back && (back.entryIndex === null || history.getActiveIndex() <= back.entryIndex)) {
+      // Back to the monitor view the run was opened from; the renderer keeps its grouping and scroll.
+      this.#returnTo = null;
+      this.#state.view = { kind: "section", section: back.section };
+      this.#update();
+      return;
+    }
+    if (history.canGoBack()) history.goBack();
   }
 
   #goForward(): void {
@@ -560,7 +638,7 @@ export class Desktop {
 
   #savePrefs(): void {
     try {
-      savePrefs(this.#opts.prefsFile, { sidebarOpen: this.#state.sidebarOpen, selection: this.#state.selection });
+      savePrefs(this.#opts.prefsFile, { sidebarOpen: this.#state.sidebarOpen, selection: this.#state.selection, grouping: this.#state.grouping });
     } catch (err) {
       console.warn(`n-dx desktop: could not save ${this.#opts.prefsFile} (${errorCode(err)})`);
     }

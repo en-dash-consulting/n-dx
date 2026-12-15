@@ -80,6 +80,16 @@ export class HubClient {
     return this.request("GET", `/p/${encodeURIComponent(projectId)}/api/workspaces`, undefined, 2_000);
   }
 
+  /** The admission gate's machine-wide queue (unscoped: every project's entries). */
+  queue(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<HubResponse> {
+    return this.request("GET", "/api/hub/queue", undefined, timeoutMs);
+  }
+
+  /** A project's Live snapshot; addressed to the anchor, it covers every worktree. */
+  live(projectId: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<HubResponse> {
+    return this.request("GET", `/p/${encodeURIComponent(projectId)}/api/live`, undefined, timeoutMs);
+  }
+
   /** `{ id, repoRoot, worktree?, name? }` — the hub starts the project's server from its own binary. */
   register(input: { id: string; repoRoot: string; worktree?: string; name?: string }): Promise<HubResponse> {
     return this.request("POST", "/api/hub/projects", input, 30_000);

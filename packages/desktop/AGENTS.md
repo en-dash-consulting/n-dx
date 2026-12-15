@@ -50,6 +50,11 @@ electron to a build-script allowlist.
   It is on the layout-literal policy's allow-list for its rex-dir lookup.
 - Worktrees come from `/p/<id>/api/workspaces` (keys, cheap), addressed as
   `/p/<id>/w/<key>/` by key, never branch.
+- The global monitor (`src/main/monitor.ts`, model in `src/shared/monitor-model.ts`)
+  reads `GET /api/hub/queue` and one anchor-addressed `GET /p/<id>/api/live`
+  per healthy project — it covers every worktree, so never fetch per worktree.
+  Runs are keyed by project + run id; queued requests come from the hub queue
+  only. It is read-only: a row opens `runView()` in the project's dashboard.
 - Never log the token, a nonce or a URL carrying one; log error codes.
 
 ## Layout
