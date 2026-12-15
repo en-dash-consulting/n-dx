@@ -21,7 +21,7 @@ This creates `.sourcevision/`, `.rex/`, and `.hench/` directories. No files are 
 ndx analyze .
 ```
 
-SourceVision runs a six-phase pipeline:
+SourceVision runs a seven-phase pipeline:
 
 1. **Inventory** — every file classified by type, language, and role
 2. **Imports** — directed dependency graph from all import/require statements
@@ -29,6 +29,7 @@ SourceVision runs a six-phase pipeline:
 4. **Zones** — Louvain community detection clusters tightly-related files into named groups
 5. **Components** — React component catalog with props and usage patterns
 6. **Call graph** — function definitions and call edges across files
+7. **Tests map** — which tests reach which source files, with findings for untested code, redundant tests and tier mismatch
 
 For a first look at an unfamiliar codebase, use the default analysis (AI enrichment on). It takes longer but produces named zones and human-readable descriptions.
 

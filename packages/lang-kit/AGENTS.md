@@ -45,16 +45,7 @@ resolution, each attribute's `written` expression kept in `instance.resolved`). 
 `FileReference.typeOnly` (a target reached only under `if TYPE_CHECKING:`,
 recorded by sourcevision as a `type` edge), `FileReferences.written` (imports as written, each with an `ImportGuard` when
 it might not run), `SymbolFact.decorators` and `SymbolFact.exports`
-(`__all__`), and the `variable` symbol kind. The PHP pack fills the `trait`,
-`namespace` and `constant` symbol kinds (a trait contains its members, a
-namespace does not), the `conditional` `ImportGuard`, `WrittenImport.form`
-(`IMPORT_FORMS`) and `alias`, `WrittenImport.candidates` (a dynamic
-include's possible files, held in memory, never import edges; with
-`candidatesTotal` when the list was cut),
-`CallFact.construct` (`new`) and `RouteFact.source` (a docroot or
-`.htaccess` line, for a route not declared in its handler's code), and
-`EntryPointFact` (`cli` or `cron`, with its `source` and a cron job's
-`schedule` as written and its `crontab` file and line). The contract names no parser type; lang-runtime's
+(`__all__`), and the `variable` symbol kind. The PHP pack's fields: [PHP pack rules](../../docs/packages/sourcevision.md#php-pack-rules). The contract names no parser type; lang-runtime's
 `src/pack-facts.ts` reads tree-sitter captures into it.
 
 The pack entry (`src/pack-entry.ts`) is the one object a pack exports
