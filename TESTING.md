@@ -172,7 +172,7 @@ node scripts/run-all-tests.mjs root-policy --no-slot # skip the host validation 
 - **`--list` never waits.** It prints the selection and exits without taking the slot or rebuilding.
 - **Nothing to run, no wait.** An `affected` run that selects no suite and has no stale package to rebuild does not take the slot.
 - **Opt-out.** `--no-slot` runs without the slot, for a deliberate parallel run (for example two worktrees on a machine with the cores to spare). Apart from the cases above, nothing skips it.
-- **Two copies of the protocol.** The runner's `scripts/lib/validation-slot.mjs` is plain JS because the runner cannot import hench; `tests/e2e/validation-slot-parity.test.js` (in `root-drift`) fails if it and `packages/hench/src/process/validation-slot.ts` (with `validation-slot-dir.ts`) disagree on the per-host slot directory, exclusion, release, token and directory nesting, stale-holder reclaim, own-pid leftovers or reclaim-lock ownership. Change both together.
+- **Two copies of the protocol.** The runner's `scripts/lib/validation-slot.mjs` is plain JS because the runner cannot import hench; `tests/e2e/validation-slot-parity.test.js` (in `root-drift`) fails if it and `packages/hench/src/process/validation-slot.ts` (with `validation-slot-dir.ts`) disagree on the per-host slot directory, exclusion, lanes (`NDX_VALIDATION_SLOTS`), release, token and directory nesting, stale-holder reclaim, own-pid leftovers or reclaim-lock ownership. Change both together.
 
 The runner prints `test-gate: selected-suites=…` and, on failure, `test-gate: failed-suites=…`. Hench reads these for `hench.testGate.command` / `rerunCommand` (see [`docs/packages/hench.md`](docs/packages/hench.md)). This repo opts in through `.n-dx.json`. CI still runs everything.
 
@@ -441,6 +441,14 @@ commands are not serialized; only the worker cap bounds those.
   30 s. A holder marked `(exited; its tests still run)` has died but its test
   child is still alive. Only an interrupt (Ctrl-C, SIGTERM) stops a wait; there
   is no maximum wait, and the gate's timeout starts after admission.
+- **More than one at a time.** `NDX_VALIDATION_SLOTS` in the environment (a
+  whole number from 1 to 64; unset or empty is 1, anything else warns once and
+  is 1) lets the slot admit that many runs at once, hench's and
+  `run-all-tests.mjs`'s alike. It is per machine: export it in the shell
+  profile, beside `NDX_TEST_MAX_WORKERS` (for example 3 runs × 4 workers on
+  10 cores). Run 2 and up each hold `lane-<k>/holder.json` under the slot
+  directory, and a waiting run prints `Waiting for one of <N> validation
+  slots, held by …` listing every holder.
 - **How long did it wait?** `hench show <run-id> .` prints
   `Validation slot: queued <n>s, ran <n>s`; the run record stores `queueMs` and
   `executionMs`.
