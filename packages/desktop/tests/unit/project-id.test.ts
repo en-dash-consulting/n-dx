@@ -8,7 +8,7 @@ import { deriveProjectId, locateCheckout, originUrlFromConfig, projectName, slug
 
 const dirs: string[] = [];
 function tempDir(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "ndx-desktop-repo-")));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "ndx-desktop-repo-")));
   dirs.push(dir);
   return dir;
 }
