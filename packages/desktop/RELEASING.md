@@ -153,11 +153,13 @@ has leaked.
 3. The **mac** job:
    1. fails, naming every missing secret, before it checks out anything;
    2. refuses a version that has already been released;
-   3. typechecks, tests and builds `@n-dx/desktop`;
+   3. typechecks, tests and builds `@n-dx/desktop`, then builds the standalone
+      `ndx` for both architectures. Everything that builds or installs runs
+      here, before any key exists, so no build or dependency code can reach it;
    4. imports the certificate into a temporary keychain and checks that it is
       the named identity;
-   5. builds and signs both apps with the hardened runtime
-      (`package:mac --dir`);
+   5. builds and signs both apps with the hardened runtime, taking that `ndx`
+      (`package:mac --dir --reuse-ndx`);
    6. notarizes each app, staples it, makes the zip and dmg from the stapled
       app (`package:mac --archive`), then notarizes and staples each dmg. If
       Apple returns any status but `Accepted`, the job prints Apple's log and
@@ -172,11 +174,13 @@ has leaked.
    The **windows** job:
    1. fails, naming every missing secret, before it checks out anything;
    2. refuses a version that has already been released;
-   3. typechecks, tests and builds `@n-dx/desktop`;
+   3. typechecks, tests and builds `@n-dx/desktop`, then builds the standalone
+      `ndx` for both architectures, all before the key exists;
    4. imports the certificate into the runner user's store and checks that it
       is valid for code signing and not about to expire;
-   5. builds both apps and signs every executable in them with SHA-256 and a
-      timestamp (`package-win.mjs`), each verified with `signtool verify`;
+   5. builds both apps around that `ndx` and signs every executable in them
+      with SHA-256 and a timestamp (`package-win.mjs --reuse-ndx`), each
+      verified with `signtool verify`;
    6. unpacks each zip and checks every `.exe` in it with
       `Get-AuthenticodeSignature`: valid, signed by that certificate, and
       timestamped;

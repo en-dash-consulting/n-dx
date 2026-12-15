@@ -67,11 +67,27 @@ every unpacked file. Only the first run is affected.
 
 ## Signing
 
-The binaries are Node.js's own, with n-dx injected into them. Injection
-invalidates the Windows Authenticode signature. The Windows build is unsigned
-unless you sign it with your own certificate, so SmartScreen may warn before
-it runs. macOS builds are signed ad hoc. A quarantined download is refused
-until you clear the flag: `xattr -d com.apple.quarantine ndx`.
+The binaries are Node.js's own, with n-dx injected into them. The build
+removes Node.js's Windows Authenticode signature, which the injection would
+otherwise leave corrupt, so the Windows build is unsigned unless you sign it
+with your own certificate (`signtool sign`), and SmartScreen may warn before
+it runs. macOS builds are signed ad hoc, so macOS cannot tell who made them:
+a quarantined download is refused until you clear the flag.
+
+Neither signature vouches for the file, so check it against the release's
+`SHA256SUMS.txt` first, from the directory holding the archive:
+
+```sh
+# macOS / Linux
+grep " ndx-<version>-darwin-arm64.tar.gz$" SHA256SUMS.txt | shasum -a 256 -c
+xattr -d com.apple.quarantine ndx   # macOS, only once the line above says OK
+```
+
+```powershell
+# Windows: the two hashes must be the same
+(Get-FileHash ndx-<version>-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+Select-String "ndx-<version>-win-x64.zip" SHA256SUMS.txt
+```
 
 ## Building it yourself
 

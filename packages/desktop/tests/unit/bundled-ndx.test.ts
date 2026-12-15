@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { bundledNdxPath, prepareBundledNdx, stagedNdxPath } from "../../src/main/bundled-ndx.js";
+import { bundledNdxPath, localDataDir, prepareBundledNdx, stagedNdxPath } from "../../src/main/bundled-ndx.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -26,6 +26,16 @@ describe("bundledNdxPath", () => {
     expect(bundledNdxPath({ isPackaged: true, resourcesPath: "/r", platform: "linux" })).toBe(join("/r", "ndx", "ndx"));
     expect(bundledNdxPath({ isPackaged: true, resourcesPath: "C:\\r", platform: "win32" })).toBe(join("C:\\r", "ndx", "ndx.exe"));
     expect(bundledNdxPath({ isPackaged: false, resourcesPath: "/r", platform: "darwin" })).toBeNull();
+  });
+});
+
+describe("localDataDir", () => {
+  it("is LOCALAPPDATA on Windows, not the roaming userData, and userData everywhere else", () => {
+    const roaming = "C:\\Users\\u\\AppData\\Roaming\\n-dx Desktop";
+    expect(localDataDir("win32", { LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local" }, roaming)).toBe("C:\\Users\\u\\AppData\\Local\\n-dx Desktop");
+    expect(localDataDir("win32", {}, roaming)).toBe(roaming);
+    expect(localDataDir("win32", { LOCALAPPDATA: "relative\\dir" }, roaming)).toBe(roaming);
+    expect(localDataDir("darwin", { LOCALAPPDATA: "C:\\x" }, "/Users/u/Library/Application Support/n-dx Desktop")).toBe("/Users/u/Library/Application Support/n-dx Desktop");
   });
 });
 
@@ -51,6 +61,18 @@ describe("prepareBundledNdx", () => {
     const next = await prepareBundledNdx({ ...input, appVersion: "1.0.2" });
     expect(readFileSync(next!, "utf-8")).toBe("version two!");
     expect(readdirSync(join(userData, "ndx"))).toEqual(["1.0.2"]);
+  });
+
+  it("leaves no 100 MB temporary file behind when its copy cannot go in, and fails so the usual lookup applies", async () => {
+    const { resourcesPath, userData } = layout();
+    writeFileSync(join(resourcesPath, "ndx", "ndx.exe"), "version one");
+    const input = { isPackaged: true, resourcesPath, platform: "win32" as const, userData, appVersion: "1.0.1" };
+    // Something this copy cannot replace (a folder, standing in for a file a hub holds open) is in the way.
+    const staged = stagedNdxPath(input);
+    mkdirSync(staged, { recursive: true });
+    writeFileSync(join(staged, "x"), "");
+    await expect(prepareBundledNdx(input)).rejects.toThrow();
+    expect(readdirSync(join(userData, "ndx", "1.0.1"))).toEqual(["ndx.exe"]);
   });
 
   it("is null when the app carries none, so the usual lookup applies", async () => {

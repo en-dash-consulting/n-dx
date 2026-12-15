@@ -76,6 +76,29 @@ function cacheRoot() {
   return path.join(process.env.XDG_CACHE_HOME || path.join(home, ".cache"), "n-dx", "runtime");
 }
 
+/**
+ * Why the cache root cannot be trusted with code this process will run, or
+ * null when it can. On macOS and Linux, a root another user owns, or one that
+ * others may write to, would let them plant a runtime that runs as this user
+ * (an `NDX_EXE_CACHE` under /tmp, say). Group write is refused only for a group
+ * other than the user's own, since a umask of 002 with a per-user group (Ubuntu's
+ * default) gives every directory the user makes group write. Windows'
+ * per-user LOCALAPPDATA is protected by its ACL instead.
+ * @param {string} root
+ * @param {{ platform?: string, uid?: number, gid?: number, stat?: (p: string) => { uid: number, gid: number, mode: number, isDirectory(): boolean } }} [opts]
+ */
+function untrustedCacheRoot(root, opts = {}) {
+  const platform = opts.platform || process.platform;
+  if (platform === "win32") return null;
+  const uid = opts.uid !== undefined ? opts.uid : process.getuid();
+  const gid = opts.gid !== undefined ? opts.gid : process.getgid();
+  const st = (opts.stat || fs.statSync)(root);
+  if (!st.isDirectory()) return `${root} is not a directory`;
+  if (st.uid !== uid) return `${root} belongs to another user (uid ${st.uid})`;
+  if ((st.mode & 0o002) !== 0 || ((st.mode & 0o020) !== 0 && st.gid !== gid)) return `${root} can be written by other users (mode ${(st.mode & 0o777).toString(8)})`;
+  return null;
+}
+
 function unpack(payload, targetDir) {
   const data = zlib.brotliDecompressSync(payload);
   const indexLength = data.readUInt32LE(0);
@@ -108,6 +131,13 @@ function unpack(payload, targetDir) {
 function ensureRuntime(manifest) {
   const root = cacheRoot();
   const runtimeDir = path.join(root, `${manifest.version}-${manifest.hash.slice(0, 16)}`);
+  try {
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  } catch (err) {
+    fail(`could not create the runtime cache ${root} (${err.code || err.message}) — make it writable, or set NDX_EXE_CACHE to a directory that is`);
+  }
+  const untrusted = untrustedCacheRoot(root);
+  if (untrusted) fail(`refusing to run code from the runtime cache: ${untrusted}. Set NDX_EXE_CACHE to a directory only you can write.`);
   if (fs.existsSync(path.join(runtimeDir, COMPLETE_MARKER))) return runtimeDir;
 
   const payload = Buffer.from(sea.getRawAsset("payload.br"));
@@ -115,7 +145,6 @@ function ensureRuntime(manifest) {
   if (actual !== manifest.hash) fail("this executable is damaged: its payload checksum does not match");
 
   if (process.stderr.isTTY) process.stderr.write(`n-dx: unpacking runtime ${manifest.version} to ${runtimeDir} (first run only)\n`);
-  fs.mkdirSync(root, { recursive: true });
   const staging = `${runtimeDir}.partial-${process.pid}-${Date.now().toString(36)}`;
   try {
     unpack(payload, staging);
@@ -184,4 +213,4 @@ function main() {
 // Outside the executable the file is a module, so tests can unpack what
 // scripts/build-exe.mjs packs.
 if (sea.isSea()) main();
-else module.exports = { unpack };
+else module.exports = { unpack, untrustedCacheRoot };

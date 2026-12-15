@@ -43,6 +43,8 @@ import { bundledName, ensureStandaloneNdx } from "./standalone-ndx.mjs";
 import {
   APP_NAME,
   ELECTRON_REMOVALS,
+  disableFuses,
+  readFuses,
   ICO_SIZES,
   RCEDIT,
   WIN_EXECUTABLE,
@@ -158,6 +160,10 @@ function buildApp({ zip, stage, pkg, year, releaseSigned, rceditExe, ndx }) {
 
   renameSync(join(app, "electron.exe"), join(app, WIN_EXECUTABLE));
   for (const rel of ELECTRON_REMOVALS) rmSync(join(app, rel), { force: true });
+  // Before rcedit and signing, so the signature covers the fuses as set.
+  const exe = join(app, WIN_EXECUTABLE);
+  writeFileSync(exe, disableFuses(readFileSync(exe)));
+  log(`fuses ${readFuses(readFileSync(exe))}: RunAsNode, NODE_OPTIONS and --inspect off`);
 
   // The app: dist/ without maps and declarations, and the few fields Electron reads.
   const resources = join(app, "resources");

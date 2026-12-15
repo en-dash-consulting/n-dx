@@ -24,6 +24,57 @@ export const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 export const ELECTRON_REMOVALS = ["resources/default_app.asar"];
 
 /**
+ * Electron's fuses: one byte each ('0' off, '1' on, 'r' removed) after this
+ * sentinel, a version byte and a count byte, in the main executable. The
+ * layout is the one `@electron/fuses` writes, without the dependency.
+ */
+export const FUSE_SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
+
+/**
+ * Fuses turned off before signing, so the signed `n-dx Desktop.exe` cannot be
+ * used as a signed Node.js to run someone else's script: `ELECTRON_RUN_AS_NODE`,
+ * `NODE_OPTIONS`, and `--inspect`/`--inspect-brk`. The app uses none of them; the
+ * smoke test drives it through Chromium's `--remote-debugging-port`, which no
+ * fuse governs. Index → name, as in `@electron/fuses`' FuseV1Options.
+ */
+export const FUSES_OFF = { 0: "RunAsNode", 2: "EnableNodeOptionsEnvironmentVariable", 3: "EnableNodeCliInspectArguments" };
+
+/**
+ * A copy of the executable with {@link FUSES_OFF} turned off. Refuses an
+ * executable without exactly one fuse wire, a wire of another version, or one
+ * where a fuse to turn off is missing or removed: better no build than an app
+ * signed with its fuses on.
+ * @param {Buffer} exe
+ * @returns {Buffer}
+ */
+export function disableFuses(exe) {
+  const sentinel = Buffer.from(FUSE_SENTINEL, "latin1");
+  const at = exe.indexOf(sentinel);
+  if (at < 0) throw new Error("the Electron executable has no fuse wire");
+  if (exe.indexOf(sentinel, at + 1) >= 0) throw new Error("the Electron executable has more than one fuse wire");
+  const version = exe[at + sentinel.length];
+  const count = exe[at + sentinel.length + 1];
+  if (version !== 1) throw new Error(`unknown Electron fuse wire version ${version}`);
+  const out = Buffer.from(exe);
+  for (const [index, name] of Object.entries(FUSES_OFF)) {
+    const i = Number(index);
+    const offset = at + sentinel.length + 2 + i;
+    if (i >= count || (out[offset] !== 0x30 && out[offset] !== 0x31)) throw new Error(`the Electron fuse ${name} is missing or removed`);
+    out[offset] = 0x30;
+  }
+  return out;
+}
+
+/** The fuses of an executable as a string of '0' / '1' / 'r', for checks and logs. */
+export function readFuses(exe) {
+  const sentinel = Buffer.from(FUSE_SENTINEL, "latin1");
+  const at = exe.indexOf(sentinel);
+  if (at < 0) return null;
+  const count = exe[at + sentinel.length + 1];
+  return exe.subarray(at + sentinel.length + 2, at + sentinel.length + 2 + count).toString("latin1");
+}
+
+/**
  * rcedit sets the executable's icon and version resource. No npm package (the
  * `rcedit` package pulls in `cross-spawn`); the release binary is downloaded
  * once and must match this digest. It is the same file the `rcedit` npm

@@ -103,6 +103,33 @@ describe("desktop release workflow", () => {
     expect(jobs.publish).not.toContain("secrets.");
   });
 
+  it("builds everything, the standalone ndx included, before the signing key exists", () => {
+    for (const [job, imports, targets, pack] of [
+      ["mac", "Import the Developer ID certificate", "darwin-arm64,darwin-x64", "package-mac.mjs --dir"],
+      ["windows", "Import the code-signing certificate", "win-x64,win-arm64", "package-win.mjs"],
+    ]) {
+      const names = steps(jobs[job]).map((s) => s.name);
+      const build = names.indexOf("Build the standalone ndx for both architectures");
+      const key = names.indexOf(imports);
+      expect(build, job).toBeGreaterThan(names.indexOf("Install dependencies"));
+      expect(build, job).toBeLessThan(key);
+      expect(steps(jobs[job])[build].text).toContain(`node scripts/build-exe.mjs --target=${targets}`);
+      // With the key in place, packaging only takes the ndx already built; without --reuse-ndx it would run build-exe again.
+      const after = steps(jobs[job]).slice(key + 1).flatMap((s) => runScripts(s.text));
+      const packaging = after.filter((script) => script.includes(pack));
+      expect(packaging.length, job).toBeGreaterThan(0);
+      for (const script of packaging) expect(script, job).toContain("--reuse-ndx");
+      for (const script of after) expect(script, job).not.toMatch(/build-exe|pnpm (install|build|deploy)|pnpm --filter/);
+    }
+  });
+
+  it("restores no dependency cache into a job that holds credentials", () => {
+    for (const job of ["mac", "windows", "publish"]) {
+      expect(jobs[job], job).not.toMatch(/^\s*cache:|actions\/cache@/m);
+      if (jobs[job].includes("actions/setup-node@")) expect(jobs[job], job).toContain("package-manager-cache: false");
+    }
+  });
+
   it("checks every credential first, before checkout or any build", () => {
     for (const [job, names, title] of [
       ["mac", APPLE_SECRETS, "Check every credential is present"],

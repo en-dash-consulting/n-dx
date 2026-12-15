@@ -6,13 +6,15 @@
 # Flow (packages/desktop/RELEASING.md has the setup and the operator steps):
 #  1. guard: refuses any ref but main, before a job that holds credentials starts.
 #  2. mac, in the protected `desktop-release` environment:
-#     credentials present → version not yet released → build → signed app,
-#     with the standalone ndx inside (package:mac --dir) → notarize + staple each app → zip + dmg from the
+#     credentials present → version not yet released → build, including the
+#     standalone ndx → keychain → signed app with that ndx inside
+#     (package:mac --dir --reuse-ndx) → notarize + staple each app → zip + dmg from the
 #     stapled app (package:mac --archive) → notarize + staple each dmg →
 #     codesign / spctl / stapler checks on every artifact → workflow artifact.
 #  3. windows, in the same environment: credentials present → version not yet
-#     released → build → certificate into the runner's user store → signed
-#     app zips, with the standalone ndx inside (package:win) → Authenticode checks on every executable in
+#     released → build, including the standalone ndx → certificate into the
+#     runner's user store → signed app zips with that ndx inside
+#     (package:win --reuse-ndx) → Authenticode checks on every executable in
 #     every zip → workflow artifact → certificate removed.
 #  4. publish, in the same environment: only when every chosen platform's job
 #     succeeded, combines their files into one draft release.
@@ -155,12 +157,15 @@ jobs:
 
       # The app carries a standalone ndx with this Node built in
       # (packages/desktop/scripts/standalone-ndx.mjs): the version users run,
-      # the same one standalone-exe.yml builds with.
+      # the same one standalone-exe.yml builds with. No dependency cache: any
+      # workflow on main can write one, and a restored pnpm store is not
+      # checked against the lockfile again, so a cache would let a job without
+      # these credentials put code into the one that has them.
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: pnpm
+          package-manager-cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -170,6 +175,14 @@ jobs:
           pnpm --filter @n-dx/desktop typecheck
           pnpm --filter @n-dx/desktop test
           pnpm --filter @n-dx/desktop build
+
+      # Everything that builds or installs runs before any credential exists:
+      # build-exe runs `pnpm build` and `pnpm deploy`, and code run while the
+      # key is in place could sign with it. After the import only the packaging
+      # script, Apple's and Electron's tools, and a `--version` of the ndx being
+      # signed run.
+      - name: Build the standalone ndx for both architectures
+        run: node scripts/build-exe.mjs --target=darwin-arm64,darwin-x64
 
       # A throwaway keychain that exists only for this job; the cleanup step
       # at the end deletes it and the key files whatever happened.
@@ -202,7 +215,7 @@ jobs:
       - name: Build and sign the apps
         env:
           NDX_DESKTOP_SIGN_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-        run: node packages/desktop/scripts/package-mac.mjs --dir --out="$OUT"
+        run: node packages/desktop/scripts/package-mac.mjs --dir --reuse-ndx --out="$OUT"
 
       # The app is notarized and stapled before it is archived, so the copy in
       # the update zip and the one in the dmg both carry their ticket offline.
@@ -369,12 +382,15 @@ jobs:
 
       # The app carries a standalone ndx with this Node built in
       # (packages/desktop/scripts/standalone-ndx.mjs): the version users run,
-      # the same one standalone-exe.yml builds with.
+      # the same one standalone-exe.yml builds with. No dependency cache: any
+      # workflow on main can write one, and a restored pnpm store is not
+      # checked against the lockfile again, so a cache would let a job without
+      # these credentials put code into the one that has them.
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: pnpm
+          package-manager-cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -384,6 +400,11 @@ jobs:
           pnpm --filter @n-dx/desktop typecheck
           pnpm --filter @n-dx/desktop test
           pnpm --filter @n-dx/desktop build
+
+      # Before the certificate exists, as in the mac job: nothing that builds or
+      # installs runs while the key is in the store.
+      - name: Build the standalone ndx for both architectures
+        run: node scripts/build-exe.mjs --target=win-x64,win-arm64
 
       # Into the runner user's own store, for this job only; the cleanup step
       # at the end removes it and the key file whatever happened. signtool
@@ -410,7 +431,7 @@ jobs:
       - name: Build and sign the apps
         env:
           NDX_DESKTOP_WIN_SIGN_THUMBPRINT: ${{ steps.certificate.outputs.thumbprint }}
-        run: node packages/desktop/scripts/package-win.mjs --out="$OUT"
+        run: node packages/desktop/scripts/package-win.mjs --reuse-ndx --out="$OUT"
 
       # Checks the files that ship, unpacked from the zips, not the build folder.
       - name: Verify Authenticode signatures

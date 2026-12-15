@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractFromTar, isPrunable, packFiles, parseTargets, hostTarget, stripAuthenticode, TARGETS } from "../../scripts/build-exe.mjs";
 
-const { unpack } = createRequire(import.meta.url)("../../scripts/exe/launcher.cjs");
+const { unpack, untrustedCacheRoot } = createRequire(import.meta.url)("../../scripts/exe/launcher.cjs");
 
 describe("isPrunable", () => {
   it("drops source maps and third-party declarations and Markdown", () => {
@@ -181,5 +181,28 @@ describe("stripAuthenticode", () => {
     const out = stripAuthenticode(node);
     expect(out.length).toBeLessThan(node.length);
     expect(stripAuthenticode(out)).toBe(out);
+  });
+});
+
+describe("untrustedCacheRoot", () => {
+  const dir = (uid, mode, gid = uid) => () => ({ uid, gid, mode: 0o40000 | mode, isDirectory: () => true });
+
+  it("trusts a directory this user owns and only this user can write, as created (0700) or an older 0755", () => {
+    expect(untrustedCacheRoot("/home/u/.cache/n-dx/runtime", { platform: "linux", uid: 1000, gid: 1000, stat: dir(1000, 0o700) })).toBeNull();
+    expect(untrustedCacheRoot("/home/u/.cache/n-dx/runtime", { platform: "darwin", uid: 501, gid: 20, stat: dir(501, 0o755, 20) })).toBeNull();
+    // umask 002 with the user's own group, Ubuntu's default.
+    expect(untrustedCacheRoot("/home/u/ndx-cache", { platform: "linux", uid: 1000, gid: 1000, stat: dir(1000, 0o775) })).toBeNull();
+  });
+
+  it("refuses one another user owns or others can write, so nobody can plant a runtime that runs as this user", () => {
+    expect(untrustedCacheRoot("/tmp/ndx", { platform: "linux", uid: 1000, gid: 1000, stat: dir(1001, 0o700) })).toMatch(/another user/);
+    expect(untrustedCacheRoot("/tmp/ndx", { platform: "linux", uid: 1000, gid: 1000, stat: dir(1000, 0o1777) })).toMatch(/written by other users \(mode 777\)/);
+    // A shared group, such as staff on macOS.
+    expect(untrustedCacheRoot("/srv/ndx", { platform: "darwin", uid: 501, gid: 501, stat: dir(501, 0o775, 20) })).toMatch(/written by other users/);
+    expect(untrustedCacheRoot("/x", { platform: "linux", uid: 0, gid: 0, stat: () => ({ uid: 0, gid: 0, mode: 0o100600, isDirectory: () => false }) })).toMatch(/not a directory/);
+  });
+
+  it("leaves Windows to LOCALAPPDATA's ACL", () => {
+    expect(untrustedCacheRoot("C:\\x", { platform: "win32", stat: () => { throw new Error("not called"); } })).toBeNull();
   });
 });

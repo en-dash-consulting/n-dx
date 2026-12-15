@@ -6,24 +6,36 @@
  * The packaging scripts put it at `Contents/MacOS/ndx` on macOS (beside the
  * app's executable, where Apple puts helper tools) and `resources\ndx\ndx.exe`
  * on Windows. On Windows the app runs a per-user copy of it instead,
- * `<userData>/ndx/<app version>/ndx.exe`: the hub it starts outlives the app
- * and keeps its executable open, and Windows will not let a user replace an
- * app folder holding a running executable, which is how a Windows update goes in.
+ * `%LOCALAPPDATA%\n-dx Desktop\ndx\<app version>\ndx.exe`: the hub it starts
+ * outlives the app and keeps its executable open, and Windows will not let a
+ * user replace an app folder holding a running executable, which is how a
+ * Windows update goes in. Local, not the roaming `userData`: a roaming profile
+ * would copy its 100 MB to the server at every sign-out.
  */
 
 import { constants } from "node:fs";
 import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 
 export interface BundledNdxInput {
   isPackaged: boolean;
   /** `process.resourcesPath`. */
   resourcesPath: string;
   platform: NodeJS.Platform;
-  /** `app.getPath("userData")`. */
+  /** Where the per-user copy goes: {@link localDataDir}. */
   userData: string;
   /** The app's version, which names the per-user copy. */
   appVersion: string;
+}
+
+/**
+ * The app's machine-local data folder: `%LOCALAPPDATA%\n-dx Desktop` on
+ * Windows, where Electron's own `userData` is the roaming profile; `userData`
+ * elsewhere, and on Windows when LOCALAPPDATA is unset or not absolute.
+ */
+export function localDataDir(platform: NodeJS.Platform, env: Record<string, string | undefined>, userData: string): string {
+  const local = env.LOCALAPPDATA;
+  return platform === "win32" && local && win32.isAbsolute(local) ? win32.join(local, "n-dx Desktop") : userData;
 }
 
 export function bundledNdxName(platform: NodeJS.Platform): string {
@@ -68,8 +80,14 @@ export async function prepareBundledNdx(input: BundledNdxInput): Promise<string 
     const dir = join(staged, "..");
     await mkdir(dir, { recursive: true });
     const tmp = `${staged}.${process.pid}.tmp`;
-    await copyFile(bundled, tmp, constants.COPYFILE_FICLONE);
-    await rename(tmp, staged);
+    try {
+      await copyFile(bundled, tmp, constants.COPYFILE_FICLONE);
+      await rename(tmp, staged);
+    } catch (err) {
+      await rm(tmp, { force: true }).catch(() => undefined);
+      // A second copy of the app may have put it there first, and its hub may be running it.
+      if ((await sizeOf(staged)) !== size) throw err;
+    }
   }
   await removeOtherCopies(join(input.userData, "ndx"), input.appVersion);
   return staged;

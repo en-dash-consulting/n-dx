@@ -62,7 +62,7 @@ import { startHubDetached, type SpawnEnv } from "./hub-launch.js";
 import type { LaunchOptions } from "./launch-options.js";
 import { Monitor } from "./monitor.js";
 import { defaultLocateDeps, locateNdx, type LocatedNdx } from "./ndx-locate.js";
-import { prepareBundledNdx } from "./bundled-ndx.js";
+import { localDataDir, prepareBundledNdx } from "./bundled-ndx.js";
 import { loadPrefs, savePrefs } from "./prefs.js";
 import { deriveProjectId, locateCheckout, projectName } from "./project-id.js";
 import { Updater, fetchFeedText, type UpdatePrompts } from "./updater.js";
@@ -452,7 +452,7 @@ export class Desktop {
       isPackaged: this.#opts.build.isPackaged,
       resourcesPath: process.resourcesPath,
       platform: process.platform,
-      userData: dirname(this.#opts.prefsFile),
+      userData: localDataDir(process.platform, process.env, dirname(this.#opts.prefsFile)),
       appVersion: this.#opts.build.version,
     }).catch((err: unknown) => {
       console.warn(`n-dx desktop: could not prepare the built-in ndx (${err instanceof Error ? err.message : String(err)})`);
