@@ -38,8 +38,9 @@ export function contractOperation(server, name, args = {}) {
   if (entry.persist.includes(name)) return 'persist';
   if (server !== 'rex') return 'deny';
   switch (name) {
-    case 'verify_criteria': return args.runTests === true ? 'execute'
-      : !Object.hasOwn(args, 'runTests') || args.runTests === false ? 'read' : 'deny';
+    case 'verify_criteria':
+      if (!Object.hasOwn(args, 'runTests') || args.runTests === false) return 'read';
+      return args.runTests === true ? 'execute' : 'deny';
     case 'merge_items': return args.preview === true ? 'preview' : 'persist';
     case 'reorganize': return args.accept ? 'persist' : 'preview';
     case 'place_change': return args.target === undefined && args.propose === undefined ? 'preview' : 'persist';
@@ -81,38 +82,42 @@ export function contractDecision(binding, server, method, params = {}, evidence 
       'source', 'assignee', 'blockedBy', 'touches', 'discoveredFrom'];
     if (!text(args.title) || Object.keys(args).some(key => !fields.includes(key))
       || (Object.hasOwn(args, 'type') && !['change', 'task', 'subtask'].includes(args.type))) return 'deny';
-    // Trusted store resolution includes legacy level/parent aliases. Callers
-    // cannot supply assertions about ancestry or a stored follow-up origin.
-    const context = evidence.addContext;
-    if (!context || context.verified !== true || !text(context.assignedChangeId)
-      || !['change', 'task', 'subtask'].includes(context.type)
-      || (args.type !== undefined && args.type !== context.type)) return 'deny';
-    if (args.parentId !== undefined && !text(context.parentId)) return 'deny';
-    if (context.type === 'change') return args.discoveredFrom?.item === binding.assignedTaskId ? 'allow' : 'deny';
-    if (!text(context.parentId)) return 'deny';
-    if (context.type === 'task' && context.parentId === context.assignedChangeId) return 'deny';
-    if (context.type === 'subtask' && context.parentId === binding.assignedTaskId) return 'allow';
-    return context.separateFollowupVerified === true ? 'allow' : 'deny';
+    const type = args.type ?? args.level ?? 'change';
+    if (Object.hasOwn(args, 'level') && (!['task', 'subtask'].includes(args.level)
+      || type !== args.level)) return 'deny';
+    if (Object.hasOwn(args, 'discoveredFrom') && (type !== 'change'
+      || args.discoveredFrom?.item !== binding.assignedTaskId)) return 'deny';
+    if (!Object.hasOwn(args, 'parentId')) return type === 'change' ? 'allow' : 'deny';
+
+    // Only accept a server resolution of this input in the current transaction.
+    // The assigned ID is the change itself when Hench picked a task-less change.
+    const parent = evidence.parent;
+    if (!text(args.parentId) || parent?.verified !== true || parent.input !== args.parentId
+      || !text(parent.id)) return 'deny';
+    return type === 'task' && parent.id === binding.assignedTaskId ? 'deny' : 'allow';
   }
   if (scoped && params.name === 'place_change') {
     if (!text(args.id) || Object.keys(args).some(key => !['id', 'target', 'relation'].includes(key))) return 'deny';
     if (!Object.hasOwn(args, 'target')) return Object.hasOwn(args, 'relation') ? 'deny' : 'allow';
     return text(args.target) && Object.hasOwn(args, 'relation') && args.relation === 'touches'
-      && evidence.storedChangeVerified === true && evidence.storedChangeHasAmends === false ? 'allow' : 'deny';
+      && evidence.change?.verified === true && evidence.change.input === args.id
+      && evidence.change.hasAmends === false ? 'allow' : 'deny';
   }
+  if (params.name === 'append_log' && !text(args.event)) return 'deny';
   if (ROLE_OPERATIONS[binding.role].includes(operation)) return 'allow';
   if (!scoped) return 'deny';
   const taskId = params.name === 'append_log' ? args.itemId : args.id;
   if (!['update_task_status', 'append_log'].includes(params.name)
     || !binding.assignedTaskId || taskId !== binding.assignedTaskId) return 'deny';
-  if (params.name === 'append_log') return text(args.event) ? 'allow' : 'deny';
+  if (params.name === 'append_log') return 'allow';
   if (args.status === 'completed') return evidence.holdRecorded === true ? 'hold' : 'deny';
   return ['in_progress', 'pending', 'failing', 'blocked', 'deferred'].includes(args.status) ? 'allow' : 'deny';
 }
 
 /** Compare effective authority, not executor/self-review labels. The digests
  * cover validated argument policy, execution trust and process confinement. */
-export function contractCanContinue(previous, next, cliPreservesAuthority, purpose = 'continuation') {
+export function contractCanContinue(previous, next, cliPreservesAuthority,
+  purpose = next?.role === 'self-review' ? 'new-review' : 'continuation') {
   if (!['continuation', 'new-review'].includes(purpose) || ![previous, next].every(contractValidBinding)) return false;
   // The launcher supplies verified capability for this CLI and continuation mode.
   if (cliPreservesAuthority !== true) return false;
@@ -187,6 +192,7 @@ export function contractOrientationFork(orientation, next, evidence = {}) {
 }
 
 /** Only the verified launcher can identify handoff and temporary slots.
+ * launch.env contains exactly the environment declared by the launcher.
  * Never infer exclusions from the spelling of an argument or environment key.
  */
 export function contractServerIdentity(launch, slots) {

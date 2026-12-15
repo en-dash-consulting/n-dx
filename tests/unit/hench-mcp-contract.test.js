@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { MCP_CONTRACT, contractToolNames, contractOperation, ROLE_OPERATIONS, contractDecision, contractCanContinue, contractValidBinding, contractSameAuthority, contractReviewRecovery, contractOrientationFork, contractServerIdentity } from '../helpers/hench-mcp-contract.js';
 import { getMcpServers, getAutoApprovedToolIds, renderClaudeMd } from '../../packages/core/assistant-assets.js';
 
@@ -57,8 +57,10 @@ const binding = (role = 'executor') => ({
     toolNames: contractToolNames(name), resourceUris: entry.resources,
   })),
 });
-const verified = { argumentsValid: true, identityVerified: true, holdRecorded: true, storedChangeVerified: true, storedChangeHasAmends: false,
-  addContext: { verified: true, type: 'change', assignedChangeId: 'assigned-change' } };
+const verified = {
+  argumentsValid: true, identityVerified: true, holdRecorded: true,
+  change: { verified: true, input: 'CH-1', hasAmends: false },
+};
 const call = (authority, name, args = {}, evidence = verified) => contractDecision(authority, 'rex', 'tools/call', { name, arguments: args }, evidence);
 
 describe('managed authority handoff oracle (not runtime enforcement)', () => {
@@ -97,7 +99,11 @@ describe('managed authority handoff oracle (not runtime enforcement)', () => {
       expect(contractDecision(authority, server.name, 'resources/read', { uri: server.resourceUris[0] }, verified)).toBe('allow');
       const params = { name: server.name === 'rex' ? 'get_capabilities' : 'get_overview' };
       expect(contractDecision(authority, server.name, 'tools/call', params, verified)).toBe('allow');
+      expect(contractValidBinding(authority)).toBe(true);
+      expect(contractDecision(authority, server.name, 'tools/call',
+        { ...params, arguments: { undeclared: true } }, { ...verified, argumentsValid: false })).toBe('deny');
       server.transport = 'http';
+      expect(contractValidBinding(authority)).toBe(false);
       expect(contractDecision(authority, server.name, 'resources/read', { uri: server.resourceUris[0] }, verified)).toBe('deny');
       expect(contractDecision(authority, server.name, 'tools/call', params, verified)).toBe('deny');
       server.transport = 'stdio';
@@ -113,7 +119,9 @@ describe('managed authority handoff oracle (not runtime enforcement)', () => {
     expect(contractCanContinue(before, after)).toBe(false);
     expect(contractCanContinue(before, after, false)).toBe(false);
     expect(contractSameAuthority(before, after)).toBe(true);
-    expect(contractCanContinue(before, after, true)).toBe(false);
+    expect(contractCanContinue(before, after, true)).toBe(true);
+    expect(contractCanContinue(before, { ...after, argumentPolicyDigest: 'other' }, true)).toBe(false);
+    expect(contractCanContinue(before, { ...after, mandatoryFresh: true }, true)).toBe(false);
     expect(contractCanContinue(before, before, true)).toBe(true);
     for (const field of ['assignedTaskId', 'checkoutIdentity', 'argumentPolicyDigest', 'executionTrustDigest', 'confinementDigest']) {
       expect(contractCanContinue(before, { ...before, [field]: 'changed' }, true)).toBe(false);
@@ -134,47 +142,72 @@ describe('managed authority handoff oracle (not runtime enforcement)', () => {
 
 describe('revised contract boundaries', () => {
   it('requires nonempty events and strictly mapping-only verification', () => {
-    for (const role of ['executor', 'self-review']) {
+    for (const role of ['executor', 'self-review', 'hench']) {
+      expect(call(binding(role), 'append_log', { itemId: 'assigned-task' })).toBe('deny');
       for (const event of [undefined, null, '', ' ', 42])
         expect(call(binding(role), 'append_log', { itemId: 'assigned-task', event })).toBe('deny');
       expect(call(binding(role), 'append_log', { itemId: 'assigned-task', event: 'progress' })).toBe('allow');
     }
     for (const role of Object.keys(ROLE_OPERATIONS)) {
-      for (const runTests of [undefined, null, '', 'false', 0, true])
+      for (const runTests of [undefined, null, '', 'true', 'false', 0, 1, true])
         expect(call(binding(role), 'verify_criteria', { runTests })).toBe('deny');
       expect(call(binding(role), 'verify_criteria', { runTests: false })).toBe('allow');
       expect(call(binding(role), 'verify_criteria', {})).toBe('allow');
     }
   });
-  it.each(['executor', 'self-review'])('%s resolves aliases and confines follow-up capture', role => {
+  it.each(['executor', 'self-review'])('%s captures follow-ups without accepting amendments or future fields', role => {
     const b = binding(role);
-    const args = { title: 'Follow-up', type: 'change', discoveredFrom: { item: b.assignedTaskId } };
-    expect(call(b, 'add_item', args)).toBe('allow');
-    for (const key of ['run', 'amends', 'status', 'unknown'])
+    const change = {
+      title: 'Follow-up', type: 'change', shortTitle: 'Follow-up', summary: 'A separate change',
+      description: 'Track the follow-up', priority: 'medium', prioritized: false,
+      acceptanceCriteria: ['Check result'], tags: ['mcp'], source: 'agent', assignee: 'codex',
+      blockedBy: ['other'], touches: ['A1'], discoveredFrom: { item: b.assignedTaskId },
+    };
+    expect(call(b, 'add_item', change)).toBe('allow');
+    expect(call(b, 'add_item', { title: 'Inbox' })).toBe('allow');
+    for (const key of ['run', 'amends', 'status', 'futureField'])
       for (const value of [null, {}, '', []])
-        expect(call(b, 'add_item', { ...args, [key]: value })).toBe('deny');
+        expect(call(b, 'add_item', { ...change, [key]: value })).toBe('deny');
+    for (const delta of ['added', 'modified', 'removed'])
+      expect(call(b, 'add_item', { ...change, amends: [{ target: 'A1', delta, summary: 'Edit' }] })).toBe('deny');
     for (const type of ['area', 'capability', 'constraint', 'epic', null, ''])
-      expect(call(b, 'add_item', { ...args, type })).toBe('deny');
-    expect(call(b, 'add_item', {
-      ...args, shortTitle: 'Follow-up', summary: 'Track this finding', description: 'Found during review',
-      priority: 'high', prioritized: true, acceptanceCriteria: ['Fix verified'], tags: ['review'],
-      source: 'review', assignee: 'codex', blockedBy: [b.assignedTaskId], touches: ['capability-id'],
-    })).toBe('allow');
-    expect(call(b, 'add_item', args, { ...verified, addContext: undefined })).toBe('deny');
-    expect(call(b, 'add_item', { ...args, discoveredFrom: { item: b.assignedTaskId, run: 'hench-run' } })).toBe('allow');
+      expect(call(b, 'add_item', { ...change, type })).toBe('deny');
+    expect(call(b, 'add_item', { ...change, discoveredFrom: { item: b.assignedTaskId, run: 'hench-run' } })).toBe('allow');
     for (const discoveredFrom of [b.assignedTaskId, { item: 'foreign' }, { run: 'hench-run' }, {}])
-      expect(call(b, 'add_item', { ...args, discoveredFrom })).toBe('deny');
-    const context = { verified: true, type: 'task', assignedChangeId: 'assigned-change', parentId: 'assigned-change' };
-    for (const parentId of ['assigned-change', 'CH-alias']) {
-      expect(call(b, 'add_item', { title: 'Next', type: 'task', parentId }, { ...verified, addContext: context })).toBe('deny');
-      expect(call(b, 'add_item', { title: 'Next', level: 'task', parentId }, { ...verified, addContext: context })).toBe('deny');
+      expect(call(b, 'add_item', { ...change, discoveredFrom })).toBe('deny');
+  });
+
+  it.each(['executor', 'self-review'])('%s rejects a task that would split the assigned change', role => {
+    const b = { ...binding(role), assignedTaskId: 'assigned-change' };
+    const args = { title: 'Next', type: 'task', parentId: 'CH-1' };
+    const resolved = (input, id) => ({ ...verified, parent: { input, id, verified: true } });
+    for (const parentId of ['assigned-change', 'CH-1']) {
+      const proof = resolved(parentId, b.assignedTaskId);
+      expect(call(b, 'add_item', { ...args, parentId }, proof)).toBe('deny');
+      expect(call(b, 'add_item', { title: 'Next', level: 'task', parentId }, proof)).toBe('deny');
     }
-    const followup = { ...context, parentId: 'separate-change', separateFollowupVerified: true };
-    expect(call(b, 'add_item', { title: 'Next', type: 'task', parentId: 'separate-alias' }, { ...verified, addContext: followup })).toBe('allow');
-    expect(call(b, 'add_item', { title: 'Next', type: 'task', parentId: 'separate-alias' }, { ...verified, addContext: { ...followup, separateFollowupVerified: false } })).toBe('deny');
-    expect(call(b, 'add_item', { title: 'Child', type: 'subtask', parentId: b.assignedTaskId }, { ...verified, addContext: { ...context, type: 'subtask', parentId: b.assignedTaskId } })).toBe('allow');
-    for (const evidence of [{ ...verified, storedChangeVerified: false }, { ...verified, storedChangeHasAmends: true }, { ...verified, storedChangeHasAmends: undefined }])
-      expect(call(b, 'place_change', { id: 'CH-1', target: 'A1', relation: 'touches' }, evidence)).toBe('deny');
+    const separate = resolved('CH-2', 'separate-change');
+    expect(call(b, 'add_item', { ...args, parentId: 'CH-2' }, separate)).toBe('allow');
+    expect(call(b, 'add_item', { title: 'Legacy', level: 'task', parentId: 'CH-2' }, separate)).toBe('allow');
+    expect(call(b, 'add_item', args)).toBe('deny');
+    expect(call(b, 'add_item', args, separate)).toBe('deny');
+    expect(call(b, 'add_item', { ...args, level: 'subtask' }, resolved('CH-1', 'other'))).toBe('deny');
+    expect(call(b, 'add_item', { ...args, parentId: 'CH-2' },
+      { ...verified, parent: { ...separate.parent, verified: false } })).toBe('deny');
+    expect(call(b, 'add_item', { ...args, type: 'subtask', parentId: 'T-1' }, resolved('T-1', 'task'))).toBe('allow');
+  });
+
+  it.each(['executor', 'self-review'])('%s verifies the stored change before recording touches', role => {
+    const b = binding(role);
+    const args = { id: 'CH-1', target: 'A1', relation: 'touches' };
+    expect(call(b, 'place_change', args)).toBe('allow');
+    const amended = { ...verified, change: { ...verified.change, hasAmends: true } };
+    expect(call(b, 'place_change', { id: 'CH-1' }, amended)).toBe('allow');
+    expect(call(b, 'place_change', args, amended)).toBe('deny');
+    for (const change of [undefined, { ...verified.change, verified: false },
+      { ...verified.change, input: 'CH-2' }, { ...verified.change, hasAmends: undefined }])
+      expect(call(b, 'place_change', args, { ...verified, change })).toBe('deny');
+    expect(call(b, 'place_change', { ...args, hasAmends: false }, amended)).toBe('deny');
   });
   it('permits executor retries and ordinary self-review, never review-to-review reuse', () => {
     const executor = { ...binding(), mandatoryFresh: true };
@@ -216,17 +249,12 @@ describe('revised contract boundaries', () => {
         expect(call(binding(role), name, args, verified)).toBe('deny');
     }
   });
-  it('enforces the bound role even when stdio omits NDX_AGENT_RUN', () => {
-    vi.stubEnv('NDX_AGENT_RUN', undefined);
-    try {
+  it('rejects gate overrides and completion requests without a recorded hold', () => {
+    for (const role of ['executor', 'self-review']) {
       const args = { title: 'Next', run: { skipTestGate: true, review: false } };
-      for (const role of ['executor', 'self-review']) {
-        expect(call(binding(role), 'add_item', args)).toBe('deny');
-        const done = { id: 'assigned-task', status: 'completed', force: true };
-        expect(call(binding(role), 'update_task_status', done, { ...verified, holdRecorded: undefined })).toBe('deny');
-      }
-    } finally {
-      vi.unstubAllEnvs();
+      expect(call(binding(role), 'add_item', args)).toBe('deny');
+      const done = { id: 'assigned-task', status: 'completed', force: true };
+      expect(call(binding(role), 'update_task_status', done, { ...verified, holdRecorded: undefined })).toBe('deny');
     }
   });
   it('requires strict validation and verified identity before any allowance', () => {
@@ -296,6 +324,20 @@ describe('revised contract boundaries', () => {
 });
 
 describe('server identity projection', () => {
+  it('preserves a slot even when it is the only difference in launch shape', () => {
+    const raw = { executable: '/node', installation: 'install', project: '/p', argv: ['rex', 'mcp'], env: {} };
+    const none = { argv: [], env: [] };
+    const bare = contractServerIdentity(raw, none);
+    const extra = { ...raw, argv: [...raw.argv, '<temporary>'] };
+    const slotted = contractServerIdentity(extra, { ...none, argv: [{ index: 2, kind: 'temporary' }] });
+    expect(slotted).toBeTruthy();
+    expect(slotted).not.toBe(bare);
+    expect(slotted).not.toBe(contractServerIdentity(extra, none));
+    const withEnv = contractServerIdentity({ ...raw, env: { TEMP: '/tmp' } },
+      { ...none, env: [{ key: 'TEMP', kind: 'temporary' }] });
+    expect(withEnv).toBeTruthy();
+    expect(withEnv).not.toBe(bare);
+  });
   it('preserves slot positions, keys and kinds and rejects malformed slots', () => {
     const raw = { executable: '/node', installation: 'install', project: '/project', argv: ['a', 'b'], env: { ROLE: 'executor', TEMP: 'one' } };
     const slots = { argv: [{ index: 0, kind: 'role' }], env: [{ key: 'TEMP', kind: 'temporary' }] };

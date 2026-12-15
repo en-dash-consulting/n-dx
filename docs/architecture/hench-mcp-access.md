@@ -31,24 +31,29 @@ or shell tools. Executor and self-review have the following Rex permissions.
 - Allow only `title`, `type`, `level`, `parentId`, `shortTitle`, `summary`,
   `description`, `priority`, `prioritized`, `acceptanceCriteria`, `tags`,
   `source`, `assignee`, `blockedBy`, `touches` and `discoveredFrom` on
-  `add_item`. Require a nonempty title. If present, type is change, task or
-  subtask. Reject every other field, including run and amends even if null,
-  empty or otherwise inert. Use the bound role without relying on NDX_AGENT_RUN.
-- Resolve type (including legacy level) and parent aliases against the store
-  before writing. Refuse tasks directly under the assigned change, including
-  aliases. Capture follow-ups in a separate change with `discoveredFrom.item`
-  set to the assigned task ID. Tasks under that separate change require verified stored
-  follow-up ancestry; subtasks may be added under the assigned task.
-  Missing or inconsistent resolution fails closed. Resolve and write under the
-  same transaction so ancestry cannot change between the check and mutation.
+  `add_item`. Require a nonempty title. Allow only `change`, `task` and
+  `subtask` as types. A v2 addition without a type defaults to a change.
+  Refuse all other fields, including `run` and `amends` even when empty or
+  null. Use the bound role regardless of `NDX_AGENT_RUN`.
+- Resolve the effective type (including legacy `level`) and any parent alias
+  in the write transaction. Require a verified resolution of that exact input.
+  When the assignment itself is a change, refuse a task directly beneath it.
+  Splitting transfers work to an ID outside the assignment. Keep follow-ups
+  in a separate change with `discoveredFrom: { item: "<assigned id>" }`. If
+  supplied, this field must identify the assignment. Subtasks remain available
+  under a task. Step 3 of the default managed workflow must explain this
+  distinction when `f5b938b9` implements enforcement.
 - Allow `place_change` with the change ID alone for preview. To record placement,
   require a target and an explicit `relation: "touches"`, and verify under the
-  write transaction that the stored change has no amends. The inferred relation
-  could amend product requirements. Refuse `amends`, `propose` and amendment
+  write transaction that the requested change has no amendments. Deny a missing
+  or mismatched lookup. Even a touch can clear pending human confirmation on
+  an amendment. The inferred relation could also amend product requirements. Refuse `amends`, `propose` and amendment
   fields (`proposed`, `criteria`, `summary`).
 
 Hench owns claims. Reviewers submit findings through their reports. Only Hench
-validates and persists those findings once. Claim coordination may use the shared
+validates and persists those findings. Match duplicates using Hench’s own
+validated report records. Executor-controlled `source` and `discoveredFrom`
+cannot suppress a finding. Claim coordination may use the shared
 Git directory. Release must verify the holder and assigned checkout to prevent
 releasing another worktree's claim.
 
@@ -110,7 +115,7 @@ keys carrying role, task, policy and temporary launch values such as temp paths.
 Replace each such value with a typed placeholder, preserving its argument
 index or environment key. Slot declarations are `{index, kind}` for argv and
 `{key, kind}` for environment, with kind role, task, policy or temporary.
-Never delete a slot: moving it or changing its kind changes identity. Tag
+Moving a slot, deleting it or changing its kind changes identity. Tag
 literal values separately so their text cannot collide with placeholders.
 Reject unknown kinds, duplicate slots, out-of-range indexes and missing keys.
 Never let callers select slots. Compare the handoff through effective rights
@@ -134,7 +139,7 @@ rights under otherwise identical bindings. Session reuse has additional rules.
 - Independent and mandatory-fresh reviews start fresh. Ordinary self-review may
   resume only the same task's executor session with matching effective authority
   and verified CLI support. Never start a review from a prior review.
-  mandatoryFresh governs review launch only; executor retries remain allowed.
+  `mandatoryFresh` governs the review launch only. Executor retries remain allowed.
 - Hench stores the following record alongside the verified review binding.
   For a missing report only, allow one recovery in that attempt's own session,
   including mandatory-fresh self-review. Match the verified attempt and session
@@ -145,7 +150,7 @@ rights under otherwise identical bindings. Session reuse has additional rules.
   into an executor with its own freshly verified binding on that same checkout.
   Require verified proof that the source confinement is no broader than the
   executor's, and fork under the executor's own confinement without inheritance.
-  Read-only to workspace-write is allowed; the reverse is refused. A digest
+  Allow `read-only` to `workspace-write` and refuse the reverse. A digest
   alone cannot prove the subset relation. Missing proof fails closed.
 - Batch cannot resume the previous task's session across a change of task ID.
   Start fresh or fork from a verified orientation source.
@@ -196,8 +201,9 @@ argument. The host tests exercise this baseline for Rex and Sourcevision
 over stdio and HTTP. Managed launchers must refuse HTTP before connecting.
 Servers must reject unsupported arguments before dispatch. The contract tests
 model transport refusal. The decision oracle requires explicit validation
-and identity verification before any allowance. Only the trusted adapter can
-supply these results. The tests exercise the contract in isolation.
+and identity verification before any allowance. The launcher verifies the
+binding. The server validates arguments because the vendor CLI sends calls
+directly to the server. Neither decision accepts caller-supplied evidence.
 
 The inventory is exact. If #1010 introduces `assign_to_branch`, classify it
 explicitly before accepting the registry update. Keep it outside the
@@ -208,31 +214,16 @@ will consume them through its LLM gateway. Rex and Sourcevision will use them
 independently. Keep the test inventory independent of production annotations
 and policy.
 
-Task `432c7959` creates McpAuthorityV1, server identity and pure read grants in
-`@n-dx/llm-client`, comparing each with the independent test inventory.
+Task `432c7959` creates `McpAuthorityV1`, the server identity function and
+pure read grants in `@n-dx/llm-client`. Check each against the independent
+inventory and account for the Hench gateway export budget.
 Task `f5b938b9` adds write and argument rules there and server enforcement,
 again compared with that inventory. Between these tasks only pure lookups
-receive unattended approval; strict server argument checks are still pending.
+receive unattended approval. Strict server argument checks are still pending.
 Task `c4c1b3ff` owns Hench finding persistence.
 
 Keep `432c7959` blocked until Claude rechecks this revised contract and the
-mandatory gate for `4dd8c664` passes. Scoped oracle success is not that gate.
+mandatory gate for `4dd8c664` passes.
 The combined proof in `5d599339` must compare actual results from both
 vendors in sibling worktrees. A passing fixture alone cannot establish
 isolation in an authenticated session.
-
-### Revised-criteria check, December 15, 2026
-
-The prior mandatory gate logs show loopback EPERM, ambient Codex configuration
-read EPERM and missing Rex usage diagnostics. This revision changes only the
-contract, its test oracle and release documentation; it does not waive those
-failures or change operator settings. The earlier disposable CLI result above
-remains configuration-parsing evidence, not proof of authorized calls.
-
-The revised oracle passes 45 cases. Guidance and changeset checks pass, as do
-38 Rex access/trust cases and 38 root transport/startup cases (two skipped).
-Skipped paths remain unverified. No production package changed or needed a build.
-A fresh, tool-free Claude CLI recheck was attempted with no MCP registrations
-and no session persistence, but timed out after 45 seconds without a verdict.
-Rex MCP access was refused by the host approval policy. The mandatory gate and
-Claude recheck remain outstanding; task 432c7959 must remain blocked.
