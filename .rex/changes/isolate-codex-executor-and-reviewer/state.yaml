@@ -1,19 +1,19 @@
 schema: "rex/v2"
 items:
   "1db22861-16c4-4361-92a5-692d63fc46c8":
-    assignee: "codex-hardening-pr-1"
+    assignee: "codex"
     createdAt: "2026-11-25T00:26:25.999Z"
-    lastModified: "2026-11-25T00:26:30.750Z"
+    lastModified: "2026-12-15T05:28:23.409Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "25270990-b5b0-413c-9719-6f70e9c3d38f":
-    assignee: "codex-hardening-pr-1"
-    lastModified: "2026-11-25T00:30:25.154Z"
+    assignee: "codex"
+    lastModified: "2026-12-15T05:28:27.457Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5d599339-5a76-42db-a124-5d816c4161b8":
-    assignee: "codex-hardening-pr-1"
-    lastModified: "2026-11-25T00:26:30.750Z"
+    assignee: "codex"
+    lastModified: "2026-12-15T05:28:35.651Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "722f0341-7454-4ac9-bd16-cf97cd090e24":
-    assignee: "codex-hardening-pr-1"
-    lastModified: "2026-11-25T00:26:29.209Z"
+    assignee: "codex"
+    lastModified: "2026-12-15T05:28:31.475Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
