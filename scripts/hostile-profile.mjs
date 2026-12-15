@@ -41,6 +41,19 @@ export const HOSTILE_FREEMEM = 2 * 1024 ** 3 + 7 * 4096;
 export const DECOYS = ["ndx", "rex"];
 
 /**
+ * The sourcevision evals make real LLM calls, write .gitignore files into
+ * tests/fixtures/sv-evals, and run only through `pnpm gauntlet:evals`. The
+ * root runner (scripts/run-vitest-bind-aware.mjs, profile "root") excludes
+ * them with this glob; the profile does too, so it runs the same files.
+ */
+export const EVALS_EXCLUDE = "**/sourcevision-evals/evals.test.js";
+
+/** The vitest arguments the profile runs with. */
+export function hostileVitestArgs(args) {
+  return ["run", ...args, "--exclude", EVALS_EXCLUDE];
+}
+
+/**
  * Build the profile under a new temp directory.
  *
  * @param {Record<string, string | undefined>} [baseEnv]
@@ -93,7 +106,7 @@ function main(args) {
     console.log(`hostile profile in ${profile.dir}: decoy ${DECOYS.join(", ")} on PATH, .env in the global git ignore,`);
     console.log(`GOPATH ${profile.env.GOPATH} (missing), totalmem ${HOSTILE_TOTALMEM}, freemem ${HOSTILE_FREEMEM}`);
     const vitest = join(ROOT, "node_modules", "vitest", "vitest.mjs");
-    const result = spawnSync(process.execPath, [vitest, "run", ...args], { cwd: ROOT, env: profile.env, stdio: "inherit" });
+    const result = spawnSync(process.execPath, [vitest, ...hostileVitestArgs(args)], { cwd: ROOT, env: profile.env, stdio: "inherit" });
     const ran = existsSync(profile.decoyLog) ? readFileSync(profile.decoyLog, "utf-8").trim() : "";
     if (ran) {
       console.error(`hostile-profile: decoys ran, so something resolved a tool from PATH:\n${ran}`);

@@ -8,7 +8,23 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DECOYS, HOSTILE_FREEMEM, HOSTILE_TOTALMEM, buildHostileProfile } from "../../scripts/hostile-profile.mjs";
+import {
+  DECOYS,
+  EVALS_EXCLUDE,
+  HOSTILE_FREEMEM,
+  HOSTILE_TOTALMEM,
+  buildHostileProfile,
+  hostileVitestArgs,
+} from "../../scripts/hostile-profile.mjs";
+
+describe("hostile profile vitest arguments", () => {
+  it("excludes the sourcevision evals, as the root runner does", () => {
+    expect(hostileVitestArgs([])).toEqual(["run", "--exclude", EVALS_EXCLUDE]);
+    expect(hostileVitestArgs(["tests/e2e/x.test.js"])).toEqual(["run", "tests/e2e/x.test.js", "--exclude", EVALS_EXCLUDE]);
+    const runner = readFileSync(join(import.meta.dirname, "../../scripts/run-vitest-bind-aware.mjs"), "utf-8");
+    expect(runner).toContain(`vitestArgs.push("--exclude", "${EVALS_EXCLUDE}")`);
+  });
+});
 
 describe.runIf(process.platform !== "win32")("hostile profile", () => {
   let profile;
