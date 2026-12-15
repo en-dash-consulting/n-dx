@@ -64,7 +64,11 @@ real. Fake timers are never sleeps.
 the resolve (`setTimeout(() => resolve(v), ms)`), nor a wait that only runs
 on a slow machine. `tests/unit-tier-wait-scan.mjs` reads each unit test
 file's own code, without a compiler, for a `setTimeout` above 0 ms inside
-`new Promise(...)` that settles it, directly or through such a wrapper. A
+`new Promise(...)` that settles it, directly or through such a wrapper. Only
+code counts: the contents of quoted strings, template text, line and block
+comments and regular expression literals are blanked before it looks, so
+sample code kept in a string is not a wait, while code inside a template's
+`${...}` still is. A
 timer whose handle is kept in a variable is skipped, because that is how a
 limit gets cancelled; this is acceptable only because the run-time rule still
 catches such a timer when it is never cancelled. The policy test fails a file

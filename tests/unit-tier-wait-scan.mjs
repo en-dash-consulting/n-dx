@@ -18,7 +18,132 @@
  * arrow function, not the promise's own resolve), and a timer that only runs
  * on a slow machine; this check sees both, so the two together decide a
  * `sleeps` row (TESTING.md#unit-tier-guard).
+ *
+ * Only code counts. Before it looks, the check blanks the contents of quoted
+ * strings, template text, comments and regular expression literals
+ * ({@link maskNonCode}), so sample code a test keeps in a string is not read
+ * as a wait. Code inside a template's `${...}` stays.
  */
+
+/** Words after which a `/` starts a regular expression, not a division. */
+const REGEX_AFTER_WORD = new Set([
+  "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw",
+  "case", "do", "else", "yield", "await",
+]);
+
+/**
+ * `source` with every character that is not code replaced by a space: the
+ * contents of quoted strings, template text, line and block comments, and the
+ * body of a regular expression literal. Newlines stay, so line numbers and
+ * offsets are unchanged; the delimiters (quotes, backticks, the regex's
+ * slashes) stay too. Code inside `${...}` is kept, nested templates included.
+ *
+ * @param {string} source
+ * @returns {string}
+ */
+export function maskNonCode(source) {
+  const out = source.split("");
+  const blank = (from, to) => {
+    for (let k = from; k < to; k++) if (out[k] !== "\n" && out[k] !== "\r") out[k] = " ";
+  };
+  const n = source.length;
+
+  /**
+   * Scan code from `i`. Inside a template's `${`, stop at its closing `}` and
+   * return that index; at top level, return `n`.
+   */
+  function code(i, inTemplate) {
+    let depth = 0;
+    // The last significant token, to tell a regex `/` from a division.
+    let prevChar = "";
+    let prevWord = "";
+    while (i < n) {
+      const c = source[i];
+      if (c === "'" || c === '"') {
+        let j = i + 1;
+        while (j < n && source[j] !== c && source[j] !== "\n") j += source[j] === "\\" ? 2 : 1;
+        blank(i + 1, Math.min(j, n));
+        i = j + 1;
+        prevChar = c;
+        prevWord = "";
+      } else if (c === "`") {
+        i = template(i + 1);
+        prevChar = "`";
+        prevWord = "";
+      } else if (c === "/" && source[i + 1] === "/") {
+        let j = source.indexOf("\n", i);
+        if (j < 0) j = n;
+        blank(i, j);
+        i = j;
+      } else if (c === "/" && source[i + 1] === "*") {
+        let j = source.indexOf("*/", i + 2);
+        j = j < 0 ? n : j + 2;
+        blank(i, j);
+        i = j;
+      } else if (c === "/" && startsRegex(prevChar, prevWord)) {
+        let j = i + 1;
+        let inClass = false;
+        while (j < n && source[j] !== "\n") {
+          if (source[j] === "\\") j++;
+          else if (source[j] === "[") inClass = true;
+          else if (source[j] === "]") inClass = false;
+          else if (source[j] === "/" && !inClass) break;
+          j++;
+        }
+        blank(i + 1, Math.min(j, n));
+        i = j + 1;
+        prevChar = "/";
+        prevWord = "";
+      } else if (/[A-Za-z0-9_$]/.test(c)) {
+        let j = i;
+        while (j < n && /[A-Za-z0-9_$]/.test(source[j])) j++;
+        prevWord = source.slice(i, j);
+        prevChar = source[j - 1];
+        i = j;
+      } else {
+        if (c === "{") depth++;
+        else if (c === "}") {
+          if (depth === 0 && inTemplate) return i;
+          depth--;
+        }
+        if (!/\s/.test(c)) {
+          prevChar = c;
+          prevWord = "";
+        }
+        i++;
+      }
+    }
+    return n;
+  }
+
+  /** Scan template text from `i` (just past the backtick); return the index past its closing backtick. */
+  function template(i) {
+    while (i < n) {
+      const c = source[i];
+      if (c === "\\") {
+        blank(i, i + 2);
+        i += 2;
+      } else if (c === "`") {
+        return i + 1;
+      } else if (c === "$" && source[i + 1] === "{") {
+        i = code(i + 2, true) + 1;
+      } else {
+        blank(i, i + 1);
+        i++;
+      }
+    }
+    return n;
+  }
+
+  code(0, false);
+  return out.join("");
+}
+
+/** Whether a `/` after this token starts a regular expression. */
+function startsRegex(prevChar, prevWord) {
+  if (prevWord) return REGEX_AFTER_WORD.has(prevWord);
+  return prevChar === "" || !/[)\]A-Za-z0-9_$'"`]/.test(prevChar);
+}
 
 /**
  * Index just past the call whose `(` is at `open`, skipping strings,
@@ -109,7 +234,8 @@ function delayOf(arg) {
  * @param {string} source
  * @returns {{ line: number, delay: string }[]}  `delay` as written.
  */
-export function findPromiseWaits(source) {
+export function findPromiseWaits(text) {
+  const source = maskNonCode(text);
   const waits = [];
   const promise = /\bnew\s+Promise\s*(?:<[^>()]*>)?\s*\(/g;
   for (let m; (m = promise.exec(source)); ) {

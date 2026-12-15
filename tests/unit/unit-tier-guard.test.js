@@ -193,6 +193,55 @@ describe("unit-tier guard: the code check", () => {
     ].join("\n");
     expect(findPromiseWaits(source)).toEqual([]);
   });
+
+  // Each sample below is a wait (line 2) placed in something that is not code,
+  // followed by a real wait the reading must still find on line 3.
+  const WAIT = "new Promise((resolve) => setTimeout(resolve, 5))";
+  const REAL = "await new Promise((resolve) => setTimeout(resolve, 7));";
+  const lines = (middle) => ["const a = 1;", middle, REAL].join("\n");
+  const realOnly = [{ line: 3, delay: "7" }];
+
+  it("ignores a wait inside a single-quoted string", () => {
+    expect(findPromiseWaits(lines(`const s = '${WAIT}';`))).toEqual(realOnly);
+  });
+
+  it("ignores a wait inside a double-quoted string", () => {
+    expect(findPromiseWaits(lines(`const s = "${WAIT}";`))).toEqual(realOnly);
+  });
+
+  it("ignores a wait in template text, across lines", () => {
+    const source = ["const s = `", WAIT, "`;", REAL].join("\n");
+    expect(findPromiseWaits(source)).toEqual([{ line: 4, delay: "7" }]);
+  });
+
+  it("reads code inside a template's ${...}, nested templates included", () => {
+    const source = [
+      "const s = `before ${await " + WAIT + "} after`;",
+      "const t = `a ${`b ${await " + WAIT.replace("5", "6") + "} c`} d`;",
+    ].join("\n");
+    expect(findPromiseWaits(source)).toEqual([
+      { line: 1, delay: "5" },
+      { line: 2, delay: "6" },
+    ]);
+  });
+
+  it("ignores a wait in a line comment", () => {
+    expect(findPromiseWaits(lines(`// await ${WAIT};`))).toEqual(realOnly);
+  });
+
+  it("ignores a wait in a block comment, across lines", () => {
+    const source = ["/* first", `await ${WAIT};`, "*/", REAL].join("\n");
+    expect(findPromiseWaits(source)).toEqual([{ line: 4, delay: "7" }]);
+  });
+
+  it("is not thrown off by a regular expression that contains a quote or a comment marker", () => {
+    const source = [
+      String.raw`const q = /['"]\//g; const c = /\/\/ not a comment/; const d = 4 / 2;`,
+      `const s = "${WAIT}";`,
+      REAL,
+    ].join("\n");
+    expect(findPromiseWaits(source)).toEqual(realOnly);
+  });
 });
 
 describe("unit-tier guard: allowed work", () => {
