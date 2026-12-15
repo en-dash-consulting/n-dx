@@ -26,7 +26,7 @@
 > "passes on a historically-failing platform" criterion: 6/6 suites green, and the live
 > `collect` run recorded all 8 cases with the baseline passing and the `[child-lifecycle]`
 > notice absent. That run surfaced one further Windows defect, now fixed:
-> `packages/web/tests/unit/server/routes-hench-execute.test.ts` asserted a terminal
+> `packages/web/tests/integration/server/routes-hench-execute.test.ts` asserted a terminal
 > broadcast state after a fixed 200ms sleep, which held in isolation but not under
 > full-suite parallel load — the last recorded state was still `starting`. It is now a
 > `vi.waitFor` poll, and that describe block gained the `shutdownActiveExecutions`

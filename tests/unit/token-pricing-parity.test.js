@@ -20,7 +20,7 @@
  * *absence* of a local copy — a property of the text, not of any value the
  * modules export. The value-level parity (same fixture, same dollar figure to
  * the cent) is pinned by
- * `packages/web/tests/unit/server/token-usage-per-model-parity.test.ts`.
+ * `packages/web/tests/integration/server/token-usage-per-model-parity.test.ts`.
  */
 
 import { describe, it, expect } from "vitest";

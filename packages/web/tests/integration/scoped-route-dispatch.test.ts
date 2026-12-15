@@ -21,7 +21,7 @@
  *     Asserting it in-process would mean asserting that the test runner did not
  *     die, which it cannot do after it has died.
  *  2. **The real dispatcher runs.** The existing 16 cases in
- *     `tests/unit/server/routes-sourcevision-ask.test.ts` mount the handler
+ *     `tests/integration/server/routes-sourcevision-ask.test.ts` mount the handler
  *     directly through `startRouteTestServer`, so `start.ts` is never on the
  *     path — which is exactly why they all passed while this was broken.
  *
@@ -51,7 +51,7 @@
  * call and no waiting.
  *
  * @see packages/web/src/server/start.ts — the dispatcher under test
- * @see packages/web/tests/unit/server/routes-sourcevision-ask.test.ts — handler-level cases
+ * @see packages/web/tests/integration/server/routes-sourcevision-ask.test.ts — handler-level cases
  */
 
 import { describe, it, expect, beforeAll } from "vitest";

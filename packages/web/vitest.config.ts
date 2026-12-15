@@ -65,7 +65,7 @@ export default defineConfig({
     ],
     exclude: sandboxBlocksNetwork
       ? [
-          "tests/unit/server/**/*.test.ts",
+          "tests/integration/server/**/*.test.ts",
           "tests/integration/smart-add-dispatch.test.ts",
           "tests/integration/ws-health-integration.test.ts",
         ]

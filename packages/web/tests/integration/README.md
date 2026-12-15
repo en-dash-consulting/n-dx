@@ -34,3 +34,4 @@ staleness. A full rebuild ensures tests reflect current source.
 | `background-suspension-recovery.test.ts` | Background tab polling suspension |
 | `memory-aware-polling-suspension.test.ts` | Memory-pressure polling controls |
 | `token-usage-route-regression.test.ts` | Token usage API route stability |
+| `server/**` | Server routes and services exercised over a real loopback listener; skipped by `scripts/run-vitest-bind-aware.mjs` where bind is refused |

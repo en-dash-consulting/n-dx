@@ -32,7 +32,7 @@ function excludesForProfile(profile) {
       ];
     case "web":
       return [
-        "tests/unit/server/**",
+        "tests/integration/server/**",
         "tests/integration/smart-add-dispatch.test.ts",
         "tests/integration/ws-health-integration.test.ts",
       ];
@@ -79,7 +79,6 @@ const result = spawnSync(process.execPath, [VITEST_BIN, ...vitestArgs], {
   env: childEnv,
   stdio: "inherit",
   windowsHide: true,
-  env: process.env,
 });
 
 if (result.error) {
