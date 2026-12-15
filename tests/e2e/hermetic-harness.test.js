@@ -1,0 +1,213 @@
+/**
+ * The hermetic harness (tests/hermetic-harness.mjs) as a spawned CLI sees it:
+ * the PATH allow-list hides a decoy earlier on the ambient PATH, the home is a
+ * temp directory, and a fetch the test did not opt in to fails the test with
+ * the URL. The probe CLI (tests/fixtures/hermetic/report-env.mjs) is spawned
+ * through the same helper the `run*` helpers use.
+ */
+import { execFile, execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, join, sep } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { runScript } from "./e2e-helpers.js";
+import {
+  FETCH_RECORDER_URL,
+  claudeConfigDir,
+  harnessHome,
+  hermeticEnv,
+  hermeticPathEntries,
+  takeFetchedUrls,
+} from "../hermetic-harness.mjs";
+
+const ROOT = join(import.meta.dirname, "../..");
+const PROBE = join(ROOT, "tests/fixtures/hermetic/report-env.mjs");
+const isWin = process.platform === "win32";
+
+/** The probe's report, spawned through the e2e helpers' harness env. */
+function probe(names = [], opts = {}) {
+  return JSON.parse(runScript(PROBE, names, opts));
+}
+
+/** A fake `name` in `dir` that exits 97 if anything runs it. */
+function writeDecoy(dir, name) {
+  if (isWin) {
+    writeFileSync(join(dir, `${name}.cmd`), "@echo decoy %~n0 ran 1>&2\r\n@exit /b 97\r\n");
+  } else {
+    const path = join(dir, name);
+    writeFileSync(path, `#!/bin/sh\necho "decoy ${name} ran" >&2\nexit 97\n`);
+    chmodSync(path, 0o755);
+  }
+}
+
+/** Whether `path` lies inside `dir` (case-insensitive on Windows). */
+function isInside(path, dir) {
+  const norm = (p) => (isWin ? p.toLowerCase() : p);
+  return norm(path).startsWith(norm(dir.endsWith(sep) ? dir : dir + sep));
+}
+
+describe("PATH allow-list", () => {
+  let decoyDir;
+  let ownDir;
+  let savedPath;
+
+  beforeAll(() => {
+    decoyDir = mkdtempSync(join(tmpdir(), "ndx-harness-decoy-"));
+    ownDir = mkdtempSync(join(tmpdir(), "ndx-harness-own-"));
+    for (const name of ["rex", "ndx"]) writeDecoy(decoyDir, name);
+    writeDecoy(ownDir, "rex");
+    // The decoy directory goes first on the worker's own (ambient) PATH, as a
+    // global install of another n-dx would be.
+    savedPath = process.env.PATH;
+    process.env.PATH = `${decoyDir}${delimiter}${savedPath}`;
+  });
+
+  afterAll(() => {
+    process.env.PATH = savedPath;
+    rmSync(decoyDir, { recursive: true, force: true });
+    rmSync(ownDir, { recursive: true, force: true });
+  });
+
+  it("does not let a spawned CLI find a decoy earlier on the ambient PATH", () => {
+    const report = probe(["rex", "ndx"]);
+    for (const name of ["rex", "ndx"]) {
+      const found = report.which[name];
+      expect(found === null || !isInside(found, decoyDir), `${name} resolved to ${found}`).toBe(true);
+    }
+  });
+
+  it("still finds node, git and sh", () => {
+    const report = probe(["node", "git", "sh"]);
+    expect(report.which.node).not.toBeNull();
+    expect(report.which.git).not.toBeNull();
+    expect(report.which.sh).not.toBeNull();
+  });
+
+  it("keeps a bin directory the test adds in front of the allow-list", () => {
+    const report = probe(["rex"], { env: { ...process.env, PATH: `${ownDir}${delimiter}${process.env.PATH}` } });
+    expect(isInside(report.which.rex, ownDir), `rex resolved to ${report.which.rex}`).toBe(true);
+  });
+
+  it("drops the ambient remainder of a PATH the test extended", () => {
+    const env = hermeticEnv({ ...process.env, PATH: `${ownDir}${delimiter}${process.env.PATH}` });
+    const entries = env.PATH.split(delimiter);
+    expect(entries[0]).toBe(ownDir);
+    expect(entries).not.toContain(decoyDir);
+    expect(entries.slice(1)).toEqual(hermeticPathEntries());
+  });
+
+  it("adds only the directory of a tool the test names", () => {
+    const entries = hermeticEnv(process.env, { tools: ["npm"] }).PATH.split(delimiter);
+    expect(entries.slice(0, -1)).toEqual(hermeticPathEntries());
+    expect(probe(["npm"], { harness: { tools: ["npm"] } }).which.npm).not.toBeNull();
+    expect(() => hermeticEnv(process.env, { tools: ["ndx-no-such-tool"] })).toThrow(/ndx-no-such-tool/);
+  });
+
+  it("keeps a PATH that leaves ambient entries out, and the whole ambient PATH on opt-in", () => {
+    const minimal = hermeticEnv({ ...process.env, PATH: ownDir });
+    expect(minimal.PATH).toBe(ownDir);
+    const ambient = hermeticEnv(process.env, { ambientPath: true });
+    expect(ambient.PATH).toBe(process.env.PATH);
+  });
+
+  it.runIf(isWin)("leaves one PATH variable whatever letter case the test used", () => {
+    const env = hermeticEnv({ ...process.env, Path: `${ownDir}${delimiter}${process.env.PATH}` });
+    expect(Object.keys(env).filter((key) => key.toUpperCase() === "PATH")).toEqual(["PATH"]);
+    expect(env.PATH.split(delimiter)[0]).toBe(ownDir);
+  });
+});
+
+describe("temp home", () => {
+  it("is what a spawned CLI reports for its home-derived paths", () => {
+    const { home, tmp } = harnessHome();
+    const report = probe();
+    expect(report.homedir).toBe(home);
+    expect(report.tmpdir).toBe(tmp);
+    expect(report.homedir).not.toBe(homedir());
+    expect(isInside(report.homedir, realpathSync(tmpdir()))).toBe(true);
+    expect(isInside(report.env.XDG_CONFIG_HOME, home)).toBe(true);
+    expect(report.env.CLAUDE_CONFIG_DIR).toBe(claudeConfigDir());
+    if (isWin) {
+      expect(report.env.USERPROFILE).toBe(home);
+      expect(isInside(report.env.APPDATA, home)).toBe(true);
+      expect(isInside(report.env.LOCALAPPDATA, home)).toBe(true);
+    }
+  });
+
+  it("is realpath'd, so it matches what the child resolves (macOS /var)", () => {
+    const { home } = harnessHome();
+    expect(realpathSync(home)).toBe(home);
+  });
+
+  it("yields to a home the test sets", () => {
+    const own = join(harnessHome().tmp, "own-home");
+    const report = probe([], { env: { ...process.env, HOME: own, USERPROFILE: own } });
+    expect(report.homedir).toBe(own);
+  });
+});
+
+describe("fetch recorder", () => {
+  afterEach(() => {
+    // These tests read the log themselves; the setupFile's check would see nothing.
+    takeFetchedUrls();
+  });
+
+  it("refuses a spawned CLI's fetch and records the URL", () => {
+    const url = "https://registry.npmjs.org/@n-dx/hermetic-probe";
+    const report = probe([], { env: { ...process.env, PROBE_FETCH: url } });
+    expect(report.fetch.error).toContain(url);
+    expect(takeFetchedUrls()).toEqual([url]);
+  });
+
+  it("lets loopback through unrecorded", async () => {
+    const server = createServer((_req, res) => res.end("local"));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address();
+      // execFileSync would block the server's event loop, so spawn async.
+      const out = await new Promise((resolve, reject) => {
+        execFile(
+          process.execPath,
+          [PROBE],
+          {
+            env: hermeticEnv({ ...process.env, PROBE_FETCH: `http://127.0.0.1:${port}/` }),
+            encoding: "utf-8",
+            windowsHide: true,
+          },
+          (err, stdout) => (err ? reject(err) : resolve(stdout)),
+        );
+      });
+      expect(JSON.parse(out).fetch).toEqual({ status: 200, body: "local" });
+      expect(takeFetchedUrls()).toEqual([]);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("is left out of a spawn that opts in to the network", () => {
+    const env = hermeticEnv(process.env, { network: true });
+    expect(env.NODE_OPTIONS ?? "").not.toContain(FETCH_RECORDER_URL);
+    expect(env.NDX_TEST_FETCH_LOG).toBeUndefined();
+    expect(hermeticEnv().NODE_OPTIONS).toContain(FETCH_RECORDER_URL);
+  });
+
+  it("fails the test whose spawned CLI fetched, naming the URL", () => {
+    const config = join(ROOT, "tests/fixtures/hermetic/vitest.config.mjs");
+    let result;
+    try {
+      execFileSync(process.execPath, [join(ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", config], {
+        cwd: ROOT,
+        encoding: "utf-8",
+        stdio: "pipe",
+        windowsHide: true,
+      });
+      result = { status: 0, output: "" };
+    } catch (err) {
+      result = { status: err.status, output: `${err.stdout}${err.stderr}` };
+    }
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("A spawned CLI tried to reach the network");
+    expect(result.output).toContain("https://registry.npmjs.org/@n-dx/hermetic-probe");
+  });
+});

@@ -36,7 +36,7 @@ import {
   setupRexDir,
   setupSourcevisionDir,
   waitForPidExit,
-  withSandboxedClaudeConfig,
+  withHarnessEnv,
 } from "./e2e-helpers.js";
 
 const FIXTURE = join(import.meta.dirname, "fixture-extension");
@@ -73,12 +73,12 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf-8"));
 const env = () => ({ ...process.env, N_DX_HOME: home, NDX_HOME: "" });
 
 /** Run the CLI, keeping stdout, stderr and the exit code whatever happens. */
-function ndx(args, { cwd = workDir } = {}) {
+function ndx(args, { cwd = workDir, harness } = {}) {
   const result = spawnSync(process.execPath, [CLI_PATH, ...args], {
     encoding: "utf-8",
     timeout: DEFAULT_TIMEOUT,
     windowsHide: true,
-    ...withSandboxedClaudeConfig({ cwd, env: env() }),
+    ...withHarnessEnv({ cwd, env: env(), harness }),
   });
   return { stdout: result.stdout ?? "", stderr: result.stderr ?? "", code: result.status };
 }
@@ -525,11 +525,12 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
 
   it("stops a removed user extension before purging or revealing another copy", async () => {
     if (!canBindPorts) return;
-    ndxOk(["extensions", "add", extensionDir]);
+    // `add` and `remove` run the real npm (a local directory, no network).
+    ndxOk(["extensions", "add", extensionDir], { harness: { tools: ["npm"] } });
     ndxOk(["extensions", "enable", "fixture", "--yes"]);
     const running = (await echo()).pid;
     try {
-      ndxOk(["extensions", "remove", "fixture", "--purge"]);
+      ndxOk(["extensions", "remove", "fixture", "--purge"], { harness: { tools: ["npm"] } });
       expect(await waitForPidExit(running, 15_000)).toBe(true);
       expect((await get("/x/fixture/")).status).toBe(404);
     } finally {

@@ -1,0 +1,42 @@
+/**
+ * A stand-in CLI for tests/e2e/hermetic-harness.test.js: prints, as JSON, the
+ * home-derived paths it sees and where each name in argv resolves on its
+ * PATH. With PROBE_FETCH set it fetches that URL first and reports the result.
+ */
+import { statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+
+const isWin = process.platform === "win32";
+const pathValue = Object.entries(process.env).find(([key]) => key.toUpperCase() === "PATH")?.[1] ?? "";
+const exts = isWin ? ["", ...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").filter(Boolean)] : [""];
+
+function which(name) {
+  for (const dir of pathValue.split(delimiter).filter(Boolean)) {
+    for (const ext of exts) {
+      const candidate = join(dir, name + ext);
+      if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
+    }
+  }
+  return null;
+}
+
+const report = {
+  homedir: homedir(),
+  tmpdir: tmpdir(),
+  env: Object.fromEntries(
+    ["HOME", "XDG_CONFIG_HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "CLAUDE_CONFIG_DIR"].map((k) => [k, process.env[k] ?? null]),
+  ),
+  which: Object.fromEntries(process.argv.slice(2).map((name) => [name, which(name)])),
+};
+
+if (process.env.PROBE_FETCH) {
+  try {
+    const res = await fetch(process.env.PROBE_FETCH);
+    report.fetch = { status: res.status, body: await res.text() };
+  } catch (err) {
+    report.fetch = { error: err.message };
+  }
+}
+
+process.stdout.write(JSON.stringify(report));

@@ -33,7 +33,7 @@ import {
   removeTmpDir,
   setupRexDir,
   waitForPidExit,
-  withSandboxedClaudeConfig,
+  withHarnessEnv,
 } from "./e2e-helpers.js";
 
 const TOKEN = "t".repeat(48);
@@ -128,7 +128,7 @@ function runStart(args, home) {
     execFile("node", [CLI_PATH, "start", ...args], {
       encoding: "utf-8",
       timeout: 150_000,
-      ...withSandboxedClaudeConfig({ env: { ...process.env, N_DX_HOME: home } }),
+      ...withHarnessEnv({ env: { ...process.env, N_DX_HOME: home } }),
     }, (err, stdout, stderr) => resolvePromise({ code: err ? (err.code ?? 1) : 0, stdout, stderr }));
   });
 }
@@ -417,7 +417,7 @@ describe("ndx start — a hub older than this ndx (e2e)", { timeout: 300_000 }, 
       const result = await new Promise((resolvePromise) => {
         execFile("node", [CLI_PATH, "hub", "stop", `--port=${port}`], {
           encoding: "utf-8",
-          ...withSandboxedClaudeConfig({ env: { ...process.env, N_DX_HOME: home } }),
+          ...withHarnessEnv({ env: { ...process.env, N_DX_HOME: home } }),
         }, (err, stdout, stderr) => resolvePromise({ code: err ? (err.code ?? 1) : 0, stdout, stderr }));
       });
       expect(result.code, result.stderr).toBe(0);

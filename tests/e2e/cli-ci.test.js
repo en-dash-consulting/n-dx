@@ -126,6 +126,14 @@ describe("n-dx ci", () => {
         expect(quiet.stdout).toBeDefined();
       });
 
+      it("records a missing pnpm as a failed docs build and still exits 0", () => {
+        // The harness PATH holds no pnpm, so the docs build cannot start.
+        const docs = report.steps.find((step) => step.name === "docs-build");
+        expect(docs).toMatchObject({ ok: false, detail: "docs build failed" });
+        expect(docs.stderr).toContain("ENOENT");
+        expect(json.code).toBe(0);
+      });
+
       it("shows analysis step in non-quiet mode", () => {
         expect(text.stdout).toContain("sourcevision");
       });
