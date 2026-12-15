@@ -22,7 +22,9 @@ the file must exist and be a unit test, the reason must come from the fixed
 set, and each `spawns-git` row must carry the note `to move to integration`.
 It also runs the code check, which fails a unit test file whose own code
 waits above 0 ms on a promise settle (directly, or wrapped as
-`setTimeout(() => resolve(v), ms)`) and has no `sleeps` row.
+`setTimeout(() => resolve(v), ms)`) and has no `sleeps` row. Only code
+counts: a wait written inside a string, template text, a comment or a
+regular expression is not one.
 
 | Reason | Means |
 |---|---|

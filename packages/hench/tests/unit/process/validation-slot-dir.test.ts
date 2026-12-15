@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -158,10 +158,30 @@ describe("runLookup", () => {
     expect(await runLookup(join(tmpdir(), "ndx-no-such-lookup-binary"), [])).toEqual({ kind: "missing" });
   });
 
-  it("reports a timeout as failed, never as missing or an exit", async () => {
-    const run = await runLookup(node, ["-e", "setTimeout(() => {}, 30000)"], 200);
-    expect(run.kind).toBe("failed");
-    if (run.kind === "failed") expect(run.reason).toMatch(/timed out/);
+  // A real process outliving its timeout is in
+  // tests/integration/validation-slot-lookup-timeout.test.ts: stopping it
+  // waits on the process group, which is not unit work. Here exec's result for
+  // that case is faked: launched, no exit code, a timeout error.
+  describe("given exec's result for a command it timed out", () => {
+    afterEach(() => {
+      vi.doUnmock("../../../src/process/exec.js");
+      vi.resetModules();
+    });
+
+    it("reports a timeout as failed, never as missing or an exit", async () => {
+      const timedOut = Object.assign(new Error(`Command timed out after 200ms: ${node} -e`), {
+        code: "ETIMEDOUT",
+        killed: true,
+      });
+      vi.resetModules();
+      vi.doMock("../../../src/process/exec.js", () => ({
+        exec: async () => ({ stdout: "", stderr: "", exitCode: null, error: timedOut, launched: true }),
+      }));
+      const { runLookup: lookup } = await import("../../../src/process/validation-slot-dir.js");
+      const run = await lookup(node, ["-e", "setTimeout(() => {}, 30000)"], 200);
+      expect(run.kind).toBe("failed");
+      if (run.kind === "failed") expect(run.reason).toMatch(/timed out/);
+    });
   });
 });
 
