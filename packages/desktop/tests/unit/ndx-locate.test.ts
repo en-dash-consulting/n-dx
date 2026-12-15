@@ -1,6 +1,6 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, normalize } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -15,9 +15,10 @@ import { findOnPath, isExecutableFile, locateNdx, loginShell, pathDirs, type Loc
 
 /** What launchd gives an app opened from Finder. */
 const FINDER_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(delimiter);
-const NVM = "/Users/me/.nvm/versions/node/v22.12.0/bin";
-const BREW = "/opt/homebrew/bin";
-const PNPM = "/Users/me/Library/pnpm";
+// Normalized once: the code takes directories from dirname(join(...)), which uses the platform's separator.
+const NVM = normalize("/Users/me/.nvm/versions/node/v22.12.0/bin");
+const BREW = normalize("/opt/homebrew/bin");
+const PNPM = normalize("/Users/me/Library/pnpm");
 
 interface Fake {
   deps: LocateNdxDeps;

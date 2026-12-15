@@ -65,7 +65,8 @@ describe("app icon", () => {
   });
 
   it("matches what the script generates", () => {
-    expect(readFileSync(join(build, "icon.svg"), "utf8")).toBe(renderSvg());
+    // A Windows checkout without eol rules may hold CRLF; the generator writes LF.
+    expect(readFileSync(join(build, "icon.svg"), "utf8").replace(/\r\n/g, "\n")).toBe(renderSvg());
     // Pixels, not bytes: the deflate stream is zlib's and may differ between Node releases.
     expect(Buffer.from(committed.rgba).equals(Buffer.from(renderPixels()))).toBe(true);
     expect(decode(encodePng(renderPixels())).rgba.equals(committed.rgba)).toBe(true);
@@ -103,7 +104,7 @@ describe("applyDockIcon", () => {
     const setIcon = vi.fn();
     expect(applyDockIcon({ dock: { setIcon } }, dist, "darwin", () => true)).toBe(true);
     expect(setIcon).toHaveBeenCalledWith(dockIconPath(dist));
-    expect(dockIconPath(dist)).toBe("/repo/packages/desktop/build/icon.png");
+    expect(dockIconPath(dist)).toBe(join("/repo/packages/desktop", "build", "icon.png"));
   });
 
   it("skips quietly when the file is missing, off macOS, or without a Dock", () => {
