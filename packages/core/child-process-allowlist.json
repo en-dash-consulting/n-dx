@@ -162,6 +162,10 @@
       "reason": "Developer launch script — runs electron's own install.js to fetch the Electron binary when it is missing, so a plain `pnpm install` never downloads it. @n-dx/desktop imports no other @n-dx package at runtime, so it cannot use @n-dx/llm-client's exec()."
     },
     {
+      "path": "packages/desktop/scripts/fixture-workspace.mjs",
+      "reason": "Operator-run test fixture — builds a throwaway workspace under a temp dir by running the built `ndx` (init, rex add, start, hub stop), `git` and `ps`, and spawns detached node sleepers and a heartbeat ticker it records for `down` to stop. Standalone, never part of a build or test run, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+    },
+    {
       "path": "packages/desktop/src/main/hub-launch.ts",
       "reason": "The desktop app's only process spawn: `ndx start <dir>` detached into its own process group and unref'd, run only when hub.pid names no live hub, so the hub it brings up outlives the app. A managed or tracked spawn would tie the hub to the app's lifetime, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
     }
