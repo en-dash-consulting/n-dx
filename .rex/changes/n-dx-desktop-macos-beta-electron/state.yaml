@@ -25,5 +25,12 @@ items:
     lastModified: "2026-12-14T22:52:33.668Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b033ee7d-283b-4026-ba01-7981b2ec7372":
-    lastModified: "2026-12-15T01:42:00.982Z"
+    status: "completed"
+    startedAt: "2026-12-15T01:43:01.254Z"
+    completedAt: "2026-12-15T02:06:53.344Z"
+    endedAt: "2026-12-15T02:06:53.344Z"
+    activeIntervals: [{"end":"2026-12-15T02:06:53.344Z","start":"2026-12-15T01:43:01.254Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Electron shell in packages/desktop: hub discovery via hub.pid + token-guarded health, detached `ndx start` for explicit --project, registration via POST /api/hub/projects, signed-in dashboard WebContentsView (fresh nonce per load, lands on work), collapsible repo/worktree sidebar from /api/hub/projects + /p/<id>/api/workspaces, nav guard, sandboxed preloads, theme follows dashboard via tokens.css. 69 desktop unit tests; typecheck/build and 11 root policy files (388 tests) pass. GUI launch left to operator."
+    lastModified: "2026-12-15T02:06:53.344Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

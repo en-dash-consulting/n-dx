@@ -7,12 +7,12 @@
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/copy-assets.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "validate": "pnpm run typecheck && vitest run",
-    "dev": "tsc && node scripts/ensure-electron.mjs && electron dist/main.js"
+    "dev": "pnpm run build && node scripts/ensure-electron.mjs && electron dist/main.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
