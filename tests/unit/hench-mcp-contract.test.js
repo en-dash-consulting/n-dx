@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, it, expect, vi } from 'vitest';
 import { MCP_CONTRACT, contractToolNames, contractOperation, ROLE_OPERATIONS, contractDecision, contractCanContinue, contractValidBinding, contractSameAuthority, contractReviewRecovery, contractOrientationFork, contractServerIdentity } from '../helpers/hench-mcp-contract.js';
 import { getMcpServers, getAutoApprovedToolIds, renderClaudeMd } from '../../packages/core/assistant-assets.js';
 
@@ -143,9 +144,28 @@ describe('revised contract boundaries', () => {
     expect(call(b, 'add_item', { title: 'Next' })).toBe('allow');
     expect(call(b, 'place_change', { id: 'CH-1' })).toBe('allow');
     expect(call(b, 'place_change', { id: 'CH-1', target: 'A1', relation: 'touches' })).toBe('allow');
-    for (const args of [{ target: 'A1' }, { target: 'A1', relation: 'amends' }, { relation: 'touches' },
+    for (const args of [{ target: '', relation: 'touches' }, { target: 'A1' }, { target: 'A1', relation: 'amends' }, { relation: 'touches' },
       { target: 'A1', relation: 'touches', proposed: 'text' }, { criteria: {} }, { summary: 'text' }, { propose: {} }])
       expect(call(b, 'place_change', { id: 'CH-1', ...args })).toBe('deny');
+  });
+  it.each(['add_item', 'place_change'])('rejects malformed %s arguments before any allowance', name => {
+    for (const role of ['executor', 'self-review']) {
+      for (const args of [[], 'x', 42, null, {}, { title: 42, id: [] }])
+        expect(call(binding(role), name, args, verified)).toBe('deny');
+    }
+  });
+  it('enforces the bound role even when stdio omits NDX_AGENT_RUN', () => {
+    vi.stubEnv('NDX_AGENT_RUN', undefined);
+    try {
+      const args = { title: 'Next', run: { skipTestGate: true, review: false } };
+      for (const role of ['executor', 'self-review']) {
+        expect(call(binding(role), 'add_item', args)).toBe('deny');
+        const done = { id: 'assigned-task', status: 'completed', force: true };
+        expect(call(binding(role), 'update_task_status', done, { ...verified, holdRecorded: undefined })).toBe('deny');
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
   it('requires strict validation and verified identity before any allowance', () => {
     for (const role of Object.keys(ROLE_OPERATIONS)) {
@@ -169,6 +189,14 @@ describe('revised contract boundaries', () => {
       expect(contractCanContinue(binding(), b, true)).toBe(false);
     }
   });
+  it('refuses duplicate server names even when the first entry is valid', () => {
+    const b = binding();
+    b.servers.push({ ...b.servers[0], identity: 'substitute' });
+    expect(contractDecision(b, 'rex', 'resources/read', { uri: 'rex://prd' }, verified)).toBe('deny');
+    expect(call(b, 'get_capabilities')).toBe('deny');
+    b.servers.at(-1).transport = 'http';
+    expect(call(b, 'get_capabilities')).toBe('deny');
+  });
   it('starts every new review fresh but permits one verified missing-report recovery', () => {
     expect(contractCanContinue(binding(), binding('self-review'), true, 'new-review')).toBe(false);
     for (const role of ['self-review', 'independent-review']) {
@@ -177,6 +205,11 @@ describe('revised contract boundaries', () => {
       expect(contractCanContinue(regular, regular, true)).toBe(false);
       const attempt = { id: 'attempt', nextId: 'attempt', sessionId: 'review-session', nextSessionId: 'review-session', verified: true, missingReport: true, recoveries: 0 };
       expect(contractReviewRecovery(b, b, attempt, true)).toBe(true);
+      expect(contractReviewRecovery(regular, regular, attempt, true)).toBe(true);
+      expect(contractReviewRecovery(binding(), regular, attempt, true)).toBe(false);
+      expect(contractReviewRecovery(b, { ...b, confinementDigest: 'changed' }, attempt, true)).toBe(false);
+      expect(contractReviewRecovery(b, b, { ...attempt, id: ' ', nextId: ' ' }, true)).toBe(false);
+      expect(contractReviewRecovery(b, b, { ...attempt, sessionId: 1, nextSessionId: 1 }, true)).toBe(false);
       for (const change of [{ recoveries: 1 }, { nextId: 'new' }, { nextSessionId: 'executor' }, { verified: false }, { missingReport: false }])
         expect(contractReviewRecovery(b, b, { ...attempt, ...change }, true)).toBe(false);
       expect(contractReviewRecovery(b, b, attempt, false)).toBe(false);
@@ -188,27 +221,66 @@ describe('revised contract boundaries', () => {
     const orientation = { assignedRoot: b.assignedRoot, checkoutIdentity: b.checkoutIdentity, confinementDigest: b.confinementDigest };
     const evidence = { mode: 'fork', cliPreservesAuthority: true, orientationVerified: true, freshBindingVerified: true };
     expect(contractOrientationFork(orientation, b, evidence)).toBe(true);
-    for (const change of [{ role: 'executor' }, { assignedTaskId: 'old' }, { servers: [] }, { assignedRoot: '/other' }, { confinementDigest: 'other' }])
+    for (const change of [{ role: 'executor' }, { assignedTaskId: 'old' }, { servers: [] }, { toolNames: ['get_item'] },
+      { checkoutIdentity: 'sibling' }, { assignedRoot: '/other' }, { confinementDigest: 'other' }])
       expect(contractOrientationFork({ ...orientation, ...change }, b, evidence)).toBe(false);
     expect(contractOrientationFork(orientation, b, { ...evidence, mode: 'resume' })).toBe(false);
-    expect(contractOrientationFork(orientation, b, {})).toBe(false);
+    for (const key of ['cliPreservesAuthority', 'orientationVerified', 'freshBindingVerified'])
+      expect(contractOrientationFork(orientation, b, { ...evidence, [key]: false })).toBe(false);
+    expect(contractOrientationFork(orientation, binding('self-review'), evidence)).toBe(false);
     expect(contractCanContinue(b, { ...b, assignedTaskId: 'next-batch-task' }, true)).toBe(false);
   });
 });
 
 describe('server identity projection', () => {
-  it('keeps stable executable/install/project/environment separate from launch handoff', () => {
-    const launch = { stable: { executable: '/verified/node', installation: 'install-digest', project: '/verified/checkout', argv: ['rex', 'mcp'], environmentDigest: 'env-digest' },
-      handoff: { role: 'executor', task: 'task-1', policy: 'policy-1' }, temporary: { socket: 'launch-1' } };
-    const identity = contractServerIdentity(launch);
-    expect(identity).toMatch(/^[a-f0-9]{64}$/);
-    expect(contractServerIdentity({ ...launch, handoff: { role: 'self-review', task: 'task-2', policy: 'policy-2' }, temporary: { socket: 'launch-2' } })).toBe(identity);
-    expect(contractServerIdentity({ ...launch, stable: { ...launch.stable, argv: ['sourcevision', 'mcp'] } })).not.toBe(identity);
-    expect(contractServerIdentity({ ...launch, stable: { ...launch.stable, argv: undefined } })).toBeNull();
-    for (const field of Object.keys(launch.stable))
-      expect(contractServerIdentity({ ...launch, stable: { ...launch.stable, [field]: 'substitution' } })).not.toBe(identity);
-    expect(contractServerIdentity({})).toBeNull();
-    // Same identity never implies equal authority across tasks or policy handoffs.
-    expect(contractCanContinue(binding(), { ...binding(), argumentPolicyDigest: 'policy-2' }, true)).toBe(false);
+  // Example launcher layout, independent of any vendor's flag spelling.
+  const launch = {
+    executable: '/verified/node', installation: 'install-digest', project: '/verified/checkout',
+    argv: ['rex', 'mcp'], env: { PATH: '/verified/bin', LANG: 'C', TMPDIR: '/tmp/a' },
+  };
+  it.each(['argv', 'env'])('compares effective authority with role handed off in %s', carrier => {
+    function authority(role, assignedTaskId = 'assigned-task', argumentPolicyDigest = 'args-1') {
+      const b = { ...binding(role), assignedTaskId, argumentPolicyDigest };
+      const raw = structuredClone(launch);
+      const slots = { argv: [], env: ['TMPDIR'] };
+      raw.env.TMPDIR = '/tmp/' + role;
+      if (carrier === 'argv') {
+        raw.argv.push('--role', role, '--task', assignedTaskId, '--policy', argumentPolicyDigest);
+        slots.argv = [3, 5, 7];
+      } else {
+        Object.assign(raw.env, { ROLE: role, TASK: assignedTaskId, POLICY: argumentPolicyDigest });
+        slots.env.push('ROLE', 'TASK', 'POLICY');
+      }
+      b.servers[0].identity = contractServerIdentity(raw, slots);
+      return b;
+    }
+    const executor = authority('executor');
+    expect(contractSameAuthority(executor, authority('self-review'))).toBe(true);
+    for (const changed of [authority('executor', 'other'), authority('executor', 'assigned-task', 'changed')]) {
+      expect(changed.servers[0].identity).toBe(executor.servers[0].identity);
+      expect(contractSameAuthority(executor, changed)).toBe(false);
+    }
   });
+
+  it('pins executable, installation, project, ordered stable arguments and stable environment', () => {
+    const slots = { argv: [], env: ['TMPDIR'] };
+    const digest = changes => contractServerIdentity({ ...launch, ...changes }, slots);
+    const identity = digest({});
+    expect(identity).toMatch(/^[a-f0-9]{64}$/);
+    expect(digest({ env: { LANG: 'C', TMPDIR: '/tmp/b', PATH: '/verified/bin' } })).toBe(identity);
+    for (const field of Object.keys(launch)) expect(digest({ [field]: undefined })).toBeNull();
+    for (const field of ['executable', 'installation', 'project'])
+      expect(digest({ [field]: 'substitution' })).not.toBe(identity);
+    expect(digest({ argv: ['mcp', 'rex'] })).not.toBe(identity);
+    expect(digest({ env: { ...launch.env, PATH: '/other' } })).not.toBe(identity);
+    expect(digest({ env: { ...launch.env, ROLE: 'undeclared' } })).not.toBe(identity);
+  });
+});
+
+it('keeps the contract inventory independent of the planned production policy', () => {
+  const oracle = readFileSync(new URL('../helpers/hench-mcp-contract.js', import.meta.url), 'utf8');
+  const contract = readFileSync(new URL('../../docs/architecture/hench-mcp-access.md', import.meta.url), 'utf8');
+  expect(contract).toContain('@n-dx/llm-client');
+  for (const [, specifier] of oracle.matchAll(/(?:from\s+|import\s*\(?|require\()['"]([^'"]+)['"]/g))
+    expect(specifier).toMatch(/^node:/);
 });

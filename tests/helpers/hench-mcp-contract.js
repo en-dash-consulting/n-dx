@@ -53,11 +53,14 @@ export const ROLE_OPERATIONS = {
   hench: ['read', 'preview', 'persist'],
 };
 
+const text = value => typeof value === 'string' && value.trim().length > 0;
+
 /** Specification only. Inputs are schema-validated and the binding is verified
  * before this decision; no request argument can supply either authority. */
 export function contractDecision(binding, server, method, params = {}, evidence = {}) {
   // Trusted validator/verifier results, never supplied by the request itself.
-  if (evidence.argumentsValid !== true || evidence.identityVerified !== true
+  if (!params || typeof params !== 'object' || Array.isArray(params)
+    || evidence?.argumentsValid !== true || evidence.identityVerified !== true
     || !contractValidBinding(binding)) return 'deny';
   const registered = binding.servers.find(entry => entry.name === server);
   if (!Object.hasOwn(MCP_CONTRACT, server) || !registered || registered.transport !== 'stdio') return 'deny';
@@ -69,18 +72,18 @@ export function contractDecision(binding, server, method, params = {}, evidence 
   const args = params.arguments === undefined ? {} : params.arguments;
   if (!args || typeof args !== 'object' || Array.isArray(args)) return 'deny';
   const operation = contractOperation(server, params.name, args);
-  if (operation === 'execute') return 'deny'; // MCP server process is not confined
-  const scoped = ['executor', 'self-review'].includes(binding.role);
-  if (scoped && params.name === 'add_item' && Object.hasOwn(args, 'run')) return 'deny';
+  if (operation === 'deny' || operation === 'execute') return 'deny';
+  const scoped = server === 'rex' && ['executor', 'self-review'].includes(binding.role);
+  if (scoped && params.name === 'add_item') {
+    return text(args.title) && !Object.hasOwn(args, 'run') ? 'allow' : 'deny';
+  }
   if (scoped && params.name === 'place_change') {
-    if (['propose', 'proposed', 'criteria', 'summary'].some(key => Object.hasOwn(args, key))) return 'deny';
-    if (args.relation === 'amends') return 'deny';
-    if (Object.hasOwn(args, 'target')) return args.relation === 'touches' ? 'allow' : 'deny';
-    return Object.hasOwn(args, 'relation') ? 'deny' : 'allow';
+    if (!text(args.id) || Object.keys(args).some(key => !['id', 'target', 'relation'].includes(key))) return 'deny';
+    if (!Object.hasOwn(args, 'target')) return Object.hasOwn(args, 'relation') ? 'deny' : 'allow';
+    return text(args.target) && Object.hasOwn(args, 'relation') && args.relation === 'touches' ? 'allow' : 'deny';
   }
   if (ROLE_OPERATIONS[binding.role].includes(operation)) return 'allow';
-  if (server !== 'rex' || !['executor', 'self-review'].includes(binding.role)) return 'deny';
-  if (['add_item', 'place_change'].includes(params.name)) return 'allow';
+  if (!scoped) return 'deny';
   const taskId = params.name === 'append_log' ? args.itemId : args.id;
   if (!['update_task_status', 'append_log'].includes(params.name)
     || !binding.assignedTaskId || taskId !== binding.assignedTaskId) return 'deny';
@@ -124,7 +127,6 @@ export function contractSameAuthority(previous, next) {
 
 /** Structural checks; identity and strict argument validation are separate prerequisites. */
 export function contractValidBinding(b) {
-  const text = value => typeof value === 'string' && value.trim().length > 0;
   const names = values => Array.isArray(values) && values.every(text) && new Set(values).size === values.length;
   return Boolean(b && b.version === 1 && text(b.role) && Object.hasOwn(ROLE_OPERATIONS, b.role)
     && ['assignedTaskId', 'assignedRoot', 'checkoutIdentity', 'argumentPolicyDigest',
@@ -143,7 +145,7 @@ export function contractValidBinding(b) {
 /** Only a verified, same-attempt missing-report recovery waives the fresh-start guard. */
 export function contractReviewRecovery(previous, next, attempt, cliPreservesAuthority) {
   if (!attempt || attempt.missingReport !== true || attempt.recoveries !== 0
-    || !attempt.id || attempt.id !== attempt.nextId || !attempt.sessionId
+    || !text(attempt.id) || attempt.id !== attempt.nextId || !text(attempt.sessionId)
     || attempt.sessionId !== attempt.nextSessionId || attempt.verified !== true) return false;
   if (![previous, next].every(contractValidBinding)
     || !['self-review', 'independent-review'].includes(previous.role) || previous.role !== next.role
@@ -152,8 +154,8 @@ export function contractReviewRecovery(previous, next, attempt, cliPreservesAuth
 }
 
 export function contractOrientationFork(orientation, next, evidence = {}) {
-  return Boolean(orientation && !Object.hasOwn(orientation, 'role')
-    && !Object.hasOwn(orientation, 'assignedTaskId') && !Object.hasOwn(orientation, 'servers')
+  return Boolean(orientation
+    && Object.keys(orientation).every(key => ['assignedRoot', 'checkoutIdentity', 'confinementDigest'].includes(key))
     && contractValidBinding(next) && next.role === 'executor'
     && evidence.mode === 'fork' && evidence.cliPreservesAuthority === true
     && evidence.orientationVerified === true && evidence.freshBindingVerified === true
@@ -162,12 +164,20 @@ export function contractOrientationFork(orientation, next, evidence = {}) {
     && orientation.confinementDigest === next.confinementDigest);
 }
 
-/** Identity projection from verified launch facts, excluding the separate handoff. */
-export function contractServerIdentity(launch) {
-  const stable = launch?.stable;
-  const fields = ['executable', 'installation', 'project', 'environmentDigest'];
-  if (!stable || !fields.every(key => typeof stable[key] === 'string' && stable[key].trim())
-    || !Array.isArray(stable.argv) || !stable.argv.every(arg => typeof arg === 'string')) return null;
-  const identity = [...fields.map(key => stable[key]), stable.argv];
+/** Only the verified launcher can identify handoff and temporary slots.
+ * Never infer exclusions from the spelling of an argument or environment key.
+ */
+export function contractServerIdentity(launch, slots) {
+  const { executable, installation, project, argv, env } = launch ?? {};
+  if (![executable, installation, project].every(text)
+    || !Array.isArray(argv) || !argv.every(arg => typeof arg === 'string')
+    || !env || typeof env !== 'object' || Array.isArray(env)
+    || !Object.values(env).every(value => typeof value === 'string')
+    || !Array.isArray(slots?.argv) || !Array.isArray(slots.env)
+    || !slots.argv.every(i => Number.isInteger(i) && i >= 0 && i < argv.length)
+    || !slots.env.every(key => text(key) && Object.hasOwn(env, key))) return null;
+  const stableArgs = argv.filter((_, i) => !slots.argv.includes(i));
+  const stableEnv = Object.keys(env).sort().filter(key => !slots.env.includes(key)).map(key => [key, env[key]]);
+  const identity = [executable, installation, project, stableArgs, stableEnv];
   return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
