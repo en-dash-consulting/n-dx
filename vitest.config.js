@@ -2,9 +2,33 @@ import { defineConfig } from "vitest/config";
 import { hiddenChildProcessAlias } from "./tests/hidden-child-process-alias.mjs";
 import { testMaxWorkers } from "./tests/test-max-workers.mjs";
 
+// Coverage floors for packages/core under root `--coverage` runs: what the root
+// suites reached, rounded down, less one point. Raise them as coverage rises.
+// See tests/vitest-coverage.mjs for the policy.
+const CORE_COVERAGE_FLOORS = { statements: 71, branches: 60, functions: 74, lines: 72 };
+
 export default defineConfig({
   resolve: { alias: [...hiddenChildProcessAlias] },
   test: {
+    // Off unless `--coverage` is passed (`pnpm test:coverage`, or
+    // `run-all-tests.mjs --coverage`); a plain run never loads the provider.
+    // The root suites drive packages/core and scripts mostly through spawned
+    // CLIs, so `autoAttachSubprocess` gives each child process NODE_V8_COVERAGE
+    // and merges what they write. Report: coverage/ at the repository root.
+    coverage: {
+      // The stock v8 provider, through a module the root can resolve; see its header.
+      provider: "custom",
+      customProviderModule: "./tests/v8-coverage-provider.mjs",
+      autoAttachSubprocess: true,
+      include: ["packages/core/**/*.{js,mjs}", "scripts/**/*.{js,mjs}"],
+      exclude: ["**/node_modules/**"],
+      reporter: ["text-summary", "html", "lcov", "json", "json-summary"],
+      reportsDirectory: "coverage",
+      // A failing suite still writes its report, so the lines it missed can be read.
+      reportOnFailure: true,
+      // Only packages/core has a floor; scripts/ is measured, not held to one.
+      thresholds: { "packages/core/**": CORE_COVERAGE_FLOORS },
+    },
     // NDX_TEST_MAX_WORKERS caps workers for every project; unset keeps vitest's default.
     maxWorkers: testMaxWorkers(),
     // Console output is kept for failing tests and dropped for passing ones.

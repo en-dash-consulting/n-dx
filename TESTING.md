@@ -350,13 +350,15 @@ coverage.
 
 ## Code Coverage
 
-Every package with a vitest suite can measure which source lines its tests
-execute, and how many times each one ran:
+Every package with a vitest suite, and the root suites, can measure which
+source lines their tests execute, and how many times each one ran:
 
 ```sh
-pnpm test:coverage                          # every package suite, with coverage
+pnpm test:coverage                          # root and every package suite, with coverage
 pnpm --filter @n-dx/rex test:coverage       # one package
+node scripts/run-all-tests.mjs root --coverage  # the root suites only
 pnpm coverage:lines rex                     # per-file table, most missed lines first
+pnpm coverage:lines root                    # the same for packages/core and scripts
 pnpm coverage:lines rex store/ --uncovered  # lines under src/store/ that never ran
 pnpm coverage:lines rex parser.ts           # each line of parser.ts with its hit count
 pnpm coverage:lines web --hot 20            # the 20 most-executed lines in web
@@ -382,9 +384,51 @@ coverage rises past it; lower one only with the reason in the commit that does
 it. The floors apply only to a whole-package run, so `vitest run <file>` never
 trips them.
 
-**Root suites are not measured.** `tests/**` drives the built CLIs in child
-processes, which the runner's V8 coverage cannot see, so `pnpm test:coverage`
-runs only the package suites.
+**Root suites.** `tests/**` drives `packages/core` and `scripts/` mostly
+through CLIs it spawns, so the root `vitest.config.js` sets
+`coverage.autoAttachSubprocess`: under `--coverage`, every child process a
+test starts inherits `NODE_V8_COVERAGE`, and the lines it executed are merged
+into the report. The report covers `packages/core/**` and `scripts/**` and is
+written to `coverage/` at the repository root. The root does not depend on
+`@vitest/coverage-v8`, so the config names `tests/v8-coverage-provider.mjs`,
+which re-exports the copy vitest itself links. `CORE_COVERAGE_FLOORS` in the
+same config is the floor for `packages/core`, set by the policy above;
+`scripts/` is measured but has no floor. Only the `root` label runs with
+coverage: the `root-*` subsets run unchanged under `--coverage`, since a
+partial run cannot meet the floor. Coverage stays its own command —
+`pnpm test`, `run-all-tests.mjs` without `--coverage` and hench's test gate
+never enable it, and no vitest config sets `coverage.enabled`.
+
+### Overlap between test files
+
+`pnpm coverage:overlap <package|root>` reports how much a suite's test files
+duplicate each other, from the covered lines of each test file:
+
+```sh
+pnpm coverage:overlap rex --record   # run rex's suite with the recorder, then report
+pnpm coverage:overlap rex            # report again from the last recording
+pnpm coverage:overlap root --record  # the root suites, for packages/core and scripts
+```
+
+It prints covered lines by the number of test files that cover them (1, 2–4,
+5–9, 10+), the test files that cover no line another file does not also cover,
+and the pairs of test files whose covered lines are at least 90% identical
+(each covering at least `--min-lines`, default 30). A file with no unique line
+is not automatically redundant — it may assert what the others only execute —
+but it is where to look first.
+
+`--record` runs the suite with `--coverage` and the recorder,
+`tests/per-test-coverage-provider.mjs`: vitest's v8 provider, extended to
+convert each test file's coverage separately and write
+`coverage/per-test.json` beside the normal report. Each file converted on its
+own makes it slower than `test:coverage`, which is why it runs only from this
+script. Two rules keep it working, and
+`tests/e2e/per-test-coverage-provider.test.js` holds it to both: it exports
+the stock runtime module object with only `getProvider` replaced (a copy loses
+the inspector session in shared, non-isolated workers), and it lives inside
+the repository root (jsdom workers cannot load a provider from outside it).
+In a shared worker a module's top-level code is credited to the first test
+file that imported it there.
 
 ## Capping Test Workers
 
