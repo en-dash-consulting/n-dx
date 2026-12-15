@@ -12,7 +12,7 @@
  */
 
 import { extname } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 /** The script kind the JS/TS analyzers parse a file as. */
 function jsTsScriptKind(filePath: string): ts.ScriptKind {

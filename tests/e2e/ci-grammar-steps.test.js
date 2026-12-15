@@ -5,14 +5,15 @@
  * skip and CI stays green — the #762 defect, and the PR 12a one where the
  * packs' suites moved to a group the steps did not cover.
  *
- * Workflows are read as text (no YAML dependency at the root), parsing only
- * the shapes the workflow uses and fails loudly on any `if:` it cannot evaluate.
+ * Workflows are read as text by tests/helpers/github-workflow.js (no YAML
+ * dependency at the root); this test fails loudly on any `if:` it cannot evaluate.
  */
 
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { grammarSuites, needsGrammars } from "../../scripts/grammar-suites.mjs";
+import { matrixCombinations, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 // A Windows checkout (core.autocrlf=true) gives ci.yml CRLF line endings.
@@ -23,144 +24,7 @@ const WORKFLOWS = ["ci.yml", "release.yml"].map((file) => ({
 const RUNNER = "scripts/run-all-tests.mjs";
 const DECIDER = "scripts/grammar-suites.mjs";
 
-const indentOf = (line) => line.length - line.trimStart().length;
-const meaningful = (line) => line.trim() !== "" && !line.trimStart().startsWith("#");
-const unquote = (value) => value.trim().replace(/^(['"])(.*)\1$/, "$2");
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** `{ name: lines }` for each job under the top-level `jobs:`. */
-function parseJobs(text) {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
-  if (start < 0) throw new Error("ci.yml has no top-level `jobs:`");
-  const jobs = {};
-  let current = null;
-  for (const line of lines.slice(start + 1)) {
-    if (meaningful(line) && indentOf(line) === 0) break;
-    const header = /^ {2}([\w-]+):\s*$/.exec(line);
-    if (header) {
-      current = header[1];
-      jobs[current] = [];
-    } else if (current) {
-      jobs[current].push(line);
-    }
-  }
-  return jobs;
-}
-
-/** The lines nested under `key:` at `indent` inside `lines`. */
-function block(lines, key, indent) {
-  const at = lines.findIndex((l) => l === `${" ".repeat(indent)}${key}:` || l.startsWith(`${" ".repeat(indent)}${key}: #`));
-  if (at < 0) return null;
-  const body = [];
-  for (const line of lines.slice(at + 1)) {
-    if (meaningful(line) && indentOf(line) <= indent) break;
-    body.push(line);
-  }
-  return body;
-}
-
-/** Steps of a job: `{ name, id, if, run, index }`, with block scalars joined. */
-function parseSteps(jobLines) {
-  const stepsBlock = block(jobLines, "steps", 4) ?? [];
-  const steps = [];
-  let current = null;
-  let scalarKey = null;
-  for (const line of stepsBlock) {
-    const item = /^ {6}- (.*)$/.exec(line);
-    if (item) {
-      current = { index: steps.length, run: "" };
-      steps.push(current);
-      scalarKey = null;
-      readStepKey(current, item[1]);
-      continue;
-    }
-    if (!current || !meaningful(line)) continue;
-    if (indentOf(line) === 8) {
-      scalarKey = readStepKey(current, line.trim());
-    } else if (scalarKey && indentOf(line) > 8) {
-      current[scalarKey] += `${line.trim()}\n`;
-    }
-  }
-  return steps;
-}
-
-/** Records one `key: value` of a step; returns the key when its value is a block scalar. */
-function readStepKey(step, text) {
-  const kv = /^([\w-]+):\s*(.*)$/.exec(text);
-  if (!kv) return null;
-  const [, key, value] = kv;
-  if (/^[|>][-+]?$/.test(value)) {
-    step[key] = "";
-    return key;
-  }
-  step[key] = unquote(value);
-  return null;
-}
-
-/** A flow list `[a, b]` or a scalar. */
-function parseValue(raw) {
-  const text = raw.replace(/\s+#.*$/, "").trim();
-  const flow = /^\[(.*)\]$/.exec(text);
-  return flow ? flow[1].split(",").map(unquote) : unquote(text);
-}
-
-/**
- * The matrix combinations of a job, expanded the way GitHub Actions does: the
- * product of the list keys, then each `include` entry merged into every
- * combination whose original keys it matches, or added on its own when it
- * matches none.
- */
-function matrixCombinations(jobLines) {
-  const strategy = block(jobLines, "strategy", 4);
-  const matrix = strategy && block(strategy, "matrix", 6);
-  if (!matrix) return [{}];
-
-  const axes = {};
-  const includes = [];
-  let inInclude = false;
-  for (const line of matrix.filter(meaningful)) {
-    const indent = indentOf(line);
-    if (indent === 8) {
-      const kv = /^([\w-]+):\s*(.*)$/.exec(line.trim());
-      inInclude = kv[1] === "include";
-      if (!inInclude) axes[kv[1]] = parseValue(kv[2]);
-      continue;
-    }
-    if (!inInclude) continue;
-    const entry = /^- (.*)$/.exec(line.trim());
-    if (entry) includes.push({});
-    const kv = /^([\w-]+):\s*(.*)$/.exec(entry ? entry[1] : line.trim());
-    if (kv) includes[includes.length - 1][kv[1]] = parseValue(kv[2]);
-  }
-
-  let combos = [{}];
-  for (const [key, values] of Object.entries(axes)) {
-    const list = Array.isArray(values) ? values : [values];
-    combos = combos.flatMap((c) => list.map((v) => ({ ...c, [key]: v })));
-  }
-  const original = combos.map((c) => ({ ...c }));
-  for (const entry of includes) {
-    let matched = false;
-    combos.forEach((combo, i) => {
-      const fits = Object.entries(entry).every(([k, v]) => !(k in original[i]) || original[i][k] === v);
-      if (fits) {
-        matched = true;
-        Object.assign(combo, entry);
-      }
-    });
-    if (!matched) combos.push({ ...entry });
-  }
-  return combos;
-}
-
-/** Replaces `${{ matrix.x }}` in `text` with the combination's values. */
-function substitute(text, combo, where) {
-  return text.replace(/\$\{\{\s*matrix\.([\w-]+)\s*\}\}/g, (_, key) => {
-    if (!(key in combo)) throw new Error(`${where}: matrix.${key} is undefined for ${JSON.stringify(combo)}`);
-    return combo[key];
-  });
-}
 
 /** Comma-separated suite labels a run-all-tests step runs for `combo`. */
 function suitesRun(step, combo, where) {
@@ -295,6 +159,16 @@ describe("the guard itself", () => {
     const combos = matrixCombinations(parseJobs(job("", MATRIX)).test);
     expect(combos).toHaveLength(4);
     expect(combos.filter((c) => c.suites === "root,lang-java")).toHaveLength(2);
+  });
+
+  it("adds an include entry that would overwrite an axis value as its own combination, untouched by later entries", () => {
+    const extra = MATRIX.replace(
+      "        include:\n",
+      "        include:\n          - os: c\n            group: one\n          - os: c\n            group: two\n",
+    );
+    const combos = matrixCombinations(parseJobs(job("", extra)).test);
+    expect(combos).toHaveLength(6);
+    expect(combos.slice(4)).toEqual([{ os: "c", group: "one" }, { os: "c", group: "two" }]);
   });
 
   it("passes when the steps precede the run for the grammar groups", () => {

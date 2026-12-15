@@ -23,11 +23,19 @@ vi.mock("node:readline", () => ({
 }));
 
 let root: string;
+/**
+ * A directory's filesystem identity. Read as bigint: an NTFS file id is past
+ * 2^53, where a number rounds neighbouring directories to the same value.
+ */
+function identity(path: string): string {
+  const stat = statSync(path, { bigint: true });
+  return `${stat.dev}:${stat.ino}`;
+}
 const originalTTY = process.stdin.isTTY;
 function git(...args: string[]): string {
   // Identity, not spelling: Windows Git and Node may use different temp aliases.
   const top = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: root, encoding: "utf8" }).trim();
-  expect([statSync(top).dev, statSync(top).ino]).toEqual([statSync(root).dev, statSync(root).ino]);
+  expect(identity(top)).toBe(identity(root));
   return execFileSync("git", args, { cwd: root, encoding: "utf8" });
 }
 function put(path: string, bytes = "agent\n"): void {
@@ -113,16 +121,9 @@ it("does not visit unrelated or ignored subtrees, and preserves their empty dire
   const dirs = await captureBaselineDirectories(root);
   expect(dirs).toBeDefined();
   // Filesystem identity avoids macOS /var vs /private/var and Windows temp aliases.
-  const visited = read.mock.calls.map(([path]) => {
-    const stat = statSync(String(path));
-    return [stat.dev, stat.ino];
-  });
-  for (const path of excluded) {
-    const stat = statSync(join(root, path));
-    expect(visited).not.toContainEqual([stat.dev, stat.ino]);
-  }
-  const necessary = statSync(join(root, ".rex/changes/empty-before/nested"));
-  expect(visited).toContainEqual([necessary.dev, necessary.ino]);
+  const visited = read.mock.calls.map(([path]) => identity(String(path)));
+  for (const path of excluded) expect(visited).not.toContain(identity(join(root, path)));
+  expect(visited).toContain(identity(join(root, ".rex/changes/empty-before/nested")));
   read.mockClear();
 
   // Make the ignored paths cleanable after capture: their old empty directories
@@ -167,11 +168,8 @@ it("bounds nested-project scans to that project's PRD trees, including v1 and pr
   const read = vi.mocked(fsPromises.readdir).mockClear();
   const dirs = await captureBaselineDirectories(join(root, project));
   expect(dirs).toBeDefined();
-  const sibling = statSync(join(root, "packages/sibling"));
-  expect(read.mock.calls.map(([path]) => {
-    const stat = statSync(String(path));
-    return [stat.dev, stat.ino];
-  })).not.toContainEqual([sibling.dev, sibling.ino]);
+  expect(read.mock.calls.map(([path]) => identity(String(path))))
+    .not.toContain(identity(join(root, "packages/sibling")));
   for (const tree of trees) {
     put(`${tree}/empty-before/index.md`);
     put(`${tree}/new-parent/new-child/index.md`);

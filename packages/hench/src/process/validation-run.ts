@@ -24,6 +24,8 @@ import {
   reclaimIfStale,
   VALIDATION_SLOT_DIR_ENV,
   ValidationSlotAbortedError,
+  validationSlotCapacity,
+  type ValidationSlotLaneHolder,
   type ValidationSlotLease,
   type ValidationSlotWait,
 } from "./validation-slot.js";
@@ -44,7 +46,7 @@ export interface ValidationSlotRunOptions {
    * this process was handed, without a host lookup, when there is one.
    */
   slotDir?: string;
-  /** Where `NDX_VALIDATION_SLOT` and `NDX_VALIDATION_SLOT_DIR` are read from. Defaults to `process.env`. */
+  /** Where `NDX_VALIDATION_SLOT`, `NDX_VALIDATION_SLOT_DIR` and `NDX_VALIDATION_SLOTS` are read from. Defaults to `process.env`. */
   env?: NodeJS.ProcessEnv;
   /** The project the validation runs for, recorded for whoever waits. */
   projectDir: string;
@@ -82,6 +84,9 @@ export interface ValidationSlotExecOptions {
  */
 export type WithValidationSlot = <O extends ValidationSlotExecOptions>(options: O) => O;
 
+/** Invalid `NDX_VALIDATION_SLOTS` warnings already given: each once per process. */
+const warnedCapacities = new Set<string>();
+
 /**
  * Run `fn` inside the slot, or directly when `slot` is undefined. `fn` gets
  * `withSlot`; pass every validation command's exec options through it, after
@@ -102,10 +107,16 @@ export async function runInValidationSlot<T>(
   let lease: ValidationSlotLease;
   let slotDir = slot.slotDir;
   const queueStarted = Date.now();
+  const { capacity, warning: capacityWarning } = validationSlotCapacity(slot.env ?? process.env);
+  if (capacityWarning && !warnedCapacities.has(capacityWarning)) {
+    warnedCapacities.add(capacityWarning);
+    slot.onWarning?.(capacityWarning);
+  }
   try {
     slotDir ??= await resolveValidationSlotDir(slot.env);
     lease = await acquireValidationSlot({
       slotDir,
+      capacity,
       env: slot.env,
       projectDir: slot.projectDir,
       signal: slot.signal,
@@ -354,11 +365,18 @@ export function validationSlotFromConfig(
   };
 }
 
-/** The line printed while waiting for the slot. */
+/**
+ * The line printed while waiting for the slot: its holder with one lane,
+ * every live holder with more (rule 8).
+ */
 export function describeValidationSlotWait(wait: ValidationSlotWait): string {
-  const { holder } = wait;
-  const who = wait.holderAlive ? `pid ${holder.pid}` : `pid ${holder.pid} (exited; its tests still run)`;
-  return `Waiting for the validation slot held by ${who} in ${holder.projectDir} since ${holder.startedAt} (${wait.holderPath})`;
+  if (wait.capacity <= 1) return `Waiting for the validation slot held by ${describeSlotHolder(wait)}`;
+  return `Waiting for one of ${wait.capacity} validation slots, held by ${wait.holders.map(describeSlotHolder).join("; ")}`;
+}
+
+function describeSlotHolder({ holder, holderAlive, holderPath }: Omit<ValidationSlotLaneHolder, "lane">): string {
+  const who = holderAlive ? `pid ${holder.pid}` : `pid ${holder.pid} (exited; its tests still run)`;
+  return `${who} in ${holder.projectDir} since ${holder.startedAt} (${holderPath})`;
 }
 
 /** The queue/execution split printed after a validation run. */
