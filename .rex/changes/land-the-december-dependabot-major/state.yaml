@@ -1,6 +1,9 @@
 schema: "rex/v2"
 items:
   "698d6bd5-b1bb-44f8-852b-8d55e883cb4f":
+    startedAt: "2026-12-15T21:38:09.976Z"
+    activeIntervals: [{"end":"2026-12-15T21:39:39.257Z","start":"2026-12-15T21:38:09.976Z"}]
+    failureReason: "The run made no commits."
     createdAt: "2026-12-15T21:37:13.915Z"
-    lastModified: "2026-12-15T21:37:54.795Z"
+    lastModified: "2026-12-15T21:40:39.805Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
