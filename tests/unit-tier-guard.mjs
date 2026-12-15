@@ -40,8 +40,9 @@
  * THE REGISTER. Files that broke the rule when the guard was written are
  * listed, one row per file and reason, in `tests/unit-tier-register.md`. A
  * listed reason is allowed for that file on the systems the row names. The
- * register only shrinks: a listed file that ran every test, passed, and never
- * did what its row says fails in `afterAll` as a stale entry.
+ * register only shrinks: a listed file that ran every test in a worker of its
+ * own, passed, and never did what its row says fails in `afterAll` as a stale
+ * entry. (A shared worker cannot prove that; see `leaveFile`.)
  * `tests/e2e/unit-tier-register-policy.test.js` checks the rows themselves.
  *
  * RECORDING. With `NDX_UNIT_TIER_RECORD=<file>` nothing throws; every attempt
@@ -307,7 +308,14 @@ export function leaveFile(suite) {
     record({ file: s.file, complete, platform: process.platform });
     return;
   }
-  const stale = complete ? staleReasons(s.allowed, s.observed) : [];
+  // Only a file in a worker of its own can prove a row stale. In a shared
+  // worker (`isolate: false`) a memoised host probe — `which sh`, `vm_stat`,
+  // `ioreg` — runs once, for whichever file reaches it first, so a later file
+  // that would start it alone does not. Rows are recorded with every file
+  // isolated (scripts/unit-tier-register.mjs), so a shared file can only
+  // offend less than its rows say, never more.
+  const ownWorker = globalThis.__vitest_worker__?.config?.isolate !== false;
+  const stale = complete && ownWorker ? staleReasons(s.allowed, s.observed) : [];
   if (stale.length > 0) throw new Error(staleMessage(s.file, stale, process.platform));
 }
 
@@ -394,7 +402,9 @@ export function installUnitTierGuard({ afterEach, afterAll, testPath }) {
       globalThis.fetch = function (input, init) {
         if (state().active) {
           const url = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url ?? String(input);
-          if (!isLoopbackUrl(url)) {
+          // Only an absolute URL can name a host. Node's fetch rejects a
+          // relative one (the viewer's `/api/…` under jsdom) unparsed.
+          if (URL.canParse(url) && !isLoopbackUrl(url)) {
             try {
               attempt("network", `fetch ${url}`);
             } catch (error) {

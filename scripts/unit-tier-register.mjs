@@ -15,8 +15,9 @@
  *
  *   record   run the unit tier of every suite (root and each package with a
  *            tests/unit directory), or only the named ones, with the guard
- *            recording, into .test-logs/unit-tier-record.jsonl; then report
- *   report   report again from the last recording
+ *            recording, into .test-logs/unit-tier-record/<suite>.jsonl; then
+ *            report on every suite recorded there
+ *   report   report again from the recordings
  *   --write  rewrite the register rows from the recording: add each
  *            unregistered offence (Systems `all`) and drop each row this run
  *            proved stale. Rows for other systems, or for files that did not
@@ -28,7 +29,7 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSyncCli } from "../packages/core/win-spawn.js";
 import { invokedDirectly } from "./lib/invoked-directly.mjs";
@@ -36,7 +37,9 @@ import { parseRegister, REASONS, REGISTER_PATH, SPAWNS_GIT_NOTE, SYSTEMS } from 
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const VITEST_BIN = join(ROOT, "node_modules", "vitest", "vitest.mjs");
-const RECORD_PATH = join(ROOT, ".test-logs", "unit-tier-record.jsonl");
+/** One recording per suite, so re-recording one suite keeps the others. */
+const RECORD_DIR = join(ROOT, ".test-logs", "unit-tier-record");
+const GUARD_TEST = "tests/unit/unit-tier-guard.test.js";
 
 /** Suites with a unit tier: `root` and package directory names. */
 export function unitSuites() {
@@ -50,17 +53,48 @@ export function suiteOf(file) {
 }
 
 /**
+ * Host probes that production code starts on only some systems, and where.
+ * Elsewhere it reads a file or the os module instead, or (sandbox-exec on
+ * Linux) probes bwrap only when it is on PATH, which CI's Ubuntu image lacks.
+ */
+const PROBE_SYSTEMS = {
+  "sandbox-exec": ["darwin"], // llm-client sandbox.ts: the Seatbelt backend
+  vm_stat: ["darwin"], // llm-client system-memory.ts: os.freemem elsewhere
+  sysctl: ["darwin"],
+  getconf: ["darwin"], // DARWIN_USER_CACHE_DIR
+  ioreg: ["darwin", "win32"], // hench validation-slot-dir.ts: `reg query` on Windows, /etc/machine-id on Linux
+};
+
+/** The program name in a recorded spawn detail such as `execFileSync(/usr/bin/vm_stat …)`. */
+export function programOf(detail) {
+  const command = String(detail).replace(/^\w+\(/, "").replace(/\)$/, "").replace(/"/g, "").split(" ")[0];
+  return basename(command.split("\\").join("/")).replace(/\.exe$/i, "");
+}
+
+/**
+ * The systems a `spawns-process` row applies to, from the programs the file
+ * started: every system unless each program is a probe that runs on only some.
+ *
+ * @param {Iterable<string>} programs
+ */
+export function systemsFor(programs) {
+  const sets = [...programs].map((p) => PROBE_SYSTEMS[p]);
+  if (sets.length === 0 || sets.some((s) => s === undefined)) return [...SYSTEMS];
+  return SYSTEMS.filter((system) => sets.some((s) => s.includes(system)));
+}
+
+/**
  * Summarise recorded JSON lines.
  *
  * @param {string} text  The recording.
  */
 export function summarise(text) {
-  /** @type {Map<string, { reasons: Set<string>, complete: boolean | undefined }>} */
+  /** @type {Map<string, { reasons: Set<string>, programs: Set<string>, complete: boolean | undefined }>} */
   const files = new Map();
   /** @type {Map<number, { calls: number, files: Set<string> }>} */
   const delays = new Map();
   const entry = (file) => {
-    if (!files.has(file)) files.set(file, { reasons: new Set(), complete: undefined });
+    if (!files.has(file)) files.set(file, { reasons: new Set(), programs: new Set(), complete: undefined });
     return files.get(file);
   };
   for (const line of text.split("\n")) {
@@ -69,6 +103,7 @@ export function summarise(text) {
     const e = entry(rec.file);
     if (rec.reason) {
       e.reasons.add(rec.reason);
+      if (rec.reason === "spawns-process") e.programs.add(programOf(rec.detail));
       if (rec.reason === "sleeps") {
         const d = delays.get(rec.delay) ?? { calls: 0, files: new Set() };
         d.calls += 1;
@@ -121,16 +156,23 @@ export function withRows(text, rows) {
 }
 
 function record(suites) {
-  mkdirSync(dirname(RECORD_PATH), { recursive: true });
-  rmSync(RECORD_PATH, { force: true });
+  mkdirSync(RECORD_DIR, { recursive: true });
   let failed = 0;
   for (const suite of suites) {
+    const log = join(RECORD_DIR, `${suite}.jsonl`);
+    rmSync(log, { force: true });
     const cwd = suite === "root" ? ROOT : join(ROOT, "packages", suite);
     console.log(`\nRecording the unit tier of ${suite} …`);
-    const result = spawnSyncCli(process.execPath, [VITEST_BIN, "run", "tests/unit", "--reporter=dot"], {
+    // The guard's own test offends on purpose and asserts the refusals that
+    // recording turns off, so it is no part of a recording.
+    const exclude = suite === "root" ? ["--exclude", GUARD_TEST] : [];
+    const result = spawnSyncCli(process.execPath, [VITEST_BIN, "run", "tests/unit", "--reporter=dot", ...exclude], {
       cwd,
       stdio: "inherit",
-      env: { ...process.env, NDX_UNIT_TIER_RECORD: RECORD_PATH },
+      // Every file in a worker of its own: a memoised host probe then runs for
+      // each file that reaches it, not only the first one in a shared worker,
+      // so the recording does not depend on how files were scheduled.
+      env: { ...process.env, NDX_UNIT_TIER_RECORD: log, NDX_TEST_ISOLATE_ALL: "1" },
       logInvocation: false,
     });
     if (result.error) throw result.error;
@@ -140,11 +182,13 @@ function record(suites) {
 }
 
 function report(write) {
-  if (!existsSync(RECORD_PATH)) {
+  const logs = existsSync(RECORD_DIR) ? readdirSync(RECORD_DIR).filter((f) => f.endsWith(".jsonl")).sort() : [];
+  if (logs.length === 0) {
     console.error("No recording. Run: node scripts/unit-tier-register.mjs record");
     process.exit(2);
   }
-  const summary = summarise(readFileSync(RECORD_PATH, "utf-8"));
+  console.log(`Recorded suites: ${logs.map((f) => f.replace(/\.jsonl$/, "")).join(", ")}`);
+  const summary = summarise(logs.map((f) => readFileSync(join(RECORD_DIR, f), "utf-8")).join("\n"));
   const text = readFileSync(REGISTER_PATH, "utf-8");
   const rows = parseRegister(text);
   const { unregistered, stale, missing } = compare(summary, rows, process.platform);
@@ -178,10 +222,16 @@ function report(write) {
   if (write && differs > 0) {
     const drop = new Set([...stale, ...missing]);
     const kept = rows.filter((r) => !drop.has(r));
-    const added = unregistered.map(({ file, reason }) => ({
+    // A row for another system gains this one rather than a second row.
+    const fresh = unregistered.filter(({ file, reason }) => {
+      const row = kept.find((r) => r.file === file && r.reason === reason);
+      if (row) row.systems = SYSTEMS.filter((s) => s === process.platform || row.systems.includes(s));
+      return !row;
+    });
+    const added = fresh.map(({ file, reason }) => ({
       file,
       reason,
-      systems: [...SYSTEMS],
+      systems: reason === "spawns-process" ? systemsFor(summary.files.get(file).programs) : [...SYSTEMS],
       note: reason === "spawns-git" ? SPAWNS_GIT_NOTE : "",
     }));
     writeFileSync(REGISTER_PATH, withRows(text, [...kept, ...added]));
