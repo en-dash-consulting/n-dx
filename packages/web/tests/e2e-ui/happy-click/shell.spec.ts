@@ -188,6 +188,79 @@ test("FAQ opens, sections expand one at a time, and it closes", async ({ page })
   expect(tracker.errors).toEqual([]);
 });
 
+test("Feedback opens, holds an empty report back, fills both links, and closes", async ({ page }) => {
+  const tracker = trackConsoleErrors(page);
+  await gotoView(page, "plan");
+  await page.getByRole("button", { name: "Send feedback" }).click();
+  const dialog = page.getByRole("dialog", { name: "Send feedback" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Title")).toBeFocused();
+
+  // An incomplete report puts no URL on the page, so a middle-click or
+  // "Open link in new tab" has nothing to carry off: the actions are buttons.
+  const noUrl = dialog.locator('[href*="github.com"], [href^="mailto:"]');
+  await expect(noUrl).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Open GitHub issue" }).click({ button: "middle" });
+  await dialog.getByRole("button", { name: "Open GitHub issue" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Add a title.");
+  await expect(dialog.getByLabel("Title")).toBeFocused();
+  expect(page.context().pages()).toHaveLength(1);
+  await dialog.getByLabel("Title").fill("E2E feedback title");
+  await expect(noUrl).toHaveCount(0);
+
+  await dialog.getByLabel("Change request").check();
+  await dialog.getByLabel("Details").fill("E2E feedback details");
+  const github = dialog.getByRole("link", { name: "Open GitHub issue" });
+  // Measured as the browser serialises it, which is what the length limit is about.
+  const issue = new URL(await github.evaluate((a) => (a as HTMLAnchorElement).href));
+  expect(issue.hostname).toBe("github.com");
+  expect(issue.searchParams.get("title")).toBe("E2E feedback title");
+  expect(issue.searchParams.get("labels")).toBe("enhancement");
+  expect(issue.searchParams.get("body")).toContain("E2E feedback details");
+  await expect(dialog.getByRole("link", { name: "Send by email" })).toHaveAttribute("href", /^mailto:.+subject=.*E2E%20feedback%20title/);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send feedback" })).toBeFocused();
+  expect(tracker.errors).toEqual([]);
+});
+
+test("Feedback keeps the draft when a selection in Details is dragged out onto the backdrop", async ({ page }) => {
+  await gotoView(page, "plan");
+  await page.getByRole("button", { name: "Send feedback" }).click();
+  const dialog = page.getByRole("dialog", { name: "Send feedback" });
+  const details = dialog.getByLabel("Details");
+  await details.fill("Text to select and drag out of the dialog");
+  const box = (await details.boundingBox())!;
+  const modal = (await dialog.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 10);
+  await page.mouse.down();
+  // Out past the dialog's left edge, onto the backdrop, and release there.
+  await page.mouse.move(Math.max(2, modal.x - 10), box.y + 10, { steps: 8 });
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await expect(details).toHaveValue("Text to select and drag out of the dialog");
+
+  // A click that starts and ends on the backdrop still closes it.
+  await page.mouse.click(Math.max(2, modal.x - 10), Math.max(2, modal.y - 10));
+  await expect(dialog).toHaveCount(0);
+});
+
+test("Feedback shows why a send did nothing on a phone-sized screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await gotoView(page, "plan");
+  await page.getByRole("button", { name: "Send feedback" }).click();
+  const dialog = page.getByRole("dialog", { name: "Send feedback" });
+  await dialog.getByLabel("Title").fill("A title");
+  await dialog.getByLabel("Details").blur();
+  await dialog.getByRole("button", { name: "Open GitHub issue" }).click();
+  const status = dialog.getByRole("status");
+  await expect(status).toHaveText("Add some details.");
+  await expect(status).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByLabel("Details")).toBeFocused();
+  await expect(dialog.getByLabel("Details")).toBeInViewport();
+});
+
 test("search overlay finds the fixture task and opens it in Tasks", async ({ page }) => {
   const tracker = trackConsoleErrors(page);
   await gotoView(page, "analyze");
