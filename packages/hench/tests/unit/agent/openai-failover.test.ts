@@ -247,8 +247,8 @@ describe("OpenAI bounded API failover", () => {
       if (String(url).includes("openai")) return rejected(body.model === request.model ? 401 : 404);
       expect(String(url)).toBe("https://api.anthropic.com/v1/messages");
       const headers = new Headers(init.headers);
-      expect(headers.get("x-api-key")).toBe("claude-fixture");
-      expect(headers.get("authorization")).toBeNull();
+      expect(headers.get("authorization")).toBe("Bearer claude-fixture");
+      expect(headers.get("x-api-key")).toBeNull();
       expect(body.input).toBeUndefined();
       expect(body.messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "assistant" })]));
       expect(body.tools[0].input_schema).toBeDefined();
@@ -262,5 +262,21 @@ describe("OpenAI bounded API failover", () => {
     expect(result.stop_reason).toBe("end_turn");
     expect(executor.selection.vendor).toBe("claude");
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("sends x-api-key and no Authorization to a custom Claude endpoint after failover", async () => {
+    const claudeHeaders: Headers[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      if (String(url).includes("openai")) return rejected(body.model === request.model ? 401 : 404);
+      expect(String(url)).toBe("https://gateway.example/anthropic/v1/messages");
+      claudeHeaders.push(new Headers(init.headers));
+      return new Response(JSON.stringify({ id: "msg_1", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: "Done" }], stop_reason: "end_turn", usage: { input_tokens: 20, output_tokens: 4 } }), { headers: { "Content-Type": "application/json" } });
+    }));
+    const { executor } = setup({ ...llm, claude: { ...llm.claude, api_endpoint: "https://gateway.example/anthropic" } });
+    await executor.call(request, hooks());
+    expect(claudeHeaders).toHaveLength(1);
+    expect(claudeHeaders[0].get("x-api-key")).toBe("claude-fixture");
+    expect(claudeHeaders[0].get("authorization")).toBeNull();
   });
 });

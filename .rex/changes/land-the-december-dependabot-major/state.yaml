@@ -1,9 +1,10 @@
 schema: "rex/v2"
 items:
   "698d6bd5-b1bb-44f8-852b-8d55e883cb4f":
+    status: "in_progress"
     startedAt: "2026-12-15T21:38:09.976Z"
-    activeIntervals: [{"end":"2026-12-15T21:39:39.257Z","start":"2026-12-15T21:38:09.976Z"}]
+    activeIntervals: [{"end":"2026-12-15T21:39:39.257Z","start":"2026-12-15T21:38:09.976Z"},{"start":"2026-12-15T21:41:08.381Z"}]
     failureReason: "The run made no commits."
     createdAt: "2026-12-15T21:37:13.915Z"
-    lastModified: "2026-12-15T21:40:39.805Z"
+    lastModified: "2026-12-15T21:41:10.669Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

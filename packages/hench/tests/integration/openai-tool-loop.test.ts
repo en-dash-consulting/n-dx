@@ -279,7 +279,9 @@ describe("direct OpenAI agent execution", () => {
       if (body.messages.some((message: { content: unknown[] }) => message.content.length === 0)) {
         return new Response("messages must have non-empty content", { status: 400 });
       }
-      expect(new Headers(init.headers).get("x-api-key")).toBe("claude-fixture");
+      const headers = new Headers(init.headers);
+      expect(headers.get("authorization")).toBe("Bearer claude-fixture");
+      expect(headers.get("x-api-key")).toBeNull();
       expect(body.tools[0].input_schema).toBeDefined();
       const content = turns[index++].filter((item: any) => item.type !== "reasoning").map((item: any) => item.type === "function_call"
         ? { type: "tool_use", id: item.call_id, name: item.name, input: JSON.parse(item.arguments) }
