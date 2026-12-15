@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { isAbsolute } from 'node:path';
+
 /** Independent inventory: never derive this table from annotations or the manifest.
  * This is a contract oracle for the sibling adapters, NOT runtime enforcement.
  */
@@ -44,16 +47,18 @@ export function contractOperation(server, name, args = {}) {
 }
 
 export const ROLE_OPERATIONS = {
-  executor: ['read', 'preview', 'execute', 'repair'],
-  'self-review': ['read', 'preview', 'execute', 'repair'],
+  executor: ['read', 'preview', 'repair'],
+  'self-review': ['read', 'preview', 'repair'],
   'independent-review': ['read', 'preview'],
-  hench: ['read', 'preview', 'execute', 'persist'],
+  hench: ['read', 'preview', 'persist'],
 };
 
 /** Specification only. Inputs are schema-validated and the binding is verified
  * before this decision; no request argument can supply either authority. */
-export function contractDecision(binding, server, method, params = {}) {
-  if (!Object.hasOwn(ROLE_OPERATIONS, binding.role)) return 'deny';
+export function contractDecision(binding, server, method, params = {}, evidence = {}) {
+  // Trusted validator/verifier results, never supplied by the request itself.
+  if (evidence.argumentsValid !== true || evidence.identityVerified !== true
+    || !contractValidBinding(binding)) return 'deny';
   const registered = binding.servers.find(entry => entry.name === server);
   if (!Object.hasOwn(MCP_CONTRACT, server) || !registered || registered.transport !== 'stdio') return 'deny';
   if (method === 'resources/read') {
@@ -61,31 +66,42 @@ export function contractDecision(binding, server, method, params = {}) {
       && MCP_CONTRACT[server].resources.includes(params.uri) ? 'allow' : 'deny';
   }
   if (method !== 'tools/call' || !registered.toolNames.includes(params.name)) return 'deny';
-  const args = params.arguments ?? {};
+  const args = params.arguments === undefined ? {} : params.arguments;
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return 'deny';
   const operation = contractOperation(server, params.name, args);
-  if (operation === 'execute' && !binding.executionTrusted) return 'deny';
+  if (operation === 'execute') return 'deny'; // MCP server process is not confined
+  const scoped = ['executor', 'self-review'].includes(binding.role);
+  if (scoped && params.name === 'add_item' && Object.hasOwn(args, 'run')) return 'deny';
+  if (scoped && params.name === 'place_change') {
+    if (['propose', 'proposed', 'criteria', 'summary'].some(key => Object.hasOwn(args, key))) return 'deny';
+    if (args.relation === 'amends') return 'deny';
+    if (Object.hasOwn(args, 'target')) return args.relation === 'touches' ? 'allow' : 'deny';
+    return Object.hasOwn(args, 'relation') ? 'deny' : 'allow';
+  }
   if (ROLE_OPERATIONS[binding.role].includes(operation)) return 'allow';
   if (server !== 'rex' || !['executor', 'self-review'].includes(binding.role)) return 'deny';
   if (['add_item', 'place_change'].includes(params.name)) return 'allow';
   const taskId = params.name === 'append_log' ? args.itemId : args.id;
   if (!['update_task_status', 'append_log'].includes(params.name)
     || !binding.assignedTaskId || taskId !== binding.assignedTaskId) return 'deny';
-  return params.name === 'update_task_status' && args.status === 'completed' ? 'hold' : 'allow';
+  if (params.name === 'append_log') return 'allow';
+  if (args.status === 'completed') return evidence.holdRecorded === true ? 'hold' : 'deny';
+  return ['in_progress', 'pending', 'failing', 'blocked', 'deferred'].includes(args.status) ? 'allow' : 'deny';
 }
 
 /** Compare effective authority, not executor/self-review labels. The digests
  * cover validated argument policy, execution trust and process confinement. */
-export function contractCanContinue(previous, next, cliPreservesAuthority) {
+export function contractCanContinue(previous, next, cliPreservesAuthority, purpose = 'continuation') {
+  if (purpose !== 'continuation' || ![previous, next].every(contractValidBinding)) return false;
   // The launcher supplies verified capability for this CLI and continuation mode.
   if (cliPreservesAuthority !== true) return false;
-  if (previous.role === 'independent-review' || next.role === 'independent-review'
+  if (previous.role === 'independent-review' || ['self-review', 'independent-review'].includes(next.role)
     || previous.mandatoryFresh || next.mandatoryFresh) return false;
-  if (![previous, next].every(binding => binding.version === 1
-    && Object.hasOwn(ROLE_OPERATIONS, binding.role)
-    && binding.assignedTaskId && binding.assignedRoot && binding.checkoutIdentity
-    && binding.argumentPolicyDigest && binding.executionTrustDigest && binding.confinementDigest
-    && binding.servers.length > 0
-    && binding.servers.every(server => server.transport === 'stdio' && server.identity))) return false;
+  return contractSameAuthority(previous, next);
+}
+
+export function contractSameAuthority(previous, next) {
+  if (![previous, next].every(contractValidBinding)) return false;
   const effective = binding => ({
     version: binding.version,
     assignedTaskId: binding.assignedTaskId,
@@ -104,4 +120,54 @@ export function contractCanContinue(previous, next, cliPreservesAuthority) {
     })).sort((a, b) => a.name.localeCompare(b.name)),
   });
   return JSON.stringify(effective(previous)) === JSON.stringify(effective(next));
+}
+
+/** Structural checks; identity and strict argument validation are separate prerequisites. */
+export function contractValidBinding(b) {
+  const text = value => typeof value === 'string' && value.trim().length > 0;
+  const names = values => Array.isArray(values) && values.every(text) && new Set(values).size === values.length;
+  return Boolean(b && b.version === 1 && text(b.role) && Object.hasOwn(ROLE_OPERATIONS, b.role)
+    && ['assignedTaskId', 'assignedRoot', 'checkoutIdentity', 'argumentPolicyDigest',
+      'executionTrustDigest', 'confinementDigest'].every(key => text(b[key]))
+    && isAbsolute(b.assignedRoot)
+    && typeof b.mandatoryFresh === 'boolean' && typeof b.executionTrusted === 'boolean'
+    && Array.isArray(b.servers) && b.servers.length > 0
+    && new Set(b.servers.map(server => server?.name)).size === b.servers.length
+    && b.servers.every(server => server && text(server.name) && Object.hasOwn(MCP_CONTRACT, server.name)
+      && server.transport === 'stdio' && text(server.identity)
+      && names(server.toolNames) && names(server.resourceUris)
+      && server.toolNames.every(name => contractToolNames(server.name).includes(name))
+      && server.resourceUris.every(uri => MCP_CONTRACT[server.name].resources.includes(uri))));
+}
+
+/** Only a verified, same-attempt missing-report recovery waives the fresh-start guard. */
+export function contractReviewRecovery(previous, next, attempt, cliPreservesAuthority) {
+  if (!attempt || attempt.missingReport !== true || attempt.recoveries !== 0
+    || !attempt.id || attempt.id !== attempt.nextId || !attempt.sessionId
+    || attempt.sessionId !== attempt.nextSessionId || attempt.verified !== true) return false;
+  if (![previous, next].every(contractValidBinding)
+    || !['self-review', 'independent-review'].includes(previous.role) || previous.role !== next.role
+    || previous.mandatoryFresh !== next.mandatoryFresh) return false;
+  return cliPreservesAuthority === true && contractSameAuthority(previous, next);
+}
+
+export function contractOrientationFork(orientation, next, evidence = {}) {
+  return Boolean(orientation && !Object.hasOwn(orientation, 'role')
+    && !Object.hasOwn(orientation, 'assignedTaskId') && !Object.hasOwn(orientation, 'servers')
+    && contractValidBinding(next) && next.role === 'executor'
+    && evidence.mode === 'fork' && evidence.cliPreservesAuthority === true
+    && evidence.orientationVerified === true && evidence.freshBindingVerified === true
+    && orientation.assignedRoot === next.assignedRoot
+    && orientation.checkoutIdentity === next.checkoutIdentity
+    && orientation.confinementDigest === next.confinementDigest);
+}
+
+/** Identity projection from verified launch facts, excluding the separate handoff. */
+export function contractServerIdentity(launch) {
+  const stable = launch?.stable;
+  const fields = ['executable', 'installation', 'project', 'environmentDigest'];
+  if (!stable || !fields.every(key => typeof stable[key] === 'string' && stable[key].trim())
+    || !Array.isArray(stable.argv) || !stable.argv.every(arg => typeof arg === 'string')) return null;
+  const identity = [...fields.map(key => stable[key]), stable.argv];
+  return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }

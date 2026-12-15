@@ -203,7 +203,7 @@ Rex and sourcevision expose MCP servers over stdio (default) and HTTP (`ndx star
 - `move_item` — reparent an item in the PRD tree
 - `merge_items` — consolidate duplicate sibling items
 - `get_recommendations` — sourcevision-based recommendations
-- `verify_criteria` — map criteria by default. Explicit `runTests: true` can execute a trusted repository test command. The managed contract also requires role permission.
+- `verify_criteria` — map criteria by default. Explicit `runTests: true` can execute a trusted repository test command. The managed MCP contract requires mapping only, even with trust, until the MCP server process is confined. Executors test through their sandboxed shell.
 - `reorganize` — detect and fix structural issues
 - `health` — PRD structure health score
 - `facets` — list configured facets with distribution
