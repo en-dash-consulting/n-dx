@@ -61,6 +61,12 @@ Some cross-zone dependencies use callback injection rather than gateway imports.
 - Every injection seam must have a named TypeScript interface
 - New seams require an entry in this table
 
+A package other than web or core that grows an injection seam puts its registry
+in that package's own `AGENTS.md`, with its `CLAUDE.md` reduced to the
+`@AGENTS.md` import — `packages/llm-client/` is the reference pair. Do not add a
+new `.claude/rules/` registry: that directory is read by Claude Code and nothing
+else, so a registry parked there is invisible to every other assistant.
+
 ## Gateway JSDoc Template
 
 ```typescript

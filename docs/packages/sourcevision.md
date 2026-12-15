@@ -487,3 +487,24 @@ Available via `sourcevision mcp .` (stdio) or `ndx start .` (HTTP). Claude Code 
 | `set_file_archetype` | Override archetype classification for a file |
 | `get_route_tree` | Route structure (pages, API routes, layouts) |
 | `get_readiness` | SDLC readiness scorecard — the same artifact `sourcevision readiness` prints (heuristic) |
+| `get_tests_map` | Experimental. The tests map for exactly one of `path` or `zone`; neither or both is refused, and the whole map is never returned. A path gives that file's tests.json source or test entry. A zone gives its source files (`testedBy`, `reach`, `untestedExports`) and test files (tier, count of files reached directly), at most 50 of each in path order, with `counts` stating the uncapped totals and `capped` set when a list was cut. Unknown path or zone: the not-found text the other tools use. Without tests.json, a note to run analyze. Limits below |
+
+`get_file_info` and `get_tests_map` read tests.json, so what they take from it
+is experimental (see [the public surface](../architecture/public-surface.md)).
+Its limits, in full:
+
+- **Static.** The map is built from the import and call graphs without running
+  a test, so coverage through a spawned CLI, a dynamic import or any other path
+  the graphs do not hold is missed: a source a test reaches only by spawning a
+  process shows as untested.
+- **Behaviors.** Only a behavior with `mocked === false` is known to be real.
+  `mocked: true` means a mock in the test (or the file holding the call)
+  replaces it. An absent `mocked` means the analysis cannot tell: the call may
+  be mocked, or (`.listen` on an unknown receiver) not that behavior at all.
+  Every pack behavior lacks `mocked`. Detection is per file, so an injected fake
+  passed as an argument is not seen, and a partial module mock marks every call
+  into that module as mocked.
+- **untestedExports** can include functions that tests do call: a call counts
+  only through a plain named import, so one through a namespace, a renamed or
+  default import, a re-exporting index file, a class method or a dynamic call
+  is missed.

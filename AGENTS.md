@@ -213,7 +213,7 @@ Follow `.rex/workflow.md` for task execution discipline. Key steps:
 1. Run the project's validation command to ensure a clean state.
 2. Call `get_next_task` to pick up an actionable task, then `claim_task` so another worktree's agent skips it.
 3. Read the task's full context: parent chain, description, acceptance criteria.
-4. Implement using TDD where possible: failing test → green → refactor.
+4. Find the tests that already cover the code you are changing and extend them. Add a new test file only when none fits. Test a behaviour at one tier (unit, integration or e2e), not at several. Write the failing test first, then make it pass, then refactor.
 5. Run validation and tests.
 6. Call `update_task_status` to mark the task complete.
 7. Call `append_log` with what was done, decisions made, and issues encountered.
@@ -284,6 +284,7 @@ Two MCP servers provide structured access to project data. They are configured i
 - `get_classifications`
 - `get_route_tree`
 - `get_readiness`
+- `get_tests_map`
 
 **Write tools** (modify project state, use with care):
 

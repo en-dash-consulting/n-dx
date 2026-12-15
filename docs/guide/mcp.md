@@ -136,6 +136,7 @@ Rex reads the PRD's layout from disk. A v2 PRD is the product layer (`.ndx/rex/p
 | `get_classifications` | File archetype classifications |
 | `get_route_tree` | Route structure (pages, API routes, layouts) |
 | `get_readiness` | SDLC readiness scorecard: whether each practice exists and is wired up, not how good it is |
+| `get_tests_map` | Tests map for one file or one zone (experimental) |
 | `set_file_archetype` | Override archetype classification for a file |
 
 ## Migrating from stdio to HTTP (Claude)

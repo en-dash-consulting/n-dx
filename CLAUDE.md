@@ -232,6 +232,7 @@ Rex and sourcevision expose MCP servers over stdio (default) and HTTP (`ndx star
 - `set_file_archetype` — override archetype classification for a file
 - `get_route_tree` — route structure (pages, API routes, layouts)
 - `get_readiness` — SDLC readiness scorecard (tests, CI, CD, rollback, migrations, feature flags, quality gates, observability, agent safety), scored from `sdlc-profile.json`. Heuristic: it detects whether a practice exists and is wired up, not whether it is good
+- `get_tests_map` — static tests map for one file or one zone (experimental)
 
 ## Changeset Versioning
 

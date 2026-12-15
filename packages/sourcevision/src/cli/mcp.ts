@@ -397,6 +397,8 @@ function registerZoneTools(server: McpServer, context: McpContext): void {
   );
 }
 
+const TESTS_MAP_NOTE = "No tests.json yet: run 'sourcevision analyze' to map which tests reach this code.";
+
 /**
  * What tests.json says about one file, for `get_file_info`: a source file's
  * `testedBy` and `reach`, or a test file's tier, reach and behaviors. Without
@@ -405,13 +407,92 @@ function registerZoneTools(server: McpServer, context: McpContext): void {
  */
 function testsMapFields(tests: TestsMap | null, path: string): Record<string, unknown> {
   if (!tests) {
-    return { testsMapNote: "No tests.json yet: run 'sourcevision analyze' to map which tests reach this file." };
+    return { testsMapNote: TESTS_MAP_NOTE };
   }
   const source = tests.sources.find((s) => s.path === path);
   if (source) return { testedBy: source.testedBy, reach: source.reach };
   const test = tests.tests.find((t) => t.path === path);
   if (test) return { test: { tier: test.tier, reaches: test.reaches, behaviors: test.behaviors } };
   return {};
+}
+
+/** The most source and test entries `get_tests_map` returns for one zone. */
+export const TESTS_MAP_ZONE_CAP = 50;
+
+/**
+ * One zone's part of tests.json: its source files with `testedBy`, `reach`
+ * and untested exports, its test files (tier and direct reach only; ask for
+ * a test file by path for the rest), and uncapped counts. Each list holds at
+ * most {@link TESTS_MAP_ZONE_CAP} entries, in tests.json's path order.
+ */
+function zoneTestsMap(tests: TestsMap, zone: { id: string; name: string; files: string[] }) {
+  const files = new Set(zone.files);
+  const sources = tests.sources.filter((s) => files.has(s.path));
+  const testFiles = tests.tests.filter((t) => files.has(t.path));
+  const byTier = { unit: 0, integration: 0, e2e: 0, unknown: 0 };
+  for (const t of testFiles) byTier[t.tier]++;
+  return {
+    zone: { id: zone.id, name: zone.name },
+    counts: {
+      sourceFiles: sources.length,
+      sourceFilesReached: sources.filter((s) => s.testedBy.length > 0).length,
+      sourceFilesWithUntestedExports: sources.filter((s) => s.untestedExports.length > 0).length,
+      testFiles: testFiles.length,
+      testFilesByTier: byTier,
+    },
+    sources: sources.slice(0, TESTS_MAP_ZONE_CAP).map((s) => ({
+      path: s.path,
+      testedBy: s.testedBy,
+      reach: s.reach,
+      untestedExports: s.untestedExports,
+    })),
+    tests: testFiles.slice(0, TESTS_MAP_ZONE_CAP).map((t) => ({
+      path: t.path,
+      tier: t.tier,
+      directlyReachedFiles: t.reaches.files.length,
+    })),
+    capped: sources.length > TESTS_MAP_ZONE_CAP || testFiles.length > TESTS_MAP_ZONE_CAP,
+  };
+}
+
+function registerTestsMapTools(server: McpServer, context: McpContext): void {
+  registerTool(
+    server,
+    context,
+    "get_tests_map",
+    "Get the static tests map for one file or one zone: pass exactly one of path or zone. Experimental: the result's shape may change. " +
+      "A path returns that file's source entry (testedBy, reach, untestedExports) or test entry (tier, reaches, behaviors). " +
+      `A zone returns its source and test files, at most ${TESTS_MAP_ZONE_CAP} of each, with uncapped counts. ` +
+      "Limits: the map is static and can miss coverage through a spawned CLI. Only a behavior with mocked === false is known to be real; " +
+      "an absent mocked means the analysis cannot tell. untestedExports can include functions that tests do call.",
+    {
+      path: z.string().optional().describe("File path (relative to project root)"),
+      zone: z.string().optional().describe("Zone ID"),
+    },
+    ({ path, zone: zoneId }) => {
+      if ((path === undefined) === (zoneId === undefined)) {
+        return { ...textResult("Pass exactly one of path or zone; the whole tests map is never returned."), isError: true };
+      }
+      const data = context.freshData();
+      if (!data.tests) return textResult(TESTS_MAP_NOTE);
+
+      if (path !== undefined) {
+        const source = data.tests.sources.find((s) => s.path === path);
+        if (source) return jsonResult({ source });
+        const test = data.tests.tests.find((t) => t.path === path);
+        if (test) return jsonResult({ test });
+        return textResult(`File "${path}" not found in the tests map.`);
+      }
+
+      if (!data.zones) return textResult("No zones data available.");
+      const zone = findZoneById(data.zones.zones, zoneId!);
+      if (!zone) {
+        const available = data.zones.zones.map((z) => z.id).join(", ");
+        return textResult(`Zone "${zoneId}" not found. Available: ${available}`);
+      }
+      return jsonResult(zoneTestsMap(data.tests, zone));
+    }
+  );
 }
 
 function registerFileTools(server: McpServer, context: McpContext): void {
@@ -421,7 +502,8 @@ function registerFileTools(server: McpServer, context: McpContext): void {
     "get_file_info",
     "Get inventory entry, zone, and imports for a file, and what the static tests map says about it. Use before modifying a file to understand its role, dependencies and tests. " +
       "A source file gets testedBy (test, tier, depth): its nearest tests, so a depth above 1 means no test imports the file directly; an empty list means no test reaches it. " +
-      "A test file gets its tier, reached files and behaviors. The map is static and can miss coverage through a spawned CLI.",
+      "A test file gets its tier, reached files and behaviors. The map is static and can miss coverage through a spawned CLI. " +
+      "Experimental: only the fields from tests.json (testedBy, reach, testsMapNote, test).",
     { path: z.string().describe("File path (relative to project root)") },
     ({ path }) => {
       const data = context.freshData();
@@ -627,6 +709,7 @@ function registerMcpTools(server: McpServer, context: McpContext): void {
   registerOverviewTools(server, context);
   registerZoneTools(server, context);
   registerFileTools(server, context);
+  registerTestsMapTools(server, context);
   registerClassificationTools(server, context);
   registerComponentTools(server, context);
   registerReadinessTools(server, context);

@@ -58,10 +58,14 @@ registration order and complete schemas are pinned by
 
 ## Sourcevision MCP inventory
 
-All tools below are declared for the freeze; none is individually marked
-experimental. Analysis quality is heuristic; freezing a result shape does
-not promise that every detected zone, finding or readiness score stays the
-same after an analysis improvement.
+All tools below are declared for the freeze. Analysis quality is heuristic;
+freezing a result shape does not promise that every detected zone, finding or
+readiness score stays the same after an analysis improvement.
+
+tests.json is outside the surface, so what comes from it is experimental: the
+result of `get_tests_map`, and the fields `get_file_info` takes from tests.json
+(`testedBy`, `reach`, `testsMapNote` and the `test` object with its tier, reach
+and behaviors). The rest of `get_file_info` stays declared for the freeze.
 
 | Tool | Contract |
 |------|----------|
@@ -76,6 +80,7 @@ same after an analysis improvement.
 | `set_file_archetype` | Persist an archetype override |
 | `get_route_tree` | Pages, API routes and layouts |
 | `get_readiness` | Heuristic SDLC readiness scorecard and caveat |
+| `get_tests_map` | Tests map for one file or zone (experimental result) |
 
 ## Analysis files
 

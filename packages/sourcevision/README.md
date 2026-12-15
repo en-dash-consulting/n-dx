@@ -103,7 +103,7 @@ Configure in your MCP client:
 }
 ```
 
-**Tools**: `get_overview`, `get_next_steps`, `get_zone`, `get_findings`, `get_file_info`, `search_files`, `get_imports`, `get_classifications`, `set_file_archetype`, `get_route_tree`
+**Tools**: `get_overview`, `get_next_steps`, `get_zone`, `get_findings`, `get_file_info`, `search_files`, `get_imports`, `get_classifications`, `set_file_archetype`, `get_route_tree`, `get_tests_map`
 
 **Resources**: `sourcevision://summary`, `sourcevision://zones`, `sourcevision://routes`
 

@@ -79,8 +79,4 @@ The table lives in `src/server/AGENTS.md`, beside the code it governs. Seams in
 rather than importing. Static analysis cannot see them; a new one needs
 a row there and a named interface type in the target module.
 
-A package other than web or core that grows an injection seam puts its registry
-in that package's own `AGENTS.md`, with its `CLAUDE.md` reduced to the
-`@AGENTS.md` import — `packages/llm-client/` is the reference pair. Do not add a
-new `.claude/rules/` registry: that directory is read by Claude Code and nothing
-else, so a registry parked there is invisible to every other assistant.
+Seams in other packages: [Injection Seams](../../docs/architecture/gateways.md#injection-seams).

@@ -100,7 +100,8 @@
           "get_imports",
           "get_classifications",
           "get_route_tree",
-          "get_readiness"
+          "get_readiness",
+          "get_tests_map"
         ],
         "write": [
           "set_file_archetype"

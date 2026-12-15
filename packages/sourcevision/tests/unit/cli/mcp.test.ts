@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createSourcevisionMcpServer, startMcpServer } from "../../../src/cli/mcp.js";
+import { createSourcevisionMcpServer, startMcpServer, TESTS_MAP_ZONE_CAP } from "../../../src/cli/mcp.js";
 import { computeReadinessForProject, READINESS_CAVEAT } from "../../../src/cli/commands/readiness.js";
 import { DATA_FILES } from "../../../src/schema/data-files.js";
 import type { SdlcProfile, TestsMap } from "../../../src/schema/v1.js";
@@ -21,6 +21,7 @@ const EXPECTED_TOOLS = [
   "get_classifications",
   "set_file_archetype",
   "get_readiness",
+  "get_tests_map",
 ];
 
 const EXPECTED_RESOURCES = ["summary", "zones", "routes"];
@@ -466,6 +467,145 @@ describe("Sourcevision MCP server factory", () => {
       const description = tools.find((t) => t.name === "get_file_info")?.description ?? "";
       expect(description).toMatch(/nearest tests/);
       expect(description).toMatch(/depth above 1/);
+      expect(description).toMatch(/Experimental: only the fields from tests\.json/);
+    });
+  });
+
+  describe("get_tests_map", () => {
+    const noReach = { byDepth: {}, byTier: { unit: 0, integration: 0, e2e: 0, unknown: 0 }, total: 0 };
+
+    function source(path: string, untested: string[] = []): TestsMap["sources"][number] {
+      return { path, testedBy: [], reach: noReach, exportedFunctions: untested.length, untestedExports: untested };
+    }
+
+    function test(path: string): TestsMap["tests"][number] {
+      return {
+        path, tier: "unit", tierSource: "path",
+        reaches: { files: [{ path: "src/a.ts", depth: 1 }], byDepth: { "1": 1 }, functions: [] },
+        behaviors: [],
+      };
+    }
+
+    /** Zone "core" holds src/a.ts, src/b.ts and tests/unit/a.test.ts; "other" holds src/c.ts. */
+    function testsMap(): TestsMap {
+      const reached = {
+        ...source("src/a.ts"),
+        testedBy: [{ test: "tests/unit/a.test.ts", tier: "unit" as const, depth: 1 }],
+        reach: { byDepth: { "1": 1 }, byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 }, total: 1 },
+      };
+      return {
+        schemaVersion: "1.0.0",
+        summary: {
+          testFiles: 1, sourceFiles: 3, sourceFilesReached: 1,
+          byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 }, pairsByDepth: { "1": 1 },
+        },
+        tests: [test("tests/unit/a.test.ts")],
+        sources: [reached, source("src/b.ts", ["parse"]), source("src/c.ts", ["run"])],
+      };
+    }
+
+    async function writeZones(zones: Array<{ id: string; files: string[] }>) {
+      await writeFile(join(svDir, DATA_FILES.zones), JSON.stringify({
+        version: "0.1.0",
+        zones: zones.map((z) => ({
+          id: z.id, name: z.id, description: "", files: z.files, entryPoints: [], cohesion: 1, coupling: 0,
+        })),
+        crossings: [], unzoned: [], findings: [],
+      }), "utf-8");
+    }
+
+    async function call(args: Record<string, unknown>) {
+      const server = createSourcevisionMcpServer(tmpDir);
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "test-client", version: "1.0.0" });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const result = await client.callTool({ name: "get_tests_map", arguments: args });
+      await client.close();
+      await server.close();
+      return { isError: result.isError, text: (result.content as Array<{ text: string }>)[0].text };
+    }
+
+    beforeEach(async () => {
+      await writeFile(join(svDir, DATA_FILES.tests), JSON.stringify(testsMap()), "utf-8");
+      await writeZones([
+        { id: "core", files: ["src/a.ts", "src/b.ts", "tests/unit/a.test.ts"] },
+        { id: "other", files: ["src/c.ts"] },
+      ]);
+    });
+
+    it.each([[{}], [{ path: "src/a.ts", zone: "core" }]])("refuses %j: exactly one of path or zone", async (args) => {
+      const { isError, text } = await call(args);
+      expect(isError).toBe(true);
+      expect(text).toMatch(/exactly one of path or zone/);
+    });
+
+    it("returns a source file's entry and nothing else", async () => {
+      const { isError, text } = await call({ path: "src/b.ts" });
+      expect(isError).toBeFalsy();
+      expect(JSON.parse(text)).toEqual({ source: testsMap().sources[1] });
+    });
+
+    it("returns a test file's entry", async () => {
+      const { text } = await call({ path: "tests/unit/a.test.ts" });
+      expect(JSON.parse(text)).toEqual({ test: testsMap().tests[0] });
+    });
+
+    it("returns a zone's files only, with counts", async () => {
+      const result = JSON.parse((await call({ zone: "core" })).text);
+      expect(result.sources.map((s: { path: string }) => s.path)).toEqual(["src/a.ts", "src/b.ts"]);
+      expect(result.sources[1]).toEqual({ path: "src/b.ts", testedBy: [], reach: noReach, untestedExports: ["parse"] });
+      expect(result.tests).toEqual([{ path: "tests/unit/a.test.ts", tier: "unit", directlyReachedFiles: 1 }]);
+      expect(result.counts).toEqual({
+        sourceFiles: 2, sourceFilesReached: 1, sourceFilesWithUntestedExports: 1,
+        testFiles: 1, testFilesByTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 },
+      });
+      expect(result.capped).toBe(false);
+    });
+
+    it("caps a zone's entries and states the uncapped counts", async () => {
+      const total = TESTS_MAP_ZONE_CAP + 7;
+      const paths = Array.from({ length: total }, (_, i) => `src/m${String(i).padStart(3, "0")}.ts`);
+      await writeFile(join(svDir, DATA_FILES.tests), JSON.stringify({
+        ...testsMap(), sources: paths.map((p) => source(p, ["f"])),
+      }), "utf-8");
+      await writeZones([{ id: "big", files: paths }]);
+      const result = JSON.parse((await call({ zone: "big" })).text);
+      expect(result.sources).toHaveLength(TESTS_MAP_ZONE_CAP);
+      expect(result.counts.sourceFiles).toBe(total);
+      expect(result.counts.sourceFilesWithUntestedExports).toBe(total);
+      expect(result.capped).toBe(true);
+    });
+
+    it("answers an unknown path or zone with the not-found text", async () => {
+      expect((await call({ path: "src/nope.ts" })).text).toBe('File "src/nope.ts" not found in the tests map.');
+      expect((await call({ zone: "nope" })).text).toBe('Zone "nope" not found. Available: core, other');
+    });
+
+    it("answers with a note to run analyze when tests.json is absent", async () => {
+      await rm(join(svDir, DATA_FILES.tests));
+      for (const args of [{ path: "src/a.ts" }, { zone: "core" }]) {
+        const { isError, text } = await call(args);
+        expect(isError).toBeFalsy();
+        expect(text).toMatch(/No tests\.json yet.*analyze/);
+      }
+    });
+
+    it("states the map's limits and that its result is experimental", async () => {
+      const server = createSourcevisionMcpServer(tmpDir);
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "test-client", version: "1.0.0" });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const { tools } = await client.listTools();
+      await client.close();
+      await server.close();
+      const description = tools.find((t) => t.name === "get_tests_map")?.description ?? "";
+      expect(description).toMatch(/Experimental: the result/);
+      expect(description).toMatch(/static and can miss coverage through a spawned CLI/);
+      expect(description).toMatch(/Only a behavior with mocked === false is known to be real/);
+      expect(description).toMatch(/absent mocked means the analysis cannot tell/);
+      expect(description).toMatch(/untestedExports can include functions that tests do call/);
     });
   });
 });
