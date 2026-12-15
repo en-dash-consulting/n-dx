@@ -43,7 +43,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-15T12:54:18.829Z"
+    lastModified: "2026-12-15T14:08:58.291Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -85,7 +85,10 @@ items:
     lastModified: "2026-12-15T05:32:48.667Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7e599435-191f-41c3-a0b3-17e15b29a735":
-    lastModified: "2026-12-15T12:54:18.829Z"
+    startedAt: "2026-12-15T12:54:48.334Z"
+    activeIntervals: [{"end":"2026-12-15T13:48:26.511Z","start":"2026-12-15T12:54:48.334Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected f73a7baa55ff26d44ec2df6de0ae9bef20923bf4]: `node scripts/run-all-tests.mjs affected f73a7baa55ff26d44ec2df6de0ae9bef20923bf4` did not finish within 30m 0s and was killed; t…\nFailing tests (29):\n- web really does compose no prompt text\n- marks the stamp when --allow-dirty overrides the refusal\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n… and 21 more"
+    lastModified: "2026-12-15T13:48:27.127Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     startedAt: "2026-12-15T11:42:38.165Z"
@@ -103,4 +106,7 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand on an own run at e4df625cc, outside hench's sandbox. Hench's gate was killed at 30 min and named 30 failures in cli-init, cli-init-readme, cli-config and codex-integration; all 30 pass by name in the own run. Own run: run-all-tests affected against feat/ndx-test-coverage-review-705dfb, 15/15 suites passed (root 5417 passed, 0 failed, 190.5 s; hench 6349 passed, no FileHandle error), plus cli-dev, scheduler-startup, domain-isolation and architecture-policy, 241 passed. Criterion 2 shown in the test-health-a-host-fixes worktree, whose folder is named after its branch: the old test fails there (\"not to contain 'test-health-a-host-fixes'\"), the new one passes 8/8."
     lastModified: "2026-12-15T06:44:21.283Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f48001e2-442c-4baa-b570-61232224a245":
+    lastModified: "2026-12-15T14:08:58.291Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
