@@ -80,7 +80,15 @@ items:
     lastModified: "2026-12-15T16:32:28.844Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "50cc5056-af4f-499c-8fc1-bbb6011da9e0":
-    lastModified: "2026-12-15T18:48:02.904Z"
+    status: "completed"
+    startedAt: "2026-12-15T18:48:23.981Z"
+    completedAt: "2026-12-15T19:09:29.174Z"
+    endedAt: "2026-12-15T19:09:29.174Z"
+    activeIntervals: [{"end":"2026-12-15T18:54:26.615Z","start":"2026-12-15T18:48:23.981Z"},{"end":"2026-12-15T19:09:29.174Z","start":"2026-12-15T19:09:29.174Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 111414f06e633b059b4ad250539052f2350297ee]: llm-client, sourcevision\nFailing tests (27):\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- requires review of this repository's own run posture and assistant grants\n- asks for a stream with usage and returns the assembled completion\n- passes a plain JSON answer through when the server does not stream\n- holds llm.local.timeoutMs over the whole read: headers at once, first token too late, not retried\n- with llm.local.timeoutMs 0 waits as long as the stream takes\n- retries a connection dropped mid-stream like a refused one\n… and 19 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 62 s, not a timeout, 0 of 3 suites), only on sandbox errors. Refused to start because local ports are blocked: root (4 files) and sourcevision (1). Failed in llm-client: the 14 local-provider tests (ports blocked) and repo-trust x1 (the sandbox hides .hench/). A full run outside the sandbox on c616bcc99 passed all 16 suites, including every one of these tests. Other tests added or edited by this change were searched for the same mistakes and none was found. Windows is not proven until CI passes there: cmd.exe's wording, git's --null origin path, the short temp path and the rex lookup tests on a lettered drive."
+    lastModified: "2026-12-15T19:09:29.174Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5826dcbb-1520-4a06-9e9c-ecbe04ba0f78":
     status: "completed"
