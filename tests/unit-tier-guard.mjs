@@ -13,17 +13,27 @@
  *
  * The first three throw at the call, before the operating system sees it, and
  * are also queued so that `afterEach` fails the test even when the code under
- * test catches the error. A sleep is queued but never thrown: throwing from a
- * timer would change the control flow of a retry loop under test.
+ * test catches the error. A sleep is never thrown: throwing from a timer would
+ * change the control flow of a retry loop under test.
  *
- * WHAT A SLEEP IS. A timer the test awaits whose delay is above 0: a
- * `setTimeout`/`setInterval` whose callback is a promise's own resolve or
- * reject function (`new Promise((r) => setTimeout(r, ms))`, the shape every
- * `sleep` helper here takes), or `setTimeout`/`setInterval` from
+ * WHAT A SLEEP IS. A timer with a delay above 0 that settles a promise and is
+ * never cancelled. It settles a promise when its callback is a promise's own
+ * resolve or reject function (`new Promise((r) => setTimeout(r, ms))`, the
+ * shape every `sleep` helper here takes), or when it comes from
  * `node:timers/promises` (and so `util.promisify(setTimeout)`). A delay of 0
- * or none is a yield, not a sleep. The decision is made when the timer is set,
- * never when it fires, so machine load cannot change a verdict; the cost is
- * that a sleep written as `setTimeout(() => resolve(), ms)` is not seen.
+ * or none is a yield, not a sleep. It is decided at the end of each test (in
+ * `afterEach`; for a timer set in `beforeAll` or `afterAll`, at the end of the
+ * file): a timer nobody has cleared by then is a sleep, whether or not it has
+ * fired, and a cleared one is not, even when it ran out first. Whether a timer
+ * fired is never asked, so machine load cannot change a verdict. A
+ * `timers/promises` timer counts as cancelled only when its abort signal has
+ * been aborted. A time limit that is never cancelled is therefore a sleep too.
+ *
+ * What this cannot see — a timer whose callback wraps the resolve
+ * (`setTimeout(() => resolve(v), ms)`), or one set only on a slow run — the
+ * code check (`tests/unit-tier-wait-scan.mjs`, run by the policy test) reads
+ * from the test file's own code. A `sleeps` row is stale only when both agree
+ * there is no wait.
  *
  * WIRING. `tests/setup-hermetic-env.js`, which every suite loads, installs
  * this. Setup files run once per test file in both halves of
@@ -39,10 +49,12 @@
  *
  * THE REGISTER. Files that broke the rule when the guard was written are
  * listed, one row per file and reason, in `tests/unit-tier-register.md`. A
- * listed reason is allowed for that file on the systems the row names. The
- * register only shrinks: a listed file that ran every test in a worker of its
- * own, passed, and never did what its row says fails in `afterAll` as a stale
- * entry. (A shared worker cannot prove that; see `leaveFile`.)
+ * listed reason is allowed for that file on the systems the row names. Every
+ * listed file runs in a worker of its own (`tests/vitest-isolation.mjs` reads
+ * the register when the tests start). The register only shrinks: a listed
+ * file that ran every test, passed, and never did what its row says fails in
+ * `afterAll` as a stale entry. (A file that still lands in a shared worker is
+ * never called stale; see `leaveFile`.)
  * `tests/e2e/unit-tier-register-policy.test.js` checks the rows themselves.
  *
  * RECORDING. With `NDX_UNIT_TIER_RECORD=<file>` nothing throws; every attempt
@@ -57,6 +69,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { basename, join, relative, sep } from "node:path";
 import { isLoopbackHost, isLoopbackUrl } from "./fixtures/no-network/loopback.mjs";
+import { findPromiseWaits } from "./unit-tier-wait-scan.mjs";
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = join(import.meta.dirname, "..");
@@ -111,6 +124,25 @@ export function parseRegister(text) {
 }
 
 /**
+ * The register's rows, read strictly: a missing file, a missing
+ * `| File | Reason | Systems | Note |` table, or a table line that is not a
+ * row throws, so a broken register is never read as an empty one.
+ *
+ * @param {string} [path]
+ */
+export function readRegister(path = process.env.NDX_UNIT_TIER_REGISTER || REGISTER_PATH) {
+  const text = readFileSync(path, "utf-8");
+  const lines = text.split(/\r?\n/);
+  const header = lines.findIndex((l) => /^\|\s*File\s*\|\s*Reason\s*\|\s*Systems\s*\|\s*Note\s*\|\s*$/.test(l));
+  if (header < 0) throw new Error(`${path}: no "| File | Reason | Systems | Note |" table`);
+  const rows = parseRegister(text);
+  for (let i = header + 2; i < lines.length && lines[i].startsWith("|"); i++) {
+    if (!rows.some((r) => r.line === i + 1)) throw new Error(`${path}:${i + 1}: not a register row: ${lines[i]}`);
+  }
+  return rows;
+}
+
+/**
  * Reasons the register allows for `rel` on `platform`.
  *
  * @param {ReturnType<typeof parseRegister>} rows
@@ -147,10 +179,15 @@ export function staleReasons(allowed, observed) {
 
 /** The error a unit-tier violation throws. */
 export function violationMessage(rel, reason, detail) {
+  const way =
+    reason === "sleeps"
+      ? "A timer that settles a promise must be cancelled by the end of the test: cancel a time limit when the " +
+        "work finishes, use fake timers, or move the test to tests/integration/ if the wait is real. "
+      : "Move the test to tests/integration/, or inject a fake for the dependency. ";
   return (
     `Unit-tier rule: a test in tests/unit/ must not ${RULE_TEXT[reason]} (${reason}: ${detail}).\n` +
     `${rel} is a unit test, and TESTING.md defines the unit tier as no I/O and no network. ` +
-    "Move the test to tests/integration/, or inject a fake for the dependency. " +
+    way +
     "Temp-directory file access is allowed. The files that broke this rule before it was enforced " +
     "are listed in tests/unit-tier-register.md, which only shrinks (TESTING.md#unit-tier-guard)."
   );
@@ -202,8 +239,8 @@ function loadRegister() {
   const s = state();
   const path = process.env.NDX_UNIT_TIER_REGISTER || REGISTER_PATH;
   if (s.registerPath !== path) {
+    s.register = readRegister(path);
     s.registerPath = path;
-    s.register = parseRegister(readFileSync(path, "utf-8"));
   }
   return s.register;
 }
@@ -277,6 +314,8 @@ export function enterFile(testPath) {
   s.active = isUnitTierFile(rel);
   s.observed = new Set();
   s.pending = [];
+  s.timers = new Map();
+  s.inTest = false;
   s.recordPath = process.env.NDX_UNIT_TIER_RECORD || undefined;
   s.allowed = s.active && !s.recordPath ? allowedReasons(loadRegister(), rel, process.platform) : new Set();
 }
@@ -289,8 +328,29 @@ export function takeUnitTierViolations() {
   return pending;
 }
 
-/** `afterEach`: fail the test with the first violation it queued. */
+/**
+ * Judge the promise-settling timers set so far: each one not cancelled by now
+ * is a sleep. `scope` "test" judges the timers set during the current test
+ * (its `beforeEach` and `afterEach` included), "all" every timer the file has
+ * left, those set in `beforeAll` or `afterAll` too.
+ *
+ * @param {"test" | "all"} [scope]
+ */
+export function judgeTimers(scope = "all") {
+  const s = state();
+  if (!s.timers) return;
+  for (const [handle, timer] of s.timers) {
+    if (scope === "test" && !timer.inTest) continue;
+    s.timers.delete(handle);
+    if (timer.signal?.aborted) continue;
+    attempt("sleeps", `${timer.delay} ms, never cancelled`, { throws: false, delay: timer.delay });
+  }
+}
+
+/** `afterEach`: judge the test's timers, then fail it with the first violation it queued. */
 export function failOnViolations() {
+  judgeTimers("test");
+  state().inTest = false;
   const [first, ...rest] = takeUnitTierViolations();
   if (!first) return;
   if (rest.length > 0) first.message += `\n(${rest.length} more unit-tier violation(s) in the same test.)`;
@@ -301,6 +361,7 @@ export function failOnViolations() {
 export function leaveFile(suite) {
   const s = state();
   if (!s.active) return;
+  judgeTimers("all");
   s.active = false;
   failOnViolations();
   const complete = ranCompletely(suite);
@@ -311,11 +372,16 @@ export function leaveFile(suite) {
   // Only a file in a worker of its own can prove a row stale. In a shared
   // worker (`isolate: false`) a memoised host probe — `which sh`, `vm_stat`,
   // `ioreg` — runs once, for whichever file reaches it first, so a later file
-  // that would start it alone does not. Rows are recorded with every file
-  // isolated (scripts/unit-tier-register.mjs), so a shared file can only
-  // offend less than its rows say, never more.
+  // that would start it alone does not. tests/vitest-isolation.mjs gives every
+  // registered file its own worker; this keeps the verdict safe for one that
+  // still lands in a shared worker (a package config without the split).
   const ownWorker = globalThis.__vitest_worker__?.config?.isolate !== false;
-  const stale = complete && ownWorker ? staleReasons(s.allowed, s.observed) : [];
+  let stale = complete && ownWorker ? staleReasons(s.allowed, s.observed) : [];
+  // A sleeps row also stands while the file's own code writes a wait: one
+  // that only runs on a slow machine, or one the run-time rule cannot see.
+  if (stale.includes("sleeps") && findPromiseWaits(readFileSync(join(REPO_ROOT, s.file), "utf-8")).length > 0) {
+    stale = stale.filter((reason) => reason !== "sleeps");
+  }
   if (stale.length > 0) throw new Error(staleMessage(s.file, stale, process.platform));
 }
 
@@ -334,17 +400,35 @@ function connectHost(args) {
   return { host: typeof second === "string" ? second : "localhost" };
 }
 
-function sleepCheck(delay, isSleep) {
-  if (isSleep && Number(delay) > 0) {
-    attempt("sleeps", `${Number(delay)} ms`, { throws: false, delay: Number(delay) });
+/**
+ * Remember a promise-settling timer with a delay above 0, to be judged at the
+ * end of the test (`judgeTimers`). `handle` is what a clear call names.
+ */
+function track(handle, delay, signal) {
+  const s = state();
+  if (!s.active || !(Number(delay) > 0)) return;
+  s.timers.set(handle, { delay: Number(delay), signal, inTest: s.inTest });
+}
+
+/** Forget a timer the code cleared: a cancelled timer is never a sleep. */
+function untrack(handle) {
+  const timers = state().timers;
+  if (!timers || timers.size === 0 || handle == null) return;
+  if (timers.delete(handle)) return;
+  // `clearTimeout(Number(t))`: Node accepts a timer's primitive id.
+  if (typeof handle === "number" || typeof handle === "string") {
+    for (const key of timers.keys()) {
+      if (typeof key === "object" && Number(key) === Number(handle)) timers.delete(key);
+    }
   }
 }
 
-/** A timer function that notes an awaited real sleep before delegating. */
+/** A timer function that remembers a promise-settling timer before delegating. */
 function guardTimer(real, promisified) {
   const wrapped = function (callback, delay, ...rest) {
-    if (state().active) sleepCheck(delay, isPromiseSettler(callback));
-    return real.call(this, callback, delay, ...rest);
+    const handle = real.call(this, callback, delay, ...rest);
+    if (state().active && isPromiseSettler(callback)) track(handle, delay);
+    return handle;
   };
   Object.defineProperty(wrapped, "name", { value: real.name });
   if (promisified) {
@@ -353,18 +437,31 @@ function guardTimer(real, promisified) {
   return wrapped;
 }
 
-/** A `timers/promises` function: every call with a delay is an awaited sleep. */
+/** A clear function that forgets the timer before delegating. */
+function guardClear(real) {
+  const wrapped = function (handle) {
+    if (state().active) untrack(handle);
+    return real.call(this, handle);
+  };
+  Object.defineProperty(wrapped, "name", { value: real.name });
+  return wrapped;
+}
+
+/**
+ * A `timers/promises` function: every call with a delay settles a promise, and
+ * only its abort signal cancels it (`setTimeout(ms, value, { signal })`).
+ */
 function guardPromiseTimer(real) {
-  const wrapped = function (delay, ...rest) {
-    if (state().active) sleepCheck(delay, true);
-    return real.call(this, delay, ...rest);
+  const wrapped = function (delay, value, options, ...rest) {
+    if (state().active) track({}, delay, options?.signal);
+    return real.call(this, delay, value, options, ...rest);
   };
   Object.defineProperty(wrapped, "name", { value: real.name });
   return wrapped;
 }
 
 /** Install the patches (once per worker) and the per-file hooks. */
-export function installUnitTierGuard({ afterEach, afterAll, testPath }) {
+export function installUnitTierGuard({ beforeEach, afterEach, afterAll, testPath }) {
   const s = state();
   if (!s.installed) {
     s.installed = true;
@@ -423,12 +520,22 @@ export function installUnitTierGuard({ afterEach, afterAll, testPath }) {
     const timers = require("timers");
     timers.setTimeout = guardTimer(timers.setTimeout, timersPromises.setTimeout);
     timers.setInterval = guardTimer(timers.setInterval);
+    timers.clearTimeout = guardClear(timers.clearTimeout);
+    timers.clearInterval = guardClear(timers.clearInterval);
     globalThis.setTimeout = guardTimer(globalThis.setTimeout, timersPromises.setTimeout);
     globalThis.setInterval = guardTimer(globalThis.setInterval);
+    globalThis.clearTimeout = guardClear(globalThis.clearTimeout);
+    globalThis.clearInterval = guardClear(globalThis.clearInterval);
     syncBuiltinESMExports();
   }
 
   enterFile(testPath);
+  // Registered first, so it runs before the file's own beforeEach and (hooks
+  // run as a stack) this afterEach after the file's own: a limit the file's
+  // afterEach cancels is cancelled when the test is judged.
+  beforeEach(() => {
+    state().inTest = true;
+  });
   afterEach(failOnViolations);
   afterAll(({}, suite) => leaveFile(suite));
 }

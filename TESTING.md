@@ -38,7 +38,7 @@ every suite. In a test file under any `tests/unit/` directory it refuses:
 | `spawns-git`, `spawns-process` | Any `child_process` spawn, checked in the alias every vitest config uses (`tests/hidden-child-process.js`) before the OS sees it, plus `ChildProcess.prototype.spawn` for untransformed modules |
 | `listens` | `net.Server#listen` (so every HTTP server) and `dgram` bind |
 | `network` | A socket connect or in-process `fetch` to a host that is not loopback. Loopback is the fetch recorder's rule (`tests/fixtures/no-network/loopback.mjs`), so the two never disagree |
-| `sleeps` | An awaited timer with a delay above 0: `setTimeout`/`setInterval` whose callback is a promise's own resolve or reject, and `node:timers/promises` (so `util.promisify(setTimeout)`). Delay 0 or none is a yield. Decided when the timer is set, never when it fires, so load cannot change the verdict; `setTimeout(() => resolve(), ms)` is not seen |
+| `sleeps` | A timer with a delay above 0 that settles a promise and is never cancelled (rule below) |
 
 A refused spawn, listen or connect throws at the call. Every violation,
 sleeps included, also fails the test in `afterEach`, so code that catches the
@@ -46,19 +46,64 @@ error cannot hide it. The message names the rule and says to move the test to
 `tests/integration/`. Reading and writing files, temp directories included,
 is allowed.
 
+**What a sleep is.** A timer settles a promise when its callback is a
+promise's own resolve or reject (`new Promise((r) => setTimeout(r, ms))`), or
+when it comes from `node:timers/promises` (so `util.promisify(setTimeout)`).
+Delay 0 or none is a yield, never a sleep. The verdict is reached at the end
+of each test, in the guard's `afterEach` (after the file's own `afterEach`):
+a timer set during the test that nobody has cleared by then is a sleep,
+whether or not it fired; a cleared one is not, even if it ran out first.
+Timers set in `beforeAll` or `afterAll` are judged the same way at the end of
+the file. Whether a timer fired is never asked, so machine load cannot change
+a verdict. A `timers/promises` timer is cancelled only when its abort signal
+was aborted. So a time limit that is never cancelled fails too: the message
+says to cancel it, or to move the test to `tests/integration/` if the wait is
+real. Fake timers are never sleeps.
+
+**The code check.** The run-time rule cannot see a timer whose callback wraps
+the resolve (`setTimeout(() => resolve(v), ms)`), nor a wait that only runs
+on a slow machine. `tests/unit-tier-wait-scan.mjs` reads each unit test
+file's own code, without a compiler, for a `setTimeout` above 0 ms inside
+`new Promise(...)` that settles it, directly or through such a wrapper. A
+timer whose handle is kept in a variable is skipped, because that is how a
+limit gets cancelled; this is acceptable only because the run-time rule still
+catches such a timer when it is never cancelled. The policy test fails a file
+with such a wait and no `sleeps` row; only the guard's own test file is
+exempt, by name, because it waits on purpose.
+
+**Known limit: a test that waits for a limit to run out passes,** because the
+code cancels the timer afterwards. Three files do this:
+hench `tests/unit/process/validation-run-session-slot-dir.test.ts`,
+llm-client `tests/unit/codex-scratch-env.test.ts` and
+rex `tests/unit/cli/mcp-workspace.test.ts`. They are acceptable because the
+wait is the behaviour under test, and it is short: 10 ms, once. A long limit,
+such as 5 seconds, cannot cite them as a precedent; give it an injectable
+clock or fake timers, or move the test to `tests/integration/`.
+
 **The register.** Files that broke the rule when it was enforced are listed in
 [`tests/unit-tier-register.md`](tests/unit-tier-register.md), one row per file
 and reason from the fixed set above, with the systems the row applies to.
 `spawns-git` rows read `to move to integration`: that move is deferred, not
 waived. The register only shrinks:
 
-- An unregistered offender fails at the call.
-- A listed file that ran every test in a worker of its own, passed, and never
-  did what its row says fails in `afterAll` as stale. Files in a shared
-  (`isolate: false`) worker are not judged: a memoised host probe (`which sh`,
-  `vm_stat`, `ioreg`) runs only for the first file in the worker that reaches it.
+- An unregistered offender fails at the call (a sleep, at the end of the test).
+- Every registered file runs in a worker of its own: `tests/vitest-isolation.mjs`
+  reads the register when vitest starts and puts each listed file in the
+  package's isolated project. There is no second list, and a missing or
+  malformed register is an error. A memoised host probe (`which sh`,
+  `vm_stat`, `ioreg`) therefore runs for every listed file that reaches it.
+- A listed file that ran every test, passed, and never did what its row says
+  fails in `afterAll` as stale, in any ordinary run. A `sleeps` row is stale
+  only when the run never waited *and* the code check finds no wait in the
+  file. A file that still lands in a shared (`isolate: false`) worker is never
+  judged stale.
 - `tests/e2e/unit-tier-register-policy.test.js` (in `root-policy`) fails a row
-  whose file is gone, whose reason is outside the set, or whose note is wrong.
+  whose file is gone, whose reason is outside the set, or whose note is wrong;
+  a registered file left in a shared worker; and a file the code check flags
+  without a `sleeps` row.
+
+Isolating the listed files costs about 18 s on top of 117 s for all unit
+tests on one Mac, and falls as the register shrinks.
 
 **Recording it again.** One command runs every unit tier with the guard
 recording instead of refusing, each file in a worker of its own, and prints
@@ -73,7 +118,8 @@ node scripts/unit-tier-register.mjs report --write   # apply the last recording 
 `--write` adds each new offence and drops each row the run proved stale, and
 keeps rows for other systems. Its `Systems` for a `spawns-process` row comes
 from the programs the file started (`sandbox-exec`, `vm_stat`, `sysctl` and
-`getconf` run only on macOS; `ioreg` is `reg` on Windows). A recording covers
+`getconf` run only on macOS; the sandbox probe is `which bwrap` on Linux;
+`ioreg` is `reg` on Windows). A recording covers
 only the system it ran on; record on Linux and Windows too before trusting a
 row's systems.
 

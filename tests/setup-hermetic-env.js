@@ -15,12 +15,12 @@
  *
  * @see TESTING.md#hermetic-harness
  */
-import { afterAll, afterEach, expect } from "vitest";
+import { afterAll, afterEach, beforeEach, expect } from "vitest";
 import { installWorkerEnv, takeFetchedUrls } from "./hermetic-harness.mjs";
 import { installUnitTierGuard } from "./unit-tier-guard.mjs";
 
 installWorkerEnv();
-installUnitTierGuard({ afterEach, afterAll, testPath: expect.getState().testPath });
+installUnitTierGuard({ beforeEach, afterEach, afterAll, testPath: expect.getState().testPath });
 
 afterEach(() => {
   const urls = takeFetchedUrls();

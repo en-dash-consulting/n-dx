@@ -23,6 +23,9 @@
  * correct by construction; the cost is one synchronous read of each test
  * file when vitest starts, about 50 ms for the largest package.
  *
+ * THE REGISTER. Every file on the unit-tier register is isolated too
+ * (`registeredFiles`), so its rows are judged in every ordinary run.
+ *
  * THE ESCAPE HATCH. A file can ask for a worker of its own by writing
  * `@vitest-isolate` in a comment, with the reason. The patterns above infer
  * isolation from a call the file makes, which covers mocks and `chdir` but not
@@ -54,6 +57,18 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { readRegister, repoRelative } from "./unit-tier-guard.mjs";
+
+/**
+ * The files on the unit-tier register (tests/unit-tier-register.md), as
+ * repository-relative paths, read when vitest starts. Each gets a worker of
+ * its own, so the guard can judge its rows stale in an ordinary run and a
+ * memoised host probe cannot hide an offence in a neighbour; the register is
+ * the only list. A missing or malformed register throws (TESTING.md#unit-tier-guard).
+ */
+export function registeredFiles() {
+  return new Set(readRegister().map((row) => row.file));
+}
 
 /**
  * Calls whose presence means the file must own its worker.
@@ -133,7 +148,10 @@ export function isolationProjects({ root, name, testsDir = "tests", isTestFile =
     return [{ extends: true, test: { name: `${name}:isolated`, exclude: [...extraExclude] } }];
   }
   const files = listTestFiles(root, join(root, testsDir), isTestFile);
-  const isolated = new Set(files.filter((file) => needsIsolation(readFileSync(join(root, file), "utf-8"))));
+  const registered = registeredFiles();
+  const isolated = new Set(
+    files.filter((file) => registered.has(repoRelative(join(root, file))) || needsIsolation(readFileSync(join(root, file), "utf-8"))),
+  );
   const shared = files.filter((file) => !isolated.has(file));
   return [
     {

@@ -75,7 +75,21 @@ describe("unit-tier guard in a real run", () => {
   it("fails an awaited real sleep", () => {
     const r = result("sleeps.case.js");
     expect(r.status).toBe("failed");
-    expect(r.text).toMatch(/must not wait on a real sleep \(sleeps: 1 ms\)/);
+    expect(r.text).toMatch(/must not wait on a real sleep \(sleeps: 1 ms, never cancelled\)/);
+  });
+
+  it("fails a promise-settling timer a beforeAll never cancels, at the end of the file", () => {
+    const r = result("hook-sleep.case.js");
+    expect(r.status).toBe("failed");
+    expect(r.text).toMatch(/sleeps: 1 ms, never cancelled/);
+  });
+
+  it("passes a limit that ran out and was cancelled by the file's own afterEach", () => {
+    expect(result("limit.case.js").status).toBe("passed");
+  });
+
+  it("keeps a sleeps row whose file's own code writes a wait the run never reached", () => {
+    expect(result("code-wait.case.js").status).toBe("passed");
   });
 
   it("passes a test that reads and writes under its own temp directory", () => {

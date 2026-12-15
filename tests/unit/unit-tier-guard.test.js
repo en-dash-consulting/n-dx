@@ -11,17 +11,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   allowedReasons,
   isPromiseSettler,
   isUnitTierFile,
+  judgeTimers,
   parseRegister,
   ranCompletely,
+  readRegister,
   spawnReason,
   staleReasons,
   takeUnitTierViolations,
 } from "../unit-tier-guard.mjs";
+import { findPromiseWaits } from "../unit-tier-wait-scan.mjs";
 
 const RULE = /Unit-tier rule: a test in tests\/unit\/ must not .*Move the test to tests\/integration\//s;
 
@@ -29,8 +32,10 @@ const RULE = /Unit-tier rule: a test in tests\/unit\/ must not .*Move the test t
 const drained = () => takeUnitTierViolations().map((e) => /\((\S+):/.exec(e.message)?.[1]);
 
 afterEach(() => {
-  // A test that forgot to drain would fail in the guard's own afterEach;
-  // draining here keeps one test's leftovers from reaching the next.
+  // A test that forgot to drain would fail in the guard's own afterEach, which
+  // runs after this one; judging and draining here keeps one test's leftovers
+  // from reaching it.
+  judgeTimers("test");
   takeUnitTierViolations();
 });
 
@@ -58,21 +63,135 @@ describe("unit-tier guard: refused calls", () => {
     expect(drained()).toEqual(["network", "network"]);
   });
 
-  it("queues an awaited sleep above 0 ms without throwing, and lets a yield through", async () => {
+});
+
+/**
+ * Sleeps are judged at the end of the test; `judged()` judges now, as the
+ * guard's afterEach would, and drains what that queued.
+ */
+const judged = () => {
+  judgeTimers("test");
+  return takeUnitTierViolations().map((e) => e.message);
+};
+
+describe("unit-tier guard: a sleep is a promise-settling timer never cancelled", () => {
+  it("lets a yield through: no delay, or 0 ms", async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve));
-    clearTimeout(setTimeout(() => {}, 5));
-    expect(drained()).toEqual([]);
+    await sleep(0);
+    expect(judged()).toEqual([]);
+  });
 
+  it("calls an awaited timer that nobody cancelled a sleep, without throwing", async () => {
     await new Promise((resolve) => setTimeout(resolve, 1));
+    expect(judged()).toEqual([expect.stringMatching(/must not wait on a real sleep \(sleeps: 1 ms, never cancelled\).*cancel a time limit/s)]);
+  });
+
+  it("calls an uncancelled timer a sleep whether or not it has fired", () => {
+    let handle;
+    void new Promise((resolve) => {
+      handle = setTimeout(resolve, 60_000);
+    });
+    expect(judged()).toEqual([expect.stringMatching(/sleeps: 60000 ms, never cancelled/)]);
+    clearTimeout(handle);
+  });
+
+  it("calls a timer kept in a variable and never cancelled a sleep, which the code check skips", async () => {
+    let handle;
+    await new Promise((resolve) => {
+      handle = setTimeout(resolve, 1);
+    });
+    expect(handle).toBeDefined();
+    expect(judged()).toEqual([expect.stringMatching(/sleeps: 1 ms/)]);
+    expect(findPromiseWaits("await new Promise((resolve) => { handle = setTimeout(resolve, 1); });")).toEqual([]);
+  });
+
+  it("does not call a cancelled time limit a sleep", () => {
+    let limit;
+    void new Promise((_, reject) => {
+      limit = setTimeout(reject, 50);
+    });
+    clearTimeout(limit);
+    expect(judged()).toEqual([]);
+  });
+
+  it("does not call a limit cancelled after it ran out a sleep", async () => {
+    let limit;
+    const ranOut = new Promise((_, reject) => {
+      limit = setTimeout(reject, 1);
+    });
+    await expect(ranOut).rejects.toBeUndefined();
+    clearTimeout(limit);
+    expect(judged()).toEqual([]);
+  });
+
+  it("accepts a timer cleared by its numeric id", () => {
+    let handle;
+    void new Promise((resolve) => {
+      handle = setTimeout(resolve, 50);
+    });
+    clearTimeout(Number(handle));
+    expect(judged()).toEqual([]);
+  });
+
+  it("calls a timers/promises wait a sleep unless its signal was aborted", async () => {
     await sleep(1);
     await promisify(setTimeout)(1);
-    const errors = takeUnitTierViolations();
-    expect(errors.map((e) => e.message)).toEqual([
-      expect.stringMatching(/must not wait on a real sleep \(sleeps: 1 ms\)/),
-      expect.stringMatching(/sleeps: 1 ms/),
-      expect.stringMatching(/sleeps: 1 ms/),
+    expect(judged()).toEqual([expect.stringMatching(/sleeps: 1 ms/), expect.stringMatching(/sleeps: 1 ms/)]);
+
+    const controller = new AbortController();
+    const aborted = sleep(50, undefined, { signal: controller.signal });
+    controller.abort();
+    await expect(aborted).rejects.toThrow(/abort/i);
+    expect(judged()).toEqual([]);
+  });
+
+  it("leaves a wrapped resolve to the code check, which reads it from the source", async () => {
+    await new Promise((resolve) => setTimeout(() => resolve("value"), 1));
+    expect(judged()).toEqual([]);
+    expect(findPromiseWaits("await new Promise((resolve) => setTimeout(() => resolve(value), ms));")).toEqual([
+      { line: 1, delay: "ms" },
     ]);
+  });
+
+  it("does not call a fake timer a sleep", async () => {
+    vi.useFakeTimers();
+    try {
+      const waited = new Promise((resolve) => setTimeout(resolve, 1_000));
+      vi.advanceTimersByTime(1_000);
+      await waited;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(judged()).toEqual([]);
+  });
+});
+
+describe("unit-tier guard: the code check", () => {
+  it("finds a direct or wrapped settle above 0 ms inside new Promise", () => {
+    const source = [
+      "await new Promise((resolve) => setTimeout(resolve, 10));",
+      "await new Promise<void>((r) => setTimeout(r, 1_000));",
+      "await new Promise(function (res) { setTimeout(() => { res(); }, DELAY); });",
+      "await new Promise((_, reject) => setTimeout(() => reject(new Error('x')), 3000));",
+    ].join("\n");
+    expect(findPromiseWaits(source)).toEqual([
+      { line: 1, delay: "10" },
+      { line: 2, delay: "1_000" },
+      { line: 3, delay: "DELAY" },
+      { line: 4, delay: "3000" },
+    ]);
+  });
+
+  it("skips a yield, a kept handle, a timer that settles nothing, and one outside a promise", () => {
+    const source = [
+      "await new Promise((resolve) => setTimeout(resolve, 0));",
+      "await new Promise((resolve) => setTimeout(resolve));",
+      "await new Promise((resolve) => { const t = setTimeout(resolve, 50); });",
+      "await new Promise((resolve) => { setTimeout(() => console.log('tick'), 50); resolve(); });",
+      "setTimeout(done, 50);",
+    ].join("\n");
+    expect(findPromiseWaits(source)).toEqual([]);
   });
 });
 
@@ -134,6 +253,23 @@ describe("unit-tier guard: decisions", () => {
     expect([...allowedReasons(rows, "tests/unit/a.test.js", "darwin")].sort()).toEqual(["sleeps", "spawns-git"]);
     expect([...allowedReasons(rows, "tests/unit/a.test.js", "win32")]).toEqual(["spawns-git"]);
     expect([...allowedReasons(rows, "tests/unit/b.test.js", "linux")]).toEqual([]);
+  });
+
+  it("reads the register strictly: missing or malformed is an error, never an empty list", () => {
+    const dir = mkdtempSync(join(tmpdir(), "unit-tier-register-"));
+    try {
+      const path = join(dir, "register.md");
+      expect(() => readRegister(path)).toThrow(/ENOENT/);
+      writeFileSync(path, "# Register\n\nNo table here.\n");
+      expect(() => readRegister(path)).toThrow(/no "\| File \| Reason \| Systems \| Note \|" table/);
+      const table = "| File | Reason | Systems | Note |\n|---|---|---|---|\n";
+      writeFileSync(path, `${table}| \`tests/unit/a.test.js\` | sleeps | all |  |\n| tests/unit/b.test.js | sleeps | all |\n`);
+      expect(() => readRegister(path)).toThrow(/:4: not a register row/);
+      writeFileSync(path, `${table}| \`tests/unit/a.test.js\` | sleeps | all |  |\n`);
+      expect(readRegister(path).map((r) => r.file)).toEqual(["tests/unit/a.test.js"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("calls a row stale only after a complete, passing run that never did what it says", () => {

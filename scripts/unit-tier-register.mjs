@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSyncCli } from "../packages/core/win-spawn.js";
 import { invokedDirectly } from "./lib/invoked-directly.mjs";
 import { parseRegister, REASONS, REGISTER_PATH, SPAWNS_GIT_NOTE, SYSTEMS } from "../tests/unit-tier-guard.mjs";
+import { findPromiseWaits } from "../tests/unit-tier-wait-scan.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const VITEST_BIN = join(ROOT, "node_modules", "vitest", "vitest.mjs");
@@ -54,11 +55,14 @@ export function suiteOf(file) {
 
 /**
  * Host probes that production code starts on only some systems, and where.
- * Elsewhere it reads a file or the os module instead, or (sandbox-exec on
- * Linux) probes bwrap only when it is on PATH, which CI's Ubuntu image lacks.
+ * Elsewhere it reads a file or the os module instead. The sandbox backend
+ * probe starts `sandbox-exec` on macOS and `which bwrap` on Linux, and nothing
+ * on Windows, which has no backend.
  */
 const PROBE_SYSTEMS = {
   "sandbox-exec": ["darwin"], // llm-client sandbox.ts: the Seatbelt backend
+  which: ["linux"], // llm-client sandbox.ts: is bwrap on PATH
+  bwrap: ["linux"], // ... and, where it is, whether it can confine
   vm_stat: ["darwin"], // llm-client system-memory.ts: os.freemem elsewhere
   sysctl: ["darwin"],
   getconf: ["darwin"], // DARWIN_USER_CACHE_DIR
@@ -134,7 +138,10 @@ export function compare({ files }, rows, platform) {
   const stale = rows.filter((r) => {
     if (!r.systems.includes(platform)) return false;
     const seen = files.get(r.file);
-    return seen?.complete === true && !seen.reasons.has(r.reason);
+    if (seen?.complete !== true || seen.reasons.has(r.reason)) return false;
+    // A sleeps row stands while the file's own code writes a wait (a slow-run
+    // or wrapped one), as the guard decides in leaveFile.
+    return !(r.reason === "sleeps" && existsSync(join(ROOT, r.file)) && findPromiseWaits(readFileSync(join(ROOT, r.file), "utf-8")).length > 0);
   });
   const missing = rows.filter((r) => !existsSync(join(ROOT, r.file)));
   return { unregistered, stale, missing };
