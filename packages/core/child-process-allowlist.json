@@ -156,6 +156,10 @@
     {
       "path": "packages/sourcevision/scripts/go-corpus-clone.mjs",
       "reason": "Operator-run developer script — runs git to fetch the Go drift corpus at pinned SHAs. Standalone and never part of a build or test run, so it does not route through @n-dx/llm-client's exec()."
+    },
+    {
+      "path": "packages/desktop/scripts/ensure-electron.mjs",
+      "reason": "Developer launch script — runs electron's own install.js to fetch the Electron binary when it is missing, so a plain `pnpm install` never downloads it. @n-dx/desktop imports no other @n-dx package at runtime, so it cannot use @n-dx/llm-client's exec()."
     }
   ]
 }
