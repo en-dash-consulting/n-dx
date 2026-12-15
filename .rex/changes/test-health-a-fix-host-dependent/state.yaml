@@ -74,9 +74,13 @@ items:
     lastModified: "2026-12-14T20:47:25.946Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T03:30:10.373Z"
-    activeIntervals: [{"end":"2026-12-15T03:30:20.762Z","start":"2026-12-15T03:30:10.373Z"},{"start":"2026-12-15T05:34:24.503Z"}]
-    failureReason: "No recorded signal explains this run's failure."
-    lastModified: "2026-12-15T05:34:25.905Z"
+    completedAt: "2026-12-15T06:44:21.283Z"
+    endedAt: "2026-12-15T06:44:21.283Z"
+    activeIntervals: [{"end":"2026-12-15T03:30:20.762Z","start":"2026-12-15T03:30:10.373Z"},{"end":"2026-12-15T06:05:16.924Z","start":"2026-12-15T05:34:24.503Z"},{"end":"2026-12-15T06:44:21.283Z","start":"2026-12-15T06:44:21.283Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 6336b4c69137a91492887e46f004e12efb320d90]: `node scripts/run-all-tests.mjs affected 6336b4c69137a91492887e46f004e12efb320d90` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n- proposed README.proposed.md mirrors all four sections in order\n… and 22 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand on an own run at e4df625cc, outside hench's sandbox. Hench's gate was killed at 30 min and named 30 failures in cli-init, cli-init-readme, cli-config and codex-integration; all 30 pass by name in the own run. Own run: run-all-tests affected against feat/ndx-test-coverage-review-705dfb, 15/15 suites passed (root 5417 passed, 0 failed, 190.5 s; hench 6349 passed, no FileHandle error), plus cli-dev, scheduler-startup, domain-isolation and architecture-policy, 241 passed. Criterion 2 shown in the test-health-a-host-fixes worktree, whose folder is named after its branch: the old test fails there (\"not to contain 'test-health-a-host-fixes'\"), the new one passes 8/8."
+    lastModified: "2026-12-15T06:44:21.283Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
