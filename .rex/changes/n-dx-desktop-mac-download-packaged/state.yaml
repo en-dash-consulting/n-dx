@@ -24,7 +24,14 @@ items:
     lastModified: "2026-12-15T04:43:33.147Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8e7a20c8-8843-401a-af76-a40a8efc9051":
-    lastModified: "2026-12-15T04:43:29.545Z"
+    status: "completed"
+    startedAt: "2026-12-15T06:10:49.034Z"
+    completedAt: "2026-12-15T06:32:55.174Z"
+    endedAt: "2026-12-15T06:32:55.174Z"
+    activeIntervals: [{"end":"2026-12-15T06:32:55.174Z","start":"2026-12-15T06:10:49.034Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Manual desktop-release workflow (main only, protected environment, credential check first, notarize/staple/verify before a draft prerelease desktop-v<version>), --archive mode in package:mac, RELEASING.md and a root test for the workflow's rules."
+    lastModified: "2026-12-15T06:32:55.174Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "99db54ed-0531-4e39-889a-aa76fe979101":
     status: "completed"

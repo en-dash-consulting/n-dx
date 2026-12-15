@@ -2,7 +2,11 @@
  * Package n-dx Desktop for macOS: a .dmg to install from and a .zip to update
  * from, one pair per CPU architecture.
  *
- *   pnpm --filter @n-dx/desktop package:mac [--arch=arm64|x64|all] [--out=<dir>] [--dir]
+ *   pnpm --filter @n-dx/desktop package:mac [--arch=arm64|x64|all] [--out=<dir>] [--dir | --archive]
+ *
+ * `--dir` stops at the signed app; `--archive` makes the zip and dmg from the
+ * app a `--dir` run left. .github/workflows/desktop-release.yml notarizes and
+ * staples the app between the two, so the app inside each archive carries its ticket.
  *
  * macOS only, and no packaging dependency: Electron comes from `@electron/get`
  * (the downloader electron's own install.js uses, reached through the `electron`
@@ -14,7 +18,8 @@
  * With NDX_DESKTOP_SIGN_IDENTITY set (a "Developer ID Application: …" name),
  * every nested binary, framework, helper and then the app is signed inside out
  * with the hardened runtime, a timestamp and build/entitlements.mac.plist.
- * Notarization is the release workflow's job, not this script's.
+ * Notarization is the release workflow's job, not this script's
+ * (see packages/desktop/RELEASING.md).
  *
  * The decisions that do not need a Mac live in package-mac-model.mjs, tested
  * on every OS. This file is the macOS side and is exercised by the operator:
@@ -274,8 +279,21 @@ async function main() {
 
   const artifacts = [];
   for (const arch of options.arches) {
-    const { zip } = await downloadElectron(arch);
     const stage = join(out, ".stage", arch);
+    if (options.archiveOnly) {
+      // The app an earlier --dir run left, possibly stapled since: archive it untouched.
+      const app = join(out, arch, APP_DIR);
+      if (!existsSync(app)) throw new Error(`${app} is missing: run package:mac --dir --out=${options.out} first`);
+      run("codesign", ["--verify", "--deep", "--strict", app]);
+      rmSync(stage, { recursive: true, force: true });
+      mkdirSync(stage, { recursive: true });
+      artifacts.push(join(out, artifactName(pkg.version, arch, "zip")), join(out, artifactName(pkg.version, arch, "dmg")));
+      makeZip(app, artifacts.at(-2));
+      makeDmg(app, artifacts.at(-1), stage, identity);
+      rmSync(stage, { recursive: true, force: true });
+      continue;
+    }
+    const { zip } = await downloadElectron(arch);
     const app = buildApp({ zip, stage, pkg, year });
     sign(app, identity);
     if (options.dirOnly) {

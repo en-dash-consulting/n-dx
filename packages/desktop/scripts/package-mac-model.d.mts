@@ -9,6 +9,7 @@ export interface PackageArgs {
   arches: string[];
   out: string;
   dirOnly: boolean;
+  archiveOnly: boolean;
 }
 export function parseArgs(argv: string[], env: { platform: string; defaultOut: string }): PackageArgs;
 export function artifactName(version: string, arch: string, ext: string): string;

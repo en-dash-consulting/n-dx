@@ -82,9 +82,10 @@ fails when they drift. `src/main/dock-icon.ts` sets the Dock icon from
 
 ## Packaging
 
-`pnpm --filter @n-dx/desktop package:mac [--arch=arm64|x64|all] [--out=<dir>] [--dir]`
+`pnpm --filter @n-dx/desktop package:mac [--arch=arm64|x64|all] [--out=<dir>] [--dir | --archive]`
 builds `n-dx Desktop.app` and, unless `--dir`, `n-dx-Desktop-<version>-<arch>.dmg|zip`
-into `release/` (gitignored). macOS only, **no packaging dependency**
+into `release/` (gitignored). `--archive` makes the archives from the app an
+earlier `--dir` run left, so the app can be stapled in between. macOS only, **no packaging dependency**
 (`electron-builder` was dropped: 200+ packages, advisories that dependency
 review blocks): Electron comes from `@electron/get`, reached through the
 `electron` package and checked against its `checksums.json`, and the rest is
@@ -104,6 +105,10 @@ review blocks): Electron comes from `@electron/get`, reached through the
   signed inside out, with hardened runtime, timestamp and
   `build/entitlements.mac.plist`. Every entitlement there needs a written
   reason. Notarization belongs to the release workflow.
+- Releases: `.github/workflows/desktop-release.yml`, run by hand from `main`,
+  never part of `release.yml`. Version scheme, secrets and steps are in
+  `RELEASING.md`; `tests/unit/desktop-release-workflow.test.js` (root) holds
+  its rules.
 - Check a build: `node tests/smoke/desktop.smoke.mjs --app="release/arm64/n-dx Desktop.app"`
   (after `package:mac --dir`).
 

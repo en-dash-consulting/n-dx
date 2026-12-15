@@ -18,7 +18,10 @@ export const HELPER_SUFFIXES = ["", " (GPU)", " (Plugin)", " (Renderer)"];
 /**
  * @param {string[]} argv arguments after the script name
  * @param {{ platform: string, defaultOut: string }} env
- * @returns {{ arches: string[], out: string, dirOnly: boolean }}
+ * `--dir` stops after the signed app (`<out>/<arch>/n-dx Desktop.app`);
+ * `--archive` starts from that app and only makes the zip and dmg, so the
+ * release workflow can notarize and staple the app in between.
+ * @returns {{ arches: string[], out: string, dirOnly: boolean, archiveOnly: boolean }}
  */
 export function parseArgs(argv, { platform, defaultOut }) {
   if (platform !== "darwin") {
@@ -27,17 +30,20 @@ export function parseArgs(argv, { platform, defaultOut }) {
   let arch = "all";
   let out = defaultOut;
   let dirOnly = false;
+  let archiveOnly = false;
   for (const arg of argv) {
     if (arg === "--dir") dirOnly = true;
+    else if (arg === "--archive") archiveOnly = true;
     else if (arg.startsWith("--arch=")) arch = arg.slice("--arch=".length);
     else if (arg.startsWith("--out=")) out = arg.slice("--out=".length);
-    else throw new Error(`Unknown option "${arg}". Options: --arch=arm64|x64|all, --out=<dir>, --dir`);
+    else throw new Error(`Unknown option "${arg}". Options: --arch=arm64|x64|all, --out=<dir>, --dir, --archive`);
   }
   if (out === "") throw new Error("--out needs a directory");
+  if (dirOnly && archiveOnly) throw new Error("--dir and --archive are two halves of one build; pass one");
   if (arch !== "all" && !ARCHES.includes(arch)) {
     throw new Error(`--arch must be arm64, x64 or all, got "${arch}"`);
   }
-  return { arches: arch === "all" ? [...ARCHES] : [arch], out, dirOnly };
+  return { arches: arch === "all" ? [...ARCHES] : [arch], out, dirOnly, archiveOnly };
 }
 
 /** `n-dx-Desktop-<version>-<arch>.<ext>`: no spaces, so it is safe in a URL and a feed. */

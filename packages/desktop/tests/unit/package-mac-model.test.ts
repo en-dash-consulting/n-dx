@@ -21,10 +21,14 @@ const mac = { platform: "darwin", defaultOut: "/pkg/release" };
 
 describe("parseArgs", () => {
   it("defaults to both architectures and the default output", () => {
-    expect(parseArgs([], mac)).toEqual({ arches: ["arm64", "x64"], out: "/pkg/release", dirOnly: false });
+    expect(parseArgs([], mac)).toEqual({ arches: ["arm64", "x64"], out: "/pkg/release", dirOnly: false, archiveOnly: false });
   });
   it("takes one architecture, an output directory and --dir", () => {
-    expect(parseArgs(["--arch=x64", "--out=/tmp/o", "--dir"], mac)).toEqual({ arches: ["x64"], out: "/tmp/o", dirOnly: true });
+    expect(parseArgs(["--arch=x64", "--out=/tmp/o", "--dir"], mac)).toEqual({ arches: ["x64"], out: "/tmp/o", dirOnly: true, archiveOnly: false });
+  });
+  it("takes --archive, to pack apps an earlier --dir run left (the release workflow staples in between)", () => {
+    expect(parseArgs(["--archive"], mac)).toMatchObject({ dirOnly: false, archiveOnly: true });
+    expect(() => parseArgs(["--dir", "--archive"], mac)).toThrow(/--dir and --archive/);
   });
   it("refuses off macOS", () => {
     expect(() => parseArgs([], { ...mac, platform: "linux" })).toThrow(/only on macOS/);
