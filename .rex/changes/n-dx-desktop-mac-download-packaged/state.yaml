@@ -5,7 +5,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "37a9e55c-d227-4c2d-ac5a-3230795ef5b9":
     createdAt: "2026-12-15T04:26:07.933Z"
-    lastModified: "2026-12-15T04:43:33.147Z"
+    lastModified: "2026-12-15T06:08:20.029Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "39fb8b0e-2b88-4d86-8f0c-953c8f562bf2":
     lastModified: "2026-12-15T05:22:29.259Z"
@@ -35,6 +35,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "package:mac script and tested pure model added; real packaging not run in sandbox."
     lastModified: "2026-12-15T06:02:27.904Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "cced7b55-aa6e-4aa1-a33a-bb8c483f67c4":
+    lastModified: "2026-12-15T06:08:20.029Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d3b05bed-e248-48fd-ae4a-644c61dc4766":
     status: "completed"
