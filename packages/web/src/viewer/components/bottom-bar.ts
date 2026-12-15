@@ -1,6 +1,6 @@
 /**
  * Bottom bar: which server this window is talking to, the settings cog beside
- * it, live status for each stage, the theme control, help, and the Commands
+ * it, live status for each stage, the theme control, help, feedback, and the Commands
  * button on the right that lifts the commands sheet over the page.
  */
 
@@ -22,6 +22,7 @@ import { identityLine, identityTooltip, type ServerIdentity } from "./config-foo
 import { PixelIcon } from "./pixel-icons.js";
 import { ThemeToggle } from "./theme-toggle.js";
 import { GlobalFAQ } from "./faq.js";
+import { Feedback } from "./feedback.js";
 import { GitStatusChip } from "./git-status-chip.js";
 import type { GitStatus } from "../hooks/index.js";
 
@@ -100,6 +101,8 @@ export function BottomBar({
     h("div", { class: "bottombar-controls" },
       h(ThemeToggle, null),
       h(GlobalFAQ, null),
+      // A shared export is read by people who do not run n-dx.
+      isDeployedMode() ? null : h(Feedback, { version: server?.version }),
       h("button", {
         type: "button",
         class: "bottombar-commands",

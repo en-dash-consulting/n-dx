@@ -1,7 +1,7 @@
 # Codex hardening support and acceptance matrix
 
 On 2026-12-04 the user retained main's completed work during the restack on
-`7e6097a3c`. As of 2026-12-14 on `3901c045b`, credential-shell evidence
+`7e6097a3c`. As of 2026-12-15 on `3852591ce`, credential-shell evidence
 (`054e2c9c`), turn pairing (`cde3b8f7`) and help coverage (`5e12c9b2`) are
 regression baselines. Remaining rows require independent evidence. The
 original CLI was `0.167.0-alpha.3.2`. The current Mac has `0.178.0-alpha.5`,
@@ -21,8 +21,9 @@ unverified and its acceptance remains open.
 
 | Coverage ID | Access/config/credential mode | CLI/OS/workspace | Role/surface and lifecycle | Required outcome/evidence | Gap owner |
 | --- | --- | --- | --- | --- | --- |
-| MCP-P | Existing personal CLI login, no API key; user config preserved | Selected CLI/version on each advertised OS; two sibling worktrees plus anchor | Executor and fresh distinct reviewer; fresh/resume/fork | Real CLI positive bound-root and negative sibling reads/writes/claims/logs; unrelated MCP excluded; fixture regression | PR 1 |
-| MCP-C | Existing company CLI access, managed restrictions intact | Concrete selected managed binary/config; canonical assigned worktree | Executor/reviewer through session reuse | Same binding proof; no organizational trust bypass or alternate auth/provider | PR 1 binding; PR 5 managed-account evidence |
+| MCP roles | Both CLI vendors | Managed MCP tools and resources | Fresh, resume, fork, retry, self-repair and independent review | Codex inventories operations and grants verified reads. Claude enforces role and root server-side and puts finding persistence in Hench. Scripted fixtures feed MCP-P. | #1189 |
+| MCP-P | Existing personal CLI logins | Selected versions and OS, two sibling worktrees and anchor | Both adapters, executor and reviewer | One installed-client proof with real server results, sibling hashes, scoped denials and log attribution. Shared claim visibility is expected. Check holder and reject foreign release. Claude reviews the evidence. | #1107 Codex `5d599339` |
+| MCP-C | Existing company CLI access with managed restrictions | Concrete selected binary and configuration | Supported session modes | Reuse the MCP-P fixture and document managed differences without changing provider or trust. | PR 1 binding, PR 5 managed evidence |
 | POL-E | Personal/company CLI login; disposable credential canaries | Each admitted CLI version and native OS | Execution; fresh/resume/fork, Stop/retry/restart | Allowed and denied filesystem/symlink, network, shell/Git/tool actions via production path; unsupported requests refuse before spawn | PR 2 |
 | POL-R | Same intended credential/policy envelope | Selected self-review and pair-review binaries/OS | Mandatory fresh distinct self-review; pair in both vendor directions where supported | Actual enforced reviewer boundary, missing report/refusal/cancel handling; no review or gate downgrade | PR 2 |
 | SECRET | Existing login, user-exported canaries, configured selected-provider auth, broker-only headers | Temp ndx/config homes; real auth files never copied into fixtures | Executor/reviewer/Sidecar/hub; all lifecycle paths | Secrets absent from argv/logs/transcripts and agent shells; only intended provider receives credentials; approved minimum inheritance; no shared config edits | PR 2 policy; PR 5 provider proof |

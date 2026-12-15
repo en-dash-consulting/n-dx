@@ -1,33 +1,30 @@
-# PR 1 startup contract
+# Resuming #1107
 
-Use the filled handoff emitted after PR 0 is committed. It contains the exact
-base SHA, PR URL and resolver evidence; this tracked file cannot name its own
-containing commit SHA. No implementation is started by preparing this packet.
+Codex owns change `1db22861` on the existing draft
+`codex/codex-hardening-pr1` targeting `codex/codex-hardening-pr0`.
+Read the [owner table](codex-hardening-stack.md) and, on #1107, the
+evidence in `docs/coordination/codex-executor-mcp-binding.md`.
+The November checkpoints preserve history. They do not grant execution.
 
-| Field | Value |
-| --- | --- |
-| Slot/owner | PR 1 / `codex-hardening-pr-1`, NOT STARTED |
-| Checkout/branch | `/private/tmp/ndx-codex-hardening-pr1` / `codex/codex-hardening-pr1` |
-| Permitted draft target | `codex/codex-hardening-pr0` |
-| Exact base/predecessor | Committed PR 0 head, resolved in filled handoff; predecessor review is capture/schema validation, no implementation review claimed |
-| Change | `1db22861-16c4-4361-92a5-692d63fc46c8` |
-| Work order | `25270990-b5b0-413c-9719-6f70e9c3d38f` → `722f0341-7454-4ac9-bd16-cf97cd090e24` → `5d599339-5a76-42db-a124-5d816c4161b8` |
-| Scope | Assigned canonical worktree MCP isolation for executor and fresh distinct reviewer; two-worktree proof |
-| Exclusions | PRs 2–6 features; new auth/accounts/billing; API-model expansion; OS keystores; direct API adversarial review; global auth/config edits; subagents; merge/auto-merge |
-| Effective settings | User-selected Codex CLI; executor `gpt-6-astra`, heavy; distinct required reviewer `gpt-6.2-astra`, heavy; existing CLI login; gate enabled; exact resolver sources in filled handoff |
-| Evidence | Current applicable AGENTS/workflow; meaningful regressions; builds/typechecks for changed packages; required startup suites; affected gate; real selected-CLI two-worktree evidence; fresh distinct review report; stable MCP-binding interface |
-
-The owner reads the full [coordination plan](codex-hardening-stack.md),
-[matrix](codex-hardening-support-matrix.md), assigned items and applicable package
-AGENTS. Verify base/head and clean owned state. Read `run` blocks in full.
-Use one `ndx work` task invocation with `--require-unblocked` at a time. Resolve
-before launching; CLI flags outrank task run, hench and llm settings. Never use
-an unsupported vendor flag or silently fall back to Claude. The ignored local
-override is intentional and user-authorized; preserve shared configuration.
-
-Hench owns claim/status/log and atomic completion commits when work runs through
-it. Do not finalize absent evidence or required review. Only commit owned paths;
-use scoped patch changesets and final attribution trailers. Stop after the
-assigned PR's work and permitted draft. Supply exact base/head, tasks, owned
-commits, gate results, review report/findings, CLI/native evidence links, stable
-interface and successor impact. CI is reported separately. Do not dispatch PR 2.
+1. Confirm the actual branch, clean worktree, predecessor SHA, Rex root
+   and effective vendor. Preserve CLI login, binary, organizational controls
+   and saved model pins. Never change shared configuration or trust.
+2. Integrate reviewed #1189 work. Require completed change `79595df8`,
+   including Claude's `c4c1b3ff` fixture handoff. Verify the completed
+   executor task `25270990` on #1107. Do not replay it from #1104.
+3. Inspect the failed test gate for reviewer task `722f0341`. Check that
+   the intended command is trusted and executable and the required tests
+   actually run. The bind-aware launcher belongs to the validation stack
+   (#1186). Do not copy that patch into #1107 or skip a mandatory gate.
+4. Preview the selected task with
+   `ndx work --task=<full-id> --resolve --require-unblocked .`.
+   Read diagnostics even on exit zero. Stop for an unresolved dependency,
+   unsupported policy, missing approval or mismatched configuration.
+   Only when admitted, use `ndx work --task=<full-id> --require-unblocked .`
+   for one task. Require the saved `gpt-6-astra` executor and fresh
+   `gpt-6.2-astra` reviewer with distinct recorded identity.
+5. After reviewer acceptance, use `5d599339` for one installed-client
+   campaign with both vendors, real servers and disposable worktrees.
+   Record the base and head, versions, roles, tool results, file hashes,
+   refusals, reports, gate outcome and missing evidence. Request independent
+   Claude review before handing off to native policy in slot 2.
