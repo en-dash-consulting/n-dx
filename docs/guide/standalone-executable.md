@@ -65,6 +65,9 @@ runtime folder in use.
 Antivirus software can make the first run slow on Windows, because it scans
 every unpacked file. Only the first run is affected.
 
+`ndx init` installs the same assistant skills as an npm install. See the
+[Skills Reference](./skills) for the slash commands they add.
+
 ## Signing
 
 The binaries are Node.js's own, with n-dx injected into them. The build
