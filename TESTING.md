@@ -642,7 +642,9 @@ which stay on disk, unreferenced, until a CI run is green on all three
 operating systems with the harness, and are then deleted.
 
 **The worker** (`installWorkerEnv`) clears ambient session and git variables,
-points `GIT_CONFIG_GLOBAL` at the fixture gitconfig, gives a temp ndx home and
+points `GIT_CONFIG_GLOBAL` at its own fixture gitconfig (inside the worker's
+harness temp directory, removed on exit; a path shared on the machine let
+another checkout rewrite it mid-run), gives a temp ndx home and
 an empty temp `CODEX_HOME` (removed on exit), and sets `NDX_SANDBOX=off`. PATH
 and the home are left alone, so in-process tests find real tools as before. An
 in-process call that passes its own env without `CODEX_HOME` still reads
@@ -669,6 +671,9 @@ spawn options) also gets:
 - **No inherited `CODEX_HOME`.** The worker's empty one is dropped, so the
   child reads `.codex` under its own home (the temp one, or one the test set);
   a `CODEX_HOME` the test sets is kept.
+- **The worker's `GIT_CONFIG_GLOBAL`**, added when the test's env leaves it
+  out, so the child and every git it starts use the fixture gitconfig; a value
+  the test sets is kept.
 - **The fetch recorder** (`tests/fixtures/no-network/fetch-recorder.mjs`,
   through `NODE_OPTIONS`). A non-loopback `fetch` in the child is refused and
   logged, and the setupFile fails the test afterwards, naming each URL.

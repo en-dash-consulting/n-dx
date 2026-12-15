@@ -164,6 +164,35 @@ describe("Codex home", () => {
   });
 });
 
+describe("git config", () => {
+  /** git prints the origin as `file:<path>\t<value>`; separators normalised for Windows. */
+  const slashes = (text) => text.split("\\").join("/");
+  const origin = (path) => slashes(`file:${path}\ttest@test.com`);
+
+  it("is the worker's for a spawned CLI and the git it starts", () => {
+    const report = probe([], { env: { ...process.env, PROBE_GIT: "1" } });
+    expect(report.env.GIT_CONFIG_GLOBAL).toBe(process.env.GIT_CONFIG_GLOBAL);
+    expect(slashes(report.gitGlobalOrigin)).toBe(origin(process.env.GIT_CONFIG_GLOBAL));
+  });
+
+  it("is added when the test's env leaves GIT_CONFIG_GLOBAL out", () => {
+    const report = probe([], { env: { PATH: process.env.PATH, PROBE_GIT: "1" } });
+    expect(report.env.GIT_CONFIG_GLOBAL).toBe(process.env.GIT_CONFIG_GLOBAL);
+    expect(slashes(report.gitGlobalOrigin)).toBe(origin(process.env.GIT_CONFIG_GLOBAL));
+  });
+
+  it("yields to one the test sets", () => {
+    const own = join(harnessHome().tmp, "own-gitconfig");
+    writeFileSync(own, "[user]\n\temail = test@test.com\n");
+    try {
+      const report = probe([], { env: { ...process.env, GIT_CONFIG_GLOBAL: own, PROBE_GIT: "1" } });
+      expect(slashes(report.gitGlobalOrigin)).toBe(origin(own));
+    } finally {
+      rmSync(own, { force: true });
+    }
+  });
+});
+
 describe("fetch recorder", () => {
   afterEach(() => {
     // These tests read the log themselves; the setupFile's check would see nothing.

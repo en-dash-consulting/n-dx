@@ -37,13 +37,12 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -154,28 +153,13 @@ function clearSessionEnv() {
   process.env.NDX_TEST_NO_SHORT_TITLE_CALLS = "1";
 }
 
-/**
- * A per-user segment for shared temp directories. `tmpdir()` is one shared
- * `/tmp` on Linux, where the first user to run a suite would own the
- * directory and the next user's write would fail with EACCES. `uid` is -1 on
- * Windows; `userInfo()` throws without a passwd entry (some containers).
- */
-function userSegment() {
-  try {
-    const { uid, username } = userInfo();
-    if (uid >= 0) return String(uid);
-    return username.replace(/[^A-Za-z0-9_-]/g, "_") || `pid-${process.pid}`;
-  } catch {
-    return `pid-${process.pid}`;
-  }
-}
-
 /** Git parses backslashes in config values as escapes. */
 const gitConfigPathValue = (path) => path.split("\\").join("/");
 
 /**
- * One git config for every fixture repository, through GIT_CONFIG_GLOBAL
- * (git 2.32+), which every process the worker spawns inherits. Identity so
+ * The worker's git config for every fixture repository, through
+ * GIT_CONFIG_GLOBAL (git 2.32+), which every process the worker spawns
+ * inherits and {@link hermeticEnv} adds to a spawn env that leaves it out. Identity so
  * commits succeed, LF endings so byte-exact assertions hold on Windows,
  * signing off, an empty hooks directory so a host `core.hooksPath` cannot run,
  * and empty `core.excludesFile` / `core.attributesFile`: unset, git reads
@@ -184,8 +168,9 @@ const gitConfigPathValue = (path) => path.split("\\").join("/");
  * The system config stays: Git for Windows keeps fscache and the credential
  * helper there, and its `core.autocrlf=true` is overridden here.
  *
- * Written to a stable path, only when the content differs, through a rename,
- * so workers neither leave a file each nor race writing the same one.
+ * One per worker, inside its harness root and removed with it on exit: a path
+ * shared on the machine let another checkout's harness, writing different
+ * content, replace the file under this one's running tests.
  *
  * @returns {string} the gitconfig path
  */
@@ -193,7 +178,7 @@ function fixtureGitConfig() {
   const s = state();
   if (s.gitConfigPath) return s.gitConfigPath;
 
-  const dir = join(tmpdir(), `ndx-test-git-${userSegment()}`);
+  const dir = join(harnessRoot(), "git");
   const hooksDir = join(dir, "no-hooks");
   const configPath = join(dir, "gitconfig");
   const excludesPath = join(dir, "ignore");
@@ -215,28 +200,9 @@ function fixtureGitConfig() {
   ].join("\n");
 
   mkdirSync(hooksDir, { recursive: true });
-  // Empty by design; created once, never rewritten, so workers cannot race.
-  for (const path of [excludesPath, attributesPath]) {
-    if (!existsSync(path)) writeFileSync(path, "", { flag: "a" });
-  }
-  let current = null;
-  try {
-    current = readFileSync(configPath, "utf-8");
-  } catch {
-    // Missing on the first worker of a fresh machine; written below.
-  }
-  if (current !== content) {
-    const staging = `${configPath}.${process.pid}.tmp`;
-    writeFileSync(staging, content, "utf-8");
-    try {
-      renameSync(staging, configPath);
-    } catch (err) {
-      // Another worker renamed its identical copy in between; theirs is fine.
-      // A failed rename leaves this worker's staging file behind.
-      rmSync(staging, { force: true });
-      if (!existsSync(configPath)) throw err;
-    }
-  }
+  writeFileSync(excludesPath, "");
+  writeFileSync(attributesPath, "");
+  writeFileSync(configPath, content, "utf-8");
   s.gitConfigPath = configPath;
   return configPath;
 }
@@ -546,7 +512,8 @@ function toolDirs(tools, ambient) {
  * throwaway one: no test has a reason to write the developer's real Claude
  * config, and `ndx init` registers MCP servers through the real `claude`.
  * The worker's own `CODEX_HOME` is dropped, so the child reads `.codex` under
- * its home; a `CODEX_HOME` the test set is kept.
+ * its home; a `CODEX_HOME` the test set is kept. `GIT_CONFIG_GLOBAL` is the
+ * worker's git config unless the test set one.
  *
  * @param {Record<string, string | undefined>} [env]
  * @param {HarnessOptions} [options]
@@ -591,6 +558,10 @@ export function hermeticEnv(env = process.env, { network = false, ambientPath: k
   // hide `.codex` under the child's home (the temp home, or one the test
   // chose); a value the test set is kept.
   if (readVar(out, "CODEX_HOME").value === state().codexHome) setVar(out, "CODEX_HOME", undefined);
+  // A spawn env built without the worker's would leave the child's git, and
+  // every git it starts, on the temp home's missing ~/.gitconfig and the XDG
+  // ignore file. A value the test set is kept.
+  if (readVar(out, "GIT_CONFIG_GLOBAL").value === undefined) setVar(out, "GIT_CONFIG_GLOBAL", fixtureGitConfig());
 
   out.CLAUDE_CONFIG_DIR = claudeConfigDir();
   return out;

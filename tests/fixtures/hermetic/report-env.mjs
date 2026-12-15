@@ -1,8 +1,10 @@
 /**
  * A stand-in CLI for tests/e2e/hermetic-harness.test.js: prints, as JSON, the
  * home-derived paths it sees and where each name in argv resolves on its
- * PATH. With PROBE_FETCH set it fetches that URL first and reports the result.
+ * PATH. With PROBE_FETCH set it fetches that URL first and reports the result;
+ * with PROBE_GIT set it reports the global config file the git it starts reads.
  */
+import { execFileSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -29,6 +31,15 @@ const report = {
   ),
   which: Object.fromEntries(process.argv.slice(2).map((name) => [name, which(name)])),
 };
+
+if (process.env.PROBE_GIT) {
+  // Where the git this CLI starts reads its global config from.
+  report.env.GIT_CONFIG_GLOBAL = process.env.GIT_CONFIG_GLOBAL ?? null;
+  report.gitGlobalOrigin = execFileSync("git", ["config", "--global", "--show-origin", "--get", "user.email"], {
+    encoding: "utf-8",
+    windowsHide: true,
+  }).trim();
+}
 
 if (process.env.PROBE_FETCH) {
   try {
