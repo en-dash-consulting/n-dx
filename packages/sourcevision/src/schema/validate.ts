@@ -882,6 +882,9 @@ export const ConfigSchema = z.object({
 
 const TestTierSchema = z.enum(["unit", "integration", "e2e", "unknown"]);
 const DEPTH = z.number().int().positive();
+/** Depth ("1", "2", …) → a non-zero count; absent depths count zero. */
+const BY_DEPTH = z.record(z.string().regex(/^[1-9]\d*$/), z.number().int().positive());
+const BY_TEST_TIER = z.object({ unit: COUNT, integration: COUNT, e2e: COUNT, unknown: COUNT });
 
 export const TestsMapSchema = z.object({
   schemaVersion: z.string().min(1),
@@ -889,14 +892,16 @@ export const TestsMapSchema = z.object({
     testFiles: COUNT,
     sourceFiles: COUNT,
     sourceFilesReached: COUNT,
-    byTier: z.object({ unit: COUNT, integration: COUNT, e2e: COUNT, unknown: COUNT }),
+    byTier: BY_TEST_TIER,
+    pairsByDepth: BY_DEPTH,
   }),
   tests: z.array(z.object({
     path: z.string().min(1),
     tier: TestTierSchema,
     tierSource: z.literal("path"),
     reaches: z.object({
-      files: z.array(z.object({ path: z.string().min(1), depth: DEPTH })),
+      files: z.array(z.object({ path: z.string().min(1), depth: z.literal(1) })),
+      byDepth: BY_DEPTH,
       functions: z.array(z.object({ file: z.string().min(1), name: z.string().min(1) })),
     }),
     behaviors: z.array(z.object({
@@ -911,6 +916,7 @@ export const TestsMapSchema = z.object({
   sources: z.array(z.object({
     path: z.string().min(1),
     testedBy: z.array(z.object({ test: z.string().min(1), tier: TestTierSchema, depth: DEPTH })),
+    reach: z.object({ byDepth: BY_DEPTH, byTier: BY_TEST_TIER, total: COUNT }),
     exportedFunctions: COUNT,
     untestedExports: z.array(z.string().min(1)),
   })),

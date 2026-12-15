@@ -1033,6 +1033,7 @@ describe("validateTestsMap", () => {
       sourceFiles: 2,
       sourceFilesReached: 1,
       byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 },
+      pairsByDepth: { "1": 1 },
     },
     tests: [{
       path: "tests/unit/a.test.ts",
@@ -1040,6 +1041,7 @@ describe("validateTestsMap", () => {
       tierSource: "path",
       reaches: {
         files: [{ path: "src/a.ts", depth: 1 }],
+        byDepth: { "1": 1 },
         functions: [{ file: "src/a.ts", name: "run" }],
       },
       behaviors: [{
@@ -1055,10 +1057,17 @@ describe("validateTestsMap", () => {
       {
         path: "src/a.ts",
         testedBy: [{ test: "tests/unit/a.test.ts", tier: "unit", depth: 1 }],
+        reach: { byDepth: { "1": 1 }, byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 }, total: 1 },
         exportedFunctions: 1,
         untestedExports: [],
       },
-      { path: "src/b.ts", testedBy: [], exportedFunctions: 1, untestedExports: ["other"] },
+      {
+        path: "src/b.ts",
+        testedBy: [],
+        reach: { byDepth: {}, byTier: { unit: 0, integration: 0, e2e: 0, unknown: 0 }, total: 0 },
+        exportedFunctions: 1,
+        untestedExports: ["other"],
+      },
     ],
   });
 
@@ -1089,6 +1098,27 @@ describe("validateTestsMap", () => {
     const testedBy = map();
     (testedBy.sources[0].testedBy[0] as { depth: unknown }).depth = 0;
     expect(validateModule("tests", testedBy).ok).toBe(false);
+
+    // reaches.files holds depth 1 only.
+    const deep = map();
+    deep.tests[0].reaches.files[0].depth = 2;
+    expect(validateModule("tests", deep).ok).toBe(false);
+  });
+
+  it("requires reach counts and rejects a byDepth key that is not a depth or a zero count", () => {
+    const { reach: _reach, ...noReach } = map().sources[0];
+    expect(validateModule("tests", { ...map(), sources: [noReach] }).ok).toBe(false);
+
+    const { pairsByDepth: _pairs, ...noPairs } = map().summary;
+    expect(validateModule("tests", { ...map(), summary: noPairs }).ok).toBe(false);
+
+    const badKey = map();
+    badKey.tests[0].reaches.byDepth = { "0": 1 };
+    expect(validateModule("tests", badKey).ok).toBe(false);
+
+    const zero = map();
+    zero.sources[0].reach.byDepth = { "1": 0 };
+    expect(validateModule("tests", zero).ok).toBe(false);
   });
 
   it("rejects an unknown tier and a mocked flag other than true", () => {

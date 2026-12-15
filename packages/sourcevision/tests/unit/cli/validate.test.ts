@@ -10,9 +10,15 @@ import type { TestsMap } from "../../../src/schema/index.js";
 
 const testsMap = (): TestsMap => ({
   schemaVersion: TESTS_MAP_SCHEMA_VERSION,
-  summary: { testFiles: 0, sourceFiles: 1, sourceFilesReached: 0, byTier: { unit: 0, integration: 0, e2e: 0, unknown: 0 } },
+  summary: { testFiles: 0, sourceFiles: 1, sourceFilesReached: 0, byTier: { unit: 0, integration: 0, e2e: 0, unknown: 0 }, pairsByDepth: {} },
   tests: [],
-  sources: [{ path: "src/a.ts", testedBy: [], exportedFunctions: 0, untestedExports: [] }],
+  sources: [{
+    path: "src/a.ts",
+    testedBy: [],
+    reach: { byDepth: {}, byTier: { unit: 0, integration: 0, e2e: 0, unknown: 0 }, total: 0 },
+    exportedFunctions: 0,
+    untestedExports: [],
+  }],
 });
 
 let projectDir: string;

@@ -136,10 +136,9 @@ describe("sv analyze --fast: tests.json", () => {
     ]);
     const [e2e, integration, unit] = map.tests;
 
-    expect(unit.reaches.files).toEqual([
-      { path: "src/billing/tax.ts", depth: 1 },
-      { path: "src/billing/rate.ts", depth: 2 },
-    ]);
+    // Files list depth 1 only; deeper reach is counted.
+    expect(unit.reaches.files).toEqual([{ path: "src/billing/tax.ts", depth: 1 }]);
+    expect(unit.reaches.byDepth).toEqual({ "1": 1, "2": 1 });
     expect(unit.reaches.functions).toEqual([{ file: "src/billing/tax.ts", name: "tax" }]);
     expect(unit.behaviors).toEqual([
       { kind: "spawn", file: "tests/unit/tax.test.ts", line: 5, callee: "execSync", source: "builtin", mocked: true },
@@ -158,13 +157,18 @@ describe("sv analyze --fast: tests.json", () => {
     expect(e2e.behaviors.map((b) => [b.kind, b.callee])).toEqual([["spawn", "spawnSync"], ["wall-clock", "Date.now"]]);
 
     const sources = new Map(map.sources.map((s) => [s.path, s]));
-    expect(sources.get("src/billing/rate.ts")!.testedBy).toEqual([
-      { test: "tests/unit/tax.test.ts", tier: "unit", depth: 2 },
-      { test: "tests/integration/invoice.test.ts", tier: "integration", depth: 3 },
-    ]);
-    expect(sources.get("src/index.ts")!.testedBy).toEqual([]);
+    // No direct test: testedBy holds the minimum-depth tests; reach counts them all.
+    expect(sources.get("src/billing/rate.ts")).toMatchObject({
+      testedBy: [{ test: "tests/unit/tax.test.ts", tier: "unit", depth: 2 }],
+      reach: { byDepth: { "2": 1, "3": 1 }, byTier: { unit: 1, integration: 1, e2e: 0, unknown: 0 }, total: 2 },
+    });
+    expect(sources.get("src/index.ts")).toMatchObject({ testedBy: [], reach: { byDepth: {}, total: 0 } });
     expect(sources.get("src/billing/tax.ts")!.untestedExports).toEqual([]);
     expect(map.summary).toMatchObject({ testFiles: 3, byTier: { unit: 1, integration: 1, e2e: 1, unknown: 0 } });
+    // Pair counts by depth cover the whole closure: they add up to every source's reach.
+    const pairs = Object.values(map.summary.pairsByDepth).reduce((a, b) => a + b, 0);
+    expect(pairs).toBe(map.sources.reduce((n, s) => n + s.reach.total, 0));
+    expect(map.summary.pairsByDepth["1"]).toBeGreaterThan(0);
 
     await cmdAnalyze(dir, ["--fast"]);
     expect(readFileSync(testsJson(dir), "utf-8")).toBe(first);

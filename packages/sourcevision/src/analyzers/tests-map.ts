@@ -9,7 +9,9 @@
  *   is a helper or fixture. Data files under `tests/` are neither.
  * - **Reach** walks imports.json from each test, through helpers without
  *   counting them as a depth, recording only non-test source files with their
- *   shortest depth. Type-only imports run no code and are not followed.
+ *   shortest depth. Type-only imports run no code and are not followed. Lists
+ *   keep depth 1 (a source's nearest tests when it has no direct one); the
+ *   rest of the closure is only counted, so the file stays small.
  * - **Functions** are the exported functions the test and its helpers call
  *   directly, per callgraph.json.
  * - **Behaviours** come through one path for every language
@@ -37,12 +39,14 @@ import {
   type TestBehaviorPatternTable,
 } from "@n-dx/lang-kit";
 import {
+  NEAREST_TESTS_CAP,
   TESTS_MAP_SCHEMA_VERSION,
   type CallGraph,
   type FileEntry,
   type Imports,
   type Inventory,
   type SourceTestEntry,
+  type SourceTestedBy,
   type TestBehavior,
   type TestEntry,
   type TestTier,
@@ -327,8 +331,31 @@ export interface TestsMapInput {
   readonly behaviors: ReadonlyMap<string, FileTestBehaviors>;
 }
 
-const byDepthThen = <T extends { depth: number }>(key: (t: T) => string) => (a: T, b: T): number =>
-  a.depth - b.depth || cmp(key(a), key(b));
+const TIER_ORDER: readonly TestTier[] = ["unit", "integration", "e2e", "unknown"];
+
+/** Unit, integration, e2e, unknown, then by test path. */
+const byTierThenTest = (a: SourceTestedBy, b: SourceTestedBy): number =>
+  TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier) || cmp(a.test, b.test);
+
+/** How many of `depths` sit at each depth, keyed in numeric order, zero counts left out. */
+function countByDepth(depths: Iterable<number>): Record<string, number> {
+  const counts = new Map<number, number>();
+  for (const d of depths) counts.set(d, (counts.get(d) ?? 0) + 1);
+  const out: Record<string, number> = {};
+  for (const d of [...counts.keys()].sort((a, b) => a - b)) out[String(d)] = counts.get(d)!;
+  return out;
+}
+
+/**
+ * A source's nearest tests from every test that reaches it: all depth-1 tests,
+ * or, with none, up to {@link NEAREST_TESTS_CAP} at the minimum depth.
+ */
+function nearestTests(all: readonly SourceTestedBy[]): SourceTestedBy[] {
+  if (all.length === 0) return [];
+  const min = Math.min(...all.map((t) => t.depth));
+  const nearest = all.filter((t) => t.depth === min).sort(byTierThenTest);
+  return min === 1 ? nearest : nearest.slice(0, NEAREST_TESTS_CAP);
+}
 
 /**
  * The tests map for `input`. Pure: the same input gives the same, sorted
@@ -418,15 +445,17 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
     }
     behaviors.sort((a, b) => cmp(a.file, b.file) || a.line - b.line || cmp(a.kind, b.kind) || cmp(a.callee, b.callee));
 
-    const reachedFiles = [...reached]
-      .filter(([path]) => sources.has(path))
-      .map(([path, depth]) => ({ path, depth }))
-      .sort(byDepthThen((f) => f.path));
-    for (const { path, depth } of reachedFiles) {
+    const reachedSources = [...reached].filter(([path]) => sources.has(path));
+    for (const [path, depth] of reachedSources) {
       let list = testedBy.get(path);
       if (list === undefined) testedBy.set(path, (list = []));
       list.push({ test, tier, depth });
     }
+    const directFiles = reachedSources
+      .filter(([, depth]) => depth === 1)
+      .map(([path]) => ({ path, depth: 1 }))
+      .sort((a, b) => cmp(a.path, b.path));
+    const fileDepths = reachedSources.map(([, depth]) => depth);
     const reachedFns = [...functions]
       .flatMap(([file, names]) => [...names].map((name) => ({ file, name })))
       .sort((a, b) => cmp(a.file, b.file) || cmp(a.name, b.name));
@@ -436,34 +465,47 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
       set.add(name);
     }
 
-    tests.push({ path: test, tier, tierSource: "path", reaches: { files: reachedFiles, functions: reachedFns }, behaviors });
+    tests.push({
+      path: test,
+      tier,
+      tierSource: "path",
+      reaches: { files: directFiles, byDepth: countByDepth(fileDepths), functions: reachedFns },
+      behaviors,
+    });
   }
 
   const sourceEntries: SourceTestEntry[] = sourcePaths.map((path) => {
     const names = exported.get(path) ?? new Set<string>();
     const hit = reachedFunctions.get(path) ?? new Set<string>();
+    const all = testedBy.get(path) ?? [];
+    const byTier = tierCounts();
+    for (const t of all) byTier[t.tier]++;
     return {
       path,
-      testedBy: (testedBy.get(path) ?? []).sort(byDepthThen((t) => t.test)),
+      testedBy: nearestTests(all),
+      reach: { byDepth: countByDepth(all.map((t) => t.depth)), byTier, total: all.length },
       exportedFunctions: names.size,
       untestedExports: [...names].filter((n) => !hit.has(n)).sort(cmp),
     };
   });
 
-  const byTier: Record<TestTier, number> = { unit: 0, integration: 0, e2e: 0, unknown: 0 };
+  const byTier = tierCounts();
   for (const t of tests) byTier[t.tier]++;
   return {
     schemaVersion: TESTS_MAP_SCHEMA_VERSION,
     summary: {
       testFiles: tests.length,
       sourceFiles: sourceEntries.length,
-      sourceFilesReached: sourceEntries.filter((s) => s.testedBy.length > 0).length,
+      sourceFilesReached: sourceEntries.filter((s) => s.reach.total > 0).length,
       byTier,
+      pairsByDepth: countByDepth([...testedBy.values()].flatMap((list) => list.map((t) => t.depth))),
     },
     tests,
     sources: sourceEntries,
   };
 }
+
+const tierCounts = (): Record<TestTier, number> => ({ unit: 0, integration: 0, e2e: 0, unknown: 0 });
 
 /**
  * Every file `test` reaches with its shortest source depth (a 0-1 BFS: a hop

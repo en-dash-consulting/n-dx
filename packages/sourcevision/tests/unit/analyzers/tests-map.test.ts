@@ -15,7 +15,7 @@ import {
   tierFromPath,
   type FileTestBehaviors,
 } from "../../../src/analyzers/tests-map.js";
-import type { CallGraph, FileEntry, Imports, TestTier } from "../../../src/schema/index.js";
+import { NEAREST_TESTS_CAP, type CallGraph, type FileEntry, type Imports, type TestTier } from "../../../src/schema/index.js";
 import { validateModule } from "../../../src/schema/validate.js";
 
 describe("tierFromPath", () => {
@@ -147,7 +147,7 @@ describe("buildTestsMap", () => {
     ]),
   };
 
-  it("walks helpers without counting them, records only source with its shortest depth, and both directions", () => {
+  it("walks helpers without counting them, lists depth 1 and counts the rest of the closure", () => {
     const map = buildTestsMap(input);
     expect(validateModule("tests", map).ok).toBe(true);
     expect(map.tests.map((t) => t.path)).toEqual(["tests/unit/a.test.ts"]);
@@ -155,14 +155,94 @@ describe("buildTestsMap", () => {
     expect(t.reaches.files).toEqual([
       { path: "src/a.ts", depth: 1 },
       { path: "src/c.ts", depth: 1 },
-      { path: "src/b.ts", depth: 2 },
     ]);
+    expect(t.reaches.byDepth).toEqual({ "1": 2, "2": 1 });
     expect(t.reaches.functions).toEqual([{ file: "src/a.ts", name: "alpha" }, { file: "src/c.ts", name: "gamma" }]);
     const sources = new Map(map.sources.map((s) => [s.path, s]));
-    expect(sources.get("src/b.ts")!.testedBy).toEqual([{ test: "tests/unit/a.test.ts", tier: "unit", depth: 2 }]);
-    expect(sources.get("src/types.ts")!.testedBy).toEqual([]);
+    expect(sources.get("src/b.ts")).toMatchObject({
+      testedBy: [{ test: "tests/unit/a.test.ts", tier: "unit", depth: 2 }],
+      reach: { byDepth: { "2": 1 }, byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 }, total: 1 },
+    });
+    expect(sources.get("src/types.ts")).toMatchObject({
+      testedBy: [],
+      reach: { byDepth: {}, byTier: { unit: 0, integration: 0, e2e: 0, unknown: 0 }, total: 0 },
+    });
     expect(sources.get("src/a.ts")).toMatchObject({ exportedFunctions: 2, untestedExports: ["beta"] });
-    expect(map.summary).toEqual({ testFiles: 1, sourceFiles: 4, sourceFilesReached: 3, byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 } });
+    expect(map.summary).toEqual({
+      testFiles: 1,
+      sourceFiles: 4,
+      sourceFilesReached: 3,
+      byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 },
+      pairsByDepth: { "1": 2, "2": 1 },
+    });
+  });
+
+  describe("nearest tests", () => {
+    // src/mid.ts imports src/deep.ts; src/near.ts is imported directly by one test and through mid by others.
+    const tests: Array<[string, TestTier]> = [
+      ["tests/e2e/a.test.ts", "e2e"],
+      ["tests/unknown-a.test.ts", "unknown"],
+      ["tests/integration/b.test.ts", "integration"],
+      ["tests/unit/z.test.ts", "unit"],
+      ["tests/integration/a.test.ts", "integration"],
+      ["tests/unit/y.test.ts", "unit"],
+      ["tests/e2e/b.test.ts", "e2e"],
+    ];
+    const nearestInput = {
+      files: [file("src/mid.ts"), file("src/deep.ts"), file("src/near.ts"), ...tests.map(([p]) => file(p, "test"))],
+      imports: imports([
+        edge("src/mid.ts", "src/deep.ts"),
+        edge("src/mid.ts", "src/near.ts"),
+        edge("tests/e2e/b.test.ts", "src/near.ts"),
+        ...tests.map(([p]) => edge(p, "src/mid.ts")),
+      ]),
+      callGraph: graph([], []),
+      behaviors: new Map<string, FileTestBehaviors>(),
+    };
+    const map = buildTestsMap(nearestInput);
+    const sources = new Map(map.sources.map((s) => [s.path, s]));
+
+    it(`lists at most ${NEAREST_TESTS_CAP} minimum-depth tests, unit first, then by path, when no test is direct`, () => {
+      expect(validateModule("tests", map).ok).toBe(true);
+      expect(sources.get("src/deep.ts")!.testedBy).toEqual([
+        { test: "tests/unit/y.test.ts", tier: "unit", depth: 2 },
+        { test: "tests/unit/z.test.ts", tier: "unit", depth: 2 },
+        { test: "tests/integration/a.test.ts", tier: "integration", depth: 2 },
+        { test: "tests/integration/b.test.ts", tier: "integration", depth: 2 },
+        { test: "tests/e2e/a.test.ts", tier: "e2e", depth: 2 },
+      ]);
+      expect(sources.get("src/deep.ts")!.reach).toEqual({
+        byDepth: { "2": 7 },
+        byTier: { unit: 2, integration: 2, e2e: 2, unknown: 1 },
+        total: 7,
+      });
+    });
+
+    it("lists only the direct tests when there is one, and counts every test in reach", () => {
+      expect(sources.get("src/near.ts")).toMatchObject({
+        testedBy: [{ test: "tests/e2e/b.test.ts", tier: "e2e", depth: 1 }],
+        reach: { byDepth: { "1": 1, "2": 6 }, total: 7 },
+      });
+      expect(sources.get("src/mid.ts")!.testedBy).toHaveLength(7);
+      expect(map.summary.pairsByDepth).toEqual({ "1": 8, "2": 13 });
+    });
+  });
+
+  it("keys byDepth in numeric order past depth 9", () => {
+    const chain = Array.from({ length: 11 }, (_, i) => `src/m${i + 1}.ts`);
+    const map = buildTestsMap({
+      files: [...chain.map((p) => file(p)), file("tests/unit/t.test.ts", "test")],
+      imports: imports([edge("tests/unit/t.test.ts", chain[0]), ...chain.slice(1).map((p, i) => edge(chain[i], p))]),
+      callGraph: graph([], []),
+      behaviors: new Map(),
+    });
+    expect(Object.keys(map.tests[0].reaches.byDepth)).toEqual(chain.map((_, i) => String(i + 1)));
+  });
+
+  it("is rejected by the schema without a source's reach", () => {
+    const map = buildTestsMap(input);
+    const { reach: _reach, ...withoutReach } = map.sources[0];
+    expect(validateModule("tests", { ...map, sources: [withoutReach, ...map.sources.slice(1)] }).ok).toBe(false);
   });
 
   it("puts a helper's behaviour on the test, marks the test's mocks and drops sleeps under fake timers", () => {

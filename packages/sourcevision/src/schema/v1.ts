@@ -1756,10 +1756,23 @@ export interface LegacyData {
 //
 // hench reads this file as plain JSON, with no sourcevision import. Stable for
 // it: `schemaVersion`, `sources[].path` and `sources[].testedBy[].{test, tier,
-// depth}`. Changing those is a contract change.
+// depth}`. Changing those is a contract change. testedBy is a source's nearest
+// tests, so an entry's `depth` is above 1 only when the source has no direct test.
+//
+// Lists hold depth 1 (or a source's nearest tests); the whole import closure
+// is only counted (`byDepth`, `reach`, `pairsByDepth`), which keeps the file
+// small on large repositories. A `byDepth` record's keys are depths ("1",
+// "2", …) in numeric order, each with a non-zero count.
 
 /** `tests.json`'s own version, bumped on a breaking change to its shape. */
 export const TESTS_MAP_SCHEMA_VERSION = "1.0.0";
+
+/**
+ * The most tests a source's `testedBy` lists when it has no depth-1 test: its
+ * tests at the minimum depth that reaches it, ordered unit, integration, e2e,
+ * unknown, then by path. `reach.byDepth` shows how many there were.
+ */
+export const NEAREST_TESTS_CAP = 5;
 
 /** A test file's tier. `unknown` when its path declares none. */
 export type TestTier = "unit" | "integration" | "e2e" | "unknown";
@@ -1799,8 +1812,10 @@ export interface TestEntry {
   /** What declared the tier; only the file's path today. */
   tierSource: "path";
   reaches: {
-    /** Non-test source files, sorted by depth, then path. */
+    /** Non-test source files the test imports directly (depth 1), sorted by path. */
     files: TestReachedFile[];
+    /** Source files reached at each depth over the whole import closure. */
+    byDepth: Record<string, number>;
     /** Sorted by file, then name. */
     functions: TestReachedFunction[];
   };
@@ -1812,15 +1827,30 @@ export interface TestEntry {
 export interface SourceTestedBy {
   test: string;
   tier: TestTier;
-  /** The test's `reaches.files` depth for this source. */
+  /** The test's shortest import distance to this source. */
   depth: number;
+}
+
+/** Distinct tests reaching a source over the whole import closure. */
+export interface SourceTestReach {
+  /** Tests by their shortest depth to the source. */
+  byDepth: Record<string, number>;
+  byTier: Record<TestTier, number>;
+  /** Tests reaching the source at any depth. */
+  total: number;
 }
 
 /** One non-test source file, reached or not. */
 export interface SourceTestEntry {
   path: string;
-  /** Sorted by depth, then test. Empty when no test reaches the file. */
+  /**
+   * The nearest tests: every depth-1 test, or, with none, up to
+   * {@link NEAREST_TESTS_CAP} tests at the minimum depth. Sorted by tier
+   * (unit, integration, e2e, unknown), then test. Empty when no test reaches
+   * the file.
+   */
   testedBy: SourceTestedBy[];
+  reach: SourceTestReach;
   exportedFunctions: number;
   /** Exported function names no test reaches, sorted by name. */
   untestedExports: string[];
@@ -1835,6 +1865,8 @@ export interface TestsMap {
     sourceFiles: number;
     sourceFilesReached: number;
     byTier: Record<TestTier, number>;
+    /** Test→source pairs by shortest depth over the whole import closure. */
+    pairsByDepth: Record<string, number>;
   };
   /** Sorted by path. */
   tests: TestEntry[];
