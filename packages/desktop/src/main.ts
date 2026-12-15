@@ -29,6 +29,7 @@ if (!app.requestSingleInstanceLock()) {
     const desktop = new Desktop({
       ndxHome: resolveNdxHome(process.env),
       launch: parseLaunchOptions(process.argv, process.env, process.cwd()),
+      env: process.env,
       prefsFile: join(app.getPath("userData"), "desktop-state.json"),
       distDir,
     });

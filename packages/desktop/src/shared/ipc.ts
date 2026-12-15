@@ -9,6 +9,7 @@
 
 import type { RunTarget, Selection } from "./addresses.js";
 import { GROUPINGS, type Grouping, type MonitorModel } from "./monitor-model.js";
+import type { SetupNotice } from "./setup-model.js";
 import type { SidebarRepo } from "./sidebar-model.js";
 
 export const IPC = {
@@ -39,9 +40,10 @@ export type Connection =
   | { kind: "connecting" }
   /** `ndx start` was spawned for this directory; waiting for the hub to answer. */
   | { kind: "starting"; projectDir: string }
-  | { kind: "connected"; port: number }
-  /** No usable hub. `command` is what the operator runs before Retry. */
-  | { kind: "disconnected"; reason: string; command: string };
+  /** `warning`: the hub is older than the app supports (it stays usable), else null. */
+  | { kind: "connected"; port: number; warning: string | null }
+  /** No usable hub: what is missing and the one next step. */
+  | { kind: "disconnected"; notice: SetupNotice };
 
 /** What the main area shows: the dashboard view, or a shell-rendered Workspace view. */
 export type MainView = { kind: "dashboard" } | { kind: "section"; section: WorkspaceSection };
@@ -73,7 +75,11 @@ export type ShellCommand =
   | { type: "toggle-sidebar" }
   | { type: "back" }
   | { type: "forward" }
-  | { type: "retry" };
+  | { type: "retry" }
+  /** Main asks for the folder itself; the renderer never names a path. */
+  | { type: "start-hub" }
+  /** Main opens a file picker for the `ndx` binary. */
+  | { type: "choose-ndx" };
 
 /** What the shell preload exposes as `window.ndxDesktop`. */
 export interface ShellApi {
@@ -123,6 +129,8 @@ export function parseShellCommand(value: unknown): ShellCommand | null {
     case "back":
     case "forward":
     case "retry":
+    case "start-hub":
+    case "choose-ndx":
       return { type: value.type };
     default:
       return null;

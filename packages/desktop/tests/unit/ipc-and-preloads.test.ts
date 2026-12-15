@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { IPC, parseShellCommand, parseTheme } from "../../src/shared/ipc.js";
@@ -14,7 +14,10 @@ describe("parseShellCommand", () => {
     expect(parseShellCommand({ type: "select-worktree", projectId: "app", worktreeKey: null })).toEqual({ type: "select-worktree", projectId: "app", worktreeKey: null });
     expect(parseShellCommand({ type: "select-worktree", projectId: "app", worktreeKey: "k", extra: 1 })).toEqual({ type: "select-worktree", projectId: "app", worktreeKey: "k" });
     expect(parseShellCommand({ type: "select-section", section: "queue" })).toEqual({ type: "select-section", section: "queue" });
-    for (const type of ["toggle-sidebar", "back", "forward", "retry"]) expect(parseShellCommand({ type })).toEqual({ type });
+    for (const type of ["toggle-sidebar", "back", "forward", "retry", "start-hub", "choose-ndx"]) expect(parseShellCommand({ type })).toEqual({ type });
+    // The renderer never names the folder or binary: main asks the user itself.
+    expect(parseShellCommand({ type: "start-hub", dir: "/etc" })).toEqual({ type: "start-hub" });
+    expect(parseShellCommand({ type: "choose-ndx", path: "/tmp/evil" })).toEqual({ type: "choose-ndx" });
     const open = { type: "open-run", projectId: "app", worktreeKey: null, taskId: "t", runId: "r" };
     expect(parseShellCommand({ ...open, url: "http://evil" })).toEqual(open);
     expect(parseShellCommand({ ...open, taskId: null, runId: null })).toEqual({ ...open, taskId: null, runId: null });
@@ -72,10 +75,22 @@ describe("startHubArgs", () => {
     expect(startHubArgs({ ndxBin: "ndx", projectDir: "/code/app", port: 4000 })).toEqual(["start", "--port=4000", "/code/app"]);
   });
 
-  it("is the only module that touches child_process, and never asks for anything but start", () => {
+  it("never asks for anything but start", () => {
     const launcher = read("main/hub-launch.ts");
     expect(launcher).toContain("detached: true");
     expect(launcher).toContain("unref()");
     expect(launcher).not.toMatch(/"(stop|restart|--replace-hub)"/);
+  });
+
+  it("is the only module that imports child_process", () => {
+    const files = readdirSync(SRC, { recursive: true, encoding: "utf-8" }).filter((f) => /\.(c?ts)$/.test(f));
+    const users = files.filter((f) => /from "(node:)?child_process"/.test(read(f)));
+    expect(users.map((f) => f.split(sep).join("/"))).toEqual(["main/hub-launch.ts"]);
+  });
+
+  it("calls no hub route that stops, deletes or hands over", () => {
+    for (const file of ["main/hub-client.ts", "main/desktop.ts", "main/connection.ts"]) {
+      expect(read(file)).not.toMatch(/"(DELETE|PUT)"|\/api\/hub\/(stop|shutdown|handover)|replace-hub/);
+    }
   });
 });

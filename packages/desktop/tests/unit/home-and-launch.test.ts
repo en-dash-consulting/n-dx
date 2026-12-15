@@ -77,15 +77,14 @@ describe("parseLaunchOptions", () => {
     expect(parseLaunchOptions(["electron", "dist/main.js", "--", "--project", "repo", "--hub-port=4000"], {}, "/work")).toEqual({
       projectDir: resolve("/work", "repo"),
       hubPort: 4000,
-      ndxBin: "ndx",
       problems: [],
     });
     expect(parseLaunchOptions(["--project=/abs/repo", "--hub-port", "4001"], {}, "/work")).toMatchObject({ projectDir: "/abs/repo", hubPort: 4001 });
   });
 
   it("falls back to the environment, flags winning", () => {
-    const env = { NDX_DESKTOP_PROJECT: "/env/repo", NDX_DESKTOP_HUB_PORT: "4100", NDX_BIN: "/bin/ndx" };
-    expect(parseLaunchOptions([], env, "/work")).toEqual({ projectDir: "/env/repo", hubPort: 4100, ndxBin: "/bin/ndx", problems: [] });
+    const env = { NDX_DESKTOP_PROJECT: "/env/repo", NDX_DESKTOP_HUB_PORT: "4100" };
+    expect(parseLaunchOptions([], env, "/work")).toEqual({ projectDir: "/env/repo", hubPort: 4100, problems: [] });
     expect(parseLaunchOptions(["--project", "/flag"], env, "/work").projectDir).toBe("/flag");
   });
 
@@ -98,20 +97,22 @@ describe("parseLaunchOptions", () => {
 });
 
 describe("prefs", () => {
-  it("round-trips the selection, sidebar state and All runs grouping", () => {
+  it("round-trips the selection, sidebar state, All runs grouping and chosen ndx", () => {
     const file = join(tempDir(), "nested", "desktop-state.json");
-    expect(loadPrefs(file)).toEqual({ sidebarOpen: true, selection: null, grouping: "status" });
-    savePrefs(file, { sidebarOpen: false, selection: { projectId: "app", worktreeKey: "k" }, grouping: "repo" });
-    expect(loadPrefs(file)).toEqual({ sidebarOpen: false, selection: { projectId: "app", worktreeKey: "k" }, grouping: "repo" });
+    expect(loadPrefs(file)).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null });
+    const prefs = { sidebarOpen: false, selection: { projectId: "app", worktreeKey: "k" }, grouping: "repo" as const, ndxBin: resolve("/opt/bin/ndx") };
+    savePrefs(file, prefs);
+    expect(loadPrefs(file)).toEqual(prefs);
   });
 
   it("repairs malformed fields field by field", () => {
-    expect(parsePrefs({ sidebarOpen: "yes", selection: { projectId: "a", worktreeKey: 3 }, grouping: "colour" })).toEqual({
+    expect(parsePrefs({ sidebarOpen: "yes", selection: { projectId: "a", worktreeKey: 3 }, grouping: "colour", ndxBin: "relative/ndx" })).toEqual({
       sidebarOpen: true,
       selection: { projectId: "a", worktreeKey: null },
       grouping: "status",
+      ndxBin: null,
     });
     expect(parsePrefs({ selection: { projectId: "" } }).selection).toBeNull();
-    expect(parsePrefs("junk")).toEqual({ sidebarOpen: true, selection: null, grouping: "status" });
+    expect(parsePrefs("junk")).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null });
   });
 });

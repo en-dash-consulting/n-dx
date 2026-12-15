@@ -1,11 +1,11 @@
 /**
  * What the app remembers between launches, in `<userData>/desktop-state.json`:
- * the last repository and worktree, and whether the sidebar was open.
- * Nothing credential-shaped is ever written here.
+ * the last repository and worktree, whether the sidebar was open, and the
+ * `ndx` the user chose. Nothing credential-shaped is ever written here.
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 
 import type { Selection } from "../shared/addresses.js";
 import { isGrouping } from "../shared/ipc.js";
@@ -16,9 +16,11 @@ export interface Prefs {
   selection: Selection | null;
   /** All runs' grouping. */
   grouping: Grouping;
+  /** The `ndx` picked with "Choose ndx…": an absolute path, or null. */
+  ndxBin: string | null;
 }
 
-export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status" };
+export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status", ndxBin: null };
 
 export function parsePrefs(value: unknown): Prefs {
   if (typeof value !== "object" || value === null) return { ...DEFAULT_PREFS };
@@ -32,6 +34,7 @@ export function parsePrefs(value: unknown): Prefs {
     sidebarOpen: typeof raw.sidebarOpen === "boolean" ? raw.sidebarOpen : DEFAULT_PREFS.sidebarOpen,
     selection,
     grouping: isGrouping(raw.grouping) ? raw.grouping : DEFAULT_PREFS.grouping,
+    ndxBin: typeof raw.ndxBin === "string" && isAbsolute(raw.ndxBin) ? raw.ndxBin : null,
   };
 }
 

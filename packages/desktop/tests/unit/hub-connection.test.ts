@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 /** A loopback server answering like the hub's routes the desktop uses. */
-async function fakeHub(healthPid: number): Promise<{ port: number; seen: Seen[] }> {
+async function fakeHub(healthPid: number, build?: unknown): Promise<{ port: number; seen: Seen[] }> {
   const seen: Seen[] = [];
   const server: Server = createServer((req, res) => {
     seen.push({ method: req.method ?? "", url: req.url ?? "", headers: req.headers });
@@ -32,7 +32,7 @@ async function fakeHub(healthPid: number): Promise<{ port: number; seen: Seen[] 
       res.end(JSON.stringify(body));
     };
     if (!authed) return send(401, { error: "token required" });
-    if (req.url === "/api/hub/health") return send(200, { ok: true, pid: healthPid, port: 0 });
+    if (req.url === "/api/hub/health") return send(200, { ok: true, pid: healthPid, port: 0, ...(build !== undefined && { build }) });
     if (req.url === "/api/auth/nonce" && req.method === "POST") return send(200, { nonce: "single-use" });
     if (req.url === "/api/hub/projects") return send(200, { apiVersion: 1, projects: [] });
     send(404, { error: "no" });
@@ -88,6 +88,19 @@ describe("locateHub", () => {
     const location = await locateHub(home, null, deps(true));
     expect(location.kind).toBe("found");
     expect(location.kind === "found" && location.client.port).toBe(hub.port);
+    expect(location.kind === "found" && location.buildVersion).toBeNull();
+  });
+
+  it("reports the hub's build version from health, and null for a malformed one", async () => {
+    for (const [build, expected] of [
+      [{ version: "1.0.1", sourceHash: null, packageRoot: "/x" }, "1.0.1"],
+      [{ version: 7 }, null],
+      [null, null],
+    ] as const) {
+      const hub = await fakeHub(4242, build);
+      const home = ndxHome({ "hub.pid": JSON.stringify({ pid: 4242, port: hub.port }), "auth.token": TOKEN });
+      expect(await locateHub(home, null, deps(true))).toMatchObject({ kind: "found", buildVersion: expected });
+    }
   });
 
   it("is absent with no hub.pid, on the configured port or the override, and sends nothing", async () => {

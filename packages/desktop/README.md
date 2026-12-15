@@ -24,8 +24,8 @@ project servers, MCP sessions and agent runs running.
 - Node ≥ 22 and pnpm ≥ 10
 - A built checkout of this repository: the app is launched from source, there is
   no installer
-- The `ndx` CLI on `PATH` (`pnpm --filter @n-dx/core build`, then `pnpm link`,
-  or use `NDX_BIN=<path>`) to register repositories and start the hub
+- An installed `ndx`, n-dx 1.0.0 or later, to register repositories and start
+  the hub. See [First run](#first-run) for how the app finds it.
 
 ## Install, build, launch, stop, relaunch
 
@@ -42,15 +42,15 @@ launch only, by `packages/desktop/scripts/ensure-electron.mjs`; `pnpm install`
 and CI never download it.
 
 `pnpm desktop` finds the per-user hub through `$NDX_HOME/hub.pid` (default
-`~/.ndx`, port 3117). It never starts or replaces a hub on its own, except when
-asked for one:
+`~/.ndx`, port 3117). It never starts or replaces a hub on its own. It starts
+one only when you ask, with **Start Hub…** on the connect screen or:
 
 ```sh
 pnpm desktop -- --project <dir>    # start the hub for <dir> if none runs, register <dir> if it is new
 pnpm desktop -- --hub-port <n>     # look for, or start, a hub on another port
 ```
 
-Environment: `NDX_BIN` (the `ndx` to spawn), `NDX_DESKTOP_PROJECT`,
+Environment: `NDX_BIN` (the `ndx` to use, first in the lookup), `NDX_DESKTOP_PROJECT`,
 `NDX_DESKTOP_HUB_PORT`. Only one app instance runs; launching again focuses the
 open window.
 
@@ -59,6 +59,33 @@ and agent runs keep going. To stop the hub too: `ndx hub stop`.
 
 **Relaunch** with `pnpm desktop` again. The app reconnects to the running hub,
 reopens your last repository, worktree, sidebar state and grouping, and signs in again with a fresh single-use link.
+
+## First run
+
+An app opened from Finder does not get your shell's PATH, so `ndx` installed
+with nvm, Homebrew or pnpm is not on it. With no hub running, the app looks for
+`ndx` in this order:
+
+1. `NDX_BIN`
+2. the binary you picked with **Choose ndx…**, remembered between launches
+3. PATH
+4. the PATH your login shell sets up (`$SHELL -i -l`, 5 s timeout). The app
+   reads only that one line of output and runs nothing from it.
+
+`ndx` runs under the first `node` beside it or on those paths. The connect
+screen then shows one state, each with one next step:
+
+| State | Next step |
+|-------|-----------|
+| Node.js missing or older than 22 | Install Node.js 22 or later, then Retry |
+| `ndx` missing, or it does not run | `npm install -g @n-dx/core`, then Retry, or Choose ndx… |
+| `ndx` older than 1.0.0 | `npm install -g @n-dx/core@latest`, then Retry |
+| Hub not running | **Start Hub…**: pick a repository folder, and the app runs `ndx start <folder>` |
+| Hub recorded but not answering | Retry. The app never starts a second hub |
+
+The app shows these commands for you to run and installs nothing itself. A
+running hub older than 1.0.0 (by `GET /api/hub/health`'s `build.version`) gets
+a warning in the sidebar with the update command. Its pages stay open.
 
 ## Two-repository walkthrough
 

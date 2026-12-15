@@ -10,6 +10,7 @@
 
 import { SIDEBAR_WIDTH, TITLE_STRIP_HEIGHT } from "../shared/layout.js";
 import { WORKSPACE_SECTIONS, WORKSPACE_SECTION_LABELS, type ShellApi, type ShellState } from "../shared/ipc.js";
+import type { SetupAction } from "../shared/setup-model.js";
 import type { SidebarRepo } from "../shared/sidebar-model.js";
 import { el, icon } from "./dom.js";
 import { renderMonitor, sectionCount } from "./monitor-view.js";
@@ -89,8 +90,13 @@ function renderWorkspace(state: ShellState): void {
 function renderFooter(state: ShellState): void {
   const { connection, monitor } = state;
   const lines: string[] = [];
+  let warning: HTMLElement | null = null;
   if (connection.kind === "connected") {
     lines.push(`Hub on port ${connection.port}`);
+    if (connection.warning) {
+      warning = el("p", "sidebar-warning", connection.warning);
+      warning.setAttribute("role", "status");
+    }
     if (monitor.loaded) {
       const slots = monitor.hub.slots;
       lines.push(slots ? `${slots.inUse} / ${slots.max} dashboard slots` : "Dashboard slots unknown");
@@ -100,7 +106,7 @@ function renderFooter(state: ShellState): void {
   } else {
     lines.push(connection.kind === "disconnected" ? "Hub not connected" : "Connecting to the hub…");
   }
-  sidebarFooter.replaceChildren(...lines.map((line) => el("p", undefined, line)));
+  sidebarFooter.replaceChildren(...(warning ? [warning] : []), ...lines.map((line) => el("p", undefined, line)));
 }
 
 function renderRepo(repo: SidebarRepo, dashboardShown: boolean): HTMLLIElement {
@@ -142,16 +148,28 @@ function renderRepos(state: ShellState): void {
   repoList.replaceChildren(...state.repositories.map((repo) => renderRepo(repo, dashboardShown)));
 }
 
-function notice(title: string, lines: string[], command?: string, retry = false): HTMLElement {
+const ACTION_LABELS: Record<SetupAction, string> = {
+  "start-hub": "Start Hub…",
+  "choose-ndx": "Choose ndx…",
+  retry: "Retry",
+};
+
+/** The first action is the next step and is marked primary. */
+function notice(title: string, lines: string[], command?: string | null, actions: readonly SetupAction[] = []): HTMLElement {
   const box = el("div", "notice");
   box.append(el("h1", undefined, title));
   for (const line of lines) box.append(el("p", undefined, line));
   if (command) box.append(el("code", undefined, command));
-  if (retry) {
-    const button = el("button", "button", "Retry");
-    button.type = "button";
-    button.addEventListener("click", () => api.send({ type: "retry" }));
-    box.append(button);
+  if (actions.length > 0) {
+    const row = el("div", "notice-actions");
+    actions.forEach((type, index) => {
+      const button = el("button", "button", ACTION_LABELS[type]);
+      button.type = "button";
+      if (index === 0) button.dataset.primary = "";
+      button.addEventListener("click", () => api.send({ type }));
+      row.append(button);
+    });
+    box.append(row);
   }
   return box;
 }
@@ -172,9 +190,8 @@ function renderMain(state: ShellState): void {
   } else if (connection.kind === "starting") {
     main.replaceChildren(notice("Starting n-dx…", [`Running ndx start for ${connection.projectDir}.`]));
   } else if (connection.kind === "disconnected") {
-    main.replaceChildren(
-      notice("Not connected to n-dx", [connection.reason, "Start the hub from a repository, then retry:"], connection.command, true),
-    );
+    const { title, lines, command, actions } = connection.notice;
+    main.replaceChildren(notice(title, lines, command, actions));
   } else if (state.view.kind === "section") {
     main.replaceChildren(renderMonitor(api, state, state.view.section));
     if (monitorView) {
@@ -183,7 +200,7 @@ function renderMain(state: ShellState): void {
     }
   } else if (state.repositories.length === 0) {
     main.replaceChildren(
-      notice("No repositories", ["The hub has no repositories registered. Register one from its directory:"], "ndx start .", true),
+      notice("No repositories", ["The hub has no repositories registered. Register one from its directory:"], "ndx start .", ["retry"]),
     );
   } else {
     const selected = state.repositories.find((r) => r.selected);

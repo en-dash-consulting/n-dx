@@ -14,7 +14,8 @@ import { HubClient } from "./hub-client.js";
 import { readAuthToken, readConfiguredHubPort, readHubPid } from "./home.js";
 
 export type HubLocation =
-  | { kind: "found"; client: HubClient; pid: number }
+  /** `buildVersion`: health's `build.version` (`@n-dx/web`'s), null when the hub reports none. */
+  | { kind: "found"; client: HubClient; pid: number; buildVersion: string | null }
   /** No live hub recorded: one may be started on `port`. */
   | { kind: "absent"; port: number; reason: string }
   /** A hub is recorded and alive but did not answer as itself; never start another. */
@@ -55,9 +56,10 @@ export async function locateHub(ndxHome: string, portOverride: number | null, de
 
   const client = deps.makeClient(recorded.port, readAuthToken(ndxHome));
   const { status, body } = await client.health();
-  const health = (body ?? {}) as { ok?: unknown; pid?: unknown };
+  const health = (body ?? {}) as { ok?: unknown; pid?: unknown; build?: { version?: unknown } | null };
   if (status === 200 && health.ok === true && health.pid === recorded.pid) {
-    return { kind: "found", client, pid: recorded.pid };
+    const version = health.build?.version;
+    return { kind: "found", client, pid: recorded.pid, buildVersion: typeof version === "string" && version ? version : null };
   }
   if (status === 0) {
     return { kind: "unresponsive", port: recorded.port, reason: `The n-dx hub (PID ${recorded.pid}) is not answering on port ${recorded.port}.` };

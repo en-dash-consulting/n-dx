@@ -17,6 +17,7 @@ import { join } from "node:path";
 import {
   BrowserWindow,
   Menu,
+  dialog,
   WebContentsView,
   ipcMain,
   nativeTheme,
@@ -38,6 +39,7 @@ import {
   type WorkspaceSection,
 } from "../shared/ipc.js";
 import { EMPTY_MONITOR } from "../shared/monitor-model.js";
+import { hubVersionWarning, setupNotice, startFailedNotice, unresponsiveNotice, type SetupNotice } from "../shared/setup-model.js";
 import { dashboardBounds } from "../shared/layout.js";
 import { classifyNavigation } from "../shared/nav-guard.js";
 import {
@@ -51,9 +53,10 @@ import {
 } from "../shared/sidebar-model.js";
 import { locateHub } from "./connection.js";
 import type { HubClient } from "./hub-client.js";
-import { startHubDetached } from "./hub-launch.js";
+import { startHubDetached, type SpawnEnv } from "./hub-launch.js";
 import type { LaunchOptions } from "./launch-options.js";
 import { Monitor } from "./monitor.js";
+import { defaultLocateDeps, locateNdx, type LocatedNdx } from "./ndx-locate.js";
 import { loadPrefs, savePrefs } from "./prefs.js";
 import { deriveProjectId, locateCheckout, projectName } from "./project-id.js";
 
@@ -72,6 +75,8 @@ const CLIPBOARD_WRITE = "clipboard-sanitized-write";
 export interface DesktopOptions {
   ndxHome: string;
   launch: LaunchOptions;
+  /** The app's environment: `NDX_BIN` and `PATH` for finding `ndx`, passed on to what it spawns. */
+  env: SpawnEnv;
   /** `<userData>/desktop-state.json`. */
   prefsFile: string;
   /** The package's `dist/`. */
@@ -101,8 +106,15 @@ export class Desktop {
   #loaded: Selection | null = null;
   /** The explicit `--project` checkout's worktree root, selected once its workspaces are known. */
   #pendingWorktree: string | null = null;
+  /** The checkout to register and select: `--project`, or the folder "Start hub" was given. */
+  #projectDir: string | null;
   #registrationDone = false;
+  /** Whether `--project` already had its one automatic `ndx start`. */
   #startAttempted = false;
+  /** The last `ndx` lookup; repeated on Retry, Start hub and Choose ndx, not on every reconnect. */
+  #located: LocatedNdx | null = null;
+  /** The `ndx` picked with Choose ndx, remembered between launches. */
+  #ndxChoice: string | null;
   #timer: NodeJS.Timeout | null = null;
   #backoff = POLL_MS;
   /** Bumped by each connect; a stale connect's result is dropped. */
@@ -121,6 +133,8 @@ export class Desktop {
   constructor(opts: DesktopOptions) {
     this.#opts = opts;
     const prefs = loadPrefs(opts.prefsFile);
+    this.#projectDir = opts.launch.projectDir;
+    this.#ndxChoice = prefs.ndxBin;
     this.#state = {
       connection: { kind: "connecting" },
       sidebarOpen: prefs.sidebarOpen,
@@ -299,15 +313,52 @@ export class Desktop {
         return;
       case "retry":
         this.#backoff = POLL_MS;
-        return this.#connect();
+        return this.#connect({ reprobe: true });
+      case "start-hub":
+        return this.#startHubFromPicker();
+      case "choose-ndx":
+        return this.#chooseNdx();
     }
+  }
+
+  /** Ask for a repository folder, then `ndx start` it — only while no hub is connected or starting. */
+  async #startHubFromPicker(): Promise<void> {
+    if (this.#state.connection.kind !== "disconnected") return;
+    const { canceled, filePaths } = await dialog.showOpenDialog(this.#window, {
+      title: "Start the n-dx hub",
+      message: "Choose a repository folder to start the n-dx hub on.",
+      buttonLabel: "Start Hub",
+      properties: ["openDirectory"],
+    });
+    const dir = filePaths[0];
+    if (canceled || !dir || this.#state.connection.kind !== "disconnected") return;
+    this.#projectDir = dir;
+    this.#registrationDone = false;
+    this.#backoff = POLL_MS;
+    return this.#connect({ reprobe: true, startDir: dir });
+  }
+
+  /** Pick the `ndx` binary by hand; remembered, and used after `NDX_BIN`. */
+  async #chooseNdx(): Promise<void> {
+    const { canceled, filePaths } = await dialog.showOpenDialog(this.#window, {
+      title: "Choose ndx",
+      message: "Choose the ndx command (for example ~/.nvm/versions/node/<version>/bin/ndx).",
+      buttonLabel: "Use This ndx",
+      properties: ["openFile", "showHiddenFiles"],
+    });
+    const path = filePaths[0];
+    if (canceled || !path) return;
+    this.#ndxChoice = path;
+    this.#savePrefs();
+    this.#backoff = POLL_MS;
+    return this.#connect({ reprobe: true });
   }
 
   // ── Connection ────────────────────────────────────────────────────────
 
   #connectCommand(): string {
     const port = this.#opts.launch.hubPort;
-    const dir = this.#opts.launch.projectDir;
+    const dir = this.#projectDir;
     return ["ndx", "start", ...(port === null ? [] : [`--port=${port}`]), dir ? shellQuote(dir) : "."].join(" ");
   }
 
@@ -316,7 +367,13 @@ export class Desktop {
     this.#update();
   }
 
-  async #connect(): Promise<void> {
+  /**
+   * Find the hub; with none recorded, find `ndx` and say what is missing, or
+   * start the hub when asked to (`startDir`, or `--project` once).
+   *
+   * @param reprobe look for `ndx` again instead of reusing the last lookup.
+   */
+  async #connect({ reprobe = false, startDir = null }: { reprobe?: boolean; startDir?: string | null } = {}): Promise<void> {
     const generation = ++this.#generation;
     this.#clearTimer();
     if (this.#state.connection.kind !== "connected") this.#setConnection({ kind: "connecting" });
@@ -325,38 +382,54 @@ export class Desktop {
     if (generation !== this.#generation) return;
 
     if (location.kind === "found") {
-      await this.#onConnected(location.client, location.pid);
+      await this.#onConnected(location.client, location.pid, location.buildVersion);
+      return;
+    }
+    if (location.kind === "unresponsive") {
+      this.#disconnected(unresponsiveNotice(location.reason));
       return;
     }
 
-    const dir = this.#opts.launch.projectDir;
-    if (location.kind === "absent" && dir && !this.#startAttempted) {
+    if (reprobe || !this.#located) this.#located = await locateNdx(defaultLocateDeps(this.#opts.env, this.#ndxChoice));
+    if (generation !== this.#generation) return;
+    const notice = setupNotice(this.#located.probe, this.#connectCommand());
+
+    const autoStart = !this.#startAttempted ? this.#projectDir : null;
+    const dir = startDir ?? autoStart;
+    if (notice.kind === "hub-stopped" && dir) {
       this.#startAttempted = true;
-      await this.#startHub(dir, location.port, generation);
+      await this.#startHub(this.#located, dir, location.port, generation);
       return;
     }
-    this.#disconnected(location.reason);
+    this.#disconnected(notice);
   }
 
-  #disconnected(reason: string): void {
+  #disconnected(notice: SetupNotice): void {
     this.#client = null;
     this.#hubPid = null;
     this.#loaded = null;
     this.#monitor.setSource(null);
     this.#state.monitor = EMPTY_MONITOR;
-    this.#setConnection({ kind: "disconnected", reason, command: this.#connectCommand() });
+    this.#setConnection({ kind: "disconnected", notice });
     this.#schedule(this.#backoff);
     this.#backoff = Math.min(this.#backoff * 2, MAX_BACKOFF_MS);
   }
 
-  /** `ndx start <dir>`, detached, then wait for the hub it brings up. */
-  async #startHub(dir: string, port: number, generation: number): Promise<void> {
+  /** `ndx start <dir>`, detached, then wait for the hub it brings up. Never asks it to replace a hub. */
+  async #startHub(located: LocatedNdx, dir: string, port: number, generation: number): Promise<void> {
+    const ndx = located.probe.ndx;
+    if (!ndx || located.spawnPath === null) return;
     this.#setConnection({ kind: "starting", projectDir: dir });
-    const { ndxBin, hubPort } = this.#opts.launch;
+    const { hubPort } = this.#opts.launch;
+    const command = this.#connectCommand();
+    let exitCode: number | null | undefined;
     try {
-      await startHubDetached({ ndxBin, projectDir: dir, port: hubPort });
+      const started = await startHubDetached({ ndxBin: ndx.path, projectDir: dir, port: hubPort, env: { ...this.#opts.env, PATH: located.spawnPath } });
+      void started.exited.then((code) => {
+        exitCode = code;
+      });
     } catch (err) {
-      this.#disconnected(`Could not run "${ndxBin}" (${errorCode(err)}). Put ndx on PATH or set NDX_BIN to it, or start the hub yourself.`);
+      this.#disconnected(startFailedNotice(`Could not run ${ndx.path} (${errorCode(err)}).`, command));
       return;
     }
     console.log(`n-dx desktop: started "ndx start" for ${dir}; waiting for the hub on port ${port}`);
@@ -367,22 +440,29 @@ export class Desktop {
       const location = await locateHub(this.#opts.ndxHome, hubPort);
       if (generation !== this.#generation) return;
       if (location.kind === "found") {
-        await this.#onConnected(location.client, location.pid);
+        await this.#onConnected(location.client, location.pid, location.buildVersion);
+        return;
+      }
+      // `ndx start` exits 0 once the hub is up; failing first, it will not come.
+      if (exitCode !== undefined && exitCode !== 0) {
+        this.#disconnected(startFailedNotice(`"ndx start" stopped (${exitCode === null ? "by a signal" : `exit code ${exitCode}`}) before the hub answered.`, command));
         return;
       }
     }
-    this.#disconnected(`The hub did not answer within ${START_TIMEOUT_MS / 1000}s of "ndx start". Run it in a terminal to see why.`);
+    this.#disconnected(startFailedNotice(`The hub did not answer within ${START_TIMEOUT_MS / 1000}s of "ndx start".`, command));
   }
 
-  async #onConnected(client: HubClient, pid: number): Promise<void> {
+  async #onConnected(client: HubClient, pid: number, buildVersion: string | null): Promise<void> {
     // A different hub (replaced by a later `ndx start`) has its own sign-in
     // sessions: load the dashboard again with a nonce from it.
     if (this.#hubPid !== pid || this.#client?.port !== client.port) this.#loaded = null;
     this.#client = client;
     this.#hubPid = pid;
     this.#backoff = POLL_MS;
-    this.#state.connection = { kind: "connected", port: client.port };
-    if (!this.#registrationDone && this.#opts.launch.projectDir) await this.#ensureRegistered(client, this.#opts.launch.projectDir);
+    const warning = hubVersionWarning(buildVersion);
+    if (warning && this.#state.connection.kind !== "connected") console.warn(`n-dx desktop: ${warning}`);
+    this.#state.connection = { kind: "connected", port: client.port, warning };
+    if (!this.#registrationDone && this.#projectDir) await this.#ensureRegistered(client, this.#projectDir);
     await this.#refresh();
   }
 
@@ -638,7 +718,12 @@ export class Desktop {
 
   #savePrefs(): void {
     try {
-      savePrefs(this.#opts.prefsFile, { sidebarOpen: this.#state.sidebarOpen, selection: this.#state.selection, grouping: this.#state.grouping });
+      savePrefs(this.#opts.prefsFile, {
+        sidebarOpen: this.#state.sidebarOpen,
+        selection: this.#state.selection,
+        grouping: this.#state.grouping,
+        ndxBin: this.#ndxChoice,
+      });
     } catch (err) {
       console.warn(`n-dx desktop: could not save ${this.#opts.prefsFile} (${errorCode(err)})`);
     }

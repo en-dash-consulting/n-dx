@@ -7,7 +7,8 @@
  *   --hub-port <n> | --hub-port=<n>     (or NDX_DESKTOP_HUB_PORT)
  *       The port to look for, or start, a hub on when `hub.pid` names none.
  *       For tests against an isolated `NDX_HOME`.
- *   NDX_BIN                              The `ndx` binary to spawn (default: `ndx` on PATH).
+ *
+ * `NDX_BIN`, the `ndx` to spawn, is read where `ndx` is looked up (ndx-locate.ts).
  *
  * `pnpm desktop -- --project ~/code/app` passes the flags through to Electron.
  */
@@ -19,7 +20,6 @@ import { isPort } from "./home.js";
 export interface LaunchOptions {
   projectDir: string | null;
   hubPort: number | null;
-  ndxBin: string;
   /** Flags that could not be used, each named; printed once at start. */
   problems: string[];
 }
@@ -27,7 +27,6 @@ export interface LaunchOptions {
 export interface LaunchEnv {
   NDX_DESKTOP_PROJECT?: string;
   NDX_DESKTOP_HUB_PORT?: string;
-  NDX_BIN?: string;
 }
 
 function flagValue(argv: readonly string[], name: string): string | undefined {
@@ -57,5 +56,5 @@ export function parseLaunchOptions(argv: readonly string[], env: LaunchEnv, cwd:
     else problems.push(`--hub-port must be a port number, got "${rawPort}"`);
   }
 
-  return { projectDir, hubPort, ndxBin: env.NDX_BIN || "ndx", problems };
+  return { projectDir, hubPort, problems };
 }

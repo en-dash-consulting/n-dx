@@ -287,6 +287,22 @@ body.sidebar-closed .main {
   background: var(--bg-hover);
 }
 
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The next step; the other buttons are alternatives. */
+.button[data-primary] {
+  border-color: var(--accent);
+  font-weight: var(--weight-semibold);
+}
+
+.sidebar-footer .sidebar-warning {
+  color: var(--orange);
+}
+
 /* ── Sidebar counts and footer ───────────────────────────────────────── */
 
 .sidebar {

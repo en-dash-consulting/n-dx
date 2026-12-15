@@ -30,5 +30,12 @@ items:
     lastModified: "2026-12-15T05:22:23.517Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d3b05bed-e248-48fd-ae4a-644c61dc4766":
-    lastModified: "2026-12-15T04:27:09.977Z"
+    status: "completed"
+    startedAt: "2026-12-15T05:22:42.296Z"
+    completedAt: "2026-12-15T05:50:43.069Z"
+    endedAt: "2026-12-15T05:50:43.069Z"
+    activeIntervals: [{"end":"2026-12-15T05:50:43.069Z","start":"2026-12-15T05:22:42.296Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Desktop finds ndx (NDX_BIN, saved choice, PATH, login shell PATH), checks Node/ndx versions, shows one setup state per problem, starts the hub on a picked folder, warns on a hub older than 1.0.0."
+    lastModified: "2026-12-15T05:50:43.069Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

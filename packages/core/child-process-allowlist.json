@@ -171,7 +171,7 @@
     },
     {
       "path": "packages/desktop/src/main/hub-launch.ts",
-      "reason": "The desktop app's only process spawn: `ndx start <dir>` detached into its own process group and unref'd, run only when hub.pid names no live hub, so the hub it brings up outlives the app. A managed or tracked spawn would tie the hub to the app's lifetime, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+      "reason": "The desktop app's only process spawns: `ndx start <dir>` detached into its own process group and unref'd, run only when hub.pid names no live hub, so the hub it brings up outlives the app; and bounded first-run probes (`node --version`, `ndx --version`, one read of the login shell's PATH) that find the installed ndx when the app was opened from Finder. A managed or tracked spawn would tie the hub to the app's lifetime, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
     }
   ]
 }

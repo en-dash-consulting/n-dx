@@ -42,8 +42,14 @@ electron to a build-script allowlist.
 - Use only GETs, `POST /api/auth/nonce` (one per top-level dashboard load) and
   `POST /api/hub/projects`. Never a stop, delete or handover route, never
   `--replace-hub`: the app must not be why a live hub restarts.
-- No hub and an explicit `--project`: spawn `ndx start <dir>` detached.
-  `src/main/hub-launch.ts` is the **only** module that may import
+- No hub: find `ndx` (`src/main/ndx-locate.ts`: `NDX_BIN`, the saved choice,
+  PATH, then the login shell's PATH, read as data under a timeout) and show one
+  setup state from `src/shared/setup-model.ts`. Start the hub only for
+  `--project` or a folder the user picked, with `ndx start <dir>` detached.
+  Show install and update commands; never run them.
+- `MIN_NDX_VERSION` in `setup-model.ts` is the oldest supported n-dx, CLI and
+  hub alike. An older hub gets a warning, never a block.
+- `src/main/hub-launch.ts` is the **only** module that may import
   `node:child_process` (`packages/core/child-process-allowlist.json`); keep it so.
 - Registering a checkout derives its id with `src/main/project-id.ts`, a twin of
   core's `deriveProjectId`/`resolveRepo` that reads `.git` instead of running git.
