@@ -557,8 +557,9 @@ describe("ndx init --no-llm", () => {
    * every node process records any fetch; a fresh TMPDIR leaves the update
    * check no cache to answer from.
    */
-  async function initNoLlm(prefix, extraArgs) {
+  async function initNoLlm(prefix, extraArgs, { git = false } = {}) {
     const projectDir = await mkdtemp(join(tmpdir(), `${prefix}-`));
+    if (git) execFileSync("git", ["init", "-q"], { cwd: projectDir, stdio: "ignore" });
     const binDir = await mkdtemp(join(tmpdir(), `${prefix}-bin-`));
     const tmp = await mkdtemp(join(tmpdir(), `${prefix}-tmp-`));
     const fakes = [join(binDir, "claude"), join(binDir, "codex")];
@@ -567,10 +568,11 @@ describe("ndx init --no-llm", () => {
     const decoys = await writeDecoyInstall(binDir);
     const fetchLog = join(tmp, "fetch.log");
     const { CLAUDE_CLI_PATH: _omit, ...base } = pathEnvWith(binDir);
+    const fixtureEnv = { ...base, HOME: tmp, USERPROFILE: tmp, NDX_HOME: tmp, XDG_CONFIG_HOME: tmp };
     const result = runCapture(["init", "--no-llm", ...extraArgs, "."], {
       cwd: projectDir,
       env: {
-        ...base,
+        ...fixtureEnv,
         TMPDIR: tmp,
         TEMP: tmp,
         TMP: tmp,
@@ -581,6 +583,7 @@ describe("ndx init --no-llm", () => {
     return {
       result,
       projectDir,
+      fixtureEnv,
       spawned: fakes.filter((bin) => existsSync(fakeBinaryArgsPath(bin))),
       decoysRan: decoys.filter((bin) => existsSync(fakeBinaryArgsPath(bin))),
       fetched: existsSync(fetchLog) ? readFileSync(fetchLog, "utf-8").trim().split("\n") : [],
@@ -687,7 +690,8 @@ describe("ndx init --no-llm", () => {
         const result = runCapture(args, {
           cwd: init.projectDir,
           env: {
-            ...pathEnvWith(tmp),
+            ...init.fixtureEnv,
+            PATH: `${tmp}${PATH_SEP}${init.fixtureEnv.PATH}`,
             TMPDIR: tmp,
             TEMP: tmp,
             TMP: tmp,
@@ -716,6 +720,33 @@ describe("ndx init --no-llm", () => {
       // Every fetch, not only the registry's: --fast and --no-llm promise none.
       expect(await fetchedBy(args)).toEqual([]);
     });
+  });
+
+  describe("in a git repository that is not an n-dx checkout", () => {
+    // n-dx's own guidance (package list, tiers, gateways, policy suites) is
+    // for the n-dx monorepo only; any other project gets consumer-guidance.md.
+    const NDX_ONLY = ["Three packages that chain together", "Gateway modules", "four-tier", "tests/e2e/"];
+    let init;
+    beforeAll(async () => {
+      init = await initNoLlm("ndx-init-nollm-consumer", ["--no-commit"], { git: true });
+    });
+    afterAll(async () => {
+      await init.cleanup();
+    });
+
+    it("succeeds", () => {
+      expect(init.result.status, init.result.stderr).toBe(0);
+    });
+
+    for (const file of ["CLAUDE.md", "AGENTS.md"]) {
+      it(`writes the consumer guidance to ${file}, filled with the project's layout`, () => {
+        const text = readFileSync(join(init.projectDir, file), "utf-8");
+        expect(text).toContain("# Working with n-dx in this repository");
+        expect(text).toContain("`.ndx/rex/product/`");
+        expect(text).not.toMatch(/\{\{\w+\}\}/);
+        for (const phrase of NDX_ONLY) expect(text, `${file} contains "${phrase}"`).not.toContain(phrase);
+      });
+    }
   });
 
   it("is documented in ndx init --help", () => {

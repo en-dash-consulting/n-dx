@@ -7,7 +7,6 @@ import { coverageConfig } from "../../tests/vitest-coverage.mjs";
 
 const llmClientRoot = resolve(import.meta.dirname, "../llm-client");
 const packagesRoot = resolve(import.meta.dirname, "..");
-const sandboxBlocksNetwork = process.env["CODEX_SANDBOX_NETWORK_DISABLED"] === "1";
 
 // Coverage floors for `test:coverage`: what this suite reached, rounded down, less one point.
 // Raise them as coverage rises. See tests/vitest-coverage.mjs.
@@ -51,7 +50,6 @@ export default defineConfig({
       // Fixture repositories under tests/fixtures/ contain *.test.ts files that
       // exist to be detected by the sdlc-profile analyzer, not to run here.
       "tests/fixtures/**",
-      ...(sandboxBlocksNetwork ? ["tests/e2e/cli-serve.test.ts"] : []),
     ],
     // Raised from 5000ms, matching hench and rex. Three suites
     // (branch-work-collector, pr-markdown, pr-markdown-reviewer-output) build
