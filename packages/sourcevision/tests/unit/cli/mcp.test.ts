@@ -7,7 +7,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createSourcevisionMcpServer, startMcpServer } from "../../../src/cli/mcp.js";
 import { computeReadinessForProject, READINESS_CAVEAT } from "../../../src/cli/commands/readiness.js";
 import { DATA_FILES } from "../../../src/schema/data-files.js";
-import type { SdlcProfile } from "../../../src/schema/v1.js";
+import type { SdlcProfile, TestsMap } from "../../../src/schema/v1.js";
 
 const EXPECTED_TOOLS = [
   "get_overview",
@@ -367,6 +367,105 @@ describe("Sourcevision MCP server factory", () => {
 
       await client.close();
       await server.close();
+    });
+  });
+
+  describe("get_file_info tests map", () => {
+    const reach = { byDepth: { "1": 1 }, byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 }, total: 1 };
+    const behavior = {
+      kind: "spawn", file: "tests/unit/utils.test.ts", line: 3, callee: "spawn", source: "builtin", mocked: false,
+    };
+    const testsMap: TestsMap = {
+      schemaVersion: "1.0.0",
+      summary: {
+        testFiles: 1, sourceFiles: 2, sourceFilesReached: 1,
+        byTier: { unit: 1, integration: 0, e2e: 0, unknown: 0 }, pairsByDepth: { "1": 1 },
+      },
+      tests: [{
+        path: "tests/unit/utils.test.ts",
+        tier: "unit",
+        tierSource: "path",
+        reaches: { files: [{ path: "src/utils.ts", depth: 1 }], byDepth: { "1": 1 }, functions: [] },
+        behaviors: [behavior as TestsMap["tests"][number]["behaviors"][number]],
+      }],
+      sources: [
+        {
+          path: "src/index.ts", testedBy: [],
+          reach: { byDepth: {}, byTier: { unit: 0, integration: 0, e2e: 0, unknown: 0 }, total: 0 },
+          exportedFunctions: 1, untestedExports: ["main"],
+        },
+        {
+          path: "src/utils.ts", testedBy: [{ test: "tests/unit/utils.test.ts", tier: "unit", depth: 1 }],
+          reach, exportedFunctions: 0, untestedExports: [],
+        },
+      ],
+    };
+
+    async function fileInfo(path: string) {
+      const server = createSourcevisionMcpServer(tmpDir);
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "test-client", version: "1.0.0" });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const result = await client.callTool({ name: "get_file_info", arguments: { path } });
+      await client.close();
+      await server.close();
+      expect(result.isError).toBeFalsy();
+      return JSON.parse((result.content as Array<{ text: string }>)[0].text);
+    }
+
+    async function withTestFileInInventory() {
+      const inventory = minimalInventory();
+      inventory.files.push({ path: "tests/unit/utils.test.ts", language: "TypeScript", role: "test", lines: 10 });
+      await writeFile(join(svDir, DATA_FILES.inventory), JSON.stringify(inventory), "utf-8");
+      await writeFile(join(svDir, DATA_FILES.tests), JSON.stringify(testsMap), "utf-8");
+    }
+
+    it("gives a source file its nearest tests (test, tier, depth) and reach", async () => {
+      await withTestFileInInventory();
+      const info = await fileInfo("src/utils.ts");
+      expect(info.testedBy).toEqual([{ test: "tests/unit/utils.test.ts", tier: "unit", depth: 1 }]);
+      expect(info.reach).toEqual(reach);
+      expect(info.testsMapNote).toBeUndefined();
+    });
+
+    it("gives an unreached source file an empty testedBy", async () => {
+      await withTestFileInInventory();
+      const info = await fileInfo("src/index.ts");
+      expect(info.testedBy).toEqual([]);
+      expect(info.reach.total).toBe(0);
+    });
+
+    it("gives a test file its tier, reach and behaviors", async () => {
+      await withTestFileInInventory();
+      const info = await fileInfo("tests/unit/utils.test.ts");
+      expect(info.test).toEqual({
+        tier: "unit",
+        reaches: testsMap.tests[0].reaches,
+        behaviors: [behavior],
+      });
+      expect(info.testedBy).toBeUndefined();
+    });
+
+    it("answers without testedBy and with a note to run analyze when tests.json is absent", async () => {
+      const info = await fileInfo("src/utils.ts");
+      expect(info.file.path).toBe("src/utils.ts");
+      expect(info.testedBy).toBeUndefined();
+      expect(info.testsMapNote).toMatch(/tests\.json.*analyze/);
+    });
+
+    it("says testedBy is the nearest tests in its description", async () => {
+      const server = createSourcevisionMcpServer(tmpDir);
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "test-client", version: "1.0.0" });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const { tools } = await client.listTools();
+      await client.close();
+      await server.close();
+      const description = tools.find((t) => t.name === "get_file_info")?.description ?? "";
+      expect(description).toMatch(/nearest tests/);
+      expect(description).toMatch(/depth above 1/);
     });
   });
 });

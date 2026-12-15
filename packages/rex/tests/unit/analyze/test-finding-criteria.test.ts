@@ -8,20 +8,21 @@ const exercise = (what: string) => `A named existing test or a new one exercises
 describe("isGeneratedCriterion and mergeGeneratedCriteria", () => {
   const generated = testFindingCriteria({ text: "Untested: src/p.ts exports 2 functions no test reaches (a, b)" });
 
-  it("recognises every generated line, the wording of commit 645745989 included, and no hand-written one", () => {
+  it("recognises every generated line and no hand-written one", () => {
     for (const line of [
       ...generated,
-      "Tests reach src/p.ts",
-      "Tests exercise a",
-      "Tests exercise 2 more untested exports of src/p.ts",
       "tests/unit/s.test.ts no longer spawns a process at the unit tier, or moves to tests/integration",
     ]) expect(isGeneratedCriterion(line), line).toBe(true);
-    expect(isGeneratedCriterion("Parsing an empty file returns no tokens")).toBe(false);
-    expect(isGeneratedCriterion("Tests exercise the error path of a")).toBe(false);
+    for (const line of [
+      "Parsing an empty file returns no tokens",
+      "Tests exercise parseConfig",
+      "Tests reach src/p.ts",
+      "Tests exercise the error path of a",
+    ]) expect(isGeneratedCriterion(line), line).toBe(false);
   });
 
   it("replaces a list of only generated lines, or none", () => {
-    expect(mergeGeneratedCriteria(["Tests reach src/p.ts", "Tests exercise a"], generated)).toEqual(generated);
+    expect(mergeGeneratedCriteria([generated[2], generated[0]], generated)).toEqual(generated);
     expect(mergeGeneratedCriteria(undefined, generated)).toEqual(generated);
     expect(mergeGeneratedCriteria([], generated)).toEqual(generated);
   });

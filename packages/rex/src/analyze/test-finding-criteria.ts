@@ -72,19 +72,14 @@ function untestedCriteria(finding: TestFindingLike, text: string): string[] {
   return criteria;
 }
 
-/**
- * The lines {@link testFindingCriteria} writes, and the earlier wording
- * (`Tests reach <file>`, `Tests exercise <fn>`), each matched whole.
- */
+/** The lines {@link testFindingCriteria} writes, each matched whole. */
 const GENERATED_CRITERIA: readonly RegExp[] = [
   /^An existing test that already covers \S+, including through a spawned CLI, is named; if none does, a test reaches it$/,
   /^A named existing test or a new one exercises (?:\S+|\d+ more untested exports? of \S+)$/,
-  /^Tests reach \S+$/,
-  /^Tests exercise (?:\S+|\d+ more untested exports? of \S+)$/,
   /^\S+ no longer .+ at the unit tier, or moves to tests\/integration$/,
 ];
 
-/** True when `line` is one this module generates, in its current or earlier wording. */
+/** True when `line` is one this module generates. */
 export const isGeneratedCriterion = (line: string): boolean => GENERATED_CRITERIA.some((re) => re.test(line.trim()));
 
 /**

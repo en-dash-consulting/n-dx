@@ -1390,8 +1390,15 @@ describe("createItemsFromRecommendations", () => {
       ]);
     });
 
-    it("replaces a list of only generated lines, the earlier wording included", async () => {
-      expect(await acceptTwice(() => ["Tests reach src/p.ts", "Tests exercise a"])).toEqual(rec.acceptanceCriteria);
+    it("keeps a hand-written 'Tests exercise parseConfig' as the only criterion and adds the generated lines", async () => {
+      expect(await acceptTwice(() => ["Tests exercise parseConfig"])).toEqual([
+        "Tests exercise parseConfig",
+        ...rec.acceptanceCriteria,
+      ]);
+    });
+
+    it("replaces a list of only generated lines", async () => {
+      expect(await acceptTwice((c) => [c[2], c[0]])).toEqual(rec.acceptanceCriteria);
     });
   });
 

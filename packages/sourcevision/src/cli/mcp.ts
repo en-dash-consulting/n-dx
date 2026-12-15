@@ -16,6 +16,7 @@ import type {
   Classifications,
   Zones,
   Components,
+  TestsMap,
 } from "./sourcevision-core.js";
 import {
   DATA_FILES,
@@ -37,6 +38,7 @@ interface SourcevisionData {
   classifications: Classifications | null;
   zones: Zones | null;
   components: Components | null;
+  tests: TestsMap | null;
 }
 
 function loadData(targetDir: string): SourcevisionData {
@@ -48,6 +50,7 @@ function loadData(targetDir: string): SourcevisionData {
     classifications: null,
     zones: null,
     components: null,
+    tests: null,
   };
 
   const modules: Array<{ key: keyof SourcevisionData; file: string }> = [
@@ -57,6 +60,7 @@ function loadData(targetDir: string): SourcevisionData {
     { key: "classifications", file: DATA_FILES.classifications },
     { key: "zones", file: DATA_FILES.zones },
     { key: "components", file: DATA_FILES.components },
+    { key: "tests", file: DATA_FILES.tests },
   ];
 
   for (const mod of modules) {
@@ -393,12 +397,31 @@ function registerZoneTools(server: McpServer, context: McpContext): void {
   );
 }
 
+/**
+ * What tests.json says about one file, for `get_file_info`: a source file's
+ * `testedBy` and `reach`, or a test file's tier, reach and behaviors. Without
+ * tests.json, a note to run analyze. A file the map does not list (config,
+ * docs) adds nothing.
+ */
+function testsMapFields(tests: TestsMap | null, path: string): Record<string, unknown> {
+  if (!tests) {
+    return { testsMapNote: "No tests.json yet: run 'sourcevision analyze' to map which tests reach this file." };
+  }
+  const source = tests.sources.find((s) => s.path === path);
+  if (source) return { testedBy: source.testedBy, reach: source.reach };
+  const test = tests.tests.find((t) => t.path === path);
+  if (test) return { test: { tier: test.tier, reaches: test.reaches, behaviors: test.behaviors } };
+  return {};
+}
+
 function registerFileTools(server: McpServer, context: McpContext): void {
   registerTool(
     server,
     context,
     "get_file_info",
-    "Get inventory entry, zone, and imports for a file. Use before modifying a file to understand its role and dependencies.",
+    "Get inventory entry, zone, and imports for a file, and what the static tests map says about it. Use before modifying a file to understand its role, dependencies and tests. " +
+      "A source file gets testedBy (test, tier, depth): its nearest tests, so a depth above 1 means no test imports the file directly; an empty list means no test reaches it. " +
+      "A test file gets its tier, reached files and behaviors. The map is static and can miss coverage through a spawned CLI.",
     { path: z.string().describe("File path (relative to project root)") },
     ({ path }) => {
       const data = context.freshData();
@@ -422,6 +445,7 @@ function registerFileTools(server: McpServer, context: McpContext): void {
         importedBy,
         component: component ?? null,
         routeModule: routeModule ?? null,
+        ...testsMapFields(data.tests, path),
       });
     }
   );

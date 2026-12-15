@@ -446,7 +446,7 @@ Available via `sourcevision mcp .` (stdio) or `ndx start .` (HTTP). Claude Code 
 | `get_next_steps` | Prioritized improvement recommendations |
 | `get_zone` | Architectural zone details |
 | `get_findings` | Analysis findings (anti-patterns, suggestions, observations) |
-| `get_file_info` | File inventory entry, zone, and imports |
+| `get_file_info` | File inventory entry, zone, and imports; from tests.json, a source file's `testedBy` (its nearest tests: test, tier, depth) and `reach`, or a test file's tier, reach and behaviors. Static: coverage through a spawned CLI can be missed. Without tests.json, a note to run analyze |
 | `search_files` | Search inventory by path, role, or language |
 | `get_imports` | Import graph edges |
 | `get_classifications` | File archetype classifications |
