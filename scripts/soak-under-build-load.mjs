@@ -76,9 +76,14 @@ const PACKAGES = ["llm-client", "rex", "sourcevision", "hench", "web"];
  * Resolved from a package rather than the root: pnpm's store is not flat, so
  * `<root>/node_modules/typescript` does not exist — typescript is a
  * devDependency of each compiled package, and all five resolve the same copy.
+ * TypeScript 7's `exports` leaves out `bin/`, so the binary is found beside the
+ * package's own `package.json`.
  */
-const TSC = createRequire(join(ROOT, "packages", "rex", "package.json"))
-  .resolve("typescript/bin/tsc");
+const TSC = join(
+  dirname(createRequire(join(ROOT, "packages", "rex", "package.json")).resolve("typescript/package.json")),
+  "bin",
+  "tsc",
+);
 
 function flag(name, fallback) {
   const hit = process.argv.slice(2).find((a) => a.startsWith(`--${name}=`));
