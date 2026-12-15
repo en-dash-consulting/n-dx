@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "smoke": "pnpm run build && node scripts/ensure-electron.mjs && node tests/smoke/desktop.smoke.mjs",
     "validate": "pnpm run typecheck && vitest run",
     "dev": "pnpm run build && node scripts/ensure-electron.mjs && electron dist/main.js"
   },
