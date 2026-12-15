@@ -45,12 +45,40 @@ describe.skipIf(process.platform === "win32")("validation Git roots", () => {
       ["branch.x.vscode-merge-base", "origin/main"],
       ["pull.rebase", "false"],
       ["pull.ff", "only"],
+      ["core.longpaths", "true"],
+      ["branch.x.rebase", "merges"],
+      ["rerere.enabled", "true"],
+      ["rerere.autoupdate", "false"],
+      ["merge.conflictStyle", "zdiff3"],
       ["submodule.example.active", "true"],
       ["submodule.example.url", "git@example.com:owner/project.git"],
     ]) git(anchor, "config", "--local", key, value);
     git(linked, "config", "--worktree", "core.untrackedCache", "true");
     expect(validationGitRoots(linked).roots).toContain(join(admin, "config.worktree"));
   });
+
+  it("accepts both merge drivers installed by ndx init in a linked checkout", async () => {
+    const { root, linked, anchor, git } = fixture();
+    const home = join(root, "home");
+    mkdirSync(home);
+    const cli = join(import.meta.dirname, "../../../../core/cli.js");
+    execFileSync(process.execPath, [cli, "init", "--no-llm", "--no-commit", "."], {
+      cwd: anchor, stdio: "pipe", timeout: 60_000,
+      env: { ...process.env, HOME: home, USERPROFILE: home, NDX_HOME: home, XDG_CONFIG_HOME: home,
+        CODEX_HOME: join(home, ".codex"), GIT_CONFIG_GLOBAL: "/dev/null" },
+    });
+    for (const driver of ["rex-prd", "rex-state"]) {
+      for (const key of ["name", "driver"]) {
+        expect(git(linked, "config", "--local", "--get", "merge." + driver + "." + key).trim()).toBeTruthy();
+      }
+    }
+    expect(validationGitRoots(linked).refusal).toBeUndefined();
+    if (detectSandboxBackend().available) {
+      const result = await run(linked, "git ls-files --error-unmatch tracked && git diff --exit-code HEAD -- tracked");
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout.trim()).toBe("tracked");
+    }
+  }, 90_000);
 
   it("refuses valid Git config that carries credentials or unknown behavior", () => {
     const { linked, anchor, admin, git } = fixture();
@@ -65,6 +93,13 @@ describe.skipIf(process.platform === "win32")("validation Git roots", () => {
       ["core.fsmonitor", "private"],
       ["core.hooksPath", "private"],
       ["core.sshCommand", "private"],
+      ["merge.rex-prd.driver", "rex merge-driver %O %A %B extra"],
+      ["merge.rex-state.driver", "rex merge-driver %O %A %B"],
+      ["merge.rex-state.name", "private"],
+      ["merge.other.driver", "rex merge-driver %O %A %B"],
+      ["merge.rex-prd.recursive", "private"],
+      ["merge.conflictStyle", "private"],
+      ["rerere.enabled", "private"],
       ["core.untrackedCache", "unexpected"],
       ["remote.origin.unknown-key", "true"],
       ["remote.origin.untrackedCache", "true"],

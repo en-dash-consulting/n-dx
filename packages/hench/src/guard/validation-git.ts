@@ -16,6 +16,7 @@ function pointer(file: string): string {
 const booleanSetting = /^(?:true|false|yes|no|on|off|0|1)$/i;
 const repositoryUrl = /^(?:https?:\/\/[a-z0-9.-]+(?::\d+)?\/|git@[\w.-]+:|ssh:\/\/git@[\w.-]+\/|\/)[\w./-]+$/i;
 const refName = /^[\w./-]+$/;
+const rebaseSetting = /^(?:true|false|merges|interactive)$/i;
 const settings = new Map<string, RegExp>([
   ["core.repositoryformatversion", /^[01]$/],
   ["core.filemode", booleanSetting],
@@ -38,7 +39,18 @@ const settings = new Map<string, RegExp>([
   ["branch.remote", refName],
   ["branch.merge", refName],
   ["branch.vscode-merge-base", refName],
-  ["pull.rebase", /^(?:true|false|merges|interactive)$/i],
+  ["pull.rebase", rebaseSetting],
+  ["branch.rebase", rebaseSetting],
+  ["core.longpaths", booleanSetting],
+  ["rerere.enabled", booleanSetting],
+  ["rerere.autoupdate", booleanSetting],
+  ["merge.conflictstyle", /^(?:merge|diff3|zdiff3)$/i],
+  // Pin the exact defaults from core/gitattributes-pins.js. The real init
+  // fixture checks drift without importing orchestration code into Hench.
+  ["merge.rex-prd.name", /^n-dx PRD tree merge$/],
+  ["merge.rex-prd.driver", /^rex merge-driver %O %A %B$/],
+  ["merge.rex-state.name", /^n-dx PRD state merge$/],
+  ["merge.rex-state.driver", /^rex merge-state %O %A %B %P$/],
   ["pull.ff", /^(?:true|false|only)$/i],
   ["submodule.active", booleanSetting],
   ["submodule.url", repositoryUrl],
@@ -55,7 +67,12 @@ function configRefusal(file: string): string | undefined {
   for (const [index, raw] of readFileSync(file, "utf8").split(/\r?\n/).entries()) {
     const line = raw.trim();
     if (!line) continue;
-    const header = /^\[(?:(core|extensions|diff|user|init|pull)|(branch|remote|submodule) "[\w./-]+")\]$/i.exec(line);
+    const driver = /^\[merge "(rex-prd|rex-state)"\]$/.exec(line);
+    if (driver) {
+      section = "merge." + driver[1];
+      continue;
+    }
+    const header = /^\[(?:(core|extensions|diff|user|init|pull|merge|rerere)|(branch|remote|submodule) "[\w./-]+")\]$/i.exec(line);
     if (header) {
       section = (header[1] ?? header[2]).toLowerCase();
       continue;
