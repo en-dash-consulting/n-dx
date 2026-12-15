@@ -18,7 +18,7 @@ function setup(settings = llm) {
   const provider = createOpenAiApiProvider({ codexConfig: settings.codex, maxRetries: 0 });
   return { provider, executor: new OpenAiFailover(provider, request.model, settings, config) };
 }
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
 
 describe("OpenAI bounded API failover", () => {
   it("uses the configured light model and retains it for subsequent turns", async () => {
@@ -242,6 +242,8 @@ describe("OpenAI bounded API failover", () => {
   });
 
   it("sends Anthropic messages/tools and only Claude credentials after OpenAI auth and model failures", async () => {
+    // A developer's ANTHROPIC_BASE_URL would move the host and switch the header to x-api-key.
+    vi.stubEnv("ANTHROPIC_BASE_URL", undefined);
     const fetch = vi.fn(async (url: string, init: RequestInit) => {
       const body = JSON.parse(init.body as string);
       if (String(url).includes("openai")) return rejected(body.model === request.model ? 401 : 404);

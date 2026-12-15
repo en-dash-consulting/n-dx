@@ -54,6 +54,7 @@ describe("direct OpenAI agent execution", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     await rm(projectDir, { recursive: true, force: true });
   });
   const scriptFor = (file: string) => [
@@ -259,6 +260,8 @@ describe("direct OpenAI agent execution", () => {
   });
 
   it("resumes a reasoning-only OpenAI turn on Claude with valid history and per-vendor usage", async () => {
+    // A developer's ANTHROPIC_BASE_URL would switch the header to x-api-key.
+    vi.stubEnv("ANTHROPIC_BASE_URL", undefined);
     await writeFile(join(projectDir, ".n-dx.local.json"), JSON.stringify({ llm: {
       autoFailover: true, codex: { lightModel: "gpt-6.1-sol" },
       claude: { auth: "api", api_key: "claude-fixture", model: "claude-sonnet-4-6" },
