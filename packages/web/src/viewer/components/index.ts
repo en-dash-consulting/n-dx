@@ -174,6 +174,8 @@ export type { CommandsSheetProps } from "./commands-sheet.js";
 
 export { Guide } from "./guide.js";
 export { GlobalFAQ } from "./faq.js";
+export { Feedback } from "./feedback.js";
+export type { FeedbackProps } from "./feedback.js";
 export { ZoneSlideout } from "./zone-slideout.js";
 
 // ── Constants ───────────────────────────────────────────────────────
