@@ -5,6 +5,7 @@ export const ARCHES: string[];
 export const APP_EXECUTABLE: string;
 export const HELPER_SUFFIXES: string[];
 export const BUNDLED_NDX: string;
+export const ELECTRON_FRAMEWORK_BINARY: string;
 
 export interface PackageArgs {
   arches: string[];

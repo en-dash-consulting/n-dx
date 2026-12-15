@@ -52,11 +52,13 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { disableFuses, readFuses } from "./electron-fuses.mjs";
 import { ensureStandaloneNdx } from "./standalone-ndx.mjs";
 import {
   APP_EXECUTABLE,
   APP_NAME,
   BUNDLED_NDX,
+  ELECTRON_FRAMEWORK_BINARY,
   appPackageJson,
   artifactName,
   codesignArgs,
@@ -153,6 +155,12 @@ function buildApp({ zip, stage, pkg, year, identity, ndx }) {
   for (const [key, value] of mainPlistEdits({ version: pkg.version, year })) main.set(key, value);
   for (const [key, value] of MAIN_PLIST_JSON_EDITS) main.setJson(key, value);
   for (const key of PLIST_REMOVALS) main.remove(key);
+
+  // Before signing, so the signature covers the fuses as set: the signed app
+  // must not run someone else's script as Node.js (scripts/electron-fuses.mjs).
+  const framework = join(app, ELECTRON_FRAMEWORK_BINARY);
+  writeFileSync(framework, disableFuses(readFileSync(framework)));
+  log(`fuses ${readFuses(readFileSync(framework))}: RunAsNode, NODE_OPTIONS and --inspect off`);
 
   // Helper apps.
   for (const helper of helperApps()) {

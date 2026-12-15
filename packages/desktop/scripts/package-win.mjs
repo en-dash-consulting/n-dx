@@ -39,12 +39,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { CANVAS, encodePng, renderPixels } from "./make-icon.mjs";
 import { appPackageJson, forbiddenAppEntries, includeDistFile } from "./package-mac-model.mjs";
+import { disableFuses, readFuses } from "./electron-fuses.mjs";
 import { bundledName, ensureStandaloneNdx } from "./standalone-ndx.mjs";
 import {
   APP_NAME,
   ELECTRON_REMOVALS,
-  disableFuses,
-  readFuses,
   ICO_SIZES,
   RCEDIT,
   WIN_EXECUTABLE,

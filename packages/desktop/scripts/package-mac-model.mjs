@@ -18,6 +18,8 @@ export const APP_EXECUTABLE = APP_NAME;
  * `Resources` is not expected and can fail notarization.
  */
 export const BUNDLED_NDX = "Contents/MacOS/ndx";
+/** Where Electron's fuse wire is in the app; patched before signing (scripts/electron-fuses.mjs). */
+export const ELECTRON_FRAMEWORK_BINARY = "Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework";
 
 /** Electron's helper apps, by their suffix after `Electron Helper`. "" is the plain helper. */
 export const HELPER_SUFFIXES = ["", " (GPU)", " (Plugin)", " (Renderer)"];

@@ -5,9 +5,6 @@ import { describe, expect, it } from "vitest";
 import { CANVAS, encodePng, renderPixels } from "../../scripts/make-icon.mjs";
 import { APP_EXECUTABLE, artifactName } from "../../scripts/package-mac-model.mjs";
 import {
-  FUSE_SENTINEL,
-  disableFuses,
-  readFuses,
   ICO_SIZES,
   RCEDIT,
   WIN_EXECUTABLE,
@@ -141,28 +138,5 @@ describe("the icon", () => {
       expect(png.readUInt32BE(16)).toBe(size);
       expect(inflateSync(png.subarray(41, png.length - 12)).length).toBe((size * 4 + 1) * size);
     }
-  });
-});
-
-describe("disableFuses", () => {
-  const wire = (fuses: string, version = 1) =>
-    Buffer.concat([Buffer.from("MZ...head..."), Buffer.from(FUSE_SENTINEL, "latin1"), Buffer.from([version, fuses.length]), Buffer.from(fuses, "latin1"), Buffer.from("...tail")]);
-
-  it("turns RunAsNode, NODE_OPTIONS and --inspect off and leaves every other fuse and byte alone", () => {
-    const exe = wire("101100011");
-    const out = disableFuses(exe);
-    expect(readFuses(out)).toBe("000000011");
-    expect(out.length).toBe(exe.length);
-    expect(readFuses(exe)).toBe("101100011"); // the input is not modified
-    expect(Buffer.compare(out.subarray(0, 12), exe.subarray(0, 12))).toBe(0);
-  });
-
-  it("refuses a missing, doubled or unknown wire, or a fuse it must turn off that was removed", () => {
-    expect(() => disableFuses(Buffer.from("no wire here"))).toThrow(/no fuse wire/);
-    expect(() => disableFuses(Buffer.concat([wire("1011"), wire("1011")]))).toThrow(/more than one/);
-    expect(() => disableFuses(wire("1011", 2))).toThrow(/version 2/);
-    expect(() => disableFuses(wire("1r11"))).not.toThrow();
-    expect(() => disableFuses(wire("10r1"))).toThrow(/EnableNodeOptionsEnvironmentVariable/);
-    expect(() => disableFuses(wire("101"))).toThrow(/EnableNodeCliInspectArguments/);
   });
 });

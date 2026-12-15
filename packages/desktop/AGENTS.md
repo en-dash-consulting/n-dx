@@ -120,11 +120,14 @@ review blocks): Electron comes from `@electron/get`, reached through the
   makes `n-dx-Desktop-<version>-win32-<arch>.zip`, same rules: Electron through
   `@electron/get`, zips by Windows' own `tar.exe`, icon and version resource by
   rcedit downloaded and pinned by SHA-256 in `scripts/package-win-model.mjs`
-  (never the `rcedit` npm package), the RunAsNode, `NODE_OPTIONS` and
-  `--inspect` fuses off before signing (`disableFuses`), Authenticode by signtool when
+  (never the `rcedit` npm package), Authenticode by signtool when
   `NDX_DESKTOP_WIN_SIGN_THUMBPRINT` names a certificate in the user store.
   Pure decisions in `package-win-model.mjs`; smoke with
   `--app="release/win32-x64/n-dx Desktop"`.
+- Both scripts turn Electron's RunAsNode, `NODE_OPTIONS` and `--inspect` fuses
+  off before signing (`scripts/electron-fuses.mjs`, a byte patch: no
+  `@electron/fuses`), so the signed app is not a signed Node.js; the release
+  workflow checks them in every artifact with `electron-fuses.mjs --check`.
 - Both scripts put the standalone `ndx` in the app (`Contents/MacOS/ndx`,
   `resources/ndx/ndx.exe`) through `scripts/standalone-ndx.mjs`, which runs the
   root `scripts/build-exe.mjs` (fresh unless `--reuse-ndx`) and checks its

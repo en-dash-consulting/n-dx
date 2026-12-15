@@ -161,10 +161,13 @@ has leaked.
    5. builds and signs both apps with the hardened runtime, taking that `ndx`
       (`package:mac --dir --reuse-ndx`);
    6. notarizes each app, staples it, makes the zip and dmg from the stapled
-      app (`package:mac --archive`), then notarizes and staples each dmg. If
+      app (`package:mac --archive`), then notarizes and staples each dmg. The
+      App Store Connect key is on disk only while `notarytool` runs. If
       Apple returns any status but `Accepted`, the job prints Apple's log and
       stops;
-   7. checks every zip and dmg, and the app inside each, with
+   7. checks every zip and dmg, and the app inside each, for Electron's
+      RunAsNode, `NODE_OPTIONS` and `--inspect` fuses being off
+      (`electron-fuses.mjs --check`), and with
       `codesign --verify --deep --strict` (`--strict` for the dmg),
       `spctl --assess` (which must report `source=Notarized Developer ID`) and
       `xcrun stapler validate`;
@@ -181,7 +184,8 @@ has leaked.
    5. builds both apps around that `ndx` and signs every executable in them
       with SHA-256 and a timestamp (`package-win.mjs --reuse-ndx`), each
       verified with `signtool verify`;
-   6. unpacks each zip and checks every `.exe` in it with
+   6. unpacks each zip, checks that Electron's RunAsNode, `NODE_OPTIONS` and
+      `--inspect` fuses are off, and checks every `.exe` in it with
       `Get-AuthenticodeSignature`: valid, signed by that certificate, and
       timestamped;
    7. uploads both zips and their checksums as a workflow artifact;

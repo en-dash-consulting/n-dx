@@ -9,6 +9,7 @@ description: "The Mac side of the built-in ndx is written but has not run: packa
 acceptanceCriteria:
   - "The packaged Mac app, both architectures, starts a hub with its own ndx on an account without Node.js or n-dx"
   - "A notarized build containing the ndx passes the release workflow's checks"
+  - "On a Mac, ELECTRON_RUN_AS_NODE=1 with a script starts the app instead of running it (the fuses package:mac turns off)"
 priority: "high"
 tags:
   - "desktop"

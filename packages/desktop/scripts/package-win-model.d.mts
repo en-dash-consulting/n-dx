@@ -5,10 +5,6 @@ export const COMPANY: string;
 export const DESCRIPTION: string;
 export const ICO_SIZES: number[];
 export const ELECTRON_REMOVALS: string[];
-export const FUSE_SENTINEL: string;
-export const FUSES_OFF: Record<number, string>;
-export function disableFuses(exe: Buffer): Buffer;
-export function readFuses(exe: Buffer): string | null;
 export const RCEDIT: { version: string; url: string; sha256: string };
 export const DEFAULT_TIMESTAMP_URL: string;
 

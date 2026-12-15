@@ -123,6 +123,28 @@ describe("desktop release workflow", () => {
     }
   });
 
+  it("keeps the App Store Connect key on disk only around each notarytool call", () => {
+    const withKey = steps(jobs.mac).filter((s) => s.text.includes("secrets.APPLE_API_KEY_P8_BASE64")).map((s) => s.name);
+    expect(withKey).toEqual(["Check every credential is present", "Notarize and staple"]);
+    const notarize = steps(jobs.mac).find((s) => s.name === "Notarize and staple").text;
+    expect(notarize).toContain(`trap 'rm -f "$key"' EXIT`);
+    const fn = notarize.slice(notarize.indexOf("notarize() {"), notarize.indexOf("\n          }\n"));
+    // Written first thing in the function, removed last, so `package-mac.mjs --archive` between the calls never runs beside it.
+    expect(fn.indexOf('base64 --decode > "$key"')).toBeGreaterThan(0);
+    expect(fn.indexOf('base64 --decode > "$key"')).toBeLessThan(fn.indexOf("notarytool submit"));
+    expect(fn.trimEnd().endsWith('rm -f "$key"')).toBe(true);
+    expect(notarize.slice(0, notarize.indexOf("notarize() {"))).not.toContain("base64 --decode");
+  });
+
+  it("checks the fuses of the app in every artifact it ships", () => {
+    const mac = steps(jobs.mac).find((s) => s.name === "Verify signatures, Gatekeeper and tickets").text;
+    expect(mac).toContain('electron-fuses.mjs --check "$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework"');
+    expect(mac.indexOf("electron-fuses.mjs --check")).toBeLessThan(mac.indexOf("check_app \"$dir"));
+    const win = steps(jobs.windows).find((s) => s.name === "Verify Authenticode signatures").text;
+    expect(win).toMatch(/electron-fuses\.mjs --check .*"n-dx Desktop\.exe"/);
+    expect(win).toContain("if ($LASTEXITCODE -ne 0)");
+  });
+
   it("restores no dependency cache into a job that holds credentials", () => {
     for (const job of ["mac", "windows", "publish"]) {
       expect(jobs[job], job).not.toMatch(/^\s*cache:|actions\/cache@/m);
