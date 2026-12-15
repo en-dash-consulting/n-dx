@@ -8,7 +8,7 @@
  * The interactive prompt path is covered by the e2e test suite — readline
  * needs a real TTY to exercise meaningfully.
  */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -333,8 +333,16 @@ describe.skipIf(!GIT_OK)("git-preflight: committing init's paths in an existing 
   }
 
   beforeEach(async () => {
+    // The global config is the suite's own (tests/setup-session-env.js, which
+    // also empties core.excludesFile); this drops the system one, so a host
+    // excludes file cannot hide the `.env` these tests expect git to list.
+    vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
     tmpDir = await mkdtemp(join(tmpdir(), "git-preflight-inside-"));
     initRepo(tmpDir);
+    // Even with GIT_CONFIG_GLOBAL isolated, Git reads XDG's git/ignore.
+    const excludes = join(tmpDir, ".git", "empty-ignore");
+    await writeFile(excludes, "");
+    git("config", "core.excludesFile", excludes);
     await writeFile(join(tmpDir, ".gitignore"), "node_modules\n");
     await writeFile(join(tmpDir, "app.js"), "one\n");
     await writeFile(join(tmpDir, "lib.js"), "one\n");
@@ -343,6 +351,7 @@ describe.skipIf(!GIT_OK)("git-preflight: committing init's paths in an existing 
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await rm(tmpDir, { recursive: true, force: true });
   });
 
