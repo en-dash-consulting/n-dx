@@ -51,6 +51,11 @@ delete process.env.NDX_MANAGED_USAGE;
 // their own spawn.
 delete process.env.NDX_CLI_PATH;
 
+// A machine may set NDX_VALIDATION_SLOTS in its shell profile to run several
+// validations at once. Tests that hold the slot and expect the next run to wait
+// would then find a free lane. Tests of lanes pass the value themselves.
+delete process.env.NDX_VALIDATION_SLOTS;
+
 // `rex init` (and so `ndx init`) gives a new project an empty v2 tree. Most
 // fixtures init a project and then build a v1 PRD on it with `rex add epic`,
 // so the suites keep v1 as their init default. Tests of the v2 default delete
