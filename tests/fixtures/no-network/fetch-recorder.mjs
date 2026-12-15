@@ -12,19 +12,9 @@
  * tests/setup-hermetic-env.js checks after each test.
  */
 import { appendFileSync } from "node:fs";
+import { isLoopbackUrl as isLoopback } from "./loopback.mjs";
 
 const log = process.env.NDX_TEST_FETCH_LOG;
-
-/** @param {string} url */
-function isLoopback(url) {
-  let host;
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    return false;
-  }
-  return host === "localhost" || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host);
-}
 
 if (log) {
   const realFetch = globalThis.fetch;
