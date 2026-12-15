@@ -27,7 +27,7 @@ const GIT_HOST_ENV = {
 };
 
 describe("installWorkerEnv", () => {
-  const names = ["NDX_AGENT_RUN", "NDX_HOME", "NDX_VALIDATION_SLOT_DIR", "CODEX_HOME", ...Object.keys(GIT_HOST_ENV)];
+  const names = ["NDX_AGENT_RUN", "NDX_HOME", "NDX_VALIDATION_SLOT_DIR", "NDX_VALIDATION_SLOTS", "CODEX_HOME", ...Object.keys(GIT_HOST_ENV)];
   const prev = Object.fromEntries(names.map((name) => [name, process.env[name]]));
 
   afterEach(() => {
@@ -59,6 +59,12 @@ describe("installWorkerEnv", () => {
     expect(process.env.N_DX_HOME).toBe(home);
     expect(process.env.NDX_HOME).toBeUndefined();
     expect(process.env.NDX_VALIDATION_SLOT_DIR).toBeUndefined();
+  });
+
+  it("clears an inherited NDX_VALIDATION_SLOTS, so a held slot is the only one", () => {
+    process.env.NDX_VALIDATION_SLOTS = "4";
+    installWorkerEnv();
+    expect(process.env.NDX_VALIDATION_SLOTS).toBeUndefined();
   });
 
   it("points CODEX_HOME at the worker's empty temp directory, outside the real home, replacing an inherited one", () => {

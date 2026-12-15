@@ -215,7 +215,7 @@ function fixtureGitConfig() {
  *
  * Sets `N_DX_HOME`, the lower-precedence name, and clears `NDX_HOME`, so a
  * test that wants a home of its own sets either name and wins. Also clears
- * the inherited validation-slot variables: a suite started by a hench gate
+ * the inherited validation-slot variables, slot count included: a suite started by a hench gate
  * inherits NDX_VALIDATION_SLOT_DIR, which names the real slot and wins over
  * the ndx home, and a test taking a slot would queue behind its own gate.
  */
@@ -230,6 +230,10 @@ function installNdxHome() {
   delete process.env.NDX_HOME;
   delete process.env.NDX_VALIDATION_SLOT;
   delete process.env.NDX_VALIDATION_SLOT_DIR;
+  // The slot count a developer may set in a shell profile (#1194): with more
+  // than one, a test that holds the slot and expects the next run to wait
+  // would find a free one.
+  delete process.env.NDX_VALIDATION_SLOTS;
 }
 
 /**

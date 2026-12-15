@@ -6,10 +6,11 @@
  * through the same helper the `run*` helpers use.
  */
 import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join, sep } from "node:path";
+import { basename, delimiter, join, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { runScript } from "./e2e-helpers.js";
 import {
@@ -190,6 +191,23 @@ describe("git config", () => {
     } finally {
       rmSync(own, { force: true });
     }
+  });
+});
+
+describe("every suite", () => {
+  it("loads the harness through tests/setup-hermetic-env.js", async () => {
+    const configs = ["vitest.config.js"];
+    for (const dir of readdirSync(join(ROOT, "packages"))) {
+      const config = readdirSync(join(ROOT, "packages", dir)).find((f) => /^vitest\.config\.[cm]?[jt]s$/.test(f));
+      if (config) configs.push(`packages/${dir}/${config}`);
+    }
+    expect(configs).toContain("packages/graview-face/vitest.config.ts");
+    const missing = [];
+    for (const config of configs) {
+      const files = (await import(pathToFileURL(join(ROOT, config)).href)).default?.test?.setupFiles ?? [];
+      if (![files].flat().some((f) => basename(f) === "setup-hermetic-env.js")) missing.push(config);
+    }
+    expect(missing, "add ../../tests/setup-hermetic-env.js to test.setupFiles").toEqual([]);
   });
 });
 

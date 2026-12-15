@@ -636,7 +636,8 @@ bound that matches the failure mode:
 
 `tests/hermetic-harness.mjs` decides the environment a test worker runs in
 and the environment of every CLI it spawns. Every suite loads it through the
-setupFile `tests/setup-hermetic-env.js`. It replaces `setup-session-env.js`,
+setupFile `tests/setup-hermetic-env.js` (`tests/e2e/hermetic-harness.test.js`
+fails a vitest config that does not). It replaces `setup-session-env.js`,
 `setup-ndx-home.js`, `setup-sandbox-env.js` and `withSandboxedClaudeConfig`,
 which stay on disk, unreferenced, until a CI run is green on all three
 operating systems with the harness, and are then deleted.
@@ -644,7 +645,9 @@ operating systems with the harness, and are then deleted.
 **The worker** (`installWorkerEnv`) clears ambient session and git variables,
 points `GIT_CONFIG_GLOBAL` at its own fixture gitconfig (inside the worker's
 harness temp directory, removed on exit; a path shared on the machine let
-another checkout rewrite it mid-run), gives a temp ndx home and
+another checkout rewrite it mid-run), clears the inherited validation-slot
+variables (`NDX_VALIDATION_SLOT`, `NDX_VALIDATION_SLOT_DIR` and the slot count
+`NDX_VALIDATION_SLOTS`), gives a temp ndx home and
 an empty temp `CODEX_HOME` (removed on exit), and sets `NDX_SANDBOX=off`. PATH
 and the home are left alone, so in-process tests find real tools as before. An
 in-process call that passes its own env without `CODEX_HOME` still reads
