@@ -7,11 +7,15 @@ items:
     lastModified: "2026-12-14T22:52:22.506Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3e98b145-7570-4af8-8e2d-9123d19912cd":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-14T22:53:41.492Z"
-    activeIntervals: [{"end":"2026-12-15T00:00:42.757Z","start":"2026-12-14T22:53:41.492Z"},{"start":"2026-12-15T00:27:09.859Z"}]
-    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 1864012cf444f0f3096815e84f6d24d8a40950e4]: `node scripts/run-all-tests.mjs affected 1864012cf444f0f3096815e84f6d24d8a40950e4` did not finish within 30m 0s and was killed; t…\nFailing tests (29):\n- no direct child_process imports outside allowed files\n- ndx ci's architecture-policy step reaches the same verdict as this test\n- ndx ci's step enforces the allowlist on the monorepo\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n… and 21 more"
-    lastModified: "2026-12-15T00:27:10.541Z"
+    completedAt: "2026-12-15T01:41:12.121Z"
+    endedAt: "2026-12-15T01:41:12.121Z"
+    activeIntervals: [{"end":"2026-12-15T00:00:42.757Z","start":"2026-12-14T22:53:41.492Z"},{"end":"2026-12-15T01:39:42.971Z","start":"2026-12-15T00:27:09.859Z"},{"end":"2026-12-15T01:41:12.121Z","start":"2026-12-15T01:41:12.121Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 42592fff4379c3f6bec775580980b0f0a352d19f]: `node scripts/run-all-tests.mjs affected 42592fff4379c3f6bec775580980b0f0a352d19f` did not finish within 30m 0s and was killed; t…\nFailing tests (29):\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n- includes feedback object in llm-review result\n… and 21 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Skeleton in c35bd988e, child_process allowlist fix in 391064222. Operator-verified: 6 root policy files (356 tests) pass, desktop typecheck and unit tests pass, dependency drift clean."
+    lastModified: "2026-12-15T01:41:12.121Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5b188528-4f04-4813-8069-c809e73cc5a2":
     lastModified: "2026-12-14T22:52:50.505Z"
@@ -21,5 +25,5 @@ items:
     lastModified: "2026-12-14T22:52:33.668Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b033ee7d-283b-4026-ba01-7981b2ec7372":
-    lastModified: "2026-12-14T22:51:25.820Z"
+    lastModified: "2026-12-15T01:42:00.982Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
