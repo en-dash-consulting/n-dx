@@ -1,14 +1,24 @@
 schema: "rex/v2"
 items:
   "4c628660-1d28-4b47-ae79-f2806399055b":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T01:51:28.579Z"
-    activeIntervals: [{"start":"2026-12-15T01:51:28.579Z"}]
-    lastModified: "2026-12-15T01:51:30.352Z"
+    completedAt: "2026-12-15T02:35:03.447Z"
+    endedAt: "2026-12-15T02:35:03.447Z"
+    activeIntervals: [{"end":"2026-12-15T02:22:50.858Z","start":"2026-12-15T01:51:28.579Z"},{"end":"2026-12-15T02:35:03.447Z","start":"2026-12-15T02:35:03.447Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 053645266c6b9e374c416a037915d9884eded6fb --no-slot]: `node scripts/run-all-tests.mjs affected 053645266c6b9e374c416a037915d9884eded6fb --no-slot` did not finish within 30m …\nFailing tests (66):\n- names the project's branch, not the branch of the checkout n-dx runs from\n- runs codex auth preflight command when selecting codex\n- handles auth preflight failure with deterministic error path\n- codex: replaces the raw JSON dump with concise re-auth guidance\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 58 more"
+    lastModified: "2026-12-15T02:35:03.447Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "96063cba-8681-4540-ace2-ecb9871319d4":
+    status: "completed"
+    startedAt: "2026-12-15T02:35:03.447Z"
+    completedAt: "2026-12-15T02:35:03.447Z"
+    endedAt: "2026-12-15T02:35:03.447Z"
+    activeIntervals: [{"end":"2026-12-15T02:35:03.447Z","start":"2026-12-15T02:35:03.447Z"}]
+    appliedAt: "2026-12-15T02:35:03.447Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-15T00:27:36.000Z"
-    lastModified: "2026-12-15T00:28:31.037Z"
+    lastModified: "2026-12-15T02:35:03.447Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "98fec8a7-dc74-48d1-88cb-492d161efe52":
     status: "completed"
