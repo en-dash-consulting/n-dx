@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "1ab40701-c033-4e85-8a39-2c30d48d0789":
-    lastModified: "2026-12-15T19:20:09.216Z"
+    status: "completed"
+    startedAt: "2026-12-15T19:25:46.682Z"
+    completedAt: "2026-12-15T19:26:55.065Z"
+    endedAt: "2026-12-15T19:26:55.065Z"
+    activeIntervals: [{"end":"2026-12-15T19:26:55.065Z","start":"2026-12-15T19:25:46.682Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Saved skipTestGate: false and explicit hench.skipFullTestGate: false now prevent the test-gate bootstrap; tests and docs updated."
+    lastModified: "2026-12-15T19:26:55.065Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "20677d23-499c-4868-bc89-8eda91505d51":
     lastModified: "2026-12-15T19:14:52.825Z"

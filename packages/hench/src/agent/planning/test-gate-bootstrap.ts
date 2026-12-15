@@ -39,7 +39,7 @@ export interface TestGateBootstrapInput {
   autonomous: boolean;
   /** The gate is already off for this run (`--skip-test-gate`, config or the task). */
   gateSkipped: boolean;
-  /** The gate was forced on (`--no-skip-test-gate`, or the task saved `skipTestGate: false`). */
+  /** The gate was forced on: `--no-skip-test-gate`, an explicit `hench.skipFullTestGate: false`, or the task saved `skipTestGate: false`. */
   gateForced: boolean;
 }
 

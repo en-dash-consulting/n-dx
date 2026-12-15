@@ -5,7 +5,7 @@
 
 `ndx work --auto` / `--loop` on a project with no test command now skips the test gate on its first run and has the agent set up a test suite, instead of failing.
 
-Action needed: to keep the gate mandatory on such a project, pass `--no-skip-test-gate` or save `skipTestGate: false` on the task.
+Action needed: to keep the gate mandatory on such a project, pass `--no-skip-test-gate`, set `hench.skipFullTestGate: false`, or save `skipTestGate: false` on the task.
 
 The bootstrap happens once per project: after a bootstrap run completes, later runs are gated as usual. A failed bootstrap run is rolled back, so the next run bootstraps again. The run record carries `testGateBootstrap: true` and a `testGate.skipReason` starting with `bootstrap:`. Interactive runs still prompt for a command, and a checkout whose test commands repository trust withholds is never bootstrapped.
 

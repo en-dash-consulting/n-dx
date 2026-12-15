@@ -237,6 +237,24 @@ describe("each task in a loop runs with its own saved settings", () => {
     expect(calls[0].extraContext).toBeUndefined();
   });
 
+  it("does not bootstrap a task that saved skipTestGate: false, though it changes no default", async () => {
+    await setup(doc({ skipTestGate: false }, null));
+
+    await cmdRun(projectDir, { auto: "true", iterations: "1" });
+
+    expect(calls[0].skipFullTestGate).toBe(false);
+    expect(calls[0].extraContext).toBeUndefined();
+  });
+
+  it("does not bootstrap a project that set hench.skipFullTestGate: false explicitly", async () => {
+    await setup(doc(null, null), {}, { hench: { skipFullTestGate: false } });
+
+    await cmdRun(projectDir, { auto: "true", iterations: "1" });
+
+    expect(calls[0].skipFullTestGate).toBe(false);
+    expect(calls[0].extraContext).toBeUndefined();
+  });
+
   it("ignores a saved block that would widen a task's run, and runs it on the project's settings", async () => {
     await setup(doc({ skipTestGate: true, tokenBudget: 0, maxTurns: 400 }, null));
 

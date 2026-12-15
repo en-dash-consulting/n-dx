@@ -1787,13 +1787,19 @@ async function runOne(
 
   // A project with no test command yet: its first autonomous run skips the
   // gate and builds a suite, rather than failing for want of one.
-  const gateForcedSource = settings?.skipTestGate.value === false ? settings.skipTestGate.source : undefined;
+  // Any `false` but the built-in default forces the gate on: the flag, an
+  // explicit `hench.skipFullTestGate`, or the task's saved block. A saved
+  // `false` that changes nothing still reads `built-in`, so it is checked itself.
+  const gateForced = settings
+    ? settings.skipTestGate.value === false &&
+      (settings.skipTestGate.source !== "built-in" || settings.saved?.skipTestGate === false)
+    : trusted.config.skipFullTestGate === false;
   const testGateBootstrap = await planTestGateBootstrap({
     resolver: { projectDir: dir, henchDir, config: trusted.config },
     runs,
     autonomous: autonomous === true,
     gateSkipped: skipTestGate === true || trusted.config.skipFullTestGate === true,
-    gateForced: gateForcedSource === "cli-flag" || gateForcedSource === "task.run",
+    gateForced,
   });
   if (testGateBootstrap) {
     info(colorWarn("Test gate: no test command found — this first run skips the gate and sets up a test suite."));
