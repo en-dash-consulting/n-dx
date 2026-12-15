@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DEFAULT_HUB_PORT, readAuthToken, readConfiguredHubPort, readHubPid, resolveNdxHome } from "../../src/main/home.js";
@@ -26,12 +26,12 @@ describe("resolveNdxHome (twin of packages/core/layout.js)", () => {
   });
 
   it("uses whichever of ~/.ndx and ~/.n-dx exists, ~/.ndx first", () => {
-    expect(resolveNdxHome({}, "/home", (p) => p === "/home/.n-dx")).toBe("/home/.n-dx");
-    expect(resolveNdxHome({}, "/home", () => true)).toBe("/home/.ndx");
+    expect(resolveNdxHome({}, "/home", (p) => p === join("/home", ".n-dx"))).toBe(join("/home", ".n-dx"));
+    expect(resolveNdxHome({}, "/home", () => true)).toBe(join("/home", ".ndx"));
   });
 
   it("defaults to ~/.ndx and ignores empty overrides", () => {
-    expect(resolveNdxHome({ NDX_HOME: "" }, "/home", none)).toBe("/home/.ndx");
+    expect(resolveNdxHome({ NDX_HOME: "" }, "/home", none)).toBe(join("/home", ".ndx"));
   });
 
   it("checks real directories by default", () => {
@@ -75,7 +75,7 @@ describe("hub files", () => {
 describe("parseLaunchOptions", () => {
   it("reads --project and --hub-port in both spellings, resolving the directory", () => {
     expect(parseLaunchOptions(["electron", "dist/main.js", "--", "--project", "repo", "--hub-port=4000"], {}, "/work")).toEqual({
-      projectDir: "/work/repo",
+      projectDir: resolve("/work", "repo"),
       hubPort: 4000,
       ndxBin: "ndx",
       problems: [],
