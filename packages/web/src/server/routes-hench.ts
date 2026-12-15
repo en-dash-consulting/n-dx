@@ -77,6 +77,7 @@ import {
   withConfigWriteLock,
   CLI_ERROR_CODES,
   type ManagedChild,
+  type GitWorktree,
 } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
@@ -3769,7 +3770,7 @@ export async function repositoryRunSlotUsage(
   here: Array<{ taskId: string | null; worktree: string }>;
 }> {
   const self = ctx.projectDir;
-  const listed = (await listWorktrees(self).catch(() => [])).filter((wt) => !wt.bare).map((wt) => wt.path);
+  const listed = (await listWorktrees(self).catch((): GitWorktree[] => [])).filter((wt) => !wt.bare).map((wt) => wt.path);
   const canonicalOf = (p: string): string => {
     try {
       return realpathSync.native(p);

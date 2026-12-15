@@ -1,7 +1,7 @@
 /**
  * The host-wide validation slot, for the repository's own test runner.
  *
- * A plain-JS implementation of the on-disk protocol (version 1) documented in
+ * A plain-JS implementation of the on-disk protocol (version 2: lanes, rule 8) documented in
  * the header of packages/hench/src/process/validation-slot.ts. Scripts cannot
  * import hench, so the protocol is implemented twice; the two must agree
  * byte for byte on the files they write and read.
@@ -26,9 +26,9 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
-import { link, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir, uptime } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { resolveNdxHome } from "../../packages/core/layout.js";
 
 /** The environment variable a holder exports its token to children under. */
@@ -44,7 +44,14 @@ export const OUTER_PID_NAMESPACES_ENV = "NDX_OUTER_PID_NAMESPACES";
 export const VALIDATION_SLOT_DIRNAME = "validation-slot";
 const HOLDER_FILE = "holder.json";
 const RECLAIM_FILE = "reclaim.lock";
+/** Lanes (rule 8) left the record format at 1. */
 const PROTOCOL_VERSION = 1;
+
+/** The environment variable naming how many validation runs the host admits at once (rule 8). */
+export const VALIDATION_SLOTS_ENV = "NDX_VALIDATION_SLOTS";
+/** The largest `NDX_VALIDATION_SLOTS` honoured. */
+export const MAX_VALIDATION_SLOTS = 64;
+const LANE_DIR_PATTERN = /^lane-[1-9]\d*$/;
 
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
 const MIN_POLL_INTERVAL_MS = 10;
@@ -64,7 +71,11 @@ const SHARING_ATTEMPTS = 5;
  * }} ValidationSlotHolder
  * @typedef {{ pidNamespace: string | null, outerPidNamespaces: string[] }} PidNamespacePlace
  * @typedef {PidNamespacePlace & { procRoot: string }} PidNamespaceView
- * @typedef {{ holder: ValidationSlotHolder, holderAlive: boolean, waitedMs: number, holderPath: string }} ValidationSlotWait
+ * @typedef {{ holder: ValidationSlotHolder, holderAlive: boolean, holderPath: string, lane: number }} ValidationSlotLaneHolder
+ * @typedef {{
+ *   holder: ValidationSlotHolder, holderAlive: boolean, waitedMs: number, holderPath: string,
+ *   holders: ValidationSlotLaneHolder[], capacity: number,
+ * }} ValidationSlotWait
  * @typedef {{
  *   slotDir: string, token: string, nested: boolean, queueWaitMs: number,
  *   childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv,
@@ -567,6 +578,53 @@ function isStale(holder, view) {
 // Files
 
 const holderPath = (slotDir) => join(slotDir, HOLDER_FILE);
+
+// Lanes (rule 8)
+
+/**
+ * The capacity `env` asks for in `NDX_VALIDATION_SLOTS`: unset or empty is 1,
+ * a whole number from 1 to 64 is itself, and anything else is 1 with a
+ * warning for the caller to print once.
+ * @returns {{ capacity: number, warning?: string }}
+ */
+export function validationSlotCapacity(env = process.env) {
+  const raw = env[VALIDATION_SLOTS_ENV];
+  const value = raw?.trim() ?? "";
+  if (value === "") return { capacity: 1 };
+  const n = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  if (n >= 1 && n <= MAX_VALIDATION_SLOTS) return { capacity: n };
+  return {
+    capacity: 1,
+    warning: `${VALIDATION_SLOTS_ENV}=${JSON.stringify(raw)} is not a whole number from 1 to ${MAX_VALIDATION_SLOTS}; the validation slot admits 1 run at a time`,
+  };
+}
+
+/** `capacity` when it is a whole number from 1 to 64, else 1. */
+const laneCount = (capacity) =>
+  capacity !== undefined && Number.isInteger(capacity) && capacity >= 1 && capacity <= MAX_VALIDATION_SLOTS ? capacity : 1;
+
+/** The slot directory a lane belongs to: the parent of a `lane-<k>` directory, else `slotDir` itself. */
+export function validationSlotLaneRoot(slotDir) {
+  return LANE_DIR_PATTERN.test(basename(slotDir)) ? dirname(slotDir) : slotDir;
+}
+
+const laneDir = (root, lane) => (lane === 0 ? root : join(root, `lane-${lane}`));
+
+/** The `lane-<k>` directories that exist under `root`, in lane order. */
+async function existingLaneDirs(root) {
+  let entries;
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch (err) {
+    if (err?.code === "ENOENT") return [];
+    throw err;
+  }
+  return entries
+    .filter((e) => e.isDirectory() && LANE_DIR_PATTERN.test(e.name))
+    .map((e) => Number(e.name.slice("lane-".length)))
+    .sort((a, b) => a - b)
+    .map((lane) => laneDir(root, lane));
+}
 const scratchPath = (slotDir) => join(slotDir, `.${randomUUID()}.tmp`);
 
 async function readIfExists(path) {
@@ -793,11 +851,12 @@ function heldLease(slotDir, record, queueWaitMs) {
  *
  * Returns at once as a nested lease when `env` carries the token of the live
  * holder of the slot `NDX_VALIDATION_SLOT_DIR` names, or of `slotDir` when it
- * names none (rule 6); that lease's `slotDir` is the holder's. Otherwise waits until the slot is free or
- * stale, takes it, and reports the time spent waiting as `queueWaitMs`.
+ * names none (rule 6); that lease's `slotDir` is the holder's. Otherwise waits until one of
+ * `capacity` lanes is free or stale (rule 8), takes it, and reports the time spent waiting as
+ * `queueWaitMs`; the lease's `slotDir` is that lane's directory.
  *
  * @param {{
- *   slotDir: string, projectDir: string, env?: NodeJS.ProcessEnv, signal?: AbortSignal,
+ *   slotDir: string, projectDir: string, capacity?: number, env?: NodeJS.ProcessEnv, signal?: AbortSignal,
  *   pollIntervalMs?: number, reportIntervalMs?: number,
  *   onWait?: (wait: ValidationSlotWait) => void, now?: () => number, procRoot?: string,
  * }} options
@@ -823,7 +882,9 @@ export async function acquireValidationSlot(options) {
     if (current?.token === inherited && isHolderAlive(current, view)) return nestedLease(parentDir, inherited);
   }
 
-  await mkdir(slotDir, { recursive: true });
+  const root = validationSlotLaneRoot(slotDir);
+  const capacity = laneCount(options.capacity);
+  await mkdir(root, { recursive: true });
 
   const record = {
     version: PROTOCOL_VERSION,
@@ -842,32 +903,47 @@ export async function acquireValidationSlot(options) {
     if (signal?.aborted) throw new ValidationSlotAbortedError(now() - started, signal.reason);
 
     record.startedAt = new Date(now()).toISOString();
-    // Live before the record exists, so a concurrent acquire in this process
-    // waits on it rather than reclaiming it (rule 5a).
-    liveLeaseTokens.add(record.token);
-    let created = false;
-    try {
-      created = await createExclusive(slotDir, holderPath(slotDir), JSON.stringify(record));
-    } finally {
-      if (!created) liveLeaseTokens.delete(record.token);
-    }
-    if (created) return heldLease(slotDir, { ...record }, now() - started);
+    /** @type {Array<{ holder: ValidationSlotHolder, dir: string, lane: number }>} */
+    const held = [];
+    let retry = false;
+    for (let lane = 0; lane < capacity && !retry; lane++) {
+      const dir = laneDir(root, lane);
+      if (lane > 0) await mkdir(dir, { recursive: true });
+      // Live before the record exists, so a concurrent acquire in this process
+      // waits on it rather than reclaiming it (rule 5a).
+      liveLeaseTokens.add(record.token);
+      let created = false;
+      try {
+        created = await createExclusive(dir, holderPath(dir), JSON.stringify(record));
+      } finally {
+        if (!created) liveLeaseTokens.delete(record.token);
+      }
+      if (created) return heldLease(dir, { ...record }, now() - started);
 
-    const observed = await readHolder(slotDir);
-    if (observed === null) continue; // Released between the create and the read.
-    const { holder } = observed;
-    if (holder === null || isStale(holder, view)) {
-      // Retry at once when this process cleared the record; another
-      // reclaimer's record is waited out like a holder.
-      if (await reclaimStale(slotDir, observed.raw, view)) continue;
-      await sleep(pollIntervalMs, signal);
-      continue;
+      const observed = await readHolder(dir);
+      if (observed === null) {
+        retry = true; // Released between the create and the read.
+      } else if (observed.holder === null || isStale(observed.holder, view)) {
+        // Retry at once when this process cleared the record; another
+        // reclaimer's record is waited out like a holder.
+        retry = await reclaimStale(dir, observed.raw, view);
+      } else {
+        held.push({ holder: observed.holder, dir, lane });
+      }
     }
+    if (retry) continue;
 
     const waitedMs = now() - started;
-    if (onWait && (lastReport === undefined || waitedMs - lastReport >= reportIntervalMs)) {
+    if (onWait && held.length > 0 && (lastReport === undefined || waitedMs - lastReport >= reportIntervalMs)) {
       lastReport = waitedMs;
-      onWait({ holder, holderAlive: isHolderAlive(holder, view), waitedMs, holderPath: holderPath(slotDir) });
+      const holders = held.map(({ holder, dir, lane }) => ({
+        holder,
+        holderAlive: isHolderAlive(holder, view),
+        holderPath: holderPath(dir),
+        lane,
+      }));
+      const [first] = holders;
+      onWait({ holder: first.holder, holderAlive: first.holderAlive, waitedMs, holderPath: first.holderPath, holders, capacity });
     }
     await sleep(pollIntervalMs, signal);
   }
@@ -895,9 +971,16 @@ export function describeValidationSlotFailure(err, slotDir) {
   return lines;
 }
 
-/** The line printed while waiting; the same words as hench's `describeValidationSlotWait`. */
+/**
+ * The line printed while waiting; the same words as hench's `describeValidationSlotWait`:
+ * its holder with one lane, every live holder with more (rule 8).
+ */
 export function describeValidationSlotWait(wait) {
-  const { holder } = wait;
-  const who = wait.holderAlive ? `pid ${holder.pid}` : `pid ${holder.pid} (exited; its tests still run)`;
-  return `Waiting for the validation slot held by ${who} in ${holder.projectDir} since ${holder.startedAt} (${wait.holderPath})`;
+  if (!(wait.capacity > 1)) return `Waiting for the validation slot held by ${describeSlotHolder(wait)}`;
+  return `Waiting for one of ${wait.capacity} validation slots, held by ${wait.holders.map(describeSlotHolder).join("; ")}`;
+}
+
+function describeSlotHolder({ holder, holderAlive, holderPath }) {
+  const who = holderAlive ? `pid ${holder.pid}` : `pid ${holder.pid} (exited; its tests still run)`;
+  return `${who} in ${holder.projectDir} since ${holder.startedAt} (${holderPath})`;
 }
