@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "703ade2a-5d3a-40db-b7bd-ac761f80e99c":
+    status: "completed"
+    startedAt: "2026-12-14T20:15:33.740Z"
+    completedAt: "2026-12-14T20:18:03.801Z"
+    endedAt: "2026-12-14T20:18:03.801Z"
+    activeIntervals: [{"end":"2026-12-14T20:18:03.801Z","start":"2026-12-14T20:15:33.740Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Tightened wording in packages/lang-kit/AGENTS.md: 10545 -> 10320 bytes; chain 30648 of 30720 budget. No facts dropped, no docs moved."
+    appliedAt: "2026-12-14T20:18:03.801Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-14T20:15:18.839Z"
+    lastModified: "2026-12-14T20:18:03.801Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
