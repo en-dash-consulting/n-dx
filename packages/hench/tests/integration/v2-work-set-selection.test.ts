@@ -224,6 +224,33 @@ describe("on a branch with a work set", () => {
     }
   });
 
+  it("--plan-queue --format=json on a blocked set lists each unit with its reasons and fails", async () => {
+    await (await store()).updateItem(DOCS_ID, { status: "blocked" });
+    try {
+      const out = await plan();
+      expect(out).toMatchObject({
+        workSetBranch: BRANCH,
+        blocked: [{ id: DOCS_ID, title: "Write the docs", status: "blocked", reasons: ["it is blocked"] }],
+      });
+      expect(out.lanes).toEqual([]);
+      expect(process.exitCode).toBe(1);
+    } finally {
+      process.exitCode = undefined;
+    }
+  });
+
+  it("--plan-queue --format=json on a finished set says so and exits 0", async () => {
+    await (await store()).updateItem(DOCS_ID, { status: "completed" });
+    try {
+      const out = (await plan()) as QueuePlan & { message?: string; blocked?: unknown };
+      expect(out.message).toBe(WORK_SET_FINISHED);
+      expect(out.blocked).toBeUndefined();
+      expect(process.exitCode).toBeUndefined();
+    } finally {
+      process.exitCode = undefined;
+    }
+  });
+
   it("a set whose task another worktree holds is blocked, naming the holder", async () => {
     const claims = TaskClaims.forProject(root);
     await claims.store.claim(DOCS_ID, { worktreeRoot: "/elsewhere", pid: process.pid });

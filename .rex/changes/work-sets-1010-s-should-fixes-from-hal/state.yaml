@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "236a56f9-b2c2-4b52-b134-9210cb09a916":
-    lastModified: "2026-12-15T01:48:14.767Z"
+    status: "completed"
+    startedAt: "2026-12-15T02:26:51.062Z"
+    completedAt: "2026-12-15T02:28:58.988Z"
+    endedAt: "2026-12-15T02:28:58.988Z"
+    activeIntervals: [{"end":"2026-12-15T02:28:58.988Z","start":"2026-12-15T02:26:51.062Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "plan-queue --format=json now carries blocked units (rex next shape) plus a message and exits 1 on a blocked work set; finished set exits 0 with a message. Tests and patch changeset for @n-dx/hench added."
+    lastModified: "2026-12-15T02:28:58.988Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "2700057d-5391-48aa-b292-8211c9fe2d1c":
     createdAt: "2026-12-15T01:47:37.728Z"

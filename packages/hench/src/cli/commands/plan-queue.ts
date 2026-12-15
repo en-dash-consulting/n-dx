@@ -384,14 +384,20 @@ export async function cmdPlanQueue(dir: string, flags: Record<string, string>): 
     worktreeFor: (change) => named.get(change.id),
   });
 
+  // A work set with nothing to plan: finished is a clean end; open units none
+  // of which can be picked are not, whichever format reports it.
+  const setEnded = workSet !== null && workSet !== undefined && tasks.length === 0;
+  const setBlocked = setEnded && workSetBlocked(workSet);
+  if (setBlocked) process.exitCode = 1;
   if (flags.format === "json") {
-    output(JSON.stringify({ ...plan, ...(workSet ? { workSetBranch: workSet.branch } : {}) }, null, 2));
+    const ended = setEnded
+      ? { message: workSetEndMessage(workSet), ...(setBlocked ? { blocked: workSet.blocked } : {}) }
+      : {};
+    output(JSON.stringify({ ...plan, ...(workSet ? { workSetBranch: workSet.branch } : {}), ...ended }, null, 2));
     return;
   }
-  if (workSet && tasks.length === 0) {
-    // Finished is a clean end; open units none of which can be picked are not.
+  if (setEnded) {
     output(workSetEndMessage(workSet));
-    if (workSetBlocked(workSet)) process.exitCode = 1;
     return;
   }
   for (const line of formatPlan(plan)) output(line);
