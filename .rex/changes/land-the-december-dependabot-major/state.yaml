@@ -1,15 +1,12 @@
 schema: "rex/v2"
 items:
   "698d6bd5-b1bb-44f8-852b-8d55e883cb4f":
-    status: "completed"
     startedAt: "2026-12-15T21:38:09.976Z"
-    completedAt: "2026-12-15T22:17:24.922Z"
-    endedAt: "2026-12-15T22:17:24.922Z"
     activeIntervals: [{"end":"2026-12-15T21:39:39.257Z","start":"2026-12-15T21:38:09.976Z"},{"end":"2026-12-15T21:55:26.051Z","start":"2026-12-15T21:41:08.381Z"},{"end":"2026-12-15T22:17:24.922Z","start":"2026-12-15T22:17:14.737Z"}]
     resolutionType: "code-change"
     resolutionDetail: "SDK 1.x type fixes in hench; shared claudeApiClientOptions in llm-client used at all four Anthropic client sites; header, jsdom and system-role tests; patch changesets."
     appliedAt: "2026-12-15T22:17:24.922Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-15T21:37:13.915Z"
-    lastModified: "2026-12-15T22:17:32.810Z"
+    lastModified: "2026-12-15T22:17:58.302Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
