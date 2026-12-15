@@ -17,8 +17,11 @@ items:
     lastModified: "2026-12-15T01:17:34.103Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "de3f8944-43e9-431c-97a5-36d8b5cb37ff":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-15T01:18:57.497Z"
-    activeIntervals: [{"start":"2026-12-15T01:18:57.497Z"}]
-    lastModified: "2026-12-15T01:18:58.106Z"
+    completedAt: "2026-12-15T01:51:03.675Z"
+    endedAt: "2026-12-15T01:51:03.675Z"
+    activeIntervals: [{"end":"2026-12-15T01:42:25.806Z","start":"2026-12-15T01:18:57.497Z"},{"end":"2026-12-15T01:51:03.675Z","start":"2026-12-15T01:51:03.675Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 6bc270db80023e336d844d9c28fc1e86d51f99ea --no-slot]: workspace; root, hench, llm-client, rex, sourcevision, web failed again on a re-run (`node scripts/run-all-tests.mjs ro…\nFailing tests (20):\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n- proposed README.proposed.md mirrors all four sections in order\n… and 12 more"
+    lastModified: "2026-12-15T01:51:03.675Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
