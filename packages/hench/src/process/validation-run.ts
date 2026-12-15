@@ -16,7 +16,8 @@
  * @module hench/process/validation-run
  */
 
-import type { HenchConfig } from "../schema/index.js";
+import { escapeTerminalControls } from "../prd/llm-gateway.js";
+import type { HenchConfig, TestGateResult } from "../schema/index.js";
 import { verbose } from "../types/output.js";
 import {
   acquireValidationSlot,
@@ -383,4 +384,33 @@ function describeReason(reason: unknown): string {
   if (reason instanceof Error) return reason.message;
   if (typeof reason === "string" && reason) return reason;
   return "the run was interrupted";
+}
+
+/** Shared by the live gate and hench show. Old records lack exit and source. */
+export function describeTestGate(gate: TestGateResult): string {
+  const status = !gate.ran ? (gate.skipReason ? "skipped" : "not launched")
+    : gate.passed ? "passed" : "failed";
+  const parts = [status];
+  const initial = gate.firstAttempt ?? gate;
+  if (initial.command) parts.push((gate.source ? gate.source + " → " : "") + initial.command);
+  if (initial.exitCode !== undefined) parts.push(initial.exitCode === null ? "terminated" : "exit " + initial.exitCode);
+  if (gate.queueMs !== undefined) parts.push("queued " + gate.queueMs + " ms");
+  const elapsed = gate.executionMs ?? gate.totalDurationMs;
+  if (elapsed !== undefined) parts.push("ran " + elapsed + " ms");
+  for (const { profile, files, reason } of gate.excluded ?? []) {
+    const sample = files.slice(0, 3).join(", ");
+    const more = files.length > 3 ? " and " + (files.length - 3) + " more" : "";
+    const count = files.length ? files.length + " required " + (files.length === 1 ? "file" : "files") : "required tests";
+    parts.push(profile + " excluded " + count + " (" + reason + ")" + (sample ? " — " + sample + more : ""));
+  }
+  const reason = gate.error ?? gate.skipReason ?? initial.failureReason;
+  if (reason) parts.push(reason);
+  if (gate.rerun) {
+    const retry = gate.rerun;
+    parts.push("retry → " + retry.command);
+    if (retry.exitCode != null) parts.push("retry exit " + retry.exitCode);
+    const retryReason = retry.error ?? retry.failureReason;
+    if (retryReason) parts.push(retryReason);
+  }
+  return escapeTerminalControls(parts.join(" · "));
 }
