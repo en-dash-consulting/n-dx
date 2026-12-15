@@ -162,10 +162,16 @@ describe("signing", () => {
     );
   });
 
-  it("gives the bundled ndx the app's entitlements: its V8 needs allow-jit too", () => {
+  it("gives the bundled ndx its own entitlements, never the app's: stock Node on x64 needs more than Electron", () => {
     expect(BUNDLED_NDX).toBe("Contents/MacOS/ndx");
     expect(takesEntitlements(BUNDLED_NDX)).toBe(true);
-    expect(codesignArgs({ identity: "Developer ID Application: X", entitlements: "/e.plist", relPath: BUNDLED_NDX })).toContain("--entitlements");
+    const base = { identity: "Developer ID Application: X", entitlements: "/app.plist", ndxEntitlements: "/ndx.plist" };
+    const ndx = codesignArgs({ ...base, relPath: BUNDLED_NDX });
+    expect(ndx.slice(ndx.indexOf("--entitlements"), ndx.indexOf("--entitlements") + 2)).toEqual(["--entitlements", "/ndx.plist"]);
+    expect(ndx).not.toContain("/app.plist");
+    expect(codesignArgs({ ...base, relPath: "." })).toContain("/app.plist");
+    expect(() => codesignArgs({ identity: "X", entitlements: "/app.plist", relPath: BUNDLED_NDX })).toThrow(/its own entitlements/);
+    expect(codesignArgs({ relPath: BUNDLED_NDX })).toEqual(["--force", "--sign", "-"]);
     expect(takesEntitlements("Contents/MacOS/other")).toBe(false);
   });
 

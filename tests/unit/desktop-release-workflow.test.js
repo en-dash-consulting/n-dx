@@ -136,6 +136,13 @@ describe("desktop release workflow", () => {
     expect(notarize.slice(0, notarize.indexOf("notarize() {"))).not.toContain("base64 --decode");
   });
 
+  it("runs the signed ndx in every Mac artifact, the x64 one under Rosetta", () => {
+    const mac = steps(jobs.mac).find((s) => s.name === "Verify signatures, Gatekeeper and tickets").text;
+    expect(mac).toContain('arch -x86_64 "$app/Contents/MacOS/ndx" --version');
+    expect(mac).toContain('lipo -archs "$app/Contents/MacOS/ndx"');
+    expect(mac).toContain("require('./packages/core/package.json').version");
+  });
+
   it("checks the fuses of the app in every artifact it ships", () => {
     const mac = steps(jobs.mac).find((s) => s.name === "Verify signatures, Gatekeeper and tickets").text;
     expect(mac).toContain('electron-fuses.mjs --check "$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework"');

@@ -107,8 +107,10 @@ review blocks): Electron comes from `@electron/get`, reached through the
   signed inside out, with hardened runtime, timestamp and
   `build/entitlements.mac.plist`, which grants only `allow-jit` (tested
   without `allow-unsigned-executable-memory`; `RELEASING.md` step 5 says what to
-  do if an Intel Mac fails). Every entitlement there needs a written reason,
-  and `tests/unit/entitlements.test.ts` pins the granted list. Notarization
+  do if an Intel Mac fails). The built-in `ndx` gets
+  `build/entitlements.ndx.plist` instead, which adds that key: x64 Node needs
+  it. Every entitlement needs a written reason, and
+  `tests/unit/entitlements.test.ts` pins both granted lists. Notarization
   belongs to the release workflow.
 - Releases: `.github/workflows/desktop-release.yml`, run by hand from `main`,
   never part of `release.yml`. Version scheme, secrets and steps are in
@@ -131,8 +133,8 @@ review blocks): Electron comes from `@electron/get`, reached through the
 - Both scripts put the standalone `ndx` in the app (`Contents/MacOS/ndx`,
   `resources/ndx/ndx.exe`) through `scripts/standalone-ndx.mjs`, which runs the
   root `scripts/build-exe.mjs` (fresh unless `--reuse-ndx`) and checks its
-  version. `src/main/bundled-ndx.ts` finds it (on Windows, a per-user copy
-  per version so a running hub never locks the app folder); `ndx-locate.ts`
+  version. `src/main/bundled-ndx.ts` runs a per-user copy per version, so
+  the hub never depends on where the app is or locks its folder; `ndx-locate.ts`
   tries it after `NDX_BIN` and the saved choice, with no Node lookup.
 - The window frame per platform is `src/shared/window-chrome.ts`: macOS
   `hiddenInset`, Windows `titleBarOverlay` in the strip's colours, else the

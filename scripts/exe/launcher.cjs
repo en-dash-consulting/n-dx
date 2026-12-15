@@ -44,6 +44,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const vm = require("node:vm");
 const zlib = require("node:zlib");
 
 const COMPLETE_MARKER = ".ndx-runtime-complete";
@@ -168,6 +169,30 @@ function ensureRuntime(manifest) {
   return runtimeDir;
 }
 
+/**
+ * `import()` of a file on disk. A plain `import()` in a single executable's
+ * script uses the embedder's loader, which from Node 26 loads only built-in
+ * modules (ERR_UNKNOWN_BUILTIN_MODULE for a file: URL). A function compiled
+ * with the main context's default loader loads files as `node` does, on
+ * Node 22 through 26.
+ * @param {string} url
+ */
+function importFromDisk(url) {
+  // Node calls the option experimental and warns on every run; that one
+  // warning says nothing to an ndx user, so it alone is dropped.
+  const emitWarning = process.emitWarning;
+  process.emitWarning = function (warning, ...rest) {
+    const text = typeof warning === "string" ? warning : warning && warning.message;
+    if (typeof text === "string" && text.includes("USE_MAIN_CONTEXT_DEFAULT_LOADER")) return;
+    return emitWarning.call(process, warning, ...rest);
+  };
+  const load = new vm.Script("(url) => import(url)", {
+    filename: "ndx-launcher-import.js",
+    importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
+  }).runInThisContext();
+  return load(url);
+}
+
 function isFile(p) {
   try {
     return fs.statSync(p).isFile();
@@ -204,7 +229,7 @@ function main() {
   process.env.NDX_STANDALONE_EXE = process.execPath;
   process.argv = [process.execPath, entry, ...rest];
 
-  import(pathToFileURL(entry).href).catch((err) => {
+  importFromDisk(pathToFileURL(entry).href).catch((err) => {
     process.stderr.write(`${err && err.stack ? err.stack : err}\n`);
     process.exit(1);
   });

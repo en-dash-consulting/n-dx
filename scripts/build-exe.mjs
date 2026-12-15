@@ -362,6 +362,8 @@ export function parseTargets(argv) {
   if (!flag) return [hostTarget()];
   const value = flag.slice("--target=".length);
   const targets = value === "all" ? TARGETS : value.split(",").map((t) => t.trim()).filter(Boolean);
+  // An empty value (`--target=` from an unset variable) must not build nothing and say done.
+  if (targets.length === 0) throw new Error(`--target names no target — expected one or more of: ${TARGETS.join(", ")}, all`);
   for (const t of targets) {
     if (!TARGETS.includes(t)) throw new Error(`unknown target "${t}" — expected one of: ${TARGETS.join(", ")}, all`);
   }
@@ -377,7 +379,38 @@ async function main(argv) {
   const stageDir = stageInstall();
   const { blob, manifest } = buildBlob(packPayload(stageDir));
   for (const target of targets) await buildTarget(target, blob);
+  if (targets.includes(hostTarget())) checkHostExecutable(manifest);
   log(`done — n-dx ${manifest.version} on Node ${manifest.node}`);
+}
+
+/**
+ * Run the executable built for this machine once, from an empty runtime
+ * cache, and refuse to say done unless it prints n-dx's version. A Node whose
+ * single executables cannot load n-dx (Node 26's `import()` loads only
+ * built-ins there) builds a file that fails on every command.
+ */
+function checkHostExecutable(manifest) {
+  const target = hostTarget();
+  const exe = join(OUT, target, target.startsWith("win") ? "ndx.exe" : "ndx");
+  const cache = join(WORK, "check-cache");
+  rmSync(cache, { recursive: true, force: true });
+  let printed;
+  try {
+    printed = execFileSyncCli(exe, ["--version"], {
+      cwd: ROOT,
+      encoding: "utf-8",
+      env: { ...process.env, NDX_EXE_CACHE: cache },
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 180_000,
+    }).trim();
+  } catch (err) {
+    const detail = String(err.stderr ?? err.message).trim().split("\n").slice(-3).join(" | ");
+    throw new Error(`${relative(ROOT, exe)} does not run on Node ${manifest.node} (${detail})`);
+  } finally {
+    rmSync(cache, { recursive: true, force: true });
+  }
+  if (printed !== manifest.version) throw new Error(`${relative(ROOT, exe)} --version printed "${printed}", expected ${manifest.version}`);
+  log(`${target}: runs, n-dx ${printed}`);
 }
 
 if (invokedDirectly(import.meta.url)) {

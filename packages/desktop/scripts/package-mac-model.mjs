@@ -195,12 +195,16 @@ export function takesEntitlements(relPath) {
 /**
  * `codesign` arguments for one node. Without an identity the result is an
  * ad-hoc signature (enough to run on Apple silicon, never distributable); with
- * one it is a release signature: hardened runtime, secure timestamp, and the
- * entitlements file on apps.
+ * one it is a release signature: hardened runtime, secure timestamp, and an
+ * entitlements file: `ndxEntitlements` for the built-in ndx, which is stock
+ * Node.js and needs more than Electron does, `entitlements` for the apps.
  */
-export function codesignArgs({ identity, entitlements, relPath }) {
+export function codesignArgs({ identity, entitlements, ndxEntitlements, relPath }) {
   if (!identity) return ["--force", "--sign", "-"];
   const args = ["--force", "--sign", identity, "--options", "runtime", "--timestamp"];
-  if (entitlements && takesEntitlements(relPath)) args.push("--entitlements", entitlements);
+  if (relPath === BUNDLED_NDX) {
+    if (!ndxEntitlements) throw new Error(`${BUNDLED_NDX} needs its own entitlements (build/entitlements.ndx.plist)`);
+    args.push("--entitlements", ndxEntitlements);
+  } else if (entitlements && takesEntitlements(relPath)) args.push("--entitlements", entitlements);
   return args;
 }

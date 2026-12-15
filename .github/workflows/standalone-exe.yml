@@ -45,6 +45,11 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    # bash on every runner, Windows included: PowerShell would read "$TARGET"
+    # as an empty PowerShell variable, and build-exe would get --target=.
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -102,6 +107,34 @@ jobs:
           "$exe" which | grep -q "standalone executable"
           "$exe" rex --help > /dev/null
           "$exe" sv --help > /dev/null
+
+      # `ndx init` is the first command a new user runs, and in a terminal it
+      # takes the animated path (cli-ink.js), which runs its own subprocesses.
+      # Run it in a pseudo-terminal with no node anywhere on PATH. Windows has
+      # no `script`; its interactive path was checked by hand.
+      - name: Smoke test init in a terminal without Node
+        if: runner.os != 'Windows'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          exe="$PWD/dist-exe/$TARGET/ndx"
+          proj="$RUNNER_TEMP/init-tty"
+          mkdir -p "$proj" "$RUNNER_TEMP/init-home"
+          if PATH=/usr/bin:/bin command -v node >/dev/null; then echo "::error::node is on /usr/bin:/bin, so this would not test the standalone"; exit 1; fi
+          cmd="'$exe' init --provider=claude --model=claude-sonnet-5-5 --no-git --no-commit '$proj'"
+          run_env=(env -i HOME="$HOME" TERM=xterm-256color PATH=/usr/bin:/bin NDX_HOME="$RUNNER_TEMP/init-home" NDX_EXE_CACHE="$RUNNER_TEMP/ndx-exe-cache")
+          if [ "$(uname)" = Darwin ]; then
+            "${run_env[@]}" script -q /dev/null sh -c "$cmd" > "$RUNNER_TEMP/init-tty.log" 2>&1 || status=$?
+          else
+            "${run_env[@]}" timeout 300 script -qec "$cmd" /dev/null > "$RUNNER_TEMP/init-tty.log" 2>&1 || status=$?
+          fi
+          if [ "${status:-0}" -ne 0 ] || [ ! -f "$proj/CLAUDE.md" ] || [ ! -f "$proj/.mcp.json" ]; then
+            tail -c 4000 "$RUNNER_TEMP/init-tty.log"
+            echo "::error::ndx init in a terminal without Node failed (exit ${status:-0})"
+            exit 1
+          fi
+          echo "ndx init ran in a terminal with no node on PATH"
 
       - name: Archive
         shell: bash

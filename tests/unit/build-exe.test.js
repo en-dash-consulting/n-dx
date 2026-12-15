@@ -131,6 +131,31 @@ describe("parseTargets", () => {
   it("rejects an unknown target", () => {
     expect(() => parseTargets(["--target=freebsd-x64"])).toThrow(/unknown target/);
   });
+
+  it("rejects an empty list, which an unset variable gives, instead of building nothing", () => {
+    expect(() => parseTargets(["--target="])).toThrow(/names no target/);
+    expect(() => parseTargets(["--target= , "])).toThrow(/names no target/);
+  });
+});
+
+describe("the Standalone executables workflow", () => {
+  const workflow = readFileSync(join(import.meta.dirname, "../../.github/workflows/standalone-exe.yml"), "utf8").replace(/\r\n/g, "\n");
+  const build = workflow.slice(workflow.indexOf("\n  build:"), workflow.indexOf("\n  attach:"));
+
+  it("runs every build step under bash, so $TARGET is the environment variable on Windows too", () => {
+    expect(build).toMatch(/\n    defaults:\n      run:\n        shell: bash\n/);
+    expect(build).toContain('node scripts/build-exe.mjs --target="$TARGET"');
+    expect(build).not.toMatch(/shell: (pwsh|powershell|cmd)/);
+  });
+
+  it("runs ndx init in a pseudo-terminal with no node on PATH, where its animated path starts subprocesses", () => {
+    const step = build.slice(build.indexOf("name: Smoke test init in a terminal without Node"));
+    expect(step).toContain("PATH=/usr/bin:/bin");
+    expect(step).toContain("command -v node");
+    expect(step).toMatch(/script -q \/dev\/null/);
+    expect(step).toMatch(/script -qec/);
+    expect(step).toContain('[ ! -f "$proj/CLAUDE.md" ]');
+  });
 });
 
 /** A minimal PE32+ image: headers, a body, and optionally an 8-byte-aligned certificate table at the end. */

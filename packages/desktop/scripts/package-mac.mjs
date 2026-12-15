@@ -76,6 +76,7 @@ import {
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = resolve(PKG, "../..");
 const ENTITLEMENTS = join(PKG, "build", "entitlements.mac.plist");
+const NDX_ENTITLEMENTS = join(PKG, "build", "entitlements.ndx.plist");
 const ICON_PNG = join(PKG, "build", "icon.png");
 const APP_DIR = `${APP_NAME}.app`;
 
@@ -254,7 +255,7 @@ function codeNodes(app) {
 
 function sign(app, identity) {
   for (const relPath of signOrder(codeNodes(app))) {
-    run("codesign", [...codesignArgs({ identity, entitlements: ENTITLEMENTS, relPath }), join(app, relPath)]);
+    run("codesign", [...codesignArgs({ identity, entitlements: ENTITLEMENTS, ndxEntitlements: NDX_ENTITLEMENTS, relPath }), join(app, relPath)]);
   }
   run("codesign", ["--verify", "--deep", "--strict", app]);
   log(identity ? `signed with "${identity}" (hardened runtime)` : "ad-hoc signed (not distributable)");

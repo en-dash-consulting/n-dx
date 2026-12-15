@@ -3,10 +3,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const plist = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), "..", "..", "build", "entitlements.mac.plist"),
-  "utf8",
-);
+const build = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "build");
+const plist = readFileSync(join(build, "entitlements.mac.plist"), "utf8");
+const ndxPlist = readFileSync(join(build, "entitlements.ndx.plist"), "utf8");
 
 /** The XML with every comment removed. Throws on an unclosed comment. */
 function stripComments(xml: string): string {
@@ -56,6 +55,13 @@ function grantedKeys(xml: string): string[] {
 describe("mac entitlements", () => {
   it("grants only allow-jit", () => {
     expect(grantedKeys(plist)).toEqual(["com.apple.security.cs.allow-jit=true"]);
+  });
+
+  it("grants the built-in ndx allow-jit and allow-unsigned-executable-memory, which x64 Node needs, and nothing else", () => {
+    expect(grantedKeys(ndxPlist)).toEqual([
+      "com.apple.security.cs.allow-jit=true",
+      "com.apple.security.cs.allow-unsigned-executable-memory=true",
+    ]);
   });
 
   it("ignores a key inside a comment", () => {

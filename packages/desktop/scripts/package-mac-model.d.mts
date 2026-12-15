@@ -44,4 +44,4 @@ export function appPackageJson(
 export function forbiddenAppEntries(relPaths: string[]): string[];
 export function signOrder(relPaths: string[]): string[];
 export function takesEntitlements(relPath: string): boolean;
-export function codesignArgs(opts: { identity?: string; entitlements?: string; relPath: string }): string[];
+export function codesignArgs(opts: { identity?: string; entitlements?: string; ndxEntitlements?: string; relPath: string }): string[];

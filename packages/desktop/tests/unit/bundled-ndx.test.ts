@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -40,12 +40,24 @@ describe("localDataDir", () => {
 });
 
 describe("prepareBundledNdx", () => {
-  it("runs the macOS and Linux copy where it is", async () => {
+  it("runs a per-user copy on macOS and Linux too, so the hub outlives the app being moved or its disk image ejected", async () => {
     const { resourcesPath, userData } = layout();
     writeFileSync(join(resourcesPath, "ndx", "ndx"), "binary");
-    const path = await prepareBundledNdx({ isPackaged: true, resourcesPath, platform: "linux", userData, appVersion: "1.0.1" });
-    expect(path).toBe(join(resourcesPath, "ndx", "ndx"));
-    expect(existsSync(userData)).toBe(false);
+    const input = { isPackaged: true, resourcesPath, platform: "linux" as const, userData, appVersion: "1.0.1" };
+    const path = await prepareBundledNdx(input);
+    expect(path).toBe(join(userData, "ndx", "1.0.1", "ndx"));
+    expect(path).not.toContain(resourcesPath);
+    expect(readFileSync(path!, "utf-8")).toBe("binary");
+    // The app moves: the copy the hub runs is still there.
+    rmSync(resourcesPath, { recursive: true, force: true });
+    expect(existsSync(path!)).toBe(true);
+  });
+
+  it.runIf(process.platform !== "win32")("keeps the copy executable", async () => {
+    const { resourcesPath, userData } = layout();
+    writeFileSync(join(resourcesPath, "ndx", "ndx"), "binary", { mode: 0o644 });
+    const path = await prepareBundledNdx({ isPackaged: true, resourcesPath, platform: process.platform, userData, appVersion: "1.0.1" });
+    expect(statSync(path!).mode & 0o111).not.toBe(0);
   });
 
   it("copies it per user and per version on Windows, so a running hub never locks the app folder", async () => {

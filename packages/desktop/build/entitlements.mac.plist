@@ -14,6 +14,8 @@
     <true/>
     <!-- Deliberately absent: allow-unsigned-executable-memory. The full smoke test
          passed without it, arm64 natively and x64 under Rosetta; see RELEASING.md step 5.
+         The built-in ndx, stock Node.js, does need it on x64: it is signed with
+         entitlements.ndx.plist instead.
          Deliberately absent: disable-library-validation. Every framework here is
          signed with the same identity as the app, so library validation passes.
          Native modules are not loaded. -->

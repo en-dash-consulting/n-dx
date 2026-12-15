@@ -5,16 +5,24 @@
  *
  * The packaging scripts put it at `Contents/MacOS/ndx` on macOS (beside the
  * app's executable, where Apple puts helper tools) and `resources\ndx\ndx.exe`
- * on Windows. On Windows the app runs a per-user copy of it instead,
- * `%LOCALAPPDATA%\n-dx Desktop\ndx\<app version>\ndx.exe`: the hub it starts
- * outlives the app and keeps its executable open, and Windows will not let a
- * user replace an app folder holding a running executable, which is how a
- * Windows update goes in. Local, not the roaming `userData`: a roaming profile
- * would copy its 100 MB to the server at every sign-out.
+ * on Windows. The app runs a per-user copy of it instead,
+ * `<local data>/ndx/<app version>/ndx(.exe)`, because the hub it starts
+ * outlives the app and spawns every project server through its own
+ * executable:
+ *
+ * - Windows will not let a user replace an app folder holding a running
+ *   executable, which is how a Windows update goes in.
+ * - On macOS a hub running from inside the app breaks when the app is moved
+ *   (people open it from Downloads or the disk image, then move it), and
+ *   keeps a disk image from ejecting. The copy keeps its code signature.
+ *
+ * Local data is `%LOCALAPPDATA%\n-dx Desktop` on Windows, not the roaming
+ * `userData`, which a roaming profile would copy to the server at every
+ * sign-out; `userData` elsewhere.
  */
 
 import { constants } from "node:fs";
-import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { chmod, copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join, win32 } from "node:path";
 
 export interface BundledNdxInput {
@@ -49,7 +57,7 @@ export function bundledNdxPath({ isPackaged, resourcesPath, platform }: Pick<Bun
   return platform === "darwin" ? join(resourcesPath, "..", "MacOS", "ndx") : join(resourcesPath, "ndx", bundledNdxName(platform));
 }
 
-/** The per-user copy on Windows, named by app version so an update never overwrites one a hub is running. */
+/** The per-user copy, named by app version so an update never overwrites one a hub is running. */
 export function stagedNdxPath({ userData, appVersion, platform }: Pick<BundledNdxInput, "userData" | "appVersion" | "platform">): string {
   return join(userData, "ndx", appVersion, bundledNdxName(platform));
 }
@@ -64,16 +72,15 @@ const sizeOf = async (path: string): Promise<number | null> => {
 };
 
 /**
- * The `ndx` to run: the bundled one, copied first to the per-user place on
- * Windows. Null when the app has none (a source checkout, or a build made
- * without it), so the usual lookup applies.
+ * The `ndx` to run: the bundled one, copied first to the per-user place. Null
+ * when the app has none (a source checkout, or a build made without it), so
+ * the usual lookup applies.
  */
 export async function prepareBundledNdx(input: BundledNdxInput): Promise<string | null> {
   const bundled = bundledNdxPath(input);
   if (!bundled) return null;
   const size = await sizeOf(bundled);
   if (size === null) return null;
-  if (input.platform !== "win32") return bundled;
 
   const staged = stagedNdxPath(input);
   if ((await sizeOf(staged)) !== size) {
@@ -82,6 +89,7 @@ export async function prepareBundledNdx(input: BundledNdxInput): Promise<string 
     const tmp = `${staged}.${process.pid}.tmp`;
     try {
       await copyFile(bundled, tmp, constants.COPYFILE_FICLONE);
+      if (input.platform !== "win32") await chmod(tmp, 0o755);
       await rename(tmp, staged);
     } catch (err) {
       await rm(tmp, { force: true }).catch(() => undefined);

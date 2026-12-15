@@ -78,9 +78,12 @@ with nvm, Homebrew or pnpm is not on it. With no hub running, the app looks for
 
 1. `NDX_BIN`
 2. the binary you picked with **Choose ndx…**, remembered between launches
-3. the `ndx` built into a packaged app (`Contents/MacOS/ndx`, or on Windows a
-   per-user copy of `resources\ndx\ndx.exe` in `%LOCALAPPDATA%\n-dx Desktop`,
-   so a running hub never stops the app folder being replaced). It needs no Node.js.
+3. the `ndx` built into a packaged app (`Contents/MacOS/ndx`,
+   `resources\ndx\ndx.exe`), run from a per-user copy for each app version:
+   `~/Library/Application Support/n-dx Desktop/ndx/` on macOS,
+   `%LOCALAPPDATA%\n-dx Desktop\ndx\` on Windows. The hub outlives the app, so
+   it keeps working when the app is moved, updated or its disk image ejected.
+   It needs no Node.js.
    Its first run unpacks its runtime once, so it is given two minutes.
 4. PATH
 5. the PATH your login shell sets up (`$SHELL -i -l`, 5 s timeout; not on

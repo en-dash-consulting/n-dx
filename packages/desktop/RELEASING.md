@@ -85,8 +85,10 @@ credentials and making the first signed build.
    Then delete the local `.p12` and `.p8` copies, or move them to the team's
    password manager. The Windows secrets go in the same environment (below).
 5. **First signed build.** Run the release (below) and install the dmg on a Mac
-   that has never seen the app. `build/entitlements.mac.plist` grants only
-   `allow-jit`.
+   that has never seen the app. `build/entitlements.mac.plist` grants the app
+   only `allow-jit`. The built-in `ndx` is stock Node.js and is signed with
+   `build/entitlements.ndx.plist`, which adds `allow-unsigned-executable-memory`:
+   the x64 `ndx` crashes at startup under the hardened runtime without it.
 
    **What was tested.** A build signed locally with the hardened runtime, with
    `allow-jit` and no `allow-unsigned-executable-memory`, passed the full smoke
@@ -165,7 +167,9 @@ has leaked.
       App Store Connect key is on disk only while `notarytool` runs. If
       Apple returns any status but `Accepted`, the job prints Apple's log and
       stops;
-   7. checks every zip and dmg, and the app inside each, for Electron's
+   7. runs the signed `Contents/MacOS/ndx --version` in every artifact (the
+      x64 one under Rosetta), so a missing entitlement fails here and not on
+      a user's Mac, then checks every zip and dmg, and the app inside each, for Electron's
       RunAsNode, `NODE_OPTIONS` and `--inspect` fuses being off
       (`electron-fuses.mjs --check`), and with
       `codesign --verify --deep --strict` (`--strict` for the dmg),
