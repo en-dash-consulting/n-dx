@@ -236,7 +236,7 @@ export function sealedLoadChecks(app, manifest, { scratch, ndxHome, run }) {
   else {
     const imports = JSON.parse(readFileSync(join(project, ".sourcevision", "imports.json"), "utf-8"));
     if (!imports.summary?.parseIssues?.go) problems.push("the app's own Go pack did not run on a Go project (imports.json has no Go parse report)");
-    if (!imports.edges?.some((e) => e.from === "main.go" && e.to === "util/util.go")) problems.push("a Go project analysed in the app has no main.go → util/util.go import edge");
+    if (!imports.edges?.some((e) => e.from === "main.go" && e.to === "util")) problems.push("a Go project analysed in the app has no main.go → util import edge");
     if (!`${analysed.stdout}${analysed.stderr}`.includes("n-dx Desktop runs only the code it ships with")) problems.push("analysing with a Go pack planted in the ndx home printed no sealed notice");
   }
 

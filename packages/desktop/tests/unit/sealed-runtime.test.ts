@@ -134,13 +134,13 @@ describe("the module hook checks on the packaged app", () => {
 
   /** What a sealed ndx does: its own Go pack runs, the planted one never, and the load check refuses. */
   const sealedNdx =
-    (overrides: { analyzeOutput?: string; parseIssues?: boolean; refuse?: boolean } = {}): Run =>
+    (overrides: { analyzeOutput?: string; parseIssues?: boolean; refuse?: boolean; edges?: { from: string; to: string }[] } = {}): Run =>
     (args) => {
       if (args[0] === "sv") {
         const project = args.at(-1)!;
         mkdirSync(join(project, ".sourcevision"), { recursive: true });
         const summary = overrides.parseIssues === false ? {} : { parseIssues: { go: { syntaxErrors: { count: 0 } } } };
-        writeFileSync(join(project, ".sourcevision", "imports.json"), JSON.stringify({ edges: [{ from: "main.go", to: "util/util.go" }], summary }));
+        writeFileSync(join(project, ".sourcevision", "imports.json"), JSON.stringify({ edges: overrides.edges ?? [{ from: "main.go", to: "util", type: "static" }], summary }));
         return { status: 0, stdout: "", stderr: overrides.analyzeOutput ?? "Go: n-dx Desktop runs only the code it ships with, so the Go pack in … was not loaded." };
       }
       return overrides.refuse === false ? { status: 1, stdout: '{"import":"loaded"}', stderr: "" } : { status: 0, stdout: "", stderr: "" };
@@ -164,6 +164,8 @@ describe("the module hook checks on the packaged app", () => {
     };
     expect(check({ parseIssues: false })).toMatch(/own Go pack did not run/);
     expect(check({ analyzeOutput: "" })).toMatch(/printed no sealed notice/);
+    expect(check({ edges: [{ from: "main.go", to: "util/util.go" }] })).toMatch(/no main\.go → util import edge/);
+    expect(check({ edges: [] })).toMatch(/no main\.go → util import edge/);
     expect(check({ refuse: false })).toMatch(/was not refused by import, require and worker/);
   });
 });
