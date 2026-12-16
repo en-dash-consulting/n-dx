@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { delimiter, join, normalize } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readLoginShellPath, runBounded, startHubDetached } from "../../src/main/hub-launch.js";
 import { tempScripts } from "../helpers/temp-scripts.js";
@@ -10,7 +10,10 @@ const NVM = normalize("/Users/me/.nvm/versions/node/v22.12.0/bin");
 // The probes run real processes; the app targets macOS, and these use POSIX shells and process groups.
 describe.skipIf(process.platform === "win32")("bounded probes", () => {
   const { tempDir, script, cleanup } = tempScripts();
-  afterEach(cleanup);
+  afterEach(() => {
+    vi.useRealTimers();
+    cleanup();
+  });
 
   function isAlive(pid: number): boolean {
     try {
@@ -30,8 +33,14 @@ describe.skipIf(process.platform === "win32")("bounded probes", () => {
 
   it("gives up at the timeout and kills the child's process group", async () => {
     // The shell starts `sleep` as a separate process in its group: the group kill must reach it.
+    // The test owns the clock, so the timeout fires only once `sleep` has started, however loaded the machine.
     const pidFile = join(tempDir(), "sleep.pid");
-    expect(await runBounded(script(`sleep 30 &\necho $! > "${pidFile}"\nwait`), [], { timeoutMs: 200 })).toBeNull();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const result = runBounded(script(`sleep 30 &\necho $! > "${pidFile}"\nwait`), [], { timeoutMs: 200 });
+    while (!statSync(pidFile, { throwIfNoEntry: false })?.size) await new Promise((r) => setImmediate(r));
+    vi.advanceTimersByTime(200);
+    vi.useRealTimers();
+    expect(await result).toBeNull();
     const sleeper = Number(readFileSync(pidFile, "utf-8"));
     await expect.poll(() => isAlive(sleeper)).toBe(false);
   });
