@@ -2,6 +2,6 @@
 "@n-dx/core": patch
 ---
 
-`ndx install-sample`, `destroy-sample`, `claim`, `tree` and `tree-diff` now print their help for `--help` and do nothing else.
+`ndx claim --help`, `ndx tree --help` and `ndx tree-diff --help` now print their help outside an initialised project.
 
-Before, `ndx install-sample --help` installed the sample app (into a directory named `--help`), `ndx destroy-sample --help` ran the sample removal, and `ndx claim`, `tree` and `tree-diff --help` failed with "not initialized" outside a project. `ndx help <command>` now shows the same help for these five instead of search results.
+Before, all three failed with "not initialized" when no `.rex` folder was present, and `ndx help claim`, `ndx help tree` and `ndx help tree-diff` showed search results instead of that command's help.
