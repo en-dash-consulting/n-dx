@@ -29,10 +29,11 @@ export interface UpdateHubDeps {
   exists(path: string): boolean;
   /** The sealed `ndx` and the environment it runs with; null when it cannot be run. */
   ndx(): Promise<{ bin: string; env: SpawnEnv } | null>;
-  /** The `--port` a launch asked for, passed to `ndx hub start`; null for the configured one. */
+  /** The `--port` a launch asked for, passed to `ndx hub start` when no stopped hub's port is known; null for the configured one. */
   hubPort: number | null;
   run(bin: string, args: readonly string[], env: SpawnEnv): Promise<number | null>;
-  setResumeAfterUpdate(on: boolean): void;
+  /** Remember (or forget, null) between launches that the hub stopped on `port` is to be started again. */
+  setResumeAfterUpdate(resume: { port: number | null } | null): void;
   /** After `ndx hub start`: connect to the hub again. */
   onStarted(): void;
   log?(line: string): void;
@@ -49,8 +50,14 @@ export function parseLiveWork(body: unknown): LiveWork | null {
   return { quiet: work.quiet, ours: work.held === true && work.holder === UPDATE_HOLDER, runs: count(work.runs), pausedRuns: count(work.pausedRuns) };
 }
 
+type Found = Extract<HubLocation, { kind: "found" }>;
+
 export class DesktopUpdateHub implements UpdateHub {
   readonly #deps: UpdateHubDeps;
+  /** The hub last classified as the app's own (`own` or `stale`), by pid and port; null when none is. */
+  #own: { pid: number; port: number } | null = null;
+  /** The port of the hub this app stopped for its update. */
+  #stoppedPort: number | null = null;
 
   constructor(deps: UpdateHubDeps) {
     this.#deps = deps;
@@ -61,21 +68,36 @@ export class DesktopUpdateHub implements UpdateHub {
   }
 
   async role(): Promise<Exclude<HubRole, "blocked">> {
-    return (await this.#role()).role;
+    return (await this.#classify()).role;
   }
 
-  async #role(): Promise<{ role: Exclude<HubRole, "blocked">; port: number | null }> {
+  /** Whose hub runs, binding {@link hold} to it when it is the app's own. */
+  async #classify(): Promise<{ role: Exclude<HubRole, "blocked">; location: Found | null }> {
     const location = await this.#deps.locate();
-    if (location.kind === "absent") return { role: "none", port: null };
-    if (location.kind === "unresponsive") return { role: "unknown", port: null };
-    const health = await location.client.health();
-    if (health.status !== 200) return { role: "unknown", port: null };
-    return { role: classifyHub(parseHubIdentity(health.body), this.#deps.appBundle, this.#deps.exists), port: location.client.port };
+    const read = async (): Promise<Exclude<HubRole, "blocked">> => {
+      if (location.kind === "absent") return "none";
+      if (location.kind === "unresponsive") return "unknown";
+      const health = await location.client.health();
+      return health.status === 200 ? classifyHub(parseHubIdentity(health.body), this.#deps.appBundle, this.#deps.exists) : "unknown";
+    };
+    const role = await read();
+    if (role !== "unknown") this.#own = location.kind === "found" && (role === "own" || role === "stale") ? { pid: location.pid, port: location.client.port } : null;
+    return { role, location: location.kind === "found" ? location : null };
+  }
+
+  #isOwn(location: Found): boolean {
+    return this.#own !== null && this.#own.pid === location.pid && this.#own.port === location.client.port;
   }
 
   async hold(ttlMs: number): Promise<"ok" | "refused" | "failed"> {
-    const location = await this.#deps.locate();
+    let location = await this.#deps.locate();
     if (location.kind !== "found") return "failed";
+    if (!this.#isOwn(location)) {
+      // Not the hub classified as the app's own (a terminal's hub replaced it, or none was): classify first.
+      const current = await this.#classify();
+      if (!current.location || !this.#isOwn(current.location)) return "failed";
+      location = current.location;
+    }
     const { status } = await location.client.hold(UPDATE_HOLDER, "n-dx Desktop is installing an update", ttlMs);
     return status === 200 ? "ok" : status === 409 ? "refused" : "failed";
   }
@@ -95,13 +117,18 @@ export class DesktopUpdateHub implements UpdateHub {
   }
 
   async stopForUpdate(): Promise<HubStopResult> {
-    const { role, port } = await this.#role();
+    const { role, location } = await this.#classify();
     if (role === "none" || role === "other") return "no-hub";
-    if (role === "unknown" || port === null) return { failed: "the hub could not be read" };
+    if (role === "unknown" || location === null) return { failed: "the hub could not be read" };
     const ndx = await this.#deps.ndx();
     if (!ndx) return { failed: "the app's own ndx could not be run" };
+    const port = location.client.port;
     const code = await this.#deps.run(ndx.bin, ["hub", "stop", "--for-update", `--holder=${UPDATE_HOLDER}`, `--port=${port}`], ndx.env);
-    if (code === 0) return "stopped";
+    if (code === 0) {
+      // Its hand-over waits on this port: the hub comes back here, whatever the launch asked for.
+      this.#stoppedPort = port;
+      return "stopped";
+    }
     if (code === HUB_NOT_QUIET_EXIT) return "not-quiet";
     return { failed: code === null ? "ndx hub stop did not finish" : `ndx hub stop exited ${code}` };
   }
@@ -113,13 +140,14 @@ export class DesktopUpdateHub implements UpdateHub {
       this.#deps.onStarted();
       return;
     }
-    const port = this.#deps.hubPort;
+    const port = this.#stoppedPort ?? this.#deps.hubPort;
     const code = await this.#deps.run(ndx.bin, ["hub", "start", ...(port === null ? [] : [`--port=${port}`])], ndx.env);
     if (code !== 0) this.#deps.log?.(`n-dx desktop: ndx hub start ${code === null ? "did not finish" : `exited ${code}`}`);
+    this.#stoppedPort = null;
     this.#deps.onStarted();
   }
 
   setResumeAfterUpdate(on: boolean): void {
-    this.#deps.setResumeAfterUpdate(on);
+    this.#deps.setResumeAfterUpdate(on ? { port: this.#stoppedPort ?? this.#deps.hubPort } : null);
   }
 }

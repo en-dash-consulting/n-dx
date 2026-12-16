@@ -1111,7 +1111,9 @@ interface ExecuteRequest {
   mode?: RunMode;
   iterations?: number;
   saveRun?: Record<string, unknown>;
-  /** False when an option, the run mode or `saveRun` is one the project server would refuse. */
+  /** The queue's Run button (`--queue-only`); absent when false. */
+  queueOnly?: true;
+  /** False when an option, the run mode, `saveRun` or `queueOnly` is one the project server would refuse. */
   valid: boolean;
 }
 
@@ -1125,6 +1127,7 @@ function parseExecuteBody(body: Buffer): ExecuteRequest {
       mode?: unknown;
       iterations?: unknown;
       saveRun?: unknown;
+      queueOnly?: unknown;
     };
     if (typeof parsed.taskId === "string" && parsed.taskId) request.taskId = parsed.taskId;
     const checked = checkRunOptions(parsed.options);
@@ -1155,6 +1158,9 @@ function parseExecuteBody(body: Buffer): ExecuteRequest {
         request.valid = false;
       }
     }
+    // A queued queue run must stay confined to the queue when its turn comes.
+    if (parsed.queueOnly === true) request.queueOnly = true;
+    else if (parsed.queueOnly !== undefined && typeof parsed.queueOnly !== "boolean") request.valid = false;
   } catch {
     // not JSON — forward and let the server say so
   }
@@ -1192,7 +1198,7 @@ async function handleExecuteAdmission(
     return false; // let the project server answer for its own request
   }
 
-  const { taskId, options, mode, iterations, saveRun, valid } = parseExecuteBody(body);
+  const { taskId, options, mode, iterations, saveRun, queueOnly, valid } = parseExecuteBody(body);
   // A rejected option or run mode is forwarded too: queuing it would turn the
   // server's 400 into a run silently dropped minutes later, when its turn came
   // — or, worse for a mode, into a run that starts and does less than it said.
@@ -1209,7 +1215,7 @@ async function handleExecuteAdmission(
     projectId: decision.project.id,
     workspace,
     taskId,
-    ...replayedRunFields({ options, mode, iterations, saveRun }),
+    ...replayedRunFields({ options, mode, iterations, saveRun, queueOnly }),
   });
   if (result.admitted) {
     // Counted as a start until the server has answered: before that it may

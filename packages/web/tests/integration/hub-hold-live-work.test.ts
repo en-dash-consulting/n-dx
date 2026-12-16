@@ -43,7 +43,11 @@ interface FakeChild {
   changes: EventEmitter;
   /** Every execute body answered, in order. */
   bodies: Array<Record<string, unknown>>;
-  /** What the next `POST /api/hench/execute/held/take` hands over (then emptied). */
+  /**
+   * What the next `POST /api/hench/execute/held/take` hands over (then emptied),
+   * as a server that predates `heldId` and `held/ack` does: the hub still queues
+   * it. The acknowledged protocol is covered in hub-update-handover.test.ts.
+   */
   held: Array<Record<string, unknown>>;
   /** Answer a resume 410, as a server does once its held run was stopped. */
   stoppedResume: boolean;
@@ -321,6 +325,25 @@ describe("hub hold and live work", () => {
 
     await call("DELETE", "/api/hub/hold", { holder: "desktop" });
     expect(existsSync(holdFile)).toBe(false);
+  });
+
+  it("leaves the running hub's hold file when a second hub on its home and port fails to bind", async () => {
+    // Second review of #1206, finding 3.
+    const holdFile = join(home, "update-hold.json");
+    await call("POST", "/api/hub/hold", { holder: "desktop", reason: "update", ttlMs: 60_000 });
+    expect(existsSync(holdFile)).toBe(true);
+
+    await expect(startHub({
+      port: hub!.port,
+      homeDir: home,
+      tokenFile,
+      keepAlive: true,
+      healthIntervalMs: 60_000,
+      ndxCli: null,
+      limits: { maxSessions: 4, memoryFloorBytes: 0 },
+      freeMemory: () => 8 * 1024 ** 3,
+    })).rejects.toMatchObject({ code: "EADDRINUSE" });
+    expect(readUpdateHold(holdFile)).toMatchObject({ holder: "desktop", reason: "update" });
   });
 
   it("puts a run held for the update back at the head of the queue, and resumes it on release", async () => {

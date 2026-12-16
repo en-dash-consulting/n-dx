@@ -138,6 +138,11 @@ export interface QueueEntry {
    */
   saveRun?: Record<string, unknown>;
   /**
+   * The queue's Run button: the run is confined to the planned run queue
+   * (`--queue-only`), and a held one resumes confined. Replayed as it came.
+   */
+  queueOnly?: true;
+  /**
    * A dashboard run that stopped between tasks for an update hold, put back
    * at the head of the queue with what it had left ({@link AdmissionGate.requeueHeld}).
    * `taskId` names the task it started on; the server resumes without pinning it.
@@ -147,7 +152,7 @@ export interface QueueEntry {
 }
 
 /** What a queued request replays besides its task. */
-export type ReplayedRunFields = Pick<QueueEntry, "options" | "mode" | "iterations" | "saveRun" | "resume">;
+export type ReplayedRunFields = Pick<QueueEntry, "options" | "mode" | "iterations" | "saveRun" | "queueOnly" | "resume">;
 
 /** The {@link ReplayedRunFields} a request carried, each only when it did, in the order the execute body lists them. */
 export function replayedRunFields(fields: ReplayedRunFields): ReplayedRunFields {
@@ -156,6 +161,7 @@ export function replayedRunFields(fields: ReplayedRunFields): ReplayedRunFields 
     ...(fields.mode ? { mode: fields.mode } : {}),
     ...(fields.iterations !== undefined ? { iterations: fields.iterations } : {}),
     ...(fields.saveRun ? { saveRun: fields.saveRun } : {}),
+    ...(fields.queueOnly ? { queueOnly: true as const } : {}),
     ...(fields.resume ? { resume: true as const } : {}),
   };
 }
@@ -413,6 +419,12 @@ export interface AdmissionGateOptions {
    * ends — the hub keeps the hold file the runs it spawned read between tasks.
    */
   onHoldChange?: (hold: AdmissionHold | null) => void;
+  /**
+   * Called when a seal ends while the hub runs on — its hold released or
+   * lapsed, or the seal lifted — before anything queued is drained. Not
+   * after {@link AdmissionGate.stop}: a hub shutting down keeps its hand-over.
+   */
+  onSealEnd?: () => void;
   log?: (message: string) => void;
 }
 
@@ -457,6 +469,8 @@ export class AdmissionGate {
   private sealedBy: string | null = null;
   /** Entries handed over by the hub this one replaced wait for their servers ({@link beginRestore}). */
   private restoring = false;
+  /** {@link stop} was called: the hub is closing. */
+  private stopped = false;
 
   constructor(options: AdmissionGateOptions) {
     this.options = options;
@@ -535,6 +549,12 @@ export class AdmissionGate {
     if (this.sealedBy === null) return;
     this.log(`[hub] admission: seal by ${this.sealedBy} lifted`);
     this.sealedBy = null;
+    this.endSeal();
+  }
+
+  /** A seal ended with the hub still running: let the hub cancel its hand-over. */
+  private endSeal(): void {
+    if (!this.stopped) this.options.onSealEnd?.();
   }
 
   /** Sealed for an update ({@link seal}); reading it ends a seal whose hold has lapsed. */
@@ -571,6 +591,24 @@ export class AdmissionGate {
       this.log(`[hub] admission: dropped queued ${entry.projectId}/${entry.taskId} — ${error}`);
       this.recordDropped(entry, { started: false, status: null, error });
     }
+    if (removed.length > 0) this.emitChange();
+    return removed.length;
+  }
+
+  /**
+   * Forget the queued resumes of `projectId` its server no longer holds
+   * (`holding`): the operator stopped them while they waited, so they are gone
+   * by choice, not dropped. Skipped while handed-over entries wait for their
+   * servers, which do not hold them again until they are restored.
+   *
+   * @returns how many were forgotten.
+   */
+  forgetStoppedHeld(projectId: string, holding: ReadonlyArray<Pick<QueueEntry, "workspace" | "taskId">>): number {
+    if (this.restoring) return 0;
+    const removed = this.queue.removeWhere((entry) =>
+      entry.projectId === projectId && entry.resume === true
+      && !holding.some((held) => held.workspace === entry.workspace && held.taskId === entry.taskId));
+    for (const entry of removed) this.log(`[hub] admission: ${entry.projectId}/${entry.taskId} was stopped while paused; not resuming it`);
     if (removed.length > 0) this.emitChange();
     return removed.length;
   }
@@ -646,6 +684,9 @@ export class AdmissionGate {
     if (this.sealedBy !== null) {
       this.log(`[hub] admission: the hold sealing this hub ended; back to normal`);
       this.sealedBy = null;
+      // Before the drain below: a queued run must not start while a hand-over
+      // that would replay it on the next hub is still on disk.
+      this.endSeal();
     }
     this.clearHoldTimer();
     this.lastSnapshot = { ...this.lastSnapshot, held: this.restoring };
@@ -805,6 +846,7 @@ export class AdmissionGate {
 
   /** Stop the drain and hold timers. The hub calls this on close. */
   stop(): void {
+    this.stopped = true;
     this.disarmDrain();
     this.clearHoldTimer();
   }

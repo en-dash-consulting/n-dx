@@ -27,7 +27,8 @@
  * POST   /api/hench/execute/:taskId/terminate — terminate a running task (a terminal-started
  *                                            run is stopped by its recorded pid); for a run
  *                                            paused for an update, forget it
- * POST   /api/hench/execute/held/take    — the hub: hand over each run paused for an update, once
+ * POST   /api/hench/execute/held/take    — the hub: offer each run paused for an update until it is acknowledged
+ * POST   /api/hench/execute/held/ack     — the hub: these held runs are queued
  * POST   /api/hench/execute/held/restore — the hub, after a restart: record the held runs it took
  *                                           from this server's predecessor
  * GET    /api/hench/config                — current workflow configuration with field metadata
@@ -61,6 +62,7 @@ import type { FSWatcher } from "node:fs";
 import { join, basename, isAbsolute, relative } from "node:path";
 import { henchDirIn } from "./paths.js";
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { loadavg, cpus, hostname } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -242,23 +244,31 @@ interface HenchWorkspaceState {
 
 /**
  * A dashboard run that stopped between tasks for the hub's update hold, kept
- * until it resumes or the operator stops it. The hub takes it once
- * (`POST /api/hench/execute/held/take`) and queues {@link HeldExecution.request}
+ * until it resumes or the operator stops it. The hub is offered it
+ * (`POST /api/hench/execute/held/take`) until it acknowledges it
+ * (`POST /api/hench/execute/held/ack`), and queues {@link HeldExecution.request}
  * at the head of its queue; the replayed execute carries `resume: true`.
  */
 interface HeldExecution {
   /** What the run views show: status `held`. */
   state: TaskExecutionStatus;
-  /** What the hub queues: the original options and mode, with what is left. */
-  request: {
-    workspace: string | null;
-    taskId: string;
-    options: RunOptions;
-    mode: RunMode;
-    iterations?: number;
-  };
-  /** Handed to the hub; not handed again. */
-  taken: boolean;
+  /** What the hub queues: the original options, mode and queue boundary, with what is left. */
+  request: HeldRunRequest;
+  /** The hub has it queued: not offered again, and not counted as waiting for it. */
+  acknowledged: boolean;
+}
+
+/** One held run as the hub is offered it. */
+interface HeldRunRequest {
+  /** Stable across offers, so a repeated delivery is recognised and acknowledged by id. */
+  heldId: string;
+  workspace: string | null;
+  taskId: string;
+  options: RunOptions;
+  mode: RunMode;
+  iterations?: number;
+  /** The run was confined to the planned queue (`--queue-only`) and resumes confined. */
+  queueOnly?: true;
 }
 
 /**
@@ -270,38 +280,81 @@ function resumeMode(remaining: number | null): { mode: RunMode; iterations?: num
   return remaining >= MIN_DASHBOARD_ITERATIONS ? { mode: "iterations", iterations: remaining } : { mode: "single" };
 }
 
-/**
- * Hand the hub every held run it has not taken yet, from every workspace, and
- * mark each taken: the hub queues it once. It stays recorded, and shown as
- * paused, until it resumes or the operator stops it.
- */
-export function takeHeldExecutions(): HeldExecution["request"][] {
-  const taken: HeldExecution["request"][] = [];
-  for (const state of workspaceStates.values()) {
-    for (const held of state.heldExecutions.values()) {
-      if (held.taken) continue;
-      held.taken = true;
-      taken.push(held.request);
-    }
-  }
-  return taken;
+/** What `POST /api/hench/execute/held/take` answers. */
+export interface HeldOffer {
+  /** Held runs the hub has not acknowledged, offered again on every take until it does. */
+  held: HeldRunRequest[];
+  /**
+   * Every held run this server still records, acknowledged or not. The hub
+   * drops a queued resume not listed here: the operator stopped it.
+   */
+  holding: Array<Pick<HeldRunRequest, "workspace" | "taskId">>;
 }
 
 /**
- * Held runs the hub has not taken yet, across every workspace. Such a run has
- * exited, so it is not live, and it is not in the hub's queue either: the
- * hub's live-work must not read quiet while any is here (`pausedRuns`).
+ * Offer the hub every held run it has not acknowledged, from every workspace.
+ * Nothing is marked here: a response lost on the way leaves the run offered
+ * again on the next take, under the same `heldId`. It stays recorded, and
+ * shown as paused, until it resumes or the operator stops it.
+ */
+export function offerHeldExecutions(): HeldOffer {
+  const offer: HeldOffer = { held: [], holding: [] };
+  for (const state of workspaceStates.values()) {
+    for (const held of state.heldExecutions.values()) {
+      offer.holding.push({ workspace: held.request.workspace, taskId: held.request.taskId });
+      if (!held.acknowledged) offer.held.push(held.request);
+    }
+  }
+  return offer;
+}
+
+/**
+ * The hub has queued these held runs (`POST /api/hench/execute/held/ack`).
+ * Idempotent; an id no longer held (resumed or stopped since) is ignored.
+ * @returns how many were newly acknowledged.
+ */
+export function acknowledgeHeldExecutions(ids: readonly string[]): number {
+  const wanted = new Set(ids);
+  let count = 0;
+  for (const state of workspaceStates.values()) {
+    for (const held of state.heldExecutions.values()) {
+      if (held.acknowledged || !wanted.has(held.request.heldId)) continue;
+      held.acknowledged = true;
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * Held runs the hub has not acknowledged yet, across every workspace. Such a
+ * run has exited, so it is not live, and it may not be in the hub's queue
+ * either: the hub's live-work must not read quiet while any is here
+ * (`pausedRuns`).
  */
 export function untakenHeldExecutions(): number {
   let total = 0;
   for (const state of workspaceStates.values()) {
-    for (const held of state.heldExecutions.values()) if (!held.taken) total++;
+    for (const held of state.heldExecutions.values()) if (!held.acknowledged) total++;
   }
   return total;
 }
 
+/** POST /api/hench/execute/held/ack `{ ids: string[] }` — the hub has queued these held runs. */
+async function handleAckHeld(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  const body = await readJsonBody(req, res);
+  if (!body) return true;
+  const ids = body.ids;
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
+    errorResponse(res, 400, "ids must be a list of held run ids");
+    return true;
+  }
+  jsonResponse(res, 200, { acknowledged: acknowledgeHeldExecutions(ids as string[]) });
+  return true;
+}
+
 /**
- * POST /api/hench/execute/held/restore `{ held: [{ taskId, options?, mode?, iterations? }] }`
+ * POST /api/hench/execute/held/restore `{ held: [{ taskId, heldId?, options?, mode?, iterations?, queueOnly? }] }`
  * — the hub, after a restart: the held runs its predecessor took from this
  * workspace's previous server, which kept them only in memory. Recorded as
  * held and already taken (the hub has them queued), so the run views show
@@ -340,6 +393,11 @@ async function handleRestoreHeld(
       errorResponse(res, 400, `${taskId}: ${mode.error}`);
       return true;
     }
+    if (raw!.queueOnly !== undefined && typeof raw!.queueOnly !== "boolean") {
+      errorResponse(res, 400, `${taskId}: queueOnly must be true or false`);
+      return true;
+    }
+    const heldId = typeof raw!.heldId === "string" && raw!.heldId ? raw!.heldId : randomUUID();
     const remaining = mode.mode === "loop" ? null : mode.mode === "iterations" ? mode.iterations ?? null : 1;
     const now = new Date().toISOString();
     restored.push({
@@ -355,13 +413,15 @@ async function handleRestoreHeld(
         ...(mode.iterations !== undefined ? { iterations: mode.iterations } : {}),
       },
       request: {
+        heldId,
         workspace: ctx.workspace ?? null,
         taskId,
         options: options.options,
         mode: mode.mode,
         ...(mode.iterations !== undefined ? { iterations: mode.iterations } : {}),
+        ...(raw!.queueOnly === true ? { queueOnly: true as const } : {}),
       },
-      taken: true,
+      acknowledged: true,
     });
   }
   const { heldExecutions, activeExecutions } = stateForCtx(ctx);
@@ -1119,8 +1179,11 @@ function routeExecute(rc: RouteContext): boolean | Promise<boolean> | null {
     return handleTerminate(terminateMatch[1], rc.res, rc.runsDir, rc.broadcast, rc.onStatusInvalidate);
   }
   if (rc.path === "execute/held/take" && rc.method === "POST") {
-    jsonResponse(rc.res, 200, { held: takeHeldExecutions() });
+    jsonResponse(rc.res, 200, offerHeldExecutions());
     return true;
+  }
+  if (rc.path === "execute/held/ack" && rc.method === "POST") {
+    return handleAckHeld(rc.req, rc.res);
   }
   if (rc.path === "execute/held/restore" && rc.method === "POST") {
     return handleRestoreHeld(rc.req, rc.res, rc.ctx, rc.broadcast);
@@ -2302,7 +2365,7 @@ async function judgeExecuteRequest(
     });
   }
 
-  if (body.resume === true) return judgeResume(ctx, taskId, options, checkedMode);
+  if (body.resume === true) return judgeResume(ctx, taskId, options, checkedMode, body.queueOnly === true);
 
   // Validate task exists in PRD
   const doc = loadPRDForExecute(ctx);
@@ -2469,6 +2532,7 @@ function judgeResume(
   taskId: string,
   options: RunOptions,
   mode: { mode: RunMode; iterations?: number },
+  queueOnly: boolean,
 ): ExecuteVerdict {
   const { heldExecutions, activeExecutions } = stateForCtx(ctx);
   const held = heldExecutions.get(taskId);
@@ -2492,6 +2556,9 @@ function judgeResume(
     options,
     mode: mode.mode,
     ...(mode.iterations !== undefined ? { iterations: mode.iterations } : {}),
+    // The boundary the run was started with holds whatever the replay says:
+    // a queue run that resumed unconfined would pick unrelated PRD work.
+    ...(held.request.queueOnly || queueOnly ? { queueOnly: true as const } : {}),
     resume: true,
   };
 }
@@ -3003,8 +3070,15 @@ async function startExecution(
           entry.state.remaining = held.remaining;
           heldExecutions.set(taskId, {
             state: entry.state,
-            request: { workspace: ctx.workspace ?? null, taskId, options, ...resumeMode(held.remaining) },
-            taken: false,
+            request: {
+              heldId: randomUUID(),
+              workspace: ctx.workspace ?? null,
+              taskId,
+              options,
+              ...resumeMode(held.remaining),
+              ...(queueOnly ? { queueOnly } : {}),
+            },
+            acknowledged: false,
           });
           appendLog(ctx, {
             timestamp: entry.state.finishedAt,

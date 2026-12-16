@@ -166,8 +166,8 @@ export class Desktop {
   #updateChecks: boolean;
   /** "Install updates", remembered between launches. */
   #installMode: InstallMode;
-  /** The hub was stopped for an update: run `ndx hub start` once no hub answers. */
-  #resumeHub: boolean;
+  /** The hub was stopped for an update: run `ndx hub start` on its port (null: the configured one) once no hub answers. */
+  #resumeHub: { port: number | null } | null;
   readonly #updater: Updater;
   /** Quit work done (hold released, hub stopped for a downloaded update): the next quit goes through. */
   readonly #quitGate = new QuitGate((err) => console.warn(`n-dx desktop: the step before quitting failed (${err instanceof Error ? err.name : "error"})`));
@@ -188,7 +188,7 @@ export class Desktop {
     this.#ndxChoice = prefs.ndxBin;
     this.#updateChecks = prefs.updateChecks;
     this.#installMode = prefs.installUpdates;
-    this.#resumeHub = prefs.resumeHub;
+    this.#resumeHub = prefs.resumeHub ? { port: prefs.resumeHubPort } : null;
     this.#state = {
       connection: { kind: "connecting" },
       sidebarOpen: prefs.sidebarOpen,
@@ -500,12 +500,15 @@ export class Desktop {
     const notice = setupNotice(this.#located.probe, this.#connectCommand(), { sealed: this.#sealed });
 
     // The hub this app stopped for its update: `ndx hub start` brings it back with its queue.
-    if (notice.kind === "hub-stopped" && this.#resumeHub && this.#sealed && !startDir) {
-      this.#setResumeHub(false);
+    // Its own port, where its hand-over waits, whatever this launch asked for.
+    const resume = this.#resumeHub;
+    if (notice.kind === "hub-stopped" && resume && this.#sealed && !startDir) {
+      this.#setResumeHub(null);
       this.#startAttempted = true;
       if (!(await this.#locationAllowsHub())) return;
       if (generation !== this.#generation) return;
-      await this.#startHub(this.#located, null, location.port, generation);
+      const hubPort = resume.port ?? this.#opts.launch.hubPort;
+      await this.#startHub(this.#located, null, hubPort ?? location.port, generation, hubPort);
       return;
     }
     const autoStart = !this.#startAttempted ? this.#projectDir : null;
@@ -605,11 +608,10 @@ export class Desktop {
    * `ndx start <dir>` — or with no dir, `ndx hub start` after an update —
    * detached, then wait for the hub it brings up. Never asks it to replace a hub.
    */
-  async #startHub(located: LocatedNdx, dir: string | null, port: number, generation: number): Promise<void> {
+  async #startHub(located: LocatedNdx, dir: string | null, port: number, generation: number, hubPort = this.#opts.launch.hubPort): Promise<void> {
     const ndx = located.probe.ndx;
     if (!ndx || located.spawnPath === null) return;
     this.#setConnection({ kind: "starting", projectDir: dir });
-    const { hubPort } = this.#opts.launch;
     const command = dir === null ? `ndx hub start${hubPort === null ? "" : ` --port=${hubPort}`}` : this.#connectCommand();
     let exitCode: number | null | undefined;
     try {
@@ -921,7 +923,8 @@ export class Desktop {
         ndxBin: this.#ndxChoice,
         updateChecks: this.#updateChecks,
         installUpdates: this.#installMode,
-        resumeHub: this.#resumeHub,
+        resumeHub: this.#resumeHub !== null,
+        resumeHubPort: this.#resumeHub?.port ?? null,
       });
     } catch (err) {
       console.warn(`n-dx desktop: could not save ${this.#opts.prefsFile} (${errorCode(err)})`);
@@ -946,9 +949,9 @@ export class Desktop {
     this.#publish();
   }
 
-  #setResumeHub(on: boolean): void {
-    if (on === this.#resumeHub) return;
-    this.#resumeHub = on;
+  #setResumeHub(resume: { port: number | null } | null): void {
+    if (resume?.port === this.#resumeHub?.port && (resume === null) === (this.#resumeHub === null)) return;
+    this.#resumeHub = resume;
     this.#savePrefs();
   }
 
@@ -966,9 +969,9 @@ export class Desktop {
       },
       hubPort: this.#opts.launch.hubPort,
       run: (bin, args, env) => runHubCommand(bin, args, env),
-      setResumeAfterUpdate: (on) => this.#setResumeHub(on),
+      setResumeAfterUpdate: (resume) => this.#setResumeHub(resume),
       onStarted: () => {
-        this.#setResumeHub(false);
+        this.#setResumeHub(null);
         void this.#connect();
       },
       log: (line) => console.warn(line),

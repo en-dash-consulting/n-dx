@@ -58,10 +58,10 @@ import type { HubHost } from "./hub-host.js";
 import { proxiedTickPost, TrackerSyncClock } from "./tracker-sync.js";
 import type { TrackerSyncClockOptions } from "./tracker-sync.js";
 import { ensureAuthToken, removeUpdateHold, UPDATE_HOLD_FILENAME, writeUpdateHold } from "@n-dx/llm-client";
-import { sha256Hex, takeHubHandover, writeHubHandover } from "./session-handover.js";
+import { discardHubHandover, sha256Hex, takeHubHandover, writeHubHandover } from "./session-handover.js";
 import type { HandedOverEpicRun } from "./session-handover.js";
 import { collectLiveWork, fetchProjectLiveWork } from "./live-work.js";
-import { exportPausedEpicRuns, restoreEpicRun, restoreHeldExecutions, takeHeldExecutions } from "./held-runs.js";
+import { acknowledgeHeldExecutions, exportPausedEpicRuns, restoreEpicRun, restoreHeldExecutions, resumeHeldEpicRuns, takeHeldExecutions } from "./held-runs.js";
 import type { HeldRunEntry } from "./held-runs.js";
 import type { HubLiveWork } from "./live-work.js";
 import type { HandOverOutcome, HandOverRequest } from "./hub-host.js";
@@ -325,6 +325,8 @@ export class Hub implements HubHost {
   private pendingEpicRuns: HandedOverEpicRun[] = [];
   /** Requests the proxy has forwarded to a project server and not seen answered (non-GET only). */
   private forwards = 0;
+  /** This hub wrote a hand-over for an update that is still on disk ({@link cancelUpdateHandover}). */
+  private updateHandoverWritten = false;
   private port = 0;
 
   constructor(options: HubOptions = {}) {
@@ -345,9 +347,6 @@ export class Hub implements HubHost {
     this.holdFile = join(this.hubHome, UPDATE_HOLD_FILENAME);
     this.heldSweepMs = options.drainIntervalMs ?? 2_000;
     this.restoreTimeoutMs = options.restoreTimeoutMs ?? 60_000;
-    // A hold lives in this process's memory, so one an earlier hub left on
-    // disk is stale whatever expiry it names.
-    this.writeHoldFile(null);
     // `ndxBin` last: the binary is the hub's, whatever a caller's supervisor options say.
     this.supervisorOptions = {
       log: this.log,
@@ -375,6 +374,7 @@ export class Hub implements HubHost {
       freeMemory: options.freeMemory,
       drainIntervalMs: options.drainIntervalMs,
       onHoldChange: (hold) => this.onHoldChange(hold),
+      onSealEnd: () => this.cancelUpdateHandover(),
       log: this.log,
     });
     this.sessionHosts = new HubSessionHostPicker(this.hubHome);
@@ -476,11 +476,28 @@ export class Hub implements HubHost {
         { home: this.hubHome, port: this.port, token: this.token },
         { sessions, queue: { entries: queue.entries, dropped: queue.dropped }, epicRuns: handedEpics, forUpdate },
       );
+      if (forUpdate) this.updateHandoverWritten = true;
       this.log(`[hub] handed over ${sessions.length} session(s), ${queue.entries.length} queued run(s) and ${handedEpics.length} paused epic-by-epic run(s)${forUpdate ? " for an update" : ""}`);
       return { ok: true, written: sessions.length, queued: queue.entries.length, dropped: queue.dropped.length, epicRuns: handedEpics.length };
     } catch (err) {
       this.admission.unseal();
       throw err;
+    }
+  }
+
+  /**
+   * The update this hub handed over for ended without it stopping (the hold
+   * was released or lapsed): remove the hand-over before the queue drains,
+   * or the next hub on this port would run the same tasks again.
+   */
+  private cancelUpdateHandover(): void {
+    if (!this.updateHandoverWritten) return;
+    this.updateHandoverWritten = false;
+    try {
+      discardHubHandover(this.hubHome);
+      this.log("[hub] the update did not stop this hub; its hand-over is withdrawn");
+    } catch (err) {
+      this.log(`[hub] could not withdraw the hand-over in ${this.hubHome}: ${(err as Error).message}`);
     }
   }
 
@@ -570,7 +587,11 @@ export class Hub implements HubHost {
     for (const entry of queued) {
       if (entry.projectId !== id || !entry.resume) continue;
       const runs = byWorkspace.get(entry.workspace) ?? [];
-      runs.push({ workspace: entry.workspace, taskId: entry.taskId, ...replayedRunFields({ options: entry.options, mode: entry.mode, iterations: entry.iterations }) });
+      runs.push({
+        workspace: entry.workspace,
+        taskId: entry.taskId,
+        ...replayedRunFields({ options: entry.options, mode: entry.mode, iterations: entry.iterations, queueOnly: entry.queueOnly }),
+      });
       byWorkspace.set(entry.workspace, runs);
     }
     for (const [workspace, runs] of byWorkspace) {
@@ -626,6 +647,16 @@ export class Hub implements HubHost {
     }
   }
 
+  /**
+   * Remove a hold file an earlier hub left: a hold lives in that process's
+   * memory, so the file is stale whatever expiry it names. Only once this
+   * hub owns the port — a start that fails with EADDRINUSE must leave the
+   * running hub's hold in place — and before it answers any request.
+   */
+  clearStaleHoldFile(): void {
+    this.writeHoldFile(null);
+  }
+
   /** Write the hold file, or remove it for null. A failure is logged: the in-memory hold still gates the queue. */
   private writeHoldFile(hold: AdmissionHold | null): void {
     try {
@@ -644,19 +675,34 @@ export class Hub implements HubHost {
   }
 
   /**
-   * Take the runs each project server recorded as stopped for the hold and
-   * put them back at the head of the queue (`AdmissionGate.requeueHeld`).
-   * Each server hands a run over once; a server that cannot be reached, or
-   * predates the route, is asked again on the next sweep.
+   * Take the runs each project server recorded as stopped for the hold, put
+   * them back at the head of the queue (`AdmissionGate.requeueHeld`, which
+   * adds a run already queued only once), then acknowledge them. A server
+   * offers a run until it is acknowledged, so a lost answer or a lost
+   * acknowledgment is made good on the next sweep. Queued resumes a server no
+   * longer holds were stopped by the operator, and are forgotten — before the
+   * hand-over writes the queue, so a stopped run never resumes on the next hub.
    */
   async sweepHeldExecutions(): Promise<number> {
     let requeued = 0;
     await Promise.all(this.listProjects().map(async (project) => {
       const port = project.status.port ?? project.port;
       if (typeof port !== "number") return;
-      for (const run of await takeHeldExecutions(port, this.token)) {
+      // Epic-by-epic runs the hold paused go on once it has ended.
+      if (!this.admission.currentHold()) {
+        const failed = await resumeHeldEpicRuns(port, this.token);
+        if (failed) this.log(`[hub] ${project.id}: epic-by-epic runs paused for the update were not resumed — ${failed}`);
+      }
+      const offer = await takeHeldExecutions(port, this.token);
+      if (!offer) return;
+      for (const { run } of offer.held) {
         if (this.admission.requeueHeld({ projectId: project.id, ...run })) requeued++;
       }
+      if (offer.holding) this.admission.forgetStoppedHeld(project.id, offer.holding);
+      const ids = offer.held.flatMap(({ heldId }) => (heldId ? [heldId] : []));
+      if (ids.length === 0) return;
+      const refused = await acknowledgeHeldExecutions(port, this.token, ids);
+      if (refused) this.log(`[hub] ${project.id}: paused runs queued but not acknowledged (offered again next sweep) — ${refused}`);
     }));
     return requeued;
   }
@@ -1026,6 +1072,7 @@ export async function startHub(options: HubOptions = {}): Promise<HubHandle> {
     });
   });
   hub.setPort(port);
+  hub.clearStaleHoldFile();
   // Before any request is answered (this runs ahead of the next connection
   // event): a tab signed in to the hub this one replaced stays signed in.
   hub.takeOver();

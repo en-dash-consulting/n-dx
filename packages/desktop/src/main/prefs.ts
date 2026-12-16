@@ -13,6 +13,7 @@ import type { Selection } from "../shared/addresses.js";
 import { isGrouping } from "../shared/ipc.js";
 import type { Grouping } from "../shared/monitor-model.js";
 import { isInstallMode, type InstallMode } from "../shared/quiet-update.js";
+import { isPort } from "./home.js";
 
 export interface Prefs {
   sidebarOpen: boolean;
@@ -27,9 +28,11 @@ export interface Prefs {
   installUpdates: InstallMode;
   /** The hub was stopped for an update: the next launch runs `ndx hub start`, which brings back its queue. */
   resumeHub: boolean;
+  /** The port that hub was stopped on, where its hand-over waits; null for the configured one (and in files from before it was kept). */
+  resumeHubPort: number | null;
 }
 
-export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false };
+export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false, resumeHubPort: null };
 
 export function parsePrefs(value: unknown): Prefs {
   if (typeof value !== "object" || value === null) return { ...DEFAULT_PREFS };
@@ -47,6 +50,7 @@ export function parsePrefs(value: unknown): Prefs {
     updateChecks: typeof raw.updateChecks === "boolean" ? raw.updateChecks : DEFAULT_PREFS.updateChecks,
     installUpdates: isInstallMode(raw.installUpdates) ? raw.installUpdates : DEFAULT_PREFS.installUpdates,
     resumeHub: raw.resumeHub === true,
+    resumeHubPort: raw.resumeHub === true && isPort(raw.resumeHubPort) ? raw.resumeHubPort : null,
   };
 }
 

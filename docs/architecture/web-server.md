@@ -397,15 +397,20 @@ the per-user token only, as `/api/hub/handover` does.
   and exits 0. The reader and the marker are in llm-client `update-hold.ts`.
 - **A held run keeps its place.** The project server records such an exit as
   `held` (not completed or failed), with the original options, mode,
-  workspace and what is left (a loop stays a loop; one task left resumes as a
-  single run). The hub collects new held runs with `POST
-  /api/hench/execute/held/take` every drain interval while held and at each
-  health tick, and `AdmissionGate.requeueHeld` puts each at the head of the
-  queue with `resume: true`. The replay starts unpinned (no `--task`, no
-  `--reset-deferred`), so no finished task runs again. Stop on a held run
-  forgets it; its replay then gets 410, and the gate drops it without listing
-  it as dropped. Live (`queue.paused`) and the job tray show it as paused for
-  an update.
+  `queueOnly`, workspace and what is left (a loop stays a loop; one task left
+  resumes as a single run; a queue run resumes with `--queue-only`). The hub
+  collects held runs with `POST /api/hench/execute/held/take` every drain
+  interval while held and at each health tick, and `AdmissionGate.requeueHeld`
+  puts each at the head of the queue with `resume: true`, once. The server
+  offers a run under a stable `heldId` until the hub acknowledges it with
+  `POST /api/hench/execute/held/ack` after queuing it, so a lost answer or
+  acknowledgment is made good on the next sweep. The replay starts unpinned
+  (no `--task`, no `--reset-deferred`), so no finished task runs again. Stop
+  on a held run forgets it: `held/take` also lists every run the server still
+  holds (`holding`), and the sweep forgets a queued resume not listed there;
+  a replay that still reaches the server gets 410, and the gate drops it
+  without listing it as dropped. Live (`queue.paused`) and the job tray show
+  it as paused for an update.
 - **Work outside the queue is refused.** The hub's gate sees only `POST
   /api/hench/execute`. While the hold file is in force the project server
   answers 503 with "New work is paused for an update…" to an epic-by-epic
@@ -417,7 +422,7 @@ the per-user token only, as `/api/hub/handover` does.
 - **A paused loop is not quiet until it is queued.** A loop that has just
   stopped for the hold is neither running nor in the hub's queue until the
   next sweep, so each server's `/api/live-work` reports `pausedRuns` (held
-  runs the hub has not taken) and the hub is not quiet while any is. Nor is it
+  runs the hub has not acknowledged) and the hub is not quiet while any is. Nor is it
   while a request the proxy forwarded is unanswered (`forwarding`).
 
 ### Stopping and starting the hub for the update
@@ -433,7 +438,8 @@ command's check and the stop:
    can do. From then on the proxy answers 503 to every non-read request (no
    execute, command or MCP request is forwarded, nor a new hub-scope Sidecar
    socket), and the queue starts nothing.
-2. It sweeps held runs into the queue and asks each server for its paused
+2. It sweeps held runs into the queue, forgetting queued resumes the
+   operator stopped, and asks each server for its paused
    epic-by-epic runs (`POST /api/rex/execute/handover/export`).
 3. It reads its own live work; anything live, or a server it could not read,
    lifts the seal and answers 409 with the live work.

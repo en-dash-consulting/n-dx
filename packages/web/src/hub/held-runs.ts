@@ -3,8 +3,10 @@
  * collects them from each project server to put back at the head of its queue.
  *
  * The project server records such a run when its `ndx work` exits with the
- * held-for-update outcome; `POST /api/hench/execute/held/take` hands each one
- * over once, with the options, mode and remaining count it should resume with.
+ * held-for-update outcome. `POST /api/hench/execute/held/take` offers each one,
+ * under a stable `heldId`, with the options, mode, queue boundary and remaining
+ * count it should resume with, until the hub acknowledges it
+ * (`POST /api/hench/execute/held/ack`) after queuing it.
  *
  * @module web/hub/held-runs
  */
@@ -15,7 +17,7 @@ import type { QueueEntry } from "./admission.js";
 import { loopbackUrl, tokenHeaders } from "./loopback.js";
 
 /** One held run, as the hub queues it (without its project, which the caller knows). */
-export type HeldRunEntry = Pick<QueueEntry, "workspace" | "taskId" | "options" | "mode" | "iterations">;
+export type HeldRunEntry = Pick<QueueEntry, "workspace" | "taskId" | "options" | "mode" | "iterations" | "queueOnly">;
 
 /** Read one held run off the wire; null for anything malformed. */
 export function readHeldRun(raw: unknown): HeldRunEntry | null {
@@ -28,6 +30,7 @@ export function readHeldRun(raw: unknown): HeldRunEntry | null {
     ...(isRecord(raw.options) ? { options: raw.options as RunOptions } : {}),
     ...(mode ? { mode } : {}),
     ...(mode === "iterations" && typeof raw.iterations === "number" ? { iterations: raw.iterations } : {}),
+    ...(raw.queueOnly === true ? { queueOnly: true as const } : {}),
   };
 }
 
@@ -109,22 +112,82 @@ export async function restoreEpicRun(
 }
 
 /**
- * Take the held runs a project server recorded. An unreachable server, one
- * that predates the route (404) or any other failure answers none: the next
- * sweep asks again, and the server keeps what it did not hand over.
+ * Tell a project server the update hold ended without a restart, so it
+ * continues the epic-by-epic runs the hold paused (`POST
+ * /api/rex/execute/handover/resume-held`); it still checks the hold file and
+ * the trust gate itself. A server that predates the route (404) has none to
+ * continue. Null on success; otherwise why not.
  */
-export async function takeHeldExecutions(port: number, token: string | null, timeoutMs = 2_000): Promise<HeldRunEntry[]> {
+export async function resumeHeldEpicRuns(port: number, token: string | null, timeoutMs = 3_000): Promise<string | null> {
   try {
-    const res = await fetch(loopbackUrl(port, "/api/hench/execute/held/take"), {
-      method: "POST",
-      headers: tokenHeaders(token),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) return [];
+    const res = await postJson(port, "/api/rex/execute/handover/resume-held", token, null, {}, timeoutMs);
+    return res.ok || res.status === 404 ? null : `HTTP ${res.status}`;
+  } catch (err) {
+    return `its server could not be reached: ${(err as Error).message}`;
+  }
+}
+
+/** A held run as a project server offers it: acknowledged by `heldId` once queued. */
+export interface OfferedHeldRun {
+  /** Null from a server that predates acknowledgment: it marked the run taken as it answered. */
+  heldId: string | null;
+  run: HeldRunEntry;
+}
+
+/** What a project server's `held/take` answered. */
+export interface HeldOffer {
+  /** Held runs the hub has not acknowledged, offered again until it does. */
+  held: OfferedHeldRun[];
+  /**
+   * Every held run the server still records, acknowledged or not; null from a
+   * server that predates the list, whose queued resumes cannot be reconciled.
+   */
+  holding: Array<Pick<HeldRunEntry, "workspace" | "taskId">> | null;
+}
+
+/**
+ * Ask a project server for its held runs. Null when it could not be read —
+ * unreachable, predating the route (404) or anything else: the next sweep
+ * asks again, and the server keeps offering what was not acknowledged.
+ */
+export async function takeHeldExecutions(port: number, token: string | null, timeoutMs = 2_000): Promise<HeldOffer | null> {
+  try {
+    const res = await postJson(port, "/api/hench/execute/held/take", token, null, {}, timeoutMs);
+    if (!res.ok) return null;
     const body: unknown = await res.json();
-    if (!isRecord(body) || !Array.isArray(body.held)) return [];
-    return body.held.map(readHeldRun).filter((run): run is HeldRunEntry => run !== null);
+    if (!isRecord(body) || !Array.isArray(body.held)) return null;
+    const held = body.held.flatMap((raw): OfferedHeldRun[] => {
+      const run = readHeldRun(raw);
+      if (!run || !isRecord(raw)) return [];
+      return [{ heldId: typeof raw.heldId === "string" && raw.heldId ? raw.heldId : null, run }];
+    });
+    const holding = Array.isArray(body.holding)
+      ? body.holding.flatMap((raw) => {
+        const run = readHeldRun(raw);
+        return run ? [{ workspace: run.workspace, taskId: run.taskId }] : [];
+      })
+      : null;
+    return { held, holding };
   } catch {
-    return [];
+    return null;
+  }
+}
+
+/**
+ * Tell a project server these held runs are queued, so it stops offering them
+ * and stops counting them as waiting for the hub. Null on success; otherwise
+ * why not — they are offered again, and acknowledged, on a later sweep.
+ */
+export async function acknowledgeHeldExecutions(
+  port: number,
+  token: string | null,
+  ids: readonly string[],
+  timeoutMs = 2_000,
+): Promise<string | null> {
+  try {
+    const res = await postJson(port, "/api/hench/execute/held/ack", token, null, { ids }, timeoutMs);
+    return res.ok ? null : `HTTP ${res.status}`;
+  } catch (err) {
+    return `its server could not be reached: ${(err as Error).message}`;
   }
 }
