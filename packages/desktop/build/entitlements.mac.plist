@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the hardened-runtime release signature (package-mac.mjs, with
+  NDX_DESKTOP_SIGN_IDENTITY set). Applied to the app and to Electron's helper apps.
+  Add nothing without a reason written here: each entry widens what the app may do.
+  Not used for the ad-hoc signature.
+-->
+<plist version="1.0">
+  <dict>
+    <!-- V8 compiles JavaScript to machine code in MAP_JIT memory; the hardened
+         runtime refuses that without this, and the renderer would not start. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- Deliberately absent: allow-unsigned-executable-memory. The full smoke test
+         passed without it, arm64 natively and x64 under Rosetta; see RELEASING.md step 5.
+         The built-in ndx, stock Node.js, does need it on x64: it is signed with
+         entitlements.ndx.plist instead.
+         Deliberately absent: disable-library-validation. Every framework here is
+         signed with the same identity as the app, so library validation passes.
+         Native modules are not loaded. -->
+  </dict>
+</plist>

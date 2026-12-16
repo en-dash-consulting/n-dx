@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the built-in ndx (Contents/MacOS/ndx) in the hardened-runtime
+  release signature (package-mac.mjs, with NDX_DESKTOP_SIGN_IDENTITY set). It is
+  stock Node.js with n-dx inside, not Electron, so it gets its own file; the app
+  and its helpers keep entitlements.mac.plist. Node.js's own macOS binaries are
+  signed with these same two keys. Add nothing without a reason written here.
+  Not used for the ad-hoc signature.
+-->
+<plist version="1.0">
+  <dict>
+    <!-- V8 compiles JavaScript to machine code in MAP_JIT memory. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- Node's V8 on x64 also flips ordinary pages to executable
+         (v8::base::OS::SetPermissions). Without this the signed darwin-x64 ndx
+         dies at startup with "Check failed: 12 == (*__error())", exit 133,
+         reproduced on Node 22 and 26 under Rosetta (PR #1202 review). arm64
+         runs without it, but one file serves both builds. -->
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+  </dict>
+</plist>

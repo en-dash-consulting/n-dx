@@ -305,7 +305,10 @@ function InitApp({
       // All remaining work runs as child processes — sync file I/O in
       // the main thread freezes Ink's animation no matter what yielding
       // strategy we use. Subprocesses are truly non-blocking.
+      // Always n-dx's own Node (process.execPath), never `node` from PATH:
+      // the standalone executable has none, and runs a script path itself.
       const cliPath = join(dirname(fileURLToPath(import.meta.url)), "cli.js");
+      const subprocess = join(dirname(fileURLToPath(import.meta.url)), "init-subprocess.js");
 
       // LLM config writes — spawn the CLI in a subprocess for each key.
       // The vendor write runs an auth preflight; `--soft-preflight` downgrades a
@@ -314,17 +317,15 @@ function InitApp({
       // code + stderr so a genuine failure fails init and any preflight warning is
       // surfaced in the recap — never silently swallowed.
       if (!llmSkipped && provider) {
-        const readModel = async () => {
-          const script = `import{readFileSync}from"node:fs";const c=JSON.parse(readFileSync(${JSON.stringify(layout.configFile)},"utf8"));process.stdout.write(JSON.stringify(c?.llm?.[${JSON.stringify(provider)}]?.model??null));`;
-          return JSON.parse(await spawnAsync("node", ["--input-type=module", "-e", script], true) || "null");
-        };
+        const readModel = async () =>
+          JSON.parse(await spawnAsync(process.execPath, [subprocess, "read-model", layout.configFile, provider], true) || "null");
         const existingModel = await readModel();
         // Skip the vendor write (and its auth preflight) when the provider
         // comes from existing config — it's already persisted and re-running
         // the preflight on every `ndx init` produces noisy auth warnings for
         // vendors the user hasn't configured yet (e.g. codex without login).
         if (providerSourceKey !== "config") {
-          const vendorWrite = await spawnCapture("node", [
+          const vendorWrite = await spawnCapture(process.execPath, [
             cliPath, "config", "llm.vendor", provider, dir, "--soft-preflight",
           ]);
           if (vendorWrite.code !== 0) {
@@ -336,16 +337,16 @@ function InitApp({
         }
         // Confirming an existing pin must not undo the vendor writer's cleanup.
         if (model && model !== existingModel) {
-          await spawnAsync("node", [cliPath, "config", `llm.${provider}.model`, model, dir]);
+          await spawnAsync(process.execPath, [cliPath, "config", `llm.${provider}.model`, model, dir]);
         }
         if (claudeModelFromFlag && provider !== "claude") {
-          await spawnAsync("node", [cliPath, "config", "llm.claude.model", claudeModelFromFlag, dir]);
+          await spawnAsync(process.execPath, [cliPath, "config", "llm.claude.model", claudeModelFromFlag, dir]);
         }
         if (codexModelFromFlag && provider !== "codex") {
-          await spawnAsync("node", [cliPath, "config", "llm.codex.model", codexModelFromFlag, dir]);
+          await spawnAsync(process.execPath, [cliPath, "config", "llm.codex.model", codexModelFromFlag, dir]);
         }
         if (googleModelFromFlag && provider !== "google") {
-          await spawnAsync("node", [cliPath, "config", "llm.google.model", googleModelFromFlag, dir]);
+          await spawnAsync(process.execPath, [cliPath, "config", "llm.google.model", googleModelFromFlag, dir]);
         }
         model = await readModel();
       }
@@ -359,37 +360,23 @@ function InitApp({
       // README is found.
       let readmeResult = null;
       if (readme) {
-        const readmeUrl = new URL("./readme-generator.js", import.meta.url).href;
-        const readmeScript = [
-          `import{generateTargetReadme}from"${readmeUrl}";`,
-          `try{`,
-          `const r=generateTargetReadme(${JSON.stringify(dir)});`,
-          `process.stdout.write(JSON.stringify(r||{}))`,
-          `}catch{process.stdout.write("{}")}`,
-        ].join("");
         try {
-          const out = await spawnAsync("node", ["--input-type=module", "-e", readmeScript], true);
+          const out = await spawnAsync(process.execPath, [subprocess, "readme", dir], true);
           readmeResult = JSON.parse((out && out.trim()) || "{}");
         } catch {
           readmeResult = null;
         }
       }
 
-      // Assistant integrations (vendor-neutral) — inline ESM subprocess
-      // that returns the summary lines from formatInitReport plus any error.
+      // Assistant integrations (vendor-neutral) — a subprocess that returns
+      // the summary lines from formatInitReport plus any error.
       setPhase("assistants", "active");
 
       const mcpScope = flags.includes("--mcp-scope=local") ? "local" : undefined;
-      const aiUrl = new URL("./assistant-integration.js", import.meta.url).href;
-      const script = [
-        `import{setupAssistantIntegrations,formatInitReport}from"${aiUrl}";`,
-        `try{`,
-        `const r=setupAssistantIntegrations(${JSON.stringify(dir)},${JSON.stringify(assistantEnabled ?? {})},${JSON.stringify({ mcpScope })});`,
-        `const lines=formatInitReport(r,{activeVendor:${JSON.stringify(provider || null)}});`,
-        `process.stdout.write(JSON.stringify({lines,results:r}))`,
-        `}catch(e){process.stdout.write(JSON.stringify({err:String(e&&e.message||e)}));process.exit(1)}`,
-      ].join("");
-      const result = await spawnAsync("node", ["--input-type=module", "-e", script], true);
+      const result = await spawnAsync(process.execPath, [
+        subprocess, "assistants", dir,
+        JSON.stringify(assistantEnabled ?? {}), JSON.stringify({ mcpScope }), provider || "",
+      ], true);
 
       let assistantLines = [];
       let assistantError = null;

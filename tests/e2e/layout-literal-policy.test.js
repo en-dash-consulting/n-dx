@@ -89,6 +89,10 @@ const ALLOWED = [
   // `layout.ts`, which reaches for `node:fs` at module scope. Pinned to
   // `layoutStateNames()` by the same contract test as the copies above.
   "packages/web/src/viewer/state-paths.ts",
+  // The desktop app's twin of `resolveLayout`'s rex directory, used to read a
+  // project's display name the way `ndx start` does before registering it.
+  // `@n-dx/desktop` imports no @n-dx package at runtime (its AGENTS.md).
+  "packages/desktop/src/main/project-id.ts",
   // `LEGACY_SOURCE_FILE_PREFIX`, the `.rex/` prefix carried by `sourceFile`
   // attributions written by the flat `prd.md`/`prd.json` backends. It is a
   // value in data already on disk, not a path this process constructs, and
