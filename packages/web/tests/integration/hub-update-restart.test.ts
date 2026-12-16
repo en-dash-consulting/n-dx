@@ -7,7 +7,8 @@
  * The project server is the compiled `dist/cli/index.js serve` (see
  * built-server-guard.ts). The `ndx work` it spawns is a fake (`NDX_CLI_PATH`)
  * that logs its arguments; the first one waits for the hold file, as hench
- * does between tasks, and reports the held-for-update outcome.
+ * does between tasks, and records the held-for-update outcome in the outcome
+ * file its server named.
  *
  * @see packages/web/src/hub/hub.ts — Hub.handOver, Hub.restoreHandedOver
  */
@@ -29,16 +30,19 @@ const NDX_BIN = join(WEB_PKG, "dist/cli/index.js");
 
 /** `ndx work`, as far as this test needs: log the arguments; the first loop waits for the hold. */
 const FAKE_NDX = `
-const { appendFileSync, existsSync } = require("node:fs");
+const { appendFileSync, existsSync, mkdirSync, writeFileSync } = require("node:fs");
+const { dirname } = require("node:path");
 const args = process.argv.slice(2);
 appendFileSync(process.env.FAKE_NDX_LOG, JSON.stringify(args) + "\\n");
 if (!args.some((a) => a.startsWith("--task=held-"))) process.exit(0);
 const holdFile = process.env.NDX_UPDATE_HOLD_FILE;
+const outcomeFile = process.env.NDX_RUN_OUTCOME_FILE;
 // Runs until the hold appears; the test's own waits and teardown bound it.
 const wait = () => {
   if (holdFile && existsSync(holdFile)) {
     console.log("worked one task");
-    console.log("NDX_RUN_OUTCOME: held-for-update remaining=loop");
+    mkdirSync(dirname(outcomeFile), { recursive: true });
+    writeFileSync(outcomeFile, JSON.stringify({ outcome: "held-for-update", remaining: null }));
     process.exit(0);
   }
   setTimeout(wait, 100);

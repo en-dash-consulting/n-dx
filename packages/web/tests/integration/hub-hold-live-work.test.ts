@@ -380,6 +380,18 @@ describe("hub hold and live work", () => {
     expect(alpha.received).toEqual([]);
   });
 
+  it("strips resume from a client's execute, started or queued: only the hub's own replay resumes", async () => {
+    expect((await call("POST", "/p/alpha/api/hench/execute", { taskId: "task-1", resume: true })).status).toBe(200);
+    expect(alpha.bodies[0]).toEqual({ taskId: "task-1" });
+
+    await call("POST", "/api/hub/hold", { holder: "desktop", ttlMs: 60_000 });
+    expect((await call("POST", "/p/alpha/api/hench/execute", { taskId: "task-2", resume: true })).status).toBe(202);
+    expect((await call("GET", "/api/hub/queue")).body.entries[0].resume).toBeUndefined();
+    await call("DELETE", "/api/hub/hold", { holder: "desktop" });
+    await until(alpha, () => alpha.bodies.length === 2);
+    expect(alpha.bodies[1]).toEqual({ taskId: "task-2" });
+  });
+
   it("lets only the per-user token hold, release or read live work", async () => {
     const { nonce } = (await call("POST", "/api/auth/nonce")).body;
     const { credential } = (await call("POST", "/api/auth/session", undefined, { "X-Ndx-Nonce": nonce })).body;

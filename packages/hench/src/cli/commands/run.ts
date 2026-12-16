@@ -45,22 +45,7 @@ import { CLIError, EpicNotFoundError, requireLLMCLI } from "../errors.js";
 import { offerSlugMigration } from "../slug-migration-offer.js";
 import { info, result as output, setQuiet, warn } from "../output.js";
 import { takeUpdateHoldFile, updateHoldStop } from "../../process/update-hold.js";
-
-/**
- * Between tasks: true when the hub holds new work for an update, after saying
- * so and printing the outcome the project server reads (process/update-hold.ts).
- */
-function stopForUpdateHold(remaining: number | null): boolean {
-  const stop = updateHoldStop(remaining);
-  if (!stop) return false;
-  info(stop.message);
-  output(stop.outcome);
-  return true;
-}
 import { readRunQueue, removeFromRunQueue, takeFromRunQueue } from "../../queue/run-queue.js";
-
-/** Statuses a queued task never leaves by itself: the queue drops it. Blocked and deferred keep it queued. */
-const QUEUE_FINAL_STATUSES: ReadonlySet<string> = new Set(["completed", "cancelled", "deleted"]);
 import { applyRepoTrust, formatTrustWarningForRun } from "../../store/trust.js";
 import { CLI_ERROR_CODES, evaluateRepoTrust, holdConfigForRun, isFailForwardEnabled } from "../../prd/llm-gateway.js";
 import { section, detail, formatDuration } from "../../types/output.js";
@@ -98,6 +83,21 @@ import { MemoryThrottle } from "../../process/memory-throttle.js";
 import { checkQuotaRemaining, formatQuotaLog } from "../../quota/index.js";
 import { formatTokenReport } from "../token-logging.js";
 import { formatSessionDecision } from "../session-report.js";
+
+/** Statuses a queued task never leaves by itself: the queue drops it. Blocked and deferred keep it queued. */
+const QUEUE_FINAL_STATUSES: ReadonlySet<string> = new Set(["completed", "cancelled", "deleted"]);
+
+/**
+ * Between tasks: true when the hub holds new work for an update, after
+ * recording the outcome for the project server and saying so
+ * (process/update-hold.ts).
+ */
+function stopForUpdateHold(remaining: number | null): boolean {
+  const message = updateHoldStop(remaining);
+  if (message === null) return false;
+  info(message);
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // Attempt tracking (per-task within a single run invocation)

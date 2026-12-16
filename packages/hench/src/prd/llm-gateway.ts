@@ -163,8 +163,9 @@ export { watchParentProcess } from "@n-dx/llm-client";
 
 // ---- Update hold (process/update-hold.ts) -----------------------------------
 // A dashboard loop stops between tasks while the hub holds new work for an
-// update; the hub writes the file and the project server reads the outcome.
-export { UPDATE_HOLD_ENV, readUpdateHold, heldForUpdateOutcome } from "@n-dx/llm-client";
+// update; the hub writes the hold file, the run records its outcome in the
+// file its project server named, and the server reads it back.
+export { UPDATE_HOLD_ENV, RUN_OUTCOME_ENV, readUpdateHold, writeHeldForUpdateOutcome } from "@n-dx/llm-client";
 
 // ---- Vendor/model header ----------------------------------------------------
 export { printVendorModelHeader } from "@n-dx/llm-client";

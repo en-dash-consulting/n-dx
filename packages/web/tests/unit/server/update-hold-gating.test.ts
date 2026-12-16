@@ -7,32 +7,50 @@
  * @see packages/web/src/server/update-hold.ts
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Server } from "node:http";
-import { UPDATE_HOLD_ENV, writeUpdateHold } from "@n-dx/llm-client";
+
+const { spawnManagedMock } = vi.hoisted(() => ({ spawnManagedMock: vi.fn() }));
+vi.mock("@n-dx/llm-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@n-dx/llm-client")>();
+  return { ...actual, spawnManaged: spawnManagedMock };
+});
+
+import { UPDATE_HOLD_ENV, RUN_OUTCOME_ENV, writeUpdateHold } from "@n-dx/llm-client";
 import type { ServerContext } from "../../../src/server/types.js";
-import { handleCommandsRoute } from "../../../src/server/routes-commands.js";
+import { handleCommandsRoute, startSidecarCommand } from "../../../src/server/routes-commands.js";
 import { routeExecution } from "../../../src/server/routes-rex/execution.js";
 import { routeProposals } from "../../../src/server/routes-rex-analysis.js";
-import { heldForUpdate, UPDATE_PAUSED_MESSAGE } from "../../../src/server/update-hold.js";
+import { heldForUpdate, takeUpdateHoldFile, UPDATE_PAUSED_MESSAGE } from "../../../src/server/update-hold.js";
 import { startRouteTestServer, closeRouteTestServer } from "../../helpers/server-route-test-support.js";
 
 describe("refusing unqueued work while held for an update", () => {
   let tmpDir: string;
   let holdFile: string;
+  let ctx: ServerContext;
   let server: Server;
   let port: number;
+  /** The environment each spawned child would see, in spawn order. */
+  let spawnedEnvs: Array<Record<string, string | undefined>>;
   const saved = process.env[UPDATE_HOLD_ENV];
 
   beforeEach(async () => {
     tmpDir = await mkdtemp(join(tmpdir(), "update-hold-gating-"));
     await mkdir(join(tmpDir, ".rex"), { recursive: true });
     holdFile = join(tmpDir, "home", "update-hold.json");
+    spawnedEnvs = [];
+    spawnManagedMock.mockReset();
+    spawnManagedMock.mockImplementation((_bin: string, _args: string[], opts: { env?: Record<string, string | undefined> }) => {
+      spawnedEnvs.push({ ...(opts.env ?? process.env) });
+      return { done: new Promise(() => {}), kill: vi.fn(() => true), pid: undefined };
+    });
+    // As the hub starts a project server: the variable in its environment, taken at startup.
     process.env[UPDATE_HOLD_ENV] = holdFile;
-    const ctx: ServerContext = { projectDir: tmpDir, svDir: join(tmpDir, ".sourcevision"), rexDir: join(tmpDir, ".rex"), dev: false };
+    takeUpdateHoldFile();
+    ctx = { projectDir: tmpDir, svDir: join(tmpDir, ".sourcevision"), rexDir: join(tmpDir, ".rex"), dev: false };
     const started = await startRouteTestServer((req, res) => {
       const url = (req.url ?? "/").split("?")[0];
       const method = req.method ?? "GET";
@@ -49,6 +67,7 @@ describe("refusing unqueued work while held for an update", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
+    takeUpdateHoldFile({});
     if (saved === undefined) delete process.env[UPDATE_HOLD_ENV];
     else process.env[UPDATE_HOLD_ENV] = saved;
     await rm(tmpDir, { recursive: true, force: true });
@@ -93,13 +112,36 @@ describe("refusing unqueued work while held for an update", () => {
     expect(body.error).toBe(UPDATE_PAUSED_MESSAGE);
   });
 
+  it("refuses a Sidecar command with the paused message", async () => {
+    hold(60_000);
+    expect(await startSidecarCommand(ctx, ["git", "status"])).toEqual({ started: false, reason: UPDATE_PAUSED_MESSAGE });
+    expect(spawnManagedMock).not.toHaveBeenCalled();
+  });
+
   it("is not held with no file, an expired file or a malformed one", async () => {
     expect(heldForUpdate()).toBe(false);
     hold(-1_000);
     expect(heldForUpdate()).toBe(false);
     hold(60_000);
     expect(heldForUpdate()).toBe(true);
-    expect(heldForUpdate({})).toBe(false);
+    takeUpdateHoldFile({});
+    expect(heldForUpdate()).toBe(false);
+  });
+
+  it("takes the hold file out of its environment, so self-heal and Sidecar commands never stop for a hold", async () => {
+    expect(process.env[UPDATE_HOLD_ENV]).toBeUndefined();
+    hold(60_000);
+    expect(heldForUpdate()).toBe(true);
+    hold(-1_000);
+
+    expect((await post("/api/commands/self-heal")).status).toBe(202);
+    const sidecar = await startSidecarCommand(ctx, ["git", "status"]);
+    expect(sidecar.started).toBe(true);
+    expect(spawnedEnvs).toHaveLength(2);
+    for (const env of spawnedEnvs) {
+      expect(env[UPDATE_HOLD_ENV]).toBeUndefined();
+      expect(env[RUN_OUTCOME_ENV]).toBeUndefined();
+    }
   });
 
   it("lets a start through when nothing is held", async () => {

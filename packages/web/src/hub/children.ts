@@ -93,8 +93,9 @@ export interface SupervisorOptions {
   token?: string | null;
   /**
    * The hub's update hold file, given to each child in `NDX_UPDATE_HOLD_FILE`:
-   * the child refuses new work while it is in force and its runs stop between
-   * tasks (llm-client `update-hold.ts`).
+   * the child refuses new work while it is in force. The child takes it out of
+   * its own environment at startup and passes it on only to the runs that
+   * resume after an update (server/update-hold.ts).
    */
   holdFile?: string;
 }

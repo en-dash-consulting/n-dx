@@ -677,7 +677,8 @@ export class Hub implements HubHost {
   /**
    * Take the runs each project server recorded as stopped for the hold, put
    * them back at the head of the queue (`AdmissionGate.requeueHeld`, which
-   * adds a run already queued only once), then acknowledge them. A server
+   * adds a run already queued only once), then acknowledge the ones it
+   * queued; one a fresh ask for its task keeps out is left offered. A server
    * offers a run until it is acknowledged, so a lost answer or a lost
    * acknowledgment is made good on the next sweep. Queued resumes a server no
    * longer holds were stopped by the operator, and are forgotten — before the
@@ -695,11 +696,14 @@ export class Hub implements HubHost {
       }
       const offer = await takeHeldExecutions(port, this.token);
       if (!offer) return;
-      for (const { run } of offer.held) {
-        if (this.admission.requeueHeld({ projectId: project.id, ...run })) requeued++;
+      // Only what is queued now is acknowledged; the rest stays offered.
+      const ids: string[] = [];
+      for (const { heldId, run } of offer.held) {
+        if (!this.admission.requeueHeld({ projectId: project.id, ...run })) continue;
+        requeued++;
+        if (heldId) ids.push(heldId);
       }
       if (offer.holding) this.admission.forgetStoppedHeld(project.id, offer.holding);
-      const ids = offer.held.flatMap(({ heldId }) => (heldId ? [heldId] : []));
       if (ids.length === 0) return;
       const refused = await acknowledgeHeldExecutions(port, this.token, ids);
       if (refused) this.log(`[hub] ${project.id}: paused runs queued but not acknowledged (offered again next sweep) — ${refused}`);

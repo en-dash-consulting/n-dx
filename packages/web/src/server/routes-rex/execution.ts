@@ -14,11 +14,11 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { parseHeldForUpdateOutcome, spawnManaged, terminateManagedTree, type ManagedChild } from "@n-dx/llm-client";
+import { spawnManaged, terminateManagedTree, type ManagedChild } from "@n-dx/llm-client";
 import type { ServerContext } from "../types.js";
 import { resolveOwnPackageCli } from "../own-cli.js";
 import { isProjectRestricted, refuseWhileRestricted } from "../trust-gate.js";
-import { heldForUpdate, refuseWhileHeldForUpdate, UPDATE_PAUSED_MESSAGE } from "../update-hold.js";
+import { heldForUpdate, holdableRun, refuseWhileHeldForUpdate, UPDATE_PAUSED_MESSAGE } from "../update-hold.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
 import { jsonResponse, errorResponse, readBody, errorMessage } from "../response-utils.js";
 import type { WebSocketBroadcaster } from "../websocket.js";
@@ -141,12 +141,14 @@ async function runHenchForEpic(ctx: ServerContext, epicId: string): Promise<{ co
   // This server's own hench, never one under the analyzed project.
   const { bin: binPath, args: prefixArgs } = resolveOwnPackageCli("@n-dx/hench", "hench", "hench");
   const binArgs = [...prefixArgs, "run", "--epic=" + epicId, "--loop", "--auto", ctx.projectDir];
+  // The loop stops between tasks for the hub's update hold and resumes after it.
+  const holdable = holdableRun();
 
   const handle = spawnManaged(binPath, binArgs, {
     cwd: ctx.projectDir,
     stdio: "pipe",
     windowsHide: true,
-    env: { ...process.env },
+    env: { ...process.env, ...holdable.env },
     // A server killed outright runs no shutdown; hench then stops its own tree,
     // the vendor CLI behind its `.cmd` shim included. Only for this server's own
     // hench run by node, which installs the watch: a `hench` found on PATH may
@@ -158,9 +160,9 @@ async function runHenchForEpic(ctx: ServerContext, epicId: string): Promise<{ co
 
   const result = await handle.done;
   if (slot.henchProcess === handle) slot.henchProcess = null;
-  // The loop stopped between tasks for the hub's update hold (it inherits
-  // NDX_UPDATE_HOLD_FILE from this server).
-  const held = result.exitCode === 0 && parseHeldForUpdateOutcome(result.stdout ?? "") !== null;
+  // The loop stopped between tasks for the hub's update hold: it says so in its outcome file.
+  const outcome = holdable.takeOutcome();
+  const held = result.exitCode === 0 && outcome !== null;
   return { code: result.exitCode, signal: null, held };
 }
 

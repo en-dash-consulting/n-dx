@@ -24,12 +24,20 @@ vi.mock("@n-dx/llm-client", async (importOriginal) => {
   return { ...actual, spawnManaged: spawnManagedMock };
 });
 
-import { heldForUpdateOutcome, UPDATE_HOLD_ENV, writeUpdateHold } from "@n-dx/llm-client";
+import { RUN_OUTCOME_ENV, UPDATE_HOLD_ENV, writeHeldForUpdateOutcome, writeUpdateHold } from "@n-dx/llm-client";
 import { serializeDocument } from "@n-dx/rex";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleRexRoute, shutdownRexExecution } from "../../../src/server/routes-rex/index.js";
-import { UPDATE_PAUSED_MESSAGE } from "../../../src/server/update-hold.js";
+import { takeUpdateHoldFile, UPDATE_PAUSED_MESSAGE } from "../../../src/server/update-hold.js";
 import { closeRouteTestServer } from "../../helpers/server-route-test-support.js";
+
+type SpawnOptions = { env: Record<string, string | undefined> };
+
+/** How hench ends when it stops between tasks for the hold: the outcome in the file its server named, exit 0. */
+function stoppedForHold(opts: SpawnOptions): { exitCode: number; stdout: string; stderr: string } {
+  writeHeldForUpdateOutcome(opts.env[RUN_OUTCOME_ENV]!, null);
+  return { exitCode: 0, stdout: "", stderr: "" };
+}
 
 const PRD = {
   schema: "rex/v1",
@@ -98,12 +106,13 @@ describe("epic-by-epic hand-over across a hub restart", () => {
     // The hold comes into force while the first hench runs, and the hold file is
     // still there for the next server to find.
     const holdFile = join(tmpDir, "update-hold.json");
-    const savedHold = process.env[UPDATE_HOLD_ENV];
-    process.env[UPDATE_HOLD_ENV] = holdFile;
+    takeUpdateHoldFile({ [UPDATE_HOLD_ENV]: holdFile });
     spawnManagedMock
-      .mockImplementationOnce(() => {
+      .mockImplementationOnce((_bin: string, _args: string[], opts: SpawnOptions) => {
+        // The epic run is given the hold file and an outcome file of its own.
+        expect(opts.env[UPDATE_HOLD_ENV]).toBe(holdFile);
         writeUpdateHold(holdFile, { holder: "desktop", reason: "update", since: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString() });
-        return { done: Promise.resolve({ exitCode: 0, stdout: heldForUpdateOutcome(null), stderr: "" }), kill: vi.fn(), pid: undefined };
+        return { done: Promise.resolve(stoppedForHold(opts)), kill: vi.fn(), pid: undefined };
       })
       .mockImplementation(() => ({ done: new Promise(() => {}), kill: vi.fn(() => true), pid: undefined }));
     const before = await serve("before-restart");
@@ -111,8 +120,7 @@ describe("epic-by-epic hand-over across a hub restart", () => {
     await vi.waitFor(async () => expect((await before("execute/status")).data.status).toBe("paused"));
     // The next server starts after the update, with no hold in force.
     rmSync(holdFile);
-    if (savedHold === undefined) delete process.env[UPDATE_HOLD_ENV];
-    else process.env[UPDATE_HOLD_ENV] = savedHold;
+    takeUpdateHoldFile({});
 
     const exported = (await before("execute/handover/export", {})).data.runs;
     const mine = exported.filter((run: { workspace: string }) => run.workspace === "before-restart");
@@ -142,29 +150,30 @@ describe("epic-by-epic hand-over across a hub restart", () => {
 
   describe("when the hold ends without a restart", () => {
     const holdFile = () => join(tmpDir, "update-hold.json");
-    const saved = process.env[UPDATE_HOLD_ENV];
     const hold = (expiresAt: string) =>
       writeUpdateHold(holdFile(), { holder: "desktop", reason: "update", since: new Date().toISOString(), expiresAt });
 
     beforeEach(() => {
-      process.env[UPDATE_HOLD_ENV] = holdFile();
+      takeUpdateHoldFile({ [UPDATE_HOLD_ENV]: holdFile() });
       restricted.value = false;
     });
     afterEach(() => {
-      if (saved === undefined) delete process.env[UPDATE_HOLD_ENV];
-      else process.env[UPDATE_HOLD_ENV] = saved;
+      takeUpdateHoldFile({});
     });
 
     /** A hench whose stop between tasks the test triggers; every later one never ends. */
     function henchStoppedByTest(): () => void {
       let stop!: () => void;
-      const stopped = new Promise<{ exitCode: number; stdout: string; stderr: string }>((resolve) => {
-        stop = () => resolve({ exitCode: 0, stdout: heldForUpdateOutcome(null), stderr: "" });
-      });
       spawnManagedMock
-        .mockImplementationOnce(() => ({ done: stopped, kill: vi.fn(), pid: undefined }))
+        .mockImplementationOnce((_bin: string, _args: string[], opts: SpawnOptions) => {
+          const stopped = new Promise<{ exitCode: number; stdout: string; stderr: string }>((resolve) => {
+            stop = () => resolve(stoppedForHold(opts));
+          });
+          return { done: stopped, kill: vi.fn(), pid: undefined };
+        })
         .mockImplementation(() => ({ done: new Promise(() => {}), kill: vi.fn(() => true), pid: undefined }));
-      return stop;
+      // Set once the run is spawned, which is before any test calls it.
+      return () => stop();
     }
 
     /** An epic run started before the hold, then stopped between tasks once it was in force. */

@@ -1167,6 +1167,20 @@ function parseExecuteBody(body: Buffer): ExecuteRequest {
   return request;
 }
 
+/** An execute body without `resume`; one that is not a JSON object, or has none, as it came. */
+export function withoutResume(body: Buffer): Buffer {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body.toString("utf-8"));
+  } catch {
+    return body;
+  }
+  if (!isRecord(parsed) || !Object.hasOwn(parsed, "resume")) return body;
+  const rest: Record<string, unknown> = { ...parsed };
+  delete rest.resume;
+  return Buffer.from(JSON.stringify(rest), "utf-8");
+}
+
 /**
  * True when this is an execute request the gate has already answered.
  *
@@ -1198,6 +1212,9 @@ async function handleExecuteAdmission(
     return false; // let the project server answer for its own request
   }
 
+  // Only the hub's own replay of a run paused for an update resumes it, and that
+  // goes to the server directly: a client's `resume` would skip the task checks.
+  body = withoutResume(body);
   const { taskId, options, mode, iterations, saveRun, queueOnly, valid } = parseExecuteBody(body);
   // A rejected option or run mode is forwarded too: queuing it would turn the
   // server's 400 into a run silently dropped minutes later, when its turn came

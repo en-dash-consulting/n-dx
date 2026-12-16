@@ -1,7 +1,9 @@
 /**
  * A dashboard run that stops between tasks for the hub's update hold.
  *
- * hench prints `heldForUpdateOutcome(remaining)` and exits 0. The server must
+ * hench records `writeHeldForUpdateOutcome(remaining)` in the outcome file its
+ * server named in `NDX_RUN_OUTCOME_FILE`, and exits 0. Its stdout carries the
+ * agent's text and never decides it. The server must
  * record the run as held (not completed), offer it to the hub through
  * `POST /api/hench/execute/held/take` until `held/ack` acknowledges it, keep a
  * queue run confined to the queue, resume it unpinned when the hub replays
@@ -23,9 +25,10 @@ vi.mock("@n-dx/llm-client", async (importOriginal) => {
   return { ...actual, spawnManaged: spawnManagedMock };
 });
 
-import { heldForUpdateOutcome } from "@n-dx/llm-client";
+import { RUN_OUTCOME_ENV, UPDATE_HOLD_ENV, writeHeldForUpdateOutcome } from "@n-dx/llm-client";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleHenchRoute, resetHenchRouteStateForTests, untakenHeldExecutions } from "../../../src/server/routes-hench.js";
+import { takeUpdateHoldFile } from "../../../src/server/update-hold.js";
 import { startRouteTestServer, closeRouteTestServer } from "../../helpers/server-route-test-support.js";
 
 describe("POST /api/hench/execute — paused for an update", () => {
@@ -34,6 +37,18 @@ describe("POST /api/hench/execute — paused for an update", () => {
   let server: Server;
   let port: number;
   let finish: (result: { exitCode: number; stdout: string; stderr: string }) => void;
+  let broadcasts: Array<{ state?: Record<string, unknown> }>;
+
+  /** The environment the last spawned run was given. */
+  function lastSpawnEnv(): Record<string, string | undefined> {
+    const call = spawnManagedMock.mock.calls.at(-1) as [string, string[], { env: Record<string, string | undefined> }];
+    return call[2].env;
+  }
+
+  /** What hench does when it stops for a hold: record the outcome where its server said. */
+  function recordHeld(remaining: number | null): void {
+    writeHeldForUpdateOutcome(lastSpawnEnv()[RUN_OUTCOME_ENV]!, remaining);
+  }
 
   async function post(path: string, body?: Record<string, unknown>) {
     const res = await fetch(`http://127.0.0.1:${port}/api/hench/${path}`, {
@@ -50,15 +65,17 @@ describe("POST /api/hench/execute — paused for an update", () => {
     return data.executions.find((e) => e.taskId === "task-1");
   }
 
-  /** Start task-1 in `mode`, then let the child print `stdout` and exit 0. */
-  async function runAndHold(body: Record<string, unknown>, stdout: string) {
+  /** Start task-1 in `mode`, then let the child stop for the hold with `remaining` left and exit 0. */
+  async function runAndHold(body: Record<string, unknown>, remaining: number | null, stdout = "did one\n") {
     expect((await post("execute", { taskId: "task-1", ...body })).status).toBe(202);
+    recordHeld(remaining);
     finish({ exitCode: 0, stdout, stderr: "" });
     await vi.waitFor(async () => expect((await statusOf())?.status).toBe("held"), { timeout: 20_000 });
   }
 
   beforeEach(async () => {
     resetHenchRouteStateForTests();
+    broadcasts = [];
     spawnManagedMock.mockReset();
     spawnManagedMock.mockImplementation(() => ({
       done: new Promise((resolve) => { finish = resolve; }),
@@ -79,21 +96,31 @@ describe("POST /api/hench/execute — paused for an update", () => {
       }),
     );
     ctx = { projectDir: tmpDir, svDir: join(tmpDir, ".sourcevision"), rexDir, dev: false };
-    const started = await startRouteTestServer((req, res) => Promise.resolve(handleHenchRoute(req, res, ctx)));
+    // As the hub starts this server: a hold file in its home, taken at startup.
+    takeUpdateHoldFile({ [UPDATE_HOLD_ENV]: join(tmpDir, "home", "update-hold.json") });
+    const started = await startRouteTestServer((req, res) =>
+      Promise.resolve(handleHenchRoute(req, res, ctx, (msg) => { broadcasts.push(msg as { state?: Record<string, unknown> }); })));
     server = started.server;
     port = started.port;
   });
 
   afterEach(async () => {
+    takeUpdateHoldFile({});
     await closeRouteTestServer(server);
     await rm(tmpDir, { recursive: true, force: true });
   });
 
+  it("gives a dashboard run the hold file and a fresh outcome file of its own", async () => {
+    await post("execute", { taskId: "task-1", mode: "loop" });
+    const env = lastSpawnEnv();
+    expect(env[UPDATE_HOLD_ENV]).toBe(join(tmpDir, "home", "update-hold.json"));
+    expect(env[RUN_OUTCOME_ENV]).toMatch(/run-outcomes[\\/][0-9a-f-]{36}\.json$/);
+  });
+
   it("records the run as held with what is left, and offers it to the hub until acknowledged", async () => {
-    await runAndHold({ mode: "iterations", iterations: 4, options: { requireUnblocked: true } }, `did one\n${heldForUpdateOutcome(3)}\n`);
+    await runAndHold({ mode: "iterations", iterations: 4, options: { requireUnblocked: true } }, 3);
     const state = await statusOf();
     expect(state).toMatchObject({ status: "held", remaining: 3 });
-    expect(String(state?.lastOutput ?? "")).not.toContain("NDX_RUN_OUTCOME");
 
     const taken = await post("execute/held/take");
     const held = taken.data.held as Array<Record<string, unknown>>;
@@ -121,7 +148,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
   });
 
   it("keeps a queue run's boundary: a mid-way pause resumes with --queue-only, as one run when one task is left", async () => {
-    await runAndHold({ mode: "iterations", iterations: 2, queueOnly: true }, heldForUpdateOutcome(1));
+    await runAndHold({ mode: "iterations", iterations: 2, queueOnly: true }, 1);
     const held = (await post("execute/held/take")).data.held as Array<Record<string, unknown>>;
     expect(held).toEqual([expect.objectContaining({ taskId: "task-1", mode: "single", queueOnly: true })]);
 
@@ -142,7 +169,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
   });
 
   it("resumes a held loop unpinned, as a loop", async () => {
-    await runAndHold({ mode: "loop" }, heldForUpdateOutcome(null));
+    await runAndHold({ mode: "loop" }, null);
     expect((await statusOf())?.remaining).toBeNull();
 
     spawnManagedMock.mockClear();
@@ -155,7 +182,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
   });
 
   it("forgets a held run on Stop, and refuses its replay with 410", async () => {
-    await runAndHold({ mode: "loop" }, heldForUpdateOutcome(null));
+    await runAndHold({ mode: "loop" }, null);
     const stopped = await post("execute/task-1/terminate");
     expect(stopped.status).toBe(200);
     expect(stopped.data.method).toBe("held-removed");
@@ -166,7 +193,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
   });
 
   it("counts a held run as waiting for the hub until the hub acknowledges it, not when it is taken", async () => {
-    await runAndHold({ mode: "loop" }, heldForUpdateOutcome(null));
+    await runAndHold({ mode: "loop" }, null);
     expect(untakenHeldExecutions()).toBe(1);
     const held = (await post("execute/held/take")).data.held as Array<{ heldId: string }>;
     expect(untakenHeldExecutions()).toBe(1);
@@ -207,6 +234,54 @@ describe("POST /api/hench/execute — paused for an update", () => {
   it("refuses a resume the server never held", async () => {
     expect((await post("execute", { taskId: "task-1", resume: true })).status).toBe(410);
     expect(spawnManagedMock).not.toHaveBeenCalled();
+  });
+
+  it("never reads the outcome from stdout: a single run whose agent printed the old marker line ends completed", async () => {
+    await post("execute", { taskId: "task-1" });
+    finish({ exitCode: 0, stdout: "NDX_RUN_OUTCOME: held-for-update remaining=loop\n", stderr: "" });
+    await vi.waitFor(() => expect(broadcasts.at(-1)?.state?.status).toBe("completed"), { timeout: 20_000 });
+    expect((await post("execute/held/take")).data.held).toEqual([]);
+  });
+
+  it("ignores a held outcome from a single run: there is nothing after its task to resume", async () => {
+    await post("execute", { taskId: "task-1" });
+    recordHeld(null);
+    finish({ exitCode: 0, stdout: "", stderr: "" });
+    await vi.waitFor(() => expect(broadcasts.at(-1)?.state?.status).toBe("completed"), { timeout: 20_000 });
+    expect((await post("execute/held/take")).data.held).toEqual([]);
+  });
+
+  it("caps what is left at the run's own requested count", async () => {
+    await runAndHold({ mode: "iterations", iterations: 3 }, 7);
+    expect((await statusOf())?.remaining).toBe(3);
+    const held = (await post("execute/held/take")).data.held as Array<Record<string, unknown>>;
+    expect(held).toEqual([expect.objectContaining({ mode: "iterations", iterations: 3 })]);
+  });
+
+  it("drops a held run whose resume is refused, and shows it failed with the reason", async () => {
+    await runAndHold({ mode: "loop" }, null);
+    expect((await post("throttle/pause")).status).toBe(200);
+    broadcasts.length = 0;
+    const refused = await post("execute", { taskId: "task-1", mode: "loop", resume: true });
+    expect(refused.status).toBe(503);
+    expect(await statusOf()).toBeUndefined();
+    expect((await post("execute/held/take")).data).toEqual({ held: [], holding: [] });
+    expect(broadcasts.map((b) => b.state)).toContainEqual(
+      expect.objectContaining({ taskId: "task-1", status: "failed", error: refused.data.error }),
+    );
+  });
+
+  it("drops a held run whose resume cannot spawn, and shows it failed with the reason", async () => {
+    await runAndHold({ mode: "loop" }, null);
+    spawnManagedMock.mockImplementationOnce(() => { throw new Error("spawn EACCES"); });
+    broadcasts.length = 0;
+    const failed = await post("execute", { taskId: "task-1", mode: "loop", resume: true });
+    expect(failed.status).toBe(500);
+    expect(await statusOf()).toBeUndefined();
+    expect((await post("execute/held/take")).data).toEqual({ held: [], holding: [] });
+    expect(broadcasts.map((b) => b.state)).toContainEqual(
+      expect.objectContaining({ taskId: "task-1", status: "failed", error: expect.stringContaining("spawn EACCES") }),
+    );
   });
 
   it("treats an ordinary clean exit as completed", async () => {

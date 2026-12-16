@@ -92,7 +92,14 @@ items:
     lastModified: "2026-12-15T20:47:00.540Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "96182bc0-5793-401e-b315-0d73f1448bcb":
-    lastModified: "2026-12-16T17:00:35.530Z"
+    status: "completed"
+    startedAt: "2026-12-16T17:15:51.699Z"
+    completedAt: "2026-12-16T17:52:12.284Z"
+    endedAt: "2026-12-16T17:52:12.284Z"
+    activeIntervals: [{"end":"2026-12-16T17:52:12.284Z","start":"2026-12-16T17:15:51.699Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Held-for-update outcome moved from stdout to a per-run file (NDX_RUN_OUTCOME_FILE, <ndx home>/run-outcomes/<uuid>.json) given only to dashboard executions and epic-by-epic runs; server takes NDX_UPDATE_HOLD_FILE out of process.env at startup (update-hold.ts holdableRun). Single-run outcomes ignored, remaining capped at requested iterations (heldOutcomeFor). Refused/failed resume drops the held record and broadcasts failed with the reason (dropRefusedResume in handleExecute). Queue keeps a queued resume against a fresh ask; hub acks only held ids actually queued. Proxy strips resume from client execute bodies. stopForUpdateHold moved below imports, ExecutionStatus gains held, Sidecar gate test added. Four changesets."
+    lastModified: "2026-12-16T17:52:12.284Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b11bf36-02fc-4fad-a4a3-6ae1418ba6d9":
     status: "completed"
