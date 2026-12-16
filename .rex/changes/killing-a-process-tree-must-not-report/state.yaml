@@ -11,6 +11,9 @@ items:
     resolutionDetail: "Closed by hand on commit 0b21a8f55, under the top-level hub's overnight ruling (logged in overnight-judgement-calls.md). hench's test gate did not pass. Linux and Windows have not run this commit; CI must pass on all three systems before merge.\n\nThe gate (`node scripts/run-all-tests.mjs affected 49e03cba4…`) failed for \"workspace\": \"0/1 suites passed — failed: root (tests/**)\". The root suite refused to start in the sandbox: \"test-gate: excluded … reason: loopback unavailable … [vitest-bind-aware] Required tests need local socket binding\". That is the accepted cause \"a local port is refused\".\n\nOwn runs outside the sandbox on 0b21a8f55 (`node scripts/run-all-tests.mjs affected d5efc4a71`, log process-tree-t3-0b21a8f55-affected.log in the hub's notes folder): root tests 5576/0, root drift 1186/0, root policy 270/0, graview 110/0, rex 7538/0, hench 6438/0. llm-client, sourcevision and web each have exactly one failure, the same three that fail only on this Mac and also fail identically on untouched main 58cabe4fb (shown for 421bb39e): llm-client sandbox.test seatbelt slot (~/go), sourcevision cli-analyze-credentials PHP targets, web hub-admission (memory pressure). By name: tests/e2e/cli-dev.test.js, tests/integration/scheduler-startup.test.js, tests/e2e/domain-isolation.test.js, tests/e2e/architecture-policy.test.js and tests/integration/cross-package-contracts.test.js, 602/0.\n\nChange: describeIncompleteTreeKill is listed in the hench → llm-client runtime contract list and in the gateway export auto-detection list. No other check changed."
     lastModified: "2026-12-16T06:18:58.438Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "1398c7d0-5774-424c-a11f-120557dbced5":
+    lastModified: "2026-12-16T17:57:44.863Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3a0df971-acd1-434b-96c2-1cb8c6ce46c6":
     status: "completed"
     startedAt: "2026-12-16T16:59:58.741Z"
@@ -68,7 +71,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "634515dc-4401-4bb4-b6e0-0a590adacdde":
     createdAt: "2026-12-15T16:48:34.265Z"
-    lastModified: "2026-12-16T16:59:18.260Z"
+    lastModified: "2026-12-16T17:57:44.863Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "663ece46-f7c3-43a5-aac6-090d0c5a603e":
     status: "completed"
