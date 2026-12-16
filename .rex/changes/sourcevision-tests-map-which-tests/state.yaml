@@ -67,7 +67,10 @@ items:
     lastModified: "2026-12-15T11:42:01.365Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8184deae-c965-4238-81d0-8c2ac5fafad4":
-    lastModified: "2026-12-16T03:07:36.103Z"
+    startedAt: "2026-12-16T03:10:28.113Z"
+    activeIntervals: [{"end":"2026-12-16T03:41:15.070Z","start":"2026-12-16T03:10:28.113Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 8e4ddf5a0d7b1bf0d22874c52281b57d50886667]: hench, sourcevision, web\nFailing tests (4):\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- tests/integration/test-gate-kill-tree.test.ts > test gate timeout kills the whole tree > terminates every process, detached grandchild included, within a few seconds of the timeout\n  AssertionError: expected [ 57943 ] to deeply equal []\n- tests/integration/test-gate-kill-tree.test.ts > test gate timeout kills the whole tree > escalates past a worker that ignores SIGTERM, within the kill's grace period\n  AssertionError: expected [ 72987 ] to deeply equal []"
+    lastModified: "2026-12-16T03:41:17.008Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8d7196a5-7793-4f0d-8c78-71d0addd173f":
     status: "completed"
