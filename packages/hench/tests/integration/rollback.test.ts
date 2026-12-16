@@ -48,6 +48,10 @@ describe("finalizeRun git rollback (prompt-only, non-interactive path)", () => {
   let henchDir: string;
 
   beforeEach(async () => {
+    // The global config is the suite's own (tests/setup-session-env.js, which
+    // also empties core.excludesFile); this drops the system one, so a host
+    // excludes file cannot hide the `.env` the #303 test expects git to list.
+    vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
     projectDir = await mkdtemp(join(tmpdir(), "hench-rollback-"));
     henchDir = join(projectDir, ".hench");
     await initConfig(henchDir);
@@ -65,6 +69,7 @@ describe("finalizeRun git rollback (prompt-only, non-interactive path)", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     await rm(projectDir, { recursive: true, force: true, ...RM_RETRY });
   });
