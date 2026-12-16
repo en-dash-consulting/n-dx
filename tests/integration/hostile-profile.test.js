@@ -8,9 +8,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { EVALS_EXCLUDE } from "../../scripts/lib/evals-exclude.mjs";
 import {
   DECOYS,
-  EVALS_EXCLUDE,
   HOSTILE_FREEMEM,
   HOSTILE_TOTALMEM,
   buildHostileProfile,
@@ -19,10 +19,16 @@ import {
 
 describe("hostile profile vitest arguments", () => {
   it("excludes the sourcevision evals, as the root runner does", () => {
-    expect(hostileVitestArgs([])).toEqual(["run", "--exclude", EVALS_EXCLUDE]);
-    expect(hostileVitestArgs(["tests/e2e/x.test.js"])).toEqual(["run", "tests/e2e/x.test.js", "--exclude", EVALS_EXCLUDE]);
+    // The literal, so a change to the shared pattern is deliberate.
+    expect(EVALS_EXCLUDE).toBe("**/sourcevision-evals/evals.test.js");
+    expect(hostileVitestArgs([])).toEqual(["run", "--exclude", "**/sourcevision-evals/evals.test.js"]);
+    expect(hostileVitestArgs(["tests/e2e/x.test.js"]))
+      .toEqual(["run", "tests/e2e/x.test.js", "--exclude", "**/sourcevision-evals/evals.test.js"]);
+    // The runner passes the same shared constant; tests/unit/run-vitest-bind-aware.test.js
+    // pins the arguments it actually spawns vitest with, literal included.
     const runner = readFileSync(join(import.meta.dirname, "../../scripts/run-vitest-bind-aware.mjs"), "utf-8");
-    expect(runner).toContain(`vitestArgs.push("--exclude", "${EVALS_EXCLUDE}")`);
+    expect(runner).toContain(`import { EVALS_EXCLUDE } from "./lib/evals-exclude.mjs";`);
+    expect(runner).toContain(`vitestArgs.push("--exclude", EVALS_EXCLUDE)`);
   });
 });
 

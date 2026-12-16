@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Exercise the executable without needing a denied bind or recursively running Vitest.
@@ -92,6 +93,25 @@ describe("bind-aware Vitest launcher", () => {
   describe("with --shard", () => {
     const IN_SHARD = "tests/e2e/cli-web.test.js";
     const listed = [IN_SHARD, "tests/e2e/cli-dev.test.js"];
+    const VITEST = resolve("node_modules/vitest/vitest.mjs");
+
+    it("passes vitest exactly the shard and the evals exclusion, in order", () => {
+      const { child, marker, status } = launch("root", { available: true, files: ["--shard=1/2"] });
+      expect(status).toBe(0);
+      expect(marker).toBeUndefined();
+      expect(child.args).toEqual([VITEST, "run", "--shard=1/2", "--exclude", "**/sourcevision-evals/evals.test.js"]);
+    });
+
+    it("appends the bind exclusions after the evals exclusion when no bind is possible", () => {
+      const { child } = launch("root", { files: ["--shard=2/2"], listed });
+      expect(child.args).toEqual([
+        VITEST, "run", "--shard=2/2", "--exclude", "**/sourcevision-evals/evals.test.js",
+        "--exclude", "**/tests/e2e/cli-start.test.js",
+        "--exclude", "**/tests/e2e/cli-start-two-projects.test.js",
+        "--exclude", "**/tests/e2e/cli-web.test.js",
+        "--exclude", "**/tests/e2e/mcp-transport.test.js",
+      ]);
+    });
 
     it("names only the excluded files vitest lists in the shard, and still excludes them all", () => {
       const { marker, child, list, status } = launch("root", { files: ["--shard=2/2"], listed });

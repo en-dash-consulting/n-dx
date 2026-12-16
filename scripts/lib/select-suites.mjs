@@ -180,9 +180,11 @@ export const ROOT_SUBSET_LABELS = Object.keys(ROOT_SUBSET_TEST_FILES);
 
 /**
  * Labels that each run one vitest `--shard` of `root`, mapped to the shard.
- * Vitest assigns every file to exactly one shard by a hash of its path, so
- * there is no file list to keep; tests/e2e/root-shards.test.js checks the
- * halves against vitest's own listing. CI runs one half per job so no job
+ * Vitest sorts the files by a hash of each path and cuts the list into equal
+ * parts, so there is no file list to keep, though leaving a file out moves the
+ * cut. tests/e2e/root-shards.test.js lists the halves with the runner's evals
+ * exclusion (scripts/lib/evals-exclude.mjs) and checks them against vitest's
+ * own listing. CI runs one half per job so no job
  * carries the whole root suite. `root` supersedes them, and `all`, `packages`
  * and `affected` never select them.
  */

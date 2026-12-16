@@ -15,7 +15,7 @@
 # jobs, for about the same billed minutes plus one install and build per job.
 #
 # The root suite is split in two with vitest's --shard (labels root-shard-1
-# and root-shard-2; 141 and 140 files on 2026-12-15). Before the split, nine
+# and root-shard-2). Before the split, nine
 # finished root+llm-client jobs measured: root 589-689 s on macOS and
 # 627-1009 s on Windows, llm-client 42-89 s, all language packs together
 # 74-108 s; the whole job up to 16.7 of 20 minutes on macOS and 23.0 of 25 on

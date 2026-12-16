@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { EVALS_EXCLUDE } from "./lib/evals-exclude.mjs";
 
 const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const VITEST_BIN = resolve(ROOT_DIR, "node_modules/vitest/vitest.mjs");
@@ -61,13 +62,9 @@ const bindAvailable = await canBindLoopback();
 
 const vitestArgs = ["run", ...passthroughArgs];
 
-// The sourcevision eval gate makes real LLM calls and is documented to run only
-// via `pnpm gauntlet:evals` (it is also excluded from `pnpm gauntlet`). Keep it
-// out of the default `pnpm test` gate. The pattern must be a glob — vitest's
-// `--exclude` matches globs against absolute paths, so a bare relative path
-// (no `**/` prefix) silently fails to match and the suite runs anyway.
+// Keep the paid sourcevision evals out of the default `pnpm test` gate.
 if (profile === "root") {
-  vitestArgs.push("--exclude", "**/sourcevision-evals/evals.test.js");
+  vitestArgs.push("--exclude", EVALS_EXCLUDE);
 }
 
 // Let Vitest separate positional filters from option values. Scope plain

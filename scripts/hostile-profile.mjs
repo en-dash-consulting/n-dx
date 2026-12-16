@@ -29,6 +29,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { EVALS_EXCLUDE } from "./lib/evals-exclude.mjs";
 import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -41,14 +42,11 @@ export const HOSTILE_FREEMEM = 2 * 1024 ** 3 + 7 * 4096;
 export const DECOYS = ["ndx", "rex"];
 
 /**
- * The sourcevision evals are slow, write .gitignore files into
- * tests/fixtures/sv-evals, and run only through `pnpm gauntlet:evals`. The
- * root runner (scripts/run-vitest-bind-aware.mjs, profile "root") excludes
- * them with this glob; the profile does too, so it runs the same files.
+ * The vitest arguments the profile runs with. The sourcevision evals are slow,
+ * write .gitignore files into tests/fixtures/sv-evals, and run only through
+ * `pnpm gauntlet:evals`; the profile leaves them out as the root runner does,
+ * so it runs the same files.
  */
-export const EVALS_EXCLUDE = "**/sourcevision-evals/evals.test.js";
-
-/** The vitest arguments the profile runs with. */
 export function hostileVitestArgs(args) {
   return ["run", ...args, "--exclude", EVALS_EXCLUDE];
 }
