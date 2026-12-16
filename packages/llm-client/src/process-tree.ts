@@ -88,6 +88,8 @@ export function treeKillCommand(pid: number): { command: string; args: string[] 
   return { command: "taskkill", args: ["/PID", String(pid), "/T", "/F"] };
 }
 
+const DEFAULT_TASKKILL_SYNC_TIMEOUT_MS = 10_000;
+
 /** Injectable seams for {@link terminateTreeByPidSync}. Defaults are the real thing. */
 export interface TerminateByPidOptions {
   platform?: NodeJS.Platform;
@@ -120,7 +122,7 @@ export function terminateTreeByPidSync(pid: number, opts: TerminateByPidOptions 
     platform = process.platform,
     execFileSyncImpl = execFileSync,
     killImpl = (p, signal) => process.kill(p, signal),
-    timeoutMs = 10_000,
+    timeoutMs = DEFAULT_TASKKILL_SYNC_TIMEOUT_MS,
   } = opts;
 
   if (supportsProcessGroups(platform)) {
@@ -131,14 +133,8 @@ export function terminateTreeByPidSync(pid: number, opts: TerminateByPidOptions 
     } catch {
       // Not a group leader, or already gone — fall through.
     }
-  } else {
-    try {
-      const { command, args } = treeKillCommand(pid);
-      execFileSyncImpl(command, args, { stdio: "ignore", windowsHide: true, timeout: timeoutMs });
-      return;
-    } catch {
-      // taskkill is missing, or the tree is already gone — fall through.
-    }
+  } else if (runTaskkillSync(pid, execFileSyncImpl, timeoutMs) === "exited-zero") {
+    return;
   }
 
   try {
@@ -146,6 +142,33 @@ export function terminateTreeByPidSync(pid: number, opts: TerminateByPidOptions 
   } catch {
     // Already gone.
   }
+}
+
+/**
+ * `taskkill /T /F` on `pid`, synchronously. `exited-zero`: it ran and succeeded.
+ * `ran`: it ran and exited non-zero — usually "process not found", a normal
+ * race during termination, so the tree walk still happened. Otherwise the
+ * {@link FailedProcessLookup} saying why it did not run.
+ */
+function runTaskkillSync(
+  pid: number,
+  execFileSyncImpl: typeof execFileSync,
+  timeoutMs: number,
+): "exited-zero" | "ran" | FailedProcessLookup {
+  const { command, args } = treeKillCommand(pid);
+  try {
+    execFileSyncImpl(command, args, { stdio: "ignore", windowsHide: true, timeout: timeoutMs });
+    return "exited-zero";
+  } catch (error) {
+    // execFileSync throws for a non-zero exit too; that error carries a numeric status.
+    if (typeof (error as { status?: unknown } | null)?.status === "number") return "ran";
+    const reason = failureReason(error);
+    return { command: taskkillLabel(command, args), reason: reason === "ETIMEDOUT" ? "timeout" : reason };
+  }
+}
+
+function taskkillLabel(command: string, args: string[]): string {
+  return [command, ...args].join(" ");
 }
 
 /** Injectable seams. Defaults are the real thing; tests replace them. */
@@ -340,8 +363,18 @@ export interface TreeKillResult {
   stateKnown: boolean;
   /** Each lookup that failed, in order, de-duplicated. */
   failedLookups: FailedProcessLookup[];
-  /** True only when the table was not needed, or was read with state. */
+  /**
+   * True only when the table was not needed, or was read with state — and, on
+   * Windows, only when taskkill ran.
+   */
   complete: boolean;
+  /**
+   * Windows: `taskkill /T` did not run (`failedLookups` names the command and
+   * why), so only the direct child was stopped and processes it started may
+   * still be running. `table` stays `not-needed`: Windows reads no table.
+   * `complete` is false whenever this is set.
+   */
+  treeWalkFailed?: true;
   /**
    * The command had already exited, but its process group still had members,
    * which were signalled. Its descendants that had left the group could not be
@@ -741,6 +774,12 @@ function notNeeded(): TreeKillResult {
  */
 export function describeIncompleteTreeKill(result: TreeKillResult | undefined): string | null {
   if (!result || result.complete) return null;
+  if (result.treeWalkFailed) {
+    const failures = result.failedLookups.map((f) => `could not run \`${f.command}\` (${f.reason})`);
+    const what = failures.length > 0 ? failures.join("; ") : "could not walk the process tree";
+    return `The process tree kill ${what}; only the direct child was stopped, ` +
+      "and processes it started may still be running.";
+  }
   if (result.leaderExited) {
     return "The command had already exited while processes it started were still running; " +
       "they were signalled, but any that left its process group could not be found.";
@@ -1051,37 +1090,65 @@ async function terminateWindowsTree(
   child: ChildProcess,
   forceKillTimeoutMs: number,
   spawnImpl: typeof spawn,
-): Promise<void> {
-  if (!isChildRunning(child)) return;
-  if (!child.pid) return terminateChildProcess(child, forceKillTimeoutMs);
+): Promise<FailedProcessLookup | null> {
+  if (!child.pid) {
+    await terminateChildProcess(child, forceKillTimeoutMs);
+    return null;
+  }
 
+  const failed = await runTaskkill(child.pid, forceKillTimeoutMs, spawnImpl);
+
+  await raceWithTimeout(waitForChildExit(child), forceKillTimeoutMs);
+  if (isChildRunning(child)) {
+    // taskkill did not get it (or never ran): still deal with the direct child.
+    await terminateChildProcess(child, forceKillTimeoutMs);
+  }
+  return failed;
+}
+
+/**
+ * Run `taskkill /T /F` on `pid` and wait, bounded, for it to report back.
+ *
+ * Null when the tree walk ran: taskkill spawned and closed before the deadline.
+ * Any exit code counts — non-zero usually means "process not found", which
+ * during termination is a normal race, not an error worth surfacing. Otherwise
+ * the command and why it did not run: the spawn error code, the `error`
+ * event's code, or `timeout`.
+ */
+async function runTaskkill(
+  pid: number,
+  timeoutMs: number,
+  spawnImpl: typeof spawn,
+): Promise<FailedProcessLookup | null> {
+  const { command, args } = treeKillCommand(pid);
+  const label = taskkillLabel(command, args);
+  let killer: ChildProcess;
   try {
     // Plain argv spawn, not the cmd.exe-wrapping spawnCli: taskkill is a real
     // .exe on PATH rather than a .cmd shim, so the wrapper buys nothing, and
     // importing spawnCli here would put an import cycle between this module and
     // exec.ts. No shell is involved either way.
-    const { command, args } = treeKillCommand(child.pid);
-    const killer = spawnImpl(command, args, { stdio: "ignore", windowsHide: true });
-
-    // Bounded: a taskkill that never reports back must not wedge the caller. Any
-    // exit code counts as done — non-zero usually means "process not found",
-    // which during termination is a normal race, not an error worth surfacing.
-    await raceWithTimeout(
-      new Promise<void>((resolve) => {
-        killer.once("close", () => resolve());
-        killer.once("error", () => resolve());
-      }),
-      forceKillTimeoutMs,
-    );
-  } catch {
-    // taskkill itself could not be spawned — fall through to the direct kill.
+    killer = spawnImpl(command, args, { stdio: "ignore", windowsHide: true });
+  } catch (error) {
+    return { command: label, reason: failureReason(error) };
   }
 
-  await raceWithTimeout(waitForChildExit(child), forceKillTimeoutMs);
-  if (!isChildRunning(child)) return;
-
-  // taskkill did not get it (or never ran): still deal with the direct child.
-  return terminateChildProcess(child, forceKillTimeoutMs);
+  // Bounded: a taskkill that never reports back must not wedge the caller.
+  let failure: string | null = "timeout";
+  await raceWithTimeout(
+    new Promise<void>((resolve) => {
+      killer.once("close", () => {
+        failure = null;
+        resolve();
+      });
+      killer.once("error", (error: Error) => {
+        failure = failureReason(error);
+        resolve();
+      });
+    }),
+    timeoutMs,
+  );
+  return failure === null ? null : { command: label, reason: failure };
 }
 
 /**
@@ -1124,7 +1191,8 @@ async function stopExitedLeaderGroup(
  *
  * Children must be spawned with {@link treeKillSpawnOptions} for the POSIX path
  * to reach grandchildren. Never rejects. Resolves what the kill could see of the
- * process table ({@link TreeKillResult}); Windows never reads one. A child that
+ * process table ({@link TreeKillResult}); Windows never reads one, and reports
+ * `treeWalkFailed` when taskkill could not run. A child that
  * has already exited resolves not-needed, unless it was `spawnedAsGroupLeader`
  * and its group still has members.
  */
@@ -1155,8 +1223,13 @@ export async function terminateProcessTree(
     const lookup = { spawnImpl, platform, procDir };
     return terminatePosixTree(child, forceKillTimeoutMs, killGroup, lookup, freeze, scanTimeoutMs);
   }
-  await terminateWindowsTree(child, forceKillTimeoutMs, spawnImpl);
-  return notNeeded();
+  const failed = await terminateWindowsTree(child, forceKillTimeoutMs, spawnImpl);
+  return failed ? treeWalkFailed(failed) : notNeeded();
+}
+
+/** Windows: taskkill did not run, so only the direct child was stopped. */
+function treeWalkFailed(failed: FailedProcessLookup): TreeKillResult {
+  return { ...notNeeded(), failedLookups: [failed], complete: false, treeWalkFailed: true };
 }
 
 /**
@@ -1194,7 +1267,9 @@ export interface TerminateOwnTreeOptions {
  * in it is alive, and the walk ends with this process. POSIX: SIGTERM each
  * descendant (deepest first), SIGKILL any still there after the grace period,
  * then SIGTERM ourselves, so the program's own stop handling runs last.
- * Resolves what the descendant lookup could see ({@link TreeKillResult}).
+ * Resolves what the descendant lookup could see ({@link TreeKillResult}); on
+ * Windows, `treeWalkFailed` when taskkill could not run — though there the
+ * fallback kill usually ends this process before anyone reads the result.
  */
 export async function terminateOwnTree(opts: TerminateOwnTreeOptions = {}): Promise<TreeKillResult> {
   const {
@@ -1208,8 +1283,10 @@ export async function terminateOwnTree(opts: TerminateOwnTreeOptions = {}): Prom
   } = opts;
 
   if (!supportsProcessGroups(platform)) {
-    terminateTreeByPidSync(pid, { platform, execFileSyncImpl, killImpl });
-    return notNeeded();
+    // terminateTreeByPidSync's order, keeping taskkill's outcome for the result.
+    const outcome = runTaskkillSync(pid, execFileSyncImpl, DEFAULT_TASKKILL_SYNC_TIMEOUT_MS);
+    if (outcome !== "exited-zero") trySignal(killImpl, pid, "SIGTERM");
+    return typeof outcome === "object" ? treeWalkFailed(outcome) : notNeeded();
   }
 
   const report = new TableReport();

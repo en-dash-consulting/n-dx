@@ -579,9 +579,61 @@ describe("terminateProcessTree — Windows", () => {
       throw new Error("ENOENT");
     }) as unknown as typeof import("node:child_process").spawn;
 
-    await terminateProcessTree(child, { ...win, spawnImpl });
+    const result = await terminateProcessTree(child, { ...win, spawnImpl });
 
     expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(result).toMatchObject({
+      complete: false,
+      treeWalkFailed: true,
+      failedLookups: [{ command: "taskkill /PID 777 /T /F", reason: "ENOENT" }],
+    });
+  });
+
+  it("reports an incomplete kill when taskkill emits an error", async () => {
+    const child = fakeChild(777);
+    const spawnImpl = (() => {
+      const killer = new EventEmitter();
+      setTimeout(() => killer.emit("error", Object.assign(new Error("spawn taskkill EPERM"), { code: "EPERM" })), 5);
+      return killer;
+    }) as unknown as typeof import("node:child_process").spawn;
+
+    const result = await terminateProcessTree(child, { ...win, spawnImpl });
+
+    expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(result.complete).toBe(false);
+    expect(result.failedLookups).toEqual([{ command: "taskkill /PID 777 /T /F", reason: "EPERM" }]);
+  });
+
+  it("reports an incomplete kill when taskkill never reports back", async () => {
+    const child = fakeChild(777);
+    const spawnImpl = (() => new EventEmitter()) as unknown as typeof import("node:child_process").spawn;
+
+    const result = await terminateProcessTree(child, { ...win, spawnImpl });
+
+    expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(result).toMatchObject({
+      complete: false,
+      treeWalkFailed: true,
+      failedLookups: [{ command: "taskkill /PID 777 /T /F", reason: "timeout" }],
+    });
+  });
+
+  it("stays complete when taskkill ran and exited non-zero", async () => {
+    const child = fakeChild(777);
+    const spawnImpl = (() => {
+      const killer = new EventEmitter();
+      setTimeout(() => {
+        child.simulateExit();
+        killer.emit("close", 128); // "process not found": a normal race
+      }, 5);
+      return killer;
+    }) as unknown as typeof import("node:child_process").spawn;
+
+    const result = await terminateProcessTree(child, { ...win, spawnImpl });
+
+    expect(result.complete).toBe(true);
+    expect(result.treeWalkFailed).toBeUndefined();
+    expect(result.failedLookups).toEqual([]);
   });
 
   it("never signals a process group on Windows", async () => {
@@ -1276,6 +1328,22 @@ describe("describeIncompleteTreeKill", () => {
     expect(text).toBe(
       "The command had already exited while processes it started were still running; " +
         "they were signalled, but any that left its process group could not be found.",
+    );
+    expect(text).not.toContain("process table");
+  });
+
+  it("words a Windows taskkill that could not run without mentioning a process table", () => {
+    const text = describeIncompleteTreeKill({
+      table: "not-needed",
+      tableSource: null,
+      stateKnown: false,
+      failedLookups: [{ command: "taskkill /PID 777 /T /F", reason: "ENOENT" }],
+      complete: false,
+      treeWalkFailed: true,
+    });
+    expect(text).toBe(
+      "The process tree kill could not run `taskkill /PID 777 /T /F` (ENOENT); only the direct child was stopped, " +
+        "and processes it started may still be running.",
     );
     expect(text).not.toContain("process table");
   });
