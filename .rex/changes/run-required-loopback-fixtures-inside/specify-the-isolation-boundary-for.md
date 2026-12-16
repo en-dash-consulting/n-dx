@@ -10,6 +10,7 @@ acceptanceCriteria:
   - "Record baseline outcomes, the existing bind-aware exclusions and the minimum lifecycle for IPv4 and supported IPv6 fixtures, including startup, client access, termination and timeout."
   - "Define permitted peer identity and test denials for pre-existing local services, concurrent runs, wildcard listeners, external destinations and DNS. Repository content cannot widen the boundary."
   - "Select a design per backend with a documented unsupported outcome if isolation cannot be established. Do not grant generic localhost access or replace network-specific assertions with mocks."
+  - "Keep one list of every test that still needs a real socket, each with its reason and owned by this change: the root unit listens rows (hub-faults, web-port-occupant, web-stop-permission), the root e2e and integration listeners (cli-start and its hub, auth and two-project variants, cli-web, mcp-transport and mcp-transport-hub, cli-mcp-shim, mcp-shim-bridge, hub-port-identification), sourcevision cli-serve, graview-face serve, the real-socket rows from the web sort task and llm-client's real-socket integration test. Every listens row left in tests/unit-tier-register.md has a matching entry, and the list is updated as the mock tasks land."
 priority: "high"
 tags:
   - "hench"
