@@ -23,11 +23,6 @@
  * (`isolate: false`) projects re-run setupFiles before every test file in the
  * same process, and nothing here spawns a process.
  *
- * Replaces tests/setup-session-env.js, tests/setup-ndx-home.js,
- * tests/setup-sandbox-env.js and e2e-helpers' withSandboxedClaudeConfig. The
- * old setup files stay on disk, unreferenced, until a CI run on all three
- * operating systems is green with this harness; then they are deleted.
- *
  * @see TESTING.md#hermetic-harness
  */
 
