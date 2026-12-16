@@ -1370,6 +1370,30 @@ const ORCHESTRATOR_HELP_DEFS = {
     ],
     related: ["start"],
   },
+  "install-sample": {
+    summary: "install a safe, easily destroyable sample webapp",
+    description:
+      "Writes a small static webapp to <dir>/sample-app/ and adds a sample change\n" +
+      "to the PRD with two tasks: a counter bug to fix and a dark mode to add.\n" +
+      "Use it to try 'ndx work' and the dashboard on something disposable.\n" +
+      "'ndx destroy-sample' removes both again.",
+    usage: "ndx install-sample [dir]",
+    examples: [
+      { command: "ndx install-sample .", description: "Install into the current project" },
+      { command: "ndx work --auto .", description: "Then let the agent pick up a sample task" },
+    ],
+    related: ["destroy-sample", "start", "work"],
+  },
+  "destroy-sample": {
+    summary: "remove the sample webapp and its PRD items",
+    description:
+      "Removes <dir>/sample-app/ and the sample PRD items 'ndx install-sample'\n" +
+      "added. It removes the PRD items first, and stops without deleting\n" +
+      "anything when the PRD is locked by another writer.",
+    usage: "ndx destroy-sample [dir]",
+    examples: [{ command: "ndx destroy-sample .", description: "Remove the sample from the current project" }],
+    related: ["install-sample"],
+  },
   iso: {
     tool: "ndx",
     command: "iso",
