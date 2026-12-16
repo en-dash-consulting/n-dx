@@ -91,8 +91,8 @@ describe("updateSource", () => {
   });
 
   it("reads the docs site's feed for this architecture", () => {
-    expect(updateSource(packaged)).toEqual({ kind: "feed", url: feedUrl("arm64"), testFeed: false, install: "squirrel" });
-    expect(updateSource({ ...packaged, arch: "x64" })).toEqual({ kind: "feed", url: feedUrl("x64"), testFeed: false, install: "squirrel" });
+    expect(updateSource(packaged)).toEqual({ kind: "feed", url: feedUrl("arm64"), testFeed: false, install: "squirrel", platform: "darwin" });
+    expect(updateSource({ ...packaged, arch: "x64" })).toEqual({ kind: "feed", url: feedUrl("x64"), testFeed: false, install: "squirrel", platform: "darwin" });
     expect(updateSource({ ...packaged, arch: "ia32" }).kind).toBe("unavailable");
   });
 
@@ -100,17 +100,24 @@ describe("updateSource", () => {
     expect(feedUrl("x64", "win32")).toBe("https://docs.n-dx.dev/desktop/win32-x64.json");
     expect(allowedFeedUrl(feedUrl("arm64", "win32"))).toBe(true);
     expect(allowedFeedUrl("https://docs.n-dx.dev/desktop/linux-x64.json")).toBe(false);
-    expect(updateSource({ ...packaged, arch: "x64", platform: "win32" })).toEqual({ kind: "feed", url: feedUrl("x64", "win32"), testFeed: false, install: "browser" });
+    expect(updateSource({ ...packaged, arch: "x64", platform: "win32" })).toEqual({ kind: "feed", url: feedUrl("x64", "win32"), testFeed: false, install: "browser", platform: "win32" });
     expect(updateSource({ ...packaged, platform: "darwin" })).toMatchObject({ install: "squirrel" });
     expect(updateSource({ ...packaged, arch: "x64", platform: "linux" })).toMatchObject({ kind: "unavailable", reason: expect.stringMatching(/no app updates for this system \(linux\)/) });
     const env = { [UPDATE_FEED_ENV]: "http://127.0.0.1:8000/win32-x64.json" };
-    expect(updateSource({ ...packaged, releaseSigned: false, arch: "x64", platform: "win32", env })).toEqual({ kind: "feed", url: env[UPDATE_FEED_ENV], testFeed: true, install: "browser" });
+    expect(updateSource({ ...packaged, releaseSigned: false, arch: "x64", platform: "win32", env })).toEqual({ kind: "feed", url: env[UPDATE_FEED_ENV], testFeed: true, install: "browser", platform: "win32" });
+  });
+
+  it("sends an unsigned Mac build to the browser, but keeps Squirrel for a signed one and for a test feed", () => {
+    expect(updateSource({ ...packaged, releaseSigned: false })).toEqual({ kind: "feed", url: feedUrl("arm64"), testFeed: false, install: "browser", platform: "darwin" });
+    expect(updateSource(packaged)).toMatchObject({ install: "squirrel" });
+    const env = { [UPDATE_FEED_ENV]: "http://127.0.0.1:8000/darwin-arm64.json" };
+    expect(updateSource({ ...packaged, releaseSigned: false, env })).toMatchObject({ install: "squirrel", testFeed: true });
   });
 
   it("takes a loopback test feed only in a build that is not release-signed", () => {
     const env = { [UPDATE_FEED_ENV]: "http://127.0.0.1:8000/darwin-arm64.json" };
-    expect(updateSource({ ...packaged, env })).toEqual({ kind: "feed", url: feedUrl("arm64"), testFeed: false, install: "squirrel" });
-    expect(updateSource({ ...packaged, releaseSigned: false, env })).toEqual({ kind: "feed", url: env[UPDATE_FEED_ENV], testFeed: true, install: "squirrel" });
+    expect(updateSource({ ...packaged, env })).toEqual({ kind: "feed", url: feedUrl("arm64"), testFeed: false, install: "squirrel", platform: "darwin" });
+    expect(updateSource({ ...packaged, releaseSigned: false, env })).toEqual({ kind: "feed", url: env[UPDATE_FEED_ENV], testFeed: true, install: "squirrel", platform: "darwin" });
     expect(updateSource({ ...packaged, releaseSigned: false, env: { [UPDATE_FEED_ENV]: "https://evil.example/f.json" } })).toMatchObject({ kind: "unavailable" });
   });
 });

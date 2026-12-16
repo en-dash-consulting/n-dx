@@ -6,10 +6,12 @@
  * site, one file per system and architecture (`darwin-arm64.json`,
  * `win32-x64.json`, …), written by `scripts/update-feed.mjs`.
  *
- * How an accepted update is installed depends on the system: on macOS
- * Squirrel downloads it and installs it on restart; on Windows, which has no
+ * How an accepted update is installed depends on the build: a release-signed
+ * Mac build (or an unsigned one reading a test feed) lets Squirrel download it
+ * and install it on restart; an unsigned Mac build, which Squirrel could never
+ * update, opens the download page in the browser; on Windows, which has no
  * Squirrel installer to update (no new dependency), the browser downloads the
- * release's zip and the user replaces the app with it. It is
+ * release's zip and the user replaces the app with it. The feed is
  * untrusted data: every field is checked here, and its text is only ever shown
  * as plain text.
  *
@@ -49,9 +51,17 @@ export function isUpdatePlatform(value: string): value is UpdatePlatform {
   return (UPDATE_PLATFORMS as readonly string[]).includes(value);
 }
 
-export function installMethod(platform: UpdatePlatform): UpdateInstall {
-  return platform === "darwin" ? "squirrel" : "browser";
+/**
+ * Squirrel.Mac installs an update only over a copy signed like the running app,
+ * so a Mac build gets it only when release-signed or reading a local test feed;
+ * an ad-hoc (preview) Mac build, like Windows, sends the user to the browser.
+ */
+export function installMethod(platform: UpdatePlatform, { releaseSigned, testFeed }: { releaseSigned: boolean; testFeed: boolean }): UpdateInstall {
+  return platform === "darwin" && (releaseSigned || testFeed) ? "squirrel" : "browser";
 }
+
+/** Where an unsigned Mac build sends the user for a new version. */
+export const DESKTOP_DOWNLOAD_PAGE = `https://${UPDATE_FEED_HOST}/desktop/`;
 
 export function releaseTag(version: string): string {
   return `desktop-v${version}`;
@@ -117,7 +127,7 @@ export function allowedDownloadUrl(raw: unknown, version: string, { testFeed = f
 }
 
 export type UpdateSource =
-  | { kind: "feed"; url: string; testFeed: boolean; install: UpdateInstall }
+  | { kind: "feed"; url: string; testFeed: boolean; install: UpdateInstall; platform: UpdatePlatform }
   /** This copy cannot check: `reason` says why, for a check the user asked for. */
   | { kind: "unavailable"; reason: string };
 
@@ -136,14 +146,13 @@ export function updateSource({ isPackaged, releaseSigned, arch, platform = "darw
   if (!isPackaged) return { kind: "unavailable", reason: "This copy runs from a source checkout. Update it with git, not from the app." };
   if (!isUpdatePlatform(platform)) return { kind: "unavailable", reason: `There are no app updates for this system (${platform}) yet. Download new versions from ${DOWNLOAD_SITE}.` };
   if (!isUpdateArch(arch)) return { kind: "unavailable", reason: `There are no updates for this architecture (${arch}).` };
-  const install = installMethod(platform);
   const override = env[UPDATE_FEED_ENV];
   if (override && !releaseSigned) {
     return allowedFeedUrl(override, { testFeed: true })
-      ? { kind: "feed", url: override, testFeed: true, install }
+      ? { kind: "feed", url: override, testFeed: true, install: installMethod(platform, { releaseSigned, testFeed: true }), platform }
       : { kind: "unavailable", reason: `${UPDATE_FEED_ENV} must be an http address on this machine, without a query.` };
   }
-  return { kind: "feed", url: feedUrl(arch, platform), testFeed: false, install };
+  return { kind: "feed", url: feedUrl(arch, platform), testFeed: false, install: installMethod(platform, { releaseSigned, testFeed: false }), platform };
 }
 
 /** Whether the app's generated `package.json` marks a release-signed build (set by `scripts/package-mac.mjs` or `package-win.mjs`). */

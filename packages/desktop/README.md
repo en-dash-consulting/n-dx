@@ -311,8 +311,13 @@ a hub still running from it. A new version therefore waits for a quiet moment:
   **Check for Updates Automatically** turns the daily checks off. Automatic
   checks that fail, or find no feed, say nothing.
 - A source checkout (`pnpm desktop`) never checks.
-- Only a Developer ID build can install an update; an ad-hoc build says so and
-  points to the download page.
+- Only a Developer ID build can install an update. An ad-hoc (preview) Mac
+  build, which Squirrel could never update, takes none of the steps above: on
+  **Update** it opens `https://docs.n-dx.dev/desktop/` in your browser and
+  holds nothing, pauses no loop and downloads nothing. You replace the app
+  yourself. It still restarts its own hub left running from a replaced bundle
+  (after a manual reinstall) at the next quiet moment. The exception is a
+  build reading `NDX_DESKTOP_UPDATE_FEED`, which uses the steps above.
 - The feed is untrusted: it must point at a `.zip` of this repository's
   `desktop-v<version>` release, and its text is shown as plain text.
 - **Trying it locally:**
