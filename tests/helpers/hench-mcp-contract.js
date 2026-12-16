@@ -94,7 +94,7 @@ export function contractDecision(binding, server, method, params = {}, evidence 
     const parent = evidence.parent;
     if (!text(args.parentId) || parent?.verified !== true || parent.input !== args.parentId
       || !text(parent.id)) return 'deny';
-    return type === 'task' && parent.id === binding.assignedTaskId ? 'deny' : 'allow';
+    return ['task', 'change'].includes(type) && parent.id === binding.assignedTaskId ? 'deny' : 'allow';
   }
   if (scoped && params.name === 'place_change') {
     if (!text(args.id) || Object.keys(args).some(key => !['id', 'target', 'relation'].includes(key))) return 'deny';

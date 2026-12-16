@@ -37,8 +37,9 @@ or shell tools. Executor and self-review have the following Rex permissions.
   null. Use the bound role regardless of `NDX_AGENT_RUN`.
 - Resolve the effective type (including legacy `level`) and any parent alias
   in the write transaction. Require a verified resolution of that exact input.
-  When the assignment itself is a change, refuse a task directly beneath it.
-  Splitting transfers work to an ID outside the assignment. Keep follow-ups
+  When the assignment is a change, refuse a task or change directly beneath
+  it, including an addition that defaults to `change`. A task split moves work
+  outside the assignment. An open nested change prevents completion. Keep follow-ups
   in a separate change with `discoveredFrom: { item: "<assigned id>" }`. If
   supplied, this field must identify the assignment. Subtasks remain available
   under a task. Step 3 of the default managed workflow must explain this
@@ -217,9 +218,13 @@ and policy.
 Task `432c7959` creates `McpAuthorityV1`, the server identity function and
 pure read grants in `@n-dx/llm-client`. Check each against the independent
 inventory and account for the Hench gateway export budget.
-Task `f5b938b9` adds write and argument rules there and server enforcement,
-again compared with that inventory. Between these tasks only pure lookups
-receive unattended approval. Strict server argument checks are still pending.
+One shared function computes `argumentPolicyDigest` from a versioned policy.
+Task `432c7959` supplies only the read grant. Task `f5b938b9` extends that input
+with write and argument rules. A changed digest prevents session reuse.
+
+Task `f5b938b9` checks server enforcement against the same inventory.
+Until then, only pure lookups receive unattended approval and strict
+server argument checks remain pending.
 Task `c4c1b3ff` owns Hench finding persistence.
 
 Keep `432c7959` blocked until Claude rechecks this revised contract and the

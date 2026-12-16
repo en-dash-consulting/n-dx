@@ -197,6 +197,21 @@ describe('revised contract boundaries', () => {
     expect(call(b, 'add_item', { ...args, type: 'subtask', parentId: 'T-1' }, resolved('T-1', 'task'))).toBe('allow');
   });
 
+  it.each(['executor', 'self-review'])('%s cannot nest a change under the assigned change', role => {
+    const b = { ...binding(role), assignedTaskId: 'assigned-change' };
+    const change = { title: 'Follow-up', discoveredFrom: { item: b.assignedTaskId } };
+    for (const fields of [{ type: 'change' }, {}]) {
+      const args = { ...change, ...fields };
+      for (const parentId of [b.assignedTaskId, 'CH-1']) {
+        const parent = { verified: true, input: parentId, id: b.assignedTaskId };
+        expect(call(b, 'add_item', { ...args, parentId }, { ...verified, parent })).toBe('deny');
+      }
+      expect(call(b, 'add_item', args)).toBe('allow');
+      const parent = { verified: true, input: 'CH-2', id: 'other-change' };
+      expect(call(b, 'add_item', { ...args, parentId: 'CH-2' }, { ...verified, parent })).toBe('allow');
+    }
+  });
+
   it.each(['executor', 'self-review'])('%s verifies the stored change before recording touches', role => {
     const b = binding(role);
     const args = { id: 'CH-1', target: 'A1', relation: 'touches' };
