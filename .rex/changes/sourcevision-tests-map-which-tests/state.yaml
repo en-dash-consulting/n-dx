@@ -138,6 +138,9 @@ items:
     resolutionDetail: "Closed by hand under the sandbox rule; hench's gate did not pass. Work commits df9836126 (first run: testedBy on get_file_info, rex wording), b8276362c (second run, 14978126-2450-44e6-b42c-1298367fcca2: room in the AGENTS.md limit, onboarding) and 122402e9a (third run, 1d65bf76-2109-4551-a490-030235a6d9c1: get_tests_map, tool lists, workflow line, instruction files). The third run's gate selected root, graview, sourcevision and web. graview passed. The other three did not run: \"Required tests need local socket binding. Cannot run the complete selection.\" It listed no failed test. Its own list of refused files, all for one cause, local ports (loopback) refused by the sandbox: root 4 (tests/e2e/cli-start, cli-start-two-projects, cli-web, mcp-transport); sourcevision 1 (tests/e2e/cli-serve); web 121 (\"tests/integration/server/capture-ask.test.ts, capture-next-steps.test.ts, capture-recommendations.test.ts and 118 more\"). Run outside the sandbox on 122402e9a, no failures: build, typecheck, affected suites since 72bfd03ea (root 5553 passed and 15 skipped in 382 s, graview 110, sourcevision 3887 and 65 skipped, web 9785 and 14 skipped), graview-face 47, and by name cli-dev, scheduler-startup, assistant-body-drift, agents-md-size-budget, instruction-alignment, prompt-census and the 4 refused root files (253), sourcevision mcp, cli-serve and analyze-progress (72), rex criteria and recommend (77, 2 skipped), which include the hand-written `Tests exercise parseConfig` case. All 16 suites passed on the merge 72bfd03ea before this work. The PHP pack sentence (lang-kit AGENTS.md) and the seams paragraph (web AGENTS.md) were checked word for word in docs/. No limit was raised: the tightest chain has 48 bytes left. The prompt baseline needed no re-recording. macOS only: Linux and Windows have not run these commits yet."
     lastModified: "2026-12-15T20:54:22.245Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d17c8f58-1e41-485a-b615-e0226a98e854":
+    lastModified: "2026-12-16T05:09:44.940Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dfab142c-38d1-4832-baa4-f31b7e090a27":
     lastModified: "2026-12-15T09:40:16.162Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
@@ -165,7 +168,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc868bc-3613-4769-ab19-d5cc360260ec":
     createdAt: "2026-12-14T20:43:24.983Z"
-    lastModified: "2026-12-16T04:21:32.902Z"
+    lastModified: "2026-12-16T05:09:44.940Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fa36d94b-b2aa-40f3-b7c6-448fe01e507b":
     status: "completed"
