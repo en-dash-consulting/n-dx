@@ -48,6 +48,7 @@
     "cli-brand.js",
     "cli-identity.js",
     "cli-ink.js",
+    "init-subprocess.js",
     "config.js",
     "ci.js",
     "web.js",
