@@ -119,10 +119,15 @@ items:
     lastModified: "2026-12-15T03:29:26.143Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5bfe8673-4725-4a54-bd7c-f43305c1f4d1":
+    status: "completed"
     startedAt: "2026-12-16T17:04:58.149Z"
-    activeIntervals: [{"end":"2026-12-16T17:21:57.101Z","start":"2026-12-16T17:04:58.149Z"}]
+    completedAt: "2026-12-16T17:42:25.346Z"
+    endedAt: "2026-12-16T17:42:25.346Z"
+    activeIntervals: [{"end":"2026-12-16T17:21:57.101Z","start":"2026-12-16T17:04:58.149Z"},{"end":"2026-12-16T17:42:25.346Z","start":"2026-12-16T17:42:25.346Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 20ae5f77790269231143b42189d545bf7238bc6a]: desktop, graview-face, hench, llm-client, sourcevision, web\nFailing tests (28):\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n… and 20 more"
-    lastModified: "2026-12-16T17:21:58.121Z"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand under the hub's hand-close rules; the gate did not pass. Work: 17c4b2ac2.\n- Gate (run 2ef51dc2): \"Test gate selected: root, desktop, graview, graview-face, hench, lang-go, lang-java, lang-kit, lang-php, lang-python, lang-runtime, lang-sql, lang-terraform, llm-client, rex, sourcevision, web\". Every failure was an accepted cause:\n  - local port refused: root, sourcevision and web refused to start; desktop hub-connection, graview-face serve.test.ts and llm-client local-provider-streaming hit listen EPERM;\n  - ps refused: hench's two test-gate-kill-tree tests;\n  - .hench hidden: llm-client repo-trust.\n- My own run outside the sandbox at 747464ce4 passed: run-all-tests all 17/17, root-policy 282/282, register record (report mode) \"0 unregistered, 0 stale, 0 missing\", cli-dev 2/2, scheduler-startup 12/12.\n- Linux and Windows have not run this commit; the Windows rows and the cmd.exe unwrap are proven only by the Windows CI legs, which must pass on all three systems before merge."
+    lastModified: "2026-12-16T17:42:25.346Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7b1c9ac9-bbe9-4e72-96fb-eca3d00b0b35":
     status: "completed"
@@ -175,16 +180,26 @@ items:
     lastModified: "2026-12-16T00:18:48.147Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ac038bd8-01bf-4848-8018-2ced74165d21":
+    status: "completed"
     startedAt: "2026-12-16T16:58:49.393Z"
-    activeIntervals: [{"end":"2026-12-16T17:01:58.522Z","start":"2026-12-16T16:58:49.393Z"}]
+    completedAt: "2026-12-16T17:42:21.949Z"
+    endedAt: "2026-12-16T17:42:21.949Z"
+    activeIntervals: [{"end":"2026-12-16T17:01:58.522Z","start":"2026-12-16T16:58:49.393Z"},{"end":"2026-12-16T17:42:21.949Z","start":"2026-12-16T17:42:21.949Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected a1f7e8a6b66ae753e47ef0ab3e5b6af5e36cc682]: desktop; desktop failed again on a re-run\nFailing tests (18):\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- tests/integration/hub-connection.test.ts > HubClient > sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n  TestTimeoutError: Test timed out in 5000ms.\n- tests/integration/hub-connection.test.ts > HubClient > mints no nonce without a token, and reports an unreachable hub as status 0\n  TestTimeoutError: Test timed out in 5000ms.\n… and 10 more"
-    lastModified: "2026-12-16T17:02:00.453Z"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand under the hub's hand-close rules; the gate did not pass. Work: d60ca28a6.\n- Gate (run 55866994): \"Test gate selected: root-policy, desktop\". desktop failed only hub-connection's 6 listen EPERM tests (accepted: local port refused); the probe test passed in the gate.\n- Suites the gate did not run are covered by my own run outside the sandbox at 747464ce4: run-all-tests all 17/17 (desktop 267/267), root-policy 282/282, register record 0/0/0, cli-dev 2/2, scheduler-startup 12/12. Before the restack, at 4c625c507: desktop 267/267 and the probe file 5/5 in a row at load about 20. The agent's kill-only-the-shell copy failed on isAlive and was not committed.\n- Linux and Windows have not run this commit; CI must pass on all three systems before merge."
+    lastModified: "2026-12-16T17:42:21.949Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b218e532-14c2-4c30-9151-c68a2a4d290f":
+    status: "completed"
     startedAt: "2026-12-16T04:58:53.579Z"
-    activeIntervals: [{"end":"2026-12-16T05:03:25.441Z","start":"2026-12-16T04:58:53.579Z"}]
+    completedAt: "2026-12-16T17:42:17.665Z"
+    endedAt: "2026-12-16T17:42:17.665Z"
+    activeIntervals: [{"end":"2026-12-16T05:03:25.441Z","start":"2026-12-16T04:58:53.579Z"},{"end":"2026-12-16T17:42:17.665Z","start":"2026-12-16T17:42:17.665Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 91d6e8d4ebe5cbbca4ad3fea4a647511799b2fd8]: desktop\nFailing tests (14):\n- gives up at the timeout and kills the child's process group\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- tests/integration/hub-connection.test.ts > HubClient > sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n  TestTimeoutError: Test timed out in 5000ms.\n  This test is new or changed in this task. If it fails while setting up (undefined values, missing files, fixtures or config), the test may be wrong: fix the test rather than the code.\n… and 6 more"
-    lastModified: "2026-12-16T05:03:28.784Z"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand under the hub's hand-close rules; the gate did not pass. Work: ecf38459f; the probe race it left is fixed by ac038bd8 (d60ca28a6).\n- Gate (run 0766ce02): \"Test gate selected: root, desktop\". root was excluded because loopback was unavailable (its 4 port files). desktop failed 6 listen EPERM tests in hub-connection (accepted: local port refused) and the probe ENOENT, which ac038bd8 fixes.\n- The gate ran no root suite at all. My own run outside the sandbox at 747464ce4 (this work plus the restack onto 231040bc7) passed: run-all-tests all 17/17 (root 5704 passed, desktop 267), root-policy 282/282, unit-tier register record 0 unregistered/0 stale/0 missing, cli-dev 2/2, scheduler-startup 12/12, init-subprocess integration 5/5.\n- Linux and Windows have not run this commit; CI must pass on all three systems before merge."
+    lastModified: "2026-12-16T17:42:17.665Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
     status: "completed"
