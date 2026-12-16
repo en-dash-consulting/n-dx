@@ -168,6 +168,8 @@ export class Updater {
   #feed: { url: string; version: string } | null = null;
   /** `ndx hub stop --for-update` under way, shared by the update and a quit so the hub is never stopped twice. */
   #stopping: Promise<HubStopResult> | null = null;
+  /** {@link beforeQuit} has begun: a download finishing now is recorded, but no new update step starts. */
+  #quitting = false;
 
   constructor(opts: UpdaterOptions) {
     this.#opts = opts;
@@ -300,6 +302,7 @@ export class Updater {
    */
   async beforeQuit(): Promise<void> {
     this.stop();
+    this.#quitting = true;
     const hub = this.#opts.hub;
     const held = holdsRuns(this.#quiet.current);
     const needsStop = quitNeedsHubStop(this.#quiet);
@@ -309,21 +312,33 @@ export class Updater {
     if (!hub) return;
     let result: HubStopResult | null = null;
     if (inFlight) result = await inFlight;
-    else if (needsStop) {
-      const role = await hub.role();
-      if (role === "own" || role === "stale") {
-        if (!held) await hub.hold(QUIET_TIMING.holdTtlMs);
-        result = await this.#stopOnce(hub);
-      }
-    }
+    else if (needsStop) result = await this.#stopForQuit(hub, held);
+    if (this.#settleQuit(hub, result)) return;
+    await hub.release();
+    // A download that finished during the awaits above: Squirrel installs it at this quit, so the hub stops now.
+    if (inFlight || needsStop || !quitNeedsHubStop(this.#quiet)) return;
+    if (this.#settleQuit(hub, await this.#stopForQuit(hub, false))) return;
+    await hub.release();
+  }
+
+  /** The app's own hub, held and stopped for the quit; null when the hub is not the app's. */
+  async #stopForQuit(hub: UpdateHub, held: boolean): Promise<HubStopResult | null> {
+    const role = await hub.role();
+    if (role !== "own" && role !== "stale") return null;
+    if (!held) await hub.hold(QUIET_TIMING.holdTtlMs);
+    return this.#stopOnce(hub);
+  }
+
+  /** Remembers the restart after a stop, or logs a refusal; true once the hub is stopped. */
+  #settleQuit(hub: UpdateHub, result: HubStopResult | null): boolean {
     if (result === "stopped") {
       hub.setResumeAfterUpdate(true);
-      return;
+      return true;
     }
     if (result !== null && result !== "no-hub") {
       this.#opts.log?.(`n-dx desktop: the hub was not stopped before quitting (${typeof result === "string" ? result : result.failed}); it is restarted at the next launch`);
     }
-    await hub.release();
+    return false;
   }
 
   /** `ndx hub stop --for-update`, joined by any caller while one is under way. */
@@ -340,7 +355,7 @@ export class Updater {
     const { state, effects } = step(this.#quiet, event, { now: this.#now(), mode: this.#opts.getInstallMode() });
     const changed = state !== this.#quiet;
     this.#quiet = state;
-    if (TICKING.has(state.current.phase)) this.#startTick();
+    if (TICKING.has(state.current.phase) && !this.#quitting) this.#startTick();
     else this.#stopTick();
     if (changed) this.#opts.onChange?.();
     if (runEffects) for (const effect of effects) void this.#run(effect);
@@ -527,7 +542,7 @@ export class Updater {
   #onDownloaded(): void {
     // Recorded whatever the phase: Squirrel installs it at the next quit.
     const version = this.#feed?.version;
-    if (version) this.#dispatch({ type: "downloaded", version });
+    if (version) this.#dispatch({ type: "downloaded", version }, { runEffects: !this.#quitting });
   }
 }
 

@@ -81,8 +81,11 @@ class FakeHub implements UpdateHub {
     this.log.push("hub:hold");
     return this.holdResult;
   }
+  /** Runs inside {@link release}: something that happens while the app quits. */
+  onRelease: (() => void) | null = null;
   async release() {
     this.log.push("hub:release");
+    this.onRelease?.();
   }
   async liveWork() {
     this.log.push("hub:liveWork");
@@ -478,6 +481,34 @@ describe("quitting", () => {
     const before = t.log.length;
     await t.updater.beforeQuit();
     expect(t.log.slice(before)).toEqual(["hub:classify", "hub:stop", "hub:release"]);
+    expect(t.hub.resume).toBe(false);
+  });
+
+  it("stops the hub when a download finishes during the quit's own awaits, and starts no other update step", async () => {
+    const t = setup();
+    await heldAndWaiting(t);
+    expect(t.updater.quitNeedsWork).toBe(true);
+    t.hub.onRelease = () => {
+      t.hub.onRelease = null;
+      t.squirrel.emit("update-downloaded");
+    };
+    const before = t.log.length;
+    await t.updater.beforeQuit();
+    expect(t.log.slice(before)).toEqual(["hub:release", "hub:classify", "hub:hold", "hub:stop", "hub:resume=true"]);
+    expect(t.hub.resume).toBe(true);
+  });
+
+  it("releases the hold again when the stop for a download that arrived meanwhile refuses", async () => {
+    const t = setup();
+    await heldAndWaiting(t);
+    t.hub.stopResult = "not-quiet";
+    t.hub.onRelease = () => {
+      t.hub.onRelease = null;
+      t.squirrel.emit("update-downloaded");
+    };
+    const before = t.log.length;
+    await t.updater.beforeQuit();
+    expect(t.log.slice(before)).toEqual(["hub:release", "hub:classify", "hub:hold", "hub:stop", "hub:release"]);
     expect(t.hub.resume).toBe(false);
   });
 

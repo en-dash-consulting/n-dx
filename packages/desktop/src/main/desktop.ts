@@ -73,7 +73,7 @@ import { INSTALL_MODES, type InstallMode } from "../shared/quiet-update.js";
 import { locateHub } from "./connection.js";
 import type { HubClient } from "./hub-client.js";
 import { runHubCommand, startHubDetached, verifyCodeSignature, type SpawnEnv } from "./hub-launch.js";
-import { DesktopUpdateHub } from "./update-hub.js";
+import { DesktopUpdateHub, resumeStoppedHub } from "./update-hub.js";
 import { anyLocationAllowed, appBundlePath, appLocationProblem, codesignVerifyArgs, isSealedMacApp, sealedNdxEnv } from "./sealed-app.js";
 import type { LaunchOptions } from "./launch-options.js";
 import { Monitor } from "./monitor.js";
@@ -503,12 +503,14 @@ export class Desktop {
     // Its own port, where its hand-over waits, whatever this launch asked for.
     const resume = this.#resumeHub;
     if (notice.kind === "hub-stopped" && resume && this.#sealed && !startDir) {
-      this.#setResumeHub(null);
       this.#startAttempted = true;
-      if (!(await this.#locationAllowsHub())) return;
-      if (generation !== this.#generation) return;
+      const located = this.#located;
       const hubPort = resume.port ?? this.#opts.launch.hubPort;
-      await this.#startHub(this.#located, null, hubPort ?? location.port, generation, hubPort);
+      await resumeStoppedHub({
+        allowed: async () => (await this.#locationAllowsHub()) && generation === this.#generation,
+        start: () => this.#startHub(located, null, hubPort ?? location.port, generation, hubPort),
+        forget: () => this.#setResumeHub(null),
+      });
       return;
     }
     const autoStart = !this.#startAttempted ? this.#projectDir : null;
@@ -608,9 +610,9 @@ export class Desktop {
    * `ndx start <dir>` — or with no dir, `ndx hub start` after an update —
    * detached, then wait for the hub it brings up. Never asks it to replace a hub.
    */
-  async #startHub(located: LocatedNdx, dir: string | null, port: number, generation: number, hubPort = this.#opts.launch.hubPort): Promise<void> {
+  async #startHub(located: LocatedNdx, dir: string | null, port: number, generation: number, hubPort = this.#opts.launch.hubPort): Promise<boolean> {
     const ndx = located.probe.ndx;
-    if (!ndx || located.spawnPath === null) return;
+    if (!ndx || located.spawnPath === null) return false;
     this.#setConnection({ kind: "starting", projectDir: dir });
     const command = dir === null ? `ndx hub start${hubPort === null ? "" : ` --port=${hubPort}`}` : this.#connectCommand();
     let exitCode: number | null | undefined;
@@ -621,26 +623,27 @@ export class Desktop {
       });
     } catch (err) {
       this.#disconnected(startFailedNotice(`Could not run ${ndx.path} (${errorCode(err)}).`, command));
-      return;
+      return false;
     }
     console.log(`n-dx desktop: started ${dir === null ? '"ndx hub start"' : `"ndx start" for ${dir}`}; waiting for the hub on port ${port}`);
     const deadline = Date.now() + START_TIMEOUT_MS;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, START_POLL_MS));
-      if (generation !== this.#generation) return;
+      if (generation !== this.#generation) return false;
       const location = await locateHub(this.#opts.ndxHome, hubPort);
-      if (generation !== this.#generation) return;
+      if (generation !== this.#generation) return false;
       if (location.kind === "found") {
         await this.#onConnected(location.client, location.pid, location.buildVersion);
-        return;
+        return true;
       }
       // `ndx start` exits 0 once the hub is up; failing first, it will not come.
       if (exitCode !== undefined && exitCode !== 0) {
         this.#disconnected(startFailedNotice(`"ndx start" stopped (${exitCode === null ? "by a signal" : `exit code ${exitCode}`}) before the hub answered.`, command));
-        return;
+        return false;
       }
     }
     this.#disconnected(startFailedNotice(`The hub did not answer within ${START_TIMEOUT_MS / 1000}s of "ndx start".`, command));
+    return false;
   }
 
   async #onConnected(client: HubClient, pid: number, buildVersion: string | null): Promise<void> {

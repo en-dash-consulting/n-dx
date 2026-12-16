@@ -44,7 +44,14 @@ items:
     lastModified: "2026-12-16T03:10:52.986Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4d31c585-9028-4612-b7ed-083670381e00":
-    lastModified: "2026-12-16T17:01:06.808Z"
+    status: "completed"
+    startedAt: "2026-12-16T18:07:57.735Z"
+    completedAt: "2026-12-16T18:10:59.963Z"
+    endedAt: "2026-12-16T18:10:59.963Z"
+    activeIntervals: [{"end":"2026-12-16T18:10:59.963Z","start":"2026-12-16T18:07:57.735Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Findings 6, 9, 10 fixed in packages/desktop; commit 2396c89c6"
+    lastModified: "2026-12-16T18:10:59.963Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "52609e46-8522-46b0-9782-9acd0175ade8":
     status: "completed"

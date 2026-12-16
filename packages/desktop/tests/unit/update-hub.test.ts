@@ -1,16 +1,33 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { HubLocation } from "../../src/main/connection.js";
 import { HubClient } from "../../src/main/hub-client.js";
 import { startHubArgs } from "../../src/main/hub-launch.js";
-import { DesktopUpdateHub, HUB_NOT_QUIET_EXIT, UPDATE_HOLDER, parseLiveWork, type UpdateHubDeps } from "../../src/main/update-hub.js";
+import { DesktopUpdateHub, HUB_NOT_QUIET_EXIT, UPDATE_HOLDER, parseLiveWork, resumeStoppedHub, type UpdateHubDeps } from "../../src/main/update-hub.js";
 
 const TOKEN = "per-user-token-value";
 const APP = "/Applications/n-dx Desktop.app";
 const OWN_HEALTH = { ok: true, pid: 1, execPath: `${APP}/Contents/MacOS/ndx`, build: { packageRoot: `${APP}/Contents/Resources/ndx-runtime/1.0.0-abc/packages/web` } };
 const USER_HEALTH = { ok: true, pid: 1, execPath: "/opt/homebrew/bin/node", build: { packageRoot: "/opt/homebrew/lib/node_modules/@n-dx/core/node_modules/@n-dx/web" } };
+
+describe("resumeStoppedHub", () => {
+  it("forgets the restart only once the hub started", async () => {
+    const forget = vi.fn();
+    await resumeStoppedHub({ allowed: async () => true, start: async () => true, forget });
+    expect(forget).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the restart when the start fails, times out or is not allowed", async () => {
+    const forget = vi.fn();
+    await resumeStoppedHub({ allowed: async () => true, start: async () => false, forget });
+    const start = vi.fn(async () => true);
+    await resumeStoppedHub({ allowed: async () => false, start, forget });
+    expect(start).not.toHaveBeenCalled();
+    expect(forget).not.toHaveBeenCalled();
+  });
+});
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
