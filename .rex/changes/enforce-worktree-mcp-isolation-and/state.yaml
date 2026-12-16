@@ -1,0 +1,23 @@
+schema: "rex/v2"
+items:
+  "432c7959-495b-4bac-861d-9e8642308c68":
+    assignee: "codex"
+    lastModified: "2026-12-15T20:31:40.050Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4dd8c664-c160-4616-a4e0-75200a486fe0":
+    assignee: "codex"
+    lastModified: "2026-12-16T03:05:23.663Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "79595df8-b15d-4de9-8306-1f4b2836c917":
+    assignee: "codex"
+    createdAt: "2026-12-14T22:41:55.202Z"
+    lastModified: "2026-12-16T03:05:27.589Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c4c1b3ff-329a-4643-83cb-7c3e34c5cf0a":
+    assignee: "claude"
+    lastModified: "2026-12-15T20:31:52.608Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f5b938b9-2dd2-4196-8295-d2753b50bd85":
+    assignee: "claude"
+    lastModified: "2026-12-16T03:05:20.605Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
