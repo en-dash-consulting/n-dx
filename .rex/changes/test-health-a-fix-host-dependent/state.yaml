@@ -35,6 +35,9 @@ items:
     resolutionDetail: "Hand-closed on bf566cf33eddcb00f49df6e52369e085c18731b3. Code: b17852eda (run 67116ba7-483d-403d-90bb-02500b59068b) plus bf566cf33 (task 5826dcbb, pair-programming via execFileSyncCli and the stronger Windows spawn guard). This task's own gate never ran: the old-build run was stopped unrun by the user's decision (\"Stop, close on own run\") while queued for the validation slot. My earlier own run on b17852eda found only windows-spawn-compat failing, fixed by 5826dcbb. Own run on bf566cf33 outside the sandbox, 21:54-22:28: affected 14/15 suites; root 259 files / 5413 tests, 0 failed; hench 6349/6349 plus the accepted pre-existing FileHandle GC flake (run-token-index.test.ts); all other suites passed; cli-dev, scheduler-startup, domain-isolation, architecture-policy, windows-spawn-compat passed (246 tests). Group B: \"gets its answers from this checkout's rex\" -> \"answers with this install's rex, never a decoy rex first on PATH\"; \"sv pr-markdown on a PRD larger than the default stdout buffer > still reports the completed work\" -> sourcevision tests/integration/rex-cli-resolution.test.ts \"readPRDFromInstalledRex on output over 1 MiB > parses the whole tree\"."
     lastModified: "2026-12-15T03:29:32.470Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "1792a767-7e6d-421e-9a38-bc0964f43fe3":
+    lastModified: "2026-12-16T00:54:50.140Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1882c1b1-40b6-4fe3-b1b5-3a300105dc51":
     status: "completed"
     startedAt: "2026-12-15T06:44:43.113Z"
@@ -63,7 +66,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-16T00:51:24.571Z"
+    lastModified: "2026-12-16T00:54:35.647Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -169,7 +172,15 @@ items:
     lastModified: "2026-12-15T19:32:58.029Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bef42711-f571-44b4-a4b6-d35081d30541":
-    lastModified: "2026-12-16T00:51:37.551Z"
+    status: "completed"
+    startedAt: "2026-12-16T00:51:46.191Z"
+    completedAt: "2026-12-16T00:54:31.656Z"
+    endedAt: "2026-12-16T00:54:31.656Z"
+    activeIntervals: [{"end":"2026-12-16T00:54:02.535Z","start":"2026-12-16T00:51:46.191Z"},{"end":"2026-12-16T00:54:31.656Z","start":"2026-12-16T00:54:31.656Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 803959778b48287f0cae3a0968ecc1e31890d390]: workspace\nLast 20 lines of the test gate output:\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/e2e/ci-node-versions.test.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/e2e/ci-node-versions.test.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's test gate FAILED at once (exit 1 after 194 ms), because local ports are blocked in its sandbox and root refused to run without its 4 files that need them. No test ran in the gate. Outside the sandbox on c2588f652, the changed test, the whole root-policy suite, cli-dev, scheduler-startup and ndx validate pass. The full run of all 16 suites passed on f547a150b, the commit before; only this one test file has changed since. In a scratch copy, renaming a group fails the Node 22 and Node 26 tests, and so does adding one. CI has not run this commit on any system."
+    lastModified: "2026-12-16T00:54:31.656Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
     status: "completed"
