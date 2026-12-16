@@ -215,6 +215,33 @@ export function spawnReason(program, { shell = false } = {}) {
   return name === "git" ? "spawns-git" : "spawns-process";
 }
 
+/** `program` without directory or `.exe`, lower-cased. */
+function programName(program) {
+  return basename(String(program ?? "").trim().split("\\").join("/")).toLowerCase().replace(/\.exe$/, "");
+}
+
+/**
+ * The reason a whole spawn call gives. A `cmd`/`cmd.exe` spawn with `/c` (how
+ * `execFileSyncCli` runs a CLI on Windows) is judged by the command line after
+ * `/c`, with the outer quote pair `/s` strips removed, so git through cmd.exe
+ * is `spawns-git`.
+ *
+ * @param {unknown} command  The program, or with `shell` the command line.
+ * @param {unknown[]} argv
+ * @param {{ shell?: boolean }} [options]
+ */
+export function spawnCallReason(command, argv = [], { shell = false } = {}) {
+  if (!shell && programName(command) === "cmd") {
+    const at = argv.findIndex((a) => String(a).toLowerCase() === "/c");
+    if (at !== -1) {
+      let line = argv.slice(at + 1).map(String).join(" ").trim();
+      if (line.length > 1 && line.startsWith('"') && line.endsWith('"')) line = line.slice(1, -1).trim();
+      return spawnReason(line, { shell: true });
+    }
+  }
+  return spawnReason(command, { shell });
+}
+
 /** Whether `fn` is a promise's own resolve or reject function. */
 export function isPromiseSettler(fn) {
   return (
@@ -281,7 +308,7 @@ function onSpawn(fnName, args) {
   const options = args.find((a, i) => i > 0 && a !== null && typeof a === "object" && !Array.isArray(a));
   const shell = fnName === "exec" || fnName === "execSync" || Boolean(options?.shell);
   const shown = [command, ...argv].join(" ");
-  attempt(spawnReason(command, { shell }), `${fnName}(${shown.slice(0, 120)})`);
+  attempt(spawnCallReason(command, argv, { shell }), `${fnName}(${shown.slice(0, 120)})`);
 }
 
 /**

@@ -306,6 +306,10 @@ ndx sourcevision <command> [args] # or standalone: sv <command> [args]
 
 Both `n-dx` and `ndx` work identically. `sv` is an alias for `sourcevision`.
 
+### Desktop app (macOS beta)
+
+`pnpm desktop` launches an Electron window around the hub-served dashboard with a machine-wide run monitor — see [`packages/desktop/README.md`](packages/desktop/README.md).
+
 ### Extensions
 
 Separately installed npm packages can add `ndx <name>` commands and a web app that the hub mounts at `/x/<name>/`. n-dx runs them only as separate processes, and only after you approve them.

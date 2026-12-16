@@ -164,6 +164,34 @@
     {
       "path": "packages/sourcevision/scripts/go-corpus-clone.mjs",
       "reason": "Operator-run developer script — runs git to fetch the Go drift corpus at pinned SHAs. Standalone and never part of a build or test run, so it does not route through @n-dx/llm-client's exec()."
+    },
+    {
+      "path": "packages/desktop/scripts/ensure-electron.mjs",
+      "reason": "Developer launch script — runs electron's own install.js to fetch the Electron binary when it is missing, so a plain `pnpm install` never downloads it. @n-dx/desktop imports no other @n-dx package at runtime, so it cannot use @n-dx/llm-client's exec()."
+    },
+    {
+      "path": "packages/desktop/scripts/package-mac.mjs",
+      "reason": "Operator-run packaging script — runs the macOS tools that build the app and its archives (ditto, plutil, sips, iconutil, codesign, hdiutil) with argument arrays, so the desktop package needs no packaging dependency. Standalone, never part of a build or test run, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+    },
+    {
+      "path": "packages/desktop/scripts/package-win.mjs",
+      "reason": "Operator-run packaging script — runs Windows' own tar.exe, the digest-pinned rcedit and signtool with argument arrays to build and sign the Windows app and its zip, so the desktop package needs no packaging dependency. Standalone, never part of a build or test run, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+    },
+    {
+      "path": "packages/desktop/scripts/standalone-ndx.mjs",
+      "reason": "Packaging helper for package-mac.mjs and package-win.mjs — runs the repository's scripts/build-exe.mjs to build the standalone ndx the app carries, then runs that ndx once with --version to check it. Standalone, never part of a build or test run, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+    },
+    {
+      "path": "packages/desktop/scripts/fixture-workspace.mjs",
+      "reason": "Operator-run test fixture — builds a throwaway workspace under a temp dir by running the built `ndx` (init, rex add, start, hub stop), `git` and `ps`, and spawns detached node sleepers and a heartbeat ticker it records for `down` to stop. Standalone, never part of a build or test run, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+    },
+    {
+      "path": "packages/desktop/tests/smoke/desktop.smoke.mjs",
+      "reason": "Operator-run smoke script — runs the fixture's `up`/`down` and launches the built Electron app with a remote-debugging port to drive it over the DevTools protocol. Standalone, never part of a vitest run or CI, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+    },
+    {
+      "path": "packages/desktop/src/main/hub-launch.ts",
+      "reason": "The desktop app's only process spawns: `ndx start <dir>` detached into its own process group and unref'd, run only when hub.pid names no live hub, so the hub it brings up outlives the app; and bounded first-run probes (`node --version`, `ndx --version`, one read of the login shell's PATH) that find the installed ndx when the app was opened from Finder, or check the ndx built into the app. A managed or tracked spawn would tie the hub to the app's lifetime, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
     }
   ]
 }

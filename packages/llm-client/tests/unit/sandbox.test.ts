@@ -10,6 +10,7 @@ import {
   detectSandboxBackend,
   gitControlPathsFor,
   maskedProjectPathsFor,
+  nodeOnPath,
   nodeToolchainRoots,
   OUTER_PID_NAMESPACES_ENV,
   outerPidNamespacesForChild,
@@ -158,6 +159,29 @@ posixOnly("nodeToolchainRoots", () => {
   });
   it("keeps a bare binary directory when it is not named bin", () => {
     expect(nodeToolchainRoots({}, "/opt/node/node")).toEqual(["/opt/node"]);
+  });
+  it("finds node on PATH through a symlink to its real install", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sbx-node-"));
+    mkdirSync(join(dir, "Cellar", "node", "22", "bin"), { recursive: true });
+    mkdirSync(join(dir, "shims"));
+    writeFileSync(join(dir, "Cellar", "node", "22", "bin", "node"), "");
+    symlinkSync(join(dir, "Cellar", "node", "22", "bin", "node"), join(dir, "shims", "node"));
+    const env = { PATH: `${join(dir, "empty")}:${join(dir, "shims")}` };
+    expect(nodeOnPath(env, "darwin")).toBe(realpathSync(join(dir, "Cellar", "node", "22", "bin", "node")));
+    expect(nodeToolchainRoots(env, "/x/ndx")).toContain(realpathSync(join(dir, "Cellar", "node", "22")));
+    expect(nodeOnPath({ PATH: join(dir, "empty") }, "darwin")).toBeNull();
+    expect(nodeOnPath({}, "darwin")).toBeNull();
+  });
+});
+
+describe("nodeToolchainRoots under the standalone executable", () => {
+  it("adds the install of the node on PATH, the only Node named when ndx is the standalone executable", () => {
+    const nvmNode = join("/Users/op/.nvm/versions/node/v22.1.0", "bin", "node");
+    const app = join("/Applications/n-dx Desktop.app/Contents/MacOS");
+    const roots = nodeToolchainRoots({ PATH: "ignored" }, join(app, "ndx"), () => nvmNode);
+    expect(roots).toEqual([app, join("/Users/op/.nvm/versions/node/v22.1.0")]);
+    // Under that same Node, nothing new is added.
+    expect(nodeToolchainRoots({}, nvmNode, () => nvmNode)).toEqual([join("/Users/op/.nvm/versions/node/v22.1.0")]);
   });
 });
 

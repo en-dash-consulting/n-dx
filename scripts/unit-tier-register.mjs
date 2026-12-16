@@ -67,6 +67,8 @@ const PROBE_SYSTEMS = {
   sysctl: ["darwin"],
   getconf: ["darwin"], // DARWIN_USER_CACHE_DIR
   ioreg: ["darwin", "win32"], // hench validation-slot-dir.ts: `reg query` on Windows, /etc/machine-id on Linux
+  where: ["win32"], // llm-client exec.ts hasPosixShell: `where sh`
+  icacls: ["win32"], // llm-client credential-store.ts: owner-only ACL
 };
 
 /** The program name in a recorded spawn detail such as `execFileSync(/usr/bin/vm_stat …)`. */
