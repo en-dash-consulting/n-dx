@@ -66,6 +66,9 @@ items:
     resolutionDetail: "Closed by hand under the sandbox rule. Work commit 645745989; hench run eeb586fc-638b-4488-87e6-fadd9a4a0918. The gate gave no usable evidence: \"did not finish within 30m 0s and was killed\", \"Stopped by SIGTERM after 1/16 suites\". Own runs outside the sandbox on 645745989, 2026-12-15 06:23-06:42: run-all-tests affected, 15/15 suites pass (root 5417, 185 s; rex 7521; hench 6349 with no FileHandle flake); graview-face passes; cli-dev and scheduler-startup pass; the 19 root files that failed in the sandbox run by name, 718 passed, 0 failed, 1 skipped. Two follow-ups go into 59001070 before the PR: accepting recommendations again must not replace acceptance criteria a person wrote, and the criteria must treat \"untested\" as something to check, because static analysis misses coverage through a spawned CLI."
     lastModified: "2026-12-15T11:42:01.365Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "8184deae-c965-4238-81d0-8c2ac5fafad4":
+    lastModified: "2026-12-16T03:07:36.103Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8d7196a5-7793-4f0d-8c78-71d0addd173f":
     status: "completed"
     startedAt: "2026-12-15T08:08:07.130Z"
@@ -148,7 +151,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc868bc-3613-4769-ab19-d5cc360260ec":
     createdAt: "2026-12-14T20:43:24.983Z"
-    lastModified: "2026-12-15T23:23:15.507Z"
+    lastModified: "2026-12-16T03:07:36.103Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fa36d94b-b2aa-40f3-b7c6-448fe01e507b":
     status: "completed"
