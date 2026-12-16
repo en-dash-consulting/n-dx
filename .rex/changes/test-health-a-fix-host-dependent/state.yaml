@@ -119,10 +119,10 @@ items:
     lastModified: "2026-12-15T03:29:26.143Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5bfe8673-4725-4a54-bd7c-f43305c1f4d1":
-    status: "in_progress"
     startedAt: "2026-12-16T17:04:58.149Z"
-    activeIntervals: [{"start":"2026-12-16T17:04:58.149Z"}]
-    lastModified: "2026-12-16T17:05:00.843Z"
+    activeIntervals: [{"end":"2026-12-16T17:21:57.101Z","start":"2026-12-16T17:04:58.149Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 20ae5f77790269231143b42189d545bf7238bc6a]: desktop, graview-face, hench, llm-client, sourcevision, web\nFailing tests (28):\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n… and 20 more"
+    lastModified: "2026-12-16T17:21:58.121Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7b1c9ac9-bbe9-4e72-96fb-eca3d00b0b35":
     status: "completed"
