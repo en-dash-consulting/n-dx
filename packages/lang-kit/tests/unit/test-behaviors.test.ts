@@ -104,6 +104,10 @@ describe("typescriptTestMockPatterns (experimental, outside the pack contract)",
     expect(mocks.fakeTimerOptions).toEqual({ option: "toFake", sleep: ["setTimeout"], wallClock: ["Date", "performance"] });
   });
 
+  it("names now as the option that only pins the fake clock beside toFake", () => {
+    expect(mocks.fakeTimerClockStartOptions).toEqual(["now"]);
+  });
+
   it("names promisify from util and the child_process functions it turns into a spawn, outside the contract's table", () => {
     expect(mocks.promisify).toEqual({ module: "util", callee: "promisify", wraps: { module: "child_process", callees: ["exec", "execFile"] } });
     expect(table.patterns.some((p) => p.callee === "promisify")).toBe(false);

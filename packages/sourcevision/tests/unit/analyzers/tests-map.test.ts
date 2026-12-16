@@ -614,6 +614,18 @@ describe("fake timers cover the test or suite they are in", () => {
     expect(sleeps(`vi.useFakeTimers({ shouldAdvanceTime: true });\n${calls}`)).toEqual([[`${T}:2`, "sleep", true], [`${T}:3`, "wall-clock", true]]);
   });
 
+  it("fakes only what toFake lists when now pins the clock beside it", () => {
+    const pin = 'function pin() { vi.useFakeTimers({ toFake: ["Date"], now: 0 }); }';
+    expect(sleeps([pin, 'it("a", () => { pin(); });', `it("b", async () => { ${sleep(5)} });`].join("\n")))
+      .toEqual([[`${T}:3`, "sleep", false]]);
+  });
+
+  it("still fakes everything for another option beside toFake, or for now alone", () => {
+    const test = `it("b", async () => { ${sleep(5)} });`;
+    expect(sleeps(`vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });\n${test}`)).toEqual([[`${T}:2`, "sleep", true]]);
+    expect(sleeps(`vi.useFakeTimers({ now: 0 });\n${test}`)).toEqual([[`${T}:2`, "sleep", true]]);
+  });
+
   it("covers the whole file from its top", () => {
     expect(sleeps(["vi.useFakeTimers();", `it("a", async () => { ${sleep(5)} });`].join("\n"))).toEqual([[`${T}:2`, "sleep", true]]);
   });
@@ -658,6 +670,37 @@ describe("a mocked helper file", () => {
   });
 });
 
+describe("a mocked helper file the test reaches through another helper", () => {
+  const T = "tests/unit/t.test.ts";
+  const A = "tests/helpers/a.ts";
+  const B = "tests/helpers/b.ts";
+  const C = "tests/helpers/c.ts";
+  const b = 'import { spawn } from "node:child_process";\nexport type B = number;\nexport function start() { spawn("b"); }';
+  const head = 'import type { B } from "../helpers/b.js";\nimport { run } from "../helpers/a.js";';
+  const viaA = (mock: string, a: string, extra: Record<string, string> = {}, edges: Array<[string, string]> = []) =>
+    rows(mapOfTexts({ [T]: `${head}\n${mock}\nrun();`, [A]: a, [B]: b, ...extra }, [[T, A], [A, B], ...edges]), T);
+
+  it("marks the mocked file's behaviours mocked, also when the test imports it only as a type", () => {
+    expect(viaA('vi.mock("../helpers/b.js");', 'import { start } from "./b.js";\nexport function run() { start(); }'))
+      .toEqual([[`${B}:3`, "spawn", true, undefined]]);
+  });
+
+  it("leaves a helper the test also reaches through an unmocked helper with its own result", () => {
+    const c = 'import { spawn } from "node:child_process";\nexport function go() { spawn("c"); }';
+    const bWithC = `import { go } from "./c.js";\n${b}\nexport function viaB() { go(); }`;
+    const a = 'import { viaB } from "./b.js";\nimport { go } from "./c.js";\nexport function run() { viaB(); go(); }';
+    expect(rows(mapOfTexts(
+      { [T]: `${head}\nvi.mock("../helpers/b.js");\nrun();`, [A]: a, [B]: bWithC, [C]: c },
+      [[T, A], [A, B], [A, C], [B, C]],
+    ), T)).toEqual([[`${C}:2`, "spawn", false, undefined]]);
+  });
+
+  it("does not take { spy: true } on it as a mock", () => {
+    expect(viaA('vi.mock("../helpers/b.js", { spy: true });', 'import { start } from "./b.js";\nexport function run() { start(); }'))
+      .toEqual([[`${B}:3`, "spawn", false, undefined]]);
+  });
+});
+
 describe("network calls to this machine", () => {
   const T = "tests/unit/t.test.ts";
   const loopback = (text: string) =>
@@ -689,6 +732,29 @@ describe("network calls to this machine", () => {
       "fetch(`http://${host}/`);",
     ].join("\n"))).toEqual([
       ["fetch", "network", undefined],
+      ["fetch", "network", undefined],
+      ["fetch", "network", undefined],
+      ["fetch", "network", undefined],
+    ]);
+  });
+
+  it("marks a template that starts with a name holding only local URLs, followed by a path, query, fragment or substitution", () => {
+    expect(loopback([
+      "let base;",
+      'beforeAll(() => { base = `http://127.0.0.1:${port}`; });',
+      "it('a', async () => { await fetch(`${base}/x`); });",
+      "it('b', async () => { await fetch(`${base}?q`); await fetch(`${base}#f`); await fetch(`${base}`); });",
+      "async function serve() { return `http://127.0.0.1:${port}`; }",
+      "it('c', async () => { const root = await serve(); await fetch(`${root}${path}`); });",
+    ].join("\n"))).toEqual(Array.from({ length: 5 }, () => ["fetch", "network", true]));
+  });
+
+  it("keeps a template that starts with a parameter, a name local in one assignment only, or a name followed by host text as network", () => {
+    expect(loopback([
+      "function get(base) { return fetch(`${base}/x`); }",
+      'let mixed = "http://127.0.0.1"; mixed = "https://example.com"; fetch(`${mixed}/x`);',
+      'const local = "http://localhost"; fetch(`${local}.example.com/x`);',
+    ].join("\n"))).toEqual([
       ["fetch", "network", undefined],
       ["fetch", "network", undefined],
       ["fetch", "network", undefined],

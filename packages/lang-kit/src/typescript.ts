@@ -273,6 +273,12 @@ export interface TypescriptTestMockPatterns {
     readonly wallClock: readonly string[];
   };
   /**
+   * Fake-timer options that may sit beside a plain-string `toFake` list and
+   * leave it alone to decide what is faked: `now` only sets where the fake
+   * clock starts (`vi.useFakeTimers({ toFake: ["Date"], now: 0 })`).
+   */
+  readonly fakeTimerClockStartOptions: readonly string[];
+  /**
    * A wrapper whose result runs a program: `promisify(exec)`. `module` and
    * `callee` name the wrapper (`promisify` from `util`), `wraps` the module
    * and functions it turns into a spawn when given (`exec`, `execFile`).
@@ -296,6 +302,7 @@ export const typescriptTestMockPatterns: TypescriptTestMockPatterns = {
   mockValueCalls: ["vi.fn", "jest.fn", "vi.mocked", "jest.mocked"],
   serverFactory: /^(?:create(?:Secure)?Server|express|fastify|polka|Koa|Hono|Server|(?:create|make|build|start|setup)\w*(?:App|Application|Server))$/,
   fakeTimerOptions: { option: "toFake", sleep: ["setTimeout"], wallClock: ["Date", "performance"] },
+  fakeTimerClockStartOptions: ["now"],
   promisify: { module: "util", callee: "promisify", wraps: { module: "child_process", callees: ["exec", "execFile"] } },
 };
 

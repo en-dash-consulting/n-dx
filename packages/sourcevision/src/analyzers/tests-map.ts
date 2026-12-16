@@ -836,13 +836,30 @@ interface ClockCover {
   readonly range?: ts.Node;
 }
 
-/** The kinds `vi.useFakeTimers(options)` fakes: all, unless its only option is a plain-string `toFake` list. */
-function fakedKinds(options: ts.Expression | undefined, words: TypescriptTestMockPatterns["fakeTimerOptions"]): ClockKind[] {
+/** A property's written name, when it is an identifier or a string. */
+const propertyName = (p: ts.ObjectLiteralElementLike): string | undefined =>
+  p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : undefined;
+
+/**
+ * The kinds `vi.useFakeTimers(options)` fakes: all, unless its options are a
+ * plain-string `toFake` list and, at most, options that only set where the
+ * fake clock starts (`now`).
+ */
+function fakedKinds(
+  options: ts.Expression | undefined,
+  words: TypescriptTestMockPatterns["fakeTimerOptions"],
+  clockStart: ReadonlySet<string>,
+): ClockKind[] {
   const all: ClockKind[] = ["sleep", "wall-clock"];
   const o = options === undefined ? undefined : peel(options);
-  if (o === undefined || !ts.isObjectLiteralExpression(o) || o.properties.length !== 1) return all;
-  const [p] = o.properties;
-  if (!ts.isPropertyAssignment(p) || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) || p.name.text !== words.option) return all;
+  if (o === undefined || !ts.isObjectLiteralExpression(o)) return all;
+  const lists = o.properties.filter((q) => propertyName(q) === words.option);
+  const others = o.properties.filter((q) => !lists.includes(q));
+  if (lists.length !== 1 || others.some((q) => !(ts.isPropertyAssignment(q) || ts.isShorthandPropertyAssignment(q)) || !clockStart.has(propertyName(q)!))) {
+    return all;
+  }
+  const [p] = lists;
+  if (!ts.isPropertyAssignment(p)) return all;
   const list = peel(p.initializer);
   if (!ts.isArrayLiteralExpression(list)) return all;
   const names = list.elements.map((e) => stringArg(e));
@@ -966,10 +983,13 @@ function returnedValues(fn: ts.FunctionLikeDeclaration): Array<ts.Expression | u
 /**
  * Judges whether a network call's target is this machine: a URL whose whole
  * host, or a template whose fixed start holds the whole host, is
- * `127.0.0.1`, `::1` or `localhost`; a `host`/`hostname` property; or
- * `net.connect`'s host argument. A name is followed to every value the file
- * assigns it, and a call of a function in the file to what it returns, only
- * when each is local; a parameter is never followed.
+ * `127.0.0.1`, `::1` or `localhost`; a template that starts with a name
+ * holding such a whole URL, followed by nothing, a `/`, `?` or `#` literal,
+ * or another substitution (`${base}/x`, `${base}${path}`); a `host`/`hostname`
+ * property; or `net.connect`'s host argument. A name is followed to every
+ * value the file assigns it, and a call of a function in the file to what it
+ * returns, only when each is local; a parameter is never followed. Not read:
+ * a substitution after the base that starts a login part (`@host`).
  */
 function loopbackJudge(
   sf: ts.SourceFile,
@@ -1002,7 +1022,14 @@ function loopbackJudge(
     if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) {
       return form === "host" ? LOOPBACK_HOSTS.has(e.text.toLowerCase()) : urlIsLocal(e.text, true);
     }
-    if (ts.isTemplateExpression(e)) return form === "url" && urlIsLocal(e.head.text, false);
+    if (ts.isTemplateExpression(e)) {
+      if (form !== "url") return false;
+      if (e.head.text !== "") return urlIsLocal(e.head.text, false);
+      // `${base}/path`: a name holding a whole local URL, then nothing that can change the host.
+      const [first] = e.templateSpans;
+      const start = peel(first.expression);
+      return ts.isIdentifier(start) && /^(?:[/?#]|$)/.test(first.literal.text) && isLocal(start, "url", depth + 1);
+    }
     if (ts.isIdentifier(e)) {
       if (isParameter(e)) return false;
       const assigned = values.get(e.text) ?? [];
@@ -1103,6 +1130,7 @@ export function extractJsTsTestBehaviors(
   };
   const mockCalls = new Set(table.mockCalls);
   const fakeTimerCalls = new Set(table.fakeTimerCalls);
+  const clockStartOptions = new Set(mockPatterns.fakeTimerClockStartOptions);
   const globalStubCalls = new Set(mockPatterns.globalStubCalls);
   const globalObjects = new Set(mockPatterns.globalObjects);
   const spyCalls = new Set(mockPatterns.spyCalls);
@@ -1226,7 +1254,7 @@ export function extractJsTsTestBehaviors(
           const module = mockedModule(first);
           if (module !== undefined && !setsOption(second, mockPatterns.spyOnlyMockOption)) addMock({ kind: "module", module: moduleKey(module) });
         }
-        if (fakeTimerCalls.has(callee)) fakeClockCalls.push({ call: node, kinds: fakedKinds(first, mockPatterns.fakeTimerOptions) });
+        if (fakeTimerCalls.has(callee)) fakeClockCalls.push({ call: node, kinds: fakedKinds(first, mockPatterns.fakeTimerOptions, clockStartOptions) });
         if (systemTimeCalls.has(callee)) addMock({ kind: "global", path: "Date" });
         if (globalStubCalls.has(callee)) {
           const name = stringArg(first);
@@ -1718,7 +1746,9 @@ function resolveSpec(from: string, spec: string, targets: readonly string[]): st
  * or stored, a module used whole, a dynamic import not taken apart or a
  * re-export that cannot be followed is reached `IMPORT_ONLY`. Every helper
  * the test loads runs its top-level code. A helper file the test mocks by
- * relative path, and code reached only through it, is reached as mocked.
+ * relative path (resolved from the test, matched among all its helpers), and
+ * code reached only through it, is reached as mocked, whichever helper
+ * reaches it.
  * A file without uses (another language's, or given without) counts every
  * helper it imports whole, as called.
  */
@@ -1731,14 +1761,17 @@ function helperUse(
   const state = new Map<string, HelperReach>();
   const queue: Array<[file: string, node: string, mode: number, mock: boolean, out: number]> = [];
   const targetsOf = (file: string): readonly string[] => out.get(file) ?? [];
+  // Vitest replaces a mocked module for the whole test, whichever file imports it.
+  const helperList = [...helpers];
   const mockedHelpers = new Set(
     (behaviors.get(test)?.mocks ?? [])
-      .flatMap((m) => (m.kind === "module" && m.member === undefined ? [resolveSpec(test, m.module, targetsOf(test))] : []))
-      .filter((p): p is string => p !== undefined && helpers.has(p)),
+      .flatMap((m) => (m.kind === "module" && m.member === undefined ? [resolveSpec(test, m.module, helperList)] : []))
+      .filter((p): p is string => p !== undefined),
   );
 
-  const push = (file: string, node: string, mode: number, mock: boolean, outBits: number): void => {
+  const push = (file: string, node: string, mode: number, viaMock: boolean, outBits: number): void => {
     if (file !== test && !helpers.has(file)) return;
+    const mock = viaMock || mockedHelpers.has(file);
     const key = `${file}\0${node}`;
     let s = state.get(key);
     if (s === undefined) state.set(key, (s = { real: 0, mock: 0, out: 0 }));
@@ -1792,12 +1825,11 @@ function helperUse(
     const uses = behaviors.get(file)?.uses;
     const targets = targetsOf(file).filter((t) => helpers.has(t));
     const isTest = file === test;
-    const viaMock = (to: string): boolean => mock || (isTest && mockedHelpers.has(to));
     const refOut = (ref: UseRef | undefined): number => (isTest ? outBits & ~clockMask(ref === undefined ? uses?.loadClock : ref.clock) : outBits);
     // Loading a file loads every helper it imports.
-    if (node === TOP) for (const to of targets) push(to, TOP, CALLED, viaMock(to), refOut(undefined));
+    if (node === TOP) for (const to of targets) push(to, TOP, CALLED, mock, refOut(undefined));
     if (uses === undefined) {
-      if (node === TOP || node === WHOLE) for (const to of targets) push(to, WHOLE, node === TOP ? CALLED : mode, viaMock(to), outBits);
+      if (node === TOP || node === WHOLE) for (const to of targets) push(to, WHOLE, node === TOP ? CALLED : mode, mock, outBits);
       continue;
     }
     for (const ref of uses.refs) {
@@ -1813,7 +1845,7 @@ function helperUse(
       const to = spec === undefined ? undefined : resolveSpec(file, spec, targets);
       if (to === undefined) continue;
       if ("spec" in target) {
-        push(to, WHOLE, IMPORT_ONLY, viaMock(to), bits);
+        push(to, WHOLE, IMPORT_ONLY, mock, bits);
         continue;
       }
       const imp = uses.imports.get(target.binding)!;
@@ -1821,13 +1853,13 @@ function helperUse(
       const name = imp.kind === "named"
         ? imp.imported
         : imp.kind === "default" && (toExports?.has("default") || target.member === undefined) ? "default" : target.member;
-      if (name === undefined) push(to, WHOLE, IMPORT_ONLY, viaMock(to), bits);
-      else exported(to, name, refMode, viaMock(to), bits, 0);
+      if (name === undefined) push(to, WHOLE, IMPORT_ONLY, mock, bits);
+      else exported(to, name, refMode, mock, bits, 0);
     }
     // A helper imported by a path no relative spec here names (an alias): how it is used cannot be read.
     if (node === TOP) {
       for (const to of targets) {
-        if (![...uses.specs].some((s) => resolveSpec(file, s, [to]) === to)) push(to, WHOLE, IMPORT_ONLY, viaMock(to), refOut(undefined));
+        if (![...uses.specs].some((s) => resolveSpec(file, s, [to]) === to)) push(to, WHOLE, IMPORT_ONLY, mock, refOut(undefined));
       }
     }
   }
