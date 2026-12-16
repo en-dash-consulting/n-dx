@@ -716,6 +716,22 @@ function notNeeded(): TreeKillResult {
 }
 
 /**
+ * The warning a caller prints for a tree kill that could not confirm every
+ * descendant stopped, or null when there is nothing to warn about (the kill was
+ * `complete`, or there is no result). Names each lookup command that could not
+ * be run, so the operator can see what the environment refused.
+ */
+export function describeIncompleteTreeKill(result: TreeKillResult | undefined): string | null {
+  if (!result || result.complete) return null;
+  const failures = result.failedLookups.map((f) => `could not run \`${f.command}\` (${f.reason})`);
+  const because = failures.length > 0 ? `: ${failures.join("; ")}` : "";
+  const what = result.table === "read" && result.tableSource
+    ? `read the process table only from \`${result.tableSource}\`, which carries no process state`
+    : "could not read the process table";
+  return `The process tree kill ${what}${because}. Child processes may still be running.`;
+}
+
+/**
  * Whether a process is incapable of forking: stopped ('T') or already dead but
  * unreaped ('Z').
  *

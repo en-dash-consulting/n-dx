@@ -18,7 +18,8 @@
  * @module
  */
 
-import { terminateProcessTree } from "../prd/llm-gateway.js";
+import { describeIncompleteTreeKill, terminateProcessTree } from "../prd/llm-gateway.js";
+import { warn } from "../types/output.js";
 
 /**
  * A spawned vendor CLI, as the tree terminator takes it. Named structurally so
@@ -58,7 +59,27 @@ export function terminateTrackedVendorProcess(proc: ChildProcess): Termination {
   if (pending) return pending;
   const termination = terminateProcessTree(proc);
   if (liveVendorProcesses.has(proc)) liveVendorProcesses.set(proc, termination);
+  warnIfTreeKillIncomplete(termination);
   return termination;
+}
+
+/**
+ * Print, through hench's output, the warning for a tree kill that could not
+ * read the process table (or read it without process state), once the kill
+ * resolves. Prints nothing for a complete kill. A rejected termination is left
+ * to whoever awaits it; this only reads a resolved result.
+ */
+export function warnIfTreeKillIncomplete(
+  termination: Termination,
+  report: (message: string) => void = warn,
+): void {
+  termination.then(
+    (result) => {
+      const warning = describeIncompleteTreeKill(result);
+      if (warning) report(warning);
+    },
+    () => undefined,
+  );
 }
 
 /**

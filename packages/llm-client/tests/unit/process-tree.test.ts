@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ChildProcess } from "node:child_process";
 import {
+  describeIncompleteTreeKill,
   parseLsofFields,
   parseProcStat,
   parsePsListing,
@@ -1123,5 +1124,43 @@ describe("terminateTreeByPidSync", () => {
     expect(() =>
       terminateTreeByPidSync(1, { platform: "win32", execFileSyncImpl: gone as never, killImpl: gone }),
     ).not.toThrow();
+  });
+});
+
+describe("describeIncompleteTreeKill", () => {
+  const PS = { command: "ps -A -o pid=,ppid=,state=", reason: "EPERM" };
+
+  it("names every lookup that could not run when the table was unread", () => {
+    const text = describeIncompleteTreeKill({
+      table: "unread",
+      tableSource: null,
+      stateKnown: false,
+      failedLookups: [PS, { command: "pgrep -P 1", reason: "exit 3: sysmond" }],
+      complete: false,
+    });
+    expect(text).toBe(
+      "The process tree kill could not read the process table: could not run `ps -A -o pid=,ppid=,state=` (EPERM); " +
+        "could not run `pgrep -P 1` (exit 3: sysmond). Child processes may still be running.",
+    );
+  });
+
+  it("names the stateless source and the refused ps when a fallback read the table", () => {
+    const text = describeIncompleteTreeKill({
+      table: "read",
+      tableSource: "pgrep -P 1",
+      stateKnown: false,
+      failedLookups: [PS],
+      complete: false,
+    });
+    expect(text).toContain("only from `pgrep -P 1`, which carries no process state");
+    expect(text).toContain("could not run `ps -A -o pid=,ppid=,state=` (EPERM)");
+    expect(text).toContain("Child processes may still be running.");
+  });
+
+  it("is null for a complete kill or no result", () => {
+    expect(
+      describeIncompleteTreeKill({ table: "read", tableSource: "ps", stateKnown: true, failedLookups: [], complete: true }),
+    ).toBeNull();
+    expect(describeIncompleteTreeKill(undefined)).toBeNull();
   });
 });

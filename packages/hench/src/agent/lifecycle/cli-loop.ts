@@ -38,7 +38,7 @@ import { emitRunEvent, recordFileWork } from "../../store/run-events.js";
 import { section, subsection, stream, info, detail, withHeartbeat } from "../../types/output.js";
 import { createVendorCliSandbox, isSelfConfinedVendorSession, resolveSandboxPosture, assertSandboxReady, formatSandboxPosture } from "../../guard/index.js";
 import type { CreateToolSandboxOptions } from "../../guard/index.js";
-import { trackVendorProcess, terminateTrackedVendorProcess, describeAbortReason } from "../../process/run-interrupt.js";
+import { trackVendorProcess, terminateTrackedVendorProcess, describeAbortReason, warnIfTreeKillIncomplete } from "../../process/run-interrupt.js";
 import { startHostIdentityLookup, validationSlotFromConfig, withSessionValidationSlotDir, type ValidationSlotRunOptions } from "../../process/validation-run.js";
 import type { HostIdentityCache } from "../../process/validation-slot-dir.js";
 import { createSpendGate, priceRunUsd } from "./spend-cap.js";
@@ -1479,7 +1479,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
         // `spawnCli` is necessarily a cmd.exe parent on Windows. Killing that
         // direct child leaves the vendor CLI running, so terminate the tree.
         // This never rejects; its close event still resolves this spawn.
-        void terminateProcessTree(proc);
+        warnIfTreeKillIncomplete(terminateProcessTree(proc));
       }
 
       // Background-wait signal: recorded, not acted on. Which calls count is
@@ -1506,7 +1506,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
           info(`\n${detection.message}`);
           // See the plan-mode intercept above: on Windows the direct process is
           // cmd.exe, so a direct signal does not reach the actual vendor CLI.
-          void terminateProcessTree(proc);
+          warnIfTreeKillIncomplete(terminateProcessTree(proc));
         }
       }
     }

@@ -456,6 +456,7 @@ export {
   terminateProcessTree,
   terminateTreeByPidSync,
   terminateOwnTree,
+  describeIncompleteTreeKill,
   treeKillSpawnOptions,
   treeKillCommand,
   parentWatchSpawnOptions,

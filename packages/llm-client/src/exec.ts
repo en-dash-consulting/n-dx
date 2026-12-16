@@ -40,6 +40,7 @@ import { logCliInvocation } from "./cli-log.js";
 import { isBareCommandName, noCwdSearchEnv, pathOnlyEnv, resolveCommandOnPath } from "./command-path.js";
 import { forwardsInterrupts, processInterruptForwarder } from "./interrupt-forwarding.js";
 import { parentWatchSpawnOptions, terminateProcessTree, treeKillSpawnOptions } from "./process-tree.js";
+import type { TreeKillResult } from "./process-tree.js";
 import { PARENT_PID_ENV } from "./parent-watch.js";
 
 // ---------------------------------------------------------------------------
@@ -71,6 +72,13 @@ export interface ExecResult {
    * Required rather than optional so every construction site has to state it.
    */
   launched: boolean;
+  /**
+   * What the tree kill could see of the process table, when this command was
+   * stopped by its timeout or abort signal under `treeKill`. Absent otherwise,
+   * including when the kill itself threw. A result that is not `complete` means
+   * descendants may still be running; see {@link TreeKillResult}.
+   */
+  treeKill?: TreeKillResult;
 }
 
 /** Options shared by all exec helpers. */
@@ -325,9 +333,10 @@ export function exec(
      * command has overrun its deadline, but it is newer than the sweep it replaces,
      * so it is opt-in until CI has exercised it against real POSIX processes.
      */
-    const stopChild = async (): Promise<void> => {
-      if (treeKill) await terminateProcessTree(child, { platform: _platform, freeze });
-      else child.kill("SIGKILL");
+    const stopChild = async (): Promise<TreeKillResult | undefined> => {
+      if (treeKill) return terminateProcessTree(child, { platform: _platform, freeze });
+      child.kill("SIGKILL");
+      return undefined;
     };
 
     /**
@@ -338,14 +347,16 @@ export function exec(
      */
     const stopThenFinish = (killed: () => Error): void => {
       void stopChild()
-        .catch(() => { /* best effort — see above */ })
-        .then(() => {
+        // Best effort — see above. A kill that threw has no result to carry.
+        .catch(() => undefined)
+        .then((treeKillResult) => {
           finish({
             stdout: text(stdoutChunks),
             stderr: text(stderrChunks),
             exitCode: null,
             error: killed(),
             launched: true,
+            ...(treeKillResult ? { treeKill: treeKillResult } : {}),
           });
         });
     };
