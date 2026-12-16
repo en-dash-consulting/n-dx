@@ -265,6 +265,7 @@ export type {
 // Providers
 export { createApiClient } from "./api-provider.js";
 export type { ApiProviderOptions } from "./api-provider.js";
+export { claudeApiClientOptions } from "./anthropic-client-options.js";
 
 export { createCliClient } from "./cli-provider.js";
 export type { CliProviderOptions } from "./cli-provider.js";
