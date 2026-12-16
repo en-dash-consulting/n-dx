@@ -52,6 +52,42 @@ describe("sourcevision validate on tests.json", () => {
     expect(output.some((line) => line.includes("[pass]") && line.includes("tests.json"))).toBe(true);
   });
 
+  it("passes a tests.json with importOnly, loopback, fixture and fixtureTestFiles, under the same schema version", () => {
+    const map = testsMap();
+    map.summary.fixtureTestFiles = 1;
+    map.tests = [{
+      path: "tests/fixtures/app/tests/unit/s.test.ts",
+      tier: "unit",
+      tierSource: "path",
+      reaches: { files: [], byDepth: {}, functions: [] },
+      behaviors: [
+        { kind: "spawn", file: "tests/helpers/h.ts", line: 3, callee: "spawn", source: "builtin", importOnly: true },
+        { kind: "network", file: "tests/helpers/h.ts", line: 4, callee: "fetch", source: "builtin", mocked: false, loopback: true },
+      ],
+      fixture: true,
+    }];
+    writeTestsMap(map);
+
+    cmdValidate(projectDir);
+
+    expect(SCHEMA_VERSION).toBe("1.0.0");
+    expect(output.some((line) => line.includes("[pass]") && line.includes("tests.json"))).toBe(true);
+  });
+
+  it("fails a tests.json whose importOnly is false", () => {
+    const map = testsMap();
+    map.tests = [{
+      path: "tests/unit/a.test.ts",
+      tier: "unit",
+      tierSource: "path",
+      reaches: { files: [], byDepth: {}, functions: [] },
+      behaviors: [{ kind: "spawn", file: "tests/unit/a.test.ts", line: 1, callee: "spawn", source: "builtin", importOnly: false as unknown as true }],
+    }];
+    writeTestsMap(map);
+
+    expect(() => cmdValidate(projectDir)).toThrow("exit 1");
+  });
+
   it("fails a tests.json whose testedBy depth is a string", () => {
     const map = testsMap();
     map.sources[0].testedBy = [{ test: "tests/unit/a.test.ts", tier: "unit", depth: "1" as unknown as number }];

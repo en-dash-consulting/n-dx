@@ -34,7 +34,7 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import ts from "@typescript/typescript6";
 import {
   matchTestBehavior,
@@ -64,6 +64,7 @@ import {
 } from "../schema/index.js";
 import { cmp, toFactFileJSON } from "../util/sort.js";
 import { isCallGraphSource, selectCallGraphFiles } from "./callgraph.js";
+import { FIXTURE_DIRS } from "./infrastructure.js";
 import { UNMAPPED_ROLES } from "./minified.js";
 import type { PackFrameworkFacts } from "./pack-framework-facts.js";
 import { isOutsideStructure } from "./third-party.js";
@@ -93,20 +94,26 @@ export function tierFromPath(path: string): TestTier {
 
 // ── Behaviour facts ──────────────────────────────────────────────────────────
 
+/** The kinds of behaviour a fake clock replaces. */
+export type ClockKind = "sleep" | "wall-clock";
+
 /**
  * What one mock in a test file replaces, and so the behaviours it covers:
  * - `module`: calls resolving to the module (`vi.mock("node:child_process")`),
  *   or to one `member` of it (`vi.spyOn(cp, "spawn").mockReturnValue(…)`);
- *   `module` without the `node:` scheme.
+ *   `module` without the `node:` scheme. A relative path names a project
+ *   helper file, whose behaviours {@link buildTestsMap} marks as mocked.
  * - `global`: calls through a global (`fetch`, for `vi.stubGlobal("fetch", …)`)
  *   or one member of it (`Date.now`), covering that path and below it.
  * - `timers`: a fake clock (`vi.useFakeTimers()`), covering sleeps and
- *   wall-clock reads.
+ *   wall-clock reads, or only the `fakes` its `toFake` list names. `scoped`
+ *   when it covers one test or suite, not the whole file: the facts it covers
+ *   then carry {@link ResolvedTestBehaviorFact.clockCovered} instead.
  */
 export type TestMock =
   | { readonly kind: "module"; readonly module: string; readonly member?: string }
   | { readonly kind: "global"; readonly path: string }
-  | { readonly kind: "timers" };
+  | { readonly kind: "timers"; readonly fakes?: readonly ClockKind[]; readonly scoped?: true };
 
 /**
  * A behaviour fact with what the built-in JS/TS detection resolved for it, so
@@ -132,6 +139,57 @@ export interface ResolvedTestBehaviorFact extends TestBehaviorFact {
   readonly receiverModule?: string;
   /** The name that origin call resolves to in `receiverModule`. */
   readonly receiverName?: string;
+  /** The top-level declaration whose function body holds the call; absent for code that runs on load. */
+  readonly holder?: string;
+  /** A sleep or clock read a fake clock of its own file covers at the call ({@link clockCoverage}). */
+  readonly clockCovered?: true;
+  /** A network call whose target is this machine ({@link loopbackJudge}). */
+  readonly loopback?: true;
+}
+
+/** How a use reaches its target: a top-level declaration of the same file, an import binding, or a whole module. */
+export type UseTarget =
+  | { readonly local: string }
+  | { readonly binding: string; readonly member?: string }
+  | { readonly spec: string };
+
+/** One reference in a file to a top-level declaration or a relative import ({@link collectUses}). */
+export interface UseRef {
+  /** The top-level declaration the reference sits in; absent for code that runs on load. */
+  readonly from?: string;
+  readonly target: UseTarget;
+  /** True when the reference runs its target: called, constructed, or handed straight to a hook or test. */
+  readonly call: boolean;
+  /** The kinds this file's fake clock covers where the reference sits. */
+  readonly clock?: readonly ClockKind[];
+}
+
+/** An import of a relative module: what a local name is bound to. */
+export interface UseImport {
+  readonly spec: string;
+  readonly kind: "named" | "namespace" | "default";
+  /** For `named`: the exported name. */
+  readonly imported?: string;
+}
+
+/**
+ * What a JS/TS file declares, exports and uses, so {@link buildTestsMap} can
+ * follow which helper functions a test runs. Only relative imports are kept.
+ */
+export interface FileUses {
+  /** Top-level declarations: functions, classes and variables (`default` for an anonymous default export). */
+  readonly holders: ReadonlySet<string>;
+  /** Local name → the relative module import binding it. */
+  readonly imports: ReadonlyMap<string, UseImport>;
+  readonly refs: readonly UseRef[];
+  /** Exported name → the local name it exports. */
+  readonly exports: ReadonlyMap<string, string>;
+  /** `export … from`: `names` maps exported to imported name (`*` for `export * as ns`); absent for `export *`. */
+  readonly reExports: ReadonlyArray<{ readonly spec: string; readonly names?: ReadonlyMap<string, string> }>;
+  /** Every relative module the file names in an import, re-export, `require` or `import()`. */
+  readonly specs: ReadonlySet<string>;
+  /** The kinds a fake clock covers for the whole file: what the file's imports load under. */
+  readonly loadClock?: readonly ClockKind[];
 }
 
 /** One file's test-behaviour facts, whatever produced them. */
@@ -141,16 +199,23 @@ export interface FileTestBehaviors {
   readonly facts: readonly ResolvedTestBehaviorFact[];
   /** What the file's mocks replace; always empty for `pack`. */
   readonly mocks: readonly TestMock[];
+  /**
+   * What the file declares and uses (JS/TS only). Absent: every helper it
+   * imports counts whole, as called, and its facts run on load.
+   */
+  readonly uses?: FileUses;
 }
 
 /** A module name without the `node:` scheme, so `node:fs` and `fs` compare equal. */
 const moduleKey = (module: string): string => (module.startsWith("node:") ? module.slice("node:".length) : module);
 
-/** True when `mock` replaces the behaviour `fact` records. */
+const isClockKind = (kind: TestBehavior["kind"]): kind is ClockKind => kind === "sleep" || kind === "wall-clock";
+
+/** True when `mock` replaces the behaviour `fact` records; a `scoped` fake clock never does here. */
 export function mockCovers(mock: TestMock, fact: ResolvedTestBehaviorFact): boolean {
   switch (mock.kind) {
     case "timers":
-      return fact.kind === "sleep" || fact.kind === "wall-clock";
+      return !mock.scoped && isClockKind(fact.kind) && (mock.fakes === undefined || mock.fakes.includes(fact.kind));
     case "module": {
       const hit = (module: string | undefined, name: string | undefined): boolean =>
         module !== undefined && moduleKey(module) === mock.module && (mock.member === undefined || name === mock.member);
@@ -166,6 +231,10 @@ interface Binding {
   readonly module: string;
   /** The imported name; undefined for a namespace, default or `require` binding. */
   readonly imported?: string;
+  /** How the name is bound: one export, the whole module, or its default export. */
+  readonly kind: UseImport["kind"];
+  /** Bound by a variable declaration (`require`, `import()`), in whatever scope that sits. */
+  readonly fromVariable?: true;
 }
 
 const stringArg = (node: ts.Expression | undefined): string | undefined =>
@@ -189,25 +258,25 @@ function collectBindings(sf: ts.SourceFile): Map<string, Binding> {
       const module = stringArg(node.moduleSpecifier as ts.Expression);
       const clause = node.importClause;
       if (module !== undefined && clause !== undefined) {
-        if (clause.name) bindings.set(clause.name.text, { module });
+        if (clause.name) bindings.set(clause.name.text, { module, kind: "default" });
         const named = clause.namedBindings;
-        if (named && ts.isNamespaceImport(named)) bindings.set(named.name.text, { module });
+        if (named && ts.isNamespaceImport(named)) bindings.set(named.name.text, { module, kind: "namespace" });
         if (named && ts.isNamedImports(named)) {
           for (const el of named.elements) {
             if (el.isTypeOnly) continue;
-            bindings.set(el.name.text, { module, imported: (el.propertyName ?? el.name).text });
+            bindings.set(el.name.text, { module, imported: (el.propertyName ?? el.name).text, kind: "named" });
           }
         }
       }
     } else if (ts.isVariableDeclaration(node)) {
       const module = loadedModule(node.initializer);
       if (module !== undefined) {
-        if (ts.isIdentifier(node.name)) bindings.set(node.name.text, { module });
+        if (ts.isIdentifier(node.name)) bindings.set(node.name.text, { module, kind: "namespace", fromVariable: true });
         else if (ts.isObjectBindingPattern(node.name)) {
           for (const el of node.name.elements) {
             if (!ts.isIdentifier(el.name)) continue;
             const imported = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text;
-            bindings.set(el.name.text, { module, imported });
+            bindings.set(el.name.text, { module, imported, kind: "named", fromVariable: true });
           }
         }
       }
@@ -248,14 +317,28 @@ function isWaitedOn(promise: ts.Node): boolean {
   return ts.isAwaitExpression(parent) || ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body !== undefined);
 }
 
+/** True when `fn` is a function whose body calls `name`: `() => resolve(v)` or `() => { resolve(); }`. */
+function callsName(fn: ts.Expression, name: string): boolean {
+  const f = peel(fn);
+  if (!(ts.isArrowFunction(f) || ts.isFunctionExpression(f))) return false;
+  const isCall = (e: ts.Expression): boolean => {
+    const c = peel(e);
+    return ts.isCallExpression(c) && ts.isIdentifier(c.expression) && c.expression.text === name;
+  };
+  if (!ts.isBlock(f.body)) return isCall(f.body);
+  return f.body.statements.some((s) => ts.isExpressionStatement(s) && isCall(s.expression));
+}
+
 /**
- * True when `call` passes the resolver of a waited-on `new Promise(executor)`
- * it sits in, as `new Promise((r) => setTimeout(r, n))` does: the caller waits
- * for that call, so it counts as awaited.
+ * True when `call` settles a waited-on `new Promise(executor)` it sits in
+ * through the executor's resolver: passed itself
+ * (`new Promise((r) => setTimeout(r, n))`), or called by a function passed
+ * (`setTimeout(() => resolve(v), n)`) whose handle is not kept, as a time
+ * limit's is (`t = setTimeout(…)`). The caller waits for that call, so it
+ * counts as awaited. A timer that only rejects is no wait.
  */
 function resolvesWaitedPromise(call: ts.CallExpression): boolean {
-  const passed = new Set(call.arguments.filter(ts.isIdentifier).map((a) => a.text));
-  if (passed.size === 0) return false;
+  if (call.arguments.length === 0) return false;
   for (let node: ts.Node = call.parent; node !== undefined; node = node.parent) {
     if (!(ts.isArrowFunction(node) || ts.isFunctionExpression(node))) continue;
     const promise = node.parent;
@@ -263,10 +346,12 @@ function resolvesWaitedPromise(call: ts.CallExpression): boolean {
     if (
       promise !== undefined && ts.isNewExpression(promise) &&
       ts.isIdentifier(promise.expression) && promise.expression.text === "Promise" &&
-      promise.arguments?.[0] === node && resolver !== undefined && ts.isIdentifier(resolver) &&
-      passed.has(resolver.text)
+      promise.arguments?.[0] === node && resolver !== undefined && ts.isIdentifier(resolver)
     ) {
-      return isWaitedOn(promise);
+      const name = resolver.text;
+      const passed = call.arguments.some((a) => ts.isIdentifier(a) && a.text === name);
+      const wrapped = !passed && heldBy(call) === undefined && call.arguments.some((a) => callsName(a, name));
+      if (passed || wrapped) return isWaitedOn(promise);
     }
   }
   return false;
@@ -525,7 +610,462 @@ function assignedValues(sf: ts.SourceFile): Map<string, ts.Expression[]> {
 }
 
 const mockKey = (m: TestMock): string =>
-  m.kind === "module" ? `module\0${m.module}\0${m.member ?? ""}` : m.kind === "global" ? `global\0${m.path}` : "timers";
+  m.kind === "module"
+    ? `module\0${m.module}\0${m.member ?? ""}`
+    : m.kind === "global" ? `global\0${m.path}` : `timers\0${m.fakes?.join(",") ?? "*"}\0${m.scoped ? "scoped" : ""}`;
+
+// ── Helper uses ──────────────────────────────────────────────────────────────
+
+const hasModifier = (s: ts.Statement, kind: ts.SyntaxKind): boolean =>
+  ts.canHaveModifiers(s) && (ts.getModifiers(s) ?? []).some((m) => m.kind === kind);
+
+const isRelativeSpec = (spec: string): boolean => spec.startsWith(".");
+
+/**
+ * The top-level declaration whose function body holds `node`: a function or
+ * class (`default` when anonymous), or a variable whose initializer holds a
+ * function around `node`. Undefined for code that runs when the file loads.
+ */
+function holderOf(node: ts.Node): string | undefined {
+  let child: ts.Node = node;
+  let inFunction = false;
+  for (let n = node.parent; n !== undefined; child = n, n = n.parent) {
+    if (ts.isSourceFile(n)) {
+      if (ts.isFunctionDeclaration(child) || ts.isClassDeclaration(child)) return child.name?.text ?? "default";
+      if (!inFunction) return undefined;
+      if (ts.isVariableStatement(child)) {
+        const decl = child.declarationList.declarations.find((d) => within(d, node));
+        return decl !== undefined && ts.isIdentifier(decl.name) ? decl.name.text : undefined;
+      }
+      return ts.isExportAssignment(child) ? "default" : undefined;
+    }
+    if (ts.isFunctionLike(n)) inFunction = true;
+  }
+  return undefined;
+}
+
+/** A file's top-level declarations, what it exports, and its relative re-exports. */
+function declarations(sf: ts.SourceFile): Pick<FileUses, "holders" | "exports" | "reExports"> {
+  const holders = new Set<string>();
+  const exports = new Map<string, string>();
+  const reExports: Array<FileUses["reExports"][number]> = [];
+  for (const s of sf.statements) {
+    const exported = hasModifier(s, ts.SyntaxKind.ExportKeyword);
+    if (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) {
+      const name = s.name?.text ?? "default";
+      holders.add(name);
+      if (exported) exports.set(hasModifier(s, ts.SyntaxKind.DefaultKeyword) ? "default" : name, name);
+    } else if (ts.isVariableStatement(s)) {
+      for (const d of s.declarationList.declarations) {
+        if (!ts.isIdentifier(d.name)) continue;
+        holders.add(d.name.text);
+        if (exported) exports.set(d.name.text, d.name.text);
+      }
+    } else if (ts.isExportDeclaration(s) && !s.isTypeOnly) {
+      const clause = s.exportClause;
+      const spec = s.moduleSpecifier === undefined ? undefined : stringArg(s.moduleSpecifier);
+      const named = (el: ts.ExportSpecifier): [string, string] => [el.name.text, (el.propertyName ?? el.name).text];
+      if (s.moduleSpecifier === undefined) {
+        if (clause !== undefined && ts.isNamedExports(clause)) {
+          for (const el of clause.elements) if (!el.isTypeOnly) exports.set(...named(el));
+        }
+      } else if (spec !== undefined && isRelativeSpec(spec)) {
+        if (clause === undefined) reExports.push({ spec });
+        else if (ts.isNamespaceExport(clause)) reExports.push({ spec, names: new Map([[clause.name.text, "*"]]) });
+        else reExports.push({ spec, names: new Map(clause.elements.filter((el) => !el.isTypeOnly).map(named)) });
+      }
+    } else if (ts.isExportAssignment(s) && !s.isExportEquals) {
+      const e = peel(s.expression);
+      if (ts.isIdentifier(e)) exports.set("default", e.text);
+      else if (ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isClassExpression(e) || ts.isObjectLiteralExpression(e)) {
+        holders.add("default");
+        exports.set("default", "default");
+      }
+    }
+  }
+  return { holders, exports, reExports };
+}
+
+/** True when `id` reads a value: not a declaration, property, label or import/export name. */
+function isReference(id: ts.Identifier): boolean {
+  const p = id.parent;
+  if (ts.isPropertyAccessExpression(p)) return p.expression === id;
+  if (
+    ts.isQualifiedName(p) || ts.isImportSpecifier(p) || ts.isImportClause(p) || ts.isNamespaceImport(p) ||
+    ts.isExportSpecifier(p) || ts.isImportEqualsDeclaration(p) || ts.isNamespaceExport(p) || ts.isExportAssignment(p) ||
+    ts.isBreakOrContinueStatement(p) || ts.isLabeledStatement(p) || ts.isJsxAttribute(p)
+  ) return false;
+  if (ts.isBindingElement(p) || ts.isPropertyAssignment(p) || ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isPropertyDeclaration(p)) {
+    return p.initializer === id;
+  }
+  if (
+    ts.isFunctionDeclaration(p) || ts.isFunctionExpression(p) || ts.isClassDeclaration(p) || ts.isClassExpression(p) ||
+    ts.isMethodDeclaration(p) || ts.isGetAccessorDeclaration(p) || ts.isSetAccessorDeclaration(p) || ts.isEnumMember(p) ||
+    ts.isEnumDeclaration(p) || ts.isPropertySignature(p) || ts.isMethodSignature(p)
+  ) return p.name !== id;
+  return true;
+}
+
+/** `node` with the parentheses, `!` and casts around it: the node its value is used as. */
+function outerValue(node: ts.Expression): ts.Expression {
+  let e = node;
+  for (let p = e.parent; ; p = e.parent) {
+    if (
+      (ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p)) &&
+      p.expression === e
+    ) e = p;
+    else return e;
+  }
+}
+
+/** True when `fn` is a function handed straight to a call whose chain root is one of `calls`. */
+function isArgumentOf(fn: ts.Node, calls: ReadonlySet<string>): boolean {
+  const call = fn.parent;
+  return call !== undefined && ts.isCallExpression(call) && call.arguments.some((a) => a === fn) &&
+    calls.has(callChainRoot(call.expression)?.text ?? "");
+}
+
+/**
+ * How `id` is used: the member it is read through (`h.f`, `h["f"]`), and
+ * whether that runs: called, constructed, a tag or JSX tag, or handed straight
+ * to one of `runCalls` (a hook or test: `beforeEach(setup)`).
+ */
+function useOf(id: ts.Identifier, runCalls: ReadonlySet<string>): { member?: string; call: boolean } {
+  let top = outerValue(id);
+  let member: string | undefined;
+  let computed = false;
+  const p = top.parent;
+  if (ts.isPropertyAccessExpression(p) && p.expression === top) {
+    member = p.name.text;
+    top = outerValue(p);
+  } else if (ts.isElementAccessExpression(p) && p.expression === top) {
+    member = stringArg(p.argumentExpression);
+    computed = member === undefined;
+    top = outerValue(p);
+  }
+  const q = top.parent;
+  const call = !computed && (
+    ((ts.isCallExpression(q) || ts.isNewExpression(q)) && q.expression === top) ||
+    (ts.isTaggedTemplateExpression(q) && q.tag === top) ||
+    ((ts.isJsxOpeningElement(q) || ts.isJsxSelfClosingElement(q)) && q.tagName === top) ||
+    (ts.isCallExpression(q) && q.arguments.some((a) => a === top) && runCalls.has(callChainRoot(q.expression)?.text ?? ""))
+  );
+  return { ...(member === undefined ? {} : { member }), call };
+}
+
+/** True when a scope below the file declares `id`'s name, so it is not the top-level one. */
+function isShadowed(id: ts.Identifier, cache: Map<ts.Node, Set<string>>): boolean {
+  for (let n: ts.Node | undefined = id.parent; n !== undefined && !ts.isSourceFile(n); n = n.parent) {
+    let names = cache.get(n);
+    if (names === undefined) cache.set(n, (names = scopeNames(n)));
+    if (names.has(id.text)) return true;
+  }
+  return false;
+}
+
+/** True when `call` (`require(…)`, `import(…)`) is the value of a variable declaration, awaited or not. */
+function isBoundLoad(call: ts.Node): boolean {
+  let top = call;
+  while (top.parent !== undefined && (ts.isAwaitExpression(top.parent) || ts.isParenthesizedExpression(top.parent))) top = top.parent;
+  return ts.isVariableDeclaration(top.parent) && top.parent.initializer === top;
+}
+
+/**
+ * What `sf` declares and uses ({@link FileUses}): every reference to a
+ * top-level declaration or a relative import binding, with the declaration
+ * it sits in and whether it runs its target, and every `require`/`import()`
+ * of a relative module whose result is not bound (a whole-module use).
+ */
+function collectUses(
+  sf: ts.SourceFile,
+  bindings: ReadonlyMap<string, Binding>,
+  runCalls: ReadonlySet<string>,
+  clockAt: (node: ts.Node) => readonly ClockKind[] | undefined,
+  scopeCache: Map<ts.Node, Set<string>>,
+): FileUses {
+  const { holders, exports, reExports } = declarations(sf);
+  const imports = new Map<string, UseImport>();
+  for (const [name, b] of bindings) {
+    if (isRelativeSpec(b.module)) imports.set(name, { spec: b.module, kind: b.kind, ...(b.imported === undefined ? {} : { imported: b.imported }) });
+  }
+  const refs: UseRef[] = [];
+  const specs = new Set<string>();
+  const ref = (node: ts.Node, target: UseTarget, call: boolean): void => {
+    const from = holderOf(node);
+    const clock = clockAt(node);
+    refs.push({ ...(from === undefined ? {} : { from }), target, call, ...(clock === undefined ? {} : { clock }) });
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return;
+    if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return;
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      const spec = node.moduleSpecifier === undefined ? undefined : stringArg(node.moduleSpecifier);
+      const typeOnly = ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly === true : node.isTypeOnly;
+      if (spec !== undefined && isRelativeSpec(spec) && !typeOnly) specs.add(spec);
+      return;
+    }
+    if (ts.isCallExpression(node)) {
+      const spec = loadedModule(node);
+      if (spec !== undefined && isRelativeSpec(spec)) {
+        specs.add(spec);
+        if (!isBoundLoad(node)) ref(node, { spec }, false);
+      }
+    }
+    if (ts.isIdentifier(node) && isReference(node)) {
+      const name = node.text;
+      const binding = imports.get(name);
+      const statically = binding !== undefined && !(bindings.get(name)?.fromVariable ?? false);
+      // A `require`/`import()` binding is declared in a scope of its own: no shadow check.
+      if ((binding !== undefined || holders.has(name)) && !((statically || binding === undefined) && isShadowed(node, scopeCache))) {
+        const { member, call } = useOf(node, runCalls);
+        if (binding !== undefined) ref(node, { binding: name, ...(member === undefined ? {} : { member }) }, call);
+        else if (holderOf(node) !== name) ref(node, { local: name }, call);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return { holders, imports, refs, exports, reExports, specs };
+}
+
+// ── Fake-clock scope ─────────────────────────────────────────────────────────
+
+/** A fake-timer call's reach: the kinds it fakes, and the function body it covers (absent: the whole file). */
+interface ClockCover {
+  readonly kinds: readonly ClockKind[];
+  readonly range?: ts.Node;
+}
+
+/** The kinds `vi.useFakeTimers(options)` fakes: all, unless its only option is a plain-string `toFake` list. */
+function fakedKinds(options: ts.Expression | undefined, words: TypescriptTestMockPatterns["fakeTimerOptions"]): ClockKind[] {
+  const all: ClockKind[] = ["sleep", "wall-clock"];
+  const o = options === undefined ? undefined : peel(options);
+  if (o === undefined || !ts.isObjectLiteralExpression(o) || o.properties.length !== 1) return all;
+  const [p] = o.properties;
+  if (!ts.isPropertyAssignment(p) || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) || p.name.text !== words.option) return all;
+  const list = peel(p.initializer);
+  if (!ts.isArrayLiteralExpression(list)) return all;
+  const names = list.elements.map((e) => stringArg(e));
+  if (names.some((n) => n === undefined)) return all;
+  return all.filter((k) => names.some((n) => (k === "sleep" ? words.sleep : words.wallClock).includes(n!)));
+}
+
+/**
+ * Where each fake-timer call in a file applies ({@link ClockCover}): in a test
+ * body, that test; in a hook, the suite body the hook sits in (the file, at
+ * the top); anywhere else (the top of the file, a suite body, a function whose
+ * callers are not followed), the whole file. `vi.useRealTimers()` is not read.
+ */
+function clockCovers(
+  calls: ReadonlyArray<{ readonly call: ts.CallExpression; readonly kinds: readonly ClockKind[] }>,
+  timing: TypescriptTestTimingPatterns,
+): ClockCover[] {
+  const testCalls = new Set(timing.testCalls);
+  const hookCalls = new Set(timing.hookCalls);
+  const suiteCalls = new Set(timing.suiteCalls);
+  return calls.map(({ call, kinds }) => {
+    for (let n: ts.Node | undefined = call.parent; n !== undefined && !ts.isSourceFile(n); n = n.parent) {
+      if (!ts.isFunctionLike(n)) continue;
+      if (isArgumentOf(n, testCalls)) return { kinds, range: n };
+      if (isArgumentOf(n, hookCalls)) {
+        for (let s: ts.Node | undefined = n.parent; s !== undefined && !ts.isSourceFile(s); s = s.parent) {
+          if (ts.isFunctionLike(s) && isArgumentOf(s, suiteCalls)) return { kinds, range: s };
+        }
+        return { kinds };
+      }
+      // A suite body, or a function not handed to a call: its callers are not followed.
+      if (isArgumentOf(n, suiteCalls) || !(n.parent !== undefined && ts.isCallExpression(n.parent))) return { kinds };
+    }
+    return { kinds };
+  });
+}
+
+/** The name a function is declared or stored under: `function f`, `const f = () => …`. */
+function functionName(fn: ts.Node): string | undefined {
+  if (ts.isFunctionDeclaration(fn)) return fn.name?.text;
+  if ((ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && ts.isVariableDeclaration(fn.parent) && ts.isIdentifier(fn.parent.name)) {
+    return fn.parent.name.text;
+  }
+  return undefined;
+}
+
+/**
+ * The fake-clock kinds covering `node`, for a file's `covers`: those where
+ * every place the code at `node` runs from lies in a cover. Code in a named
+ * function runs from each reference to the function outside it, followed up
+ * through functions that hold those; in a test, hook or suite body, or a
+ * function nothing refers to, from where it is.
+ */
+function clockCoverage(sf: ts.SourceFile, covers: readonly ClockCover[], timing: TypescriptTestTimingPatterns): (node: ts.Node) => ClockKind[] | undefined {
+  if (covers.length === 0) return () => undefined;
+  const runCalls = new Set([...timing.testCalls, ...timing.hookCalls, ...timing.suiteCalls]);
+  let byName: Map<string, ts.Identifier[]> | undefined;
+  const refsTo = (name: string): ts.Identifier[] => {
+    if (byName === undefined) {
+      const index = new Map<string, ts.Identifier[]>();
+      const visit = (n: ts.Node): void => {
+        if (ts.isIdentifier(n) && isReference(n)) {
+          let list = index.get(n.text);
+          if (list === undefined) index.set(n.text, (list = []));
+          list.push(n);
+        }
+        ts.forEachChild(n, visit);
+      };
+      visit(sf);
+      byName = index;
+    }
+    return byName.get(name) ?? [];
+  };
+  const origins = (node: ts.Node, visiting: ReadonlySet<ts.Node>): ts.Node[] => {
+    for (let n: ts.Node | undefined = node.parent; n !== undefined && !ts.isSourceFile(n); n = n.parent) {
+      if (!ts.isFunctionLike(n)) continue;
+      if (isArgumentOf(n, runCalls)) return [node];
+      const name = functionName(n);
+      if (name === undefined) continue;
+      const fn = n;
+      const callers = refsTo(name).filter((r) => !within(fn, r));
+      if (callers.length === 0 || visiting.has(fn)) return [node];
+      const next = new Set(visiting).add(fn);
+      return callers.flatMap((r) => origins(r, next));
+    }
+    return [node];
+  };
+  return (node) => {
+    const from = origins(node, new Set());
+    const kinds = (["sleep", "wall-clock"] as const).filter((k) =>
+      from.every((o) => covers.some((c) => c.kinds.includes(k) && (c.range === undefined || within(c.range, o)))));
+    return kinds.length > 0 ? kinds : undefined;
+  };
+}
+
+// ── Local targets and wrapped spawns ─────────────────────────────────────────
+
+/** Hosts that name this machine. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "::1", "[::1]", "localhost"]);
+
+/** A URL's host and the character after it (empty at the end of the text). */
+const URL_HOST = /^[a-z][a-z\d+.-]*:\/\/(\[[^\]/]*\]|[^/:?#[\]]*)([/:?#]|$)/i;
+
+/**
+ * The values a function gives back: an arrow's expression body, or its
+ * `return`s outside nested functions; `undefined` for a bare `return`.
+ */
+function returnedValues(fn: ts.FunctionLikeDeclaration): Array<ts.Expression | undefined> {
+  if (fn.body === undefined) return [];
+  if (!ts.isBlock(fn.body)) return [fn.body];
+  const out: Array<ts.Expression | undefined> = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isFunctionLike(n)) return;
+    if (ts.isReturnStatement(n)) out.push(n.expression);
+    ts.forEachChild(n, visit);
+  };
+  fn.body.statements.forEach(visit);
+  return out;
+}
+
+/**
+ * Judges whether a network call's target is this machine: a URL whose whole
+ * host, or a template whose fixed start holds the whole host, is
+ * `127.0.0.1`, `::1` or `localhost`; a `host`/`hostname` property; or
+ * `net.connect`'s host argument. A name is followed to every value the file
+ * assigns it, and a call of a function in the file to what it returns, only
+ * when each is local; a parameter is never followed.
+ */
+function loopbackJudge(
+  sf: ts.SourceFile,
+  values: ReadonlyMap<string, ts.Expression[]>,
+  scopeCache: Map<ts.Node, Set<string>>,
+): (node: ts.CallExpression | ts.NewExpression, fact: ResolvedTestBehaviorFact) => boolean {
+  const functions = new Map<string, ts.FunctionLikeDeclaration[]>();
+  const visit = (n: ts.Node): void => {
+    const name = functionName(n);
+    if (name !== undefined) functions.set(name, [...(functions.get(name) ?? []), n as ts.FunctionLikeDeclaration]);
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  const isParameter = (id: ts.Identifier): boolean => {
+    for (let n: ts.Node | undefined = id.parent; n !== undefined; n = n.parent) {
+      if (ts.isFunctionLike(n) && n.parameters.some((p) => { const s = new Set<string>(); boundNames(p.name, s); return s.has(id.text); })) return true;
+      let names = scopeCache.get(n);
+      if (names === undefined) scopeCache.set(n, (names = scopeNames(n)));
+      if (names.has(id.text)) return false;
+    }
+    return false;
+  };
+  const urlIsLocal = (text: string, complete: boolean): boolean => {
+    const m = URL_HOST.exec(text);
+    return m !== null && (complete || m[2] !== "") && LOOPBACK_HOSTS.has(m[1].toLowerCase());
+  };
+  const isLocal = (expr: ts.Expression, form: "url" | "host", depth: number): boolean => {
+    if (depth > 8) return false;
+    const e = peelAwait(expr);
+    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) {
+      return form === "host" ? LOOPBACK_HOSTS.has(e.text.toLowerCase()) : urlIsLocal(e.text, true);
+    }
+    if (ts.isTemplateExpression(e)) return form === "url" && urlIsLocal(e.head.text, false);
+    if (ts.isIdentifier(e)) {
+      if (isParameter(e)) return false;
+      const assigned = values.get(e.text) ?? [];
+      return assigned.length > 0 && assigned.every((v) => isLocal(v, form, depth + 1));
+    }
+    if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) {
+      const returned = (functions.get(e.expression.text) ?? []).flatMap(returnedValues);
+      return returned.length > 0 && returned.every((v) => v !== undefined && isLocal(v, form, depth + 1));
+    }
+    return false;
+  };
+  const hostProperties = (o: ts.ObjectLiteralExpression): boolean => {
+    const hosts = o.properties.filter((p) =>
+      (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
+      (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && (p.name.text === "host" || p.name.text === "hostname"));
+    return hosts.length > 0 && hosts.every((p) =>
+      isLocal(ts.isShorthandPropertyAssignment(p) ? p.name : (p as ts.PropertyAssignment).initializer, "host", 0));
+  };
+  return (node, fact) => {
+    const args = node.arguments ?? [];
+    const first = args[0] === undefined ? undefined : peel(args[0]);
+    if (first !== undefined && ts.isObjectLiteralExpression(first)) return hostProperties(first);
+    const isNetConnect = fact.module !== undefined && moduleKey(fact.module) === "net" &&
+      (fact.resolvedName === "connect" || fact.resolvedName === "createConnection");
+    if (isNetConnect) return args[1] !== undefined && isLocal(args[1], "host", 0);
+    return first !== undefined && isLocal(first, "url", 0);
+  };
+}
+
+/**
+ * The function `expr` wraps when it is `promisify(exec)` or
+ * `promisify(execFile)` (lang-kit's `promisify` words): `promisify` imported
+ * by name from `util` (renamed or not) or read as `util.promisify`, and its
+ * argument a `child_process` function imported by name or read off the module.
+ */
+function promisifiedSpawn(
+  expr: ts.Expression,
+  bindings: ReadonlyMap<string, Binding>,
+  words: TypescriptTestMockPatterns["promisify"],
+): { module: string; name: string } | undefined {
+  const e = peelAwait(expr);
+  if (!ts.isCallExpression(e) || e.arguments.length !== 1) return undefined;
+  const callee = peel(e.expression);
+  const isWrapper = ts.isIdentifier(callee)
+    ? ((b) => b?.kind === "named" && moduleKey(b.module) === words.module && b.imported === words.callee)(bindings.get(callee.text))
+    : ts.isPropertyAccessExpression(callee) && callee.name.text === words.callee && ts.isIdentifier(callee.expression) &&
+      ((b) => b !== undefined && b.kind !== "named" && moduleKey(b.module) === words.module)(bindings.get(callee.expression.text));
+  if (!isWrapper) return undefined;
+  const arg = peel(e.arguments[0]);
+  const fromModule = (b: Binding | undefined, name: string | undefined): { module: string; name: string } | undefined =>
+    b !== undefined && name !== undefined && moduleKey(b.module) === words.wraps.module && words.wraps.callees.includes(name)
+      ? { module: b.module, name }
+      : undefined;
+  if (ts.isIdentifier(arg)) {
+    const b = bindings.get(arg.text);
+    return b?.kind === "named" ? fromModule(b, b.imported) : undefined;
+  }
+  if (ts.isPropertyAccessExpression(arg) && ts.isIdentifier(arg.expression)) {
+    const b = bindings.get(arg.expression.text);
+    return b !== undefined && b.kind !== "named" ? fromModule(b, arg.name.text) : undefined;
+  }
+  return undefined;
+}
 
 /**
  * A JS/TS file's test-behaviour facts: each call resolved against the file's
@@ -581,6 +1121,21 @@ export function extractJsTsTestBehaviors(
   /** Spies held in a variable, by its name, until a replacement on it is seen. */
   const heldSpies = new Map<string, TestMock[]>();
   const replacedVariables = new Set<string>();
+  const fakeClockCalls: Array<{ call: ts.CallExpression; kinds: ClockKind[] }> = [];
+
+  /**
+   * The `child_process` function a callee runs through `promisify`: written
+   * in place (`promisify(exec)(…)`), or a name every value assigned to in
+   * this file is such a wrapper.
+   */
+  const wrappedSpawn = (calleeExpr: ts.Expression): { module: string; name: string } | undefined => {
+    const callee = peel(calleeExpr);
+    if (ts.isCallExpression(callee)) return promisifiedSpawn(callee, bindings, mockPatterns.promisify);
+    if (!ts.isIdentifier(callee)) return undefined;
+    const assigned = values.get(callee.text) ?? [];
+    const each = assigned.map((v) => promisifiedSpawn(v, bindings, mockPatterns.promisify));
+    return each.length > 0 && each.every((w) => w !== undefined) ? each[0] : undefined;
+  };
 
   /** A global path written through a global object (`globalThis.fetch` → `fetch`), if `root` is not imported. */
   const globalPath = (root: string, members: readonly string[]): string | undefined => {
@@ -671,7 +1226,7 @@ export function extractJsTsTestBehaviors(
           const module = mockedModule(first);
           if (module !== undefined && !setsOption(second, mockPatterns.spyOnlyMockOption)) addMock({ kind: "module", module: moduleKey(module) });
         }
-        if (fakeTimerCalls.has(callee)) addMock({ kind: "timers" });
+        if (fakeTimerCalls.has(callee)) fakeClockCalls.push({ call: node, kinds: fakedKinds(first, mockPatterns.fakeTimerOptions) });
         if (systemTimeCalls.has(callee)) addMock({ kind: "global", path: "Date" });
         if (globalStubCalls.has(callee)) {
           const name = stringArg(first);
@@ -709,14 +1264,20 @@ export function extractJsTsTestBehaviors(
       const locallyBound = binding === undefined && root !== undefined && isLocallyBound(root, scopeCache);
       const other = locallyBound ? undefined : matchTestBehavior(otherTable, call);
       const byName = other === undefined ? matchTestBehavior(memberTable, call) : undefined;
-      const fact = other ?? byName;
+      const wrapped = other === undefined && byName === undefined && !isNew && binding === undefined
+        ? wrappedSpawn(node.expression)
+        : undefined;
+      const viaWrapper = wrapped === undefined
+        ? undefined
+        : matchTestBehavior(otherTable, { ...call, module: wrapped.module, resolvedName: wrapped.name });
+      const fact = other ?? byName ?? (viaWrapper === undefined ? undefined : { ...viaWrapper, resolvedName: wrapped!.name });
       if (fact !== undefined && !(fact.kind === "sleep" && onlyYields(node, written, binding, resolvedName))) {
         factNodes.push(node);
         const path = binding === undefined ? namePath(node.expression) : undefined;
         const global = path === undefined || locallyBound ? undefined : globalPath(path.root.text, path.members);
         facts.push({
-          ...fact,
           ...(resolvedName === undefined ? {} : { resolvedName }),
+          ...fact,
           ...(global === undefined ? {} : { globalPath: global }),
           ...(byName === undefined ? {} : judgeReceiver(node)),
         });
@@ -726,10 +1287,34 @@ export function extractJsTsTestBehaviors(
   };
   visit(sf);
   for (const [variable, targets] of heldSpies) if (replacedVariables.has(variable)) targets.forEach(addMock);
+
+  const covers = clockCovers(fakeClockCalls, timing);
+  const loadClock = [...new Set(covers.filter((c) => c.range === undefined).flatMap((c) => c.kinds))];
+  for (const c of covers) {
+    const fakes = c.kinds.length === 2 ? {} : { fakes: c.kinds };
+    addMock({ kind: "timers", ...fakes, ...(c.range === undefined ? {} : { scoped: true as const }) });
+  }
+  const clockAt = clockCoverage(sf, covers, timing);
+  const isLoopback = loopbackJudge(sf, values, scopeCache);
+  const annotated = facts.map((fact, i): ResolvedTestBehaviorFact => {
+    const node = factNodes[i] as ts.CallExpression | ts.NewExpression;
+    const holder = holderOf(node);
+    const clocked = isClockKind(fact.kind) && (clockAt(node)?.includes(fact.kind) ?? false);
+    const loopback = fact.kind === "network" && isLoopback(node, fact);
+    return {
+      ...fact,
+      ...(holder === undefined ? {} : { holder }),
+      ...(clocked ? { clockCovered: true as const } : {}),
+      ...(loopback ? { loopback: true as const } : {}),
+    };
+  });
+  const runCalls = new Set([...timing.testCalls, ...timing.hookCalls]);
+  const uses = collectUses(sf, bindings, runCalls, clockAt, scopeCache);
   return {
     source: "builtin",
-    facts: markTimingFacts(sf, facts, factNodes, bindings, timing),
+    facts: markTimingFacts(sf, annotated, factNodes, bindings, timing),
     mocks: [...mocks.keys()].sort(cmp).map((k) => mocks.get(k)!),
+    uses: loadClock.length === 0 ? uses : { ...uses, loadClock: loadClock.sort(cmp) },
   };
 }
 
@@ -790,7 +1375,8 @@ export async function collectTestBehaviors(
       continue; // unreadable: the call graph skips it too
     }
     const behaviors = extractJsTsTestBehaviors(text, path);
-    if (behaviors.facts.length > 0 || behaviors.mocks.length > 0) byFile.set(path, behaviors);
+    // A file with relative imports is kept for its uses: a helper chain can run through it.
+    if (behaviors.facts.length > 0 || behaviors.mocks.length > 0 || (behaviors.uses?.specs.size ?? 0) > 0) byFile.set(path, behaviors);
   }
   return byFile;
 }
@@ -812,9 +1398,17 @@ export interface TestsMapInput {
 const UNTESTED_SKIP_ARCHETYPES: ReadonlySet<string> = new Set(["entrypoint", "config", "types"]);
 
 /**
- * Sources that export functions, minus entrypoint, config and types files:
- * the sources the tests findings judge. One definition, so tests.json's
- * `untestedSourceFiles` and the `Untested summary:` finding count alike.
+ * True when a directory of `path` is a fixtures directory
+ * ({@link FIXTURE_DIRS}): a test there is a sample, and a source sample code.
+ */
+export const isUnderFixtureDir = (path: string): boolean =>
+  path.split("/").slice(0, -1).some((d) => FIXTURE_DIRS.has(d.toLowerCase()));
+
+/**
+ * Sources that export functions, minus entrypoint, config and types files
+ * and sample code under a fixtures directory: the sources the tests findings
+ * judge. One definition, so tests.json's `untestedSourceFiles` and the
+ * `Untested summary:` finding count alike.
  */
 export function reportableSources(
   sources: readonly SourceTestEntry[],
@@ -823,7 +1417,7 @@ export function reportableSources(
   const archetype = new Map((classifications?.files ?? []).map((f) => [f.path, f.archetype]));
   return sources.filter((s) => {
     const a = archetype.get(s.path);
-    return s.exportedFunctions > 0 && !(a != null && UNTESTED_SKIP_ARCHETYPES.has(a));
+    return s.exportedFunctions > 0 && !(a != null && UNTESTED_SKIP_ARCHETYPES.has(a)) && !isUnderFixtureDir(s.path);
   });
 }
 
@@ -914,9 +1508,11 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
   const known = new Set<string>([
     ...input.imports.edges.map((e) => e.from),
     ...input.imports.external.flatMap((e) => e.importedBy),
-    ...input.behaviors.keys(),
+    // Not an entry kept only for its relative imports: those are known by their edges.
+    ...[...input.behaviors].filter(([, b]) => b.facts.length > 0 || b.mocks.length > 0 || (b.uses?.specs.size ?? 0) === 0).map(([p]) => p),
   ]);
   const testPaths = [...testSide].filter((p) => !importedByTestSide.has(p) && known.has(p)).sort(cmp);
+  let fixtureTestFiles = 0;
 
   // Exported functions per source file, and the calls each file makes into them.
   const exported = new Map<string, Set<string>>();
@@ -945,6 +1541,8 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
   const reachedFunctions = new Map<string, Set<string>>();
   for (const test of testPaths) {
     const tier = tierFromPath(test);
+    const fixture = isUnderFixtureDir(test);
+    if (fixture) fixtureTestFiles++;
     const { reached, helpers } = reach(test, out, testSide);
 
     const functions = new Map<string, Set<string>>();
@@ -958,19 +1556,28 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
 
     // The test's mocks cover its own calls and its helpers'; a helper's mocks its own.
     const ownMocks = input.behaviors.get(test)?.mocks ?? [];
+    const used = helperUse(test, new Set(helpers), out, input.behaviors);
     const behaviors: TestBehavior[] = [];
     for (const file of [test, ...helpers]) {
       const found = input.behaviors.get(file);
       if (found === undefined) continue;
       const mocks = file === test ? ownMocks : [...ownMocks, ...found.mocks];
       for (const fact of found.facts) {
+        const use = file === test ? { real: CALLED, mock: 0, out: ALL_CLOCK } : used.of(file, fact.holder);
+        if (use.real === 0 && use.mock === 0) continue;
+        const importOnly = use.real === IMPORT_ONLY || (use.real === 0 && use.mock === IMPORT_ONLY);
+        // The test's fake clock covers a helper's call reached only from code it covers.
+        const clocked = fact.clockCovered === true || (file !== test && isClockKind(fact.kind) && (use.out & clockBit(fact.kind)) === 0);
+        const mocked = use.real === 0 ? { mocked: true } : mockedField(found.source, fact, mocks, clocked);
         behaviors.push({
           kind: fact.kind,
           file,
           line: fact.line,
           callee: fact.callee,
           source: found.source,
-          ...mockedField(found.source, fact, mocks),
+          ...(importOnly && mocked.mocked !== true ? {} : mocked),
+          ...(importOnly ? { importOnly: true as const } : {}),
+          ...(fact.loopback ? { loopback: true as const } : {}),
           ...(fact.beforeAssertion ? { beforeAssertion: true as const } : {}),
           ...(fact.asserted ? { asserted: true as const } : {}),
         });
@@ -982,18 +1589,20 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
     const direct: string[] = [];
     for (const [path, depth] of reached) {
       if (!sources.has(path)) continue;
+      if (depth === 1) direct.push(path);
+      fileDepths.set(depth, (fileDepths.get(depth) ?? 0) + 1);
+      // A sample test under a fixtures directory is no test of the project's own.
+      if (fixture) continue;
       let acc = testedBy.get(path);
       if (acc === undefined) testedBy.set(path, (acc = new SourceReach()));
       acc.add({ test, tier, depth });
-      fileDepths.set(depth, (fileDepths.get(depth) ?? 0) + 1);
       pairsByDepth.set(depth, (pairsByDepth.get(depth) ?? 0) + 1);
-      if (depth === 1) direct.push(path);
     }
     const directFiles = direct.sort(cmp).map((path) => ({ path, depth: 1 }));
     const reachedFns = [...functions]
       .flatMap(([file, names]) => [...names].map((name) => ({ file, name })))
       .sort((a, b) => cmp(a.file, b.file) || cmp(a.name, b.name));
-    for (const { file, name } of reachedFns) {
+    for (const { file, name } of fixture ? [] : reachedFns) {
       let set = reachedFunctions.get(file);
       if (set === undefined) reachedFunctions.set(file, (set = new Set()));
       set.add(name);
@@ -1005,6 +1614,7 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
       tierSource: "path",
       reaches: { files: directFiles, byDepth: depthRecord(fileDepths), functions: reachedFns },
       behaviors,
+      ...(fixture ? { fixture: true as const } : {}),
     });
   }
 
@@ -1022,11 +1632,12 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
   });
 
   const byTier = tierCounts();
-  for (const t of tests) byTier[t.tier]++;
+  for (const t of tests) if (t.fixture !== true) byTier[t.tier]++;
   return {
     schemaVersion: SCHEMA_VERSION,
     summary: {
-      testFiles: tests.length,
+      testFiles: tests.length - fixtureTestFiles,
+      ...(fixtureTestFiles > 0 ? { fixtureTestFiles } : {}),
       sourceFiles: sourceEntries.length,
       sourceFilesReached: sourceEntries.filter((s) => s.reach.total > 0).length,
       byTier,
@@ -1044,17 +1655,206 @@ const tierCounts = (): Record<TestTier, number> => ({ unit: 0, integration: 0, e
  * A behaviour's `mocked`: absent when the analysis could not confirm a real
  * behaviour of this kind (a pack's facts carry no mock information; a
  * name-only match on a receiver not known to be a server may be no bind at
- * all), `true` when a mock replaces it or its receiver is built from mocks,
- * else `false`.
+ * all), `true` when a mock replaces it, its receiver is built from mocks, or
+ * a fake clock covers it (`clocked`), else `false`.
  */
 function mockedField(
   source: TestBehavior["source"],
   fact: ResolvedTestBehaviorFact,
   mocks: readonly TestMock[],
+  clocked: boolean,
 ): { mocked?: boolean } {
   if (source === "pack") return {};
-  if (fact.receiver === "mock" || mocks.some((m) => mockCovers(m, fact))) return { mocked: true };
+  if (fact.receiver === "mock" || clocked || mocks.some((m) => mockCovers(m, fact))) return { mocked: true };
   return fact.receiver === "unknown" ? {} : { mocked: false };
+}
+
+// ── Which helper code a test runs ───────────────────────────────────────────
+
+/** How a test reaches helper code: not at all (0), only as a value it cannot follow, or by running it. */
+const IMPORT_ONLY = 1;
+const CALLED = 2;
+/** `out` bits: reached from code no fake clock of the test covers, per kind. */
+const SLEEP_BIT = 1;
+const CLOCK_BIT = 2;
+const ALL_CLOCK = SLEEP_BIT | CLOCK_BIT;
+const clockBit = (kind: ClockKind): number => (kind === "sleep" ? SLEEP_BIT : CLOCK_BIT);
+const clockMask = (kinds: readonly ClockKind[] | undefined): number =>
+  (kinds ?? []).reduce((m, k) => m | clockBit(k), 0);
+
+/** A node of a helper: one top-level declaration, the code run on load, or all of it. */
+const TOP = "\0top";
+const WHOLE = "\0all";
+
+/**
+ * How a test reaches one helper node: `real` the best mode through code the
+ * test does not mock, `mock` the best only through a helper file it mocks,
+ * and `out` (real paths only) the clock kinds some path reaches it from
+ * outside the test's fake clock.
+ */
+interface HelperReach {
+  real: number;
+  mock: number;
+  out: number;
+}
+
+const JS_TS_SPEC_EXTENSION = /\.(?:[cm]?[jt]sx?)$/i;
+
+/** The file among `targets` a relative `spec` written in `from` names, extensions and `index` files allowed for. */
+function resolveSpec(from: string, spec: string, targets: readonly string[]): string | undefined {
+  if (!isRelativeSpec(spec)) return undefined;
+  const base = posix.normalize(posix.join(posix.dirname(from), spec)).replace(JS_TS_SPEC_EXTENSION, "");
+  return targets.find((t) => {
+    const stem = t.replace(JS_TS_SPEC_EXTENSION, "");
+    return stem === base || stem === `${base}/index`;
+  });
+}
+
+/**
+ * Which code of each helper `test` runs, read from the files' uses
+ * ({@link FileUses}), never from callgraph.json, which leaves calls out.
+ * Starting from the whole test file, each reference reaches what it names:
+ * a called function runs, and so does what it calls; a function only passed
+ * or stored, a module used whole, a dynamic import not taken apart or a
+ * re-export that cannot be followed is reached `IMPORT_ONLY`. Every helper
+ * the test loads runs its top-level code. A helper file the test mocks by
+ * relative path, and code reached only through it, is reached as mocked.
+ * A file without uses (another language's, or given without) counts every
+ * helper it imports whole, as called.
+ */
+function helperUse(
+  test: string,
+  helpers: ReadonlySet<string>,
+  out: ReadonlyMap<string, readonly string[]>,
+  behaviors: ReadonlyMap<string, FileTestBehaviors>,
+): { of(file: string, holder: string | undefined): HelperReach } {
+  const state = new Map<string, HelperReach>();
+  const queue: Array<[file: string, node: string, mode: number, mock: boolean, out: number]> = [];
+  const targetsOf = (file: string): readonly string[] => out.get(file) ?? [];
+  const mockedHelpers = new Set(
+    (behaviors.get(test)?.mocks ?? [])
+      .flatMap((m) => (m.kind === "module" && m.member === undefined ? [resolveSpec(test, m.module, targetsOf(test))] : []))
+      .filter((p): p is string => p !== undefined && helpers.has(p)),
+  );
+
+  const push = (file: string, node: string, mode: number, mock: boolean, outBits: number): void => {
+    if (file !== test && !helpers.has(file)) return;
+    const key = `${file}\0${node}`;
+    let s = state.get(key);
+    if (s === undefined) state.set(key, (s = { real: 0, mock: 0, out: 0 }));
+    let grew = false;
+    if (mock) {
+      if (mode > s.mock) [s.mock, grew] = [mode, true];
+    } else {
+      if (mode > s.real) [s.real, grew] = [mode, true];
+      if ((s.out | outBits) !== s.out) [s.out, grew] = [s.out | outBits, true];
+    }
+    if (grew) queue.push([file, node, mode, mock, outBits]);
+  };
+
+  /** Reaches the code `name` exported from `file` names, following re-exports. */
+  const exported = (file: string, name: string, mode: number, mock: boolean, outBits: number, depth: number): void => {
+    const uses = behaviors.get(file)?.uses;
+    if (uses === undefined || depth > 16) return push(file, WHOLE, uses === undefined ? mode : IMPORT_ONLY, mock, outBits);
+    const local = uses.exports.get(name);
+    if (local !== undefined && uses.holders.has(local)) return push(file, local, mode, mock, outBits);
+    const imported = local === undefined ? undefined : uses.imports.get(local);
+    if (imported !== undefined) {
+      const next = resolveSpec(file, imported.spec, targetsOf(file));
+      if (next === undefined) return push(file, WHOLE, IMPORT_ONLY, mock, outBits);
+      if (imported.kind === "named" && imported.imported !== undefined) return exported(next, imported.imported, mode, mock, outBits, depth + 1);
+      return push(next, WHOLE, IMPORT_ONLY, mock, outBits);
+    }
+    const named = uses.reExports.find((r) => r.names?.has(name));
+    const candidates = named === undefined ? uses.reExports.filter((r) => r.names === undefined) : [named];
+    for (const r of candidates) {
+      const next = resolveSpec(file, r.spec, targetsOf(file));
+      const nextUses = next === undefined ? undefined : behaviors.get(next)?.uses;
+      const as = r.names?.get(name) ?? name;
+      if (next === undefined) continue;
+      if (as === "*") return push(next, WHOLE, IMPORT_ONLY, mock, outBits);
+      if (named !== undefined || nextUses === undefined || nextUses.exports.has(as) || nextUses.reExports.length > 0) {
+        return exported(next, as, mode, mock, outBits, depth + 1);
+      }
+    }
+    // Not found, or a re-export that cannot be followed: the module counts whole.
+    push(file, WHOLE, IMPORT_ONLY, mock, outBits);
+    for (const r of candidates) {
+      const next = resolveSpec(file, r.spec, targetsOf(file));
+      if (next !== undefined) push(next, WHOLE, IMPORT_ONLY, mock, outBits);
+    }
+  };
+
+  push(test, TOP, CALLED, false, ALL_CLOCK);
+  push(test, WHOLE, CALLED, false, ALL_CLOCK);
+  while (queue.length > 0) {
+    const [file, node, mode, mock, outBits] = queue.shift()!;
+    const uses = behaviors.get(file)?.uses;
+    const targets = targetsOf(file).filter((t) => helpers.has(t));
+    const isTest = file === test;
+    const viaMock = (to: string): boolean => mock || (isTest && mockedHelpers.has(to));
+    const refOut = (ref: UseRef | undefined): number => (isTest ? outBits & ~clockMask(ref === undefined ? uses?.loadClock : ref.clock) : outBits);
+    // Loading a file loads every helper it imports.
+    if (node === TOP) for (const to of targets) push(to, TOP, CALLED, viaMock(to), refOut(undefined));
+    if (uses === undefined) {
+      if (node === TOP || node === WHOLE) for (const to of targets) push(to, WHOLE, node === TOP ? CALLED : mode, viaMock(to), outBits);
+      continue;
+    }
+    for (const ref of uses.refs) {
+      if (!(node === WHOLE || (node === TOP ? ref.from === undefined : ref.from === node))) continue;
+      const refMode = Math.min(mode, ref.call ? CALLED : IMPORT_ONLY);
+      const bits = refOut(ref);
+      const target = ref.target;
+      if ("local" in target) {
+        if (uses.holders.has(target.local)) push(file, target.local, refMode, mock, bits);
+        continue;
+      }
+      const spec = "spec" in target ? target.spec : uses.imports.get(target.binding)?.spec;
+      const to = spec === undefined ? undefined : resolveSpec(file, spec, targets);
+      if (to === undefined) continue;
+      if ("spec" in target) {
+        push(to, WHOLE, IMPORT_ONLY, viaMock(to), bits);
+        continue;
+      }
+      const imp = uses.imports.get(target.binding)!;
+      const toExports = behaviors.get(to)?.uses?.exports;
+      const name = imp.kind === "named"
+        ? imp.imported
+        : imp.kind === "default" && (toExports?.has("default") || target.member === undefined) ? "default" : target.member;
+      if (name === undefined) push(to, WHOLE, IMPORT_ONLY, viaMock(to), bits);
+      else exported(to, name, refMode, viaMock(to), bits, 0);
+    }
+    // A helper imported by a path no relative spec here names (an alias): how it is used cannot be read.
+    if (node === TOP) {
+      for (const to of targets) {
+        if (![...uses.specs].some((s) => resolveSpec(file, s, [to]) === to)) push(to, WHOLE, IMPORT_ONLY, viaMock(to), refOut(undefined));
+      }
+    }
+  }
+
+  const none: HelperReach = { real: 0, mock: 0, out: 0 };
+  return {
+    of(file, holder) {
+      const parts = [state.get(`${file}\0${WHOLE}`) ?? none, state.get(`${file}\0${holder ?? TOP}`) ?? none];
+      return {
+        real: Math.max(...parts.map((p) => p.real)),
+        mock: Math.max(...parts.map((p) => p.mock)),
+        out: parts.reduce((m, p) => m | p.out, 0),
+      };
+    },
+  };
+}
+
+/**
+ * The tests phase's summary line: test files and source files reached, and
+ * how many sample tests under fixtures directories were set aside, when any.
+ */
+export function testsPhaseLine(summary: TestsMap["summary"]): string {
+  const { testFiles, fixtureTestFiles, sourceFiles, sourceFilesReached } = summary;
+  const aside = fixtureTestFiles === undefined
+    ? ""
+    : `, ${fixtureTestFiles} sample ${fixtureTestFiles === 1 ? "file" : "files"} under fixtures directories set aside`;
+  return `${testFiles} test files, ${sourceFilesReached} of ${sourceFiles} source files reached${aside}`;
 }
 
 /**

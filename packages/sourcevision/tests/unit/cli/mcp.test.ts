@@ -468,6 +468,7 @@ describe("Sourcevision MCP server factory", () => {
       expect(description).toMatch(/nearest tests/);
       expect(description).toMatch(/depth above 1/);
       expect(description).toMatch(/Experimental: only the fields from tests\.json/);
+      expect(description).toMatch(/does not read product code, so no behavior listed does not prove a test stays inside the unit tier/);
     });
   });
 
@@ -606,6 +607,7 @@ describe("Sourcevision MCP server factory", () => {
       expect(description).toMatch(/Only a behavior with mocked === false is known to be real/);
       expect(description).toMatch(/absent mocked means the analysis cannot tell/);
       expect(description).toMatch(/untestedExports can include functions that tests do call/);
+      expect(description).toMatch(/does not read product code, so no behavior listed does not prove a test stays inside the unit tier/);
     });
   });
 });

@@ -1928,7 +1928,11 @@ export interface TestReachedFunction {
   name: string;
 }
 
-/** A call in a test, or in a helper it imports, that does real I/O or timing. */
+/**
+ * A call in a test, or in a helper function it runs, that does real I/O or
+ * timing. `network` means the call leaves this machine, unless `loopback` is
+ * set or the target could not be read.
+ */
 export interface TestBehavior {
   kind: "spawn" | "bind" | "network" | "sleep" | "wall-clock";
   /** Where the call sits: the test itself or a helper it imports. */
@@ -1951,6 +1955,15 @@ export interface TestBehavior {
    * call but not cause a false warning.
    */
   mocked?: boolean;
+  /**
+   * JS/TS only: the call sits in a helper function the test uses in a way
+   * the analysis cannot follow (passed or stored as a value, a module used
+   * whole, a dynamic import not taken apart, a re-export not followed).
+   * `mocked` is then absent unless `true`, and it causes no finding.
+   */
+  importOnly?: true;
+  /** A `network` call whose target is this machine (`127.0.0.1`, `::1`, `localhost`): no finding. */
+  loopback?: true;
   /** Built-in JS/TS sleeps only: an assertion follows the call in the same test body. */
   beforeAssertion?: true;
   /** Built-in JS/TS wall-clock reads only: the value reaches an assertion. */
@@ -1973,10 +1986,17 @@ export interface TestEntry {
   };
   /**
    * Spelled as lang-kit's `testBehaviors` fact kind. Sorted by file, line,
-   * then kind. A helper's calls count for every test that imports the
-   * helper, whether or not the test uses the function that makes them.
+   * then kind. A JS/TS helper's calls count for a test only when it runs the
+   * function holding them, directly or through another helper, or when they
+   * run as the helper loads; a use the analysis cannot follow gives
+   * `importOnly`. A pack helper's calls count for every test that imports it.
    */
   behaviors: TestBehavior[];
+  /**
+   * A sample test under a fixtures directory, not a test of the project: in
+   * no summary count, tier or source's `testedBy`/`reach`, and in no finding.
+   */
+  fixture?: true;
 }
 
 /** A test that reaches a source file. */
@@ -2023,7 +2043,10 @@ export interface TestsMap {
   /** `SCHEMA_VERSION`, shared with sourcevision's other data files. */
   schemaVersion: string;
   summary: {
+    /** Test files, sample tests under fixtures directories left out. */
     testFiles: number;
+    /** Sample tests under fixtures directories set aside (`fixture: true`); absent with none. */
+    fixtureTestFiles?: number;
     sourceFiles: number;
     sourceFilesReached: number;
     byTier: Record<TestTier, number>;

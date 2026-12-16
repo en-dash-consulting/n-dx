@@ -455,6 +455,10 @@ function zoneTestsMap(tests: TestsMap, zone: { id: string; name: string; files: 
   };
 }
 
+/** What both tests-map tool descriptions say about the map's blind spot. */
+const TESTS_MAP_PRODUCT_CODE_NOTE =
+  "The map does not read product code, so no behavior listed does not prove a test stays inside the unit tier.";
+
 function registerTestsMapTools(server: McpServer, context: McpContext): void {
   registerTool(
     server,
@@ -464,7 +468,8 @@ function registerTestsMapTools(server: McpServer, context: McpContext): void {
       "A path returns that file's source entry (testedBy, reach, untestedExports) or test entry (tier, reaches, behaviors). " +
       `A zone returns its source and test files, at most ${TESTS_MAP_ZONE_CAP} of each, with uncapped counts. ` +
       "Limits: the map is static and can miss coverage through a spawned CLI. Only a behavior with mocked === false is known to be real; " +
-      "an absent mocked means the analysis cannot tell. untestedExports can include functions that tests do call.",
+      "an absent mocked means the analysis cannot tell. untestedExports can include functions that tests do call. " +
+      TESTS_MAP_PRODUCT_CODE_NOTE,
     {
       path: z.string().optional().describe("File path (relative to project root)"),
       zone: z.string().optional().describe("Zone ID"),
@@ -503,6 +508,7 @@ function registerFileTools(server: McpServer, context: McpContext): void {
     "Get inventory entry, zone, and imports for a file, and what the static tests map says about it. Use before modifying a file to understand its role, dependencies and tests. " +
       "A source file gets testedBy (test, tier, depth): its nearest tests, so a depth above 1 means no test imports the file directly; an empty list means no test reaches it. " +
       "A test file gets its tier, reached files and behaviors. The map is static and can miss coverage through a spawned CLI. " +
+      `${TESTS_MAP_PRODUCT_CODE_NOTE} ` +
       "Experimental: only the fields from tests.json (testedBy, reach, testsMapNote, test).",
     { path: z.string().describe("File path (relative to project root)") },
     ({ path }) => {

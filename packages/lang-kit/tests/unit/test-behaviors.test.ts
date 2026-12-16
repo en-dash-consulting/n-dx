@@ -99,6 +99,15 @@ describe("typescriptTestMockPatterns (experimental, outside the pack contract)",
       expect(mocks.serverFactory.test(name), name).toBe(false);
     }
   });
+
+  it("names the toFake option and the timers that fake sleeps and clock reads", () => {
+    expect(mocks.fakeTimerOptions).toEqual({ option: "toFake", sleep: ["setTimeout"], wallClock: ["Date", "performance"] });
+  });
+
+  it("names promisify from util and the child_process functions it turns into a spawn, outside the contract's table", () => {
+    expect(mocks.promisify).toEqual({ module: "util", callee: "promisify", wraps: { module: "child_process", callees: ["exec", "execFile"] } });
+    expect(table.patterns.some((p) => p.callee === "promisify")).toBe(false);
+  });
 });
 
 describe("typescriptTestTimingPatterns (experimental, outside the pack contract)", () => {
@@ -115,6 +124,8 @@ describe("typescriptTestTimingPatterns (experimental, outside the pack contract)
 
   it("names test bodies and assertions", () => {
     expect(timing.testCalls).toEqual(["it", "test"]);
+    expect(timing.hookCalls).toEqual(["beforeEach", "afterEach", "beforeAll", "afterAll"]);
+    expect(timing.suiteCalls).toEqual(["describe"]);
     expect(timing.assertionCalls).toEqual(["expect", "assert"]);
     expect(timing.assertionModules).toEqual(["assert", "assert/strict"]);
   });

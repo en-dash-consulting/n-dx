@@ -960,6 +960,7 @@ export const TestsMapSchema = z.object({
   schemaVersion: z.string().min(1),
   summary: z.object({
     testFiles: COUNT,
+    fixtureTestFiles: z.number().int().positive().optional(),
     sourceFiles: COUNT,
     sourceFilesReached: COUNT,
     byTier: BY_TEST_TIER,
@@ -983,9 +984,15 @@ export const TestsMapSchema = z.object({
       source: z.enum(["pack", "builtin"]),
       // true mocked, false determined real, absent cannot tell (pack facts).
       mocked: z.boolean().optional(),
+      // A use the analysis cannot follow; never with mocked false.
+      importOnly: z.literal(true).optional(),
+      // A network call to this machine.
+      loopback: z.literal(true).optional(),
       beforeAssertion: z.literal(true).optional(),
       asserted: z.literal(true).optional(),
     })),
+    // A sample test under a fixtures directory, counted nowhere.
+    fixture: z.literal(true).optional(),
   })),
   sources: z.array(z.object({
     path: z.string().min(1),

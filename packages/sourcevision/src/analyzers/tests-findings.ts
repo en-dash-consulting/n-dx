@@ -120,15 +120,17 @@ function byZone<T>(items: readonly T[], zoneOf: (item: T) => string): Array<[str
 export function generateTestsFindings(input: TestsFindingsInput): Finding[] {
   const zoneOf = (path: string): string => input.fileToZone.get(path) ?? GLOBAL;
   const reportable = reportableSources(input.testsMap.sources, input.classifications);
+  // A sample test under a fixtures directory is no test of the project's own.
+  const tests = input.testsMap.tests.filter((t) => t.fixture !== true);
 
   return [
     ...untestedFindings(untestedSources(reportable), input, zoneOf),
     ...indirectFindings(reportable.filter((s) => s.reach.total > 0 && !s.testedBy.some((t) => t.depth === 1)).map((s) => s.path), zoneOf),
-    ...redundancyFindings(input.testsMap.tests, zoneOf),
-    ...tierFindings(input.testsMap, zoneOf),
-    ...tierMismatchFindings(input.testsMap.tests, zoneOf),
-    ...unconfirmedFindings(input.testsMap.tests, zoneOf),
-    ...timingFindings(input.testsMap.tests, zoneOf),
+    ...redundancyFindings(tests, zoneOf),
+    ...tierFindings({ ...input.testsMap, tests }, zoneOf),
+    ...tierMismatchFindings(tests, zoneOf),
+    ...unconfirmedFindings(tests, zoneOf),
+    ...timingFindings(tests, zoneOf),
   ];
 }
 
@@ -332,6 +334,9 @@ export const UNIT_TIER_BEHAVIOR_PHRASES: readonly string[] = UNIT_TIER_KINDS.map
 
 const isUnitTierKind = (b: TestBehavior): boolean => UNIT_TIER_KINDS.includes(b.kind);
 
+/** The end of every `Tier mismatch:` warning: the map does not see what product code a test runs. */
+const ADVICE_ONLY = "; advice only: the map reads tests and their helpers, not the product code they run";
+
 /**
  * One `warning` per unit-tier test with a spawn, bind, network or sleep the
  * analysis found real (`mocked === false`; never a truthiness check, as
@@ -340,12 +345,14 @@ const isUnitTierKind = (b: TestBehavior): boolean => UNIT_TIER_KINDS.includes(b.
  * the call sits in one. A temp-directory write is no behaviour, so it never
  * shows. At most {@link TIER_MISMATCH_FINDINGS_CAP}, most real behaviours
  * first, then path, with a `Tier mismatch summary:` stating "12 of N shown";
- * tests.json is never capped.
+ * tests.json is never capped. A network call to this machine (`loopback`) is
+ * no mismatch. Each ends with {@link ADVICE_ONLY}: the map does not read
+ * product code, so a finding is advice and its absence proves nothing.
  */
 function tierMismatchFindings(tests: readonly TestEntry[], zoneOf: (path: string) => string): Finding[] {
   const offending = tests
     .filter((t) => t.tier === "unit")
-    .map((t) => ({ test: t.path, real: t.behaviors.filter((b) => isUnitTierKind(b) && b.mocked === false) }))
+    .map((t) => ({ test: t.path, real: t.behaviors.filter((b) => isUnitTierKind(b) && b.mocked === false && b.loopback !== true) }))
     .filter((t) => t.real.length > 0)
     .sort((a, b) => b.real.length - a.real.length || cmp(a.test, b.test));
   const shown = offending.slice(0, TIER_MISMATCH_FINDINGS_CAP);
@@ -358,7 +365,7 @@ function tierMismatchFindings(tests: readonly TestEntry[], zoneOf: (path: string
       type: "anti-pattern",
       pass: 0,
       scope: zoneOf(test),
-      text: `${TESTS_FINDING_PREFIX.tierMismatch} ${test} is a unit test but ${sites}${tail}`,
+      text: `${TESTS_FINDING_PREFIX.tierMismatch} ${test} is a unit test but ${sites}${tail}${ADVICE_ONLY}`,
       severity: "warning",
       category: CATEGORY,
       related: [...new Set([test, ...listed.map((b) => b.file)])],
@@ -373,7 +380,7 @@ function tierMismatchFindings(tests: readonly TestEntry[], zoneOf: (path: string
       type: "observation",
       pass: 0,
       scope: GLOBAL,
-      text: `${TESTS_FINDING_PREFIX.tierMismatchSummary} ${shown.length} of ${offending.length} shown, most real spawn, bind, network and sleep calls first; the other ${rest.length} unit tests are not (${capped(rest)})`,
+      text: `${TESTS_FINDING_PREFIX.tierMismatchSummary} ${shown.length} of ${offending.length} shown, most real spawn, bind, network and sleep calls first; the other ${rest.length} unit tests are not (${capped(rest)}); the map reads tests and their helpers, not the product code they run, so no finding does not prove a test stays inside the unit tier`,
       severity: "info",
       category: CATEGORY,
       related: rest.slice(0, FINDING_LIST_CAP),
@@ -393,12 +400,16 @@ const orList = (items: readonly string[]): string =>
  * facts), or perhaps not this behaviour at all (`history.listen(cb)`). No
  * per-test finding and no warning, one `info` per zone counting the test
  * files and naming the kinds present. A test that also has a
- * `mocked === false` behaviour still gets its warning, for those alone.
+ * `mocked === false` behaviour still gets its warning, for those alone. A
+ * call in a helper the test uses in a way the map cannot follow
+ * (`importOnly`) or a network call to this machine (`loopback`) is not counted.
  */
 function unconfirmedFindings(tests: readonly TestEntry[], zoneOf: (path: string) => string): Finding[] {
+  const unconfirmed = (b: TestBehavior): boolean =>
+    isUnitTierKind(b) && b.mocked === undefined && b.importOnly !== true && b.loopback !== true;
   const unknown = tests
     .filter((t) => t.tier === "unit")
-    .map((t) => ({ test: t.path, kinds: new Set(t.behaviors.filter((b) => isUnitTierKind(b) && b.mocked === undefined).map((b) => b.kind)) }))
+    .map((t) => ({ test: t.path, kinds: new Set(t.behaviors.filter(unconfirmed).map((b) => b.kind)) }))
     .filter((t) => t.kinds.size > 0);
   return byZone(unknown, (t) => zoneOf(t.test)).map(([zone, list]) => {
     const present = new Set(list.flatMap((t) => [...t.kinds]));

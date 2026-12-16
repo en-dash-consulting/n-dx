@@ -69,6 +69,16 @@ describe("testFindingCriteria", () => {
     expect(exercise("parse")).toBe("A named existing test or a new one exercises parse");
   });
 
+  it("gives the same criteria for a tier mismatch ending with sourcevision's advice-only note", () => {
+    const text = "Tier mismatch: tests/unit/s.test.ts is a unit test but spawns a process (spawn, tests/helpers/run.ts:12), binds a port (listen, tests/unit/s.test.ts:30)";
+    const advice = "; advice only: the map reads tests and their helpers, not the product code they run";
+    expect(testFindingCriteria({ text: `${text}${advice}` })).toEqual(testFindingCriteria({ text }));
+    expect(testFindingCriteria({ text: `${text}${advice}` })).toEqual([
+      "tests/unit/s.test.ts no longer spawns a process at the unit tier, or moves to tests/integration",
+      "tests/unit/s.test.ts no longer binds a port at the unit tier, or moves to tests/integration",
+    ]);
+  });
+
   it("names the unit test and each behavior of a tier mismatch", () => {
     expect(testFindingCriteria({
       text: "Tier mismatch: tests/unit/s.test.ts is a unit test but spawns a process (spawn, tests/helpers/run.ts:12), binds a port (listen, tests/unit/s.test.ts:30), spawns a process (execFile, tests/unit/s.test.ts:40)",

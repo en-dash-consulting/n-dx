@@ -5,7 +5,9 @@ import {
   buildTestsMap,
   extractJsTsTestBehaviors,
   testsMapJSON,
+  testsPhaseLine,
   tierFromPath,
+  untestedSources,
   type FileTestBehaviors,
 } from "../../../src/analyzers/tests-map.js";
 import { NEAREST_TESTS_CAP, type CallGraph, type FileEntry, type Imports, type TestTier } from "../../../src/schema/index.js";
@@ -220,8 +222,9 @@ describe("mocked: behaviours the analysis cannot confirm", () => {
 
   it("marks a helper's server.listen mocked when the test mocks the module its server came from", () => {
     const helper = 'import http from "node:http";\nexport const start = () => { const s = http.createServer(); s.listen(0); return s; };';
-    expect(behaviorsOf('vi.mock("node:http");', helper)).toEqual([["http.createServer", true], ["s.listen", true]]);
-    expect(behaviorsOf("", helper)).toEqual([["http.createServer", false], ["s.listen", false]]);
+    const uses = 'import { start } from "../helpers/h.js";\nstart();';
+    expect(behaviorsOf(`vi.mock("node:http");\n${uses}`, helper)).toEqual([["http.createServer", true], ["s.listen", true]]);
+    expect(behaviorsOf(uses, helper)).toEqual([["http.createServer", false], ["s.listen", false]]);
   });
 
   it("keeps real port openings: an app factory, createServer, express(), a numeric port or { port }", () => {
@@ -472,5 +475,321 @@ describe("buildTestsMap", () => {
       callGraph: graph([...input.callGraph.functions].reverse(), [...input.callGraph.edges].reverse()),
     };
     expect(JSON.stringify(buildTestsMap(shuffled))).toBe(JSON.stringify(buildTestsMap(input)));
+  });
+});
+
+/** A map built from source texts: every path a test-side file, each `[from, to]` a static import edge. */
+function mapOfTexts(texts: Record<string, string>, edges: Array<[string, string]> = [], extra: Record<string, FileTestBehaviors> = {}) {
+  const paths = [...Object.keys(texts), ...Object.keys(extra)];
+  const behaviors = new Map<string, FileTestBehaviors>([
+    ...Object.entries(texts).map(([p, t]) => [p, extractJsTsTestBehaviors(t, p)] as [string, FileTestBehaviors]),
+    ...Object.entries(extra),
+  ]);
+  const map = buildTestsMap({
+    files: paths.map((path) => ({ path, role: "test", language: "TypeScript", size: 1, lineCount: 1, hash: "h" }) as FileEntry),
+    imports: { edges: edges.map(([from, to]) => ({ from, to, type: "static" as const, symbols: [] })), external: [], summary: {} as Imports["summary"] },
+    callGraph: { functions: [], edges: [], summary: {} as CallGraph["summary"] },
+    behaviors,
+  });
+  expect(validateModule("tests", map).ok).toBe(true);
+  return map;
+}
+
+/** [file:line, kind, mocked, importOnly] per behaviour of `test` in `map`. */
+const rows = (map: ReturnType<typeof mapOfTexts>, test: string) =>
+  map.tests.find((t) => t.path === test)!.behaviors.map((b) => [`${b.file}:${b.line}`, b.kind, b.mocked, b.importOnly]);
+
+describe("helper uses: only the helper code a test runs counts", () => {
+  const H = "tests/helpers/h.ts";
+  const W = "tests/helpers/wrap.ts";
+  const T = "tests/unit/t.test.ts";
+  const helper = [
+    'import { spawn } from "node:child_process";',
+    "export function harmless() { return 1; }",
+    'export function launch() { spawn("x"); }',
+    'export class Fixture { start() { spawn("y"); } }',
+  ].join("\n");
+  const wrap = 'import { launch } from "./h.js";\nexport function go() { launch(); }';
+  /** The test imports only the helper its text names: an import edge with no import in the text reads as an alias. */
+  const withTest = (test: string) =>
+    rows(mapOfTexts({ [T]: test, [H]: helper, [W]: wrap }, [[T, test.includes("wrap.js") ? W : H], [W, H]]), T);
+
+  it("leaves out a helper function the test never calls", () => {
+    expect(withTest('import { harmless } from "../helpers/h.js";\nit("a", () => harmless());')).toEqual([]);
+  });
+
+  it("keeps one it reaches through a second helper", () => {
+    expect(withTest('import { go } from "../helpers/wrap.js";\nit("b", () => go());')).toEqual([[`${H}:3`, "spawn", false, undefined]]);
+  });
+
+  it("marks one it only passes as a value importOnly, with no mocked false", () => {
+    expect(withTest('import { launch } from "../helpers/h.js";\nit("c", () => register(launch));')).toEqual([[`${H}:3`, "spawn", undefined, true]]);
+  });
+
+  it("counts a function handed straight to a hook as called", () => {
+    expect(withTest('import { launch } from "../helpers/h.js";\nbeforeEach(launch);')).toEqual([[`${H}:3`, "spawn", false, undefined]]);
+  });
+
+  it("counts every method of a class the test creates", () => {
+    expect(withTest('import { Fixture } from "../helpers/h.js";\nit("d", () => new Fixture().start());')).toEqual([[`${H}:4`, "spawn", false, undefined]]);
+  });
+
+  it("counts code at the top level of a loaded helper as called", () => {
+    const boot = 'import { execSync } from "node:child_process";\nexecSync("boot");\nexport const ready = true;';
+    const map = mapOfTexts(
+      { [T]: 'import { ready } from "../helpers/boot.js";\nit("e", () => expect(ready).toBe(true));', "tests/helpers/boot.ts": boot },
+      [[T, "tests/helpers/boot.ts"]],
+    );
+    expect(rows(map, T)).toEqual([["tests/helpers/boot.ts:2", "spawn", false, undefined]]);
+  });
+
+  it("reads a whole-module import used through a named member as a call, and used whole as importOnly", () => {
+    expect(withTest('import * as h from "../helpers/h.js";\nit("f", () => h.launch());')).toEqual([[`${H}:3`, "spawn", false, undefined]]);
+    expect(withTest('import * as h from "../helpers/h.js";\nit("g", () => use(h));')).toEqual([
+      [`${H}:3`, "spawn", undefined, true],
+      [`${H}:4`, "spawn", undefined, true],
+    ]);
+  });
+
+  it("marks a dynamic import not taken apart importOnly, and reads one taken apart", () => {
+    expect(withTest('it("h", async () => { await import("../helpers/h.js"); });')).toEqual([
+      [`${H}:3`, "spawn", undefined, true],
+      [`${H}:4`, "spawn", undefined, true],
+    ]);
+    expect(withTest('it("i", async () => { const { launch } = await import("../helpers/h.js"); launch(); });'))
+      .toEqual([[`${H}:3`, "spawn", false, undefined]]);
+  });
+
+  it("follows a re-export to the function it names", () => {
+    const index = 'export { launch, harmless } from "./h.js";';
+    const map = mapOfTexts(
+      { [T]: 'import { harmless } from "../helpers/index.js";\nharmless();', "tests/helpers/index.ts": index, [H]: helper },
+      [[T, "tests/helpers/index.ts"], ["tests/helpers/index.ts", H]],
+    );
+    expect(rows(map, T)).toEqual([]);
+  });
+
+  it("still lists a pack behaviour in a helper the test never calls, without mocked or importOnly", () => {
+    const map = mapOfTexts({}, [["tests/unit/test_a.py", "tests/helpers/h.py"]], {
+      "tests/unit/test_a.py": { source: "pack", facts: [], mocks: [] },
+      "tests/helpers/h.py": { source: "pack", facts: [{ kind: "spawn", line: 3, callee: "subprocess.run", module: "subprocess" }], mocks: [] },
+    });
+    expect(map.tests[0].behaviors).toEqual([{ kind: "spawn", file: "tests/helpers/h.py", line: 3, callee: "subprocess.run", source: "pack" }]);
+  });
+});
+
+describe("fake timers cover the test or suite they are in", () => {
+  const T = "tests/unit/t.test.ts";
+  const sleeps = (text: string) => rows(mapOfTexts({ [T]: text }), T).map(([site, kind, mocked]) => [site, kind, mocked]);
+  const sleep = (ms: number) => `await new Promise((r) => setTimeout(r, ${ms}));`;
+
+  it("leaves another test's sleep real", () => {
+    expect(sleeps([
+      'it("a", () => { vi.useFakeTimers(); });',
+      `it("b", async () => { ${sleep(10)} });`,
+    ].join("\n"))).toEqual([[`${T}:2`, "sleep", false]]);
+  });
+
+  it("covers a hook's own describe only", () => {
+    expect(sleeps([
+      'describe("x", () => {',
+      "  beforeEach(() => { vi.useFakeTimers(); });",
+      `  it("a", async () => { ${sleep(1)} });`,
+      "});",
+      `describe("y", () => { it("b", async () => { ${sleep(2)} }); });`,
+    ].join("\n"))).toEqual([[`${T}:3`, "sleep", true], [`${T}:5`, "sleep", false]]);
+  });
+
+  it("leaves a shared wait real when a test outside the cover uses it, and mocked when none does", () => {
+    const wait = "const wait = (ms) => new Promise((r) => setTimeout(r, ms));";
+    const inside = 'it("a", async () => { vi.useFakeTimers(); await wait(5); });';
+    expect(sleeps([wait, inside, 'it("b", async () => { await wait(5); });'].join("\n"))).toEqual([[`${T}:1`, "sleep", false]]);
+    expect(sleeps([wait, inside].join("\n"))).toEqual([[`${T}:1`, "sleep", true]]);
+  });
+
+  it("fakes only what toFake lists", () => {
+    const calls = `${sleep(5)}\nDate.now();`;
+    expect(sleeps(`vi.useFakeTimers({ toFake: ["Date"] });\n${calls}`)).toEqual([[`${T}:2`, "sleep", false], [`${T}:3`, "wall-clock", true]]);
+    expect(sleeps(`vi.useFakeTimers({ toFake: ["setTimeout"] });\n${calls}`)).toEqual([[`${T}:2`, "sleep", true], [`${T}:3`, "wall-clock", false]]);
+    expect(sleeps(`vi.useFakeTimers({ shouldAdvanceTime: true });\n${calls}`)).toEqual([[`${T}:2`, "sleep", true], [`${T}:3`, "wall-clock", true]]);
+  });
+
+  it("covers the whole file from its top", () => {
+    expect(sleeps(["vi.useFakeTimers();", `it("a", async () => { ${sleep(5)} });`].join("\n"))).toEqual([[`${T}:2`, "sleep", true]]);
+  });
+
+  it("covers a helper's sleep only when every call into it is under the test's fake clock", () => {
+    const H = "tests/helpers/wait.ts";
+    const helper = "export const pause = () => new Promise((r) => setTimeout(r, 5));";
+    const run = (test: string) => rows(mapOfTexts({ [T]: test, [H]: helper }, [[T, H]]), T).map(([site, , mocked]) => [site, mocked]);
+    const head = 'import { pause } from "../helpers/wait.js";';
+    expect(run(`${head}\nit("a", async () => { vi.useFakeTimers(); await pause(); });`)).toEqual([[`${H}:1`, true]]);
+    expect(run(`${head}\nit("a", async () => { vi.useFakeTimers(); await pause(); });\nit("b", async () => { await pause(); });`))
+      .toEqual([[`${H}:1`, false]]);
+  });
+});
+
+describe("a mocked helper file", () => {
+  const T = "tests/unit/t.test.ts";
+  const U = "tests/unit/u.test.ts";
+  const H = "tests/helpers/h.ts";
+  const D = "tests/helpers/deep.ts";
+  const helper = 'import { deep } from "./deep.js";\nexport function launch() { deep(); }';
+  const deep = 'import { spawn } from "node:child_process";\nexport function deep() { spawn("x"); }';
+  const build = (test: string) => mapOfTexts(
+    { [T]: test, [U]: 'import { launch } from "../helpers/h.js";\nlaunch();', [H]: helper, [D]: deep },
+    [[T, H], ...(test.includes("deep.js") ? [[T, D] as [string, string]] : []), [U, H], [H, D]],
+  );
+
+  it("marks its behaviours, and those of a helper reached only through it, mocked for this test only", () => {
+    const map = build('import { launch } from "../helpers/h.js";\nvi.mock("../helpers/h.js");\nlaunch();');
+    expect(rows(map, T)).toEqual([[`${D}:2`, "spawn", true, undefined]]);
+    expect(rows(map, U)).toEqual([[`${D}:2`, "spawn", false, undefined]]);
+  });
+
+  it("leaves a helper the test also reaches directly with its own result", () => {
+    const map = build('import { launch } from "../helpers/h.js";\nimport { deep } from "../helpers/deep.js";\nvi.mock("../helpers/h.js");\nlaunch(); deep();');
+    expect(rows(map, T)).toEqual([[`${D}:2`, "spawn", false, undefined]]);
+  });
+
+  it("does not take { spy: true } as a mock", () => {
+    const map = build('import { launch } from "../helpers/h.js";\nvi.mock("../helpers/h.js", { spy: true });\nlaunch();');
+    expect(rows(map, T)).toEqual([[`${D}:2`, "spawn", false, undefined]]);
+  });
+});
+
+describe("network calls to this machine", () => {
+  const T = "tests/unit/t.test.ts";
+  const loopback = (text: string) =>
+    mapOfTexts({ [T]: `import http from "node:http";\nimport net from "node:net";\n${text}` }).tests[0].behaviors.map((b) => [b.callee, b.kind, b.loopback]);
+
+  it("marks a literal URL, a template's fixed host, a host property, an assigned name and a local function's return", () => {
+    expect(loopback([
+      'fetch("http://127.0.0.1:3000/x");',
+      "fetch(`http://localhost:${port}/x`);",
+      'http.request({ host: "127.0.0.1", port });',
+      'const base = "http://[::1]:8080"; fetch(base);',
+      'function url() { return "http://localhost/a"; } fetch(url());',
+      'net.connect(port, "localhost");',
+    ].join("\n"))).toEqual([
+      ["fetch", "network", true],
+      ["fetch", "network", true],
+      ["http.request", "network", true],
+      ["fetch", "network", true],
+      ["fetch", "network", true],
+      ["net.connect", "network", true],
+    ]);
+  });
+
+  it("keeps a parameter, a name local in one assignment only, a look-alike host and a template-built host as network", () => {
+    expect(loopback([
+      "function get(u) { return fetch(u); }",
+      'let target = "http://127.0.0.1/"; target = "https://example.com/"; fetch(target);',
+      'fetch("http://localhost.example.com/");',
+      "fetch(`http://${host}/`);",
+    ].join("\n"))).toEqual([
+      ["fetch", "network", undefined],
+      ["fetch", "network", undefined],
+      ["fetch", "network", undefined],
+      ["fetch", "network", undefined],
+    ]);
+  });
+});
+
+describe("sample tests under a fixtures directory", () => {
+  const S = "tests/fixtures/app/tests/unit/s.test.ts";
+  const T = "tests/unit/t.test.ts";
+  /** Sample source code: under a fixtures directory but not test-side. */
+  const B = "fixtures/app/src/b.ts";
+  const spawns = 'import { execSync } from "node:child_process";\nit("s", () => execSync("x"));';
+  const entry = (path: string, role: FileEntry["role"]): FileEntry => ({ path, role, language: "TypeScript", size: 1, lineCount: 1, hash: "h" }) as FileEntry;
+  const edge = (from: string, to: string) => ({ from, to, type: "static" as const, symbols: [] });
+  const fn = (file: string, name: string) => ({ file, name, qualifiedName: name, line: 1, column: 1, isExported: true });
+  const build = (withSample: boolean) => buildTestsMap({
+    files: [entry("src/a.ts", "source"), entry(B, "source"), entry(T, "test"), ...(withSample ? [entry(S, "test")] : [])],
+    imports: {
+      edges: [edge(T, "src/a.ts"), ...(withSample ? [edge(S, "src/a.ts"), edge(S, B)] : [])],
+      external: [],
+      summary: {} as Imports["summary"],
+    },
+    callGraph: { functions: [fn("src/a.ts", "a"), fn(B, "b")], edges: [], summary: {} as CallGraph["summary"] },
+    behaviors: new Map<string, FileTestBehaviors>([
+      [T, extractJsTsTestBehaviors('it("t", () => 1);', T)],
+      ...(withSample ? [[S, extractJsTsTestBehaviors(spawns, S)] as [string, FileTestBehaviors]] : []),
+    ]),
+  });
+
+  it("keeps the entry with fixture: true, in no total, tier or testedBy, and counts it in the summary", () => {
+    const map = build(true);
+    const without = build(false);
+    expect(validateModule("tests", map).ok).toBe(true);
+    expect(map.tests.find((t) => t.path === S)).toMatchObject({ fixture: true, behaviors: [{ kind: "spawn", mocked: false }] });
+    expect(map.summary).toEqual({ ...without.summary, fixtureTestFiles: 1 });
+    expect(map.sources).toEqual(without.sources);
+    expect(without.summary.fixtureTestFiles).toBeUndefined();
+    expect(testsPhaseLine(map.summary)).toBe("1 test files, 1 of 2 source files reached, 1 sample file under fixtures directories set aside");
+    expect(testsPhaseLine(without.summary)).toBe("1 test files, 1 of 2 source files reached");
+  });
+
+  it("still gives a real test that imports a sample its spawn", () => {
+    const map = mapOfTexts(
+      {
+        [T]: 'import { run } from "../fixtures/run.js";\nrun();',
+        "tests/fixtures/run.ts": 'import { execSync } from "node:child_process";\nexport const run = () => execSync("x");',
+      },
+      [[T, "tests/fixtures/run.ts"]],
+    );
+    expect(rows(map, T)).toEqual([["tests/fixtures/run.ts:2", "spawn", false, undefined]]);
+  });
+
+  it("does not report a source file under a fixtures directory as untested", () => {
+    // src/a.ts is reached; B is reached by no real test but is sample code.
+    expect(untestedSources(build(false).sources).map((s) => s.path)).toEqual([]);
+  });
+});
+
+describe("waits and programs through a wrapper", () => {
+  const T = "tests/unit/t.test.ts";
+  const kinds = (text: string) => extractJsTsTestBehaviors(text, T).facts.map((f) => [f.kind, f.line]);
+
+  it("counts a timer that resolves through a wrapper unless its handle is kept, and not one that only rejects", () => {
+    expect(kinds([
+      "await new Promise((resolve) => setTimeout(() => resolve(1), 10));",
+      "await new Promise((resolve) => { const t = setTimeout(() => resolve(1), 10); });",
+      "await new Promise((_, reject) => setTimeout(() => reject(new Error()), 10));",
+      "await new Promise((resolve) => setTimeout(() => { resolve(); }, 10));",
+    ].join("\n"))).toEqual([["sleep", 1], ["sleep", 4]]);
+  });
+
+  it("reads promisify(exec) at the top of a test file, exec renamed, as a spawn", () => {
+    const map = mapOfTexts({ [T]: [
+      'import { promisify } from "node:util";',
+      'import { exec as execCb } from "node:child_process";',
+      "const run = promisify(execCb);",
+      'it("t", async () => { await run("git status"); });',
+    ].join("\n") });
+    expect(rows(map, T)).toEqual([[`${T}:4`, "spawn", false, undefined]]);
+  });
+
+  it("reads promisify(execFile) inside a helper function the test calls, and a mock of child_process covers it", () => {
+    const H = "tests/helpers/git.ts";
+    const helper = [
+      'import util from "util";',
+      'import { execFile } from "child_process";',
+      "export async function git() {",
+      "  const ef = util.promisify(execFile);",
+      '  await ef("git", []);',
+      "}",
+    ].join("\n");
+    const run = (test: string) => rows(mapOfTexts({ [T]: test, [H]: helper }, [[T, H]]), T);
+    expect(run('import { git } from "../helpers/git.js";\nawait git();')).toEqual([[`${H}:5`, "spawn", false, undefined]]);
+    expect(run('import { git } from "../helpers/git.js";\nvi.mock("node:child_process");\nawait git();')).toEqual([[`${H}:5`, "spawn", true, undefined]]);
+    expect(kinds('import { promisify } from "util";\nimport { exec } from "child_process";\npromisify(exec)("ls");')).toEqual([["spawn", 3]]);
+  });
+
+  it("does not read a promisified name from another file, promisify(readFile), or a name also assigned something else", () => {
+    expect(kinds('import { run } from "./run.js";\nrun("x");')).toEqual([]);
+    expect(kinds('import { promisify } from "util";\nimport { readFile } from "fs";\nconst read = promisify(readFile);\nread("f");')).toEqual([]);
+    expect(kinds('import { promisify } from "util";\nimport { exec } from "child_process";\nlet r = promisify(exec);\nr = other;\nr("x");')).toEqual([]);
   });
 });

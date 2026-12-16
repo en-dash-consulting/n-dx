@@ -251,6 +251,9 @@ const behavior = (kind: B["kind"], line: number, mocked: boolean | undefined, ex
 const withBehaviors = (path: string, behaviors: B[], tier: TestTier = "unit"): TestEntry =>
   ({ ...test(path, [], []), tier, behaviors: behaviors.map((b) => ({ ...b, file: b.file === "tests/unit/a.test.ts" ? path : b.file })) });
 
+/** The end of every `Tier mismatch:` warning. */
+const ADVICE = "; advice only: the map reads tests and their helpers, not the product code they run";
+
 describe("generateTestsFindings: tier mismatch", () => {
   it("warns once per unit test with a real spawn, bind, network or sleep, naming each and a helper's file", () => {
     const t = withBehaviors("tests/unit/a.test.ts", [
@@ -263,7 +266,7 @@ describe("generateTestsFindings: tier mismatch", () => {
       type: "anti-pattern",
       pass: 0,
       scope: "core",
-      text: "Tier mismatch: tests/unit/a.test.ts is a unit test but spawns a process (spawnSync, tests/unit/a.test.ts:4); calls the network (fetch, tests/helpers/http.ts:9)",
+      text: `Tier mismatch: tests/unit/a.test.ts is a unit test but spawns a process (spawnSync, tests/unit/a.test.ts:4); calls the network (fetch, tests/helpers/http.ts:9)${ADVICE}`,
       severity: "warning",
       category: "tests",
       related: ["tests/unit/a.test.ts", "tests/helpers/http.ts"],
@@ -296,7 +299,7 @@ describe("generateTestsFindings: tier mismatch", () => {
   it("names a bind and a sleep", () => {
     const t = withBehaviors("tests/unit/a.test.ts", [behavior("bind", 2, false), behavior("sleep", 3, false)]);
     const [f] = run({ testsMap: map([], [t]) });
-    expect(f.text).toBe("Tier mismatch: tests/unit/a.test.ts is a unit test but binds a port (server.listen, tests/unit/a.test.ts:2); awaits a real sleep (setTimeout, tests/unit/a.test.ts:3)");
+    expect(f.text).toBe(`Tier mismatch: tests/unit/a.test.ts is a unit test but binds a port (server.listen, tests/unit/a.test.ts:2); awaits a real sleep (setTimeout, tests/unit/a.test.ts:3)${ADVICE}`);
   });
 
   it("reports nothing for mocked behaviours (fake timers included), other tiers, or a test with no behaviours", () => {
@@ -315,7 +318,7 @@ describe("generateTestsFindings: tier mismatch", () => {
     const t = withBehaviors("tests/unit/a.test.ts", Array.from({ length: n }, (_, i) => behavior("spawn", i + 1, false)));
     const [f] = run({ testsMap: map([], [t]) });
     expect(f.anchors).toHaveLength(TIER_MISMATCH_BEHAVIORS_CAP + 1);
-    expect(f.text).toMatch(new RegExp(`tests/unit/a\\.test\\.ts:${TIER_MISMATCH_BEHAVIORS_CAP}\\); 2 more not listed, ${n} in all$`));
+    expect(f.text).toMatch(new RegExp(`tests/unit/a\\.test\\.ts:${TIER_MISMATCH_BEHAVIORS_CAP}\\); 2 more not listed, ${n} in all${ADVICE}$`));
   });
 
   it(`shows at most ${TIER_MISMATCH_FINDINGS_CAP}, most real behaviours first, then path, with the total stated`, () => {
@@ -330,7 +333,7 @@ describe("generateTestsFindings: tier mismatch", () => {
     const [summary] = withPrefix(findings, TESTS_FINDING_PREFIX.tierMismatchSummary);
     const rest = paths.slice(TIER_MISMATCH_FINDINGS_CAP - 2, n - 2);
     expect(summary).toMatchObject({ scope: "global", severity: "info", category: "tests", related: rest });
-    expect(summary.text).toBe(`Tier mismatch summary: ${TIER_MISMATCH_FINDINGS_CAP} of ${n} shown, most real spawn, bind, network and sleep calls first; the other 3 unit tests are not (${rest.join(", ")})`);
+    expect(summary.text).toBe(`Tier mismatch summary: ${TIER_MISMATCH_FINDINGS_CAP} of ${n} shown, most real spawn, bind, network and sleep calls first; the other 3 unit tests are not (${rest.join(", ")}); the map reads tests and their helpers, not the product code they run, so no finding does not prove a test stays inside the unit tier`);
   });
 });
 
@@ -355,11 +358,40 @@ describe("generateTestsFindings: unconfirmed behaviors", () => {
     const t = withBehaviors("tests/unit/a.test.ts", [behavior("spawn", 1, false), behavior("network", 2, undefined)]);
     const findings = run({ testsMap: map([], [t]) });
     expect(withPrefix(findings, TESTS_FINDING_PREFIX.tierMismatch).map((f) => f.text)).toEqual([
-      "Tier mismatch: tests/unit/a.test.ts is a unit test but spawns a process (spawnSync, tests/unit/a.test.ts:1)",
+      `Tier mismatch: tests/unit/a.test.ts is a unit test but spawns a process (spawnSync, tests/unit/a.test.ts:1)${ADVICE}`,
     ]);
     expect(withPrefix(findings, TESTS_FINDING_PREFIX.unconfirmed).map((f) => f.text)).toEqual([
       "Unconfirmed behaviors: 1 unit-tier test has network calls that could not be confirmed as real: they may be mocked, or not that behaviour at all (tests/unit/a.test.ts)",
     ]);
+  });
+
+  it("gives no finding of any kind for a unit test whose only behaviour is importOnly", () => {
+    const t = withBehaviors("tests/unit/a.test.ts", [
+      { ...behavior("spawn", 1, undefined), source: "builtin", importOnly: true },
+      { ...behavior("sleep", 2, true), importOnly: true },
+    ]);
+    expect(run({ testsMap: map([], [t]) })).toEqual([]);
+  });
+
+  it("still counts a pack behaviour without mocked as unconfirmed", () => {
+    const t = withBehaviors("tests/unit/a_test.py", [behavior("spawn", 1, undefined)]);
+    expect(withPrefix(run({ testsMap: map([], [t]) }), TESTS_FINDING_PREFIX.unconfirmed)).toHaveLength(1);
+  });
+
+  it("gives no finding for a network call to this machine, confirmed or not", () => {
+    const t = withBehaviors("tests/unit/a.test.ts", [
+      behavior("network", 1, false, { loopback: true }),
+      { ...behavior("network", 2, undefined), source: "builtin", loopback: true },
+    ]);
+    expect(run({ testsMap: map([], [t]) })).toEqual([]);
+  });
+
+  it("gives no finding for a sample test under a fixtures directory", () => {
+    const t = {
+      ...withBehaviors("tests/fixtures/app/tests/unit/s.test.ts", [behavior("spawn", 1, false), behavior("sleep", 2, false, { beforeAssertion: true }), behavior("network", 3, undefined)]),
+      fixture: true as const,
+    };
+    expect(run({ testsMap: map([], [t]) })).toEqual([]);
   });
 });
 

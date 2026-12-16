@@ -261,6 +261,27 @@ export interface TypescriptTestMockPatterns {
    * `createServer`, `express()`, `fastify()`, an app factory (`createApp`).
    */
   readonly serverFactory: RegExp;
+  /**
+   * The option of a fake-timer call that limits which timers are fake
+   * (`vi.useFakeTimers({ toFake: ["Date"] })`), and the listed names that fake
+   * sleeps and clock reads. With any other option, or a list that is not plain
+   * strings, every timer is fake.
+   */
+  readonly fakeTimerOptions: {
+    readonly option: string;
+    readonly sleep: readonly string[];
+    readonly wallClock: readonly string[];
+  };
+  /**
+   * A wrapper whose result runs a program: `promisify(exec)`. `module` and
+   * `callee` name the wrapper (`promisify` from `util`), `wraps` the module
+   * and functions it turns into a spawn when given (`exec`, `execFile`).
+   */
+  readonly promisify: {
+    readonly module: string;
+    readonly callee: string;
+    readonly wraps: { readonly module: string; readonly callees: readonly string[] };
+  };
 }
 
 /** @experimental See {@link TypescriptTestMockPatterns}. */
@@ -274,6 +295,8 @@ export const typescriptTestMockPatterns: TypescriptTestMockPatterns = {
   systemTimeCalls: ["vi.setSystemTime", "jest.setSystemTime"],
   mockValueCalls: ["vi.fn", "jest.fn", "vi.mocked", "jest.mocked"],
   serverFactory: /^(?:create(?:Secure)?Server|express|fastify|polka|Koa|Hono|Server|(?:create|make|build|start|setup)\w*(?:App|Application|Server))$/,
+  fakeTimerOptions: { option: "toFake", sleep: ["setTimeout"], wallClock: ["Date", "performance"] },
+  promisify: { module: "util", callee: "promisify", wraps: { module: "child_process", callees: ["exec", "execFile"] } },
 };
 
 /**
@@ -293,6 +316,10 @@ export interface TypescriptTestTimingPatterns {
   readonly sleepDelays: ReadonlyArray<{ readonly module?: string; readonly callee: string; readonly delayArgument: number }>;
   /** Calls (and chains on them: `it.only`, `test.each(t)`) whose function argument is a test body. */
   readonly testCalls: readonly string[];
+  /** Hooks: a function handed to one runs, around the tests of its suite (`beforeEach(setup)`). */
+  readonly hookCalls: readonly string[];
+  /** Calls (and chains on them) whose function argument is a suite body: a hook in it covers that suite. */
+  readonly suiteCalls: readonly string[];
   /** Names whose calls, and chains on them, assert: `expect(x).toBe(1)`, `assert.equal(a, b)`. */
   readonly assertionCalls: readonly string[];
   /** Modules (without `node:`) whose imported functions assert: `strictEqual` from `node:assert`. */
@@ -306,6 +333,8 @@ export const typescriptTestTimingPatterns: TypescriptTestTimingPatterns = {
     { callee: "setTimeout", delayArgument: 1 },
   ],
   testCalls: ["it", "test"],
+  hookCalls: ["beforeEach", "afterEach", "beforeAll", "afterAll"],
+  suiteCalls: ["describe"],
   assertionCalls: ["expect", "assert"],
   assertionModules: ["assert", "assert/strict"],
 };

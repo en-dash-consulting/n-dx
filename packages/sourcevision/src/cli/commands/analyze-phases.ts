@@ -58,7 +58,7 @@ import type {
   TestsMap,
   Zones,
 } from "../sourcevision-core.js";
-import { buildTestsMap, collectTestBehaviors, selectTestsMapFiles, testsMapJSON } from "../../analyzers/tests-map.js";
+import { buildTestsMap, collectTestBehaviors, selectTestsMapFiles, testsMapJSON, testsPhaseLine } from "../../analyzers/tests-map.js";
 import { info } from "../output.js";
 import { bold, cyan, dim, yellow, green, red, loadProjectOverrides } from "@n-dx/llm-client";
 import { buildProjectProfile, stripProjectProfileForDisk } from "../../analyzers/project-profile.js";
@@ -815,8 +815,7 @@ export async function runTestsPhase(ctx: AnalyzeContext): Promise<void> {
     const text = testsMapJSON(testsMap);
     writeFileSync(outPath, text);
     updateManifestModule(ctx.absDir, "tests", "complete");
-    const { testFiles, sourceFiles, sourceFilesReached } = testsMap.summary;
-    info(`  ${bold(String(testFiles))} test files, ${bold(String(sourceFilesReached))} of ${bold(String(sourceFiles))} source files reached (${formatBytes(Buffer.byteLength(text))}) → ${dim(outPath)}`);
+    info(`  ${testsPhaseLine(testsMap.summary)} (${formatBytes(Buffer.byteLength(text))}) → ${dim(outPath)}`);
     enrichZonesWithTests(ctx.svDir, testsMap, callGraph, classifications);
   } catch (err) {
     rmSync(outPath, { force: true });
