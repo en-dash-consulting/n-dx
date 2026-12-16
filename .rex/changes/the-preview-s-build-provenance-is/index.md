@@ -5,7 +5,7 @@ title: "The preview's build provenance is signed by a job that runs no project c
 slug: "the-preview-s-build-provenance-is"
 shortTitle: "Preview provenance signed by isolated job"
 summary: "Keeps the preview's proof of origin trustworthy: the job that signs it installs and runs no project code, so a compromised dependency cannot sign files the workflow never built."
-intent: "Follow-up to the unsigned preview change (d2a623f5), from this session's review of its workflow task 1fc05640; decided by the top-level hub overnight (overnight-judgement-calls.md)."
+intent: "Follow-up to the unsigned preview change (d2a623f5), found in a review of its workflow task 1fc05640: the build job held the signing permissions while it installed and ran project code."
 touches:
   - "d364ce64-0c5a-4c60-b99c-91094a43d2c1"
 priority: "high"
