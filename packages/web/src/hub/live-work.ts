@@ -26,6 +26,9 @@
  *   (`pausedRuns`), and any is not quiet.
  * - **A request on its way.** Anything the proxy forwarded and the server has
  *   not answered (`forwarding`) may start work the server cannot report yet.
+ *   Read before the servers are asked and again after, and either nonzero
+ *   is not quiet: one answered in between may have reached its server after
+ *   that server reported idle. The caller asks again for a quiet answer.
  * - **A server that cannot be read.** It goes in `unchecked`, and the answer
  *   is not quiet: "could not tell" is not "idle". A project whose server is
  *   stopped has nothing to end and is skipped.
@@ -122,7 +125,7 @@ export interface CollectLiveWorkInput {
   startsInFlight: () => number;
   /** Who holds new runs, or null. */
   holder: () => string | null;
-  /** Requests forwarded to a project server and not yet answered; read after the servers. */
+  /** Requests forwarded to a project server and not yet answered; read before and after the servers. */
   forwarding?: () => number;
   read: (port: number) => Promise<ProjectLiveWork | null>;
 }
@@ -130,6 +133,7 @@ export interface CollectLiveWorkInput {
 /** Sum every project's live work into the hub's answer. */
 export async function collectLiveWork(input: CollectLiveWorkInput): Promise<HubLiveWork> {
   const starting = input.startsInFlight();
+  const forwardingBefore = input.forwarding?.() ?? 0;
   const total: HubLiveWork = {
     quiet: false,
     held: false,
@@ -162,7 +166,9 @@ export async function collectLiveWork(input: CollectLiveWorkInput): Promise<HubL
   // A start that began while the servers were asked (only possible without a
   // hold) is counted too.
   total.runs += Math.max(0, input.startsInFlight() - starting);
-  total.forwarding = input.forwarding?.() ?? 0;
+  // Either side: a request forwarded before the servers were asked may have
+  // reached one after it answered, and been answered before this read.
+  total.forwarding = Math.max(forwardingBefore, input.forwarding?.() ?? 0);
   total.holder = input.holder();
   total.held = total.holder !== null;
   total.quiet = total.unchecked.length === 0

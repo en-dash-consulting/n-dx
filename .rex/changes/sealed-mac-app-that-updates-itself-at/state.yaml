@@ -4,7 +4,14 @@ items:
     lastModified: "2026-12-15T19:48:58.089Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "29c8f5a8-abc1-4817-864a-f12d7286ffae":
-    lastModified: "2026-12-16T04:56:53.491Z"
+    status: "completed"
+    startedAt: "2026-12-16T04:57:32.535Z"
+    completedAt: "2026-12-16T05:04:08.218Z"
+    endedAt: "2026-12-16T05:04:08.218Z"
+    activeIntervals: [{"end":"2026-12-16T05:04:08.218Z","start":"2026-12-16T04:57:32.535Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Review of #1206: first review findings 1 (unidentified hub refused) and 2 (abandoned hand-over withdrawn); second review findings 2 (forwarding read before and after the poll) and 3 (hold file cleared only after listen). Tests added for each; scoped core and hub tests pass."
+    lastModified: "2026-12-16T05:04:08.218Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3656843a-1468-42e7-b289-6b3e3b5e4ee3":
     status: "completed"

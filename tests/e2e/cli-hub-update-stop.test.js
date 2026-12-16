@@ -137,4 +137,50 @@ describe("ndx hub start / stop --for-update", () => {
     // The new hub holds nothing: the app's hold ended with the old one.
     expect((await hub("GET", "/api/hub/live-work")).body).toMatchObject({ held: false, quiet: true });
   }, 120_000);
+
+  it("refuses, stopping nothing, when the hub is running but cannot be identified (no lsof)", async () => {
+    const empty = await createTmpDir("ndx-no-tools-");
+    try {
+      if (!existsSync(join(home, "hub.pid"))) expect((await ndx("start")).code).toBe(0);
+      const live = hubPid();
+      // PATH names an empty directory: lsof, ss and netstat are all missing.
+      const blind = await new Promise((resolve) => {
+        execFile(process.execPath, [CLI_PATH, "hub", "stop", "--for-update", "--holder=desktop", `--port=${port}`], {
+          encoding: "utf-8",
+          timeout: 60_000,
+          ...withSandboxedClaudeConfig({ env: { ...process.env, NDX_HOME: home, PATH: empty, Path: empty } }),
+        }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, stdout, stderr }));
+      });
+      expect(blind.code, blind.stdout).not.toBe(0);
+      expect(blind.stdout).not.toContain("No n-dx hub is running");
+      expect((await hub("GET", "/api/hub/health")).body.pid).toBe(live);
+    } finally {
+      await removeTmpDir(empty);
+    }
+  }, 120_000);
+
+  it("refuses when the port is taken by an unidentified listener, and exits 0 once it is free", async () => {
+    const other = await createTmpDir("ndx-hub-update-stop-empty-");
+    const squatter = createServer();
+    try {
+      const squatPort = await freePort();
+      await new Promise((resolve) => squatter.listen(squatPort, "127.0.0.1", resolve));
+      const run = (p) => new Promise((resolve) => {
+        execFile("node", [CLI_PATH, "hub", "stop", "--for-update", "--holder=desktop", `--port=${p}`], {
+          encoding: "utf-8",
+          timeout: 60_000,
+          ...withSandboxedClaudeConfig({ env: { ...process.env, NDX_HOME: other } }),
+        }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, stdout, stderr }));
+      });
+      const taken = await run(squatPort);
+      expect(taken.code, taken.stdout).toBe(1);
+      expect(taken.stderr).toContain(`port ${squatPort} is in use`);
+      await new Promise((resolve) => squatter.close(resolve));
+      const free = await run(squatPort);
+      expect(free.code, free.stderr).toBe(0);
+    } finally {
+      if (squatter.listening) squatter.close();
+      await removeTmpDir(other);
+    }
+  }, 120_000);
 });

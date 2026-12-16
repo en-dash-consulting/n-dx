@@ -419,6 +419,12 @@ export interface AdmissionGateOptions {
    * ends — the hub keeps the hold file the runs it spawned read between tasks.
    */
   onHoldChange?: (hold: AdmissionHold | null) => void;
+  /**
+   * Called when a seal ends while the hub runs on — its hold released or
+   * lapsed, or the seal lifted — before anything queued is drained. Not
+   * after {@link AdmissionGate.stop}: a hub shutting down keeps its hand-over.
+   */
+  onSealEnd?: () => void;
   log?: (message: string) => void;
 }
 
@@ -463,6 +469,8 @@ export class AdmissionGate {
   private sealedBy: string | null = null;
   /** Entries handed over by the hub this one replaced wait for their servers ({@link beginRestore}). */
   private restoring = false;
+  /** {@link stop} was called: the hub is closing. */
+  private stopped = false;
 
   constructor(options: AdmissionGateOptions) {
     this.options = options;
@@ -541,6 +549,12 @@ export class AdmissionGate {
     if (this.sealedBy === null) return;
     this.log(`[hub] admission: seal by ${this.sealedBy} lifted`);
     this.sealedBy = null;
+    this.endSeal();
+  }
+
+  /** A seal ended with the hub still running: let the hub cancel its hand-over. */
+  private endSeal(): void {
+    if (!this.stopped) this.options.onSealEnd?.();
   }
 
   /** Sealed for an update ({@link seal}); reading it ends a seal whose hold has lapsed. */
@@ -670,6 +684,9 @@ export class AdmissionGate {
     if (this.sealedBy !== null) {
       this.log(`[hub] admission: the hold sealing this hub ended; back to normal`);
       this.sealedBy = null;
+      // Before the drain below: a queued run must not start while a hand-over
+      // that would replay it on the next hub is still on disk.
+      this.endSeal();
     }
     this.clearHoldTimer();
     this.lastSnapshot = { ...this.lastSnapshot, held: this.restoring };
@@ -829,6 +846,7 @@ export class AdmissionGate {
 
   /** Stop the drain and hold timers. The hub calls this on close. */
   stop(): void {
+    this.stopped = true;
     this.disarmDrain();
     this.clearHoldTimer();
   }

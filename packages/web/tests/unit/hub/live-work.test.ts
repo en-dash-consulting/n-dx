@@ -146,6 +146,44 @@ describe("collectLiveWork", () => {
     });
     expect(result).toMatchObject({ quiet: false, runs: 1 });
   });
+
+  it("is not quiet when a request forwarded as the servers were asked reached one after it answered idle", async () => {
+    // Second review of #1206: a POST passed the proxy just before the seal.
+    // Project A answers idle; the request then reaches A and is answered
+    // while B is still being asked, so the count is back to 0 at the end.
+    let forwarding = 1;
+    let releaseB!: () => void;
+    const bAsked = new Promise<void>((resolve) => { releaseB = resolve; });
+    const pending = collectLiveWork({
+      projects: [project("a", 1), project("b", 2)],
+      startsInFlight: () => 0,
+      holder: () => "app",
+      forwarding: () => forwarding,
+      read: async (port) => {
+        if (port === 2) await bAsked;
+        return IDLE;
+      },
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    forwarding = 0;
+    releaseB();
+    expect(await pending).toMatchObject({ quiet: false, forwarding: 1 });
+  });
+
+  it("is not quiet when a request is forwarded while the servers are asked", async () => {
+    let forwarding = 0;
+    const result = await collectLiveWork({
+      projects: [project("a", 1)],
+      startsInFlight: () => 0,
+      holder: () => "app",
+      forwarding: () => forwarding,
+      read: async () => {
+        forwarding = 1;
+        return IDLE;
+      },
+    });
+    expect(result).toMatchObject({ quiet: false, forwarding: 1 });
+  });
 });
 
 describe("parseProjectLiveWork", () => {

@@ -135,6 +135,11 @@ export function writeHubHandover(target: HandoverTarget, handover: Partial<HubHa
   writeOwnerOnlyFile(join(target.home, SESSION_HANDOVER_FILE), `${JSON.stringify(body)}\n`);
 }
 
+/** Remove the hand-over in `home`, as a hub whose update was abandoned does; nothing to remove is fine. */
+export function discardHubHandover(home: string): void {
+  rmSync(join(home, SESSION_HANDOVER_FILE), { force: true });
+}
+
 export type HandoverTake =
   | ({ taken: true; sessions: unknown[] } & Omit<HubHandover, "sessions">)
   | { taken: false; reason: string | null };

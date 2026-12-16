@@ -327,6 +327,25 @@ describe("hub hold and live work", () => {
     expect(existsSync(holdFile)).toBe(false);
   });
 
+  it("leaves the running hub's hold file when a second hub on its home and port fails to bind", async () => {
+    // Second review of #1206, finding 3.
+    const holdFile = join(home, "update-hold.json");
+    await call("POST", "/api/hub/hold", { holder: "desktop", reason: "update", ttlMs: 60_000 });
+    expect(existsSync(holdFile)).toBe(true);
+
+    await expect(startHub({
+      port: hub!.port,
+      homeDir: home,
+      tokenFile,
+      keepAlive: true,
+      healthIntervalMs: 60_000,
+      ndxCli: null,
+      limits: { maxSessions: 4, memoryFloorBytes: 0 },
+      freeMemory: () => 8 * 1024 ** 3,
+    })).rejects.toMatchObject({ code: "EADDRINUSE" });
+    expect(readUpdateHold(holdFile)).toMatchObject({ holder: "desktop", reason: "update" });
+  });
+
   it("puts a run held for the update back at the head of the queue, and resumes it on release", async () => {
     await call("POST", "/api/hub/hold", { holder: "desktop", ttlMs: 60_000 });
     expect((await execute("alpha", "task-later")).body).toMatchObject({ queued: true, reason: "held" });

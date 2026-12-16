@@ -2764,7 +2764,9 @@ async function startHubIfStopped(port, home, { tools, __dir }) {
  * hand-over (`POST /api/hub/handover`), and admits nothing more until it
  * exits, so nothing starts between the check and the stop. The hand-over
  * file is kept for the next hub — valid for thirty minutes, the install's
- * time — unless the stop fails.
+ * time — unless the stop fails. Exit 0 with nothing stopped only when no hub
+ * is there at all; a live recorded hub or a taken port that cannot be
+ * identified (no lsof, say) is refused with 1.
  *
  * @param {number} port
  * @param {string} home
@@ -2778,6 +2780,13 @@ async function stopHubForUpdate(port, home, holder) {
   }
   const running = await findOwnRunningHub(home, port);
   if (!running) {
+    // Exit 0 tells the app it may install, so "not identified" must not read
+    // as "absent": a hub lsof cannot see is still running from the bundle.
+    const unverified = await unverifiedHubPresence(home, port);
+    if (unverified) {
+      console.error(`The n-dx hub was not stopped for the update: ${unverified}`);
+      return 1;
+    }
     log(`No n-dx hub is running on port ${port}.`);
     return 0;
   }
@@ -2809,6 +2818,24 @@ async function stopHubForUpdate(port, home, holder) {
   const { queued = 0 } = handover.body ?? {};
   log(`Stopped the n-dx hub (PID ${running.pid}, port ${running.port}) for an update; ${queued} queued run${queued === 1 ? "" : "s"} wait for the next hub.`);
   return 0;
+}
+
+/**
+ * Why a hub may be running though none was identified, or null when its
+ * absence is confirmed: no live recorded hub of this user's, and `port` free.
+ *
+ * @param {string} home
+ * @param {number} port
+ * @returns {Promise<string | null>}
+ */
+async function unverifiedHubPresence(home, port) {
+  const recordedPid = await readHubPid(home);
+  const alive = recordedPid !== null && probeProcessOwnership(recordedPid) === "ours";
+  const occupied = await isPortInUse(port);
+  if (!alive && !occupied) return null;
+  const { reason } = await identifyOwnHub(port, home);
+  const what = alive ? `the recorded hub (PID ${recordedPid}) is running` : `port ${port} is in use`;
+  return `${what}, but it could not be identified as this user's hub (${reason ?? "unknown"}).`;
 }
 
 /** What `/api/hub/live-work` says is running, as one sentence. */

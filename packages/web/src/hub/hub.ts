@@ -58,7 +58,7 @@ import type { HubHost } from "./hub-host.js";
 import { proxiedTickPost, TrackerSyncClock } from "./tracker-sync.js";
 import type { TrackerSyncClockOptions } from "./tracker-sync.js";
 import { ensureAuthToken, removeUpdateHold, UPDATE_HOLD_FILENAME, writeUpdateHold } from "@n-dx/llm-client";
-import { sha256Hex, takeHubHandover, writeHubHandover } from "./session-handover.js";
+import { discardHubHandover, sha256Hex, takeHubHandover, writeHubHandover } from "./session-handover.js";
 import type { HandedOverEpicRun } from "./session-handover.js";
 import { collectLiveWork, fetchProjectLiveWork } from "./live-work.js";
 import { acknowledgeHeldExecutions, exportPausedEpicRuns, restoreEpicRun, restoreHeldExecutions, takeHeldExecutions } from "./held-runs.js";
@@ -325,6 +325,8 @@ export class Hub implements HubHost {
   private pendingEpicRuns: HandedOverEpicRun[] = [];
   /** Requests the proxy has forwarded to a project server and not seen answered (non-GET only). */
   private forwards = 0;
+  /** This hub wrote a hand-over for an update that is still on disk ({@link cancelUpdateHandover}). */
+  private updateHandoverWritten = false;
   private port = 0;
 
   constructor(options: HubOptions = {}) {
@@ -345,9 +347,6 @@ export class Hub implements HubHost {
     this.holdFile = join(this.hubHome, UPDATE_HOLD_FILENAME);
     this.heldSweepMs = options.drainIntervalMs ?? 2_000;
     this.restoreTimeoutMs = options.restoreTimeoutMs ?? 60_000;
-    // A hold lives in this process's memory, so one an earlier hub left on
-    // disk is stale whatever expiry it names.
-    this.writeHoldFile(null);
     // `ndxBin` last: the binary is the hub's, whatever a caller's supervisor options say.
     this.supervisorOptions = {
       log: this.log,
@@ -375,6 +374,7 @@ export class Hub implements HubHost {
       freeMemory: options.freeMemory,
       drainIntervalMs: options.drainIntervalMs,
       onHoldChange: (hold) => this.onHoldChange(hold),
+      onSealEnd: () => this.cancelUpdateHandover(),
       log: this.log,
     });
     this.sessionHosts = new HubSessionHostPicker(this.hubHome);
@@ -476,11 +476,28 @@ export class Hub implements HubHost {
         { home: this.hubHome, port: this.port, token: this.token },
         { sessions, queue: { entries: queue.entries, dropped: queue.dropped }, epicRuns: handedEpics, forUpdate },
       );
+      if (forUpdate) this.updateHandoverWritten = true;
       this.log(`[hub] handed over ${sessions.length} session(s), ${queue.entries.length} queued run(s) and ${handedEpics.length} paused epic-by-epic run(s)${forUpdate ? " for an update" : ""}`);
       return { ok: true, written: sessions.length, queued: queue.entries.length, dropped: queue.dropped.length, epicRuns: handedEpics.length };
     } catch (err) {
       this.admission.unseal();
       throw err;
+    }
+  }
+
+  /**
+   * The update this hub handed over for ended without it stopping (the hold
+   * was released or lapsed): remove the hand-over before the queue drains,
+   * or the next hub on this port would run the same tasks again.
+   */
+  private cancelUpdateHandover(): void {
+    if (!this.updateHandoverWritten) return;
+    this.updateHandoverWritten = false;
+    try {
+      discardHubHandover(this.hubHome);
+      this.log("[hub] the update did not stop this hub; its hand-over is withdrawn");
+    } catch (err) {
+      this.log(`[hub] could not withdraw the hand-over in ${this.hubHome}: ${(err as Error).message}`);
     }
   }
 
@@ -628,6 +645,16 @@ export class Hub implements HubHost {
       // A run that stopped just before the release is not left behind.
       void this.sweepHeldExecutions();
     }
+  }
+
+  /**
+   * Remove a hold file an earlier hub left: a hold lives in that process's
+   * memory, so the file is stale whatever expiry it names. Only once this
+   * hub owns the port — a start that fails with EADDRINUSE must leave the
+   * running hub's hold in place — and before it answers any request.
+   */
+  clearStaleHoldFile(): void {
+    this.writeHoldFile(null);
   }
 
   /** Write the hold file, or remove it for null. A failure is logged: the in-memory hold still gates the queue. */
@@ -1040,6 +1067,7 @@ export async function startHub(options: HubOptions = {}): Promise<HubHandle> {
     });
   });
   hub.setPort(port);
+  hub.clearStaleHoldFile();
   // Before any request is answered (this runs ahead of the next connection
   // event): a tab signed in to the hub this one replaced stays signed in.
   hub.takeOver();

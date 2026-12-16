@@ -50,6 +50,8 @@ interface FakeChild {
   restoredHeld: Array<Record<string, unknown>>;
   restoredEpics: Array<{ workspace: string | null; body: Record<string, unknown> }>;
   pausedEpics: Array<Record<string, unknown>>;
+  /** Called as each execute arrives, before it is answered. */
+  onExecute: (() => void) | null;
   changes: EventEmitter;
 }
 
@@ -75,6 +77,7 @@ async function startFakeChild(dir: string, port = 0): Promise<FakeChild> {
     restoredHeld: [],
     restoredEpics: [],
     pausedEpics: [],
+    onExecute: null,
     changes: new EventEmitter(),
   };
   const server = createServer((req, res) => {
@@ -126,6 +129,7 @@ async function startFakeChild(dir: string, port = 0): Promise<FakeChild> {
         return json(200, { ok: true });
       }
       if (url === "/api/hench/execute") {
+        child.onExecute?.();
         child.executed.push(body);
         return json(200, { taskId: body.taskId });
       }
@@ -262,10 +266,38 @@ describe("hub hand-over for an update", () => {
     // Reads still pass.
     expect((await call(hub, "GET", "/p/alpha/api/status")).status).toBe(200);
 
-    // Its command failed to stop it; the hold expires and the hub is back to normal.
+    expect(existsSync(file())).toBe(true);
+
+    // Its command failed to stop it; the hold expires and the hub is back to
+    // normal, its hand-over withdrawn.
     await vi.waitFor(async () => expect((await call(hub, "GET", "/api/hub/live-work")).body.held).toBe(false), { timeout: 20_000, interval: 100 });
+    expect(existsSync(file())).toBe(false);
     expect((await call(hub, "POST", "/p/alpha/api/rex/analyze")).status).toBe(200);
     expect(alpha.seen).toEqual(["POST /api/rex/analyze"]);
+  });
+
+  it("withdraws the hand-over before the queue drains when the hold is released without a stop, so a restart replays nothing", async () => {
+    const old = await startTestHub();
+    const port = old.port;
+    await call(old, "POST", "/api/hub/hold", { holder: "desktop" });
+    expect((await call(old, "POST", "/p/alpha/api/hench/execute", { taskId: "queued-1" })).status).toBe(202);
+    expect((await handOver(old)).status).toBe(200);
+    expect(existsSync(file())).toBe(true);
+
+    // The stop command died before SIGTERM; the app releases its hold.
+    const handoverAtStart: boolean[] = [];
+    alpha.onExecute = () => handoverAtStart.push(existsSync(file()));
+    expect((await call(old, "DELETE", "/api/hub/hold", { holder: "desktop" })).body).toMatchObject({ released: true });
+    await until(() => alpha.executed.length === 1, [alpha]);
+    expect(handoverAtStart).toEqual([false]);
+
+    // A later start on the same port has nothing to replay.
+    await old.close({ stopChildren: false });
+    hubs.splice(hubs.indexOf(old), 1);
+    const next = await startTestHub(port);
+    expect((await call(next, "GET", "/api/hub/queue")).body.entries).toEqual([]);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(alpha.executed.map((b) => b.taskId)).toEqual(["queued-1"]);
   });
 
   it("hands the queue, held loops and paused epic runs to the next hub, which runs them in order", async () => {
