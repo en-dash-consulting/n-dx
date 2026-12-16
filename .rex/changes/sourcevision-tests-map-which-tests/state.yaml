@@ -66,6 +66,9 @@ items:
     resolutionDetail: "Closed by hand under the sandbox rule. Work commit 645745989; hench run eeb586fc-638b-4488-87e6-fadd9a4a0918. The gate gave no usable evidence: \"did not finish within 30m 0s and was killed\", \"Stopped by SIGTERM after 1/16 suites\". Own runs outside the sandbox on 645745989, 2026-12-15 06:23-06:42: run-all-tests affected, 15/15 suites pass (root 5417, 185 s; rex 7521; hench 6349 with no FileHandle flake); graview-face passes; cli-dev and scheduler-startup pass; the 19 root files that failed in the sandbox run by name, 718 passed, 0 failed, 1 skipped. Two follow-ups go into 59001070 before the PR: accepting recommendations again must not replace acceptance criteria a person wrote, and the criteria must treat \"untested\" as something to check, because static analysis misses coverage through a spawned CLI."
     lastModified: "2026-12-15T11:42:01.365Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "7b9d4073-ca67-4fb1-9fb9-2d261ef23a41":
+    lastModified: "2026-12-16T18:00:09.764Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8184deae-c965-4238-81d0-8c2ac5fafad4":
     status: "completed"
     startedAt: "2026-12-16T03:10:28.113Z"
@@ -110,6 +113,15 @@ items:
     resolutionDetail: "Closed by hand under the sandbox rule; the gate did not pass. Work commit 752911d9a; hench run c25afea4-b44f-4e5d-847a-c93a8503f894. The test moved from tests-map.test.ts to analyze-fast-static-only.test.ts with its three assertions; only those two files changed, no register row. The gate selected root-policy and sourcevision and failed both (\"failed-suites=root-policy,sourcevision\"). It did not run the sourcevision suite: excluded \"loopback unavailable\", files \"tests/e2e/cli-serve.test.ts\". root-policy ran: 278 passed, 2 failed. Own runs outside the sandbox on 752911d9a, 2026-12-15 18:26-18:27: sourcevision 3887 passed, 65 skipped, 0 failed (its 1 failure on the merge f9ac5f98a is gone, no unit-tier violation); sourcevision typecheck clean; cli-dev and scheduler-startup 14 passed; tests-map, analyze-fast-static-only and cli-serve by name 60 passed; root-policy 278 passed, 2 failed, the same two as in the gate. Those two are known and not this task's: unit-tier-register-policy's code check reads sample code inside strings in tests-map.test.ts as 8 real waits, and wall-clock-inventory-policy names only tests/unit/unit-tier-guard.test.js; both are being fixed in PR 1. Other known failures, from the full run on f9ac5f98a, in suites this task does not affect and that were not run again: hench validation-slot-dir.test.ts (depends on speed) and web view-label-layout.test.ts (seen once; passed 3 of 3 alone). Linux and Windows have not run these commits."
     lastModified: "2026-12-15T23:27:35.599Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "bbf137e4-cf04-4245-9375-88feb09c10c2":
+    lastModified: "2026-12-16T17:59:51.457Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "bfd4e398-fee6-416c-8589-8cbb31e1c99b":
+    lastModified: "2026-12-16T17:59:25.689Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c15984a8-6bdd-4e6b-aea0-c6d0d045b25b":
+    lastModified: "2026-12-16T17:58:38.009Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c3795b0a-7e1c-4692-8187-f213ea64e281":
     status: "completed"
     startedAt: "2026-12-15T02:33:58.023Z"
@@ -142,6 +154,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand under the sandbox rule; hench's gate did not pass. Work commits df9836126 (first run: testedBy on get_file_info, rex wording), b8276362c (second run, 14978126-2450-44e6-b42c-1298367fcca2: room in the AGENTS.md limit, onboarding) and 122402e9a (third run, 1d65bf76-2109-4551-a490-030235a6d9c1: get_tests_map, tool lists, workflow line, instruction files). The third run's gate selected root, graview, sourcevision and web. graview passed. The other three did not run: \"Required tests need local socket binding. Cannot run the complete selection.\" It listed no failed test. Its own list of refused files, all for one cause, local ports (loopback) refused by the sandbox: root 4 (tests/e2e/cli-start, cli-start-two-projects, cli-web, mcp-transport); sourcevision 1 (tests/e2e/cli-serve); web 121 (\"tests/integration/server/capture-ask.test.ts, capture-next-steps.test.ts, capture-recommendations.test.ts and 118 more\"). Run outside the sandbox on 122402e9a, no failures: build, typecheck, affected suites since 72bfd03ea (root 5553 passed and 15 skipped in 382 s, graview 110, sourcevision 3887 and 65 skipped, web 9785 and 14 skipped), graview-face 47, and by name cli-dev, scheduler-startup, assistant-body-drift, agents-md-size-budget, instruction-alignment, prompt-census and the 4 refused root files (253), sourcevision mcp, cli-serve and analyze-progress (72), rex criteria and recommend (77, 2 skipped), which include the hand-written `Tests exercise parseConfig` case. All 16 suites passed on the merge 72bfd03ea before this work. The PHP pack sentence (lang-kit AGENTS.md) and the seams paragraph (web AGENTS.md) were checked word for word in docs/. No limit was raised: the tightest chain has 48 bytes left. The prompt baseline needed no re-recording. macOS only: Linux and Windows have not run these commits yet."
     lastModified: "2026-12-15T20:54:22.245Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "cb24904a-f0e6-4988-9a9a-7022d8c987de":
+    lastModified: "2026-12-16T17:59:06.436Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d17c8f58-1e41-485a-b615-e0226a98e854":
     status: "completed"
@@ -181,7 +196,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc868bc-3613-4769-ab19-d5cc360260ec":
     createdAt: "2026-12-14T20:43:24.983Z"
-    lastModified: "2026-12-16T05:09:44.940Z"
+    lastModified: "2026-12-16T18:00:09.764Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fa36d94b-b2aa-40f3-b7c6-448fe01e507b":
     status: "completed"
