@@ -51,6 +51,11 @@ delete process.env.NDX_MANAGED_USAGE;
 // their own spawn.
 delete process.env.NDX_CLI_PATH;
 
+// A machine may set NDX_VALIDATION_SLOTS in its shell profile to run several
+// validations at once. Tests that hold the slot and expect the next run to wait
+// would then find a free lane. Tests of lanes pass the value themselves.
+delete process.env.NDX_VALIDATION_SLOTS;
+
 // `rex init` (and so `ndx init`) gives a new project an empty v2 tree. Most
 // fixtures init a project and then build a v1 PRD on it with `rex add epic`,
 // so the suites keep v1 as their init default. Tests of the v2 default delete
@@ -95,12 +100,59 @@ process.env.NDX_TEST_NO_SHORT_TITLE_CALLS = "1";
 // gitconfig) cannot run inside a fixture. No test installs a real hook; the
 // ones that test hook failures mock the git boundary.
 //
-// Written to a stable path and only when the content differs, through a
-// rename, so the thousands of worker processes a run forks do not each leave
-// a file behind and do not race each other writing the same one.
+// `core.excludesFile` points at an empty file. Unset, git falls back to
+// `$XDG_CONFIG_HOME/git/ignore` (`~/.config/git/ignore`) even with
+// GIT_CONFIG_GLOBAL replaced, so a developer who ignores `.env` there hid the
+// `.env` fixtures in tests/unit/git-preflight.test.js and hench's
+// rollback.test.ts from `git status` while CI passed.
+//
+// Written only when the content differs, through a rename, so the thousands
+// of worker processes a run forks do not each leave a file behind and do not
+// race each other writing the same one. The file is named by a hash of its
+// content: workers of one revision share it, and a worktree on another
+// revision running with the same tmpdir writes its own file rather than
+// replacing this one. Under one fixed name, main's config (no excludesFile)
+// replaced this one mid-run and git-preflight.test.js lost its `?? .env`.
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
+
+/** `gitconfig-<first 12 hex of sha256(content)>`: equal content, equal name. */
+export function gitConfigFileName(content) {
+  return `gitconfig-${createHash("sha256").update(content).digest("hex").slice(0, 12)}`;
+}
+
+/**
+ * Write `content` to its content-named file in `dir` unless it is there
+ * already, and return that file's path.
+ */
+export function writeSharedGitConfig(dir, content) {
+  const path = join(dir, gitConfigFileName(content));
+  let current = null;
+  try {
+    current = readFileSync(path, "utf-8");
+  } catch {
+    // Missing on the first worker of a fresh machine; written below.
+  }
+  if (current === content) return path;
+  const staging = `${path}.${process.pid}.tmp`;
+  writeFileSync(staging, content, "utf-8");
+  try {
+    renameSync(staging, path);
+  } catch (err) {
+    // Another worker renamed its identical copy in between; theirs is fine.
+    // The staging file is this worker's own, and a failed rename leaves it
+    // behind — one per worker per run, in a directory nothing else cleans.
+    try {
+      unlinkSync(staging);
+    } catch {
+      // Gone already, or never written; nothing to clean up.
+    }
+    if (!existsSync(path)) throw err;
+  }
+  return path;
+}
 
 /**
  * A per-user segment for the directory below.
@@ -127,10 +179,11 @@ function userSegment() {
 
 const gitTestDir = join(tmpdir(), `ndx-test-git-${userSegment()}`);
 const gitHooksDir = join(gitTestDir, "no-hooks");
-const gitConfigPath = join(gitTestDir, "gitconfig");
+const gitExcludesPath = join(gitTestDir, "no-excludes");
 
 // Forward slashes: git parses backslashes in config values as escapes.
 const hooksPathValue = gitHooksDir.split("\\").join("/");
+const excludesFileValue = gitExcludesPath.split("\\").join("/");
 const gitConfigContent = [
   "# Written by tests/setup-session-env.js for every vitest worker. Safe to delete.",
   "[user]",
@@ -140,37 +193,16 @@ const gitConfigContent = [
   "\tautocrlf = false",
   "\teol = lf",
   `\thooksPath = ${hooksPathValue}`,
+  `\texcludesFile = ${excludesFileValue}`,
   "[commit]",
   "\tgpgsign = false",
   "",
 ].join("\n");
 
 mkdirSync(gitHooksDir, { recursive: true });
-let current = null;
-try {
-  current = readFileSync(gitConfigPath, "utf-8");
-} catch {
-  // Missing on the first worker of a fresh machine; written below.
-}
-if (current !== gitConfigContent) {
-  const staging = `${gitConfigPath}.${process.pid}.tmp`;
-  writeFileSync(staging, gitConfigContent, "utf-8");
-  try {
-    renameSync(staging, gitConfigPath);
-  } catch (err) {
-    // Another worker renamed its identical copy in between; theirs is fine.
-    // The staging file is this worker's own, and a failed rename leaves it
-    // behind — one per worker per run, in a directory nothing else cleans.
-    try {
-      unlinkSync(staging);
-    } catch {
-      // Gone already, or never written; nothing to clean up.
-    }
-    if (!existsSync(gitConfigPath)) throw err;
-  }
-}
-
-process.env.GIT_CONFIG_GLOBAL = gitConfigPath;
+// Append mode creates the file without truncating a concurrent worker's copy.
+writeFileSync(gitExcludesPath, "", { flag: "a" });
+process.env.GIT_CONFIG_GLOBAL = writeSharedGitConfig(gitTestDir, gitConfigContent);
 
 // Git's command-line config scope and repository location, as listed by
 // `git rev-parse --local-env-vars` (git 2.43), kept static so the setup spawns

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>n-dx</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="shell.css" />
+    <script type="module" src="shell.js"></script>
+  </head>
+  <body>
+    <header class="strip" id="strip">
+      <div class="strip-controls">
+        <button type="button" class="icon-button" id="toggle-sidebar" aria-label="Toggle sidebar" title="Toggle sidebar (⌘\)"></button>
+        <button type="button" class="icon-button" id="back" aria-label="Back" title="Back (⌘[)"></button>
+        <button type="button" class="icon-button" id="forward" aria-label="Forward" title="Forward (⌘])"></button>
+      </div>
+      <div class="strip-title" id="strip-title"></div>
+    </header>
+    <nav class="sidebar" id="sidebar" aria-label="n-dx workspace">
+      <section class="sidebar-section">
+        <h2 class="sidebar-heading">Workspace</h2>
+        <ul class="sidebar-list" id="workspace-list"></ul>
+      </section>
+      <section class="sidebar-section">
+        <h2 class="sidebar-heading">Repositories</h2>
+        <ul class="sidebar-list" id="repo-list"></ul>
+      </section>
+      <footer class="sidebar-footer" id="sidebar-footer"></footer>
+    </nav>
+    <main class="main" id="main" aria-live="polite"></main>
+  </body>
+</html>

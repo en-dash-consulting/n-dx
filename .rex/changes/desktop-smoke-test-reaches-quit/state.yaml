@@ -1,0 +1,23 @@
+schema: "rex/v2"
+items:
+  "0b65d893-a8db-4511-9afd-7dcf5c854cef":
+    status: "completed"
+    startedAt: "2026-12-15T02:50:47.170Z"
+    completedAt: "2026-12-15T02:50:47.170Z"
+    endedAt: "2026-12-15T02:50:47.170Z"
+    activeIntervals: [{"end":"2026-12-15T02:50:47.170Z","start":"2026-12-15T02:50:47.170Z"}]
+    appliedAt: "2026-12-15T02:50:47.170Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-15T02:49:14.283Z"
+    lastModified: "2026-12-15T02:50:47.170Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ee1c6459-2aaf-4b7c-bed2-fd6587de2744":
+    status: "completed"
+    startedAt: "2026-12-15T02:49:51.012Z"
+    completedAt: "2026-12-15T02:50:47.170Z"
+    endedAt: "2026-12-15T02:50:47.170Z"
+    activeIntervals: [{"end":"2026-12-15T02:50:47.170Z","start":"2026-12-15T02:49:51.012Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Cdp rejects pending requests on socket close/error; quit() fires Browser.close without awaiting; process.on(\"exit\", teardown) added."
+    lastModified: "2026-12-15T02:50:47.170Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

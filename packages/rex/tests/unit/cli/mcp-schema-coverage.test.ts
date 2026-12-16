@@ -29,7 +29,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 import { REX_MCP_TOOLS } from "../../../src/cli/mcp-tools/index.js";
 

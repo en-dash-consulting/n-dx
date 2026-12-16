@@ -1,0 +1,113 @@
+schema: "rex/v2"
+items:
+  "3336af9f-9359-4844-a04f-5924444d0626":
+    lastModified: "2026-12-15T04:43:51.571Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "37a9e55c-d227-4c2d-ac5a-3230795ef5b9":
+    createdAt: "2026-12-15T04:26:07.933Z"
+    lastModified: "2026-12-15T16:10:41.173Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "39fb8b0e-2b88-4d86-8f0c-953c8f562bf2":
+    status: "completed"
+    startedAt: "2026-12-15T06:34:17.981Z"
+    completedAt: "2026-12-15T06:55:40.884Z"
+    endedAt: "2026-12-15T06:55:40.884Z"
+    activeIntervals: [{"end":"2026-12-15T06:55:40.884Z","start":"2026-12-15T06:34:17.981Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Electron autoUpdater (serverType json) behind an ask-first flow: src/shared/update-model.ts (feed URL, allow-list, feed validation), src/main/updater.ts (checks, prompts, Squirrel only after Update), menu items and native dialogs in desktop.ts, updateChecks pref, release-signed marker from package:mac, scripts/update-feed.mjs, RELEASING.md offer/withdraw. Unit-tested; not run against a real Squirrel on a packaged build."
+    lastModified: "2026-12-15T06:55:40.884Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4d2d934b-e1ba-405e-9663-bf739e75360a":
+    status: "completed"
+    startedAt: "2026-12-15T07:08:42.841Z"
+    completedAt: "2026-12-15T07:10:27.612Z"
+    endedAt: "2026-12-15T07:10:27.612Z"
+    activeIntervals: [{"end":"2026-12-15T07:10:00.013Z","start":"2026-12-15T07:08:42.841Z"},{"end":"2026-12-15T07:10:27.612Z","start":"2026-12-15T07:10:27.612Z"}]
+    failureReason: "The completion was refused: the run left work uncommitted."
+    resolutionType: "code-change"
+    resolutionDetail: "Fixed in 2d5b03377, test files only. The run was marked failed over stray files from the operator's path.win32 simulation, since removed; desktop suite and typecheck pass."
+    lastModified: "2026-12-15T07:10:27.612Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5b4b5c86-12d8-47da-9213-11f4388d2057":
+    status: "completed"
+    startedAt: "2026-12-15T06:56:22.440Z"
+    completedAt: "2026-12-15T06:57:45.848Z"
+    endedAt: "2026-12-15T06:57:45.848Z"
+    activeIntervals: [{"end":"2026-12-15T06:57:45.848Z","start":"2026-12-15T06:56:22.440Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Removed allow-unsigned-executable-memory from packages/desktop/build/entitlements.mac.plist (grants only allow-jit). RELEASING.md step 5 now records what was tested and what to do if an Intel Mac fails to start. AGENTS.md points at the tested state. New unit test packages/desktop/tests/unit/entitlements.test.ts pins the granted list. Commit 00d2a07f0."
+    lastModified: "2026-12-15T06:57:45.848Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5d95b2dc-9c19-407e-a6e4-643fcf9019bd":
+    status: "completed"
+    startedAt: "2026-12-15T04:44:06.804Z"
+    completedAt: "2026-12-15T04:46:44.096Z"
+    endedAt: "2026-12-15T04:46:44.096Z"
+    activeIntervals: [{"end":"2026-12-15T04:46:44.096Z","start":"2026-12-15T04:44:06.804Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "make-icon.mjs generates build/icon.png (1024, RGBA) and icon.svg; Dock icon set from source on macOS; unit tests cover size, transparency, colors, drift."
+    lastModified: "2026-12-15T04:46:44.096Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "659fd97a-ac1c-4fa7-885d-a58bdb35c2a1":
+    status: "completed"
+    startedAt: "2026-12-15T16:11:11.188Z"
+    completedAt: "2026-12-15T16:12:03.337Z"
+    endedAt: "2026-12-15T16:12:03.337Z"
+    activeIntervals: [{"end":"2026-12-15T16:12:03.337Z","start":"2026-12-15T16:11:11.188Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Entitlements test parses the plist with indexOf (no regex matches comment delimiters). Throws on an unclosed comment. Lists every <key> with its value tag, so added entitlements of any type fail. Added cases: key in comment ignored, unclosed comment throws, array-valued key reported. Committed as 0f5a3c7f5 (test file only). Desktop unit suite 19 files / 220 tests pass; desktop typecheck passes."
+    lastModified: "2026-12-15T16:12:03.337Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "7eb6ba91-2efc-43d0-9c70-227d1cd62eca":
+    lastModified: "2026-12-15T04:43:33.147Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "8e7a20c8-8843-401a-af76-a40a8efc9051":
+    status: "completed"
+    startedAt: "2026-12-15T06:10:49.034Z"
+    completedAt: "2026-12-15T06:32:55.174Z"
+    endedAt: "2026-12-15T06:32:55.174Z"
+    activeIntervals: [{"end":"2026-12-15T06:32:55.174Z","start":"2026-12-15T06:10:49.034Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Manual desktop-release workflow (main only, protected environment, credential check first, notarize/staple/verify before a draft prerelease desktop-v<version>), --archive mode in package:mac, RELEASING.md and a root test for the workflow's rules."
+    lastModified: "2026-12-15T06:32:55.174Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "99db54ed-0531-4e39-889a-aa76fe979101":
+    status: "completed"
+    startedAt: "2026-12-15T05:51:42.216Z"
+    completedAt: "2026-12-15T06:02:27.904Z"
+    endedAt: "2026-12-15T06:02:27.904Z"
+    activeIntervals: [{"end":"2026-12-15T06:02:27.904Z","start":"2026-12-15T05:51:42.216Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "package:mac script and tested pure model added; real packaging not run in sandbox."
+    lastModified: "2026-12-15T06:02:27.904Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "cced7b55-aa6e-4aa1-a33a-bb8c483f67c4":
+    status: "completed"
+    startedAt: "2026-12-15T06:08:34.163Z"
+    completedAt: "2026-12-15T06:10:30.039Z"
+    endedAt: "2026-12-15T06:10:30.039Z"
+    activeIntervals: [{"end":"2026-12-15T06:10:30.039Z","start":"2026-12-15T06:08:34.163Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Plist removals and local-networking ATS in package-mac-model.mjs (applied to main and helpers); permission decision extracted to nav-guard.ts with tests; Node command is brew install node."
+    lastModified: "2026-12-15T06:10:30.039Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d3b05bed-e248-48fd-ae4a-644c61dc4766":
+    status: "completed"
+    startedAt: "2026-12-15T05:22:42.296Z"
+    completedAt: "2026-12-15T05:50:43.069Z"
+    endedAt: "2026-12-15T05:50:43.069Z"
+    activeIntervals: [{"end":"2026-12-15T05:50:43.069Z","start":"2026-12-15T05:22:42.296Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Desktop finds ndx (NDX_BIN, saved choice, PATH, login shell PATH), checks Node/ndx versions, shows one setup state per problem, starts the hub on a picked folder, warns on a hub older than 1.0.0."
+    lastModified: "2026-12-15T05:50:43.069Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f54c9d20-8ac5-49a9-963f-4e29ac05e7f2":
+    status: "completed"
+    startedAt: "2026-12-15T07:02:50.656Z"
+    completedAt: "2026-12-15T07:04:06.292Z"
+    endedAt: "2026-12-15T07:04:06.292Z"
+    activeIntervals: [{"end":"2026-12-15T07:04:06.292Z","start":"2026-12-15T07:02:50.656Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "updater.ts #downloadFailed splits signature errors: release-signed copy gets \"The update was not installed\" with issues link and no download; unsigned copy keeps the present message. Tests cover both with Squirrel's error text."
+    lastModified: "2026-12-15T07:04:06.292Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

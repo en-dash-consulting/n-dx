@@ -14,8 +14,11 @@
 # into four shorter jobs, for about the same billed minutes plus one install
 # and build per job.
 #
-# Node 22 LTS. Exact pnpm version managed by corepack via packageManager
-# field in package.json.
+# Node 22 LTS is the floor and runs every job. The `test` job also runs every
+# suite group on Node 26, the current release, on Linux only (see the comment
+# there). pnpm/action-setup installs the exact pnpm version named by the
+# packageManager field in package.json; nothing here relies on Corepack, which
+# Node 25 and later no longer bundle.
 #
 # Action versions: checkout@v6, setup-node@v6, pnpm/action-setup@v5 all run
 # on Node.js 24. upload-artifact@v4 and download-artifact@v4 are already on
@@ -181,6 +184,20 @@ jobs:
         if: runner.os == 'Linux'
         run: pnpm security:obfuscation
 
+      # Dependency Review sees only what a PR's diff adds; this catches an
+      # advisory published later against a version already in the lockfile.
+      # Fails on high and critical (Dependency Review's threshold); moderate
+      # and low print but pass, so a new one does not block unrelated PRs.
+      # On failure: raise a floor for the advisory's package in
+      # pnpm.overrides (root package.json) to its patched version, then
+      # `pnpm install` to update the lockfile.
+      # If the registry's audit endpoint is unreachable or answers an error,
+      # pnpm audit exits non-zero and the step fails; re-run the job. No
+      # --ignore-registry-errors: an outage must not read as a clean audit.
+      - name: Audit dependencies
+        if: runner.os == 'Linux'
+        run: pnpm security:audit
+
       - name: Build
         run: pnpm build
 
@@ -299,7 +316,8 @@ jobs:
         if: runner.os == 'Linux'
         run: pnpm exec changeset status --since=origin/main
 
-  # THE TEST SUITES: FOUR GROUPS PER OS, TWELVE JOBS, ALL IN PARALLEL.
+  # THE TEST SUITES: FOUR GROUPS PER OS ON NODE 22, PLUS THE FOUR ON NODE 26 ON
+  # LINUX: SIXTEEN JOBS, ALL IN PARALLEL.
   #
   # Each group is a comma list of suite labels that scripts/run-all-tests.mjs
   # already accepts (`root` is tests/**, the rest are package directory names).
@@ -329,8 +347,18 @@ jobs:
   # loopback-bind suites when the runner can't bind a local socket.
   #
   # No `needs: build`: each job installs and builds for itself (about a minute
-  # and a half on Windows) so the twelve start together rather than queueing
+  # and a half on Windows) so the jobs start together rather than queueing
   # behind the validate leg.
+  #
+  # Node 26: the four groups run again on ubuntu, as include entries at the end
+  # of the list. Each is spelled out in full: an entry whose `node` differs
+  # from the axis value cannot merge into an original combination, so GitHub
+  # adds it as a new one that no later entry fills in. Linux only: what a Node
+  # major breaks (runtime APIs, the module loader, native addons) is rarely
+  # OS-specific, and doubling macOS (10x minutes) and Windows would buy little.
+  # The `runner` value carries the version so the Node 22 check names stay
+  # what branch protection expects. tests/e2e/ci-node-versions.test.js holds
+  # this shape.
   test:
     name: Tests (${{ matrix.runner }}, ${{ matrix.group }})
     runs-on: ${{ matrix.os }}
@@ -343,12 +371,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [22]
         group: [root+llm-client, rex+sourcevision, hench, web]
         include:
           - group: root+llm-client
             suites: root,llm-client,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
           - group: rex+sourcevision
-            suites: rex,sourcevision,graview,graview-face
+            suites: rex,sourcevision,graview,graview-face,desktop
           - group: hench
             suites: hench
           - group: web
@@ -374,6 +403,30 @@ jobs:
           - os: windows-latest
             runner: Windows
             timeout: 25
+          - os: ubuntu-latest
+            node: 26
+            group: root+llm-client
+            suites: root,llm-client,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
+            runner: Linux, Node 26
+            timeout: 15
+          - os: ubuntu-latest
+            node: 26
+            group: rex+sourcevision
+            suites: rex,sourcevision,graview,graview-face,desktop
+            runner: Linux, Node 26
+            timeout: 15
+          - os: ubuntu-latest
+            node: 26
+            group: hench
+            suites: hench
+            runner: Linux, Node 26
+            timeout: 15
+          - os: ubuntu-latest
+            node: 26
+            group: web
+            suites: web
+            runner: Linux, Node 26
+            timeout: 15
 
     steps:
       - name: Checkout
@@ -392,7 +445,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           cache: pnpm
 
       - name: Install dependencies
@@ -450,7 +503,7 @@ jobs:
         shell: bash
         run: echo "SV_REQUIRE_GRAMMARS=1" >> "$GITHUB_ENV"
 
-      # Node 22's on-disk compile cache. Hundreds of e2e tests each spawn a
+      # Node's on-disk compile cache (22 and later). Hundreds of e2e tests each spawn a
       # fresh CLI process that loads the same dist/ trees; with the cache every
       # spawn after the first reuses the compiled bytecode. Measured locally:
       # the sourcevision CLI's startup halved, hench's trimmed, rex's unchanged.
