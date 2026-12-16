@@ -319,8 +319,8 @@ export interface TreeKillResult {
   /**
    * `read`: every lookup the kill needed produced a table. `unread`: at least
    * one did not, so descendants found only through the table may survive.
-   * `not-needed`: this path never consults the table (group freeze, Windows
-   * taskkill, a child already gone or without a pid).
+   * `not-needed`: this path never consults the table (Windows taskkill, a
+   * child already gone or without a pid).
    */
   table: "read" | "unread" | "not-needed";
   /** The command that produced the last table read, or null when none was. */
@@ -834,23 +834,20 @@ async function freezeAndKillPosixTree(
   killGroup: NonNullable<TerminateTreeOptions["killGroup"]>,
   lookup: Omit<LookupContext, "timeoutMs">,
 ): Promise<TreeKillResult> {
-  // FAST PATH: a real process group needs no enumeration at all. Membership is
-  // inherited rather than listed, so both signals are atomic over the whole tree.
+  // A real process group (exec detaches the root) freezes in one atomic signal,
+  // but it is not the whole tree: a descendant that started a group of its own
+  // is outside it, so the table is still read. Without a group (the execFile
+  // case, and anything spawned without `detached`) freeze the root alone.
   const pgid = -rootPid;
-  if (trySignal(killGroup, pgid, "SIGSTOP")) {
-    trySignal(killGroup, pgid, "SIGKILL");
-    await waitForGroupExit(pgid, killGroup, forceKillTimeoutMs);
-    return notNeeded();
-  }
-
-  // FALLBACK: no group of its own (the execFile case, and anything spawned
-  // without `detached`). Freeze the root, then close over its descendants.
-  trySignal(killGroup, rootPid, "SIGSTOP");
+  const groupFrozen = trySignal(killGroup, pgid, "SIGSTOP");
+  if (!groupFrozen) trySignal(killGroup, rootPid, "SIGSTOP");
   const frozen = new Set<number>([rootPid]);
 
-  // The root is stopped, not dead, so it stays in every read below. A table
-  // without state (lsof, pgrep) reads every member as frozen: unproven, and the
-  // report says so.
+  // Then close over the descendants. The root and every group member are
+  // stopped, not dead, so their ppid links hold in every read below. The table
+  // carries no group ids, so a member already stopped with the group takes a
+  // second, harmless SIGSTOP. A table without state (lsof, pgrep) reads every
+  // member as frozen: unproven, and the report says so.
   const report = new TableReport();
   const readTable = async (): Promise<ProcessTable> =>
     report.record(await readProcessTable({ ...lookup, timeoutMs: forceKillTimeoutMs }, rootPid));
@@ -880,9 +877,15 @@ async function freezeAndKillPosixTree(
   }
 
   // Leaves before parents: `frozen` was filled root-first in breadth-first order,
-  // so reversing takes children before the parents that spawned them.
+  // so reversing takes children before the parents that spawned them. With a
+  // group, its leader goes last, with the group signal.
   for (const pid of [...frozen].reverse()) {
+    if (groupFrozen && pid === rootPid) continue;
     if (pidIsAlive(pid, killGroup)) trySignal(killGroup, pid, "SIGKILL");
+  }
+  if (groupFrozen) {
+    trySignal(killGroup, pgid, "SIGKILL");
+    await waitForGroupExit(pgid, killGroup, forceKillTimeoutMs);
   }
 
   await raceWithTimeout(waitForChildExit(child), forceKillTimeoutMs);

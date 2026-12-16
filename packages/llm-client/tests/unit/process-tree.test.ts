@@ -352,20 +352,26 @@ describe("terminateProcessTree — POSIX freeze-verify-kill", () => {
     };
   }
 
-  it("freezes and kills the whole group without enumerating, when a group exists", async () => {
+  it("freezes the group, then stops a descendant that left it, before killing anything", async () => {
+    // 5000 is in the group; 6000 is its child that started a group of its own,
+    // which the group signal cannot reach. Only the table, read while the group
+    // is stopped, finds it.
     const child = fakeChild(4242);
     const sig = recorder({ groupExists: true });
-    const ps = fakePs(" 4242     1  T\n");
+    const ps = fakePs(" 4242     1  T\n 5000  4242  T\n 6000  5000  T\n");
 
-    await terminateProcessTree(child, { ...posix, killGroup: sig.kill, spawnImpl: ps.impl });
+    const result = await terminateProcessTree(child, { ...posix, killGroup: sig.kill, spawnImpl: ps.impl });
 
-    // Group membership is inherited rather than listed, so both signals are atomic
-    // over the tree and no process table needs reading at all.
-    expect(sig.sent).toEqual([
-      { pid: -4242, signal: "SIGSTOP" },
-      { pid: -4242, signal: "SIGKILL" },
-    ]);
-    expect(ps.calls).toHaveLength(0);
+    expect(sig.sent[0]).toEqual({ pid: -4242, signal: "SIGSTOP" });
+    expect(sig.sent).toContainEqual({ pid: 6000, signal: "SIGSTOP" });
+    const kills = sig.sent.filter((x) => x.signal === "SIGKILL").map((x) => x.pid);
+    // Leaves first; the group, with its leader, last.
+    expect(kills).toEqual([6000, 5000, -4242]);
+    const firstKill = sig.sent.findIndex((x) => x.signal === "SIGKILL");
+    const lastStop = sig.sent.map((x) => x.signal).lastIndexOf("SIGSTOP");
+    expect(lastStop).toBeLessThan(firstKill);
+    expect(ps.calls.length).toBeGreaterThan(0);
+    expect(result).toMatchObject({ table: "read", stateKnown: true, complete: true });
   });
 
   it("stops the root, then every descendant, before killing anything", async () => {
@@ -759,17 +765,24 @@ describe("tree kill reports an unread process table", () => {
     expect(result.complete).toBe(false);
   });
 
-  it("freeze path with a group needs no table", async () => {
+  it("freeze path with a group and every lookup refused: still stops and kills the group, and reports unread", async () => {
+    // A group holds only the processes that stayed in it, so the freeze cannot
+    // vouch for the tree without the table.
     const child = fakeChild(4242);
-    const ps = scriptedPs({ error: "EPERM" });
+    const group = fakeGroup({ drainsOn: "SIGKILL" });
     const result = await terminateProcessTree(child, {
       ...posix,
       freeze: true,
-      killGroup: fakeGroup({ drainsOn: "SIGKILL" }).kill,
-      spawnImpl: ps.impl,
+      killGroup: group.kill,
+      spawnImpl: scriptedPs({ error: "EPERM" }).impl,
     });
-    expect(ps.calls).toHaveLength(0);
-    expect(result).toMatchObject({ table: "not-needed", failedLookups: [], complete: true });
+    expect(group.calls).toEqual([
+      { pid: -4242, signal: "SIGSTOP" },
+      { pid: -4242, signal: "SIGKILL" },
+    ]);
+    expect(result.table).toBe("unread");
+    expect(result.failedLookups).toEqual([{ command: PS, reason: "EPERM" }, ...NO_FALLBACK]);
+    expect(result.complete).toBe(false);
   });
 
   it("Windows reads no table", async () => {
