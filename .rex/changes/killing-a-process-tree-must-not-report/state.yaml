@@ -1,5 +1,8 @@
 schema: "rex/v2"
 items:
+  "110a103d-72c4-46bd-bf3f-1917b81cd125":
+    lastModified: "2026-12-16T06:08:36.355Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "421bb39e-7999-438d-9832-ce42969670a2":
     status: "completed"
     startedAt: "2026-12-16T04:35:21.749Z"
@@ -12,10 +15,10 @@ items:
     lastModified: "2026-12-16T05:12:03.053Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4cb3647c-2ff4-4007-bf8b-81bdb11278d0":
-    status: "in_progress"
     startedAt: "2026-12-16T05:47:50.985Z"
-    activeIntervals: [{"start":"2026-12-16T05:47:50.985Z"}]
-    lastModified: "2026-12-16T05:47:51.684Z"
+    activeIntervals: [{"end":"2026-12-16T05:58:33.636Z","start":"2026-12-16T05:47:50.985Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected d5efc4a71a160b350d80910214b9978e1238ba95]: hench, llm-client, rex, sourcevision, web\nFailing tests (35):\n- resumes an eligible chain exactly once, with the exact codex exec resume argv\n- counts the resumed task against the chain rather than restarting it\n- never spawns a resume for a chain rejected as worktree-changed\n- never spawns a resume for a chain rejected as ref-changed\n- never spawns a resume for a chain rejected as sourcevision-changed\n- never spawns a resume for a chain rejected as policy-changed\n- never spawns a resume for a chain rejected as vendor-changed\n- never spawns a resume for a chain rejected as model-changed\n… and 27 more"
+    lastModified: "2026-12-16T05:58:34.255Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "53c358ff-0360-4a67-b685-b976a9327251":
     status: "completed"
@@ -30,7 +33,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "634515dc-4401-4bb4-b6e0-0a590adacdde":
     createdAt: "2026-12-15T16:48:34.265Z"
-    lastModified: "2026-12-16T04:33:37.746Z"
+    lastModified: "2026-12-16T06:08:36.355Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8980c8bc-bfc1-410f-96d1-3cf2281b0b97":
     lastModified: "2026-12-16T04:33:37.746Z"
