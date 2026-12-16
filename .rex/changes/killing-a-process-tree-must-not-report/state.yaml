@@ -1,13 +1,21 @@
 schema: "rex/v2"
 items:
   "421bb39e-7999-438d-9832-ce42969670a2":
-    lastModified: "2026-12-16T04:32:12.908Z"
+    status: "completed"
+    startedAt: "2026-12-16T04:35:21.749Z"
+    completedAt: "2026-12-16T05:12:03.053Z"
+    endedAt: "2026-12-16T05:12:03.053Z"
+    activeIntervals: [{"end":"2026-12-16T04:57:32.155Z","start":"2026-12-16T04:35:21.749Z"},{"end":"2026-12-16T05:12:03.053Z","start":"2026-12-16T05:12:03.053Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected d87450f62fcfd189e2ae8a0d6b5acf119eae1914]: hench, llm-client, rex, sourcevision, web, core\nFailing tests (35):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- completes a Codex self-heal batch and populates run.testGate\n- retries Codex generic non-zero exit (no matching stderr) as transient\n- logs transient retry with vendor name and attempt info\n- returns error_transient status after max retries so outer loop can skip\n- fails immediately on auth/session loss without retrying, and surfaces re-auth guidance\n… and 27 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand on commit f29e08e85; hench's test gate did not pass. The top-level hub decided this overnight under the user's delegation (logged in overnight-judgement-calls.md). Linux and Windows have not run this commit, and CI must pass on all three systems before merge.\n\nThe gate (`node scripts/run-all-tests.mjs affected d87450f62…`) failed in the sandbox for: hench, llm-client, rex, sourcevision, web, core. Its own list began \"shows 'Assistant surfaces:' header in init summary; shows both 'Claude Code' and 'Codex' labels; mentions both CLAUDE.md and AGENTS.md artifacts; completes a Codex self-heal batch and populates run.testGate; … and 27 more\".\n\nEach gate failure and its accepted cause:\n- ps refused: hench test-gate-kill-tree (2 tests), and hench test-gate.test.ts holder.json (2 tests), whose child probe runs `ps -o pgid=` (test-gate.test.ts:240). This is the gap this change fixes; task 53c358ff adds the fallback.\n- ~/.codex refused (EPERM on ~/.codex/config.toml): llm-client codex tests, hench self-heal-tag-scoping and self-heal-codex-batch, and root assistant-parity-smoke (init --provider=codex).\n- A local port refused (listen EPERM on 127.0.0.1): llm-client loopback tests and root command-effects-manifest-contract (listen-loopback.js). sourcevision and web failed in the gate with no test failures logged; this is believed to be their bind-aware runners refusing to start without a local port, the same accepted cause, but the gate's output does not show it.\n- rex analyze-usage-window (2 tests): the same sandbox-only failure PR 3 recorded. It passes outside the sandbox, 2/2 by name.\n\nOwn run outside the sandbox on f29e08e85 (`node scripts/run-all-tests.mjs affected d87450f62`, log process-tree-t1-f29e08e85-affected.log in the hub's notes folder): root policy 270/0, root drift 1186/0, graview 110/0, rex 7538/0, hench 6431/0 (both kill-tree tests pass where ps works). Required tests tests/e2e/cli-dev.test.js and tests/integration/scheduler-startup.test.js: 14/14. By name: rex analyze-usage-window 2/2; hench test-gate-kill-tree + test-gate 36/36.\n\nThree failures outside the sandbox exist only on this Mac. Each also fails identically on untouched main 58cabe4fb, in scratch worktree /private/tmp/claude-501/s/043558181155/scratchpad/main-58cabe4fb (pnpm install + build, then vitest by file):\n- llm-client tests/unit/sandbox.test.ts \"the validation slot inside ndx home > seatbelt…\": ENOENT lstat ~/go;\n- sourcevision tests/e2e/cli-analyze-credentials.test.ts PHP pack targets: expected [] to include https://api.example.invalid/v1;\n- web tests/integration/hub-admission.test.ts proxied GET /api/live: pressure \"warn\" vs \"normal\".\nThose three are untouched and on the follow-up list for the user.\n\nReview note: f29e08e85 joined a comment onto a code line in terminateWindowsTree; task 53c358ff's text now carries the fix."
+    lastModified: "2026-12-16T05:12:03.053Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4cb3647c-2ff4-4007-bf8b-81bdb11278d0":
     lastModified: "2026-12-16T04:33:17.913Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "53c358ff-0360-4a67-b685-b976a9327251":
-    lastModified: "2026-12-16T04:33:00.319Z"
+    lastModified: "2026-12-16T04:58:21.327Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "634515dc-4401-4bb4-b6e0-0a590adacdde":
     createdAt: "2026-12-15T16:48:34.265Z"
