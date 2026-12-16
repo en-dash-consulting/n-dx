@@ -1,10 +1,11 @@
 schema: "rex/v2"
 items:
   "023c9e39-f9aa-49d1-b026-f3f42fcc5a54":
+    status: "in_progress"
     startedAt: "2026-12-16T17:58:31.106Z"
-    activeIntervals: [{"end":"2026-12-16T18:03:52.386Z","start":"2026-12-16T17:58:31.106Z"},{"end":"2026-12-16T18:31:34.716Z","start":"2026-12-16T18:31:18.976Z"}]
+    activeIntervals: [{"end":"2026-12-16T18:03:52.386Z","start":"2026-12-16T17:58:31.106Z"},{"end":"2026-12-16T18:31:34.716Z","start":"2026-12-16T18:31:18.976Z"},{"start":"2026-12-16T18:32:06.154Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected a4a1dda70e3958373f21e04d09eb2cec994757a7]: web\nLast 20 lines of the test gate output:\n──────── root policy (static) ────────\n RUN  v5.1.2 /Users/ryankeith/work-internal/n-dx/.claude/worktrees/main-windows-ci-a8c49a\n Test Files  9 passed (9)\n      Tests  270 passed (270)\n   Start at  13:31:22\n   Duration  4.90s (tests 96%, setup 2%, transform 1%, import 1%)\n──────── @n-dx/web ────────\n> @n-dx/web@1.0.1 test /Users/ryankeith/work-internal/n-dx/.claude/worktrees/main-windows-ci-a8c49a/packages/web\n> node ../../scripts/run-vitest-bind-aware.mjs web\ntest-gate: excluded={\"profile\":\"web\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/unit/server/capture-ask.test.ts\",\"tests/unit/server/capture-next-steps.test.ts\",\"tests/unit/server/capture-recommendations.test.ts\",\"tests/unit/server/con…\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n/Users/ryankeith/work-internal/n-dx/.claude/worktrees/main-windows-ci-a8c49a/packages/web:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @n-dx/web@1.0.1 test: `node ../../scripts/run-vitest-bind-aware.mjs web`\nExit status 1\n──────── summary ────────\n  PASS  root policy (static)\n  FAIL  @n-dx/web             → .test-logs/n-dx-web.log\n1/2 suites passed — failed: @n-dx/web\ntest-gate: failed-suites=web\nValidation slot: ran inside the slot of the process that started this runner"
-    lastModified: "2026-12-16T18:31:35.564Z"
+    lastModified: "2026-12-16T18:32:07.087Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6e68d095-e88c-4ede-967b-c4b7b351b835":
     lastModified: "2026-12-16T18:30:44.393Z"

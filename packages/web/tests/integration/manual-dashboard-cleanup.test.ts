@@ -103,7 +103,8 @@ describe("manual flow interrupted during an agent run", () => {
     try {
       const { proc, ready } = await startDashboard(apiFails, probe);
       try {
-        expect(probe.alive()).toEqual([...STAND_INS]);
+        // Names are listed in registration order, which is not guaranteed.
+        expect(probe.alive().sort()).toEqual([...STAND_INS].sort());
         const stopping = stopManualDashboard({
           proc, baseUrl: `http://127.0.0.1:${ready.port}`, port: ready.port, stdout: [], stderr: [],
         } satisfies RunningDashboard, { pollIntervalMs: 1 });
