@@ -1,10 +1,11 @@
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { mkdirSync, writeFileSync, rmSync, existsSync, readdirSync, statSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dim, cyan, green } from "./cli-brand.js";
 import { resolveLayout } from "./layout.js";
 import { hasV2Tree } from "./migrate-chain.js";
 import { execFileSyncCli } from "./win-spawn.js";
+import { writeOwnConfigWhenFree } from "./config.js";
 
 /**
  * Injected by cli.js: core spawns rex and imports none of it.
@@ -124,6 +125,124 @@ const JS_CONTENT = `document.addEventListener('DOMContentLoaded', () => {
   });
 });`;
 
+/**
+ * A smoke test of app.js the full test gate can run: it loads the script
+ * against a stand-in DOM and clicks the button. It passes before and after
+ * the counter fix, so it never blocks the sample's other task, and it fails
+ * when a change leaves app.js unable to load or wire the button.
+ */
+const TEST_CONTENT = `import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+test("app.js wires the increment button to the counter display", () => {
+  const source = readFileSync(new URL("./app.js", import.meta.url), "utf8");
+  const listeners = {};
+  const button = { addEventListener: (type, fn) => { listeners["btn:" + type] = fn; } };
+  const display = { textContent: "0" };
+  const document = {
+    addEventListener: (type, fn) => { listeners["doc:" + type] = fn; },
+    getElementById: (id) => (id === "increment-btn" ? button : null),
+    querySelector: (selector) => (selector === ".counter-display" ? display : null),
+    documentElement: { classList: { toggle() {}, add() {}, remove() {}, contains: () => false } },
+    body: { classList: { toggle() {}, add() {}, remove() {}, contains: () => false } },
+  };
+  const localStorage = { getItem: () => null, setItem() {} };
+  runInNewContext(source, { document, window: { document, localStorage }, localStorage, console });
+
+  assert.equal(typeof listeners["doc:DOMContentLoaded"], "function", "app.js waits for DOMContentLoaded");
+  listeners["doc:DOMContentLoaded"]();
+  assert.equal(typeof listeners["btn:click"], "function", "the increment button has a click handler");
+  listeners["btn:click"]();
+  assert.notEqual(String(display.textContent), "0", "a click updates the counter display");
+});
+`;
+
+/** The gate command install-sample sets when the project has none: the sample's own test. */
+export const SAMPLE_TEST_COMMAND = "node --test sample-app/app.test.mjs";
+
+/**
+ * Files whose presence means hench's test-command auto-detection may find the
+ * project's own suite (tools/test-command-resolver.ts in hench). A project
+ * with any of them keeps whatever its gate already runs.
+ */
+const TEST_MARKERS = ["package.json", "Makefile", "makefile", "GNUmakefile", "Package.swift", "Cargo.toml", "go.mod", "composer.json", "phpunit.xml", "phpunit.xml.dist", "pyproject.toml", "requirements.txt"];
+
+/** Parsed JSON at `path`, or null when it is missing or unreadable. */
+function readJsonOrNull(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** True when a config's hench section names a gate command. */
+function hasGateCommand(hench) {
+  return Boolean(hench && (hench.fullTestCommand || hench.testGate?.command));
+}
+
+/**
+ * True when the full test gate already has something to run in `targetDir`:
+ * a command in any config layer, or a file auto-detection reads.
+ */
+function projectHasTestCommand(targetDir, layout) {
+  if (hasGateCommand(readJsonOrNull(join(layout.henchDir, "config.json")))) return true;
+  if (hasGateCommand(readJsonOrNull(layout.configFile)?.hench)) return true;
+  if (hasGateCommand(readJsonOrNull(layout.localConfigFile)?.hench)) return true;
+  if (TEST_MARKERS.some((name) => existsSync(join(targetDir, name)))) return true;
+  try {
+    return readdirSync(targetDir).some((name) => name.endsWith(".xcodeproj") || name.endsWith(".xcworkspace"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Give the full test gate the sample's test when the project has no test
+ * command, so an unattended run on the sample (`ndx work --auto`, the
+ * dashboard's Start) does not fail the gate after the agent's change.
+ *
+ * It goes in the machine-local config file, not `.hench/config.json`: a
+ * command the repository ships is withheld until the user trusts the
+ * checkout, while the local file is the user's own and is kept.
+ *
+ * @returns {Promise<string | null>} The file written, or null when the project already had a command.
+ */
+async function setSampleTestCommand(targetDir) {
+  const layout = resolveLayout(targetDir);
+  if (projectHasTestCommand(targetDir, layout)) return null;
+  const file = layout.localConfigFile;
+  await writeOwnConfigWhenFree(targetDir, [file], () => {
+    const data = readJsonOrNull(file) ?? {};
+    data.hench = { ...(data.hench ?? {}), fullTestCommand: SAMPLE_TEST_COMMAND };
+    writeFileEnsureDir(file, JSON.stringify(data, null, 2) + "\n");
+  });
+  return file;
+}
+
+/**
+ * Undo {@link setSampleTestCommand}: remove `hench.fullTestCommand` from the
+ * local config while it is still the sample's, and nothing else.
+ *
+ * @returns {Promise<boolean>} Whether it was removed.
+ */
+async function removeSampleTestCommand(targetDir) {
+  const file = resolveLayout(targetDir).localConfigFile;
+  if (readJsonOrNull(file)?.hench?.fullTestCommand !== SAMPLE_TEST_COMMAND) return false;
+  await writeOwnConfigWhenFree(targetDir, [file], () => {
+    const data = readJsonOrNull(file);
+    if (data?.hench?.fullTestCommand !== SAMPLE_TEST_COMMAND) return;
+    delete data.hench.fullTestCommand;
+    if (Object.keys(data.hench).length === 0) delete data.hench;
+    // Nothing left is the file install-sample created; leave no empty file behind.
+    if (Object.keys(data).length === 0) rmSync(file, { force: true });
+    else writeFileSync(file, JSON.stringify(data, null, 2) + "\n", "utf8");
+  });
+  return true;
+}
+
 function generatePrdMarkdown(item) {
   const frontmatter = [
     "---",
@@ -205,8 +324,23 @@ function installV2Items(targetDir, deps) {
  * @param {string[]} rest
  * @param {SampleAppDeps} [deps]  Needed on a v2 project.
  */
+/**
+ * The project directory from the command's arguments: its one positional, or
+ * the working directory. A flag is never a directory: `--help` used to be
+ * resolved as one and the sample installed into ./--help.
+ */
+function sampleTargetDir(command, rest) {
+  const flags = rest.filter((arg) => arg.startsWith("-"));
+  if (flags.length) {
+    throw Object.assign(new Error(`Unknown option for ndx ${command}: ${flags.join(" ")}`), {
+      suggestion: `Usage: ndx ${command} [dir]. Run 'ndx help ${command}' for details.`,
+    });
+  }
+  return rest[0] ? resolve(process.cwd(), rest[0]) : process.cwd();
+}
+
 export async function handleInstallSample(rest, deps) {
-  const targetDir = rest[0] ? resolve(process.cwd(), rest[0]) : process.cwd();
+  const targetDir = sampleTargetDir("install-sample", rest);
   const sampleDir = join(targetDir, "sample-app");
 
   console.log(`\n${cyan("n-dx")} installing sample app into ${dim(sampleDir)}...`);
@@ -215,10 +349,17 @@ export async function handleInstallSample(rest, deps) {
   writeFileEnsureDir(join(sampleDir, "index.html"), HTML_CONTENT);
   writeFileEnsureDir(join(sampleDir, "style.css"), CSS_CONTENT);
   writeFileEnsureDir(join(sampleDir, "app.js"), JS_CONTENT);
+  writeFileEnsureDir(join(sampleDir, "app.test.mjs"), TEST_CONTENT);
 
   // 2. Create the sample PRD items in the project's layout
   if (hasV2Tree(targetDir)) installV2Items(targetDir, deps);
   else installV1Items(join(resolveLayout(targetDir).rexDir, "prd_tree"));
+
+  // 3. Give the test gate something to run, unless the project already has a suite
+  const testConfigFile = await setSampleTestCommand(targetDir);
+  if (testConfigFile) {
+    console.log(`${green("✔")} Test gate set to ${dim(SAMPLE_TEST_COMMAND)} in ${dim(relative(targetDir, testConfigFile))} (destroy-sample removes it)`);
+  }
 
   console.log(`${green("✔")} Sample app installed successfully!`);
   console.log(`\n${cyan("Next Steps:")}`);
@@ -286,7 +427,7 @@ function installV1Items(prdTreeDir) {
  * @param {SampleAppDeps} [deps]  Needed on a v2 project.
  */
 export async function handleDestroySample(rest, deps) {
-  const targetDir = rest[0] ? resolve(process.cwd(), rest[0]) : process.cwd();
+  const targetDir = sampleTargetDir("destroy-sample", rest);
   const sampleDir = join(targetDir, "sample-app");
   const rexDir = resolveLayout(targetDir).rexDir;
 
@@ -300,6 +441,9 @@ export async function handleDestroySample(rest, deps) {
   if (existsSync(sampleDir)) {
     rmSync(sampleDir, { recursive: true, force: true });
     console.log(`${green("✔")} Removed sample-app directory`);
+  }
+  if (await removeSampleTestCommand(targetDir)) {
+    console.log(`${green("✔")} Removed the sample's test gate command`);
   }
   console.log(`${green("✔")} Sample app destroyed successfully!`);
 }
