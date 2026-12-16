@@ -49,6 +49,16 @@
  * every n-dx process the app's hub starts runs code the bundle's signature
  * covers. Nothing here writes to it.
  *
+ * Inside each such process, module hooks (`module.registerHooks`, installed
+ * before the entry loads) refuse every `import`, `require` and worker whose
+ * file is outside the runtime, and every scheme but `file:` and `node:`, with
+ * `ERR_NDX_SEALED_OUTSIDE_RUNTIME` ({@link installSealedLoader}). The hooks
+ * also see the launcher's own `vm` import of the entry, which is inside the
+ * runtime by construction. Hooks are per thread, so `worker_threads.Worker`
+ * is wrapped to install them first in every worker. `NDX_SEALED_RUNTIME=1`
+ * tells n-dx code it runs sealed (sourcevision then skips the user's pack
+ * directory); every child comes back through this launcher, which sets it again.
+ *
  * Builtins only: a SEA's embedded script cannot `require` from disk.
  */
 
@@ -57,7 +67,7 @@ const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
+const { fileURLToPath, pathToFileURL } = require("node:url");
 const vm = require("node:vm");
 const zlib = require("node:zlib");
 
@@ -126,17 +136,199 @@ function sealedRuntime(manifest, root, opts = {}) {
 }
 
 /** Whether `file` is inside `dir`, after following links in both. */
-function isInsideReal(file, dir) {
+function isInsideReal(file, dir, realpath = fs.realpathSync) {
   let realFile;
   let realDir;
   try {
-    realFile = fs.realpathSync(file);
-    realDir = fs.realpathSync(dir);
+    realFile = realpath(file);
+    realDir = realpath(dir);
   } catch {
     return false;
   }
   const rel = path.relative(realDir, realFile);
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+// ── Sealed loader ─────────────────────────────────────────────────────────────
+// Every function from here to the end of the section runs in two places: in
+// this launcher, and as source text in each worker's bootstrap
+// (sealedWorkerSource), where sealedPrologue defines the names they share. Keep
+// them free of any other module-level name.
+
+const SEALED_REFUSAL_CODE = "ERR_NDX_SEALED_OUTSIDE_RUNTIME";
+
+/**
+ * Whether the sealed runtime may load `url`: a builtin (`node:`), or a
+ * `file:` URL whose real path is inside `runtimeDir`. Any other scheme
+ * (`data:`, `http:`, ...) is refused.
+ * @param {string} url
+ * @param {string} runtimeDir
+ * @param {{ realpath?: (p: string) => string }} [opts]
+ */
+function sealedLoadAllowed(url, runtimeDir, opts = {}) {
+  if (typeof url !== "string") return false;
+  if (url.startsWith("node:")) return true;
+  if (!url.startsWith("file:")) return false;
+  let file;
+  try {
+    file = fileURLToPath(url);
+  } catch {
+    return false;
+  }
+  return isInsideReal(file, runtimeDir, opts.realpath);
+}
+
+/** The error a refused load throws, naming the file (or the URL when it is not a file). */
+function sealedRefusal(url) {
+  let what = String(url);
+  try {
+    if (what.startsWith("file:")) what = fileURLToPath(what);
+  } catch {
+    // A file: URL that does not convert is named as given.
+  }
+  const err = new Error(`n-dx Desktop's ndx loads only its own code, not ${what}. Code from elsewhere needs an ndx you installed: start its hub from a terminal and the app joins it.`);
+  err.code = SEALED_REFUSAL_CODE;
+  return err;
+}
+
+/** A Worker's `filename` (path, `file:` string or URL) as a URL string. */
+function workerUrl(filename) {
+  if (typeof filename !== "string") return String(filename && filename.href ? filename.href : filename);
+  // A path; a Windows drive letter looks like a one-letter scheme.
+  if (/^[a-z]:[\\/]/i.test(filename) || !/^[a-z][a-z0-9+.-]*:/i.test(filename)) return pathToFileURL(path.resolve(filename)).href;
+  return filename;
+}
+
+/**
+ * Run an `eval` worker's source, after the hooks are in, as CommonJS. A
+ * source that is an ES module fails to compile rather than having its static
+ * imports load ahead of the hooks.
+ */
+function runEvalSource(source) {
+  const Module = process.getBuiltinModule("node:module");
+  const filename = path.join(process.cwd(), "[worker eval]");
+  const fn = vm.compileFunction(source, ["exports", "require", "module", "__filename", "__dirname"], { filename });
+  const mod = { exports: {} };
+  fn.call(mod.exports, mod.exports, Module.createRequire(filename), mod, filename, process.cwd());
+}
+
+/**
+ * Install the sealed loader on this thread: resolve and load hooks that
+ * refuse what {@link sealedLoadAllowed} does not allow, and a
+ * `worker_threads.Worker` that starts every worker through the same
+ * bootstrap. False, and nothing installed, when this Node has no
+ * `module.registerHooks` (before Node 22.15 / 23.5).
+ * @param {string} runtimeDir
+ */
+function installSealedLoader(runtimeDir) {
+  const Module = process.getBuiltinModule("node:module");
+  if (typeof Module.registerHooks !== "function") return false;
+  // Only allowed URLs are remembered: a refusal stays a refusal whatever changes on disk.
+  const allowed = new Set();
+  const check = (url) => {
+    if (allowed.has(url)) return;
+    if (!sealedLoadAllowed(url, runtimeDir)) throw sealedRefusal(url);
+    allowed.add(url);
+  };
+  Module.registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const resolved = nextResolve(specifier, context);
+      check(resolved.url);
+      return resolved;
+    },
+    load(url, context, nextLoad) {
+      check(url);
+      return nextLoad(url, context);
+    },
+  });
+  const threads = process.getBuiltinModule("node:worker_threads");
+  const Base = threads.Worker;
+  class SealedWorker extends Base {
+    constructor(filename, options) {
+      super(sealedWorkerSource(filename, options || {}, runtimeDir), { ...(options || {}), eval: true });
+    }
+  }
+  threads.Worker = SealedWorker;
+  // `import { Worker } from "node:worker_threads"` reads the ES module's copy.
+  Module.syncBuiltinESMExports();
+  return true;
+}
+
+/** The functions a worker's bootstrap carries as source. */
+function sealedLoaderFunctions() {
+  return [isInsideReal, sealedLoadAllowed, sealedRefusal, workerUrl, runEvalSource, importFromDisk, installSealedLoader, sealedWorkerSource, sealedLoaderFunctions, sealedPrologue];
+}
+
+/** The module-level names the sealed loader's functions use, defined for a worker's bootstrap. */
+function sealedPrologue() {
+  return [
+    'const fs = process.getBuiltinModule("node:fs");',
+    'const path = process.getBuiltinModule("node:path");',
+    'const vm = process.getBuiltinModule("node:vm");',
+    'const { fileURLToPath, pathToFileURL } = process.getBuiltinModule("node:url");',
+    `const SEALED_REFUSAL_CODE = ${JSON.stringify(SEALED_REFUSAL_CODE)};`,
+  ].join("\n");
+}
+
+/**
+ * The `eval` source a sealed Worker starts with: it installs the hooks, then
+ * runs the worker's own code. A file worker must be inside the runtime and is
+ * refused here, in the thread that creates it.
+ */
+function sealedWorkerSource(filename, options, runtimeDir) {
+  let run;
+  if (options.eval) {
+    run = `runEvalSource(${JSON.stringify(String(filename))});`;
+  } else {
+    const url = workerUrl(filename);
+    if (!sealedLoadAllowed(url, runtimeDir)) throw sealedRefusal(url);
+    run = `importFromDisk(${JSON.stringify(url)}).catch((err) => process.nextTick(() => { throw err; }));`;
+  }
+  return [
+    "(() => {",
+    sealedPrologue(),
+    ...sealedLoaderFunctions().map((fn) => fn.toString()),
+    `if (!installSealedLoader(${JSON.stringify(runtimeDir)})) throw new Error("n-dx: this worker's Node has no module.registerHooks; it does not run unsealed");`,
+    run,
+    "})();",
+  ].join("\n");
+}
+
+/**
+ * Try to load `file` by `import()`, by `require` and from an `eval` worker,
+ * and say what each did: the error code, or "loaded". The sealed app's
+ * packaging check (`--sealed-load-check`) passes only when all three are
+ * refused with ERR_NDX_SEALED_OUTSIDE_RUNTIME.
+ * @param {string} file
+ * @returns {Promise<{ import: string, require: string, worker: string }>}
+ */
+async function sealedLoadCheck(file) {
+  const Module = require("node:module");
+  const outcome = (err) => (err && err.code) || String(err);
+  const result = {};
+  try {
+    await importFromDisk(pathToFileURL(file).href);
+    result.import = "loaded";
+  } catch (err) {
+    result.import = outcome(err);
+  }
+  try {
+    Module.createRequire(path.join(process.cwd(), "[sealed load check]"))(file);
+    result.require = "loaded";
+  } catch (err) {
+    result.require = outcome(err);
+  }
+  result.worker = await new Promise((resolve) => {
+    const source = `const { parentPort } = require("node:worker_threads");
+try { require(${JSON.stringify(file)}); parentPort.postMessage("loaded"); } catch (err) { parentPort.postMessage((err && err.code) || String(err)); }`;
+    const worker = new (require("node:worker_threads").Worker)(source, { eval: true });
+    worker.once("message", (m) => {
+      resolve(m);
+      worker.terminate();
+    });
+    worker.once("error", (err) => resolve(outcome(err)));
+  });
+  return result;
 }
 
 /** Where unpacked runtimes live. `NDX_EXE_CACHE` overrides the OS default. */
@@ -292,9 +484,33 @@ function resolveRuntime(manifest) {
   return { dir: found.dir, sealed: true };
 }
 
+/**
+ * Seal this process before it loads any n-dx code: the hooks, and the flag
+ * n-dx reads. Exits rather than run unhooked on a Node without them.
+ */
+function sealProcess(runtimeDir) {
+  if (!installSealedLoader(runtimeDir)) {
+    fail(`this ndx needs Node.js 22.15 or newer (module.registerHooks) to keep code from outside the app out, and runs on ${process.version}. The app has been changed; download n-dx Desktop again.`);
+  }
+  process.env.NDX_SEALED_RUNTIME = "1";
+}
+
 function main() {
   const manifest = readManifest();
   const args = process.argv.slice(2);
+
+  if (args[0] === "--sealed-load-check") {
+    // Packaging's proof that the hooks hold (packages/desktop/scripts/sealed-runtime.mjs --check).
+    const runtime = resolveRuntime(manifest);
+    if (!runtime.sealed) fail("--sealed-load-check runs only in n-dx Desktop's sealed ndx");
+    if (!args[1]) fail("--sealed-load-check needs a file");
+    sealProcess(runtime.dir);
+    sealedLoadCheck(path.resolve(args[1])).then((result) => {
+      process.stdout.write(`${JSON.stringify(result)}\n`);
+      process.exit(Object.values(result).every((code) => code === SEALED_REFUSAL_CODE) ? 0 : 1);
+    });
+    return;
+  }
 
   if (args[0] === "--standalone-info") {
     const runtime = resolveRuntime(manifest);
@@ -324,6 +540,7 @@ function main() {
   process.env.NDX_STANDALONE_ROOT = runtimeDir;
   process.env.NDX_STANDALONE_EXE = process.execPath;
   process.argv = [process.execPath, entry, ...rest];
+  if (runtime.sealed) sealProcess(runtimeDir);
 
   importFromDisk(pathToFileURL(entry).href).catch((err) => {
     process.stderr.write(`${err && err.stack ? err.stack : err}\n`);
@@ -334,4 +551,18 @@ function main() {
 // Outside the executable the file is a module, so tests can unpack what
 // scripts/build-exe.mjs packs.
 if (sea.isSea()) main();
-else module.exports = { COMPLETE_MARKER, unpack, untrustedCacheRoot, runtimeDirName, sealedRuntimeRoot, sealedRuntime, isInsideReal };
+else {
+  module.exports = {
+    COMPLETE_MARKER,
+    SEALED_REFUSAL_CODE,
+    unpack,
+    untrustedCacheRoot,
+    runtimeDirName,
+    sealedRuntimeRoot,
+    sealedRuntime,
+    isInsideReal,
+    sealedLoadAllowed,
+    installSealedLoader,
+    sealedLoadCheck,
+  };
+}

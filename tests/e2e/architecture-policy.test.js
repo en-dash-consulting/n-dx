@@ -2826,3 +2826,45 @@ describe("architecture policy: Graview stays a peer tool", () => {
     }
   });
 });
+
+/**
+ * Worker threads. Module hooks are per thread, so in n-dx Desktop's sealed Mac
+ * app the standalone launcher wraps `worker_threads.Worker` to install its
+ * hooks in every worker before the worker's own code (an `eval` worker's
+ * source runs as CommonJS after them). A new Worker is reviewed against that:
+ * a file worker must be inside the runtime, and an `eval` source must not be an
+ * ES module.
+ */
+const WORKER_FILES = new Map([
+  ["packages/sourcevision/src/util/debug-stopwatch.ts", "the --debug ticker: an eval worker in CommonJS that requires only builtins"],
+  ["scripts/exe/launcher.cjs", "the sealed loader itself: wraps Worker and starts the --sealed-load-check eval worker"],
+]);
+
+/** `new Worker(`, `new threads.Worker(` or `new (require("node:worker_threads").Worker)(`. */
+const WORKER_CONSTRUCTION = /\bnew\s+(?:\(\s*)?(?:[\w$]+\s*\.\s*|require\([^)]*\)\s*\.\s*)?Worker\b/;
+
+describe("architecture policy: worker threads", () => {
+  /** Production source under packages/ and scripts/, .cjs included (the launcher is one). */
+  function productionFiles(dir, files = []) {
+    for (const entry of readdirSync(dir)) {
+      if (SKIP_DIRS.has(entry) || entry === "tests" || entry === "test" || entry === "dist") continue;
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) productionFiles(full, files);
+      else if (/\.(ts|tsx|js|mjs|cjs)$/.test(entry) && !/\.(d|test|spec)\.[cm]?[jt]sx?$/.test(entry)) files.push(full);
+    }
+    return files;
+  }
+
+  it("only the listed files construct a Worker", () => {
+    const found = [...productionFiles(join(ROOT, "packages")), ...productionFiles(join(ROOT, "scripts"))]
+      .filter((file) => WORKER_CONSTRUCTION.test(readFileSync(file, "utf-8")))
+      .map((file) => relative(ROOT, file).replace(/\\/g, "/"));
+    const unlisted = found.filter((rel) => !WORKER_FILES.has(rel));
+    expect(
+      unlisted,
+      "A new worker thread must work in the sealed app: a file worker inside the runtime, an eval source in CommonJS. Review it, then add it to WORKER_FILES with the reason.",
+    ).toEqual([]);
+    const stale = [...WORKER_FILES.keys()].filter((rel) => !found.includes(rel));
+    expect(stale, "No longer constructs a Worker — remove from WORKER_FILES").toEqual([]);
+  });
+});

@@ -57,7 +57,14 @@ items:
     lastModified: "2026-12-15T22:11:01.854Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5358d11a-a47f-42a6-884b-c9e542611882":
-    lastModified: "2026-12-16T17:00:11.261Z"
+    status: "completed"
+    startedAt: "2026-12-16T17:01:29.746Z"
+    completedAt: "2026-12-16T17:14:26.239Z"
+    endedAt: "2026-12-16T17:14:26.239Z"
+    activeIntervals: [{"end":"2026-12-16T17:14:26.239Z","start":"2026-12-16T17:01:29.746Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Sealed launcher installs module.registerHooks resolve/load hooks (ERR_NDX_SEALED_OUTSIDE_RUNTIME) and a sealed Worker wrapper; NDX_SEALED_RUNTIME flag skips the pack dir and refuses sv pack add; sealed notice; packaging checks; docs and changesets."
+    lastModified: "2026-12-16T17:14:26.239Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5a78d492-804b-4e5e-81bf-ce4d17707711":
     lastModified: "2026-12-16T17:00:53.311Z"

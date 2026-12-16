@@ -63,7 +63,7 @@ import { mergeTokenUsage } from "../../analyzers/token-usage.js";
 import type { PackRun } from "../../schema/index.js";
 import { describeThirdPartyMark } from "../../analyzers/third-party.js";
 import { SV_CACHE_DIRNAME } from "../../paths.js";
-import { KNOWN_PACKS } from "../../language/pack-loader.js";
+import { KNOWN_PACKS, SEALED_PACK_REASON, isSealedRuntime, packDisplayName, sealedPackRemedy } from "../../language/pack-loader.js";
 import { packEntryPointSignals, type PackFrameworkFacts } from "../../analyzers/pack-framework-facts.js";
 import { packFrameworkFactsOf } from "../../analyzers/pack-imports.js";
 
@@ -119,10 +119,17 @@ export function suggestPack(ctx: AnalyzeContext, packId: string): void {
   (ctx.suggestedPacks ??= new Set()).add(packId);
 }
 
-/** The one line naming the run's suggested packs, in analysis order; undefined when there are none. */
-export function optionalPacksLine(ctx: AnalyzeContext): string | undefined {
-  const ids = KNOWN_PACKS.map((p) => p.id).filter((id) => ctx.suggestedPacks?.has(id));
-  return ids.length === 0 ? undefined : `Optional packs for this repo: ${ids.join(", ")} — ndx sv pack add <id>`;
+/**
+ * The one line naming the run's suggested packs, in analysis order; undefined
+ * when there are none. The sealed app installs no pack, so there it names the
+ * languages and an ndx the user installed instead of `sv pack add`.
+ */
+export function optionalPacksLine(ctx: AnalyzeContext, sealed: boolean = isSealedRuntime()): string | undefined {
+  const packs = KNOWN_PACKS.filter((p) => ctx.suggestedPacks?.has(p.id));
+  if (packs.length === 0) return undefined;
+  if (!sealed) return `Optional packs for this repo: ${packs.map((p) => p.id).join(", ")} — ndx sv pack add <id>`;
+  const names = packs.map(packDisplayName).join(", ");
+  return `${SEALED_PACK_REASON}, so these packs are not loaded here: ${names}. ${sealedPackRemedy(packs.length > 1 ? "these languages" : names)}`;
 }
 
 /** Paths named by {@link minifiedByContentLine} before it counts the rest. */
