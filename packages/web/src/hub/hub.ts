@@ -61,7 +61,7 @@ import { ensureAuthToken, removeUpdateHold, UPDATE_HOLD_FILENAME, writeUpdateHol
 import { discardHubHandover, sha256Hex, takeHubHandover, writeHubHandover } from "./session-handover.js";
 import type { HandedOverEpicRun } from "./session-handover.js";
 import { collectLiveWork, fetchProjectLiveWork } from "./live-work.js";
-import { acknowledgeHeldExecutions, exportPausedEpicRuns, restoreEpicRun, restoreHeldExecutions, takeHeldExecutions } from "./held-runs.js";
+import { acknowledgeHeldExecutions, exportPausedEpicRuns, restoreEpicRun, restoreHeldExecutions, resumeHeldEpicRuns, takeHeldExecutions } from "./held-runs.js";
 import type { HeldRunEntry } from "./held-runs.js";
 import type { HubLiveWork } from "./live-work.js";
 import type { HandOverOutcome, HandOverRequest } from "./hub-host.js";
@@ -688,6 +688,11 @@ export class Hub implements HubHost {
     await Promise.all(this.listProjects().map(async (project) => {
       const port = project.status.port ?? project.port;
       if (typeof port !== "number") return;
+      // Epic-by-epic runs the hold paused go on once it has ended.
+      if (!this.admission.currentHold()) {
+        const failed = await resumeHeldEpicRuns(port, this.token);
+        if (failed) this.log(`[hub] ${project.id}: epic-by-epic runs paused for the update were not resumed — ${failed}`);
+      }
       const offer = await takeHeldExecutions(port, this.token);
       if (!offer) return;
       for (const { run } of offer.held) {

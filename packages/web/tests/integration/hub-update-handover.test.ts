@@ -273,7 +273,10 @@ describe("hub hand-over for an update", () => {
     await vi.waitFor(async () => expect((await call(hub, "GET", "/api/hub/live-work")).body.held).toBe(false), { timeout: 20_000, interval: 100 });
     expect(existsSync(file())).toBe(false);
     expect((await call(hub, "POST", "/p/alpha/api/rex/analyze")).status).toBe(200);
-    expect(alpha.seen).toEqual(["POST /api/rex/analyze"]);
+    // The lapse also tells its server to continue epic runs the hold paused
+    // (it may answer more than once: each sweep asks, and a no-op is harmless).
+    expect(alpha.seen.filter((seen) => !seen.endsWith("/execute/handover/resume-held"))).toEqual(["POST /api/rex/analyze"]);
+    expect(alpha.seen).toContain("POST /api/rex/execute/handover/resume-held");
   });
 
   it("withdraws the hand-over before the queue drains when the hold is released without a stop, so a restart replays nothing", async () => {

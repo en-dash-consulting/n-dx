@@ -209,6 +209,13 @@ async function executeEpicSequence(ctx: ServerContext, broadcast?: WebSocketBroa
     // Stopped for an update: pause where it is, as the Pause button would.
     // Resume is refused until the hold ends, then picks this epic up again.
     if (result.held && currentStatus === "running") {
+      // The hold may have ended while hench wound down, after the hub's release
+      // sweep looked for paused slots: nothing would resume this one, so go on.
+      if (!heldForUpdate()) {
+        epic.status = "pending";
+        epic.startedAt = undefined;
+        continue;
+      }
       slot.state.status = "paused";
       slot.state.error = UPDATE_PAUSED_MESSAGE;
     }
@@ -298,6 +305,9 @@ export function routeExecution(
   if (path === "execute/handover/export" && method === "POST") {
     jsonResponse(res, 200, { runs: exportPausedEpicRuns() });
     return true;
+  }
+  if (path === "execute/handover/resume-held" && method === "POST") {
+    return handleResumeHeldRuns(res);
   }
   if (path === "execute/handover/restore" && method === "POST") {
     return handleRestorePausedRun(req, res, ctx, broadcast);
@@ -451,22 +461,50 @@ function handleExecutionResume(
     return true;
   }
 
+  continuePausedRun(slot, ctx, broadcast);
+  jsonResponse(res, 200, { ok: true, status: "running" });
+  return true;
+}
+
+/** Run a paused slot on from where it stopped, in the background. */
+function continuePausedRun(slot: ExecutionSlot, ctx: ServerContext, broadcast?: WebSocketBroadcaster): void {
   slot.state.status = "running";
   slot.state.error = undefined;
   slot.savedCtx = ctx;
   slot.savedBroadcast = broadcast;
-
   broadcastExecutionState(slot, broadcast);
-  jsonResponse(res, 200, { ok: true, status: "running" });
-
-  // Continue execution asynchronously
   executeEpicSequence(ctx, broadcast).catch((err) => {
     slot.state.status = "failed";
     slot.state.error = errorMessage(err);
     slot.state.finishedAt = new Date().toISOString();
     broadcastExecutionState(slot, broadcast);
   });
+}
 
+/**
+ * POST /api/rex/execute/handover/resume-held — the hub, once its update hold
+ * ended without a restart (released or expired): continue every slot the hold
+ * paused (its error is {@link UPDATE_PAUSED_MESSAGE}). One the operator paused
+ * stays paused. A slot faces what a Resume press faces: nothing resumes while a
+ * hold is in force again or the repository's execution config is unaccepted.
+ */
+function handleResumeHeldRuns(res: ServerResponse): boolean {
+  let resumed = 0;
+  if (!heldForUpdate()) {
+    for (const slot of executionSlots.values()) {
+      const ctx = slot.savedCtx;
+      if (slot.state.status !== "paused" || slot.state.error !== UPDATE_PAUSED_MESSAGE || !ctx) continue;
+      if (isProjectRestricted(ctx.projectDir)) continue;
+      appendLog(ctx, {
+        timestamp: new Date().toISOString(),
+        event: "epic_by_epic_resumed",
+        detail: "Epic-by-epic execution paused for an update continues: the update hold ended.",
+      });
+      continuePausedRun(slot, ctx, slot.savedBroadcast);
+      resumed++;
+    }
+  }
+  jsonResponse(res, 200, { ok: true, resumed });
   return true;
 }
 

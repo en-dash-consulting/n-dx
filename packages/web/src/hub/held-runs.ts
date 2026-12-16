@@ -111,6 +111,22 @@ export async function restoreEpicRun(
   }
 }
 
+/**
+ * Tell a project server the update hold ended without a restart, so it
+ * continues the epic-by-epic runs the hold paused (`POST
+ * /api/rex/execute/handover/resume-held`); it still checks the hold file and
+ * the trust gate itself. A server that predates the route (404) has none to
+ * continue. Null on success; otherwise why not.
+ */
+export async function resumeHeldEpicRuns(port: number, token: string | null, timeoutMs = 3_000): Promise<string | null> {
+  try {
+    const res = await postJson(port, "/api/rex/execute/handover/resume-held", token, null, {}, timeoutMs);
+    return res.ok || res.status === 404 ? null : `HTTP ${res.status}`;
+  } catch (err) {
+    return `its server could not be reached: ${(err as Error).message}`;
+  }
+}
+
 /** A held run as a project server offers it: acknowledged by `heldId` once queued. */
 export interface OfferedHeldRun {
   /** Null from a server that predates acknowledgment: it marked the run taken as it answered. */

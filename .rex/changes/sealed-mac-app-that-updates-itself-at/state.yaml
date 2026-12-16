@@ -86,7 +86,14 @@ items:
     lastModified: "2026-12-15T20:21:58.886Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1f1c29f-9920-466c-b169-cfadf005a5bc":
-    lastModified: "2026-12-16T04:17:53.862Z"
+    status: "completed"
+    startedAt: "2026-12-16T05:17:24.061Z"
+    completedAt: "2026-12-16T05:28:47.573Z"
+    endedAt: "2026-12-16T05:28:47.573Z"
+    activeIntervals: [{"end":"2026-12-16T05:28:47.573Z","start":"2026-12-16T05:17:24.061Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hub release/expiry sweep calls new hub-only POST /api/rex/execute/handover/resume-held; server resumes slots paused with UPDATE_PAUSED_MESSAGE after re-checking hold and trust gate."
+    lastModified: "2026-12-16T05:28:47.573Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a767db62-5838-461a-86e7-808de2cd31a2":
     status: "completed"

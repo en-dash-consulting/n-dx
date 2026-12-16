@@ -8,17 +8,23 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer, type Server } from "node:http";
 
-const { spawnManagedMock } = vi.hoisted(() => ({ spawnManagedMock: vi.fn() }));
+const { spawnManagedMock, restricted } = vi.hoisted(() => ({ spawnManagedMock: vi.fn(), restricted: { value: false } }));
+// Resuming faces the same trust gate as a Resume press; a test flips it.
+vi.mock("../../../src/server/trust-gate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/server/trust-gate.js")>();
+  return { ...actual, isProjectRestricted: () => restricted.value };
+});
 vi.mock("@n-dx/llm-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@n-dx/llm-client")>();
   return { ...actual, spawnManaged: spawnManagedMock };
 });
 
-import { heldForUpdateOutcome } from "@n-dx/llm-client";
+import { heldForUpdateOutcome, UPDATE_HOLD_ENV, writeUpdateHold } from "@n-dx/llm-client";
 import { serializeDocument } from "@n-dx/rex";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleRexRoute, shutdownRexExecution } from "../../../src/server/routes-rex/index.js";
@@ -89,12 +95,24 @@ describe("epic-by-epic hand-over across a hub restart", () => {
 
   it("exports a run the hold paused, and the next server continues it", async () => {
     // The first hench stops between tasks for the hold; the resumed one runs on.
+    // The hold comes into force while the first hench runs, and the hold file is
+    // still there for the next server to find.
+    const holdFile = join(tmpDir, "update-hold.json");
+    const savedHold = process.env[UPDATE_HOLD_ENV];
+    process.env[UPDATE_HOLD_ENV] = holdFile;
     spawnManagedMock
-      .mockImplementationOnce(() => ({ done: Promise.resolve({ exitCode: 0, stdout: heldForUpdateOutcome(null), stderr: "" }), kill: vi.fn(), pid: undefined }))
+      .mockImplementationOnce(() => {
+        writeUpdateHold(holdFile, { holder: "desktop", reason: "update", since: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString() });
+        return { done: Promise.resolve({ exitCode: 0, stdout: heldForUpdateOutcome(null), stderr: "" }), kill: vi.fn(), pid: undefined };
+      })
       .mockImplementation(() => ({ done: new Promise(() => {}), kill: vi.fn(() => true), pid: undefined }));
     const before = await serve("before-restart");
     expect((await before("execute/epic-by-epic", {})).status).toBe(200);
     await vi.waitFor(async () => expect((await before("execute/status")).data.status).toBe("paused"));
+    // The next server starts after the update, with no hold in force.
+    rmSync(holdFile);
+    if (savedHold === undefined) delete process.env[UPDATE_HOLD_ENV];
+    else process.env[UPDATE_HOLD_ENV] = savedHold;
 
     const exported = (await before("execute/handover/export", {})).data.runs;
     const mine = exported.filter((run: { workspace: string }) => run.workspace === "before-restart");
@@ -107,6 +125,9 @@ describe("epic-by-epic hand-over across a hub restart", () => {
     await vi.waitFor(() => expect(spawnManagedMock).toHaveBeenCalledTimes(2));
     expect((spawnManagedMock.mock.calls[1] as [string, string[]])[1]).toContain("--epic=epic-1");
     expect((await after("execute/status")).data.status).toBe("running");
+    // The old server's slot is still paused for the update; continue it so it
+    // is not resumed by a later test (the slots are module state).
+    expect((await before("execute/resume", {})).status).toBe(200);
   });
 
   it("keeps a run the operator paused paused", async () => {
@@ -117,6 +138,95 @@ describe("epic-by-epic hand-over across a hub restart", () => {
     expect(spawnManagedMock).not.toHaveBeenCalled();
     // A second one for the same workspace is refused.
     expect((await after("execute/handover/restore", { state })).status).toBe(409);
+  });
+
+  describe("when the hold ends without a restart", () => {
+    const holdFile = () => join(tmpDir, "update-hold.json");
+    const saved = process.env[UPDATE_HOLD_ENV];
+    const hold = (expiresAt: string) =>
+      writeUpdateHold(holdFile(), { holder: "desktop", reason: "update", since: new Date().toISOString(), expiresAt });
+
+    beforeEach(() => {
+      process.env[UPDATE_HOLD_ENV] = holdFile();
+      restricted.value = false;
+    });
+    afterEach(() => {
+      if (saved === undefined) delete process.env[UPDATE_HOLD_ENV];
+      else process.env[UPDATE_HOLD_ENV] = saved;
+    });
+
+    /** A hench whose stop between tasks the test triggers; every later one never ends. */
+    function henchStoppedByTest(): () => void {
+      let stop!: () => void;
+      const stopped = new Promise<{ exitCode: number; stdout: string; stderr: string }>((resolve) => {
+        stop = () => resolve({ exitCode: 0, stdout: heldForUpdateOutcome(null), stderr: "" });
+      });
+      spawnManagedMock
+        .mockImplementationOnce(() => ({ done: stopped, kill: vi.fn(), pid: undefined }))
+        .mockImplementation(() => ({ done: new Promise(() => {}), kill: vi.fn(() => true), pid: undefined }));
+      return stop;
+    }
+
+    /** An epic run started before the hold, then stopped between tasks once it was in force. */
+    async function pausedForUpdate() {
+      const stop = henchStoppedByTest();
+      const api = await serve("held");
+      expect((await api("execute/epic-by-epic", {})).status).toBe(200);
+      await vi.waitFor(() => expect(spawnManagedMock).toHaveBeenCalledTimes(1));
+      hold(new Date(Date.now() + 60_000).toISOString());
+      stop();
+      await vi.waitFor(async () => expect((await api("execute/status")).data.status).toBe("paused"));
+      return api;
+    }
+
+    it("resumes the run on release (a declined prompt) and picks the same epic up again", async () => {
+      const api = await pausedForUpdate();
+      expect((await api("execute/handover/resume-held", {})).data.resumed).toBe(0); // still held
+      rmSync(holdFile());
+      expect((await api("execute/handover/resume-held", {})).data.resumed).toBe(1);
+      await vi.waitFor(() => expect(spawnManagedMock).toHaveBeenCalledTimes(2));
+      expect((spawnManagedMock.mock.calls[1] as [string, string[]])[1]).toContain("--epic=epic-1");
+      expect((await api("execute/status")).data).toMatchObject({ status: "running", currentEpicId: "epic-1" });
+    });
+
+    it("resumes the run when the hold expires (a failed download)", async () => {
+      const api = await pausedForUpdate();
+      hold(new Date(Date.now() - 1_000).toISOString());
+      expect((await api("execute/handover/resume-held", {})).data.resumed).toBe(1);
+      await vi.waitFor(() => expect(spawnManagedMock).toHaveBeenCalledTimes(2));
+    });
+
+    it("keeps a run the operator paused paused", async () => {
+      spawnManagedMock.mockImplementation(() => ({ done: new Promise(() => {}), kill: vi.fn(() => true), pid: undefined }));
+      const api = await serve("by-hand");
+      expect((await api("execute/epic-by-epic", {})).status).toBe(200);
+      expect((await api("execute/pause", {})).status).toBe(200);
+      expect((await api("execute/handover/resume-held", {})).data.resumed).toBe(0);
+      expect((await api("execute/status")).data.status).toBe("paused");
+      expect(spawnManagedMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the run paused while the repository's execution config is unaccepted", async () => {
+      const api = await pausedForUpdate();
+      rmSync(holdFile());
+      restricted.value = true;
+      expect((await api("execute/handover/resume-held", {})).data.resumed).toBe(0);
+      expect((await api("execute/status")).data.status).toBe("paused");
+      expect(spawnManagedMock).toHaveBeenCalledTimes(1);
+      restricted.value = false;
+      expect((await api("execute/handover/resume-held", {})).data.resumed).toBe(1);
+    });
+
+    it("carries on when the hold ends while hench is still winding down", async () => {
+      const stop = henchStoppedByTest();
+      const api = await serve("winding-down");
+      expect((await api("execute/epic-by-epic", {})).status).toBe(200);
+      await vi.waitFor(() => expect(spawnManagedMock).toHaveBeenCalledTimes(1));
+      stop(); // hench saw the hold and stopped; the hold ended before the server read its exit
+      expect(existsSync(holdFile())).toBe(false);
+      await vi.waitFor(() => expect(spawnManagedMock).toHaveBeenCalledTimes(2));
+      expect((await api("execute/status")).data.status).toBe("running");
+    });
   });
 
   it("refuses a state that is not a paused run", async () => {
