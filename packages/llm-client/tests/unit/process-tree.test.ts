@@ -1246,6 +1246,47 @@ describe("terminateProcessTree — already-exited child", () => {
       expect(result.complete).toBe(true);
     });
   });
+
+  /**
+   * Windows has no group to probe: a command that exited while something it
+   * started still holds its output is reported, not cleaned up.
+   */
+  describe("on Windows, with its output still open", () => {
+    it("reports the kill as not complete, without spawning or signalling", async () => {
+      const child = fakeChild(4242);
+      child.simulateExit();
+      const killGroup = vi.fn();
+      const spawnImpl = vi.fn() as unknown as Spawn;
+
+      const result = await terminateProcessTree(child, {
+        platform: "win32",
+        killGroup,
+        spawnImpl,
+        outputStillOpen: true,
+      });
+
+      expect(killGroup).not.toHaveBeenCalled();
+      expect(spawnImpl).not.toHaveBeenCalled();
+      expect(child.kills).toEqual([]);
+      expect(result).toEqual({
+        table: "not-needed",
+        tableSource: null,
+        stateKnown: false,
+        failedLookups: [],
+        complete: false,
+        exitedWithOutputOpen: true,
+      });
+    });
+
+    it("stays not-needed without the option", async () => {
+      const child = fakeChild(4242);
+      child.simulateExit();
+
+      const result = await terminateProcessTree(child, { platform: "win32", spawnImpl: vi.fn() as unknown as Spawn });
+
+      expect(result).toEqual({ table: "not-needed", tableSource: null, stateKnown: false, failedLookups: [], complete: true });
+    });
+  });
 });
 
 /**
@@ -1354,6 +1395,22 @@ describe("describeIncompleteTreeKill", () => {
         "they were signalled, but any that left its process group could not be found.",
     );
     expect(text).not.toContain("process table");
+  });
+
+  it("words a Windows command that exited with its output still open without claiming a signal", () => {
+    const text = describeIncompleteTreeKill({
+      table: "not-needed",
+      tableSource: null,
+      stateKnown: false,
+      failedLookups: [],
+      complete: false,
+      exitedWithOutputOpen: true,
+    });
+    expect(text).toBe(
+      "The command had already exited while processes it started still held its output; " +
+        "they could not be found or stopped on Windows, and may still be running.",
+    );
+    expect(text).not.toContain("signalled");
   });
 
   it("words a Windows taskkill that could not run without mentioning a process table", () => {

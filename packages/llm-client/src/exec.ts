@@ -336,9 +336,14 @@ export function exec(
     // A shell can exit while a background worker it started still holds its
     // stdout: "exit" without "close". Telling the tree kill the child leads its
     // group is what lets it stop that worker rather than report nothing to do.
+    // Windows has no group: there, not having seen "close" is what tells the
+    // tree kill an exited child may have left such a worker behind.
     const spawnedAsGroupLeader = spawnOptions.detached === true;
+    let closed = false;
     const stopChild = async (): Promise<TreeKillResult | undefined> => {
-      if (treeKill) return terminateProcessTree(child, { platform: _platform, freeze, spawnedAsGroupLeader });
+      if (treeKill) {
+        return terminateProcessTree(child, { platform: _platform, freeze, spawnedAsGroupLeader, outputStillOpen: !closed });
+      }
       child.kill("SIGKILL");
       return undefined;
     };
@@ -400,6 +405,7 @@ export function exec(
     });
 
     child.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
+      closed = true;
       const stdout = text(stdoutChunks);
       const stderr = text(stderrChunks);
 

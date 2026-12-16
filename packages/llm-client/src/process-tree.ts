@@ -216,6 +216,15 @@ export interface TerminateTreeOptions {
    * child's pid may belong to nothing, or to an unrelated process by now.
    */
   spawnedAsGroupLeader?: boolean;
+  /**
+   * The caller has not yet seen the child's `close`: something still holds its
+   * output open. On a platform without process groups (Windows) a child that
+   * has already exited is then not taken as proof the tree is gone, and the
+   * result reports `exitedWithOutputOpen` instead of not-needed. Nothing is
+   * found or stopped. No effect on POSIX, where `spawnedAsGroupLeader` covers
+   * the case. Defaults to false.
+   */
+  outputStillOpen?: boolean;
 }
 
 function isChildRunning(child: ChildProcess): boolean {
@@ -382,6 +391,14 @@ export interface TreeKillResult {
    * table would show them. `complete` is false whenever this is set.
    */
   leaderExited?: true;
+  /**
+   * Windows: the command had already exited, but its output was still held
+   * open (`outputStillOpen`), so processes it started may still be running.
+   * Windows has no group to probe and the exited pid has no tree left for
+   * taskkill, so none were found or signalled. `complete` is false whenever
+   * this is set.
+   */
+  exitedWithOutputOpen?: true;
 }
 
 /** Why a lookup failed, or what it produced when it did not. */
@@ -784,6 +801,10 @@ export function describeIncompleteTreeKill(result: TreeKillResult | undefined): 
     return "The command had already exited while processes it started were still running; " +
       "they were signalled, but any that left its process group could not be found.";
   }
+  if (result.exitedWithOutputOpen) {
+    return "The command had already exited while processes it started still held its output; " +
+      "they could not be found or stopped on Windows, and may still be running.";
+  }
   const failures = result.failedLookups.map((f) => `could not run \`${f.command}\` (${f.reason})`);
   const because = failures.length > 0 ? `: ${failures.join("; ")}` : "";
   const what = result.table === "read" && result.tableSource
@@ -1165,6 +1186,9 @@ async function runTaskkill(
  * callers have given up on a graceful stop. The probe comes first because of
  * the PID-REUSE SAFETY note on {@link groupHasMembers}: while the group has a
  * member the leader's pid cannot be recycled, so `-pid` reaches only this group.
+ * That holds only while the group stays populated: if every member left it
+ * (setsid) and the pid was reused before the probe, `-pid` could reach an
+ * unrelated group. A documented limitation, not handled.
  *
  * Never `complete`: a descendant that started a group of its own was a child
  * of a process now gone, so no table links it to this command any more.
@@ -1198,7 +1222,7 @@ async function stopExitedLeaderGroup(
  * process table ({@link TreeKillResult}); Windows never reads one, and reports
  * `treeWalkFailed` when taskkill could not run. A child that
  * has already exited resolves not-needed, unless it was `spawnedAsGroupLeader`
- * and its group still has members.
+ * and its group still has members, or, on Windows, its `outputStillOpen`.
  */
 export async function terminateProcessTree(
   child: ChildProcess,
@@ -1213,13 +1237,19 @@ export async function terminateProcessTree(
     scanTimeoutMs = forceKillTimeoutMs,
     procDir = DEFAULT_PROC_DIR,
     spawnedAsGroupLeader = false,
+    outputStillOpen = false,
   }: TerminateTreeOptions = {},
 ): Promise<TreeKillResult> {
   if (!isChildRunning(child)) {
-    // Windows has no group to probe; its exited-child case is its own task.
-    if (spawnedAsGroupLeader && child.pid && supportsProcessGroups(platform)) {
-      return stopExitedLeaderGroup(child.pid, forceKillTimeoutMs, killGroup, freeze);
+    if (supportsProcessGroups(platform)) {
+      if (spawnedAsGroupLeader && child.pid) {
+        return stopExitedLeaderGroup(child.pid, forceKillTimeoutMs, killGroup, freeze);
+      }
+      return notNeeded();
     }
+    // Windows has no group to probe. It reports this case and leaves finding
+    // those processes to the Windows sweep for descendants taskkill /T missed.
+    if (outputStillOpen) return { ...notNeeded(), complete: false, exitedWithOutputOpen: true };
     return notNeeded();
   }
 
