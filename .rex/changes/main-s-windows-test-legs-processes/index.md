@@ -9,6 +9,8 @@ intent: "Diagnosis of main's six red CI runs (2026-12-16). Full note: side-sessi
 acceptanceCriteria:
   - "The three Windows failures from runs 49630583467, 49707377682 and 49813552658 each have a fix or, where the cause is undetermined, diagnostics that name it on the next occurrence"
   - "No test is skipped, weakened or deleted, and no timeout is raised"
+touches:
+  - "8abe3c45-9434-4862-aeee-0f56f107d130"
 priority: "high"
 tags:
   - "windows"
