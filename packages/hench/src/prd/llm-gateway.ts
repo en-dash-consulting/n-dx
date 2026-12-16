@@ -334,6 +334,11 @@ export {
 // ---- Local API error parsing, streamed completions and connection retries ---
 export { parseLmStudioError, resolveLocalTimeoutMs, fetchLocalCompletion } from "@n-dx/llm-client";
 
+// ---- Anthropic client options -----------------------------------------------
+// The key, endpoint and auth headers every Anthropic SDK client is built with:
+// a custom claude.api_endpoint keeps x-api-key, the default host gets Bearer.
+export { claudeApiClientOptions } from "@n-dx/llm-client";
+
 // ---- Provider registry ------------------------------------------------------
 export {
   ProviderRegistry,

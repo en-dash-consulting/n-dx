@@ -331,6 +331,7 @@ describe("hench → llm-client gateway contract", () => {
     "createOpenAiApiProvider", "supportsOpenAiTurns",
     "createCodexScratch", "assertCodexScratchEnvironment",
     "loadClaudeConfig",
+    "claudeApiClientOptions",
     "loadLLMConfig",
     "compileEnvPolicy",
     "envNameAllowed",
@@ -950,6 +951,8 @@ describe("gateway export auto-detection", () => {
 
     const testedSymbols = new Set([
       ...["loadClaudeConfig", "loadLLMConfig", "resolveCliPath",
+        // Anthropic client options: a custom endpoint keeps x-api-key.
+        "claudeApiClientOptions",
         // llm.<vendor>.auth: the key hench's API loop sends, and whether
         // provider=api may start (replaced resolveApiKey, which knew no auth).
         "resolveVendorAuth",
