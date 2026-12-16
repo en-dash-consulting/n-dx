@@ -240,7 +240,9 @@ Test-file pointers for the scenarios added above:
 
 ### Running a subset of suites
 
-`node scripts/run-all-tests.mjs` runs every suite. Suites are labelled `root`, the four root subsets `root-policy`, `root-drift`, `root-docs` and `root-extensions`, plus each package directory that has a `test` script (`rex`, `hench`, `web`, …). `core` has no suite of its own; its tests are in `root`.
+`node scripts/run-all-tests.mjs` runs every suite. Suites are labelled `root`, the two root shards `root-shard-1` and `root-shard-2`, the four root subsets `root-policy`, `root-drift`, `root-docs` and `root-extensions`, plus each package directory that has a `test` script (`rex`, `hench`, `web`, …). `core` has no suite of its own; its tests are in `root`.
+
+The root shards are vitest's `--shard=1/2` and `--shard=2/2` of `root`: vitest puts each file in exactly one by a hash of its path, so there is no list to keep, and `tests/e2e/root-shards.test.js` checks the halves against vitest's own listing. CI runs one half per job (`root+llm-client` and `root+lang`) so no job carries the whole root suite. `root`, `all` and `affected` never select a shard. Without a local bind, every shard excludes every bind-needing root file, so both halves still split the same set, but each shard's `test-gate: excluded=` line names only the files vitest lists in that shard.
 
 ```sh
 node scripts/run-all-tests.mjs                       # root + every package
@@ -249,6 +251,7 @@ node scripts/run-all-tests.mjs root-policy           # static policy tests only 
 node scripts/run-all-tests.mjs root-drift            # source-vs-twin drift tests only (~14 s)
 node scripts/run-all-tests.mjs root-docs             # docs-page tests only (~2 s)
 node scripts/run-all-tests.mjs root-extensions       # the fixture extension through the CLI and hub (~10 s)
+node scripts/run-all-tests.mjs root-shard-1          # half of root, as CI's root+llm-client job runs it
 node scripts/run-all-tests.mjs affected <baseRef>    # only suites the change since <baseRef> touches
 node scripts/run-all-tests.mjs affected <baseRef> --list   # print the selection and why; run nothing
 node scripts/run-all-tests.mjs root-policy --no-slot # skip the host validation slot (deliberate parallel run)

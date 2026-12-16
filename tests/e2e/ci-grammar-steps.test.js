@@ -116,6 +116,20 @@ describe.each(WORKFLOWS)("$file grammar steps", ({ file, text }) => {
     const problems = runningJobs.flatMap(([name, lines]) => grammarStepProblems(name, lines));
     expect(problems).toEqual([]);
   });
+
+  // Root is split across two groups; the half beside the packs builds grammars
+  // and the half beside llm-client, which runs no grammar suite, does not.
+  it("builds grammars for the group with the runtime and every pack, and not for root+llm-client", () => {
+    const combos = Object.values(parseJobs(text)).flatMap((lines) => matrixCombinations(lines)).filter((c) => c.suites);
+    const runtimeAndPacks = grammarSuites().filter((s) => s.startsWith("lang-"));
+    expect(runtimeAndPacks).toContain("lang-runtime");
+    const withPacks = combos.filter((c) => runtimeAndPacks.every((s) => c.suites.split(",").includes(s)));
+    expect(withPacks.map((c) => c.group)).toContain("root+lang");
+    for (const c of withPacks) expect(needsGrammars(c.suites), c.group).toBe(true);
+    const rootAndLlm = combos.filter((c) => c.group === "root+llm-client");
+    expect(rootAndLlm.length).toBeGreaterThan(0);
+    for (const c of rootAndLlm) expect(needsGrammars(c.suites), c.suites).toBe(false);
+  });
 });
 
 describe("the guard itself", () => {
@@ -169,6 +183,12 @@ describe("the guard itself", () => {
     const combos = matrixCombinations(parseJobs(job("", extra)).test);
     expect(combos).toHaveLength(6);
     expect(combos.slice(4)).toEqual([{ os: "c", group: "one" }, { os: "c", group: "two" }]);
+  });
+
+  it("makes each include entry its own combination when the matrix has no list keys", () => {
+    const includeOnly = MATRIX.replace("        os: [a, b]\n        group: [one, two]\n", "");
+    const combos = matrixCombinations(parseJobs(job("", includeOnly)).test);
+    expect(combos).toEqual([{ group: "one", suites: "root,lang-java" }, { group: "two", suites: "hench" }]);
   });
 
   it("passes when the steps precede the run for the grammar groups", () => {

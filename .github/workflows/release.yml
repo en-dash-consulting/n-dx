@@ -51,6 +51,8 @@ concurrency:
 jobs:
   # Independent runners avoid competing package test pools. Each group uses
   # the sequential suite runner and must pass before publishing can start.
+  # The groups are ci.yml's: root is split in two with vitest's --shard
+  # (root-shard-1, root-shard-2), each half in its own group.
   validate:
     name: Release tests (${{ matrix.group }})
     if: github.event_name == 'push' || inputs.mode == 'publish'
@@ -63,7 +65,9 @@ jobs:
       matrix:
         include:
           - group: root+llm-client
-            suites: root,llm-client,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
+            suites: root-shard-1,llm-client
+          - group: root+lang
+            suites: root-shard-2,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
           - group: rex+sourcevision
             suites: rex,sourcevision,graview,graview-face
           - group: hench

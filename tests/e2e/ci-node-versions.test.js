@@ -57,12 +57,14 @@ describe("ci.yml test job", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
+  // A subset: a group added later reports more names, which branch protection
+  // does not require until the ruleset is edited.
   it("keeps the Node 22 check names branch protection requires", () => {
     const expected = ["Linux", "macOS", "Windows"].flatMap((os) =>
       ["root+llm-client", "rex+sourcevision", "hench", "web"].map((group) => `Tests (${os}, ${group})`),
     );
     const floor = checks.filter((c) => String(c.combo.node) === FLOOR).map((c) => c.name);
-    expect(floor.sort()).toEqual(expected.sort());
+    expect(floor).toEqual(expect.arrayContaining(expected));
   });
 });
 
