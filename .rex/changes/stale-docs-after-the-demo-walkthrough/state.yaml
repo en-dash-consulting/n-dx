@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "cf098c81-20cb-4170-a2b7-c240a31f1af9":
+    status: "completed"
+    startedAt: "2026-12-16T19:39:33.904Z"
+    completedAt: "2026-12-16T19:39:33.904Z"
+    endedAt: "2026-12-16T19:39:33.904Z"
+    activeIntervals: [{"end":"2026-12-16T19:39:33.904Z","start":"2026-12-16T19:39:33.904Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "sampleTargetDir moved above handleInstallSample's JSDoc, which again documents handleInstallSample; template.ts comment no longer names skipFullTestGate/planOnlyMaxRetries as undeclared."
+    appliedAt: "2026-12-16T19:39:33.904Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-16T19:35:43.095Z"
-    lastModified: "2026-12-16T19:35:43.095Z"
+    lastModified: "2026-12-16T19:39:33.904Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

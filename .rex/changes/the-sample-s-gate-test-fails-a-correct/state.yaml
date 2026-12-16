@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "459748c6-8f1b-4748-acfa-eb8117ae0e23":
+    status: "completed"
+    startedAt: "2026-12-16T19:39:10.444Z"
+    completedAt: "2026-12-16T19:39:10.444Z"
+    endedAt: "2026-12-16T19:39:10.444Z"
+    activeIntervals: [{"end":"2026-12-16T19:39:10.444Z","start":"2026-12-16T19:39:10.444Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "sample-app.js TEST_CONTENT: permissive stand-in DOM (any lookup returns a working element; matchMedia, localStorage, window load); asserts a click on the increment button changes the page. e2e: passes on installed sample, counter fix, two dark-mode shapes; fails on syntax error, unwired button, no-op click, empty app.js. Reverting the fix fails the dark-mode cases."
+    appliedAt: "2026-12-16T19:39:10.444Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-16T19:35:32.080Z"
-    lastModified: "2026-12-16T19:35:32.080Z"
+    lastModified: "2026-12-16T19:39:10.444Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
