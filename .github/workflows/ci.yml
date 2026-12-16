@@ -6,13 +6,20 @@
 #   → (macOS/Windows: smoke collect)
 # then smoke-parity compares the macOS and Windows smoke artifacts.
 #
-# The test suites run in a separate `test` matrix job: four suite groups per
-# OS, twelve jobs in all, each doing its own install and build. They used to be
-# two steps at the end of `build`, which ran the root suite and then every
-# package suite in series on one runner: 28 to 29 minutes on Windows against a
-# 30 minute timeout (run 38193308009). Splitting by suite group turns that
-# into four shorter jobs, for about the same billed minutes plus one install
-# and build per job.
+# The test suites run in a separate `test` matrix job: five suite groups per
+# OS on Node 22 (fifteen jobs) plus the five on Node 26 on Linux, twenty jobs
+# in all, each doing its own install and build. They used to be two steps at
+# the end of `build`, which ran the root suite and then every package suite in
+# series on one runner: 28 to 29 minutes on Windows against a 30 minute
+# timeout (run 38193308009). Splitting by suite group turns that into shorter
+# jobs, for about the same billed minutes plus one install and build per job.
+#
+# The root suite is split in two with vitest's --shard (labels root-shard-1
+# and root-shard-2). Before the split, nine
+# finished root+llm-client jobs measured: root 589-689 s on macOS and
+# 627-1009 s on Windows, llm-client 42-89 s, all language packs together
+# 74-108 s; the whole job up to 16.7 of 20 minutes on macOS and 23.0 of 25 on
+# Windows. The halves have not been timed yet.
 #
 # Node 22 LTS is the floor and runs every job. The `test` job also runs every
 # suite group on Node 26, the current release, on Linux only (see the comment
@@ -316,17 +323,21 @@ jobs:
         if: runner.os == 'Linux'
         run: pnpm exec changeset status --since=origin/main
 
-  # THE TEST SUITES: FOUR GROUPS PER OS ON NODE 22, PLUS THE FOUR ON NODE 26 ON
-  # LINUX: SIXTEEN JOBS, ALL IN PARALLEL.
+  # THE TEST SUITES: FIVE GROUPS PER OS ON NODE 22, PLUS THE FIVE ON NODE 26 ON
+  # LINUX: TWENTY JOBS, ALL IN PARALLEL.
   #
   # Each group is a comma list of suite labels that scripts/run-all-tests.mjs
-  # already accepts (`root` is tests/**, the rest are package directory names).
-  # The groups pair a long suite with a short one so the jobs on a given OS
-  # finish close together; measured per-suite seconds on run 38193308009
-  # (Windows): root 484, rex 423, hench 366, web 266, sourcevision 98,
-  # llm-client 29. hench and web run alone: paired, they outgrew the Windows
-  # timeout once hench reached 703-711 s beside web's ~400 s (2026-11-13).
-  # Rebalance when those move.
+  # already accepts (`root-shard-1` and `root-shard-2` are the two vitest
+  # shards of tests/**, the rest are package directory names). The groups pair
+  # a long suite with a short one so the jobs on a given OS finish close
+  # together; measured per-suite seconds on run 38193308009 (Windows): root
+  # 484, rex 423, hench 366, web 266, sourcevision 98, llm-client 29. hench and
+  # web run alone: paired, they outgrew the Windows timeout once hench reached
+  # 703-711 s beside web's ~400 s (2026-11-13). Root outgrew one job in turn
+  # (see the header), so root+llm-client holds its first half and root+lang
+  # the second with lang-kit, lang-runtime and the packs. root+llm-client keeps
+  # its name because branch protection requires its checks. Rebalance when
+  # those move.
   #
   # Every group runs on EVERY OS and EVERY event, macOS included. macOS bills at
   # 10x Linux minutes, but coverage is not traded for speed here: tests/** is
@@ -342,7 +353,7 @@ jobs:
   # are ordered after it — so a red rex meant they never executed and their
   # absence from the log read as "nothing to report". The script runs every
   # selected suite regardless and still exits non-zero if any failed. For
-  # `root` it delegates to the bind-aware runner, which excludes the LLM-spend
+  # each root shard it delegates to the bind-aware runner, which excludes the LLM-spend
   # sourcevision eval gate (run separately via `pnpm gauntlet:evals`) and any
   # loopback-bind suites when the runner can't bind a local socket.
   #
@@ -350,7 +361,7 @@ jobs:
   # and a half on Windows) so the jobs start together rather than queueing
   # behind the validate leg.
   #
-  # Node 26: the four groups run again on ubuntu, as include entries at the end
+  # Node 26: the five groups run again on ubuntu, as include entries at the end
   # of the list. Each is spelled out in full: an entry whose `node` differs
   # from the axis value cannot merge into an original combination, so GitHub
   # adds it as a new one that no later entry fills in. Linux only: what a Node
@@ -366,16 +377,18 @@ jobs:
     if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
-      # The default would cancel the other eleven the moment one fails, hiding
+      # The default would cancel the other nineteen the moment one fails, hiding
       # whether a defect is platform-specific or suite-specific.
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [22]
-        group: [root+llm-client, rex+sourcevision, hench, web]
+        group: [root+llm-client, root+lang, rex+sourcevision, hench, web]
         include:
           - group: root+llm-client
-            suites: root,llm-client,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
+            suites: root-shard-1,llm-client
+          - group: root+lang
+            suites: root-shard-2,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
           - group: rex+sourcevision
             suites: rex,sourcevision,graview,graview-face
           - group: hench
@@ -406,7 +419,13 @@ jobs:
           - os: ubuntu-latest
             node: 26
             group: root+llm-client
-            suites: root,llm-client,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
+            suites: root-shard-1,llm-client
+            runner: Linux, Node 26
+            timeout: 15
+          - os: ubuntu-latest
+            node: 26
+            group: root+lang
+            suites: root-shard-2,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
             runner: Linux, Node 26
             timeout: 15
           - os: ubuntu-latest

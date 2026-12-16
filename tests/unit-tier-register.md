@@ -360,6 +360,7 @@ unit tier with the guard recording instead of throwing.
 | `tests/unit/extension-discovery.test.js` | spawns-process | all |  |
 | `tests/unit/extension-dispatch.test.js` | spawns-process | all |  |
 | `tests/unit/git-preflight.test.js` | spawns-git | all | to move to integration |
+| `tests/unit/hermetic-worker-env.test.js` | spawns-git | all | to move to integration |
 | `tests/unit/hidden-child-process.test.js` | spawns-process | all |  |
 | `tests/unit/hub-faults.test.js` | listens | all |  |
 | `tests/unit/ignored-root-config.test.js` | spawns-process | all |  |
@@ -370,8 +371,6 @@ unit tier with the guard recording instead of throwing.
 | `tests/unit/release-version-script.test.js` | spawns-process | all |  |
 | `tests/unit/run-vitest-bind-aware.test.js` | spawns-process | all |  |
 | `tests/unit/setup-exit-trace.test.js` | spawns-process | all |  |
-| `tests/unit/setup-session-env.test.js` | spawns-git | all | to move to integration |
-| `tests/unit/setup-session-env.test.js` | spawns-process | all |  |
 | `tests/unit/source-build.test.js` | spawns-process | all |  |
 | `tests/unit/source-build.test.js` | sleeps | all |  |
 | `tests/unit/web-hub-mode.test.js` | spawns-git | all | to move to integration |

@@ -35,6 +35,17 @@ items:
     resolutionDetail: "Hand-closed on bf566cf33eddcb00f49df6e52369e085c18731b3. Code: b17852eda (run 67116ba7-483d-403d-90bb-02500b59068b) plus bf566cf33 (task 5826dcbb, pair-programming via execFileSyncCli and the stronger Windows spawn guard). This task's own gate never ran: the old-build run was stopped unrun by the user's decision (\"Stop, close on own run\") while queued for the validation slot. My earlier own run on b17852eda found only windows-spawn-compat failing, fixed by 5826dcbb. Own run on bf566cf33 outside the sandbox, 21:54-22:28: affected 14/15 suites; root 259 files / 5413 tests, 0 failed; hench 6349/6349 plus the accepted pre-existing FileHandle GC flake (run-token-index.test.ts); all other suites passed; cli-dev, scheduler-startup, domain-isolation, architecture-policy, windows-spawn-compat passed (246 tests). Group B: \"gets its answers from this checkout's rex\" -> \"answers with this install's rex, never a decoy rex first on PATH\"; \"sv pr-markdown on a PRD larger than the default stdout buffer > still reports the completed work\" -> sourcevision tests/integration/rex-cli-resolution.test.ts \"readPRDFromInstalledRex on output over 1 MiB > parses the whole tree\"."
     lastModified: "2026-12-15T03:29:32.470Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "1792a767-7e6d-421e-9a38-bc0964f43fe3":
+    status: "completed"
+    startedAt: "2026-12-16T00:54:58.522Z"
+    completedAt: "2026-12-16T01:05:50.597Z"
+    endedAt: "2026-12-16T01:05:50.597Z"
+    activeIntervals: [{"end":"2026-12-16T01:01:50.191Z","start":"2026-12-16T00:54:58.522Z"},{"end":"2026-12-16T01:05:50.597Z","start":"2026-12-16T01:05:50.597Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected ef5a580db2710e707fac4f0a27b3e4fec0b188ea]: graview-face, hench, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n… and 16 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 287 s, not a timeout, 10 of 16 suites passed), only on sandbox errors. Local ports are blocked: root refused to run because 4 of its files need them, web left out 121 files and sourcevision 1 (cli-serve), 6 graview-face serve tests and 14 llm-client local-provider-retry and local-provider-streaming tests failed. ps is blocked: the two hench test-gate-kill-tree tests failed. .hench/ is hidden: one llm-client repo-trust test failed. Outside the sandbox on 1c4a2ace0, both halves of root, the root-policy suite, the tests of every changed file, cli-dev, scheduler-startup and ndx validate pass. The full run of all 16 suites passed on f547a150b. Corrected on 2026-12-15: this first said nothing the other 15 suites use had changed since then. That was wrong, because web and sourcevision also start through the script this task edited, scripts/run-vitest-bind-aware.mjs. The edit only affects root runs. Both were rerun on 781455627 and pass: web 9812 passed and 14 skipped, sourcevision 3754 passed and 73 skipped. With a second file left out on purpose, the new check fails and names it. CI has not run this commit on any system."
+    lastModified: "2026-12-16T01:24:10.168Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1882c1b1-40b6-4fe3-b1b5-3a300105dc51":
     status: "completed"
     startedAt: "2026-12-15T06:44:43.113Z"
@@ -56,11 +67,14 @@ items:
     lastModified: "2026-12-15T03:43:10.907Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1f640218-7444-4424-ab05-9e9f72db2c1e":
-    lastModified: "2026-12-15T22:26:53.237Z"
+    startedAt: "2026-12-16T00:19:27.834Z"
+    activeIntervals: [{"end":"2026-12-16T00:33:50.300Z","start":"2026-12-16T00:19:27.834Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 58a2ad6451b19f690e08c5df78f2457200f6aff2]: graview-face, hench, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n… and 16 more"
+    lastModified: "2026-12-16T00:51:15.779Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-15T21:26:21.654Z"
+    lastModified: "2026-12-16T00:54:35.647Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -143,6 +157,17 @@ items:
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 8cac1b617103fbf3b4cb10002fb3f7761d8e7c98]: `node scripts/run-all-tests.mjs affected 8cac1b617103fbf3b4cb10002fb3f7761d8e7c98` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- exits non-zero with codex guidance when the codex preflight fails\n- ndx auth does not send the variable an untrusted repository names\n- ndx config llm.vendor google does not send the variable an untrusted repository names\n- ndx auth uses an apiKeyEnv from .n-dx.local.json\n- ndx config llm.vendor google passes with the key only in the store\n- ndx auth reports Google authenticated with the key only in the store\n- an exported GEMINI_API_KEY takes precedence over the stored key\n- with no key anywhere the preflight fails with NDX_GOOGLE_PREFLIGHT_NO_KEY and names the store command\n… and 22 more"
     lastModified: "2026-12-15T12:35:41.862Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a60556fe-a57b-45b7-900b-03d7f8fb275c":
+    status: "completed"
+    startedAt: "2026-12-15T23:57:22.703Z"
+    completedAt: "2026-12-16T00:18:48.147Z"
+    endedAt: "2026-12-16T00:18:48.147Z"
+    activeIntervals: [{"end":"2026-12-16T00:05:23.992Z","start":"2026-12-15T23:57:22.703Z"},{"end":"2026-12-16T00:18:48.147Z","start":"2026-12-16T00:18:48.147Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected a53c449d565eaafce42145c49da6307cd52a85d4]: graview-face, hench, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n… and 16 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 287 s, not a timeout, 10 of 16 suites passed), only on sandbox errors. Local ports are blocked: root refused to run because 4 of its files need them, web left out 121 files and sourcevision 1 (cli-serve), 6 graview-face serve tests and 14 llm-client local-provider-retry and local-provider-streaming tests failed. ps is blocked: the two hench test-gate-kill-tree tests failed. .hench/ is hidden: one llm-client repo-trust test failed. A full run outside the sandbox on 164c1e02c passed all 16 suites with no failures, plus ndx validate, the policy and required suites and the hostile profile. CI has not run this commit. CI run 49623781641 on 7d82330b9 was green on Linux, Windows and macOS except macOS rex and sourcevision, which never got a machine; the stack's final CI run covers them and this commit. Revert 164c1e02c alone if that run shows the old files were needed."
+    lastModified: "2026-12-16T00:18:48.147Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
     status: "completed"
     startedAt: "2026-12-15T19:11:16.464Z"
@@ -153,6 +178,17 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 149 s, not a timeout, 0 of 2 suites), only on sandbox errors. Refused to start because local ports are blocked: root (4 files). Failed in hench: the two test-gate-kill-tree tests, unchanged here, because the product cannot read the process table when ps is refused (634515dc). A full run outside the sandbox on acf8fdf02 passed all 16 suites, both of those tests included. Direct ps calls in tests: test-gate.test.ts and exec-interrupt-forwarding.test.js replaced; web tests/e2e-ui/helpers/fixture-project.ts left, because it needs the whole process list and neither pnpm test nor the gate runs it. No sourcevision test calls ps. With ps refused, the old interrupt test fails 2 of 3 and the new one passes 3 of 3, and the two holder.json tests now pass in the gate. Linux, macOS and Windows CI have not run this commit yet."
     lastModified: "2026-12-15T19:32:58.029Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "bef42711-f571-44b4-a4b6-d35081d30541":
+    status: "completed"
+    startedAt: "2026-12-16T00:51:46.191Z"
+    completedAt: "2026-12-16T00:54:31.656Z"
+    endedAt: "2026-12-16T00:54:31.656Z"
+    activeIntervals: [{"end":"2026-12-16T00:54:02.535Z","start":"2026-12-16T00:51:46.191Z"},{"end":"2026-12-16T00:54:31.656Z","start":"2026-12-16T00:54:31.656Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 803959778b48287f0cae3a0968ecc1e31890d390]: workspace\nLast 20 lines of the test gate output:\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/e2e/ci-node-versions.test.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/e2e/ci-node-versions.test.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's test gate FAILED at once (exit 1 after 194 ms), because local ports are blocked in its sandbox and root refused to run without its 4 files that need them. No test ran in the gate. Outside the sandbox on c2588f652, the changed test, the whole root-policy suite, cli-dev, scheduler-startup and ndx validate pass. The full run of all 16 suites passed on f547a150b, the commit before; only this one test file has changed since. In a scratch copy, renaming a group fails the Node 22 and Node 26 tests, and so does adding one. CI has not run this commit on any system."
+    lastModified: "2026-12-16T00:54:31.656Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
     status: "completed"

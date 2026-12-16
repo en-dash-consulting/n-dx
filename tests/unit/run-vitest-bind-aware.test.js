@@ -1,11 +1,14 @@
 import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Exercise the executable without needing a denied bind or recursively running Vitest.
-function launch(profile, { available = false, required = false, files = [] } = {}) {
+// `listed` is what a mocked `vitest list` prints for a shard, relative to the cwd.
+function launch(profile, { available = false, required = false, files = [], listed = [] } = {}) {
   const script = `
     import net from "node:net";
     import child from "node:child_process";
+    import { resolve } from "node:path";
     import { EventEmitter } from "node:events";
     import { syncBuiltinESMExports } from "node:module";
     net.createServer = () => Object.assign(new EventEmitter(), {
@@ -13,6 +16,11 @@ function launch(profile, { available = false, required = false, files = [] } = {
       close(done) { done() },
     });
     child.spawnSync = (_, args, { env }) => {
+      if (args[1] === "list") {
+        console.log("list=" + JSON.stringify({ args }));
+        const json = ${JSON.stringify(listed)}.map((file) => ({ file: resolve(file) }));
+        return { status: 0, stdout: JSON.stringify(json), stderr: "" };
+      }
       console.log("spawn=" + JSON.stringify({ args, excludes: env.NDX_TEST_EXTRA_EXCLUDE?.split("\\n") }));
       return { status: 0 };
     };
@@ -30,7 +38,7 @@ function launch(profile, { available = false, required = false, files = [] } = {
     const line = result.stdout.split(/\r?\n/).find(s => s.startsWith(prefix));
     return line && JSON.parse(line.slice(prefix.length));
   };
-  return { status: result.status, marker: read("test-gate: excluded="), child: read("spawn=") };
+  return { status: result.status, marker: read("test-gate: excluded="), child: read("spawn="), list: read("list=") };
 }
 
 describe("bind-aware Vitest launcher", () => {
@@ -81,4 +89,55 @@ describe("bind-aware Vitest launcher", () => {
       expect(result.child.excludes).toBeUndefined();
     },
   );
+
+  describe("with --shard", () => {
+    const IN_SHARD = "tests/e2e/cli-web.test.js";
+    const listed = [IN_SHARD, "tests/e2e/cli-dev.test.js"];
+    const VITEST = resolve("node_modules/vitest/vitest.mjs");
+
+    it("passes vitest exactly the shard and the evals exclusion, in order", () => {
+      const { child, marker, status } = launch("root", { available: true, files: ["--shard=1/2"] });
+      expect(status).toBe(0);
+      expect(marker).toBeUndefined();
+      expect(child.args).toEqual([VITEST, "run", "--shard=1/2", "--exclude", "**/sourcevision-evals/evals.test.js"]);
+    });
+
+    it("appends the bind exclusions after the evals exclusion when no bind is possible", () => {
+      const { child } = launch("root", { files: ["--shard=2/2"], listed });
+      expect(child.args).toEqual([
+        VITEST, "run", "--shard=2/2", "--exclude", "**/sourcevision-evals/evals.test.js",
+        "--exclude", "**/tests/e2e/cli-start.test.js",
+        "--exclude", "**/tests/e2e/cli-start-two-projects.test.js",
+        "--exclude", "**/tests/e2e/cli-web.test.js",
+        "--exclude", "**/tests/e2e/mcp-transport.test.js",
+      ]);
+    });
+
+    it("names only the excluded files vitest lists in the shard, and still excludes them all", () => {
+      const { marker, child, list, status } = launch("root", { files: ["--shard=2/2"], listed });
+      expect(status).toBe(0);
+      expect(list.args).toEqual(expect.arrayContaining(["list", "--filesOnly", "--json", "--shard=2/2"]));
+      // Listed before the bind exclusions, so the shard is the one that runs.
+      expect(list.args).not.toContain("**/" + IN_SHARD);
+      expect(marker.files).toEqual([IN_SHARD]);
+      // Both halves exclude the same files, so they split the same set.
+      for (const file of ["tests/e2e/cli-start.test.js", "tests/e2e/mcp-transport.test.js", IN_SHARD]) {
+        expect(child.args).toContain("**/" + file);
+      }
+    });
+
+    it("runs a required shard that holds none of the files needing a bind", () => {
+      const result = launch("root", { required: true, files: ["--shard", "1/2"], listed: ["tests/e2e/cli-dev.test.js"] });
+      expect(result.status).toBe(0);
+      expect(result.marker).toBeUndefined();
+      expect(result.child.args).toContain("**/tests/e2e/mcp-transport.test.js");
+    });
+
+    it("refuses a required shard that holds one", () => {
+      const result = launch("root", { required: true, files: ["--shard=2/2"], listed });
+      expect(result.status).toBe(1);
+      expect(result.marker.files).toEqual([IN_SHARD]);
+      expect(result.child).toBeUndefined();
+    });
+  });
 });

@@ -1112,7 +1112,7 @@ describe("init establishes the folder layout", () => {
       env: {
         ...pathEnvWith(binDir),
         CLAUDE_CLI_PATH: "/nonexistent/path/to/claude",
-        // The suites' v1 init default (tests/setup-session-env.js) is off here:
+        // The suites' v1 init default (tests/hermetic-harness.mjs) is off here:
         // these runs are what a user gets.
         NDX_INIT_LAYOUT: undefined,
       },
