@@ -36,10 +36,15 @@ items:
     lastModified: "2026-12-15T03:29:32.470Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1792a767-7e6d-421e-9a38-bc0964f43fe3":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-16T00:54:58.522Z"
-    activeIntervals: [{"start":"2026-12-16T00:54:58.522Z"}]
-    lastModified: "2026-12-16T00:54:59.172Z"
+    completedAt: "2026-12-16T01:05:50.597Z"
+    endedAt: "2026-12-16T01:05:50.597Z"
+    activeIntervals: [{"end":"2026-12-16T01:01:50.191Z","start":"2026-12-16T00:54:58.522Z"},{"end":"2026-12-16T01:05:50.597Z","start":"2026-12-16T01:05:50.597Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected ef5a580db2710e707fac4f0a27b3e4fec0b188ea]: graview-face, hench, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n… and 16 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 287 s, not a timeout, 10 of 16 suites passed), only on sandbox errors. Local ports are blocked: root refused to run because 4 of its files need them, web left out 121 files and sourcevision 1 (cli-serve), 6 graview-face serve tests and 14 llm-client local-provider-retry and local-provider-streaming tests failed. ps is blocked: the two hench test-gate-kill-tree tests failed. .hench/ is hidden: one llm-client repo-trust test failed. Outside the sandbox on 1c4a2ace0, both halves of root, the root-policy suite, the tests of every changed file, cli-dev, scheduler-startup and ndx validate pass. The other 15 suites were not run again: they passed in the full run on f547a150b and nothing they use has changed since. With a second file left out on purpose, the new check fails and names it. CI has not run this commit on any system."
+    lastModified: "2026-12-16T01:05:50.597Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1882c1b1-40b6-4fe3-b1b5-3a300105dc51":
     status: "completed"
