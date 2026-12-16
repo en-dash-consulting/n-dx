@@ -27,8 +27,11 @@ import { terminateProcessTree } from "../prd/llm-gateway.js";
  */
 type ChildProcess = Parameters<typeof terminateProcessTree>[0];
 
+/** A tree termination in flight; resolves what the kill could see of the process table. */
+type Termination = ReturnType<typeof terminateProcessTree>;
+
 /** Vendor CLI processes currently running, with their termination once started. */
-const liveVendorProcesses = new Map<ChildProcess, Promise<void> | undefined>();
+const liveVendorProcesses = new Map<ChildProcess, Termination | undefined>();
 
 /**
  * Register a spawned vendor CLI as live until it closes. Returns the
@@ -50,7 +53,7 @@ export function liveVendorProcessCount(): number {
  * Terminate one tracked process tree, at most once. A second request for the
  * same process returns the termination already in flight.
  */
-export function terminateTrackedVendorProcess(proc: ChildProcess): Promise<void> {
+export function terminateTrackedVendorProcess(proc: ChildProcess): Termination {
   const pending = liveVendorProcesses.get(proc);
   if (pending) return pending;
   const termination = terminateProcessTree(proc);

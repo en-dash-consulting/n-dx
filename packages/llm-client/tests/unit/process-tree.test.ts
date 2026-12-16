@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import {
+  terminateOwnTree,
   terminateProcessTree,
   terminateTreeByPidSync,
   treeKillSpawnOptions,
@@ -579,6 +580,199 @@ describe("terminateProcessTree — Windows", () => {
     });
 
     expect(killGroup).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A refused `ps` (setuid exec denied in a macOS sandbox) must not read as "no
+ * children". The kill still signals everything it can reach without the table,
+ * and its result says the table was unread and which lookup failed.
+ */
+describe("tree kill reports an unread process table", () => {
+  const PS = "ps -A -o pid=,ppid=,state=";
+  const posix = { platform: "linux" as NodeJS.Platform, forceKillTimeoutMs: 150 };
+  type Spawn = typeof import("node:child_process").spawn;
+
+  /** A ps stand-in that fails (error event or exit code) or prints `stdout`. */
+  function scriptedPs(behaviour: { error?: string; exitCode?: number; stdout?: string; hang?: boolean }) {
+    const calls: string[][] = [];
+    const impl = ((command: string, args: string[]) => {
+      calls.push([command, ...args]);
+      const proc = new EventEmitter() as EventEmitter & { stdout: EventEmitter; kill: () => boolean };
+      proc.stdout = new EventEmitter();
+      proc.kill = () => true;
+      if (behaviour.hang) return proc as unknown as ReturnType<Spawn>;
+      setTimeout(() => {
+        if (behaviour.error) {
+          proc.emit("error", Object.assign(new Error(`spawn ps ${behaviour.error}`), { code: behaviour.error }));
+          return;
+        }
+        if (behaviour.stdout) proc.stdout.emit("data", Buffer.from(behaviour.stdout));
+        proc.emit("close", behaviour.exitCode ?? 0, null);
+      }, 1);
+      return proc as unknown as ReturnType<Spawn>;
+    }) as unknown as Spawn;
+    return { impl, calls };
+  }
+
+  const refusals = [
+    { name: "a refused exec (error event)", ps: { error: "EPERM" }, reason: "EPERM" },
+    { name: "a non-zero exit", ps: { exitCode: 1 }, reason: "exit 1" },
+    { name: "empty output", ps: { stdout: "" }, reason: "missing own pid" },
+    { name: "output without the root or our own pid", ps: { stdout: " 9999     1  S\n" }, reason: "missing own pid" },
+  ];
+
+  for (const { name, ps, reason } of refusals) {
+    it(`reports ${name} as unread, and still signals the group and the child`, async () => {
+      const child = fakeChild(4242);
+      const group = fakeGroup({ drainsOn: "SIGTERM" });
+
+      const result = await terminateProcessTree(child, {
+        ...posix,
+        killGroup: group.kill,
+        spawnImpl: scriptedPs(ps).impl,
+      });
+
+      expect(result).toEqual({
+        table: "unread",
+        tableSource: null,
+        stateKnown: false,
+        failedLookups: [{ command: PS, reason }],
+        complete: false,
+      });
+      expect(group.calls[0]).toEqual({ pid: -4242, signal: "SIGTERM" });
+      expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+    });
+  }
+
+  it("reports a lookup past its deadline as unread", async () => {
+    const child = fakeChild(4242);
+    const result = await terminateProcessTree(child, {
+      ...posix,
+      scanTimeoutMs: 20,
+      killGroup: fakeGroup({ drainsOn: "SIGTERM" }).kill,
+      spawnImpl: scriptedPs({ hang: true }).impl,
+    });
+    expect(result.table).toBe("unread");
+    expect(result.failedLookups).toEqual([{ command: PS, reason: "timeout" }]);
+    expect(result.complete).toBe(false);
+  });
+
+  it("reports a ps that cannot be spawned at all as unread", async () => {
+    const child = fakeChild(4242);
+    const spawnImpl = (() => {
+      throw Object.assign(new Error("spawn ps ENOENT"), { code: "ENOENT" });
+    }) as unknown as Spawn;
+    const result = await terminateProcessTree(child, {
+      ...posix,
+      killGroup: fakeGroup({ drainsOn: "SIGTERM" }).kill,
+      spawnImpl,
+    });
+    expect(result.failedLookups).toEqual([{ command: PS, reason: "ENOENT" }]);
+    expect(result.complete).toBe(false);
+  });
+
+  it("reports a readable table with state as read and complete", async () => {
+    const child = fakeChild(4242);
+    const result = await terminateProcessTree(child, {
+      ...posix,
+      killGroup: fakeGroup({ drainsOn: "SIGTERM" }).kill,
+      spawnImpl: scriptedPs({ stdout: " 4242     1  S\n" }).impl,
+    });
+    expect(result).toEqual({ table: "read", tableSource: PS, stateKnown: true, failedLookups: [], complete: true });
+  });
+
+  it("never reports complete for a table without process state", async () => {
+    const child = fakeChild(4242);
+    const result = await terminateProcessTree(child, {
+      ...posix,
+      killGroup: fakeGroup({ drainsOn: "SIGTERM" }).kill,
+      spawnImpl: scriptedPs({ stdout: " 4242     1\n" }).impl,
+    });
+    expect(result.table).toBe("read");
+    expect(result.stateKnown).toBe(false);
+    expect(result.complete).toBe(false);
+  });
+
+  it("freeze path without a group: still stops and kills the root, and reports unread", async () => {
+    const child = fakeChild(4242);
+    const sent: { pid: number; signal: NodeJS.Signals | 0 }[] = [];
+    const dead = new Set<number>();
+    const killGroup = (pid: number, signal: NodeJS.Signals | 0): void => {
+      if (pid < 0) throw new Error("ESRCH");
+      if (signal === 0) {
+        if (dead.has(pid)) throw new Error("ESRCH");
+        return;
+      }
+      sent.push({ pid, signal });
+      if (signal === "SIGKILL") dead.add(pid);
+    };
+
+    const result = await terminateProcessTree(child, {
+      ...posix,
+      freeze: true,
+      killGroup,
+      spawnImpl: scriptedPs({ error: "EACCES" }).impl,
+    });
+
+    expect(sent).toEqual([
+      { pid: 4242, signal: "SIGSTOP" },
+      { pid: 4242, signal: "SIGKILL" },
+    ]);
+    expect(result.table).toBe("unread");
+    expect(result.failedLookups).toEqual([{ command: PS, reason: "EACCES" }]);
+    expect(result.complete).toBe(false);
+  });
+
+  it("freeze path with a group needs no table", async () => {
+    const child = fakeChild(4242);
+    const ps = scriptedPs({ error: "EPERM" });
+    const result = await terminateProcessTree(child, {
+      ...posix,
+      freeze: true,
+      killGroup: fakeGroup({ drainsOn: "SIGKILL" }).kill,
+      spawnImpl: ps.impl,
+    });
+    expect(ps.calls).toHaveLength(0);
+    expect(result).toMatchObject({ table: "not-needed", failedLookups: [], complete: true });
+  });
+
+  it("Windows reads no table", async () => {
+    const child = fakeChild(777);
+    const spawnImpl = (() => {
+      const killer = new EventEmitter();
+      setTimeout(() => {
+        child.simulateExit();
+        killer.emit("close", 0);
+      }, 1);
+      return killer;
+    }) as unknown as Spawn;
+    const result = await terminateProcessTree(child, { platform: "win32", forceKillTimeoutMs: 150, spawnImpl });
+    expect(result.table).toBe("not-needed");
+  });
+
+  it("terminateOwnTree reports unread and still signals itself", async () => {
+    const killImpl = vi.fn();
+    const result = await terminateOwnTree({
+      platform: "linux",
+      pid: 4242,
+      forceKillTimeoutMs: 50,
+      killImpl,
+      spawnImpl: scriptedPs({ exitCode: 1 }).impl,
+    });
+    expect(killImpl.mock.calls).toEqual([[4242, "SIGTERM"]]);
+    expect(result).toMatchObject({ table: "unread", failedLookups: [{ command: PS, reason: "exit 1" }], complete: false });
+  });
+
+  it("terminateOwnTree reports a table that holds its own pid as read", async () => {
+    const result = await terminateOwnTree({
+      platform: "linux",
+      pid: 4242,
+      forceKillTimeoutMs: 50,
+      killImpl: vi.fn(),
+      spawnImpl: scriptedPs({ stdout: " 4242     1  S\n" }).impl,
+    });
+    expect(result).toMatchObject({ table: "read", tableSource: PS, complete: true });
   });
 });
 
