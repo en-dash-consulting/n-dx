@@ -117,10 +117,10 @@ items:
     lastModified: "2026-12-15T05:41:43.713Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c42d9d48-03ad-403f-9f48-73895a043135":
-    status: "in_progress"
     startedAt: "2026-12-16T04:22:01.169Z"
-    activeIntervals: [{"start":"2026-12-16T04:22:01.169Z"}]
-    lastModified: "2026-12-16T04:22:03.278Z"
+    activeIntervals: [{"end":"2026-12-16T04:22:39.332Z","start":"2026-12-16T04:22:01.169Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 4daa7eb71cebce7ae96ffca54f75f00b939db0f1]: workspace\nLast 20 lines of the test gate output:\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/integration/tests-findings-rex-criteria.test.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/integration/tests-findings-rex-criteria.test.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner"
+    lastModified: "2026-12-16T04:22:40.746Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c49d7763-04d0-45b3-af08-b9c8c75c20f7":
     status: "completed"
