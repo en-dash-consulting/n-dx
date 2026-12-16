@@ -412,7 +412,9 @@ function testsMapFields(tests: TestsMap | null, path: string): Record<string, un
   const source = tests.sources.find((s) => s.path === path);
   if (source) return { testedBy: source.testedBy, reach: source.reach };
   const test = tests.tests.find((t) => t.path === path);
-  if (test) return { test: { tier: test.tier, reaches: test.reaches, behaviors: test.behaviors } };
+  if (test) {
+    return { test: { tier: test.tier, reaches: test.reaches, behaviors: test.behaviors, ...(test.fixture ? { fixture: true } : {}) } };
+  }
   return {};
 }
 
@@ -423,21 +425,24 @@ export const TESTS_MAP_ZONE_CAP = 50;
  * One zone's part of tests.json: its source files with `testedBy`, `reach`
  * and untested exports, its test files (tier and direct reach only; ask for
  * a test file by path for the rest), and uncapped counts. Each list holds at
- * most {@link TESTS_MAP_ZONE_CAP} entries, in tests.json's path order.
+ * most {@link TESTS_MAP_ZONE_CAP} entries, in tests.json's path order. A
+ * fixture test is listed with `fixture: true` and counted nowhere, as in
+ * tests.json's summary.
  */
 function zoneTestsMap(tests: TestsMap, zone: { id: string; name: string; files: string[] }) {
   const files = new Set(zone.files);
   const sources = tests.sources.filter((s) => files.has(s.path));
   const testFiles = tests.tests.filter((t) => files.has(t.path));
+  const counted = testFiles.filter((t) => t.fixture !== true);
   const byTier = { unit: 0, integration: 0, e2e: 0, unknown: 0 };
-  for (const t of testFiles) byTier[t.tier]++;
+  for (const t of counted) byTier[t.tier]++;
   return {
     zone: { id: zone.id, name: zone.name },
     counts: {
       sourceFiles: sources.length,
       sourceFilesReached: sources.filter((s) => s.testedBy.length > 0).length,
       sourceFilesWithUntestedExports: sources.filter((s) => s.untestedExports.length > 0).length,
-      testFiles: testFiles.length,
+      testFiles: counted.length,
       testFilesByTier: byTier,
     },
     sources: sources.slice(0, TESTS_MAP_ZONE_CAP).map((s) => ({
@@ -450,6 +455,7 @@ function zoneTestsMap(tests: TestsMap, zone: { id: string; name: string; files: 
       path: t.path,
       tier: t.tier,
       directlyReachedFiles: t.reaches.files.length,
+      ...(t.fixture ? { fixture: true } : {}),
     })),
     capped: sources.length > TESTS_MAP_ZONE_CAP || testFiles.length > TESTS_MAP_ZONE_CAP,
   };
@@ -458,6 +464,12 @@ function zoneTestsMap(tests: TestsMap, zone: { id: string; name: string; files: 
 /** What both tests-map tool descriptions say about the map's blind spot. */
 const TESTS_MAP_PRODUCT_CODE_NOTE =
   "The map does not read product code, so no behavior listed does not prove a test stays inside the unit tier.";
+
+/** What both tests-map tool descriptions say about the map's three markers. */
+const TESTS_MAP_MARKERS_NOTE =
+  "A behavior with importOnly: true sits in a helper the test uses in a way the analysis cannot follow, so it is never counted as real. " +
+  "A network behavior with loopback: true calls this machine and is no tier mismatch. " +
+  "A test with fixture: true is a sample test under a fixtures directory, listed but counted nowhere.";
 
 function registerTestsMapTools(server: McpServer, context: McpContext): void {
   registerTool(
@@ -469,6 +481,7 @@ function registerTestsMapTools(server: McpServer, context: McpContext): void {
       `A zone returns its source and test files, at most ${TESTS_MAP_ZONE_CAP} of each, with uncapped counts. ` +
       "Limits: the map is static and can miss coverage through a spawned CLI. Only a behavior with mocked === false is known to be real; " +
       "an absent mocked means the analysis cannot tell. untestedExports can include functions that tests do call. " +
+      `${TESTS_MAP_MARKERS_NOTE} ` +
       TESTS_MAP_PRODUCT_CODE_NOTE,
     {
       path: z.string().optional().describe("File path (relative to project root)"),
@@ -508,6 +521,7 @@ function registerFileTools(server: McpServer, context: McpContext): void {
     "Get inventory entry, zone, and imports for a file, and what the static tests map says about it. Use before modifying a file to understand its role, dependencies and tests. " +
       "A source file gets testedBy (test, tier, depth): its nearest tests, so a depth above 1 means no test imports the file directly; an empty list means no test reaches it. " +
       "A test file gets its tier, reached files and behaviors. The map is static and can miss coverage through a spawned CLI. " +
+      `${TESTS_MAP_MARKERS_NOTE} ` +
       `${TESTS_MAP_PRODUCT_CODE_NOTE} ` +
       "Experimental: only the fields from tests.json (testedBy, reach, testsMapNote, test).",
     { path: z.string().describe("File path (relative to project root)") },

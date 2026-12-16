@@ -88,6 +88,44 @@ describe("sourcevision validate on tests.json", () => {
     expect(() => cmdValidate(projectDir)).toThrow("exit 1");
   });
 
+  type Behavior = TestsMap["tests"][number]["behaviors"][number];
+  const unitTest = (behaviors: Behavior[], extra: Partial<TestsMap["tests"][number]> = {}): TestsMap["tests"][number] => ({
+    path: "tests/unit/a.test.ts",
+    tier: "unit",
+    tierSource: "path",
+    reaches: { files: [], byDepth: {}, functions: [] },
+    behaviors,
+    ...extra,
+  });
+
+  it.each<[string, Behavior]>([
+    ["loopback is false", { kind: "network", file: "tests/unit/a.test.ts", line: 1, callee: "fetch", source: "builtin", mocked: false, loopback: false as unknown as true }],
+    ["importOnly is true with mocked false", { kind: "spawn", file: "tests/unit/a.test.ts", line: 1, callee: "spawn", source: "builtin", mocked: false, importOnly: true }],
+    ["loopback is true on a spawn", { kind: "spawn", file: "tests/unit/a.test.ts", line: 1, callee: "spawn", source: "builtin", mocked: false, loopback: true }],
+  ])("fails a tests.json whose behavior's %s", (_name, behavior) => {
+    const map = testsMap();
+    map.tests = [unitTest([behavior])];
+    writeTestsMap(map);
+
+    expect(() => cmdValidate(projectDir)).toThrow("exit 1");
+  });
+
+  it("fails a tests.json whose fixture is false", () => {
+    const map = testsMap();
+    map.tests = [unitTest([], { fixture: false as unknown as true })];
+    writeTestsMap(map);
+
+    expect(() => cmdValidate(projectDir)).toThrow("exit 1");
+  });
+
+  it("fails a tests.json whose summary.fixtureTestFiles is 0", () => {
+    const map = testsMap();
+    map.summary.fixtureTestFiles = 0;
+    writeTestsMap(map);
+
+    expect(() => cmdValidate(projectDir)).toThrow("exit 1");
+  });
+
   it("fails a tests.json whose testedBy depth is a string", () => {
     const map = testsMap();
     map.sources[0].testedBy = [{ test: "tests/unit/a.test.ts", tier: "unit", depth: "1" as unknown as number }];

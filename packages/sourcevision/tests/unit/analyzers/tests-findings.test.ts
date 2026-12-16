@@ -296,6 +296,12 @@ describe("generateTestsFindings: tier mismatch", () => {
     expect(summaries[0].text).toMatch(new RegExp(`^Tier mismatch summary: ${TIER_MISMATCH_FINDINGS_CAP} of ${n} shown`));
   });
 
+  it("gives no warning for an importOnly behavior, even one marked real", () => {
+    const t = withBehaviors("tests/unit/a.test.ts", [behavior("spawn", 4, false, { importOnly: true })]);
+    const findings = run({ testsMap: map([], [t]) });
+    expect(withPrefix(findings, TESTS_FINDING_PREFIX.tierMismatch)).toEqual([]);
+  });
+
   it("names a bind and a sleep", () => {
     const t = withBehaviors("tests/unit/a.test.ts", [behavior("bind", 2, false), behavior("sleep", 3, false)]);
     const [f] = run({ testsMap: map([], [t]) });

@@ -346,13 +346,16 @@ const ADVICE_ONLY = "; advice only: the map reads tests and their helpers, not t
  * shows. At most {@link TIER_MISMATCH_FINDINGS_CAP}, most real behaviours
  * first, then path, with a `Tier mismatch summary:` stating "12 of N shown";
  * tests.json is never capped. A network call to this machine (`loopback`) is
- * no mismatch. Each ends with {@link ADVICE_ONLY}: the map does not read
+ * no mismatch, nor is a call the map cannot follow (`importOnly`). Each ends with {@link ADVICE_ONLY}: the map does not read
  * product code, so a finding is advice and its absence proves nothing.
  */
 function tierMismatchFindings(tests: readonly TestEntry[], zoneOf: (path: string) => string): Finding[] {
   const offending = tests
     .filter((t) => t.tier === "unit")
-    .map((t) => ({ test: t.path, real: t.behaviors.filter((b) => isUnitTierKind(b) && b.mocked === false && b.loopback !== true) }))
+    .map((t) => ({
+      test: t.path,
+      real: t.behaviors.filter((b) => isUnitTierKind(b) && b.mocked === false && b.importOnly !== true && b.loopback !== true),
+    }))
     .filter((t) => t.real.length > 0)
     .sort((a, b) => b.real.length - a.real.length || cmp(a.test, b.test));
   const shown = offending.slice(0, TIER_MISMATCH_FINDINGS_CAP);

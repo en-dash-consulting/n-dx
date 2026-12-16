@@ -990,7 +990,9 @@ export const TestsMapSchema = z.object({
       loopback: z.literal(true).optional(),
       beforeAssertion: z.literal(true).optional(),
       asserted: z.literal(true).optional(),
-    })),
+    })
+      .refine((b) => !(b.importOnly === true && b.mocked === false), { message: "importOnly is never with mocked false" })
+      .refine((b) => b.loopback !== true || b.kind === "network", { message: "loopback is only on a network behavior" })),
     // A sample test under a fixtures directory, counted nowhere.
     fixture: z.literal(true).optional(),
   })),

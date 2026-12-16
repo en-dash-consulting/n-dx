@@ -564,6 +564,42 @@ describe("Sourcevision MCP server factory", () => {
       expect(result.capped).toBe(false);
     });
 
+    it("leaves a fixture test out of a zone's counts and lists it with fixture: true; get_file_info keeps the flag", async () => {
+      const fixturePath = "tests/fixtures/app/tests/unit/s.test.ts";
+      await writeFile(join(svDir, DATA_FILES.tests), JSON.stringify({
+        ...testsMap(), tests: [test("tests/unit/a.test.ts"), { ...test(fixturePath), fixture: true }],
+      }), "utf-8");
+      await writeZones([{ id: "core", files: ["src/a.ts", "src/b.ts", "tests/unit/a.test.ts", fixturePath] }]);
+      const inventory = minimalInventory();
+      inventory.files.push({ path: fixturePath, language: "TypeScript", role: "test", lines: 5 });
+      await writeFile(join(svDir, DATA_FILES.inventory), JSON.stringify(inventory), "utf-8");
+
+      const result = JSON.parse((await call({ zone: "core" })).text);
+      expect(result.counts.testFiles).toBe(1);
+      expect(result.counts.testFilesByTier.unit).toBe(1);
+      expect(result.tests).toEqual([
+        { path: "tests/unit/a.test.ts", tier: "unit", directlyReachedFiles: 1 },
+        { path: fixturePath, tier: "unit", directlyReachedFiles: 1, fixture: true },
+      ]);
+
+      const server = createSourcevisionMcpServer(tmpDir);
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "test-client", version: "1.0.0" });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const info = await client.callTool({ name: "get_file_info", arguments: { path: fixturePath } });
+      const { tools } = await client.listTools();
+      await client.close();
+      await server.close();
+      expect(JSON.parse((info.content as Array<{ text: string }>)[0].text).test.fixture).toBe(true);
+      for (const name of ["get_tests_map", "get_file_info"]) {
+        const description = tools.find((t) => t.name === name)?.description ?? "";
+        expect(description).toMatch(/importOnly/);
+        expect(description).toMatch(/loopback/);
+        expect(description).toMatch(/fixture/);
+      }
+    });
+
     it("caps a zone's entries and states the uncapped counts", async () => {
       const total = TESTS_MAP_ZONE_CAP + 7;
       const paths = Array.from({ length: total }, (_, i) => `src/m${String(i).padStart(3, "0")}.ts`);
