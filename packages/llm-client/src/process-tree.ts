@@ -1134,17 +1134,21 @@ async function runTaskkill(
   }
 
   // Bounded: a taskkill that never reports back must not wedge the caller.
+  // The first of `error` and `close` decides: a taskkill that cannot start
+  // (ENOENT, EACCES, …) emits `error` and then `close` with a negative code,
+  // and that `close` must not turn the failure into success.
   let failure: string | null = "timeout";
+  let settled = false;
   await raceWithTimeout(
     new Promise<void>((resolve) => {
-      killer.once("close", () => {
-        failure = null;
+      const settle = (reason: string | null): void => {
+        if (settled) return;
+        settled = true;
+        failure = reason;
         resolve();
-      });
-      killer.once("error", (error: Error) => {
-        failure = failureReason(error);
-        resolve();
-      });
+      };
+      killer.once("close", () => settle(null));
+      killer.once("error", (error: Error) => settle(failureReason(error)));
     }),
     timeoutMs,
   );

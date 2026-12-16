@@ -573,7 +573,7 @@ describe("terminateProcessTree — Windows", () => {
     expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
   });
 
-  it("falls back to killing the child when taskkill cannot be spawned", async () => {
+  it("falls back to killing the child when spawning taskkill throws synchronously", async () => {
     const child = fakeChild(777);
     const spawnImpl = (() => {
       throw new Error("ENOENT");
@@ -589,19 +589,43 @@ describe("terminateProcessTree — Windows", () => {
     });
   });
 
-  it("reports an incomplete kill when taskkill emits an error", async () => {
-    const child = fakeChild(777);
-    const spawnImpl = (() => {
+  /**
+   * A taskkill that fails to start the way real Node reports it: `error`, then
+   * `close` with a negative code in the same tick, and no `exit`.
+   */
+  function failingSpawn(code: string) {
+    return (() => {
       const killer = new EventEmitter();
-      setTimeout(() => killer.emit("error", Object.assign(new Error("spawn taskkill EPERM"), { code: "EPERM" })), 5);
+      setTimeout(() => {
+        killer.emit("error", Object.assign(new Error(`spawn taskkill ${code}`), { code }));
+        killer.emit("close", -4058, null);
+      }, 5);
       return killer;
     }) as unknown as typeof import("node:child_process").spawn;
+  }
 
-    const result = await terminateProcessTree(child, { ...win, spawnImpl });
+  it("reports an incomplete kill when taskkill emits an error", async () => {
+    const child = fakeChild(777);
+
+    const result = await terminateProcessTree(child, { ...win, spawnImpl: failingSpawn("EPERM") });
 
     expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
     expect(result.complete).toBe(false);
     expect(result.failedLookups).toEqual([{ command: "taskkill /PID 777 /T /F", reason: "EPERM" }]);
+  });
+
+  it("reports an incomplete kill when taskkill is missing (error, then close)", async () => {
+    const child = fakeChild(777);
+
+    const result = await terminateProcessTree(child, { ...win, spawnImpl: failingSpawn("ENOENT") });
+
+    expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(result).toMatchObject({
+      complete: false,
+      treeWalkFailed: true,
+      failedLookups: [{ command: "taskkill /PID 777 /T /F", reason: "ENOENT" }],
+    });
+    expect(describeIncompleteTreeKill(result)).not.toBeNull();
   });
 
   it("reports an incomplete kill when taskkill never reports back", async () => {
