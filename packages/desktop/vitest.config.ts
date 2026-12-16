@@ -15,7 +15,7 @@ export default defineConfig({
     maxWorkers: testMaxWorkers(),
     setupFiles: [
       "../../tests/setup-color-env.js",
-      "../../tests/setup-session-env.js",
+      "../../tests/setup-hermetic-env.js",
       "../../tests/setup-exit-trace.js",
     ],
     include: ["tests/**/*.test.ts"],
