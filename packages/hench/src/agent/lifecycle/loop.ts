@@ -25,7 +25,7 @@ import {
   resolveLLMVendor,
   withVendorOverride,
 } from "../../store/project-config.js";
-import { LLM_VENDOR, resolveModel, defaultRegistry, createOpenAiApiProvider, supportsOpenAiTurns, resolveTaskModel, DEFAULT_EXECUTION_POLICY, classifyLLMError, getNextFailoverAttempt, toOpenAiToolDefs, parseLmStudioError, resolveLocalTimeoutMs, fetchLocalCompletion, ClaudeClientError, isAuthError } from "../../prd/llm-gateway.js";
+import { LLM_VENDOR, resolveModel, defaultRegistry, createOpenAiApiProvider, supportsOpenAiTurns, resolveTaskModel, DEFAULT_EXECUTION_POLICY, classifyLLMError, getNextFailoverAttempt, toOpenAiToolDefs, parseLmStudioError, resolveLocalTimeoutMs, fetchLocalCompletion, ClaudeClientError, isAuthError, claudeApiClientOptions } from "../../prd/llm-gateway.js";
 import type {
   LLMProvider,
   GeminiToolProvider,
@@ -343,13 +343,7 @@ async function initApiResources(
   if (auth.apiRefusal || !auth.key) {
     throw auth.apiRefusal ?? new Error(`No Claude API key resolves from ${config.apiKeyEnv}.`);
   }
-  const apiKey = auth.key.value;
-
-  const anthropicOpts: Record<string, unknown> = { apiKey };
-  if (claudeConfig.api_endpoint) {
-    anthropicOpts.baseURL = claudeConfig.api_endpoint;
-  }
-  const client = new Anthropic(anthropicOpts as ConstructorParameters<typeof Anthropic>[0]);
+  const client = new Anthropic(claudeApiClientOptions(auth.key.value, claudeConfig));
 
   const toolCtx = buildToolContext(
     config, projectDir, store, taskId, testCommand, startingHead, configBackstop, abortSignal,
