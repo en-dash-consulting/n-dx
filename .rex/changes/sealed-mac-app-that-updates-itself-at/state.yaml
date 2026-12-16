@@ -14,7 +14,14 @@ items:
     lastModified: "2026-12-15T21:43:28.511Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "47f29e61-10d3-47d0-bbbd-ce5353324b73":
-    lastModified: "2026-12-16T03:09:06.932Z"
+    status: "completed"
+    startedAt: "2026-12-16T03:09:37.018Z"
+    completedAt: "2026-12-16T03:10:52.986Z"
+    endedAt: "2026-12-16T03:10:52.986Z"
+    activeIntervals: [{"end":"2026-12-16T03:10:52.986Z","start":"2026-12-16T03:09:37.018Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "path.posix in sealed runtime; win32 skip of mode assertion; fixed 1 s hold watch"
+    lastModified: "2026-12-16T03:10:52.986Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "52609e46-8522-46b0-9782-9acd0175ade8":
     status: "completed"

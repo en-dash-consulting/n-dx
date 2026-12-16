@@ -168,7 +168,7 @@ describe("hub session hand-over", () => {
     const entry: QueueEntry = { projectId: "p", workspace: null, taskId: "t1", options: { contextNotes: "keep" }, enqueuedAt: "2026-12-15T00:00:00.000Z" };
     const queue = { entries: [entry], dropped: [] };
     writeHubHandover({ home, port, token: token(), now: () => Date.now() - SESSION_HANDOVER_MAX_AGE_MS - 60_000 }, { sessions: [], queue, forUpdate: true });
-    expect(statSync(file).mode & 0o077).toBe(0);
+    if (process.platform !== "win32") expect(statSync(file).mode & 0o077).toBe(0);
     const forUpdate = takeHubHandover({ home, port, token: token() });
     expect(forUpdate).toMatchObject({ taken: true, forUpdate: true, queue: { entries: [entry], dropped: [] } });
     expect(existsSync(file)).toBe(false);

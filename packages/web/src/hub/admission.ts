@@ -82,6 +82,9 @@ export const MAX_HOLD_TTL_MS = 5 * 60_000;
 /** The shortest: a hold that lapses before its holder can renew it is no hold. */
 export const MIN_HOLD_TTL_MS = 1_000;
 
+/** How often a hold is checked for expiry; fixed, so it never depends on a request. */
+export const HOLD_WATCH_INTERVAL_MS = 1_000;
+
 /** A requested hold length, clamped to [{@link MIN_HOLD_TTL_MS}, {@link MAX_HOLD_TTL_MS}]. */
 export function boundHoldTtl(ttlMs: number | undefined): number {
   if (ttlMs === undefined || !Number.isFinite(ttlMs)) return DEFAULT_HOLD_TTL_MS;
@@ -443,7 +446,7 @@ export class AdmissionGate {
   private lastSnapshot: AdmissionSnapshot = { running: 0, freeMemoryBytes: null };
   private lastPressure: MemoryPressure = "unknown";
   private hold: AdmissionHold | null = null;
-  private holdTimer: ReturnType<typeof setTimeout> | undefined;
+  private holdTimer: ReturnType<typeof setInterval> | undefined;
   /** Admitted requests not yet answered by their server, plus queued entries being replayed. */
   private starting = 0;
   /**
@@ -602,9 +605,7 @@ export class AdmissionGate {
       since: current?.since ?? new Date(now).toISOString(),
       expiresAt: new Date(now + ttl).toISOString(),
     };
-    this.clearHoldTimer();
-    this.holdTimer = setTimeout(() => this.currentHold(), ttl);
-    this.holdTimer.unref?.();
+    this.armHoldWatch();
     this.lastSnapshot = { ...this.lastSnapshot, held: true };
     this.options.onHoldChange?.({ ...this.hold });
     if (!current) {
@@ -653,9 +654,23 @@ export class AdmissionGate {
     void this.drain();
   }
 
+  /**
+   * Watch for the hold's expiry on a fixed beat, so no timer's length comes
+   * from a request. One watch serves every renewal; it stops itself once the
+   * hold is gone, and a hold ends within {@link HOLD_WATCH_INTERVAL_MS} of its expiry.
+   */
+  private armHoldWatch(): void {
+    if (this.holdTimer !== undefined) return;
+    this.holdTimer = setInterval(() => {
+      this.currentHold();
+      if (this.hold === null) this.clearHoldTimer();
+    }, HOLD_WATCH_INTERVAL_MS);
+    this.holdTimer.unref?.();
+  }
+
   private clearHoldTimer(): void {
     if (this.holdTimer === undefined) return;
-    clearTimeout(this.holdTimer);
+    clearInterval(this.holdTimer);
     this.holdTimer = undefined;
   }
 

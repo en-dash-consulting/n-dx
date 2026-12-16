@@ -94,10 +94,12 @@ function runtimeDirName(manifest) {
  */
 function sealedRuntimeRoot(execPath, opts = {}) {
   if ((opts.platform || process.platform) !== "darwin") return null;
-  const macos = path.dirname(execPath);
-  const contents = path.dirname(macos);
-  if (path.basename(macos) !== "MacOS" || path.basename(contents) !== "Contents" || !/\.app$/i.test(path.basename(path.dirname(contents)))) return null;
-  const root = path.join(contents, "Resources", "ndx-runtime");
+  // Only macOS paths get here, so they are POSIX whatever host runs the check.
+  const posix = path.posix;
+  const macos = posix.dirname(execPath);
+  const contents = posix.dirname(macos);
+  if (posix.basename(macos) !== "MacOS" || posix.basename(contents) !== "Contents" || !/\.app$/i.test(posix.basename(posix.dirname(contents)))) return null;
+  const root = posix.join(contents, "Resources", "ndx-runtime");
   return (opts.isDirectory || isDirectory)(root) ? root : null;
 }
 
@@ -111,10 +113,11 @@ function sealedRuntimeRoot(execPath, opts = {}) {
  * @returns {{ dir: string } | { error: string }}
  */
 function sealedRuntime(manifest, root, opts = {}) {
-  const dir = path.join(root, runtimeDirName(manifest));
+  // `root` is a macOS path (see sealedRuntimeRoot), so POSIX on any host.
+  const dir = path.posix.join(root, runtimeDirName(manifest));
   let marker;
   try {
-    marker = (opts.readFile || ((p) => fs.readFileSync(p, "utf8")))(path.join(dir, COMPLETE_MARKER));
+    marker = (opts.readFile || ((p) => fs.readFileSync(p, "utf8")))(path.posix.join(dir, COMPLETE_MARKER));
   } catch {
     return { error: `the app's n-dx runtime ${dir} is missing` };
   }

@@ -256,7 +256,7 @@ describe("the sealed runtime of n-dx Desktop's Mac app", () => {
 
   it("is the directory named for this executable's payload, with a marker naming the same hash", () => {
     expect(runtimeDirName(manifest)).toBe(`1.2.3-${"ab".repeat(8)}`);
-    expect(sealedRuntime(manifest, root, { readFile: () => `${manifest.hash}\n` })).toEqual({ dir: join(root, runtimeDirName(manifest)) });
+    expect(sealedRuntime(manifest, root, { readFile: () => `${manifest.hash}\n` })).toEqual({ dir: `${root}/${runtimeDirName(manifest)}` });
   });
 
   it("is an error, never a reason to unpack, when it is missing or another build's", () => {

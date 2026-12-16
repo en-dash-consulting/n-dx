@@ -593,6 +593,27 @@ describe("AdmissionGate hold", () => {
     }
   });
 
+  it("watches a hold on a fixed beat, whatever length it asks for, and stops with it", () => {
+    vi.useFakeTimers();
+    try {
+      const { gate } = makeGate();
+      gate.takeHold("desktop", "update", 5 * 60_000);
+      gate.takeHold("desktop", "update", 5 * 60_000);
+      expect(vi.getTimerCount()).toBe(1);
+      gate.releaseHold("desktop");
+      expect(vi.getTimerCount()).toBe(0);
+
+      gate.takeHold("desktop", "update", 2_500);
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(3_000);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(gate.snapshot().held).toBe(false);
+      gate.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("counts an admitted start until its server has answered", async () => {
     const { gate } = makeGate();
     const result = await gate.admit({ projectId: "alpha", workspace: null, taskId: "a" });
