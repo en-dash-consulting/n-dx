@@ -48,15 +48,26 @@ or shell tools. Executor and self-review have the following Rex permissions.
   require a target and an explicit `relation: "touches"`, and verify under the
   write transaction that the requested change has no amendments. Deny a missing
   or mismatched lookup. Even a touch can clear pending human confirmation on
-  an amendment. The inferred relation could also amend product requirements. Refuse `amends`, `propose` and amendment
-  fields (`proposed`, `criteria`, `summary`).
+  an amendment. The inferred relation could also amend product requirements.
+  Refuse `amends`, `propose` and amendment fields (`proposed`, `criteria`, `summary`).
+- Executor and self-review intentionally bypass Inbox triage. A change they
+  add with `touches` never enters the Inbox. Recording a touch on an
+  amendment-free change removes it from the Inbox, even if someone else
+  created it or a person left it there. In either case, `ndx work --loop`
+  can select the change without a person placing it. Placement does not
+  check who created the change, and `discoveredFrom` does not restrict it.
+  The project owner accepted this behavior on December 16, 2026.
 
 Hench owns claims. Reviewers submit findings through their reports. Only Hench
 validates and persists those findings. Match duplicates using Hench’s own
 validated report records. Executor-controlled `source` and `discoveredFrom`
-cannot suppress a finding. Claim coordination may use the shared
-Git directory. Release must verify the holder and assigned checkout to prevent
-releasing another worktree's claim.
+cannot suppress a finding. The servers cannot distinguish a finding from a
+follow-up. A self-reviewer who adds a change through `add_item` uses the
+follow-up rights above. Hench does not deduplicate that change or hold it for
+operator approval.
+
+Claim coordination may use the shared Git directory. Release must verify the
+holder and assigned checkout to prevent releasing another worktree's claim.
 
 ### Operations that depend on arguments
 
@@ -162,6 +173,9 @@ interface ReviewAttempt {
   sessionId: string;
   missingReport: boolean;
   recoveries: 0 | 1;
+  verified: boolean;     // Hench verified this record against the review binding
+  nextId: string;        // Recovery attempt ID must equal id
+  nextSessionId: string; // Recovery session ID must equal sessionId
 }
 ```
 

@@ -83,6 +83,17 @@ describe('managed authority handoff oracle (not runtime enforcement)', () => {
       expect(call(authority, name)).toBe('deny');
     }
   });
+  it.each(['executor', 'self-review'])('%s may skip Inbox triage by adding or recording touches', role => {
+    const authority = binding(role);
+    expect(call(authority, 'add_item', { type: 'change', title: 'Follow-up', touches: ['A1'] })).toBe('allow');
+
+    const parked = { id: 'parked-by-user', target: 'A1', relation: 'touches' };
+    const evidence = { ...verified, change: { verified: true, input: parked.id, hasAmends: false } };
+    expect(call(authority, 'place_change', parked, evidence)).toBe('allow');
+    expect(call(authority, 'place_change', parked, {
+      ...evidence, change: { ...evidence.change, hasAmends: true },
+    })).toBe('deny');
+  });
   it('keeps independent review read-only and denies managed execution even with trust', () => {
     const review = binding('independent-review');
     for (const name of MCP_CONTRACT.rex.persist) expect(call(review, name)).toBe('deny');
@@ -302,6 +313,10 @@ describe('revised contract boundaries', () => {
     b.servers.at(-1).transport = 'http';
     expect(call(b, 'get_capabilities')).toBe('deny');
   });
+  it('requires the same execution trust even when the digests match', () => {
+    const executor = binding();
+    expect(contractSameAuthority(executor, { ...executor, executionTrusted: false })).toBe(false);
+  });
   it('starts independent and mandatory-fresh reviews fresh and permits one missing-report recovery', () => {
     expect(contractCanContinue(binding(), binding('self-review'), true, 'new-review')).toBe(true);
     expect(contractCanContinue(binding(), { ...binding('self-review'), mandatoryFresh: true }, true, 'new-review')).toBe(false);
@@ -311,6 +326,7 @@ describe('revised contract boundaries', () => {
       expect(contractCanContinue(regular, regular, true)).toBe(false);
       const attempt = { id: 'attempt', nextId: 'attempt', sessionId: 'review-session', nextSessionId: 'review-session', verified: true, missingReport: true, recoveries: 0 };
       expect(contractReviewRecovery(b, b, attempt, true)).toBe(true);
+      expect(contractReviewRecovery(b, regular, attempt, true)).toBe(false);
       expect(contractReviewRecovery(regular, regular, attempt, true)).toBe(true);
       expect(contractReviewRecovery(binding(), regular, attempt, true)).toBe(false);
       expect(contractReviewRecovery(b, { ...b, confinementDigest: 'changed' }, attempt, true)).toBe(false);
