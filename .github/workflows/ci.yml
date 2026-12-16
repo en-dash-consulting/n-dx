@@ -307,14 +307,99 @@ jobs:
             exit 1
           fi
 
+      - name: Forbid edits to existing changesets
+        # A PR adds its own changeset files and never modifies or renames one
+        # already on main: the next release may consume and delete that file,
+        # so the edit is lost or conflicts (PR #1094, .changeset/hench-php-guards.md).
+        # Additions pass, and so do deletions here: the next step judges those.
+        # pull_request only, like the deletion guard: merge_group carries no
+        # labels, and the PR's own run already enforced this before its
+        # required checks let it into the queue; on push to main the diff is
+        # empty. The three-dot diff against origin/main (fetch-depth 0 on this
+        # leg) is the PR's diff. Rename detection stays on so a renamed
+        # changeset is not read as a delete plus an add.
+        # Deliberate edits (rewording notes before a release) pass with the
+        # changeset:edit-ok label, which this run reads from the `labeled`
+        # event's payload: the label must be on the PR when ci:run is added.
+        # CHANGESET_EDIT_OK is a boolean expression in env:, so no label or PR
+        # text reaches the shell; never interpolate either into run:.
+        # scripts/changeset-pr-checks.mjs classifies the lines and spawns
+        # nothing; it exits non-zero on an edit without the label, a crash, or
+        # an unset CHANGESET_EDITED or CHANGESET_EDIT_OK (keep the export and
+        # the env). core.quotePath=false keeps a non-ASCII path raw; quoted,
+        # the classifier would skip it.
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        env:
+          CHANGESET_EDIT_OK: ${{ contains(github.event.pull_request.labels.*.name, 'changeset:edit-ok') }}
+        run: |
+          CHANGESET_EDITED=$(git -c core.quotePath=false diff --find-renames --diff-filter=MR --name-status origin/main...HEAD -- '.changeset/*.md')
+          export CHANGESET_EDITED
+          node scripts/changeset-pr-checks.mjs no-changeset-edits
+
+      - name: Forbid deleting changesets outside the version PR
+        # No ordinary PR deletes a changeset already on main (edits are
+        # forbidden above, and a malformed one never reaches main), so a
+        # deletion is a bad merge resolution that silently drops another PR's
+        # release note. The version PR passes: it deletes at least one, adds
+        # none, leaves none, and bumps package versions with their CHANGELOGs
+        # (the release evidence, as in "Validate changesets" below).
+        # pull_request only: in merge_group, HEAD holds every earlier queue
+        # entry, so a PR queued behind the version PR would see its deletions
+        # and fail; on push to main the diff is empty. A deliberate deletion
+        # (reverting a feature whose changeset is pending) passes with the
+        # changeset:edit-ok label, read as in the step above: it must be on the
+        # PR when ci:run is added. The script classifies and spawns nothing;
+        # keep all four exports and CHANGESET_EDIT_OK.
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        env:
+          CHANGESET_EDIT_OK: ${{ contains(github.event.pull_request.labels.*.name, 'changeset:edit-ok') }}
+        run: |
+          CHANGESET_ADDED=$(git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only origin/main...HEAD -- '.changeset/*.md')
+          CHANGESET_DELETED=$(git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only origin/main...HEAD -- '.changeset/*.md')
+          RELEASE_PACKAGE_DIFF=$(git -c core.quotePath=false diff -U0 origin/main...HEAD -- 'packages/*/package.json')
+          RELEASE_CHANGELOGS=$(git -c core.quotePath=false diff --name-only origin/main...HEAD -- 'packages/*/CHANGELOG.md')
+          export CHANGESET_ADDED CHANGESET_DELETED RELEASE_PACKAGE_DIFF RELEASE_CHANGELOGS
+          node scripts/changeset-pr-checks.mjs no-changeset-deletions
+
       - name: Validate changesets
         # Validates every changeset's front matter against the workspace
         # (catches stale package names like "rex" vs "@n-dx/rex" that would
         # otherwise only fail in the Release workflow after merge to main).
         # --since=origin/main is required because PR checkouts are detached
         # HEAD with no local "main" branch for changeset to diff against.
+        #
+        # Skipped on the Changesets version PR, which consumes every changeset
+        # while bumping package.json, so `changeset status` would exit 1. It is
+        # detected by content, not branch name: against origin/main the branch
+        # deletes a changeset, adds none and leaves none, and carries release
+        # evidence: at least one packages/<pkg>/package.json "version" change,
+        # each with a changed packages/<pkg>/CHANGELOG.md. Without the evidence
+        # an ordinary PR that removes the last pending changeset would skip
+        # changeset status. git runs here, in the step;
+        # scripts/changeset-pr-checks.mjs only classifies what it is given, so
+        # it spawns nothing, and exits 2 on any of the four exports unset. A bare
+        # `github.head_ref != 'changeset-release/main'` would not do: in the
+        # merge queue (merge_group) head_ref is empty, so that test is true and
+        # the step would still run and fail the queued version PR. The content
+        # check holds in pull_request and merge_group alike (fetch-depth 0 gives
+        # both origin/main); on push to main the diff is empty, so it runs.
+        # core.quotePath=false keeps non-ASCII paths raw, as in the guard.
         if: runner.os == 'Linux'
-        run: pnpm exec changeset status --since=origin/main
+        run: |
+          CHANGESET_ADDED=$(git -c core.quotePath=false diff --no-renames --diff-filter=A --name-only origin/main...HEAD -- '.changeset/*.md')
+          CHANGESET_DELETED=$(git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only origin/main...HEAD -- '.changeset/*.md')
+          RELEASE_PACKAGE_DIFF=$(git -c core.quotePath=false diff -U0 origin/main...HEAD -- 'packages/*/package.json')
+          RELEASE_CHANGELOGS=$(git -c core.quotePath=false diff --name-only origin/main...HEAD -- 'packages/*/CHANGELOG.md')
+          export CHANGESET_ADDED CHANGESET_DELETED RELEASE_PACKAGE_DIFF RELEASE_CHANGELOGS
+          verdict=0
+          node scripts/changeset-pr-checks.mjs is-version-pr || verdict=$?
+          if [ "$verdict" -eq 0 ]; then
+            echo "Changesets version PR — skipping changeset status."
+            exit 0
+          fi
+          # 1 is "not the version PR"; anything else (2: usage error) fails.
+          if [ "$verdict" -ne 1 ]; then exit "$verdict"; fi
+          pnpm exec changeset status --since=origin/main
 
   # THE TEST SUITES: FOUR GROUPS PER OS ON NODE 22, PLUS THE FOUR ON NODE 26 ON
   # LINUX: SIXTEEN JOBS, ALL IN PARALLEL.

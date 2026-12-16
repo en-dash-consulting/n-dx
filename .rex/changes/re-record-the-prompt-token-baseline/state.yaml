@@ -1,0 +1,22 @@
+schema: "rex/v2"
+items:
+  "1da6702c-bd29-455c-bf09-3694632a6cb8":
+    status: "completed"
+    startedAt: "2026-12-04T18:23:12.056Z"
+    completedAt: "2026-12-04T18:23:12.056Z"
+    endedAt: "2026-12-04T18:23:12.056Z"
+    activeIntervals: [{"end":"2026-12-04T18:23:12.056Z","start":"2026-12-04T18:23:12.056Z"}]
+    appliedAt: "2026-12-04T18:23:12.056Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-04T18:03:57.552Z"
+    lastModified: "2026-12-04T18:23:12.056Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "aac445eb-bea2-4820-93b2-0c4021f49a51":
+    status: "completed"
+    startedAt: "2026-12-04T18:04:46.490Z"
+    completedAt: "2026-12-04T18:23:12.056Z"
+    endedAt: "2026-12-04T18:23:12.056Z"
+    activeIntervals: [{"end":"2026-12-04T18:05:54.164Z","start":"2026-12-04T18:04:46.490Z"},{"end":"2026-12-04T18:23:12.056Z","start":"2026-12-04T18:23:12.056Z"}]
+    failureReason: "git is unusable in this run's sandbox (cannot read ~/.config/git/config, xcrun cache denied; also with sandbox override). prompt-census --write treats failed `git status` as dirty and refuses; --allow-dirty stamps a non-sha commit that fails the test's /^[0-9a-f]{7,40}$/ check; and the result could not be committed. Re-run where git works: `node scripts/prompt-census.mjs --write`, then `node_modules/.bin/vitest run tests/e2e/prompt-census.test.js`, commit the baseline only."
+    lastModified: "2026-12-04T18:23:12.056Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

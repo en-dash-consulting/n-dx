@@ -1,0 +1,16 @@
+packages/core/CHANGELOG.md
+packages/graview-face/CHANGELOG.md
+packages/graview/CHANGELOG.md
+packages/hench/CHANGELOG.md
+packages/lang-go/CHANGELOG.md
+packages/lang-java/CHANGELOG.md
+packages/lang-kit/CHANGELOG.md
+packages/lang-php/CHANGELOG.md
+packages/lang-python/CHANGELOG.md
+packages/lang-runtime/CHANGELOG.md
+packages/lang-sql/CHANGELOG.md
+packages/lang-terraform/CHANGELOG.md
+packages/llm-client/CHANGELOG.md
+packages/rex/CHANGELOG.md
+packages/sourcevision/CHANGELOG.md
+packages/web/CHANGELOG.md
