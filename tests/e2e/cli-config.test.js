@@ -441,6 +441,26 @@ describe("n-dx config", () => {
       expect(config.testGate).toBeUndefined();
     });
 
+    // coerceValue keeps the type the file holds, so a boolean stored as a
+    // string ("yes" from a typo) used to make the repair store "false" as a
+    // string as well, which hench refuses just the same.
+    it("repairs a boolean setting stored as a string", async () => {
+      const file = join(tmpDir, ".hench", "config.json");
+      const before = JSON.parse(await readFile(file, "utf-8"));
+      await writeFile(file, JSON.stringify({ ...before, skipFullTestGate: "yes" }));
+
+      expect(run(["hench.skipFullTestGate", "false", tmpDir])).toContain("hench.skipFullTestGate = false");
+      expect(JSON.parse(await readFile(file, "utf-8")).skipFullTestGate).toBe(false);
+    });
+
+    it.each(["yes", "1", "False", ""])("refuses %j for a boolean setting and writes nothing", async (value) => {
+      const file = join(tmpDir, ".hench", "config.json");
+      const before = await readFile(file, "utf-8");
+
+      expect(runFail(["hench.autonomous", value, tmpDir])).toMatch(/Invalid value for "hench\.autonomous": Expected "true" or "false"/);
+      expect(await readFile(file, "utf-8")).toBe(before);
+    });
+
     it("sets a nested value", async () => {
       run(["hench.guard.commandTimeout", "60000", tmpDir]);
 

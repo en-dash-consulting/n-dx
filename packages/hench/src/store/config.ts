@@ -142,10 +142,9 @@ function applyOverrideLayer(
     );
   }
   // `candidate`, not the parsed config: the success path above returns the
-  // merged object unparsed, and HenchConfig carries fields the schema does
-  // not declare (skipFullTestGate, planOnlyMaxRetries, selfHeal). Returning
-  // the parsed config here would let one invalid field silently discard every
-  // valid override of those — a loss no warning above mentions, and one that
+  // merged object unparsed. Returning the parsed config here would let one
+  // invalid field strip any key the schema does not declare and materialise
+  // defaults in the others — a change no warning above mentions, and one that
   // would depend on whether some unrelated field happened to be valid.
   return repaired ? (repaired.candidate as unknown as HenchConfig) : lower;
 }
