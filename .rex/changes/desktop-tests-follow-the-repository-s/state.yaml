@@ -1,0 +1,23 @@
+schema: "rex/v2"
+items:
+  "0b67aeb9-eb6d-4841-b97c-db9306d2755b":
+    status: "completed"
+    startedAt: "2026-12-15T04:58:42.535Z"
+    completedAt: "2026-12-15T05:00:13.173Z"
+    endedAt: "2026-12-15T05:00:13.173Z"
+    activeIntervals: [{"end":"2026-12-15T05:00:13.173Z","start":"2026-12-15T04:58:42.535Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Desktop vitest config hides spawns, caps workers, loads shared setup; desktop added to rex+sourcevision group in ci.yml and release.yml; home-and-launch test made path-neutral."
+    lastModified: "2026-12-15T05:00:13.173Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d802fb97-0e76-4a1d-ac1f-aa0338a860dd":
+    status: "completed"
+    startedAt: "2026-12-15T05:00:13.173Z"
+    completedAt: "2026-12-15T05:00:13.173Z"
+    endedAt: "2026-12-15T05:00:13.173Z"
+    activeIntervals: [{"end":"2026-12-15T05:00:13.173Z","start":"2026-12-15T05:00:13.173Z"}]
+    appliedAt: "2026-12-15T05:00:13.173Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-15T04:47:10.579Z"
+    lastModified: "2026-12-15T05:00:13.173Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
