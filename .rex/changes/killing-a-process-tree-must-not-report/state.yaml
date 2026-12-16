@@ -11,6 +11,9 @@ items:
     resolutionDetail: "Closed by hand on commit 0b21a8f55, under the top-level hub's overnight ruling (logged in overnight-judgement-calls.md). hench's test gate did not pass. Linux and Windows have not run this commit; CI must pass on all three systems before merge.\n\nThe gate (`node scripts/run-all-tests.mjs affected 49e03cba4…`) failed for \"workspace\": \"0/1 suites passed — failed: root (tests/**)\". The root suite refused to start in the sandbox: \"test-gate: excluded … reason: loopback unavailable … [vitest-bind-aware] Required tests need local socket binding\". That is the accepted cause \"a local port is refused\".\n\nOwn runs outside the sandbox on 0b21a8f55 (`node scripts/run-all-tests.mjs affected d5efc4a71`, log process-tree-t3-0b21a8f55-affected.log in the hub's notes folder): root tests 5576/0, root drift 1186/0, root policy 270/0, graview 110/0, rex 7538/0, hench 6438/0. llm-client, sourcevision and web each have exactly one failure, the same three that fail only on this Mac and also fail identically on untouched main 58cabe4fb (shown for 421bb39e): llm-client sandbox.test seatbelt slot (~/go), sourcevision cli-analyze-credentials PHP targets, web hub-admission (memory pressure). By name: tests/e2e/cli-dev.test.js, tests/integration/scheduler-startup.test.js, tests/e2e/domain-isolation.test.js, tests/e2e/architecture-policy.test.js and tests/integration/cross-package-contracts.test.js, 602/0.\n\nChange: describeIncompleteTreeKill is listed in the hench → llm-client runtime contract list and in the gateway export auto-detection list. No other check changed."
     lastModified: "2026-12-16T06:18:58.438Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "3a0df971-acd1-434b-96c2-1cb8c6ce46c6":
+    lastModified: "2026-12-16T16:58:57.052Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "421bb39e-7999-438d-9832-ce42969670a2":
     status: "completed"
     startedAt: "2026-12-16T04:35:21.749Z"
@@ -57,7 +60,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "634515dc-4401-4bb4-b6e0-0a590adacdde":
     createdAt: "2026-12-15T16:48:34.265Z"
-    lastModified: "2026-12-16T06:36:20.014Z"
+    lastModified: "2026-12-16T16:59:18.260Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "663ece46-f7c3-43a5-aac6-090d0c5a603e":
     status: "completed"
@@ -83,4 +86,7 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand on commit bd9f90c60 (review finding on en-dash-consulting/n-dx#1209), under the top-level hub's overnight rulings. hench's test gate did not pass. Linux and Windows have not run this commit; CI must pass on all three systems before merge.\n\nChange: terminateProcessTree takes `spawnedAsGroupLeader`, which exec passes when it spawned the child `detached`. A child that has already exited, but led its group, gets its group probed with signal 0. If the group has members, it is SIGTERMed, given a bounded wait, then SIGKILLed (SIGKILL at once under freeze). The result is `leaderExited: true` with `complete: false`, and describeIncompleteTreeKill words it on its own. A group with no members still reports not-needed. Windows is untouched; it is its own task.\n\nFails first: on pre-fix 43405c072, in scratch worktree /private/tmp/claude-501/s/043558181155/scratchpad/prefix-check, 7 failed and 61 passed:\n- the new integration test exec-exited-leader-tree-kill.test.ts, both cases (default sweep and freeze);\n- 5 new unit tests.\nAll pass on bd9f90c60.\n\nThe gate (`node scripts/run-all-tests.mjs affected 43405c072…`) failed in the sandbox only for the accepted causes listed on 4716bd0f:\n- ~/.codex refused;\n- a local port refused;\n- .hench hidden;\n- the holder.json probe's own `ps` call;\n- rex analyze-usage-window, which is sandbox-only.\nGate logs: process-tree-r2-gate-test-logs/.\n\nOwn run outside the sandbox on bd9f90c60 (log process-tree-r2-bd9f90c60-affected.log): root tests 5576/0, root drift 1187/0, root policy 270/0, graview 110/0, rex 7538/0, hench 6438/0. llm-client, sourcevision and web each have one failure, the same three Mac-only failures that fail on untouched main 58cabe4fb. By name:\n- the required tests cli-dev and scheduler-startup: 14/14;\n- rex analyze-usage-window: 2/2;\n- llm-client exec-exited-leader-tree-kill, process-tree-freeze-detached, process-tree-ps-refused, process-tree unit, exec-freeze-flag and exec-tree-kill-result: 80/0;\n- hench test-gate-kill-tree and test-gate: 36/0."
     lastModified: "2026-12-16T07:08:52.873Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f76e5fc1-99ba-4cc7-8223-690e5b164d52":
+    lastModified: "2026-12-16T16:59:18.260Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
