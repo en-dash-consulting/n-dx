@@ -34,16 +34,19 @@ export class OpenAiAgentTurn {
         messages.push(original);
         continue;
       }
-      const toolCalls = message.content.filter(block => block.type === "tool_use");
+      // The SDK's MessageParam unions a system message whose blocks are text only;
+      // widen once so the block filters below narrow across every role.
+      const blocks: Anthropic.ContentBlockParam[] = message.content;
+      const toolCalls = blocks.filter(block => block.type === "tool_use");
       if (toolCalls.length) {
-        messages.push({ role: "assistant", content: message.content
+        messages.push({ role: "assistant", content: blocks
           .filter(block => block.type === "text").map(block => block.text).join("\n"),
           toolCalls: toolCalls.map(block => ({ id: block.id, name: block.name,
             arguments: block.input as Record<string, unknown> })),
         });
         continue;
       }
-      for (const block of message.content) {
+      for (const block of blocks) {
         if (block.type === "text") messages.push({ role: message.role, content: block.text });
         else if (block.type === "tool_result") {
           messages.push({
