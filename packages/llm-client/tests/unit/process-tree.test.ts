@@ -1,7 +1,14 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { EventEmitter } from "node:events";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import type { ChildProcess } from "node:child_process";
 import {
+  parseLsofFields,
+  parseProcStat,
+  parsePsListing,
+  pgrepExitIsListing,
   terminateOwnTree,
   terminateProcessTree,
   terminateTreeByPidSync,
@@ -125,7 +132,8 @@ describe("terminateProcessTree — POSIX", () => {
   /** No descendants — the root pid is the only entry. */
   const NO_CHILDREN = " 4242     1\n";
 
-  const posix = { platform: "linux" as NodeJS.Platform, forceKillTimeoutMs: 150 };
+  // macOS, where ps is the first lookup. On Linux the host's /proc comes first.
+  const posix = { platform: "darwin" as NodeJS.Platform, forceKillTimeoutMs: 150 };
 
   it("signals the process group, not just the child", async () => {
     const child = fakeChild(4242);
@@ -299,7 +307,8 @@ describe("terminateProcessTree — POSIX", () => {
 });
 
 describe("terminateProcessTree — POSIX freeze-verify-kill", () => {
-  const posix = { platform: "linux" as NodeJS.Platform, forceKillTimeoutMs: 300, freeze: true };
+  // macOS, where ps is the first lookup. On Linux the host's /proc comes first.
+  const posix = { platform: "darwin" as NodeJS.Platform, forceKillTimeoutMs: 300, freeze: true };
 
   /** Reuses the POSIX describe's ps stand-in via a local copy of the shape. */
   function fakePs(listing: string | string[]) {
@@ -492,7 +501,7 @@ describe("freeze and graceful are distinct policies", () => {
     };
 
     await terminateProcessTree(child, {
-      platform: "linux",
+      platform: "darwin",
       forceKillTimeoutMs: 150,
       freeze,
       killGroup,
@@ -588,32 +597,57 @@ describe("terminateProcessTree — Windows", () => {
  * children". The kill still signals everything it can reach without the table,
  * and its result says the table was unread and which lookup failed.
  */
-describe("tree kill reports an unread process table", () => {
-  const PS = "ps -A -o pid=,ppid=,state=";
-  const posix = { platform: "linux" as NodeJS.Platform, forceKillTimeoutMs: 150 };
-  type Spawn = typeof import("node:child_process").spawn;
+const PS = "ps -A -o pid=,ppid=,state=";
+const LSOF = "/usr/sbin/lsof -b -w -a -d cwd -F pRg";
+const PGREP = "pgrep -P <pid>";
+type Spawn = typeof import("node:child_process").spawn;
+type Behaviour = { error?: string; exitCode?: number; stdout?: string; stderr?: string; hang?: boolean };
 
-  /** A ps stand-in that fails (error event or exit code) or prints `stdout`. */
-  function scriptedPs(behaviour: { error?: string; exitCode?: number; stdout?: string; hang?: boolean }) {
-    const calls: string[][] = [];
-    const impl = ((command: string, args: string[]) => {
-      calls.push([command, ...args]);
-      const proc = new EventEmitter() as EventEmitter & { stdout: EventEmitter; kill: () => boolean };
-      proc.stdout = new EventEmitter();
-      proc.kill = () => true;
-      if (behaviour.hang) return proc as unknown as ReturnType<Spawn>;
-      setTimeout(() => {
-        if (behaviour.error) {
-          proc.emit("error", Object.assign(new Error(`spawn ps ${behaviour.error}`), { code: behaviour.error }));
-          return;
-        }
-        if (behaviour.stdout) proc.stdout.emit("data", Buffer.from(behaviour.stdout));
-        proc.emit("close", behaviour.exitCode ?? 0, null);
-      }, 1);
-      return proc as unknown as ReturnType<Spawn>;
-    }) as unknown as Spawn;
-    return { impl, calls };
-  }
+/**
+ * A spawn stand-in scripted per lookup. `ps` gets `behaviour`; lsof and pgrep get
+ * theirs from `fallbacks` (pgrep per argv, so a walk can be scripted parent by
+ * parent), and fail to spawn (ENOENT) when not given one.
+ */
+function scriptedPs(
+  behaviour: Behaviour,
+  fallbacks: { lsof?: Behaviour; pgrep?: (args: string[]) => Behaviour } = {},
+) {
+  const calls: string[][] = [];
+  const impl = ((command: string, args: string[]) => {
+    calls.push([command, ...args]);
+    const script =
+      command === "ps" ? behaviour
+      : command.endsWith("lsof") ? fallbacks.lsof
+      : command === "pgrep" ? fallbacks.pgrep?.(args)
+      : undefined;
+    const proc = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; kill: () => boolean };
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    proc.kill = () => true;
+    const { error, exitCode, stdout, stderr, hang } = script ?? { error: "ENOENT" };
+    if (hang) return proc as unknown as ReturnType<Spawn>;
+    setTimeout(() => {
+      if (error) {
+        proc.emit("error", Object.assign(new Error(`spawn ${command} ${error}`), { code: error }));
+        return;
+      }
+      if (stdout) proc.stdout.emit("data", Buffer.from(stdout));
+      if (stderr) proc.stderr.emit("data", Buffer.from(stderr));
+      proc.emit("close", exitCode ?? 0, null);
+    }, 1);
+    return proc as unknown as ReturnType<Spawn>;
+  }) as unknown as Spawn;
+  return { impl, calls };
+}
+
+/** The macOS fallbacks, both absent: what follows a failed ps in these cases. */
+const NO_FALLBACK = [
+  { command: LSOF, reason: "ENOENT" },
+  { command: PGREP, reason: "ENOENT" },
+];
+
+describe("tree kill reports an unread process table", () => {
+  const posix = { platform: "darwin" as NodeJS.Platform, forceKillTimeoutMs: 150 };
 
   const refusals = [
     { name: "a refused exec (error event)", ps: { error: "EPERM" }, reason: "EPERM" },
@@ -637,7 +671,7 @@ describe("tree kill reports an unread process table", () => {
         table: "unread",
         tableSource: null,
         stateKnown: false,
-        failedLookups: [{ command: PS, reason }],
+        failedLookups: [{ command: PS, reason }, ...NO_FALLBACK],
         complete: false,
       });
       expect(group.calls[0]).toEqual({ pid: -4242, signal: "SIGTERM" });
@@ -654,7 +688,7 @@ describe("tree kill reports an unread process table", () => {
       spawnImpl: scriptedPs({ hang: true }).impl,
     });
     expect(result.table).toBe("unread");
-    expect(result.failedLookups).toEqual([{ command: PS, reason: "timeout" }]);
+    expect(result.failedLookups).toEqual([{ command: PS, reason: "timeout" }, ...NO_FALLBACK]);
     expect(result.complete).toBe(false);
   });
 
@@ -668,7 +702,7 @@ describe("tree kill reports an unread process table", () => {
       killGroup: fakeGroup({ drainsOn: "SIGTERM" }).kill,
       spawnImpl,
     });
-    expect(result.failedLookups).toEqual([{ command: PS, reason: "ENOENT" }]);
+    expect(result.failedLookups).toEqual([{ command: PS, reason: "ENOENT" }, ...NO_FALLBACK]);
     expect(result.complete).toBe(false);
   });
 
@@ -720,7 +754,7 @@ describe("tree kill reports an unread process table", () => {
       { pid: 4242, signal: "SIGKILL" },
     ]);
     expect(result.table).toBe("unread");
-    expect(result.failedLookups).toEqual([{ command: PS, reason: "EACCES" }]);
+    expect(result.failedLookups).toEqual([{ command: PS, reason: "EACCES" }, ...NO_FALLBACK]);
     expect(result.complete).toBe(false);
   });
 
@@ -754,25 +788,262 @@ describe("tree kill reports an unread process table", () => {
   it("terminateOwnTree reports unread and still signals itself", async () => {
     const killImpl = vi.fn();
     const result = await terminateOwnTree({
-      platform: "linux",
+      platform: "darwin",
       pid: 4242,
       forceKillTimeoutMs: 50,
       killImpl,
       spawnImpl: scriptedPs({ exitCode: 1 }).impl,
     });
     expect(killImpl.mock.calls).toEqual([[4242, "SIGTERM"]]);
-    expect(result).toMatchObject({ table: "unread", failedLookups: [{ command: PS, reason: "exit 1" }], complete: false });
+    expect(result).toMatchObject({
+      table: "unread",
+      failedLookups: [{ command: PS, reason: "exit 1" }, ...NO_FALLBACK],
+      complete: false,
+    });
   });
 
   it("terminateOwnTree reports a table that holds its own pid as read", async () => {
     const result = await terminateOwnTree({
-      platform: "linux",
+      platform: "darwin",
       pid: 4242,
       forceKillTimeoutMs: 50,
       killImpl: vi.fn(),
       spawnImpl: scriptedPs({ stdout: " 4242     1  S\n" }).impl,
     });
     expect(result).toMatchObject({ table: "read", tableSource: PS, complete: true });
+  });
+});
+
+/**
+ * A signaller for a tree with no process group, modelling which pids are alive,
+ * so the sweep's signals to a found descendant can be asserted.
+ */
+function noGroupSignaller() {
+  const sent: { pid: number; signal: NodeJS.Signals | 0 }[] = [];
+  const dead = new Set<number>();
+  return {
+    sent,
+    kill(pid: number, signal: NodeJS.Signals | 0): void {
+      if (pid < 0) throw new Error("ESRCH");
+      if (signal === 0) {
+        if (dead.has(pid)) throw new Error("ESRCH");
+        return;
+      }
+      sent.push({ pid, signal });
+      if (signal !== "SIGSTOP") dead.add(pid);
+    },
+  };
+}
+
+/**
+ * macOS with ps refused (setuid exec denied in a sandbox): lsof, then pgrep.
+ * Neither lists process state, so a table they read is never `complete`.
+ */
+describe("macOS falls back when ps is refused", () => {
+  const darwin = { platform: "darwin" as NodeJS.Platform, forceKillTimeoutMs: 150 };
+  const LSOF_TREE = "p4242\ng4242\nR1\nfcwd\np5000\ng5000\nR4242\nfcwd\n";
+
+  it("reads the table with lsof, and kills the descendant it finds", async () => {
+    const child = fakeChild(4242);
+    const sig = noGroupSignaller();
+    const result = await terminateProcessTree(child, {
+      ...darwin,
+      killGroup: sig.kill,
+      spawnImpl: scriptedPs({ error: "EPERM" }, { lsof: { stdout: LSOF_TREE } }).impl,
+    });
+    expect(result).toEqual({
+      table: "read",
+      tableSource: LSOF,
+      stateKnown: false,
+      failedLookups: [{ command: PS, reason: "EPERM" }],
+      complete: false,
+    });
+    expect(sig.sent).toContainEqual({ pid: 5000, signal: "SIGTERM" });
+  });
+
+  it("treats an lsof listing without our pid, or a failed lsof, as unread and goes on to pgrep", async () => {
+    for (const lsof of [{ stdout: "" }, { stdout: "p9999\nR1\n" }, { exitCode: 1 }]) {
+      const ps = scriptedPs({ error: "EPERM" }, { lsof });
+      const result = await terminateProcessTree(fakeChild(4242), {
+        ...darwin,
+        killGroup: noGroupSignaller().kill,
+        spawnImpl: ps.impl,
+      });
+      expect(result.table).toBe("unread");
+      expect(result.failedLookups[1]).toEqual({ command: LSOF, reason: lsof.exitCode ? "exit 1" : "missing own pid" });
+      expect(ps.calls.some(([command]) => command === "pgrep")).toBe(true);
+    }
+  });
+
+  it("walks pgrep -P from the root after proving the listing holds our own pid", async () => {
+    const child = fakeChild(4242);
+    const sig = noGroupSignaller();
+    const pgrep = (args: string[]): Behaviour => {
+      const parent = Number(args[1]);
+      if (parent === process.ppid) return { stdout: `${process.pid}\n` };
+      if (parent === 4242) return { stdout: "5000\n" };
+      return { exitCode: 1 }; // no match: a leaf, not a refusal
+    };
+    const ps = scriptedPs({ error: "EPERM" }, { pgrep });
+    const result = await terminateProcessTree(child, { ...darwin, killGroup: sig.kill, spawnImpl: ps.impl });
+
+    expect(result).toEqual({
+      table: "read",
+      tableSource: PGREP,
+      stateKnown: false,
+      failedLookups: [{ command: PS, reason: "EPERM" }, { command: LSOF, reason: "ENOENT" }],
+      complete: false,
+    });
+    expect(ps.calls.filter(([command]) => command === "pgrep").map((c) => c[2])).toEqual([
+      String(process.ppid),
+      "4242",
+      "5000",
+    ]);
+    expect(sig.sent).toContainEqual({ pid: 5000, signal: "SIGTERM" });
+  });
+
+  it("tells pgrep's refusal apart from its no-match exit", async () => {
+    const SYSMOND = "sysmon request failed with error: sysmond service not found\npgrep: Cannot get process list\n";
+    const cases: { pgrep: Behaviour; reason: string }[] = [
+      { pgrep: { exitCode: 3, stderr: SYSMOND }, reason: "exit 3: sysmon request failed with error: sysmond service not found" },
+      { pgrep: { exitCode: 1, stderr: SYSMOND }, reason: "exit 1: sysmon request failed with error: sysmond service not found" },
+      // No match on our parent cannot be true: we are its child.
+      { pgrep: { exitCode: 1 }, reason: "missing own pid" },
+    ];
+    for (const { pgrep, reason } of cases) {
+      const result = await terminateProcessTree(fakeChild(4242), {
+        ...darwin,
+        killGroup: noGroupSignaller().kill,
+        spawnImpl: scriptedPs({ error: "EPERM" }, { pgrep: () => pgrep }).impl,
+      });
+      expect(result.table).toBe("unread");
+      expect(result.failedLookups.at(-1)).toEqual({ command: PGREP, reason });
+    }
+  });
+
+  it("the freeze path still stops and kills a descendant lsof found, and reports state unknown", async () => {
+    const child = fakeChild(4242);
+    const sig = noGroupSignaller();
+    const result = await terminateProcessTree(child, {
+      ...darwin,
+      freeze: true,
+      killGroup: sig.kill,
+      spawnImpl: scriptedPs({ error: "EPERM" }, { lsof: { stdout: LSOF_TREE } }).impl,
+    });
+    expect(sig.sent).toContainEqual({ pid: 5000, signal: "SIGSTOP" });
+    expect(sig.sent).toContainEqual({ pid: 5000, signal: "SIGKILL" });
+    expect(result).toMatchObject({ table: "read", tableSource: LSOF, stateKnown: false, complete: false });
+  });
+
+  it("never spawns a fallback while ps works", async () => {
+    const ps = scriptedPs({ stdout: " 4242     1  S\n" }, { lsof: { stdout: LSOF_TREE } });
+    await terminateProcessTree(fakeChild(4242), { ...darwin, killGroup: noGroupSignaller().kill, spawnImpl: ps.impl });
+    expect(ps.calls.map(([command]) => command)).toEqual(["ps"]);
+  });
+});
+
+/** Linux reads /proc/<pid>/stat before spawning anything. */
+describe("Linux reads /proc first", () => {
+  let procDir: string;
+  const PROC = "/proc/<pid>/stat";
+
+  beforeAll(async () => {
+    procDir = await mkdtemp(join(tmpdir(), "proc-fixture-"));
+    const stat = async (pid: number, line: string) => {
+      await mkdir(join(procDir, String(pid)));
+      await writeFile(join(procDir, String(pid), "stat"), line);
+    };
+    await stat(4242, "4242 (sh) S 1 4242 4242 0 -1 4194560 0 0");
+    // A command name holding spaces and parentheses: fields start after the LAST ")".
+    await stat(5000, "5000 (a (b) c) S 4242 5000 4242 0 -1 4194560 0 0");
+    await mkdir(join(procDir, "self"));
+  });
+
+  afterAll(async () => {
+    await rm(procDir, { recursive: true, force: true });
+  });
+
+  it("finds a descendant without spawning, and reports a table with state", async () => {
+    const child = fakeChild(4242);
+    const sig = noGroupSignaller();
+    const spawnImpl = vi.fn() as unknown as Spawn;
+    const result = await terminateProcessTree(child, {
+      platform: "linux",
+      forceKillTimeoutMs: 150,
+      procDir,
+      killGroup: sig.kill,
+      spawnImpl,
+    });
+    expect(spawnImpl).not.toHaveBeenCalled();
+    expect(sig.sent).toContainEqual({ pid: 5000, signal: "SIGTERM" });
+    expect(result).toEqual({ table: "read", tableSource: PROC, stateKnown: true, failedLookups: [], complete: true });
+  });
+
+  it("falls back to ps when /proc cannot be read, listing the failure", async () => {
+    const result = await terminateProcessTree(fakeChild(4242), {
+      platform: "linux",
+      forceKillTimeoutMs: 150,
+      procDir: join(procDir, "missing"),
+      killGroup: noGroupSignaller().kill,
+      spawnImpl: scriptedPs({ stdout: " 4242     1  S\n" }).impl,
+    });
+    expect(result).toEqual({
+      table: "read",
+      tableSource: PS,
+      stateKnown: true,
+      failedLookups: [{ command: PROC, reason: "ENOENT" }],
+      complete: true,
+    });
+  });
+
+  it("treats a /proc without our own pid or the root as unread", async () => {
+    const empty = await mkdtemp(join(tmpdir(), "proc-empty-"));
+    try {
+      const result = await terminateProcessTree(fakeChild(4242), {
+        platform: "linux",
+        forceKillTimeoutMs: 150,
+        procDir: empty,
+        killGroup: noGroupSignaller().kill,
+        spawnImpl: scriptedPs({ error: "EPERM" }).impl,
+      });
+      expect(result.failedLookups).toEqual([
+        { command: PROC, reason: "missing own pid" },
+        { command: PS, reason: "EPERM" },
+      ]);
+      expect(result.table).toBe("unread");
+    } finally {
+      await rm(empty, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("process-table parsers", () => {
+  it("parses /proc/<pid>/stat, whatever the command name holds", () => {
+    expect(parseProcStat("5000 (a (b) c) S 4242 5000 4242 0")).toEqual({ pid: 5000, ppid: 4242, state: "S" });
+    expect(parseProcStat("7 (tricky) T 1) Z 3 7 7")).toEqual({ pid: 7, ppid: 3, state: "Z" });
+    expect(parseProcStat("garbage")).toBeNull();
+  });
+
+  it("parses lsof -F pRg fields, skipping a process without a parent", () => {
+    expect(parseLsofFields("p1\ng1\nfcwd\np42\ng42\nR1\nfcwd\np43\ng42\nR42\nfcwd\n")).toEqual([
+      { pid: 42, ppid: 1 },
+      { pid: 43, ppid: 42 },
+    ]);
+  });
+
+  it("parses ps rows, with and without state", () => {
+    expect(parsePsListing(" 42 1 S+\n 43 42\nnoise\n")).toEqual([
+      { pid: 42, ppid: 1, state: "S+" },
+      { pid: 43, ppid: 42 },
+    ]);
+  });
+
+  it("reads pgrep exit 1 as no match and exit 3 or a sysmond error as refused", () => {
+    expect(pgrepExitIsListing(0, "")).toBe(true);
+    expect(pgrepExitIsListing(1, "")).toBe(true);
+    expect(pgrepExitIsListing(3, "pgrep: Cannot get process list")).toBe(false);
+    expect(pgrepExitIsListing(1, "sysmond service not found")).toBe(false);
+    expect(pgrepExitIsListing(2, "")).toBe(false);
   });
 });
 

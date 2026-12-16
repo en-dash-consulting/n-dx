@@ -37,6 +37,8 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 /** Grace period before escalating a tree kill, and the bound on each wait. */
 const DEFAULT_FORCE_KILL_TIMEOUT_MS = 5_000;
@@ -150,8 +152,10 @@ export function terminateTreeByPidSync(pid: number, opts: TerminateByPidOptions 
 export interface TerminateTreeOptions {
   /** Grace period before escalating, and the bound on each wait phase. */
   forceKillTimeoutMs?: number;
+  /** Linux only: root of the proc filesystem, read before any `ps`. Defaults to `/proc`. */
+  procDir?: string;
   /**
-   * POSIX graceful path: timeout for the `ps` read that finds descendants.
+   * POSIX graceful path: timeout for each lookup that finds descendants.
    * Defaults to `forceKillTimeoutMs`. A short grace on a loaded host would
    * otherwise make the read come back empty and leave descendants running, so
    * callers with a short grace pass a longer scan budget. Not used by `freeze`.
@@ -329,32 +333,36 @@ export interface TreeKillResult {
   complete: boolean;
 }
 
-/** Why {@link captureStdout} failed, or the output when it did not. */
-type CaptureOutcome = { ok: true; stdout: string } | { ok: false; reason: string };
+/** Why a lookup failed, or what it produced when it did not. */
+type LookupOutcome<T> = { ok: true; value: T } | { ok: false; reason: string };
 
 /**
  * Run a command and return its stdout, bounded.
  *
  * Failure is reported apart from empty output: a refused exec (EPERM/EACCES,
- * which is how a sandbox denies setuid `ps` on macOS), any other spawn error, a
- * non-zero exit, a signal, or the deadline. Treating any of those as "" is what
- * once let a refused `ps` read as "no children".
+ * which is how a sandbox denies setuid `ps` on macOS), any other spawn error, an
+ * exit `acceptExit` rejects (by default any non-zero one), a signal, or the
+ * deadline. Treating any of those as "" is what once let a refused `ps` read as
+ * "no children". A rejected exit's reason carries stderr's first line, which is
+ * what tells pgrep's refusal apart from its "no match".
  */
 function captureStdout(
   spawnImpl: typeof spawn,
   command: string,
   args: string[],
   timeoutMs: number,
-): Promise<CaptureOutcome> {
+  acceptExit: (code: number, stderr: string) => boolean = (code) => code === 0,
+): Promise<LookupOutcome<string>> {
   return new Promise((resolve) => {
     let out = "";
+    let err = "";
     let settled = false;
     // Held so the deadline can be cleared once the command reports back. Left
     // armed, it would hold the event loop for the remainder of timeoutMs after
     // this promise already resolved — `ps` returns in milliseconds while
     // timeoutMs is the full kill grace period.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const finish = (outcome: CaptureOutcome): void => {
+    const finish = (outcome: LookupOutcome<string>): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -363,7 +371,7 @@ function captureStdout(
 
     let proc: ChildProcess;
     try {
-      proc = spawnImpl(command, args, { stdio: ["ignore", "pipe", "ignore"] });
+      proc = spawnImpl(command, args, { stdio: ["ignore", "pipe", "pipe"] });
     } catch (error) {
       finish({ ok: false, reason: failureReason(error) });
       return;
@@ -371,10 +379,15 @@ function captureStdout(
     proc.stdout?.on("data", (chunk: Buffer) => {
       out += chunk.toString();
     });
+    proc.stderr?.on("data", (chunk: Buffer) => {
+      err += chunk.toString();
+    });
     proc.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
       if (signal) finish({ ok: false, reason: `signal ${signal}` });
-      else if (code !== null && code !== 0) finish({ ok: false, reason: `exit ${code}` });
-      else finish({ ok: true, stdout: out });
+      else if (code !== null && !acceptExit(code, err)) {
+        const detail = err.trim().split("\n")[0];
+        finish({ ok: false, reason: detail ? `exit ${code}: ${detail}` : `exit ${code}` });
+      } else finish({ ok: true, value: out });
     });
     proc.once("error", (error: Error) => finish({ ok: false, reason: failureReason(error) }));
     timer = setTimeout(() => {
@@ -408,58 +421,252 @@ interface ProcessTableRead {
   failures: FailedProcessLookup[];
 }
 
+/** One process, as a lookup reports it. Only `ps` and /proc know its state. */
+export interface ProcessRow {
+  pid: number;
+  ppid: number;
+  state?: string;
+}
+
+/** What a table read needs: how to spawn, how long each lookup may take, where to look. */
+interface LookupContext {
+  spawnImpl: typeof spawn;
+  timeoutMs: number;
+  platform: NodeJS.Platform;
+  /** Root of the Linux proc filesystem. Injectable so the reader runs on any host. */
+  procDir: string;
+}
+
+/** One way of listing processes. `rootPid` is the pid whose descendants are wanted. */
+interface ProcessLookup {
+  command: string;
+  list(ctx: LookupContext, rootPid: number): Promise<LookupOutcome<ProcessRow[]>>;
+}
+
+const DEFAULT_PROC_DIR = "/proc";
 const PS_ARGS = ["-A", "-o", "pid=,ppid=,state="];
+/** Absolute: a sandbox's PATH may not reach it. See {@link LSOF_LOOKUP}. */
+const LSOF_PATH = "/usr/sbin/lsof";
+const LSOF_ARGS = ["-b", "-w", "-a", "-d", "cwd", "-F", "pRg"];
 
-/**
- * Read the process table once.
- *
- * `ps -A -o pid=,ppid=,state=` is the portable form: `=` suppresses headers, and
- * it behaves the same on Linux and macOS. State comes from the SAME call as
- * parentage deliberately — the freeze path needs both every pass, and asking
- * twice would double the spawns for no new information.
- *
- * `anchors` are pids known to be alive (this process, the root being killed).
- * A listing that contains none of them is not a process table — a filtered,
- * truncated or otherwise wrong answer — and counts as unread rather than as
- * "no children".
- *
- * Reading /proc/<pid>/stat would avoid the spawn entirely, but only on Linux.
- * Deliberately not done: it would mean a second mechanism to keep correct on a
- * platform this code cannot be exercised on locally, and the cost here is one or
- * two spawns per kill rather than per poll.
- */
-async function readProcessTable(
-  spawnImpl: typeof spawn,
-  timeoutMs: number,
-  anchors: readonly number[],
-): Promise<ProcessTableRead> {
-  const command = ["ps", ...PS_ARGS].join(" ");
-  const empty = (): ProcessTable => ({ childrenOf: new Map(), stateOf: new Map() });
-  const outcome = await captureStdout(spawnImpl, "ps", PS_ARGS, timeoutMs);
-  if (!outcome.ok) {
-    return { read: false, table: empty(), source: null, hasState: false, failures: [{ command, reason: outcome.reason }] };
-  }
-
-  const table = empty();
-  const seen = new Set<number>();
-  let hasState = true;
-  for (const line of outcome.stdout.split("\n")) {
+/** Parse `ps -A -o pid=,ppid=,state=` output. A row without a state keeps none. */
+export function parsePsListing(text: string): ProcessRow[] {
+  const rows: ProcessRow[] = [];
+  for (const line of text.split("\n")) {
     const [pidText, ppidText, stateText] = line.trim().split(/\s+/);
     const pid = Number.parseInt(pidText ?? "", 10);
     const ppid = Number.parseInt(ppidText ?? "", 10);
     if (!Number.isInteger(pid) || !Number.isInteger(ppid)) continue;
-    seen.add(pid);
-    if (stateText) table.stateOf.set(pid, stateText);
-    else hasState = false;
-    const siblings = table.childrenOf.get(ppid);
-    if (siblings) siblings.push(pid);
-    else table.childrenOf.set(ppid, [pid]);
+    rows.push(stateText ? { pid, ppid, state: stateText } : { pid, ppid });
   }
+  return rows;
+}
 
-  if (!anchors.some((pid) => seen.has(pid))) {
-    return { read: false, table: empty(), source: null, hasState: false, failures: [{ command, reason: "missing own pid" }] };
+/**
+ * Parse lsof's `-F pRg` field output: one `p<pid>` line opens each process, and
+ * `R<ppid>` names its parent. Other fields (`g`, and the `f` descriptor lsof
+ * always adds) carry nothing a parent walk needs. A process without `R` is
+ * skipped rather than given a guessed parent.
+ */
+export function parseLsofFields(text: string): ProcessRow[] {
+  const rows: ProcessRow[] = [];
+  let pid: number | null = null;
+  let ppid: number | null = null;
+  const flush = (): void => {
+    if (pid !== null && ppid !== null) rows.push({ pid, ppid });
+  };
+  for (const line of text.split("\n")) {
+    const value = Number.parseInt(line.slice(1), 10);
+    if (line.startsWith("p")) {
+      flush();
+      pid = Number.isInteger(value) ? value : null;
+      ppid = null;
+    } else if (line.startsWith("R")) {
+      ppid = Number.isInteger(value) ? value : null;
+    }
   }
-  return { read: true, table, source: command, hasState: hasState && seen.size > 0, failures: [] };
+  flush();
+  return rows;
+}
+
+/**
+ * Parse one `/proc/<pid>/stat` line: `pid (comm) state ppid pgrp …`.
+ *
+ * `comm` is the executable name and may hold spaces and parentheses of its own,
+ * so the fields after it start at the LAST `)`, never the first.
+ */
+export function parseProcStat(text: string): ProcessRow | null {
+  const close = text.lastIndexOf(")");
+  if (close < 0) return null;
+  const pid = Number.parseInt(text, 10);
+  const [state, ppidText] = text.slice(close + 1).trim().split(/\s+/);
+  const ppid = Number.parseInt(ppidText ?? "", 10);
+  if (!Number.isInteger(pid) || !Number.isInteger(ppid) || !state) return null;
+  return { pid, ppid, state };
+}
+
+/** Run `task`, or report `timeout` once `timeoutMs` passes. Clears its timer either way. */
+async function withDeadline<T>(task: Promise<LookupOutcome<T>>, timeoutMs: number): Promise<LookupOutcome<T>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<LookupOutcome<T>>((resolve) => {
+    timer = setTimeout(() => resolve({ ok: false, reason: "timeout" }), timeoutMs);
+  });
+  return Promise.race([task, expired]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Linux: read `/proc/<pid>/stat` for every pid. No exec, so nothing setuid and
+ * nothing a sandbox's exec rules can refuse; and lsof is often not installed.
+ * A process that exits between the directory listing and the read is skipped:
+ * it is gone, which is the one thing a tree kill wants of it.
+ */
+const PROC_LOOKUP: ProcessLookup = {
+  command: "/proc/<pid>/stat",
+  list: ({ procDir, timeoutMs }) =>
+    withDeadline(
+      (async (): Promise<LookupOutcome<ProcessRow[]>> => {
+        let entries: string[];
+        try {
+          entries = await readdir(procDir);
+        } catch (error) {
+          return { ok: false, reason: failureReason(error) };
+        }
+        const rows: ProcessRow[] = [];
+        for (const entry of entries) {
+          if (!/^\d+$/.test(entry)) continue;
+          let text: string;
+          try {
+            text = await readFile(join(procDir, entry, "stat"), "utf8");
+          } catch (error) {
+            const code = (error as { code?: unknown }).code;
+            if (code === "ENOENT" || code === "ESRCH") continue;
+            return { ok: false, reason: failureReason(error) };
+          }
+          const row = parseProcStat(text);
+          if (row) rows.push(row);
+        }
+        return { ok: true, value: rows };
+      })(),
+      timeoutMs,
+    ),
+};
+
+/**
+ * `ps -A -o pid=,ppid=,state=`: `=` suppresses headers, and it behaves the same
+ * on Linux and macOS. State comes from the SAME call as parentage deliberately —
+ * the freeze path needs both every pass, and asking twice would double the
+ * spawns for no new information. On macOS it is setuid, which a sandbox may
+ * refuse to exec.
+ */
+const PS_LOOKUP: ProcessLookup = {
+  command: ["ps", ...PS_ARGS].join(" "),
+  list: async ({ spawnImpl, timeoutMs }) => {
+    const outcome = await captureStdout(spawnImpl, "ps", PS_ARGS, timeoutMs);
+    return outcome.ok ? { ok: true, value: parsePsListing(outcome.value) } : outcome;
+  },
+};
+
+/**
+ * macOS, when `ps` is refused: lsof is not setuid there, and under hench's
+ * Seatbelt profile it lists sandboxed children and children with a group of
+ * their own, each with the right ppid. `-d cwd` with `-a` asks for one
+ * descriptor per process instead of every open file; `-b` keeps it from
+ * blocking on a stale mount; `-w` drops warnings. No process state.
+ */
+const LSOF_LOOKUP: ProcessLookup = {
+  command: [LSOF_PATH, ...LSOF_ARGS].join(" "),
+  list: async ({ spawnImpl, timeoutMs }) => {
+    const outcome = await captureStdout(spawnImpl, LSOF_PATH, LSOF_ARGS, timeoutMs);
+    return outcome.ok ? { ok: true, value: parseLsofFields(outcome.value) } : outcome;
+  },
+};
+
+/**
+ * Whether a pgrep exit means "ran, matched nothing" rather than "refused".
+ * pgrep exits 1 for no match; macOS refuses with 3, or with a "sysmond" error
+ * when the sandbox denies the mach lookup it lists processes through.
+ */
+export function pgrepExitIsListing(code: number, stderr: string): boolean {
+  return (code === 0 || code === 1) && !stderr.includes("sysmond");
+}
+
+/**
+ * macOS, last: `pgrep -P <parent>`, walked one parent at a time from the root.
+ * pgrep lists no state, and walks only one subtree, so it first lists this
+ * process's siblings: our own pid must be among them, or the answer is not a
+ * process listing. The walk shares one deadline, so a deep tree cannot spend
+ * a lookup's timeout per level.
+ */
+const PGREP_LOOKUP: ProcessLookup = {
+  command: "pgrep -P <pid>",
+  list: async ({ spawnImpl, timeoutMs }, rootPid) => {
+    const deadline = Date.now() + timeoutMs;
+    const rows: ProcessRow[] = [];
+    const parents = [process.ppid, rootPid];
+    const walked = new Set<number>();
+    while (parents.length > 0) {
+      const parent = parents.shift()!;
+      if (walked.has(parent)) continue;
+      walked.add(parent);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return { ok: false, reason: "timeout" };
+      const outcome = await captureStdout(spawnImpl, "pgrep", ["-P", String(parent)], remaining, pgrepExitIsListing);
+      if (!outcome.ok) return outcome;
+      for (const line of outcome.value.split("\n")) {
+        const pid = Number.parseInt(line.trim(), 10);
+        if (!Number.isInteger(pid)) continue;
+        rows.push({ pid, ppid: parent });
+        // Our siblings only prove the listing; the walk stays in the root's subtree.
+        if (parent !== process.ppid) parents.push(pid);
+      }
+    }
+    return { ok: true, value: rows };
+  },
+};
+
+/** The lookups to try, in order. Windows reads no table. */
+function lookupsFor(platform: NodeJS.Platform): ProcessLookup[] {
+  if (platform === "linux") return [PROC_LOOKUP, PS_LOOKUP];
+  if (platform === "darwin") return [PS_LOOKUP, LSOF_LOOKUP, PGREP_LOOKUP];
+  return [PS_LOOKUP];
+}
+
+/**
+ * Read the process table once, trying each of the platform's lookups until one
+ * produces a table.
+ *
+ * Linux reads /proc before spawning anything; macOS tries `ps`, then lsof, then
+ * pgrep; any other POSIX platform has `ps` only. A lookup that fails — refused,
+ * a non-zero exit, a deadline, or a listing that holds neither this process nor
+ * `rootPid` (a filtered, truncated or otherwise wrong answer, empty included) —
+ * is recorded and the next is tried. A table read by a fallback is still read;
+ * the earlier failures stay listed.
+ */
+async function readProcessTable(ctx: LookupContext, rootPid: number): Promise<ProcessTableRead> {
+  const anchors = [process.pid, rootPid];
+  const failures: FailedProcessLookup[] = [];
+  for (const lookup of lookupsFor(ctx.platform)) {
+    const outcome = await lookup.list(ctx, rootPid);
+    if (!outcome.ok) {
+      failures.push({ command: lookup.command, reason: outcome.reason });
+      continue;
+    }
+    const rows = outcome.value;
+    if (!rows.some((row) => anchors.includes(row.pid))) {
+      failures.push({ command: lookup.command, reason: "missing own pid" });
+      continue;
+    }
+    const table: ProcessTable = { childrenOf: new Map(), stateOf: new Map() };
+    for (const { pid, ppid, state } of rows) {
+      if (state) table.stateOf.set(pid, state);
+      const siblings = table.childrenOf.get(ppid);
+      if (siblings) siblings.push(pid);
+      else table.childrenOf.set(ppid, [pid]);
+    }
+    const hasState = rows.every((row) => row.state !== undefined);
+    return { read: true, table, source: lookup.command, hasState, failures };
+  }
+  return { read: false, table: { childrenOf: new Map(), stateOf: new Map() }, source: null, hasState: false, failures };
 }
 
 /**
@@ -543,13 +750,8 @@ function descendantsFrom(table: ProcessTable, rootPid: number): number[] {
  * Used because a process group is not always available — see
  * {@link terminatePosixTree}.
  */
-async function posixDescendants(
-  rootPid: number,
-  spawnImpl: typeof spawn,
-  timeoutMs: number,
-  report: TableReport,
-): Promise<number[]> {
-  const table = report.record(await readProcessTable(spawnImpl, timeoutMs, [process.pid, rootPid]));
+async function posixDescendants(rootPid: number, ctx: LookupContext, report: TableReport): Promise<number[]> {
+  const table = report.record(await readProcessTable(ctx, rootPid));
   return descendantsFrom(table, rootPid);
 }
 
@@ -614,7 +816,7 @@ async function freezeAndKillPosixTree(
   rootPid: number,
   forceKillTimeoutMs: number,
   killGroup: NonNullable<TerminateTreeOptions["killGroup"]>,
-  spawnImpl: typeof spawn,
+  lookup: Omit<LookupContext, "timeoutMs">,
 ): Promise<TreeKillResult> {
   // FAST PATH: a real process group needs no enumeration at all. Membership is
   // inherited rather than listed, so both signals are atomic over the whole tree.
@@ -630,10 +832,12 @@ async function freezeAndKillPosixTree(
   trySignal(killGroup, rootPid, "SIGSTOP");
   const frozen = new Set<number>([rootPid]);
 
-  // The root is stopped, not dead, so it stays in every read below.
+  // The root is stopped, not dead, so it stays in every read below. A table
+  // without state (lsof, pgrep) reads every member as frozen: unproven, and the
+  // report says so.
   const report = new TableReport();
   const readTable = async (): Promise<ProcessTable> =>
-    report.record(await readProcessTable(spawnImpl, forceKillTimeoutMs, [process.pid, rootPid]));
+    report.record(await readProcessTable({ ...lookup, timeoutMs: forceKillTimeoutMs }, rootPid));
 
   const deadline = Date.now() + forceKillTimeoutMs;
   let table = await readTable();
@@ -689,7 +893,7 @@ async function terminatePosixTree(
   child: ChildProcess,
   forceKillTimeoutMs: number,
   killGroup: NonNullable<TerminateTreeOptions["killGroup"]>,
-  spawnImpl: typeof spawn,
+  lookup: Omit<LookupContext, "timeoutMs">,
   freeze: boolean,
   scanTimeoutMs: number,
 ): Promise<TreeKillResult> {
@@ -706,7 +910,7 @@ async function terminatePosixTree(
   // gives descendants a chance to exit cleanly. The two are mutually exclusive —
   // SIGTERM does nothing to a stopped process.
   if (freeze) {
-    return freezeAndKillPosixTree(child, rootPid, forceKillTimeoutMs, killGroup, spawnImpl);
+    return freezeAndKillPosixTree(child, rootPid, forceKillTimeoutMs, killGroup, lookup);
   }
 
   const pgid = -rootPid;
@@ -716,7 +920,7 @@ async function terminatePosixTree(
   // An unread table yields none, and the report says so; the group and the
   // direct child are still signalled below exactly as with a readable one.
   const report = new TableReport();
-  const descendants = await posixDescendants(rootPid, spawnImpl, scanTimeoutMs, report);
+  const descendants = await posixDescendants(rootPid, { ...lookup, timeoutMs: scanTimeoutMs }, report);
 
   let groupSignalled = false;
   try {
@@ -811,10 +1015,11 @@ async function terminateWindowsTree(
   if (!child.pid) return terminateChildProcess(child, forceKillTimeoutMs);
 
   try {
-    const { command, args } = treeKillCommand(child.pid);    // Plain argv spawn, not the cmd.exe-wrapping spawnCli: taskkill is a real
+    // Plain argv spawn, not the cmd.exe-wrapping spawnCli: taskkill is a real
     // .exe on PATH rather than a .cmd shim, so the wrapper buys nothing, and
     // importing spawnCli here would put an import cycle between this module and
     // exec.ts. No shell is involved either way.
+    const { command, args } = treeKillCommand(child.pid);
     const killer = spawnImpl(command, args, { stdio: "ignore", windowsHide: true });
 
     // Bounded: a taskkill that never reports back must not wedge the caller. Any
@@ -857,12 +1062,14 @@ export async function terminateProcessTree(
     },
     freeze = false,
     scanTimeoutMs = forceKillTimeoutMs,
+    procDir = DEFAULT_PROC_DIR,
   }: TerminateTreeOptions = {},
 ): Promise<TreeKillResult> {
   if (!isChildRunning(child)) return notNeeded();
 
   if (supportsProcessGroups(platform)) {
-    return terminatePosixTree(child, forceKillTimeoutMs, killGroup, spawnImpl, freeze, scanTimeoutMs);
+    const lookup = { spawnImpl, platform, procDir };
+    return terminatePosixTree(child, forceKillTimeoutMs, killGroup, lookup, freeze, scanTimeoutMs);
   }
   await terminateWindowsTree(child, forceKillTimeoutMs, spawnImpl);
   return notNeeded();
@@ -892,6 +1099,8 @@ export interface TerminateOwnTreeOptions {
   execFileSyncImpl?: typeof execFileSync;
   killImpl?: (pid: number, signal: NodeJS.Signals | 0) => void;
   forceKillTimeoutMs?: number;
+  /** Linux only: root of the proc filesystem. Defaults to `/proc`. */
+  procDir?: string;
 }
 
 /**
@@ -911,6 +1120,7 @@ export async function terminateOwnTree(opts: TerminateOwnTreeOptions = {}): Prom
     execFileSyncImpl = execFileSync,
     killImpl = (p, signal) => { process.kill(p, signal); },
     forceKillTimeoutMs = DEFAULT_FORCE_KILL_TIMEOUT_MS,
+    procDir = DEFAULT_PROC_DIR,
   } = opts;
 
   if (!supportsProcessGroups(platform)) {
@@ -919,7 +1129,8 @@ export async function terminateOwnTree(opts: TerminateOwnTreeOptions = {}): Prom
   }
 
   const report = new TableReport();
-  const descendants = await posixDescendants(pid, spawnImpl, forceKillTimeoutMs, report);
+  const lookup = { spawnImpl, platform, procDir, timeoutMs: forceKillTimeoutMs };
+  const descendants = await posixDescendants(pid, lookup, report);
   const live = [...descendants].reverse().filter((p) => trySignal(killImpl, p, "SIGTERM"));
   const deadline = Date.now() + forceKillTimeoutMs;
   while (Date.now() < deadline && live.some((p) => pidIsAlive(p, killImpl))) {
