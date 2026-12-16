@@ -1083,6 +1083,93 @@ describe("terminateProcessTree — already-exited child", () => {
     expect(spawnImpl).not.toHaveBeenCalled();
     expect(child.kills).toEqual([]);
   });
+
+  /**
+   * A shell that exited while a background worker stays in its group: exec sees
+   * `exit` but not `close`, and its timeout lands here.
+   */
+  describe("spawned as a group leader", () => {
+    it("stops a group that still has members, and does not report complete", async () => {
+      const child = fakeChild(4242);
+      child.simulateExit();
+      const group = fakeGroup({ drainsOn: "SIGTERM" });
+      const spawnImpl = vi.fn() as unknown as Spawn;
+
+      const result = await terminateProcessTree(child, {
+        platform: "darwin",
+        killGroup: group.kill,
+        spawnImpl,
+        spawnedAsGroupLeader: true,
+        forceKillTimeoutMs: 100,
+      });
+
+      expect(group.calls).toEqual([{ pid: -4242, signal: "SIGTERM" }]);
+      expect(spawnImpl).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ complete: false, leaderExited: true });
+    });
+
+    it("escalates to SIGKILL when the group outlives SIGTERM", async () => {
+      const child = fakeChild(4242);
+      child.simulateExit();
+      const group = fakeGroup({ drainsOn: "SIGKILL" });
+
+      const result = await terminateProcessTree(child, {
+        platform: "linux",
+        killGroup: group.kill,
+        spawnedAsGroupLeader: true,
+        forceKillTimeoutMs: 60,
+      });
+
+      expect(group.calls).toEqual([
+        { pid: -4242, signal: "SIGTERM" },
+        { pid: -4242, signal: "SIGKILL" },
+      ]);
+      expect(result.complete).toBe(false);
+    });
+
+    it("under freeze, SIGKILLs the group without a graceful phase", async () => {
+      const child = fakeChild(4242);
+      child.simulateExit();
+      const group = fakeGroup({ drainsOn: "SIGKILL" });
+
+      const result = await terminateProcessTree(child, {
+        platform: "linux",
+        killGroup: group.kill,
+        spawnedAsGroupLeader: true,
+        freeze: true,
+        forceKillTimeoutMs: 60,
+      });
+
+      expect(group.calls).toEqual([{ pid: -4242, signal: "SIGKILL" }]);
+      expect(result.leaderExited).toBe(true);
+    });
+
+    it("reports not-needed when the group has no members", async () => {
+      const child = fakeChild(4242);
+      child.simulateExit();
+      const probes: (NodeJS.Signals | 0)[] = [];
+      const killGroup = (_pid: number, signal: NodeJS.Signals | 0): void => {
+        probes.push(signal);
+        throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      };
+
+      const result = await terminateProcessTree(child, { platform: "linux", killGroup, spawnedAsGroupLeader: true });
+
+      expect(probes).toEqual([0]);
+      expect(result).toEqual({ table: "not-needed", tableSource: null, stateKnown: false, failedLookups: [], complete: true });
+    });
+
+    it("does not probe on Windows, which has no group", async () => {
+      const child = fakeChild(4242);
+      child.simulateExit();
+      const killGroup = vi.fn();
+
+      const result = await terminateProcessTree(child, { platform: "win32", killGroup, spawnedAsGroupLeader: true });
+
+      expect(killGroup).not.toHaveBeenCalled();
+      expect(result.complete).toBe(true);
+    });
+  });
 });
 
 /**
@@ -1175,5 +1262,21 @@ describe("describeIncompleteTreeKill", () => {
       describeIncompleteTreeKill({ table: "read", tableSource: "ps", stateKnown: true, failedLookups: [], complete: true }),
     ).toBeNull();
     expect(describeIncompleteTreeKill(undefined)).toBeNull();
+  });
+
+  it("words an exited leader with a live group apart from a table problem", () => {
+    const text = describeIncompleteTreeKill({
+      table: "not-needed",
+      tableSource: null,
+      stateKnown: false,
+      failedLookups: [],
+      complete: false,
+      leaderExited: true,
+    });
+    expect(text).toBe(
+      "The command had already exited while processes it started were still running; " +
+        "they were signalled, but any that left its process group could not be found.",
+    );
+    expect(text).not.toContain("process table");
   });
 });

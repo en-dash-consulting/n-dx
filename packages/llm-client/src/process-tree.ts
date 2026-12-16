@@ -183,6 +183,16 @@ export interface TerminateTreeOptions {
    * No effect on Windows, which has no pure-JS pause.
    */
   freeze?: boolean;
+  /**
+   * POSIX only: the child was spawned with {@link treeKillSpawnOptions}, so its
+   * pid is its process group's id. Then a child that has already exited is not
+   * taken as proof the tree is gone: a shell can exit while a background worker
+   * it started stays in its group (and holds its stdout, so the caller has seen
+   * `exit` but not `close`). The group is probed, and stopped if it has members
+   * — see {@link stopExitedLeaderGroup}. Defaults to false: without it an exited
+   * child's pid may belong to nothing, or to an unrelated process by now.
+   */
+  spawnedAsGroupLeader?: boolean;
 }
 
 function isChildRunning(child: ChildProcess): boolean {
@@ -320,7 +330,8 @@ export interface TreeKillResult {
    * `read`: every lookup the kill needed produced a table. `unread`: at least
    * one did not, so descendants found only through the table may survive.
    * `not-needed`: this path never consults the table (Windows taskkill, a
-   * child already gone or without a pid).
+   * child already gone or without a pid, or a group whose leader had exited —
+   * see `leaderExited`).
    */
   table: "read" | "unread" | "not-needed";
   /** The command that produced the last table read, or null when none was. */
@@ -331,6 +342,13 @@ export interface TreeKillResult {
   failedLookups: FailedProcessLookup[];
   /** True only when the table was not needed, or was read with state. */
   complete: boolean;
+  /**
+   * The command had already exited, but its process group still had members,
+   * which were signalled. Its descendants that had left the group could not be
+   * found: their parent links led to the exited leader and are gone, so no
+   * table would show them. `complete` is false whenever this is set.
+   */
+  leaderExited?: true;
 }
 
 /** Why a lookup failed, or what it produced when it did not. */
@@ -723,6 +741,10 @@ function notNeeded(): TreeKillResult {
  */
 export function describeIncompleteTreeKill(result: TreeKillResult | undefined): string | null {
   if (!result || result.complete) return null;
+  if (result.leaderExited) {
+    return "The command had already exited while processes it started were still running; " +
+      "they were signalled, but any that left its process group could not be found.";
+  }
   const failures = result.failedLookups.map((f) => `could not run \`${f.command}\` (${f.reason})`);
   const because = failures.length > 0 ? `: ${failures.join("; ")}` : "";
   const what = result.table === "read" && result.tableSource
@@ -1063,12 +1085,48 @@ async function terminateWindowsTree(
 }
 
 /**
+ * POSIX: the direct child, a group leader, has exited; stop what is left of
+ * its group.
+ *
+ * Nothing in the group: nothing of it is running, so the kill was not needed.
+ * Otherwise the group is signalled as {@link terminatePosixTree} does — SIGTERM,
+ * a bounded wait, then SIGKILL — or SIGKILLed at once under `freeze`, whose
+ * callers have given up on a graceful stop. The probe comes first because of
+ * the PID-REUSE SAFETY note on {@link groupHasMembers}: while the group has a
+ * member the leader's pid cannot be recycled, so `-pid` reaches only this group.
+ *
+ * Never `complete`: a descendant that started a group of its own was a child
+ * of a process now gone, so no table links it to this command any more.
+ */
+async function stopExitedLeaderGroup(
+  pid: number,
+  forceKillTimeoutMs: number,
+  killGroup: NonNullable<TerminateTreeOptions["killGroup"]>,
+  freeze: boolean,
+): Promise<TreeKillResult> {
+  const pgid = -pid;
+  if (!groupHasMembers(pgid, killGroup)) return notNeeded();
+
+  if (!freeze) {
+    trySignal(killGroup, pgid, "SIGTERM");
+    await waitForGroupExit(pgid, killGroup, forceKillTimeoutMs);
+  }
+  if (groupHasMembers(pgid, killGroup)) {
+    trySignal(killGroup, pgid, "SIGKILL");
+    await waitForGroupExit(pgid, killGroup, forceKillTimeoutMs);
+  }
+  return { ...notNeeded(), complete: false, leaderExited: true };
+}
+
+/**
  * Terminate a child and every process beneath it, using whichever primitive the
  * platform provides.
  *
  * Children must be spawned with {@link treeKillSpawnOptions} for the POSIX path
  * to reach grandchildren. Never rejects. Resolves what the kill could see of the
- * process table ({@link TreeKillResult}); Windows never reads one.
+ * process table ({@link TreeKillResult}); Windows never reads one. A child that
+ * has already exited resolves not-needed, unless it was `spawnedAsGroupLeader`
+ * and its group still has members.
  */
 export async function terminateProcessTree(
   child: ChildProcess,
@@ -1082,9 +1140,16 @@ export async function terminateProcessTree(
     freeze = false,
     scanTimeoutMs = forceKillTimeoutMs,
     procDir = DEFAULT_PROC_DIR,
+    spawnedAsGroupLeader = false,
   }: TerminateTreeOptions = {},
 ): Promise<TreeKillResult> {
-  if (!isChildRunning(child)) return notNeeded();
+  if (!isChildRunning(child)) {
+    // Windows has no group to probe; its exited-child case is its own task.
+    if (spawnedAsGroupLeader && child.pid && supportsProcessGroups(platform)) {
+      return stopExitedLeaderGroup(child.pid, forceKillTimeoutMs, killGroup, freeze);
+    }
+    return notNeeded();
+  }
 
   if (supportsProcessGroups(platform)) {
     const lookup = { spawnImpl, platform, procDir };

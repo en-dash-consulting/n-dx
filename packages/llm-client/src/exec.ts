@@ -333,8 +333,12 @@ export function exec(
      * command has overrun its deadline, but it is newer than the sweep it replaces,
      * so it is opt-in until CI has exercised it against real POSIX processes.
      */
+    // A shell can exit while a background worker it started still holds its
+    // stdout: "exit" without "close". Telling the tree kill the child leads its
+    // group is what lets it stop that worker rather than report nothing to do.
+    const spawnedAsGroupLeader = spawnOptions.detached === true;
     const stopChild = async (): Promise<TreeKillResult | undefined> => {
-      if (treeKill) return terminateProcessTree(child, { platform: _platform, freeze });
+      if (treeKill) return terminateProcessTree(child, { platform: _platform, freeze, spawnedAsGroupLeader });
       child.kill("SIGKILL");
       return undefined;
     };
