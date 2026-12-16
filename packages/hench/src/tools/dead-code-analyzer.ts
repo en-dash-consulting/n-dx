@@ -14,7 +14,7 @@
 
 import { readFile } from "node:fs/promises";
 import { join, extname } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import type { AnalyzerOutput, DeadExport, UnusedImport, DuplicateUtility } from "./cleanup-transformations.js";
 import { isTestFilePath } from "./cleanup-transformations.js";
 import { resolveLayout } from "../prd/llm-gateway.js";

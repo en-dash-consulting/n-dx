@@ -38,16 +38,17 @@
     "prepare": "pnpm run build"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@n-dx/lang-kit": "workspace:*",
     "@n-dx/llm-client": "workspace:*",
     "ora": "^9.4.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
-    "@vitest/coverage-v8": "^5.0.5",
-    "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "@types/node": "^26.6.11",
+    "@typescript/typescript6": "^6.0.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

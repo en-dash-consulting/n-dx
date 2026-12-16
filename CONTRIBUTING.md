@@ -7,8 +7,8 @@ contributor needs beyond what a regular user installs.
 
 ## Prerequisites
 
-- **Node.js ≥ 22** (22 LTS) — use the version in `.nvmrc` (`nvm use` / `fnm use`)
-- **pnpm ≥ 10** — enabled via `corepack enable` (version locked in `package.json`)
+- **Node.js ≥ 22** (22 LTS) — use the version in `.nvmrc` (`nvm use` / `fnm use`); CI also tests Node 26
+- **pnpm ≥ 10** — `npm install -g pnpm@10` (pnpm then switches to the version locked in `package.json`)
 
 See [Platform-specific notes](#platform-specific-notes) for Windows/macOS/Linux setup details.
 
@@ -35,9 +35,9 @@ A one-shot sequence from fresh clone to passing `pnpm build`:
 ```sh
 git clone https://github.com/en-dash-consulting/n-dx.git
 cd n-dx
-corepack enable && corepack install   # install the exact pnpm version locked in package.json
-pnpm install                           # bootstrap all workspace dependencies
-pnpm build                             # compile all packages (TypeScript → dist/)
+npm install -g pnpm@10   # pnpm then runs the exact version locked in package.json
+pnpm install             # bootstrap all workspace dependencies
+pnpm build               # compile all packages (TypeScript → dist/)
 ```
 
 That's it — the build output is in each package's `dist/` directory. Run `pnpm test` to confirm everything passes.
@@ -97,7 +97,8 @@ If you find a gap not on the list, add it to the PRD with `ndx add "description"
 ### 1. Node.js
 
 Use the version pinned in `.nvmrc` (**Node 22**). This satisfies the
-`engines.node: ">=18.0.0"` requirement and matches CI.
+`engines.node: ">=22.0.0"` requirement. CI runs every job on Node 22 and also
+runs the test suites on Node 26 (Linux).
 
 ```sh
 # nvm
@@ -108,21 +109,21 @@ nvm use
 fnm use              # also reads .nvmrc
 ```
 
-Node 22 is the floor declared in every `package.json` `engines` field, and is what CI runs.
+Node 22 is the floor declared in every `package.json` `engines` field.
 
 ### 2. pnpm
 
 ```sh
-# Enable via Corepack (recommended — version is locked in package.json)
-corepack enable
-corepack install
-
-# Or install manually
 npm install -g pnpm@10
 ```
 
-`package.json` sets `"packageManager": "pnpm@10.33.0"`. Corepack reads this
-automatically and installs the exact version.
+This works on Node 22 and on Node 26. `package.json` sets
+`"packageManager": "pnpm@10.33.0"`, and pnpm 10 reads it and switches to that
+exact version on first use (`manage-package-manager-versions`, on by default).
+
+Corepack is optional. Node 22 bundles it (`corepack enable && corepack install`
+also works there); Node 25 and later do not, so `corepack enable` fails with
+"command not found" unless you first run `npm install -g corepack`.
 
 ### 3. Clone and bootstrap
 

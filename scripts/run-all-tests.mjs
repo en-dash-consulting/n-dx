@@ -76,6 +76,7 @@ import {
   describeValidationSlotFailure,
   describeValidationSlotWait,
   resolveValidationSlotDir,
+  validationSlotCapacity,
   validationSlotRootDir,
 } from "./lib/validation-slot.mjs";
 
@@ -303,10 +304,14 @@ async function takeSlot() {
   // The slot root names the failure until the host directory resolves.
   let slotDir = validationSlotRootDir();
   const started = Date.now();
+  // NDX_VALIDATION_SLOTS: how many runs the host admits at once (rule 8).
+  const { capacity, warning } = validationSlotCapacity();
+  if (warning) console.warn(`WARNING: ${warning}`);
   try {
     slotDir = await resolveValidationSlotDir();
     return await acquireValidationSlot({
       slotDir,
+      capacity,
       projectDir: ROOT,
       signal: controller.signal,
       onWait: (wait) => console.log(describeValidationSlotWait(wait)),

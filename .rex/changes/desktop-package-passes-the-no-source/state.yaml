@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "46546657-b9a1-4f12-b0b7-8761e8731fa3":
+    status: "completed"
+    startedAt: "2026-12-15T04:25:32.488Z"
+    completedAt: "2026-12-15T04:25:32.488Z"
+    endedAt: "2026-12-15T04:25:32.488Z"
+    activeIntervals: [{"end":"2026-12-15T04:25:32.488Z","start":"2026-12-15T04:25:32.488Z"}]
+    appliedAt: "2026-12-15T04:25:32.488Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-15T04:23:00.152Z"
+    lastModified: "2026-12-15T04:25:32.488Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ff499182-4eb2-4266-b2fc-ee708a97cbe7":
+    status: "completed"
+    startedAt: "2026-12-15T04:23:45.337Z"
+    completedAt: "2026-12-15T04:25:32.488Z"
+    endedAt: "2026-12-15T04:25:32.488Z"
+    activeIntervals: [{"end":"2026-12-15T04:24:54.758Z","start":"2026-12-15T04:23:45.337Z"},{"end":"2026-12-15T04:25:32.488Z","start":"2026-12-15T04:25:32.488Z"}]
+    failureReason: "The completion was refused: the run left work uncommitted."
+    resolutionType: "code-change"
+    resolutionDetail: "Added a files list that excludes source maps. The run could not execute pnpm pack (needs approval), so the operator ran CI's exact check over every package: no .map files packed. Desktop typecheck and 108 tests pass; the run's root policy tests passed."
+    lastModified: "2026-12-15T04:25:32.488Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

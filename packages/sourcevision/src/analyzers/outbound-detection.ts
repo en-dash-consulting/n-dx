@@ -57,7 +57,7 @@
 import { readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, extname, join, relative, sep } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import type {
   Confidence,
   DeclaredContract,

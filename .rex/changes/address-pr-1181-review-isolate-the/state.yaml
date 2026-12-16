@@ -1,0 +1,40 @@
+schema: "rex/v2"
+items:
+  "4c628660-1d28-4b47-ae79-f2806399055b":
+    status: "completed"
+    startedAt: "2026-12-15T01:51:28.579Z"
+    completedAt: "2026-12-15T02:35:03.447Z"
+    endedAt: "2026-12-15T02:35:03.447Z"
+    activeIntervals: [{"end":"2026-12-15T02:22:50.858Z","start":"2026-12-15T01:51:28.579Z"},{"end":"2026-12-15T02:35:03.447Z","start":"2026-12-15T02:35:03.447Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 053645266c6b9e374c416a037915d9884eded6fb --no-slot]: `node scripts/run-all-tests.mjs affected 053645266c6b9e374c416a037915d9884eded6fb --no-slot` did not finish within 30m …\nFailing tests (66):\n- names the project's branch, not the branch of the checkout n-dx runs from\n- runs codex auth preflight command when selecting codex\n- handles auth preflight failure with deterministic error path\n- codex: replaces the raw JSON dump with concise re-auth guidance\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 58 more"
+    lastModified: "2026-12-15T02:35:03.447Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "96063cba-8681-4540-ace2-ecb9871319d4":
+    status: "completed"
+    startedAt: "2026-12-15T02:35:03.447Z"
+    completedAt: "2026-12-15T02:35:03.447Z"
+    endedAt: "2026-12-15T02:35:03.447Z"
+    activeIntervals: [{"end":"2026-12-15T02:35:03.447Z","start":"2026-12-15T02:35:03.447Z"}]
+    appliedAt: "2026-12-15T02:35:03.447Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-15T00:27:36.000Z"
+    lastModified: "2026-12-15T02:35:03.447Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "98fec8a7-dc74-48d1-88cb-492d161efe52":
+    status: "completed"
+    startedAt: "2026-12-15T00:28:54.668Z"
+    completedAt: "2026-12-15T01:17:34.103Z"
+    endedAt: "2026-12-15T01:17:34.103Z"
+    activeIntervals: [{"end":"2026-12-15T01:01:16.101Z","start":"2026-12-15T00:28:54.668Z"},{"end":"2026-12-15T01:17:34.103Z","start":"2026-12-15T01:17:34.103Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 2e0a62b9a5807e0d9c76148773b0d053cbada709]: `node scripts/run-all-tests.mjs affected 2e0a62b9a5807e0d9c76148773b0d053cbada709` did not finish within 30m 0s and was killed; t…\nFailing tests (64):\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n- includes feedback object in llm-review result\n… and 56 more"
+    lastModified: "2026-12-15T01:17:34.103Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "de3f8944-43e9-431c-97a5-36d8b5cb37ff":
+    status: "completed"
+    startedAt: "2026-12-15T01:18:57.497Z"
+    completedAt: "2026-12-15T01:51:03.675Z"
+    endedAt: "2026-12-15T01:51:03.675Z"
+    activeIntervals: [{"end":"2026-12-15T01:42:25.806Z","start":"2026-12-15T01:18:57.497Z"},{"end":"2026-12-15T01:51:03.675Z","start":"2026-12-15T01:51:03.675Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 6bc270db80023e336d844d9c28fc1e86d51f99ea --no-slot]: workspace; root, hench, llm-client, rex, sourcevision, web failed again on a re-run (`node scripts/run-all-tests.mjs ro…\nFailing tests (20):\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n- uses the proposed-file path when readme.md exists\n- overwrites README.proposed.md on rerun but never touches the original README\n- primary README.md contains Overview, Quick Start, Testing, and License sections in order\n- proposed README.proposed.md mirrors all four sections in order\n… and 12 more"
+    lastModified: "2026-12-15T01:51:03.675Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
