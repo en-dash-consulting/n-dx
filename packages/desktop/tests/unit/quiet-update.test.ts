@@ -71,6 +71,37 @@ describe("automatic mode, the app's own hub", () => {
     expect(r.types).toEqual(["classify", "hold", "download", "stop-hub", "hold", "poll", "stop-hub"]);
   });
 
+  it("keeps the wait's deadline and tries across the stop's refusals, and lets go on time", () => {
+    const hour = QUIET_TIMING.quietWaitMs;
+    // The second wait (tries 1) starts at `second`; the stop refuses again and again within it.
+    const second = hour + QUIET_TIMING.retryAfterMs;
+    const refusing: Array<QuietEvent | { at: number }> = [offer, own, { at: hour }, { type: "tick" }, { at: second }, { type: "tick" }, own];
+    for (const at of [10, 20, 30, 40, 50]) refusing.push({ at: second + at * MIN }, quiet, { type: "downloaded", version: "1.2.0" }, { type: "not-quiet" });
+    const r = run(refusing);
+    expect(r.state.current).toMatchObject({ phase: "holding", since: T0 + second, tries: 1 });
+    const due = run([{ at: second + hour }, { type: "tick" }], "auto", r.state);
+    expect(due.types).toEqual(["release"]);
+    expect(due.state.current).toMatchObject({ phase: "resting", tries: 2, until: T0 + second + hour + QUIET_TIMING.retryAfterMs });
+  });
+
+  it("lets the hold go when a download has no completion in time, and holds and reads quiet again for a late one", () => {
+    const downloading = run([offer, own, quiet]);
+    const almost = run([{ at: QUIET_TIMING.downloadTimeoutMs - 1 }, { type: "tick" }], "auto", downloading.state);
+    expect(holdsRuns(almost.state.current)).toBe(true);
+    const stalled = run([{ at: QUIET_TIMING.downloadTimeoutMs }, { type: "tick" }], "auto", downloading.state);
+    expect(stalled.types).toEqual(["release"]);
+    expect(holdsRuns(stalled.state.current)).toBe(false);
+    // Nothing more is held or renewed while it waits for Squirrel.
+    expect(run([{ at: 2 * QUIET_TIMING.downloadTimeoutMs }, { type: "tick" }], "auto", stalled.state).types).toEqual([]);
+
+    const late = run([{ type: "downloaded", version: "1.2.0" }, own, busy], "auto", stalled.state);
+    expect(late.types).toEqual(["classify", "hold"]);
+    expect(late.types).not.toContain("stop-hub");
+    expect(late.state.downloaded).toBe("1.2.0");
+    // Quiet again: straight to the stop, without a second download.
+    expect(run([quiet], "auto", late.state).types).toEqual(["stop-hub"]);
+  });
+
   it("gives the hold up after an hour without quiet, tries again six hours later, and asks after three tries", () => {
     const hour = QUIET_TIMING.quietWaitMs;
     const later = QUIET_TIMING.retryAfterMs;
@@ -113,8 +144,27 @@ describe("ask mode", () => {
     const r = run([offer, own, busy, quiet], "ask");
     expect(r.types).toEqual(["classify", "hold", "ask"]);
     expect(r.state.current).toMatchObject({ phase: "asking", held: true });
-    const yes = run([{ type: "answer", update: true }], "ask", r.state);
-    expect(yes.types).toEqual(["download"]);
+    // A yes reads the hub, holds and reads quiet again before the download.
+    const yes = run([{ type: "answer", update: true }, own, quiet], "ask", r.state);
+    expect(yes.types).toEqual(["classify", "hold", "download"]);
+  });
+
+  it("a yes after the hold's renewal failed holds again and waits for quiet before downloading", () => {
+    const asked = run([offer, own, quiet, { at: QUIET_TIMING.renewMs }, { type: "tick" }, { type: "hold", result: "failed" }], "ask");
+    expect(asked.state.current.phase).toBe("asking");
+    const yes = run([{ at: QUIET_TIMING.holdTtlMs + 1 }, { type: "answer", update: true }, own, { type: "hold", result: "ok" }, busy], "ask", asked.state);
+    expect(yes.types).toEqual(["classify", "hold"]);
+    expect(yes.state.current).toMatchObject({ phase: "holding", consent: true });
+    expect(run([quiet], "ask", yes.state).types).toEqual(["download"]);
+  });
+
+  it("a yes after the app's own hub started while the question was open holds it first", () => {
+    const asked = run([offer, { type: "classified", role: "none" }], "ask");
+    expect(asked.state.current).toMatchObject({ phase: "asking", held: false });
+    const yes = run([{ type: "answer", update: true }, own, busy], "ask", asked.state);
+    expect(yes.types).toEqual(["classify", "hold"]);
+    expect(yes.types).not.toContain("download");
+    expect(run([quiet], "ask", yes.state).types).toEqual(["download"]);
   });
 
   it("Later releases the hold and does not ask again for that version until the next day", () => {

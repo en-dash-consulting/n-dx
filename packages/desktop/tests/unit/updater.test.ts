@@ -63,6 +63,8 @@ class FakeHub implements UpdateHub {
   holdResult: "ok" | "refused" | "failed" = "ok";
   live: LiveWork | null = { quiet: false, ours: true, runs: 2, pausedRuns: 0 };
   stopResult: HubStopResult = "stopped";
+  /** When set, a stop waits for it: the CLI still running. */
+  stopGate: Promise<void> | null = null;
   resume = false;
   constructor(readonly log: Log) {}
   async blocked() {
@@ -88,6 +90,7 @@ class FakeHub implements UpdateHub {
   }
   async stopForUpdate() {
     this.log.push("hub:stop");
+    await this.stopGate;
     return this.stopResult;
   }
   async start() {
@@ -284,6 +287,33 @@ describe("automatic mode, the app's own hub", () => {
     expect(t.informed).toEqual([expect.stringMatching(/^The update was not installed — could not install\. The n-dx hub is starting again on this version/)]);
   });
 
+  it("lets the queue go when Squirrel never says the download finished, and holds and reads quiet again before stopping for a late one", async () => {
+    const t = setup();
+    t.hub.live = { quiet: true, ours: true, runs: 0, pausedRuns: 0 };
+    await heldAndWaiting(t);
+    expect(t.phase()).toBe("downloading");
+    t.advance(QUIET_TIMING.downloadTimeoutMs);
+    t.timers.tick();
+    await flush();
+    expect(t.log.at(-1)).toBe("hub:release");
+    expect(t.updater.quitNeedsWork).toBe(false);
+
+    // Work started meanwhile; the completion arrives late.
+    t.hub.live = { quiet: false, ours: true, runs: 1, pausedRuns: 0 };
+    const before = t.log.length;
+    t.squirrel.emit("update-downloaded");
+    await flush();
+    t.timers.tick();
+    await flush();
+    expect(t.log.slice(before)).toEqual(["hub:classify", "hub:hold", "hub:liveWork"]);
+    expect(t.phase()).toBe("holding");
+    t.hub.live = { quiet: true, ours: true, runs: 0, pausedRuns: 0 };
+    t.timers.tick();
+    await flush();
+    expect(t.log.slice(-4)).toEqual(["hub:liveWork", "hub:stop", "hub:resume=true", "squirrel:quitAndInstall"]);
+    expect(t.log.filter((l) => l === "squirrel:checkForUpdates")).toHaveLength(1);
+  });
+
   it("releases the hold when the download fails, saying a signature mismatch plainly", async () => {
     const t = setup();
     t.hub.live = { quiet: true, ours: true, runs: 0, pausedRuns: 0 };
@@ -305,6 +335,11 @@ describe("ask mode", () => {
     t.timers.tick();
     await flush();
     expect(t.asked.map((a) => a.reason)).toEqual(["install"]);
+    // The yes reads the hub and quiet again first.
+    expect(t.log).not.toContain("squirrel:checkForUpdates");
+    expect(t.log.slice(-2)).toEqual(["hub:classify", "hub:hold"]);
+    t.timers.tick();
+    await flush();
     expect(t.log).toContain("squirrel:checkForUpdates");
     expect(t.log.indexOf("squirrel:checkForUpdates")).toBeGreaterThan(t.log.lastIndexOf("hub:liveWork"));
   });
@@ -387,6 +422,50 @@ describe("quitting", () => {
     const before = t.log.length;
     await t.updater.beforeQuit();
     expect(t.log.slice(before)).toEqual(["hub:classify", "hub:stop", "hub:resume=true"]);
+  });
+
+  it("waits for the update's own stop already under way, never a second one, and saves the restart before quitting", async () => {
+    const t = setup();
+    t.hub.live = { quiet: true, ours: true, runs: 0, pausedRuns: 0 };
+    await heldAndWaiting(t);
+    let finish = (): void => undefined;
+    t.hub.stopGate = new Promise<void>((resolve) => (finish = resolve));
+    t.squirrel.emit("update-downloaded");
+    await flush();
+    expect(t.phase()).toBe("stopping-hub");
+    expect(t.updater.quitNeedsWork).toBe(true);
+    const before = t.log.length;
+
+    let quitDone = false;
+    const quitting = t.updater.beforeQuit().then(() => (quitDone = true));
+    await flush();
+    expect(quitDone).toBe(false);
+    expect(t.log.slice(before)).toEqual([]);
+    finish();
+    await quitting;
+    expect(t.log.slice(before)).toEqual(["hub:resume=true"]);
+    expect(t.log.filter((l) => l === "hub:stop")).toHaveLength(1);
+    expect(t.hub.resume).toBe(true);
+    expect(t.log).not.toContain("squirrel:quitAndInstall");
+  });
+
+  it("releases the hold after an update's stop under way refuses, without stopping again", async () => {
+    const t = setup();
+    t.hub.live = { quiet: true, ours: true, runs: 0, pausedRuns: 0 };
+    await heldAndWaiting(t);
+    let finish = (): void => undefined;
+    t.hub.stopGate = new Promise<void>((resolve) => (finish = resolve));
+    t.hub.stopResult = "not-quiet";
+    t.squirrel.emit("update-downloaded");
+    await flush();
+    const before = t.log.length;
+    const quitting = t.updater.beforeQuit();
+    await flush();
+    finish();
+    await quitting;
+    await flush();
+    expect(t.log.slice(before)).toEqual(["hub:release"]);
+    expect(t.hub.resume).toBe(false);
   });
 
   it("quits anyway when the stop refuses, releasing the hold", async () => {

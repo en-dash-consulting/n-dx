@@ -23,6 +23,12 @@
  *   queue go and tries again {@link QUIET_TIMING.retryAfterMs} later; after
  *   {@link QUIET_TIMING.maxTries} tries it asks the user.
  * - An unanswered question lets the hold go after {@link QUIET_TIMING.promptMs}.
+ * - A yes reclassifies the hub and takes a fresh hold before anything is
+ *   downloaded: the question can outlive the hold, and a hub can start meanwhile.
+ * - A hold refused by `ndx hub stop --for-update` (exit 75) keeps the wait's
+ *   deadline and try count, so a hub that keeps refusing is let go on time.
+ * - A held download without a completion by {@link QUIET_TIMING.downloadTimeoutMs}
+ *   lets the hold go; a completion after that holds again and waits for quiet.
  */
 
 /** "Install updates": automatically when agents are quiet (default), or ask first. */
@@ -59,6 +65,8 @@ export const QUIET_TIMING = {
   shortRetryMs: 5 * 60_000,
   maxTries: 3,
   promptMs: 5 * 60_000,
+  /** A held download without Squirrel's completion lets the hold go by then. */
+  downloadTimeoutMs: 30 * 60_000,
   /** `quitAndInstall` that has not quit the app by then has failed. */
   installTimeoutMs: 2 * 60_000,
 } as const;
@@ -69,6 +77,13 @@ export interface LiveCounts {
 }
 
 type Common = { version: string; job: UpdateJob };
+
+/** A hold's wait for quiet, carried to the stop so a refusal there keeps its deadline and tries. */
+export interface QuietWait {
+  since: number;
+  tries: number;
+  unlimited: boolean;
+}
 
 export type QuietPhase =
   | { phase: "idle" }
@@ -81,8 +96,13 @@ export type QuietPhase =
   | { phase: "waiting-user"; version: string }
   /** "Later": not asked again for this version until `until`. */
   | { phase: "deferred"; version: string; until: number }
-  | { phase: "downloading"; version: string; held: boolean; lastHold: number }
-  | ({ phase: "stopping-hub"; held: boolean } & Common)
+  /**
+   * `since`: when Squirrel was handed the feed. `late`: the hold was let go
+   * for want of a completion; one arriving later holds and waits for quiet.
+   * `wait`: the hold's wait, carried to the stop.
+   */
+  | { phase: "downloading"; version: string; held: boolean; lastHold: number; since: number; late: boolean; wait: QuietWait | null }
+  | ({ phase: "stopping-hub"; held: boolean; wait: QuietWait | null } & Common)
   | { phase: "installing"; version: string; since: number; hubStopped: boolean };
 
 export interface QuietState {
@@ -171,18 +191,21 @@ export function step(state: QuietState, event: QuietEvent, ctx: StepContext): St
     to({ phase: "deferred", version, until: nextDay(now) }, ...(p.phase === "asking" && !answered ? [{ type: "cancel-ask" } as const] : []), ...release());
   const classify = (version: string, job: UpdateJob, tries: number, consent: boolean): StepResult =>
     to({ phase: "classifying", version, job, tries, consent }, { type: "classify" });
-  const hold = (version: string, job: UpdateJob, tries: number, consent: boolean, unlimited = false): StepResult =>
-    to({ phase: "holding", version, job, since: now, lastHold: now, tries, consent, unlimited, live: null }, { type: "hold" });
+  const hold = (version: string, job: UpdateJob, wait: QuietWait, consent: boolean): StepResult =>
+    to({ phase: "holding", version, job, ...wait, lastHold: now, consent, live: null }, { type: "hold" });
+  const fresh = (tries: number, unlimited = false): QuietWait => ({ since: now, tries, unlimited });
   /** Quiet and held, or nothing to hold: on to the download, or straight to the stop when Squirrel has it already. */
-  const proceed = (version: string, job: UpdateJob, held: boolean): StepResult => {
-    if (job === "restart" || state.downloaded === version) return to({ phase: "stopping-hub", version, job, held }, { type: "stop-hub" });
-    return to({ phase: "downloading", version, held, lastHold: now }, { type: "download", version });
+  const proceed = (version: string, job: UpdateJob, held: boolean, wait: QuietWait | null): StepResult => {
+    if (job === "restart" || state.downloaded === version) return to({ phase: "stopping-hub", version, job, held, wait }, { type: "stop-hub" });
+    return to({ phase: "downloading", version, held, lastHold: now, since: now, late: false, wait }, { type: "download", version });
   };
 
   if (event.type === "downloaded") {
     const downloaded: QuietState = { ...state, downloaded: event.version };
     if (p.phase !== "downloading" || p.version !== event.version) return { state: downloaded, effects: [] };
-    return { state: { current: { phase: "stopping-hub", version: p.version, job: "install", held: p.held }, downloaded: event.version }, effects: [{ type: "stop-hub" }] };
+    // Late: the hold was let go and work may have started since, so hold again and wait for quiet.
+    if (p.late) return { state: { current: { phase: "classifying", version: p.version, job: "install", tries: 0, consent: true }, downloaded: event.version }, effects: [{ type: "classify" }] };
+    return { state: { current: { phase: "stopping-hub", version: p.version, job: "install", held: p.held, wait: p.wait }, downloaded: event.version }, effects: [{ type: "stop-hub" }] };
   }
   if (event.type === "quit") return to({ phase: "idle" }, ...(p.phase === "asking" ? [{ type: "cancel-ask" } as const] : []), ...release());
 
@@ -210,12 +233,12 @@ export function step(state: QuietState, event: QuietEvent, ctx: StepContext): St
           return to({ phase: "resting", version: p.version, job: p.job, until: now + QUIET_TIMING.shortRetryMs, tries: p.tries, consent: p.consent });
         case "own":
         case "stale":
-          return hold(p.version, p.job, p.tries, p.consent);
+          return hold(p.version, p.job, fresh(p.tries), p.consent);
         case "other":
         case "none":
           // Nothing to hold or stop: the app just updates itself.
           if (p.job === "restart") return to({ phase: "idle" });
-          if (p.consent || mode === "auto" || state.downloaded === p.version) return proceed(p.version, p.job, false);
+          if (p.consent || mode === "auto" || state.downloaded === p.version) return proceed(p.version, p.job, false, null);
           return to({ phase: "asking", version: p.version, reason: "install", since: now, held: false, lastHold: now }, { type: "ask", version: p.version, reason: "install" });
       }
       return same();
@@ -248,7 +271,9 @@ export function step(state: QuietState, event: QuietEvent, ctx: StepContext): St
         // The hold lapsed or was never ours: take it again before reading quiet as ours.
         if (!event.ours) return to({ ...p, live, lastHold: now }, { type: "hold" });
         if (!event.quiet) return to({ ...p, live });
-        if (p.job === "restart" || p.consent || mode === "auto" || state.downloaded === p.version) return proceed(p.version, p.job, true);
+        if (p.job === "restart" || p.consent || mode === "auto" || state.downloaded === p.version) {
+          return proceed(p.version, p.job, true, { since: p.since, tries: p.tries, unlimited: p.unlimited });
+        }
         return to({ phase: "asking", version: p.version, reason: "install", since: now, held: true, lastHold: p.lastHold }, { type: "ask", version: p.version, reason: "install" });
       }
       if (event.type === "live-failed") return to({ ...p, live: null });
@@ -264,10 +289,12 @@ export function step(state: QuietState, event: QuietEvent, ctx: StepContext): St
         if (!agreed) return defer(p.version, true);
         if (p.reason === "busy") {
           // Wait for quiet with no time limit; running tasks still finish first.
-          const r = hold(p.version, "install", 0, true, true);
+          const r = hold(p.version, "install", fresh(0, true), true);
           return { state: r.state, effects: [...cancel, ...r.effects] };
         }
-        const r = proceed(p.version, "install", p.held);
+        // The question may have outlived the hold, or a hub started meanwhile:
+        // keep the yes, then read whose hub runs, hold it and read quiet again.
+        const r = classify(p.version, "install", 0, true);
         return { state: r.state, effects: [...cancel, ...r.effects] };
       }
       if (event.type === "not-now") return defer(p.version);
@@ -282,7 +309,11 @@ export function step(state: QuietState, event: QuietEvent, ctx: StepContext): St
       if (event.type === "download-failed") {
         return to({ phase: "idle" }, ...release(), { type: "inform", message: "The update could not be downloaded", detail: `${event.message || "Unknown error."} Work carries on with this version; the app tries again later.` });
       }
-      if (event.type === "tick" && p.held && now - p.lastHold >= QUIET_TIMING.renewMs) return to({ ...p, lastHold: now }, { type: "hold" });
+      if (event.type === "tick" && p.held) {
+        // No completion in time: let the queue go. A completion after this holds again first.
+        if (now - p.since >= QUIET_TIMING.downloadTimeoutMs) return to({ ...p, held: false, late: true }, { type: "release" });
+        if (now - p.lastHold >= QUIET_TIMING.renewMs) return to({ ...p, lastHold: now }, { type: "hold" });
+      }
       return same();
 
     case "stopping-hub":
@@ -290,7 +321,8 @@ export function step(state: QuietState, event: QuietEvent, ctx: StepContext): St
         if (p.job === "restart") return to({ phase: "idle" }, ...(event.stopped ? [{ type: "start-hub" } as const] : []), ...(event.stopped ? [] : release()));
         return to({ phase: "installing", version: p.version, since: now, hubStopped: event.stopped }, { type: "install", version: p.version, hubStopped: event.stopped });
       }
-      if (event.type === "not-quiet") return hold(p.version, p.job, 0, true);
+      // The same wait again: its deadline and tries go on, so a hub that keeps refusing is let go on time.
+      if (event.type === "not-quiet") return hold(p.version, p.job, p.wait ?? fresh(0), true);
       if (event.type === "stop-failed") {
         return to(
           { phase: "resting", version: p.version, job: p.job, until: now + QUIET_TIMING.retryAfterMs, tries: 0, consent: true },

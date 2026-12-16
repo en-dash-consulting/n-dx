@@ -89,7 +89,14 @@ items:
     lastModified: "2026-12-16T04:17:53.862Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a767db62-5838-461a-86e7-808de2cd31a2":
-    lastModified: "2026-12-16T04:57:03.664Z"
+    status: "completed"
+    startedAt: "2026-12-16T05:08:08.195Z"
+    completedAt: "2026-12-16T05:16:15.027Z"
+    endedAt: "2026-12-16T05:16:15.027Z"
+    activeIntervals: [{"end":"2026-12-16T05:16:15.027Z","start":"2026-12-16T05:08:08.195Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "First review #1206: (1) updater.ts one shared in-flight stop (#stopOnce); beforeQuit waits for it, saves resume on success. (2) quiet-update asking: a yes reclassifies, holds and reads quiet before download. (3) not-quiet returns to the same wait (QuietWait carried via downloading/stopping-hub). (4) update-hub binds hold/renew to the classified own hub pid+port; another hub is classified first. (5) stopped port kept: prefs resumeHubPort (old boolean still loads), used by start() and the relaunch. Second review finding 1: held download releases after downloadTimeoutMs (30 min); a late completion classifies, holds and rechecks quiet before stopping. 14 new/changed tests fail without the fixes."
+    lastModified: "2026-12-16T05:16:15.027Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b425c1b1-e5d6-4e04-b2e9-b00b05524b9e":
     status: "completed"

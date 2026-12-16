@@ -99,7 +99,7 @@ describe("parseLaunchOptions", () => {
 describe("prefs", () => {
   it("round-trips the selection, sidebar state, All runs grouping, chosen ndx, update checks, install mode and the hub to resume", () => {
     const file = join(tempDir(), "nested", "desktop-state.json");
-    expect(loadPrefs(file)).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false });
+    expect(loadPrefs(file)).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false, resumeHubPort: null });
     const prefs = {
       sidebarOpen: false,
       selection: { projectId: "app", worktreeKey: "k" },
@@ -108,9 +108,17 @@ describe("prefs", () => {
       updateChecks: false,
       installUpdates: "ask" as const,
       resumeHub: true,
+      resumeHubPort: 4555,
     };
     savePrefs(file, prefs);
     expect(loadPrefs(file)).toEqual(prefs);
+  });
+
+  it("keeps the stopped hub's port with the resume flag, and still reads a file with the flag alone", () => {
+    expect(parsePrefs({ resumeHub: true })).toMatchObject({ resumeHub: true, resumeHubPort: null });
+    expect(parsePrefs({ resumeHub: true, resumeHubPort: 4555 })).toMatchObject({ resumeHub: true, resumeHubPort: 4555 });
+    expect(parsePrefs({ resumeHub: false, resumeHubPort: 4555 })).toMatchObject({ resumeHub: false, resumeHubPort: null });
+    expect(parsePrefs({ resumeHub: true, resumeHubPort: 70000 })).toMatchObject({ resumeHub: true, resumeHubPort: null });
   });
 
   it("repairs malformed fields field by field", () => {
@@ -124,8 +132,9 @@ describe("prefs", () => {
       updateChecks: true,
       installUpdates: "auto",
       resumeHub: false,
+      resumeHubPort: null,
     });
     expect(parsePrefs({ selection: { projectId: "" } }).selection).toBeNull();
-    expect(parsePrefs("junk")).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false });
+    expect(parsePrefs("junk")).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false, resumeHubPort: null });
   });
 });

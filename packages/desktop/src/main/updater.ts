@@ -99,14 +99,15 @@ export interface UpdateHub {
   blocked(): Promise<boolean>;
   /** Whose hub runs now. Asks nothing. */
   role(): Promise<Exclude<HubRole, "blocked">>;
+  /** Only to the hub {@link role} last found to be the app's own; another hub is classified first. */
   hold(ttlMs: number): Promise<"ok" | "refused" | "failed">;
   release(): Promise<void>;
   liveWork(): Promise<LiveWork | null>;
   /** `ndx hub stop --for-update`, only for a hub of the app's own; `no-hub` when there is none to stop. */
   stopForUpdate(): Promise<HubStopResult>;
-  /** `ndx hub start`: the hub back, with its queue. */
+  /** `ndx hub start`: the hub back, with its queue, on the port it was stopped on. */
   start(): Promise<void>;
-  /** Remembered between launches: the next launch runs `ndx hub start`, the hub having been stopped for this update. */
+  /** Remembered between launches, with the stopped hub's port: the next launch runs `ndx hub start` there. */
   setResumeAfterUpdate(on: boolean): void;
 }
 
@@ -165,6 +166,8 @@ export class Updater {
   #question: AbortController | null = null;
   /** The feed Squirrel was handed for the download in progress. */
   #feed: { url: string; version: string } | null = null;
+  /** `ndx hub stop --for-update` under way, shared by the update and a quit so the hub is never stopped twice. */
+  #stopping: Promise<HubStopResult> | null = null;
 
   constructor(opts: UpdaterOptions) {
     this.#opts = opts;
@@ -283,7 +286,7 @@ export class Updater {
   get quitNeedsWork(): boolean {
     const p = this.#quiet.current;
     if (p.phase === "installing") return false;
-    return holdsRuns(p) || quitNeedsHubStop(this.#quiet);
+    return this.#stopping !== null || holdsRuns(p) || quitNeedsHubStop(this.#quiet);
   }
 
   /**
@@ -291,29 +294,44 @@ export class Updater {
    * whatever happens, so the app's own hub is stopped first, held and quiet;
    * when it refuses, the app quits anyway and the next launch restarts the
    * hub left running from the replaced bundle ({@link checkRunningHub}).
-   * Any hold is released either way.
+   * A stop the update already started is waited for, never run again; once
+   * the hub stopped, the next launch is told to start it before the quit.
+   * Any hold is released otherwise.
    */
   async beforeQuit(): Promise<void> {
     this.stop();
     const hub = this.#opts.hub;
     const held = holdsRuns(this.#quiet.current);
     const needsStop = quitNeedsHubStop(this.#quiet);
+    const inFlight = this.#stopping;
     this.#dispatch({ type: "quit" }, { runEffects: false });
     this.#question?.abort();
     if (!hub) return;
-    if (needsStop) {
+    let result: HubStopResult | null = null;
+    if (inFlight) result = await inFlight;
+    else if (needsStop) {
       const role = await hub.role();
       if (role === "own" || role === "stale") {
         if (!held) await hub.hold(QUIET_TIMING.holdTtlMs);
-        const result = await hub.stopForUpdate();
-        if (result === "stopped") {
-          hub.setResumeAfterUpdate(true);
-          return;
-        }
-        this.#opts.log?.(`n-dx desktop: the hub was not stopped before quitting (${typeof result === "string" ? result : result.failed}); it is restarted at the next launch`);
+        result = await this.#stopOnce(hub);
       }
     }
+    if (result === "stopped") {
+      hub.setResumeAfterUpdate(true);
+      return;
+    }
+    if (result !== null && result !== "no-hub") {
+      this.#opts.log?.(`n-dx desktop: the hub was not stopped before quitting (${typeof result === "string" ? result : result.failed}); it is restarted at the next launch`);
+    }
     await hub.release();
+  }
+
+  /** `ndx hub stop --for-update`, joined by any caller while one is under way. */
+  #stopOnce(hub: UpdateHub): Promise<HubStopResult> {
+    this.#stopping ??= hub.stopForUpdate().finally(() => {
+      this.#stopping = null;
+    });
+    return this.#stopping;
   }
 
   // ── the state machine ────────────────────────────────────────────────
@@ -398,7 +416,7 @@ export class Updater {
   }
 
   async #stopHub(): Promise<void> {
-    const result = this.#opts.hub ? await this.#opts.hub.stopForUpdate() : ({ failed: "no hub connection" } as const);
+    const result = this.#opts.hub ? await this.#stopOnce(this.#opts.hub) : ({ failed: "no hub connection" } as const);
     if (result === "stopped" || result === "no-hub") this.#dispatch({ type: "stopped", stopped: result === "stopped" });
     else if (result === "not-quiet") this.#dispatch({ type: "not-quiet" });
     else this.#dispatch({ type: "stop-failed", message: result.failed });

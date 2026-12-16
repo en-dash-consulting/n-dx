@@ -61,14 +61,14 @@ function updateHub(location: HubLocation | (() => HubLocation), overrides: Parti
       runs.push([...args]);
       return exit;
     },
-    setResumeAfterUpdate: (on) => events.push(`resume=${on}`),
+    setResumeAfterUpdate: (resume) => events.push(resume === null ? "resume=off" : `resume=${resume.port}`),
     onStarted: () => events.push("started"),
     ...overrides,
   });
   return { hub, runs, events, setExit: (code: number | null) => (exit = code) };
 }
 
-const found = (port: number): HubLocation => ({ kind: "found", client: new HubClient(port, TOKEN), pid: 1, buildVersion: null });
+const found = (port: number, pid = 1): HubLocation => ({ kind: "found", client: new HubClient(port, TOKEN), pid, buildVersion: null });
 
 describe("DesktopUpdateHub", () => {
   it("tells the app's own hub from the user's by what health says it runs", async () => {
@@ -91,15 +91,40 @@ describe("DesktopUpdateHub", () => {
   it("takes, renews and releases the hold as its own holder, with the token", async () => {
     const fake = await fakeHub(OWN_HEALTH);
     const { hub } = updateHub(found(fake.port));
+    expect(await hub.role()).toBe("own");
     expect(await hub.hold(180_000)).toBe("ok");
     await hub.release();
-    expect(fake.seen.map((s) => [s.method, s.url, s.body])).toEqual([
+    expect(fake.seen.filter((s) => s.url !== "/api/hub/health").map((s) => [s.method, s.url, s.body])).toEqual([
       ["POST", "/api/hub/hold", { holder: UPDATE_HOLDER, reason: "n-dx Desktop is installing an update", ttlMs: 180_000 }],
       ["DELETE", "/api/hub/hold", { holder: UPDATE_HOLDER }],
     ]);
     expect(fake.seen.every((s) => s.token === TOKEN)).toBe(true);
     expect(await updateHub(found((await fakeHub(OWN_HEALTH, { hold: 409 })).port)).hub.hold(1)).toBe("refused");
     expect(await updateHub({ kind: "absent", port: 1, reason: "" }).hub.hold(1)).toBe("failed");
+  });
+
+  it("holds only the hub classified as the app's own, classifying a hub that replaced it first", async () => {
+    const bundled = await fakeHub(OWN_HEALTH);
+    const terminal = await fakeHub(USER_HEALTH);
+    let location = found(bundled.port, 100);
+    const t = updateHub(() => location);
+    expect(await t.hub.role()).toBe("own");
+    expect(await t.hub.hold(180_000)).toBe("ok");
+
+    // A hub started from a terminal replaced it: the renewal reads it, and sends it nothing.
+    location = found(terminal.port, 200);
+    expect(await t.hub.hold(180_000)).toBe("failed");
+    expect(terminal.seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /api/hub/health"]);
+    expect(bundled.seen.filter((s) => s.url === "/api/hub/hold")).toHaveLength(1);
+
+    // A new hub of the app's own (another pid) is held once classified.
+    const restarted = await fakeHub(OWN_HEALTH);
+    location = found(restarted.port, 300);
+    expect(await t.hub.hold(180_000)).toBe("ok");
+    expect(restarted.seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /api/hub/health", "POST /api/hub/hold"]);
+    // Bound to it now: a renewal goes straight there.
+    expect(await t.hub.hold(180_000)).toBe("ok");
+    expect(restarted.seen.map((s) => `${s.method} ${s.url}`).slice(2)).toEqual(["POST /api/hub/hold"]);
   });
 
   it("reads quiet as ours only while this app holds new runs", async () => {
@@ -131,6 +156,18 @@ describe("DesktopUpdateHub", () => {
     await t.hub.start();
     expect(t.runs).toEqual([["hub", "start", "--port=4555"]]);
     expect(t.events).toEqual(["started"]);
+  });
+
+  it("brings the stopped hub back on the port it was stopped on, and saves that port for the next launch", async () => {
+    const own = await fakeHub(OWN_HEALTH);
+    const t = updateHub(found(own.port), { hubPort: null });
+    expect(await t.hub.stopForUpdate()).toBe("stopped");
+    t.hub.setResumeAfterUpdate(true);
+    expect(t.events).toEqual([`resume=${own.port}`]);
+    await t.hub.start();
+    expect(t.runs.at(-1)).toEqual(["hub", "start", `--port=${own.port}`]);
+    t.hub.setResumeAfterUpdate(false);
+    expect(t.events.at(-1)).toBe("resume=off");
   });
 });
 
