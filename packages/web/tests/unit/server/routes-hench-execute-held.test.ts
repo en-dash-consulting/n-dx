@@ -2,8 +2,9 @@
  * A dashboard run that stops between tasks for the hub's update hold.
  *
  * hench prints `heldForUpdateOutcome(remaining)` and exits 0. The server must
- * record the run as held (not completed), hand it to the hub once through
- * `POST /api/hench/execute/held/take`, resume it unpinned when the hub replays
+ * record the run as held (not completed), offer it to the hub through
+ * `POST /api/hench/execute/held/take` until `held/ack` acknowledges it, keep a
+ * queue run confined to the queue, resume it unpinned when the hub replays
  * it with `resume: true`, and forget it when the operator stops it — after
  * which a replay answers 410.
  *
@@ -88,18 +89,56 @@ describe("POST /api/hench/execute — paused for an update", () => {
     await rm(tmpDir, { recursive: true, force: true });
   });
 
-  it("records the run as held with what is left, and hands it to the hub once", async () => {
+  it("records the run as held with what is left, and offers it to the hub until acknowledged", async () => {
     await runAndHold({ mode: "iterations", iterations: 4, options: { requireUnblocked: true } }, `did one\n${heldForUpdateOutcome(3)}\n`);
     const state = await statusOf();
     expect(state).toMatchObject({ status: "held", remaining: 3 });
     expect(String(state?.lastOutput ?? "")).not.toContain("NDX_RUN_OUTCOME");
 
     const taken = await post("execute/held/take");
-    expect(taken.data.held).toEqual([
+    const held = taken.data.held as Array<Record<string, unknown>>;
+    expect(held).toEqual([
       expect.objectContaining({ taskId: "task-1", mode: "iterations", iterations: 3, options: { requireUnblocked: true } }),
     ]);
-    // Taken once: the hub queues it, and asks again only for new ones.
-    expect((await post("execute/held/take")).data.held).toEqual([]);
+    expect(held[0].queueOnly).toBeUndefined();
+    const heldId = held[0].heldId;
+    expect(typeof heldId).toBe("string");
+
+    // The answer was lost on the way: the same run is offered again, under the same id.
+    const again = await post("execute/held/take");
+    expect(again.data.held).toEqual(held);
+    expect(untakenHeldExecutions()).toBe(1);
+
+    expect((await post("execute/held/ack", { ids: [heldId] })).data).toEqual({ acknowledged: 1 });
+    // Acknowledged: not offered again, and a repeated acknowledgment changes nothing.
+    expect((await post("execute/held/take")).data).toEqual({ held: [], holding: [{ workspace: null, taskId: "task-1" }] });
+    expect((await post("execute/held/ack", { ids: [heldId] })).data).toEqual({ acknowledged: 0 });
+    expect(untakenHeldExecutions()).toBe(0);
+  });
+
+  it("refuses an acknowledgment that is not a list of ids", async () => {
+    expect((await post("execute/held/ack", { ids: "x" })).status).toBe(400);
+  });
+
+  it("keeps a queue run's boundary: a mid-way pause resumes with --queue-only, as one run when one task is left", async () => {
+    await runAndHold({ mode: "iterations", iterations: 2, queueOnly: true }, heldForUpdateOutcome(1));
+    const held = (await post("execute/held/take")).data.held as Array<Record<string, unknown>>;
+    expect(held).toEqual([expect.objectContaining({ taskId: "task-1", mode: "single", queueOnly: true })]);
+
+    spawnManagedMock.mockClear();
+    // The replay names no boundary; the held record does.
+    expect((await post("execute", { taskId: "task-1", resume: true })).status).toBe(202);
+    const args = (spawnManagedMock.mock.calls[0] as [string, string[]])[1];
+    expect(args).toContain("--queue-only");
+    expect(args.some((a) => a.startsWith("--task=") || a.startsWith("--iterations") || a === "--loop")).toBe(false);
+  });
+
+  it("keeps a queue run's boundary through a restart", async () => {
+    await post("execute/held/restore", { held: [{ workspace: null, taskId: "task-1", mode: "iterations", iterations: 3, queueOnly: true }] });
+    spawnManagedMock.mockClear();
+    expect((await post("execute", { taskId: "task-1", mode: "iterations", iterations: 3, queueOnly: true, resume: true })).status).toBe(202);
+    const args = (spawnManagedMock.mock.calls[0] as [string, string[]])[1];
+    expect(args).toEqual(expect.arrayContaining(["--iterations=3", "--queue-only"]));
   });
 
   it("resumes a held loop unpinned, as a loop", async () => {
@@ -121,14 +160,17 @@ describe("POST /api/hench/execute — paused for an update", () => {
     expect(stopped.status).toBe(200);
     expect(stopped.data.method).toBe("held-removed");
     expect(await statusOf()).toBeUndefined();
-    expect((await post("execute/held/take")).data.held).toEqual([]);
+    // Neither offered nor held: the hub forgets a resume it had queued.
+    expect((await post("execute/held/take")).data).toEqual({ held: [], holding: [] });
     expect((await post("execute", { taskId: "task-1", mode: "loop", resume: true })).status).toBe(410);
   });
 
-  it("counts a held run as untaken until the hub takes it", async () => {
+  it("counts a held run as waiting for the hub until the hub acknowledges it, not when it is taken", async () => {
     await runAndHold({ mode: "loop" }, heldForUpdateOutcome(null));
     expect(untakenHeldExecutions()).toBe(1);
-    await post("execute/held/take");
+    const held = (await post("execute/held/take")).data.held as Array<{ heldId: string }>;
+    expect(untakenHeldExecutions()).toBe(1);
+    await post("execute/held/ack", { ids: [held[0].heldId] });
     expect(untakenHeldExecutions()).toBe(0);
   });
 
@@ -139,8 +181,8 @@ describe("POST /api/hench/execute — paused for an update", () => {
     });
     expect(restored).toMatchObject({ status: 200, data: { restored: 1 } });
     expect(await statusOf()).toMatchObject({ status: "held", remaining: 3, taskTitle: "Add dark mode toggle", mode: "iterations", iterations: 3 });
-    // Already in the hub's queue: not handed over again, and not counted as waiting for it.
-    expect((await post("execute/held/take")).data.held).toEqual([]);
+    // Already in the hub's queue: not offered again, and not counted as waiting for it.
+    expect((await post("execute/held/take")).data).toEqual({ held: [], holding: [{ workspace: null, taskId: "task-1" }] });
     expect(untakenHeldExecutions()).toBe(0);
 
     const resumed = await post("execute", { taskId: "task-1", mode: "iterations", iterations: 3, options: { requireUnblocked: true }, resume: true });

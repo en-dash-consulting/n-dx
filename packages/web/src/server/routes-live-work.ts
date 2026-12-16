@@ -19,7 +19,7 @@
  * - `runs`: dashboard-started agent runs, single-task and epic-by-epic,
  *   including one between its checks and its spawn;
  * - `pausedRuns`: dashboard loops that stopped for the hub's update hold and
- *   that the hub has not taken into its queue yet;
+ *   that the hub has not acknowledged queuing yet;
  * - `commands`: dashboard-started commands — analyze, refresh, plan, CI,
  *   reshape, recommend, self-heal, init and a Sidecar's command.
  *

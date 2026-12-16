@@ -22,7 +22,8 @@
  *   read again after, for one that began meanwhile.
  * - **A loop that stopped for the hold.** It has exited, so it is not a run,
  *   and it reaches the hub's queue only at the next sweep. Each server says
- *   how many it holds untaken (`pausedRuns`), and any is not quiet.
+ *   how many it holds that the hub has not acknowledged queuing
+ *   (`pausedRuns`), and any is not quiet.
  * - **A request on its way.** Anything the proxy forwarded and the server has
  *   not answered (`forwarding`) may start work the server cannot report yet.
  * - **A server that cannot be read.** It goes in `unchecked`, and the answer

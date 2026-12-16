@@ -17,7 +17,14 @@ items:
     lastModified: "2026-12-15T21:43:28.511Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3a1413f4-3bd1-4eaf-ae06-cd39ee2db4f6":
-    lastModified: "2026-12-16T04:17:49.523Z"
+    status: "completed"
+    startedAt: "2026-12-16T04:23:06.786Z"
+    completedAt: "2026-12-16T04:48:32.590Z"
+    endedAt: "2026-12-16T04:48:32.590Z"
+    activeIntervals: [{"end":"2026-12-16T04:48:32.590Z","start":"2026-12-16T04:23:06.786Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "held/take offers unacknowledged runs with stable heldId plus a holding list; new hub-only held/ack; hub sweep requeues once, acks, and forgets queued resumes the server no longer holds (so Stop survives handover); queueOnly carried through proxy, queue, handover, restore and judgeResume."
+    lastModified: "2026-12-16T04:48:32.590Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "47f29e61-10d3-47d0-bbbd-ce5353324b73":
     status: "completed"

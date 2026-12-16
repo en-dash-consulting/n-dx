@@ -32,7 +32,7 @@ const FAKE_NDX = `
 const { appendFileSync, existsSync } = require("node:fs");
 const args = process.argv.slice(2);
 appendFileSync(process.env.FAKE_NDX_LOG, JSON.stringify(args) + "\\n");
-if (!args.includes("--task=held-loop")) process.exit(0);
+if (!args.some((a) => a.startsWith("--task=held-"))) process.exit(0);
 const holdFile = process.env.NDX_UPDATE_HOLD_FILE;
 // Runs until the hold appears; the test's own waits and teardown bound it.
 const wait = () => {
@@ -58,6 +58,7 @@ const PRD = {
       children: [
         { id: "held-loop", title: "Loop start", status: "pending", level: "task" },
         { id: "queued-task", title: "Queued task", status: "pending", level: "task" },
+        { id: "held-stopped", title: "Loop stopped while paused", status: "pending", level: "task" },
       ],
     },
   ],
@@ -156,8 +157,8 @@ describe("hub restart for an update, with a real project server", () => {
     const registered = await call(port, "POST", "/api/hub/projects", { id: "app", repoRoot: repo });
     expect(registered.body.project.status.state, JSON.stringify(registered.body)).toBe("healthy");
 
-    // A dashboard loop starts, and stops after its current task once the hold is taken.
-    const started = await call(port, "POST", "/p/app/api/hench/execute", { taskId: "held-loop", mode: "loop" });
+    // A queue run's loop starts, and stops after its current task once the hold is taken.
+    const started = await call(port, "POST", "/p/app/api/hench/execute", { taskId: "held-loop", mode: "loop", queueOnly: true });
     expect(started.status, JSON.stringify(started.body)).toBe(202);
     await waitFor(() => runs().length === 1, "the loop to start");
     expect((await call(port, "POST", "/api/hub/hold", { holder: "desktop", ttlMs: 120_000 })).status).toBe(200);
@@ -179,10 +180,44 @@ describe("hub restart for an update, with a real project server", () => {
     const next = await hub(port);
     await waitFor(() => runs().length === 3, "both runs to start after the restart", 60_000);
     const [, resumed, queuedRun] = runs();
-    // The loop first, unpinned and still a loop; then the queued task.
+    // The loop first, unpinned, still a loop and still confined to the queue; then the queued task.
     expect(resumed).toContain("--loop");
+    expect(resumed).toContain("--queue-only");
     expect(resumed.some((a) => a.startsWith("--task="))).toBe(false);
     expect(queuedRun).toContain("--task=queued-task");
+    expect(queuedRun).not.toContain("--queue-only");
     expect((await call(next.port, "GET", "/api/hub/queue")).body).toMatchObject({ entries: [], dropped: [] });
+    await next.close({ stopChildren: true });
+    hubs.splice(hubs.indexOf(next), 1);
+  }, 180_000);
+
+  it("does not resume a loop stopped after the hub queued it, once the hub restarts", async () => {
+    writeFileSync(log, "");
+    const port = await freePort();
+    const first = await hub(port);
+    await waitFor(async () => (await call(port, "GET", "/api/hub/projects")).body.projects?.[0]?.status?.state === "healthy", "the project server");
+
+    expect((await call(port, "POST", "/p/app/api/hench/execute", { taskId: "held-stopped", mode: "loop" })).status).toBe(202);
+    await waitFor(() => runs().length === 1, "the loop to start");
+    expect((await call(port, "POST", "/api/hub/hold", { holder: "desktop", ttlMs: 120_000 })).status).toBe(200);
+    // Quiet once the hub has swept the paused loop into its queue and its server has the acknowledgment.
+    await waitFor(async () => (await call(port, "GET", "/api/hub/live-work")).body.quiet === true, "quiet");
+    expect((await call(port, "GET", "/api/hub/queue")).body.entries).toEqual([expect.objectContaining({ taskId: "held-stopped", resume: true })]);
+
+    // Stop, after the sweep and before the restart.
+    const stopped = await call(port, "POST", "/p/app/api/hench/execute/held-stopped/terminate");
+    expect(stopped.body, JSON.stringify(stopped.body)).toMatchObject({ method: "held-removed" });
+
+    const granted = await call(port, "POST", "/api/hub/handover", { forUpdate: true, holder: "desktop" });
+    expect(granted.status, JSON.stringify(granted.body)).toBe(200);
+    expect(granted.body.queued).toBe(0);
+    await first.close({ stopChildren: true });
+    hubs.splice(hubs.indexOf(first), 1);
+
+    const next = await hub(port);
+    await waitFor(async () => (await call(port, "GET", "/api/hub/projects")).body.projects?.[0]?.status?.state === "healthy", "the project server after the restart");
+    expect((await call(next.port, "GET", "/p/app/api/hench/execute/status")).body.executions).toEqual([]);
+    expect((await call(next.port, "GET", "/api/hub/queue")).body).toMatchObject({ entries: [], dropped: [] });
+    expect(runs()).toHaveLength(1);
   }, 180_000);
 });

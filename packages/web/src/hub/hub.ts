@@ -61,7 +61,7 @@ import { ensureAuthToken, removeUpdateHold, UPDATE_HOLD_FILENAME, writeUpdateHol
 import { sha256Hex, takeHubHandover, writeHubHandover } from "./session-handover.js";
 import type { HandedOverEpicRun } from "./session-handover.js";
 import { collectLiveWork, fetchProjectLiveWork } from "./live-work.js";
-import { exportPausedEpicRuns, restoreEpicRun, restoreHeldExecutions, takeHeldExecutions } from "./held-runs.js";
+import { acknowledgeHeldExecutions, exportPausedEpicRuns, restoreEpicRun, restoreHeldExecutions, takeHeldExecutions } from "./held-runs.js";
 import type { HeldRunEntry } from "./held-runs.js";
 import type { HubLiveWork } from "./live-work.js";
 import type { HandOverOutcome, HandOverRequest } from "./hub-host.js";
@@ -570,7 +570,11 @@ export class Hub implements HubHost {
     for (const entry of queued) {
       if (entry.projectId !== id || !entry.resume) continue;
       const runs = byWorkspace.get(entry.workspace) ?? [];
-      runs.push({ workspace: entry.workspace, taskId: entry.taskId, ...replayedRunFields({ options: entry.options, mode: entry.mode, iterations: entry.iterations }) });
+      runs.push({
+        workspace: entry.workspace,
+        taskId: entry.taskId,
+        ...replayedRunFields({ options: entry.options, mode: entry.mode, iterations: entry.iterations, queueOnly: entry.queueOnly }),
+      });
       byWorkspace.set(entry.workspace, runs);
     }
     for (const [workspace, runs] of byWorkspace) {
@@ -644,19 +648,29 @@ export class Hub implements HubHost {
   }
 
   /**
-   * Take the runs each project server recorded as stopped for the hold and
-   * put them back at the head of the queue (`AdmissionGate.requeueHeld`).
-   * Each server hands a run over once; a server that cannot be reached, or
-   * predates the route, is asked again on the next sweep.
+   * Take the runs each project server recorded as stopped for the hold, put
+   * them back at the head of the queue (`AdmissionGate.requeueHeld`, which
+   * adds a run already queued only once), then acknowledge them. A server
+   * offers a run until it is acknowledged, so a lost answer or a lost
+   * acknowledgment is made good on the next sweep. Queued resumes a server no
+   * longer holds were stopped by the operator, and are forgotten — before the
+   * hand-over writes the queue, so a stopped run never resumes on the next hub.
    */
   async sweepHeldExecutions(): Promise<number> {
     let requeued = 0;
     await Promise.all(this.listProjects().map(async (project) => {
       const port = project.status.port ?? project.port;
       if (typeof port !== "number") return;
-      for (const run of await takeHeldExecutions(port, this.token)) {
+      const offer = await takeHeldExecutions(port, this.token);
+      if (!offer) return;
+      for (const { run } of offer.held) {
         if (this.admission.requeueHeld({ projectId: project.id, ...run })) requeued++;
       }
+      if (offer.holding) this.admission.forgetStoppedHeld(project.id, offer.holding);
+      const ids = offer.held.flatMap(({ heldId }) => (heldId ? [heldId] : []));
+      if (ids.length === 0) return;
+      const refused = await acknowledgeHeldExecutions(port, this.token, ids);
+      if (refused) this.log(`[hub] ${project.id}: paused runs queued but not acknowledged (offered again next sweep) — ${refused}`);
     }));
     return requeued;
   }

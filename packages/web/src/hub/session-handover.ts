@@ -142,7 +142,7 @@ export type HandoverTake =
 /** One queued entry read back; null for anything that is not one. */
 export function readQueueEntry(raw: unknown): QueueEntry | null {
   if (!isRecord(raw)) return null;
-  const { projectId, workspace, taskId, options, mode, iterations, saveRun, resume, enqueuedAt } = raw;
+  const { projectId, workspace, taskId, options, mode, iterations, saveRun, queueOnly, resume, enqueuedAt } = raw;
   if (typeof projectId !== "string" || !projectId || typeof taskId !== "string" || !taskId) return null;
   if (workspace !== null && typeof workspace !== "string") return null;
   if (typeof enqueuedAt !== "string") return null;
@@ -154,6 +154,7 @@ export function readQueueEntry(raw: unknown): QueueEntry | null {
     ...(typeof mode === "string" && RUN_MODES.has(mode) ? { mode: mode as RunMode } : {}),
     ...(typeof iterations === "number" && Number.isInteger(iterations) ? { iterations } : {}),
     ...(isRecord(saveRun) ? { saveRun } : {}),
+    ...(queueOnly === true ? { queueOnly: true as const } : {}),
     ...(resume === true ? { resume: true as const } : {}),
     enqueuedAt,
   };

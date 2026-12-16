@@ -43,7 +43,11 @@ interface FakeChild {
   changes: EventEmitter;
   /** Every execute body answered, in order. */
   bodies: Array<Record<string, unknown>>;
-  /** What the next `POST /api/hench/execute/held/take` hands over (then emptied). */
+  /**
+   * What the next `POST /api/hench/execute/held/take` hands over (then emptied),
+   * as a server that predates `heldId` and `held/ack` does: the hub still queues
+   * it. The acknowledged protocol is covered in hub-update-handover.test.ts.
+   */
   held: Array<Record<string, unknown>>;
   /** Answer a resume 410, as a server does once its held run was stopped. */
   stoppedResume: boolean;
