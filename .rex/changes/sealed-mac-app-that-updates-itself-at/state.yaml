@@ -67,7 +67,14 @@ items:
     lastModified: "2026-12-16T17:14:26.239Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5a78d492-804b-4e5e-81bf-ce4d17707711":
-    lastModified: "2026-12-16T17:00:53.311Z"
+    status: "completed"
+    startedAt: "2026-12-16T17:56:32.214Z"
+    completedAt: "2026-12-16T18:04:01.615Z"
+    endedAt: "2026-12-16T18:04:01.615Z"
+    activeIntervals: [{"end":"2026-12-16T18:04:01.615Z","start":"2026-12-16T17:56:32.214Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "held/take carries server instance id; hub drops lost resumes with restart reason; hub-session writes counted as forwarding; plain ndx start hand-over waits HUB_HANDOVER_TIMEOUT_MS"
+    lastModified: "2026-12-16T18:04:01.615Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "62e8b756-2396-4a65-8c72-7b0f41bf8b88":
     status: "completed"

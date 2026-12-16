@@ -308,6 +308,12 @@ export function sameQueueEntry(a: QueueEntry, b: Pick<QueueEntry, "projectId" | 
   return a.projectId === b.projectId && a.workspace === b.workspace && a.taskId === b.taskId;
 }
 
+/** Matches `projectId`'s queued resumes that its server's `holding` list does not name. */
+function notHeld(projectId: string, holding: ReadonlyArray<Pick<QueueEntry, "workspace" | "taskId">>): (entry: QueueEntry) => boolean {
+  return (entry) => entry.projectId === projectId && entry.resume === true
+    && !holding.some((held) => held.workspace === entry.workspace && held.taskId === entry.taskId);
+}
+
 /**
  * FIFO across every project.
  *
@@ -610,12 +616,23 @@ export class AdmissionGate {
    */
   forgetStoppedHeld(projectId: string, holding: ReadonlyArray<Pick<QueueEntry, "workspace" | "taskId">>): number {
     if (this.restoring) return 0;
-    const removed = this.queue.removeWhere((entry) =>
-      entry.projectId === projectId && entry.resume === true
-      && !holding.some((held) => held.workspace === entry.workspace && held.taskId === entry.taskId));
+    const removed = this.queue.removeWhere(notHeld(projectId, holding));
     for (const entry of removed) this.log(`[hub] admission: ${entry.projectId}/${entry.taskId} was stopped while paused; not resuming it`);
     if (removed.length > 0) this.emitChange();
     return removed.length;
+  }
+
+  /**
+   * Keep the queued resumes of `projectId` its restarted server no longer
+   * holds (`holding`) as dropped with `error`: the restart lost them, which
+   * the operator did not choose. Skipped while handed-over entries wait for
+   * their servers, as {@link forgetStoppedHeld} is.
+   *
+   * @returns how many were dropped.
+   */
+  dropLostHeld(projectId: string, holding: ReadonlyArray<Pick<QueueEntry, "workspace" | "taskId">>, error: string): number {
+    if (this.restoring) return 0;
+    return this.dropQueued(notHeld(projectId, holding), error);
   }
 
   /** The handed-over entries are in place: drain as usual. */

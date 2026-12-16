@@ -297,13 +297,23 @@ export function heldOutcomeFor(
   return remaining >= 1 ? { remaining } : null;
 }
 
+/**
+ * This server process, as `held/take` and a refused resume name it. Held runs
+ * live in memory only, so a hub that sees the id change knows a restart lost
+ * them, rather than reading their absence as the operator's Stop.
+ */
+export const SERVER_INSTANCE_ID = randomUUID();
+
 /** What `POST /api/hench/execute/held/take` answers. */
 export interface HeldOffer {
+  /** {@link SERVER_INSTANCE_ID}. */
+  instance: string;
   /** Held runs the hub has not acknowledged, offered again on every take until it does. */
   held: HeldRunRequest[];
   /**
    * Every held run this server still records, acknowledged or not. The hub
-   * drops a queued resume not listed here: the operator stopped it.
+   * forgets a queued resume not listed here, as the operator stopped it —
+   * unless `instance` changed, when a restart lost it.
    */
   holding: Array<Pick<HeldRunRequest, "workspace" | "taskId">>;
 }
@@ -315,7 +325,7 @@ export interface HeldOffer {
  * shown as paused, until it resumes or the operator stops it.
  */
 export function offerHeldExecutions(): HeldOffer {
-  const offer: HeldOffer = { held: [], holding: [] };
+  const offer: HeldOffer = { instance: SERVER_INSTANCE_ID, held: [], holding: [] };
   for (const state of workspaceStates.values()) {
     for (const held of state.heldExecutions.values()) {
       offer.holding.push({ workspace: held.request.workspace, taskId: held.request.taskId });
@@ -2554,7 +2564,7 @@ function judgeResume(
   const { heldExecutions, activeExecutions } = stateForCtx(ctx);
   const held = heldExecutions.get(taskId);
   if (!held) {
-    return refused(410, { error: "This run was stopped while it was paused for an update, so it does not resume.", taskId });
+    return refused(410, { error: "This run was stopped while it was paused for an update, so it does not resume.", taskId, instance: SERVER_INSTANCE_ID });
   }
   if (!loadPRDForExecute(ctx)) return refused(404, { error: "PRD not found. Run 'rex init' first." });
   if (throttleState.paused) {

@@ -134,8 +134,20 @@ export interface OfferedHeldRun {
   run: HeldRunEntry;
 }
 
+/**
+ * Why a queued resume is dropped when its project server's process changed:
+ * held runs live in that process's memory, so the restart lost them.
+ */
+export const HELD_LOST_ON_RESTART =
+  "Its project server restarted while the run was paused for the update, and the paused run was lost with it. Start it again.";
+
 /** What a project server's `held/take` answered. */
 export interface HeldOffer {
+  /**
+   * The server process that answered; null from a server that predates it.
+   * Another id than last time means a restart lost every run it held.
+   */
+  instance: string | null;
   /** Held runs the hub has not acknowledged, offered again until it does. */
   held: OfferedHeldRun[];
   /**
@@ -167,7 +179,8 @@ export async function takeHeldExecutions(port: number, token: string | null, tim
         return run ? [{ workspace: run.workspace, taskId: run.taskId }] : [];
       })
       : null;
-    return { held, holding };
+    const instance = typeof body.instance === "string" && body.instance ? body.instance : null;
+    return { instance, held, holding };
   } catch {
     return null;
   }

@@ -61,7 +61,7 @@ import { ensureAuthToken, removeUpdateHold, UPDATE_HOLD_FILENAME, writeUpdateHol
 import { discardHubHandover, sha256Hex, takeHubHandover, writeHubHandover } from "./session-handover.js";
 import type { HandedOverEpicRun } from "./session-handover.js";
 import { collectLiveWork, fetchProjectLiveWork } from "./live-work.js";
-import { acknowledgeHeldExecutions, exportPausedEpicRuns, restoreEpicRun, restoreHeldExecutions, resumeHeldEpicRuns, takeHeldExecutions } from "./held-runs.js";
+import { acknowledgeHeldExecutions, exportPausedEpicRuns, HELD_LOST_ON_RESTART, restoreEpicRun, restoreHeldExecutions, resumeHeldEpicRuns, takeHeldExecutions } from "./held-runs.js";
 import type { HeldRunEntry } from "./held-runs.js";
 import type { HubLiveWork } from "./live-work.js";
 import type { HandOverOutcome, HandOverRequest } from "./hub-host.js";
@@ -325,6 +325,11 @@ export class Hub implements HubHost {
   private pendingEpicRuns: HandedOverEpicRun[] = [];
   /** Requests the proxy has forwarded to a project server and not seen answered (non-GET only). */
   private forwards = 0;
+  /**
+   * The server process each project's `held/take` last named. Held runs live
+   * in that process's memory, so another id means a restart lost them.
+   */
+  private readonly serverInstances = new Map<string, string>();
   /** This hub wrote a hand-over for an update that is still on disk ({@link cancelUpdateHandover}). */
   private updateHandoverWritten = false;
   private port = 0;
@@ -683,6 +688,8 @@ export class Hub implements HubHost {
    * acknowledgment is made good on the next sweep. Queued resumes a server no
    * longer holds were stopped by the operator, and are forgotten — before the
    * hand-over writes the queue, so a stopped run never resumes on the next hub.
+   * When the server names another process than last time, a restart lost
+   * them instead: they are kept as dropped, with that reason.
    */
   async sweepHeldExecutions(): Promise<number> {
     let requeued = 0;
@@ -703,7 +710,16 @@ export class Hub implements HubHost {
         requeued++;
         if (heldId) ids.push(heldId);
       }
-      if (offer.holding) this.admission.forgetStoppedHeld(project.id, offer.holding);
+      const known = this.serverInstances.get(project.id);
+      if (offer.instance) this.serverInstances.set(project.id, offer.instance);
+      if (offer.holding) {
+        // A missing run was stopped by the operator — unless the server restarted and lost it.
+        if (offer.instance && known && known !== offer.instance) {
+          this.admission.dropLostHeld(project.id, offer.holding, HELD_LOST_ON_RESTART);
+        } else {
+          this.admission.forgetStoppedHeld(project.id, offer.holding);
+        }
+      }
       if (ids.length === 0) return;
       const refused = await acknowledgeHeldExecutions(port, this.token, ids);
       if (refused) this.log(`[hub] ${project.id}: paused runs queued but not acknowledged (offered again next sweep) — ${refused}`);
@@ -735,9 +751,17 @@ export class Hub implements HubHost {
         const body = await readJsonObject(res);
         const error = typeof body?.error === "string" && body.error ? body.error : `HTTP ${res.status}`;
         this.log(`[hub] admission: ${entry.projectId}/${entry.taskId} refused by its server (HTTP ${res.status})`);
-        // 410: the held run was stopped while it waited, so there is nothing to resume.
-        const discard = entry.resume && res.status === 410 ? { discard: true as const } : {};
-        return { started: false, status: res.status, error, ...discard };
+        if (entry.resume && res.status === 410) {
+          // Another server process than the one that held it: a restart lost the run, which is kept
+          // as dropped. The instance is not recorded here, so the next sweep drops its siblings too.
+          const known = this.serverInstances.get(entry.projectId);
+          if (typeof body?.instance === "string" && known && body.instance !== known) {
+            return { started: false, status: res.status, error: HELD_LOST_ON_RESTART };
+          }
+          // The same process no longer holds it: stopped while it waited, so there is nothing to resume.
+          return { started: false, status: res.status, error, discard: true };
+        }
+        return { started: false, status: res.status, error };
       }
       this.log(`[hub] admission: started queued ${entry.projectId}/${entry.taskId}`);
       return { started: true };
@@ -962,6 +986,7 @@ export class Hub implements HubHost {
     if (!sup) return false;
     await sup.stop();
     this.supervisors.delete(id);
+    this.serverInstances.delete(id);
     delete this.registry.projects[id];
     // Anything queued for it can never start now.
     this.admission.forgetProject(id);

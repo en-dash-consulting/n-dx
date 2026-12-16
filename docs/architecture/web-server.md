@@ -422,7 +422,11 @@ the per-user token only, as `/api/hub/handover` does.
   on a held run forgets it: `held/take` also lists every run the server still
   holds (`holding`), and the sweep forgets a queued resume not listed there;
   a replay that still reaches the server gets 410, and the gate drops it
-  without listing it as dropped. Live (`queue.paused`) and the job tray show
+  without listing it as dropped. Held runs live in the server's memory only,
+  so `held/take` and that 410 name the server process (`instance`, random at
+  startup). When it differs from the one the hub last saw, a respawn lost the
+  runs rather than a Stop: their queued resumes are listed as dropped, saying
+  the project server restarted. Live (`queue.paused`) and the job tray show
   it as paused for an update.
 - **Work outside the queue is refused.** The hub's gate sees only `POST
   /api/hench/execute`. While the hold file is in force the project server
@@ -436,7 +440,8 @@ the per-user token only, as `/api/hub/handover` does.
   stopped for the hold is neither running nor in the hub's queue until the
   next sweep, so each server's `/api/live-work` reports `pausedRuns` (held
   runs the hub has not acknowledged) and the hub is not quiet while any is. Nor is it
-  while a request the proxy forwarded is unanswered (`forwarding`).
+  while a write the proxy forwarded, to a project or as a hub-scope Sidecar
+  turn, is unanswered (`forwarding`).
 
 ### Stopping and starting the hub for the update
 

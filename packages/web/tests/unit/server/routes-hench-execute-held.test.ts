@@ -27,7 +27,7 @@ vi.mock("@n-dx/llm-client", async (importOriginal) => {
 
 import { RUN_OUTCOME_ENV, UPDATE_HOLD_ENV, writeHeldForUpdateOutcome } from "@n-dx/llm-client";
 import type { ServerContext } from "../../../src/server/types.js";
-import { handleHenchRoute, resetHenchRouteStateForTests, untakenHeldExecutions } from "../../../src/server/routes-hench.js";
+import { handleHenchRoute, resetHenchRouteStateForTests, SERVER_INSTANCE_ID, untakenHeldExecutions } from "../../../src/server/routes-hench.js";
 import { takeUpdateHoldFile } from "../../../src/server/update-hold.js";
 import { startRouteTestServer, closeRouteTestServer } from "../../helpers/server-route-test-support.js";
 
@@ -138,7 +138,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
 
     expect((await post("execute/held/ack", { ids: [heldId] })).data).toEqual({ acknowledged: 1 });
     // Acknowledged: not offered again, and a repeated acknowledgment changes nothing.
-    expect((await post("execute/held/take")).data).toEqual({ held: [], holding: [{ workspace: null, taskId: "task-1" }] });
+    expect((await post("execute/held/take")).data).toEqual({ instance: SERVER_INSTANCE_ID, held: [], holding: [{ workspace: null, taskId: "task-1" }] });
     expect((await post("execute/held/ack", { ids: [heldId] })).data).toEqual({ acknowledged: 0 });
     expect(untakenHeldExecutions()).toBe(0);
   });
@@ -188,7 +188,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
     expect(stopped.data.method).toBe("held-removed");
     expect(await statusOf()).toBeUndefined();
     // Neither offered nor held: the hub forgets a resume it had queued.
-    expect((await post("execute/held/take")).data).toEqual({ held: [], holding: [] });
+    expect((await post("execute/held/take")).data).toEqual({ instance: SERVER_INSTANCE_ID, held: [], holding: [] });
     expect((await post("execute", { taskId: "task-1", mode: "loop", resume: true })).status).toBe(410);
   });
 
@@ -209,7 +209,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
     expect(restored).toMatchObject({ status: 200, data: { restored: 1 } });
     expect(await statusOf()).toMatchObject({ status: "held", remaining: 3, taskTitle: "Add dark mode toggle", mode: "iterations", iterations: 3 });
     // Already in the hub's queue: not offered again, and not counted as waiting for it.
-    expect((await post("execute/held/take")).data).toEqual({ held: [], holding: [{ workspace: null, taskId: "task-1" }] });
+    expect((await post("execute/held/take")).data).toEqual({ instance: SERVER_INSTANCE_ID, held: [], holding: [{ workspace: null, taskId: "task-1" }] });
     expect(untakenHeldExecutions()).toBe(0);
 
     const resumed = await post("execute", { taskId: "task-1", mode: "iterations", iterations: 3, options: { requireUnblocked: true }, resume: true });
@@ -229,6 +229,15 @@ describe("POST /api/hench/execute — paused for an update", () => {
     const refused = await post("execute/held/restore", { held: [{ workspace: null, taskId: "task-1", options: { "--evil": true } }] });
     expect(refused.status).toBe(400);
     expect(await statusOf()).toBeUndefined();
+  });
+
+  it("names this process in every take and in a refused resume, so the hub can tell a restart from a Stop", async () => {
+    // Third review of #1206, finding 4.
+    expect(SERVER_INSTANCE_ID).toMatch(/^[0-9a-f-]{36}$/);
+    expect((await post("execute/held/take")).data.instance).toBe(SERVER_INSTANCE_ID);
+    resetHenchRouteStateForTests();
+    expect((await post("execute/held/take")).data.instance).toBe(SERVER_INSTANCE_ID);
+    expect((await post("execute", { taskId: "task-1", resume: true })).data).toMatchObject({ instance: SERVER_INSTANCE_ID });
   });
 
   it("refuses a resume the server never held", async () => {
@@ -265,7 +274,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
     const refused = await post("execute", { taskId: "task-1", mode: "loop", resume: true });
     expect(refused.status).toBe(503);
     expect(await statusOf()).toBeUndefined();
-    expect((await post("execute/held/take")).data).toEqual({ held: [], holding: [] });
+    expect((await post("execute/held/take")).data).toEqual({ instance: SERVER_INSTANCE_ID, held: [], holding: [] });
     expect(broadcasts.map((b) => b.state)).toContainEqual(
       expect.objectContaining({ taskId: "task-1", status: "failed", error: refused.data.error }),
     );
@@ -278,7 +287,7 @@ describe("POST /api/hench/execute — paused for an update", () => {
     const failed = await post("execute", { taskId: "task-1", mode: "loop", resume: true });
     expect(failed.status).toBe(500);
     expect(await statusOf()).toBeUndefined();
-    expect((await post("execute/held/take")).data).toEqual({ held: [], holding: [] });
+    expect((await post("execute/held/take")).data).toEqual({ instance: SERVER_INSTANCE_ID, held: [], holding: [] });
     expect(broadcasts.map((b) => b.state)).toContainEqual(
       expect.objectContaining({ taskId: "task-1", status: "failed", error: expect.stringContaining("spawn EACCES") }),
     );

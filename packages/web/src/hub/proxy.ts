@@ -982,7 +982,8 @@ export async function handleProxyRequest(req: IncomingMessage, res: ServerRespon
   if (parseKeyedPath((req.url || "/").split("?")[0])) setFrameResponseHeaders(res);
   if ((decision.kind === "proxy" || decision.kind === "hub-session") && refuseWhileSealed(req, res, hub)) return;
   if (decision.kind === "proxy" && refuseHubOnlyPath(res, decision.path)) return;
-  if (decision.kind === "proxy" && !isReadMethod(req)) res.once("close", hub.beginForward());
+  // A write in flight — a run start, or a Sidecar turn — keeps the hub from reading quiet.
+  if ((decision.kind === "proxy" || decision.kind === "hub-session") && !isReadMethod(req)) res.once("close", hub.beginForward());
   switch (decision.kind) {
     case "sidecar": {
       // A cold start can take seconds; a client gone by its end is neither
