@@ -266,6 +266,34 @@ update back from a Mac that already has it.
    bump, with the fix or a revert) and offer that. The bad release can stay
    published or be deleted; deleting it breaks only its own download links.
 
+## Unsigned preview
+
+`.github/workflows/desktop-preview.yml` builds an Apple silicon preview
+without any Apple credential and drafts it as a prerelease. Start it by hand
+from `main` (**Actions → Desktop preview → Run workflow**). It reads no secret,
+but its jobs run in the `desktop-release` environment, so a reviewer approves
+them.
+
+1. It refuses a version whose `desktop-v<version>` tag or release (draft
+   included) exists, as the signed release does.
+2. It typechecks, tests and builds `@n-dx/desktop`, then runs
+   `package:mac --arch=arm64` ad-hoc signed (no `NDX_DESKTOP_SIGN_IDENTITY`,
+   not notarized).
+3. On the app in the zip and in the dmg it runs `sealed-runtime.mjs --check
+   --require-run`, `electron-fuses.mjs --check` and `codesign --verify --deep
+   --strict`, then `tests/smoke/desktop.smoke.mjs` on the zip's app.
+4. It names the files `n-dx-Desktop-<version>-arm64-unsigned.dmg|zip`, writes
+   `SHA256SUMS.txt` and attests their build provenance. Anyone can check a
+   download with `gh attestation verify <file> --repo en-dash-consulting/n-dx`.
+5. It creates a **draft** prerelease `desktop-v<version>` titled
+   "n-dx Desktop <version> (unsigned preview, Apple silicon)", never Latest.
+   The notes say it is unsigned and not notarized and link
+   https://docs.n-dx.dev/desktop/, which explains how to open it. Review the
+   draft and publish it only after an explicit yes.
+
+A preview takes the version's tag, so the signed release of that version needs
+a version bump first.
+
 ## Building without credentials
 
 `pnpm --filter @n-dx/desktop package:mac` builds an ad-hoc signed app that

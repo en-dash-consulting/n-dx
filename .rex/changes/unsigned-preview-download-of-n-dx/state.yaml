@@ -11,7 +11,14 @@ items:
     lastModified: "2026-12-16T05:42:09.209Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1fc05640-4a3d-42ba-bc35-bcb0567249bd":
-    lastModified: "2026-12-16T04:26:27.169Z"
+    status: "completed"
+    startedAt: "2026-12-16T05:43:33.081Z"
+    completedAt: "2026-12-16T05:47:29.528Z"
+    endedAt: "2026-12-16T05:47:29.528Z"
+    activeIntervals: [{"end":"2026-12-16T05:47:29.528Z","start":"2026-12-16T05:43:33.081Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added .github/workflows/desktop-preview.yml (guard → build on macos-15 with id-token/attestations write → publish with contents write), tests/unit/desktop-preview-workflow.test.js, RELEASING.md 'Unsigned preview'. Commit af9b788f8."
+    lastModified: "2026-12-16T05:47:29.528Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "97886758-d52a-4ef2-bab0-51b8e1344ad6":
     lastModified: "2026-12-16T04:26:35.683Z"
