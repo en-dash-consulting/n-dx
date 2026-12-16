@@ -1871,6 +1871,7 @@ const DOCUMENTED_DYNAMIC_IMPORTS = new Map([
   ["packages/sourcevision/src/cli/commands/iso.ts", "Lazy-loads the iso model builder and HTML renderer — only needed for the opt-in `sv iso` command, never during analyze"],
   // Core — lazy-loads utilities
   ["packages/core/config.js", "Lazy-loads llm-client vendor reset helpers when the vendor changes, plus the shared auth-failure guidance and the cli-brand color palette on the preflight-failure error path"],
+  ["packages/core/init-subprocess.js", "Each `ndx init` subprocess subcommand loads only its own module (readme-generator.js for readme, assistant-integration.js for assistants), so read-model, called twice per init, stays a plain JSON read"],
   ["packages/core/cli.js", "Lazy-loads cli-ink.js (Ink + React TUI renderer) only during `ndx init` when stdout is a TTY and --quiet is unset — avoids React/Ink import cost on every CLI invocation and in non-interactive environments"],
   ["packages/rex/src/cli/mcp-tools/reorganize.ts", "Lazy-loads the LLM reshape reasoner and its config only when reorganize runs in full mode"],
   ["packages/rex/src/analyze/reason.ts", "Lazy-loads LLM client for reason analysis"],

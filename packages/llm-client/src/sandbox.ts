@@ -44,7 +44,7 @@
  */
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, statSync, unlinkSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { buildShellInvocation, execFileSyncCli, execFileSyncNoShell, isExecutableOnPath } from "./exec.js";
 import { NDX_CONTAINER_DIRNAME, detectLayoutMode, resolveLayout, resolveNdxHome } from "./layout.js";
 import { AUTH_TOKEN_FILENAME } from "./auth-token.js";
@@ -939,19 +939,50 @@ export function wrapShellInSandbox(
 }
 
 /**
+ * The first `node` on `env.PATH`, symlinks resolved to the real install (a
+ * Homebrew or volta shim points into its own tree), or null.
+ */
+export function nodeOnPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | null {
+  const name = platform === "win32" ? "node.exe" : "node";
+  for (const dir of (env.PATH ?? "").split(delimiter)) {
+    if (!dir) continue;
+    const candidate = join(dir, name);
+    try {
+      if (statSync(candidate).isFile()) return realpathSync(candidate);
+    } catch {
+      // Not in this directory.
+    }
+  }
+  return null;
+}
+
+/** `<prefix>/bin/node` → `<prefix>`; a bare binary directory stays itself. */
+function installRoot(nodeBinary: string): string {
+  const binDir = dirname(nodeBinary);
+  return binDir.endsWith(`${sep}bin`) ? dirname(binDir) : binDir;
+}
+
+/**
  * The read-only roots a Node toolchain needs: the directory tree holding the
- * running `node` binary and, when set, the pnpm store and nvm directory.
- * Derived from the parent's environment so a sandboxed `npm test` finds the
- * same binaries the operator's shell would.
+ * running `node` binary, the one holding the `node` on PATH, and, when set,
+ * the pnpm store and nvm directory. Derived from the parent's environment so a
+ * sandboxed `npm test` finds the same binaries the operator's shell would.
+ *
+ * Both binaries count because they can differ: under the standalone
+ * executable (n-dx Desktop's built-in ndx) `process.execPath` is ndx itself,
+ * and an app opened from Finder has PATH from the login shell but no
+ * `NVM_DIR`, so only PATH names the Node that the agent's `npm` runs on.
  */
 export function nodeToolchainRoots(
   env: NodeJS.ProcessEnv = process.env,
   execPath: string = process.execPath,
+  findNode: (env: NodeJS.ProcessEnv) => string | null = nodeOnPath,
 ): string[] {
   const roots = new Set<string>();
-  // `<prefix>/bin/node` → `<prefix>`; covers nvm, Homebrew, volta and system installs alike.
-  const binDir = dirname(execPath);
-  roots.add(binDir.endsWith(`${sep}bin`) ? dirname(binDir) : binDir);
+  // Covers nvm, Homebrew, volta and system installs alike.
+  roots.add(installRoot(execPath));
+  const pathNode = findNode(env);
+  if (pathNode) roots.add(installRoot(pathNode));
   for (const name of ["PNPM_HOME", "NVM_DIR", "VOLTA_HOME", "FNM_DIR", "npm_config_store_dir", "GOROOT", "GOPATH", "CARGO_HOME", "RUSTUP_HOME"]) {
     const v = env[name];
     if (v) roots.add(v);
