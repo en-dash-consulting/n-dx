@@ -12,10 +12,15 @@ items:
     lastModified: "2026-12-16T06:18:58.438Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1398c7d0-5774-424c-a11f-120557dbced5":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-16T17:57:59.681Z"
-    activeIntervals: [{"start":"2026-12-16T17:57:59.681Z"}]
-    lastModified: "2026-12-16T17:58:00.813Z"
+    completedAt: "2026-12-16T18:03:56.117Z"
+    endedAt: "2026-12-16T18:03:56.117Z"
+    activeIntervals: [{"end":"2026-12-16T18:02:29.023Z","start":"2026-12-16T17:57:59.681Z"},{"end":"2026-12-16T18:03:56.117Z","start":"2026-12-16T18:03:56.117Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 3eb16f272228b4e8cee11d8c11b8e69e52367eaf]: llm-client; llm-client failed again on a re-run\nFailing tests (33):\n- attaches a no-op stdin 'error' handler like cli-provider\n- never grants Claude cloud exceptions to codex\n- stays silent for a vendor other than Claude, even with the scrub flag exported\n- CLI checks advertised efforts, preserving operator flags: undefined\n- CLI checks advertised efforts, preserving operator flags: high\n- CLI checks advertised efforts, preserving operator flags: ultra\n- CLI checks advertised efforts, preserving operator flags: max\n- CLI checks advertised efforts, preserving operator flags: bogus\n… and 25 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand on commit 6bff40d8c, a test-only change approved by the user in this session. hench's test gate did not pass.\n\nChange in packages/llm-client/tests/integration/exec-exited-leader-tree-kill.test.ts:\n- Before the final `expect(isAlive(pid!)).toBe(false)`, it now polls up to 80 times at 25 ms (2 s at most) while the pid still answers, then asserts exactly as before. A worker that survives the kill still fails the test.\n- The wrong zombie comment is replaced: on macOS a killed process leaves its group before its pid stops answering (`ps` shows `E`).\n- tests/wall-clock-assertion-inventory.md gets the row its policy requires.\n- No source change, no raised timeout, no loosened or removed assertion.\n\nFails first, then passes, with only the freeze case running six at a time for 8 rounds:\n- at 5759e8cfd: 27 of 48 runs failed, every one at line 93;\n- at 6bff40d8c: 0 of 48 failed.\nLogs: scratchpad adv/stress-pre and adv/stress-post.\n\nThe gate (`node scripts/run-all-tests.mjs affected 3eb16f272…`, llm-client only) failed in the sandbox only for accepted causes: ~/.codex refused (codex-*, vendor-auth, child-env, vendor-session), a local port refused (local-provider-*), and .hench hidden (repo-trust). Gate logs: process-tree-r6-gate-test-logs/.\n\nOwn run outside the sandbox on 6bff40d8c (log process-tree-r6-6bff40d8c-affected.log): root tests 5576/0, root drift 1187/0, root policy 270/0, graview 110/0, rex 7538/0, hench 6438/0. llm-client, sourcevision and web each have one failure, the same three Mac-only failures that fail on untouched main. By name:\n- the required tests cli-dev and scheduler-startup, plus tree-kill-parity: 19/0;\n- the llm-client process-tree integration tests: 8/0."
+    lastModified: "2026-12-16T18:03:56.117Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3a0df971-acd1-434b-96c2-1cb8c6ce46c6":
     status: "completed"
