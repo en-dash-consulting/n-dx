@@ -28,6 +28,9 @@ describeEachNeedsPosixShell(POLICIES)("exec timeout after the shell exited — $
   const TIMEOUT_MS = 1000;
   /** The timeout, plus the kill's own SIGTERM and SIGKILL waits (5s each at most). */
   const TEST_BUDGET_MS = TIMEOUT_MS + 15_000;
+  /** Bounded wait for a killed pid to finish exiting: 80 polls of 25ms, 2s at most. */
+  const EXIT_POLLS = 80;
+  const EXIT_POLL_MS = 25;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "exec-exited-leader-"));
@@ -87,9 +90,13 @@ describeEachNeedsPosixShell(POLICIES)("exec timeout after the shell exited — $
 
     expect(result.treeKill).toMatchObject({ complete: false, leaderExited: true });
 
-    // No wait: the kill resolves only once probing the group fails, and a
-    // zombie still answers that probe, so the worker is gone and reaped by now.
-    // A process that is gone writes nothing more.
+    // The kill resolves once probing the group fails, but on macOS a killed
+    // process leaves its group before its pid stops answering (`ps` shows it
+    // exiting, `E`). So wait briefly for the exit to finish; a worker that
+    // survived the kill still answers after the wait and fails here.
+    for (let poll = 0; poll < EXIT_POLLS && isAlive(pid!); poll++) {
+      await new Promise((resolve) => setTimeout(resolve, EXIT_POLL_MS));
+    }
     expect(isAlive(pid!)).toBe(false);
   }, TEST_BUDGET_MS);
 });
