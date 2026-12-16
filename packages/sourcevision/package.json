@@ -59,9 +59,9 @@
     "@n-dx/lang-sql": "workspace:*",
     "@n-dx/lang-terraform": "workspace:*",
     "@types/node": "^26.6.11",
-    "@types/pdfkit": "^0.17.6",
+    "@types/pdfkit": "^0.17.7",
     "@vitest/coverage-v8": "^5.1.2",
-    "jsdom": "^31.2.0",
+    "jsdom": "^31.3.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
