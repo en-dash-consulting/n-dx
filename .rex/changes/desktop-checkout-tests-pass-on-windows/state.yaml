@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "080b5a48-b7d0-43f1-8f36-186c12fd720a":
+    status: "completed"
+    startedAt: "2026-12-15T06:07:49.942Z"
+    completedAt: "2026-12-15T06:07:49.942Z"
+    endedAt: "2026-12-15T06:07:49.942Z"
+    activeIntervals: [{"end":"2026-12-15T06:07:49.942Z","start":"2026-12-15T06:07:49.942Z"}]
+    appliedAt: "2026-12-15T06:07:49.942Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-15T06:06:23.858Z"
+    lastModified: "2026-12-15T06:07:49.942Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b025dc18-2127-4267-bbac-df6487a639c7":
+    status: "completed"
+    startedAt: "2026-12-15T06:06:48.466Z"
+    completedAt: "2026-12-15T06:07:49.942Z"
+    endedAt: "2026-12-15T06:07:49.942Z"
+    activeIntervals: [{"end":"2026-12-15T06:07:34.545Z","start":"2026-12-15T06:06:48.466Z"},{"end":"2026-12-15T06:07:49.942Z","start":"2026-12-15T06:07:49.942Z"}]
+    failureReason: "The completion was refused: the run left work uncommitted."
+    resolutionType: "code-change"
+    resolutionDetail: "tempDir() resolves with realpathSync.native; desktop suite (108) and typecheck pass. The run could not start the suite in its sandbox, so the operator ran it."
+    lastModified: "2026-12-15T06:07:49.942Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
