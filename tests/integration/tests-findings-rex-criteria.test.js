@@ -60,11 +60,11 @@ describe("rex criteria from sourcevision's tests findings", () => {
   it("reads a tier mismatch with several behaviours, one in a helper, past the listed cap", () => {
     const calls = Array.from({ length: 6 }, (_, i) => `server${i}.listen(0);`).join("\n");
     const [f] = byPrefix(findingsFor(
-      { "tests/unit/many.test.ts": `import { run } from "../helpers/run.js";\nit("x", async () => {\n${calls}\nawait fetch("http://example.test");\n});` },
+      { "tests/unit/many.test.ts": `import { run } from "../helpers/run.js";\nit("x", async () => {\n${calls}\nawait fetch("http://example.test");\nawait run();\n});` },
       { "tests/helpers/run.ts": 'import { execFile } from "node:child_process";\nexport const run = () => execFile("git");' },
     ), "Tier mismatch: ");
     expect(f.text).toContain("(execFile, tests/helpers/run.ts:2)");
-    expect(f.text).toMatch(/; 3 more not listed, 8 in all$/);
+    expect(f.text).toMatch(/; 3 more not listed, 8 in all; advice only: the map reads tests and their helpers, not the product code they run$/);
     expect(rex.testFindingCriteria(f)).toEqual([
       "tests/unit/many.test.ts no longer spawns a process at the unit tier, or moves to tests/integration",
       "tests/unit/many.test.ts no longer binds a port at the unit tier, or moves to tests/integration",
