@@ -75,7 +75,8 @@ describe("task detail actionable refusals", () => {
     const buttonStyle = getComputedStyle(section.querySelector(".task-status-btn")!);
     expect(hintStyle.fontSize).toBe(buttonStyle.fontSize);
     expect(hintStyle.color).toBe(buttonStyle.color);
-    expect(hintStyle.lineHeight).toBe("1.5");
+    // jsdom 31 resolves a unitless line-height to px; the ratio is what the CSS sets.
+    expect(parseFloat(hintStyle.lineHeight) / parseFloat(hintStyle.fontSize)).toBeCloseTo(1.5);
     expect(parseFloat(hintStyle.marginBottom)).toBe(0);
   });
 

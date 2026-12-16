@@ -102,6 +102,13 @@ describe("withTrailingCacheBreakpoint", () => {
     ]);
   });
 
+  it("leaves a trailing system-role message unmarked", () => {
+    const system = { role: "system" as const, content: [{ type: "text" as const, text: "rules" }] };
+    const marked = withTrailingCacheBreakpoint([{ role: "user", content: BRIEF }, system]);
+
+    expect(marked[1]).toEqual(system);
+  });
+
   it("marks the last tool_result block of a tool-result turn", () => {
     const marked = withTrailingCacheBreakpoint([
       { role: "user", content: BRIEF },
