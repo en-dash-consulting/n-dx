@@ -5,7 +5,8 @@
  * and get back which suites to run and why. Keeping it pure is what makes the
  * rules testable without running a suite.
  *
- * Suites are named by short label: `root`, plus each package's directory name.
+ * Suites are named by short label: `root`, the labels that run part of it
+ * (root shards and subsets), plus each package's directory name.
  */
 
 export const ROOT_LABEL = "root";
@@ -176,6 +177,22 @@ export const ROOT_SUBSET_TEST_FILES = {
 
 /** The root-subset labels, in run order. */
 export const ROOT_SUBSET_LABELS = Object.keys(ROOT_SUBSET_TEST_FILES);
+
+/**
+ * Labels that each run one vitest `--shard` of `root`, mapped to the shard.
+ * Vitest assigns every file to exactly one shard by a hash of its path, so
+ * there is no file list to keep; tests/e2e/root-shards.test.js checks the
+ * halves against vitest's own listing. CI runs one half per job so no job
+ * carries the whole root suite. `root` supersedes them, and `all`, `packages`
+ * and `affected` never select them.
+ */
+export const ROOT_SHARDS = { "root-shard-1": "1/2", "root-shard-2": "2/2" };
+
+/** The root-shard labels, in run order. */
+export const ROOT_SHARD_LABELS = Object.keys(ROOT_SHARDS);
+
+/** Every label that runs part of `root`: the shards and the subsets. */
+export const ROOT_PART_LABELS = [...ROOT_SHARD_LABELS, ...ROOT_SUBSET_LABELS];
 
 /**
  * Checked-in artifacts that a root test parses and validates, each mapped to
@@ -358,12 +375,12 @@ export function vitestConfigTooling(configText) {
  */
 
 /**
- * Canonical labels, in run order: root, the root subsets, then packages in
- * manifest order. `all` and run-everything selections leave out the subsets,
- * which root already covers.
+ * Canonical labels, in run order: root, the root shards and subsets, then
+ * packages in manifest order. `all` and run-everything selections leave out
+ * the shards and subsets, which root already covers.
  */
 export function validLabels(manifests) {
-  return [ROOT_LABEL, ...ROOT_SUBSET_LABELS, ...manifests.filter((m) => m.hasTest).map((m) => m.dir)];
+  return [ROOT_LABEL, ...ROOT_PART_LABELS, ...manifests.filter((m) => m.hasTest).map((m) => m.dir)];
 }
 
 /**
@@ -374,7 +391,7 @@ export function validLabels(manifests) {
  */
 export function resolveLabels(tokens, manifests) {
   const valid = validLabels(manifests);
-  const packageLabels = valid.filter((l) => l !== ROOT_LABEL && !ROOT_SUBSET_LABELS.includes(l));
+  const packageLabels = valid.filter((l) => l !== ROOT_LABEL && !ROOT_PART_LABELS.includes(l));
   const byName = new Map(manifests.filter((m) => m.hasTest).map((m) => [m.name, m.dir]));
   const wanted = new Set();
   const unknown = [];
@@ -389,8 +406,8 @@ export function resolveLabels(tokens, manifests) {
     else unknown.push(token);
   }
   if (unknown.length > 0) return { unknown, valid };
-  // root runs every subset's files already; never run them twice.
-  if (wanted.has(ROOT_LABEL)) ROOT_SUBSET_LABELS.forEach((l) => wanted.delete(l));
+  // root runs every shard's and subset's files already; never run them twice.
+  if (wanted.has(ROOT_LABEL)) ROOT_PART_LABELS.forEach((l) => wanted.delete(l));
   return { labels: valid.filter((l) => wanted.has(l)) };
 }
 
@@ -428,7 +445,7 @@ export function selectAffected(changedFiles, manifests) {
   const dirs = new Set(manifests.map((m) => m.dir));
   const testable = validLabels(manifests);
   const finish = () => {
-    if (reasons.has(ROOT_LABEL)) ROOT_SUBSET_LABELS.forEach((l) => reasons.delete(l));
+    if (reasons.has(ROOT_LABEL)) ROOT_PART_LABELS.forEach((l) => reasons.delete(l));
     const suites = testable.filter((l) => reasons.has(l));
     return { suites, reasons: Object.fromEntries(suites.map((l) => [l, reasons.get(l)])) };
   };

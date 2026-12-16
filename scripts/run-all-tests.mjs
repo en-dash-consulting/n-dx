@@ -32,6 +32,7 @@
  *   node scripts/run-all-tests.mjs root-drift  # the source-vs-twin drift tests (~14 s)
  *   node scripts/run-all-tests.mjs root-docs   # the docs-page tests (README, guide, cli-ui-gap)
  *   node scripts/run-all-tests.mjs root-extensions # the fixture extension through the CLI and hub
+ *   node scripts/run-all-tests.mjs root-shard-1    # half of root (vitest --shard=1/2); root-shard-2 is the other half
  *   node scripts/run-all-tests.mjs rex,web   # named suites (root, or a package dir name)
  *   node scripts/run-all-tests.mjs affected <baseRef>   # only suites the change touches
  *   add --list to print the selection and exit without running anything
@@ -68,7 +69,7 @@ import { constants as osConstants } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSyncCli, spawnCli } from "../packages/core/win-spawn.js";
-import { ROOT_LABEL, ROOT_SUBSET_LABELS, ROOT_SUBSET_TEST_FILES, parsePorcelainZ, resolveLabels, selectAffected, validLabels } from "./lib/select-suites.mjs";
+import { ROOT_LABEL, ROOT_PART_LABELS, ROOT_SHARDS, ROOT_SUBSET_LABELS, ROOT_SUBSET_TEST_FILES, parsePorcelainZ, resolveLabels, selectAffected, validLabels } from "./lib/select-suites.mjs";
 
 import { staleChangedPackages, staleDistMessage } from "./lib/stale-dist.mjs";
 import { readWorkspaceManifests } from "./lib/workspace-manifests.mjs";
@@ -184,6 +185,16 @@ function suiteFor(label, manifests, coverage = false) {
       // process.execPath avoids the shim question entirely for this one.
       binary: process.execPath,
       args: [resolve(ROOT, "scripts/run-vitest-bind-aware.mjs"), "root", ...(coverage ? ["--coverage"] : [])],
+    };
+  }
+  if (label in ROOT_SHARDS) {
+    // Same runner and root vitest config as `root`, one vitest shard of its files.
+    const shard = ROOT_SHARDS[label];
+    return {
+      short: label,
+      label: `root shard ${shard} (tests/**)`,
+      binary: process.execPath,
+      args: [resolve(ROOT, "scripts/run-vitest-bind-aware.mjs"), "root", `--shard=${shard}`, ...(coverage ? ["--coverage"] : [])],
     };
   }
   if (ROOT_SUBSET_LABELS.includes(label)) {
@@ -356,7 +367,7 @@ if (positional[0] === "affected") {
   if (changed === null) {
     // Never select nothing by mistake: an unknown change set means everything.
     console.warn("WARNING: falling back to running ALL suites.");
-    labels = validLabels(manifests).filter((l) => !ROOT_SUBSET_LABELS.includes(l));
+    labels = validLabels(manifests).filter((l) => !ROOT_PART_LABELS.includes(l));
   } else {
     ({ suites: labels, reasons } = selectAffected(changed, manifests));
     // Root tests read packages through dist/. Against a stale build they pass on
