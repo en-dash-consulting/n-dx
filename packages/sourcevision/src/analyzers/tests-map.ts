@@ -94,8 +94,13 @@ export function tierFromPath(path: string): TestTier {
 
 // ── Behaviour facts ──────────────────────────────────────────────────────────
 
-/** The kinds of behaviour a fake clock replaces. */
-export type ClockKind = "sleep" | "wall-clock";
+/**
+ * The kinds of behaviour a fake clock replaces: sleeps, `Date` reads, and
+ * `performance.now()` reads ({@link clockKindOf}). Finer than a behaviour's
+ * `wall-clock` kind, and never written to tests.json.
+ */
+export type ClockKind = "sleep" | "date" | "performance";
+const CLOCK_KINDS: readonly ClockKind[] = ["sleep", "date", "performance"];
 
 /**
  * What one mock in a test file replaces, and so the behaviours it covers:
@@ -188,8 +193,6 @@ export interface FileUses {
   readonly reExports: ReadonlyArray<{ readonly spec: string; readonly names?: ReadonlyMap<string, string> }>;
   /** Every relative module the file names in an import, re-export, `require` or `import()`. */
   readonly specs: ReadonlySet<string>;
-  /** The kinds a fake clock covers for the whole file: what the file's imports load under. */
-  readonly loadClock?: readonly ClockKind[];
 }
 
 /** One file's test-behaviour facts, whatever produced them. */
@@ -209,13 +212,28 @@ export interface FileTestBehaviors {
 /** A module name without the `node:` scheme, so `node:fs` and `fs` compare equal. */
 const moduleKey = (module: string): string => (module.startsWith("node:") ? module.slice("node:".length) : module);
 
-const isClockKind = (kind: TestBehavior["kind"]): kind is ClockKind => kind === "sleep" || kind === "wall-clock";
+/**
+ * The clock kind a fake clock must fake to cover `fact`: a sleep's, a
+ * `performance.now()` read's (the global, or `now` from `perf_hooks`), or for
+ * any other wall-clock read `date`; undefined for a behaviour no clock serves.
+ */
+export function clockKindOf(
+  fact: ResolvedTestBehaviorFact,
+  performance: TypescriptTestMockPatterns["performanceClock"] = typescriptTestMockPatterns.performanceClock,
+): ClockKind | undefined {
+  if (fact.kind === "sleep") return "sleep";
+  if (fact.kind !== "wall-clock") return undefined;
+  const viaModule = fact.module !== undefined && moduleKey(fact.module) === performance.module;
+  return viaModule || performance.callees.includes(fact.globalPath ?? fact.callee) ? "performance" : "date";
+}
 
 /** True when `mock` replaces the behaviour `fact` records; a `scoped` fake clock never does here. */
 export function mockCovers(mock: TestMock, fact: ResolvedTestBehaviorFact): boolean {
   switch (mock.kind) {
-    case "timers":
-      return !mock.scoped && isClockKind(fact.kind) && (mock.fakes === undefined || mock.fakes.includes(fact.kind));
+    case "timers": {
+      const kind = clockKindOf(fact);
+      return !mock.scoped && kind !== undefined && (mock.fakes === undefined || mock.fakes.includes(kind));
+    }
     case "module": {
       const hit = (module: string | undefined, name: string | undefined): boolean =>
         module !== undefined && moduleKey(module) === mock.module && (mock.member === undefined || name === mock.member);
@@ -830,65 +848,134 @@ function collectUses(
 
 // ── Fake-clock scope ─────────────────────────────────────────────────────────
 
-/** A fake-timer call's reach: the kinds it fakes, and the function body it covers (absent: the whole file). */
+/**
+ * A fake-timer call's reach: the kinds it fakes; the function body it covers
+ * (absent: the whole file); within `body`, the test or hook body holding the
+ * call, only code starting at or after `from`; and none of `except`, hooks
+ * that run before the call does.
+ */
 interface ClockCover {
   readonly kinds: readonly ClockKind[];
   readonly range?: ts.Node;
+  readonly body?: ts.Node;
+  readonly from?: number;
+  readonly except?: readonly ts.Node[];
 }
+
+/** True when `cover` reaches the code at `node`. */
+const coverReaches = (cover: ClockCover, node: ts.Node): boolean =>
+  (cover.range === undefined || within(cover.range, node)) &&
+  !(cover.except ?? []).some((e) => within(e, node)) &&
+  !(cover.body !== undefined && within(cover.body, node) && node.getStart() < cover.from!);
 
 /** A property's written name, when it is an identifier or a string. */
 const propertyName = (p: ts.ObjectLiteralElementLike): string | undefined =>
   p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : undefined;
 
+/** A property's plain-string list value (`["Date"]`), or undefined for any other value. */
+function stringList(p: ts.ObjectLiteralElementLike): string[] | undefined {
+  if (!ts.isPropertyAssignment(p)) return undefined;
+  const list = peel(p.initializer);
+  if (!ts.isArrayLiteralExpression(list)) return undefined;
+  const names = list.elements.map((e) => stringArg(e));
+  return names.every((n) => n !== undefined) ? (names as string[]) : undefined;
+}
+
+/** A property's boolean literal value, or undefined for any other value. */
+function booleanValue(p: ts.ObjectLiteralElementLike): boolean | undefined {
+  if (!ts.isPropertyAssignment(p)) return undefined;
+  const v = peel(p.initializer);
+  return v.kind === ts.SyntaxKind.TrueKeyword ? true : v.kind === ts.SyntaxKind.FalseKeyword ? false : undefined;
+}
+
 /**
- * The kinds `vi.useFakeTimers(options)` fakes: all, unless its options are a
- * plain-string `toFake` list and, at most, options that only set where the
- * fake clock starts (`now`).
+ * The kinds `vi.useFakeTimers(options)` fakes. All, unless every option is
+ * one read here: `toFake` (once) keeps the kinds its names fake, `Date` and
+ * `performance` each their own clock; Jest's `doNotFake` drops the kinds its
+ * names fake; `legacyFakeTimers: true` drops both clocks; an advance option
+ * set `true` (`shouldAdvanceTime`, `advanceTimers`) drops sleeps, which then
+ * wait about their real delay; `now` only sets where the clock starts. Any
+ * other option, a list that is not plain strings or a value that is not a
+ * literal fakes all.
  */
-function fakedKinds(
-  options: ts.Expression | undefined,
-  words: TypescriptTestMockPatterns["fakeTimerOptions"],
-  clockStart: ReadonlySet<string>,
-): ClockKind[] {
-  const all: ClockKind[] = ["sleep", "wall-clock"];
+function fakedKinds(options: ts.Expression | undefined, words: TypescriptTestMockPatterns): ClockKind[] {
+  const all = [...CLOCK_KINDS];
   const o = options === undefined ? undefined : peel(options);
   if (o === undefined || !ts.isObjectLiteralExpression(o)) return all;
-  const lists = o.properties.filter((q) => propertyName(q) === words.option);
-  const others = o.properties.filter((q) => !lists.includes(q));
-  if (lists.length !== 1 || others.some((q) => !(ts.isPropertyAssignment(q) || ts.isShorthandPropertyAssignment(q)) || !clockStart.has(propertyName(q)!))) {
-    return all;
+  const { option, sleep, wallClock } = words.fakeTimerOptions;
+  const kindsNamed = (names: readonly string[]): ClockKind[] => all.filter((k) => names.some((n) =>
+    k === "sleep" ? sleep.includes(n)
+      : k === "performance" ? n === words.performanceClock.name
+        : n !== words.performanceClock.name && wallClock.includes(n)));
+  let kinds = all;
+  let listed = false;
+  for (const p of o.properties) {
+    const name = propertyName(p);
+    if (name === undefined) return all;
+    if (words.fakeTimerClockStartOptions.includes(name) && (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))) continue;
+    if (name === option || name === words.fakeTimerExcludeOption) {
+      const names = stringList(p);
+      if (names === undefined || (name === option && listed)) return all;
+      const named = kindsNamed(names);
+      kinds = kinds.filter((k) => named.includes(k) === (name === option));
+      listed ||= name === option;
+      continue;
+    }
+    const value = name === words.fakeTimerLegacyOption || words.fakeTimerAdvanceOptions.includes(name) ? booleanValue(p) : undefined;
+    if (value === undefined) return all;
+    const dropped: readonly ClockKind[] = !value ? [] : name === words.fakeTimerLegacyOption ? ["date", "performance"] : ["sleep"];
+    kinds = kinds.filter((k) => !dropped.includes(k));
   }
-  const [p] = lists;
-  if (!ts.isPropertyAssignment(p)) return all;
-  const list = peel(p.initializer);
-  if (!ts.isArrayLiteralExpression(list)) return all;
-  const names = list.elements.map((e) => stringArg(e));
-  if (names.some((n) => n === undefined)) return all;
-  return all.filter((k) => names.some((n) => (k === "sleep" ? words.sleep : words.wallClock).includes(n!)));
+  return kinds;
 }
 
 /**
  * Where each fake-timer call in a file applies ({@link ClockCover}): in a test
  * body, that test; in a hook, the suite body the hook sits in (the file, at
- * the top); anywhere else (the top of the file, a suite body, a function whose
- * callers are not followed), the whole file. `vi.useRealTimers()` is not read.
+ * the top), less the suite's own once-before hooks (`beforeAll`) when the
+ * call is in another hook, as those run first; anywhere else (the top of the
+ * file, a suite body, a function whose callers are not followed), the whole
+ * file. In the test or hook body holding the call, only code from the call
+ * on. `vi.useRealTimers()` is not read.
  */
 function clockCovers(
+  sf: ts.SourceFile,
   calls: ReadonlyArray<{ readonly call: ts.CallExpression; readonly kinds: readonly ClockKind[] }>,
   timing: TypescriptTestTimingPatterns,
 ): ClockCover[] {
   const testCalls = new Set(timing.testCalls);
   const hookCalls = new Set(timing.hookCalls);
+  const onceBefore = new Set(timing.onceBeforeHookCalls);
   const suiteCalls = new Set(timing.suiteCalls);
+  /** The suite body a hook sits in; undefined at the top of the file. */
+  const suiteOf = (hook: ts.Node): ts.Node | undefined => {
+    for (let s: ts.Node | undefined = hook.parent; s !== undefined && !ts.isSourceFile(s); s = s.parent) {
+      if (ts.isFunctionLike(s) && isArgumentOf(s, suiteCalls)) return s;
+    }
+    return undefined;
+  };
+  let onceBeforeHooks: ts.Node[] | undefined;
+  const onceBeforeIn = (suite: ts.Node | undefined): ts.Node[] => {
+    if (onceBeforeHooks === undefined) {
+      const found: ts.Node[] = [];
+      const visit = (n: ts.Node): void => {
+        if (ts.isFunctionLike(n) && isArgumentOf(n, onceBefore)) found.push(n);
+        ts.forEachChild(n, visit);
+      };
+      visit(sf);
+      onceBeforeHooks = found;
+    }
+    return onceBeforeHooks.filter((h) => suiteOf(h) === suite);
+  };
   return calls.map(({ call, kinds }) => {
+    const from = call.getEnd();
     for (let n: ts.Node | undefined = call.parent; n !== undefined && !ts.isSourceFile(n); n = n.parent) {
       if (!ts.isFunctionLike(n)) continue;
-      if (isArgumentOf(n, testCalls)) return { kinds, range: n };
+      if (isArgumentOf(n, testCalls)) return { kinds, range: n, body: n, from };
       if (isArgumentOf(n, hookCalls)) {
-        for (let s: ts.Node | undefined = n.parent; s !== undefined && !ts.isSourceFile(s); s = s.parent) {
-          if (ts.isFunctionLike(s) && isArgumentOf(s, suiteCalls)) return { kinds, range: s };
-        }
-        return { kinds };
+        const suite = suiteOf(n);
+        const except = isArgumentOf(n, onceBefore) ? [] : onceBeforeIn(suite);
+        return { kinds, ...(suite === undefined ? {} : { range: suite }), body: n, from, ...(except.length === 0 ? {} : { except }) };
       }
       // A suite body, or a function not handed to a call: its callers are not followed.
       if (isArgumentOf(n, suiteCalls) || !(n.parent !== undefined && ts.isCallExpression(n.parent))) return { kinds };
@@ -933,24 +1020,42 @@ function clockCoverage(sf: ts.SourceFile, covers: readonly ClockCover[], timing:
     }
     return byName.get(name) ?? [];
   };
-  const origins = (node: ts.Node, visiting: ReadonlySet<ts.Node>): ts.Node[] => {
+  // Origins of the code in each named function, once per function. A result
+  // that met a function still being walked (recursion) depends on the walk
+  // and is not kept; one that did not is the same from every walk.
+  const byFunction = new Map<ts.Node, ReadonlySet<ts.Node>>();
+  const walking = new Set<ts.Node>();
+  let metWalking = false;
+  const origins = (node: ts.Node): ReadonlySet<ts.Node> => {
     for (let n: ts.Node | undefined = node.parent; n !== undefined && !ts.isSourceFile(n); n = n.parent) {
       if (!ts.isFunctionLike(n)) continue;
-      if (isArgumentOf(n, runCalls)) return [node];
+      if (isArgumentOf(n, runCalls)) return new Set([node]);
       const name = functionName(n);
       if (name === undefined) continue;
       const fn = n;
+      const known = byFunction.get(fn);
+      if (known !== undefined) return known;
+      if (walking.has(fn)) {
+        metWalking = true;
+        return new Set([node]);
+      }
       const callers = refsTo(name).filter((r) => !within(fn, r));
-      if (callers.length === 0 || visiting.has(fn)) return [node];
-      const next = new Set(visiting).add(fn);
-      return callers.flatMap((r) => origins(r, next));
+      if (callers.length === 0) return new Set([node]);
+      const outer = metWalking;
+      metWalking = false;
+      walking.add(fn);
+      const found = new Set<ts.Node>();
+      for (const r of callers) for (const o of origins(r)) found.add(o);
+      walking.delete(fn);
+      if (!metWalking) byFunction.set(fn, found);
+      metWalking ||= outer;
+      return found;
     }
-    return [node];
+    return new Set([node]);
   };
   return (node) => {
-    const from = origins(node, new Set());
-    const kinds = (["sleep", "wall-clock"] as const).filter((k) =>
-      from.every((o) => covers.some((c) => c.kinds.includes(k) && (c.range === undefined || within(c.range, o)))));
+    const from = [...origins(node)];
+    const kinds = CLOCK_KINDS.filter((k) => from.every((o) => covers.some((c) => c.kinds.includes(k) && coverReaches(c, o))));
     return kinds.length > 0 ? kinds : undefined;
   };
 }
@@ -1130,7 +1235,6 @@ export function extractJsTsTestBehaviors(
   };
   const mockCalls = new Set(table.mockCalls);
   const fakeTimerCalls = new Set(table.fakeTimerCalls);
-  const clockStartOptions = new Set(mockPatterns.fakeTimerClockStartOptions);
   const globalStubCalls = new Set(mockPatterns.globalStubCalls);
   const globalObjects = new Set(mockPatterns.globalObjects);
   const spyCalls = new Set(mockPatterns.spyCalls);
@@ -1254,7 +1358,7 @@ export function extractJsTsTestBehaviors(
           const module = mockedModule(first);
           if (module !== undefined && !setsOption(second, mockPatterns.spyOnlyMockOption)) addMock({ kind: "module", module: moduleKey(module) });
         }
-        if (fakeTimerCalls.has(callee)) fakeClockCalls.push({ call: node, kinds: fakedKinds(first, mockPatterns.fakeTimerOptions, clockStartOptions) });
+        if (fakeTimerCalls.has(callee)) fakeClockCalls.push({ call: node, kinds: fakedKinds(first, mockPatterns) });
         if (systemTimeCalls.has(callee)) addMock({ kind: "global", path: "Date" });
         if (globalStubCalls.has(callee)) {
           const name = stringArg(first);
@@ -1316,18 +1420,19 @@ export function extractJsTsTestBehaviors(
   visit(sf);
   for (const [variable, targets] of heldSpies) if (replacedVariables.has(variable)) targets.forEach(addMock);
 
-  const covers = clockCovers(fakeClockCalls, timing);
-  const loadClock = [...new Set(covers.filter((c) => c.range === undefined).flatMap((c) => c.kinds))];
+  const covers = clockCovers(sf, fakeClockCalls, timing);
   for (const c of covers) {
-    const fakes = c.kinds.length === 2 ? {} : { fakes: c.kinds };
-    addMock({ kind: "timers", ...fakes, ...(c.range === undefined ? {} : { scoped: true as const }) });
+    const fakes = c.kinds.length === CLOCK_KINDS.length ? {} : { fakes: c.kinds };
+    const whole = c.range === undefined && c.body === undefined && c.except === undefined;
+    addMock({ kind: "timers", ...fakes, ...(whole ? {} : { scoped: true as const }) });
   }
   const clockAt = clockCoverage(sf, covers, timing);
   const isLoopback = loopbackJudge(sf, values, scopeCache);
   const annotated = facts.map((fact, i): ResolvedTestBehaviorFact => {
     const node = factNodes[i] as ts.CallExpression | ts.NewExpression;
     const holder = holderOf(node);
-    const clocked = isClockKind(fact.kind) && (clockAt(node)?.includes(fact.kind) ?? false);
+    const kind = clockKindOf(fact, mockPatterns.performanceClock);
+    const clocked = kind !== undefined && (clockAt(node)?.includes(kind) ?? false);
     const loopback = fact.kind === "network" && isLoopback(node, fact);
     return {
       ...fact,
@@ -1342,7 +1447,7 @@ export function extractJsTsTestBehaviors(
     source: "builtin",
     facts: markTimingFacts(sf, annotated, factNodes, bindings, timing),
     mocks: [...mocks.keys()].sort(cmp).map((k) => mocks.get(k)!),
-    uses: loadClock.length === 0 ? uses : { ...uses, loadClock: loadClock.sort(cmp) },
+    uses,
   };
 }
 
@@ -1583,19 +1688,23 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
     }
 
     // The test's mocks cover its own calls and its helpers'; a helper's mocks its own.
+    // The test's fake clock reaches a helper only through `use.out`: it never
+    // covers what a helper runs on load, which ESM runs before the test's body.
     const ownMocks = input.behaviors.get(test)?.mocks ?? [];
+    const helperMocks = ownMocks.filter((m) => m.kind !== "timers");
     const used = helperUse(test, new Set(helpers), out, input.behaviors);
     const behaviors: TestBehavior[] = [];
     for (const file of [test, ...helpers]) {
       const found = input.behaviors.get(file);
       if (found === undefined) continue;
-      const mocks = file === test ? ownMocks : [...ownMocks, ...found.mocks];
+      const mocks = file === test ? ownMocks : [...helperMocks, ...found.mocks];
       for (const fact of found.facts) {
         const use = file === test ? { real: CALLED, mock: 0, out: ALL_CLOCK } : used.of(file, fact.holder);
         if (use.real === 0 && use.mock === 0) continue;
         const importOnly = use.real === IMPORT_ONLY || (use.real === 0 && use.mock === IMPORT_ONLY);
         // The test's fake clock covers a helper's call reached only from code it covers.
-        const clocked = fact.clockCovered === true || (file !== test && isClockKind(fact.kind) && (use.out & clockBit(fact.kind)) === 0);
+        const kind = clockKindOf(fact);
+        const clocked = fact.clockCovered === true || (file !== test && kind !== undefined && (use.out & clockBit(kind)) === 0);
         const mocked = use.real === 0 ? { mocked: true } : mockedField(found.source, fact, mocks, clocked);
         behaviors.push({
           kind: fact.kind,
@@ -1703,10 +1812,8 @@ function mockedField(
 const IMPORT_ONLY = 1;
 const CALLED = 2;
 /** `out` bits: reached from code no fake clock of the test covers, per kind. */
-const SLEEP_BIT = 1;
-const CLOCK_BIT = 2;
-const ALL_CLOCK = SLEEP_BIT | CLOCK_BIT;
-const clockBit = (kind: ClockKind): number => (kind === "sleep" ? SLEEP_BIT : CLOCK_BIT);
+const clockBit = (kind: ClockKind): number => 1 << CLOCK_KINDS.indexOf(kind);
+const ALL_CLOCK = (1 << CLOCK_KINDS.length) - 1;
 const clockMask = (kinds: readonly ClockKind[] | undefined): number =>
   (kinds ?? []).reduce((m, k) => m | clockBit(k), 0);
 
@@ -1825,7 +1932,7 @@ function helperUse(
     const uses = behaviors.get(file)?.uses;
     const targets = targetsOf(file).filter((t) => helpers.has(t));
     const isTest = file === test;
-    const refOut = (ref: UseRef | undefined): number => (isTest ? outBits & ~clockMask(ref === undefined ? uses?.loadClock : ref.clock) : outBits);
+    const refOut = (ref: UseRef | undefined): number => (isTest && ref !== undefined ? outBits & ~clockMask(ref.clock) : outBits);
     // Loading a file loads every helper it imports.
     if (node === TOP) for (const to of targets) push(to, TOP, CALLED, mock, refOut(undefined));
     if (uses === undefined) {

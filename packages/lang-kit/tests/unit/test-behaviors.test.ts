@@ -108,6 +108,17 @@ describe("typescriptTestMockPatterns (experimental, outside the pack contract)",
     expect(mocks.fakeTimerClockStartOptions).toEqual(["now"]);
   });
 
+  it("names performance as a clock of its own, and the Jest and Vitest options that leave timers or clocks real", () => {
+    expect(mocks.performanceClock).toEqual({ name: "performance", callees: ["performance.now"], module: "perf_hooks" });
+    expect(mocks.fakeTimerExcludeOption).toBe("doNotFake");
+    expect(mocks.fakeTimerLegacyOption).toBe("legacyFakeTimers");
+    expect(mocks.fakeTimerAdvanceOptions).toEqual(["shouldAdvanceTime", "advanceTimers"]);
+  });
+
+  it("names only the calls that install a fake clock, not those that advance one", () => {
+    expect(table.fakeTimerCalls).toEqual(["vi.useFakeTimers", "jest.useFakeTimers"]);
+  });
+
   it("names promisify from util and the child_process functions it turns into a spawn, outside the contract's table", () => {
     expect(mocks.promisify).toEqual({ module: "util", callee: "promisify", wraps: { module: "child_process", callees: ["exec", "execFile"] } });
     expect(table.patterns.some((p) => p.callee === "promisify")).toBe(false);
@@ -124,6 +135,11 @@ describe("typescriptTestTimingPatterns (experimental, outside the pack contract)
     // A zero delay is the consumer's rule: the contract's matcher still matches it, with no new field.
     expect(matchTestBehavior(table, { line: 1, callee: "setTimeout", awaited: true, argumentCount: 2 }))
       .toEqual({ kind: "sleep", line: 1, callee: "setTimeout", awaited: true });
+  });
+
+  it("names beforeAll as the hook that runs once before every per-test hook", () => {
+    expect(timing.onceBeforeHookCalls).toEqual(["beforeAll"]);
+    expect(timing.hookCalls).toEqual(expect.arrayContaining([...timing.onceBeforeHookCalls]));
   });
 
   it("names test bodies and assertions", () => {

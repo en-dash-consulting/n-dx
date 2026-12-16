@@ -611,7 +611,7 @@ describe("fake timers cover the test or suite they are in", () => {
     const calls = `${sleep(5)}\nDate.now();`;
     expect(sleeps(`vi.useFakeTimers({ toFake: ["Date"] });\n${calls}`)).toEqual([[`${T}:2`, "sleep", false], [`${T}:3`, "wall-clock", true]]);
     expect(sleeps(`vi.useFakeTimers({ toFake: ["setTimeout"] });\n${calls}`)).toEqual([[`${T}:2`, "sleep", true], [`${T}:3`, "wall-clock", false]]);
-    expect(sleeps(`vi.useFakeTimers({ shouldAdvanceTime: true });\n${calls}`)).toEqual([[`${T}:2`, "sleep", true], [`${T}:3`, "wall-clock", true]]);
+    expect(sleeps(`vi.useFakeTimers({ shouldAdvanceTime: true });\n${calls}`)).toEqual([[`${T}:2`, "sleep", false], [`${T}:3`, "wall-clock", true]]);
   });
 
   it("fakes only what toFake lists when now pins the clock beside it", () => {
@@ -620,9 +620,9 @@ describe("fake timers cover the test or suite they are in", () => {
       .toEqual([[`${T}:3`, "sleep", false]]);
   });
 
-  it("still fakes everything for another option beside toFake, or for now alone", () => {
+  it("leaves sleeps real for shouldAdvanceTime beside toFake, and fakes everything for now alone", () => {
     const test = `it("b", async () => { ${sleep(5)} });`;
-    expect(sleeps(`vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });\n${test}`)).toEqual([[`${T}:2`, "sleep", true]]);
+    expect(sleeps(`vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });\n${test}`)).toEqual([[`${T}:2`, "sleep", false]]);
     expect(sleeps(`vi.useFakeTimers({ now: 0 });\n${test}`)).toEqual([[`${T}:2`, "sleep", true]]);
   });
 
@@ -638,6 +638,75 @@ describe("fake timers cover the test or suite they are in", () => {
     expect(run(`${head}\nit("a", async () => { vi.useFakeTimers(); await pause(); });`)).toEqual([[`${H}:1`, true]]);
     expect(run(`${head}\nit("a", async () => { vi.useFakeTimers(); await pause(); });\nit("b", async () => { await pause(); });`))
       .toEqual([[`${H}:1`, false]]);
+  });
+
+  it("reads a long chain of functions each calling the next twice, finding the last one's sleep covered", () => {
+    const n = 24;
+    const chain = Array.from({ length: n }, (_, i) => i === n - 1
+      ? `async function f${i}() { ${sleep(5)} }`
+      : `async function f${i}() { await f${i + 1}(); await f${i + 1}(); }`);
+    const text = ["beforeEach(() => { vi.useFakeTimers(); });", ...chain, 'it("a", async () => { await f0(); });'].join("\n");
+    expect(sleeps(text)).toEqual([[`${T}:${n + 1}`, "sleep", true]]);
+  });
+
+  it("does not reach a beforeAll beside a beforeEach that fakes the clock, which runs first", () => {
+    expect(sleeps([
+      'describe("x", () => {',
+      `  beforeAll(async () => { ${sleep(5)} });`,
+      "  beforeEach(() => { vi.useFakeTimers(); });",
+      '  it("a", () => {});',
+      "});",
+    ].join("\n"))).toEqual([[`${T}:2`, "sleep", false]]);
+  });
+
+  it("still reaches the suite's tests and hooks from a beforeAll", () => {
+    expect(sleeps([
+      'describe("x", () => {',
+      "  beforeAll(() => { vi.useFakeTimers(); });",
+      `  beforeEach(async () => { ${sleep(1)} });`,
+      `  it("a", async () => { ${sleep(2)} });`,
+      "});",
+    ].join("\n"))).toEqual([[`${T}:3`, "sleep", true], [`${T}:4`, "sleep", true]]);
+  });
+
+  it("reaches only code after the fake-timer call in its own test or hook body", () => {
+    expect(sleeps(`it("a", async () => { ${sleep(5)} vi.useFakeTimers(); });`)).toEqual([[`${T}:1`, "sleep", false]]);
+    expect(sleeps(`beforeEach(async () => { ${sleep(5)} vi.useFakeTimers(); });\nit("a", async () => { ${sleep(6)} });`))
+      .toEqual([[`${T}:1`, "sleep", false], [`${T}:2`, "sleep", true]]);
+  });
+
+  it("fakes Date and performance as separate clocks", () => {
+    expect(sleeps('vi.useFakeTimers({ toFake: ["Date"] });\nperformance.now();\nDate.now();'))
+      .toEqual([[`${T}:2`, "wall-clock", false], [`${T}:3`, "wall-clock", true]]);
+    expect(sleeps('vi.useFakeTimers({ toFake: ["performance"] });\nperformance.now();\nDate.now();'))
+      .toEqual([[`${T}:2`, "wall-clock", true], [`${T}:3`, "wall-clock", false]]);
+  });
+
+  it("leaves Date real for Jest's doNotFake naming it and for legacy fake timers", () => {
+    expect(sleeps('jest.useFakeTimers({ doNotFake: ["Date"] });\nDate.now();')).toEqual([[`${T}:2`, "wall-clock", false]]);
+    expect(sleeps(`jest.useFakeTimers({ doNotFake: ["Date"] });\n${sleep(5)}`)).toEqual([[`${T}:2`, "sleep", true]]);
+    expect(sleeps("jest.useFakeTimers({ legacyFakeTimers: true });\nDate.now();")).toEqual([[`${T}:2`, "wall-clock", false]]);
+  });
+
+  it("leaves sleeps real and Date fake for Jest's advanceTimers, and fakes all for an option it does not read", () => {
+    const calls = `${sleep(5)}\nDate.now();`;
+    expect(sleeps(`jest.useFakeTimers({ advanceTimers: true });\n${calls}`)).toEqual([[`${T}:2`, "sleep", false], [`${T}:3`, "wall-clock", true]]);
+    expect(sleeps(`vi.useFakeTimers({ shouldAdvanceTime: false });\n${calls}`)).toEqual([[`${T}:2`, "sleep", true], [`${T}:3`, "wall-clock", true]]);
+    expect(sleeps(`vi.useFakeTimers({ toFake: ["Date"], loopLimit: 10 });\n${calls}`)).toEqual([[`${T}:2`, "sleep", true], [`${T}:3`, "wall-clock", true]]);
+  });
+
+  it("adds no cover for advanceTimersByTime", () => {
+    expect(sleeps([
+      'beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout"] }); });',
+      'it("a", () => { vi.advanceTimersByTime(5); Date.now(); });',
+    ].join("\n"))).toEqual([[`${T}:2`, "wall-clock", false]]);
+  });
+
+  it("does not cover a helper's load-time sleep from the test's top-level fake clock", () => {
+    const B = "tests/helpers/boot.ts";
+    const boot = "await new Promise((r) => setTimeout(r, 5));\nexport const ready = true;";
+    const test = 'import { ready } from "../helpers/boot.js";\nvi.useFakeTimers();\nit("a", () => expect(ready).toBe(true));';
+    expect(rows(mapOfTexts({ [T]: test, [B]: boot }, [[T, B]]), T)).toEqual([[`${B}:1`, "sleep", false, undefined]]);
   });
 });
 

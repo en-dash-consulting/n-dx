@@ -189,9 +189,10 @@ export const typescriptConfig: LanguageConfig = {
  * `setTimeout()`), only yields to the event loop and is not a sleep; a
  * variable or computed delay is, as its value is unknown. The table cannot
  * see arguments, so the consumer applies that rule through
- * {@link typescriptTestTimingPatterns}. Fake-timer calls (`vi.useFakeTimers`,
- * `vi.advanceTimersByTime`) are not sleeps; a file that calls one of
- * `fakeTimerCalls` waits on, and reads the time from, a fake clock. A
+ * {@link typescriptTestTimingPatterns}. Fake-timer calls (`vi.useFakeTimers`)
+ * are not sleeps; a file that calls one of `fakeTimerCalls` waits on, and
+ * reads the time from, a fake clock. Advancing a clock
+ * (`vi.advanceTimersByTime`) installs none, so it is neither. A
  * behaviour whose module a `mockCalls` call names
  * (`vi.mock("node:child_process")`) is mocked; the other ways a JS/TS test
  * replaces a behaviour are in {@link typescriptTestMockPatterns}.
@@ -229,7 +230,7 @@ export const typescriptTestBehaviorPatterns: TestBehaviorPatternTable = {
     { kind: "wall-clock", module: "perf_hooks", callee: "now" },
   ],
   mockCalls: ["vi.mock", "vi.doMock", "jest.mock", "jest.doMock"],
-  fakeTimerCalls: ["vi.useFakeTimers", "vi.advanceTimersByTime", "jest.useFakeTimers", "jest.advanceTimersByTime"],
+  fakeTimerCalls: ["vi.useFakeTimers", "jest.useFakeTimers"],
 };
 
 /**
@@ -264,8 +265,8 @@ export interface TypescriptTestMockPatterns {
   /**
    * The option of a fake-timer call that limits which timers are fake
    * (`vi.useFakeTimers({ toFake: ["Date"] })`), and the listed names that fake
-   * sleeps and clock reads. With any other option, or a list that is not plain
-   * strings, every timer is fake.
+   * sleeps and clock reads. With an option no field here names, or a list
+   * that is not plain strings, every timer is fake.
    */
   readonly fakeTimerOptions: {
     readonly option: string;
@@ -278,6 +279,22 @@ export interface TypescriptTestMockPatterns {
    * clock starts (`vi.useFakeTimers({ toFake: ["Date"], now: 0 })`).
    */
   readonly fakeTimerClockStartOptions: readonly string[];
+  /**
+   * The `wallClock` name whose clock is `performance.now()`, and the reads
+   * that clock serves (`callees` as written for a global, `module`'s `now`);
+   * every other wall-clock read is a `Date` read.
+   */
+  readonly performanceClock: { readonly name: string; readonly callees: readonly string[]; readonly module: string };
+  /** Jest's option listing timer names to leave real (`doNotFake: ["Date"]`). */
+  readonly fakeTimerExcludeOption: string;
+  /** Jest's option that, set `true`, installs legacy fake timers, which leave `Date` and `performance` real. */
+  readonly fakeTimerLegacyOption: string;
+  /**
+   * Options that, set `true`, advance the fake clock with real time
+   * (Vitest's `shouldAdvanceTime`, Jest's `advanceTimers`): a timer waits
+   * about its real delay, so sleeps stay real while clock reads stay fake.
+   */
+  readonly fakeTimerAdvanceOptions: readonly string[];
   /**
    * A wrapper whose result runs a program: `promisify(exec)`. `module` and
    * `callee` name the wrapper (`promisify` from `util`), `wraps` the module
@@ -303,6 +320,10 @@ export const typescriptTestMockPatterns: TypescriptTestMockPatterns = {
   serverFactory: /^(?:create(?:Secure)?Server|express|fastify|polka|Koa|Hono|Server|(?:create|make|build|start|setup)\w*(?:App|Application|Server))$/,
   fakeTimerOptions: { option: "toFake", sleep: ["setTimeout"], wallClock: ["Date", "performance"] },
   fakeTimerClockStartOptions: ["now"],
+  performanceClock: { name: "performance", callees: ["performance.now"], module: "perf_hooks" },
+  fakeTimerExcludeOption: "doNotFake",
+  fakeTimerLegacyOption: "legacyFakeTimers",
+  fakeTimerAdvanceOptions: ["shouldAdvanceTime", "advanceTimers"],
   promisify: { module: "util", callee: "promisify", wraps: { module: "child_process", callees: ["exec", "execFile"] } },
 };
 
@@ -325,6 +346,8 @@ export interface TypescriptTestTimingPatterns {
   readonly testCalls: readonly string[];
   /** Hooks: a function handed to one runs, around the tests of its suite (`beforeEach(setup)`). */
   readonly hookCalls: readonly string[];
+  /** The hooks among `hookCalls` that run once before their suite's tests, ahead of every per-test hook. */
+  readonly onceBeforeHookCalls: readonly string[];
   /** Calls (and chains on them) whose function argument is a suite body: a hook in it covers that suite. */
   readonly suiteCalls: readonly string[];
   /** Names whose calls, and chains on them, assert: `expect(x).toBe(1)`, `assert.equal(a, b)`. */
@@ -341,6 +364,7 @@ export const typescriptTestTimingPatterns: TypescriptTestTimingPatterns = {
   ],
   testCalls: ["it", "test"],
   hookCalls: ["beforeEach", "afterEach", "beforeAll", "afterAll"],
+  onceBeforeHookCalls: ["beforeAll"],
   suiteCalls: ["describe"],
   assertionCalls: ["expect", "assert"],
   assertionModules: ["assert", "assert/strict"],
