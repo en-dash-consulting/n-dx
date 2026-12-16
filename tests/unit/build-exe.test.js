@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extractFromTar, isPrunable, packFiles, parseTargets, hostTarget, seaConfig, stripAuthenticode, TARGETS } from "../../scripts/build-exe.mjs";
+import { assertSealedLoaderSupport, extractFromTar, isPrunable, packFiles, parseTargets, hostTarget, seaConfig, stripAuthenticode, TARGETS } from "../../scripts/build-exe.mjs";
 
 const { unpack, untrustedCacheRoot, runtimeDirName, sealedRuntimeRoot, sealedRuntime, isInsideReal } = createRequire(import.meta.url)("../../scripts/exe/launcher.cjs");
 
@@ -229,6 +229,13 @@ describe("untrustedCacheRoot", () => {
 
   it("leaves Windows to LOCALAPPDATA's ACL", () => {
     expect(untrustedCacheRoot("C:\\x", { platform: "win32", stat: () => { throw new Error("not called"); } })).toBeNull();
+  });
+});
+
+describe("assertSealedLoaderSupport", () => {
+  it("fails a sealed build on a Node without module.registerHooks, naming the Node it needs", () => {
+    expect(() => assertSealedLoaderSupport({}, "v22.14.0")).toThrow(/module\.registerHooks \(22\.15 or newer on 22, 23\.5 or newer\).*v22\.14\.0/);
+    expect(() => assertSealedLoaderSupport({ registerHooks() {} }, "v22.15.0")).not.toThrow();
   });
 });
 

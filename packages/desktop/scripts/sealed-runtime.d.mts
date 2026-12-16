@@ -15,6 +15,15 @@ export function binaryProblem(binary: Buffer, manifest: RuntimeManifest): string
 export function treeDigest(dir: string): Map<string, string>;
 export function diffTrees(expected: Map<string, string>, actual: Map<string, string>, limit?: number): string[];
 export function runnerFor(arch: string, opts?: { hostArch?: string; rosetta?: () => boolean }): string[] | null;
+export function sealedLoadChecks(
+  app: string,
+  manifest: RuntimeManifest,
+  opts: {
+    scratch: string;
+    ndxHome: string;
+    run: (args: string[]) => { status: number | null; stdout: string; stderr: string };
+  },
+): string[];
 export function checkSealedRuntime(
   app: string,
   source: RuntimeSource,

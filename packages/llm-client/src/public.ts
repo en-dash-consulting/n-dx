@@ -626,12 +626,12 @@ export type { AuthTokenPathOptions } from "./auth-token.js";
 export {
   UPDATE_HOLD_ENV,
   UPDATE_HOLD_FILENAME,
-  HELD_FOR_UPDATE_MARKER,
+  RUN_OUTCOME_ENV,
   writeUpdateHold,
   removeUpdateHold,
   readUpdateHold,
-  heldForUpdateOutcome,
-  parseHeldForUpdateOutcome,
+  writeHeldForUpdateOutcome,
+  takeHeldForUpdateOutcome,
 } from "./update-hold.js";
 export type { UpdateHold } from "./update-hold.js";
 

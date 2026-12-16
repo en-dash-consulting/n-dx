@@ -12,9 +12,9 @@
  * hold. A hub that crashed mid-hold therefore stops nothing past the expiry
  * it wrote, and a new hub removes whatever an old one left.
  *
- * A run that stops for a hold says so on stdout in one machine-readable line
- * ({@link heldForUpdateOutcome}), which the project server reads back from the
- * run's output, as it does every other outcome of a spawned `ndx work`.
+ * A run that stops for a hold records it in its own outcome file
+ * ({@link RUN_OUTCOME_ENV}), never on stdout: stdout carries the agent's text,
+ * which could spell any marker.
  */
 
 import { readFileSync, rmSync } from "node:fs";
@@ -71,23 +71,40 @@ export function readUpdateHold(path: string | null | undefined, now = Date.now()
   };
 }
 
-/** The marker that opens a run's held-for-update outcome line. */
-export const HELD_FOR_UPDATE_MARKER = "NDX_RUN_OUTCOME: held-for-update";
+/**
+ * The environment variable naming a run's outcome file. A project server sets
+ * it, beside {@link UPDATE_HOLD_ENV}, only on the runs it spawns for dashboard
+ * executions and epic-by-epic, each with a fresh path it reads after exit.
+ */
+export const RUN_OUTCOME_ENV = "NDX_RUN_OUTCOME_FILE";
 
 /**
- * The line a run prints when it stopped between tasks for an update:
- * `remaining` is how many tasks of a fixed count are left, or null for a run
- * with no count (`--loop`, `--epic-by-epic`).
+ * Record that a run stopped between tasks for an update: `remaining` is how
+ * many tasks of a fixed count are left, or null for a run with no count
+ * (`--loop`, `--epic-by-epic`). Owner-only, written through a fresh temporary
+ * file and renamed into place.
  */
-export function heldForUpdateOutcome(remaining: number | null): string {
-  return `${HELD_FOR_UPDATE_MARKER} remaining=${remaining ?? "loop"}`;
+export function writeHeldForUpdateOutcome(path: string, remaining: number | null): void {
+  writeOwnerOnlyFile(path, `${JSON.stringify({ outcome: "held-for-update", remaining })}\n`);
 }
 
-/** Read {@link heldForUpdateOutcome}'s line back out of a run's output; null when it has none. */
-export function parseHeldForUpdateOutcome(output: string): { remaining: number | null } | null {
-  const at = output.lastIndexOf(HELD_FOR_UPDATE_MARKER);
-  if (at < 0) return null;
-  const match = /^ remaining=(\d+|loop)\b/.exec(output.slice(at + HELD_FOR_UPDATE_MARKER.length));
-  if (!match) return null;
-  return { remaining: match[1] === "loop" ? null : Number(match[1]) };
+/**
+ * Read and remove a run's outcome file: what {@link writeHeldForUpdateOutcome}
+ * recorded, or null when the run left none (it did not stop for a hold) or the
+ * file is malformed.
+ */
+export function takeHeldForUpdateOutcome(path: string): { remaining: number | null } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf-8"));
+  } catch {
+    return null;
+  } finally {
+    rmSync(path, { force: true });
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const { outcome, remaining } = parsed as Record<string, unknown>;
+  if (outcome !== "held-for-update") return null;
+  if (remaining === null) return { remaining: null };
+  return typeof remaining === "number" && Number.isSafeInteger(remaining) && remaining >= 0 ? { remaining } : null;
 }

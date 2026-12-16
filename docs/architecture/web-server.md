@@ -387,29 +387,46 @@ the per-user token only, as `/api/hub/handover` does.
   `<ndx home>/update-hold.json` (owner-only: holder, reason, expiry), rewrites
   it on renewal, removes it on release or expiry, and removes a stale one when
   it starts. It gives each project server it spawns the path in
-  `NDX_UPDATE_HOLD_FILE`, and dashboard runs inherit it; a terminal run does
-  not. hench (`src/process/update-hold.ts`) takes the variable out of its own
-  env, so the agent and gates never see it, and reads the file only between
-  tasks in `runLoop`, `runIterations` and `runEpicByEpic`, before choosing the
-  next task. A missing, expired, unreadable or malformed file is no hold. On a
-  hold it does the usual between-task work, says it stopped for an update and
-  what is left, prints `NDX_RUN_OUTCOME: held-for-update remaining=<n|loop>`
-  and exits 0. The reader and the marker are in llm-client `update-hold.ts`.
-- **A held run keeps its place.** The project server records such an exit as
-  `held` (not completed or failed), with the original options, mode,
-  `queueOnly`, workspace and what is left (a loop stays a loop; one task left
-  resumes as a single run; a queue run resumes with `--queue-only`). The hub
+  `NDX_UPDATE_HOLD_FILE`. The server takes it out of its own env at startup
+  (`server/update-hold.ts`), so self-heal, Sidecar commands and the rest of
+  its children never stop for a hold, and passes it, with a fresh
+  `NDX_RUN_OUTCOME_FILE` (`<ndx home>/run-outcomes/<uuid>.json`), only to
+  dashboard executions and epic-by-epic runs; a terminal run gets neither.
+  hench (`src/process/update-hold.ts`) takes both variables out of its own
+  env, so the agent and gates never see them, and reads the hold file only
+  between tasks in `runLoop`, `runIterations` and `runEpicByEpic`, before
+  choosing the next task. A missing, expired, unreadable or malformed file is
+  no hold, and a run with no outcome file never stops. On a hold it does the
+  usual between-task work, writes `{ outcome: "held-for-update", remaining }`
+  to the outcome file, says on stdout that it stopped and what is left, and
+  exits 0. stdout carries the agent's text, so it never decides an outcome.
+  The reader and writer are in llm-client `update-hold.ts`.
+- **A held run keeps its place.** The project server reads and removes the
+  outcome file after the exit and records such an exit as `held` (not
+  completed or failed), with the original options, mode, `queueOnly`,
+  workspace and what is left (a loop stays a loop; one task left resumes as a
+  single run; a queue run resumes with `--queue-only`). A single run's outcome
+  is ignored, and what is left never exceeds the run's own count. The hub
   collects held runs with `POST /api/hench/execute/held/take` every drain
   interval while held and at each health tick, and `AdmissionGate.requeueHeld`
   puts each at the head of the queue with `resume: true`, once. The server
   offers a run under a stable `heldId` until the hub acknowledges it with
   `POST /api/hench/execute/held/ack` after queuing it, so a lost answer or
-  acknowledgment is made good on the next sweep. The replay starts unpinned
+  acknowledgment is made good on the next sweep. A fresh ask for the task
+  never replaces a queued resume; while a fresh ask is queued, the held run is
+  not queued, not acknowledged and stays offered. Only the hub's replay sets
+  `resume`: the proxy strips it from a client's execute body. A resume the
+  server refuses (other than 410) or cannot spawn is not offered again: the
+  server drops the held record and shows the run failed with the reason. The replay starts unpinned
   (no `--task`, no `--reset-deferred`), so no finished task runs again. Stop
   on a held run forgets it: `held/take` also lists every run the server still
   holds (`holding`), and the sweep forgets a queued resume not listed there;
   a replay that still reaches the server gets 410, and the gate drops it
-  without listing it as dropped. Live (`queue.paused`) and the job tray show
+  without listing it as dropped. Held runs live in the server's memory only,
+  so `held/take` and that 410 name the server process (`instance`, random at
+  startup). When it differs from the one the hub last saw, a respawn lost the
+  runs rather than a Stop: their queued resumes are listed as dropped, saying
+  the project server restarted. Live (`queue.paused`) and the job tray show
   it as paused for an update.
 - **Work outside the queue is refused.** The hub's gate sees only `POST
   /api/hench/execute`. While the hold file is in force the project server
@@ -423,7 +440,8 @@ the per-user token only, as `/api/hub/handover` does.
   stopped for the hold is neither running nor in the hub's queue until the
   next sweep, so each server's `/api/live-work` reports `pausedRuns` (held
   runs the hub has not acknowledged) and the hub is not quiet while any is. Nor is it
-  while a request the proxy forwarded is unanswered (`forwarding`).
+  while a write the proxy forwarded, to a project or as a hub-scope Sidecar
+  turn, is unanswered (`forwarding`).
 
 ### Stopping and starting the hub for the update
 

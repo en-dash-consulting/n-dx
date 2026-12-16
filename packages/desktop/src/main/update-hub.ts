@@ -39,6 +39,16 @@ export interface UpdateHubDeps {
   log?(line: string): void;
 }
 
+/**
+ * The launch after an update starts the hub the update stopped. The restart
+ * flag and the stopped port are forgotten only once that hub is up, so a
+ * failed or timed-out start leaves them for the next launch.
+ */
+export async function resumeStoppedHub(deps: { allowed(): Promise<boolean>; start(): Promise<boolean>; forget(): void }): Promise<void> {
+  if (!(await deps.allowed())) return;
+  if (await deps.start()) deps.forget();
+}
+
 function count(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
 }

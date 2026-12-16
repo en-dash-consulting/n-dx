@@ -82,12 +82,11 @@ import {
   protectedConfigChanges,
   withConfigWriteLock,
   CLI_ERROR_CODES,
-  parseHeldForUpdateOutcome,
-  HELD_FOR_UPDATE_MARKER,
   type ManagedChild,
   type GitWorktree,
 } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
+import { holdableRun } from "./update-hold.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
 import {
   isSandboxGateOutput,
@@ -280,13 +279,41 @@ function resumeMode(remaining: number | null): { mode: RunMode; iterations?: num
   return remaining >= MIN_DASHBOARD_ITERATIONS ? { mode: "iterations", iterations: remaining } : { mode: "single" };
 }
 
+/**
+ * A run's held-for-update outcome as its own request allows it. A single run
+ * has nothing after its task, so it never holds; a loop resumes as a loop; a
+ * fixed count never resumes with more than it asked for, and with none left
+ * it is done.
+ */
+export function heldOutcomeFor(
+  outcome: { remaining: number | null } | null,
+  mode: RunMode,
+  iterations: number | undefined,
+): { remaining: number | null } | null {
+  if (!outcome || mode === "single") return null;
+  if (mode === "loop") return { remaining: null };
+  const asked = iterations ?? MIN_DASHBOARD_ITERATIONS;
+  const remaining = Math.min(outcome.remaining ?? asked, asked);
+  return remaining >= 1 ? { remaining } : null;
+}
+
+/**
+ * This server process, as `held/take` and a refused resume name it. Held runs
+ * live in memory only, so a hub that sees the id change knows a restart lost
+ * them, rather than reading their absence as the operator's Stop.
+ */
+export const SERVER_INSTANCE_ID = randomUUID();
+
 /** What `POST /api/hench/execute/held/take` answers. */
 export interface HeldOffer {
+  /** {@link SERVER_INSTANCE_ID}. */
+  instance: string;
   /** Held runs the hub has not acknowledged, offered again on every take until it does. */
   held: HeldRunRequest[];
   /**
    * Every held run this server still records, acknowledged or not. The hub
-   * drops a queued resume not listed here: the operator stopped it.
+   * forgets a queued resume not listed here, as the operator stopped it —
+   * unless `instance` changed, when a restart lost it.
    */
   holding: Array<Pick<HeldRunRequest, "workspace" | "taskId">>;
 }
@@ -298,7 +325,7 @@ export interface HeldOffer {
  * shown as paused, until it resumes or the operator stops it.
  */
 export function offerHeldExecutions(): HeldOffer {
-  const offer: HeldOffer = { held: [], holding: [] };
+  const offer: HeldOffer = { instance: SERVER_INSTANCE_ID, held: [], holding: [] };
   for (const state of workspaceStates.values()) {
     for (const held of state.heldExecutions.values()) {
       offer.holding.push({ workspace: held.request.workspace, taskId: held.request.taskId });
@@ -2537,7 +2564,7 @@ function judgeResume(
   const { heldExecutions, activeExecutions } = stateForCtx(ctx);
   const held = heldExecutions.get(taskId);
   if (!held) {
-    return refused(410, { error: "This run was stopped while it was paused for an update, so it does not resume.", taskId });
+    return refused(410, { error: "This run was stopped while it was paused for an update, so it does not resume.", taskId, instance: SERVER_INSTANCE_ID });
   }
   if (!loadPRDForExecute(ctx)) return refused(404, { error: "PRD not found. Run 'rex init' first." });
   if (throttleState.paused) {
@@ -2609,6 +2636,9 @@ async function handleExecute(
   if (body === undefined) return true;
   const outcome = await reserveAndStart(ctx, body, broadcast);
   if (outcome.kind === "migrate") return await runTreeMigration(res, ctx);
+  if (body.resume === true && typeof body.taskId === "string" && outcome.status >= 400) {
+    dropRefusedResume(ctx, body.taskId, outcome.body, broadcast);
+  }
   jsonResponse(res, outcome.status, outcome.body);
   return true;
 }
@@ -2763,6 +2793,39 @@ function checkoutHolder(state: HenchWorkspaceState, taskId: string): { taskId: s
  * from this server in the checkout: the caller's own check awaited the
  * worktree list, and two cards approved together both passed it.
  */
+/**
+ * The hub's replay of a held run was refused or could not spawn. The hub does
+ * not offer it again (it records it dropped), so the held record goes, and the
+ * run views show it failed with the reason rather than paused for ever. A run
+ * of the task in flight keeps its own state.
+ */
+function dropRefusedResume(
+  ctx: ServerContext,
+  taskId: string,
+  refusal: Record<string, unknown>,
+  broadcast: WebSocketBroadcaster | undefined,
+): void {
+  const { heldExecutions, activeExecutions } = stateForCtx(ctx);
+  const held = heldExecutions.get(taskId);
+  if (!held) return;
+  heldExecutions.delete(taskId);
+  if (activeExecutions.has(taskId)) return;
+  const reason = typeof refusal.error === "string" && refusal.error ? refusal.error : "The paused run could not resume";
+  const failed: TaskExecutionStatus = {
+    ...held.state,
+    status: "failed",
+    finishedAt: new Date().toISOString(),
+    error: reason,
+  };
+  broadcastExecState(broadcast, failed);
+  appendLog(ctx, {
+    timestamp: failed.finishedAt!,
+    event: "task_execution_failed",
+    itemId: taskId,
+    detail: `"${held.state.taskTitle}" did not resume after the update: ${reason}`,
+  });
+}
+
 async function reserveAndStart(
   ctx: ServerContext,
   body: Record<string, unknown>,
@@ -2957,11 +3020,14 @@ async function startExecution(
   // A spawn that throws (rather than rejecting `done`) is answered here, so the
   // operator gets the reason, the context file does not outlive the request,
   // and the settings saved above for this start are taken off the task again.
+  // The run stops between tasks for the hub's update hold and records that in
+  // its own outcome file (server/update-hold.ts).
+  const holdable = holdableRun();
   const spawned = attempt(() => spawnManaged(binPath, binArgs, {
     cwd: ctx.projectDir,
     stdio: "pipe",
     windowsHide: true,
-    env: { ...process.env },
+    env: { ...process.env, ...holdable.env },
     // A server killed outright runs no shutdown; `ndx work` then stops its own tree.
     parentWatch: true,
     onStdout(text) {
@@ -3044,6 +3110,8 @@ async function startExecution(
   // Handle process completion
   handle.done
     .then((result) => {
+      // Read (and removed) whatever became of the run, before anything else.
+      const outcome = holdable.takeOutcome();
       const entry = activeExecutions.get(taskId);
       if (entry) {
         // exitCode alone used to be treated as the sole success signal, but
@@ -3062,7 +3130,7 @@ async function startExecution(
         // Stopped between tasks for the hub's update hold: neither failed nor
         // done. Kept, with what is left, for the hub to put back at the head
         // of its queue (`execute/held/take`).
-        const held = isSuccess ? parseHeldForUpdateOutcome(result.stdout ?? "") : null;
+        const held = isSuccess ? heldOutcomeFor(outcome, mode, iterations) : null;
         entry.state.status = held ? "held" : isSuccess ? "completed" : "failed";
         entry.state.finishedAt = new Date().toISOString();
         entry.state.exitCode = result.exitCode;
@@ -3088,7 +3156,7 @@ async function startExecution(
           });
         }
         const lastOutLine = result.stdout
-          ? result.stdout.split("\n").filter((l) => l.trim() && !l.includes(HELD_FOR_UPDATE_MARKER)).at(-1)
+          ? result.stdout.split("\n").filter((l) => l.trim()).at(-1)
           : undefined;
         if (!isSuccess) {
           // hench logs most failure reasons on stdout (info()), but warns on
@@ -3158,6 +3226,8 @@ async function startExecution(
       finish({ ok: false, exitCode: null, output: errorMessage(err) });
     })
     .finally(() => {
+      // A run whose end could not be read leaves no outcome file behind.
+      holdable.takeOutcome();
       contextFile?.remove().catch((err: unknown) => {
         console.warn(`[hench] could not remove context file ${contextFile.path}: ${(err as Error).message}`);
       });

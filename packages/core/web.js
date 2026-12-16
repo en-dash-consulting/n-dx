@@ -1104,7 +1104,7 @@ const HUB_REGISTER_TIMEOUT_MS = 60_000;
 const HUB_UNREGISTER_TIMEOUT_MS = 30_000;
 /** `ndx hub stop`: long enough for the hub to stop every project server in order. */
 const HUB_STOP_GRACE_MS = Number(process.env.N_DX_STOP_GRACE_MS ?? 10_000);
-/** The update's hand-over: the hub sweeps held runs and asks every project server before it writes. */
+/** A hand-over, for an update or a plain replacement: the hub sweeps held runs and asks every project server before it writes. */
 const HUB_HANDOVER_TIMEOUT_MS = 30_000;
 
 /** The per-user directory — the same resolution the hub itself uses. */
@@ -2219,8 +2219,9 @@ async function replaceOrDeferHub(port, reason, { tools, __dir, home, tokenFile, 
   console.error(hubReplacementNotice(reason, port, Object.keys(projects).length, plan.interrupts));
   // Signed-in dashboard tabs stay signed in: the old hub writes its live
   // sessions (digests only) for the new one to take at startup. A hub too old
-  // to have the route answers 404, and its tabs sign in again.
-  await hubRequest(port, "POST", "/api/hub/handover", undefined, PROBE_TIMEOUT_MS, { sendToken: true });
+  // to have the route answers 404, and its tabs sign in again. It sweeps held
+  // runs from every project server first, so it gets as long as an update's.
+  await hubRequest(port, "POST", "/api/hub/handover", undefined, HUB_HANDOVER_TIMEOUT_MS, { sendToken: true });
   // SIGTERM first and a long grace, as `ndx hub stop` does: the hub's handler
   // stops every project server before exiting. hub.json is kept, and the new
   // hub brings each project back from it under the same id.

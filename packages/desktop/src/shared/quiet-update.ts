@@ -29,6 +29,9 @@
  *   deadline and try count, so a hub that keeps refusing is let go on time.
  * - A held download without a completion by {@link QUIET_TIMING.downloadTimeoutMs}
  *   lets the hold go; a completion after that holds again and waits for quiet.
+ *   A second such wait after the release, or one for an unheld download, ends
+ *   in `idle` with a message, so a later check can offer again; a completion
+ *   from `idle` holds and waits for quiet the same way.
  */
 
 /** "Install updates": automatically when agents are quiet (default), or ask first. */
@@ -202,6 +205,8 @@ export function step(state: QuietState, event: QuietEvent, ctx: StepContext): St
 
   if (event.type === "downloaded") {
     const downloaded: QuietState = { ...state, downloaded: event.version };
+    // Idle: a download given up on finished after all. Squirrel installs it at the next quit, so hold, wait for quiet and stop the hub first.
+    if (p.phase === "idle") return { state: { current: { phase: "classifying", version: event.version, job: "install", tries: 0, consent: true }, downloaded: event.version }, effects: [{ type: "classify" }] };
     if (p.phase !== "downloading" || p.version !== event.version) return { state: downloaded, effects: [] };
     // Late: the hold was let go and work may have started since, so hold again and wait for quiet.
     if (p.late) return { state: { current: { phase: "classifying", version: p.version, job: "install", tries: 0, consent: true }, downloaded: event.version }, effects: [{ type: "classify" }] };
@@ -309,10 +314,14 @@ export function step(state: QuietState, event: QuietEvent, ctx: StepContext): St
       if (event.type === "download-failed") {
         return to({ phase: "idle" }, ...release(), { type: "inform", message: "The update could not be downloaded", detail: `${event.message || "Unknown error."} Work carries on with this version; the app tries again later.` });
       }
-      if (event.type === "tick" && p.held) {
-        // No completion in time: let the queue go. A completion after this holds again first.
-        if (now - p.since >= QUIET_TIMING.downloadTimeoutMs) return to({ ...p, held: false, late: true }, { type: "release" });
-        if (now - p.lastHold >= QUIET_TIMING.renewMs) return to({ ...p, lastHold: now }, { type: "hold" });
+      if (event.type === "tick") {
+        if (now - p.since >= QUIET_TIMING.downloadTimeoutMs) {
+          // A held download first lets the queue go and waits once more; a completion
+          // meanwhile holds again first. Unheld, or after that second wait, it gives up.
+          if (p.held) return to({ ...p, held: false, late: true, since: now }, { type: "release" });
+          return to({ phase: "idle" }, { type: "inform", message: "The update did not finish downloading", detail: "Work carries on with this version; the app tries again later." });
+        }
+        if (p.held && now - p.lastHold >= QUIET_TIMING.renewMs) return to({ ...p, lastHold: now }, { type: "hold" });
       }
       return same();
 

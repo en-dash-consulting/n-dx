@@ -51,6 +51,12 @@ interface FakeChild {
   held: Array<Record<string, unknown>>;
   /** Answer a resume 410, as a server does once its held run was stopped. */
   stoppedResume: boolean;
+  /** The process id `held/take` and a 410 name; null answers as a server that predates it. */
+  instance: string | null;
+  /** The held runs `held/take` says it still records; null answers as a server that predates the list. */
+  holding: Array<{ workspace: string | null; taskId: string }> | null;
+  /** Answer `held/take` 500, as a server the hub cannot read. */
+  takeBroken: boolean;
 }
 
 const IDLE_WORK = {
@@ -73,6 +79,9 @@ async function startFakeChild(dir: string): Promise<FakeChild> {
     bodies: [],
     held: [],
     stoppedResume: false,
+    instance: null,
+    holding: null,
+    takeBroken: false,
   };
   const server = createServer((req, res) => {
     const url = (req.url || "/").split("?")[0];
@@ -98,7 +107,14 @@ async function startFakeChild(dir: string): Promise<FakeChild> {
     if (url === "/api/hench/execute/held/take" && req.method === "POST") {
       req.resume();
       req.on("end", () => {
-        json(200, { held: child.held.splice(0) });
+        if (child.takeBroken) json(500, { error: "broken" });
+        else {
+          json(200, {
+            held: child.held.splice(0),
+            ...(child.instance ? { instance: child.instance } : {}),
+            ...(child.holding ? { holding: child.holding } : {}),
+          });
+        }
         child.changes.emit("change");
       });
       return;
@@ -110,7 +126,7 @@ async function startFakeChild(dir: string): Promise<FakeChild> {
         const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
         const taskId = typeof parsed.taskId === "string" ? parsed.taskId : "";
         if (parsed.resume === true && child.stoppedResume) {
-          json(410, { error: "stopped" });
+          json(410, { error: "stopped", ...(child.instance ? { instance: child.instance } : {}) });
           child.changes.emit("change");
           return;
         }
@@ -378,6 +394,69 @@ describe("hub hold and live work", () => {
     }, { timeout: 20_000 });
     expect(queue.dropped).toEqual([]);
     expect(alpha.received).toEqual([]);
+  });
+
+  // Third review of #1206, finding 4: a respawned server holds nothing, which is not the operator's Stop.
+  const paused = { taskId: "task-1", workspace: null, mode: "loop" };
+  const pausedRef = [{ workspace: null, taskId: "task-1" }];
+
+  async function queueHeldFrom(instance: string): Promise<void> {
+    await call("POST", "/api/hub/hold", { holder: "desktop", ttlMs: 60_000 });
+    alpha.instance = instance;
+    alpha.held.push({ ...paused });
+    alpha.holding = pausedRef;
+    await vi.waitFor(async () => expect((await call("GET", "/api/hub/queue")).body.entries).toHaveLength(1), { timeout: 20_000 });
+  }
+
+  it("keeps a queued resume as dropped, with why, when its server restarted and lost it", async () => {
+    await queueHeldFrom("first");
+    alpha.instance = "second";
+    alpha.holding = [];
+    let queue: Record<string, unknown[]> = {};
+    await vi.waitFor(async () => {
+      queue = (await call("GET", "/api/hub/queue")).body;
+      expect(queue.entries).toEqual([]);
+    }, { timeout: 20_000 });
+    expect(queue.dropped).toEqual([expect.objectContaining({ taskId: "task-1", error: expect.stringContaining("restarted") })]);
+  });
+
+  it("still forgets a queued resume the same server stopped", async () => {
+    await queueHeldFrom("first");
+    alpha.holding = [];
+    let queue: Record<string, unknown[]> = {};
+    await vi.waitFor(async () => {
+      queue = (await call("GET", "/api/hub/queue")).body;
+      expect(queue.entries).toEqual([]);
+    }, { timeout: 20_000 });
+    expect(queue.dropped).toEqual([]);
+  });
+
+  it("keeps a replay a restarted server refuses 410 as dropped, with why", async () => {
+    await queueHeldFrom("first");
+    // Restarted, and unreadable to the sweep: only the replay's answer shows it.
+    alpha.takeBroken = true;
+    alpha.instance = "second";
+    alpha.stoppedResume = true;
+    await call("DELETE", "/api/hub/hold", { holder: "desktop" });
+    let queue: Record<string, unknown[]> = {};
+    await vi.waitFor(async () => {
+      queue = (await call("GET", "/api/hub/queue")).body;
+      expect(queue.dropped).toHaveLength(1);
+    }, { timeout: 20_000 });
+    expect(queue.entries).toEqual([]);
+    expect(queue.dropped[0]).toMatchObject({ taskId: "task-1", status: 410, error: expect.stringContaining("restarted") });
+  });
+
+  it("strips resume from a client's execute, started or queued: only the hub's own replay resumes", async () => {
+    expect((await call("POST", "/p/alpha/api/hench/execute", { taskId: "task-1", resume: true })).status).toBe(200);
+    expect(alpha.bodies[0]).toEqual({ taskId: "task-1" });
+
+    await call("POST", "/api/hub/hold", { holder: "desktop", ttlMs: 60_000 });
+    expect((await call("POST", "/p/alpha/api/hench/execute", { taskId: "task-2", resume: true })).status).toBe(202);
+    expect((await call("GET", "/api/hub/queue")).body.entries[0].resume).toBeUndefined();
+    await call("DELETE", "/api/hub/hold", { holder: "desktop" });
+    await until(alpha, () => alpha.bodies.length === 2);
+    expect(alpha.bodies[1]).toEqual({ taskId: "task-2" });
   });
 
   it("lets only the per-user token hold, release or read live work", async () => {

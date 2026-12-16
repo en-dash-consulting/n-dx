@@ -90,7 +90,8 @@ export interface ExecutionStatus {
   taskId: string;
   taskTitle: string;
   runId: string;
-  status: "starting" | "running" | "completed" | "failed";
+  /** `held`: stopped between tasks for an update, waiting to resume; not live. */
+  status: "starting" | "running" | "completed" | "failed" | "held";
   startedAt: string;
   finishedAt?: string;
   lastOutput?: string;

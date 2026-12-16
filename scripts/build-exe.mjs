@@ -48,6 +48,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import * as nodeModule from "node:module";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, brotliCompressSync, constants as zlibConstants } from "node:zlib";
@@ -240,7 +241,10 @@ function buildBlob(payload, { sealed = false } = {}) {
   if (!sealed) writeFileSync(join(seaDir, "payload.br"), payload);
   writeFileSync(join(seaDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   copyFileSync(LAUNCHER, join(seaDir, "launcher.cjs"));
-  if (sealed) assertSealedSeaSupport(seaDir);
+  if (sealed) {
+    assertSealedLoaderSupport();
+    assertSealedSeaSupport(seaDir);
+  }
   writeFileSync(join(seaDir, "sea-config.json"), JSON.stringify(seaConfig({ sealed }), null, 2));
   run(process.execPath, ["--experimental-sea-config", "sea-config.json"], { cwd: seaDir });
   return { blob: readFileSync(join(seaDir, "sea-prep.blob")), manifest };
@@ -261,6 +265,19 @@ export function seaConfig({ sealed = false } = {}) {
     ...(sealed && { execArgvExtension: "none" }),
     assets: sealed ? { "manifest.json": "manifest.json" } : { "manifest.json": "manifest.json", "payload.br": "payload.br" },
   };
+}
+
+/**
+ * Fail the sealed build when this Node, which the executables are built from,
+ * has no `module.registerHooks`: the sealed launcher's hooks are what keep
+ * code from outside the app's runtime out, and without them it refuses to run.
+ */
+export function assertSealedLoaderSupport(moduleApi = nodeModule, version = process.version) {
+  if (typeof moduleApi.registerHooks !== "function") {
+    throw new Error(
+      `The sealed ndx needs a Node.js with module.registerHooks (22.15 or newer on 22, 23.5 or newer) to keep code from outside the app's runtime out; Node ${version} has none.`,
+    );
+  }
 }
 
 /**

@@ -428,13 +428,13 @@ describe("hench → llm-client gateway contract", () => {
     "normalizeCodexResponse",
     "parseMaybeJson",
     "readUpdateHold",
-    "heldForUpdateOutcome",
+    "writeHeldForUpdateOutcome",
   ];
 
   const GATEWAY_CLASSES = ["CLIError", "ClaudeClientError", "ProcessPool", "ProcessLimitError"];
 
   const GATEWAY_CONSTANTS = ["PROJECT_DIRS", "VENDOR_CONTEXT_CHAR_LIMITS", "SECRET_PATH_PATTERNS", "NDX_CONFIG_BLOCKED_PATHS", "HOME_SECRET_DIRS", "DEFAULT_ENV_DENY", "DEFAULT_ENV_ALLOW", "claudeSessionDriver", "codexSessionDriver"];
-  const GATEWAY_STRING_CONSTANTS = ["NDX_CONTAINER_DIRNAME", "CLI_LOG_FILENAME", "WINDOWS_STDIN_PROMPT_SEPARATOR", "UPDATE_HOLD_ENV"];
+  const GATEWAY_STRING_CONSTANTS = ["NDX_CONTAINER_DIRNAME", "CLI_LOG_FILENAME", "WINDOWS_STDIN_PROMPT_SEPARATOR", "UPDATE_HOLD_ENV", "RUN_OUTCOME_ENV"];
 
   for (const name of GATEWAY_FUNCTIONS) {
     it(`re-exports "${name}" as a function`, async () => {
@@ -1042,7 +1042,7 @@ describe("gateway export auto-detection", () => {
         // through the same drivers llm-client's resumable sessions use.
         "vendorSessionDriver", "normalizeCodexResponse", "parseMaybeJson",
         // The update hold: a loop stops between tasks while the hub holds for an update.
-        "readUpdateHold", "heldForUpdateOutcome"],
+        "readUpdateHold", "writeHeldForUpdateOutcome"],
       ...["PROJECT_DIRS", "NEWEST_MODELS", "TIER_MODELS", "REVIEW_MODELS", "GOOGLE_MODELS",
         "VENDOR_CONTEXT_CHAR_LIMITS",
         "DEFAULT_EXECUTION_POLICY", "CANONICAL_PROMPT_SECTIONS", "ALL_FAILURE_CATEGORIES",
@@ -1058,7 +1058,7 @@ describe("gateway export auto-detection", () => {
         // discounts n-dx's own output by the name the writer uses.
         "CLI_LOG_FILENAME",
         "claudeSessionDriver", "codexSessionDriver", "WINDOWS_STDIN_PROMPT_SEPARATOR",
-        "UPDATE_HOLD_ENV"],
+        "UPDATE_HOLD_ENV", "RUN_OUTCOME_ENV"],
       ...["DEFAULT_ENV_DENY", "DEFAULT_ENV_ALLOW"],
     ]);
 

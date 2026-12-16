@@ -15,6 +15,7 @@ import {
   installSealedRuntime,
   readRuntimeSource,
   runnerFor,
+  sealedLoadChecks,
   sealedRuntimeDir,
 } from "../../scripts/sealed-runtime.mjs";
 
@@ -115,5 +116,56 @@ describe("the runtime sealed in the Mac app", () => {
     expect(runnerFor("x86_64", { hostArch: "arm64", rosetta: () => true })).toEqual(["arch", "-x86_64"]);
     expect(runnerFor("x86_64", { hostArch: "arm64", rosetta: () => false })).toBeNull();
     expect(runnerFor("arm64", { hostArch: "x64", rosetta: () => true })).toBeNull();
+  });
+});
+
+describe("the module hook checks on the packaged app", () => {
+  type Run = (args: string[]) => { status: number | null; stdout: string; stderr: string };
+
+  /** An app whose runtime carries sourcevision 1.2.3, and a scratch ndx home. */
+  function setup() {
+    const { app, manifest } = fixture();
+    const svDir = join(sealedRuntimeDir(app, manifest), "node_modules", "@n-dx", "sourcevision");
+    mkdirSync(svDir, { recursive: true });
+    writeFileSync(join(svDir, "package.json"), JSON.stringify({ version: "1.2.3" }));
+    const scratch = temp();
+    return { app, manifest, scratch, ndxHome: join(scratch, "home", ".ndx") };
+  }
+
+  /** What a sealed ndx does: its own Go pack runs, the planted one never, and the load check refuses. */
+  const sealedNdx =
+    (overrides: { analyzeOutput?: string; parseIssues?: boolean; refuse?: boolean; edges?: { from: string; to: string }[] } = {}): Run =>
+    (args) => {
+      if (args[0] === "sv") {
+        const project = args.at(-1)!;
+        mkdirSync(join(project, ".sourcevision"), { recursive: true });
+        const summary = overrides.parseIssues === false ? {} : { parseIssues: { go: { syntaxErrors: { count: 0 } } } };
+        writeFileSync(join(project, ".sourcevision", "imports.json"), JSON.stringify({ edges: overrides.edges ?? [{ from: "main.go", to: "util", type: "static" }], summary }));
+        return { status: 0, stdout: "", stderr: overrides.analyzeOutput ?? "Go: n-dx Desktop runs only the code it ships with, so the Go pack in … was not loaded." };
+      }
+      return overrides.refuse === false ? { status: 1, stdout: '{"import":"loaded"}', stderr: "" } : { status: 0, stdout: "", stderr: "" };
+    };
+
+  it("plants a Go pack at the runtime's sourcevision version and passes when the app's own pack ran and every load was refused", () => {
+    const { app, manifest, scratch, ndxHome } = setup();
+    const calls: string[][] = [];
+    const run: Run = (args) => (calls.push(args), sealedNdx()(args));
+    expect(sealedLoadChecks(app, manifest, { scratch, ndxHome, run })).toEqual([]);
+    const planted = join(ndxHome, "packs", "1.2.3", "node_modules", "@n-dx", "lang-go");
+    expect(JSON.parse(readFileSync(join(planted, "package.json"), "utf-8"))).toMatchObject({ name: "@n-dx/lang-go", version: "1.2.3" });
+    expect(calls.map((c) => c[0])).toEqual(["sv", "--sealed-load-check", "--sealed-load-check"]);
+    expect(calls[2]![1]).toBe(join(planted, "index.js"));
+  });
+
+  it("fails when the app's Go pack did not run, no notice was printed, or a load was not refused", () => {
+    const check = (overrides: Parameters<typeof sealedNdx>[0]) => {
+      const { app, manifest, scratch, ndxHome } = setup();
+      return sealedLoadChecks(app, manifest, { scratch, ndxHome, run: sealedNdx(overrides) }).join("\n");
+    };
+    expect(check({ parseIssues: false })).toMatch(/own Go pack did not run/);
+    expect(check({ analyzeOutput: "" })).toMatch(/printed no sealed notice/);
+    expect(check({ edges: [{ from: "main.go", to: "util/util.go" }] })).toMatch(/no main\.go → util import edge/);
+    expect(check({ edges: [] })).toMatch(/no main\.go → util import edge/);
+    expect(check({ refuse: false })).toMatch(/was not refused by import, require and worker/);
   });
 });

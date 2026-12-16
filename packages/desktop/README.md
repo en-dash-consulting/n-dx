@@ -113,9 +113,21 @@ the app.
 - A hub you started from a terminal with your own `ndx` is joined as before,
   wherever the app is. Use one for n-dx extensions or a custom `graview.bin`:
   the app's `ndx` runs no script from outside the bundle.
+- Inside each n-dx process, the app's `ndx` refuses every `import`, `require`
+  and worker thread whose file is outside the bundle
+  (`ERR_NDX_SEALED_OUTSIDE_RUNTIME`). So language packs installed with
+  `ndx sv pack add` are not loaded, and `sv pack add` refuses in the app: Go
+  is built in, but Java, PHP, Python and Terraform files get inventory only. Analysis says so once per run; to analyse them, start a hub from a
+  terminal with an `ndx` you installed, and the app joins it.
 
 Sealing covers n-dx's own code only. Agent CLIs, git, hooks and a repository's
 test commands are your programs, and still run as children of the hub.
+
+One limit: the runtime's marker is a hash, not a signature. A program that can
+already write files as you could copy the app's `ndx` elsewhere beside a forged
+runtime and marker, and that copy would run other code, but with no more access
+than the program already has. The copy inside the signed app cannot be changed
+that way.
 
 An installed `ndx` runs under the first `node` beside it or on those paths. The
 connect screen then shows one state, each with one next step:

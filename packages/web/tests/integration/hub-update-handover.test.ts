@@ -374,6 +374,20 @@ describe("hub hand-over for an update", () => {
     expect((await call(hub, "GET", "/api/hub/queue")).body.entries).toEqual([]);
   });
 
+  it("leaves a paused run offered, unacknowledged, while a fresh ask for its task is queued", async () => {
+    const hub = await startTestHub();
+    await call(hub, "POST", "/api/hub/hold", { holder: "desktop" });
+    expect((await call(hub, "POST", "/p/alpha/api/hench/execute", { taskId: "loop-1" })).status).toBe(202);
+    alpha.held.push({ heldId: "h-1", run: { workspace: null, taskId: "loop-1", mode: "loop" }, acked: false });
+
+    const takes = alpha.takes;
+    await until(() => alpha.takes >= takes + 3, [alpha]);
+    expect(alpha.held[0].acked).toBe(false);
+    const queued = (await call(hub, "GET", "/api/hub/queue")).body.entries;
+    expect(queued).toEqual([expect.objectContaining({ taskId: "loop-1" })]);
+    expect(queued[0].resume).toBeUndefined();
+  });
+
   it("does not resume a paused run stopped after the sweep on the next hub", async () => {
     const old = await startTestHub();
     const port = old.port;

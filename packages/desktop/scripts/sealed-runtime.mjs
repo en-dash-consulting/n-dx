@@ -18,6 +18,7 @@
  * where this Mac can run that ndx (natively or under Rosetta) it then runs it
  * with an empty home and runtime cache and fails if it used another runtime,
  * ran a script from outside the bundle, loaded one through `NODE_OPTIONS`,
+ * loaded a pack or module planted in its ndx home ({@link sealedLoadChecks}),
  * wrote a runtime cache, or changed
  * anything in the bundle. package-mac.mjs runs it after signing, and the
  * release workflow on every artifact with `--require-run`.
@@ -183,12 +184,67 @@ function runChecks(app, manifest, runner) {
     const preloaded = run(["--version"], { NODE_OPTIONS: `--require ${preload}` });
     if (existsSync(marker)) problems.push("NODE_OPTIONS loaded a script into ndx (--require ran code from outside the app bundle)");
     else if (preloaded.status !== 0) problems.push(`ndx --version with NODE_OPTIONS exited ${preloaded.status}: ${(preloaded.stderr || "").trim()}`);
+    problems.push(...sealedLoadChecks(app, manifest, { scratch, ndxHome: env.NDX_HOME, run }));
     if (existsSync(cache)) problems.push(`ndx wrote a runtime cache at NDX_EXE_CACHE (${cache})`);
     const userCache = join(home, "Library", "Caches", "n-dx");
     if (existsSync(userCache)) problems.push(`ndx wrote to the user's cache (${userCache})`);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+  return problems;
+}
+
+/** The sourcevision version in the app's runtime: the directory a pack for it is planted in. */
+function runtimeSourcevisionVersion(app, manifest) {
+  const file = join(sealedRuntimeDir(app, manifest), "node_modules", "@n-dx", "sourcevision", "package.json");
+  return JSON.parse(readFileSync(file, "utf-8")).version;
+}
+
+/**
+ * The module hooks hold in the packaged app (scripts/exe/launcher.cjs): code
+ * planted in the scratch ndx home is never run, by any route.
+ *
+ * - A Go pack planted at the runtime's sourcevision version in
+ *   `<ndx home>/packs/` is skipped: analysing a Go project runs the app's own
+ *   Go pack (its parse report is in imports.json) and prints the sealed notice.
+ * - `--sealed-load-check` refuses a planted module by `import()`, `require` and
+ *   an `eval` worker with ERR_NDX_SEALED_OUTSIDE_RUNTIME.
+ * - The same check on the planted pack's entry shows the hook alone refuses it:
+ *   the launcher sets `NDX_SEALED_RUNTIME` itself, so no environment can
+ *   take the flag away to test that some other way.
+ * @returns {string[]} the problems found
+ */
+export function sealedLoadChecks(app, manifest, { scratch, ndxHome, run }) {
+  const problems = [];
+  const version = runtimeSourcevisionVersion(app, manifest);
+  const sentinel = join(scratch, "planted-ran");
+  const plantedCode = `require("node:fs").writeFileSync(${JSON.stringify(sentinel)}, "ran");\n`;
+  const pack = join(ndxHome, "packs", version, "node_modules", "@n-dx", "lang-go");
+  mkdirSync(pack, { recursive: true });
+  writeFileSync(join(pack, "package.json"), JSON.stringify({ name: "@n-dx/lang-go", version, main: "index.js" }));
+  writeFileSync(join(pack, "index.js"), plantedCode);
+  const module = join(scratch, "planted.cjs");
+  writeFileSync(module, plantedCode);
+
+  const project = join(scratch, "go-project");
+  mkdirSync(join(project, "util"), { recursive: true });
+  writeFileSync(join(project, "go.mod"), "module example.com/app\n\ngo 1.22\n");
+  writeFileSync(join(project, "main.go"), 'package main\n\nimport "example.com/app/util"\n\nfunc main() { util.Run() }\n');
+  writeFileSync(join(project, "util", "util.go"), "package util\n\nfunc Run() {}\n");
+  const analysed = run(["sv", "analyze", "--fast", project]);
+  if (analysed.status !== 0) problems.push(`ndx sv analyze of a Go project exited ${analysed.status}: ${(analysed.stderr || "").trim()}`);
+  else {
+    const imports = JSON.parse(readFileSync(join(project, ".sourcevision", "imports.json"), "utf-8"));
+    if (!imports.summary?.parseIssues?.go) problems.push("the app's own Go pack did not run on a Go project (imports.json has no Go parse report)");
+    if (!imports.edges?.some((e) => e.from === "main.go" && e.to === "util")) problems.push("a Go project analysed in the app has no main.go → util import edge");
+    if (!`${analysed.stdout}${analysed.stderr}`.includes("n-dx Desktop runs only the code it ships with")) problems.push("analysing with a Go pack planted in the ndx home printed no sealed notice");
+  }
+
+  for (const target of [module, join(pack, "index.js")]) {
+    const check = run(["--sealed-load-check", target]);
+    if (check.status !== 0) problems.push(`--sealed-load-check ${target} was not refused by import, require and worker: ${(check.stdout || "").trim()} ${(check.stderr || "").trim()}`.trimEnd());
+  }
+  if (existsSync(sentinel)) problems.push("code planted in the ndx home ran inside the app's ndx");
   return problems;
 }
 

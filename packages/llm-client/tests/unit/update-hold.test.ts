@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync, statSync, writeFileSync, existsSync } from "node:f
 import { join } from "node:path";
 import { platform, tmpdir } from "node:os";
 import {
-  heldForUpdateOutcome,
-  parseHeldForUpdateOutcome,
   readUpdateHold,
+  takeHeldForUpdateOutcome,
+  writeHeldForUpdateOutcome,
   removeUpdateHold,
   writeUpdateHold,
 } from "../../src/update-hold.js";
@@ -56,14 +56,23 @@ describe("update hold file", () => {
   });
 });
 
-describe("held-for-update outcome line", () => {
-  it("round-trips a count and a loop", () => {
-    expect(parseHeldForUpdateOutcome(`done\n${heldForUpdateOutcome(3)}\n`)).toEqual({ remaining: 3 });
-    expect(parseHeldForUpdateOutcome(heldForUpdateOutcome(null))).toEqual({ remaining: null });
+describe("held-for-update outcome file", () => {
+  it("round-trips a count and a loop, and is removed once read", () => {
+    const path = join(home, "outcome.json");
+    writeHeldForUpdateOutcome(path, 3);
+    expect(takeHeldForUpdateOutcome(path)).toEqual({ remaining: 3 });
+    expect(existsSync(path)).toBe(false);
+    writeHeldForUpdateOutcome(path, null);
+    expect(takeHeldForUpdateOutcome(path)).toEqual({ remaining: null });
   });
 
-  it("is absent from any other output", () => {
-    expect(parseHeldForUpdateOutcome("All tasks complete")).toBeNull();
-    expect(parseHeldForUpdateOutcome("NDX_RUN_OUTCOME: held-for-update remaining=soon")).toBeNull();
+  it("is no outcome when missing or malformed, and a malformed one is removed", () => {
+    expect(takeHeldForUpdateOutcome(join(home, "no-outcome.json"))).toBeNull();
+    const malformed = join(home, "bad-outcome.json");
+    writeFileSync(malformed, JSON.stringify({ outcome: "held-for-update", remaining: "soon" }));
+    expect(takeHeldForUpdateOutcome(malformed)).toBeNull();
+    expect(existsSync(malformed)).toBe(false);
+    writeFileSync(malformed, JSON.stringify({ outcome: "done", remaining: 1 }));
+    expect(takeHeldForUpdateOutcome(malformed)).toBeNull();
   });
 });

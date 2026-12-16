@@ -91,14 +91,39 @@ describe("automatic mode, the app's own hub", () => {
     const stalled = run([{ at: QUIET_TIMING.downloadTimeoutMs }, { type: "tick" }], "auto", downloading.state);
     expect(stalled.types).toEqual(["release"]);
     expect(holdsRuns(stalled.state.current)).toBe(false);
-    // Nothing more is held or renewed while it waits for Squirrel.
-    expect(run([{ at: 2 * QUIET_TIMING.downloadTimeoutMs }, { type: "tick" }], "auto", stalled.state).types).toEqual([]);
+    // Nothing more is held or renewed while it waits for Squirrel, for a second wait.
+    expect(run([{ at: 2 * QUIET_TIMING.downloadTimeoutMs - 1 }, { type: "tick" }], "auto", stalled.state).types).toEqual([]);
 
     const late = run([{ type: "downloaded", version: "1.2.0" }, own, busy], "auto", stalled.state);
     expect(late.types).toEqual(["classify", "hold"]);
     expect(late.types).not.toContain("stop-hub");
     expect(late.state.downloaded).toBe("1.2.0");
     // Quiet again: straight to the stop, without a second download.
+    expect(run([quiet], "auto", late.state).types).toEqual(["stop-hub"]);
+  });
+
+  it("ends in idle with a message when the download is still missing after the hold was let go, so a later check can offer again", () => {
+    const stalled = run([{ at: QUIET_TIMING.downloadTimeoutMs }, { type: "tick" }], "auto", run([offer, own, quiet]).state);
+    const gaveUp = run([{ at: 2 * QUIET_TIMING.downloadTimeoutMs }, { type: "tick" }], "auto", stalled.state);
+    expect(gaveUp.types).toEqual(["inform"]);
+    expect(gaveUp.state.current).toEqual({ phase: "idle" });
+    expect(run([offer], "auto", gaveUp.state).types).toEqual(["classify"]);
+  });
+
+  it("ends in idle with a message when a download that was never held has no completion in time", () => {
+    const unheld = run([offer, { type: "classified", role: "none" }]);
+    expect(unheld.state.current).toMatchObject({ phase: "downloading", held: false });
+    expect(run([{ at: QUIET_TIMING.downloadTimeoutMs - 1 }, { type: "tick" }], "auto", unheld.state).types).toEqual([]);
+    const gaveUp = run([{ at: QUIET_TIMING.downloadTimeoutMs }, { type: "tick" }], "auto", unheld.state);
+    expect(gaveUp.types).toEqual(["inform"]);
+    expect(gaveUp.state.current).toEqual({ phase: "idle" });
+  });
+
+  it("a download that finishes after the app gave up holds and waits for quiet, then installs", () => {
+    const unheld = run([offer, { type: "classified", role: "none" }]);
+    const idle = run([{ at: QUIET_TIMING.downloadTimeoutMs }, { type: "tick" }], "auto", unheld.state);
+    const late = run([{ type: "downloaded", version: "1.2.0" }, own], "auto", idle.state);
+    expect(late.types).toEqual(["classify", "hold"]);
     expect(run([quiet], "auto", late.state).types).toEqual(["stop-hub"]);
   });
 

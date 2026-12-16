@@ -674,13 +674,32 @@ describe("AdmissionGate hold", () => {
     await gate.admit({ projectId: "alpha", workspace: null, taskId: "later" });
     const held = { projectId: "alpha", workspace: null, taskId: "loop", mode: "loop" as const };
     expect(gate.requeueHeld(held)).toBe(true);
-    expect(gate.requeueHeld(held)).toBe(false);
+    // Delivered again (a lost acknowledgment): still queued, and only once.
+    expect(gate.requeueHeld(held)).toBe(true);
     const entries = gate.snapshot().entries;
     expect(entries.map((e) => e.taskId)).toEqual(["loop", "later"]);
     expect(entries[0]).toMatchObject({ resume: true, mode: "loop" });
 
     gate.releaseHold("desktop");
     await vi.waitFor(() => expect(started).toEqual(["loop", "later"]));
+    gate.stop();
+  });
+
+  it("keeps a queued resume when the same task is asked for again", async () => {
+    const { gate } = makeGate();
+    gate.takeHold("desktop", "update");
+    expect(gate.requeueHeld({ projectId: "alpha", workspace: null, taskId: "loop", mode: "loop" })).toBe(true);
+    await gate.admit({ projectId: "alpha", workspace: null, taskId: "loop" });
+    expect(gate.snapshot().entries).toEqual([expect.objectContaining({ taskId: "loop", resume: true, mode: "loop" })]);
+    gate.stop();
+  });
+
+  it("does not count a held run as queued while a fresh ask for its task is", async () => {
+    const { gate } = makeGate();
+    gate.takeHold("desktop", "update");
+    await gate.admit({ projectId: "alpha", workspace: null, taskId: "loop" });
+    expect(gate.requeueHeld({ projectId: "alpha", workspace: null, taskId: "loop", mode: "loop" })).toBe(false);
+    expect(gate.snapshot().entries).toEqual([expect.not.objectContaining({ resume: true })]);
     gate.stop();
   });
 

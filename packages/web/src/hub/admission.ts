@@ -308,6 +308,12 @@ export function sameQueueEntry(a: QueueEntry, b: Pick<QueueEntry, "projectId" | 
   return a.projectId === b.projectId && a.workspace === b.workspace && a.taskId === b.taskId;
 }
 
+/** Matches `projectId`'s queued resumes that its server's `holding` list does not name. */
+function notHeld(projectId: string, holding: ReadonlyArray<Pick<QueueEntry, "workspace" | "taskId">>): (entry: QueueEntry) => boolean {
+  return (entry) => entry.projectId === projectId && entry.resume === true
+    && !holding.some((held) => held.workspace === entry.workspace && held.taskId === entry.taskId);
+}
+
 /**
  * FIFO across every project.
  *
@@ -339,12 +345,17 @@ export class AdmissionQueue {
    * ask — which is how a re-ask with `mode: "loop"` came back as one task
    * while its 202 said otherwise.
    *
+   * A queued resume of a run paused for an update is kept as it is: a fresh
+   * ask for its task would otherwise turn the paused loop into a new run
+   * pinned to a task it has already worked.
+   *
    * @returns 1-based position in the queue.
    */
   enqueue(entry: QueueEntry): { position: number; added: boolean } {
     const existing = this.entries.findIndex((e) => sameQueueEntry(e, entry));
     if (existing !== -1) {
       const queued = this.entries[existing];
+      if (queued.resume === true && entry.resume !== true) return { position: existing + 1, added: false };
       this.entries[existing] = {
         projectId: queued.projectId,
         workspace: queued.workspace,
@@ -605,12 +616,23 @@ export class AdmissionGate {
    */
   forgetStoppedHeld(projectId: string, holding: ReadonlyArray<Pick<QueueEntry, "workspace" | "taskId">>): number {
     if (this.restoring) return 0;
-    const removed = this.queue.removeWhere((entry) =>
-      entry.projectId === projectId && entry.resume === true
-      && !holding.some((held) => held.workspace === entry.workspace && held.taskId === entry.taskId));
+    const removed = this.queue.removeWhere(notHeld(projectId, holding));
     for (const entry of removed) this.log(`[hub] admission: ${entry.projectId}/${entry.taskId} was stopped while paused; not resuming it`);
     if (removed.length > 0) this.emitChange();
     return removed.length;
+  }
+
+  /**
+   * Keep the queued resumes of `projectId` its restarted server no longer
+   * holds (`holding`) as dropped with `error`: the restart lost them, which
+   * the operator did not choose. Skipped while handed-over entries wait for
+   * their servers, as {@link forgetStoppedHeld} is.
+   *
+   * @returns how many were dropped.
+   */
+  dropLostHeld(projectId: string, holding: ReadonlyArray<Pick<QueueEntry, "workspace" | "taskId">>, error: string): number {
+    if (this.restoring) return 0;
+    return this.dropQueued(notHeld(projectId, holding), error);
   }
 
   /** The handed-over entries are in place: drain as usual. */
@@ -762,12 +784,15 @@ export class AdmissionGate {
    * queue, with what it has left: it was admitted once, and waiting behind
    * work asked for after it would lose its place. It starts once the hold
    * ends and the machine has room, like any queued entry. Not added again
-   * when the same task is already queued in that workspace.
+   * when the same task is already queued in that workspace: a resume already
+   * there is this one delivered again, while a fresh ask there leaves it
+   * unqueued, for its server to offer again once that ask has gone.
    *
-   * @returns true when it was added.
+   * @returns true when it is queued now — added, or already queued as a resume.
    */
   requeueHeld(entry: Omit<QueueEntry, "enqueuedAt" | "resume">): boolean {
-    if (this.queue.positionOf(entry) > 0) return false;
+    const position = this.queue.positionOf(entry);
+    if (position > 0) return this.queue.list()[position - 1].resume === true;
     this.queue.unshift({ ...entry, resume: true, enqueuedAt: new Date().toISOString() });
     this.forgetDropped(entry);
     this.log(`[hub] admission: ${entry.projectId}/${entry.taskId} stopped for the hold; resumes first when it ends`);
