@@ -20,11 +20,13 @@ import {
   parseRegister,
   ranCompletely,
   readRegister,
+  spawnCallReason,
   spawnReason,
   staleReasons,
   takeUnitTierViolations,
 } from "../unit-tier-guard.mjs";
 import { findPromiseWaits } from "../unit-tier-wait-scan.mjs";
+import { buildWindowsCliCommandLine } from "../../packages/core/win-spawn.js";
 
 const RULE = /Unit-tier rule: a test in tests\/unit\/ must not .*Move the test to tests\/integration\//s;
 
@@ -274,6 +276,22 @@ describe("unit-tier guard: decisions", () => {
     expect(spawnReason("/usr/bin/git")).toBe("spawns-git");
     expect(spawnReason(process.execPath)).toBe("spawns-process");
     expect(spawnReason("gitleaks")).toBe("spawns-process");
+  });
+
+  it("judges a cmd.exe /c spawn by the program its command line starts", () => {
+    // execFileSyncCli's win32 shape: cmd.exe /d /v:off /s /c "<line>", with the
+    // binary bare or resolved to a quoted absolute path. Built here, not spawned.
+    const shape = (binary, args) => ["/d", "/v:off", "/s", "/c", `"${buildWindowsCliCommandLine(binary, args)}"`];
+    const gitArgs = ["remote", "get-url", "origin"];
+    const gitExe = "C:\\Program Files\\Git\\cmd\\git.exe";
+    expect(spawnCallReason("cmd.exe", ["/d", "/s", "/c", "git remote get-url origin"])).toBe("spawns-git");
+    expect(spawnCallReason("cmd.exe", shape("git", gitArgs))).toBe("spawns-git");
+    expect(spawnCallReason("C:\\Windows\\System32\\CMD.EXE", shape(gitExe, gitArgs))).toBe("spawns-git");
+    expect(spawnCallReason("cmd", ["/D", "/S", "/C", '"git" status'])).toBe("spawns-git");
+    expect(spawnCallReason("cmd.exe", shape("where", ["sh"]))).toBe("spawns-process");
+    expect(spawnCallReason("cmd.exe", ["/d", "/s", "/c", "icacls file /inheritance:r"])).toBe("spawns-process");
+    expect(spawnCallReason("cmd.exe", ["/d"])).toBe("spawns-process");
+    expect(spawnCallReason("git", ["status"])).toBe("spawns-git");
   });
 
   it("recognises only a promise's own settle functions as an awaited timer", () => {

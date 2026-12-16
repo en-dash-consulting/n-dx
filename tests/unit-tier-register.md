@@ -52,11 +52,11 @@ unit tier with the guard recording instead of throwing.
 | `packages/hench/tests/unit/agent/analysis/escalation.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/agent/analysis/escalation.test.ts` | spawns-process | darwin |  |
 | `packages/hench/tests/unit/agent/api-auth.test.ts` | spawns-git | all | to move to integration |
-| `packages/hench/tests/unit/agent/api-auth.test.ts` | spawns-process | linux, darwin |  |
+| `packages/hench/tests/unit/agent/api-auth.test.ts` | spawns-process | all |  |
 | `packages/hench/tests/unit/agent/atomic-transition.test.ts` | spawns-git | all | to move to integration |
-| `packages/hench/tests/unit/agent/atomic-transition.test.ts` | spawns-process | linux, darwin |  |
+| `packages/hench/tests/unit/agent/atomic-transition.test.ts` | spawns-process | all |  |
 | `packages/hench/tests/unit/agent/batch-chain.test.ts` | sleeps | all |  |
-| `packages/hench/tests/unit/agent/cli-close-error.test.ts` | spawns-process | all |  |
+| `packages/hench/tests/unit/agent/cli-close-error.test.ts` | spawns-process | linux, darwin |  |
 | `packages/hench/tests/unit/agent/event-persistence.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/agent/git-changed-files.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/agent/git-changed-files.test.ts` | spawns-process | all |  |
@@ -74,7 +74,7 @@ unit tier with the guard recording instead of throwing.
 | `packages/hench/tests/unit/agent/lifecycle/stage-run-work.test.ts` | spawns-process | linux, darwin |  |
 | `packages/hench/tests/unit/agent/lifecycle/uncommitted-work-gate.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/agent/loop.test.ts` | spawns-git | all | to move to integration |
-| `packages/hench/tests/unit/agent/loop.test.ts` | spawns-process | linux, darwin |  |
+| `packages/hench/tests/unit/agent/loop.test.ts` | spawns-process | all |  |
 | `packages/hench/tests/unit/agent/php-guards-finalize.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/agent/pre-run-gate-own-state.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/agent/review-repairs.test.ts` | spawns-git | all | to move to integration |
@@ -93,12 +93,13 @@ unit tier with the guard recording instead of throwing.
 | `packages/hench/tests/unit/agent/shared-lifecycle.test.ts` | spawns-process | darwin |  |
 | `packages/hench/tests/unit/agent/shared-lifecycle.test.ts` | sleeps | all |  |
 | `packages/hench/tests/unit/agent/task-failure.test.ts` | spawns-git | all | to move to integration |
-| `packages/hench/tests/unit/agent/task-failure.test.ts` | spawns-process | linux, darwin |  |
+| `packages/hench/tests/unit/agent/task-failure.test.ts` | spawns-process | all |  |
 | `packages/hench/tests/unit/agent/vendor-cli-env.test.ts` | spawns-process | linux, darwin |  |
 | `packages/hench/tests/unit/cli/commands/backfill-commits.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/cli/commands/check-runs.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/cli/commands/check-runs.test.ts` | spawns-process | all |  |
 | `packages/hench/tests/unit/cli/commands/config-local-settings.test.ts` | spawns-git | all | to move to integration |
+| `packages/hench/tests/unit/cli/commands/run-settings-auth.test.ts` | spawns-process | win32 |  |
 | `packages/hench/tests/unit/cli/commands/show-deleted-task.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/cli/commands/show-diagnostics.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/cli/commands/trust.test.ts` | spawns-git | all | to move to integration |
@@ -107,6 +108,8 @@ unit tier with the guard recording instead of throwing.
 | `packages/hench/tests/unit/guard/git-config-roots.test.ts` | spawns-process | darwin, win32 |  |
 | `packages/hench/tests/unit/guard/git-hooks.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/guard/git-hooks.test.ts` | spawns-process | linux, darwin |  |
+| `packages/hench/tests/unit/guard/guard-integration.test.ts` | spawns-process | win32 |  |
+| `packages/hench/tests/unit/guard/ndx-config-paths.test.ts` | spawns-process | win32 |  |
 | `packages/hench/tests/unit/guard/sandbox-pre-spawn.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/guard/sandbox-pre-spawn.test.ts` | spawns-process | darwin |  |
 | `packages/hench/tests/unit/guard/sandbox-pre-spawn.test.ts` | sleeps | all |  |
@@ -125,16 +128,19 @@ unit tier with the guard recording instead of throwing.
 | `packages/hench/tests/unit/process/validation-slot-release-retry.test.ts` | sleeps | all |  |
 | `packages/hench/tests/unit/process/validation-slot.test.ts` | spawns-process | all |  |
 | `packages/hench/tests/unit/queue/run-queue.test.ts` | sleeps | all |  |
+| `packages/hench/tests/unit/quota/codex-quota-credential-store.test.ts` | spawns-process | win32 |  |
 | `packages/hench/tests/unit/store/artifacts.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/store/claude-config.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/store/run-log.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/store/run-log.test.ts` | sleeps | all |  |
 | `packages/hench/tests/unit/store/trust.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/tools/dispatch-memory.test.ts` | spawns-process | all |  |
+| `packages/hench/tests/unit/tools/files-edit.test.ts` | spawns-process | win32 |  |
+| `packages/hench/tests/unit/tools/files.test.ts` | spawns-process | win32 |  |
 | `packages/hench/tests/unit/tools/git.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/tools/git.test.ts` | spawns-process | all |  |
 | `packages/hench/tests/unit/tools/shell.test.ts` | spawns-process | all |  |
-| `packages/hench/tests/unit/tools/shell.test.ts` | sleeps | all |  |
+| `packages/hench/tests/unit/tools/shell.test.ts` | sleeps | linux, darwin |  |
 | `packages/hench/tests/unit/tools/test-gate-failure-digest.test.ts` | spawns-git | all | to move to integration |
 | `packages/hench/tests/unit/tools/test-gate-failure-digest.test.ts` | spawns-process | all |  |
 | `packages/hench/tests/unit/tools/test-runner.test.ts` | spawns-process | all |  |
@@ -157,7 +163,9 @@ unit tier with the guard recording instead of throwing.
 | `packages/llm-client/tests/unit/credential-helper.test.ts` | spawns-process | all |  |
 | `packages/llm-client/tests/unit/credential-routing.test.ts` | spawns-git | all | to move to integration |
 | `packages/llm-client/tests/unit/credentials-cli.test.ts` | spawns-git | all | to move to integration |
+| `packages/llm-client/tests/unit/credentials-cli.test.ts` | spawns-process | win32 |  |
 | `packages/llm-client/tests/unit/google-api-provider.test.ts` | sleeps | all |  |
+| `packages/llm-client/tests/unit/jev-client.test.ts` | spawns-process | win32 |  |
 | `packages/llm-client/tests/unit/llm-config.test.ts` | spawns-git | all | to move to integration |
 | `packages/llm-client/tests/unit/local-config-tracked.test.ts` | spawns-git | all | to move to integration |
 | `packages/llm-client/tests/unit/local-provider-retry.test.ts` | listens | all |  |
@@ -165,11 +173,14 @@ unit tier with the guard recording instead of throwing.
 | `packages/llm-client/tests/unit/openai-api-provider.test.ts` | sleeps | all |  |
 | `packages/llm-client/tests/unit/openai-text-completion.test.ts` | sleeps | all |  |
 | `packages/llm-client/tests/unit/process-tree.test.ts` | sleeps | all |  |
+| `packages/llm-client/tests/unit/provider-registry-auth.test.ts` | spawns-process | win32 |  |
 | `packages/llm-client/tests/unit/repo-command-env.test.ts` | spawns-git | all | to move to integration |
 | `packages/llm-client/tests/unit/repo-trust.test.ts` | spawns-git | all | to move to integration |
 | `packages/llm-client/tests/unit/sandbox.test.ts` | spawns-git | all | to move to integration |
 | `packages/llm-client/tests/unit/sandbox.test.ts` | spawns-process | linux, darwin |  |
 | `packages/llm-client/tests/unit/system-memory.test.ts` | spawns-process | darwin |  |
+| `packages/llm-client/tests/unit/task-model.test.ts` | spawns-process | win32 |  |
+| `packages/llm-client/tests/unit/typesafe-required.test.ts` | spawns-process | win32 |  |
 | `packages/llm-client/tests/unit/vendor-auth.test.ts` | spawns-process | all |  |
 | `packages/llm-client/tests/unit/vendor-cli-path-trust.test.ts` | spawns-git | all | to move to integration |
 | `packages/rex/tests/unit/analyze/accept-single-transaction.test.ts` | spawns-git | all | to move to integration |
@@ -205,6 +216,7 @@ unit tier with the guard recording instead of throwing.
 | `packages/rex/tests/unit/cli/commands/verify.test.ts` | spawns-git | all | to move to integration |
 | `packages/rex/tests/unit/cli/commands/verify.test.ts` | spawns-process | all |  |
 | `packages/rex/tests/unit/cli/edit-item.test.ts` | spawns-git | all | to move to integration |
+| `packages/rex/tests/unit/cli/get-capabilities-jev.test.ts` | spawns-process | win32 |  |
 | `packages/rex/tests/unit/cli/mcp-product-tools.test.ts` | spawns-git | all | to move to integration |
 | `packages/rex/tests/unit/cli/mcp-tools-list-snapshot.test.ts` | spawns-git | all | to move to integration |
 | `packages/rex/tests/unit/cli/mcp-verify-trust.test.ts` | spawns-process | all |  |
@@ -258,6 +270,7 @@ unit tier with the guard recording instead of throwing.
 | `packages/sourcevision/tests/unit/analyzers/callgraph.test.ts` | spawns-git | all | to move to integration |
 | `packages/sourcevision/tests/unit/analyzers/callgraph.test.ts` | sleeps | all |  |
 | `packages/sourcevision/tests/unit/analyzers/claude-client-cwd.test.ts` | spawns-process | all |  |
+| `packages/sourcevision/tests/unit/analyzers/claude-client.test.ts` | spawns-process | win32 |  |
 | `packages/sourcevision/tests/unit/analyzers/components.test.ts` | spawns-git | all | to move to integration |
 | `packages/sourcevision/tests/unit/analyzers/csharp-imports.test.ts` | spawns-git | all | to move to integration |
 | `packages/sourcevision/tests/unit/analyzers/imports.test.ts` | spawns-git | all | to move to integration |
@@ -291,6 +304,7 @@ unit tier with the guard recording instead of throwing.
 | `packages/web/tests/unit/request-security.test.ts` | listens | all |  |
 | `packages/web/tests/unit/request-security.test.ts` | sleeps | all |  |
 | `packages/web/tests/unit/server/connections/connection-config.test.ts` | spawns-git | all | to move to integration |
+| `packages/web/tests/unit/server/connections/connection-credentials.test.ts` | spawns-process | win32 |  |
 | `packages/web/tests/unit/server/placement-commit.test.ts` | spawns-git | all | to move to integration |
 | `packages/web/tests/unit/server/routes-sidecar-spend.test.ts` | spawns-git | all | to move to integration |
 | `packages/web/tests/unit/server/search-index.test.ts` | sleeps | all |  |
