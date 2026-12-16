@@ -12,8 +12,11 @@
 #     version not yet released → typecheck, test and build desktop →
 #     package:mac --arch=arm64 (ad-hoc) → sealed-runtime, fuse, codesign and
 #     smoke checks on the packaged app → -unsigned names → SHA256SUMS.txt →
-#     build provenance attestation → workflow artifact.
-#  3. publish, in the same environment: a draft prerelease desktop-v<version>,
+#     workflow artifact. It holds contents: read only.
+#  3. attest: downloads that artifact, checks SHA256SUMS.txt, signs the build
+#     provenance of the two -unsigned files. Runs no project code and is the
+#     only job with id-token and attestations write.
+#  4. publish, in the same environment: a draft prerelease desktop-v<version>,
 #     never "Latest". A person reviews and publishes it.
 #
 # Actions are pinned by commit SHA with the tag in a comment (see ci.yml).
@@ -63,12 +66,9 @@ jobs:
     environment: desktop-release
     timeout-minutes: 75
     permissions:
-      # Check out the repository and read its tags and releases.
+      # Check out the repository and read its tags and releases. Nothing more:
+      # this job runs the dependency install and the build, so it can never sign.
       contents: read
-      # Sign the build provenance attestation (Sigstore, through OIDC).
-      id-token: write
-      # Store that attestation.
-      attestations: write
     defaults:
       run:
         shell: bash
@@ -170,14 +170,6 @@ jobs:
           shasum -a 256 n-dx-Desktop-*-arm64-unsigned.dmg n-dx-Desktop-*-arm64-unsigned.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      # Proof the files came from this workflow on main: `gh attestation verify <file> --repo <repo>`.
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
-        with:
-          subject-path: |
-            packages/desktop/release/n-dx-Desktop-*-arm64-unsigned.dmg
-            packages/desktop/release/n-dx-Desktop-*-arm64-unsigned.zip
-
       - name: Upload the preview artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -189,9 +181,47 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The only job that can sign. It runs no project code (no install, no build,
+  # no repository script), so nothing from a dependency can mint its token.
+  attest:
+    name: Attest the build provenance
+    needs: [guard, build]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: desktop-release
+    timeout-minutes: 10
+    permissions:
+      # Sign the build provenance attestation (Sigstore, through OIDC).
+      id-token: write
+      # Store that attestation.
+      attestations: write
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Download the preview artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-preview
+          path: artifacts
+
+      # Refuses any file that is not the one the build hashed.
+      - name: Check the files against SHA256SUMS.txt
+        working-directory: artifacts
+        run: sha256sum --check --strict SHA256SUMS.txt
+
+      # Proof the files came from this workflow on main: `gh attestation verify <file> --repo <repo>`.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        with:
+          subject-path: |
+            artifacts/n-dx-Desktop-*-arm64-unsigned.dmg
+            artifacts/n-dx-Desktop-*-arm64-unsigned.zip
+
   publish:
     name: Draft the preview prerelease
-    needs: [guard, build]
+    needs: [guard, build, attest]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: desktop-release
