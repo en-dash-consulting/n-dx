@@ -139,7 +139,10 @@ items:
     lastModified: "2026-12-15T20:54:22.245Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d17c8f58-1e41-485a-b615-e0226a98e854":
-    lastModified: "2026-12-16T05:09:44.940Z"
+    startedAt: "2026-12-16T05:10:50.033Z"
+    activeIntervals: [{"end":"2026-12-16T05:25:33.789Z","start":"2026-12-16T05:10:50.033Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 10b79c675edca56be0f8986c1bcc521dab02b195]: hench, sourcevision, web\nFailing tests (5):\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- tests/integration/command-effects-manifest-contract.test.js > command manifest ↔ core effects\n  Error: Required loopback fixture unavailable (EPERM)\n- tests/integration/test-gate-kill-tree.test.ts > test gate timeout kills the whole tree > terminates every process, detached grandchild included, within a few seconds of the timeout\n  AssertionError: expected [ 28539 ] to deeply equal []\n- tests/integration/test-gate-kill-tree.test.ts > test gate timeout kills the whole tree > escalates past a worker that ignores SIGTERM, within the kill's grace period\n  AssertionError: expected [ 39579 ] to deeply equal []"
+    lastModified: "2026-12-16T05:25:36.508Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dfab142c-38d1-4832-baa4-f31b7e090a27":
     lastModified: "2026-12-15T09:40:16.162Z"
