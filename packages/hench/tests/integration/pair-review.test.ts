@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { cleanupProjectDir } from "../helpers/index.js";
 import {
   createScriptedClaudeCli,
@@ -65,6 +65,7 @@ describe("cliLoop — pair review", () => {
   let validateLog: string;
 
   beforeEach(async () => {
+    vi.stubEnv("NDX_CLI_PATH", resolve(import.meta.dirname, "../../../core/cli.js"));
     vi.resetModules();
     ({ projectDir, henchDir, rexDir } = await setupScriptedProject("hench-pair-review-"));
     // The reviewer's model comes from llm.<reviewer>.reviewModel.
@@ -125,6 +126,7 @@ describe("cliLoop — pair review", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     vi.doUnmock("node:child_process");
     vi.restoreAllMocks();
     await cleanupProjectDir(projectDir);
@@ -153,7 +155,10 @@ describe("cliLoop — pair review", () => {
       JSON.stringify({ taskId: "task-1", fixesApplied: false, summary: "Attacked the feature.", findings }),
       "utf-8",
     );
-    return { lines: [{ type: "item.completed", item: { type: "agent_message", text: "Report written." } }] };
+    return { lines: [
+      { type: "thread.started", thread_id: "pair-review" },
+      { type: "item.completed", item: { type: "agent_message", text: "Report written." } },
+    ] };
   };
 
   async function runLoop(extra: Record<string, unknown> = {}) {
@@ -175,6 +180,58 @@ describe("cliLoop — pair review", () => {
     });
   }
 
+  it("refuses to start work without a launcher for the Codex reviewer", async () => {
+    vi.stubEnv("NDX_CLI_PATH", "");
+    vi.stubEnv("N_DX_CLI_PATH", "");
+    await expect(runLoop()).rejects.toThrow(/Codex MCP binding refused/);
+    expect(cli.invocations).toHaveLength(0);
+  });
+
+  it.each(["missing", "sibling"])("refuses to continue a pair review with a %s binding", async kind => {
+    const { codexSessionDriver } = await import("../../src/prd/llm-gateway.js");
+    vi.spyOn(codexSessionDriver, "probeResume").mockReturnValue({
+      supported: true, reusable: true, version: "fixture", identity: "pair", reason: "fixture",
+      orientationFlags: ["--ignore-user-config", "-c", "features.apps=false"],
+    });
+    cli.script(workCommits, () => {
+      const dir = join(henchDir, "mcp");
+      if (kind === "missing") rmSync(dir, { recursive: true, force: true });
+      else {
+        const path = join(dir, readdirSync(dir)[0]);
+        const doc = JSON.parse(readFileSync(path, "utf8"));
+        doc.mcpServers.rex.args[3] = join(projectDir, "sibling");
+        writeFileSync(path, JSON.stringify(doc));
+      }
+      return { lines: [{ type: "thread.started", thread_id: "pair-review" }, { type: "turn.completed" }] };
+    }, reviewerReports([]));
+    const { run } = await runLoop();
+    expect(cli.invocations).toHaveLength(2);
+    expect(run.status).toBe("failed");
+    expect(run.review).toMatchObject({ gated: true, failed: "spawn-failed",
+      detail: expect.stringContaining("Codex MCP binding refused") });
+  });
+
+  it("continues only the pair reviewer with the assigned binding when its report is missing", async () => {
+    const { codexSessionDriver } = await import("../../src/prd/llm-gateway.js");
+    vi.spyOn(codexSessionDriver, "probeResume").mockReturnValue({
+      supported: true, reusable: true, version: "fixture", identity: "pair", reason: "fixture",
+      orientationFlags: ["--ignore-user-config", "-c", "features.apps=false"],
+    });
+    cli.script(workCommits, () => ({ lines: [{ type: "thread.started", thread_id: "pair-review" }] }), reviewerReports([]));
+    const { run } = await runLoop();
+    expect(run.status).toBe("completed");
+    expect(cli.invocations).toHaveLength(3);
+    expect(cli.invocations[2].args.slice(0, 3)).toEqual(["exec", "resume", "pair-review"]);
+    for (const call of cli.invocations.slice(1)) {
+      const root = JSON.stringify(realpathSync(projectDir));
+      expect(call.args).toEqual(expect.arrayContaining([
+        "--ignore-user-config", "--strict-config",
+        "mcp_servers.rex.cwd=" + root, "mcp_servers.sourcevision.cwd=" + root,
+      ]));
+    }
+    expect(run.review).toMatchObject({ sessionId: "pair-review", backgroundResumed: true });
+  });
+
   it("spawns the codex CLI fresh, on the reviewer model, and tells it to edit nothing", async () => {
     cli.script(workCommits, reviewerReports([]));
 
@@ -184,6 +241,11 @@ describe("cliLoop — pair review", () => {
     const reviewer = cli.invocations[1]!;
     // codex, not the executor's claude session, and not a resume of anything.
     expect(reviewer.args[0]).toBe("exec");
+    const root = JSON.stringify(realpathSync(projectDir));
+    expect(reviewer.args).toEqual(expect.arrayContaining([
+      "--ignore-user-config", "--strict-config",
+      "mcp_servers.rex.cwd=" + root, "mcp_servers.sourcevision.cwd=" + root,
+    ]));
     expect(reviewer.args).not.toContain("resume");
     expect(resumes(reviewer, WORK_SESSION)).toBe(false);
     expect(reviewer.args).toContain("-m");
@@ -279,6 +341,14 @@ describe("cliLoop — pair review", () => {
       // A fresh reviewer, told what to confirm, looking at the new diff.
       const recheck = cli.invocations[3]!;
       expect(recheck.args[0]).toBe("exec");
+      for (const call of [cli.invocations[1], recheck]) {
+        const root = JSON.stringify(realpathSync(projectDir));
+        expect(call.args).toEqual(expect.arrayContaining([
+          "--ignore-user-config", "--strict-config",
+          "mcp_servers.rex.cwd=" + root, "mcp_servers.sourcevision.cwd=" + root,
+        ]));
+        expect(call.args).not.toContain("resume");
+      }
       expect(recheck.stdin).toContain("## Previous round");
       expect(recheck.stdin).toContain(MUST_FIX.title);
       expect(recheck.stdin).toContain("export const feature = 0;");
@@ -295,6 +365,19 @@ describe("cliLoop — pair review", () => {
           reportPath: expect.stringMatching(/-r1\.json$/),
         },
       ]);
+    });
+
+    it("refuses pair re-review when the binding disappears during the executor fix", async () => {
+      cli.script(workCommits, reviewerReports([MUST_FIX]), call => {
+        const fixed = executorFixes(0)(call);
+        rmSync(join(henchDir, "mcp"), { recursive: true, force: true });
+        return fixed;
+      }, reviewerReports([]));
+      const { run } = await runLoop();
+      expect(cli.invocations).toHaveLength(3);
+      expect(run.status).toBe("failed");
+      expect(run.review).toMatchObject({ gated: true, failed: "spawn-failed",
+        detail: expect.stringContaining("Codex MCP binding refused") });
     });
 
     it("keeps the lesser findings of the first review in the last report", async () => {

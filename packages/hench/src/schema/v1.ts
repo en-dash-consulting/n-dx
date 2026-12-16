@@ -1536,6 +1536,8 @@ export type RunReviewRecord =
       model: string;
       /** True when the reviewer resumed the work session rather than starting fresh. */
       resumedSession: boolean;
+      /** Actual CLI reviewer thread. Absent on older records or vendors without one. */
+      sessionId?: string;
       /** Findings surviving both passes, including the ones deliberately dropped. */
       findingCount: number;
       /**
@@ -1935,6 +1937,8 @@ export interface RunRecord {
    * cold. v1 additive field.
    */
   parentSessionId?: string;
+  /** Distinct Codex work threads across attempts. Null marks work with no usable thread ID. */
+  codexWorkSessionIds?: (string | null)[];
   /**
    * What the session cache was asked for at the start of this run, and what
    * it answered. See {@link RunSessionRecord}.

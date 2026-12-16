@@ -3,7 +3,7 @@ id: "25270990-b5b0-413c-9719-6f70e9c3d38f"
 type: "task"
 title: "Bind executor MCP servers to the assigned canonical worktree"
 slug: "bind-executor-mcp-servers-to-the"
-description: "The implementation and actual run state belong to #1107. Do not repeat this executor work on the planning branch. Use its verified binding as input to integration after #1189. Preserve the selected CLI and managed controls, reject unknown configurations and prevent ambient servers from widening authority."
+description: "Executor implementation reconciled on December 14 with main 3901c045b. See docs/coordination/codex-executor-mcp-binding.md for evidence and the historical blocked checkpoint. User authorized live execution on this Mac only if admitted with all saved settings and guardrails intact. Unknown nonempty browser trust allowlists still refuse. Never drop, normalize or forward that control, modify global configuration or change login to run. Live distinct review, gate evidence and two-worktree proof remain prerequisites to PR 1 handoff."
 acceptanceCriteria:
   - "Trace current production executor paths and add a regression that distinguishes anchor, assigned worktree and a sibling with different PRD task sentinels."
   - "Fresh/resume/fork executor launches explicitly bind Rex and SourceVision to the assigned checkout without using shared real auth/global config or unrelated user MCP servers."
@@ -19,5 +19,4 @@ tags:
 source: "ndx-capture"
 blockedBy:
   - "e1f1750a-083b-4e37-83df-ab92e2fd90de"
-  - "79595df8-b15d-4de9-8306-1f4b2836c917"
 ---

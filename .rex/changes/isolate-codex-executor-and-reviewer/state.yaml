@@ -3,17 +3,35 @@ items:
   "1db22861-16c4-4361-92a5-692d63fc46c8":
     assignee: "codex"
     createdAt: "2026-11-25T00:26:25.999Z"
-    lastModified: "2026-12-15T05:28:23.409Z"
+    lastModified: "2026-12-15T05:30:57.669Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "25270990-b5b0-413c-9719-6f70e9c3d38f":
-    assignee: "codex"
-    lastModified: "2026-12-15T05:28:27.457Z"
+    status: "completed"
+    startedAt: "2026-11-25T00:51:55.458Z"
+    completedAt: "2026-12-14T19:14:25.239Z"
+    endedAt: "2026-12-14T19:14:25.239Z"
+    activeIntervals: [{"end":"2026-11-25T01:13:45.768Z","start":"2026-11-25T00:51:55.458Z"},{"end":"2026-11-25T05:44:52.796Z","start":"2026-11-25T05:42:34.976Z"},{"end":"2026-11-25T06:09:57.258Z","start":"2026-11-25T05:47:51.963Z"},{"end":"2026-11-25T06:52:57.990Z","start":"2026-11-25T06:15:17.706Z"},{"end":"2026-12-14T19:14:25.239Z","start":"2026-12-14T19:08:34.377Z"}]
+    failureReason: "BLOCKED: actual selected native configuration includes nonempty user shell_environment_policy.set.NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S. Startup and full compiled-policy probes reject the same trust allowlist; not temp/mask mismatch. Exact syntax/confidentiality/non-argv preservation contract unproven; no omission/normalization/forwarding or userconfig/auth change authorized. All generated probes restored exact original hashes by canonical build; desktop/js_repl and bind-aware harness SOURCE fixes unimplemented; no new model/task invocation. Native11 host PASS; automatic gate FAILED. Initial hostwhole7command FAILED missingPHPgrammar, sixsuites passed; pinned grammarbuild then scoped3/3 and complete SourceVision3606PASS/32SKIP. Combined selected host suites validated, no new singlewholecommandPASS. Reviewer/proof pending; all saved pins/guards retained."
+    assignee: "codex-hardening-pr-1"
+    lastModified: "2026-12-14T19:14:25.239Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5d599339-5a76-42db-a124-5d816c4161b8":
     assignee: "codex"
-    lastModified: "2026-12-15T05:28:35.651Z"
+    lastModified: "2026-12-15T05:31:19.114Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "722f0341-7454-4ac9-bd16-cf97cd090e24":
+    startedAt: "2026-12-14T19:14:47.018Z"
+    activeIntervals: [{"end":"2026-12-14T19:16:48.564Z","start":"2026-12-14T19:14:47.018Z"},{"end":"2026-12-14T20:43:24.827Z","start":"2026-12-14T19:17:55.073Z"}]
+    failureReason: "Test gate failed [command: npm run test]: `npm run test` did not finish within 30m 0s and was killed; the whole process tree was gone 0.1s after the kill began (ran for 30m 0s in all). If the suite legitimately takes longer, raise `hench.f…\nFailing tests (29):\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n- includes feedback object in llm-review result\n… and 21 more"
     assignee: "codex"
-    lastModified: "2026-12-15T05:28:31.475Z"
+    lastModified: "2026-12-15T05:31:08.261Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d09598e1-97cc-4799-aafd-62d416ff0b63":
+    status: "completed"
+    startedAt: "2026-12-09T19:08:08.875Z"
+    completedAt: "2026-12-14T19:08:13.503Z"
+    endedAt: "2026-12-14T19:08:13.503Z"
+    activeIntervals: [{"end":"2026-12-09T20:07:35.103Z","start":"2026-12-09T19:08:08.875Z"},{"end":"2026-12-14T19:08:13.503Z","start":"2026-12-14T19:07:43.032Z"}]
+    failureReason: "Test gate failed [command: npm run test]: `npm run test` did not finish within 30m 0s and was killed; the whole process tree was gone 0.2s after the kill began (ran for 31m 52s in all). This process only reached its deadline at 31m 52s — i…\nFailing tests (29):\n- re-exports \"readCodexEffectiveConfig\" as a function\n- re-exports \"locateSandboxSwitch\" as a function\n- re-exports \"sandboxGateWaysForward\" as a function\n- re-exports \"writeSandboxMode\" as a function\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n… and 21 more"
+    lastModified: "2026-12-14T19:08:13.503Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
