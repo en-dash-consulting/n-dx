@@ -1,10 +1,11 @@
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { mkdirSync, writeFileSync, rmSync, existsSync, readdirSync, statSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dim, cyan, green } from "./cli-brand.js";
 import { resolveLayout } from "./layout.js";
 import { hasV2Tree } from "./migrate-chain.js";
 import { execFileSyncCli } from "./win-spawn.js";
+import { writeOwnConfigWhenFree } from "./config.js";
 
 /**
  * Injected by cli.js: core spawns rex and imports none of it.
@@ -124,6 +125,186 @@ const JS_CONTENT = `document.addEventListener('DOMContentLoaded', () => {
   });
 });`;
 
+/**
+ * A smoke test of app.js the full test gate can run: it loads the script
+ * against a stand-in DOM and clicks the increment button. It passes before
+ * and after the counter fix, and on the dark-mode task's usual shapes (a
+ * toggle wired in app.js, `matchMedia`, `localStorage`), so it never blocks
+ * the sample's own tasks; it fails when app.js cannot load or no longer wires
+ * the button to update the page.
+ *
+ * The stand-in is permissive on purpose: any element lookup returns a working
+ * element, so a correct change is never refused for using a DOM call the
+ * stand-in did not foresee.
+ */
+const TEST_CONTENT = `import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+/** A stand-in element: records listeners, keeps classes, accepts any write. */
+function element(initialText = "") {
+  const classes = new Set();
+  const listeners = {};
+  const el = {
+    textContent: initialText, innerText: initialText, innerHTML: "", value: "", checked: false,
+    style: {}, dataset: {}, children: [], listeners,
+    addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
+    removeEventListener() {},
+    setAttribute(name, value) { el[name] = String(value); },
+    getAttribute(name) { return el[name] ?? null; },
+    removeAttribute(name) { delete el[name]; },
+    appendChild(child) { el.children.push(child); return child; },
+    append(...nodes) { el.children.push(...nodes); },
+    prepend(...nodes) { el.children.unshift(...nodes); },
+    remove() {},
+    focus() {},
+    click() { for (const fn of listeners.click ?? []) fn({ target: el, preventDefault() {} }); el.onclick?.({ target: el, preventDefault() {} }); },
+    querySelector: () => element(),
+    querySelectorAll: () => [],
+    closest: () => null,
+    classList: {
+      add: (...names) => names.forEach((n) => classes.add(n)),
+      remove: (...names) => names.forEach((n) => classes.delete(n)),
+      toggle: (name, force) => { const on = force ?? !classes.has(name); if (on) classes.add(name); else classes.delete(name); return on; },
+      contains: (name) => classes.has(name),
+    },
+  };
+  return el;
+}
+
+function loadApp() {
+  const elements = new Map();
+  const lookup = (key, initialText) => {
+    if (!elements.has(key)) elements.set(key, element(initialText));
+    return elements.get(key);
+  };
+  const ready = [];
+  const store = new Map();
+  const localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+  const mediaQuery = { matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} };
+  const onReady = (type, fn) => { if (type === "DOMContentLoaded" || type === "load") ready.push(fn); };
+  const document = {
+    readyState: "loading",
+    documentElement: lookup("html"),
+    body: lookup("body"),
+    addEventListener: onReady,
+    getElementById: (id) => lookup("#" + id, id === "counter" ? "0" : ""),
+    querySelector: (selector) => lookup(selector, selector === ".counter-display" ? "0" : ""),
+    querySelectorAll: () => [],
+    createElement: () => element(),
+  };
+  const window = { document, localStorage, matchMedia: () => mediaQuery, addEventListener: onReady };
+  window.window = window;
+  const source = readFileSync(new URL("./app.js", import.meta.url), "utf8");
+  runInNewContext(source, { window, document, localStorage, matchMedia: window.matchMedia, console, setTimeout, clearTimeout });
+  for (const fn of ready) fn({});
+  return elements;
+}
+
+test("app.js wires the increment button to update the page", () => {
+  const elements = loadApp();
+  const button = elements.get("#increment-btn") ?? elements.get("button");
+  assert.ok(button, "app.js looks up the increment button");
+  const before = new Map([...elements].map(([key, el]) => [key, String(el.textContent)]));
+  button.click();
+  const changed = [...elements].some(([key, el]) => String(el.textContent) !== before.get(key));
+  assert.ok(changed, "a click on the increment button updates the counter display");
+});
+`;
+
+/** The gate command install-sample sets when the project has none: the sample's own test. */
+export const SAMPLE_TEST_COMMAND = "node --test sample-app/app.test.mjs";
+
+/**
+ * Files whose presence means hench's test-command auto-detection may find the
+ * project's own suite (tools/test-command-resolver.ts in hench). A project
+ * with any of them keeps whatever its gate already runs. `package.json` is
+ * not one: it counts only with a test script (see projectHasTestCommand).
+ */
+const TEST_MARKERS = ["Makefile", "makefile", "GNUmakefile", "Package.swift", "Cargo.toml", "go.mod", "composer.json", "phpunit.xml", "phpunit.xml.dist", "pyproject.toml", "requirements.txt"];
+
+/** Parsed JSON at `path`, or null when it is missing or unreadable. */
+function readJsonOrNull(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** True when a config's hench section names a gate command. */
+function hasGateCommand(hench) {
+  return Boolean(hench && (hench.fullTestCommand || hench.testGate?.command));
+}
+
+/**
+ * True when the full test gate already has something to run in `targetDir`:
+ * a command in any config layer, or a file auto-detection reads.
+ */
+function projectHasTestCommand(targetDir, layout) {
+  if (hasGateCommand(readJsonOrNull(join(layout.henchDir, "config.json")))) return true;
+  if (hasGateCommand(readJsonOrNull(layout.configFile)?.hench)) return true;
+  if (hasGateCommand(readJsonOrNull(layout.localConfigFile)?.hench)) return true;
+  // hench auto-detects a package.json only for a `test` or `test:all` script.
+  const scripts = readJsonOrNull(join(targetDir, "package.json"))?.scripts;
+  if (scripts?.test || scripts?.["test:all"]) return true;
+  if (TEST_MARKERS.some((name) => existsSync(join(targetDir, name)))) return true;
+  try {
+    return readdirSync(targetDir).some((name) => name.endsWith(".xcodeproj") || name.endsWith(".xcworkspace"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Give the full test gate the sample's test when the project has no test
+ * command, so an unattended run on the sample (`ndx work --auto`, the
+ * dashboard's Start) does not fail the gate after the agent's change.
+ *
+ * It goes in the machine-local config file, not `.hench/config.json`: a
+ * command the repository ships is withheld until the user trusts the
+ * checkout, while the local file is the user's own and is kept.
+ *
+ * @returns {Promise<string | null>} The file written, or null when the project already had a command.
+ */
+async function setSampleTestCommand(targetDir) {
+  const layout = resolveLayout(targetDir);
+  if (projectHasTestCommand(targetDir, layout)) return null;
+  const file = layout.localConfigFile;
+  await writeOwnConfigWhenFree(targetDir, [file], () => {
+    const data = readJsonOrNull(file) ?? {};
+    data.hench = { ...(data.hench ?? {}), fullTestCommand: SAMPLE_TEST_COMMAND };
+    writeFileEnsureDir(file, JSON.stringify(data, null, 2) + "\n");
+  });
+  return file;
+}
+
+/**
+ * Undo {@link setSampleTestCommand}: remove `hench.fullTestCommand` from the
+ * local config while it is still the sample's, and nothing else.
+ *
+ * @returns {Promise<boolean>} Whether it was removed.
+ */
+async function removeSampleTestCommand(targetDir) {
+  const file = resolveLayout(targetDir).localConfigFile;
+  if (readJsonOrNull(file)?.hench?.fullTestCommand !== SAMPLE_TEST_COMMAND) return false;
+  await writeOwnConfigWhenFree(targetDir, [file], () => {
+    const data = readJsonOrNull(file);
+    if (data?.hench?.fullTestCommand !== SAMPLE_TEST_COMMAND) return;
+    delete data.hench.fullTestCommand;
+    if (Object.keys(data.hench).length === 0) delete data.hench;
+    // Nothing left is the file install-sample created; leave no empty file behind.
+    if (Object.keys(data).length === 0) rmSync(file, { force: true });
+    else writeFileSync(file, JSON.stringify(data, null, 2) + "\n", "utf8");
+  });
+  return true;
+}
+
 function generatePrdMarkdown(item) {
   const frontmatter = [
     "---",
@@ -201,12 +382,32 @@ function installV2Items(targetDir, deps) {
   }
 }
 
+/** Flags `ndx` reads from every command's arguments (cli.js main). */
+const GLOBAL_FLAGS = new Set(["--quiet", "-q", "--verbose", "--debug"]);
+
+/**
+ * The project directory from the command's arguments: its one positional, or
+ * the working directory. A flag is never a directory: `--help` used to be
+ * resolved as one and the sample installed into ./--help. The global flags
+ * are allowed and skipped; any other flag is refused.
+ */
+function sampleTargetDir(command, rest) {
+  const unknown = rest.filter((arg) => arg.startsWith("-") && !GLOBAL_FLAGS.has(arg));
+  if (unknown.length) {
+    throw Object.assign(new Error(`Unknown option for ndx ${command}: ${unknown.join(" ")}`), {
+      suggestion: `Usage: ndx ${command} [dir]. Run 'ndx help ${command}' for details.`,
+    });
+  }
+  const dir = rest.find((arg) => !arg.startsWith("-"));
+  return dir ? resolve(process.cwd(), dir) : process.cwd();
+}
+
 /**
  * @param {string[]} rest
  * @param {SampleAppDeps} [deps]  Needed on a v2 project.
  */
 export async function handleInstallSample(rest, deps) {
-  const targetDir = rest[0] ? resolve(process.cwd(), rest[0]) : process.cwd();
+  const targetDir = sampleTargetDir("install-sample", rest);
   const sampleDir = join(targetDir, "sample-app");
 
   console.log(`\n${cyan("n-dx")} installing sample app into ${dim(sampleDir)}...`);
@@ -215,10 +416,17 @@ export async function handleInstallSample(rest, deps) {
   writeFileEnsureDir(join(sampleDir, "index.html"), HTML_CONTENT);
   writeFileEnsureDir(join(sampleDir, "style.css"), CSS_CONTENT);
   writeFileEnsureDir(join(sampleDir, "app.js"), JS_CONTENT);
+  writeFileEnsureDir(join(sampleDir, "app.test.mjs"), TEST_CONTENT);
 
   // 2. Create the sample PRD items in the project's layout
   if (hasV2Tree(targetDir)) installV2Items(targetDir, deps);
   else installV1Items(join(resolveLayout(targetDir).rexDir, "prd_tree"));
+
+  // 3. Give the test gate something to run, unless the project already has a suite
+  const testConfigFile = await setSampleTestCommand(targetDir);
+  if (testConfigFile) {
+    console.log(`${green("✔")} Test gate set to ${dim(SAMPLE_TEST_COMMAND)} in ${dim(relative(targetDir, testConfigFile))} (destroy-sample removes it)`);
+  }
 
   console.log(`${green("✔")} Sample app installed successfully!`);
   console.log(`\n${cyan("Next Steps:")}`);
@@ -286,7 +494,7 @@ function installV1Items(prdTreeDir) {
  * @param {SampleAppDeps} [deps]  Needed on a v2 project.
  */
 export async function handleDestroySample(rest, deps) {
-  const targetDir = rest[0] ? resolve(process.cwd(), rest[0]) : process.cwd();
+  const targetDir = sampleTargetDir("destroy-sample", rest);
   const sampleDir = join(targetDir, "sample-app");
   const rexDir = resolveLayout(targetDir).rexDir;
 
@@ -300,6 +508,9 @@ export async function handleDestroySample(rest, deps) {
   if (existsSync(sampleDir)) {
     rmSync(sampleDir, { recursive: true, force: true });
     console.log(`${green("✔")} Removed sample-app directory`);
+  }
+  if (await removeSampleTestCommand(targetDir)) {
+    console.log(`${green("✔")} Removed the sample's test gate command`);
   }
   console.log(`${green("✔")} Sample app destroyed successfully!`);
 }
