@@ -59,11 +59,11 @@ items:
     startedAt: "2026-12-16T00:19:27.834Z"
     activeIntervals: [{"end":"2026-12-16T00:33:50.300Z","start":"2026-12-16T00:19:27.834Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 58a2ad6451b19f690e08c5df78f2457200f6aff2]: graview-face, hench, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n… and 16 more"
-    lastModified: "2026-12-16T00:33:50.894Z"
+    lastModified: "2026-12-16T00:51:15.779Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-15T23:57:05.865Z"
+    lastModified: "2026-12-16T00:51:24.571Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -167,6 +167,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 149 s, not a timeout, 0 of 2 suites), only on sandbox errors. Refused to start because local ports are blocked: root (4 files). Failed in hench: the two test-gate-kill-tree tests, unchanged here, because the product cannot read the process table when ps is refused (634515dc). A full run outside the sandbox on acf8fdf02 passed all 16 suites, both of those tests included. Direct ps calls in tests: test-gate.test.ts and exec-interrupt-forwarding.test.js replaced; web tests/e2e-ui/helpers/fixture-project.ts left, because it needs the whole process list and neither pnpm test nor the gate runs it. No sourcevision test calls ps. With ps refused, the old interrupt test fails 2 of 3 and the new one passes 3 of 3, and the two holder.json tests now pass in the gate. Linux, macOS and Windows CI have not run this commit yet."
     lastModified: "2026-12-15T19:32:58.029Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "bef42711-f571-44b4-a4b6-d35081d30541":
+    lastModified: "2026-12-16T00:51:37.551Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
     status: "completed"
