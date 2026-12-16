@@ -1,8 +1,9 @@
 /**
  * The unsigned Apple silicon preview workflow: started by hand from main only,
  * inside the desktop-release environment, reading no secret; it builds arm64
- * alone, checks the packaged app, names the files unsigned, attests their
- * provenance and drafts a prerelease that is never Latest.
+ * alone, checks the packaged app, names the files unsigned, and drafts a
+ * prerelease that is never Latest. A separate job that runs no project code
+ * is the only one that attests their provenance.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -30,14 +31,14 @@ describe("desktop preview workflow", () => {
     expect(workflow).toMatch(/^on:\n {2}workflow_dispatch:\n\n/m);
     expect(workflow).not.toMatch(/pull_request|push:|schedule:|workflow_run:|workflow_call:/);
     expect(workflow).toMatch(/^permissions: \{\}$/m);
-    expect(Object.keys(jobs)).toEqual(["guard", "build", "publish"]);
+    expect(Object.keys(jobs)).toEqual(["guard", "build", "attest", "publish"]);
   });
 
   it("refuses any ref but main, and repeats the check on each job that enters the environment", () => {
     expect(jobScalar(jobs.guard, "permissions")).toBe("{}");
     expect(code(jobs.guard)).toContain('if [ "$REF" != "refs/heads/main" ]; then');
-    for (const job of ["build", "publish"]) {
-      expect(code(jobs[job]), job).toMatch(/^ {4}needs: (guard|\[guard, build\])$/m);
+    for (const job of ["build", "attest", "publish"]) {
+      expect(code(jobs[job]), job).toMatch(/^ {4}needs: (guard|\[guard, build\]|\[guard, build, attest\])$/m);
       expect(jobScalar(jobs[job], "if"), job).toBe("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'");
       expect(jobScalar(jobs[job], "environment"), job).toBe("desktop-release");
     }
@@ -48,10 +49,35 @@ describe("desktop preview workflow", () => {
     expect(code(workflow.split("\n"))).not.toMatch(/NDX_DESKTOP_SIGN_IDENTITY|APPLE_|notarytool/);
   });
 
-  it("grants least privilege: id-token and attestations only to the build job, contents write only to publish", () => {
-    expect(permissions("build")).toEqual({ contents: "read", "id-token": "write", attestations: "write" });
+  it("grants least privilege: id-token and attestations only to attest, contents write only to publish", () => {
+    expect(permissions("build")).toEqual({ contents: "read" });
+    expect(permissions("attest")).toEqual({ "id-token": "write", attestations: "write" });
     expect(permissions("publish")).toEqual({ contents: "write" });
+    for (const job of Object.keys(jobs)) {
+      if (job !== "attest") expect(code(jobs[job]), job).not.toMatch(/id-token:|attestations:/);
+    }
     expect(workflow.match(/id-token:|attestations:/g)).toHaveLength(2);
+  });
+
+  it("attest needs build, runs no project code and checks SHA256SUMS.txt strictly before attesting", () => {
+    expect(code(jobs.attest)).toMatch(/^ {4}needs: \[guard, build\]$/m);
+    expect(code(jobs.publish)).toMatch(/^ {4}needs: \[guard, build, attest\]$/m);
+    const steps = stepsOf("attest");
+    // A step's `with: name:` replaces its parsed name, so find steps by what they use.
+    const download = steps.find((s) => s.uses?.startsWith("actions/download-artifact@"));
+    expect(download.name).toBe("desktop-preview");
+    const attest = steps.find((s) => s.uses?.startsWith("actions/attest-build-provenance@"));
+    expect(attest).toBeDefined();
+    expect(code(jobs.attest)).toMatch(/subject-path: \|\n\s+artifacts\/n-dx-Desktop-\*-arm64-unsigned\.dmg\n\s+artifacts\/n-dx-Desktop-\*-arm64-unsigned\.zip/);
+    const check = steps.find((s) => s.run.includes("sha256sum --check --strict SHA256SUMS.txt"));
+    expect(check["working-directory"]).toBe("artifacts");
+    expect(download.index).toBeLessThan(check.index);
+    expect(check.index).toBeLessThan(attest.index);
+    // Nothing from the repository runs here: no checkout, install, build or project script.
+    expect(steps.some((s) => s.uses?.startsWith("actions/checkout@"))).toBe(false);
+    for (const s of steps) {
+      expect(s.run, s.uses ?? s.name).not.toMatch(/\b(pnpm|npm|npx|yarn|node|make)\b|\.\/|\.(mjs|sh)\b/);
+    }
   });
 
   it("pins every action by full commit SHA and passes values into scripts only through env", () => {
@@ -61,6 +87,7 @@ describe("desktop preview workflow", () => {
     for (const job of Object.keys(jobs)) for (const s of stepsOf(job)) expect(s.run, s.name).not.toContain("${{");
     expect(workflow).not.toMatch(/continue-on-error|actions\/cache@|^\s*cache:/m);
     expect(code(jobs.build)).toContain("package-manager-cache: false");
+    expect(workflow.match(/actions\/attest-build-provenance@/g)).toHaveLength(1);
   });
 
   it("builds on an arm64 Mac, only arm64, after typecheck, test and build", () => {
@@ -87,21 +114,17 @@ describe("desktop preview workflow", () => {
     expect(names.indexOf(BUILD_CHECK)).toBeLessThan(names.indexOf("Name the files unsigned and write SHA256SUMS.txt"));
   });
 
-  it("names the artifacts -unsigned, writes SHA256SUMS.txt and attests their provenance before upload", () => {
+  it("names the artifacts -unsigned, writes SHA256SUMS.txt and uploads them for the attest job", () => {
     const rename = step("build", "Name the files unsigned and write SHA256SUMS.txt").run;
     expect(rename).toContain('mv "n-dx-Desktop-$VERSION-arm64.$ext" "n-dx-Desktop-$VERSION-arm64-unsigned.$ext"');
     expect(rename).toContain("for ext in dmg zip; do");
     expect(rename).toContain("> SHA256SUMS.txt");
-    const attest = step("build", "Attest build provenance");
-    expect(attest.uses).toMatch(/^actions\/attest-build-provenance@[0-9a-f]{40}$/);
-    const attestText = code(jobs.build).slice(code(jobs.build).indexOf("name: Attest build provenance"));
-    expect(attestText).toMatch(/subject-path: \|\n\s+packages\/desktop\/release\/n-dx-Desktop-\*-arm64-unsigned\.dmg\n\s+packages\/desktop\/release\/n-dx-Desktop-\*-arm64-unsigned\.zip/);
+    expect(stepsOf("build").some((s) => s.uses?.startsWith("actions/attest-build-provenance@"))).toBe(false);
     const names = stepsOf("build").map((s) => s.name);
-    expect(names.indexOf("Name the files unsigned and write SHA256SUMS.txt")).toBeLessThan(names.indexOf("Attest build provenance"));
     // A step's `with: name:` replaces its parsed name, so find the upload by the action it uses.
     const uploads = stepsOf("build").filter((s) => s.uses?.startsWith("actions/upload-artifact@"));
     expect(uploads).toHaveLength(1);
-    expect(names.indexOf("Attest build provenance")).toBeLessThan(uploads[0].index);
+    expect(names.indexOf("Name the files unsigned and write SHA256SUMS.txt")).toBeLessThan(uploads[0].index);
     expect(uploads[0]["if-no-files-found"]).toBe("error");
   });
 
@@ -132,7 +155,7 @@ describe("packages/desktop/RELEASING.md", () => {
   it("describes the unsigned preview run", () => {
     const section = releasing.slice(releasing.indexOf("## Unsigned preview"));
     expect(section.length).toBeGreaterThan("## Unsigned preview".length);
-    for (const text of ["desktop-preview.yml", "`desktop-release`", "-unsigned", "SHA256SUMS.txt", "gh attestation verify", "https://docs.n-dx.dev/desktop/"]) {
+    for (const text of ["desktop-preview.yml", "`desktop-release`", "-unsigned", "SHA256SUMS.txt", "gh attestation verify", "`attest` job", "https://docs.n-dx.dev/desktop/"]) {
       expect(section, text).toContain(text);
     }
   });

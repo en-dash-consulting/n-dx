@@ -283,8 +283,10 @@ them.
    --require-run`, `electron-fuses.mjs --check` and `codesign --verify --deep
    --strict`, then `tests/smoke/desktop.smoke.mjs` on the zip's app.
 4. It names the files `n-dx-Desktop-<version>-arm64-unsigned.dmg|zip`, writes
-   `SHA256SUMS.txt` and attests their build provenance. Anyone can check a
-   download with `gh attestation verify <file> --repo en-dash-consulting/n-dx`.
+   `SHA256SUMS.txt`. A separate `attest` job, the only one that can sign and
+   one that runs no project code, downloads them, checks `SHA256SUMS.txt`
+   strictly and attests their build provenance. Anyone can check a download
+   with `gh attestation verify <file> --repo en-dash-consulting/n-dx`.
 5. It creates a **draft** prerelease `desktop-v<version>` titled
    "n-dx Desktop <version> (unsigned preview, Apple silicon)", never Latest.
    The notes say it is unsigned and not notarized and link
