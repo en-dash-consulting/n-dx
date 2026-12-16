@@ -108,6 +108,26 @@ describe("loadConfig", () => {
     expect(reloaded.maxTurns).toBe(75);
   });
 
+  // `ndx config hench.skipFullTestGate true` writes .hench/config.json, and
+  // loadConfig returns that file's parsed copy: a key the schema did not
+  // declare was stripped there and the setting silently did nothing.
+  it("keeps skipFullTestGate, planOnlyMaxRetries and selfHeal written to .hench/config.json", async () => {
+    await writeConfig((c) => {
+      c.skipFullTestGate = true;
+      c.planOnlyMaxRetries = 0;
+      c.selfHeal = true;
+    });
+    const config = await loadConfig(henchDir);
+    expect(config.skipFullTestGate).toBe(true);
+    expect(config.planOnlyMaxRetries).toBe(0);
+    expect(config.selfHeal).toBe(true);
+  });
+
+  it("refuses a non-boolean skipFullTestGate in .hench/config.json, naming the field", async () => {
+    await writeConfig((c) => { c.skipFullTestGate = "yes"; });
+    await expect(loadConfig(henchDir)).rejects.toThrow(/Invalid hench config.*skipFullTestGate/s);
+  });
+
   it("saveConfig round-trips hench.testGate.maxWorkers", async () => {
     const config = await loadConfig(henchDir);
     config.testGate = { ...config.testGate, maxWorkers: 2 };
@@ -281,7 +301,7 @@ describe("loadConfig", () => {
     // every one of them. Reverting one invalid field must not take unrelated
     // valid overrides down with it — the result would otherwise depend on
     // whether some other field happened to be valid.
-    it("keeps overrides of fields the schema does not declare while reverting an invalid one", async () => {
+    it("keeps skipFullTestGate and planOnlyMaxRetries overrides while reverting an invalid one", async () => {
       await writeProjectConfig({
         hench: { skipFullTestGate: true, planOnlyMaxRetries: 0, maxTurns: -5 },
       });
@@ -298,7 +318,7 @@ describe("loadConfig", () => {
       expect(warnings[0]).toContain("hench.maxTurns");
     });
 
-    it("resolves undeclared-field overrides identically whether or not another field is invalid", async () => {
+    it("resolves a skipFullTestGate override identically whether or not another field is invalid", async () => {
       await writeProjectConfig({ hench: { skipFullTestGate: true, maxTurns: 25 } });
       const valid = await loadConfig(henchDir, { onWarning: () => {} });
       await writeProjectConfig({ hench: { skipFullTestGate: true, maxTurns: -5 } });

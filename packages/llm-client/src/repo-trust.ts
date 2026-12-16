@@ -527,6 +527,13 @@ export interface RepoExecutionConfig {
   assistantFiles: RepoAssistantFile[];
   /** The grants in `.claude/settings.json`, when the file parses. */
   claudeSettings: RepoClaudeSettings | null;
+  /**
+   * True when `.codex/config.toml` declares nothing but n-dx's own MCP
+   * servers, as `ndx init` writes it: no finding of its own, like those
+   * servers in `.mcp.json`. The file stays in {@link assistantFiles}, so any
+   * edit still moves the digest. Not in the digest.
+   */
+  codexConfigNdxOnly?: boolean;
   /** Every `run` block saved on a PRD item, in path order. */
   prdRunBlocks: RepoPrdRunBlock[];
   /** The project config's `rex.test`, else `.rex/config.json` → `test`: the command rex runs. */
@@ -1223,8 +1230,10 @@ export function collectRepoExecutionConfig(projectDir: string): RepoExecutionCon
     const hash = hashFile(file);
     if (hash) assistantFiles.push({ path: relOf(root, file), sha256: hash });
   }
-  const codexConfigHash = hashFile(join(root, ".codex", "config.toml"));
+  const codexConfigPath = join(root, ".codex", "config.toml");
+  const codexConfigHash = hashFile(codexConfigPath);
   if (codexConfigHash) assistantFiles.push({ path: ".codex/config.toml", sha256: codexConfigHash });
+  const codexConfigNdxOnly = codexConfigHash !== null && isNdxOnlyCodexConfig(codexConfigPath);
   for (const file of assistantFiles) sources.push(file.path);
 
   // The PRD is repository content too, and a saved `run` block steers the
@@ -1350,6 +1359,7 @@ export function collectRepoExecutionConfig(projectDir: string): RepoExecutionCon
     localConfigNestedIn,
     gateTestCommands,
     posture, llm, webAuthDisabled, assistantFiles, claudeSettings, prdRunBlocks,
+    ...(codexConfigNdxOnly ? { codexConfigNdxOnly } : {}),
     digest: createHash("sha256").update(toCanonicalJSON(body)).digest("hex"),
   };
 }
@@ -1483,6 +1493,46 @@ function isNdxMcpServer(server: RepoMcpServer): boolean {
     && tail[1] === "mcp"
     && (tool === "rex" || tool === "sv" || tool === "sourcevision")
     && tail.length === 3;
+}
+
+/**
+ * True when the Codex project config at `path` holds only n-dx's own MCP
+ * servers, in the shape `ndx init` renders (core `renderCodexConfigToml`):
+ * comments, `[mcp_servers.<name>]` tables and their `command` and `args`,
+ * each server one {@link isNdxMcpServer} accepts. Any other line (a setting,
+ * a key on a server, a value this cannot read) and the answer is false, so
+ * the file is reviewed as before. Not a TOML parser: it reads only that shape.
+ */
+function isNdxOnlyCodexConfig(path: string): boolean {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf-8");
+  } catch {
+    return false;
+  }
+  const servers: Array<{ command?: unknown; args?: unknown }> = [];
+  let current: { command?: unknown; args?: unknown } | null = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    if (/^\[mcp_servers\.[A-Za-z0-9_-]+\]$/.test(line)) {
+      current = {};
+      servers.push(current);
+      continue;
+    }
+    const entry = /^(command|args)\s*=\s*(.+)$/.exec(line);
+    if (!entry || !current || current[entry[1] as "command" | "args"] !== undefined) return false;
+    try {
+      // The renderer's basic strings and string arrays are valid JSON.
+      current[entry[1] as "command" | "args"] = JSON.parse(entry[2]);
+    } catch {
+      return false;
+    }
+  }
+  return servers.length > 0 && servers.every((s) =>
+    typeof s.command === "string"
+    && Array.isArray(s.args) && s.args.every((a) => typeof a === "string")
+    && isNdxMcpServer({ name: "", command: s.command, args: s.args as string[], url: null }));
 }
 
 function coversDir(blocked: string[], dir: string): boolean {
@@ -1720,7 +1770,10 @@ function assessRawFindings(config: RepoExecutionConfig): RepoTrustFinding[] {
     }
   }
 
-  const hookFiles = config.assistantFiles.filter((f) => f.path !== ".claude/settings.json").map((f) => f.path);
+  const hookFiles = config.assistantFiles
+    .filter((f) => f.path !== ".claude/settings.json")
+    .filter((f) => !(f.path === ".codex/config.toml" && config.codexConfigNdxOnly))
+    .map((f) => f.path);
   if (hookFiles.length) {
     findings.push({
       code: "assistant-hooks",
