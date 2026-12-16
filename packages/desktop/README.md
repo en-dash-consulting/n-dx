@@ -1,0 +1,280 @@
+# @n-dx/desktop
+
+n-dx Desktop beta for macOS and Windows: a thin Electron shell around the
+hub-served dashboard. A packaged app carries n-dx itself, with Node.js built
+in, so it needs nothing else installed.
+Private workspace package; see `AGENTS.md` for its boundaries.
+
+## What the beta is
+
+One window that shows the real dashboard the hub already serves, signed in for
+you, with a machine-wide workspace around it:
+
+- a collapsible sidebar listing every repository registered with the hub and
+  its linked worktrees, with status;
+- a read-only global monitor — Overview, All runs, Attention, Queue — built from
+  the hub's project list, its queue and each project's live runs;
+- a click on any run lands in that project's dashboard on the run's page.
+
+It is not a second scheduler or PRD store. Starting, stopping, retrying and
+approving stay in the project dashboard. Quitting the app leaves the hub,
+project servers, MCP sessions and agent runs running.
+
+## Requirements
+
+**The packaged app** (`package:mac`, `package:win`) needs nothing installed:
+it carries the standalone n-dx executable (Node.js and every n-dx package
+inside, from `scripts/build-exe.mjs`) and starts the hub with it. macOS 12+
+or Windows 10 1809+ (64-bit, x64 or Arm). What n-dx itself drives stays the
+user's own: `git` for worktrees, and Claude Code or Codex (or an API key) for
+agent runs.
+
+**From source** (`pnpm desktop`):
+
+- macOS or Windows
+- Node ≥ 22 and pnpm ≥ 10
+- A built checkout of this repository
+- An installed `ndx`, n-dx 1.0.0 or later, to register repositories and start
+  the hub. See [First run](#first-run) for how the app finds it.
+
+## Install, build, launch, stop, relaunch
+
+From the repository root:
+
+```sh
+pnpm install                       # dependencies; never downloads the Electron binary
+pnpm build                         # builds every package, desktop included
+pnpm desktop                       # builds desktop, fetches Electron if missing, launches
+```
+
+The Electron binary (a pinned `45.7.0`) is fetched by `pnpm desktop` on first
+launch only, by `packages/desktop/scripts/ensure-electron.mjs`; `pnpm install`
+and CI never download it.
+
+`pnpm desktop` finds the per-user hub through `$NDX_HOME/hub.pid` (default
+`~/.ndx`, port 3117). It never starts or replaces a hub on its own. It starts
+one only when you ask, with **Start Hub…** on the connect screen or:
+
+```sh
+pnpm desktop -- --project <dir>    # start the hub for <dir> if none runs, register <dir> if it is new
+pnpm desktop -- --hub-port <n>     # look for, or start, a hub on another port
+```
+
+Environment: `NDX_BIN` (the `ndx` to use, first in the lookup), `NDX_DESKTOP_PROJECT`,
+`NDX_DESKTOP_HUB_PORT`. Only one app instance runs; launching again focuses the
+open window.
+
+**Stop** the app with ⌘Q or by closing the window. Nothing else stops: the hub
+and agent runs keep going. To stop the hub too: `ndx hub stop`.
+
+**Relaunch** with `pnpm desktop` again. The app reconnects to the running hub,
+reopens your last repository, worktree, sidebar state and grouping, and signs in again with a fresh single-use link.
+
+## First run
+
+An app opened from Finder does not get your shell's PATH, so `ndx` installed
+with nvm, Homebrew or pnpm is not on it. With no hub running, the app looks for
+`ndx` in this order:
+
+1. `NDX_BIN`
+2. the binary you picked with **Choose ndx…**, remembered between launches
+3. the `ndx` built into a packaged app (`Contents/MacOS/ndx`,
+   `resources\ndx\ndx.exe`), run from a per-user copy for each app version:
+   `~/Library/Application Support/n-dx Desktop/ndx/` on macOS,
+   `%LOCALAPPDATA%\n-dx Desktop\ndx\` on Windows. The hub outlives the app, so
+   it keeps working when the app is moved, updated or its disk image ejected.
+   It needs no Node.js.
+   Its first run unpacks its runtime once, so it is given two minutes.
+4. PATH
+5. the PATH your login shell sets up (`$SHELL -i -l`, 5 s timeout; not on
+   Windows). The app reads only that one line of output and runs nothing from it.
+
+An installed `ndx` runs under the first `node` beside it or on those paths. The
+connect screen then shows one state, each with one next step:
+
+| State | Next step |
+|-------|-----------|
+| Node.js missing or older than 22 | Install Node.js 22 or later, then Retry |
+| `ndx` missing, or it does not run | `npm install -g @n-dx/core`, then Retry, or Choose ndx… |
+| `ndx` older than 1.0.0 | `npm install -g @n-dx/core@latest`, then Retry |
+| Hub not running | **Start Hub…**: pick a repository folder, and the app runs `ndx start <folder>` |
+| Hub recorded but not answering | Retry. The app never starts a second hub |
+
+The app shows these commands for you to run and installs nothing itself. A
+running hub older than 1.0.0 (by `GET /api/hub/health`'s `build.version`) gets
+a warning in the sidebar with the update command. Its pages stay open.
+
+## Two-repository walkthrough
+
+```sh
+ndx start ~/code/repo-a            # starts the hub and registers repo-a
+ndx start ~/code/repo-b            # registers repo-b with the same hub
+pnpm desktop                       # from the n-dx checkout
+```
+
+1. The sidebar lists `repo-a` and `repo-b`, each with a status dot. A repository
+   with linked git worktrees shows them beneath it.
+2. Click `repo-a`: its dashboard opens on Work → Now. Click `repo-b`: the same
+   window switches repositories; each keeps its own sign-in and page.
+3. Click a worktree to open `/p/<id>/w/<key>/work` for that checkout.
+4. Start a task in `repo-a`'s dashboard (or `ndx work` in a terminal), then open
+   **All runs**: the run appears under Running. Click it to land on its live page;
+   ⌘[ (Back) returns to All runs.
+5. Quit the app (⌘Q) mid-run, relaunch with `pnpm desktop`: the run is still
+   going and the monitor shows it again.
+
+## Five-minute manual test
+
+Against two real repositories as above, or against the fixture below.
+
+1. `pnpm desktop`: the window opens on a dashboard, Work → Now, with no sign-in notice.
+2. Sidebar: both repositories listed; an unreachable one is marked unavailable, the rest keep working.
+3. Click a worktree: the title strip shows `repo · branch` and the dashboard address ends `/w/<key>/work`.
+4. **All runs**: running runs, runs with no heartbeat and failures sit under the right headings, none twice. Switch **By repo** and back.
+5. Click a run, then Back (⌘[): the same grouping and scroll position return.
+6. Toggle the sidebar: the dashboard widens by the sidebar's width and narrows again.
+7. In the dashboard's bottom bar choose Light then Dark: the shell follows.
+8. Quit with ⌘Q. In a terminal `ndx hub status` still shows the hub; runs keep going. Relaunch and confirm it reconnects.
+
+## Global monitor
+
+The sidebar's Workspace entries are a read-only, machine-wide view of agent runs:
+
+- **Overview** — a card per repository (online or unavailable, worktrees, running and attention counts) and a machine strip: dashboard slots in use, terminal runs, queued, admission.
+- **All runs** — Needs attention, Running and Queue, grouped by status or by repository (remembered).
+- **Attention** — failed runs from the last hour, runs with no heartbeat (stale or process gone; not failed), and queue entries the hub dropped, with their error.
+- **Queue** — the hub's machine-wide queue in FIFO order, with wait time and reason (all slots in use, or paused for low memory).
+
+It polls every 4 s while one of these views shows and every 15 s otherwise, again on window focus and on reconnecting to the hub; a project that fails backs off and shows as unavailable while the rest keep updating. Clicking a run opens `/p/<id>/[w/<key>/]live/task/<taskId>?run=<runId>` (a run without a task: `hench-runs/<runId>`; a queued entry: that worktree's Work page). Back (⌘[) from there returns to the view with its grouping and scroll position. Start, stop, retry and approval stay in the project dashboard.
+
+## Fixture workspace
+
+Try the app against throwaway data instead of your real projects. The fixture
+builds everything under one temp dir, sets `NDX_HOME` to `<tmp>/ndx-home` for
+every process it starts, and never touches port 3117, `~/.ndx` or a model.
+
+```sh
+pnpm --filter @n-dx/core build     # once: the fixture drives the built CLI
+pnpm desktop:fixture up [--dir <tmp>] [--port <n>]   # from the repository root
+```
+
+`up` creates:
+
+- git repositories `alpha` and `beta`, each initialised with `ndx init` and two seeded tasks;
+- alpha's linked worktree `feat/queue`, listed as a workspace of alpha;
+- `gamma`, registered and then deleted, so the hub reports it unreachable;
+- a hub on a free port, serving all three;
+- simulated hench run records: a fresh run in alpha, a fresh run in alpha's `feat/queue` worktree, a stale run in beta (heartbeat older than five minutes, pid alive) and a run in beta that failed minutes ago. A fixture-owned ticker keeps the two fresh heartbeats current; `sleep`-style node processes stand in for the live pids.
+
+It prints the launch line, which has this shape:
+
+```sh
+NDX_HOME=<tmp>/ndx-home NDX_DESKTOP_HUB_PORT=<port> pnpm desktop
+```
+
+Limits, also printed by `up`: the project server marks a run as started from the
+dashboard only while it holds the `ndx work` it spawned, and the hub queues a
+request only when dashboard runs fill `hub.maxSessions`. Both need a real agent
+run, which the fixture never starts, so its live runs read as terminal-started
+and `/api/hub/queue` is an empty queue with `maxSessions` set to 1.
+
+Stop it with the `--dir` that `up` printed:
+
+```sh
+pnpm desktop:fixture down --dir <tmp>
+```
+
+`down` stops only the pids recorded in `<tmp>/fixture.json` (each re-checked
+against its command line) and deletes the temp dir.
+
+## Smoke test
+
+```sh
+pnpm --filter @n-dx/desktop smoke
+```
+
+Builds the app, brings up a fixture in its own temp dir, launches the real
+Electron window and drives both web contents over Chromium's DevTools protocol
+(no extra dependency; Playwright's `_electron` hangs on some machines). It
+checks the signed-in landing, the sidebar, worktree switching, All runs and its
+groupings, a run deep link and Back, sidebar collapse, the theme link, that
+quitting leaves the hub, project servers and fixture processes alive, and that a
+relaunch reconnects. Screenshots of each step go to `packages/desktop/smoke-output/`
+(gitignored), and the fixture is torn down on success or failure.
+
+It opens a window, so run it from a desktop session, not from a sandbox or CI.
+It is not part of `pnpm test` or CI.
+
+## Security model
+
+- The hub token is read in the main process only. The renderers get a
+  single-use nonce link (`POST /api/auth/nonce`, one per top-level dashboard
+  load), never the token; neither is logged.
+- Every web contents runs with `contextIsolation`, no Node integration and the
+  Chromium sandbox. The shell's preload exposes a small allow-listed API, not
+  `ipcRenderer`.
+- The shell page has no network (`connect-src 'none'`); all of its text is set
+  as text, never parsed as markup.
+- Navigation and `window.open` are limited to the hub's origin; anything else
+  opens in the system browser.
+- The app only reads from the hub (plus the nonce request and registering a
+  repository you ask for). It has no stop, delete or hand-over call, so it can
+  never be why a hub restarts, and quitting leaves the hub running.
+- Update checks send nothing about you or your projects, and read only the
+  allow-listed feed (see Updates).
+
+## Updates
+
+A packaged app checks `https://docs.n-dx.dev/desktop/darwin-<arch>.json` 30
+seconds after launch and then daily. When the feed offers a newer version it
+asks, and downloads nothing until you choose **Update**. Once the download is
+ready it asks again; **Restart to Update** is the only way it restarts.
+Choosing Later installs it the next time you quit. Restarting, like quitting,
+leaves the hub, project servers and agent runs going.
+
+- **n-dx Desktop > Check for Updates…** always checks and always answers.
+  **Check for Updates Automatically** (also a box in the offer) turns the
+  daily checks off. Automatic checks that fail, or find no feed, say nothing.
+- A source checkout (`pnpm desktop`) never checks.
+- Only a Developer ID build can install an update; an ad-hoc build says so and
+  points to the download page.
+- The feed is untrusted: it must point at a `.zip` of this repository's
+  `desktop-v<version>` release, and its text is shown as plain text.
+- **Trying it locally:**
+  1. `pnpm --filter @n-dx/desktop package:mac --arch=arm64 --dir`, then
+     `node scripts/package-mac.mjs --arch=arm64 --archive` for a zip.
+  2. `node scripts/update-feed.mjs --version=9.9.9 --out=/tmp/feed`; in
+     `/tmp/feed/darwin-arm64.json` set `url` to
+     `http://127.0.0.1:8000/app-9.9.9.zip`, and copy the zip from step 1 to
+     `/tmp/feed/app-9.9.9.zip`.
+  3. `python3 -m http.server 8000 --bind 127.0.0.1 -d /tmp/feed`
+  4. `NDX_DESKTOP_UPDATE_FEED=http://127.0.0.1:8000/darwin-arm64.json "release/arm64/n-dx Desktop.app/Contents/MacOS/n-dx Desktop"`
+
+  The offer, Not Now and Update work. Squirrel then refuses the ad-hoc
+  signature, and the app says this copy cannot install updates. Only a build
+  that is not release-signed reads the variable.
+
+## Known limitations
+
+- macOS and Windows; Linux is planned. Until the first signed release a build
+  is unsigned (and on macOS not notarised).
+- Windows: a portable zip, no installer. An update opens the new zip in the
+  browser, and the user replaces the app's folder with it.
+- macOS: the built-in `ndx` runs its code from a runtime it unpacks once into
+  `~/Library/Caches/n-dx/runtime`, outside the signed app, and does not check
+  those files again. A program running as you could change them, and its code
+  would then run with whatever file access you gave n-dx Desktop (Documents,
+  Desktop). Sealing the runtime inside the app would close this, but an update
+  would then have to restart the hub and stop runs in progress; that decision
+  is open with the macOS packaging.
+- The built-in `ndx` is not put on PATH, so a terminal or an MCP client
+  outside the app does not see it. `ndx init` run by the app's `ndx` writes
+  `ndx` as the MCP command, which then needs an `ndx` on PATH.
+- The monitor polls (4 s / 15 s) rather than receiving pushes.
+- The monitor is read-only: no start, stop, retry or approval outside a project's
+  dashboard, and no global approvals.
+- No native notifications.
+- Dashboard-started runs and queued requests need a real agent run, so the
+  fixture and the smoke test cover them only through unit tests.
+- A repository whose server stops answering shows as unavailable; the app never
+  restarts servers or the hub.

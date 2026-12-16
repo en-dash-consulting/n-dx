@@ -1,0 +1,10 @@
+export const COLORS: { P: number[]; G: number[]; background: number[] };
+export const REX: string[];
+export const CANVAS: number;
+export const SHAPE: number;
+export const RADIUS: number;
+export const CELL: number;
+export function renderPixels(): Uint8Array;
+export function encodePng(rgba: Uint8Array, width?: number, height?: number): Buffer;
+export function renderSvg(): string;
+export function writeIcon(dir: string): { png: string; svg: string };
