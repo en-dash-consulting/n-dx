@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildBwrapArgs,
@@ -446,6 +446,70 @@ posixOnly("tool children and the project's own PRD and hench config", () => {
     expect(readFileSync(join(project, ".rex", "config.json"), "utf-8")).toBe('{"project":"x"}');
     expect(readFileSync(join(project, ".hench", "config.json"), "utf-8")).toBe('{"guard":{}}');
     expect(existsSync(join(project, ".rex", "new.md"))).toBe(false);
+  });
+});
+
+// Paths built with the host separator, so these cases run on every host: the
+// plan is pure once the probes are injected.
+describe("bubblewrap and a protected path replaced by a symlink", () => {
+  const root = join(sep, "srv");
+  const proj = join(root, "proj");
+  const home = join(root, "home", "op");
+  const p: SandboxPolicy = { kind: "tool", projectDir: proj, tmpDir: join(root, "scratch"), network: "none", homeDir: home, readOnlyRoots: [] };
+  const [legacyRex, ndxRex, legacyHenchConfig] = readableProjectPathsFor("tool", proj);
+  const container = join(proj, ".ndx");
+  const roBind = (path: string) => `--ro-bind ${path} ${path}`;
+  const plan = (existing: string[], links: Record<string, string>, policy: SandboxPolicy = p) =>
+    buildBwrapArgs(policy, (q) => existing.includes(q), (q) => q !== legacyHenchConfig, (q) => links[q] ?? q).join(" ");
+
+  it("does not bind a .ndx/rex the child linked to the home directory, and still binds the real .rex", () => {
+    const joined = plan([legacyRex, container, ndxRex], { [ndxRex]: home });
+    expect(joined).toContain(`--tmpfs ${container}`);
+    expect(joined).not.toContain(roBind(ndxRex));
+    expect(joined).toContain(roBind(legacyRex));
+  });
+
+  it("does not bind a hench config linked to a credential, even one inside a granted root", () => {
+    const token = resolve(home, ".ssh", "id_ed25519");
+    const joined = plan([legacyRex, legacyHenchConfig], { [legacyHenchConfig]: token }, { ...p, readOnlyRoots: [resolve(home, ".ssh")] });
+    expect(joined).not.toContain(roBind(legacyHenchConfig));
+  });
+
+  it("binds a PRD directory linked somewhere the policy already grants: inside the project, or a system root", () => {
+    expect(plan([legacyRex], { [legacyRex]: join(proj, "shared", "rex") })).toContain(roBind(legacyRex));
+    expect(plan([legacyRex], { [legacyRex]: "/usr/share/rex" })).toContain(roBind(legacyRex));
+    expect(plan([legacyRex], { [legacyRex]: join(home, "elsewhere") })).not.toContain(roBind(legacyRex));
+  });
+
+  it("does not bind a git hook's read-only path linked out of the project", () => {
+    const hench = join(proj, ".hench");
+    const hook: SandboxPolicy = { ...p, kind: "git-hook" };
+    expect(plan([hench], { [hench]: home }, hook)).not.toContain(roBind(hench));
+    expect(plan([hench], {}, hook)).toContain(roBind(hench));
+  });
+
+  const host = detectSandboxBackend();
+  it.skipIf(host.name !== "bwrap" || !host.available)("bwrap: a child cannot read outside the sandbox through a .ndx/rex or .git/hooks it linked there", () => {
+    const project = realTemp("sbx-link-proj-");
+    const outside = realTemp("sbx-link-outside-");
+    writeFileSync(join(outside, "secret.txt"), "secret");
+    mkdirSync(join(project, ".rex"));
+    mkdirSync(join(project, ".ndx"));
+    symlinkSync(outside, join(project, ".ndx", "rex"));
+    mkdirSync(join(project, ".git"));
+    writeFileSync(join(project, ".git", "config"), "[core]\n");
+    symlinkSync(outside, join(project, ".git", "hooks"));
+    const policy: SandboxPolicy = { ...p, projectDir: project, homeDir: undefined, tmpDir: realTemp("sbx-link-tmp-"), ndxHome: realTemp("sbx-link-home-"), readOnlyRoots: nodeToolchainRoots().map((r) => realpathSync(r)) };
+    const probe = [
+      "const fs = require('fs');",
+      "const tryIt = (f) => { try { return String(f()); } catch (e) { return e.code; } };",
+      "console.log(JSON.stringify({ viaPrd: tryIt(() => fs.readFileSync('.ndx/rex/secret.txt', 'utf8')), viaHooks: tryIt(() => fs.readFileSync('.git/hooks/secret.txt', 'utf8')) }));",
+    ].join("\n");
+    const inv = wrapInSandbox(process.execPath, ["-e", probe], policy, host);
+    const out = spawnSync(inv.file, inv.args, { cwd: project, encoding: "utf-8", env: { ...process.env, ...inv.env } });
+    const seen = JSON.parse(out.stdout.trim());
+    expect(seen.viaPrd).not.toBe("secret");
+    expect(seen.viaHooks).not.toBe("secret");
   });
 });
 
