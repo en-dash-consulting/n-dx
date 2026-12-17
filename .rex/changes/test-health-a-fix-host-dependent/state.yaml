@@ -74,7 +74,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-17T06:04:56.097Z"
+    lastModified: "2026-12-17T20:54:23.982Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -128,6 +128,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand under the hub's hand-close rules; the gate did not pass. Work: 17c4b2ac2.\n- Gate (run 2ef51dc2): \"Test gate selected: root, desktop, graview, graview-face, hench, lang-go, lang-java, lang-kit, lang-php, lang-python, lang-runtime, lang-sql, lang-terraform, llm-client, rex, sourcevision, web\". Every failure was an accepted cause:\n  - local port refused: root, sourcevision and web refused to start; desktop hub-connection, graview-face serve.test.ts and llm-client local-provider-streaming hit listen EPERM;\n  - ps refused: hench's two test-gate-kill-tree tests;\n  - .hench hidden: llm-client repo-trust.\n- My own run outside the sandbox at 747464ce4 passed: run-all-tests all 17/17, root-policy 282/282, register record (report mode) \"0 unregistered, 0 stale, 0 missing\", cli-dev 2/2, scheduler-startup 12/12.\n- Linux and Windows have not run this commit; the Windows rows and the cmd.exe unwrap are proven only by the Windows CI legs, which must pass on all three systems before merge."
     lastModified: "2026-12-16T17:42:25.346Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5cbd131e-4f57-4561-bcc3-490c0907c207":
+    lastModified: "2026-12-17T20:54:23.982Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7b1c9ac9-bbe9-4e72-96fb-eca3d00b0b35":
     status: "completed"
