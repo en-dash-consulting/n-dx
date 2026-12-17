@@ -1,9 +1,24 @@
 schema: "rex/v2"
 items:
   "9262b7bf-02d5-43d4-81fc-ba9b5cc8624c":
-    lastModified: "2026-12-17T05:35:29.895Z"
+    status: "completed"
+    startedAt: "2026-12-17T05:39:02.982Z"
+    completedAt: "2026-12-17T05:57:28.646Z"
+    endedAt: "2026-12-17T05:57:28.646Z"
+    activeIntervals: [{"end":"2026-12-17T05:45:20.291Z","start":"2026-12-17T05:39:02.982Z"},{"end":"2026-12-17T05:57:28.646Z","start":"2026-12-17T05:57:28.646Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 0add0b2ddcb5c1bd23360829532aa652e4ca2140]: hench, llm-client, rex, sourcevision, web, core\nFailing tests (35):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- resumes an eligible chain exactly once, with the exact codex exec resume argv\n- counts the resumed task against the chain rather than restarting it\n- never spawns a resume for a chain rejected as worktree-changed\n- never spawns a resume for a chain rejected as ref-changed\n- never spawns a resume for a chain rejected as sourcevision-changed\n… and 27 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Docs in 799aefa46 (SECURITY.md, README Network bullet, the loopback changeset, sandbox.ts comments): the project-and-scratch Unix-socket limit is stated as macOS-only; Linux is a private IP and abstract-socket namespace with pathname sockets limited by the writable mounts. Closed by hand under the user's overnight rule: hench's gate failed only inside the installed runner's sandbox (listen EPERM on 127.0.0.1, EPERM on ~/.codex). Own checks on macOS, outside the sandbox, at 799aefa46: build passes; root 5668 passed / 0 failed; hench 6460 passed / 0 failed; llm-client 3199 passed / 0 failed with GOPATH unset; rex analyze-usage-window 2/2."
+    lastModified: "2026-12-17T05:57:28.646Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d59a8bc4-0700-4028-b5be-db6ae149400e":
+    status: "completed"
+    startedAt: "2026-12-17T05:57:28.646Z"
+    completedAt: "2026-12-17T05:57:28.646Z"
+    endedAt: "2026-12-17T05:57:28.646Z"
+    activeIntervals: [{"end":"2026-12-17T05:57:28.646Z","start":"2026-12-17T05:57:28.646Z"}]
+    appliedAt: "2026-12-17T05:57:28.646Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T05:35:14.678Z"
-    lastModified: "2026-12-17T05:35:29.895Z"
+    lastModified: "2026-12-17T05:57:28.646Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
