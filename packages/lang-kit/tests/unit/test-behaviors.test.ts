@@ -123,6 +123,12 @@ describe("typescriptTestMockPatterns (experimental, outside the pack contract)",
     expect(mocks.promisify).toEqual({ module: "util", callee: "promisify", wraps: { module: "child_process", callees: ["exec", "execFile"] } });
     expect(table.patterns.some((p) => p.callee === "promisify")).toBe(false);
   });
+
+  it("names the module mocks that are not hoisted and the calls a factory loads the real module with", () => {
+    expect(mocks.deferredMockCalls).toEqual(["vi.doMock", "jest.doMock"]);
+    expect(table.mockCalls).toEqual(expect.arrayContaining(mocks.deferredMockCalls));
+    expect(mocks.actualImportCalls).toEqual(["vi.importActual", "jest.requireActual"]);
+  });
 });
 
 describe("typescriptTestTimingPatterns (experimental, outside the pack contract)", () => {

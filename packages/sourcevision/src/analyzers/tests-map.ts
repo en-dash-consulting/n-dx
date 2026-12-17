@@ -107,7 +107,16 @@ const CLOCK_KINDS: readonly ClockKind[] = ["sleep", "date", "performance"];
  * - `module`: calls resolving to the module (`vi.mock("node:child_process")`),
  *   or to one `member` of it (`vi.spyOn(cp, "spawn").mockReturnValue(…)`);
  *   `module` without the `node:` scheme. A relative path names a project
- *   helper file, whose behaviours {@link buildTestsMap} marks as mocked.
+ *   helper file, whose behaviours {@link buildTestsMap} marks as mocked, and
+ *   matches a fact's module only when both name the same file.
+ *   `factory` says how a whole-module mock builds the module: absent, an
+ *   automock, which loads the original (its top-level code runs) and fakes
+ *   its functions; `replace`, a factory standing in for it; `keep`, a factory
+ *   that loads the original (`importOriginal`, `vi.importActual`), which
+ *   leaves a helper real. `deferred` for a call that is not hoisted
+ *   (`vi.doMock`): it replaces a helper only where a later dynamic `import()`
+ *   in the same body loads it ({@link UseRef.mocked}). `spy` for a member a
+ *   spy replaces, which a `promisify` wrapper made before it bypasses.
  * - `global`: calls through a global (`fetch`, for `vi.stubGlobal("fetch", …)`)
  *   or one member of it (`Date.now`), covering that path and below it.
  * - `timers`: a fake clock (`vi.useFakeTimers()`), covering sleeps and
@@ -116,7 +125,14 @@ const CLOCK_KINDS: readonly ClockKind[] = ["sleep", "date", "performance"];
  *   then carry {@link ResolvedTestBehaviorFact.clockCovered} instead.
  */
 export type TestMock =
-  | { readonly kind: "module"; readonly module: string; readonly member?: string }
+  | {
+    readonly kind: "module";
+    readonly module: string;
+    readonly member?: string;
+    readonly factory?: "replace" | "keep";
+    readonly deferred?: true;
+    readonly spy?: true;
+  }
   | { readonly kind: "global"; readonly path: string }
   | { readonly kind: "timers"; readonly fakes?: readonly ClockKind[]; readonly scoped?: true };
 
@@ -150,6 +166,8 @@ export interface ResolvedTestBehaviorFact extends TestBehaviorFact {
   readonly clockCovered?: true;
   /** A network call whose target is this machine ({@link loopbackJudge}). */
   readonly loopback?: true;
+  /** A call through a `promisify` wrapper, which holds the function it was given. */
+  readonly promisified?: true;
 }
 
 /** How a use reaches its target: a top-level declaration of the same file, an import binding, or a whole module. */
@@ -167,6 +185,8 @@ export interface UseRef {
   readonly call: boolean;
   /** The kinds this file's fake clock covers where the reference sits. */
   readonly clock?: readonly ClockKind[];
+  /** A dynamic `import()` that a `vi.doMock` of the same module earlier in its body replaces. */
+  readonly mocked?: true;
 }
 
 /** An import of a relative module: what a local name is bound to. */
@@ -227,16 +247,38 @@ export function clockKindOf(
   return viaModule || performance.callees.includes(fact.globalPath ?? fact.callee) ? "performance" : "date";
 }
 
-/** True when `mock` replaces the behaviour `fact` records; a `scoped` fake clock never does here. */
-export function mockCovers(mock: TestMock, fact: ResolvedTestBehaviorFact): boolean {
+const JS_TS_SPEC_EXTENSION = /\.(?:[cm]?[jt]sx?)$/i;
+
+/** The file a relative `spec` written in `from` names, without its extension or `/index`. */
+const specStem = (from: string, spec: string): string =>
+  posix.normalize(posix.join(posix.dirname(from), spec)).replace(JS_TS_SPEC_EXTENSION, "").replace(/\/index$/, "");
+
+/**
+ * True when `mock` replaces the behaviour `fact` records; a `scoped` fake
+ * clock never does here, nor a spy a call through a `promisify` wrapper.
+ * Given `files` (where the mock and the fact are written), a relative module
+ * on either side matches only a relative one naming the same file; without
+ * them, modules compare as written.
+ */
+export function mockCovers(
+  mock: TestMock,
+  fact: ResolvedTestBehaviorFact,
+  files?: { readonly mock: string; readonly fact: string },
+): boolean {
   switch (mock.kind) {
     case "timers": {
       const kind = clockKindOf(fact);
       return !mock.scoped && kind !== undefined && (mock.fakes === undefined || mock.fakes.includes(kind));
     }
     case "module": {
+      if (mock.spy && fact.promisified) return false;
+      const same = (module: string): boolean => {
+        const relative = isRelativeSpec(module);
+        if (files === undefined || (!relative && !isRelativeSpec(mock.module))) return moduleKey(module) === mock.module;
+        return relative && isRelativeSpec(mock.module) && specStem(files.fact, module) === specStem(files.mock, mock.module);
+      };
       const hit = (module: string | undefined, name: string | undefined): boolean =>
-        module !== undefined && moduleKey(module) === mock.module && (mock.member === undefined || name === mock.member);
+        module !== undefined && same(module) && (mock.member === undefined || name === mock.member);
       return hit(fact.module, fact.resolvedName) || hit(fact.receiverModule, fact.receiverName);
     }
     case "global":
@@ -253,6 +295,8 @@ interface Binding {
   readonly kind: UseImport["kind"];
   /** Bound by a variable declaration (`require`, `import()`), in whatever scope that sits. */
   readonly fromVariable?: true;
+  /** For `fromVariable`: the declaration's initializer, which loads the module. */
+  readonly load?: ts.Expression;
 }
 
 const stringArg = (node: ts.Expression | undefined): string | undefined =>
@@ -289,12 +333,13 @@ function collectBindings(sf: ts.SourceFile): Map<string, Binding> {
     } else if (ts.isVariableDeclaration(node)) {
       const module = loadedModule(node.initializer);
       if (module !== undefined) {
-        if (ts.isIdentifier(node.name)) bindings.set(node.name.text, { module, kind: "namespace", fromVariable: true });
+        const load = node.initializer!;
+        if (ts.isIdentifier(node.name)) bindings.set(node.name.text, { module, kind: "namespace", fromVariable: true, load });
         else if (ts.isObjectBindingPattern(node.name)) {
           for (const el of node.name.elements) {
             if (!ts.isIdentifier(el.name)) continue;
             const imported = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text;
-            bindings.set(el.name.text, { module, imported, kind: "named", fromVariable: true });
+            bindings.set(el.name.text, { module, imported, kind: "named", fromVariable: true, load });
           }
         }
       }
@@ -410,6 +455,31 @@ function setsOption(options: ts.Expression | undefined, name: string): boolean {
   return (peel(options) as ts.ObjectLiteralExpression).properties.some((p) =>
     ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) &&
     p.name.text === name && p.initializer.kind === ts.SyntaxKind.TrueKeyword);
+}
+
+/**
+ * How a module mock's second argument builds the module ({@link TestMock}):
+ * undefined for none or an options object (an automock), `keep` for a
+ * factory function that loads the original (its first parameter called, or
+ * one of `actualCalls`), else `replace`.
+ */
+function factoryOf(arg: ts.Expression | undefined, actualCalls: ReadonlySet<string>): "replace" | "keep" | undefined {
+  const fn = arg === undefined ? undefined : peel(arg);
+  if (fn === undefined || ts.isObjectLiteralExpression(fn)) return undefined;
+  if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return "replace";
+  const param = fn.parameters[0]?.name;
+  const original = param !== undefined && ts.isIdentifier(param) ? param.text : undefined;
+  const loadsOriginal = (n: ts.Node): boolean =>
+    (ts.isCallExpression(n) && (actualCalls.has(calleeText(n.expression)) ||
+      (original !== undefined && ts.isIdentifier(n.expression) && n.expression.text === original))) ||
+    ts.forEachChild(n, loadsOriginal) === true;
+  return loadsOriginal(fn.body) ? "keep" : "replace";
+}
+
+/** The function-like node holding `node`, or its file. */
+function enclosingBody(node: ts.Node): ts.Node {
+  for (let n = node.parent; n !== undefined; n = n.parent) if (ts.isFunctionLike(n)) return n;
+  return node.getSourceFile();
 }
 
 /**
@@ -629,7 +699,7 @@ function assignedValues(sf: ts.SourceFile): Map<string, ts.Expression[]> {
 
 const mockKey = (m: TestMock): string =>
   m.kind === "module"
-    ? `module\0${m.module}\0${m.member ?? ""}`
+    ? `module\0${m.module}\0${m.member ?? ""}\0${m.factory ?? ""}\0${m.deferred ? "deferred" : ""}\0${m.spy ? "spy" : ""}`
     : m.kind === "global" ? `global\0${m.path}` : `timers\0${m.fakes?.join(",") ?? "*"}\0${m.scoped ? "scoped" : ""}`;
 
 // ── Helper uses ──────────────────────────────────────────────────────────────
@@ -800,6 +870,7 @@ function collectUses(
   runCalls: ReadonlySet<string>,
   clockAt: (node: ts.Node) => readonly ClockKind[] | undefined,
   scopeCache: Map<ts.Node, Set<string>>,
+  mockedLoad: (load: ts.Node) => boolean,
 ): FileUses {
   const { holders, exports, reExports } = declarations(sf);
   const imports = new Map<string, UseImport>();
@@ -808,10 +879,11 @@ function collectUses(
   }
   const refs: UseRef[] = [];
   const specs = new Set<string>();
-  const ref = (node: ts.Node, target: UseTarget, call: boolean): void => {
+  const ref = (node: ts.Node, target: UseTarget, call: boolean, load?: ts.Node): void => {
     const from = holderOf(node);
     const clock = clockAt(node);
-    refs.push({ ...(from === undefined ? {} : { from }), target, call, ...(clock === undefined ? {} : { clock }) });
+    const mocked = load !== undefined && mockedLoad(load);
+    refs.push({ ...(from === undefined ? {} : { from }), target, call, ...(clock === undefined ? {} : { clock }), ...(mocked ? { mocked } : {}) });
   };
   const visit = (node: ts.Node): void => {
     if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return;
@@ -826,7 +898,7 @@ function collectUses(
       const spec = loadedModule(node);
       if (spec !== undefined && isRelativeSpec(spec)) {
         specs.add(spec);
-        if (!isBoundLoad(node)) ref(node, { spec }, false);
+        if (!isBoundLoad(node)) ref(node, { spec }, false, node);
       }
     }
     if (ts.isIdentifier(node) && isReference(node)) {
@@ -836,7 +908,7 @@ function collectUses(
       // A `require`/`import()` binding is declared in a scope of its own: no shadow check.
       if ((binding !== undefined || holders.has(name)) && !((statically || binding === undefined) && isShadowed(node, scopeCache))) {
         const { member, call } = useOf(node, runCalls);
-        if (binding !== undefined) ref(node, { binding: name, ...(member === undefined ? {} : { member }) }, call);
+        if (binding !== undefined) ref(node, { binding: name, ...(member === undefined ? {} : { member }) }, call, bindings.get(name)?.load);
         else if (holderOf(node) !== name) ref(node, { local: name }, call);
       }
     }
@@ -1268,6 +1340,9 @@ function promisifiedSpawn(
     const b = bindings.get(arg.text);
     return b?.kind === "named" ? fromModule(b, b.imported) : undefined;
   }
+  // `require("child_process").exec`
+  const loaded = ts.isPropertyAccessExpression(arg) ? loadedModule(arg.expression) : undefined;
+  if (loaded !== undefined) return fromModule({ module: loaded, kind: "namespace" }, (arg as ts.PropertyAccessExpression).name.text);
   if (ts.isPropertyAccessExpression(arg) && ts.isIdentifier(arg.expression)) {
     const b = bindings.get(arg.expression.text);
     return b !== undefined && b.kind !== "named" ? fromModule(b, arg.name.text) : undefined;
@@ -1317,6 +1392,10 @@ export function extractJsTsTestBehaviors(
   const replacements = new Set(mockPatterns.spyReplacements);
   const systemTimeCalls = new Set(mockPatterns.systemTimeCalls);
   const mockValueCalls = new Set(mockPatterns.mockValueCalls);
+  const deferredMockCalls = new Set(mockPatterns.deferredMockCalls);
+  const actualImportCalls = new Set(mockPatterns.actualImportCalls);
+  /** `vi.doMock` calls of relative modules, for the dynamic imports after them ({@link UseRef.mocked}). */
+  const deferredMocks: Array<{ call: ts.CallExpression; stem: string }> = [];
   /** Name-only patterns (`.listen`): a match through them alone needs its receiver judged. */
   const isMemberPattern = (p: TestBehaviorPatternTable["patterns"][number]): boolean => p.module === undefined && p.callee.startsWith(".");
   const memberTable: TestBehaviorPatternTable = { ...table, patterns: table.patterns.filter(isMemberPattern) };
@@ -1357,7 +1436,7 @@ export function extractJsTsTestBehaviors(
     const path = target === undefined ? undefined : namePath(target);
     if (path === undefined || member === undefined) return undefined;
     const binding = bindings.get(path.root.text);
-    if (binding !== undefined) return path.members.length === 0 ? { kind: "module", module: moduleKey(binding.module), member } : undefined;
+    if (binding !== undefined) return path.members.length === 0 ? { kind: "module", module: moduleKey(binding.module), member, spy: true } : undefined;
     const global = globalPath(path.root.text, [...path.members, member]);
     return global === undefined ? undefined : { kind: "global", path: global };
   };
@@ -1432,7 +1511,17 @@ export function extractJsTsTestBehaviors(
         const [first, second] = node.arguments;
         if (mockCalls.has(callee)) {
           const module = mockedModule(first);
-          if (module !== undefined && !setsOption(second, mockPatterns.spyOnlyMockOption)) addMock({ kind: "module", module: moduleKey(module) });
+          if (module !== undefined && !setsOption(second, mockPatterns.spyOnlyMockOption)) {
+            const factory = factoryOf(second, actualImportCalls);
+            const deferred = deferredMockCalls.has(callee);
+            if (deferred && isRelativeSpec(module)) deferredMocks.push({ call: node, stem: specStem(filePath, module) });
+            addMock({
+              kind: "module",
+              module: moduleKey(module),
+              ...(factory === undefined ? {} : { factory }),
+              ...(deferred ? { deferred: true as const } : {}),
+            });
+          }
         }
         if (fakeTimerCalls.has(callee)) fakeClockCalls.push({ call: node, kinds: fakedKinds(first, mockPatterns) });
         if (systemTimeCalls.has(callee)) addMock({ kind: "global", path: "Date" });
@@ -1478,7 +1567,7 @@ export function extractJsTsTestBehaviors(
       const viaWrapper = wrapped === undefined
         ? undefined
         : matchTestBehavior(otherTable, { ...call, module: wrapped.module, resolvedName: wrapped.name });
-      const fact = other ?? byName ?? (viaWrapper === undefined ? undefined : { ...viaWrapper, resolvedName: wrapped!.name });
+      const fact = other ?? byName ?? (viaWrapper === undefined ? undefined : { ...viaWrapper, resolvedName: wrapped!.name, promisified: true as const });
       if (fact !== undefined && !(fact.kind === "sleep" && onlyYields(node, written, binding, resolvedName))) {
         factNodes.push(node);
         const path = binding === undefined ? namePath(node.expression) : undefined;
@@ -1518,7 +1607,16 @@ export function extractJsTsTestBehaviors(
     };
   });
   const runCalls = new Set([...timing.testCalls, ...timing.hookCalls]);
-  const uses = collectUses(sf, bindings, runCalls, clockAt, scopeCache);
+  /** A dynamic `import()` after a `vi.doMock` of the same module in the body holding both. */
+  const mockedLoad = (load: ts.Node): boolean => {
+    const call = peelAwait(load as ts.Expression);
+    if (!ts.isCallExpression(call) || call.expression.kind !== ts.SyntaxKind.ImportKeyword) return false;
+    const spec = stringArg(call.arguments[0]);
+    if (spec === undefined || !isRelativeSpec(spec)) return false;
+    const stem = specStem(filePath, spec);
+    return deferredMocks.some((d) => d.stem === stem && d.call.end <= call.pos && within(enclosingBody(d.call), call));
+  };
+  const uses = collectUses(sf, bindings, runCalls, clockAt, scopeCache, mockedLoad);
   return {
     source: "builtin",
     facts: markTimingFacts(sf, annotated, factNodes, bindings, timing),
@@ -1766,14 +1864,14 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
     // The test's mocks cover its own calls and its helpers'; a helper's mocks its own.
     // The test's fake clock reaches a helper only through `use.out`: it never
     // covers what a helper runs on load, which ESM runs before the test's body.
-    const ownMocks = input.behaviors.get(test)?.mocks ?? [];
-    const helperMocks = ownMocks.filter((m) => m.kind !== "timers");
+    const ownMocks = (input.behaviors.get(test)?.mocks ?? []).map((mock): PlacedMock => ({ mock, file: test }));
+    const helperMocks = ownMocks.filter((m) => m.mock.kind !== "timers");
     const used = helperUse(test, new Set(helpers), out, input.behaviors);
     const behaviors: TestBehavior[] = [];
     for (const file of [test, ...helpers]) {
       const found = input.behaviors.get(file);
       if (found === undefined) continue;
-      const mocks = file === test ? ownMocks : [...helperMocks, ...found.mocks];
+      const mocks = file === test ? ownMocks : [...helperMocks, ...found.mocks.map((mock): PlacedMock => ({ mock, file }))];
       for (const fact of found.facts) {
         const use = file === test ? { real: CALLED, mock: 0, out: ALL_CLOCK } : used.of(file, fact.holder);
         if (use.real === 0 && use.mock === 0) continue;
@@ -1781,7 +1879,7 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
         // The test's fake clock covers a helper's call reached only from code it covers.
         const kind = clockKindOf(fact);
         const clocked = fact.clockCovered === true || (file !== test && kind !== undefined && (use.out & clockBit(kind)) === 0);
-        const mocked = use.real === 0 ? { mocked: true } : mockedField(found.source, fact, mocks, clocked);
+        const mocked = use.real === 0 ? { mocked: true } : mockedField(found.source, file, fact, mocks, clocked);
         behaviors.push({
           kind: fact.kind,
           file,
@@ -1864,21 +1962,29 @@ export function buildTestsMap(input: TestsMapInput): TestsMap {
 
 const tierCounts = (): Record<TestTier, number> => ({ unit: 0, integration: 0, e2e: 0, unknown: 0 });
 
+/** A mock with the file that writes it, which its relative module is read from. */
+interface PlacedMock {
+  readonly mock: TestMock;
+  readonly file: string;
+}
+
 /**
  * A behaviour's `mocked`: absent when the analysis could not confirm a real
  * behaviour of this kind (a pack's facts carry no mock information; a
  * name-only match on a receiver not known to be a server may be no bind at
  * all), `true` when a mock replaces it, its receiver is built from mocks, or
- * a fake clock covers it (`clocked`), else `false`.
+ * a fake clock covers it (`clocked`), else `false`. `file` holds the fact.
  */
 function mockedField(
   source: TestBehavior["source"],
+  file: string,
   fact: ResolvedTestBehaviorFact,
-  mocks: readonly TestMock[],
+  mocks: readonly PlacedMock[],
   clocked: boolean,
 ): { mocked?: boolean } {
   if (source === "pack") return {};
-  if (fact.receiver === "mock" || clocked || mocks.some((m) => mockCovers(m, fact))) return { mocked: true };
+  const covered = mocks.some((m) => mockCovers(m.mock, fact, { mock: m.file, fact: file }));
+  if (fact.receiver === "mock" || clocked || covered) return { mocked: true };
   return fact.receiver === "unknown" ? {} : { mocked: false };
 }
 
@@ -1909,8 +2015,6 @@ interface HelperReach {
   out: number;
 }
 
-const JS_TS_SPEC_EXTENSION = /\.(?:[cm]?[jt]sx?)$/i;
-
 /** The file among `targets` a relative `spec` written in `from` names, extensions and `index` files allowed for. */
 function resolveSpec(from: string, spec: string, targets: readonly string[]): string | undefined {
   if (!isRelativeSpec(spec)) return undefined;
@@ -1931,7 +2035,9 @@ function resolveSpec(from: string, spec: string, targets: readonly string[]): st
  * the test loads runs its top-level code. A helper file the test mocks by
  * relative path (resolved from the test, matched among all its helpers), and
  * code reached only through it, is reached as mocked, whichever helper
- * reaches it.
+ * reaches it; under an automock its top-level code still runs as real. A
+ * factory that keeps the original mocks nothing, and a `vi.doMock` only the
+ * dynamic imports after it ({@link UseRef.mocked}).
  * A file without uses (another language's, or given without) counts every
  * helper it imports whole, as called.
  */
@@ -1946,15 +2052,19 @@ function helperUse(
   const targetsOf = (file: string): readonly string[] => out.get(file) ?? [];
   // Vitest replaces a mocked module for the whole test, whichever file imports it.
   const helperList = [...helpers];
-  const mockedHelpers = new Set(
-    (behaviors.get(test)?.mocks ?? [])
-      .flatMap((m) => (m.kind === "module" && m.member === undefined ? [resolveSpec(test, m.module, helperList)] : []))
-      .filter((p): p is string => p !== undefined),
-  );
+  // A factory keeping the original leaves the helper real, and a `vi.doMock` reaches only the
+  // dynamic imports after it (`UseRef.mocked`). An automock still runs the helper's load code.
+  const mockedHelpers = new Map<string, "automock" | "replace">();
+  for (const m of behaviors.get(test)?.mocks ?? []) {
+    if (m.kind !== "module" || m.member !== undefined || m.deferred || m.factory === "keep") continue;
+    const file = resolveSpec(test, m.module, helperList);
+    if (file !== undefined && mockedHelpers.get(file) !== "replace") mockedHelpers.set(file, m.factory ?? "automock");
+  }
 
   const push = (file: string, node: string, mode: number, viaMock: boolean, outBits: number): void => {
     if (file !== test && !helpers.has(file)) return;
-    const mock = viaMock || mockedHelpers.has(file);
+    const helperMock = mockedHelpers.get(file);
+    const mock = viaMock || helperMock === "replace" || (helperMock === "automock" && node !== TOP);
     const key = `${file}\0${node}`;
     let s = state.get(key);
     if (s === undefined) state.set(key, (s = { real: 0, mock: 0, out: 0 }));
@@ -2019,6 +2129,7 @@ function helperUse(
       if (!(node === WHOLE || (node === TOP ? ref.from === undefined : ref.from === node))) continue;
       const refMode = Math.min(mode, ref.call ? CALLED : IMPORT_ONLY);
       const bits = refOut(ref);
+      const refMock = mock || ref.mocked === true;
       const target = ref.target;
       if ("local" in target) {
         if (uses.holders.has(target.local)) push(file, target.local, refMode, mock, bits);
@@ -2028,7 +2139,7 @@ function helperUse(
       const to = spec === undefined ? undefined : resolveSpec(file, spec, targets);
       if (to === undefined) continue;
       if ("spec" in target) {
-        push(to, WHOLE, IMPORT_ONLY, mock, bits);
+        push(to, WHOLE, IMPORT_ONLY, refMock, bits);
         continue;
       }
       const imp = uses.imports.get(target.binding)!;
@@ -2036,8 +2147,8 @@ function helperUse(
       const name = imp.kind === "named"
         ? imp.imported
         : imp.kind === "default" && (toExports?.has("default") || target.member === undefined) ? "default" : target.member;
-      if (name === undefined) push(to, WHOLE, IMPORT_ONLY, mock, bits);
-      else exported(to, name, refMode, mock, bits, 0);
+      if (name === undefined) push(to, WHOLE, IMPORT_ONLY, refMock, bits);
+      else exported(to, name, refMode, refMock, bits, 0);
     }
     // A helper imported by a path no relative spec here names (an alias): how it is used cannot be read.
     if (node === TOP) {

@@ -305,6 +305,10 @@ export interface TypescriptTestMockPatterns {
     readonly callee: string;
     readonly wraps: { readonly module: string; readonly callees: readonly string[] };
   };
+  /** Module mock calls that are not hoisted: they replace only modules loaded by a later dynamic `import()`. */
+  readonly deferredMockCalls: readonly string[];
+  /** Calls that load a mocked module's real code inside its factory, beside the factory's own `importOriginal` parameter. */
+  readonly actualImportCalls: readonly string[];
 }
 
 /** @experimental See {@link TypescriptTestMockPatterns}. */
@@ -325,6 +329,8 @@ export const typescriptTestMockPatterns: TypescriptTestMockPatterns = {
   fakeTimerLegacyOption: "legacyFakeTimers",
   fakeTimerAdvanceOptions: ["shouldAdvanceTime", "advanceTimers"],
   promisify: { module: "util", callee: "promisify", wraps: { module: "child_process", callees: ["exec", "execFile"] } },
+  deferredMockCalls: ["vi.doMock", "jest.doMock"],
+  actualImportCalls: ["vi.importActual", "jest.requireActual"],
 };
 
 /**

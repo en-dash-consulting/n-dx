@@ -770,6 +770,68 @@ describe("a mocked helper file the test reaches through another helper", () => {
   });
 });
 
+describe("a mock covers only what it replaces", () => {
+  const T = "tests/unit/t.test.ts";
+  const H = "tests/helpers/h.ts";
+  const helper = 'import { spawn } from "node:child_process";\nexport function launch() { spawn("x"); }\nexport function other() { return 1; }';
+  const withH = (test: string) => rows(mapOfTexts({ [T]: test, [H]: helper }, [[T, H]]), T);
+  const head = 'import { launch } from "../helpers/h.js";';
+
+  it("does not take a helper mock whose factory keeps the original as a mock of it", () => {
+    const factory = "async (importOriginal) => ({ ...(await importOriginal()), other: vi.fn() })";
+    expect(withH(`${head}\nvi.mock("../helpers/h.js", ${factory});\nit("a", () => launch());`)).toEqual([[`${H}:2`, "spawn", false, undefined]]);
+    const actual = 'async () => ({ ...(await vi.importActual("../helpers/h.js")), other: vi.fn() })';
+    expect(withH(`${head}\nvi.mock("../helpers/h.js", ${actual});\nit("a", () => launch());`)).toEqual([[`${H}:2`, "spawn", false, undefined]]);
+    expect(withH(`${head}\nvi.mock("../helpers/h.js", () => ({ launch: vi.fn() }));\nit("a", () => launch());`)).toEqual([[`${H}:2`, "spawn", true, undefined]]);
+  });
+
+  it("does not let vi.doMock reach a static import, and lets it reach a later dynamic import in the same body", () => {
+    expect(withH(`${head}\nit("a", () => { vi.doMock("../helpers/h.js"); launch(); });`)).toEqual([[`${H}:2`, "spawn", false, undefined]]);
+    const dynamic = 'it("a", async () => { vi.doMock("../helpers/h.js"); const { launch } = await import("../helpers/h.js"); launch(); });';
+    expect(withH(dynamic)).toEqual([[`${H}:2`, "spawn", true, undefined]]);
+  });
+
+  it("runs an automocked helper's load code as real", () => {
+    const B = "tests/helpers/boot.ts";
+    const boot = 'import { spawn } from "node:child_process";\nspawn("boot");\nexport const ok = 1;';
+    const test = 'import { ok } from "../helpers/boot.js";\nvi.mock("../helpers/boot.js");\nit("a", () => expect(ok).toBe(1));';
+    expect(rows(mapOfTexts({ [T]: test, [B]: boot }, [[T, B]]), T)).toEqual([[`${B}:2`, "spawn", false, undefined]]);
+    expect(withH(`${head}\nvi.mock("../helpers/h.js");\nit("a", () => launch());`)).toEqual([[`${H}:2`, "spawn", true, undefined]]);
+  });
+
+  it("resolves a relative module mock from its own file before matching a fact's module", () => {
+    const S = "tests/helpers/s.ts";
+    const server = 'import { createServer } from "./app.js";\nexport function start() { const s = createServer(); s.listen(0); }';
+    const run = (mock: string) => rows(mapOfTexts(
+      { [T]: `import { start } from "../helpers/s.js";\n${mock}\nit("a", () => start());`, [S]: server },
+      [[T, S]],
+    ), T);
+    expect(run('vi.mock("./app.js");')).toEqual([[`${S}:2`, "bind", false, undefined]]);
+    expect(run('vi.mock("../helpers/app.js");')).toEqual([[`${S}:2`, "bind", true, undefined]]);
+  });
+
+  it("does not let a spy cover a call through a promisify wrapper made before it", () => {
+    const test = [
+      'import * as cp from "node:child_process";',
+      'import { promisify } from "node:util";',
+      "const execAsync = promisify(cp.exec);",
+      'it("a", async () => { vi.spyOn(cp, "exec").mockImplementation(() => {}); await execAsync("ls"); });',
+    ].join("\n");
+    expect(rows(mapOfTexts({ [T]: test }), T)).toEqual([[`${T}:4`, "spawn", false, undefined]]);
+    expect(rows(mapOfTexts({ [T]: test.replace(/vi\.spyOn[^;]*;/, 'vi.mock("node:child_process");') }), T))
+      .toEqual([[`${T}:4`, "spawn", true, undefined]]);
+  });
+
+  it("reads promisify(require(\"child_process\").exec) as a spawn", () => {
+    const test = [
+      'const util = require("util");',
+      'const execAsync = util.promisify(require("child_process").exec);',
+      'it("a", async () => { await execAsync("ls"); });',
+    ].join("\n");
+    expect(rows(mapOfTexts({ [T]: test }), T)).toEqual([[`${T}:3`, "spawn", false, undefined]]);
+  });
+});
+
 describe("network calls to this machine", () => {
   const T = "tests/unit/t.test.ts";
   const loopback = (text: string) =>
