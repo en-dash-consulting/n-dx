@@ -107,7 +107,15 @@ items:
     lastModified: "2026-12-16T07:23:42.528Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "78ff4263-1b3d-4108-a805-c3f6daf2e6d9":
-    lastModified: "2026-12-17T01:41:10.919Z"
+    status: "completed"
+    startedAt: "2026-12-17T01:56:04.005Z"
+    completedAt: "2026-12-17T02:06:24.195Z"
+    endedAt: "2026-12-17T02:06:24.195Z"
+    activeIntervals: [{"end":"2026-12-17T02:05:01.890Z","start":"2026-12-17T01:56:04.005Z"},{"end":"2026-12-17T02:06:24.195Z","start":"2026-12-17T02:06:24.195Z"}]
+    failureReason: "Test gate failed [command: npm run test]: desktop, graview-face, hench, llm-client, rex, sourcevision, web\nFailing tests (35):\n- gives up at the timeout and kills the child's process group\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n… and 27 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Code 28771ebbf (ndx work run 86dc8dc4): freezeAndKillPosixTree merges discovery into verification; every snapshot runs descendantsFrom and SIGSTOPs anything new, and the freeze is confirmed only by one snapshot with no new descendant and every known member stopped or gone. Past the deadline the kill stays best-effort (leaves first) and reports freezeUnconfirmed (complete:false) with a \"could not confirm\" warning. Doc and changeset freeze-kill-out-of-group-descendants corrected. Fail-first: with src reverted to 859796615 both new unit tests (Codex's three-snapshot late descendant; deadline with a running member) fail (2 failed, 78 passed); with the fix the tree-kill files pass 92/92. Hench's sandboxed gate failed only for accepted sandbox causes (loopback listen EPERM: desktop hub-connection, graview-face serve x6, web/sourcevision exclusions, llm-client local-provider; ~/.codex EPERM: codex-*/pair-review/self-heal; hench test-gate holder.json ps x2; rex analyze-usage-window x2) plus desktop ndx-locate \"gives up at the timeout\" (sleep.pid not written within its 200 ms timeout under the sandbox; desktop does not import llm-client; passes 26/26 outside). Closed by hand."
+    lastModified: "2026-12-17T02:06:24.195Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8980c8bc-bfc1-410f-96d1-3cf2281b0b97":
     lastModified: "2026-12-16T04:33:37.746Z"
