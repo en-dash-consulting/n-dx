@@ -3,8 +3,9 @@ items:
   "09d5abfc-7070-4735-be67-1d0b0581f52a":
     status: "in_progress"
     startedAt: "2026-12-17T04:14:57.243Z"
-    activeIntervals: [{"start":"2026-12-17T04:14:57.243Z"}]
-    lastModified: "2026-12-17T04:15:00.464Z"
+    activeIntervals: [{"end":"2026-12-17T04:24:11.581Z","start":"2026-12-17T04:14:57.243Z"},{"end":"2026-12-17T04:42:05.914Z","start":"2026-12-17T04:41:49.220Z"},{"start":"2026-12-17T04:42:09.871Z"}]
+    failureReason: "Test gate failed in hench's sandbox (web, core): 'Required loopback fixture unavailable (EPERM)', and init --provider=codex failed in assistant-parity-smoke. Outside the sandbox on macOS these pass; the one web failure left is hub-admission's RAM-dependent pressure case, which also fails without this change."
+    lastModified: "2026-12-17T04:42:11.181Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dda4cecc-30de-4e55-8d14-d9faf97c8567":
     createdAt: "2026-12-17T04:10:45.471Z"
