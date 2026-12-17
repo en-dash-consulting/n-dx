@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "3528b820-6865-4a5f-8949-e557b46f97c6":
+    status: "completed"
+    startedAt: "2026-12-16T04:56:41.975Z"
+    completedAt: "2026-12-16T04:56:41.975Z"
+    endedAt: "2026-12-16T04:56:41.975Z"
+    activeIntervals: [{"end":"2026-12-16T04:56:41.975Z","start":"2026-12-16T04:56:41.975Z"}]
+    appliedAt: "2026-12-16T04:56:41.975Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-16T04:16:43.044Z"
+    lastModified: "2026-12-16T04:56:41.975Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4be5d119-5595-429a-9e35-50cceb0096f3":
+    status: "completed"
+    startedAt: "2026-12-16T04:18:14.604Z"
+    completedAt: "2026-12-16T04:56:41.975Z"
+    endedAt: "2026-12-16T04:56:41.975Z"
+    activeIntervals: [{"end":"2026-12-16T04:25:51.105Z","start":"2026-12-16T04:18:14.604Z"},{"end":"2026-12-16T04:56:41.975Z","start":"2026-12-16T04:56:41.975Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected b7194f4a7bf91a1ff475d8d16f67ef428e18e6a6]: hench; hench failed again on a re-run\nFailing tests (121):\n- orients once and forks each task without ever resuming the shared parent\n- drops the parent when identity changes during orientation\n- reorients Codex when the sanitized child environment changes\n- uses cold sessions when the supported binary has an opaque account identity\n- falls back cold without orienting when the selected binary is unsupported\n- spawns the codex CLI fresh, on the reviewer model, and tells it to edit nothing\n- parses the reviewer's report and records mode, vendor and model on the run\n- resumes the executor with the must-fix finding, re-runs its tests, and completes once the reviewer passes\n… and 113 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand at 99d238146. No gate passed. Code: 99d238146, hench test files only; the six files are byte-identical to PR 2's 304990c29 versions. Gate (run 99d7043f) selected root-policy and hench; hench failed 91 tests in 10 files, the same as PR 2's gate 3: 87 on EPERM opening ~/.codex/config.toml and the rest on refused ps (test-gate-kill-tree, test-gate). The sandbox ran Node 22. Own runs outside the sandbox on Node 26.14.0: root-policy 9 files, 270 passed. Before the fix (main's versions), lsof at each file's end showed the run log and events file open in escalation, run-record-loop-position, run-record-model-provenance, session-decision and shared-lifecycle; log-fallback was clean (11fe9a74b). After: lsof clean in all six and in all 393 hench files of a full run with forced GC (908 handles opened, 0 left open, no unhandled error). Five plain full hench runs in a row: each 393 files, 6431 passed, 1 skipped, exit 0, no unhandled error. pnpm build, pnpm typecheck, cli-dev, scheduler-startup and changeset-body-policy pass."
+    lastModified: "2026-12-16T04:56:41.975Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

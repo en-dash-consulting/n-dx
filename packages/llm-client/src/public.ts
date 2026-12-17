@@ -457,11 +457,18 @@ export {
   terminateProcessTree,
   terminateTreeByPidSync,
   terminateOwnTree,
+  describeIncompleteTreeKill,
   treeKillSpawnOptions,
   treeKillCommand,
   parentWatchSpawnOptions,
 } from "./process-tree.js";
-export type { TerminateTreeOptions, TerminateByPidOptions, TerminateOwnTreeOptions } from "./process-tree.js";
+export type {
+  TerminateTreeOptions,
+  TerminateByPidOptions,
+  TerminateOwnTreeOptions,
+  TreeKillResult,
+  FailedProcessLookup,
+} from "./process-tree.js";
 
 // A child that terminates its own tree when the process that spawned it is gone.
 export { PARENT_PID_ENV, watchParentProcess } from "./parent-watch.js";
