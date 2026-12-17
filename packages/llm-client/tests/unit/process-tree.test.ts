@@ -1235,6 +1235,83 @@ describe("terminateProcessTree — already-exited child", () => {
       expect(result).toEqual({ table: "not-needed", tableSource: null, stateKnown: false, failedLookups: [], complete: true });
     });
 
+    /**
+     * A worker started with `detached: true` and inherited stdio is in a group
+     * of its own: the leader's group is empty, yet the worker holds the output.
+     */
+    describe("an empty group", () => {
+      const emptyGroup = (probes: (NodeJS.Signals | 0)[]) => (_pid: number, signal: NodeJS.Signals | 0): void => {
+        probes.push(signal);
+        throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      };
+
+      it.each([false, true])("with its output still open is not complete, and signals nothing (freeze %s)", async (freeze) => {
+        const child = fakeChild(4242);
+        child.simulateExit();
+        const probes: (NodeJS.Signals | 0)[] = [];
+        const spawnImpl = vi.fn() as unknown as Spawn;
+
+        const result = await terminateProcessTree(child, {
+          platform: "darwin",
+          killGroup: emptyGroup(probes),
+          spawnImpl,
+          spawnedAsGroupLeader: true,
+          outputStillOpen: true,
+          freeze,
+        });
+
+        expect(probes).toEqual([0]);
+        expect(spawnImpl).not.toHaveBeenCalled();
+        expect(result).toEqual({
+          table: "not-needed",
+          tableSource: null,
+          stateKnown: false,
+          failedLookups: [],
+          complete: false,
+          outputHeldOutsideGroup: true,
+        });
+        const warning = describeIncompleteTreeKill(result);
+        expect(warning).not.toBe(null);
+        expect(warning).not.toContain("signalled");
+        expect(warning).not.toContain("Windows");
+      });
+
+      it("with its output closed is not-needed and complete", async () => {
+        const child = fakeChild(4242);
+        child.simulateExit();
+        const probes: (NodeJS.Signals | 0)[] = [];
+
+        const result = await terminateProcessTree(child, {
+          platform: "linux",
+          killGroup: emptyGroup(probes),
+          spawnedAsGroupLeader: true,
+          outputStillOpen: false,
+        });
+
+        expect(probes).toEqual([0]);
+        expect(result).toEqual({ table: "not-needed", tableSource: null, stateKnown: false, failedLookups: [], complete: true });
+        expect(describeIncompleteTreeKill(result)).toBe(null);
+      });
+    });
+
+    it("keeps signalling a group with members while the output is open", async () => {
+      const child = fakeChild(4242);
+      child.simulateExit();
+      const group = fakeGroup({ drainsOn: "SIGTERM" });
+
+      const result = await terminateProcessTree(child, {
+        platform: "linux",
+        killGroup: group.kill,
+        spawnedAsGroupLeader: true,
+        outputStillOpen: true,
+        forceKillTimeoutMs: 100,
+      });
+
+      expect(group.calls).toEqual([{ pid: -4242, signal: "SIGTERM" }]);
+      expect(result).toMatchObject({ complete: false, leaderExited: true });
+      expect(result.outputHeldOutsideGroup).toBeUndefined();
+    });
+
     it("does not probe on Windows, which has no group", async () => {
       const child = fakeChild(4242);
       child.simulateExit();

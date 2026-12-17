@@ -218,11 +218,13 @@ export interface TerminateTreeOptions {
   spawnedAsGroupLeader?: boolean;
   /**
    * The caller has not yet seen the child's `close`: something still holds its
-   * output open. On a platform without process groups (Windows) a child that
-   * has already exited is then not taken as proof the tree is gone, and the
-   * result reports `exitedWithOutputOpen` instead of not-needed. Nothing is
-   * found or stopped. No effect on POSIX, where `spawnedAsGroupLeader` covers
-   * the case. Defaults to false.
+   * output open, so a child that has already exited is not taken as proof the
+   * tree is gone. On Windows, which has no group to probe, the result reports
+   * `exitedWithOutputOpen` instead of not-needed. On POSIX it counts only with
+   * `spawnedAsGroupLeader`: when the exited leader's group is empty, whatever
+   * holds the output left the group, and the result reports
+   * `outputHeldOutsideGroup` instead of not-needed. Either way nothing is found
+   * or stopped. Defaults to false.
    */
   outputStillOpen?: boolean;
 }
@@ -399,6 +401,14 @@ export interface TreeKillResult {
    * this is set.
    */
   exitedWithOutputOpen?: true;
+  /**
+   * POSIX: the command, a group leader, had already exited and its process
+   * group was empty, but its output was still held open (`outputStillOpen`): a
+   * process it started had left the group (`detached`, setsid) and may still be
+   * running. Its parent link led to the exited leader, so no table shows it;
+   * nothing was found or signalled. `complete` is false whenever this is set.
+   */
+  outputHeldOutsideGroup?: true;
 }
 
 /** Why a lookup failed, or what it produced when it did not. */
@@ -805,6 +815,10 @@ export function describeIncompleteTreeKill(result: TreeKillResult | undefined): 
     return "The command had already exited while processes it started still held its output; " +
       "they could not be found or stopped on Windows, and may still be running.";
   }
+  if (result.outputHeldOutsideGroup) {
+    return "The command had already exited while a process it started outside its process group " +
+      "still held its output; it could not be found or stopped, and may still be running.";
+  }
   const failures = result.failedLookups.map((f) => `could not run \`${f.command}\` (${f.reason})`);
   const because = failures.length > 0 ? `: ${failures.join("; ")}` : "";
   const what = result.table === "read" && result.tableSource
@@ -1180,7 +1194,10 @@ async function runTaskkill(
  * POSIX: the direct child, a group leader, has exited; stop what is left of
  * its group.
  *
- * Nothing in the group: nothing of it is running, so the kill was not needed.
+ * Nothing in the group and the output closed: nothing of it is running, so the
+ * kill was not needed. Nothing in the group but the output still open
+ * (`outputStillOpen`): whatever holds it left the group and cannot be found, so
+ * nothing is signalled and the result reports `outputHeldOutsideGroup`.
  * Otherwise the group is signalled as {@link terminatePosixTree} does — SIGTERM,
  * a bounded wait, then SIGKILL — or SIGKILLed at once under `freeze`, whose
  * callers have given up on a graceful stop. The probe comes first because of
@@ -1190,17 +1207,21 @@ async function runTaskkill(
  * (setsid) and the pid was reused before the probe, `-pid` could reach an
  * unrelated group. A documented limitation, not handled.
  *
- * Never `complete`: a descendant that started a group of its own was a child
- * of a process now gone, so no table links it to this command any more.
+ * `complete` only for an empty group with its output closed: a descendant that
+ * started a group of its own was a child of a process now gone, so no table
+ * links it to this command any more.
  */
 async function stopExitedLeaderGroup(
   pid: number,
   forceKillTimeoutMs: number,
   killGroup: NonNullable<TerminateTreeOptions["killGroup"]>,
   freeze: boolean,
+  outputStillOpen: boolean,
 ): Promise<TreeKillResult> {
   const pgid = -pid;
-  if (!groupHasMembers(pgid, killGroup)) return notNeeded();
+  if (!groupHasMembers(pgid, killGroup)) {
+    return outputStillOpen ? { ...notNeeded(), complete: false, outputHeldOutsideGroup: true } : notNeeded();
+  }
 
   if (!freeze) {
     trySignal(killGroup, pgid, "SIGTERM");
@@ -1222,7 +1243,10 @@ async function stopExitedLeaderGroup(
  * process table ({@link TreeKillResult}); Windows never reads one, and reports
  * `treeWalkFailed` when taskkill could not run. A child that
  * has already exited resolves not-needed, unless it was `spawnedAsGroupLeader`
- * and its group still has members, or, on Windows, its `outputStillOpen`.
+ * and its group still has members (stopped, `leaderExited`), or its
+ * `outputStillOpen` — on POSIX only with `spawnedAsGroupLeader` and an empty
+ * group (`outputHeldOutsideGroup`), on Windows always (`exitedWithOutputOpen`);
+ * neither of those signals anything.
  */
 export async function terminateProcessTree(
   child: ChildProcess,
@@ -1243,7 +1267,7 @@ export async function terminateProcessTree(
   if (!isChildRunning(child)) {
     if (supportsProcessGroups(platform)) {
       if (spawnedAsGroupLeader && child.pid) {
-        return stopExitedLeaderGroup(child.pid, forceKillTimeoutMs, killGroup, freeze);
+        return stopExitedLeaderGroup(child.pid, forceKillTimeoutMs, killGroup, freeze, outputStillOpen);
       }
       return notNeeded();
     }
