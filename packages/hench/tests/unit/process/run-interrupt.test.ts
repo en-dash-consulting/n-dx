@@ -7,6 +7,7 @@ import {
   liveVendorProcessCount,
   forceStopVendorProcesses,
   RunInterruptedError,
+  warnIfTreeKillIncomplete,
 } from "../../../src/process/run-interrupt.js";
 
 function fakeProcess(): EventEmitter & Pick<NodeJS.Process, "on" | "removeListener"> {
@@ -73,5 +74,50 @@ describe("forceStopVendorProcesses", () => {
 
   it("is a no-op with nothing tracked", async () => {
     await forceStopVendorProcesses(100);
+  });
+});
+
+describe("warnIfTreeKillIncomplete", () => {
+  const PS = { command: "ps -A -o pid=,ppid=,state=", reason: "EPERM" };
+  type KillResult = Awaited<Parameters<typeof warnIfTreeKillIncomplete>[0]>;
+
+  async function warningsFor(result: KillResult): Promise<string[]> {
+    const report = vi.fn();
+    warnIfTreeKillIncomplete(Promise.resolve(result), report);
+    await new Promise((resolve) => setImmediate(resolve));
+    return report.mock.calls.map(([text]) => text as string);
+  }
+
+  it("warns, naming the command, when the table was unread", async () => {
+    const warnings = await warningsFor({
+      table: "unread", tableSource: null, stateKnown: false, failedLookups: [PS], complete: false,
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("could not run `ps -A -o pid=,ppid=,state=` (EPERM)");
+    expect(warnings[0]).toContain("Child processes may still be running.");
+  });
+
+  it("warns when the table was read from a source without process state", async () => {
+    const warnings = await warningsFor({
+      table: "read", tableSource: "pgrep -P 1", stateKnown: false, failedLookups: [PS], complete: false,
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("`pgrep -P 1`, which carries no process state");
+    expect(warnings[0]).toContain("could not run `ps -A -o pid=,ppid=,state=`");
+  });
+
+  it("is silent when the table was read with state", async () => {
+    const warnings = await warningsFor({
+      table: "read", tableSource: "ps -A -o pid=,ppid=,state=", stateKnown: true, failedLookups: [], complete: true,
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  it("is silent, and leaves the rejection to the awaiting caller, when the kill rejects", async () => {
+    const report = vi.fn();
+    const termination = Promise.reject(new Error("gone"));
+    warnIfTreeKillIncomplete(termination, report);
+    await expect(termination).rejects.toThrow("gone");
+    expect(report).not.toHaveBeenCalled();
   });
 });
