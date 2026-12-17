@@ -172,7 +172,7 @@ export interface ResolvedTestBehaviorFact extends TestBehaviorFact {
 
 /** How a use reaches its target: a top-level declaration of the same file, an import binding, or a whole module. */
 export type UseTarget =
-  | { readonly local: string }
+  | { readonly local: string; readonly member?: string }
   | { readonly binding: string; readonly member?: string }
   | { readonly spec: string };
 
@@ -211,6 +211,12 @@ export interface FileUses {
   readonly exports: ReadonlyMap<string, string>;
   /** `export … from`: `names` maps exported to imported name (`*` for `export * as ns`); absent for `export *`. */
   readonly reExports: ReadonlyArray<{ readonly spec: string; readonly names?: ReadonlyMap<string, string> }>;
+  /**
+   * A top-level object literal's (a variable's, or `default`) followable
+   * members: property → the node a call through it runs, a same-file
+   * function or class it names, or its own inline function (`helpers.start`).
+   */
+  readonly members: ReadonlyMap<string, ReadonlyMap<string, string>>;
   /** Every relative module the file names in an import, re-export, `require` or `import()`. */
   readonly specs: ReadonlySet<string>;
 }
@@ -709,10 +715,41 @@ const hasModifier = (s: ts.Statement, kind: ts.SyntaxKind): boolean =>
 
 const isRelativeSpec = (spec: string): boolean => spec.startsWith(".");
 
+const isFunctionValue = (e: ts.Expression): boolean =>
+  ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isClassExpression(e);
+
+/** A top-level object literal member's key, and the node holding its own function (absent: its value is not one). */
+function objectMember(p: ts.ObjectLiteralElementLike): { key?: string; fn?: ts.Node } {
+  const key = p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : undefined;
+  if (ts.isMethodDeclaration(p) || ts.isAccessor(p)) return { key, fn: p };
+  if (ts.isPropertyAssignment(p) && isFunctionValue(peel(p.initializer))) return { key, fn: p.initializer };
+  return { key };
+}
+
+/**
+ * The holder of code in a top-level declaration named `name` whose value is
+ * `value`: the declaration when the value is itself a function or class, an
+ * object literal's member (`name.key`) when `node` is in that member's own
+ * function, and undefined (it runs on load) for any other value.
+ */
+function valueHolder(name: string, value: ts.Expression, node: ts.Node): string | undefined {
+  const e = peel(value);
+  if (isFunctionValue(e)) return name;
+  if (!ts.isObjectLiteralExpression(e)) return undefined;
+  for (const p of e.properties) {
+    const { key, fn } = objectMember(p);
+    if (key !== undefined && fn !== undefined && within(fn, node)) return `${name}.${key}`;
+  }
+  return undefined;
+}
+
 /**
  * The top-level declaration whose function body holds `node`: a function or
- * class (`default` when anonymous), or a variable whose initializer holds a
- * function around `node`. Undefined for code that runs when the file loads.
+ * class (`default` when anonymous), a variable whose initializer is a
+ * function or class, or a top-level object literal's member function
+ * ({@link valueHolder}). Undefined for code that runs when the file loads,
+ * including code in any other initializer: a `new Promise` executor, a
+ * `.map` callback, an IIFE.
  */
 function holderOf(node: ts.Node): string | undefined {
   let child: ts.Node = node;
@@ -723,20 +760,21 @@ function holderOf(node: ts.Node): string | undefined {
       if (!inFunction) return undefined;
       if (ts.isVariableStatement(child)) {
         const decl = child.declarationList.declarations.find((d) => within(d, node));
-        return decl !== undefined && ts.isIdentifier(decl.name) ? decl.name.text : undefined;
+        return decl?.initializer !== undefined && ts.isIdentifier(decl.name) ? valueHolder(decl.name.text, decl.initializer, node) : undefined;
       }
-      return ts.isExportAssignment(child) ? "default" : undefined;
+      return ts.isExportAssignment(child) ? valueHolder("default", child.expression, node) : undefined;
     }
     if (ts.isFunctionLike(n)) inFunction = true;
   }
   return undefined;
 }
 
-/** A file's top-level declarations, what it exports, and its relative re-exports. */
-function declarations(sf: ts.SourceFile): Pick<FileUses, "holders" | "exports" | "reExports"> {
+/** A file's top-level declarations, what it exports, its relative re-exports and its object literals' members. */
+function declarations(sf: ts.SourceFile): Pick<FileUses, "holders" | "exports" | "reExports" | "members"> {
   const holders = new Set<string>();
   const exports = new Map<string, string>();
   const reExports: Array<FileUses["reExports"][number]> = [];
+  const literals: Array<[name: string, literal: ts.ObjectLiteralExpression]> = [];
   for (const s of sf.statements) {
     const exported = hasModifier(s, ts.SyntaxKind.ExportKeyword);
     if (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) {
@@ -748,6 +786,8 @@ function declarations(sf: ts.SourceFile): Pick<FileUses, "holders" | "exports" |
         if (!ts.isIdentifier(d.name)) continue;
         holders.add(d.name.text);
         if (exported) exports.set(d.name.text, d.name.text);
+        const value = d.initializer === undefined ? undefined : peel(d.initializer);
+        if (value !== undefined && ts.isObjectLiteralExpression(value)) literals.push([d.name.text, value]);
       }
     } else if (ts.isExportDeclaration(s) && !s.isTypeOnly) {
       const clause = s.exportClause;
@@ -765,13 +805,28 @@ function declarations(sf: ts.SourceFile): Pick<FileUses, "holders" | "exports" |
     } else if (ts.isExportAssignment(s) && !s.isExportEquals) {
       const e = peel(s.expression);
       if (ts.isIdentifier(e)) exports.set("default", e.text);
-      else if (ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isClassExpression(e) || ts.isObjectLiteralExpression(e)) {
+      else if (isFunctionValue(e) || ts.isObjectLiteralExpression(e)) {
         holders.add("default");
         exports.set("default", "default");
+        if (ts.isObjectLiteralExpression(e)) literals.push(["default", e]);
       }
     }
   }
-  return { holders, exports, reExports };
+  // A member names a same-file function or class (`{ start }`, `start: start`), or is its own function.
+  const members = new Map<string, Map<string, string>>();
+  for (const [name, literal] of literals) {
+    const own = new Map<string, string>();
+    for (const p of literal.properties) {
+      const { key, fn } = objectMember(p);
+      if (key === undefined) continue;
+      const named = ts.isShorthandPropertyAssignment(p) ? p.name
+        : ts.isPropertyAssignment(p) ? peel(p.initializer) : undefined;
+      if (fn !== undefined) own.set(key, `${name}.${key}`);
+      else if (named !== undefined && ts.isIdentifier(named) && holders.has(named.text)) own.set(key, named.text);
+    }
+    if (own.size > 0) members.set(name, own);
+  }
+  return { holders, exports, reExports, members };
 }
 
 /** True when `id` reads a value: not a declaration, property, label or import/export name. */
@@ -872,7 +927,7 @@ function collectUses(
   scopeCache: Map<ts.Node, Set<string>>,
   mockedLoad: (load: ts.Node) => boolean,
 ): FileUses {
-  const { holders, exports, reExports } = declarations(sf);
+  const { holders, exports, reExports, members } = declarations(sf);
   const imports = new Map<string, UseImport>();
   for (const [name, b] of bindings) {
     if (isRelativeSpec(b.module)) imports.set(name, { spec: b.module, kind: b.kind, ...(b.imported === undefined ? {} : { imported: b.imported }) });
@@ -908,14 +963,15 @@ function collectUses(
       // A `require`/`import()` binding is declared in a scope of its own: no shadow check.
       if ((binding !== undefined || holders.has(name)) && !((statically || binding === undefined) && isShadowed(node, scopeCache))) {
         const { member, call } = useOf(node, runCalls);
-        if (binding !== undefined) ref(node, { binding: name, ...(member === undefined ? {} : { member }) }, call, bindings.get(name)?.load);
-        else if (holderOf(node) !== name) ref(node, { local: name }, call);
+        const at = member === undefined ? {} : { member };
+        if (binding !== undefined) ref(node, { binding: name, ...at }, call, bindings.get(name)?.load);
+        else if (holderOf(node) !== name) ref(node, { local: name, ...at }, call);
       }
     }
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return { holders, imports, refs, exports, reExports, specs };
+  return { holders, imports, refs, exports, reExports, specs, members };
 }
 
 // ── Fake-clock scope ─────────────────────────────────────────────────────────
@@ -2078,30 +2134,51 @@ function helperUse(
     if (grew) queue.push([file, node, mode, mock, outBits]);
   };
 
+  /**
+   * Reaches the top-level declaration `local` of `file`; through `member`,
+   * the node an object literal's member names ({@link FileUses.members}).
+   * Reached whole, an object literal's members are only values: `IMPORT_ONLY`.
+   */
+  const declared = (file: string, uses: FileUses, local: string, member: string | undefined, mode: number, mock: boolean, outBits: number): void => {
+    const via = member === undefined ? undefined : uses.members.get(local)?.get(member);
+    if (via !== undefined) return push(file, via, mode, mock, outBits);
+    push(file, local, mode, mock, outBits);
+    for (const m of uses.members.get(local)?.values() ?? []) push(file, m, Math.min(mode, IMPORT_ONLY), mock, outBits);
+  };
+
+  /** True when `file` exports `name`: itself, by a named re-export, or through an `export *` candidate that does. */
+  const names = (file: string, name: string, depth: number): boolean => {
+    const uses = behaviors.get(file)?.uses;
+    if (uses === undefined || depth > 16) return false;
+    if (uses.exports.has(name) || uses.reExports.some((r) => r.names?.has(name))) return true;
+    return uses.reExports.some((r) => {
+      const next = r.names === undefined ? resolveSpec(file, r.spec, targetsOf(file)) : undefined;
+      return next !== undefined && names(next, name, depth + 1);
+    });
+  };
+
   /** Reaches the code `name` exported from `file` names, following re-exports. */
-  const exported = (file: string, name: string, mode: number, mock: boolean, outBits: number, depth: number): void => {
+  const exported = (file: string, name: string, member: string | undefined, mode: number, mock: boolean, outBits: number, depth: number): void => {
     const uses = behaviors.get(file)?.uses;
     if (uses === undefined || depth > 16) return push(file, WHOLE, uses === undefined ? mode : IMPORT_ONLY, mock, outBits);
     const local = uses.exports.get(name);
-    if (local !== undefined && uses.holders.has(local)) return push(file, local, mode, mock, outBits);
+    if (local !== undefined && uses.holders.has(local)) return declared(file, uses, local, member, mode, mock, outBits);
     const imported = local === undefined ? undefined : uses.imports.get(local);
     if (imported !== undefined) {
       const next = resolveSpec(file, imported.spec, targetsOf(file));
       if (next === undefined) return push(file, WHOLE, IMPORT_ONLY, mock, outBits);
-      if (imported.kind === "named" && imported.imported !== undefined) return exported(next, imported.imported, mode, mock, outBits, depth + 1);
+      if (imported.kind === "named" && imported.imported !== undefined) return exported(next, imported.imported, member, mode, mock, outBits, depth + 1);
       return push(next, WHOLE, IMPORT_ONLY, mock, outBits);
     }
     const named = uses.reExports.find((r) => r.names?.has(name));
     const candidates = named === undefined ? uses.reExports.filter((r) => r.names === undefined) : [named];
     for (const r of candidates) {
       const next = resolveSpec(file, r.spec, targetsOf(file));
-      const nextUses = next === undefined ? undefined : behaviors.get(next)?.uses;
       const as = r.names?.get(name) ?? name;
       if (next === undefined) continue;
       if (as === "*") return push(next, WHOLE, IMPORT_ONLY, mock, outBits);
-      if (named !== undefined || nextUses === undefined || nextUses.exports.has(as) || nextUses.reExports.length > 0) {
-        return exported(next, as, mode, mock, outBits, depth + 1);
-      }
+      // `export *`: the first candidate that names the export; one without uses, or not naming it, falls through.
+      if (named !== undefined || names(next, as, depth + 1)) return exported(next, as, member, mode, mock, outBits, depth + 1);
     }
     // Not found, or a re-export that cannot be followed: the module counts whole.
     push(file, WHOLE, IMPORT_ONLY, mock, outBits);
@@ -2132,7 +2209,7 @@ function helperUse(
       const refMock = mock || ref.mocked === true;
       const target = ref.target;
       if ("local" in target) {
-        if (uses.holders.has(target.local)) push(file, target.local, refMode, mock, bits);
+        if (uses.holders.has(target.local)) declared(file, uses, target.local, target.member, refMode, mock, bits);
         continue;
       }
       const spec = "spec" in target ? target.spec : uses.imports.get(target.binding)?.spec;
@@ -2147,8 +2224,10 @@ function helperUse(
       const name = imp.kind === "named"
         ? imp.imported
         : imp.kind === "default" && (toExports?.has("default") || target.member === undefined) ? "default" : target.member;
+      // A member read through the export itself (not the one that picked it from a namespace) can name an object literal's member.
+      const member = name === target.member ? undefined : target.member;
       if (name === undefined) push(to, WHOLE, IMPORT_ONLY, refMock, bits);
-      else exported(to, name, refMode, refMock, bits, 0);
+      else exported(to, name, member, refMode, refMock, bits, 0);
     }
     // A helper imported by a path no relative spec here names (an alias): how it is used cannot be read.
     if (node === TOP) {

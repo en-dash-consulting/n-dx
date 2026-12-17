@@ -770,6 +770,95 @@ describe("a mocked helper file the test reaches through another helper", () => {
   });
 });
 
+/**
+ * A map built as analyze builds it: a file enters the behaviours map only with
+ * facts, mocks or relative imports (`collectTestBehaviors`), so a pure-constants
+ * file is in the inventory and absent from the map.
+ */
+function keptMapOfTexts(texts: Record<string, string>, edges: Array<[string, string]>) {
+  const behaviors = new Map<string, FileTestBehaviors>();
+  for (const [path, text] of Object.entries(texts)) {
+    const b = extractJsTsTestBehaviors(text, path);
+    if (b.facts.length > 0 || b.mocks.length > 0 || (b.uses?.specs.size ?? 0) > 0) behaviors.set(path, b);
+  }
+  return buildTestsMap({
+    files: Object.keys(texts).map((path) => ({ path, role: "test", language: "TypeScript", size: 1, lineCount: 1, hash: "h" }) as FileEntry),
+    imports: { edges: edges.map(([from, to]) => ({ from, to, type: "static" as const, symbols: [] })), external: [], summary: {} as Imports["summary"] },
+    callGraph: { functions: [], edges: [], summary: {} as CallGraph["summary"] },
+    behaviors,
+  });
+}
+
+describe("helper uses: barrels, load-time initializers and object-literal exports", () => {
+  const T = "tests/unit/t.test.ts";
+  const I = "tests/helpers/index.ts";
+  const C = "tests/helpers/consts.ts";
+  const S = "tests/helpers/server.ts";
+  const M = "tests/helpers/more.ts";
+  const H = "tests/helpers/h.ts";
+  const server = 'import { spawn } from "node:child_process";\nexport function start() { spawn("x"); }';
+  const viaIndex = (index: string) => {
+    const texts = { [T]: 'import { start } from "../helpers/index.js";\nit("a", () => start());', [I]: index, [C]: "export const PORT = 4000;", [S]: server, [M]: 'export * from "./consts.js";' };
+    const edges: Array<[string, string]> = [[T, I], [I, C], [I, S], [I, M], [M, C]];
+    const map = keptMapOfTexts(texts, edges);
+    return rows(map, T);
+  };
+  const started = [[`${S}:2`, "spawn", false, undefined]];
+
+  it.each([
+    ["a constants file", "consts"],
+    ["a nested barrel", "more"],
+  ])("resolves an export * barrel through whichever candidate names the export, %s listed first", (_, first) => {
+    expect(viaIndex(`export * from "./${first}.js";\nexport * from "./server.js";`)).toEqual(started);
+  });
+
+  it("resolves an export * barrel listing the naming candidate first", () => {
+    expect(viaIndex('export * from "./server.js";\nexport * from "./consts.js";')).toEqual(started);
+  });
+
+  it("counts a barrel no candidate resolves whole, as importOnly", () => {
+    const texts = { [T]: 'import { missing } from "../helpers/index.js";\nit("a", () => missing());', [I]: 'export * from "./server.js";', [S]: server };
+    expect(rows(keptMapOfTexts(texts, [[T, I], [I, S]]), T)).toEqual([[`${S}:2`, "spawn", undefined, true]]);
+  });
+
+  const head = 'import { spawn } from "node:child_process";';
+  const initializers = [
+    'export const ready = new Promise((r) => { spawn("boot"); r(1); });',
+    'export const ready = [1, 2].map(() => spawn("boot"));',
+    'export const ready = (() => spawn("boot"))();',
+  ];
+
+  const loaders = [
+    ["awaiting it", 'import { ready } from "../helpers/h.js";\nit("a", async () => { await ready; });'],
+    ["a side-effect import", 'import "../helpers/h.js";\nit("a", () => {});'],
+  ];
+  it.each(initializers.flatMap((init) => loaders.map(([how, test]) => [init, how, test])))(
+    "runs code in the initializer %s on load, %s",
+    (init, _, test) => {
+      expect(rows(keptMapOfTexts({ [T]: test, [H]: `${head}\n${init}` }, [[T, H]]), T)).toEqual([[`${H}:2`, "spawn", false, undefined]]);
+    },
+  );
+
+  const call = 'import { helpers } from "../helpers/h.js";\nit("a", () => helpers.start());';
+  const forms = [
+    ["shorthand", `${head}\nfunction start() { spawn("x"); }\nexport const helpers = { start };`],
+    ["start: start", `${head}\nfunction start() { spawn("x"); }\nexport const helpers = { start: start };`],
+    ["an inline arrow", `${head}\nexport const helpers = { start: () => spawn("x") };`],
+    ["an inline method", `${head}\nexport const helpers = { start() { spawn("x"); } };`],
+  ];
+
+  it.each(forms)("reaches the same-file function a member of an exported object literal names, written as %s", (_, helper) => {
+    expect(rows(keptMapOfTexts({ [T]: call, [H]: helper }, [[T, H]]), T)).toEqual([[`${H}:2`, "spawn", false, undefined]]);
+  });
+
+  it("reaches only the member called, and every member as importOnly when the object is passed whole", () => {
+    const two = `${head}\nexport const helpers = { start() { spawn("x"); }, stop() { spawn("y"); } };`;
+    expect(rows(keptMapOfTexts({ [T]: call, [H]: two }, [[T, H]]), T)).toEqual([[`${H}:2`, "spawn", false, undefined]]);
+    const passed = 'import { helpers } from "../helpers/h.js";\nit("a", () => use(helpers));';
+    expect(rows(keptMapOfTexts({ [T]: passed, [H]: forms[2][1] }, [[T, H]]), T)).toEqual([[`${H}:2`, "spawn", undefined, true]]);
+  });
+});
+
 describe("a mock covers only what it replaces", () => {
   const T = "tests/unit/t.test.ts";
   const H = "tests/helpers/h.ts";
