@@ -4,10 +4,10 @@ type: "task"
 title: "The build job's existing-release check runs with a read-only token, which does not list draft releases"
 slug: "the-build-job-s-existing-release-check"
 shortTitle: "Draft check runs without draft visibility"
-description: "Verdict: should-fix. Severity medium. Not confirmed in a live run; based on GitHub's documented rule that draft releases are listed only for users with push access.\n\nTrigger: a draft desktop-v<v> exists and someone runs the workflow again. The build job (permissions contents: read) does not see the draft, the macOS build runs and the attest job signs provenance for a second, different binary under the same file names; only publish (contents: write) refuses. RELEASING step 1 and the PR body claim drafts are included.\n\nFix: (a, recommended) a preflight job after the guard with contents: write and no checkout that reads the version through the contents API at the run's sha and runs both lookups; build needs it. (b) leave the jobs and correct RELEASING and the comment to say only publish sees drafts."
+description: "Resolution (decided 2026-12-17): correct the docs instead of adding a job. A preflight job with contents: write would break the workflow's rule that only publish holds contents write, so the build job keeps its read-only token and the docs now say what it can see: published releases and tags, not drafts. An existing draft is refused by publish, after the build and the attestation; RELEASING tells the operator to delete a stale draft before a new run. Still not confirmed in a live run that a contents: read GITHUB_TOKEN omits drafts (GitHub documents drafts as listed to push access only).\n\nOriginal finding: the build job's existing-release lookup runs with contents: read, which does not list draft releases, so a second run for a version with a draft builds and attests a second binary under the same file names before publish refuses. RELEASING step 1 and the PR body claimed drafts were included."
 acceptanceCriteria:
-  - "The existing-release lookup that gates the build runs with a token that lists draft releases, in a job that runs no project code"
-  - "The workflow test asserts that the lookup job holds contents: write and has no checkout step"
+  - "RELEASING.md and the workflow comments say the build job's lookup cannot see draft releases and that publish refuses an existing draft"
+  - "No job other than publish holds contents: write"
 priority: "medium"
 tags:
   - "ndx-adversarial-review"

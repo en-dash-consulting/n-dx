@@ -274,9 +274,11 @@ from `main` (**Actions → Desktop preview → Run workflow**). It reads no secr
 but its jobs run in the `desktop-release` environment, so a reviewer approves
 them.
 
-1. It refuses a version whose `desktop-v<version>` tag or release (draft
-   included) exists, as the signed release does, and stops if either lookup
-   fails.
+1. It refuses a version whose `desktop-v<version>` tag or published release
+   exists, as the signed release does, and stops if either lookup fails. The
+   build job's read-only token cannot see draft releases, so an existing
+   draft is refused only by the publish step, after the build and the
+   attestation have run: delete a stale draft before you start a new run.
 2. It typechecks, tests and builds `@n-dx/desktop`, then runs
    `package:mac --arch=arm64` ad-hoc signed (no `NDX_DESKTOP_SIGN_IDENTITY`,
    not notarized).
