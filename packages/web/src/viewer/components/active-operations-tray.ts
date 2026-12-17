@@ -38,6 +38,7 @@ const STATUS_ICON: Record<ActiveOperation["status"], string> = {
   running: "●", // ●, spun via CSS
   done: "✓", // ✓
   failed: "✗", // ✗
+  paused: "⏸", // ⏸ paused for an update
 };
 
 function OperationRow(
@@ -68,7 +69,9 @@ function OperationRow(
           ? `running… ${elapsed}`
           : op.status === "failed"
             ? "Task failed"
-            : (op.detail || "Complete"),
+            : op.status === "paused"
+              ? (op.detail || "Paused for an update")
+              : (op.detail || "Complete"),
       ),
       op.status === "failed" && (op.error || op.detail)
         ? h("span", { class: "active-op-reason", title: op.error || op.detail }, op.error || op.detail)
@@ -105,7 +108,8 @@ function OperationRow(
           )
         : null,
     ),
-    op.status === "running" && onStop
+    // A paused run has a Stop too: it forgets the run, so it never resumes.
+    (op.status === "running" || op.status === "paused") && onStop
       ? h("button", {
           class: "active-op-stop",
           type: "button",
@@ -123,10 +127,13 @@ export function ActiveOperationsTray({ operations, navigateTo, onStop, onDismiss
   if (operations.length === 0) return null;
 
   const runningCount = operations.filter((op) => op.status === "running").length;
+  const pausedCount = operations.filter((op) => op.status === "paused").length;
   const hasFailure = operations.some((op) => op.status === "failed");
   const summary = runningCount > 0
     ? `${runningCount} running`
-    : hasFailure
+    : pausedCount > 0
+      ? `${pausedCount} paused for an update`
+      : hasFailure
       ? "Finished with errors"
       : "Finished";
 

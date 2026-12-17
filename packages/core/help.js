@@ -1215,28 +1215,43 @@ const ORCHESTRATOR_HELP_DEFS = {
     related: ["hub", "web", "dev"],
   },
   hub: {
-    summary: "inspect or stop the per-user n-dx hub",
+    summary: "inspect, start or stop the per-user n-dx hub",
     description:
       "The hub is one process per user: it owns port 3117, keeps the project\n" +
       "registry in ~/.ndx/hub.json, and runs one dashboard server per registered\n" +
       "repository. 'ndx start' starts and registers with it; these subcommands\n" +
       "address the hub itself, from any directory. A machine that still has\n" +
       "~/.n-dx keeps using it; $NDX_HOME overrides either.",
-    usage: "ndx hub [status|stop] [options]",
+    usage: "ndx hub [status|start|stop] [options]",
     sections: [
       {
         title: "Subcommands",
         content:
           "status              Hub pid, port, uptime and every registered project (default)\n" +
+          "start               Start the hub when none runs; it brings back every project in hub.json\n" +
           "stop                Stop the hub and every project server it runs",
+      },
+      {
+        title: "Stopping for an update",
+        content:
+          "'stop --for-update --holder=<name>' is what the desktop app runs before it\n" +
+          "installs n-dx. It stops the hub only while <name> holds new runs and nothing\n" +
+          "is running; otherwise it exits with code 75 and changes nothing. The hub\n" +
+          "writes its signed-in tabs and its queue, held loops included, for the next\n" +
+          "hub: 'ndx hub start' within 30 minutes brings them back. A plain stop\n" +
+          "discards them, so every tab signs in again and the queue starts empty.",
       },
     ],
     options: [
       { flag: "--port=<N>", description: "Hub port (default: 3117, or hub.port in ~/.ndx/config.json)" },
+      { flag: "--for-update", description: "stop: only when quiet, keeping tabs and queue for the next hub" },
+      { flag: "--holder=<name>", description: "stop --for-update: the holder whose hold must be in force" },
     ],
     examples: [
       { command: "ndx hub status", description: "What the hub is serving right now" },
+      { command: "ndx hub start", description: "Start the hub and its registered projects" },
       { command: "ndx hub stop", description: "Stop the hub and every project server" },
+      { command: "ndx hub stop --for-update --holder=desktop", description: "Stop it for an update, keeping tabs and queue" },
     ],
     related: ["start"],
   },

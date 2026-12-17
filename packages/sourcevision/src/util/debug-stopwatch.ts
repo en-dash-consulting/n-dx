@@ -30,6 +30,8 @@ const TICK_INTERVAL_MS = 250;
 // Inlined (via { eval: true }) rather than a separate compiled file so the
 // worker doesn't depend on dist/ path resolution across dev/npm-installed
 // layouts. Kept intentionally tiny — its only job is "tick and print."
+// CommonJS with builtins only: in n-dx Desktop's sealed app the launcher runs
+// an eval worker's source as CommonJS after its module hooks.
 const WORKER_SOURCE = `
   const { parentPort } = require("node:worker_threads");
   const { writeSync } = require("node:fs");

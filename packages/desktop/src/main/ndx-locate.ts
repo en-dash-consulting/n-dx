@@ -19,6 +19,11 @@
  *
  * Every candidate is the user's own configuration or install; nothing from a
  * repository chooses which binary runs.
+ *
+ * The packaged Mac app is sealed (src/main/sealed-app.ts): it uses only its
+ * own `ndx` and looks at nothing else, since a setting any program can change
+ * would undo the seal. The login shell's PATH is still read for what the hub
+ * runs, never to find `ndx`.
  */
 
 import { accessSync, constants, statSync } from "node:fs";
@@ -35,6 +40,11 @@ export interface LocateNdxDeps {
   saved: string | null;
   /** The packaged app's own `ndx` (prepared by bundled-ndx.ts), or null. */
   bundled?: string | null;
+  /**
+   * The sealed Mac app (sealed-app.ts): only {@link bundled} is used, and
+   * NDX_BIN, the saved choice, PATH and the login shell are not looked at.
+   */
+  sealed?: boolean;
   isExecutable(path: string): boolean;
   /** The login shell's PATH, or null when it could not be read in time. */
   loginShellPath(): Promise<string | null>;
@@ -74,11 +84,12 @@ export function loginShell(env: SpawnEnv): string {
   return "/bin/zsh";
 }
 
-export function defaultLocateDeps(env: SpawnEnv, saved: string | null, bundled: string | null = null): LocateNdxDeps {
+export function defaultLocateDeps(env: SpawnEnv, saved: string | null, bundled: string | null = null, sealed = false): LocateNdxDeps {
   return {
     env,
     saved,
     bundled,
+    sealed,
     isExecutable: isExecutableFile,
     // Windows has no login shell: an app there gets the user's whole PATH already.
     loginShellPath: async () => (process.platform === "win32" ? null : readLoginShellPath(loginShell(env), { env: { ...env, TERM: "dumb" } })),
@@ -121,7 +132,10 @@ export async function locateNdx(deps: LocateNdxDeps): Promise<LocatedNdx> {
   let problem: string | null = null;
 
   const explicit = deps.env.NDX_BIN;
-  if (explicit) {
+  if (deps.sealed) {
+    if (deps.bundled && deps.isExecutable(deps.bundled)) ndx = { path: deps.bundled, source: "bundled" };
+    else problem = "The n-dx built into this app is missing.";
+  } else if (explicit) {
     // A bare name is looked up like `ndx`; anything else must be an absolute path.
     const path = !explicit.includes("/")
       ? (findOnPath(explicit, ownDirs, deps.isExecutable) ?? findOnPath(explicit, await login(), deps.isExecutable))
@@ -148,6 +162,7 @@ export async function locateNdx(deps: LocateNdxDeps): Promise<LocatedNdx> {
     }
   }
 
+  if (deps.sealed && !ndx) return { probe: { ndx: null, problem, node: null, ndxVersion: null }, spawnPath: null };
   if (ndx?.source === "bundled") {
     // Node.js is built in. PATH is for what the hub runs: git, the agent CLIs.
     const spawnPath = pathDirs(dirname(ndx.path), ownDirs.join(delimiter), (await login()).join(delimiter)).join(delimiter);

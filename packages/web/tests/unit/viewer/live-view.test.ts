@@ -120,6 +120,13 @@ describe("reading the snapshot", () => {
     expect(machineTiles(tight, 0, 0).filter((t) => t.warn).map((t) => t.key)).toEqual(["slots", "memory"]);
   });
 
+  it("says new work is paused for an update while the hub holds runs, with slots to spare", () => {
+    const m = snapshot().machine;
+    const held = { ...m, slots: { ...m.slots, queued: 2, held: true } };
+    expect(machineTiles(held, 0, 0).find((t) => t.key === "slots"))
+      .toMatchObject({ detail: "New work is paused for an update", warn: true });
+  });
+
   it("shows the memory tile's pressure level and available/floor detail", () => {
     const m = snapshot().machine;
     const tile = machineTiles(m, 0, 0).find((t) => t.key === "memory");
@@ -350,6 +357,27 @@ describe("the rendered page", () => {
     expect(post?.init?.method).toBe("POST");
     expect(JSON.parse(String(post?.init?.body))).toMatchObject({ taskId: "n1" });
     expect(navigateTo).toHaveBeenCalledWith("live-task", { taskId: "n1" });
+  });
+
+  it("shows a run paused for an update, and Stop forgets it in its own worktree", async () => {
+    body = snapshot({
+      queue: {
+        next: [], starting: [],
+        paused: [{ taskId: "t9", taskTitle: "Loop on the backlog", pausedAt: null, remaining: null, worktree: OTHER }],
+      },
+    });
+    await mount();
+    const section = root.querySelector('[aria-labelledby="live-paused-h"]')!;
+    expect(section.textContent).toContain("Paused for an update");
+    expect(section.textContent).toContain("Loop on the backlog");
+    expect(section.textContent).toContain("the rest of the loop");
+    expect(section.textContent).not.toMatch(/failed|completed/i);
+
+    const stop = [...section.querySelectorAll("button")].find((b) => b.textContent === "Stop")!;
+    await act(async () => { stop.click(); await flush(); });
+    const post = calls.find((c) => c.url === "/api/hench/execute/t9/terminate");
+    expect(post?.init?.method).toBe("POST");
+    expect((post?.init?.headers as Record<string, string>)["X-Ndx-Workspace"]).toBe("feat");
   });
 
   it("runs a fast analysis and a deep one", async () => {

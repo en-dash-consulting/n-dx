@@ -93,6 +93,15 @@ const server = createServer((req, res) => {
       if (busy !== "busy" && !JSON.parse(extra || "{}").turns) return reply(404, { error: "Not found" });
       return reply(200, { mcpSessions: { rex: busy === "busy" ? 1 : 0, sourcevision: 0 }, sidecarTurns: turns });
     }
+    // \`extra.handoverMs\`: a hand-over held up that long by a slow project server, as a current hub's
+    // sweep of held runs can be. It records that it finished, which a hub stopped mid-way never does.
+    const handoverMs = JSON.parse(extra || "{}").handoverMs;
+    if (req.method === "POST" && url === "/api/hub/handover" && handoverMs) {
+      return setTimeout(() => {
+        writeFileSync(portFile + ".handed-over", "sessions");
+        reply(200, { handedOver: true });
+      }, handoverMs);
+    }
     // A newer hub has the nonce route; an older one proxies the request and gets 409.
     if (req.method === "POST" && url === "/api/auth/nonce" && JSON.parse(extra || "{}").nonce) return reply(200, { nonce: "n0nce", expiresAt: Date.now() + 60000 });
     // The root request reached the project proxy, which cannot pick one of two.
@@ -400,6 +409,35 @@ describe("ndx start — a hub older than this ndx (e2e)", { timeout: 300_000 }, 
       expectNoManualRestart(result.stdout + result.stderr);
       const health = await hubGet(older.port, "/api/hub/health");
       expect(health.body.faults).toEqual([]);
+      await expectProjectsServedAgain(older.port);
+    });
+  });
+
+  describe("whose hand-over waits on a slow project server", () => {
+    // Third review of #1206, finding 12: the plain replacement gave the hand-over 1.5 s, then stopped the hub mid-write.
+    let fx;
+    let older;
+
+    beforeAll(async () => {
+      if (!canBindPorts) return;
+      fx = await fixture();
+      older = await startOlderHub(fx.home, false, { handoverMs: 4_000 });
+    }, 120_000);
+
+    afterAll(async () => {
+      if (older?.child && alive(older.child.pid)) older.child.kill();
+      if (fx) {
+        await stopHomeHub(fx.home);
+        for (const dir of [fx.home, fx.root]) await removeTmpDir(dir);
+      }
+    }, 120_000);
+
+    it("lets the old hub finish handing its sessions over before stopping it", async () => {
+      if (!canBindPorts) return;
+      const result = await runStart([`--port=${older.port}`, fx.omega], fx.home);
+      expect(result.code, result.stderr + result.stdout).toBe(0);
+      expect(await waitForChildExit(older.child, 15_000)).toBe(true);
+      expect(existsSync(join(fx.home, "older-hub.port.handed-over"))).toBe(true);
       await expectProjectsServedAgain(older.port);
     });
   });

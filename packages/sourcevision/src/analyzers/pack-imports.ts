@@ -203,9 +203,8 @@ export async function noticeListedPacks(
   for (const pack of installable) {
     if (!ids.includes(pack.id) || reported.has(pack.id)) continue;
     const load = await loadPack(pack, options.loader);
-    if (load.status !== "loaded") {
-      warn(`sourcevision.packs lists ${pack.id}: ${load.notice.reason}. ${load.notice.remedy ?? ""}`.trimEnd());
-    }
+    const notice = load.status === "loaded" ? load.ignored : load.notice;
+    if (notice) warn(`sourcevision.packs lists ${pack.id}: ${notice.reason}. ${notice.remedy ?? ""}`.trimEnd());
   }
 }
 
@@ -249,6 +248,7 @@ export async function buildPackImportGraph(
       }
       continue;
     }
+    if (load.ignored) warn(`${pack.config.displayName}: ${load.ignored.reason}. ${load.ignored.remedy ?? ""}`.trimEnd());
     // A pack that does not produce imports would read every file for no
     // edges, so degrade it before it runs and let a fallback parser run.
     if (!load.entry.produces.includes("imports")) {

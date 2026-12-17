@@ -206,6 +206,30 @@ describe("useActiveOperations", () => {
     expect(op).toMatchObject({ id: "hench:t1", label: "Add dark mode toggle", status: "running", detail: "editing settings.ts" });
   });
 
+  it("reads a run held for an update as paused, with what is left, and keeps it past the retention window", async () => {
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === "/api/hench/execute/status") {
+        return {
+          ok: true,
+          json: async () => ({
+            executions: [
+              { taskId: "t1", taskTitle: "Loop", status: "held", remaining: 2, startedAt: "2026-08-26T10:00:00.000Z", finishedAt: "2026-08-26T10:05:00.000Z" },
+            ],
+          }),
+        } as Response;
+      }
+      return { ok: true, json: async () => idleWire() } as Response;
+    }) as typeof fetch;
+
+    act(() => { render(h(TestHarness, null), root); });
+    await settleInAct();
+
+    const op = hookResult.find((o) => o.kind === "hench")!;
+    expect(op).toMatchObject({ status: "paused", finishedAt: null });
+    expect(op.detail).toContain("2 tasks left");
+    expect(op.stopUrl).toBeTruthy();
+  });
+
   it("updates hench state live from the WebSocket broadcast", async () => {
     act(() => { render(h(TestHarness, null), root); });
     await settleInAct();

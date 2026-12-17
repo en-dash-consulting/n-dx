@@ -48,7 +48,8 @@ export interface ActiveOperation {
   id: string;
   kind: ActiveOperationKind;
   label: string;
-  status: "running" | "done" | "failed";
+  /** `paused`: a hench run stopped between tasks for an update; it resumes on its own. */
+  status: "running" | "done" | "failed" | "paused";
   startedAt: string;
   finishedAt: string | null;
   detail?: string;
@@ -267,15 +268,25 @@ function parseSingleton(source: SingletonSource, wire: SingletonWire, cliName: s
 interface HenchExecutionWire {
   taskId: string;
   taskTitle: string;
-  status: "starting" | "running" | "completed" | "failed";
+  status: "starting" | "running" | "completed" | "failed" | "held";
   startedAt: string;
   finishedAt?: string;
   lastOutput?: string;
+  /** With `held`: tasks of a fixed count still to run, or null for a loop. */
+  remaining?: number | null;
   error?: string;
   /** Set by the server when hench stopped the run on a config-changed refusal. */
   configChanged?: { paths?: unknown };
   /** Set by the server when hench stopped the run at the sandbox gate. */
   sandboxGate?: unknown;
+}
+
+/** A run paused between tasks for an update: what it is waiting with. Shown by the tray and Live. */
+export function pausedRunDetail(remaining: number | null): string {
+  const left = remaining === null
+    ? "the rest of the loop"
+    : `${remaining} task${remaining === 1 ? "" : "s"} left`;
+  return `Paused for an update · ${left} · resumes once it is installed`;
 }
 
 export function parseHenchExecution(wire: HenchExecutionWire): ActiveOperation {
@@ -289,10 +300,16 @@ export function parseHenchExecution(wire: HenchExecutionWire): ActiveOperation {
     id: `hench:${wire.taskId}`,
     kind: "hench",
     label: wire.taskTitle,
-    status: wire.status === "failed" ? "failed" : wire.status === "completed" ? "done" : "running",
+    status: wire.status === "failed" ? "failed"
+      : wire.status === "completed" ? "done"
+        : wire.status === "held" ? "paused"
+          : "running",
     startedAt: wire.startedAt,
-    finishedAt: wire.finishedAt ?? null,
-    detail: wire.status === "starting" ? "Starting…" : wire.lastOutput,
+    // A paused run has not finished: it is not swept off the tray.
+    finishedAt: wire.status === "held" ? null : wire.finishedAt ?? null,
+    detail: wire.status === "starting" ? "Starting…"
+      : wire.status === "held" ? pausedRunDetail(wire.remaining ?? null)
+        : wire.lastOutput,
     error: wire.error ?? null,
     stopUrl: `/api/hench/execute/${encodeURIComponent(wire.taskId)}/terminate`,
     result: { view: "hench-runs", label: "View run" },

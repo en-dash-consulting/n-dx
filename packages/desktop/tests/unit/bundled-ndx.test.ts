@@ -40,7 +40,21 @@ describe("localDataDir", () => {
 });
 
 describe("prepareBundledNdx", () => {
-  it("runs a per-user copy on macOS and Linux too, so the hub outlives the app being moved or its disk image ejected", async () => {
+  it("runs the one in the Mac app in place, since it runs only the runtime sealed beside it, and removes the copies earlier versions made", async () => {
+    const { root, userData } = layout();
+    const app = join(root, "n-dx Desktop.app");
+    const resourcesPath = join(app, "Contents", "Resources");
+    mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
+    writeFileSync(join(app, "Contents", "MacOS", "ndx"), "sealed");
+    mkdirSync(join(userData, "ndx", "1.0.0"), { recursive: true });
+    writeFileSync(join(userData, "ndx", "1.0.0", "ndx"), "old copy");
+    const path = await prepareBundledNdx({ isPackaged: true, resourcesPath, platform: "darwin", userData, appVersion: "1.0.1" });
+    expect(path).toBe(join(resourcesPath, "..", "MacOS", "ndx"));
+    expect(existsSync(join(userData, "ndx"))).toBe(false);
+    expect(await prepareBundledNdx({ isPackaged: true, resourcesPath: join(root, "none", "Contents", "Resources"), platform: "darwin", userData, appVersion: "1.0.1" })).toBeNull();
+  });
+
+  it("runs a per-user copy on Linux, so the hub outlives the app being moved", async () => {
     const { resourcesPath, userData } = layout();
     writeFileSync(join(resourcesPath, "ndx", "ndx"), "binary");
     const input = { isPackaged: true, resourcesPath, platform: "linux" as const, userData, appVersion: "1.0.1" };

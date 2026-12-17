@@ -55,7 +55,7 @@
  */
 
 import { request as httpRequest } from "node:http";
-import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
+import type { ClientRequest, IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { connect } from "node:net";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -499,6 +499,8 @@ export function sidecarHeaderValue(lowerName: string, value: string, forward: Si
  * @param onUpstreamHeaders Called with the upstream's status line and headers
  *   before anything is written to the client. Returning true takes the answer
  *   over: the upstream's response is discarded and nothing is sent to `res`.
+ * @returns The upstream request; it emits `close` once the exchange with the
+ *   upstream is over, however it ended.
  */
 export function proxyHttp(
   req: IncomingMessage,
@@ -511,7 +513,7 @@ export function proxyHttp(
   sidecar?: SidecarForward,
   onUpstreamError?: () => void,
   onUpstreamHeaders?: (status: number, headers: IncomingHttpHeaders) => boolean | void,
-): void {
+): ClientRequest {
   const headers: OutgoingHttpHeaders = { ...req.headers, host: `${UPSTREAM_HOST}:${port}` };
   // Only the hub states its admission state; a client's copy never reaches the child.
   delete headers[HUB_ADMISSION_HEADER];
@@ -581,6 +583,7 @@ export function proxyHttp(
   req.on("aborted", () => upstream.destroy());
   if (body) upstream.end(body);
   else req.pipe(upstream);
+  return upstream;
 }
 
 /**
@@ -939,12 +942,48 @@ async function upgradeHubSession(req: IncomingMessage, socket: Duplex, head: Buf
   }
 }
 
+function isReadMethod(req: IncomingMessage): boolean {
+  const method = req.method || "GET";
+  return method === "GET" || method === "HEAD" || method === "OPTIONS";
+}
+
+/**
+ * After the hand-over for an update (`Hub.handOver`) the hub forwards nothing
+ * that could start work — no execute, command or MCP request, nothing to the
+ * hub-scope Sidecar — until it exits, or the hold that sealed it ends. Reads
+ * still pass, so open tabs keep rendering until the hub goes.
+ */
+function refuseWhileSealed(req: IncomingMessage, res: ServerResponse, hub: HubHost): boolean {
+  if (isReadMethod(req) || !hub.admission.sealed) return false;
+  writeJson(res, 503, { error: "n-dx is about to restart for an update; nothing new starts until it is back.", held: true });
+  return true;
+}
+
+/**
+ * Project-server routes only the hub calls, on loopback with the per-user
+ * token: taking and restoring held runs, exporting and restoring paused
+ * epic-by-epic runs. The proxy replaces a browser's credential with that
+ * same token, so the server cannot tell the two apart; they are refused here
+ * instead, whatever the caller presented.
+ */
+const HUB_ONLY_SERVER_PATH = /^\/api\/(hench\/execute\/held|rex\/execute\/handover)(\/|$)/;
+
+function refuseHubOnlyPath(res: ServerResponse, path: string): boolean {
+  if (!HUB_ONLY_SERVER_PATH.test(stripWorkspaceSlot(path.split("?")[0]).url)) return false;
+  writeJson(res, 403, { error: "Only the hub calls this route" });
+  return true;
+}
+
 /** Handle any request that is not `/api/hub/*`. Always responds. */
 export async function handleProxyRequest(req: IncomingMessage, res: ServerResponse, hub: HubHost): Promise<void> {
   if (await handleReloadSignal(req, res, hub)) return;
   const decision = decideProxy(hub, req.url || "/");
   // Every keyed answer — redirect, refusal or the sidecar's own — is sandboxed.
   if (parseKeyedPath((req.url || "/").split("?")[0])) setFrameResponseHeaders(res);
+  if ((decision.kind === "proxy" || decision.kind === "hub-session") && refuseWhileSealed(req, res, hub)) return;
+  if (decision.kind === "proxy" && refuseHubOnlyPath(res, decision.path)) return;
+  // A write in flight — a run start, or a Sidecar turn — keeps the hub from reading quiet.
+  if ((decision.kind === "proxy" || decision.kind === "hub-session") && !isReadMethod(req)) res.once("close", hub.beginForward());
   switch (decision.kind) {
     case "sidecar": {
       // A cold start can take seconds; a client gone by its end is neither
@@ -1059,6 +1098,7 @@ async function admissionHeadersFor(
       availableBytes: snapshot.availableBytes,
       pressure: snapshot.pressure,
       memoryPaused: snapshot.memoryPaused,
+      held: snapshot.held,
     }),
   };
 }
@@ -1072,7 +1112,9 @@ interface ExecuteRequest {
   mode?: RunMode;
   iterations?: number;
   saveRun?: Record<string, unknown>;
-  /** False when an option, the run mode or `saveRun` is one the project server would refuse. */
+  /** The queue's Run button (`--queue-only`); absent when false. */
+  queueOnly?: true;
+  /** False when an option, the run mode, `saveRun` or `queueOnly` is one the project server would refuse. */
   valid: boolean;
 }
 
@@ -1086,6 +1128,7 @@ function parseExecuteBody(body: Buffer): ExecuteRequest {
       mode?: unknown;
       iterations?: unknown;
       saveRun?: unknown;
+      queueOnly?: unknown;
     };
     if (typeof parsed.taskId === "string" && parsed.taskId) request.taskId = parsed.taskId;
     const checked = checkRunOptions(parsed.options);
@@ -1116,10 +1159,27 @@ function parseExecuteBody(body: Buffer): ExecuteRequest {
         request.valid = false;
       }
     }
+    // A queued queue run must stay confined to the queue when its turn comes.
+    if (parsed.queueOnly === true) request.queueOnly = true;
+    else if (parsed.queueOnly !== undefined && typeof parsed.queueOnly !== "boolean") request.valid = false;
   } catch {
     // not JSON — forward and let the server say so
   }
   return request;
+}
+
+/** An execute body without `resume`; one that is not a JSON object, or has none, as it came. */
+export function withoutResume(body: Buffer): Buffer {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body.toString("utf-8"));
+  } catch {
+    return body;
+  }
+  if (!isRecord(parsed) || !Object.hasOwn(parsed, "resume")) return body;
+  const rest: Record<string, unknown> = { ...parsed };
+  delete rest.resume;
+  return Buffer.from(JSON.stringify(rest), "utf-8");
 }
 
 /**
@@ -1153,7 +1213,10 @@ async function handleExecuteAdmission(
     return false; // let the project server answer for its own request
   }
 
-  const { taskId, options, mode, iterations, saveRun, valid } = parseExecuteBody(body);
+  // Only the hub's own replay of a run paused for an update resumes it, and that
+  // goes to the server directly: a client's `resume` would skip the task checks.
+  body = withoutResume(body);
+  const { taskId, options, mode, iterations, saveRun, queueOnly, valid } = parseExecuteBody(body);
   // A rejected option or run mode is forwarded too: queuing it would turn the
   // server's 400 into a run silently dropped minutes later, when its turn came
   // — or, worse for a mode, into a run that starts and does less than it said.
@@ -1170,10 +1233,13 @@ async function handleExecuteAdmission(
     projectId: decision.project.id,
     workspace,
     taskId,
-    ...replayedRunFields({ options, mode, iterations, saveRun }),
+    ...replayedRunFields({ options, mode, iterations, saveRun, queueOnly }),
   });
   if (result.admitted) {
-    proxyHttp(req, res, decision.project.port!, decision.path, decision.prefix, body, upstreamAuth(hub));
+    // Counted as a start until the server has answered: before that it may
+    // not have registered the run, and live-work must not read quiet.
+    const upstream = proxyHttp(req, res, decision.project.port!, decision.path, decision.prefix, body, upstreamAuth(hub));
+    if (result.settle) upstream.once("close", result.settle);
     return true;
   }
   // The server would refuse it when its turn came: say so now, in its words.
@@ -1286,6 +1352,11 @@ export function handleProxyUpgrade(req: IncomingMessage, socket: Duplex, head: B
     return;
   }
   if (decision.kind === "hub-session") {
+    // A new Sidecar socket could start a turn the hand-over did not count.
+    if (hub.admission.sealed) {
+      socket.end(bareResponse("503 Service Unavailable"));
+      return;
+    }
     void upgradeHubSession(req, socket, head, hub, decision.path);
     return;
   }

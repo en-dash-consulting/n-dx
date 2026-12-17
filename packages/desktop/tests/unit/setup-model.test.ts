@@ -5,6 +5,9 @@ import {
   NDX_INSTALL_COMMAND,
   NDX_UPDATE_COMMAND,
   NODE_INSTALL_COMMAND,
+  appChangedNotice,
+  appCheckFailedNotice,
+  appLocationNotice,
   compareVersions,
   hubVersionWarning,
   isSupportedNdxVersion,
@@ -123,6 +126,34 @@ describe("setupNotice: the ndx built into the app", () => {
     const notice = setupNotice({ ...BUNDLED, ndxVersion: null }, START);
     expect(notice).toMatchObject({ kind: "ndx-missing", command: null, actions: ["retry", "choose-ndx"] });
     expect(notice.lines.join(" ")).toMatch(/Download n-dx Desktop again/);
+  });
+});
+
+describe("setupNotice: the sealed Mac app", () => {
+  const SEALED: NdxProbe = { ndx: { path: "/Applications/n-dx Desktop.app/Contents/MacOS/ndx", source: "bundled" }, problem: null, node: null, ndxVersion: "1.0.1" };
+
+  it("never offers another ndx: its own missing or not running means downloading the app again", () => {
+    for (const probe of [{ ...SEALED, ndxVersion: null }, { ndx: null, problem: "The n-dx built into this app is missing.", node: null, ndxVersion: null }]) {
+      const notice = setupNotice(probe, START, { sealed: true });
+      expect(notice).toMatchObject({ kind: "ndx-missing", command: null, actions: ["retry"] });
+      expect(notice.lines.join(" ")).toMatch(/Download n-dx Desktop again/);
+    }
+    expect(setupNotice(SEALED, START, { sealed: true }).kind).toBe("hub-stopped");
+  });
+
+  it("says a changed app has been changed and starts nothing, joining a terminal's hub still allowed", () => {
+    const notice = appChangedNotice("a sealed resource is missing or invalid");
+    expect(notice).toMatchObject({ kind: "app-changed", command: null, actions: ["retry"] });
+    expect(notice.lines.join(" ")).toMatch(/has been changed|no longer matches/);
+    expect(notice.lines.join(" ")).toMatch(/Download n-dx Desktop again/);
+    expect(appCheckFailedNotice("the check did not finish within 60 s").actions).toEqual(["retry"]);
+  });
+
+  it("asks to move the app to Applications before it starts a hub", () => {
+    for (const problem of ["disk-image", "translocated", "outside-applications"] as const) {
+      const notice = appLocationNotice(problem);
+      expect(notice).toMatchObject({ kind: "app-location", title: "Move n-dx Desktop to Applications first" });
+    }
   });
 });
 
