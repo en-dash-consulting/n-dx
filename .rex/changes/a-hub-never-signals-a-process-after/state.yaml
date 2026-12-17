@@ -1,18 +1,35 @@
 schema: "rex/v2"
 items:
   "09d5abfc-7070-4735-be67-1d0b0581f52a":
+    status: "completed"
     startedAt: "2026-12-17T04:14:57.243Z"
-    activeIntervals: [{"end":"2026-12-17T04:24:11.581Z","start":"2026-12-17T04:14:57.243Z"},{"end":"2026-12-17T04:42:05.914Z","start":"2026-12-17T04:41:49.220Z"},{"end":"2026-12-17T04:43:03.058Z","start":"2026-12-17T04:42:09.871Z"},{"end":"2026-12-17T04:43:56.586Z","start":"2026-12-17T04:43:53.259Z"}]
+    completedAt: "2026-12-17T04:52:51.553Z"
+    endedAt: "2026-12-17T04:52:51.553Z"
+    activeIntervals: [{"end":"2026-12-17T04:24:11.581Z","start":"2026-12-17T04:14:57.243Z"},{"end":"2026-12-17T04:42:05.914Z","start":"2026-12-17T04:41:49.220Z"},{"end":"2026-12-17T04:43:03.058Z","start":"2026-12-17T04:42:09.871Z"},{"end":"2026-12-17T04:43:56.586Z","start":"2026-12-17T04:43:53.259Z"},{"end":"2026-12-17T04:52:51.553Z","start":"2026-12-17T04:52:51.553Z"}]
     failureReason: "Test gate failed in hench's sandbox (web, core): 'Required loopback fixture unavailable (EPERM)', and init --provider=codex failed in assistant-parity-smoke. Outside the sandbox on macOS these pass; the one web failure left is hub-admission's RAM-dependent pressure case, which also fails without this change."
-    lastModified: "2026-12-17T04:44:01.083Z"
+    resolutionType: "code-change"
+    resolutionDetail: "Fix in 2cb885aca, closed by hand on the user's yes after the test gate failed only inside hench's sandbox. Outside the sandbox on macOS: the three guard cases in hub-adopted-pid-guard.test.ts fail on the pre-fix hub (SIGTERM received) and pass with the fix; the original repro's decoy survives 5 of 5 runs; affected root suites pass (1,492), web passes 9,930 with one failure, hub-admission's RAM-dependent pressure case, which also fails without this change; cli-dev, scheduler-startup, command-effects-manifest-contract and assistant-parity-smoke pass (52). Not run on Linux or Windows."
+    lastModified: "2026-12-17T04:52:51.553Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bd6daec6-e789-430b-b2e3-50ea91def1d6":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T04:44:52.223Z"
-    activeIntervals: [{"start":"2026-12-17T04:44:52.223Z"}]
-    lastModified: "2026-12-17T04:44:53.859Z"
+    completedAt: "2026-12-17T04:53:07.384Z"
+    endedAt: "2026-12-17T04:53:07.384Z"
+    activeIntervals: [{"end":"2026-12-17T04:46:57.719Z","start":"2026-12-17T04:44:52.223Z"},{"end":"2026-12-17T04:53:07.384Z","start":"2026-12-17T04:53:07.384Z"}]
+    failureReason: "Test gate failed in hench's sandbox (web): loopback unavailable there, so 123 required web files were excluded. Outside the sandbox on macOS the only web failure is hub-admission's RAM-dependent pressure case, which also fails without this change."
+    resolutionType: "code-change"
+    resolutionDetail: "Test in b1ff1fffe, closed by hand on the user's yes after the test gate failed only inside hench's sandbox. Outside the sandbox on macOS: with stillAdopted()'s comparison replaced by true, the changed-identity case fails; with a guard that refuses everything, the unchanged-identity case fails; with the real code all 13 guard and identity tests pass in 3 of 3 runs. Full affected suites as for 09d5abfc. No source changes."
+    lastModified: "2026-12-17T04:53:07.384Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dda4cecc-30de-4e55-8d14-d9faf97c8567":
+    status: "completed"
+    startedAt: "2026-12-17T04:53:07.384Z"
+    completedAt: "2026-12-17T04:53:07.384Z"
+    endedAt: "2026-12-17T04:53:07.384Z"
+    activeIntervals: [{"end":"2026-12-17T04:53:07.384Z","start":"2026-12-17T04:53:07.384Z"}]
+    appliedAt: "2026-12-17T04:53:07.384Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T04:10:45.471Z"
-    lastModified: "2026-12-17T04:44:14.140Z"
+    lastModified: "2026-12-17T04:53:07.384Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
