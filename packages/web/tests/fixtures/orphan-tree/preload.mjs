@@ -5,13 +5,22 @@
  * - in the hench CLI that `ndx work` spawns, it starts a leaf through a shell and
  *   holds the run open forever, instead of running hench;
  * - in `sourcevision analyze`, it starts the same kind of leaf, then keeps the
- *   real CLI alive past its own exit, so the analysis is still "running".
+ *   real CLI alive past its own natural finish, so the analysis is still
+ *   "running".
+ *
+ * Either tool writes its own pid to `<tool>.pid` beside the leaf's. Once a
+ * SIGTERM or SIGINT arrives, exit is no longer held: analyze's stop handler
+ * really exits with 128 + signal, and a backstop exits the same way when no
+ * other handler does, so the watchdog's self-kill takes the tool down too.
  *
  * A shell is the point: on Windows libuv's job object reaps a node child of a
  * killed node parent by itself, but not a process a shell started, which is
  * where an orphaned vendor CLI or test runner lives (tests/shell-spawn-inventory.md).
  */
 import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { constants as osConstants } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dir = process.env.NDX_TEST_ORPHAN_DIR;
@@ -23,6 +32,19 @@ const tool = /[\\/]hench[\\/]dist[\\/]cli[\\/]index\.js$/.test(entry)
     : null;
 
 if (dir && tool) {
+  writeFileSync(join(dir, `${tool}.pid`), String(process.pid));
+
+  // Installed before the CLI's own handlers, so it runs first and marks the
+  // stop before analyze's handler calls process.exit.
+  let stopping = false;
+  const realExit = process.exit.bind(process);
+  for (const signal of ["SIGTERM", "SIGINT"]) {
+    process.on(signal, () => {
+      stopping = true;
+      setImmediate(() => realExit(128 + osConstants.signals[signal]));
+    });
+  }
+
   const leaf = fileURLToPath(new URL("./leaf.mjs", import.meta.url));
   if (process.platform === "win32") {
     // `/s` strips the outer quotes and keeps the inner ones.
@@ -39,7 +61,7 @@ if (dir && tool) {
   if (tool === "hench") {
     await new Promise(() => {});
   } else {
-    process.exit = () => undefined;
+    process.exit = (code) => (stopping ? realExit(code) : undefined);
     process.on("uncaughtException", () => {});
   }
 }

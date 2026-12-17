@@ -1,7 +1,10 @@
 schema: "rex/v2"
 items:
   "24f554cf-1838-4746-afb7-21ff9a01208d":
-    lastModified: "2026-12-17T02:21:22.509Z"
+    status: "blocked"
+    startedAt: "2026-12-17T02:23:33.860Z"
+    activeIntervals: [{"end":"2026-12-17T02:47:24.022Z","start":"2026-12-17T02:23:33.860Z"}]
+    lastModified: "2026-12-17T02:47:24.818Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "2900aed9-dcb5-42c2-a7b7-3da289c89d0e":
     createdAt: "2026-12-17T02:21:02.912Z"

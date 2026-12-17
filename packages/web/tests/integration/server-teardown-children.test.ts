@@ -16,7 +16,10 @@
  * The leaf comes from `tests/fixtures/orphan-tree/preload.mjs`, loaded into
  * every node process under the server: it replaces the hench run `ndx work`
  * spawns, and holds the real `sourcevision analyze` open, each with a
- * shell-started leaf that writes its pid.
+ * shell-started leaf that writes its pid. The tree includes the tool process
+ * itself (the hench stand-in or `sv analyze`), which writes its own pid too:
+ * both must be gone, so a tool that kills its leaf but outlives its own stop
+ * signal is caught.
  *
  * @see packages/llm-client/src/parent-watch.ts
  * @see packages/web/src/server/start.ts — gracefulShutdown
@@ -71,7 +74,8 @@ function addTask(dir: string, title: string, parent: string): string {
 let dir: string;
 let tasks: string[];
 let server: ChildProcess | null = null;
-const leaves: number[] = [];
+/** Every leaf and tool pid a case recorded, killed in afterEach if still alive. */
+const recorded: number[] = [];
 
 async function boot(): Promise<{ proc: ChildProcess; base: string }> {
   const port = await freePort();
@@ -94,13 +98,28 @@ async function boot(): Promise<{ proc: ChildProcess; base: string }> {
   return { proc, base };
 }
 
-async function leafPid(tool: string): Promise<number> {
-  const file = join(dir, `${tool}.leaf.pid`);
+async function recordPid(name: string): Promise<number> {
+  const file = join(dir, name);
   await vi.waitFor(() => expect(existsSync(file)).toBe(true), { timeout: 60_000, interval: 200 });
   const pid = Number(readFileSync(file, "utf-8"));
-  leaves.push(pid);
+  recorded.push(pid);
   await rm(file);
   return pid;
+}
+
+/** The tool process and its shell-started leaf, as preload.mjs records them. */
+async function treePids(tool: string): Promise<{ toolPid: number; leaf: number }> {
+  return { toolPid: await recordPid(`${tool}.pid`), leaf: await recordPid(`${tool}.leaf.pid`) };
+}
+
+async function expectTreeGone({ toolPid, leaf }: { toolPid: number; leaf: number }): Promise<void> {
+  // One assertion over both, so a failure names every survivor.
+  await vi.waitFor(() => {
+    expect({ [`leaf ${leaf} alive`]: isAlive(leaf), [`tool process ${toolPid} alive`]: isAlive(toolPid) }).toEqual({
+      [`leaf ${leaf} alive`]: false,
+      [`tool process ${toolPid} alive`]: false,
+    });
+  }, { timeout: GONE_WITHIN_MS, interval: 200 });
 }
 
 async function kill(proc: ChildProcess, signal: NodeJS.Signals): Promise<void> {
@@ -133,8 +152,8 @@ describe("killing web serve stops the process trees it spawned", () => {
   afterEach(async () => {
     if (server && server.exitCode === null && server.signalCode === null) await kill(server, "SIGKILL");
     server = null;
-    // A failed case must not leave its leaf behind.
-    for (const pid of leaves.splice(0)) if (isAlive(pid)) process.kill(pid);
+    // A failed case must not leave its leaf or tool process behind.
+    for (const pid of recorded.splice(0)) if (isAlive(pid)) process.kill(pid, "SIGKILL");
   });
 
   afterAll(async () => {
@@ -151,10 +170,10 @@ describe("killing web serve stops the process trees it spawned", () => {
         body: JSON.stringify({ taskId }),
       });
       expect(res.status, await res.text()).toBeLessThan(300);
-      const leaf = await leafPid("hench");
+      const tree = await treePids("hench");
 
       await kill(proc, signal);
-      await vi.waitFor(() => expect(isAlive(leaf)).toBe(false), { timeout: GONE_WITHIN_MS, interval: 200 });
+      await expectTreeGone(tree);
     }, 180_000);
 
     it(`a full sv analyze started through POST /api/commands/sv-analyze, on ${signal}`, async () => {
@@ -165,10 +184,10 @@ describe("killing web serve stops the process trees it spawned", () => {
         body: JSON.stringify({ full: true }),
       });
       expect(res.status, await res.text()).toBe(202);
-      const leaf = await leafPid("sourcevision");
+      const tree = await treePids("sourcevision");
 
       await kill(proc, signal);
-      await vi.waitFor(() => expect(isAlive(leaf)).toBe(false), { timeout: GONE_WITHIN_MS, interval: 200 });
+      await expectTreeGone(tree);
     }, 180_000);
   }
 });
