@@ -27,7 +27,7 @@ import { isPackageNamed, WEB_PACKAGE_ROOT } from "./build-identity.js";
 import { ProjectSupervisor } from "./children.js";
 import type { ChildStatus, SupervisorOptions } from "./children.js";
 import { AdmissionGate, countProjectExecutions, redactQueueEntry, replayedRunFields } from "./admission.js";
-import type { AdmissionLimits, ExecuteRefusal, PublicQueueSnapshot, QueueEntry, StartOutcome } from "./admission.js";
+import type { AdmissionHold, AdmissionLimits, ExecuteRefusal, PublicQueueSnapshot, QueueEntry, StartOutcome } from "./admission.js";
 import {
   HUB_CONFIG_DEFAULTS,
   hubConfigPath,
@@ -57,8 +57,14 @@ import type { ProjectView, RegisterProjectInput, WorktreeRemoval } from "./proje
 import type { HubHost } from "./hub-host.js";
 import { proxiedTickPost, TrackerSyncClock } from "./tracker-sync.js";
 import type { TrackerSyncClockOptions } from "./tracker-sync.js";
-import { ensureAuthToken } from "@n-dx/llm-client";
-import { sha256Hex, takeSessionHandover, writeSessionHandover } from "./session-handover.js";
+import { ensureAuthToken, removeUpdateHold, UPDATE_HOLD_FILENAME, writeUpdateHold } from "@n-dx/llm-client";
+import { discardHubHandover, sha256Hex, takeHubHandover, writeHubHandover } from "./session-handover.js";
+import type { HandedOverEpicRun } from "./session-handover.js";
+import { collectLiveWork, fetchProjectLiveWork } from "./live-work.js";
+import { acknowledgeHeldExecutions, exportPausedEpicRuns, HELD_LOST_ON_RESTART, restoreEpicRun, restoreHeldExecutions, resumeHeldEpicRuns, takeHeldExecutions } from "./held-runs.js";
+import type { HeldRunEntry } from "./held-runs.js";
+import type { HubLiveWork } from "./live-work.js";
+import type { HandOverOutcome, HandOverRequest } from "./hub-host.js";
 import { loopbackUrl, tokenHeaders } from "./loopback.js";
 
 /** The port `hub.port` in the per-user config defaults to. */
@@ -97,6 +103,11 @@ export interface HubOptions {
   freeMemory?: () => number | null;
   /** How often the gate retries queued runs. Default 2 s. */
   drainIntervalMs?: number;
+  /**
+   * How long handed-over queue entries wait for their projects to be healthy
+   * before those still not back are kept as dropped. Default 60 s.
+   */
+  restoreTimeoutMs?: number;
   /**
    * Called once the registry has just become empty and `keepAlive` is off —
    * {@link startHub} closes the hub. Fired by {@link Hub.exitIfEmpty} rather
@@ -300,6 +311,27 @@ export class Hub implements HubHost {
   private readonly onEmpty: (() => void) | undefined;
   /** Projects whose saved record named a binary other than {@link selfBin}; their live server is replaced, not adopted. */
   private readonly replaceOnAttach = new Set<string>();
+  /**
+   * `<hub home>/update-hold.json`: present while a hold is in force, for the
+   * runs the project servers spawned to read between tasks (llm-client
+   * `update-hold.ts`). Every child is started with its path.
+   */
+  readonly holdFile: string;
+  /** Asks the project servers for runs that stopped for the hold, while one is in force. */
+  private heldSweepTimer: ReturnType<typeof setInterval> | undefined;
+  private readonly heldSweepMs: number;
+  private readonly restoreTimeoutMs: number;
+  /** Epic-by-epic runs the hub this one replaced handed over, until their servers take them back. */
+  private pendingEpicRuns: HandedOverEpicRun[] = [];
+  /** Requests the proxy has forwarded to a project server and not seen answered (non-GET only). */
+  private forwards = 0;
+  /**
+   * The server process each project's `held/take` last named. Held runs live
+   * in that process's memory, so another id means a restart lost them.
+   */
+  private readonly serverInstances = new Map<string, string>();
+  /** This hub wrote a hand-over for an update that is still on disk ({@link cancelUpdateHandover}). */
+  private updateHandoverWritten = false;
   private port = 0;
 
   constructor(options: HubOptions = {}) {
@@ -317,11 +349,15 @@ export class Hub implements HubHost {
     this.explicitSelfBin = options.selfBin;
     this.selfBin = resolveSelfBin(options.selfBin);
     this.ndxCli = resolveNdxCli(options.ndxCli);
+    this.holdFile = join(this.hubHome, UPDATE_HOLD_FILENAME);
+    this.heldSweepMs = options.drainIntervalMs ?? 2_000;
+    this.restoreTimeoutMs = options.restoreTimeoutMs ?? 60_000;
     // `ndxBin` last: the binary is the hub's, whatever a caller's supervisor options say.
     this.supervisorOptions = {
       log: this.log,
       tokenFile: options.tokenFile,
       token: this.token,
+      holdFile: this.holdFile,
       ...options.supervisor,
       ndxBin: this.selfBin,
       ndxBinOf: () => (this.repairSelfBin() ? this.selfBin : ""),
@@ -342,6 +378,8 @@ export class Hub implements HubHost {
       validate: (request) => this.validateQueuedExecution(request),
       freeMemory: options.freeMemory,
       drainIntervalMs: options.drainIntervalMs,
+      onHoldChange: (hold) => this.onHoldChange(hold),
+      onSealEnd: () => this.cancelUpdateHandover(),
       log: this.log,
     });
     this.sessionHosts = new HubSessionHostPicker(this.hubHome);
@@ -391,34 +429,302 @@ export class Hub implements HubHost {
   }
 
   /**
-   * Write this hub's live browser sessions for the hub `ndx start` is about to
-   * start in its place (session-handover.ts). Only ever asked for as part of
-   * a replacement; `ndx hub stop` never asks, so it still signs every tab out.
-   * Returns how many sessions were written; 0 without a token.
+   * Write what this hub holds in memory — signed-in sessions, the queue with
+   * its dropped entries, and the epic-by-epic runs its servers paused — for
+   * the hub about to start in its place (session-handover.ts). Asked for by
+   * `ndx start` replacing it, and by `ndx hub stop --for-update`; a plain
+   * `ndx hub stop` never asks, so it still signs every tab out.
+   *
+   * For an update (`forUpdate` with the `holder`), this is the last check
+   * before the hub stops, made here rather than only by the command, so that
+   * nothing can start between the two: refused unless that holder's hold is
+   * in force and nothing is live. The gate is sealed first, so from that
+   * moment the proxy forwards no execute, command or MCP request and the
+   * queue starts nothing; held loops are swept into the queue; then the
+   * hub's live work must be quiet. A refusal lifts the seal; a hub its
+   * command then fails to stop lifts it when the hold ends.
    */
-  handOverSessions(): number {
-    if (!this.token || !this.credentials) return 0;
-    return writeSessionHandover({ home: this.hubHome, port: this.port, token: this.token }, this.credentials.exportSessions());
+  async handOver(request: HandOverRequest = {}): Promise<HandOverOutcome> {
+    if (!this.token || !this.credentials) return { ok: false, status: 403, error: "This hub runs without a token, so it has nothing to hand over" };
+    const forUpdate = request.forUpdate === true;
+    if (forUpdate) {
+      const holder = request.holder ?? "";
+      if (!this.admission.seal(holder)) {
+        const hold = this.admission.currentHold();
+        return {
+          ok: false,
+          status: 409,
+          error: hold ? `New runs are held by ${hold.holder}, not ${holder}` : `New runs are not held by ${holder}`,
+        };
+      }
+    }
+    try {
+      await this.sweepHeldExecutions();
+      const epicRuns = await this.collectPausedEpicRuns();
+      if (forUpdate) {
+        const work = await this.liveWork();
+        if (epicRuns === null) work.quiet = false;
+        if (!work.quiet || !this.admission.sealed) {
+          this.admission.unseal();
+          return {
+            ok: false,
+            status: 409,
+            error: epicRuns === null ? "A project server's paused runs could not be read" : "Work is running, or the hold has ended",
+            liveWork: work,
+          };
+        }
+      }
+      const queue = this.admission.snapshot();
+      const handedEpics = epicRuns ?? [];
+      const sessions = this.credentials.exportSessions();
+      writeHubHandover(
+        { home: this.hubHome, port: this.port, token: this.token },
+        { sessions, queue: { entries: queue.entries, dropped: queue.dropped }, epicRuns: handedEpics, forUpdate },
+      );
+      if (forUpdate) this.updateHandoverWritten = true;
+      this.log(`[hub] handed over ${sessions.length} session(s), ${queue.entries.length} queued run(s) and ${handedEpics.length} paused epic-by-epic run(s)${forUpdate ? " for an update" : ""}`);
+      return { ok: true, written: sessions.length, queued: queue.entries.length, dropped: queue.dropped.length, epicRuns: handedEpics.length };
+    } catch (err) {
+      this.admission.unseal();
+      throw err;
+    }
   }
 
   /**
-   * Take the sessions a replaced hub handed over, once, at startup: the file
-   * is deleted whatever it holds, and its sessions are kept only when it is
-   * recent and was written for this home, port and token.
+   * The update this hub handed over for ended without it stopping (the hold
+   * was released or lapsed): remove the hand-over before the queue drains,
+   * or the next hub on this port would run the same tasks again.
    */
-  takeOverSessions(): void {
+  private cancelUpdateHandover(): void {
+    if (!this.updateHandoverWritten) return;
+    this.updateHandoverWritten = false;
+    try {
+      discardHubHandover(this.hubHome);
+      this.log("[hub] the update did not stop this hub; its hand-over is withdrawn");
+    } catch (err) {
+      this.log(`[hub] could not withdraw the hand-over in ${this.hubHome}: ${(err as Error).message}`);
+    }
+  }
+
+  /** The epic-by-epic runs every project server has paused; null when one could not be read. */
+  private async collectPausedEpicRuns(): Promise<HandedOverEpicRun[] | null> {
+    let unreadable = false;
+    const runs: HandedOverEpicRun[] = [];
+    await Promise.all(this.listProjects().map(async (project) => {
+      const port = project.status.port ?? project.port;
+      if (project.status.state === "stopped" || typeof port !== "number") return;
+      const paused = await exportPausedEpicRuns(port, this.token);
+      if (paused === null) unreadable = true;
+      else for (const run of paused) runs.push({ projectId: project.id, ...run });
+    }));
+    return unreadable ? null : runs;
+  }
+
+  /**
+   * Take what a replaced hub handed over, once, at startup: the file is
+   * deleted whatever it holds, and it is believed only when it is recent and
+   * was written for this home, port and token. Sessions are kept at once;
+   * queued entries go to the head of the queue and wait, with nothing
+   * started, until {@link restoreHandedOver} has seen their projects back.
+   */
+  takeOver(): void {
     if (!this.token || !this.credentials) {
       // Nothing to sign in to: still never leave a hand-over lying around.
-      takeSessionHandover({ home: this.hubHome, port: this.port, token: "" });
+      takeHubHandover({ home: this.hubHome, port: this.port, token: "" });
       return;
     }
-    const taken = takeSessionHandover({ home: this.hubHome, port: this.port, token: this.token });
-    if (taken.taken) {
-      const n = this.credentials.importSessions(taken.sessions);
-      this.log(`[hub] kept ${n} signed-in browser session${n === 1 ? "" : "s"} from the hub this one replaced`);
-    } else if (taken.reason) {
-      this.log(`[hub] ignored a session hand-over: ${taken.reason}`);
+    const taken = takeHubHandover({ home: this.hubHome, port: this.port, token: this.token });
+    if (!taken.taken) {
+      if (taken.reason) this.log(`[hub] ignored a hand-over: ${taken.reason}`);
+      return;
     }
+    const n = this.credentials.importSessions(taken.sessions);
+    this.log(`[hub] kept ${n} signed-in browser session${n === 1 ? "" : "s"} from the hub this one replaced`);
+    if (taken.queue.entries.length > 0 || taken.queue.dropped.length > 0 || taken.epicRuns.length > 0) {
+      this.pendingEpicRuns = taken.epicRuns;
+      this.admission.beginRestore(taken.queue.entries, taken.queue.dropped);
+    }
+  }
+
+  /**
+   * Once the projects handed-over work belongs to are healthy (or
+   * `restoreTimeoutMs` runs out), give each server back its held runs and
+   * paused epic-by-epic runs, keep the entries of a project that did not
+   * come back as dropped with why, and let the queue drain in its order.
+   * Does nothing when nothing was handed over.
+   */
+  async restoreHandedOver(): Promise<void> {
+    const queued = this.admission.queue.list();
+    const epicRuns = this.pendingEpicRuns;
+    this.pendingEpicRuns = [];
+    const ids = new Set([...queued.map((entry) => entry.projectId), ...epicRuns.map((run) => run.projectId)]);
+    if (ids.size === 0) {
+      this.admission.endRestore();
+      return;
+    }
+    const deadline = Date.now() + this.restoreTimeoutMs;
+    const healthy = (id: string): boolean => this.getProject(id)?.status.state === "healthy";
+    while (![...ids].every((id) => healthy(id) || !this.getProject(id)) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 250));
+      await Promise.all([...ids].map((id) => (healthy(id) ? undefined : this.supervisors.get(id)?.healthCheck())));
+    }
+    for (const id of ids) {
+      const project = this.getProject(id);
+      const port = project?.status.port ?? project?.port;
+      if (!project || !healthy(id) || typeof port !== "number") {
+        const why = !project
+          ? "it is no longer registered"
+          : `its server is ${project.status.state}${project.status.lastError ? ` (${project.status.lastError})` : ""}`;
+        const error = `Its project did not come back after the hub restarted: ${why}.`;
+        this.admission.dropQueued((entry) => entry.projectId === id, error);
+        const lost = epicRuns.filter((r) => r.projectId === id).length;
+        if (lost > 0) this.log(`[hub] ${id}: ${lost} paused epic-by-epic run(s) not handed back — ${error}`);
+        continue;
+      }
+      await this.restoreProject(id, port, queued, epicRuns);
+    }
+    this.admission.endRestore();
+  }
+
+  /** Hand one healthy project's held runs and paused epic-by-epic runs back to its server. */
+  private async restoreProject(id: string, port: number, queued: QueueEntry[], epicRuns: HandedOverEpicRun[]): Promise<void> {
+    const byWorkspace = new Map<string | null, HeldRunEntry[]>();
+    for (const entry of queued) {
+      if (entry.projectId !== id || !entry.resume) continue;
+      const runs = byWorkspace.get(entry.workspace) ?? [];
+      runs.push({
+        workspace: entry.workspace,
+        taskId: entry.taskId,
+        ...replayedRunFields({ options: entry.options, mode: entry.mode, iterations: entry.iterations, queueOnly: entry.queueOnly }),
+      });
+      byWorkspace.set(entry.workspace, runs);
+    }
+    for (const [workspace, runs] of byWorkspace) {
+      const refused = await restoreHeldExecutions(port, this.token, workspace, runs);
+      if (refused) {
+        const tasks = new Set(runs.map((run) => run.taskId));
+        this.admission.dropQueued(
+          (entry) => entry.projectId === id && entry.workspace === workspace && entry.resume === true && tasks.has(entry.taskId),
+          `Its server would not take the paused run back after the hub restarted: ${refused}`,
+        );
+      }
+    }
+    for (const run of epicRuns.filter((r) => r.projectId === id)) {
+      const refused = await restoreEpicRun(port, this.token, run);
+      if (refused) this.log(`[hub] ${id}: a paused epic-by-epic run was not handed back — ${refused}`);
+    }
+  }
+
+  /** Count one request forwarded to a project server until the returned function is called. */
+  beginForward(): () => void {
+    this.forwards++;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.forwards--;
+    };
+  }
+
+  /** What stopping this hub now would end, for `GET /api/hub/live-work` (live-work.ts). */
+  liveWork(): Promise<HubLiveWork> {
+    return collectLiveWork({
+      projects: this.listProjects(),
+      startsInFlight: () => this.admission.startsInFlight(),
+      holder: () => this.admission.currentHold()?.holder ?? null,
+      forwarding: () => this.forwards,
+      read: (port) => fetchProjectLiveWork(port, this.token),
+    });
+  }
+
+  /** Keep the hold file in step with the hold, and look for held runs while one is in force. */
+  private onHoldChange(hold: AdmissionHold | null): void {
+    this.writeHoldFile(hold);
+    if (hold) {
+      if (this.heldSweepTimer === undefined) {
+        this.heldSweepTimer = setInterval(() => void this.sweepHeldExecutions(), this.heldSweepMs);
+        this.heldSweepTimer.unref?.();
+      }
+    } else {
+      this.stopHeldSweep();
+      // A run that stopped just before the release is not left behind.
+      void this.sweepHeldExecutions();
+    }
+  }
+
+  /**
+   * Remove a hold file an earlier hub left: a hold lives in that process's
+   * memory, so the file is stale whatever expiry it names. Only once this
+   * hub owns the port — a start that fails with EADDRINUSE must leave the
+   * running hub's hold in place — and before it answers any request.
+   */
+  clearStaleHoldFile(): void {
+    this.writeHoldFile(null);
+  }
+
+  /** Write the hold file, or remove it for null. A failure is logged: the in-memory hold still gates the queue. */
+  private writeHoldFile(hold: AdmissionHold | null): void {
+    try {
+      if (hold) writeUpdateHold(this.holdFile, hold);
+      else removeUpdateHold(this.holdFile);
+    } catch (err) {
+      this.log(`[hub] could not ${hold ? "write" : "remove"} ${this.holdFile}: ${(err as Error).message}`);
+    }
+  }
+
+  /** Stop looking for held runs (the hold ended, or the hub is closing). */
+  stopHeldSweep(): void {
+    if (this.heldSweepTimer === undefined) return;
+    clearInterval(this.heldSweepTimer);
+    this.heldSweepTimer = undefined;
+  }
+
+  /**
+   * Take the runs each project server recorded as stopped for the hold, put
+   * them back at the head of the queue (`AdmissionGate.requeueHeld`, which
+   * adds a run already queued only once), then acknowledge the ones it
+   * queued; one a fresh ask for its task keeps out is left offered. A server
+   * offers a run until it is acknowledged, so a lost answer or a lost
+   * acknowledgment is made good on the next sweep. Queued resumes a server no
+   * longer holds were stopped by the operator, and are forgotten — before the
+   * hand-over writes the queue, so a stopped run never resumes on the next hub.
+   * When the server names another process than last time, a restart lost
+   * them instead: they are kept as dropped, with that reason.
+   */
+  async sweepHeldExecutions(): Promise<number> {
+    let requeued = 0;
+    await Promise.all(this.listProjects().map(async (project) => {
+      const port = project.status.port ?? project.port;
+      if (typeof port !== "number") return;
+      // Epic-by-epic runs the hold paused go on once it has ended.
+      if (!this.admission.currentHold()) {
+        const failed = await resumeHeldEpicRuns(port, this.token);
+        if (failed) this.log(`[hub] ${project.id}: epic-by-epic runs paused for the update were not resumed — ${failed}`);
+      }
+      const offer = await takeHeldExecutions(port, this.token);
+      if (!offer) return;
+      // Only what is queued now is acknowledged; the rest stays offered.
+      const ids: string[] = [];
+      for (const { heldId, run } of offer.held) {
+        if (!this.admission.requeueHeld({ projectId: project.id, ...run })) continue;
+        requeued++;
+        if (heldId) ids.push(heldId);
+      }
+      const known = this.serverInstances.get(project.id);
+      if (offer.instance) this.serverInstances.set(project.id, offer.instance);
+      if (offer.holding) {
+        // A missing run was stopped by the operator — unless the server restarted and lost it.
+        if (offer.instance && known && known !== offer.instance) {
+          this.admission.dropLostHeld(project.id, offer.holding, HELD_LOST_ON_RESTART);
+        } else {
+          this.admission.forgetStoppedHeld(project.id, offer.holding);
+        }
+      }
+      if (ids.length === 0) return;
+      const refused = await acknowledgeHeldExecutions(port, this.token, ids);
+      if (refused) this.log(`[hub] ${project.id}: paused runs queued but not acknowledged (offered again next sweep) — ${refused}`);
+    }));
+    return requeued;
   }
 
   /** Dashboard-started runs in flight across every project that has a server. */
@@ -445,6 +751,16 @@ export class Hub implements HubHost {
         const body = await readJsonObject(res);
         const error = typeof body?.error === "string" && body.error ? body.error : `HTTP ${res.status}`;
         this.log(`[hub] admission: ${entry.projectId}/${entry.taskId} refused by its server (HTTP ${res.status})`);
+        if (entry.resume && res.status === 410) {
+          // Another server process than the one that held it: a restart lost the run, which is kept
+          // as dropped. The instance is not recorded here, so the next sweep drops its siblings too.
+          const known = this.serverInstances.get(entry.projectId);
+          if (typeof body?.instance === "string" && known && body.instance !== known) {
+            return { started: false, status: res.status, error: HELD_LOST_ON_RESTART };
+          }
+          // The same process no longer holds it: stopped while it waited, so there is nothing to resume.
+          return { started: false, status: res.status, error, discard: true };
+        }
         return { started: false, status: res.status, error };
       }
       this.log(`[hub] admission: started queued ${entry.projectId}/${entry.taskId}`);
@@ -670,6 +986,7 @@ export class Hub implements HubHost {
     if (!sup) return false;
     await sup.stop();
     this.supervisors.delete(id);
+    this.serverInstances.delete(id);
     delete this.registry.projects[id];
     // Anything queued for it can never start now.
     this.admission.forgetProject(id);
@@ -784,9 +1101,10 @@ export async function startHub(options: HubOptions = {}): Promise<HubHandle> {
     });
   });
   hub.setPort(port);
+  hub.clearStaleHoldFile();
   // Before any request is answered (this runs ahead of the next connection
   // event): a tab signed in to the hub this one replaced stays signed in.
-  hub.takeOverSessions();
+  hub.takeOver();
   writeHubPidFile(hubPidPath(hub.hubHome), { pid: process.pid, port, startedAt: hub.startedAt });
   log(`[hub] listening on http://${LOOPBACK_HOST}:${port}`);
 
@@ -798,11 +1116,18 @@ export async function startHub(options: HubOptions = {}): Promise<HubHandle> {
   }
 
   await hub.attachAll();
+  // Handed-over queue entries wait for their projects in the background: the
+  // hub answers meanwhile, and starts nothing queued until they are back.
+  void hub.restoreHandedOver().catch((err: unknown) => {
+    log(`[hub] restoring the handed-over queue failed: ${(err as Error).message}`);
+    hub.admission.endRestore();
+  });
   // Tracker sync follows health: a tick goes only to a server just seen healthy.
   void hub.trackerSync.sweep();
 
   const healthTimer = setInterval(() => {
-    void hub.healthCheckAll().then(() => hub.trackerSync.sweep());
+    // Held runs too: one that stopped after a hold ended is put back within a tick.
+    void hub.healthCheckAll().then(() => Promise.all([hub.trackerSync.sweep(), hub.sweepHeldExecutions()]));
   }, healthIntervalMs);
   healthTimer.unref();
   const sidecarTimer = setInterval(() => {
@@ -822,6 +1147,7 @@ export async function startHub(options: HubOptions = {}): Promise<HubHandle> {
       clearInterval(healthTimer);
       clearInterval(sidecarTimer);
       hub.admission.stop();
+      hub.stopHeldSweep();
       // Stop accepting connections first: the stops below take seconds, and a
       // request arriving meanwhile could start what they are tearing down.
       const serverClosed = new Promise<void>((resolve) => {

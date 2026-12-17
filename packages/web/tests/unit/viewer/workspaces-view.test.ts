@@ -109,6 +109,11 @@ describe("pickLiveExecution", () => {
     expect(pickLiveExecution([{ ...RUNNING, status: "completed" }, { ...RUNNING, status: "failed" }])).toBeNull();
   });
 
+  it("ignores a run paused for an update: it has no process until it resumes", () => {
+    const held: ExecutionStatus = { ...RUNNING, status: "held" };
+    expect(pickLiveExecution([held])).toBeNull();
+  });
+
   it("takes the newest of several live ones", () => {
     const older = { ...RUNNING, runId: "old", startedAt: "2026-09-16T11:00:00.000Z" };
     const newer = { ...RUNNING, runId: "new", startedAt: "2026-09-16T13:00:00.000Z" };

@@ -9,6 +9,7 @@
 
 import type { RunTarget, Selection } from "./addresses.js";
 import { GROUPINGS, type Grouping, type MonitorModel } from "./monitor-model.js";
+import type { UpdateStatus } from "./quiet-update.js";
 import type { SetupNotice } from "./setup-model.js";
 import type { SidebarRepo } from "./sidebar-model.js";
 
@@ -38,8 +39,8 @@ export const WORKSPACE_SECTION_LABELS: Record<WorkspaceSection, string> = {
 
 export type Connection =
   | { kind: "connecting" }
-  /** `ndx start` was spawned for this directory; waiting for the hub to answer. */
-  | { kind: "starting"; projectDir: string }
+  /** `ndx start` was spawned for this directory, or (null) `ndx hub start` after an update; waiting for the hub to answer. */
+  | { kind: "starting"; projectDir: string | null }
   /** `warning`: the hub is older than the app supports (it stays usable), else null. */
   | { kind: "connected"; port: number; warning: string | null }
   /** No usable hub: what is missing and the one next step. */
@@ -63,6 +64,8 @@ export interface ShellState {
   monitor: MonitorModel;
   /** All runs' grouping, remembered between launches. */
   grouping: Grouping;
+  /** An app update in progress ("Update ready. Waiting for 2 tasks to finish."), or null. */
+  update: UpdateStatus | null;
 }
 
 export type ShellCommand =
@@ -79,7 +82,11 @@ export type ShellCommand =
   /** Main asks for the folder itself; the renderer never names a path. */
   | { type: "start-hub" }
   /** Main opens a file picker for the `ndx` binary. */
-  | { type: "choose-ndx" };
+  | { type: "choose-ndx" }
+  /** Install the update once quiet without asking; never stops a running task. */
+  | { type: "update-now" }
+  /** Let the queue go; not asked again for this version until tomorrow. */
+  | { type: "update-later" };
 
 /** What the shell preload exposes as `window.ndxDesktop`. */
 export interface ShellApi {
@@ -131,6 +138,8 @@ export function parseShellCommand(value: unknown): ShellCommand | null {
     case "retry":
     case "start-hub":
     case "choose-ndx":
+    case "update-now":
+    case "update-later":
       return { type: value.type };
     default:
       return null;

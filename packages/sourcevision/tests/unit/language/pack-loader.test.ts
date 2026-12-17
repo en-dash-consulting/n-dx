@@ -155,6 +155,62 @@ describe("loadPack", () => {
   });
 });
 
+describe("loadPack in n-dx Desktop's sealed app", () => {
+  let packDir: string;
+  beforeEach(() => {
+    packDir = mkdtempSync(join(tmpdir(), "sv-pack-dir-"));
+    const dir = join(packDir, "node_modules", "@n-dx", "lang-java");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@n-dx/lang-java", version: VERSION, main: "index.js" }));
+  });
+  afterEach(() => {
+    rmSync(packDir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  });
+
+  const refused = (): Error =>
+    Object.assign(new Error("n-dx Desktop's ndx loads only its own code, not /home/u/.ndx/packs/x.js"), { code: "ERR_NDX_SEALED_OUTSIDE_RUNTIME" });
+  const sealedNotice = {
+    reason: "n-dx Desktop runs only the code it ships with, so the Java pack is not loaded here",
+    remedy: "Analyse Java with an ndx you installed: start its hub from a terminal and the app joins it.",
+  };
+  const neverImport = (): Promise<unknown> => Promise.reject(new Error("the pack directory must not be imported"));
+
+  it("skips the pack directory under NDX_SEALED_RUNTIME=1 and names an installed ndx, not sv pack add", async () => {
+    vi.stubEnv("NDX_SEALED_RUNTIME", "1");
+    const load = await loadPack(known(() => Promise.reject(notFound("@n-dx/lang-java"))), { packDir, version: VERSION, importFile: neverImport });
+    expect(load).toEqual({ status: "sealed", notice: sealedNotice });
+  });
+
+  it("uses the app's own pack under the flag and says the pack directory copy was not loaded", async () => {
+    const found = entry();
+    const load = await loadPack(known(async () => ({ pack: found })), { packDir, version: VERSION, importFile: neverImport, sealed: true });
+    expect(load).toMatchObject({ status: "loaded", entry: found, source: "resolution", ignored: { reason: expect.stringContaining("was not loaded") } });
+  });
+
+  it("gives the same notice when the launcher's hook refuses the pack directory copy without the flag", async () => {
+    const load = await loadPack(known(() => Promise.reject(notFound("@n-dx/lang-java"))), {
+      packDir,
+      version: VERSION,
+      importFile: () => Promise.reject(refused()),
+      sealed: false,
+    });
+    expect(load).toEqual({ status: "sealed", notice: sealedNotice });
+  });
+
+  it("falls back to the app's own pack when the hook refuses the pack directory copy", async () => {
+    const found = entry();
+    const load = await loadPack(known(async () => ({ pack: found })), { packDir, version: VERSION, importFile: () => Promise.reject(refused()), sealed: false });
+    expect(load).toMatchObject({ status: "loaded", source: "resolution", ignored: { remedy: "Its own Java pack is used." } });
+  });
+
+  it("reports a resolved pack the hook refuses as sealed, not invalid", async () => {
+    rmSync(join(packDir, "node_modules"), { recursive: true, force: true });
+    const load = await loadPack(known(() => Promise.reject(refused())), { packDir, version: VERSION, sealed: false });
+    expect(load).toEqual({ status: "sealed", notice: sealedNotice });
+  });
+});
+
 describe("loadPack after an n-dx upgrade", () => {
   const packsRoot = (): string => join(resolveNdxHome(), "packs");
   afterEach(() => rmSync(packsRoot(), { recursive: true, force: true }));

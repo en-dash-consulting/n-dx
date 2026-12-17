@@ -48,7 +48,19 @@ export interface NdxProbe {
   ndxVersion: string | null;
 }
 
-export type SetupKind = "node-missing" | "node-old" | "ndx-missing" | "ndx-old" | "hub-stopped" | "hub-unresponsive" | "start-failed";
+export type SetupKind =
+  | "node-missing"
+  | "node-old"
+  | "ndx-missing"
+  | "ndx-old"
+  | "hub-stopped"
+  | "hub-unresponsive"
+  | "start-failed"
+  | "app-changed"
+  | "app-location";
+
+/** Where n-dx Desktop is downloaded from. */
+export const DOWNLOAD_URL = "https://docs.n-dx.dev";
 
 /** The first action is the next step; the rest are alternatives. */
 export type SetupAction = "start-hub" | "choose-ndx" | "retry";
@@ -102,9 +114,20 @@ export function isSupportedNdxVersion(text: string): boolean | null {
  * neither `ndx` nor its installer runs.
  *
  * @param startCommand the terminal equivalent of "Start hub", shown as the alternative.
+ * @param opts.sealed the packaged Mac app, which runs only its own ndx: never
+ *   offers another, and says to download the app again when its own does not run.
  */
-export function setupNotice(probe: NdxProbe, startCommand: string): SetupNotice {
+export function setupNotice(probe: NdxProbe, startCommand: string, { sealed = false }: { sealed?: boolean } = {}): SetupNotice {
   const { ndx, node } = probe;
+  if (sealed && (!ndx || !probe.ndxVersion || !parseVersion(probe.ndxVersion))) {
+    return {
+      kind: "ndx-missing",
+      title: "The n-dx built into this app did not run",
+      lines: [...(probe.problem ? [probe.problem] : ndx ? [`${ndx.path} did not report its version.`] : []), `Download n-dx Desktop again from ${DOWNLOAD_URL}.`],
+      command: null,
+      actions: ["retry"],
+    };
+  }
   const selfContained = ndx?.source === "bundled";
   const nodeVersion = node?.version ? parseVersion(node.version) : null;
   if (selfContained) {
@@ -146,7 +169,7 @@ export function setupNotice(probe: NdxProbe, startCommand: string): SetupNotice 
     return {
       kind: "ndx-missing",
       title: "The n-dx built into this app did not run",
-      lines: [`${ndx.path} did not report its version. Download n-dx Desktop again from https://docs.n-dx.dev, or choose an installed ndx.`],
+      lines: [`${ndx.path} did not report its version. Download n-dx Desktop again from ${DOWNLOAD_URL}, or choose an installed ndx.`],
       command: null,
       actions: ["retry", "choose-ndx"],
     };
@@ -177,6 +200,55 @@ export function setupNotice(probe: NdxProbe, startCommand: string): SetupNotice 
       "Start the hub on a repository folder. It keeps running when you quit this app. Or, in a terminal:",
     ],
     command: startCommand,
+    actions: ["start-hub", "retry"],
+  };
+}
+
+/** The sealed Mac app's own bundle failed `codesign --verify`: start nothing. */
+export function appChangedNotice(reason: string): SetupNotice {
+  return {
+    kind: "app-changed",
+    title: "This copy of n-dx Desktop has been changed",
+    lines: [
+      "The app's signature no longer matches its files, so it will not start n-dx from it.",
+      reason,
+      `Download n-dx Desktop again from ${DOWNLOAD_URL} and replace this copy. A hub you start from a terminal can still be used here.`,
+    ],
+    command: null,
+    actions: ["retry"],
+  };
+}
+
+/** The sealed Mac app's signature check could not finish; Retry runs it again. */
+export function appCheckFailedNotice(reason: string): SetupNotice {
+  return {
+    kind: "app-changed",
+    title: "n-dx Desktop could not check its own signature",
+    lines: [`It starts n-dx only after that check passes: ${reason}.`, "Retry, or start a hub from a terminal and this app joins it."],
+    command: null,
+    actions: ["retry"],
+  };
+}
+
+const LOCATION_LINES: Record<"disk-image" | "translocated" | "outside-applications", string> = {
+  "disk-image": "n-dx Desktop is running from its disk image.",
+  translocated: "macOS is running n-dx Desktop from a temporary location, because it has not been moved since it was downloaded.",
+  "outside-applications": "n-dx Desktop is not in an Applications folder.",
+};
+
+/**
+ * The sealed Mac app is somewhere a hub must not run from: the hub would break
+ * when the app moved, and keep a disk image from ejecting.
+ */
+export function appLocationNotice(problem: keyof typeof LOCATION_LINES): SetupNotice {
+  return {
+    kind: "app-location",
+    title: "Move n-dx Desktop to Applications first",
+    lines: [
+      LOCATION_LINES[problem],
+      "The hub it starts runs from inside the app, so it starts one only from the Applications folder. Move it there and open it again, or start a hub from a terminal and this app joins it.",
+    ],
+    command: null,
     actions: ["start-hub", "retry"],
   };
 }

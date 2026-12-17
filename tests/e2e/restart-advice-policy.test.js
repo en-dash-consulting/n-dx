@@ -63,6 +63,12 @@ export const EXCEPTIONS = [
     reason: "The `ndx hub` help's own example of its `stop` subcommand.",
   },
   {
+    file: "packages/core/help.js",
+    includes: "ndx hub stop --for-update --holder=desktop",
+    exact: true,
+    reason: "The `ndx hub` help's own example of `stop --for-update`, the desktop app's update step.",
+  },
+  {
     file: "packages/core/web.js",
     includes: "Stop: ${} .   (or 'ndx hub stop' for every project)",
     reason: "The `Stop:` line `ndx start` prints names the commands that stop what it started; it describes them, it does not prescribe them as a fix.",

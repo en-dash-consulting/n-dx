@@ -33,6 +33,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { getMcpServers } from "../../packages/core/assistant-assets.js";
 import { setupCodexIntegration } from "../../packages/core/codex-integration.js";
+import { MCP_CONTRACT, contractToolNames } from "../helpers/hench-mcp-contract.js";
 import {
   setupRexDir,
   setupSourcevisionDir,
@@ -378,6 +379,41 @@ describe("stdio MCP server lifecycle", { timeout: 30000 }, () => {
 // ── Tool list parity: stdio servers vs. manifest ─────────────────────────
 
 describe("tool list parity with manifest", { timeout: 30000 }, () => {
+  for (const server of Object.keys(MCP_CONTRACT)) {
+    it(`${server}: independently pins all tools and resources`, async () => {
+      const exchange = (method, params = {}) => stdioJsonRpc(process.execPath,
+        [distCliFor(server), "mcp", "."], method, params, 10000, tmpDir);
+      const tools = await exchange("tools/list");
+      expect(tools.result.tools.map(t => t.name).sort()).toEqual(contractToolNames(server));
+      // Unmanaged baseline: current schemas strip undeclared keys. Managed
+      // dispatch must reject them before classification, not inherit this behavior.
+      const extraArgument = await exchange("tools/call", {
+        name: server === "rex" ? "get_capabilities" : "get_overview",
+        arguments: { undeclaredAuthority: "hench" },
+      });
+      expect(extraArgument.error).toBeUndefined();
+      expect(extraArgument.result.isError).not.toBe(true);
+      const resources = await exchange("resources/list");
+      expect(resources.result.resources.map(r => r.uri).sort()).toEqual([...MCP_CONTRACT[server].resources].sort());
+      const templates = await exchange("resources/templates/list");
+      expect(templates.result.resourceTemplates).toEqual([]);
+      for (const uri of MCP_CONTRACT[server].resources) {
+        const result = await exchange("resources/read", { uri });
+        expect(result.error, `${uri}: ${JSON.stringify(result.error)}`).toBeUndefined();
+        expect(result.result.contents[0].uri).toBe(uri);
+      }
+      for (const [method, params] of [
+        ["tools/call", { name: "unknown_tool", arguments: {} }],
+        ["tools/call", { name: server === "rex" ? "get_overview" : "get_item", arguments: {} }],
+        ["tools/call", { name: server === "rex" ? "get_item" : "get_zone", arguments: { id: 42 } }],
+        ["resources/read", { uri: server === "rex" ? "sourcevision://summary" : "rex://prd" }],
+        ["unsupported/operation", {}],
+      ]) {
+        const result = await exchange(method, params);
+        expect(Boolean(result.error || result.result?.isError), `${method}: ${JSON.stringify(params)}`).toBe(true);
+      }
+    });
+  }
   async function listTools(name) {
     const config = parsedServers.get(name);
     const response = await stdioJsonRpc(

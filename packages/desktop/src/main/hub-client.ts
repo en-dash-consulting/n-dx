@@ -4,9 +4,10 @@
  *
  * The token lives in a private field and goes nowhere but that header: not
  * into errors, logs, results or anything a renderer can reach. Only read-only
- * GETs, `POST /api/auth/nonce` and `POST /api/hub/projects` are issued — never
- * a stop, delete or handover route, so the desktop cannot take a hub or a
- * project server down.
+ * GETs, `POST /api/auth/nonce`, `POST /api/hub/projects` and, for an update at
+ * a quiet moment, `POST`/`DELETE /api/hub/hold` are issued — never a stop,
+ * delete or handover route. Stopping the app's own hub for an update is
+ * `ndx hub stop --for-update` (hub-launch.ts), which refuses unless held and quiet.
  */
 
 import { request as httpRequest } from "node:http";
@@ -34,7 +35,7 @@ export class HubClient {
     return hubOrigin(this.port);
   }
 
-  request(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<HubResponse> {
+  request(method: "GET" | "POST" | "DELETE", path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<HubResponse> {
     return new Promise((resolve) => {
       const payload = body === undefined ? null : JSON.stringify(body);
       const headers: Record<string, string | number> = { Accept: "application/json" };
@@ -93,6 +94,21 @@ export class HubClient {
   /** `{ id, repoRoot, worktree?, name? }` — the hub starts the project's server from its own binary. */
   register(input: { id: string; repoRoot: string; worktree?: string; name?: string }): Promise<HubResponse> {
     return this.request("POST", "/api/hub/projects", input, 30_000);
+  }
+
+  /** Take or renew the hold on new runs (200), or 409 when another holder has it. */
+  hold(holder: string, reason: string, ttlMs: number): Promise<HubResponse> {
+    return this.request("POST", "/api/hub/hold", { holder, reason, ttlMs });
+  }
+
+  /** Release this holder's hold; the queue drains at once. */
+  releaseHold(holder: string): Promise<HubResponse> {
+    return this.request("DELETE", "/api/hub/hold", { holder });
+  }
+
+  /** Whether stopping the hub now would end anything (`quiet`, `holder`, `runs`, `pausedRuns`, …). */
+  liveWork(): Promise<HubResponse> {
+    return this.request("GET", "/api/hub/live-work", undefined, 10_000);
   }
 
   /**

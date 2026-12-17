@@ -249,5 +249,7 @@ describe("hub with a per-user token", () => {
     expect(health.build.sourceHash).toBe(stamp.sourceHash);
     // Which checkout it runs from, so ndx start replaces only its own checkout's older build.
     expect(realpathSync.native(health.build.packageRoot)).toBe(realpathSync.native(WEB_PKG));
+    // The executable, so the desktop app can tell a hub from its own bundle; the token only.
+    expect(health.execPath).toBe(process.execPath);
   });
 });

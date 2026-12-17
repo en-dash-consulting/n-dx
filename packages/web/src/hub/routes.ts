@@ -3,10 +3,18 @@
  *
  *   GET    /api/hub/health          — hub liveness: pid, port, uptime, project count,
  *                                     the build it runs (version, build-stamp hash, package root),
- *                                     and `faults`: what it cannot do ("no-ndx-bin", "no-ndx-cli")
+ *                                     and `faults`: what it cannot do ("no-ndx-bin", "no-ndx-cli");
+ *                                     with the per-user token, also the `execPath` it runs under
  *   GET    /api/hub/projects        — registered projects with live child status
- *   POST   /api/hub/handover        — token only: write the live browser sessions for the hub
- *                                     `ndx start` replaces this one with (session-handover.ts)
+ *   POST   /api/hub/handover        — token only: write the live browser sessions, the queue and
+ *                                     paused epic-by-epic runs for the hub that replaces this one
+ *                                     (session-handover.ts); { forUpdate: true, holder } first
+ *                                     makes the update's last quiet check and seals the hub
+ *   POST   /api/hub/hold            — token only: take or renew the hold on new runs
+ *                                     { holder, reason?, ttlMs? } (admission.ts)
+ *   DELETE /api/hub/hold            — token only: release it { holder }; the queue drains at once
+ *   GET    /api/hub/live-work       — token only: whether stopping the hub would end
+ *                                     anything, across every project (live-work.ts)
  *   GET    /api/hub/queue           — admission limits, what is running, what is waiting
  *   GET    /api/hub/overview        — every project with its child's live status, for the home page
  *                                     (with ?hubSession=1, whether the hub session can run)
@@ -65,6 +73,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { detectBasePath, projectIdFromBasePath, requestAccess, safeDecodeSegment, stripBasePath, stripWorkspaceSlot } from "../shared/index.js";
 import type { HubHost } from "./hub-host.js";
+import type { AdmissionHold } from "./admission.js";
 import type { RegisterProjectInput } from "./project-view.js";
 import { buildHubOverview, fetchChildSnapshot } from "./overview.js";
 import { renderCards } from "./home.js";
@@ -418,6 +427,47 @@ async function handleFrameKey(res: ServerResponse, hub: HubHost, name: string, p
   return true;
 }
 
+const MAX_HOLDER_LENGTH = 200;
+const MAX_HOLD_REASON_LENGTH = 500;
+
+/**
+ * `POST /api/hub/hold { holder, reason?, ttlMs? }` takes or renews the hold;
+ * `DELETE /api/hub/hold { holder }` releases it. Another holder's hold is a
+ * 409 naming it. `ttlMs` is clamped (admission.ts, `boundHoldTtl`).
+ */
+async function handleHold(req: IncomingMessage, res: ServerResponse, hub: HubHost, method: string): Promise<boolean> {
+  const body = await readJsonBodyOr400(req, res);
+  if (body === undefined) return true;
+  const { holder, reason, ttlMs } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  if (typeof holder !== "string" || !holder.trim() || holder.length > MAX_HOLDER_LENGTH) {
+    error(res, 400, `holder must be a non-empty string of at most ${MAX_HOLDER_LENGTH} characters`);
+    return true;
+  }
+  if (method === "DELETE") {
+    const outcome = hub.admission.releaseHold(holder);
+    if (!outcome.ok) return heldByAnother(res, outcome.heldBy);
+    json(res, 200, { released: outcome.released });
+    return true;
+  }
+  if (reason !== undefined && (typeof reason !== "string" || reason.length > MAX_HOLD_REASON_LENGTH)) {
+    error(res, 400, `reason must be a string of at most ${MAX_HOLD_REASON_LENGTH} characters`);
+    return true;
+  }
+  if (ttlMs !== undefined && (typeof ttlMs !== "number" || !Number.isFinite(ttlMs) || ttlMs <= 0)) {
+    error(res, 400, "ttlMs must be a positive number of milliseconds");
+    return true;
+  }
+  const outcome = hub.admission.takeHold(holder, reason ?? "", ttlMs);
+  if (!outcome.ok) return heldByAnother(res, outcome.heldBy);
+  json(res, 200, { hold: outcome.hold, renewed: outcome.renewed });
+  return true;
+}
+
+function heldByAnother(res: ServerResponse, heldBy: AdmissionHold): true {
+  json(res, 409, { error: `New runs are already held by ${heldBy.holder}`, hold: heldBy });
+  return true;
+}
+
 /** Handle a `/api/hub/*` request. Returns false when the path is not the hub's. */
 export async function handleHubRoute(req: IncomingMessage, res: ServerResponse, hub: HubHost): Promise<boolean> {
   const [rawUrl, rawQuery = ""] = (req.url || "/").split("?");
@@ -466,20 +516,59 @@ export async function handleHubRoute(req: IncomingMessage, res: ServerResponse, 
       // What this hub cannot do — no n-dx binary for project servers, no
       // n-dx CLI for extensions. `ndx start` replaces a hub that reports any.
       faults: hub.faults(),
+      // The executable this hub runs under, for the per-user token only: the
+      // desktop app stops for an update only a hub running from its own bundle.
+      ...(requestAccess(req.headers, hub.token, hub.credentials) === "token" && { execPath: process.execPath }),
     });
     return true;
   }
 
-  // `ndx start`, just before it stops this hub to replace it: write the live
-  // browser sessions for the new hub. The per-user token only — a browser
-  // session can never ask a hub to write its sessions anywhere.
+  // `ndx start` replacing this hub, or `ndx hub stop --for-update`, just
+  // before it stops it: write the sessions and queue for the new hub. The
+  // per-user token only — a browser session can never ask a hub to write its
+  // sessions anywhere. `{ forUpdate: true, holder }` is the update's last
+  // quiet check, made here (Hub.handOver).
   if (path === "/handover" && method === "POST" && scopedProjectId === null) {
     if (requestAccess(req.headers, hub.token, hub.credentials) !== "token" || !hub.token) {
       error(res, 403, "Only the per-user token can ask the hub to hand its sessions over");
       return true;
     }
-    json(res, 200, { written: hub.handOverSessions() });
+    const body = await readJsonBodyOr400(req, res);
+    if (body === undefined) return true;
+    const { forUpdate, holder } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+    if (forUpdate !== undefined && typeof forUpdate !== "boolean") {
+      error(res, 400, "forUpdate must be true or false");
+      return true;
+    }
+    if (forUpdate && (typeof holder !== "string" || !holder.trim() || holder.length > MAX_HOLDER_LENGTH)) {
+      error(res, 400, `holder must be a non-empty string of at most ${MAX_HOLDER_LENGTH} characters`);
+      return true;
+    }
+    const outcome = await hub.handOver(forUpdate ? { forUpdate: true, holder: holder as string } : {});
+    if (!outcome.ok) {
+      json(res, outcome.status, { error: outcome.error, ...(outcome.liveWork ? { liveWork: outcome.liveWork } : {}) });
+      return true;
+    }
+    const { ok: _ok, ...written } = outcome;
+    json(res, 200, written);
     return true;
+  }
+
+  // The desktop app's quiet-moment update: hold new runs, then wait for quiet.
+  // The per-user token only, like the hand-over: a browser session must not
+  // be able to pause the machine or learn what runs across every project.
+  if ((path === "/hold" || path === "/live-work") && scopedProjectId === null) {
+    if (requestAccess(req.headers, hub.token, hub.credentials) !== "token" || !hub.token) {
+      error(res, 403, "Only the per-user token can hold new runs or read live work");
+      return true;
+    }
+    if (path === "/live-work" && method === "GET") {
+      json(res, 200, await hub.liveWork());
+      return true;
+    }
+    if (path === "/hold" && (method === "POST" || method === "DELETE")) {
+      return handleHold(req, res, hub, method);
+    }
   }
 
   if (path === "/projects" && method === "GET") {

@@ -33,7 +33,8 @@ import type {
   CompletionResult,
 } from "./types.js";
 import { ClaudeClientError } from "./types.js";
-import { resolveApiEndpoint, resolveModel } from "./config.js";
+import { resolveModel } from "./config.js";
+import { claudeApiClientOptions } from "./anthropic-client-options.js";
 import { requireVendorApiKey } from "./vendor-auth.js";
 import { parseApiTokenUsage } from "./token-usage.js";
 import { resolveClaudeApiEffort } from "./claude-effort.js";
@@ -112,13 +113,7 @@ export function createApiClient(options: ApiProviderOptions): ClaudeClient & LLM
     { apiKeyEnv: options.apiKeyEnv ?? "ANTHROPIC_API_KEY" },
   ).value;
 
-  const clientOpts: Record<string, unknown> = { apiKey };
-  const baseURL = resolveApiEndpoint(options.claudeConfig, undefined);
-  if (baseURL) {
-    clientOpts.baseURL = baseURL;
-  }
-
-  const client = new Anthropic(clientOpts as ConstructorParameters<typeof Anthropic>[0]);
+  const client = new Anthropic(claudeApiClientOptions(apiKey, options.claudeConfig));
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
   const baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
   const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;

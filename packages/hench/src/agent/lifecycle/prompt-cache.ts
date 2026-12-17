@@ -172,7 +172,9 @@ export function withTrailingCacheBreakpoint(
 
   const lastIndex = copied.length - 1;
   const last = copied[lastIndex];
-  if (typeof last.content === "string") return copied;
+  // Hench never sends a system-role message; leave one unmarked rather than
+  // widen its text-only blocks.
+  if (last.role === "system" || typeof last.content === "string") return copied;
 
   const blocks = [...last.content];
   for (let i = blocks.length - 1; i >= 0; i--) {

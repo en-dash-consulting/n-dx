@@ -10,6 +10,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { AuthMode, ClaudeClientOptions, VendorAuth } from "./types.js";
 import { ClaudeClientError } from "./types.js";
 import { DEFAULT_CLAUDE_MODEL, resolveApiKey, resolveCliPath } from "./config.js";
+import { claudeApiClientOptions } from "./anthropic-client-options.js";
 import { LLM_VENDOR } from "./provider-interface.js";
 import { resolveVendorAuth, resolveVendorKey, type VendorKeySource } from "./vendor-auth.js";
 import { exec } from "./exec.js";
@@ -59,14 +60,7 @@ export async function validateApiKey(
     );
   }
 
-  const clientOpts: Record<string, unknown> = { apiKey };
-  if (options.claudeConfig.api_endpoint) {
-    clientOpts.baseURL = options.claudeConfig.api_endpoint;
-  }
-
-  const client = new Anthropic(
-    clientOpts as ConstructorParameters<typeof Anthropic>[0],
-  );
+  const client = new Anthropic(claudeApiClientOptions(apiKey, options.claudeConfig));
 
   try {
     await client.messages.create({

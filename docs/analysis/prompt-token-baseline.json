@@ -5,15 +5,15 @@
     "perCallTokens": 24480,
     "uniqueTokens": 15238,
     "skills": 15,
-    "skillTokens": 26655
+    "skillTokens": 26621
   },
   "skills": [
     {
       "name": "ndx-adversarial-review",
       "file": "packages/core/assistant-assets/skills/ndx-adversarial-review.md",
       "shipped": true,
-      "chars": 24745,
-      "tokens": 6187
+      "chars": 24611,
+      "tokens": 6153
     },
     {
       "name": "ndx-reshape",
@@ -1100,8 +1100,8 @@
       }
     ]
   },
-  "contentHash": "f2dc949f651cf35a",
-  "recordedAt": "2026-11-30T19:58:42.937Z",
-  "commit": "8e06dc197822",
+  "contentHash": "5d1c916cfa862dfb",
+  "recordedAt": "2026-12-15T21:04:17.425Z",
+  "commit": "aae7ab5612ff",
   "dirty": false
 }
