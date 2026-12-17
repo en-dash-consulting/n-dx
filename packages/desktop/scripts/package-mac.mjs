@@ -21,10 +21,13 @@
  * Notarization is the release workflow's job, not this script's
  * (see packages/desktop/RELEASING.md).
  *
- * Self-contained: `Contents/MacOS/ndx` is the standalone n-dx
- * executable (scripts/standalone-ndx.mjs), with Node.js inside, so the app
- * needs neither Node.js nor n-dx installed. It is signed with the app, with
- * the same entitlements.
+ * Self-contained: `Contents/MacOS/ndx` is build-exe's sealed n-dx executable
+ * (scripts/standalone-ndx.mjs), with Node.js inside, so the app needs neither
+ * Node.js nor n-dx installed. Its runtime is unpacked into
+ * `Contents/Resources/ndx-runtime/` before signing, so the bundle's seal covers
+ * it, and checked after (scripts/sealed-runtime.mjs): the build fails if it is
+ * missing, differs from what the ndx expects, or if running the ndx writes a
+ * runtime cache or changes the bundle.
  *
  * The decisions that do not need a Mac live in package-mac-model.mjs, tested
  * on every OS. This file is the macOS side and is exercised by the operator:
@@ -53,7 +56,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { disableFuses, readFuses } from "./electron-fuses.mjs";
-import { ensureStandaloneNdx } from "./standalone-ndx.mjs";
+import { checkSealedRuntime, installSealedRuntime, readRuntimeSource } from "./sealed-runtime.mjs";
+import { ensureStandaloneNdx, runtimeSource } from "./standalone-ndx.mjs";
 import {
   APP_EXECUTABLE,
   APP_NAME,
@@ -71,6 +75,7 @@ import {
   mainPlistEdits,
   parseArgs,
   signOrder,
+  teamIdFromIdentity,
 } from "./package-mac-model.mjs";
 
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -140,7 +145,7 @@ const plist = (file) => ({
 });
 
 /** Unpack Electron and turn it into `<stage>/n-dx Desktop.app`; returns the app path and Electron's top-level files. */
-function buildApp({ zip, stage, pkg, year, identity, ndx }) {
+function buildApp({ zip, stage, pkg, year, identity, ndx, runtime }) {
   rmSync(stage, { recursive: true, force: true });
   mkdirSync(stage, { recursive: true });
   run("ditto", ["-x", "-k", zip, stage]);
@@ -181,10 +186,14 @@ function buildApp({ zip, stage, pkg, year, identity, ndx }) {
   const dist = join(PKG, "dist");
   if (!existsSync(join(dist, pkg.main.replace(/^dist\//, "")))) throw new Error(`${pkg.main} is missing: build first (pnpm --filter @n-dx/desktop build)`);
   cpSync(dist, join(appCode, "dist"), { recursive: true, filter: (src) => includeDistFile(relative(dist, src)) });
-  writeFileSync(join(appCode, "package.json"), `${JSON.stringify(appPackageJson(pkg, { releaseSigned: Boolean(identity) }), null, 2)}\n`);
+  writeFileSync(join(appCode, "package.json"), `${JSON.stringify(appPackageJson(pkg, { teamId: identity ? teamIdFromIdentity(identity) : null }), null, 2)}\n`);
 
-  // n-dx itself, with Node.js inside: the user installs nothing else.
+  // n-dx itself, with Node.js inside: the user installs nothing else. The
+  // sealed ndx carries no runtime of its own; it runs only the one unpacked
+  // here, which the signature then covers (scripts/sealed-runtime.mjs).
   cpSync(ndx, join(app, BUNDLED_NDX));
+  const runtimeDir = installSealedRuntime(app, runtime);
+  log(`n-dx runtime sealed at ${relative(app, runtimeDir)}`);
 
   // Licenses: n-dx's own, then Electron's and Chromium's from its zip.
   cpSync(join(REPO, "LICENSE"), join(resources, "LICENSE"));
@@ -297,6 +306,15 @@ async function main() {
   mkdirSync(out, { recursive: true });
 
   const ndxByArch = options.archiveOnly ? {} : ensureStandaloneNdx({ repo: REPO, platform: "darwin", arches: options.arches, reuse: options.reuseNdx, log });
+  const runtime = readRuntimeSource(runtimeSource(REPO));
+  const checkRuntime = (app) => {
+    // Opened by macOS, the app must get NODE_DISABLE_COMPILE_CACHE (Info.plist LSEnvironment).
+    const compileCache = plist(join(app, "Contents", "Info.plist")).read("LSEnvironment.NODE_DISABLE_COMPILE_CACHE");
+    if (compileCache !== "1") throw new Error(`${app}: Info.plist LSEnvironment does not set NODE_DISABLE_COMPILE_CACHE=1 (found "${compileCache}")`);
+    const problems = checkSealedRuntime(app, runtime, { log });
+    if (problems.length > 0) throw new Error(`${app}: the sealed n-dx runtime is wrong:\n  ${problems.join("\n  ")}`);
+    log("n-dx runs only its sealed runtime, and running it wrote nothing");
+  };
   const artifacts = [];
   for (const arch of options.arches) {
     const stage = join(out, ".stage", arch);
@@ -305,6 +323,7 @@ async function main() {
       const app = join(out, arch, APP_DIR);
       if (!existsSync(app)) throw new Error(`${app} is missing: run package:mac --dir --out=${options.out} first`);
       run("codesign", ["--verify", "--deep", "--strict", app]);
+      checkRuntime(app);
       rmSync(stage, { recursive: true, force: true });
       mkdirSync(stage, { recursive: true });
       artifacts.push(join(out, artifactName(pkg.version, arch, "zip")), join(out, artifactName(pkg.version, arch, "dmg")));
@@ -314,8 +333,9 @@ async function main() {
       continue;
     }
     const { zip } = await downloadElectron(arch);
-    const app = buildApp({ zip, stage, pkg, year, identity, ndx: ndxByArch[arch] });
+    const app = buildApp({ zip, stage, pkg, year, identity, ndx: ndxByArch[arch], runtime });
     sign(app, identity);
+    checkRuntime(app);
     if (options.dirOnly) {
       const kept = join(out, arch, APP_DIR);
       rmSync(join(out, arch), { recursive: true, force: true });

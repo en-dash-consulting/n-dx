@@ -12,6 +12,13 @@ describe("hub admission header", () => {
     expect(parseHubAdmissionHeader(formatHubAdmissionHeader(admission))).toEqual(admission);
   });
 
+  it("round-trips a hold, and drops one that is not a boolean", () => {
+    const admission = { running: 0, maxSessions: 2, queued: 1, held: true } as const;
+    expect(parseHubAdmissionHeader(formatHubAdmissionHeader(admission))).toEqual(admission);
+    expect(parseHubAdmissionHeader('{"running":0,"maxSessions":2,"queued":0,"held":"yes"}'))
+      .toEqual({ running: 0, maxSessions: 2, queued: 0 });
+  });
+
   it("reads a header from a hub that sends only the counts", () => {
     expect(parseHubAdmissionHeader('{"running":1,"maxSessions":3,"queued":0}')).toEqual({ running: 1, maxSessions: 3, queued: 0 });
   });

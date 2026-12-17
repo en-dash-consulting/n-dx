@@ -9,6 +9,10 @@ import {
   type StartOutcome,
   type AdmissionGateOptions,
   MAX_DROPPED_ENTRIES,
+  boundHoldTtl,
+  DEFAULT_HOLD_TTL_MS,
+  MAX_HOLD_TTL_MS,
+  MIN_HOLD_TTL_MS,
 } from "../../../src/hub/admission.js";
 
 const STARTED: StartOutcome = { started: true };
@@ -208,7 +212,7 @@ describe("AdmissionGate", () => {
   it("admits while there is room and nothing is waiting", async () => {
     const { gate } = makeGate();
     expect(await gate.admit({ projectId: "alpha", workspace: null, taskId: "t1" }))
-      .toEqual({ admitted: true, position: 0 });
+      .toMatchObject({ admitted: true, position: 0 });
     expect(gate.queue.length).toBe(0);
   });
 
@@ -230,7 +234,7 @@ describe("AdmissionGate", () => {
   it("admits when the machine cannot be read, and reports no memory pause", async () => {
     const { gate } = makeGate({ freeMemory: null });
     expect(await gate.admit({ projectId: "alpha", workspace: null, taskId: "t1" }))
-      .toEqual({ admitted: true, position: 0 });
+      .toMatchObject({ admitted: true, position: 0 });
 
     const snapshot = gate.snapshot();
     expect(snapshot.memoryPaused).toBe(false);
@@ -247,7 +251,7 @@ describe("AdmissionGate", () => {
       limits: { maxSessions: 2, memoryFloorBytes: 2 * GIB },
     });
     expect(await gate.admit({ projectId: "alpha", workspace: null, taskId: "t1" }))
-      .toEqual({ admitted: true, position: 0 });
+      .toMatchObject({ admitted: true, position: 0 });
     expect(gate.snapshot().memoryPaused).toBe(false);
   });
 
@@ -385,7 +389,7 @@ describe("AdmissionGate", () => {
     await gate.drain();
     expect(gate.snapshot().dropped.map((d) => d.taskId)).toEqual(["b"]);
     expect(await gate.admit({ projectId: "alpha", workspace: null, taskId: "b" }))
-      .toEqual({ admitted: true, position: 0 });
+      .toMatchObject({ admitted: true, position: 0 });
     expect(gate.snapshot().dropped).toEqual([]);
     gate.stop();
   });
@@ -432,7 +436,7 @@ describe("AdmissionGate", () => {
     validate.mockClear();
     // Admitted runs go to the server directly, which judges them itself.
     expect(await gate.admit({ projectId: "alpha", workspace: null, taskId: "b" }))
-      .toEqual({ admitted: true, position: 0 });
+      .toMatchObject({ admitted: true, position: 0 });
     expect(validate).not.toHaveBeenCalled();
     gate.stop();
   });
@@ -485,7 +489,276 @@ describe("AdmissionGate", () => {
       start: async () => STARTED,
     });
     expect(await gate.admit({ projectId: "alpha", workspace: null, taskId: "a" }))
-      .toEqual({ admitted: true, position: 0 });
+      .toMatchObject({ admitted: true, position: 0 });
+    gate.stop();
+  });
+});
+
+describe("decideAdmission with a hold", () => {
+  it("admits nothing while held, and says so before capacity or memory", () => {
+    expect(decideAdmission({ running: 0, freeMemoryBytes: 8 * GIB, held: true }, LIMITS))
+      .toEqual({ admit: false, reason: "held" });
+    expect(decideAdmission({ running: 9, freeMemoryBytes: 10, held: true }, LIMITS))
+      .toEqual({ admit: false, reason: "held" });
+    expect(decideAdmission({ running: 0, freeMemoryBytes: 8 * GIB, held: false }, LIMITS)).toEqual({ admit: true });
+  });
+});
+
+describe("boundHoldTtl", () => {
+  it("defaults to a minute and keeps a hold between a second and five minutes", () => {
+    expect(boundHoldTtl(undefined)).toBe(DEFAULT_HOLD_TTL_MS);
+    expect(DEFAULT_HOLD_TTL_MS).toBe(60_000);
+    expect(boundHoldTtl(10 * 60_000)).toBe(MAX_HOLD_TTL_MS);
+    expect(MAX_HOLD_TTL_MS).toBe(5 * 60_000);
+    expect(boundHoldTtl(5)).toBe(MIN_HOLD_TTL_MS);
+    expect(boundHoldTtl(30_000)).toBe(30_000);
+  });
+});
+
+describe("AdmissionGate hold", () => {
+  function makeGate(running = 0) {
+    const state = { running };
+    const started: string[] = [];
+    const gate = new AdmissionGate({
+      limits: LIMITS,
+      countRunning: async () => state.running,
+      freeMemory: () => 8 * GIB,
+      start: async (e) => { started.push(e.taskId); state.running++; return STARTED; },
+      drainIntervalMs: 10_000,
+    });
+    return { gate, state, started };
+  }
+
+  it("queues every new request with the reason held, and says so in the snapshot", async () => {
+    const { gate } = makeGate();
+    gate.takeHold("desktop", "update");
+    expect(await gate.admit({ projectId: "alpha", workspace: null, taskId: "a" }))
+      .toEqual({ admitted: false, position: 1, reason: "held" });
+    const snapshot = gate.snapshot();
+    expect(snapshot.held).toBe(true);
+    expect(snapshot.memoryPaused).toBe(false);
+    gate.stop();
+  });
+
+  it("drains nothing while held, and drains at once when released", async () => {
+    const { gate, started } = makeGate();
+    gate.takeHold("desktop", "update");
+    await gate.admit({ projectId: "alpha", workspace: null, taskId: "a" });
+    expect(await gate.drain()).toBe(0);
+    expect(started).toEqual([]);
+
+    expect(gate.releaseHold("desktop")).toEqual({ ok: true, released: true });
+    await vi.waitFor(() => expect(started).toEqual(["a"]));
+    expect(gate.snapshot().held).toBe(false);
+    gate.stop();
+  });
+
+  it("lets only its holder renew or release it, and names it to anyone else", () => {
+    const { gate } = makeGate();
+    const now = Date.now();
+    const first = gate.takeHold("desktop", "update", 30_000, now);
+    expect(first).toMatchObject({ ok: true, renewed: false, hold: { holder: "desktop", reason: "update" } });
+
+    const other = gate.takeHold("someone-else", "x");
+    expect(other).toMatchObject({ ok: false, heldBy: { holder: "desktop" } });
+    expect(gate.releaseHold("someone-else")).toMatchObject({ ok: false, heldBy: { holder: "desktop" } });
+
+    const renewed = gate.takeHold("desktop", "update", 60_000, now + 10_000);
+    expect(renewed).toMatchObject({ ok: true, renewed: true });
+    if (!first.ok || !renewed.ok) throw new Error("unreachable");
+    expect(renewed.hold.since).toBe(first.hold.since);
+    expect(renewed.hold.expiresAt).toBe(new Date(now + 70_000).toISOString());
+    gate.stop();
+  });
+
+  it("releasing when nothing is held is not an error", () => {
+    const { gate } = makeGate();
+    expect(gate.releaseHold("desktop")).toEqual({ ok: true, released: false });
+  });
+
+  it("expires by itself, so a crashed holder cannot leave the machine paused", async () => {
+    vi.useFakeTimers();
+    try {
+      const { gate, started } = makeGate();
+      gate.takeHold("desktop", "update", 1_000);
+      await gate.admit({ projectId: "alpha", workspace: null, taskId: "a" });
+      expect(started).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1_001);
+      expect(gate.currentHold()).toBeNull();
+      await vi.waitFor(() => expect(started).toEqual(["a"]));
+      gate.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("watches a hold on a fixed beat, whatever length it asks for, and stops with it", () => {
+    vi.useFakeTimers();
+    try {
+      const { gate } = makeGate();
+      gate.takeHold("desktop", "update", 5 * 60_000);
+      gate.takeHold("desktop", "update", 5 * 60_000);
+      expect(vi.getTimerCount()).toBe(1);
+      gate.releaseHold("desktop");
+      expect(vi.getTimerCount()).toBe(0);
+
+      gate.takeHold("desktop", "update", 2_500);
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(3_000);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(gate.snapshot().held).toBe(false);
+      gate.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts an admitted start until its server has answered", async () => {
+    const { gate } = makeGate();
+    const result = await gate.admit({ projectId: "alpha", workspace: null, taskId: "a" });
+    expect(result.admitted).toBe(true);
+    // A hold taken now does not hide the run the gate has just let through.
+    gate.takeHold("desktop", "update");
+    expect(gate.startsInFlight()).toBe(1);
+    result.settle!();
+    result.settle!();
+    expect(gate.startsInFlight()).toBe(0);
+    gate.stop();
+  });
+
+  it("counts a queued entry being replayed until its start returns", async () => {
+    let finish!: () => void;
+    const gate = new AdmissionGate({
+      limits: LIMITS,
+      countRunning: async () => 0,
+      freeMemory: () => 8 * GIB,
+      start: () => new Promise<StartOutcome>((resolve) => { finish = () => resolve(STARTED); }),
+      drainIntervalMs: 10_000,
+    });
+    gate.takeHold("desktop", "update");
+    await gate.admit({ projectId: "alpha", workspace: null, taskId: "a" });
+    gate.releaseHold("desktop");
+    await vi.waitFor(() => expect(gate.startsInFlight()).toBe(1));
+    finish();
+    await vi.waitFor(() => expect(gate.startsInFlight()).toBe(0));
+    gate.stop();
+  });
+
+  it("tells its listener of every take, renewal and release", () => {
+    const seen: Array<string | null> = [];
+    const gate = new AdmissionGate({
+      limits: LIMITS,
+      countRunning: async () => 0,
+      freeMemory: () => 8 * GIB,
+      start: async () => STARTED,
+      drainIntervalMs: 10_000,
+      onHoldChange: (hold) => seen.push(hold ? hold.expiresAt : null),
+    });
+    const now = Date.now();
+    gate.takeHold("desktop", "update", 30_000, now);
+    gate.takeHold("desktop", "update", 60_000, now + 1_000);
+    gate.takeHold("someone-else", "x");
+    gate.releaseHold("desktop");
+    expect(seen).toEqual([
+      new Date(now + 30_000).toISOString(),
+      new Date(now + 61_000).toISOString(),
+      null,
+    ]);
+    gate.stop();
+  });
+
+  it("puts a held run back at the head of the queue, once, marked as a resume", async () => {
+    const { gate, started } = makeGate();
+    gate.takeHold("desktop", "update");
+    await gate.admit({ projectId: "alpha", workspace: null, taskId: "later" });
+    const held = { projectId: "alpha", workspace: null, taskId: "loop", mode: "loop" as const };
+    expect(gate.requeueHeld(held)).toBe(true);
+    // Delivered again (a lost acknowledgment): still queued, and only once.
+    expect(gate.requeueHeld(held)).toBe(true);
+    const entries = gate.snapshot().entries;
+    expect(entries.map((e) => e.taskId)).toEqual(["loop", "later"]);
+    expect(entries[0]).toMatchObject({ resume: true, mode: "loop" });
+
+    gate.releaseHold("desktop");
+    await vi.waitFor(() => expect(started).toEqual(["loop", "later"]));
+    gate.stop();
+  });
+
+  it("keeps a queued resume when the same task is asked for again", async () => {
+    const { gate } = makeGate();
+    gate.takeHold("desktop", "update");
+    expect(gate.requeueHeld({ projectId: "alpha", workspace: null, taskId: "loop", mode: "loop" })).toBe(true);
+    await gate.admit({ projectId: "alpha", workspace: null, taskId: "loop" });
+    expect(gate.snapshot().entries).toEqual([expect.objectContaining({ taskId: "loop", resume: true, mode: "loop" })]);
+    gate.stop();
+  });
+
+  it("does not count a held run as queued while a fresh ask for its task is", async () => {
+    const { gate } = makeGate();
+    gate.takeHold("desktop", "update");
+    await gate.admit({ projectId: "alpha", workspace: null, taskId: "loop" });
+    expect(gate.requeueHeld({ projectId: "alpha", workspace: null, taskId: "loop", mode: "loop" })).toBe(false);
+    expect(gate.snapshot().entries).toEqual([expect.not.objectContaining({ resume: true })]);
+    gate.stop();
+  });
+
+  it("seals only for the holder of the hold in force, and the seal ends with that hold", () => {
+    const { gate } = makeGate();
+    expect(gate.seal("desktop")).toBe(false);
+    gate.takeHold("other", "x");
+    expect(gate.seal("desktop")).toBe(false);
+    gate.releaseHold("other");
+    gate.takeHold("desktop", "update");
+    expect(gate.seal("desktop")).toBe(true);
+    expect(gate.sealed).toBe(true);
+    gate.unseal();
+    expect(gate.sealed).toBe(false);
+    gate.seal("desktop");
+    gate.releaseHold("desktop");
+    expect(gate.sealed).toBe(false);
+    gate.stop();
+  });
+
+  it("puts handed-over entries first in their order, starts nothing until the restore ends, and keeps dropped ones", async () => {
+    const { gate, started } = makeGate();
+    const at = "2026-12-15T00:00:00.000Z";
+    gate.beginRestore(
+      [
+        { projectId: "alpha", workspace: null, taskId: "loop", resume: true, mode: "loop", enqueuedAt: at },
+        { projectId: "gone", workspace: null, taskId: "orphan", enqueuedAt: at },
+        { projectId: "alpha", workspace: null, taskId: "queued", enqueuedAt: at },
+      ],
+      [{ projectId: "alpha", workspace: null, taskId: "old", enqueuedAt: at, droppedAt: at, status: 409, error: "refused" }],
+    );
+    // A request made meanwhile waits behind them.
+    expect(await gate.admit({ projectId: "alpha", workspace: null, taskId: "late" })).toMatchObject({ admitted: false, reason: "held" });
+    expect(await gate.drain()).toBe(0);
+    expect(gate.snapshot().held).toBe(true);
+
+    expect(gate.dropQueued((e) => e.projectId === "gone", "Its project did not come back.")).toBe(1);
+    gate.endRestore();
+    // Two sessions at most, filled in queue order.
+    await vi.waitFor(() => expect(started).toEqual(["loop", "queued"]));
+    const snapshot = gate.snapshot();
+    expect(snapshot.entries.map((e) => e.taskId)).toEqual(["late"]);
+    expect(snapshot.dropped.map((d) => [d.taskId, d.error])).toEqual([["old", "refused"], ["orphan", "Its project did not come back."]]);
+    gate.stop();
+  });
+
+  it("forgets a resume its server discards, without recording it as dropped", async () => {
+    const gate = new AdmissionGate({
+      limits: LIMITS,
+      countRunning: async () => 0,
+      freeMemory: () => 8 * GIB,
+      start: async () => ({ started: false, status: 410, error: "stopped", discard: true }),
+      drainIntervalMs: 10_000,
+    });
+    gate.requeueHeld({ projectId: "alpha", workspace: null, taskId: "loop" });
+    await gate.drain();
+    const snapshot = gate.snapshot();
+    expect(snapshot.entries).toEqual([]);
+    expect(snapshot.dropped).toEqual([]);
     gate.stop();
   });
 });

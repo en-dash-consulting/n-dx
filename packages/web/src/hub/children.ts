@@ -30,7 +30,7 @@
  */
 
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
-import { resolveLayout } from "@n-dx/llm-client";
+import { resolveLayout, UPDATE_HOLD_ENV } from "@n-dx/llm-client";
 import { killWithFallback, spawnManaged } from "./exec-gateway.js";
 import type { ManagedChild } from "./exec-gateway.js";
 import { isPidAlive } from "./registry.js";
@@ -91,10 +91,17 @@ export interface SupervisorOptions {
   tokenFile?: string;
   /** The token itself, sent on the hub's own probes of the child. */
   token?: string | null;
+  /**
+   * The hub's update hold file, given to each child in `NDX_UPDATE_HOLD_FILE`:
+   * the child refuses new work while it is in force. The child takes it out of
+   * its own environment at startup and passes it on only to the runs that
+   * resume after an update (server/update-hold.ts).
+   */
+  holdFile?: string;
 }
 
 /** The options with no default; every other one (the timings) is filled from {@link DEFAULTS}. */
-type UndefaultedOption = "log" | "tokenFile" | "token" | "ndxBin" | "ndxBinOf";
+type UndefaultedOption = "log" | "tokenFile" | "token" | "ndxBin" | "ndxBinOf" | "holdFile";
 
 const DEFAULTS: Required<Omit<SupervisorOptions, UndefaultedOption>> = {
   portFileTimeoutMs: 20_000,
@@ -343,7 +350,8 @@ export class ProjectSupervisor {
 
     // Inherit stdio: a dashboard server logs little, and buffering a daemon's
     // output for its whole life (what "pipe" would do) is a leak.
-    const handle = spawnManaged(cmd, args, { cwd: this.record.repoRoot, stdio: "inherit", windowsHide: true });
+    const env = this.opts.holdFile ? { ...process.env, [UPDATE_HOLD_ENV]: this.opts.holdFile } : undefined;
+    const handle = spawnManaged(cmd, args, { cwd: this.record.repoRoot, stdio: "inherit", windowsHide: true, ...(env ? { env } : {}) });
     this.handle = handle;
     this.record.pid = handle.pid ?? null;
     this.record.port = null;

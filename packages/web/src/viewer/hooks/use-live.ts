@@ -166,6 +166,15 @@ export interface LiveQueuedRequest {
   iterations: number | null;
 }
 
+/** Mirrors LivePausedExecution in server/routes-live.ts. */
+export interface LivePausedRun {
+  taskId: string;
+  taskTitle: string;
+  pausedAt: string | null;
+  remaining: number | null;
+  worktree: LiveWorktreeFull;
+}
+
 /** Mirrors LiveSnapshot in server/routes-live.ts — what `GET /api/live` answers. */
 export interface LiveSnapshot extends LiveSummary {
   generatedAt: string;
@@ -175,6 +184,12 @@ export interface LiveSnapshot extends LiveSummary {
     next: LiveNextTask[];
     starting: Array<{ taskId: string; taskTitle: string; startedAt: string; worktree: LiveWorktreeFull }>;
     /**
+     * Dashboard runs paused between tasks for an update; they resume on their
+     * own once it is installed. `remaining` is null for a loop. Absent from
+     * a server that predates it.
+     */
+    paused?: LivePausedRun[];
+    /**
      * Execute requests the hub has queued for this project, oldest first.
      * Empty standalone, and capped behind the hub — `machine.slots.queued`
      * counts them all, so "3 of 40 waiting" stays truthful past the cut.
@@ -182,8 +197,11 @@ export interface LiveSnapshot extends LiveSummary {
     queued: LiveQueuedRequest[];
   };
   machine: {
-    /** `machine`: the hub's admission gate; `repository`: live runs in every worktree. */
-    slots: { scope: "machine" | "repository"; inUse: number; max: number; available: number; queued: number };
+    /**
+     * `machine`: the hub's admission gate; `repository`: live runs in every worktree.
+     * `held`: the hub holds new runs while the app updates n-dx.
+     */
+    slots: { scope: "machine" | "repository"; inUse: number; max: number; available: number; queued: number; held?: boolean };
     /** `freeBytes` and `availableBytes` are the shared reading; null when the machine could not be read. */
     memory: {
       freeBytes: number | null;

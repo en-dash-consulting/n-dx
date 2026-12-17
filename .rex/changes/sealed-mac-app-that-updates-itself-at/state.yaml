@@ -1,0 +1,195 @@
+schema: "rex/v2"
+items:
+  "0426dd2c-9ab2-44ef-9f19-3d589ab6bf7b":
+    status: "completed"
+    startedAt: "2026-12-17T02:21:25.917Z"
+    completedAt: "2026-12-17T02:22:34.923Z"
+    endedAt: "2026-12-17T02:22:34.923Z"
+    activeIntervals: [{"end":"2026-12-17T02:22:34.923Z","start":"2026-12-17T02:21:25.917Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Nested worker code built on the Node side with JSON.stringify per layer; test asserts the inner worker got the exact path."
+    lastModified: "2026-12-17T02:22:34.923Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "287eca4d-c27e-40da-a867-134591be0924":
+    status: "completed"
+    startedAt: "2026-12-16T18:29:53.188Z"
+    completedAt: "2026-12-16T18:30:24.949Z"
+    endedAt: "2026-12-16T18:30:24.949Z"
+    activeIntervals: [{"end":"2026-12-16T18:30:24.949Z","start":"2026-12-16T18:29:53.188Z"}]
+    lastModified: "2026-12-16T18:30:24.949Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "296a5bfd-25d5-4b7a-a90d-f8274efca257":
+    lastModified: "2026-12-15T19:48:58.089Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "29c8f5a8-abc1-4817-864a-f12d7286ffae":
+    status: "completed"
+    startedAt: "2026-12-16T04:57:32.535Z"
+    completedAt: "2026-12-16T05:04:08.218Z"
+    endedAt: "2026-12-16T05:04:08.218Z"
+    activeIntervals: [{"end":"2026-12-16T05:04:08.218Z","start":"2026-12-16T04:57:32.535Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Review of #1206: first review findings 1 (unidentified hub refused) and 2 (abandoned hand-over withdrawn); second review findings 2 (forwarding read before and after the poll) and 3 (hold file cleared only after listen). Tests added for each; scoped core and hub tests pass."
+    lastModified: "2026-12-16T05:04:08.218Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "3656843a-1468-42e7-b289-6b3e3b5e4ee3":
+    status: "completed"
+    startedAt: "2026-12-15T20:57:20.333Z"
+    completedAt: "2026-12-15T21:43:28.511Z"
+    endedAt: "2026-12-15T21:43:28.511Z"
+    activeIntervals: [{"end":"2026-12-15T21:43:28.511Z","start":"2026-12-15T20:57:20.333Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hand-over v2 carries queue, dropped entries and paused epic runs; hub seals and makes the final quiet check; ndx hub stop --for-update (exit 75) and ndx hub start; held runs and epic runs restored on the new hub; real-restart integration test."
+    lastModified: "2026-12-15T21:43:28.511Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "3a1413f4-3bd1-4eaf-ae06-cd39ee2db4f6":
+    status: "completed"
+    startedAt: "2026-12-16T04:23:06.786Z"
+    completedAt: "2026-12-16T04:48:32.590Z"
+    endedAt: "2026-12-16T04:48:32.590Z"
+    activeIntervals: [{"end":"2026-12-16T04:48:32.590Z","start":"2026-12-16T04:23:06.786Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "held/take offers unacknowledged runs with stable heldId plus a holding list; new hub-only held/ack; hub sweep requeues once, acks, and forgets queued resumes the server no longer holds (so Stop survives handover); queueOnly carried through proxy, queue, handover, restore and judgeResume."
+    lastModified: "2026-12-16T04:48:32.590Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "47f29e61-10d3-47d0-bbbd-ce5353324b73":
+    status: "completed"
+    startedAt: "2026-12-16T03:09:37.018Z"
+    completedAt: "2026-12-16T03:10:52.986Z"
+    endedAt: "2026-12-16T03:10:52.986Z"
+    activeIntervals: [{"end":"2026-12-16T03:10:52.986Z","start":"2026-12-16T03:09:37.018Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "path.posix in sealed runtime; win32 skip of mode assertion; fixed 1 s hold watch"
+    lastModified: "2026-12-16T03:10:52.986Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4d31c585-9028-4612-b7ed-083670381e00":
+    status: "completed"
+    startedAt: "2026-12-16T18:07:57.735Z"
+    completedAt: "2026-12-16T18:10:59.963Z"
+    endedAt: "2026-12-16T18:10:59.963Z"
+    activeIntervals: [{"end":"2026-12-16T18:10:59.963Z","start":"2026-12-16T18:07:57.735Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Findings 6, 9, 10 fixed in packages/desktop; commit 2396c89c6"
+    lastModified: "2026-12-16T18:10:59.963Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "52609e46-8522-46b0-9782-9acd0175ade8":
+    status: "completed"
+    startedAt: "2026-12-15T21:49:52.154Z"
+    completedAt: "2026-12-15T22:11:01.854Z"
+    endedAt: "2026-12-15T22:11:01.854Z"
+    activeIntervals: [{"end":"2026-12-15T22:11:01.854Z","start":"2026-12-15T21:49:52.154Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Sealed runtime in Contents/Resources/ndx-runtime (build-exe sealed copy without payload, launcher uses only bundle runtime and refuses outside scripts), package:mac and release verify run sealed-runtime.mjs --check; app runs Contents/MacOS/ndx in place, ignores NDX_BIN/saved/PATH/login shell, strips code-loading env, codesign-verifies itself once per launch, starts a hub only from Applications."
+    lastModified: "2026-12-15T22:11:01.854Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5358d11a-a47f-42a6-884b-c9e542611882":
+    status: "completed"
+    startedAt: "2026-12-16T17:01:29.746Z"
+    completedAt: "2026-12-16T17:14:26.239Z"
+    endedAt: "2026-12-16T17:14:26.239Z"
+    activeIntervals: [{"end":"2026-12-16T17:14:26.239Z","start":"2026-12-16T17:01:29.746Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Sealed launcher installs module.registerHooks resolve/load hooks (ERR_NDX_SEALED_OUTSIDE_RUNTIME) and a sealed Worker wrapper; NDX_SEALED_RUNTIME flag skips the pack dir and refuses sv pack add; sealed notice; packaging checks; docs and changesets."
+    lastModified: "2026-12-16T17:14:26.239Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5a78d492-804b-4e5e-81bf-ce4d17707711":
+    status: "completed"
+    startedAt: "2026-12-16T17:56:32.214Z"
+    completedAt: "2026-12-16T18:04:01.615Z"
+    endedAt: "2026-12-16T18:04:01.615Z"
+    activeIntervals: [{"end":"2026-12-16T18:04:01.615Z","start":"2026-12-16T17:56:32.214Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "held/take carries server instance id; hub drops lost resumes with restart reason; hub-session writes counted as forwarding; plain ndx start hand-over waits HUB_HANDOVER_TIMEOUT_MS"
+    lastModified: "2026-12-16T18:04:01.615Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "62e8b756-2396-4a65-8c72-7b0f41bf8b88":
+    status: "completed"
+    startedAt: "2026-12-15T23:35:33.293Z"
+    completedAt: "2026-12-15T23:35:44.336Z"
+    endedAt: "2026-12-15T23:35:44.336Z"
+    activeIntervals: [{"end":"2026-12-15T23:35:44.336Z","start":"2026-12-15T23:35:33.293Z"}]
+    lastModified: "2026-12-15T23:35:44.336Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "66458e52-59f9-4ed5-a584-9d0e41d343b4":
+    createdAt: "2026-12-15T19:48:23.246Z"
+    lastModified: "2026-12-17T02:20:41.866Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "892a7bd4-9bde-466a-921a-4b9e804f4044":
+    status: "completed"
+    startedAt: "2026-12-15T20:24:34.326Z"
+    completedAt: "2026-12-15T20:47:00.540Z"
+    endedAt: "2026-12-15T20:47:00.540Z"
+    activeIntervals: [{"end":"2026-12-15T20:47:00.540Z","start":"2026-12-15T20:24:34.326Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hub keeps an owner-only update-hold.json while held and passes its path to project servers in NDX_UPDATE_HOLD_FILE; hench reads it between tasks (runLoop/runIterations/runEpicByEpic) via process/update-hold.ts and exits 0 with NDX_RUN_OUTCOME: held-for-update; the server records the run as held, the hub requeues it at the head with resume:true and the original options/mode, the replay runs unpinned; Stop forgets it (410 on replay); Live and the job tray show it paused; unqueued work (epic-by-epic, commands, rex analyze) gets 503 while held."
+    lastModified: "2026-12-15T20:47:00.540Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "96182bc0-5793-401e-b315-0d73f1448bcb":
+    status: "completed"
+    startedAt: "2026-12-16T17:15:51.699Z"
+    completedAt: "2026-12-16T17:52:12.284Z"
+    endedAt: "2026-12-16T17:52:12.284Z"
+    activeIntervals: [{"end":"2026-12-16T17:52:12.284Z","start":"2026-12-16T17:15:51.699Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Held-for-update outcome moved from stdout to a per-run file (NDX_RUN_OUTCOME_FILE, <ndx home>/run-outcomes/<uuid>.json) given only to dashboard executions and epic-by-epic runs; server takes NDX_UPDATE_HOLD_FILE out of process.env at startup (update-hold.ts holdableRun). Single-run outcomes ignored, remaining capped at requested iterations (heldOutcomeFor). Refused/failed resume drops the held record and broadcasts failed with the reason (dropRefusedResume in handleExecute). Queue keeps a queued resume against a fresh ask; hub acks only held ids actually queued. Proxy strips resume from client execute bodies. stopForUpdateHold moved below imports, ExecutionStatus gains held, Sidecar gate test added. Four changesets."
+    lastModified: "2026-12-16T17:52:12.284Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "9b11bf36-02fc-4fad-a4a3-6ae1418ba6d9":
+    status: "completed"
+    startedAt: "2026-12-15T19:50:52.783Z"
+    completedAt: "2026-12-15T20:21:58.886Z"
+    endedAt: "2026-12-15T20:21:58.886Z"
+    activeIntervals: [{"end":"2026-12-15T20:21:58.886Z","start":"2026-12-15T19:50:52.783Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hub hold (POST/DELETE /api/hub/hold) in AdmissionGate with decideAdmission reason \"held\"; GET /api/hub/live-work summing extended project /api/live-work; startsInFlight closes the admit-to-server race; dashboard says paused for an update."
+    lastModified: "2026-12-15T20:21:58.886Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a1f1c29f-9920-466c-b169-cfadf005a5bc":
+    status: "completed"
+    startedAt: "2026-12-16T05:17:24.061Z"
+    completedAt: "2026-12-16T05:28:47.573Z"
+    endedAt: "2026-12-16T05:28:47.573Z"
+    activeIntervals: [{"end":"2026-12-16T05:28:47.573Z","start":"2026-12-16T05:17:24.061Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hub release/expiry sweep calls new hub-only POST /api/rex/execute/handover/resume-held; server resumes slots paused with UPDATE_PAUSED_MESSAGE after re-checking hold and trust gate."
+    lastModified: "2026-12-16T05:28:47.573Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a767db62-5838-461a-86e7-808de2cd31a2":
+    status: "completed"
+    startedAt: "2026-12-16T05:08:08.195Z"
+    completedAt: "2026-12-16T05:16:15.027Z"
+    endedAt: "2026-12-16T05:16:15.027Z"
+    activeIntervals: [{"end":"2026-12-16T05:16:15.027Z","start":"2026-12-16T05:08:08.195Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "First review #1206: (1) updater.ts one shared in-flight stop (#stopOnce); beforeQuit waits for it, saves resume on success. (2) quiet-update asking: a yes reclassifies, holds and reads quiet before download. (3) not-quiet returns to the same wait (QuietWait carried via downloading/stopping-hub). (4) update-hub binds hold/renew to the classified own hub pid+port; another hub is classified first. (5) stopped port kept: prefs resumeHubPort (old boolean still loads), used by start() and the relaunch. Second review finding 1: held download releases after downloadTimeoutMs (30 min); a late completion classifies, holds and rechecks quiet before stopping. 14 new/changed tests fail without the fixes."
+    lastModified: "2026-12-16T05:16:15.027Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b425c1b1-e5d6-4e04-b2e9-b00b05524b9e":
+    status: "completed"
+    startedAt: "2026-12-15T22:20:54.547Z"
+    completedAt: "2026-12-15T22:24:01.311Z"
+    endedAt: "2026-12-15T22:24:01.311Z"
+    activeIntervals: [{"end":"2026-12-15T22:24:01.311Z","start":"2026-12-15T22:20:54.547Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Sealed ndx built with SEA execArgvExtension none (probe fails the build on a Node without it); sealed-runtime --check runs it with a preloading NODE_OPTIONS; Info.plist LSEnvironment sets NODE_DISABLE_COMPILE_CACHE=1, checked in package-mac.mjs and the release workflow."
+    lastModified: "2026-12-15T22:24:01.311Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d8b6f4e4-a47b-4a85-a3f6-aa91e29db6de":
+    status: "completed"
+    startedAt: "2026-12-15T23:22:45.733Z"
+    completedAt: "2026-12-15T23:24:12.301Z"
+    endedAt: "2026-12-15T23:24:12.301Z"
+    activeIntervals: [{"end":"2026-12-15T23:24:12.301Z","start":"2026-12-15T23:22:45.733Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "QuitGate (src/main/quit-gate.ts) holds every quit while beforeQuit runs, once; settles on success or failure; installing is never held."
+    lastModified: "2026-12-15T23:24:12.301Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ed3528a5-0784-42d3-b993-0f55f6e3b07f":
+    status: "completed"
+    startedAt: "2026-12-15T22:24:40.123Z"
+    completedAt: "2026-12-15T22:41:22.579Z"
+    endedAt: "2026-12-15T22:41:22.579Z"
+    activeIntervals: [{"end":"2026-12-15T22:41:22.579Z","start":"2026-12-15T22:24:40.123Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Pure quiet-moment state machine (src/shared/quiet-update.ts) driven by updater.ts; real hub port update-hub.ts; Install updates setting; sidebar banner; hub health execPath (token only). Unit-tested; not run against a real signed Mac build."
+    lastModified: "2026-12-15T22:41:22.579Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

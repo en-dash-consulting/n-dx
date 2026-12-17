@@ -15,20 +15,25 @@ import { isReleaseSignedManifest } from "./shared/update-model.js";
 import { Desktop } from "./main/desktop.js";
 import { applyDockIcon } from "./main/dock-icon.js";
 import { resolveNdxHome } from "./main/home.js";
+import { recordedTeamId } from "./main/sealed-app.js";
 import { parseLaunchOptions } from "./main/launch-options.js";
 
 export const APP_NAME = "n-dx Desktop";
 
 const distDir = dirname(fileURLToPath(import.meta.url));
 
-/** `package:mac` marks a Developer ID build in the app's generated package.json, inside the sealed bundle. */
-function releaseSigned(): boolean {
-  if (!app.isPackaged) return false;
+/**
+ * The app's generated package.json, inside the sealed bundle: `package:mac`
+ * and `package:win` mark a release-signed build there, and a Developer ID
+ * build records its team. Null from a checkout or when it cannot be read.
+ */
+function appManifest(): unknown {
+  if (!app.isPackaged) return null;
   try {
-    return isReleaseSignedManifest(JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf-8")));
+    return JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf-8"));
   } catch (err) {
     console.warn(`n-dx desktop: could not read the app's package.json (${err instanceof Error ? err.message : String(err)})`);
-    return false;
+    return null;
   }
 }
 
@@ -39,13 +44,14 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   void app.whenReady().then(() => {
     applyDockIcon(app, distDir);
+    const manifest = appManifest();
     const desktop = new Desktop({
       ndxHome: resolveNdxHome(process.env),
       launch: parseLaunchOptions(process.argv, process.env, process.cwd()),
       env: process.env,
       prefsFile: join(app.getPath("userData"), "desktop-state.json"),
       distDir,
-      build: { isPackaged: app.isPackaged, version: app.getVersion(), releaseSigned: releaseSigned(), arch: process.arch },
+      build: { isPackaged: app.isPackaged, version: app.getVersion(), releaseSigned: isReleaseSignedManifest(manifest), teamId: recordedTeamId(manifest), arch: process.arch },
     });
     app.on("second-instance", () => desktop.focus());
     desktop.start();
