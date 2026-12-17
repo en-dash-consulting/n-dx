@@ -1056,10 +1056,14 @@ function installRoot(nodeBinary: string): string {
 }
 
 /**
- * The read-only roots a Node toolchain needs: the directory tree holding the
- * running `node` binary, the one holding the `node` on PATH, and, when set,
- * the pnpm store and nvm directory. Derived from the parent's environment so a
- * sandboxed `npm test` finds the same binaries the operator's shell would.
+ * The read-only roots the project's toolchains need: the directory tree
+ * holding the running `node` binary, the one holding the `node` on PATH, and,
+ * when set, the roots the toolchain managers name in the environment — pnpm,
+ * nvm, volta and fnm for Node, GOROOT/GOPATH for Go, CARGO_HOME/RUSTUP_HOME
+ * for Rust, and PYENV_ROOT for pyenv, whose shims on PATH are scripts under
+ * it. Derived from the parent's environment so a sandboxed `npm test` finds
+ * the same binaries the operator's shell would. No other path under the home
+ * directory is added, and PATH entries are never turned into roots.
  *
  * Both binaries count because they can differ: under the standalone
  * executable (n-dx Desktop's built-in ndx) `process.execPath` is ndx itself,
@@ -1076,7 +1080,7 @@ export function nodeToolchainRoots(
   roots.add(installRoot(execPath));
   const pathNode = findNode(env);
   if (pathNode) roots.add(installRoot(pathNode));
-  for (const name of ["PNPM_HOME", "NVM_DIR", "VOLTA_HOME", "FNM_DIR", "npm_config_store_dir", "GOROOT", "GOPATH", "CARGO_HOME", "RUSTUP_HOME"]) {
+  for (const name of ["PNPM_HOME", "NVM_DIR", "VOLTA_HOME", "FNM_DIR", "npm_config_store_dir", "GOROOT", "GOPATH", "CARGO_HOME", "RUSTUP_HOME", "PYENV_ROOT"]) {
     const v = env[name];
     if (v) roots.add(v);
   }

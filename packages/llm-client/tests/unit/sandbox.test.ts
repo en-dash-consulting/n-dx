@@ -158,6 +158,11 @@ posixOnly("nodeToolchainRoots", () => {
     const roots = nodeToolchainRoots({ PNPM_HOME: "/Users/op/Library/pnpm", NVM_DIR: "/Users/op/.nvm" }, "/Users/op/.nvm/versions/node/v22.1.0/bin/node");
     expect(roots).toEqual(["/Users/op/.nvm/versions/node/v22.1.0", "/Users/op/Library/pnpm", "/Users/op/.nvm"]);
   });
+  it("adds PYENV_ROOT when set, and nothing for it when unset", () => {
+    const node = "/opt/node/bin/node";
+    expect(nodeToolchainRoots({ PYENV_ROOT: "/Users/op/.pyenv" }, node, () => null)).toEqual(["/opt/node", "/Users/op/.pyenv"]);
+    expect(nodeToolchainRoots({}, node, () => null)).toEqual(["/opt/node"]);
+  });
   it("keeps a bare binary directory when it is not named bin", () => {
     expect(nodeToolchainRoots({}, "/opt/node/node")).toEqual(["/opt/node"]);
   });
@@ -962,5 +967,50 @@ posixOnly("buildSeatbeltProfile: macOS Security MDS cache", () => {
     const keychains = '(subpath "/Users/op/Library/Keychains")';
     const profile = buildSeatbeltProfile({ ...vendor, readOnlyRoots: ["/Users/op/Library/Keychains"] }, () => mds);
     expect(profile.split("\n").some((l) => l.startsWith("(allow") && l.includes("file-write*") && l.includes(keychains))).toBe(false);
+  });
+});
+
+describe("a pyenv shim inside the tool sandbox", () => {
+  const host = detectSandboxBackend();
+  /**
+   * A pyenv install in miniature: PATH's `python3` is a bash shim under
+   * PYENV_ROOT that execs the real interpreter, also under PYENV_ROOT. Without
+   * the root in the policy bash cannot read the shim: Seatbelt refuses the
+   * read (126), and bubblewrap never mounts it (127).
+   */
+  function pyenvRoot(): { root: string; shim: string } {
+    const root = realTemp("sbx-pyenv-root-");
+    const bin = join(root, "versions", "3.12.0", "bin");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(join(root, "shims"));
+    writeFileSync(join(bin, "python3"), "#!/bin/bash\necho ok\n", { mode: 0o755 });
+    const shim = join(root, "shims", "python3");
+    writeFileSync(shim, '#!/bin/bash\nexec "$PYENV_ROOT/versions/3.12.0/bin/python3" "$@"\n', { mode: 0o755 });
+    return { root, shim };
+  }
+
+  function runShim(root: string, shim: string, granted: boolean) {
+    const env: NodeJS.ProcessEnv = { ...process.env, PYENV_ROOT: root };
+    const rootsEnv: NodeJS.ProcessEnv = { ...env };
+    if (!granted) delete rootsEnv.PYENV_ROOT;
+    const project = realTemp("sbx-pyenv-proj-");
+    const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-pyenv-tmp-"), homeDir: realTemp("sbx-pyenv-home-"), readOnlyRoots: nodeToolchainRoots(rootsEnv).map((r) => realpathSync(r)) };
+    const inv = wrapInSandbox("/bin/bash", ["-c", `"${shim}"`], p, host);
+    return spawnSync(inv.file, inv.args, { cwd: project, encoding: "utf-8", env: { ...env, ...inv.env } });
+  }
+
+  it.skipIf(!host.available)(`${host.name}: runs a script through a shim under PYENV_ROOT`, () => {
+    const { root, shim } = pyenvRoot();
+    const out = runShim(root, shim, true);
+    expect(out.stderr).toBe("");
+    expect(out.stdout.trim()).toBe("ok");
+    expect(out.status).toBe(0);
+  });
+
+  it.skipIf(!host.available)(`${host.name}: cannot run the same shim when PYENV_ROOT is not in the policy`, () => {
+    const { root, shim } = pyenvRoot();
+    const out = runShim(root, shim, false);
+    expect(out.stdout).toBe("");
+    expect(out.status).toBe(host.name === "seatbelt" ? 126 : 127);
   });
 });
