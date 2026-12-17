@@ -489,6 +489,14 @@ describe("validated artifacts", () => {
 });
 
 describe("validated docs pages", () => {
+  it("selects the MCP contract check only for its exact architecture page", () => {
+    const contract = "docs/architecture/hench-mcp-access.md";
+    const suites = select(contract).suites;
+    expect(suites).toEqual(["root-docs"]);
+    expect(ROOT_DOCS_TEST_FILES).toContain("tests/unit/hench-mcp-contract.test.js");
+    expect(select("docs/architecture/hench-mcp-access-notes.md").suites).toEqual([]);
+  });
+
   it.each([
     ["README.md", "tests/e2e/command-docs-parity.test.js"],
     ["packages/core/README.md", "tests/e2e/command-docs-parity.test.js"],

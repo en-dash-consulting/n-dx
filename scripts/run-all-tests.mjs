@@ -211,7 +211,7 @@ function suiteFor(label, manifests, coverage = false) {
     short: label,
     label: name,
     // Delegated to pnpm so each package keeps its own test script semantics
-    // (web and sourcevision wrap vitest in the bind-aware runner). pnpm is a
+    // (web, sourcevision and desktop wrap vitest in the bind-aware runner). pnpm is a
     // .cmd shim on Windows, hence spawnCli rather than a raw spawn.
     binary: "pnpm",
     args: ["--filter", name, "run", coverage ? "test:coverage" : "test"],

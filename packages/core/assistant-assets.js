@@ -615,7 +615,7 @@ export function renderAgentsMd(projectDir = process.cwd()) {
     }
 
     if (descriptor.tools.write.length > 0) {
-      sections.push("**Write tools** (modify project state, use with care):", "");
+      sections.push("**Restricted tools**:", "");
       for (const tool of descriptor.tools.write) {
         sections.push(`- \`${tool}\``);
       }

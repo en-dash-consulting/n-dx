@@ -74,7 +74,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-16T17:04:11.830Z"
+    lastModified: "2026-12-17T06:04:56.097Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -244,4 +244,26 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand at 71a0d1517. hench's gate ran and timed out at 30 minutes in its sandbox (24 \"gitfile does not point to a valid repository\" errors, 29 tests named). Outside the sandbox at the same commit: affected 16/16 suites, root 5452 passed and 0 failed, hostile profile 5452 passed, and every gate-named test passes by name, with cli-dev and scheduler-startup. macOS only; Linux and Windows need CI."
     lastModified: "2026-12-15T15:07:21.146Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f9554d25-38b2-4d36-b33c-b718d96c5260":
+    status: "completed"
+    startedAt: "2026-12-17T18:55:17.832Z"
+    completedAt: "2026-12-17T19:27:47.013Z"
+    endedAt: "2026-12-17T19:27:47.013Z"
+    activeIntervals: [{"end":"2026-12-17T19:09:00.210Z","start":"2026-12-17T18:55:17.832Z"},{"end":"2026-12-17T19:27:47.013Z","start":"2026-12-17T19:27:47.013Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 415e140dfc4297d1a7a7c0374a15b65daf715950]: desktop, graview-face, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n- passes a plain JSON answer through when the server does not stream\n- holds llm.local.timeoutMs over the whole read: headers at once, first token too late, not retried\n… and 16 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand after the gate failed only in the sandbox. Commit f3a05d220 moves the six #1206 files, unchanged, to the integration tier, and gives desktop a bind-aware runner profile. Run outside the sandbox at f3a05d220 with the gate's command (node scripts/run-all-tests.mjs affected 415e140df): every suite passes. Root passed 5827/17 skipped after rebuilding a stale hench dist. cli-dev and scheduler-startup passed 14/14. The unit-tier register reads 0/0/0. Linux and Windows have not run it."
+    lastModified: "2026-12-17T19:27:47.013Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "fcdcd05f-a6cb-40a8-96d4-e3a828b5c1c4":
+    status: "completed"
+    startedAt: "2026-12-17T05:06:36.241Z"
+    completedAt: "2026-12-17T05:38:03.486Z"
+    endedAt: "2026-12-17T05:38:03.486Z"
+    activeIntervals: [{"end":"2026-12-17T05:19:40.313Z","start":"2026-12-17T05:06:36.241Z"},{"end":"2026-12-17T05:38:03.486Z","start":"2026-12-17T05:38:03.486Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected c68da0e5edb76ae0cc8856704d56e1d3ea15aabd]: desktop, graview-face, llm-client, sourcevision, web\nFailing tests (27):\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n… and 19 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand on commit 5feeb35c1. The hench gate (run 3e59659e) failed in the sandbox, in suites \"desktop, graview-face, llm-client, sourcevision, web\" and in root's loopback-only files: listen EPERM / loopback unavailable. The one other failure, llm-client repo-trust (run-posture), passes outside the sandbox (83/83). I re-ran the gate's own command outside the sandbox at 5feeb35c1 (node scripts/run-all-tests.mjs affected c68da0e5e): 17/17 suites passed, among them root 5741, hench 6451, llm-client 3186, web 9815, sourcevision 3754, desktop 267 and graview-face 47. The required cli-dev (2/2) and scheduler-startup (12/12) also passed. unit-tier-register record: 0 unregistered, 0 stale, 0 missing. Covered on macOS only; Linux and Windows haven't run it."
+    lastModified: "2026-12-17T05:38:03.486Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

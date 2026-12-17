@@ -408,6 +408,7 @@ Examples:
 - Tests for `src/shared/node-culler.ts` belong in `tests/unit/shared/`, not `tests/unit/viewer/`
 - Tests for `src/server/routes/` belong in `tests/unit/server/`, not `tests/unit/viewer/`; one that opens a real listener (`startRouteTestServer`, `.listen`) belongs in `tests/integration/server/`, which `scripts/run-vitest-bind-aware.mjs` skips where loopback bind is refused
 - Tests for `src/viewer/messaging/` belong in `tests/unit/viewer/` (messaging is a viewer sub-zone)
+- A desktop test that opens a real listener belongs in `packages/desktop/tests/integration/`; `scripts/run-vitest-bind-aware.mjs desktop` skips each one that calls `.listen(` where loopback bind is refused
 
 ### Web-Shared Admission Criteria
 
@@ -762,8 +763,14 @@ harness temp directory, removed on exit; a path shared on the machine let
 another checkout rewrite it mid-run), clears the inherited validation-slot
 variables (`NDX_VALIDATION_SLOT`, `NDX_VALIDATION_SLOT_DIR` and the slot count
 `NDX_VALIDATION_SLOTS`), gives a temp ndx home and
-an empty temp `CODEX_HOME` (removed on exit), and sets `NDX_SANDBOX=off`. PATH
-and the home are left alone, so in-process tests find real tools as before. An
+an empty temp `CODEX_HOME` (removed on exit), gives each worker a throwaway
+`CLAUDE_CONFIG_DIR` under its own harness temp directory (the one its spawned
+CLIs get), and sets `NDX_SANDBOX=off`. PATH
+and the home are left alone, so in-process tests find real tools as before.
+Unset, `CLAUDE_CONFIG_DIR` made in-process code read the developer's real
+`~/.claude.json` and `~/.claude/` through `homedir()`; a test that needs it
+unset or elsewhere sets it in its own `beforeEach` and restores it in
+`afterEach` (`packages/hench/tests/unit/store/session-usage.test.ts`). An
 in-process call that passes its own env without `CODEX_HOME` still reads
 `~/.codex` under the real home; such a test stubs `HOME` and `USERPROFILE` to a
 temp directory in its setup (`packages/llm-client/tests/unit/child-env.test.ts`).
@@ -784,7 +791,7 @@ spawn options) also gets:
   and `TMP`. The temp dir holds a fresh update-check cache, so `ndx` does not
   ask the registry. A value the test sets that differs from the worker's own
   wins.
-- **A throwaway `CLAUDE_CONFIG_DIR`**, always ([Family 5](#family-5--the-suite-leaking-into-the-developers-environment)).
+- **The worker's throwaway `CLAUDE_CONFIG_DIR`**, always ([Family 5](#family-5--the-suite-leaking-into-the-developers-environment)).
 - **No inherited `CODEX_HOME`.** The worker's empty one is dropped, so the
   child reads `.codex` under its own home (the temp one, or one the test set);
   a `CODEX_HOME` the test sets is kept.
@@ -1298,8 +1305,9 @@ under whichever directory the suite was launched from.
 **Rules:**
 
 - **Sandbox the config directory, do not rely on stubbing the binary.**
-  `CLAUDE_CONFIG_DIR` points claude at a throwaway config; `hermeticEnv()`
-  ([Hermetic harness](#hermetic-harness)) applies it to every CLI spawn and
+  `CLAUDE_CONFIG_DIR` points claude at a throwaway config; the harness
+  ([Hermetic harness](#hermetic-harness)) sets it in every test worker, and
+  `hermeticEnv()` applies the same directory to every CLI spawn and
   overrides a test-supplied `env`, because no E2E test has a reason to write
   the real config. A file that defines its own runners must route them through
   `withHarnessEnv()` too.

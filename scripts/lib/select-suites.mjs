@@ -129,6 +129,7 @@ export const ROOT_DRIFT_TEST_FILES = [
  * root test reads a docs page that no group maps to a subset running it.
  */
 export const ROOT_DOCS_TEST_FILES = [
+  "tests/unit/hench-mcp-contract.test.js",
   "tests/e2e/command-docs-parity.test.js",
   "tests/e2e/docs-skill-refs.test.js",
   "tests/e2e/docs-command-refs.test.js",
@@ -278,6 +279,11 @@ export const VALIDATED_ARTIFACTS = {
  * group whose tests never mention a path it matches.
  */
 export const VALIDATED_DOC_PAGES = [
+  {
+    label: ROOT_DOCS_LABEL,
+    tests: ["tests/unit/hench-mcp-contract.test.js"],
+    match: (file) => file === "docs/architecture/hench-mcp-access.md",
+  },
   {
     label: ROOT_DRIFT_LABEL,
     tests: ["tests/e2e/instruction-alignment.test.js"],

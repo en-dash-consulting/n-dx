@@ -317,14 +317,14 @@ export async function setupSourcevisionDir(dir) {
 
   await writeFile(
     join(dir, ".sourcevision", "inventory.json"),
-    JSON.stringify({ files: [], summary: { totalFiles: 0, totalBytes: 0, languages: {} } }),
+    JSON.stringify({ files: [], summary: { totalFiles: 0, totalBytes: 0, byLanguage: {} } }),
   );
   await writeFile(
     join(dir, ".sourcevision", "imports.json"),
     JSON.stringify({
       edges: [],
       external: [],
-      summary: { totalEdges: 0, totalExternal: 0 },
+      summary: { totalEdges: 0, totalExternal: 0, mostImported: [], circulars: [], circularCount: 0 },
     }),
   );
   await writeFile(
@@ -341,6 +341,8 @@ export async function setupSourcevisionDir(dir) {
     JSON.stringify({
       components: [],
       routeModules: [],
+      routeTree: [],
+      serverRoutes: [],
       usageEdges: [],
       summary: { totalComponents: 0, totalRouteModules: 0, totalUsageEdges: 0 },
     }),
