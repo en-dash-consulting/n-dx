@@ -53,7 +53,9 @@ const DASHBOARD = `
           await new Promise(resolve => { agent.once('exit', resolve); agent.kill('SIGTERM'); });
         }
         terminated = true;
-        return res.end(JSON.stringify({ terminated: true }));
+        // The report is written to the channel before the response, so the
+        // test receives it even if the dashboard is killed right after.
+        return process.send({ terminateRoute: 'completed' }, () => res.end(JSON.stringify({ terminated: true })));
       }
       res.statusCode = 404;
       res.end('{}');
@@ -73,11 +75,22 @@ const DASHBOARD = `
   });
 `;
 
-async function startDashboard(apiFails: boolean, probe: LivenessProbe): Promise<{ proc: ChildProcess; ready: Ready }> {
+interface Started {
+  proc: ChildProcess;
+  ready: Ready;
+  /** Whether the stand-in reported that its terminate route completed. */
+  terminateRouteCompleted(): boolean;
+}
+
+async function startDashboard(apiFails: boolean, probe: LivenessProbe): Promise<Started> {
   const proc = spawn(process.execPath, ["-e", DASHBOARD], {
     stdio: ["ignore", "ignore", "pipe", "ipc"],
     env: { ...process.env, CLEANUP_API_FAIL: apiFails ? "1" : "0", [LIVENESS_PORT_ENV]: String(probe.port) },
     windowsHide: true,
+  });
+  let terminateRouteCompleted = false;
+  proc.on("message", (message) => {
+    if ((message as { terminateRoute?: string }).terminateRoute === "completed") terminateRouteCompleted = true;
   });
   const stderr: string[] = [];
   proc.stderr?.on("data", (chunk) => stderr.push(String(chunk)));
@@ -89,7 +102,7 @@ async function startDashboard(apiFails: boolean, probe: LivenessProbe): Promise<
       proc.once("error", (error) => { clearTimeout(timer); reject(error); });
     });
     await probe.waitForRegistered(STAND_INS, 15_000);
-    return { proc, ready };
+    return { proc, ready, terminateRouteCompleted: () => terminateRouteCompleted };
   } catch (error) {
     await terminateProcessTree(proc, { freeze: true });
     probe.killSurvivors();
@@ -101,7 +114,7 @@ describe("manual flow interrupted during an agent run", () => {
   it.each([false, true])("leaves no agent or vendor child alive (termination API fails: %s)", async (apiFails) => {
     const probe = await startLivenessProbe();
     try {
-      const { proc, ready } = await startDashboard(apiFails, probe);
+      const { proc, ready, terminateRouteCompleted } = await startDashboard(apiFails, probe);
       try {
         // Names are listed in registration order, which is not guaranteed.
         expect(probe.alive().sort()).toEqual([...STAND_INS].sort());
@@ -114,11 +127,12 @@ describe("manual flow interrupted during an agent run", () => {
         // A failure lists each stand-in whose own connection is still open.
         await vi.waitFor(() => expect(probe.alive(), "stand-ins still connected").toEqual([]), { timeout: 10_000 });
         if (!apiFails) {
-          // Windows force-terminates on ChildProcess.kill('SIGTERM'); it does
-          // not run the stand-in's POSIX handler that exits with code zero.
-          // Keep checking the exact shutdown result as well as child death.
-          if (process.platform === "win32") expect(proc.signalCode).toBe("SIGTERM");
-          else expect(proc.exitCode).toBe(0);
+          // Proof, on every OS, that the product's terminate route ran rather
+          // than a kill that happened to take the children with it.
+          expect(terminateRouteCompleted(), "terminate route completed").toBe(true);
+          // Windows stops the dashboard with taskkill (exit code 1), which
+          // skips the stand-in's POSIX handler that exits with code zero.
+          if (process.platform !== "win32") expect(proc.exitCode).toBe(0);
         }
       } finally {
         await terminateProcessTree(proc, { freeze: true });
