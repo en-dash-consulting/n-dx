@@ -661,6 +661,10 @@ describe("builds that cannot install", () => {
     expect(t.squirrel.feed).toBeNull();
     expect(t.phase()).toBe("idle");
     expect(t.informed).toEqual([expect.stringMatching(/^Version 1\.2\.0 is on the download page — .*not signed for release/)]);
+    const text = t.informed[0]!;
+    expect(text).toContain("let any running work finish, then quit n-dx Desktop, replace it in Applications and reopen it promptly");
+    expect(text).toContain("Your settings are kept.");
+    expect(text).not.toMatch(/keep going/);
   });
 
   it("with a local test feed, goes as far as Squirrel and reports its signature refusal plainly", async () => {

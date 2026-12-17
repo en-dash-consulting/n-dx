@@ -508,7 +508,7 @@ export class Updater {
     await this.#opts.prompts.inform(
       mac ? `Version ${offer.version} is on the download page` : `Downloading version ${offer.version} in your browser`,
       mac
-        ? "This copy is not signed for release, so it cannot update itself. Download the new version from the page that just opened, quit n-dx Desktop, then replace it in Applications. Your settings are kept. The hub and any runs keep going."
+        ? "This copy is not signed for release, so it cannot update itself. Download the new version from the page that just opened, let any running work finish, then quit n-dx Desktop, replace it in Applications and reopen it promptly. Reopening restarts the hub from the new version. Your settings are kept."
         : "When it finishes, quit n-dx Desktop, then replace its folder with the n-dx Desktop folder from the downloaded zip. Your settings are kept. The hub and any runs keep going.",
     );
   }
