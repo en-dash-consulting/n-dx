@@ -2,11 +2,14 @@ schema: "rex/v2"
 items:
   "5d2f01d8-b803-4af3-8538-075a12c09468":
     createdAt: "2026-12-17T03:21:27.033Z"
-    lastModified: "2026-12-17T03:23:42.428Z"
+    lastModified: "2026-12-17T03:50:54.299Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "69b4370d-d294-4278-8f96-50d607289c73":
-    status: "in_progress"
     startedAt: "2026-12-17T03:27:36.930Z"
-    activeIntervals: [{"start":"2026-12-17T03:27:36.930Z"}]
-    lastModified: "2026-12-17T03:27:41.937Z"
+    activeIntervals: [{"end":"2026-12-17T03:49:14.493Z","start":"2026-12-17T03:27:36.930Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected a3d83641261ea700e4a6096039a9c09d3e56e40f]: hench, llm-client, rex, sourcevision, web\nFailing tests (64):\n- completes a Codex self-heal batch and populates run.testGate\n- retries Codex generic non-zero exit (no matching stderr) as transient\n- logs transient retry with vendor name and attempt info\n- returns error_transient status after max retries so outer loop can skip\n- fails immediately on auth/session loss without retrying, and surfaces re-auth guidance\n- retries on 429 rate-limit error and continues the self-heal pipeline\n- handles partial Codex JSON output without crashing and invokes self-heal gate\n- fails a ChatGPT model rejection once with an explicit migration choice\n… and 56 more"
+    lastModified: "2026-12-17T03:49:18.599Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c17b726e-c51c-4b60-9b14-12d2371e0f5f":
+    lastModified: "2026-12-17T03:50:54.299Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
