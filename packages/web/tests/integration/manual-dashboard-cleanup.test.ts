@@ -5,7 +5,6 @@ import { terminateProcessTree } from "@n-dx/llm-client";
 import type { RunningDashboard } from "../e2e-ui/helpers/fixture-project.js";
 import { stopManualDashboard } from "../e2e-ui-manual/helpers/stop-dashboard.js";
 import {
-  LIVENESS_PORT_ENV,
   standInReportScript,
   startLivenessProbe,
   type LivenessProbe,
@@ -16,6 +15,8 @@ interface Ready {
 }
 
 const STAND_INS = ["agent", "vendor"] as const;
+/** How long cleanup gives a stand-in to exit once its probe connection is ended. */
+const STOP_WITHIN_MS = 10_000;
 
 // No detached groups: this is the topology in the manual suite. On Windows
 // killing the dashboard alone is not a portable child-tree termination plan.
@@ -76,7 +77,7 @@ const DASHBOARD = `
 async function startDashboard(apiFails: boolean, probe: LivenessProbe): Promise<{ proc: ChildProcess; ready: Ready }> {
   const proc = spawn(process.execPath, ["-e", DASHBOARD], {
     stdio: ["ignore", "ignore", "pipe", "ipc"],
-    env: { ...process.env, CLEANUP_API_FAIL: apiFails ? "1" : "0", [LIVENESS_PORT_ENV]: String(probe.port) },
+    env: { ...process.env, CLEANUP_API_FAIL: apiFails ? "1" : "0", ...probe.env },
     windowsHide: true,
   });
   const stderr: string[] = [];
@@ -92,7 +93,7 @@ async function startDashboard(apiFails: boolean, probe: LivenessProbe): Promise<
     return { proc, ready };
   } catch (error) {
     await terminateProcessTree(proc, { freeze: true });
-    probe.killSurvivors();
+    await probe.stopSurvivors(STOP_WITHIN_MS);
     throw error;
   }
 }
@@ -122,9 +123,9 @@ describe("manual flow interrupted during an agent run", () => {
         }
       } finally {
         await terminateProcessTree(proc, { freeze: true });
-        // Only our stand-ins, and only while their own connection shows them
-        // running, even if a broken helper has already killed their parent.
-        probe.killSurvivors();
+        // Only our stand-ins, through their own connection, never by a PID,
+        // even if a broken helper has already killed their parent.
+        await probe.stopSurvivors(STOP_WITHIN_MS);
         await vi.waitFor(() => expect(proc.exitCode !== null || proc.signalCode !== null).toBe(true), { timeout: 10_000 });
       }
     } finally {

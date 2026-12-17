@@ -1,0 +1,30 @@
+schema: "rex/v2"
+items:
+  "2268f119-e823-4833-ac25-cc5c209fce26":
+    status: "completed"
+    startedAt: "2026-12-17T04:38:30.135Z"
+    completedAt: "2026-12-17T04:39:33.781Z"
+    endedAt: "2026-12-17T04:39:33.781Z"
+    activeIntervals: [{"end":"2026-12-17T04:39:33.781Z","start":"2026-12-17T04:38:30.135Z"}]
+    lastModified: "2026-12-17T04:39:33.781Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "7f515689-2438-4ce2-8759-ccf24850856e":
+    status: "completed"
+    startedAt: "2026-12-17T04:22:45.874Z"
+    completedAt: "2026-12-17T04:38:09.916Z"
+    endedAt: "2026-12-17T04:38:09.916Z"
+    activeIntervals: [{"end":"2026-12-17T04:37:21.943Z","start":"2026-12-17T04:22:45.874Z"},{"end":"2026-12-17T04:38:09.916Z","start":"2026-12-17T04:38:09.916Z"}]
+    failureReason: "The agent's completion is held: the run did not finish its gates."
+    lastModified: "2026-12-17T04:38:09.916Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "93975054-79cb-4b56-8722-260f8871d39a":
+    status: "completed"
+    startedAt: "2026-12-17T04:39:33.781Z"
+    completedAt: "2026-12-17T04:39:33.781Z"
+    endedAt: "2026-12-17T04:39:33.781Z"
+    activeIntervals: [{"end":"2026-12-17T04:39:33.781Z","start":"2026-12-17T04:39:33.781Z"}]
+    appliedAt: "2026-12-17T04:39:33.781Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-17T04:22:18.322Z"
+    lastModified: "2026-12-17T04:39:33.781Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
