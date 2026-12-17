@@ -223,6 +223,7 @@ export {
   buildWindowsCliCommandLine,
   spawnCli,
   terminateProcessTree,
+  describeIncompleteTreeKill,
   diagnoseCliInvocation,
   diagnoseCliNotFound,
 } from "@n-dx/llm-client";
