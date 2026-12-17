@@ -4,10 +4,15 @@ items:
     lastModified: "2026-12-17T16:30:56.619Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "57dab125-20d4-43b2-b6b1-94fe1753bb18":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T16:31:22.568Z"
-    activeIntervals: [{"start":"2026-12-17T16:31:22.568Z"}]
-    lastModified: "2026-12-17T16:31:24.645Z"
+    completedAt: "2026-12-17T16:46:47.747Z"
+    endedAt: "2026-12-17T16:46:47.747Z"
+    activeIntervals: [{"end":"2026-12-17T16:38:39.140Z","start":"2026-12-17T16:31:22.568Z"},{"end":"2026-12-17T16:46:47.747Z","start":"2026-12-17T16:46:47.747Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 6fe0aa257e444f47828383e9784846e680ac2370]: hench, rex, web, core\nFailing tests (35):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- completes a Codex self-heal batch and populates run.testGate\n- retries Codex generic non-zero exit (no matching stderr) as transient\n- logs transient retry with vendor name and attempt info\n- returns error_transient status after max retries so outer loop can skip\n- fails immediately on auth/session loss without retrying, and surfaces re-auth guidance\n… and 27 more"
+    resolutionType: "code-change"
+    resolutionDetail: "a905f9c2c (run 98948a90). The readopt marker keeps every unfinished earlier unit, and only the suggested rex branch add leaves out the blocked and deferred ones (WorkSet.readoptHeld). The regression is in cli-branch-earlier-use.test.ts. In the sandbox the gate failed only on loopback EPERM and the sandboxed Codex/analyze tests. Outside the sandbox, `run-all-tests.mjs affected 6fe0aa257` passes root-policy, root-drift, graview, hench and rex. Web has one failure, hub-admission's 'proxied GET /api/live', which expects pressure normal but reads the machine's real pressure (warn). That test comes from main (e9e02dbfc), and packages/web is identical to main."
+    lastModified: "2026-12-17T16:46:47.747Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9d15303d-2398-49ca-880b-4197d3688099":
     createdAt: "2026-12-17T16:30:37.566Z"
