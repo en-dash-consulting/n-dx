@@ -1004,9 +1004,15 @@ export class Hub implements HubHost {
     this.persist();
   }
 
-  /** Stop every project server (registry entries are kept). */
-  async stopAll(): Promise<void> {
-    await Promise.all(Array.from(this.supervisors.values()).map((sup) => sup.stop()));
+  /**
+   * Retire every supervisor for the hub's close: a health tick or attach in
+   * flight is cancelled or awaited, so once this resolves none of them can
+   * signal a process or spawn a server. With `stopChildren` the project
+   * servers are stopped first; without it they keep running for the next hub
+   * to adopt. The registry is saved either way.
+   */
+  async closeSupervisors(stopChildren: boolean): Promise<void> {
+    await Promise.all(Array.from(this.supervisors.values()).map((sup) => sup.close({ stopChildren })));
     this.persist();
   }
 
@@ -1159,11 +1165,7 @@ export async function startHub(options: HubOptions = {}): Promise<HubHandle> {
       // Always, unlike project servers: nothing records a sidecar for the
       // next hub to re-attach, so one left running would be orphaned.
       await hub.sidecars.stopAll();
-      if (closeOptions.stopChildren ?? true) {
-        await hub.stopAll();
-      } else {
-        hub.persist();
-      }
+      await hub.closeSupervisors(closeOptions.stopChildren ?? true);
       removeHubPidFile(hubPidPath(hub.hubHome));
       server.closeAllConnections?.();
       await serverClosed;
