@@ -1,12 +1,22 @@
 schema: "rex/v2"
 items:
   "50b94715-80fc-4101-8d09-3aa049f6dfe4":
+    status: "completed"
+    startedAt: "2026-12-17T05:38:55.906Z"
+    completedAt: "2026-12-17T05:38:55.906Z"
+    endedAt: "2026-12-17T05:38:55.906Z"
+    activeIntervals: [{"end":"2026-12-17T05:38:55.906Z","start":"2026-12-17T05:38:55.906Z"}]
+    appliedAt: "2026-12-17T05:38:55.906Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T05:19:42.743Z"
-    lastModified: "2026-12-17T05:20:06.073Z"
+    lastModified: "2026-12-17T05:38:55.906Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7b951575-75f3-4b67-824c-764504f07ac0":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T05:35:38.328Z"
-    activeIntervals: [{"start":"2026-12-17T05:35:38.328Z"}]
-    lastModified: "2026-12-17T05:35:39.112Z"
+    completedAt: "2026-12-17T05:38:55.906Z"
+    endedAt: "2026-12-17T05:38:55.906Z"
+    activeIntervals: [{"end":"2026-12-17T05:37:51.198Z","start":"2026-12-17T05:35:38.328Z"},{"end":"2026-12-17T05:38:55.906Z","start":"2026-12-17T05:38:55.906Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 6c1ee5b8287c9bf2362787d46618b8bb8e9c474b]: workspace\nLast 12 lines of the test gate output:\ntest-gate: rebuilding stale packages: @n-dx/desktop\ntest-gate: stale-dist=desktop\nStale dist/ — the change edited package sources that were not rebuilt:\n  - @n-dx/desktop: dist/ is not a full build of the current src — run `pnpm --filter @n-dx/desktop build`\nRoot tests read these packages through dist/, so they would check the old build and pass on a change they should fail. Build, then re-run the gate.\nStill stale after the build above.\ntest-gate: rebuilding stale packages: @n-dx/desktop\ntest-gate: stale-dist=desktop\nStale dist/ — the change edited package sources that were not rebuilt:\n  - @n-dx/desktop: dist/ is not a full build of the current src — run `pnpm --filter @n-dx/desktop build`\nRoot tests read these packages through dist/, so they would check the old build and pass on a change they should fail. Build, then re-run the gate.\nStill stale after the build above."
+    lastModified: "2026-12-17T05:38:55.906Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
