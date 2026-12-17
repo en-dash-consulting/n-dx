@@ -8,10 +8,15 @@ items:
     lastModified: "2026-12-17T16:36:37.525Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "cae0b8c4-2e88-4919-a878-6c6156a8302e":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T16:39:39.710Z"
-    activeIntervals: [{"start":"2026-12-17T16:39:39.710Z"}]
-    lastModified: "2026-12-17T16:39:40.223Z"
+    completedAt: "2026-12-17T16:46:59.198Z"
+    endedAt: "2026-12-17T16:46:59.198Z"
+    activeIntervals: [{"end":"2026-12-17T16:42:38.416Z","start":"2026-12-17T16:39:39.710Z"},{"end":"2026-12-17T16:46:59.198Z","start":"2026-12-17T16:46:59.198Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 62e8f53a3fe1b23b821dd85804822f286e91cc3f]: web, core\nFailing tests (10):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- tests/integration/command-effects-manifest-contract.test.js > command manifest ↔ core effects\n  Error: Required loopback fixture unavailable (EPERM)\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > shows 'Assistant surfaces:' header in init summary\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-gjVg0B/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > shows both 'Claude Code' and 'Codex' labels\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-gjVg0B/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > mentions both CLAUDE.md and AGENTS.md artifacts\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-gjVg0B/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > shows 'Assistant surfaces:' header in init summary\n… and 2 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Removed ws://[::1]:* from PAGE_CSP connect-src (now exactly 'self' ws://localhost:* ws://127.0.0.1:*), updated the comment, pinned the value and a no-bracketed-host check in response-headers.test.ts, and added a patch changeset (10866d852, review repair 23ea5432c). The gate was verified outside the sandbox; see the gate_verified_outside_sandbox log entry."
+    lastModified: "2026-12-17T16:46:59.198Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e53c4b23-13c2-4b0c-92c3-a971ae5e9cfb":
     lastModified: "2026-12-17T16:36:38.912Z"
