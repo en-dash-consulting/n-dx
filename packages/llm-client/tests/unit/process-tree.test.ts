@@ -476,6 +476,52 @@ describe("terminateProcessTree — POSIX freeze-verify-kill", () => {
     expect(sig.sent.filter((x) => x.signal === "SIGKILL")).not.toEqual([]);
     expect(Date.now() - started).toBeLessThan(5000);
   });
+
+  it("stops and kills a descendant that first appears while waiting for the freeze to show", async () => {
+    // 5000 left the group, so it was stopped on its own and has not stopped yet.
+    // Before it does, it forks 6000, seen first in the third snapshot. Discovery
+    // must run on every snapshot, or 6000 is never stopped, never killed (the
+    // group SIGKILL cannot reach it) and the kill still reports complete.
+    const child = fakeChild(4242);
+    const sig = recorder({ groupExists: true });
+    const ps = fakePs([
+      " 4242     1  T\n 5000  4242  R\n",
+      " 4242     1  T\n 5000  4242  R\n",
+      " 4242     1  T\n 5000  4242  T\n 6000  5000  R\n",
+      " 4242     1  T\n 5000  4242  T\n 6000  5000  T\n",
+    ]);
+
+    const result = await terminateProcessTree(child, { ...posix, killGroup: sig.kill, spawnImpl: ps.impl });
+
+    expect(sig.sent).toContainEqual({ pid: 6000, signal: "SIGSTOP" });
+    const kills = sig.sent.filter((x) => x.signal === "SIGKILL").map((x) => x.pid);
+    expect(kills).toEqual([6000, 5000, -4242]);
+    const firstKill = sig.sent.findIndex((x) => x.signal === "SIGKILL");
+    const lastStop = sig.sent.map((x) => x.signal).lastIndexOf("SIGSTOP");
+    expect(lastStop).toBeLessThan(firstKill);
+    // Complete only after a snapshot that found nothing new and showed 6000 stopped.
+    expect(ps.calls.length).toBeGreaterThanOrEqual(4);
+    expect(result).toMatchObject({ table: "read", stateKnown: true, complete: true });
+    expect(result.freezeUnconfirmed).toBeUndefined();
+  });
+
+  it("reports the kill as unconfirmed when the deadline passes with a member still running", async () => {
+    const child = fakeChild(4242);
+    const sig = recorder({ groupExists: true });
+    const ps = fakePs(" 4242     1  T\n 5000  4242  R\n");
+
+    const result = await terminateProcessTree(child, {
+      ...posix,
+      forceKillTimeoutMs: 150,
+      killGroup: sig.kill,
+      spawnImpl: ps.impl,
+    });
+
+    // Still the bounded best-effort kill, leaves first.
+    expect(sig.sent.filter((x) => x.signal === "SIGKILL").map((x) => x.pid)).toEqual([5000, -4242]);
+    expect(result).toMatchObject({ table: "read", stateKnown: true, complete: false, freezeUnconfirmed: true });
+    expect(describeIncompleteTreeKill(result)).toMatch(/could not confirm/);
+  });
 });
 
 describe("freeze and graceful are distinct policies", () => {
@@ -1233,6 +1279,83 @@ describe("terminateProcessTree — already-exited child", () => {
 
       expect(probes).toEqual([0]);
       expect(result).toEqual({ table: "not-needed", tableSource: null, stateKnown: false, failedLookups: [], complete: true });
+    });
+
+    /**
+     * A worker started with `detached: true` and inherited stdio is in a group
+     * of its own: the leader's group is empty, yet the worker holds the output.
+     */
+    describe("an empty group", () => {
+      const emptyGroup = (probes: (NodeJS.Signals | 0)[]) => (_pid: number, signal: NodeJS.Signals | 0): void => {
+        probes.push(signal);
+        throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      };
+
+      it.each([false, true])("with its output still open is not complete, and signals nothing (freeze %s)", async (freeze) => {
+        const child = fakeChild(4242);
+        child.simulateExit();
+        const probes: (NodeJS.Signals | 0)[] = [];
+        const spawnImpl = vi.fn() as unknown as Spawn;
+
+        const result = await terminateProcessTree(child, {
+          platform: "darwin",
+          killGroup: emptyGroup(probes),
+          spawnImpl,
+          spawnedAsGroupLeader: true,
+          outputStillOpen: true,
+          freeze,
+        });
+
+        expect(probes).toEqual([0]);
+        expect(spawnImpl).not.toHaveBeenCalled();
+        expect(result).toEqual({
+          table: "not-needed",
+          tableSource: null,
+          stateKnown: false,
+          failedLookups: [],
+          complete: false,
+          outputHeldOutsideGroup: true,
+        });
+        const warning = describeIncompleteTreeKill(result);
+        expect(warning).not.toBe(null);
+        expect(warning).not.toContain("signalled");
+        expect(warning).not.toContain("Windows");
+      });
+
+      it("with its output closed is not-needed and complete", async () => {
+        const child = fakeChild(4242);
+        child.simulateExit();
+        const probes: (NodeJS.Signals | 0)[] = [];
+
+        const result = await terminateProcessTree(child, {
+          platform: "linux",
+          killGroup: emptyGroup(probes),
+          spawnedAsGroupLeader: true,
+          outputStillOpen: false,
+        });
+
+        expect(probes).toEqual([0]);
+        expect(result).toEqual({ table: "not-needed", tableSource: null, stateKnown: false, failedLookups: [], complete: true });
+        expect(describeIncompleteTreeKill(result)).toBe(null);
+      });
+    });
+
+    it("keeps signalling a group with members while the output is open", async () => {
+      const child = fakeChild(4242);
+      child.simulateExit();
+      const group = fakeGroup({ drainsOn: "SIGTERM" });
+
+      const result = await terminateProcessTree(child, {
+        platform: "linux",
+        killGroup: group.kill,
+        spawnedAsGroupLeader: true,
+        outputStillOpen: true,
+        forceKillTimeoutMs: 100,
+      });
+
+      expect(group.calls).toEqual([{ pid: -4242, signal: "SIGTERM" }]);
+      expect(result).toMatchObject({ complete: false, leaderExited: true });
+      expect(result.outputHeldOutsideGroup).toBeUndefined();
     });
 
     it("does not probe on Windows, which has no group", async () => {

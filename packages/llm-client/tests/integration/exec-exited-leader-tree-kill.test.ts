@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { exec } from "../../src/exec.js";
+import { describeIncompleteTreeKill } from "../../src/process-tree.js";
 import { describeEachNeedsPosixShell } from "../helpers/posix-shell.js";
 
 /**
@@ -98,5 +99,41 @@ describeEachNeedsPosixShell(POLICIES)("exec timeout after the shell exited — $
       await new Promise((resolve) => setTimeout(resolve, EXIT_POLL_MS));
     }
     expect(isAlive(pid!)).toBe(false);
+  }, TEST_BUDGET_MS);
+
+  /**
+   * A worker started `detached` is in a process group of its own, so the exited
+   * parent's group is empty while the worker still holds its stdout. Nothing
+   * can find it: the kill must say so, not report success.
+   */
+  it.skipIf(process.platform === "win32")("reports a worker outside the group as not stopped, without claiming a signal", async () => {
+    await writeFile(
+      join(dir, "launcher.js"),
+      [
+        "const { spawn } = require('child_process');",
+        "const path = require('path');",
+        "spawn(process.execPath, [path.join(__dirname, 'worker.js')], { detached: true, stdio: 'inherit' }).unref();",
+      ].join("\n"),
+      "utf-8",
+    );
+
+    const result = await exec(process.execPath, ["launcher.js"], { cwd: dir, timeout: TIMEOUT_MS, freeze });
+
+    const pid = readPid();
+    try {
+      expect(result.exitCode).toBe(null);
+      // Not vacuous: the worker ran and wrote through the inherited stdout.
+      expect(pid).not.toBe(null);
+      expect(result.stdout).toContain("tick 1");
+
+      expect(result.treeKill).toMatchObject({ complete: false, outputHeldOutsideGroup: true });
+      const warning = describeIncompleteTreeKill(result.treeKill);
+      expect(warning).not.toBe(null);
+      expect(warning).not.toContain("signalled");
+      // Nothing could reach it, so it is still running.
+      expect(isAlive(pid!)).toBe(true);
+    } finally {
+      if (pid !== null && isAlive(pid)) process.kill(pid, "SIGKILL");
+    }
   }, TEST_BUDGET_MS);
 });

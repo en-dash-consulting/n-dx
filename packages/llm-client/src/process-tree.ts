@@ -218,11 +218,13 @@ export interface TerminateTreeOptions {
   spawnedAsGroupLeader?: boolean;
   /**
    * The caller has not yet seen the child's `close`: something still holds its
-   * output open. On a platform without process groups (Windows) a child that
-   * has already exited is then not taken as proof the tree is gone, and the
-   * result reports `exitedWithOutputOpen` instead of not-needed. Nothing is
-   * found or stopped. No effect on POSIX, where `spawnedAsGroupLeader` covers
-   * the case. Defaults to false.
+   * output open, so a child that has already exited is not taken as proof the
+   * tree is gone. On Windows, which has no group to probe, the result reports
+   * `exitedWithOutputOpen` instead of not-needed. On POSIX it counts only with
+   * `spawnedAsGroupLeader`: when the exited leader's group is empty, whatever
+   * holds the output left the group, and the result reports
+   * `outputHeldOutsideGroup` instead of not-needed. Either way nothing is found
+   * or stopped. Defaults to false.
    */
   outputStillOpen?: boolean;
 }
@@ -374,7 +376,8 @@ export interface TreeKillResult {
   failedLookups: FailedProcessLookup[];
   /**
    * True only when the table was not needed, or was read with state — and, on
-   * Windows, only when taskkill ran.
+   * Windows, only when taskkill ran; under freeze, only when the freeze was
+   * confirmed (see `freezeUnconfirmed`).
    */
   complete: boolean;
   /**
@@ -399,6 +402,21 @@ export interface TreeKillResult {
    * this is set.
    */
   exitedWithOutputOpen?: true;
+  /**
+   * POSIX: the command, a group leader, had already exited and its process
+   * group was empty, but its output was still held open (`outputStillOpen`): a
+   * process it started had left the group (`detached`, setsid) and may still be
+   * running. Its parent link led to the exited leader, so no table shows it;
+   * nothing was found or signalled. `complete` is false whenever this is set.
+   */
+  outputHeldOutsideGroup?: true;
+  /**
+   * POSIX freeze: the deadline passed before one table read showed no new
+   * descendant and every known one stopped or gone. Every process found was
+   * still killed, but one may have forked after the last read, so its child may
+   * still be running. `complete` is false whenever this is set.
+   */
+  freezeUnconfirmed?: true;
 }
 
 /** Why a lookup failed, or what it produced when it did not. */
@@ -805,6 +823,14 @@ export function describeIncompleteTreeKill(result: TreeKillResult | undefined): 
     return "The command had already exited while processes it started still held its output; " +
       "they could not be found or stopped on Windows, and may still be running.";
   }
+  if (result.outputHeldOutsideGroup) {
+    return "The command had already exited while a process it started outside its process group " +
+      "still held its output; it could not be found or stopped, and may still be running.";
+  }
+  if (result.freezeUnconfirmed && result.table === "read" && result.stateKnown) {
+    return "The process tree kill could not confirm every process the command started had stopped " +
+      "before its time ran out; those it found were killed, but any started since may still be running.";
+  }
   const failures = result.failedLookups.map((f) => `could not run \`${f.command}\` (${f.reason})`);
   const because = failures.length > 0 ? `: ${failures.join("; ")}` : "";
   const what = result.table === "read" && result.tableSource
@@ -891,11 +917,15 @@ function trySignal(
  * the enumeration is finished.
  *
  * WHY IT TERMINATES. SIGSTOP cannot be caught, blocked, or ignored, and a stopped
- * process cannot execute, so it cannot fork. New arrivals can therefore only come
- * from processes that were still running when the last pass read the table, and
- * that set shrinks monotonically. The loop runs to a FIXPOINT — a pass that
- * discovers nothing — rather than a fixed number of rounds, because "two passes is
- * usually enough" is not a guarantee.
+ * process cannot execute, so it cannot fork. But SIGSTOP is not instant: a member
+ * outside the root's group, stopped on its own, can still fork before it stops,
+ * and its child appears only in a later snapshot. So every snapshot both
+ * discovers (stopping anything new) and verifies, and the loop ends at a FIXPOINT:
+ * one snapshot that finds no new descendant and shows every known member stopped
+ * or gone. Then nothing in the tree can fork, so nothing new can appear. Not a
+ * fixed number of rounds — "two passes is usually enough" is not a guarantee.
+ * The deadline bounds it: past it the kill proceeds best-effort and the result
+ * says the freeze was not confirmed (`freezeUnconfirmed`).
  *
  * WHY SIGKILL AND NEVER SIGTERM. A stopped process does not act on SIGTERM: the
  * signal simply queues until something sends SIGCONT. SIGKILL is delivered to
@@ -934,28 +964,28 @@ async function freezeAndKillPosixTree(
   const readTable = async (): Promise<ProcessTable> =>
     report.record(await readProcessTable({ ...lookup, timeoutMs: forceKillTimeoutMs }, rootPid));
 
+  // Discovery and verification are one loop: every snapshot is searched for new
+  // descendants, and the freeze is confirmed only by a snapshot that finds none
+  // AND shows every known member stopped or gone. A member stopped on its own
+  // may still be running in an earlier snapshot, and can fork before it stops;
+  // its child appears only in a later one. If the deadline passes first, kill
+  // anyway — a bounded best-effort kill beats hanging — and report it unconfirmed.
   const deadline = Date.now() + forceKillTimeoutMs;
-  let table = await readTable();
+  let confirmed = false;
   for (;;) {
+    const table = await readTable();
     const fresh = descendantsFrom(table, rootPid).filter((pid) => !frozen.has(pid));
-    if (fresh.length === 0) break;
     for (const pid of fresh) {
       trySignal(killGroup, pid, "SIGSTOP");
       frozen.add(pid);
     }
+    if (fresh.length === 0 && [...frozen].every((pid) => isFrozenState(table.stateOf.get(pid)))) {
+      confirmed = true;
+      break;
+    }
     if (Date.now() >= deadline) break;
-    table = await readTable();
-  }
-
-  // VERIFY, rather than assume: a stopped process is observably stopped, so wait
-  // until every member reads as incapable of forking before killing anything. If
-  // the deadline passes first, proceed anyway — a bounded best-effort kill beats
-  // hanging — but the guarantee has degraded and that is worth knowing.
-  while (Date.now() < deadline) {
-    const unfrozen = [...frozen].filter((pid) => !isFrozenState(table.stateOf.get(pid)));
-    if (unfrozen.length === 0) break;
-    await delay(Math.min(GROUP_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())));
-    table = await readTable();
+    // New arrivals are re-read at once; otherwise wait for a member to stop.
+    if (fresh.length === 0) await delay(Math.min(GROUP_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())));
   }
 
   // Leaves before parents: `frozen` was filled root-first in breadth-first order,
@@ -971,7 +1001,8 @@ async function freezeAndKillPosixTree(
   }
 
   await raceWithTimeout(waitForChildExit(child), forceKillTimeoutMs);
-  return report.result();
+  const result = report.result();
+  return confirmed ? result : { ...result, complete: false, freezeUnconfirmed: true };
 }
 
 /**
@@ -1180,7 +1211,10 @@ async function runTaskkill(
  * POSIX: the direct child, a group leader, has exited; stop what is left of
  * its group.
  *
- * Nothing in the group: nothing of it is running, so the kill was not needed.
+ * Nothing in the group and the output closed: nothing of it is running, so the
+ * kill was not needed. Nothing in the group but the output still open
+ * (`outputStillOpen`): whatever holds it left the group and cannot be found, so
+ * nothing is signalled and the result reports `outputHeldOutsideGroup`.
  * Otherwise the group is signalled as {@link terminatePosixTree} does — SIGTERM,
  * a bounded wait, then SIGKILL — or SIGKILLed at once under `freeze`, whose
  * callers have given up on a graceful stop. The probe comes first because of
@@ -1190,17 +1224,21 @@ async function runTaskkill(
  * (setsid) and the pid was reused before the probe, `-pid` could reach an
  * unrelated group. A documented limitation, not handled.
  *
- * Never `complete`: a descendant that started a group of its own was a child
- * of a process now gone, so no table links it to this command any more.
+ * `complete` only for an empty group with its output closed: a descendant that
+ * started a group of its own was a child of a process now gone, so no table
+ * links it to this command any more.
  */
 async function stopExitedLeaderGroup(
   pid: number,
   forceKillTimeoutMs: number,
   killGroup: NonNullable<TerminateTreeOptions["killGroup"]>,
   freeze: boolean,
+  outputStillOpen: boolean,
 ): Promise<TreeKillResult> {
   const pgid = -pid;
-  if (!groupHasMembers(pgid, killGroup)) return notNeeded();
+  if (!groupHasMembers(pgid, killGroup)) {
+    return outputStillOpen ? { ...notNeeded(), complete: false, outputHeldOutsideGroup: true } : notNeeded();
+  }
 
   if (!freeze) {
     trySignal(killGroup, pgid, "SIGTERM");
@@ -1222,7 +1260,10 @@ async function stopExitedLeaderGroup(
  * process table ({@link TreeKillResult}); Windows never reads one, and reports
  * `treeWalkFailed` when taskkill could not run. A child that
  * has already exited resolves not-needed, unless it was `spawnedAsGroupLeader`
- * and its group still has members, or, on Windows, its `outputStillOpen`.
+ * and its group still has members (stopped, `leaderExited`), or its
+ * `outputStillOpen` — on POSIX only with `spawnedAsGroupLeader` and an empty
+ * group (`outputHeldOutsideGroup`), on Windows always (`exitedWithOutputOpen`);
+ * neither of those signals anything.
  */
 export async function terminateProcessTree(
   child: ChildProcess,
@@ -1243,7 +1284,7 @@ export async function terminateProcessTree(
   if (!isChildRunning(child)) {
     if (supportsProcessGroups(platform)) {
       if (spawnedAsGroupLeader && child.pid) {
-        return stopExitedLeaderGroup(child.pid, forceKillTimeoutMs, killGroup, freeze);
+        return stopExitedLeaderGroup(child.pid, forceKillTimeoutMs, killGroup, freeze, outputStillOpen);
       }
       return notNeeded();
     }
