@@ -9,7 +9,12 @@ items:
     lastModified: "2026-12-17T16:25:20.759Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "4173db16-27ff-4fe1-99a0-f5084311c94c":
-    lastModified: "2026-12-17T16:15:13.951Z"
+    status: "completed"
+    startedAt: "2026-12-17T16:26:28.093Z"
+    completedAt: "2026-12-17T16:26:28.093Z"
+    endedAt: "2026-12-17T16:26:28.093Z"
+    activeIntervals: [{"end":"2026-12-17T16:26:28.093Z","start":"2026-12-17T16:26:28.093Z"}]
+    lastModified: "2026-12-17T16:26:28.093Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "46b92e17-b6fa-4734-878a-32a4b2710229":
     createdAt: "2026-12-17T16:15:01.652Z"
