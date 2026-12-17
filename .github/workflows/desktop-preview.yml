@@ -247,7 +247,9 @@ jobs:
           echo "dmg=$dmg" >> "$GITHUB_OUTPUT"
           echo "zip=$zip" >> "$GITHUB_OUTPUT"
 
-      # Proof the files came from this workflow on main: `gh attestation verify <file> --repo <repo>`.
+      # Proof the files came from this workflow on main, but only when the check
+      # names both: `--repo` alone accepts an attestation any workflow on any
+      # branch of the repository made. The release notes give the full command.
       - name: Attest build provenance
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:
@@ -357,7 +359,7 @@ jobs:
           notes="n-dx Desktop $VERSION, an unsigned preview for Apple silicon Macs."
           notes="$notes It is not signed with a Developer ID and not notarized by Apple, so macOS blocks the first open:"
           notes="$notes see https://docs.n-dx.dev/desktop/ for how to open it and what that means."
-          notes="$notes Verify a download with SHA256SUMS.txt or \`gh attestation verify <file> --repo $REPO\`."
+          notes="$notes Verify a download with SHA256SUMS.txt or \`gh attestation verify <file> --repo $REPO --signer-workflow $REPO/.github/workflows/desktop-preview.yml --source-ref refs/heads/main --deny-self-hosted-runners\`."
           notes="$notes Changes: packages/desktop/CHANGELOG.md."
           gh release create "$TAG" --repo "$REPO" --target "$SHA" \
             --draft --prerelease --latest=false \

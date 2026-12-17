@@ -282,6 +282,21 @@ describe.skipIf(process.platform === "win32")("desktop preview step scripts unde
   });
 });
 
+describe("the attestation check people are told to run", () => {
+  // `--repo` alone accepts an attestation from any workflow on any branch of the repository.
+  const pinned = ["--signer-workflow", "desktop-preview.yml", "--source-ref refs/heads/main", "--deny-self-hosted-runners"];
+  it("pins the signer workflow and source ref in the release notes", () => {
+    const line = workflow.split("\n").find((l) => l.includes("gh attestation verify") && l.includes("notes="));
+    expect(line).toBeDefined();
+    for (const flag of pinned) expect(line, flag).toContain(flag);
+  });
+  it("pins them in RELEASING.md", () => {
+    const section = releasing.slice(releasing.indexOf("## Unsigned preview")).replace(/\s+/g, " ");
+    const command = section.slice(section.indexOf("gh attestation verify"), section.indexOf("`", section.indexOf("gh attestation verify")));
+    for (const flag of pinned) expect(command, flag).toContain(flag);
+  });
+});
+
 describe("packages/desktop/RELEASING.md", () => {
   it("describes the unsigned preview run", () => {
     const section = releasing.slice(releasing.indexOf("## Unsigned preview"));
