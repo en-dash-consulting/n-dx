@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "0426dd2c-9ab2-44ef-9f19-3d589ab6bf7b":
-    lastModified: "2026-12-17T02:20:41.866Z"
+    status: "completed"
+    startedAt: "2026-12-17T02:21:25.917Z"
+    completedAt: "2026-12-17T02:22:34.923Z"
+    endedAt: "2026-12-17T02:22:34.923Z"
+    activeIntervals: [{"end":"2026-12-17T02:22:34.923Z","start":"2026-12-17T02:21:25.917Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Nested worker code built on the Node side with JSON.stringify per layer; test asserts the inner worker got the exact path."
+    lastModified: "2026-12-17T02:22:34.923Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "287eca4d-c27e-40da-a867-134591be0924":
     status: "completed"

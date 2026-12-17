@@ -125,6 +125,12 @@ try { createRequire(import.meta.url)(${JSON.stringify(join(base, "outside.mjs"))
   });
 
   it("still loads builtins and the runtime's own files, in workers too", () => {
+    // Each layer's code is a string literal in the layer above, so every layer
+    // goes through JSON.stringify here, on the Node side: a path with
+    // backslashes (Windows) must reach the innermost worker unchanged.
+    const outsidePath = join(base, "outside.mjs");
+    const inner = `const p = require("node:worker_threads").parentPort; const target = ${JSON.stringify(outsidePath)}; try { require(target); p.postMessage({ code: "loaded", target }); } catch (e) { p.postMessage({ code: e.code, target }); }`;
+    const outer = `const { Worker, parentPort } = require("node:worker_threads"); const w = new Worker(${JSON.stringify(inner)}, { eval: true }); w.once("message", (m) => parentPort.postMessage(m));`;
     writeFileSync(join(runtime, "lib", "worker.mjs"), `import { parentPort } from "node:worker_threads"; import { inside } from "./inside.mjs"; parentPort.postMessage({ inside });\n`);
     const out = runSealed(`
 const { Worker } = await import("node:worker_threads");
@@ -133,11 +139,9 @@ report("inside", (await import("./inside.mjs")).inside);
 report("fileWorker", await message(new Worker(new URL("./worker.mjs", import.meta.url))));
 report("evalWorker", await message(new Worker('require("node:worker_threads").parentPort.postMessage(typeof require("node:fs").statSync)', { eval: true })));
 // A worker's own worker is sealed as well.
-report("nested", await message(new Worker(\`const { Worker, parentPort } = require("node:worker_threads");
-const w = new Worker('const p = require("node:worker_threads").parentPort; try { require(' + JSON.stringify(${JSON.stringify(join(base, "outside.mjs"))}) + '); p.postMessage("loaded"); } catch (e) { p.postMessage(e.code); }', { eval: true });
-w.once("message", (m) => parentPort.postMessage(m));\`, { eval: true })));
+report("nested", await message(new Worker(${JSON.stringify(outer)}, { eval: true })));
 `);
-    expect(out).toMatchObject({ inside: true, fileWorker: { inside: true }, evalWorker: "function", nested: SEALED_REFUSAL_CODE });
+    expect(out).toMatchObject({ inside: true, fileWorker: { inside: true }, evalWorker: "function", nested: { code: SEALED_REFUSAL_CODE, target: outsidePath } });
   });
 
   it("refuses a file worker from outside the runtime, and an ES module eval worker, before either runs", () => {
