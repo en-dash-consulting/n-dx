@@ -36,7 +36,15 @@ items:
     lastModified: "2026-12-15T03:29:32.470Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "161eedd5-c8fc-45df-982c-477117442ab0":
-    lastModified: "2026-12-17T21:30:00.178Z"
+    status: "completed"
+    startedAt: "2026-12-17T21:31:44.172Z"
+    completedAt: "2026-12-17T22:01:04.422Z"
+    endedAt: "2026-12-17T22:01:04.422Z"
+    activeIntervals: [{"end":"2026-12-17T21:47:17.040Z","start":"2026-12-17T21:31:44.172Z"},{"end":"2026-12-17T22:01:04.422Z","start":"2026-12-17T22:01:04.422Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 6f7c4e98c57fa96c58114fbbac29acb60c4d3a14]: workspace; root failed again on a re-run\nFailing tests (1):\n- tests/e2e/prd-line-endings.test.js\n  Error: EPERM: operation not permitted, scandir '/Users/ryankeith/work-internal/n-dx/.claude/worktrees/exciting-albattani-78e990/.rex/product'"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand. dbb944421 moves desktop-preview-workflow.test.js unchanged (R100) to tests/integration/ and points the workflow comment at the new path. The gate failed only in the sandbox (EPERM reading .rex/product). Outside it, every suite affected since 910fa7b0b passes (17/17), cli-dev and scheduler-startup pass 14/14, and the register reads 0/0/0 with no row added. macOS only."
+    lastModified: "2026-12-17T22:01:04.422Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1792a767-7e6d-421e-9a38-bc0964f43fe3":
     status: "completed"
