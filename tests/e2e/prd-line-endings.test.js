@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { join, relative } from "node:path";
 import { eolPatternsFor, gitattributesMergeRules } from "../../packages/core/gitattributes-pins.js";
 import { resolveLayout } from "../../packages/core/layout.js";
@@ -96,20 +96,20 @@ describe("PRD serialized files are pinned to LF (issue #283)", () => {
       "expected a clean tracked PRD markdown file present on disk",
     ).toBeTruthy();
 
-    const abs = join(REPO_ROOT, tracked);
-    const original = readFileSync(abs);
-    try {
-      // Re-write with guaranteed LF (as the serializer does).
-      const lf = readFileSync(abs, "utf8").replace(/\r\n/g, "\n");
-      writeFileSync(abs, lf, "utf8");
-      const status = execFileSync("git", ["status", "--porcelain", "--", tracked], {
-        encoding: "utf8",
-        cwd: REPO_ROOT,
-      });
-      expect(status.trim()).toBe("");
-    } finally {
-      writeFileSync(abs, original);
-    }
+    // Content guaranteed LF (as the serializer writes it). `git status` calls
+    // a rewritten file modified exactly when that content, run through the
+    // path's clean conversion (eol, autocrlf), hashes to a blob other than
+    // the index's. That comparison is made here without writing the file, so
+    // the test holds where the checkout's PRD is read-only, as it is inside
+    // hench's tool sandbox, and never races a concurrent PRD writer.
+    const lf = readFileSync(join(REPO_ROOT, tracked), "utf8").replace(/\r\n/g, "\n");
+    const written = execFileSync("git", ["hash-object", "--stdin", `--path=${tracked}`], {
+      input: lf,
+      encoding: "utf8",
+      cwd: REPO_ROOT,
+    }).trim();
+    const indexed = execFileSync("git", ["rev-parse", `:${tracked}`], { encoding: "utf8", cwd: REPO_ROOT }).trim();
+    expect(written).toBe(indexed);
   });
 });
 

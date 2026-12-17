@@ -14,9 +14,12 @@
  * - **Filesystem.** Read and write only the project directory and a private
  *   scratch directory. Read the toolchain (`/usr`, `/bin`, the Node install,
  *   the package store). Nothing under the operator's home except what the
- *   policy names. Project state the agent must not touch (`.hench/`, `.rex/`,
- *   the `.ndx/` container) is masked for tool children; the vendor CLI keeps
- *   `.rex/` because the rex MCP server it starts writes the PRD there. The
+ *   policy names. Project state the agent must not touch (`.hench/`, the
+ *   `.ndx/` container, the local config) is masked for tool children, except
+ *   that they may read, never write, the PRD directory (`.rex/` or
+ *   `.ndx/rex/`) and hench's config file; run records, MCP state and locks
+ *   stay hidden. The vendor CLI may write the PRD because the rex MCP server
+ *   it starts writes there. The
  *   repository's git control files (`.git/config`, hooks, `commondir`,
  *   `info/attributes`) are read-only to every confined process, because
  *   hench's own git runs unconfined and would run whatever program a child
@@ -146,26 +149,53 @@ export const HOME_SECRET_DIRS: readonly string[] = [
   ".pypirc",
 ];
 
+/** Hench's config file in both layouts. */
+function henchConfigFilesFor(projectDir: string): string[] {
+  return [
+    join(resolveLayout(projectDir, { mode: "legacy" }).henchDir, "config.json"),
+    join(resolveLayout(projectDir, { mode: "ndx" }).henchDir, "config.json"),
+  ];
+}
+
 /**
  * Project state a confined process must not touch, in both layouts, from the
- * layout resolver rather than spelled here. A tool child is kept out of all of
- * n-dx's state; the vendor CLI may read and write the PRD (the rex MCP server
- * it starts writes there) but not hench's own configuration. In a legacy
- * project the vendor CLI may not create the `.ndx/` container either: its
- * appearance would move every later layout lookup (PRD, hench state, local
- * config) into a directory the child wrote.
+ * layout resolver rather than spelled here. A tool child is kept out of
+ * hench's state, the `.ndx/` container and the operator's local config (which
+ * holds the sandbox setting itself), except for what
+ * {@link readableProjectPathsFor} re-opens read-only; the vendor CLI may read
+ * and write the PRD (the rex MCP server it starts writes there) but not
+ * hench's own configuration. In a legacy project the vendor CLI may not
+ * create the `.ndx/` container either: its appearance would move every later
+ * layout lookup (PRD, hench state, local config) into a directory the child
+ * wrote.
  */
 export function maskedProjectPathsFor(kind: SandboxSpawnKind, projectDir: string): string[] {
   const legacy = resolveLayout(projectDir, { mode: "legacy" });
-  const ndx = resolveLayout(projectDir, { mode: "ndx" });
   const container = join(projectDir, NDX_CONTAINER_DIRNAME);
   if (kind === "tool") {
-    return [legacy.henchDir, legacy.rexDir, container];
+    return [legacy.henchDir, container, legacy.localConfigFile];
   }
   if (kind === "git-hook") return [];
-  const paths = [join(legacy.henchDir, "config.json"), join(ndx.henchDir, "config.json")];
+  const paths = henchConfigFilesFor(projectDir);
   if (detectLayoutMode(projectDir) === "legacy") paths.push(container);
   return paths;
+}
+
+/**
+ * Project state a tool child may read but never write, in both layouts: the
+ * PRD directory and hench's config file. Their tracked content is readable
+ * through `.git` anyway, and a test suite reads the checkout's own PRD and
+ * guard. Writes stay denied, because a child that could write the PRD could
+ * forge task status or break hench's PRD lock. Run records, MCP state, locks
+ * and the rest of `.hench/` and `.ndx/` stay masked. These paths sit inside
+ * masked state, so each backend applies them after the mask. Other kinds get
+ * none: the vendor CLI already writes the PRD, and a git hook reads the tree.
+ */
+export function readableProjectPathsFor(kind: SandboxSpawnKind, projectDir: string): string[] {
+  if (kind !== "tool") return [];
+  const legacy = resolveLayout(projectDir, { mode: "legacy" });
+  const ndx = resolveLayout(projectDir, { mode: "ndx" });
+  return [legacy.rexDir, ndx.rexDir, ...henchConfigFilesFor(projectDir)];
 }
 
 /**
@@ -731,6 +761,15 @@ export function buildSeatbeltProfile(
     lines.push("; masked: project state and credentials (last so they win)");
     lines.push(`(deny file-read* file-write* ${masked.map((m) => `(subpath ${sbplString(m)}) (literal ${sbplString(m)})`).join(" ")})`);
   }
+  const readable = readableProjectPathsFor(policy.kind, policy.projectDir);
+  if (readable.length) {
+    // After the mask, so the read grant wins for these paths only; the write
+    // denial after it keeps them read-only.
+    const filters = readable.map((m) => `(subpath ${sbplString(m)}) (literal ${sbplString(m)})`).join(" ");
+    lines.push("; readable project state: the PRD and the hench config, read-only");
+    lines.push(`(allow file-read* ${filters})`);
+    lines.push(`(deny file-write* ${filters})`);
+  }
   const slotDir = validationSlotDirFor(policy);
   if (slotDir) {
     // After the ndx-home denial, so it wins for this one subtree only.
@@ -827,12 +866,20 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
     if (kindOf(path)) args.push("--ro-bind", path, path);
     else coverAbsent(path);
   }
-  for (const masked of maskedProjectPaths(policy)) {
+  const maskedPaths = maskedProjectPaths(policy);
+  for (const masked of maskedPaths) {
     const kind = kindOf(masked);
     // tmpfs only mounts on a directory; a file is covered by an empty one.
     if (kind === "dir") args.push("--tmpfs", masked);
     else if (kind === "file") args.push("--ro-bind", "/dev/null", masked);
     else coverAbsent(masked);
+  }
+  // After the masks, so a bind into a masked directory's tmpfs sits on top of
+  // it. An absent path inside a mask needs nothing: the child's writes there
+  // land in the tmpfs and vanish.
+  for (const path of readableProjectPathsFor(policy.kind, policy.projectDir)) {
+    if (kindOf(path)) args.push("--ro-bind", path, path);
+    else if (!maskedPaths.some((m) => isWithin(m, path))) coverAbsent(path);
   }
   for (const target of placeholders) args.push("--ro-bind", "/dev/null", target);
   for (const secret of homeSecretPaths(policy)) {
@@ -869,7 +916,8 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
  * binds rather than a whole-root bind so the home directory is simply
  * absent; masked project state is covered by an empty tmpfs (a directory) or
  * an empty read-only file (a file), which hides its contents and refuses
- * writes to it.
+ * writes to it. A tool child's readable project state (the PRD directory,
+ * the hench config) is bound read-only instead, on top of any such mask.
  *
  * `exists` and `isDir` probe the host; tests inject them. With only `exists`
  * given, an existing path counts as a directory unless `isDir` says otherwise.
