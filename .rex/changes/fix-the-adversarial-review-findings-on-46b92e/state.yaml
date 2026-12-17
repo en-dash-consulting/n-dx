@@ -17,9 +17,21 @@ items:
     lastModified: "2026-12-17T16:26:28.093Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "46b92e17-b6fa-4734-878a-32a4b2710229":
+    status: "completed"
+    startedAt: "2026-12-17T16:48:11.208Z"
+    completedAt: "2026-12-17T16:48:11.208Z"
+    endedAt: "2026-12-17T16:48:11.208Z"
+    activeIntervals: [{"end":"2026-12-17T16:48:11.208Z","start":"2026-12-17T16:48:11.208Z"}]
+    appliedAt: "2026-12-17T16:48:11.208Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T16:15:01.652Z"
-    lastModified: "2026-12-17T16:15:46.844Z"
+    lastModified: "2026-12-17T16:48:11.208Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "aa7e6367-57ad-4f4e-8751-135e86e9fa5f":
-    lastModified: "2026-12-17T16:15:09.738Z"
+    status: "completed"
+    startedAt: "2026-12-17T16:48:11.208Z"
+    completedAt: "2026-12-17T16:48:11.208Z"
+    endedAt: "2026-12-17T16:48:11.208Z"
+    activeIntervals: [{"end":"2026-12-17T16:48:11.208Z","start":"2026-12-17T16:48:11.208Z"}]
+    lastModified: "2026-12-17T16:48:16.036Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

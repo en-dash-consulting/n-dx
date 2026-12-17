@@ -9,7 +9,8 @@
 # Flow (packages/desktop/RELEASING.md, "Unsigned preview"):
 #  1. guard: refuses any ref but main.
 #  2. build, in the protected `desktop-release` environment on an arm64 Mac:
-#     version not yet released → typecheck, test and build desktop →
+#     no tag or published release for the version (its read-only token cannot
+#     see drafts; publish refuses one) → typecheck, test and build desktop →
 #     package:mac --arch=arm64 (ad-hoc) → sealed-runtime, fuse, codesign and
 #     smoke checks on the packaged app → -unsigned names → SHA256SUMS.txt →
 #     workflow artifact. It holds contents: read only.
@@ -102,6 +103,9 @@ jobs:
             exit 1
           fi
           # Drafts have no tag yet, so look for the release by name as well.
+          # This job's read-only token lists published releases only: GitHub
+          # shows drafts to push access alone. An existing draft is refused by
+          # publish, after the build and the attestation have run.
           releases=$(gh release list --repo "$REPO" --limit 1000 --json tagName --jq '.[].tagName')
           if grep -Fqx "$tag" <<< "$releases"; then
             echo "::error::A release (draft or published) for $tag already exists. Delete the draft or bump the version."

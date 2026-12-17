@@ -137,7 +137,7 @@ describe("desktop preview workflow", () => {
     expect(uploads[0]["if-no-files-found"]).toBe("error");
   });
 
-  it("refuses a version whose desktop-v<version> tag or release, draft included, exists, in both jobs", () => {
+  it("refuses a version whose desktop-v<version> tag or release exists, in both jobs (only publish sees drafts)", () => {
     for (const job of ["build", "publish"]) {
       const refuse = step(job, "Read the desktop version and refuse one already released").run;
       expect(refuse).toContain('tag="desktop-v$version"');
