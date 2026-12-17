@@ -23,7 +23,18 @@ import { tmpdir } from "node:os";
 import { request as httpRequest } from "node:http";
 import { startHub } from "../../src/hub/index.js";
 import type { HubHandle } from "../../src/hub/index.js";
-import { SESSION_HANDOVER_FILE, SESSION_HANDOVER_MAX_AGE_MS, takeSessionHandover, writeSessionHandover } from "../../src/hub/session-handover.js";
+import {
+  SESSION_HANDOVER_FILE,
+  SESSION_HANDOVER_MAX_AGE_MS,
+  UPDATE_HANDOVER_MAX_AGE_MS,
+  takeHubHandover,
+  writeHubHandover,
+} from "../../src/hub/session-handover.js";
+import type { QueueEntry } from "../../src/hub/admission.js";
+
+const writeSessionHandover = (target: Parameters<typeof writeHubHandover>[0], sessions: []): void =>
+  writeHubHandover(target, { sessions });
+const takeSessionHandover = takeHubHandover;
 import { CredentialStore } from "../../src/shared/index.js";
 import { removeTempDir } from "../helpers/temp-dir.js";
 
@@ -98,7 +109,7 @@ describe("hub session hand-over", () => {
     expect((await handOver(port, credential)).status).toBe(403);
     const answer = await handOver(port, token());
     expect(answer.status).toBe(200);
-    expect(answer.body).toEqual({ written: 1 });
+    expect(answer.body).toEqual({ written: 1, queued: 0, dropped: 0, epicRuns: 0 });
 
     const file = join(home, SESSION_HANDOVER_FILE);
     const text = readFileSync(file, "utf-8");
@@ -152,6 +163,21 @@ describe("hub session hand-over", () => {
       expect(taken, name).toEqual({ taken: false, reason });
       expect(existsSync(file), name).toBe(false);
     }
+
+    // Written for an update it lasts thirty minutes, not two; past that it is refused too.
+    const entry: QueueEntry = { projectId: "p", workspace: null, taskId: "t1", options: { contextNotes: "keep" }, enqueuedAt: "2026-12-15T00:00:00.000Z" };
+    const queue = { entries: [entry], dropped: [] };
+    writeHubHandover({ home, port, token: token(), now: () => Date.now() - SESSION_HANDOVER_MAX_AGE_MS - 60_000 }, { sessions: [], queue, forUpdate: true });
+    if (process.platform !== "win32") expect(statSync(file).mode & 0o077).toBe(0);
+    const forUpdate = takeHubHandover({ home, port, token: token() });
+    expect(forUpdate).toMatchObject({ taken: true, forUpdate: true, queue: { entries: [entry], dropped: [] } });
+    expect(existsSync(file)).toBe(false);
+    writeHubHandover({ home, port, token: token(), now: () => Date.now() - UPDATE_HANDOVER_MAX_AGE_MS - 1_000 }, { sessions: [], queue, forUpdate: true });
+    expect(takeHubHandover({ home, port, token: token() })).toEqual({ taken: false, reason: "it is too old" });
+    expect(existsSync(file)).toBe(false);
+    writeHubHandover({ home, port, token: "y".repeat(43) }, { sessions: [], queue, forUpdate: true });
+    expect(takeHubHandover({ home, port, token: token() })).toEqual({ taken: false, reason: "it was written under another token" });
+    expect(existsSync(file)).toBe(false);
 
     // And a real one carrying this session, but stale, signs nobody in.
     writeFileSync(file, JSON.stringify({ schema: "ndx/hub-session-handover/v1", home, port, tokenId: "0", writtenAt: 0, sessions: [] }), { mode: 0o600 });

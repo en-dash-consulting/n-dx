@@ -5,6 +5,7 @@ export const ARCHES: string[];
 export const APP_EXECUTABLE: string;
 export const HELPER_SUFFIXES: string[];
 export const BUNDLED_NDX: string;
+export const SEALED_RUNTIME_ROOT: string;
 export const ELECTRON_FRAMEWORK_BINARY: string;
 
 export interface PackageArgs {
@@ -33,14 +34,15 @@ export function helperPlistEdits(helper: HelperApp): [string, string][];
 export function includeDistFile(relPath: string): boolean;
 export function appPackageJson(
   pkg: { name: string; version: string; main: string; type: string },
-  opts?: { releaseSigned?: boolean },
+  opts?: { releaseSigned?: boolean; teamId?: string | null },
 ): {
   name: string;
   version: string;
   main: string;
   type: string;
-  ndxDesktop?: { releaseSigned: true };
+  ndxDesktop?: { releaseSigned: true; teamId?: string };
 };
+export function teamIdFromIdentity(identity: string): string;
 export function forbiddenAppEntries(relPaths: string[]): string[];
 export function signOrder(relPaths: string[]): string[];
 export function takesEntitlements(relPath: string): boolean;

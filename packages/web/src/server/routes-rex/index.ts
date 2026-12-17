@@ -127,5 +127,5 @@ export function handleRexRoute(
 }
 
 // Re-export shutdown for use by start.ts
-export { shutdownRexExecution } from "./execution.js";
+export { rexExecutionsInFlight, shutdownRexExecution } from "./execution.js";
 export type { ShutdownRexResult } from "./execution.js";

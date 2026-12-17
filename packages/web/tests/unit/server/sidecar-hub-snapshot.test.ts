@@ -55,6 +55,7 @@ function queue(over: Partial<QueueSnapshot> = {}): QueueSnapshot {
     availableBytes: null,
     pressure: "normal",
     limits: { maxSessions: 4, memoryFloorBytes: 0 },
+    held: false,
     memoryPaused: false,
     ...over,
   };

@@ -8,13 +8,13 @@
  */
 
 import { describe, it, expect, afterEach } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extractFromTar, isPrunable, packFiles, parseTargets, hostTarget, stripAuthenticode, TARGETS } from "../../scripts/build-exe.mjs";
+import { assertSealedLoaderSupport, extractFromTar, isPrunable, packFiles, parseTargets, hostTarget, seaConfig, stripAuthenticode, TARGETS } from "../../scripts/build-exe.mjs";
 
-const { unpack, untrustedCacheRoot } = createRequire(import.meta.url)("../../scripts/exe/launcher.cjs");
+const { unpack, untrustedCacheRoot, runtimeDirName, sealedRuntimeRoot, sealedRuntime, isInsideReal } = createRequire(import.meta.url)("../../scripts/exe/launcher.cjs");
 
 describe("isPrunable", () => {
   it("drops source maps and third-party declarations and Markdown", () => {
@@ -229,5 +229,68 @@ describe("untrustedCacheRoot", () => {
 
   it("leaves Windows to LOCALAPPDATA's ACL", () => {
     expect(untrustedCacheRoot("C:\\x", { platform: "win32", stat: () => { throw new Error("not called"); } })).toBeNull();
+  });
+});
+
+describe("assertSealedLoaderSupport", () => {
+  it("fails a sealed build on a Node without module.registerHooks, naming the Node it needs", () => {
+    expect(() => assertSealedLoaderSupport({}, "v22.14.0")).toThrow(/module\.registerHooks \(22\.15 or newer on 22, 23\.5 or newer\).*v22\.14\.0/);
+    expect(() => assertSealedLoaderSupport({ registerHooks() {} }, "v22.15.0")).not.toThrow();
+  });
+});
+
+describe("seaConfig", () => {
+  it("stops NODE_OPTIONS in the sealed copy only", () => {
+    expect(seaConfig({ sealed: true }).execArgvExtension).toBe("none");
+    expect(seaConfig()).not.toHaveProperty("execArgvExtension");
+  });
+});
+
+describe("the sealed runtime of n-dx Desktop's Mac app", () => {
+  const manifest = { version: "1.2.3", hash: "ab".repeat(32) };
+  const exe = "/Applications/n-dx Desktop.app/Contents/MacOS/ndx";
+  const root = "/Applications/n-dx Desktop.app/Contents/Resources/ndx-runtime";
+
+  it("is used only for an executable in <name>.app/Contents/MacOS on macOS whose bundle has ndx-runtime", () => {
+    const has = (p) => p === root;
+    expect(sealedRuntimeRoot(exe, { platform: "darwin", isDirectory: has })).toBe(root);
+    // Every other OS, a copy outside a bundle, and a bundle without a runtime: the plain standalone path.
+    expect(sealedRuntimeRoot(exe, { platform: "linux", isDirectory: has })).toBeNull();
+    expect(sealedRuntimeRoot("/usr/local/bin/ndx", { platform: "darwin", isDirectory: () => true })).toBeNull();
+    expect(sealedRuntimeRoot("/x/Contents/MacOS/ndx", { platform: "darwin", isDirectory: () => true })).toBeNull();
+    expect(sealedRuntimeRoot(exe, { platform: "darwin", isDirectory: () => false })).toBeNull();
+  });
+
+  it("is the directory named for this executable's payload, with a marker naming the same hash", () => {
+    expect(runtimeDirName(manifest)).toBe(`1.2.3-${"ab".repeat(8)}`);
+    expect(sealedRuntime(manifest, root, { readFile: () => `${manifest.hash}\n` })).toEqual({ dir: `${root}/${runtimeDirName(manifest)}` });
+  });
+
+  it("is an error, never a reason to unpack, when it is missing or another build's", () => {
+    const missing = () => {
+      throw new Error("ENOENT");
+    };
+    expect(sealedRuntime(manifest, root, { readFile: missing })).toEqual({ error: expect.stringMatching(/is missing/) });
+    expect(sealedRuntime(manifest, root, { readFile: () => `${"cd".repeat(32)}\n` })).toEqual({ error: expect.stringMatching(/not the one this ndx was built with/) });
+  });
+
+  it("runs only scripts inside it, links followed", () => {
+    const base = mkdtempSync(join(tmpdir(), "ndx-sealed-"));
+    try {
+      const runtime = join(base, "runtime");
+      mkdirSync(join(runtime, "node_modules"), { recursive: true });
+      writeFileSync(join(runtime, "node_modules", "cli.js"), "");
+      writeFileSync(join(base, "outside.js"), "");
+      expect(isInsideReal(join(runtime, "node_modules", "cli.js"), runtime)).toBe(true);
+      expect(isInsideReal(join(base, "outside.js"), runtime)).toBe(false);
+      expect(isInsideReal(join(runtime, "..", "outside.js"), runtime)).toBe(false);
+      expect(isInsideReal(runtime, runtime)).toBe(false);
+      if (process.platform !== "win32") {
+        symlinkSync(join(base, "outside.js"), join(runtime, "link.js"));
+        expect(isInsideReal(join(runtime, "link.js"), runtime)).toBe(false);
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

@@ -1,12 +1,14 @@
 /**
- * Asks before updating.
+ * App updates: reads the feed, and on the Mac runs the update at a quiet
+ * moment (src/shared/quiet-update.ts decides; this runs what it decides).
  *
  * Squirrel.Mac installs whatever it has downloaded the next time the app
- * quits, whatever the user chose, so it is never asked to look on its own. The
- * app reads the feed itself, compares versions and asks; only "Update" hands
- * the feed to Squirrel (`checkForUpdates()` checks and downloads). Once
- * downloaded it asks to restart. Nothing here quits or restarts the app
- * without that answer.
+ * quits, so it is never asked to look on its own. The app reads the feed
+ * itself and compares versions; Squirrel gets the feed (`checkForUpdates()`
+ * checks and downloads) only once the hub is held and quiet — or is not the
+ * app's own — and, in ask mode, once the user agreed. `quitAndInstall()` runs
+ * only after `ndx hub stop --for-update` stopped the app's own hub, or when
+ * there is no such hub.
  *
  * Automatic checks (shortly after launch, then daily, packaged builds only,
  * while the user leaves them on) are quiet when they fail. A check from the
@@ -15,11 +17,10 @@
  * On Windows (`install: "browser"`) there is no Squirrel to hand the feed to:
  * "Update" opens the release's zip, already checked against the allow-list,
  * in the browser, and says how to replace the app. Nothing is downloaded or
- * replaced by the app itself, so no signature check is needed here; Windows
- * checks the signature of the copy the user opens.
+ * replaced by the app itself, and no hub is held or stopped.
  *
- * No Electron import: desktop.ts passes in `autoUpdater`, `shell.openExternal`
- * and the dialogs, so tests drive the whole flow.
+ * No Electron import: desktop.ts passes in `autoUpdater`, the hub, the dialogs
+ * and `shell.openExternal`, so tests drive the whole flow.
  */
 
 import {
@@ -30,6 +31,20 @@ import {
   type UpdateOffer,
   type UpdateSource,
 } from "../shared/update-model.js";
+import {
+  QUIET_IDLE,
+  QUIET_TIMING,
+  holdsRuns,
+  quitNeedsHubStop,
+  step,
+  updateStatus,
+  type HubRole,
+  type InstallMode,
+  type QuietEffect,
+  type QuietEvent,
+  type QuietState,
+  type UpdateStatus,
+} from "../shared/quiet-update.js";
 
 /** The first automatic check, after launch has settled. */
 export const FIRST_CHECK_MS = 30_000;
@@ -56,10 +71,44 @@ export interface OfferAnswer {
 
 /** Native dialogs in the app; every string is shown as plain text. */
 export interface UpdatePrompts {
+  /** Windows: the offer before the browser opens the download. */
   offer(offer: UpdateOffer, current: string, autoChecks: boolean): Promise<OfferAnswer>;
-  /** True: restart now. */
-  ready(version: string): Promise<boolean>;
+  /**
+   * Mac: install `version` now? `busy`: three holds found no quiet moment,
+   * so wait for one with no time limit? Resolves null when `signal` aborted
+   * the question (unanswered, or answered from the window instead).
+   */
+  ask(version: string, reason: "install" | "busy", signal: AbortSignal): Promise<boolean | null>;
   inform(message: string, detail?: string): Promise<void>;
+}
+
+/** What `/api/hub/live-work` said, for this app's holder. */
+export interface LiveWork {
+  quiet: boolean;
+  /** The hold in force is this app's. */
+  ours: boolean;
+  runs: number;
+  pausedRuns: number;
+}
+
+export type HubStopResult = "stopped" | "no-hub" | "not-quiet" | { failed: string };
+
+/** The hub as the Mac update needs it; desktop.ts gives the real one (HubClient and hub-launch.ts). */
+export interface UpdateHub {
+  /** True when this copy must not update in place; offers what would help (the move to Applications). */
+  blocked(): Promise<boolean>;
+  /** Whose hub runs now. Asks nothing. */
+  role(): Promise<Exclude<HubRole, "blocked">>;
+  /** Only to the hub {@link role} last found to be the app's own; another hub is classified first. */
+  hold(ttlMs: number): Promise<"ok" | "refused" | "failed">;
+  release(): Promise<void>;
+  liveWork(): Promise<LiveWork | null>;
+  /** `ndx hub stop --for-update`, only for a hub of the app's own; `no-hub` when there is none to stop. */
+  stopForUpdate(): Promise<HubStopResult>;
+  /** `ndx hub start`: the hub back, with its queue, on the port it was stopped on. */
+  start(): Promise<void>;
+  /** Remembered between launches, with the stopped hub's port: the next launch runs `ndx hub start` there. */
+  setResumeAfterUpdate(on: boolean): void;
 }
 
 export interface FeedAnswer {
@@ -82,15 +131,17 @@ export interface UpdaterOptions {
   /** Opens a download in the browser; used when the source's `install` is `browser`. */
   openDownload?(url: string): Promise<void>;
   prompts: UpdatePrompts;
+  /** The Mac's running hub; without one, every Mac update treats the hub as unknown and waits. */
+  hub?: UpdateHub;
   getAutoChecks(): boolean;
   setAutoChecks(on: boolean): void;
-  /** Called whenever {@link Updater.phase} changes, to refresh the menu. */
+  getInstallMode(): InstallMode;
+  /** Called whenever {@link Updater.status} or the menu's state changes. */
   onChange?(): void;
   log?(line: string): void;
   timers?: Timers;
+  now?(): number;
 }
-
-export type UpdatePhase = "idle" | "checking" | "offered" | "downloading" | "ready";
 
 const NODE_TIMERS: Timers = {
   setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -100,28 +151,47 @@ const NODE_TIMERS: Timers = {
 
 const SIGNATURE_ERROR = /code ?sign|signature|designated requirement/i;
 
+/** Phases in which the driver's tick runs. */
+const TICKING = new Set(["classifying", "holding", "resting", "asking", "downloading", "stopping-hub", "installing"]);
+
 export class Updater {
   readonly #opts: UpdaterOptions;
   readonly #timers: Timers;
-  #phase: UpdatePhase = "idle";
-  #version: string | null = null;
+  readonly #now: () => number;
   #handles: unknown[] = [];
+  #tick: unknown = null;
+  /** A feed check is under way. */
+  #checking = false;
+  #quiet: QuietState = QUIET_IDLE;
+  #question: AbortController | null = null;
+  /** The feed Squirrel was handed for the download in progress. */
+  #feed: { url: string; version: string } | null = null;
+  /** `ndx hub stop --for-update` under way, shared by the update and a quit so the hub is never stopped twice. */
+  #stopping: Promise<HubStopResult> | null = null;
+  /** {@link beforeQuit} has begun: a download finishing now is recorded, but no new update step starts. */
+  #quitting = false;
 
   constructor(opts: UpdaterOptions) {
     this.#opts = opts;
     this.#timers = opts.timers ?? NODE_TIMERS;
+    this.#now = opts.now ?? Date.now;
     opts.squirrel.on("error", (error) => this.#onSquirrelError(error));
     opts.squirrel.on("update-not-available", () => this.#onNotAvailable());
     opts.squirrel.on("update-downloaded", () => this.#onDownloaded());
   }
 
-  get phase(): UpdatePhase {
-    return this.#phase;
+  /** The update in progress, as the window and menu show it; null when none. */
+  get status(): UpdateStatus | null {
+    return updateStatus(this.#quiet, this.#opts.getInstallMode());
   }
 
-  /** The version being downloaded or ready to install. */
-  get version(): string | null {
-    return this.#version;
+  /** The state machine's state, for tests and the menu. */
+  get state(): QuietState {
+    return this.#quiet;
+  }
+
+  get checking(): boolean {
+    return this.#checking;
   }
 
   /** Whether this copy reads a feed at all (false in a source checkout). */
@@ -141,19 +211,17 @@ export class Updater {
   stop(): void {
     for (const handle of this.#handles) this.#timers.clear(handle);
     this.#handles = [];
+    this.#stopTick();
   }
 
   /** "Check for Updates…" (`manual`), or a scheduled check that stays quiet unless it finds something. */
   async check({ manual }: { manual: boolean }): Promise<void> {
-    if (this.#phase === "ready") {
-      if (manual) await this.#askRestart();
+    if (this.#checking) return;
+    const status = this.status;
+    if (status) {
+      if (manual) await this.#opts.prompts.inform(`Version ${status.version}`, status.text);
       return;
     }
-    if (this.#phase === "downloading") {
-      if (manual) await this.#opts.prompts.inform(`Downloading version ${this.#version}…`, "You will be asked to restart once it is ready.");
-      return;
-    }
-    if (this.#phase !== "idle") return;
     const source = this.#opts.source;
     if (source.kind !== "feed") {
       if (manual) await this.#opts.prompts.inform("Updates are not available", source.reason);
@@ -161,42 +229,231 @@ export class Updater {
     }
     if (!manual && !this.#opts.getAutoChecks()) return;
 
-    this.#setPhase("checking");
+    this.#setChecking(true);
     const offer = await this.#readFeed(source.url, source.testFeed, manual);
-    if (!offer) {
-      this.#setPhase("idle");
-      return;
-    }
+    this.#setChecking(false);
+    if (!offer) return;
     if (!isNewerVersion(offer.version, this.#opts.currentVersion)) {
-      this.#setPhase("idle");
       if (manual) await this.#upToDate();
       return;
     }
+    if (source.install === "browser") return this.#offerInBrowser(offer);
 
-    this.#setPhase("offered");
-    const autoChecks = this.#opts.getAutoChecks();
-    const answer = await this.#opts.prompts.offer(offer, this.#opts.currentVersion, autoChecks);
-    if (answer.autoChecks !== autoChecks) this.#opts.setAutoChecks(answer.autoChecks);
-    if (!answer.update) {
-      this.#setPhase("idle");
+    // macOS installs an update only over a copy signed by the same developer; a local feed is for trying the flow.
+    if (!this.#opts.releaseSigned && !source.testFeed) {
+      if (manual) await this.#unsigned(offer.version);
+      else this.#opts.log?.(`n-dx desktop: version ${offer.version} is available, but this copy is not signed for release`);
       return;
     }
-    if (source.install === "browser") await this.#openInBrowser(offer);
-    else await this.#download(offer, source.url, source.testFeed);
+    this.#feed = { url: source.url, version: offer.version };
+    this.#dispatch({ type: "offer", version: offer.version, job: "install", manual });
+    if (manual && this.#quiet.current.phase === "classifying") {
+      const detail =
+        this.#opts.getInstallMode() === "auto"
+          ? "It installs on its own once no agent run is in progress. Running tasks finish first; new ones wait for the update."
+          : "Once no agent run is in progress you are asked whether to install it. Running tasks finish first.";
+      await this.#opts.prompts.inform(`Version ${offer.version} is available`, detail);
+    }
   }
 
-  /** "Restart to Update": the user's own action, and the only path to `quitAndInstall`. */
-  restartToUpdate(): void {
-    if (this.#phase === "ready") this.#opts.squirrel.quitAndInstall();
+  /** The window's or menu's Update now: consent to install once quiet. Never stops a running task. */
+  updateNow(): void {
+    this.#dispatch({ type: "update-now" });
   }
 
-  // ── internals ─────────────────────────────────────────────────────────
+  /** Not now: lets the queue go; not asked again for this version until tomorrow. */
+  notNow(): void {
+    this.#dispatch({ type: "not-now" });
+  }
 
-  #setPhase(phase: UpdatePhase): void {
-    if (phase === this.#phase) return;
-    this.#phase = phase;
+  /**
+   * After connecting: a hub still running from this bundle's path whose
+   * runtime is gone (the app was replaced under it) is restarted at the next
+   * quiet moment, held like an update.
+   */
+  async checkRunningHub(): Promise<void> {
+    const hub = this.#opts.hub;
+    if (!hub || this.#quiet.current.phase !== "idle" || this.#opts.source.kind !== "feed" || this.#opts.source.install !== "squirrel") return;
+    if ((await hub.role()) !== "stale") return;
+    this.#opts.log?.("n-dx desktop: the hub runs from a runtime this app no longer has; it restarts at the next quiet moment");
+    this.#dispatch({ type: "offer", version: this.#opts.currentVersion, job: "restart", consent: true });
+  }
+
+  /** `quitAndInstall` is under way: the hub is already stopped, so the quit is never held. */
+  get installing(): boolean {
+    return this.#quiet.current.phase === "installing";
+  }
+
+  /** Whether quitting now needs {@link beforeQuit}: a hold to release, or a downloaded update with the hub not yet stopped. */
+  get quitNeedsWork(): boolean {
+    const p = this.#quiet.current;
+    if (p.phase === "installing") return false;
+    return this.#stopping !== null || holdsRuns(p) || quitNeedsHubStop(this.#quiet);
+  }
+
+  /**
+   * The app is quitting. Squirrel installs a downloaded update at this quit
+   * whatever happens, so the app's own hub is stopped first, held and quiet;
+   * when it refuses, the app quits anyway and the next launch restarts the
+   * hub left running from the replaced bundle ({@link checkRunningHub}).
+   * A stop the update already started is waited for, never run again; once
+   * the hub stopped, the next launch is told to start it before the quit.
+   * Any hold is released otherwise.
+   */
+  async beforeQuit(): Promise<void> {
+    this.stop();
+    this.#quitting = true;
+    const hub = this.#opts.hub;
+    const held = holdsRuns(this.#quiet.current);
+    const needsStop = quitNeedsHubStop(this.#quiet);
+    const inFlight = this.#stopping;
+    this.#dispatch({ type: "quit" }, { runEffects: false });
+    this.#question?.abort();
+    if (!hub) return;
+    let result: HubStopResult | null = null;
+    if (inFlight) result = await inFlight;
+    else if (needsStop) result = await this.#stopForQuit(hub, held);
+    if (this.#settleQuit(hub, result)) return;
+    await hub.release();
+    // A download that finished during the awaits above: Squirrel installs it at this quit, so the hub stops now.
+    if (inFlight || needsStop || !quitNeedsHubStop(this.#quiet)) return;
+    if (this.#settleQuit(hub, await this.#stopForQuit(hub, false))) return;
+    await hub.release();
+  }
+
+  /** The app's own hub, held and stopped for the quit; null when the hub is not the app's. */
+  async #stopForQuit(hub: UpdateHub, held: boolean): Promise<HubStopResult | null> {
+    const role = await hub.role();
+    if (role !== "own" && role !== "stale") return null;
+    if (!held) await hub.hold(QUIET_TIMING.holdTtlMs);
+    return this.#stopOnce(hub);
+  }
+
+  /** Remembers the restart after a stop, or logs a refusal; true once the hub is stopped. */
+  #settleQuit(hub: UpdateHub, result: HubStopResult | null): boolean {
+    if (result === "stopped") {
+      hub.setResumeAfterUpdate(true);
+      return true;
+    }
+    if (result !== null && result !== "no-hub") {
+      this.#opts.log?.(`n-dx desktop: the hub was not stopped before quitting (${typeof result === "string" ? result : result.failed}); it is restarted at the next launch`);
+    }
+    return false;
+  }
+
+  /** `ndx hub stop --for-update`, joined by any caller while one is under way. */
+  #stopOnce(hub: UpdateHub): Promise<HubStopResult> {
+    this.#stopping ??= hub.stopForUpdate().finally(() => {
+      this.#stopping = null;
+    });
+    return this.#stopping;
+  }
+
+  // ── the state machine ────────────────────────────────────────────────
+
+  #dispatch(event: QuietEvent, { runEffects = true }: { runEffects?: boolean } = {}): void {
+    const { state, effects } = step(this.#quiet, event, { now: this.#now(), mode: this.#opts.getInstallMode() });
+    const changed = state !== this.#quiet;
+    this.#quiet = state;
+    if (TICKING.has(state.current.phase) && !this.#quitting) this.#startTick();
+    else this.#stopTick();
+    if (changed) this.#opts.onChange?.();
+    if (runEffects) for (const effect of effects) void this.#run(effect);
+  }
+
+  #startTick(): void {
+    this.#tick ??= this.#timers.setInterval(() => this.#dispatch({ type: "tick" }), QUIET_TIMING.pollMs);
+  }
+
+  #stopTick(): void {
+    if (this.#tick !== null) this.#timers.clear(this.#tick);
+    this.#tick = null;
+  }
+
+  async #run(effect: QuietEffect): Promise<void> {
+    const hub = this.#opts.hub;
+    try {
+      switch (effect.type) {
+        case "classify":
+          return this.#dispatch({ type: "classified", role: !hub ? "unknown" : (await hub.blocked()) ? "blocked" : await hub.role() });
+        case "hold":
+          return this.#dispatch({ type: "hold", result: hub ? await hub.hold(QUIET_TIMING.holdTtlMs) : "failed" });
+        case "release":
+          return void (await hub?.release());
+        case "poll": {
+          const live = hub ? await hub.liveWork() : null;
+          return this.#dispatch(live ? { type: "live", ...live } : { type: "live-failed" });
+        }
+        case "ask":
+          return this.#ask(effect.version, effect.reason);
+        case "cancel-ask":
+          this.#question?.abort();
+          this.#question = null;
+          return;
+        case "download":
+          return this.#download(effect.version);
+        case "stop-hub":
+          return this.#stopHub();
+        case "install":
+          return this.#install(effect.hubStopped);
+        case "start-hub":
+          hub?.setResumeAfterUpdate(false);
+          return void (await hub?.start());
+        case "inform":
+          return this.#opts.prompts.inform(effect.message, effect.detail);
+      }
+    } catch (err) {
+      this.#opts.log?.(`n-dx desktop: update step "${effect.type}" failed (${err instanceof Error ? err.message : String(err)})`);
+    }
+  }
+
+  async #ask(version: string, reason: "install" | "busy"): Promise<void> {
+    this.#question?.abort();
+    const question = new AbortController();
+    this.#question = question;
+    const answer = await this.#opts.prompts.ask(version, reason, question.signal);
+    if (this.#question === question) this.#question = null;
+    if (answer !== null && !question.signal.aborted) this.#dispatch({ type: "answer", update: answer });
+  }
+
+  #download(version: string): void {
+    const feed = this.#feed;
+    if (!feed || feed.version !== version) {
+      this.#dispatch({ type: "download-failed", message: "The update is no longer known to this app." });
+      return;
+    }
+    try {
+      this.#opts.squirrel.setFeedURL({ url: feed.url, serverType: "json" });
+      this.#opts.squirrel.checkForUpdates();
+    } catch (err) {
+      this.#downloadFailed(err);
+    }
+  }
+
+  async #stopHub(): Promise<void> {
+    const result = this.#opts.hub ? await this.#stopOnce(this.#opts.hub) : ({ failed: "no hub connection" } as const);
+    if (result === "stopped" || result === "no-hub") this.#dispatch({ type: "stopped", stopped: result === "stopped" });
+    else if (result === "not-quiet") this.#dispatch({ type: "not-quiet" });
+    else this.#dispatch({ type: "stop-failed", message: result.failed });
+  }
+
+  #install(hubStopped: boolean): void {
+    // Set before quitting: the new app starts the hub the old one stopped.
+    if (hubStopped) this.#opts.hub?.setResumeAfterUpdate(true);
+    try {
+      this.#opts.squirrel.quitAndInstall();
+    } catch (err) {
+      this.#dispatch({ type: "install-failed", message: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  #setChecking(on: boolean): void {
+    if (on === this.#checking) return;
+    this.#checking = on;
     this.#opts.onChange?.();
   }
+
+  // ── feed and messages ─────────────────────────────────────────────────
 
   async #upToDate(): Promise<void> {
     await this.#opts.prompts.inform("n-dx Desktop is up to date", `You have version ${this.#opts.currentVersion}.`);
@@ -226,26 +483,14 @@ export class Updater {
     return feed.ok ? feed.offer : fail(`The update information could not be used: ${feed.problem}.`);
   }
 
-  async #download(offer: UpdateOffer, url: string, testFeed: boolean): Promise<void> {
-    // A local feed is for trying the flow up to the point macOS requires a signature.
-    if (!this.#opts.releaseSigned && !testFeed) {
-      this.#setPhase("idle");
-      await this.#unsigned(offer.version);
-      return;
-    }
-    this.#version = offer.version;
-    this.#setPhase("downloading");
-    try {
-      this.#opts.squirrel.setFeedURL({ url, serverType: "json" });
-      this.#opts.squirrel.checkForUpdates();
-    } catch (err) {
-      await this.#downloadFailed(err);
-    }
-  }
-
   /** Windows: the browser downloads the zip parseFeed allowed; the app changes nothing. */
-  async #openInBrowser(offer: UpdateOffer): Promise<void> {
-    this.#setPhase("idle");
+  async #offerInBrowser(offer: UpdateOffer): Promise<void> {
+    const autoChecks = this.#opts.getAutoChecks();
+    this.#setChecking(true);
+    const answer = await this.#opts.prompts.offer(offer, this.#opts.currentVersion, autoChecks);
+    this.#setChecking(false);
+    if (answer.autoChecks !== autoChecks) this.#opts.setAutoChecks(answer.autoChecks);
+    if (!answer.update) return;
     if (!this.#opts.openDownload) {
       await this.#opts.prompts.inform("This copy cannot open the download", `Download version ${offer.version} from ${DOWNLOAD_PAGE}.`);
       return;
@@ -264,54 +509,40 @@ export class Updater {
     );
   }
 
-  async #unsigned(version: string | null): Promise<void> {
+  async #unsigned(version: string): Promise<void> {
     await this.#opts.prompts.inform(
       "This copy cannot install updates",
-      `It is not signed for release, and macOS installs an update only over a copy signed by the same developer. ${version ? `Download version ${version}` : "Download the new version"} from ${DOWNLOAD_PAGE} instead.`,
+      `It is not signed for release, and macOS installs an update only over a copy signed by the same developer. Download version ${version} from ${DOWNLOAD_PAGE} instead.`,
     );
   }
 
-  /** A release-signed copy refused the update: its signature is not this app's developer's. No download link, since the file cannot be trusted. */
-  async #signatureRejected(): Promise<void> {
-    await this.#opts.prompts.inform(
-      "The update was not installed",
-      `Its signature does not match this app's developer. Nothing was changed. Please report this at ${ISSUES_PAGE}.`,
-    );
-  }
-
-  async #downloadFailed(err: unknown): Promise<void> {
-    const version = this.#version;
-    this.#version = null;
-    this.#setPhase("idle");
+  #downloadFailed(err: unknown): void {
     const message = err instanceof Error ? err.message : String(err);
     this.#opts.log?.(`n-dx desktop: update download failed (${message})`);
+    let reason = message || "Unknown error.";
     if (SIGNATURE_ERROR.test(message)) {
-      if (this.#opts.releaseSigned) await this.#signatureRejected();
-      else await this.#unsigned(version);
-    } else await this.#opts.prompts.inform("The update could not be downloaded", `${message || "Unknown error."} Try again later.`);
+      reason = this.#opts.releaseSigned
+        ? `Its signature does not match this app's developer, so nothing was installed. Please report this at ${ISSUES_PAGE}.`
+        : `This copy is not signed for release, and macOS installs an update only over a copy signed by the same developer. Download it from ${DOWNLOAD_PAGE} instead.`;
+    }
+    this.#dispatch({ type: "download-failed", message: reason });
   }
 
   #onSquirrelError(error: Error): void {
-    if (this.#phase === "downloading") void this.#downloadFailed(error);
+    const phase = this.#quiet.current.phase;
+    if (phase === "downloading") this.#downloadFailed(error);
+    else if (phase === "installing") this.#dispatch({ type: "install-failed", message: error.message });
     else this.#opts.log?.(`n-dx desktop: updater error (${error.message})`);
   }
 
   #onNotAvailable(): void {
-    if (this.#phase !== "downloading") return;
-    this.#version = null;
-    this.#setPhase("idle");
-    void this.#opts.prompts.inform("The update is no longer offered", "Nothing was installed.");
+    if (this.#quiet.current.phase === "downloading") this.#dispatch({ type: "download-failed", message: "The update is no longer offered, so nothing was installed." });
   }
 
   #onDownloaded(): void {
-    if (this.#phase !== "downloading") return;
-    this.#setPhase("ready");
-    void this.#askRestart();
-  }
-
-  async #askRestart(): Promise<void> {
-    const version = this.#version;
-    if (version && (await this.#opts.prompts.ready(version))) this.restartToUpdate();
+    // Recorded whatever the phase: Squirrel installs it at the next quit.
+    const version = this.#feed?.version;
+    if (version) this.#dispatch({ type: "downloaded", version }, { runEffects: !this.#quitting });
   }
 }
 

@@ -113,6 +113,8 @@ export interface PrepAdmission {
   availableBytes: number | null;
   pressure: HubMemoryPressure;
   memoryPaused: boolean;
+  /** New work is paused for an update. */
+  held: boolean;
 }
 
 /** The worktree the request addressed, as the modal's header states it. */
@@ -256,6 +258,7 @@ function admissionOf(req: IncomingMessage): PrepAdmission | null {
     availableBytes: header.availableBytes ?? null,
     pressure: header.pressure ?? "unknown",
     memoryPaused: header.memoryPaused ?? false,
+    held: header.held ?? false,
   };
 }
 

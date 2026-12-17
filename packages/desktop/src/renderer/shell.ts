@@ -106,7 +106,30 @@ function renderFooter(state: ShellState): void {
   } else {
     lines.push(connection.kind === "disconnected" ? "Hub not connected" : "Connecting to the hub…");
   }
-  sidebarFooter.replaceChildren(...(warning ? [warning] : []), ...lines.map((line) => el("p", undefined, line)));
+  sidebarFooter.replaceChildren(...(state.update ? [updateCard(state.update)] : []), ...(warning ? [warning] : []), ...lines.map((line) => el("p", undefined, line)));
+}
+
+/** An app update in progress: what it waits for, with Update now and Not now. */
+function updateCard(update: NonNullable<ShellState["update"]>): HTMLElement {
+  const card = el("div", "update-card");
+  card.setAttribute("role", "status");
+  card.append(el("p", undefined, update.text));
+  const actions: HTMLButtonElement[] = [];
+  const action = (label: string, type: "update-now" | "update-later", primary: boolean) => {
+    const button = el("button", "button", label);
+    button.type = "button";
+    if (primary) button.dataset.primary = "";
+    button.addEventListener("click", () => api.send({ type }));
+    actions.push(button);
+  };
+  if (update.canUpdateNow) action("Update now", "update-now", true);
+  if (update.canPutOff) action("Not now", "update-later", false);
+  if (actions.length > 0) {
+    const row = el("div", "update-card-actions");
+    row.append(...actions);
+    card.append(row);
+  }
+  return card;
 }
 
 function renderRepo(repo: SidebarRepo, dashboardShown: boolean): HTMLLIElement {
@@ -188,7 +211,9 @@ function renderMain(state: ShellState): void {
   if (connection.kind === "connecting") {
     main.replaceChildren(notice("Connecting to n-dx…", ["Looking for the n-dx hub."]));
   } else if (connection.kind === "starting") {
-    main.replaceChildren(notice("Starting n-dx…", [`Running ndx start for ${connection.projectDir}.`]));
+    main.replaceChildren(
+      notice("Starting n-dx…", [connection.projectDir === null ? "Starting the n-dx hub again after the update; its queue comes back with it." : `Running ndx start for ${connection.projectDir}.`]),
+    );
   } else if (connection.kind === "disconnected") {
     const { title, lines, command, actions } = connection.notice;
     main.replaceChildren(notice(title, lines, command, actions));

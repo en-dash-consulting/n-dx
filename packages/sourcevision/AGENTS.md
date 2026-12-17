@@ -32,7 +32,10 @@ in `@n-dx/lang-runtime` and the `@n-dx/lang-*` packs.
 1. **Found** in the per-user pack directory first,
    `<ndx home>/packs/<sourcevision version>/node_modules/<package>` (where
    `npm install --prefix` puts opt-in packs), then by module resolution (the
-   optional `@n-dx/lang-go` dependency, or the workspace).
+   optional `@n-dx/lang-go` dependency, or the workspace). In n-dx Desktop's
+   sealed app (`NDX_SEALED_RUNTIME=1`, or an `ERR_NDX_SEALED_OUTSIDE_RUNTIME`
+   import) the pack directory is skipped: a pack it does not ship is `sealed`,
+   naming an installed ndx, and `sv pack add` refuses.
 2. **Refused** when its version differs from sourcevision's (`package.json`
    before import, then the entry; a copy only in another version's directory
    counts) or it exports no matching lang-kit `LanguagePackEntry`. The notice

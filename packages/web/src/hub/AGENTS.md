@@ -1,8 +1,9 @@
 # `src/hub/`
 
-The 0.7.0 hub daemon (`web hub`): one process per user owning `hub.json` and
-`hub.pid` in the per-user directory, serving `/api/hub/*` and running one
+The 0.7.0 hub daemon (`web hub`): one process per user owning `hub.json`,
+`hub.pid` and, while held, `update-hold.json` in the per-user directory, serving `/api/hub/*` and running one
 `web serve` child per registered repository on an ephemeral loopback port.
+Hub-only server routes: `HUB_ONLY_SERVER_PATH` (proxy.ts).
 
 ## Import surface
 

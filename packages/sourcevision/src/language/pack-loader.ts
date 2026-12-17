@@ -16,6 +16,12 @@
  * fatal: the result carries a notice, worded like the notices of a pack that
  * cannot run, naming the `ndx sv pack add` command that installs the right one.
  *
+ * In n-dx Desktop's sealed Mac app (`NDX_SEALED_RUNTIME=1`, set by the
+ * standalone launcher, whose module hook also refuses any file outside the
+ * app's runtime) the pack directory is never imported: only packs the app
+ * ships with load, and any other pack gets the `sealed` notice, whose remedy
+ * is an ndx the user installed.
+ *
  * @module sourcevision/language/pack-loader
  */
 
@@ -32,6 +38,8 @@ export interface InstallablePack {
   readonly id: string;
   /** npm package name. */
   readonly packageName: string;
+  /** The language's name in notices, for a pack with no lang-kit config; defaults to the id. */
+  readonly displayName?: string;
   /**
    * Import the package by normal module resolution. Each is written with a
    * literal specifier so that bundler and test aliases apply.
@@ -62,7 +70,41 @@ export interface KnownPack extends InstallablePack {
  * about.
  */
 export function isSuggestedPack(pack: KnownPack, load: PackLoad, listed: readonly string[]): boolean {
-  return load.status === "missing" && !pack.bundled && !listed.includes(pack.id);
+  return (load.status === "missing" || load.status === "sealed") && !pack.bundled && !listed.includes(pack.id);
+}
+
+/**
+ * True in n-dx Desktop's sealed Mac app: its launcher sets
+ * `NDX_SEALED_RUNTIME=1` for every n-dx process it runs, and loads no code
+ * from outside the app's signed runtime.
+ */
+export function isSealedRuntime(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env["NDX_SEALED_RUNTIME"] === "1";
+}
+
+/** The error code the sealed launcher's module hook refuses an outside file with. */
+export const SEALED_REFUSAL_CODE = "ERR_NDX_SEALED_OUTSIDE_RUNTIME";
+
+const isSealedRefusal = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && (error as { code?: unknown }).code === SEALED_REFUSAL_CODE;
+
+/** The language a pack analyses, as notices name it. */
+export function packDisplayName(pack: InstallablePack): string {
+  return (pack as Partial<KnownPack>).config?.displayName ?? pack.displayName ?? pack.id;
+}
+
+/** Why the sealed app loads no pack it does not ship with. */
+export const SEALED_PACK_REASON = "n-dx Desktop runs only the code it ships with";
+
+/** What the sealed app offers instead of installing a pack: an ndx the user installed. */
+export function sealedPackRemedy(languages: string): string {
+  return `Analyse ${languages} with an ndx you installed: start its hub from a terminal and the app joins it.`;
+}
+
+/** The notice of a pack the sealed app does not load. */
+export function sealedPackNotice(pack: InstallablePack): PackDegradation {
+  const name = packDisplayName(pack);
+  return { reason: `${SEALED_PACK_REASON}, so the ${name} pack is not loaded here`, remedy: sealedPackRemedy(name) };
 }
 
 /** The packs sourcevision loads, in the order their languages are analyzed. */
@@ -83,7 +125,7 @@ export const KNOWN_PACKS: readonly KnownPack[] = [
  */
 export const INSTALLABLE_PACKS: readonly InstallablePack[] = [
   ...KNOWN_PACKS,
-  { id: "sql", packageName: "@n-dx/lang-sql", importByResolution: () => import("@n-dx/lang-sql") },
+  { id: "sql", packageName: "@n-dx/lang-sql", displayName: "SQL", importByResolution: () => import("@n-dx/lang-sql") },
 ];
 
 export interface PackLoaderOptions {
@@ -93,14 +135,22 @@ export interface PackLoaderOptions {
   readonly version?: string;
   /** Imports a module by file URL, for a pack found in `packDir`. Defaults to `import()`. */
   readonly importFile?: (url: string) => Promise<unknown>;
+  /** Whether this is the sealed app ({@link isSealedRuntime}); defaults to the environment. */
+  readonly sealed?: boolean;
 }
 
 /** Where a loaded pack was found. */
 export type PackSource = "pack-dir" | "resolution";
 
 export type PackLoad =
-  | { readonly status: "loaded"; readonly entry: LanguagePackEntry; readonly source: PackSource }
-  | { readonly status: "missing" | "invalid"; readonly notice: PackDegradation }
+  | {
+      readonly status: "loaded";
+      readonly entry: LanguagePackEntry;
+      readonly source: PackSource;
+      /** Set when the sealed app left a pack directory copy unloaded and used its own pack. */
+      readonly ignored?: PackDegradation;
+    }
+  | { readonly status: "missing" | "invalid" | "sealed"; readonly notice: PackDegradation }
   | { readonly status: "mismatch"; readonly notice: PackDegradation; /** The version found. */ readonly found: string };
 
 /** `<ndx home>/packs`: one pack directory per sourcevision version below it. */
@@ -185,11 +235,17 @@ function entryFile(manifest: PackManifest): string {
 /**
  * Find `pack` and load its entry: from the pack directory when it is
  * installed there, else by module resolution. Never throws.
+ *
+ * In the sealed app the pack directory is skipped without importing, and a
+ * pack the app does not carry, or whose import the launcher's hook refuses,
+ * is `sealed`. A pack directory copy the hook alone refuses (flag unset) is
+ * treated the same way, so the result does not depend on which layer caught it.
  */
 export async function loadPack(pack: InstallablePack, options: PackLoaderOptions = {}): Promise<PackLoad> {
   const version = options.version ?? sourcevisionVersion();
   const packDir = options.packDir ?? defaultPackDir(version);
   const install = packInstallCommand(pack);
+  const sealed = options.sealed ?? isSealedRuntime();
   const notice = (status: "missing" | "invalid", reason: string, remedy: string): PackLoad => ({
     status,
     notice: { reason, remedy },
@@ -207,8 +263,12 @@ export async function loadPack(pack: InstallablePack, options: PackLoaderOptions
 
   const installed = join(packDir, "node_modules", ...pack.packageName.split("/"));
   let imported: unknown;
-  let source: PackSource;
-  if (existsSync(join(installed, "package.json"))) {
+  let source: PackSource | undefined;
+  /** A pack directory copy the sealed app did not load. */
+  let ignoredCopy = false;
+  if (sealed) {
+    ignoredCopy = existsSync(join(installed, "package.json"));
+  } else if (existsSync(join(installed, "package.json"))) {
     // Checked before importing, so code built against another contract never runs.
     let manifest: PackManifest;
     try {
@@ -220,14 +280,19 @@ export async function loadPack(pack: InstallablePack, options: PackLoaderOptions
     const importFile = options.importFile ?? ((url: string) => import(url));
     try {
       imported = await importFile(pathToFileURL(join(installed, entryFile(manifest))).href);
+      source = "pack-dir";
     } catch (error) {
-      return invalid(errorText(error));
+      if (!isSealedRefusal(error)) return invalid(errorText(error));
+      ignoredCopy = true;
     }
-    source = "pack-dir";
-  } else {
+  }
+  if (source === undefined) {
     try {
       imported = await pack.importByResolution();
     } catch (error) {
+      if (isSealedRefusal(error) || ((sealed || ignoredCopy) && isPackNotFound(error, pack.packageName))) {
+        return { status: "sealed", notice: sealedPackNotice(pack) };
+      }
       if (isPackNotFound(error, pack.packageName)) {
         const stale = versionInSiblingPackDir(pack, packDir, version);
         if (stale !== undefined) return mismatch(stale);
@@ -243,5 +308,10 @@ export async function loadPack(pack: InstallablePack, options: PackLoaderOptions
     return invalid(`it exports no ${pack.id} pack entry`);
   }
   if (entry.version !== version) return mismatch(entry.version);
+  if (ignoredCopy) {
+    const name = packDisplayName(pack);
+    const ignored = { reason: `${SEALED_PACK_REASON}, so the ${name} pack in ${installed} was not loaded`, remedy: `Its own ${name} pack is used.` };
+    return { status: "loaded", entry, source, ignored };
+  }
   return { status: "loaded", entry, source };
 }
