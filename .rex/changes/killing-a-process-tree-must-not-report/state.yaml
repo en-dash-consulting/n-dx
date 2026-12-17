@@ -81,10 +81,15 @@ items:
     lastModified: "2026-12-17T01:41:12.303Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5e1febae-ad5a-425d-889b-0e4fa90a3fa9":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T01:41:28.443Z"
-    activeIntervals: [{"start":"2026-12-17T01:41:28.443Z"}]
-    lastModified: "2026-12-17T01:41:29.384Z"
+    completedAt: "2026-12-17T01:55:47.498Z"
+    endedAt: "2026-12-17T01:55:47.498Z"
+    activeIntervals: [{"end":"2026-12-17T01:54:01.948Z","start":"2026-12-17T01:41:28.443Z"},{"end":"2026-12-17T01:55:47.498Z","start":"2026-12-17T01:55:47.498Z"}]
+    failureReason: "Test gate failed [command: npm run test]: desktop, graview-face, hench, llm-client, rex, sourcevision, web\nFailing tests (35):\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n… and 27 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Code ef41c0d21 (ndx work run 592b3eed): stopExitedLeaderGroup takes outputStillOpen; an exited POSIX group leader with an empty group and open output resolves complete:false with new outputHeldOutsideGroup, and describeIncompleteTreeKill says the process could not be found or stopped (no \"signalled\"). Empty group with closed output stays not-needed. Integration test (detached worker, inherited stdio, both freeze policies) + 2 unit cases; changeset tree-kill-exited-leader-group corrected. Fail-first: with src reverted to b57c44fec the 4 new tests fail (4 failed, 78 passed); with the fix 83/83. Hench's sandboxed gate failed only for accepted sandbox causes (listen EPERM loopback: desktop hub-connection, graview-face serve, web/sourcevision loopback exclusions, llm-client local-provider; ~/.codex EPERM: codex-* and pair-review/self-heal in hench and llm-client; hench test-gate holder.json ps probe x2; rex analyze-usage-window x2). Closed by hand."
+    lastModified: "2026-12-17T01:55:47.498Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "634515dc-4401-4bb4-b6e0-0a590adacdde":
     createdAt: "2026-12-15T16:48:34.265Z"
