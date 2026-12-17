@@ -1,7 +1,12 @@
 schema: "rex/v2"
 items:
   "49463226-72c7-40a9-bfb6-0495f1b3dea3":
-    lastModified: "2026-12-17T16:14:37.067Z"
+    status: "completed"
+    startedAt: "2026-12-17T16:20:15.049Z"
+    completedAt: "2026-12-17T16:20:15.049Z"
+    endedAt: "2026-12-17T16:20:15.049Z"
+    activeIntervals: [{"end":"2026-12-17T16:20:15.049Z","start":"2026-12-17T16:20:15.049Z"}]
+    lastModified: "2026-12-17T16:20:15.049Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "5ba92270-6d9a-47d6-926a-52792a082b45":
     status: "completed"
@@ -12,12 +17,29 @@ items:
     lastModified: "2026-12-17T16:18:10.710Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "690a65f3-b5cb-48e2-b554-10384b6a1de1":
-    lastModified: "2026-12-17T16:14:41.138Z"
+    status: "completed"
+    startedAt: "2026-12-17T16:20:25.319Z"
+    completedAt: "2026-12-17T16:20:25.319Z"
+    endedAt: "2026-12-17T16:20:25.319Z"
+    activeIntervals: [{"end":"2026-12-17T16:20:25.319Z","start":"2026-12-17T16:20:25.319Z"}]
+    lastModified: "2026-12-17T16:20:25.319Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "704e4024-0206-4863-b52a-179683b6f5cb":
-    lastModified: "2026-12-17T16:14:45.304Z"
+    status: "completed"
+    startedAt: "2026-12-17T16:20:01.130Z"
+    completedAt: "2026-12-17T16:20:01.130Z"
+    endedAt: "2026-12-17T16:20:01.130Z"
+    activeIntervals: [{"end":"2026-12-17T16:20:01.130Z","start":"2026-12-17T16:20:01.130Z"}]
+    lastModified: "2026-12-17T16:20:06.378Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
   "e986823b-972a-423b-8886-11bc7b7b98e7":
+    status: "completed"
+    startedAt: "2026-12-17T16:20:25.319Z"
+    completedAt: "2026-12-17T16:20:25.319Z"
+    endedAt: "2026-12-17T16:20:25.319Z"
+    activeIntervals: [{"end":"2026-12-17T16:20:25.319Z","start":"2026-12-17T16:20:25.319Z"}]
+    appliedAt: "2026-12-17T16:20:25.319Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T16:14:29.009Z"
-    lastModified: "2026-12-17T16:15:38.652Z"
+    lastModified: "2026-12-17T16:20:25.319Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
