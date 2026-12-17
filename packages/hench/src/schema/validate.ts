@@ -150,6 +150,7 @@ export const HenchConfigSchema = z.object({
   loopPauseMs: z.number().int().nonnegative().optional().default(2000),
   maxFailedAttempts: z.number().int().positive().optional().default(3),
   language: ProjectLanguageSchema,
+  selfHeal: z.boolean().optional(),
   useEventPipeline: z.boolean().optional(),
   useRegistryProvider: z.boolean().optional(),
   claudePath: z.string().optional(),
@@ -175,6 +176,13 @@ export const HenchConfigSchema = z.object({
   // (Infinity) cannot read as a cap.
   maxCostUsdPerRun: z.number().finite().nonnegative().optional(),
   maxCostUsdPerDay: z.number().finite().nonnegative().optional(),
+  // Declared so a parse keeps them: zod strips undeclared keys, and
+  // `loadConfig` returns the parsed `.hench/config.json`, so `ndx config
+  // hench.skipFullTestGate true` used to be dropped on every load.
+  // tests/unit/schema/config-schema-drift.test.ts holds every persisted
+  // HenchConfig field to a declaration here.
+  skipFullTestGate: z.boolean().optional(),
+  planOnlyMaxRetries: z.number().int().nonnegative().optional(),
   fullTestCommand: z.string().optional(),
   // 0 means "no limit" — see the field docs on HenchConfig. Mirrors
   // DEFAULT_TEST_GATE_TIMEOUT_MS in tools/test-runner.ts (schema cannot import
@@ -602,11 +610,11 @@ export interface FieldRevertResult {
    * top-level field replaced, and nothing else touched.
    *
    * Prefer this over {@link config} when the caller's own success path
-   * returns or persists an *unparsed* object. `HenchConfig` carries fields
-   * `HenchConfigSchema` does not declare (`skipFullTestGate`,
-   * `planOnlyMaxRetries`, `selfHeal`), and a parse silently drops every one
-   * of them — so returning {@link config} would make one bad field discard
-   * unrelated good ones, a difference the caller never warned about.
+   * returns or persists an *unparsed* object: a parse materialises defaults
+   * the caller never wrote and strips any key the schema does not declare
+   * (an override layer may carry one), so returning {@link config} would
+   * make one bad field change unrelated ones, a difference the caller never
+   * warned about.
    */
   candidate: Record<string, unknown>;
   /** Top-level field names that were replaced, sorted for stable messages. */
