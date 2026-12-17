@@ -46,6 +46,10 @@ export default defineConfig({
       // TYPESAFE_API_KEY. Required by tests/e2e/credential-isolation-setup-policy.test.js.
       "../../tests/setup-hermetic-env.js", "../../tests/setup-exit-trace.js",
       "../../tests/setup-judgment-env.js",
+      // Fails a test file that leaves a run's events file or run log open
+      // for the garbage collector, which Node 26 turns into an error blamed
+      // on whichever test is running then.
+      "tests/setup-run-file-guard.ts",
     ],
     include: ["tests/**/*.test.ts"],
     // Raised from 5000ms: integration tests that spawn mocked CLIs, do dynamic

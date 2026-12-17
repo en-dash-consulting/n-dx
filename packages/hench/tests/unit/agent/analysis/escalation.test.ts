@@ -18,7 +18,7 @@ import {
   isEscalationPending,
 } from "../../../../src/agent/analysis/escalation.js";
 import { getStuckTaskIds } from "../../../../src/agent/analysis/stuck.js";
-import { initRunRecord } from "../../../../src/agent/lifecycle/shared.js";
+import { startRun, endStartedRun } from "../../../helpers/run-lifecycle.js";
 import { saveRun, loadRun } from "../../../../src/store/runs.js";
 import { planEscalation, resolveTaskRunSettings } from "../../../../src/cli/commands/run-settings.js";
 import { formatEscalationLine } from "../../../../src/cli/commands/run.js";
@@ -187,6 +187,7 @@ describe("the run record notes the escalation", () => {
   });
 
   afterEach(async () => {
+    await endStartedRun();
     await rm(tmpBase, { recursive: true, force: true });
   });
 
@@ -200,7 +201,7 @@ describe("the run record notes the escalation", () => {
   };
 
   it("records vendor, model and that it escalated, and keeps them through saveRun → loadRun", async () => {
-    const { run: record } = await initRunRecord({
+    const { run: record } = await startRun({
       taskId: "t-1",
       taskTitle: "A task",
       model: "claude-opus-5-5",
@@ -217,7 +218,7 @@ describe("the run record notes the escalation", () => {
   });
 
   it("writes no escalation for an ordinary attempt", async () => {
-    const { run: record } = await initRunRecord({
+    const { run: record } = await startRun({
       taskId: "t-1", taskTitle: "A task", model: "m", henchDir, projectDir: tmpBase, invocationContext: "cli",
     });
     expect(Object.keys(record)).not.toContain("escalation");

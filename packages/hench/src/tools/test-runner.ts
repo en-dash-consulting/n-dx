@@ -345,7 +345,7 @@ function goPackagePaths(testFiles: string[]): string[] {
 import { execShellCmd } from "../process/exec.js";
 import { execRepoShellCmd } from "../guard/sandbox.js";
 // The environment every repository-owned command below runs with (#686).
-import { repoCommandEnv } from "../prd/llm-gateway.js";
+import { describeIncompleteTreeKill, repoCommandEnv } from "../prd/llm-gateway.js";
 import { withTestMaxWorkers } from "../process/test-workers.js";
 import {
   addValidationSlotTiming,
@@ -1160,14 +1160,17 @@ async function executeGateCommand(
         command,
         totalDurationMs,
         exitCode: null,
-        error: describeTermination({
-          command,
-          error,
-          timeout,
-          startMs,
-          endMs: startMs + totalDurationMs,
-          deadlineSeenAt,
-        }),
+        error: withTreeKillWarning(
+          describeTermination({
+            command,
+            error,
+            timeout,
+            startMs,
+            endMs: startMs + totalDurationMs,
+            deadlineSeenAt,
+          }),
+          execResult.treeKill,
+        ),
         outputTail: combined ? lastLines(combined, OUTPUT_TAIL_LINES) : undefined,
         ...(digest ? { failureDigest: digest } : {}),
         ...(suites ? { suites } : {}),
@@ -1300,6 +1303,16 @@ export function describeTermination(facts: TerminationFacts): string {
     `If the suite legitimately takes longer, raise \`hench.fullTestTimeoutMs\` (in .hench/config.json or ` +
     `.n-dx.json; 0 disables the limit) rather than skipping the gate.`
   );
+}
+
+/**
+ * A termination message with the tree kill's warning after it, when the kill
+ * could not confirm every descendant stopped (see describeIncompleteTreeKill).
+ * The message itself is kept as describeTermination wrote it.
+ */
+export function withTreeKillWarning(message: string, treeKill: ExecResult["treeKill"]): string {
+  const warning = describeIncompleteTreeKill(treeKill);
+  return warning ? `${message}\nWarning: ${warning}` : message;
 }
 
 /** Tenths of a second below a minute — a kill is measured in fractions of one. */
