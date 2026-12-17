@@ -20,18 +20,14 @@ items:
     resolutionDetail: "Added .github/workflows/desktop-preview.yml (guard → build on macos-15 with id-token/attestations write → publish with contents write), tests/unit/desktop-preview-workflow.test.js, RELEASING.md 'Unsigned preview'. Commit af9b788f8."
     lastModified: "2026-12-16T05:47:29.528Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
-  "97886758-d52a-4ef2-bab0-51b8e1344ad6":
-    startedAt: "2026-12-16T05:48:30.453Z"
-    activeIntervals: [{"end":"2026-12-16T05:49:39.760Z","start":"2026-12-16T05:48:30.453Z"},{"end":"2026-12-16T05:50:29.429Z","start":"2026-12-16T05:50:29.429Z"}]
-    failureReason: "The completion was refused: the run left work uncommitted."
-    lastModified: "2026-12-17T04:20:52.785Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d2a623f5-9390-45c7-96fa-ffccd3ee40b4":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-16T05:50:29.429Z"
-    activeIntervals: [{"end":"2026-12-16T05:50:29.429Z","start":"2026-12-16T05:50:29.429Z"},{"start":"2026-12-17T04:21:03.219Z"}]
+    completedAt: "2026-12-17T05:18:59.564Z"
+    endedAt: "2026-12-17T05:18:59.564Z"
+    activeIntervals: [{"end":"2026-12-16T05:50:29.429Z","start":"2026-12-16T05:50:29.429Z"},{"end":"2026-12-17T05:18:59.564Z","start":"2026-12-17T04:21:03.219Z"}]
     appliedAt: "2026-12-16T05:50:29.429Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-16T04:25:27.423Z"
-    lastModified: "2026-12-17T04:21:04.606Z"
+    lastModified: "2026-12-17T05:18:59.564Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
