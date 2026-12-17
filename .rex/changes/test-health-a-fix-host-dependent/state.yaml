@@ -35,6 +35,9 @@ items:
     resolutionDetail: "Hand-closed on bf566cf33eddcb00f49df6e52369e085c18731b3. Code: b17852eda (run 67116ba7-483d-403d-90bb-02500b59068b) plus bf566cf33 (task 5826dcbb, pair-programming via execFileSyncCli and the stronger Windows spawn guard). This task's own gate never ran: the old-build run was stopped unrun by the user's decision (\"Stop, close on own run\") while queued for the validation slot. My earlier own run on b17852eda found only windows-spawn-compat failing, fixed by 5826dcbb. Own run on bf566cf33 outside the sandbox, 21:54-22:28: affected 14/15 suites; root 259 files / 5413 tests, 0 failed; hench 6349/6349 plus the accepted pre-existing FileHandle GC flake (run-token-index.test.ts); all other suites passed; cli-dev, scheduler-startup, domain-isolation, architecture-policy, windows-spawn-compat passed (246 tests). Group B: \"gets its answers from this checkout's rex\" -> \"answers with this install's rex, never a decoy rex first on PATH\"; \"sv pr-markdown on a PRD larger than the default stdout buffer > still reports the completed work\" -> sourcevision tests/integration/rex-cli-resolution.test.ts \"readPRDFromInstalledRex on output over 1 MiB > parses the whole tree\"."
     lastModified: "2026-12-15T03:29:32.470Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "161eedd5-c8fc-45df-982c-477117442ab0":
+    lastModified: "2026-12-17T21:30:00.178Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1792a767-7e6d-421e-9a38-bc0964f43fe3":
     status: "completed"
     startedAt: "2026-12-16T00:54:58.522Z"
@@ -74,7 +77,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-17T20:54:23.982Z"
+    lastModified: "2026-12-17T21:30:00.178Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
