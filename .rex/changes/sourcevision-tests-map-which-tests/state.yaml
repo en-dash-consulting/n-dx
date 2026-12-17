@@ -88,6 +88,9 @@ items:
     resolutionDetail: "Closed by hand under the sandbox rule, together with its two follow-ups; hench's gate did not pass. Work commits f150a876e (run 18c0f291-03bd-4d42-912e-972554a5a3fb), b74447cb6 (c42d9d48: the root rex-criteria test brought up to date) and b7068c42c (d17c8f58: toFake beside `now`, a local base URL at a template's start, and a mocked helper reached through another helper, which completes criterion 4). Gate causes, all accepted: run 18c0f291 (`affected 8e4ddf5a0`) had root, sourcevision and web refused local ports (\"loopback unavailable\": 4, 1 and 121 files) and hench's two test-gate-kill-tree tests failing because `ps` is refused; d17c8f58's gate had the same two causes (quoted in its close); c42d9d48's gate excluded root's 4 port files (\"loopback unavailable\").\nMy runs outside the sandbox: on a0cd7f001 (f150a876e + b74447cb6), `affected 8e4ddf5a0` 14/14 suites pass, with web, graview-face, cli-dev and scheduler-startup; on a646112a0 (+ b7068c42c), `affected f2f8f944c` 16/16 pass, graview-face 47/47, cli-dev + scheduler-startup 14/14, tests-findings-rex-criteria 6/6; build, typecheck and `ndx validate` exit 0 on both. No failures to name.\nReal figures on a646112a0 (`analyze --fast`, worktree build, no model call; .sourcevision restored byte-identical, 62 zones), against the register at 465fbc86e (336 rows, 285 files, 304 pairs), test side 156 as in the comparison report: precision 96.9% (156/161; 64.7% before); test-side recall 98.1% (153/156, on a recorded call line; 92.9% before); recall over all pairs 51.3% (156/304). 4 importOnly behaviours; 42 fixture test files set aside (summary.fixtureTestFiles = 42). Wrong pairs left, 5: the four of tests/unit/unit-tier-guard.test.js (the guard's own test) and tests/unit/listen-loopback.test.js listens (a fake server passed in). Test-side pairs missed, 3, known differences: packages/web/tests/unit/helpers/manual-run-watch.test.ts sleeps (`expect.poll`), packages/web/tests/unit/request-security.test.ts sleeps (a timer that only rejects), packages/web/tests/unit/viewer/analyze-panel.test.ts sleeps (`useRealTimers` inside a test). Registered findings that disappeared, 6, by file: packages/hench/tests/unit/agent/atomic-transition.test.ts spawns, packages/hench/tests/unit/agent/shared-lifecycle-log-fallback.test.ts spawns, packages/hench/tests/unit/tools/shell.test.ts sleeps and spawns, packages/hench/tests/unit/tools/test-runner.test.ts spawns (product code does the work, which the map does not read), and packages/web/tests/unit/helpers/manual-run-watch.test.ts sleeps (`expect.poll`). The figures measured on a0cd7f001 in this task's text (95.1% / 97.4%) are superseded by these. No tolerance is set here. macOS only: Linux and Windows have not run these commits, and CI must still pass on all three systems before merge."
     lastModified: "2026-12-16T05:48:07.720Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "882dc137-fa5c-4225-828b-08094ac31e15":
+    lastModified: "2026-12-17T06:04:24.455Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8d7196a5-7793-4f0d-8c78-71d0addd173f":
     status: "completed"
     startedAt: "2026-12-15T08:08:07.130Z"
@@ -236,7 +239,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecc868bc-3613-4769-ab19-d5cc360260ec":
     createdAt: "2026-12-14T20:43:24.983Z"
-    lastModified: "2026-12-16T18:00:09.764Z"
+    lastModified: "2026-12-17T06:04:24.455Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fa36d94b-b2aa-40f3-b7c6-448fe01e507b":
     status: "completed"
