@@ -5,8 +5,8 @@ title: "Make analyze --lite do what its help says, or stop offering it"
 slug: "make-analyze-lite-do-what-its-help"
 description: "No sourcevision code reads --lite, on the PR branch or on main. Help says 'File-name-only scan' and the docs say it skips LLM enrichment, and the new Model use section leaves --lite out, so a user who picks --lite to keep code off a model still gets the default model use."
 acceptanceCriteria:
-  - "Either --lite skips every model call and the help and docs say so, or it is removed from help and docs and refused or ignored with a notice"
-  - "A test checks no model call is made under --lite if it is kept"
+  - "Under the existing 'ndx analyze --lite .' invocation no model call is made: either --lite runs a model-free scan and the help and docs say so, or --lite is retired and the command exits nonzero before any model call, with help and docs updated to match. Ignoring --lite and continuing into default model use is not acceptable"
+  - "A test runs 'ndx analyze --lite .' with a recording provider and checks that no model call is made, whichever outcome is chosen"
 priority: "medium"
 source: "ndx-adversarial-review"
 ---
