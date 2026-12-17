@@ -1,8 +1,15 @@
 schema: "rex/v2"
 items:
   "86195bbf-f67a-4c1a-b3d6-0fd6ace0dac8":
+    status: "completed"
+    startedAt: "2026-12-17T17:44:42.546Z"
+    completedAt: "2026-12-17T17:44:42.546Z"
+    endedAt: "2026-12-17T17:44:42.546Z"
+    activeIntervals: [{"end":"2026-12-17T17:44:42.546Z","start":"2026-12-17T17:44:42.546Z"}]
+    appliedAt: "2026-12-17T17:44:42.546Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T16:36:01.628Z"
-    lastModified: "2026-12-17T16:36:38.912Z"
+    lastModified: "2026-12-17T17:44:42.546Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "98aaa2df-5616-476c-ad15-fa91771de7a1":
     status: "completed"
@@ -27,5 +34,13 @@ items:
     lastModified: "2026-12-17T16:46:59.198Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e53c4b23-13c2-4b0c-92c3-a971ae5e9cfb":
-    lastModified: "2026-12-17T16:36:38.912Z"
+    status: "completed"
+    startedAt: "2026-12-17T17:31:38.148Z"
+    completedAt: "2026-12-17T17:44:42.546Z"
+    endedAt: "2026-12-17T17:44:42.546Z"
+    activeIntervals: [{"end":"2026-12-17T17:40:36.293Z","start":"2026-12-17T17:31:38.148Z"},{"end":"2026-12-17T17:44:42.546Z","start":"2026-12-17T17:44:42.546Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 60780eb7277f22cb36c5b9966218d895d2de0274]: web, core\nFailing tests (10):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- tests/integration/command-effects-manifest-contract.test.js > command manifest ↔ core effects\n  Error: Required loopback fixture unavailable (EPERM)\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > shows 'Assistant surfaces:' header in init summary\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-IiOxr5/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > shows both 'Claude Code' and 'Codex' labels\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-IiOxr5/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > mentions both CLAUDE.md and AGENTS.md artifacts\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-IiOxr5/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > shows 'Assistant surfaces:' header in init summary\n… and 2 more"
+    resolutionType: "code-change"
+    resolutionDetail: "readQueuePlan checks prdLayout before spawning; GET /api/hench/plan-queue answers 200 { layout: \"v1\" } on v1 and still 500 on a v2 planner failure; ReadyNext renders a muted role=status note naming `<cli> migrate`; server, viewer and sidecar tests added; patch changeset for @n-dx/web (04763bb6c). Closed on evidence: see the gate_verified_outside_sandbox log entry."
+    lastModified: "2026-12-17T17:44:42.546Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
