@@ -12,7 +12,7 @@ import type { ServerContext } from "../../../src/server/types.js";
 import { createDataWatcher, handleDataRoute } from "../../../src/server/routes-data.js";
 import { handleRequestSecurity } from "../../../src/server/request-security.js";
 import { guardHubRequest } from "../../../src/hub/request-guard.js";
-import { forwardedOrigin } from "../../../src/hub/proxy.js";
+import { FRAME_CSP, forwardedOrigin } from "../../../src/hub/proxy.js";
 import { PAGE_CSP, SAME_ORIGIN_FRAME_PAGE_CSP, STRICT_CSP, loopbackOrigin } from "../../../src/shared/index.js";
 import { startRouteTestServer, type RouteTestServer } from "../../helpers/server-route-test-support.js";
 
@@ -23,7 +23,7 @@ describe("content security policy sources", () => {
   });
 
   it("names no bracketed IPv6 host, which CSP host-source grammar cannot express", () => {
-    for (const [name, csp] of Object.entries({ PAGE_CSP, STRICT_CSP, SAME_ORIGIN_FRAME_PAGE_CSP })) {
+    for (const [name, csp] of Object.entries({ PAGE_CSP, STRICT_CSP, SAME_ORIGIN_FRAME_PAGE_CSP, FRAME_CSP })) {
       expect(csp, name).not.toMatch(/\[[^\]]*\]/);
     }
   });
