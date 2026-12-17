@@ -1,18 +1,35 @@
 schema: "rex/v2"
 items:
   "46ade9c9-d2a6-4be6-b8c7-0e5827ee9e3d":
+    status: "completed"
     startedAt: "2026-12-17T21:33:11.774Z"
-    activeIntervals: [{"end":"2026-12-17T22:07:45.506Z","start":"2026-12-17T21:33:11.774Z"}]
+    completedAt: "2026-12-17T23:17:47.772Z"
+    endedAt: "2026-12-17T23:17:47.772Z"
+    activeIntervals: [{"end":"2026-12-17T22:07:45.506Z","start":"2026-12-17T21:33:11.774Z"},{"end":"2026-12-17T23:17:47.772Z","start":"2026-12-17T23:17:47.772Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 014cc057eab8f21b0a486f7732c618f73e234f3a]: `node scripts/run-all-tests.mjs affected 014cc057eab8f21b0a486f7732c618f73e234f3a` did not finish within 30m 0s and was killed; t…\nFailing tests (35):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- fails a ChatGPT model rejection once with an explicit migration choice\n- accumulates Codex token totals across retries and enforces budget using cumulative totals\n- extracts tokens from text output when JSON usage is absent\n- extracts tokens from text output under the event pipeline (non-JSON stdout)\n- emits no token event when Codex output contains no token line\n… and 27 more"
-    lastModified: "2026-12-17T22:07:46.089Z"
+    resolutionType: "code-change"
+    resolutionDetail: "c40c55d74 (run 02b2e7b8). mergeChanges now runs carryDelivery: each unfinished unit that inherited an absorbed change's delivery gets it as its own. An unfinished task-less absorbed change passes its branch to a target that has none; otherwise MergeResult.droppedDeliveries names it. Tests pin merge, move_item and reshape reparent. In hench's sandbox the gate hit its 30 min limit. The gate verified outside the sandbox is the same evidence as fb00ab1f: affected 76f20ea98, with the load-induced rex/web failures all passing on re-run except the known hub-admission test."
+    lastModified: "2026-12-17T23:17:47.772Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4e43773a-0b7c-4d13-9dc4-023580ac7585":
+    status: "completed"
+    startedAt: "2026-12-17T23:17:47.772Z"
+    completedAt: "2026-12-17T23:17:47.772Z"
+    endedAt: "2026-12-17T23:17:47.772Z"
+    activeIntervals: [{"end":"2026-12-17T23:17:47.772Z","start":"2026-12-17T23:17:47.772Z"}]
+    appliedAt: "2026-12-17T23:17:47.772Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T20:55:44.923Z"
-    lastModified: "2026-12-17T20:56:19.153Z"
+    lastModified: "2026-12-17T23:17:47.772Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fb00ab1f-56b5-4134-a7d9-60c6db583168":
+    status: "completed"
     startedAt: "2026-12-17T20:57:42.796Z"
-    activeIntervals: [{"end":"2026-12-17T21:32:18.580Z","start":"2026-12-17T20:57:42.796Z"}]
+    completedAt: "2026-12-17T23:17:42.318Z"
+    endedAt: "2026-12-17T23:17:42.318Z"
+    activeIntervals: [{"end":"2026-12-17T21:32:18.580Z","start":"2026-12-17T20:57:42.796Z"},{"end":"2026-12-17T23:17:42.318Z","start":"2026-12-17T23:17:42.318Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 76f20ea982bc39b5f1c592d9526c32b7928290ec]: `node scripts/run-all-tests.mjs affected 76f20ea982bc39b5f1c592d9526c32b7928290ec` did not finish within 30m 0s and was killed; t…\nFailing tests (35):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- resumes an eligible chain exactly once, with the exact codex exec resume argv\n- counts the resumed task against the chain rather than restarting it\n- never spawns a resume for a chain rejected as worktree-changed\n- never spawns a resume for a chain rejected as ref-changed\n- never spawns a resume for a chain rejected as sourcevision-changed\n… and 27 more"
-    lastModified: "2026-12-17T21:32:19.328Z"
+    resolutionType: "code-change"
+    resolutionDetail: "a16bbe548 (run 98ea2042). Every git call in branch-naming.ts runs with GIT_TIMEOUT_MS (10 s), and a killed git takes each reader's existing fallback. The new branch-naming-git-timeout test covers a hung git (skipped on Windows, where a shell-script fake git can't run). In hench's sandbox the gate hit its 30 min limit. Outside the sandbox, `run-all-tests.mjs affected 76f20ea98` passed root-policy, root-drift, graview and hench. Rex and web failed under load (load average about 15: test timeouts and spawnSync ETIMEDOUT). Re-running every failing file at low load passed all of them except web hub-admission (known main-side memory pressure). cli-dev + scheduler-startup: 14 passed."
+    lastModified: "2026-12-17T23:17:42.318Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
