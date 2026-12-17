@@ -1,10 +1,10 @@
 schema: "rex/v2"
 items:
   "46ade9c9-d2a6-4be6-b8c7-0e5827ee9e3d":
-    status: "in_progress"
     startedAt: "2026-12-17T21:33:11.774Z"
-    activeIntervals: [{"start":"2026-12-17T21:33:11.774Z"}]
-    lastModified: "2026-12-17T21:33:12.834Z"
+    activeIntervals: [{"end":"2026-12-17T22:07:45.506Z","start":"2026-12-17T21:33:11.774Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 014cc057eab8f21b0a486f7732c618f73e234f3a]: `node scripts/run-all-tests.mjs affected 014cc057eab8f21b0a486f7732c618f73e234f3a` did not finish within 30m 0s and was killed; t…\nFailing tests (35):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- fails a ChatGPT model rejection once with an explicit migration choice\n- accumulates Codex token totals across retries and enforces budget using cumulative totals\n- extracts tokens from text output when JSON usage is absent\n- extracts tokens from text output under the event pipeline (non-JSON stdout)\n- emits no token event when Codex output contains no token line\n… and 27 more"
+    lastModified: "2026-12-17T22:07:46.089Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4e43773a-0b7c-4d13-9dc4-023580ac7585":
     createdAt: "2026-12-17T20:55:44.923Z"
