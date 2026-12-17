@@ -1,0 +1,20 @@
+---
+id: "52609e46-8522-46b0-9782-9acd0175ade8"
+type: "task"
+title: "The packaged Mac app runs n-dx only from inside its signed bundle"
+slug: "the-packaged-mac-app-runs-n-dx-only"
+shortTitle: "Seal n-dx in the Mac app"
+summary: "Stops another program from slipping its own code into n-dx and using the file access you gave the app."
+description: "Packaging (packages/desktop/scripts): unpack the runtime that the standalone ndx carries into Contents/Resources/ndx-runtime/<version>-<hash>/ with its marker, before signing, for both architectures. Sign every Mach-O in it inside out; scripts and data are covered by the bundle seal. package:mac and the release verify step fail if the runtime is missing, differs from what the binary expects, or if running the packaged ndx writes to the user's cache. Build the other architecture's runtime without executing it where Rosetta is absent. If the binary's embedded copy becomes dead weight, leave it out of the bundled binary.\n\nLauncher (scripts/exe/launcher.cjs): when the executable is inside an app bundle that has ndx-runtime, use only that. NDX_EXE_CACHE and the per-user cache are ignored there, and a missing or mismatched runtime is an error, never a fallback to unpacking. The plain standalone ndx on every OS is unchanged. Nothing in the sealed runtime may be written at run time (check for caches, generated files, and node compile cache).\n\nApp (packages/desktop/src/main): the packaged Mac app runs Contents/MacOS/ndx in place; drop the Mac per-user copy in bundled-ndx.ts and remove ones it left behind. Windows keeps its copy. The packaged Mac app must not run another ndx instead: NDX_BIN, the saved \"Choose ndx\" setting, PATH and the login shell are ignored there, since a settings file any program can edit would undo the seal. Source checkouts keep the current lookup. An already running hub from the user's own ndx is still joined as today. Environment variables that make Node load other code (NODE_OPTIONS and similar) are stripped before the bundled ndx is started.\n\nBefore starting n-dx the app verifies its own bundle with codesign --verify --deep --strict (and, when release-signed, that it is signed by the same team), once per launch, asynchronously, with a timeout. On failure it starts nothing and says the app has been changed and should be downloaded again. hub-launch.ts stays the only module using child_process.\n\nLocation: a hub running from the bundle breaks if the app moves. When the packaged app is on a disk image, in a translocated path or outside an Applications folder, offer to move it (Electron's app.moveToApplicationsFolder) and do not start a hub from there until it has moved. Joining a running hub stays allowed. The smoke test needs an explicit test-only way past this that cannot be used to weaken a release-signed build.\n\nDocs: replace the known limitation in README.md, and state the limits from this change's description."
+acceptanceCriteria:
+  - "A hub started by the packaged Mac app, and every n-dx process under it, runs only code inside the bundle, and nothing is written to the user's runtime cache"
+  - "Changing any file of the sealed runtime makes the app refuse to start n-dx, with a clear message"
+  - "Environment variables, the saved ndx choice and PATH cannot make the packaged Mac app run another ndx"
+  - "The app offers to move itself and starts no hub from a disk image or Downloads"
+  - "The standalone ndx and the Windows app behave as before"
+priority: "high"
+run: {"tier":"heavy","models":{"claude":"claude-opus-5-5"},"permissionMode":"acceptEdits","skipTestGate":true,"contextNotes":"Read packages/desktop/AGENTS.md and packages/web/src/hub/AGENTS.md first and keep them true: update any rule this task changes. Test only with a temporary NDX_HOME and spare ports, never the hub on 3117. Add a patch changeset for each published package you change (not @n-dx/desktop). Do not run ndx trust, ndx-use or ndx-update. Run only the scoped tests you touch."}
+tags:
+  - "desktop"
+  - "security"
+---

@@ -24,6 +24,7 @@ import { buildValidViews } from "../../../src/shared/index.js";
 import { resolveLocationRoute } from "../../../src/viewer/route-state.js";
 import type { LoadedData, ViewId } from "../../../src/viewer/types.js";
 import { emptyJobTray } from "../../helpers/job-tray.js";
+import { cleanupRenderedDiv, renderToDiv } from "../../helpers/preact-test-support.js";
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -78,10 +79,15 @@ describe("AskView", () => {
     return spy;
   }
 
+  /**
+   * Mount inside act(), through the shared helper. A bare render() leaves
+   * preact's after-paint flush to a real requestAnimationFrame plus a
+   * setTimeout(35) fallback; the last test to mount here finishes inside one
+   * frame of the file's end, so whether jsdom's frame cleared that timer
+   * before afterAll was a race the frame-leak guard lost now and then.
+   */
   function mount() {
-    root = document.createElement("div");
-    document.body.appendChild(root);
-    render(h(AskView, { jobs: emptyJobTray() }), root);
+    root = renderToDiv(h(AskView, { jobs: emptyJobTray() }));
     return root;
   }
 
@@ -146,8 +152,7 @@ describe("AskView", () => {
   });
 
   afterEach(() => {
-    if (root) render(null, root);
-    if (root?.parentNode) root.parentNode.removeChild(root);
+    if (root) cleanupRenderedDiv(root);
     document.body.innerHTML = "";
     // Vitest shares one worker process across test files, so a deployed-mode
     // flag left on `window` would silently hide every `requiresServer` tab in
@@ -1012,8 +1017,7 @@ describe("Ask section feature gate", () => {
   });
 
   afterEach(() => {
-    if (root) render(null, root);
-    if (root?.parentNode) root.parentNode.removeChild(root);
+    if (root) cleanupRenderedDiv(root);
     document.body.innerHTML = "";
     vi.unstubAllGlobals();
   });

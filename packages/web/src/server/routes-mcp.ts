@@ -34,6 +34,10 @@ interface McpSession {
   server: McpServer;
   /** Timestamp of last activity (Date.now()), used for TTL-based cleanup. */
   lastActivityAt: number;
+  /** POSTs (tool calls and the like) not yet answered. The standing SSE GET is not one. */
+  requestsInFlight: number;
+  /** When a POST last arrived or was answered; 0 for none. */
+  lastRequestAt: number;
   /**
    * Optional cleanup invoked when the session is destroyed.
    * Used by subprocess-backed proxy servers to terminate the child process.
@@ -177,7 +181,7 @@ async function createSession(
   };
   await server.connect(transport);
   ensureSweepTimer();
-  return { transport, server, lastActivityAt: Date.now(), cleanup };
+  return { transport, server, lastActivityAt: Date.now(), requestsInFlight: 0, lastRequestAt: 0, cleanup };
 }
 
 /**
@@ -191,6 +195,20 @@ function findSession(
   const sessionId = req.headers["mcp-session-id"];
   if (!sessionId || typeof sessionId !== "string") return null;
   return sessions.get(sessionId) ?? null;
+}
+
+/**
+ * Count a POST as in flight until its response closes. The transport may
+ * answer a POST as a stream and return before it ends, so the response, not
+ * `handleRequest`, says when the call is over.
+ */
+function trackRequest(session: McpSession, res: ServerResponse): void {
+  session.requestsInFlight++;
+  session.lastRequestAt = Date.now();
+  res.once("close", () => {
+    session.requestsInFlight--;
+    session.lastRequestAt = Date.now();
+  });
 }
 
 /**
@@ -214,12 +232,14 @@ async function handleMcpRequest(
     const existing = findSession(req, sessions);
     if (existing) {
       existing.lastActivityAt = Date.now();
+      trackRequest(existing, res);
       await existing.transport.handleRequest(req, res);
       return true;
     }
     // No session header — this should be an initialization request.
     // Create transport + server, handle the request, then register the session.
     const session = await createSession(ctx, sessions, factory);
+    trackRequest(session, res);
     await session.transport.handleRequest(req, res);
     // After handleRequest, the transport has generated a session ID
     const sid = session.transport.sessionId;
@@ -286,6 +306,25 @@ export function mcpSessionCounts(now = Date.now()): { rex: number; sourcevision:
   const live = (sessions: Map<string, McpSession>): number =>
     Array.from(sessions.values()).filter((s) => now - s.lastActivityAt <= SESSION_TTL_MS).length;
   return { rex: live(rexSessions), sourcevision: live(svSessions) };
+}
+
+/** How recently a session must have had a request to count as active. */
+export const MCP_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
+
+/**
+ * Sessions across both endpoints: `open` within their idle TTL (as
+ * {@link mcpSessionCounts} counts them), `active` with a request in flight or
+ * one within {@link MCP_ACTIVE_WINDOW_MS}. Only an active session is work a
+ * restart would cut off: a client that is merely connected re-initializes
+ * when its session is gone.
+ */
+export function mcpActivity(now = Date.now()): { open: number; active: number } {
+  const sessions = [...rexSessions.values(), ...svSessions.values()];
+  // A call still running counts however long it has taken.
+  const active = sessions.filter((s) =>
+    s.requestsInFlight > 0 || (s.lastRequestAt > 0 && now - s.lastRequestAt <= MCP_ACTIVE_WINDOW_MS));
+  const open = sessions.filter((s) => s.requestsInFlight > 0 || now - s.lastActivityAt <= SESSION_TTL_MS);
+  return { open: open.length, active: active.length };
 }
 
 /**

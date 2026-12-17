@@ -62,6 +62,9 @@ folder, and old folders are not removed for you. Delete them whenever no
 use. `ndx --standalone-info` prints the version, the embedded Node.js and the
 runtime folder in use.
 
+The `ndx` inside n-dx Desktop for macOS is different: it runs only the runtime
+sealed inside the signed app, never unpacks one, and ignores `NDX_EXE_CACHE`.
+
 Antivirus software can make the first run slow on Windows, because it scans
 every unpacked file. Only the first run is affected.
 

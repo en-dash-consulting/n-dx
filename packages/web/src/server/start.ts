@@ -78,6 +78,7 @@ import type { WebSocketBroadcaster } from "./websocket.js";
 import { ALL_DATA_FILES, CredentialStore, stripWorkspaceSlot, urlWithNonce } from "../shared/index.js";
 import { DEFAULT_PORT, findAvailablePort } from "./port.js";
 import { resolveWebPaths } from "./paths.js";
+import { takeUpdateHoldFile } from "./update-hold.js";
 import { handleRequestSecurity, isPublicOnlyRequest, refusePublicOnly } from "./request-security.js";
 
 /**
@@ -1220,6 +1221,8 @@ export async function startServer(
   opts: ServerOptions = {},
 ): Promise<StartResult> {
   silenceChildLegacyNotice();
+  // Before anything is spawned: only the runs given it explicitly stop for a hold.
+  takeUpdateHoldFile();
   const absDir = resolve(targetDir);
   const layout = resolveLayout(absDir);
   const svDir = layout.sourcevisionDir;

@@ -76,17 +76,20 @@ but the page shell).
   memory (`CredentialStore`): 256-bit CSPRNG values, compared in constant
   time, distinct from and not derived from the token. A session ends after
   12 hours idle or 7 days, and every session ends when that server restarts —
-  except when `ndx start` replaces an older hub itself. Then, just before
-  stopping it, `ndx start` asks the old hub (token only, `POST
+  except when `ndx start` replaces an older hub itself, or the desktop app
+  stops it for an update (`ndx hub stop --for-update`, below). Then, just
+  before stopping it, the command asks the old hub (token only, `POST
   /api/hub/handover`) to write its live sessions to
   `<ndx home>/hub-sessions.handover.json`: the SHA-256 digest of each with its
   expiries, never the credential, a nonce, a ticket or the token, in a file
   written owner-only the way `auth.token` is. The new hub deletes the file as
   it starts and keeps the sessions only when the file is under two minutes old
-  and was written for the same home, port and token; it matches a presented
-  credential by digest, in constant time, under the same cap. The browser's
-  credential stays in `sessionStorage` for that one origin. `ndx hub stop`
-  removes any hand-over, so a stop still signs every tab out.
+  (thirty for an update) and was written for the same home, port and token;
+  it matches a presented credential by digest, in constant time, under the
+  same cap. The browser's credential stays in `sessionStorage` for that one
+  origin. A plain `ndx hub stop` removes any hand-over, so a stop still signs
+  every tab out. The same file carries the queue (see
+  [Holding new runs for an update](#holding-new-runs-for-an-update)).
 
 **The landing exchange.** `ndx start` asks the server it just started or
 registered with — over a token-bearing request, after identifying the listener
@@ -352,6 +355,136 @@ outside libuv's job object, or they would die with the server before they could
 look, and leave what they started through a shell with nothing alive above it.
 `tests/integration/server-teardown-children.test.ts` kills a real server both
 ways and checks a shell-started grandchild is gone.
+
+## Holding new runs for an update
+
+The desktop app updates n-dx at a quiet moment, and an update restarts the
+hub. It first takes a hold (`POST /api/hub/hold { holder, reason, ttlMs }`,
+renewed by the same holder, released by `DELETE /api/hub/hold { holder }`),
+then polls `GET /api/hub/live-work` until it answers `quiet`. All three take
+the per-user token only, as `/api/hub/handover` does.
+
+- **One hold, always on a timer.** It lives in the hub's `AdmissionGate`, in
+  memory. Another holder gets 409 naming the first. `ttlMs` defaults to 60 s
+  and is clamped to 5 min, so a crashed app cannot leave the machine paused.
+- **Held means nothing starts.** `decideAdmission` stays the only decision: a
+  held snapshot admits nothing, so new and queued runs wait with reason
+  `"held"` and the drain releases nothing. Releasing or expiring drains at
+  once. The queue snapshot, the admission header and the dashboard say new
+  work is paused for an update.
+- **Quiet counts what a restart would end.** Dashboard runs (epic-by-epic
+  too), dashboard commands, Sidecar turns and MCP sessions with a request in
+  flight or one in the last 2 minutes, summed from each project server's
+  `GET /api/live-work`. A merely connected MCP client is reported as `open` and
+  does not block. A run started in a terminal is not the hub's child and is not
+  counted. A server that cannot be read is `unchecked`, never idle.
+- **No gap between the gate and the server.** A run admitted just before the
+  hold is invisible to its server until the request arrives, so
+  `AdmissionGate.startsInFlight` counts it until its upstream closes (and a
+  replayed queue entry until its start returns). `hub/live-work.ts` reads that
+  count before and after asking the servers.
+- **A running loop stops between tasks.** While held, the hub keeps
+  `<ndx home>/update-hold.json` (owner-only: holder, reason, expiry), rewrites
+  it on renewal, removes it on release or expiry, and removes a stale one when
+  it starts. It gives each project server it spawns the path in
+  `NDX_UPDATE_HOLD_FILE`. The server takes it out of its own env at startup
+  (`server/update-hold.ts`), so self-heal, Sidecar commands and the rest of
+  its children never stop for a hold, and passes it, with a fresh
+  `NDX_RUN_OUTCOME_FILE` (`<ndx home>/run-outcomes/<uuid>.json`), only to
+  dashboard executions and epic-by-epic runs; a terminal run gets neither.
+  hench (`src/process/update-hold.ts`) takes both variables out of its own
+  env, so the agent and gates never see them, and reads the hold file only
+  between tasks in `runLoop`, `runIterations` and `runEpicByEpic`, before
+  choosing the next task. A missing, expired, unreadable or malformed file is
+  no hold, and a run with no outcome file never stops. On a hold it does the
+  usual between-task work, writes `{ outcome: "held-for-update", remaining }`
+  to the outcome file, says on stdout that it stopped and what is left, and
+  exits 0. stdout carries the agent's text, so it never decides an outcome.
+  The reader and writer are in llm-client `update-hold.ts`.
+- **A held run keeps its place.** The project server reads and removes the
+  outcome file after the exit and records such an exit as `held` (not
+  completed or failed), with the original options, mode, `queueOnly`,
+  workspace and what is left (a loop stays a loop; one task left resumes as a
+  single run; a queue run resumes with `--queue-only`). A single run's outcome
+  is ignored, and what is left never exceeds the run's own count. The hub
+  collects held runs with `POST /api/hench/execute/held/take` every drain
+  interval while held and at each health tick, and `AdmissionGate.requeueHeld`
+  puts each at the head of the queue with `resume: true`, once. The server
+  offers a run under a stable `heldId` until the hub acknowledges it with
+  `POST /api/hench/execute/held/ack` after queuing it, so a lost answer or
+  acknowledgment is made good on the next sweep. A fresh ask for the task
+  never replaces a queued resume; while a fresh ask is queued, the held run is
+  not queued, not acknowledged and stays offered. Only the hub's replay sets
+  `resume`: the proxy strips it from a client's execute body. A resume the
+  server refuses (other than 410) or cannot spawn is not offered again: the
+  server drops the held record and shows the run failed with the reason. The replay starts unpinned
+  (no `--task`, no `--reset-deferred`), so no finished task runs again. Stop
+  on a held run forgets it: `held/take` also lists every run the server still
+  holds (`holding`), and the sweep forgets a queued resume not listed there;
+  a replay that still reaches the server gets 410, and the gate drops it
+  without listing it as dropped. Held runs live in the server's memory only,
+  so `held/take` and that 410 name the server process (`instance`, random at
+  startup). When it differs from the one the hub last saw, a respawn lost the
+  runs rather than a Stop: their queued resumes are listed as dropped, saying
+  the project server restarted. Live (`queue.paused`) and the job tray show
+  it as paused for an update.
+- **Work outside the queue is refused.** The hub's gate sees only `POST
+  /api/hench/execute`. While the hold file is in force the project server
+  answers 503 with "New work is paused for an update…" to an epic-by-epic
+  start or resume, the background commands (`init`, `sv-analyze`,
+  `recommend`, `self-heal`, `refresh`, `ci`, `reshape`, and a Sidecar command
+  start) and `POST /api/rex/analyze` (`server/update-hold.ts`). A legacy
+  epic-by-epic run whose hench stopped for the hold is left paused with that
+  message.
+- **A paused loop is not quiet until it is queued.** A loop that has just
+  stopped for the hold is neither running nor in the hub's queue until the
+  next sweep, so each server's `/api/live-work` reports `pausedRuns` (held
+  runs the hub has not acknowledged) and the hub is not quiet while any is. Nor is it
+  while a write the proxy forwarded, to a project or as a hub-scope Sidecar
+  turn, is unanswered (`forwarding`).
+
+### Stopping and starting the hub for the update
+
+When it is quiet, the app runs `ndx hub stop --for-update --holder=<name>`
+(core `web.js`). It refuses with exit code 75, changing nothing, unless that
+holder's hold is in force and `/api/hub/live-work` says quiet. It then asks
+for the hand-over with `{ forUpdate: true, holder }`, and the hub makes the
+last check itself (`Hub.handOver`), so that nothing can start between the
+command's check and the stop:
+
+1. It seals the admission gate, which only the holder of the hold in force
+   can do. From then on the proxy answers 503 to every non-read request (no
+   execute, command or MCP request is forwarded, nor a new hub-scope Sidecar
+   socket), and the queue starts nothing.
+2. It sweeps held runs into the queue, forgetting queued resumes the
+   operator stopped, and asks each server for its paused
+   epic-by-epic runs (`POST /api/rex/execute/handover/export`).
+3. It reads its own live work; anything live, or a server it could not read,
+   lifts the seal and answers 409 with the live work.
+4. It writes the hand-over: sessions, the queue in order (held loops with
+   `resume`, operator notes included — the file is owner-only and read once),
+   the dropped entries and the paused epic-by-epic runs, marked `forUpdate`,
+   which makes it valid for 30 minutes instead of two, since the install runs
+   between the two hubs.
+
+The command then stops the hub as a plain stop does and keeps the file. A hub
+that does not stop has the file removed, and its seal ends with the hold,
+when it returns to normal.
+
+`ndx hub start` starts the hub with no project argument when none runs (and
+does nothing when one does); it brings back what `hub.json` lists. The new hub
+takes the hand-over before it answers anything, puts the entries at the head
+of its queue and starts nothing queued until their projects are healthy (or a
+minute passes). It then gives each server back its held runs (`POST
+/api/hench/execute/held/restore`: shown as paused, Stop removes them, and the
+replay resumes them through the usual resume checks) and its paused
+epic-by-epic runs (`POST /api/rex/execute/handover/restore`: one the hold
+paused continues, one the operator paused stays paused). An entry whose
+project did not come back is kept as dropped with the reason; a held run its
+server would not take back is dropped the same way, never silently. The
+proxy refuses every `/api/hench/execute/held/*` and `/api/rex/execute/handover/*`
+path from anyone but the hub, since it gives a browser's request the same
+token the hub uses.
 
 ## Writes are workspace-scoped
 

@@ -51,6 +51,7 @@ import {
   isIdle,
   jobLabel,
   machineTiles,
+  pausedRunDetail,
   phaseSegments,
   reconcileNotice,
   runnableRowParts,
@@ -303,6 +304,54 @@ function JobCard({ job, navigateTo }: { job: LiveJobFull; navigateTo: NavigateTo
       ),
       job.startedAt ? h(Elapsed, { startedAt: job.startedAt }) : null,
     ),
+  );
+}
+
+// ── Paused for an update ─────────────────────────────────────────────
+
+type PausedRun = NonNullable<LiveSnapshot["queue"]["paused"]>[number];
+
+/** A run paused between tasks for an update. Stop forgets it, so it never resumes. */
+function PausedCard({ run, refresh }: { run: PausedRun; refresh: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const stop = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/hench/execute/${encodeURIComponent(run.taskId)}/terminate`, {
+        method: "POST",
+        headers: { "X-Ndx-Workspace": run.worktree.key },
+      });
+      if (!res.ok) setError(await errorOf(res, "Could not stop"));
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not stop");
+    } finally {
+      setBusy(false);
+    }
+  }, [run.taskId, run.worktree.key, refresh]);
+  return h("li", { class: "live-card live-card-paused" },
+    h("span", { class: "live-tile-kind", "aria-hidden": "true" }, "Paused"),
+    h("span", { class: "live-card-body" },
+      h("span", { class: "live-card-title" }, run.taskTitle),
+      h("div", { class: "live-card-meta" },
+        h("span", { class: "live-chip live-chip-branch", title: run.worktree.path }, run.worktree.branch ?? run.worktree.name)),
+      h("span", { class: "live-card-step" }, pausedRunDetail(run.remaining)),
+      error ? h("span", { class: "live-error", role: "alert" }, error) : null,
+    ),
+    h("button", { type: "button", class: "cmd-btn cmd-btn-secondary", disabled: busy, onClick: () => { void stop(); } },
+      busy ? "Stopping…" : "Stop"),
+  );
+}
+
+function PausedSection({ snapshot, refresh }: { snapshot: LiveSnapshot; refresh: () => Promise<void> }) {
+  const paused = snapshot.queue.paused ?? [];
+  if (paused.length === 0) return null;
+  return h("section", { "aria-labelledby": "live-paused-h" },
+    h("h3", { id: "live-paused-h", class: "live-section-title" }, "Paused for an update"),
+    h("ul", { class: "live-cards" },
+      paused.map((run) => h(PausedCard, { key: `${run.worktree.key}:${run.taskId}`, run, refresh }))),
   );
 }
 
@@ -566,6 +615,7 @@ export function LiveView({ navigateTo, analyzedAt, jobs }: LiveViewProps) {
         h("div", { key: "body", class: "live-body" },
           h("div", { class: "live-main" },
             needsLook ? h(AttentionSection, { snapshot, navigateTo, refresh }) : null,
+            h(PausedSection, { snapshot, refresh }),
             isIdle(snapshot)
               ? h(IdleState, { snapshot, analyzedAt, jobs, refresh, navigateTo })
               : items.length > 0

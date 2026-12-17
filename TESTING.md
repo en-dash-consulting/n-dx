@@ -1067,6 +1067,22 @@ claude mcp list       # both should report ✔ Connected
 
 No manual JSON editing is needed, and nothing else in the config is touched.
 
+### Family 6 — a FileHandle left for the garbage collector
+
+**Symptom:** on Node 26 a suite exits 1 with every test passing, on
+"A FileHandle object was closed during garbage collection"
+(`ERR_INVALID_STATE`), blamed on an unrelated test. Node 22 only warns
+("Closing file descriptor N on garbage collection").
+
+**Cause:** a test opened a file and never closed it; the collector closed it
+later, during whichever test was running. In hench this is a run that was
+started (`initRunRecord` opens the events file and run log) and never ended.
+
+**Rule:** hench's setup file `packages/hench/tests/setup-run-file-guard.ts`
+fails the test file that leaves a `.events.jsonl` or `.run-logs/*.log` handle
+open, naming the path. End every run a test starts — `finalizeRun`, or
+`startRun`/`endStartedRun` from `packages/hench/tests/helpers/run-lifecycle.ts`.
+
 ### The one place production code knows it is under test
 
 `isRollingMode()` in `packages/hench/src/types/output.ts` returns `false` when

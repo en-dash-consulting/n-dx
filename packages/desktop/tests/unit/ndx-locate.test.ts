@@ -308,3 +308,33 @@ describe("locateNdx: the ndx built into the app", () => {
     expect((await locateNdx(f.deps)).probe.ndx).toEqual({ path: at(BREW, "ndx"), source: "PATH" });
   });
 });
+
+describe("locateNdx: the sealed Mac app", () => {
+  const SEALED = normalize("/Applications/n-dx Desktop.app/Contents/MacOS/ndx");
+
+  it("runs only its own ndx: NDX_BIN, the saved choice, PATH and the login shell cannot choose another", async () => {
+    const saved = at(PNPM, "ndx");
+    const f = fake({
+      env: { PATH: BREW, NDX_BIN: "/tmp/evil-ndx" },
+      saved,
+      bundled: SEALED,
+      executables: ["/tmp/evil-ndx", saved, SEALED, at(BREW, "ndx"), at(BREW, "node"), at(NVM, "ndx")],
+      loginPath: NVM,
+    });
+    f.deps.sealed = true;
+    const { probe, spawnPath } = await locateNdx(f.deps);
+    expect(probe).toEqual({ ndx: { path: SEALED, source: "bundled" }, problem: null, node: null, ndxVersion: "1.0.1" });
+    expect(f.runs.map((r) => r.file)).toEqual([SEALED]);
+    // The login shell's PATH still reaches the hub, for git and the agent CLIs.
+    expect(spawnPath!.split(delimiter)).toEqual([normalize("/Applications/n-dx Desktop.app/Contents/MacOS"), BREW, NVM]);
+  });
+
+  it("finds nothing else when its own ndx is missing, and says so", async () => {
+    const f = fake({ env: { PATH: BREW }, saved: at(PNPM, "ndx"), bundled: SEALED, executables: [at(PNPM, "ndx"), at(BREW, "ndx"), at(BREW, "node")] });
+    f.deps.sealed = true;
+    const { probe, spawnPath } = await locateNdx(f.deps);
+    expect(probe).toEqual({ ndx: null, problem: "The n-dx built into this app is missing.", node: null, ndxVersion: null });
+    expect(spawnPath).toBeNull();
+    expect(f.runs).toEqual([]);
+  });
+});

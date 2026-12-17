@@ -46,13 +46,60 @@ export interface AdmissionLimits {
 export interface AdmissionSnapshot {
   running: number;
   /**
+   * A hold is in force (see {@link AdmissionHold}): nothing is admitted until
+   * it is released or expires. Absent means not held.
+   */
+  held?: boolean;
+  /**
    * The shared reading's `availableBytes`, or `null` when the machine could not
    * be read — which is not the same as "none left", and never holds a run back.
    */
   freeMemoryBytes: number | null;
 }
 
-export type AdmissionReason = "at-capacity" | "low-memory";
+export type AdmissionReason = "held" | "at-capacity" | "low-memory";
+
+/**
+ * A pause on new runs, taken by the desktop app before it updates n-dx: runs
+ * already going finish, nothing new starts, and the queue waits. One at a
+ * time, in memory, and always on a timer, so a holder that crashes cannot
+ * leave the machine paused past {@link MAX_HOLD_TTL_MS}.
+ */
+export interface AdmissionHold {
+  /** Who holds it; only the same holder renews or releases it. */
+  holder: string;
+  /** Why, in the holder's words. */
+  reason: string;
+  since: string;
+  /** When it lapses unless renewed. */
+  expiresAt: string;
+}
+
+/** How long a hold lasts when the request names no `ttlMs`. */
+export const DEFAULT_HOLD_TTL_MS = 60_000;
+/** The longest a hold lasts without renewal. */
+export const MAX_HOLD_TTL_MS = 5 * 60_000;
+/** The shortest: a hold that lapses before its holder can renew it is no hold. */
+export const MIN_HOLD_TTL_MS = 1_000;
+
+/** How often a hold is checked for expiry; fixed, so it never depends on a request. */
+export const HOLD_WATCH_INTERVAL_MS = 1_000;
+
+/** A requested hold length, clamped to [{@link MIN_HOLD_TTL_MS}, {@link MAX_HOLD_TTL_MS}]. */
+export function boundHoldTtl(ttlMs: number | undefined): number {
+  if (ttlMs === undefined || !Number.isFinite(ttlMs)) return DEFAULT_HOLD_TTL_MS;
+  return Math.min(MAX_HOLD_TTL_MS, Math.max(MIN_HOLD_TTL_MS, Math.round(ttlMs)));
+}
+
+/** How a request to take or renew a hold went. */
+export type HoldOutcome =
+  | { ok: true; hold: AdmissionHold; renewed: boolean }
+  | { ok: false; heldBy: AdmissionHold };
+
+/** How a request to release a hold went. */
+export type ReleaseOutcome =
+  | { ok: true; released: boolean }
+  | { ok: false; heldBy: AdmissionHold };
 
 export type AdmissionDecision =
   | { admit: true }
@@ -90,11 +137,22 @@ export interface QueueEntry {
    * dropped at its turn never leaves settings behind.
    */
   saveRun?: Record<string, unknown>;
+  /**
+   * The queue's Run button: the run is confined to the planned run queue
+   * (`--queue-only`), and a held one resumes confined. Replayed as it came.
+   */
+  queueOnly?: true;
+  /**
+   * A dashboard run that stopped between tasks for an update hold, put back
+   * at the head of the queue with what it had left ({@link AdmissionGate.requeueHeld}).
+   * `taskId` names the task it started on; the server resumes without pinning it.
+   */
+  resume?: true;
   enqueuedAt: string;
 }
 
 /** What a queued request replays besides its task. */
-export type ReplayedRunFields = Pick<QueueEntry, "options" | "mode" | "iterations" | "saveRun">;
+export type ReplayedRunFields = Pick<QueueEntry, "options" | "mode" | "iterations" | "saveRun" | "queueOnly" | "resume">;
 
 /** The {@link ReplayedRunFields} a request carried, each only when it did, in the order the execute body lists them. */
 export function replayedRunFields(fields: ReplayedRunFields): ReplayedRunFields {
@@ -103,6 +161,8 @@ export function replayedRunFields(fields: ReplayedRunFields): ReplayedRunFields 
     ...(fields.mode ? { mode: fields.mode } : {}),
     ...(fields.iterations !== undefined ? { iterations: fields.iterations } : {}),
     ...(fields.saveRun ? { saveRun: fields.saveRun } : {}),
+    ...(fields.queueOnly ? { queueOnly: true as const } : {}),
+    ...(fields.resume ? { resume: true as const } : {}),
   };
 }
 
@@ -123,6 +183,11 @@ export type StartOutcome =
     status: number | null;
     /** Why, in the server's words when it gave any. */
     error: string;
+    /**
+     * Forget the entry rather than keep it as dropped: a held run the
+     * operator stopped while it waited is gone by their choice, not refused.
+     */
+    discard?: true;
   };
 
 /**
@@ -195,6 +260,12 @@ export interface QueueSnapshot {
   pressure: MemoryPressure;
   limits: AdmissionLimits;
   /**
+   * A hold is in force: new work is paused for an update, whatever the
+   * machine has room for. Who holds it is not here, because this snapshot
+   * reaches every project's viewer; only that it is held.
+   */
+  held: boolean;
+  /**
    * True when the gate is holding everything back for memory rather than for
    * the session cap — the distinction the Overview strip shows as
    * "admission paused: low memory", because waiting behind other runs and
@@ -209,6 +280,9 @@ export interface QueueSnapshot {
  * Whether a request can start now. Pure, so the policy is testable without a
  * machine in a particular state.
  *
+ * A hold comes first: while one is in force nothing starts, however much room
+ * there is, and the reason says so rather than blaming the machine.
+ *
  * Capacity is checked before memory only so the reason is the more actionable
  * of the two: at the cap, finishing a run releases the next one; below the
  * floor, nothing the operator does inside n-dx helps.
@@ -221,6 +295,7 @@ export function decideAdmission(
   snapshot: AdmissionSnapshot,
   limits: AdmissionLimits,
 ): AdmissionDecision {
+  if (snapshot.held) return { admit: false, reason: "held" };
   if (snapshot.running >= limits.maxSessions) return { admit: false, reason: "at-capacity" };
   if (snapshot.freeMemoryBytes !== null && snapshot.freeMemoryBytes <= limits.memoryFloorBytes) {
     return { admit: false, reason: "low-memory" };
@@ -231,6 +306,12 @@ export function decideAdmission(
 /** Same entry: the same task, in the same workspace of the same project. */
 export function sameQueueEntry(a: QueueEntry, b: Pick<QueueEntry, "projectId" | "workspace" | "taskId">): boolean {
   return a.projectId === b.projectId && a.workspace === b.workspace && a.taskId === b.taskId;
+}
+
+/** Matches `projectId`'s queued resumes that its server's `holding` list does not name. */
+function notHeld(projectId: string, holding: ReadonlyArray<Pick<QueueEntry, "workspace" | "taskId">>): (entry: QueueEntry) => boolean {
+  return (entry) => entry.projectId === projectId && entry.resume === true
+    && !holding.some((held) => held.workspace === entry.workspace && held.taskId === entry.taskId);
 }
 
 /**
@@ -264,12 +345,17 @@ export class AdmissionQueue {
    * ask — which is how a re-ask with `mode: "loop"` came back as one task
    * while its 202 said otherwise.
    *
+   * A queued resume of a run paused for an update is kept as it is: a fresh
+   * ask for its task would otherwise turn the paused loop into a new run
+   * pinned to a task it has already worked.
+   *
    * @returns 1-based position in the queue.
    */
   enqueue(entry: QueueEntry): { position: number; added: boolean } {
     const existing = this.entries.findIndex((e) => sameQueueEntry(e, entry));
     if (existing !== -1) {
       const queued = this.entries[existing];
+      if (queued.resume === true && entry.resume !== true) return { position: existing + 1, added: false };
       this.entries[existing] = {
         projectId: queued.projectId,
         workspace: queued.workspace,
@@ -305,6 +391,13 @@ export class AdmissionQueue {
     return removed;
   }
 
+  /** Remove and return every entry `match` accepts, in queue order. */
+  removeWhere(match: (entry: QueueEntry) => boolean): QueueEntry[] {
+    const removed = this.entries.filter(match);
+    for (const entry of removed) this.entries.splice(this.entries.indexOf(entry), 1);
+    return removed;
+  }
+
   /** 1-based position of a matching entry, or 0 when it is not queued. */
   positionOf(entry: Pick<QueueEntry, "projectId" | "workspace" | "taskId">): number {
     return this.entries.findIndex((e) => sameQueueEntry(e, entry)) + 1;
@@ -332,11 +425,29 @@ export interface AdmissionGateOptions {
   drainIntervalMs?: number;
   /** Called after every change, for anything reporting queue state. */
   onChange?: (snapshot: QueueSnapshot) => void;
+  /**
+   * Called on every take and renewal with the hold, and with null when it
+   * ends — the hub keeps the hold file the runs it spawned read between tasks.
+   */
+  onHoldChange?: (hold: AdmissionHold | null) => void;
+  /**
+   * Called when a seal ends while the hub runs on — its hold released or
+   * lapsed, or the seal lifted — before anything queued is drained. Not
+   * after {@link AdmissionGate.stop}: a hub shutting down keeps its hand-over.
+   */
+  onSealEnd?: () => void;
   log?: (message: string) => void;
 }
 
 export interface AdmitResult {
   admitted: boolean;
+  /**
+   * Present when admitted: the caller forwards the request and calls this
+   * once the project server has answered it, or could not be reached. Until
+   * then the start counts in {@link AdmissionGate.startsInFlight}, because the
+   * server cannot report a run it has not yet received.
+   */
+  settle?: () => void;
   /** 1-based queue position when it was queued; 0 when admitted or refused. */
   position: number;
   reason?: AdmissionReason;
@@ -357,6 +468,20 @@ export class AdmissionGate {
   private draining = false;
   private lastSnapshot: AdmissionSnapshot = { running: 0, freeMemoryBytes: null };
   private lastPressure: MemoryPressure = "unknown";
+  private hold: AdmissionHold | null = null;
+  private holdTimer: ReturnType<typeof setInterval> | undefined;
+  /** Admitted requests not yet answered by their server, plus queued entries being replayed. */
+  private starting = 0;
+  /**
+   * The holder whose hand-over for an update sealed the gate ({@link seal}):
+   * the hub admits and forwards nothing more until it exits, or until that
+   * hold ends, when it returns to normal.
+   */
+  private sealedBy: string | null = null;
+  /** Entries handed over by the hub this one replaced wait for their servers ({@link beginRestore}). */
+  private restoring = false;
+  /** {@link stop} was called: the hub is closing. */
+  private stopped = false;
 
   constructor(options: AdmissionGateOptions) {
     this.options = options;
@@ -405,9 +530,222 @@ export class AdmissionGate {
   async measure(): Promise<AdmissionSnapshot> {
     const running = await this.options.countRunning().catch(() => 0);
     const memory = this.measureMemory();
-    this.lastSnapshot = { running, freeMemoryBytes: memory.availableBytes };
+    // Read after the await, so a hold taken while the count was in flight is seen.
+    this.lastSnapshot = { running, freeMemoryBytes: memory.availableBytes, held: this.isHeld() };
     this.lastPressure = memory.pressure;
     return this.lastSnapshot;
+  }
+
+  /** Nothing starts: a hold is in force, or handed-over entries still wait for their servers. */
+  private isHeld(): boolean {
+    return this.currentHold() !== null || this.restoring;
+  }
+
+  /**
+   * Admit and replay nothing more, for the hand-over before an update. Only
+   * the holder of the hold in force can seal, and the seal ends with that
+   * hold: a hub its command then failed to stop returns to normal once the
+   * hold is released or expires. False when the holder holds nothing.
+   */
+  seal(holder: string): boolean {
+    const hold = this.currentHold();
+    if (!hold || hold.holder !== holder) return false;
+    if (this.sealedBy !== holder) this.log(`[hub] admission: sealed for an update by ${holder}; nothing more starts`);
+    this.sealedBy = holder;
+    return true;
+  }
+
+  /** Lift a seal whose hand-over was refused. */
+  unseal(): void {
+    if (this.sealedBy === null) return;
+    this.log(`[hub] admission: seal by ${this.sealedBy} lifted`);
+    this.sealedBy = null;
+    this.endSeal();
+  }
+
+  /** A seal ended with the hub still running: let the hub cancel its hand-over. */
+  private endSeal(): void {
+    if (!this.stopped) this.options.onSealEnd?.();
+  }
+
+  /** Sealed for an update ({@link seal}); reading it ends a seal whose hold has lapsed. */
+  get sealed(): boolean {
+    this.currentHold();
+    return this.sealedBy !== null;
+  }
+
+  /**
+   * Put the entries the hub this one replaced handed over at the head of the
+   * queue, in their order, and its dropped entries before this hub's, and
+   * start nothing until {@link endRestore}: their servers are not up yet.
+   * An entry already queued here is not added twice.
+   */
+  beginRestore(entries: readonly QueueEntry[], dropped: readonly DroppedEntry[]): void {
+    this.restoring = true;
+    this.lastSnapshot = { ...this.lastSnapshot, held: true };
+    for (const entry of [...entries].reverse()) {
+      if (this.queue.positionOf(entry) === 0) this.queue.unshift(entry);
+    }
+    this.dropped = [...dropped, ...this.dropped].slice(-MAX_DROPPED_ENTRIES);
+    if (entries.length > 0) this.log(`[hub] admission: ${entries.length} queued run(s) handed over; they start once their projects are back`);
+    this.emitChange();
+  }
+
+  /**
+   * Keep queued entries `match` accepts as dropped, with why: their project
+   * did not come back after a hand-over, or its server would not take a
+   * held run back.
+   */
+  dropQueued(match: (entry: QueueEntry) => boolean, error: string): number {
+    const removed = this.queue.removeWhere(match);
+    for (const entry of removed) {
+      this.log(`[hub] admission: dropped queued ${entry.projectId}/${entry.taskId} — ${error}`);
+      this.recordDropped(entry, { started: false, status: null, error });
+    }
+    if (removed.length > 0) this.emitChange();
+    return removed.length;
+  }
+
+  /**
+   * Forget the queued resumes of `projectId` its server no longer holds
+   * (`holding`): the operator stopped them while they waited, so they are gone
+   * by choice, not dropped. Skipped while handed-over entries wait for their
+   * servers, which do not hold them again until they are restored.
+   *
+   * @returns how many were forgotten.
+   */
+  forgetStoppedHeld(projectId: string, holding: ReadonlyArray<Pick<QueueEntry, "workspace" | "taskId">>): number {
+    if (this.restoring) return 0;
+    const removed = this.queue.removeWhere(notHeld(projectId, holding));
+    for (const entry of removed) this.log(`[hub] admission: ${entry.projectId}/${entry.taskId} was stopped while paused; not resuming it`);
+    if (removed.length > 0) this.emitChange();
+    return removed.length;
+  }
+
+  /**
+   * Keep the queued resumes of `projectId` its restarted server no longer
+   * holds (`holding`) as dropped with `error`: the restart lost them, which
+   * the operator did not choose. Skipped while handed-over entries wait for
+   * their servers, as {@link forgetStoppedHeld} is.
+   *
+   * @returns how many were dropped.
+   */
+  dropLostHeld(projectId: string, holding: ReadonlyArray<Pick<QueueEntry, "workspace" | "taskId">>, error: string): number {
+    if (this.restoring) return 0;
+    return this.dropQueued(notHeld(projectId, holding), error);
+  }
+
+  /** The handed-over entries are in place: drain as usual. */
+  endRestore(): void {
+    if (!this.restoring) return;
+    this.restoring = false;
+    this.lastSnapshot = { ...this.lastSnapshot, held: this.currentHold() !== null };
+    this.emitChange();
+    if (this.queue.length > 0) this.armDrain();
+    void this.drain();
+  }
+
+  /** The hold in force, or null. One past its expiry ends here, whatever its timer did. */
+  currentHold(now = Date.now()): AdmissionHold | null {
+    if (this.hold && Date.parse(this.hold.expiresAt) <= now) this.lapse();
+    return this.hold ? { ...this.hold } : null;
+  }
+
+  /**
+   * Take a hold, or renew the one this holder already has. Another holder's
+   * hold is not replaced: the answer names it.
+   */
+  takeHold(holder: string, reason: string, ttlMs?: number, now = Date.now()): HoldOutcome {
+    const current = this.currentHold(now);
+    if (current && current.holder !== holder) return { ok: false, heldBy: current };
+    const ttl = boundHoldTtl(ttlMs);
+    this.hold = {
+      holder,
+      reason,
+      since: current?.since ?? new Date(now).toISOString(),
+      expiresAt: new Date(now + ttl).toISOString(),
+    };
+    this.armHoldWatch();
+    this.lastSnapshot = { ...this.lastSnapshot, held: true };
+    this.options.onHoldChange?.({ ...this.hold });
+    if (!current) {
+      this.log(`[hub] admission: held by ${holder}${reason ? ` (${reason})` : ""}`);
+      this.emitChange();
+    }
+    return { ok: true, hold: { ...this.hold }, renewed: current !== null };
+  }
+
+  /** Release this holder's hold and drain the queue at once. Not an error when nothing is held. */
+  releaseHold(holder: string): ReleaseOutcome {
+    const current = this.currentHold();
+    if (!current) return { ok: true, released: false };
+    if (current.holder !== holder) return { ok: false, heldBy: current };
+    this.log(`[hub] admission: hold released by ${holder}`);
+    this.endHold();
+    return { ok: true, released: true };
+  }
+
+  /**
+   * Starts the project servers may not count yet: admitted requests still
+   * being forwarded, and queued entries being replayed. Read this before
+   * asking the servers what they run, and a run admitted just before a hold
+   * is counted by one or the other.
+   */
+  startsInFlight(): number {
+    return this.starting;
+  }
+
+  private lapse(): void {
+    if (!this.hold) return;
+    this.log(`[hub] admission: hold by ${this.hold.holder} expired`);
+    this.endHold();
+  }
+
+  private endHold(): void {
+    this.hold = null;
+    if (this.sealedBy !== null) {
+      this.log(`[hub] admission: the hold sealing this hub ended; back to normal`);
+      this.sealedBy = null;
+      // Before the drain below: a queued run must not start while a hand-over
+      // that would replay it on the next hub is still on disk.
+      this.endSeal();
+    }
+    this.clearHoldTimer();
+    this.lastSnapshot = { ...this.lastSnapshot, held: this.restoring };
+    this.options.onHoldChange?.(null);
+    this.emitChange();
+    void this.drain();
+  }
+
+  /**
+   * Watch for the hold's expiry on a fixed beat, so no timer's length comes
+   * from a request. One watch serves every renewal; it stops itself once the
+   * hold is gone, and a hold ends within {@link HOLD_WATCH_INTERVAL_MS} of its expiry.
+   */
+  private armHoldWatch(): void {
+    if (this.holdTimer !== undefined) return;
+    this.holdTimer = setInterval(() => {
+      this.currentHold();
+      if (this.hold === null) this.clearHoldTimer();
+    }, HOLD_WATCH_INTERVAL_MS);
+    this.holdTimer.unref?.();
+  }
+
+  private clearHoldTimer(): void {
+    if (this.holdTimer === undefined) return;
+    clearInterval(this.holdTimer);
+    this.holdTimer = undefined;
+  }
+
+  /** Count one start until the returned function is called; calling it again does nothing. */
+  private beginStart(): () => void {
+    this.starting++;
+    let settled = false;
+    return () => {
+      if (settled) return;
+      settled = true;
+      this.starting--;
+    };
   }
 
   /**
@@ -422,8 +760,10 @@ export class AdmissionGate {
     const decision = decideAdmission(snapshot, this.options.limits);
 
     if (decision.admit && this.queue.length === 0) {
+      // Counted in the same tick as the decision, so no hold lands between them.
+      const settle = this.beginStart();
       if (this.forgetDropped(request)) this.emitChange();
-      return { admitted: true, position: 0 };
+      return { admitted: true, position: 0, settle };
     }
 
     // Queuing a request its server will refuse turns a 4xx the operator would
@@ -437,6 +777,28 @@ export class AdmissionGate {
     this.armDrain();
     this.emitChange();
     return { admitted: false, position, reason };
+  }
+
+  /**
+   * Put a run that stopped between tasks for a hold back at the head of the
+   * queue, with what it has left: it was admitted once, and waiting behind
+   * work asked for after it would lose its place. It starts once the hold
+   * ends and the machine has room, like any queued entry. Not added again
+   * when the same task is already queued in that workspace: a resume already
+   * there is this one delivered again, while a fresh ask there leaves it
+   * unqueued, for its server to offer again once that ask has gone.
+   *
+   * @returns true when it is queued now — added, or already queued as a resume.
+   */
+  requeueHeld(entry: Omit<QueueEntry, "enqueuedAt" | "resume">): boolean {
+    const position = this.queue.positionOf(entry);
+    if (position > 0) return this.queue.list()[position - 1].resume === true;
+    this.queue.unshift({ ...entry, resume: true, enqueuedAt: new Date().toISOString() });
+    this.forgetDropped(entry);
+    this.log(`[hub] admission: ${entry.projectId}/${entry.taskId} stopped for the hold; resumes first when it ends`);
+    this.armDrain();
+    this.emitChange();
+    return true;
   }
 
   /**
@@ -457,13 +819,18 @@ export class AdmissionGate {
 
         const entry = this.queue.shift()!;
         let outcome: StartOutcome;
+        const settle = this.beginStart();
         try {
           outcome = await this.options.start(entry);
         } catch (err) {
           outcome = { started: false, status: null, error: (err as Error).message };
+        } finally {
+          settle();
         }
         if (outcome.started) {
           released++;
+        } else if (outcome.discard) {
+          this.log(`[hub] admission: forgot queued ${entry.projectId}/${entry.taskId} — ${outcome.error}`);
         } else {
           // Its project may have gone, or its server now refuses the request;
           // drop it rather than spin on it forever, and keep why.
@@ -497,13 +864,16 @@ export class AdmissionGate {
       availableBytes: this.lastSnapshot.freeMemoryBytes,
       pressure: this.lastPressure,
       limits: this.options.limits,
+      held: this.hold !== null || this.restoring,
       memoryPaused: !decision.admit && decision.reason === "low-memory",
     };
   }
 
-  /** Stop the drain timer. The hub calls this on close. */
+  /** Stop the drain and hold timers. The hub calls this on close. */
   stop(): void {
+    this.stopped = true;
     this.disarmDrain();
+    this.clearHoldTimer();
   }
 
   private recordDropped(entry: QueueEntry, outcome: Extract<StartOutcome, { started: false }>): void {

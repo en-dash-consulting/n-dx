@@ -232,6 +232,12 @@ describe("run modes in the command line", () => {
       .toEqual(["work", "--task=t-1", "--auto", "--iterations=7", "/repo"]);
   });
 
+  it("drops --task and --reset-deferred for an unpinned resume", () => {
+    // A run resumed after an update hold already worked its first task.
+    expect(workCommandArgs({ ...base, mode: "loop", taskStatus: "deferred", unpinned: true }))
+      .toEqual(["work", "--auto", "--loop", "/repo"]);
+  });
+
   it("ignores a count outside the mode that uses it", () => {
     expect(workCommandArgs({ ...base, mode: "loop", iterations: 7 })).not.toContain("--iterations=7");
     expect(workCommandArgs({ ...base, mode: "single", iterations: 7 })).not.toContain("--iterations=7");

@@ -1,7 +1,9 @@
 /**
- * Every process the desktop runs: `ndx start <dir>` when no hub runs, and the
+ * Every process the desktop runs: `ndx start <dir>` when no hub runs, the
  * bounded probes that find `ndx` and Node — `--version` runs and one read of
- * the login shell's PATH.
+ * the login shell's PATH — the sealed Mac app's `codesign --verify` of
+ * its own bundle, and the quiet-moment update's `ndx hub stop --for-update`
+ * and `ndx hub start`.
  *
  * The only module in the desktop that touches `node:child_process`
  * (packages/core/child-process-allowlist.json). No shell parses anything the
@@ -13,7 +15,8 @@
  * behind belongs to the user, not to the app. Called only after `hub.pid` was
  * found naming no live hub — `ndx start` may replace a hub it judges stale,
  * and the desktop must never be the reason a live one is replaced. Never with
- * `--replace-hub`.
+ * `--replace-hub`. The one hub the app may stop is its own, for an update,
+ * held and quiet (`runHubCommand`, src/shared/quiet-update.ts).
  */
 
 import { spawn } from "node:child_process";
@@ -22,7 +25,8 @@ export type SpawnEnv = Record<string, string | undefined>;
 
 export interface StartHubRequest {
   ndxBin: string;
-  projectDir: string;
+  /** `ndx start <dir>`; null runs `ndx hub start`, which brings back the hub a quiet-moment update stopped, queue and all. */
+  projectDir: string | null;
   /** Passed as `--port=<n>` when the launch asked for a specific hub port. */
   port: number | null;
   /** The child's environment: PATH must reach the `node` the `ndx` script runs under. */
@@ -35,14 +39,15 @@ export interface StartedHub {
 }
 
 export function startHubArgs({ projectDir, port }: StartHubRequest): string[] {
-  return ["start", ...(port === null ? [] : [`--port=${port}`]), projectDir];
+  const portArg = port === null ? [] : [`--port=${port}`];
+  return projectDir === null ? ["hub", "start", ...portArg] : ["start", ...portArg, projectDir];
 }
 
 /** Resolves once the process has started; rejects when it cannot (no such binary). */
 export function startHubDetached(request: StartHubRequest): Promise<StartedHub> {
   return new Promise((resolve, reject) => {
     const child = spawn(request.ndxBin, startHubArgs(request), {
-      cwd: request.projectDir,
+      ...(request.projectDir !== null && { cwd: request.projectDir }),
       detached: true,
       stdio: "ignore",
       windowsHide: true,
@@ -54,6 +59,35 @@ export function startHubDetached(request: StartHubRequest): Promise<StartedHub> 
       child.unref();
       resolve({ exited });
     });
+  });
+}
+
+/** How long `ndx hub stop --for-update` and `ndx hub start` get: a hand-over, a ten-second stop grace, or a hub coming up. */
+export const HUB_COMMAND_TIMEOUT_MS = 3 * 60_000;
+
+/**
+ * The quiet-moment update's two hub commands, run with the sealed `ndx`:
+ * `ndx hub stop --for-update --holder=<name>` and `ndx hub start`. Detached
+ * into their own group, so quitting the app never cuts a stop or a start in
+ * half. Resolves with the exit code, or null when it could not run or did not
+ * finish in time — a late command is left to finish, never killed mid-stop.
+ */
+export function runHubCommand(ndxBin: string, args: readonly string[], env: SpawnEnv, timeoutMs = HUB_COMMAND_TIMEOUT_MS): Promise<number | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(code);
+    };
+    const child = spawn(ndxBin, args, { detached: true, stdio: "ignore", windowsHide: true, env });
+    const timer = setTimeout(() => {
+      child.unref();
+      finish(null);
+    }, timeoutMs);
+    child.once("error", () => finish(null));
+    child.once("exit", (code) => finish(code));
   });
 }
 
@@ -101,6 +135,40 @@ export function runBounded(file: string, args: readonly string[], opts: RunOptio
     }, timeoutMs);
     child.once("error", () => finish(null));
     child.once("close", (code) => finish(code === 0 ? out : null));
+  });
+}
+
+export type SignatureCheck = { ok: true } | { ok: false; reason: string; timedOut: boolean };
+
+/** How long the app's own signature check may take: a deep check reads the whole bundle. */
+export const SIGNATURE_TIMEOUT_MS = 60_000;
+
+/**
+ * `codesign <args>` (from sealed-app.ts's `codesignVerifyArgs`), as the sealed
+ * Mac app's check of its own bundle before it starts n-dx. Not ok on a non-zero
+ * exit, a timeout or a missing `codesign`, with codesign's own words.
+ */
+export function verifyCodeSignature(args: readonly string[], timeoutMs = SIGNATURE_TIMEOUT_MS): Promise<SignatureCheck> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: SignatureCheck) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const child = spawn("/usr/bin/codesign", args, { stdio: ["ignore", "ignore", "pipe"], detached: true, windowsHide: true });
+    let err = "";
+    child.stderr.setEncoding("utf-8");
+    child.stderr.on("data", (chunk: string) => {
+      if (err.length < PROBE_MAX_BYTES) err += chunk.slice(0, PROBE_MAX_BYTES - err.length);
+    });
+    const timer = setTimeout(() => {
+      if (child.pid !== undefined) killGroup(child.pid);
+      finish({ ok: false, reason: `the check did not finish within ${Math.round(timeoutMs / 1000)} s`, timedOut: true });
+    }, timeoutMs);
+    child.once("error", (e) => finish({ ok: false, reason: `codesign could not run (${(e as NodeJS.ErrnoException).code ?? e.message})`, timedOut: false }));
+    child.once("close", (code) => finish(code === 0 ? { ok: true } : { ok: false, reason: err.trim().split("\n").slice(-2).join(" ") || `codesign exited ${code}`, timedOut: false }));
   });
 }
 
