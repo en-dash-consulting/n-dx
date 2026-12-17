@@ -246,8 +246,13 @@ items:
     lastModified: "2026-12-15T15:07:21.146Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fcdcd05f-a6cb-40a8-96d4-e3a828b5c1c4":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T05:06:36.241Z"
-    activeIntervals: [{"start":"2026-12-17T05:06:36.241Z"}]
-    lastModified: "2026-12-17T05:06:36.883Z"
+    completedAt: "2026-12-17T05:38:03.486Z"
+    endedAt: "2026-12-17T05:38:03.486Z"
+    activeIntervals: [{"end":"2026-12-17T05:19:40.313Z","start":"2026-12-17T05:06:36.241Z"},{"end":"2026-12-17T05:38:03.486Z","start":"2026-12-17T05:38:03.486Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected c68da0e5edb76ae0cc8856704d56e1d3ea15aabd]: desktop, graview-face, llm-client, sourcevision, web\nFailing tests (27):\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n… and 19 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand on commit 5feeb35c1. The hench gate (run 3e59659e) failed in the sandbox, in suites \"desktop, graview-face, llm-client, sourcevision, web\" and in root's loopback-only files: listen EPERM / loopback unavailable. The one other failure, llm-client repo-trust (run-posture), passes outside the sandbox (83/83). I re-ran the gate's own command outside the sandbox at 5feeb35c1 (node scripts/run-all-tests.mjs affected c68da0e5e): 17/17 suites passed, among them root 5741, hench 6451, llm-client 3186, web 9815, sourcevision 3754, desktop 267 and graview-face 47. The required cli-dev (2/2) and scheduler-startup (12/12) also passed. unit-tier-register record: 0 unregistered, 0 stale, 0 missing. Covered on macOS only; Linux and Windows haven't run it."
+    lastModified: "2026-12-17T05:38:03.486Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
