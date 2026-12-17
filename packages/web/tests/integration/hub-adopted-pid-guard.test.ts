@@ -26,6 +26,33 @@ import { ProjectSupervisor, registryPath, startHub } from "../../src/hub/index.j
 import type { HubHandle } from "../../src/hub/index.js";
 import { readProcessIdentity } from "../../src/hub/process-identity.js";
 
+/**
+ * Set to answer `readProcessIdentity` for the supervisor; null reads the real
+ * identity. Lets a case change a live pid's identity on every platform — a
+ * chdir would change it only on macOS, where lsof reports the directory.
+ */
+const identityStub = vi.hoisted(() => ({ read: null as null | ((pid: number) => Promise<string | null>) }));
+
+vi.mock("../../src/hub/process-identity.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/hub/process-identity.js")>();
+  return {
+    ...actual,
+    readProcessIdentity: (pid: number) => (identityStub.read ? identityStub.read(pid) : actual.readProcessIdentity(pid)),
+  };
+});
+
+/** Record every non-probe signal; deliver it only when `deliver` is set. */
+function recordSignals(deliver: boolean): Array<[number, string | number | undefined]> {
+  const realKill = process.kill.bind(process);
+  const sent: Array<[number, string | number | undefined]> = [];
+  vi.spyOn(process, "kill").mockImplementation((pid: number, signal?: string | number) => {
+    if (signal === 0) return realKill(pid, 0);
+    sent.push([pid, signal]);
+    return deliver ? realKill(pid, signal) : true;
+  });
+  return sent;
+}
+
 /** How long a decoy is watched for a signal that must not come. See the wall-clock inventory. */
 const ABSENCE_WINDOW_MS = 1_000;
 const STOP_GRACE_MS = 200;
@@ -114,6 +141,7 @@ const cleanups: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  identityStub.read = null;
   while (cleanups.length) await cleanups.pop()!();
 });
 
@@ -204,6 +232,51 @@ describe("hub adopted-pid guard", () => {
     await new Promise((resolve) => setTimeout(resolve, ABSENCE_WINDOW_MS));
     expect(decoyUntouched(reused)).toEqual({ signals: [], exitCode: null, signalCode: null });
     expect(decoyUntouched(adopted)).toEqual({ signals: [], exitCode: null, signalCode: null });
+  });
+
+  /** Attach to `decoy` as identity "adopted", then fail one health probe with the identity now `identityAtStop`. */
+  async function failProbeWithIdentity(repo: string, decoy: Decoy, standIn: StandIn, identityAtStop: string) {
+    let identity = "adopted";
+    identityStub.read = async (pid) => (pid === decoy.pid ? identity : null);
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), {
+      stopGraceMs: STOP_GRACE_MS,
+    });
+    await sup.attach();
+    expect(sup.status()).toMatchObject({ state: "healthy", attached: true, pid: decoy.pid });
+
+    identity = identityAtStop;
+    standIn.mode = "hold";
+    const tick = sup.healthCheck();
+    await standIn.held;
+    standIn.failHeld();
+    await tick;
+    return sup;
+  }
+
+  it("does not signal the adopted pid once its identity has changed", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo);
+    const sent = recordSignals(false);
+
+    const sup = await failProbeWithIdentity(repo, decoy, standIn, "someone else");
+
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+  });
+
+  it("stops the adopted pid while its identity is unchanged", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo);
+    const sent = recordSignals(true);
+    const exited = new Promise((resolve) => decoy.child.once("exit", (_code, signal) => resolve(signal)));
+
+    const sup = await failProbeWithIdentity(repo, decoy, standIn, "adopted");
+
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
+    expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)[0]).toBe("SIGTERM");
+    await exited;
   });
 
   it("never signals its own pid, whatever the record says", async () => {
