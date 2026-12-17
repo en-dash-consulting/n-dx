@@ -5,7 +5,15 @@ items:
     lastModified: "2026-12-17T16:36:38.912Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "98aaa2df-5616-476c-ad15-fa91771de7a1":
-    lastModified: "2026-12-17T16:36:37.525Z"
+    status: "completed"
+    startedAt: "2026-12-17T16:47:16.537Z"
+    completedAt: "2026-12-17T16:48:51.421Z"
+    endedAt: "2026-12-17T16:48:51.421Z"
+    activeIntervals: [{"end":"2026-12-17T16:48:26.516Z","start":"2026-12-17T16:47:16.537Z"},{"end":"2026-12-17T16:48:51.421Z","start":"2026-12-17T16:48:51.421Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected f7241cbce48d493db8b45df3c72493c72aa6399f]: web\nLast 20 lines of the test gate output:\n──────── root policy (static) ────────\n RUN  v5.1.2 /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22\n Test Files  9 passed (9)\n      Tests  271 passed (271)\n   Start at  11:48:19\n   Duration  3.14s (tests 96%, setup 2%, transform 1%, import 1%)\n──────── @n-dx/web ────────\n> @n-dx/web@1.0.1 test /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/web\n> node ../../scripts/run-vitest-bind-aware.mjs web\ntest-gate: excluded={\"profile\":\"web\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/unit/server/capture-ask.test.ts\",\"tests/unit/server/capture-next-steps.test.ts\",\"tests/unit/server/capture-recommendations.test.ts\",\"tests/unit/server/con…\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n/Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/web:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @n-dx/web@1.0.1 test: `node ../../scripts/run-vitest-bind-aware.mjs web`\nExit status 1\n──────── summary ────────\n  PASS  root policy (static)\n  FAIL  @n-dx/web             → .test-logs/n-dx-web.log\n1/2 suites passed — failed: @n-dx/web\ntest-gate: failed-suites=web\nValidation slot: ran inside the slot of the process that started this runner"
+    resolutionType: "code-change"
+    resolutionDetail: "navigation.spec.ts now imports STAGE_ORDER and polls the .stage-card data-stage values to equal it in order, with the same 10_000 ms timeout, replacing the stale toHaveCount(4) (fd96eb335). Test-only; closed on evidence, see the gate_verified_on_evidence log entry."
+    lastModified: "2026-12-17T16:48:51.421Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "cae0b8c4-2e88-4919-a878-6c6156a8302e":
     status: "completed"
