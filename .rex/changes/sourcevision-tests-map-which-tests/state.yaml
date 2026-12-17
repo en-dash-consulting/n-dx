@@ -67,7 +67,15 @@ items:
     lastModified: "2026-12-15T11:42:01.365Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7b9d4073-ca67-4fb1-9fb9-2d261ef23a41":
-    lastModified: "2026-12-16T18:00:09.764Z"
+    status: "completed"
+    startedAt: "2026-12-17T03:44:41.982Z"
+    completedAt: "2026-12-17T04:14:33.789Z"
+    endedAt: "2026-12-17T04:14:33.789Z"
+    activeIntervals: [{"end":"2026-12-17T03:51:54.074Z","start":"2026-12-17T03:44:41.982Z"},{"end":"2026-12-17T04:14:33.789Z","start":"2026-12-17T04:14:33.789Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected a7b373c0507167ae488355561f9ce044e385ad5c]: sourcevision, web\nFailing tests (1):\n- tests/integration/command-effects-manifest-contract.test.js > command manifest ↔ core effects\n  Error: Required loopback fixture unavailable (EPERM)"
+    resolutionType: "code-change"
+    resolutionDetail: "Work commit 5467b6af7 (run f1734a14). Closed by hand: the gate (trusted, affected a7b373c05) failed only for sandbox causes (command-effects listen EPERM, loopback unavailable in sourcevision and web). Own runs outside the sandbox on 5467b6af7: build, typecheck and validate ok; affected a7b373c05 6/6; graview-face 47; required 20; root cross-package contracts 356. Revert proof: 11 of the 15 new test cases fail, all A1, A2 and A10 cases; the 4 that pass guard already-correct behaviour (naming candidate listed first, a barrel no candidate resolves, inline arrow and method members); no older test fails. Linux and Windows have not run this commit."
+    lastModified: "2026-12-17T04:14:33.789Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8184deae-c965-4238-81d0-8c2ac5fafad4":
     status: "completed"
