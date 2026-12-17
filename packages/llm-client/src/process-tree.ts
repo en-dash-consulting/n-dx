@@ -376,7 +376,8 @@ export interface TreeKillResult {
   failedLookups: FailedProcessLookup[];
   /**
    * True only when the table was not needed, or was read with state — and, on
-   * Windows, only when taskkill ran.
+   * Windows, only when taskkill ran; under freeze, only when the freeze was
+   * confirmed (see `freezeUnconfirmed`).
    */
   complete: boolean;
   /**
@@ -409,6 +410,13 @@ export interface TreeKillResult {
    * nothing was found or signalled. `complete` is false whenever this is set.
    */
   outputHeldOutsideGroup?: true;
+  /**
+   * POSIX freeze: the deadline passed before one table read showed no new
+   * descendant and every known one stopped or gone. Every process found was
+   * still killed, but one may have forked after the last read, so its child may
+   * still be running. `complete` is false whenever this is set.
+   */
+  freezeUnconfirmed?: true;
 }
 
 /** Why a lookup failed, or what it produced when it did not. */
@@ -819,6 +827,10 @@ export function describeIncompleteTreeKill(result: TreeKillResult | undefined): 
     return "The command had already exited while a process it started outside its process group " +
       "still held its output; it could not be found or stopped, and may still be running.";
   }
+  if (result.freezeUnconfirmed && result.table === "read" && result.stateKnown) {
+    return "The process tree kill could not confirm every process the command started had stopped " +
+      "before its time ran out; those it found were killed, but any started since may still be running.";
+  }
   const failures = result.failedLookups.map((f) => `could not run \`${f.command}\` (${f.reason})`);
   const because = failures.length > 0 ? `: ${failures.join("; ")}` : "";
   const what = result.table === "read" && result.tableSource
@@ -905,11 +917,15 @@ function trySignal(
  * the enumeration is finished.
  *
  * WHY IT TERMINATES. SIGSTOP cannot be caught, blocked, or ignored, and a stopped
- * process cannot execute, so it cannot fork. New arrivals can therefore only come
- * from processes that were still running when the last pass read the table, and
- * that set shrinks monotonically. The loop runs to a FIXPOINT — a pass that
- * discovers nothing — rather than a fixed number of rounds, because "two passes is
- * usually enough" is not a guarantee.
+ * process cannot execute, so it cannot fork. But SIGSTOP is not instant: a member
+ * outside the root's group, stopped on its own, can still fork before it stops,
+ * and its child appears only in a later snapshot. So every snapshot both
+ * discovers (stopping anything new) and verifies, and the loop ends at a FIXPOINT:
+ * one snapshot that finds no new descendant and shows every known member stopped
+ * or gone. Then nothing in the tree can fork, so nothing new can appear. Not a
+ * fixed number of rounds — "two passes is usually enough" is not a guarantee.
+ * The deadline bounds it: past it the kill proceeds best-effort and the result
+ * says the freeze was not confirmed (`freezeUnconfirmed`).
  *
  * WHY SIGKILL AND NEVER SIGTERM. A stopped process does not act on SIGTERM: the
  * signal simply queues until something sends SIGCONT. SIGKILL is delivered to
@@ -948,28 +964,28 @@ async function freezeAndKillPosixTree(
   const readTable = async (): Promise<ProcessTable> =>
     report.record(await readProcessTable({ ...lookup, timeoutMs: forceKillTimeoutMs }, rootPid));
 
+  // Discovery and verification are one loop: every snapshot is searched for new
+  // descendants, and the freeze is confirmed only by a snapshot that finds none
+  // AND shows every known member stopped or gone. A member stopped on its own
+  // may still be running in an earlier snapshot, and can fork before it stops;
+  // its child appears only in a later one. If the deadline passes first, kill
+  // anyway — a bounded best-effort kill beats hanging — and report it unconfirmed.
   const deadline = Date.now() + forceKillTimeoutMs;
-  let table = await readTable();
+  let confirmed = false;
   for (;;) {
+    const table = await readTable();
     const fresh = descendantsFrom(table, rootPid).filter((pid) => !frozen.has(pid));
-    if (fresh.length === 0) break;
     for (const pid of fresh) {
       trySignal(killGroup, pid, "SIGSTOP");
       frozen.add(pid);
     }
+    if (fresh.length === 0 && [...frozen].every((pid) => isFrozenState(table.stateOf.get(pid)))) {
+      confirmed = true;
+      break;
+    }
     if (Date.now() >= deadline) break;
-    table = await readTable();
-  }
-
-  // VERIFY, rather than assume: a stopped process is observably stopped, so wait
-  // until every member reads as incapable of forking before killing anything. If
-  // the deadline passes first, proceed anyway — a bounded best-effort kill beats
-  // hanging — but the guarantee has degraded and that is worth knowing.
-  while (Date.now() < deadline) {
-    const unfrozen = [...frozen].filter((pid) => !isFrozenState(table.stateOf.get(pid)));
-    if (unfrozen.length === 0) break;
-    await delay(Math.min(GROUP_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())));
-    table = await readTable();
+    // New arrivals are re-read at once; otherwise wait for a member to stop.
+    if (fresh.length === 0) await delay(Math.min(GROUP_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())));
   }
 
   // Leaves before parents: `frozen` was filled root-first in breadth-first order,
@@ -985,7 +1001,8 @@ async function freezeAndKillPosixTree(
   }
 
   await raceWithTimeout(waitForChildExit(child), forceKillTimeoutMs);
-  return report.result();
+  const result = report.result();
+  return confirmed ? result : { ...result, complete: false, freezeUnconfirmed: true };
 }
 
 /**

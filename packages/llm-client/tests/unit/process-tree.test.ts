@@ -476,6 +476,52 @@ describe("terminateProcessTree — POSIX freeze-verify-kill", () => {
     expect(sig.sent.filter((x) => x.signal === "SIGKILL")).not.toEqual([]);
     expect(Date.now() - started).toBeLessThan(5000);
   });
+
+  it("stops and kills a descendant that first appears while waiting for the freeze to show", async () => {
+    // 5000 left the group, so it was stopped on its own and has not stopped yet.
+    // Before it does, it forks 6000, seen first in the third snapshot. Discovery
+    // must run on every snapshot, or 6000 is never stopped, never killed (the
+    // group SIGKILL cannot reach it) and the kill still reports complete.
+    const child = fakeChild(4242);
+    const sig = recorder({ groupExists: true });
+    const ps = fakePs([
+      " 4242     1  T\n 5000  4242  R\n",
+      " 4242     1  T\n 5000  4242  R\n",
+      " 4242     1  T\n 5000  4242  T\n 6000  5000  R\n",
+      " 4242     1  T\n 5000  4242  T\n 6000  5000  T\n",
+    ]);
+
+    const result = await terminateProcessTree(child, { ...posix, killGroup: sig.kill, spawnImpl: ps.impl });
+
+    expect(sig.sent).toContainEqual({ pid: 6000, signal: "SIGSTOP" });
+    const kills = sig.sent.filter((x) => x.signal === "SIGKILL").map((x) => x.pid);
+    expect(kills).toEqual([6000, 5000, -4242]);
+    const firstKill = sig.sent.findIndex((x) => x.signal === "SIGKILL");
+    const lastStop = sig.sent.map((x) => x.signal).lastIndexOf("SIGSTOP");
+    expect(lastStop).toBeLessThan(firstKill);
+    // Complete only after a snapshot that found nothing new and showed 6000 stopped.
+    expect(ps.calls.length).toBeGreaterThanOrEqual(4);
+    expect(result).toMatchObject({ table: "read", stateKnown: true, complete: true });
+    expect(result.freezeUnconfirmed).toBeUndefined();
+  });
+
+  it("reports the kill as unconfirmed when the deadline passes with a member still running", async () => {
+    const child = fakeChild(4242);
+    const sig = recorder({ groupExists: true });
+    const ps = fakePs(" 4242     1  T\n 5000  4242  R\n");
+
+    const result = await terminateProcessTree(child, {
+      ...posix,
+      forceKillTimeoutMs: 150,
+      killGroup: sig.kill,
+      spawnImpl: ps.impl,
+    });
+
+    // Still the bounded best-effort kill, leaves first.
+    expect(sig.sent.filter((x) => x.signal === "SIGKILL").map((x) => x.pid)).toEqual([5000, -4242]);
+    expect(result).toMatchObject({ table: "read", stateKnown: true, complete: false, freezeUnconfirmed: true });
+    expect(describeIncompleteTreeKill(result)).toMatch(/could not confirm/);
+  });
 });
 
 describe("freeze and graceful are distinct policies", () => {
