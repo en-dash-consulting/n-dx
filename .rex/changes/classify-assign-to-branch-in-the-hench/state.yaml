@@ -1,9 +1,16 @@
 schema: "rex/v2"
 items:
   "bc6786b9-fd24-4bfd-8d4f-f0a9a2c1064f":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T16:10:02.026Z"
-    activeIntervals: [{"start":"2026-12-17T16:10:02.026Z"}]
+    completedAt: "2026-12-17T16:16:14.165Z"
+    endedAt: "2026-12-17T16:16:14.165Z"
+    activeIntervals: [{"end":"2026-12-17T16:11:44.164Z","start":"2026-12-17T16:10:02.026Z"},{"end":"2026-12-17T16:16:14.165Z","start":"2026-12-17T16:16:14.165Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected d450c07e842e91554faa93bfac61e9a10a054148]: workspace\nLast 20 lines of the test gate output:\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/helpers/hench-mcp-contract.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/helpers/hench-mcp-contract.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner"
+    resolutionType: "code-change"
+    resolutionDetail: "d74c57c57 (run dc42d044) lists assign_to_branch under MCP_CONTRACT.rex.persist and records the classification in hench-mcp-access.md. The run's gate refused because hench's sandbox has no loopback, so it could not run the required socket tests. Outside the sandbox the full root suite passes: 5,695 passed, 16 skipped, 0 failed. The three contract tests that failed after the main merge now pass."
+    appliedAt: "2026-12-17T16:16:14.165Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T16:08:32.705Z"
-    lastModified: "2026-12-17T16:10:02.694Z"
+    lastModified: "2026-12-17T16:16:14.165Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
