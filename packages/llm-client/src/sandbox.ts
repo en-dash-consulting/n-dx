@@ -24,15 +24,16 @@
  * - **Network.** `loopback` by default for tool children — the parent makes
  *   the LLM calls, so a test suite or build gets localhost and Unix sockets
  *   inside the project and scratch directories, and nothing else: no other
- *   host, no DNS, no Docker or ssh-agent socket. On macOS Seatbelt cannot
- *   filter loopback by port or peer, so `loopback` reaches every listener on
+ *   host, no DNS, no Docker or ssh-agent socket. On Linux `loopback` is a
+ *   private per-run network namespace (`bwrap --unshare-net`) with its own
+ *   loopback, so it reaches no host listener, and is the same namespace as
+ *   `none`. On macOS Seatbelt can name an exact port but not a range or the
+ *   run's own ephemeral listeners, so `loopback` reaches every listener on
  *   the host's loopback (other worktrees' dev servers, the hub, local
- *   databases). That is an interim grant until the confined loopback
- *   validation change (9a63b049) moves required network assertions onto
- *   fixtures the run owns; the default then returns to `none`. On Linux
- *   `loopback` is a private network namespace with its own loopback, so it
- *   reaches no host listener, and is the same namespace as `none`. `none`
- *   denies all network, loopback included, on macOS. `vendor` for the
+ *   databases); that is the accepted trade-off. An operator who wants
+ *   loopback denied on macOS sets `sandbox.network` to `none`, which denies
+ *   all network there. Change 9a63b049 may narrow macOS further where
+ *   Seatbelt can enforce it. `vendor` for the
  *   vendor CLI on macOS: TCP to port 443 on any host, the system resolver
  *   (mDNSResponder, not raw UDP 53), loopback, and Unix sockets only inside the
  *   project and scratch directories. Seatbelt cannot filter by hostname or by

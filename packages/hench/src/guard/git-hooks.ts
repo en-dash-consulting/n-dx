@@ -14,9 +14,9 @@
  * read-only to the toolchain and to hench's own state and the operator's local
  * config; no credential directories; the tool network setting (`loopback`
  * unless the operator set `sandbox.network` to `none`, or to `allow`, which a
- * hook that fetches needs). On macOS `loopback` reaches every listener on the
- * host's loopback, an interim grant until the confined loopback validation
- * change (9a63b049) narrows it. The PRD stays writable because the commit stages PRD files hench
+ * hook that fetches needs). On Linux `loopback` is a private per-run loopback
+ * that reaches no host listener; on macOS it reaches every listener on the
+ * host's loopback, the accepted trade-off. The PRD stays writable because the commit stages PRD files hench
  * wrote and a formatter hook may rewrite staged files.
  *
  * When the operator turned the sandbox off, or the host has no backend, no

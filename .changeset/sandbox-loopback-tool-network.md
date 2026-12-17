@@ -10,6 +10,6 @@ Action needed: to keep denying loopback on macOS, set `sandbox.network` to `none
 
 `loopback` allows binding, accepting and connecting on localhost and Unix sockets inside the project and scratch directories. Other hosts, DNS and the Docker and ssh-agent sockets stay denied. Before this, the default `none` also blocked localhost, so every test suite that starts a local server failed inside the sandbox.
 
-On macOS Seatbelt cannot filter loopback by port or peer, so `loopback` reaches every listener on the machine's loopback, including other worktrees' dev servers and the hub. This is an interim grant until confined loopback validation moves required network tests onto fixtures the run owns. On Linux `loopback` is a private network namespace, so nothing on the host's loopback is reachable, and `none` is the same namespace there.
+On Linux `loopback` is a private per-run network namespace, so nothing on the host's loopback is reachable, and `none` is the same namespace there. On macOS Seatbelt can name an exact port but not a range or the run's own ephemeral listeners, so `loopback` reaches every listener on the machine's loopback, including other worktrees' dev servers and the hub. That is the accepted trade-off; set `none` to deny loopback on macOS.
 
 A repository still cannot set the value: a tracked `.n-dx.json` or a committed `.n-dx.local.json` is ignored. `ndx config sandbox.network` accepts `loopback`, and the run's posture line reads `tool network loopback` by default. The vendor CLI's network is unchanged.
