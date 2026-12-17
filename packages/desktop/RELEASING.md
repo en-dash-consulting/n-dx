@@ -275,7 +275,8 @@ but its jobs run in the `desktop-release` environment, so a reviewer approves
 them.
 
 1. It refuses a version whose `desktop-v<version>` tag or release (draft
-   included) exists, as the signed release does.
+   included) exists, as the signed release does, and stops if either lookup
+   fails.
 2. It typechecks, tests and builds `@n-dx/desktop`, then runs
    `package:mac --arch=arm64` ad-hoc signed (no `NDX_DESKTOP_SIGN_IDENTITY`,
    not notarized).
@@ -284,10 +285,12 @@ them.
    --strict`, then `tests/smoke/desktop.smoke.mjs` on the zip's app.
 4. It names the files `n-dx-Desktop-<version>-arm64-unsigned.dmg|zip`, writes
    `SHA256SUMS.txt`. A separate `attest` job, the only one that can sign and
-   one that runs no project code, downloads them, checks `SHA256SUMS.txt`
-   strictly and attests their build provenance. Anyone can check a download
+   one that runs no project code, downloads them, requires exactly those two
+   files, each listed once in `SHA256SUMS.txt` and nothing else beside it,
+   checks them and attests their build provenance. Anyone can check a download
    with `gh attestation verify <file> --repo en-dash-consulting/n-dx`.
-5. It creates a **draft** prerelease `desktop-v<version>` titled
+5. After the same file check, it creates a **draft** prerelease
+   `desktop-v<version>` of those two files and `SHA256SUMS.txt`, titled
    "n-dx Desktop <version> (unsigned preview, Apple silicon)", never Latest.
    The notes say it is unsigned and not notarized and link
    https://docs.n-dx.dev/desktop/, which explains how to open it. Review the

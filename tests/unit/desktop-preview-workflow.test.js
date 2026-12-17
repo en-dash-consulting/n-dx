@@ -5,8 +5,11 @@
  * prerelease that is never Latest. A separate job that runs no project code
  * is the only one that attests their provenance.
  */
-import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { afterEach, describe, it, expect } from "vitest";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { block, jobScalar, meaningful, parseJobs, parseSteps } from "../helpers/github-workflow.js";
 
@@ -25,6 +28,7 @@ const step = (job, name) => {
 const permissions = (job) =>
   Object.fromEntries((block(jobs[job], "permissions", 4) ?? []).filter(meaningful).map((l) => l.trim().split(/:\s*/)));
 const BUILD_CHECK = "Check the packaged app";
+const FILE_CHECK = "Check the files against SHA256SUMS.txt";
 
 describe("desktop preview workflow", () => {
   it("starts only by hand and grants nothing at file level", () => {
@@ -68,9 +72,14 @@ describe("desktop preview workflow", () => {
     expect(download.name).toBe("desktop-preview");
     const attest = steps.find((s) => s.uses?.startsWith("actions/attest-build-provenance@"));
     expect(attest).toBeDefined();
-    expect(code(jobs.attest)).toMatch(/subject-path: \|\n\s+artifacts\/n-dx-Desktop-\*-arm64-unsigned\.dmg\n\s+artifacts\/n-dx-Desktop-\*-arm64-unsigned\.zip/);
+    // Exactly the two files the check named, never a glob.
+    expect(code(jobs.attest)).toMatch(/subject-path: \|\n\s+artifacts\/\$\{\{ steps\.files\.outputs\.dmg \}\}\n\s+artifacts\/\$\{\{ steps\.files\.outputs\.zip \}\}$/);
+    expect(workflow).not.toContain("n-dx-Desktop-*");
     const check = steps.find((s) => s.run.includes("sha256sum --check --strict SHA256SUMS.txt"));
+    expect(check.id).toBe("files");
     expect(check["working-directory"]).toBe("artifacts");
+    expect(check.VERSION).toBe("${{ needs.build.outputs.version }}");
+    expect(jobs.build).toContain("      version: ${{ steps.version.outputs.version }}");
     expect(download.index).toBeLessThan(check.index);
     expect(check.index).toBeLessThan(attest.index);
     // Nothing from the repository runs here: no checkout, install, build or project script.
@@ -118,7 +127,7 @@ describe("desktop preview workflow", () => {
     const rename = step("build", "Name the files unsigned and write SHA256SUMS.txt").run;
     expect(rename).toContain('mv "n-dx-Desktop-$VERSION-arm64.$ext" "n-dx-Desktop-$VERSION-arm64-unsigned.$ext"');
     expect(rename).toContain("for ext in dmg zip; do");
-    expect(rename).toContain("> SHA256SUMS.txt");
+    expect(rename).toContain('shasum -a 256 "n-dx-Desktop-$VERSION-arm64-unsigned.dmg" "n-dx-Desktop-$VERSION-arm64-unsigned.zip" > SHA256SUMS.txt');
     expect(stepsOf("build").some((s) => s.uses?.startsWith("actions/attest-build-provenance@"))).toBe(false);
     const names = stepsOf("build").map((s) => s.name);
     // A step's `with: name:` replaces its parsed name, so find the upload by the action it uses.
@@ -146,8 +155,130 @@ describe("desktop preview workflow", () => {
     expect(create).toContain('--title "n-dx Desktop $VERSION (unsigned preview, Apple silicon)"');
     expect(create).toContain("not signed with a Developer ID and not notarized");
     expect(create).toContain("https://docs.n-dx.dev/desktop/");
-    expect(create).toContain("sha256sum --check --strict SHA256SUMS.txt");
     expect(workflow).not.toMatch(/gh release (edit|upload|delete)|--latest(?!=false)/);
+  });
+
+  it("publishes exactly the two checked files and SHA256SUMS.txt, of the version the build made", () => {
+    const names = stepsOf("publish").map((s) => s.name);
+    const create = step("publish", "Create the draft prerelease");
+    expect(names.indexOf(FILE_CHECK)).toBeLessThan(create.index);
+    expect(step("publish", FILE_CHECK).run).toBe(step("attest", FILE_CHECK).run);
+    expect(step("publish", FILE_CHECK).VERSION).toBe("${{ needs.build.outputs.version }}");
+    expect(create["working-directory"]).toBe("artifacts");
+    expect(create.DMG).toBe("${{ steps.files.outputs.dmg }}");
+    expect(create.ZIP).toBe("${{ steps.files.outputs.zip }}");
+    expect(create.BUILT_VERSION).toBe("${{ needs.build.outputs.version }}");
+    expect(create.run).toContain('if [ "$VERSION" != "$BUILT_VERSION" ]; then');
+    expect(create.run).toMatch(/\n"\.\/\$DMG" "\.\/\$ZIP" SHA256SUMS\.txt\n/);
+  });
+});
+
+/**
+ * The step scripts themselves, run the way GitHub runs `shell: bash`
+ * (`bash --noprofile --norc -eo pipefail`), with `gh` stubbed as a function.
+ * The workflow runs on Linux and macOS only, so Windows (whose `bash` may be
+ * WSL's) skips them.
+ */
+describe.skipIf(process.platform === "win32")("desktop preview step scripts under bash", () => {
+  const VERSION = JSON.parse(read("packages/desktop/package.json")).version;
+  const TAG = `desktop-v${VERSION}`;
+  const GUARD = "Read the desktop version and refuse one already released";
+  const temps = [];
+  afterEach(() => {
+    for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  const temp = () => {
+    const dir = mkdtempSync(join(tmpdir(), "desktop-preview-"));
+    temps.push(dir);
+    return dir;
+  };
+  const runStep = (script, { cwd, env = {}, prelude = "" }) => {
+    const dir = temp();
+    const output = join(dir, "github-output");
+    writeFileSync(output, "");
+    const file = join(dir, "step.sh");
+    writeFileSync(file, `${prelude}\n${script}`);
+    const result = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", file], {
+      cwd,
+      env: { ...process.env, GITHUB_OUTPUT: output, ...env },
+      encoding: "utf8",
+    });
+    return { status: result.status, log: `${result.stdout}${result.stderr}`, output: readFileSync(output, "utf8") };
+  };
+
+  describe.each(["build", "publish"])("%s version guard", (job) => {
+    const guard = (gh) => runStep(step(job, GUARD).run, { cwd: ROOT, env: { REPO: "owner/repo" }, prelude: `gh() {\n${gh}\n}` });
+
+    it("passes when both lookups succeed with no match", () => {
+      const result = guard(":");
+      expect(result.status, result.log).toBe(0);
+      expect(result.output).toContain(`version=${VERSION}\n`);
+    });
+
+    it("fails the step when the tag lookup errors", () => {
+      const result = guard('[ "$1" = api ] && return 1\n:');
+      expect(result.status).not.toBe(0);
+      expect(result.output).toBe("");
+    });
+
+    it("fails the step when the release lookup errors", () => {
+      const result = guard('[ "$1" = release ] && return 1\n:');
+      expect(result.status).not.toBe(0);
+      expect(result.output).toBe("");
+    });
+
+    it("refuses an existing tag and an existing release", () => {
+      const tagged = guard(`[ "$1" = api ] && echo "refs/tags/${TAG}"\n:`);
+      expect(tagged.status).toBe(1);
+      expect(tagged.log).toContain(`Tag ${TAG} already exists`);
+      const released = guard(`[ "$1" = release ] && printf '%s\\n' other "${TAG}"\n:`);
+      expect(released.status).toBe(1);
+      expect(released.log).toContain(`A release (draft or published) for ${TAG} already exists`);
+    });
+
+    it("matches whole lines only", () => {
+      const result = guard(`echo "refs/tags/${TAG}.1"; echo "${TAG}-rc"`);
+      expect(result.status, result.log).toBe(0);
+    });
+  });
+
+  describe.each(["attest", "publish"])("%s file check", (job) => {
+    const dmg = `n-dx-Desktop-${VERSION}-arm64-unsigned.dmg`;
+    const zip = `n-dx-Desktop-${VERSION}-arm64-unsigned.zip`;
+    const sum = (name, body) => `${createHash("sha256").update(body).digest("hex")}  ${name}\n`;
+    /** An artifact directory holding `files` and a SHA256SUMS.txt of `lines`. */
+    const artifacts = (files, lines) => {
+      const dir = temp();
+      for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+      writeFileSync(join(dir, "SHA256SUMS.txt"), lines.join(""));
+      return dir;
+    };
+    const check = (dir, version = VERSION) => runStep(step(job, FILE_CHECK).run, { cwd: dir, env: { VERSION: version } });
+
+    it("passes exactly this version's dmg and zip, each listed once, and names them", () => {
+      const result = check(artifacts({ [dmg]: "d", [zip]: "z" }, [sum(dmg, "d"), sum(zip, "z")]));
+      expect(result.status, result.log).toBe(0);
+      expect(result.output).toBe(`dmg=${dmg}\nzip=${zip}\n`);
+    });
+
+    it("fails on an extra archive, listed or not", () => {
+      const other = `n-dx-Desktop-0.0.1-arm64-unsigned.zip`;
+      expect(check(artifacts({ [dmg]: "d", [zip]: "z", [other]: "o" }, [sum(dmg, "d"), sum(zip, "z")])).status).not.toBe(0);
+      expect(check(artifacts({ [dmg]: "d", [zip]: "z", [other]: "o" }, [sum(dmg, "d"), sum(zip, "z"), sum(other, "o")])).status).not.toBe(0);
+    });
+
+    it("fails on a missing file, a missing or duplicate checksum line, or a wrong hash", () => {
+      expect(check(artifacts({ [dmg]: "d" }, [sum(dmg, "d"), sum(zip, "z")])).status).not.toBe(0);
+      expect(check(artifacts({ [dmg]: "d", [zip]: "z" }, [sum(dmg, "d")])).status).not.toBe(0);
+      expect(check(artifacts({ [dmg]: "d", [zip]: "z" }, [sum(dmg, "d"), sum(zip, "z"), sum(zip, "z")])).status).not.toBe(0);
+      expect(check(artifacts({ [dmg]: "d", [zip]: "z" }, [sum(dmg, "d"), sum(zip, "changed")])).status).not.toBe(0);
+    });
+
+    it("fails without a version or for another version's files", () => {
+      const dir = artifacts({ [dmg]: "d", [zip]: "z" }, [sum(dmg, "d"), sum(zip, "z")]);
+      expect(check(dir, "").status).not.toBe(0);
+      expect(check(dir, "9.9.9").status).not.toBe(0);
+    });
   });
 });
 
