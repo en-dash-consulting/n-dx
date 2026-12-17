@@ -829,6 +829,50 @@ describe("network calls to this machine", () => {
       ["fetch", "network", undefined],
     ]);
   });
+
+  it("follows a name only to its own binding, never to a for…of, destructured or imported one of the same name", () => {
+    expect(loopback([
+      'import { url as shared } from "./config.js";',
+      'import { url } from "./config.js";',
+      'it("a", async () => { const url = "http://127.0.0.1:1/x"; await fetch(url); });',
+      'it("b", async () => { for (const url of ["https://example.com/"]) await fetch(url); });',
+      'it("c", async () => { const { url } = config; await fetch(url); });',
+      'it("d", async () => { await fetch(url); });',
+      'it("e", async () => { try { x(); } catch (url) { await fetch(url); } await fetch(shared); });',
+    ].join("\n"))).toEqual([
+      ["fetch", "network", true],
+      ["fetch", "network", undefined],
+      ["fetch", "network", undefined],
+      ["fetch", "network", undefined],
+      ["fetch", "network", undefined],
+      ["fetch", "network", undefined],
+    ]);
+  });
+
+  it("keeps ${base}${tail} as network when a known tail extends the host, and loopback when it starts a path or is unknown", () => {
+    expect(loopback([
+      'const base = "http://localhost";',
+      'it("a", async () => { const tail = ".evil.com/x"; await fetch(`${base}${tail}`); });',
+      'it("b", async () => { const tail = "/x"; await fetch(`${base}${tail}`); });',
+      'it("c", async () => { for (const tail of [".evil.com/x"]) await fetch(`${base}${tail}`); });',
+    ].join("\n"))).toEqual([
+      ["fetch", "network", undefined],
+      ["fetch", "network", true],
+      ["fetch", "network", true],
+    ]);
+  });
+
+  it("judges a request by its options' host or hostname over its URL", () => {
+    expect(loopback([
+      'http.request("http://localhost/x", { hostname: "example.com" });',
+      'http.request("https://example.com/x", { hostname: "127.0.0.1" });',
+      'http.request("http://localhost/x", { method: "GET" });',
+    ].join("\n"))).toEqual([
+      ["http.request", "network", undefined],
+      ["http.request", "network", true],
+      ["http.request", "network", true],
+    ]);
+  });
 });
 
 describe("sample tests under a fixtures directory", () => {

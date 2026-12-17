@@ -1086,36 +1086,109 @@ function returnedValues(fn: ts.FunctionLikeDeclaration): Array<ts.Expression | u
 }
 
 /**
+ * The `name` or `name = value` declaration `id` resolves to, in its own scope
+ * or an enclosing one. Undefined when it resolves to a parameter, a
+ * `for…of`/`for…in` or catch binding, a destructured name, an import, a
+ * function or class, or to nothing in the file: none of those is followed.
+ */
+function plainDeclarationOf(id: ts.Identifier): ts.VariableDeclaration | undefined {
+  const binds = (name: ts.BindingName): boolean => {
+    const names = new Set<string>();
+    boundNames(name, names);
+    return names.has(id.text);
+  };
+  const plain = (d: ts.VariableDeclaration): ts.VariableDeclaration | undefined => ts.isIdentifier(d.name) ? d : undefined;
+  const imports = (s: ts.ImportDeclaration): boolean => {
+    const clause = s.importClause;
+    if (clause === undefined) return false;
+    if (clause.name?.text === id.text) return true;
+    const named = clause.namedBindings;
+    if (named === undefined) return false;
+    return ts.isNamespaceImport(named) ? named.name.text === id.text : named.elements.some((e) => e.name.text === id.text);
+  };
+  for (let n: ts.Node | undefined = id.parent; n !== undefined; n = n.parent) {
+    if (ts.isFunctionLike(n) && n.parameters.some((p) => binds(p.name))) return undefined;
+    if (ts.isCatchClause(n) && n.variableDeclaration !== undefined && binds(n.variableDeclaration.name)) return undefined;
+    if ((ts.isForStatement(n) || ts.isForOfStatement(n) || ts.isForInStatement(n)) &&
+      n.initializer !== undefined && ts.isVariableDeclarationList(n.initializer)) {
+      const d = n.initializer.declarations.find((x) => binds(x.name));
+      if (d !== undefined) return ts.isForStatement(n) ? plain(d) : undefined;
+    }
+    const statements = ts.isSourceFile(n) || ts.isBlock(n) || ts.isModuleBlock(n) || ts.isCaseOrDefaultClause(n) ? n.statements : [];
+    for (const s of statements) {
+      if (ts.isVariableStatement(s)) {
+        const d = s.declarationList.declarations.find((x) => binds(x.name));
+        if (d !== undefined) return plain(d);
+      } else if ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && s.name?.text === id.text) return undefined;
+      else if ((ts.isImportDeclaration(s) && imports(s)) || (ts.isImportEqualsDeclaration(s) && s.name.text === id.text)) return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Judges whether a network call's target is this machine: a URL whose whole
  * host, or a template whose fixed start holds the whole host, is
  * `127.0.0.1`, `::1` or `localhost`; a template that starts with a name
  * holding such a whole URL, followed by nothing, a `/`, `?` or `#` literal,
- * or another substitution (`${base}/x`, `${base}${path}`); a `host`/`hostname`
- * property; or `net.connect`'s host argument. A name is followed to every
- * value the file assigns it, and a call of a function in the file to what it
- * returns, only when each is local; a parameter is never followed. Not read:
- * a substitution after the base that starts a login part (`@host`).
+ * or another substitution whose known values each start with one of those
+ * (`${base}/x`, `${base}${path}`); a `host`/`hostname` property, which wins
+ * over a URL before it (`http.request(url, { hostname })`); or
+ * `net.connect`'s host argument. A name is followed only to the values of the
+ * declaration it resolves to ({@link plainDeclarationOf}), and a call of a
+ * function in the file to what it returns, only when each is local. Not
+ * read: a substitution after the base that starts a login part (`@host`), and
+ * one whose values are unknown (a `for…of` binding, an unassigned name, a
+ * return that cannot be read), which stays local.
  */
-function loopbackJudge(
-  sf: ts.SourceFile,
-  values: ReadonlyMap<string, ts.Expression[]>,
-  scopeCache: Map<ts.Node, Set<string>>,
-): (node: ts.CallExpression | ts.NewExpression, fact: ResolvedTestBehaviorFact) => boolean {
+function loopbackJudge(sf: ts.SourceFile): (node: ts.CallExpression | ts.NewExpression, fact: ResolvedTestBehaviorFact) => boolean {
   const functions = new Map<string, ts.FunctionLikeDeclaration[]>();
+  const values = new Map<ts.VariableDeclaration, ts.Expression[]>();
+  const valuesOf = (d: ts.VariableDeclaration): ts.Expression[] => {
+    let list = values.get(d);
+    if (list === undefined) values.set(d, (list = []));
+    return list;
+  };
   const visit = (n: ts.Node): void => {
     const name = functionName(n);
     if (name !== undefined) functions.set(name, [...(functions.get(name) ?? []), n as ts.FunctionLikeDeclaration]);
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) valuesOf(n).push(peelAwait(n.initializer));
+    else if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left)) {
+      const d = plainDeclarationOf(n.left);
+      if (d !== undefined) valuesOf(d).push(peelAwait(n.right));
+    }
     ts.forEachChild(n, visit);
   };
   visit(sf);
-  const isParameter = (id: ts.Identifier): boolean => {
-    for (let n: ts.Node | undefined = id.parent; n !== undefined; n = n.parent) {
-      if (ts.isFunctionLike(n) && n.parameters.some((p) => { const s = new Set<string>(); boundNames(p.name, s); return s.has(id.text); })) return true;
-      let names = scopeCache.get(n);
-      if (names === undefined) scopeCache.set(n, (names = scopeNames(n)));
-      if (names.has(id.text)) return false;
+  /** The values a name can hold; undefined when it is not followed. */
+  const nameValues = (id: ts.Identifier): ts.Expression[] | undefined => {
+    const d = plainDeclarationOf(id);
+    return d === undefined ? undefined : values.get(d) ?? [];
+  };
+  /** The known text each value of `expr` starts with; a value that cannot be read adds nothing. */
+  const knownStarts = (expr: ts.Expression, depth: number): string[] => {
+    if (depth > 8) return [];
+    const e = peelAwait(expr);
+    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return [e.text];
+    if (ts.isTemplateExpression(e)) {
+      if (e.head.text !== "") return [e.head.text];
+      const [first] = e.templateSpans;
+      return knownStarts(first.expression, depth + 1).map((s) => s === "" ? first.literal.text : s);
     }
-    return false;
+    if (ts.isIdentifier(e)) return (nameValues(e) ?? []).flatMap((v) => knownStarts(v, depth + 1));
+    if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) {
+      return (functions.get(e.expression.text) ?? []).flatMap(returnedValues)
+        .flatMap((v) => v === undefined ? [] : knownStarts(v, depth + 1));
+    }
+    return [];
+  };
+  const keepsHost = (text: string): boolean => /^[/?#]/.test(text);
+  /** True when nothing from `spans[i]` on can extend the host of the base before it. */
+  const tailKeepsHost = (spans: ts.NodeArray<ts.TemplateSpan>, i: number, depth: number): boolean => {
+    if (i >= spans.length) return true;
+    const span = spans[i];
+    const after = (text: string): boolean => text === "" ? tailKeepsHost(spans, i + 1, depth) : keepsHost(text);
+    return knownStarts(span.expression, depth).every((s) => s === "" ? after(span.literal.text) : keepsHost(s));
   };
   const urlIsLocal = (text: string, complete: boolean): boolean => {
     const m = URL_HOST.exec(text);
@@ -1133,11 +1206,11 @@ function loopbackJudge(
       // `${base}/path`: a name holding a whole local URL, then nothing that can change the host.
       const [first] = e.templateSpans;
       const start = peel(first.expression);
-      return ts.isIdentifier(start) && /^(?:[/?#]|$)/.test(first.literal.text) && isLocal(start, "url", depth + 1);
+      const rest = first.literal.text === "" ? tailKeepsHost(e.templateSpans, 1, depth + 1) : keepsHost(first.literal.text);
+      return ts.isIdentifier(start) && rest && isLocal(start, "url", depth + 1);
     }
     if (ts.isIdentifier(e)) {
-      if (isParameter(e)) return false;
-      const assigned = values.get(e.text) ?? [];
+      const assigned = nameValues(e) ?? [];
       return assigned.length > 0 && assigned.every((v) => isLocal(v, form, depth + 1));
     }
     if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) {
@@ -1146,20 +1219,23 @@ function loopbackJudge(
     }
     return false;
   };
-  const hostProperties = (o: ts.ObjectLiteralExpression): boolean => {
-    const hosts = o.properties.filter((p) =>
+  const hostProperties = (o: ts.ObjectLiteralExpression): Array<ts.PropertyAssignment | ts.ShorthandPropertyAssignment> =>
+    o.properties.filter((p): p is ts.PropertyAssignment | ts.ShorthandPropertyAssignment =>
       (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
       (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && (p.name.text === "host" || p.name.text === "hostname"));
-    return hosts.length > 0 && hosts.every((p) =>
-      isLocal(ts.isShorthandPropertyAssignment(p) ? p.name : (p as ts.PropertyAssignment).initializer, "host", 0));
-  };
+  const hostsAreLocal = (hosts: Array<ts.PropertyAssignment | ts.ShorthandPropertyAssignment>): boolean =>
+    hosts.length > 0 && hosts.every((p) => isLocal(ts.isShorthandPropertyAssignment(p) ? p.name : p.initializer, "host", 0));
   return (node, fact) => {
     const args = node.arguments ?? [];
     const first = args[0] === undefined ? undefined : peel(args[0]);
-    if (first !== undefined && ts.isObjectLiteralExpression(first)) return hostProperties(first);
+    if (first !== undefined && ts.isObjectLiteralExpression(first)) return hostsAreLocal(hostProperties(first));
     const isNetConnect = fact.module !== undefined && moduleKey(fact.module) === "net" &&
       (fact.resolvedName === "connect" || fact.resolvedName === "createConnection");
     if (isNetConnect) return args[1] !== undefined && isLocal(args[1], "host", 0);
+    // `http.request(url, { hostname })`: the options' host wins over the URL's.
+    const options = args[1] === undefined ? undefined : peel(args[1]);
+    const optionHosts = options !== undefined && ts.isObjectLiteralExpression(options) ? hostProperties(options) : [];
+    if (optionHosts.length > 0) return hostsAreLocal(optionHosts);
     return first !== undefined && isLocal(first, "url", 0);
   };
 }
@@ -1427,7 +1503,7 @@ export function extractJsTsTestBehaviors(
     addMock({ kind: "timers", ...fakes, ...(whole ? {} : { scoped: true as const }) });
   }
   const clockAt = clockCoverage(sf, covers, timing);
-  const isLoopback = loopbackJudge(sf, values, scopeCache);
+  const isLoopback = loopbackJudge(sf);
   const annotated = facts.map((fact, i): ResolvedTestBehaviorFact => {
     const node = factNodes[i] as ts.CallExpression | ts.NewExpression;
     const holder = holderOf(node);
