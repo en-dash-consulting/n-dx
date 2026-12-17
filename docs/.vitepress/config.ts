@@ -35,6 +35,7 @@ export default defineConfig({
       { text: "Architecture", link: "/architecture/overview" },
       { text: "Packages", link: "/packages/overview" },
       { text: "Extensions", link: "/extensions/" },
+      { text: "Desktop", link: "/desktop/" },
       { text: "Contributing", link: "/contributing/testing" },
     ],
 
