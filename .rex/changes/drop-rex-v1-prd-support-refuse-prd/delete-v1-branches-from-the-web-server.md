@@ -1,0 +1,21 @@
+---
+id: "617bd5e3-bca8-4600-a7e5-a2c180259e04"
+type: "task"
+title: "Delete v1 branches from the web server routes and dashboard views"
+slug: "delete-v1-branches-from-the-web-server"
+summary: "Removes the dashboard's second set of screens and server answers for old-format projects, which no project can reach any more, so each screen has one version to maintain."
+description: "Stage 3. About 25 server files and 30 viewer files branch on the layout.\n\n- **Server.** Examples: routes-rex/product.ts, placement.ts, product-areas.ts, apply.ts, health.ts, people.ts, reads.ts, items.ts, routes-hench.ts, routes-hench-prep.ts, routes-live-task.ts, routes-live.ts, routes-sidecar.ts, routes-status.ts, routes-validation.ts, routes-rex-analysis.ts, prd-io.ts, merge-history.ts, branch-health/conflicts.ts, sidecar/* and start.ts. Also the plan-queue `200 {layout:\"v1\"}` answer if PR #1235 has merged.\n- **Viewer.** Examples: stages.ts `v1Tiles` and `StageDef.v1Tiles`, stage-pages.ts, stage-tiles.ts, stage-side-panels.ts, use-prd-layout.ts, use-project-status.ts, use-product-read.ts, use-live-task.ts, guide.ts, smart-add-input.ts, search-overlay.ts, top-nav.ts, plan-*.ts, inbox*.ts, live-*.ts, product-*.ts, analysis.ts, view-meta.ts, merge-graph.ts and rex-dashboard.ts.\n\nDelete each `prdLayout(rexDir) !== \"v2\"` / `layout === \"v1\"` arm and the v1-only views and tiles. Where the viewer needs no layout at all any more, remove `use-prd-layout` and the server field it reads. The HTTP API is not a declared surface; hub extension endpoints are, and keep their shapes. Delete the web tests and Playwright specs listed for deletion in the stage-1 task log.\n\nFollow packages/web/AGENTS.md layering. Verify the dashboard in a browser on a v2 fixture: Plan, Inbox, Live, Product and Analysis pages render."
+acceptanceCriteria:
+  - "No file under packages/web/src compares a PRD layout to \"v1\" or defines v1-only tiles or views"
+  - "Hub extension endpoint responses are unchanged"
+  - "Web unit, integration and Playwright suites pass, and the main dashboard pages render on a v2 fixture in a browser"
+  - "web architecture and gateway policy tests pass; a patch changeset for @n-dx/web"
+priority: "medium"
+run: {"models":{"claude":"claude-opus-5-5"},"review":true,"reviewModels":{"claude":"claude-opus-5-5"}}
+tags:
+  - "v1-removal"
+  - "web"
+  - "cleanup"
+blockedBy:
+  - "ed63e266-3588-4cd2-83b1-c6ed30e2af08"
+---
