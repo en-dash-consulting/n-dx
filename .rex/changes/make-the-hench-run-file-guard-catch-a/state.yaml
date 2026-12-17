@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "37c24e04-d6a6-4b91-9aa1-624761130fe6":
+    status: "completed"
+    startedAt: "2026-12-17T01:58:33.932Z"
+    completedAt: "2026-12-17T01:58:33.932Z"
+    endedAt: "2026-12-17T01:58:33.932Z"
+    activeIntervals: [{"end":"2026-12-17T01:58:33.932Z","start":"2026-12-17T01:58:33.932Z"}]
+    appliedAt: "2026-12-17T01:58:33.932Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-17T01:39:57.834Z"
+    lastModified: "2026-12-17T01:58:33.932Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "485dbb43-c856-413d-ae4a-ff6fb9138172":
+    status: "completed"
+    startedAt: "2026-12-17T01:40:34.426Z"
+    completedAt: "2026-12-17T01:58:33.932Z"
+    endedAt: "2026-12-17T01:58:33.932Z"
+    activeIntervals: [{"end":"2026-12-17T01:54:06.980Z","start":"2026-12-17T01:40:34.426Z"},{"end":"2026-12-17T01:58:33.932Z","start":"2026-12-17T01:58:33.932Z"}]
+    failureReason: "Test gate failed [command: npm run test]: desktop, graview-face, hench, llm-client, rex, sourcevision, web\nFailing tests (35):\n- gives up at the timeout and kills the child's process group\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n… and 27 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand at 057f1648e on feat/hench-run-file-guard (#1211). No gate passed: the gate (run a0023908, `npm run test`) failed 35 tests in desktop, graview-face, hench, llm-client, rex, sourcevision and web, all needing network, process lookups or ports that hench's sandbox refuses (hub token, process-group kill, port fallback). Own runs outside the sandbox, Node 26.14.0: run-file-guard.test.ts 4 passed with the fix; with the setup file reverted to bada67a83 the new module-leak case failed on 3 of 3 runs and the other 3 passed. Full hench suite with the guard: 395 files, 6442 passed, 1 skipped, exit 0. pnpm typecheck, cli-dev, scheduler-startup and changeset-body-policy (21) pass."
+    lastModified: "2026-12-17T01:58:33.932Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

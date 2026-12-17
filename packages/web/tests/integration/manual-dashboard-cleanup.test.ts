@@ -4,23 +4,33 @@ import { describe, expect, it, vi } from "vitest";
 import { terminateProcessTree } from "@n-dx/llm-client";
 import type { RunningDashboard } from "../e2e-ui/helpers/fixture-project.js";
 import { stopManualDashboard } from "../e2e-ui-manual/helpers/stop-dashboard.js";
+import {
+  LIVENESS_PORT_ENV,
+  standInReportScript,
+  startLivenessProbe,
+  type LivenessProbe,
+} from "../helpers/stand-in-liveness.js";
 
 interface Ready {
   port: number;
-  agentPid: number;
-  vendorPid: number;
 }
+
+const STAND_INS = ["agent", "vendor"] as const;
 
 // No detached groups: this is the topology in the manual suite. On Windows
 // killing the dashboard alone is not a portable child-tree termination plan.
+// Each stand-in registers with the liveness probe: its connection closing,
+// not a PID that Windows may already have reused, is what marks it dead.
+const VENDOR = `${standInReportScript("vendor")}; setInterval(() => {}, 1000);`;
 const AGENT = `
+  ${standInReportScript("agent")}
   const { spawn } = require('node:child_process');
-  const vendor = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  const vendor = spawn(process.execPath, ['-e', ${JSON.stringify(VENDOR)}], { stdio: 'ignore' });
   process.on('SIGTERM', () => {
     vendor.once('exit', () => process.exit(0));
     vendor.kill('SIGTERM');
   });
-  process.send({ vendorPid: vendor.pid });
+  process.send({ started: true });
 `;
 const DASHBOARD = `
   const { spawn } = require('node:child_process');
@@ -29,7 +39,7 @@ const DASHBOARD = `
   let active = true;
   let terminated = false;
   agent.on('exit', () => { active = false; });
-  agent.once('message', ({ vendorPid }) => {
+  agent.once('message', () => {
     const server = createServer(async (req, res) => {
       res.setHeader('Content-Type', 'application/json');
       if (req.url === '/api/hench/execute/status') return res.end(JSON.stringify({ executions: [] }));
@@ -55,23 +65,18 @@ const DASHBOARD = `
     });
     server.on('error', () => {
       // Binding can be refused by the host. Do not orphan the stand-ins
-      // before the parent has received their PIDs in the ready message.
+      // before the parent has seen the ready message.
       agent.once('exit', () => process.exit(1));
       agent.kill('SIGTERM');
     });
-    server.listen(0, '127.0.0.1', () => process.send({ port: server.address().port, agentPid: agent.pid, vendorPid }));
+    server.listen(0, '127.0.0.1', () => process.send({ port: server.address().port }));
   });
 `;
 
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
-}
-
-async function startDashboard(apiFails: boolean): Promise<{ proc: ChildProcess; ready: Ready }> {
+async function startDashboard(apiFails: boolean, probe: LivenessProbe): Promise<{ proc: ChildProcess; ready: Ready }> {
   const proc = spawn(process.execPath, ["-e", DASHBOARD], {
     stdio: ["ignore", "ignore", "pipe", "ipc"],
-    env: { ...process.env, CLEANUP_API_FAIL: apiFails ? "1" : "0" },
+    env: { ...process.env, CLEANUP_API_FAIL: apiFails ? "1" : "0", [LIVENESS_PORT_ENV]: String(probe.port) },
     windowsHide: true,
   });
   const stderr: string[] = [];
@@ -83,46 +88,47 @@ async function startDashboard(apiFails: boolean): Promise<{ proc: ChildProcess; 
       proc.once("exit", (code) => { clearTimeout(timer); reject(new Error(`Dashboard stand-in exited ${code}: ${stderr.join("")}`)); });
       proc.once("error", (error) => { clearTimeout(timer); reject(error); });
     });
+    await probe.waitForRegistered(STAND_INS, 15_000);
     return { proc, ready };
   } catch (error) {
     await terminateProcessTree(proc, { freeze: true });
+    probe.killSurvivors();
     throw error;
   }
 }
 
 describe("manual flow interrupted during an agent run", () => {
   it.each([false, true])("leaves no agent or vendor child alive (termination API fails: %s)", async (apiFails) => {
-    const { proc, ready } = await startDashboard(apiFails);
+    const probe = await startLivenessProbe();
     try {
-      expect(alive(ready.agentPid)).toBe(true);
-      expect(alive(ready.vendorPid)).toBe(true);
-      const stopping = stopManualDashboard({
-        proc, baseUrl: `http://127.0.0.1:${ready.port}`, port: ready.port, stdout: [], stderr: [],
-      } satisfies RunningDashboard, { pollIntervalMs: 1 });
-      if (apiFails) await expect(stopping).rejects.toThrow(/HTTP 500/);
-      else await stopping;
-      expect(proc.exitCode !== null || proc.signalCode !== null).toBe(true);
-      await vi.waitFor(() => {
-        expect(alive(ready.agentPid)).toBe(false);
-        expect(alive(ready.vendorPid)).toBe(false);
-      }, { timeout: 10_000 });
-      if (!apiFails) {
-        // Windows force-terminates on ChildProcess.kill('SIGTERM'); it does
-        // not run the stand-in's POSIX handler that exits with code zero.
-        // Keep checking the exact shutdown result as well as child death.
-        if (process.platform === "win32") expect(proc.signalCode).toBe("SIGTERM");
-        else expect(proc.exitCode).toBe(0);
+      const { proc, ready } = await startDashboard(apiFails, probe);
+      try {
+        // Names are listed in registration order, which is not guaranteed.
+        expect(probe.alive().sort()).toEqual([...STAND_INS].sort());
+        const stopping = stopManualDashboard({
+          proc, baseUrl: `http://127.0.0.1:${ready.port}`, port: ready.port, stdout: [], stderr: [],
+        } satisfies RunningDashboard, { pollIntervalMs: 1 });
+        if (apiFails) await expect(stopping).rejects.toThrow(/HTTP 500/);
+        else await stopping;
+        expect(proc.exitCode !== null || proc.signalCode !== null).toBe(true);
+        // A failure lists each stand-in whose own connection is still open.
+        await vi.waitFor(() => expect(probe.alive(), "stand-ins still connected").toEqual([]), { timeout: 10_000 });
+        if (!apiFails) {
+          // Windows force-terminates on ChildProcess.kill('SIGTERM'); it does
+          // not run the stand-in's POSIX handler that exits with code zero.
+          // Keep checking the exact shutdown result as well as child death.
+          if (process.platform === "win32") expect(proc.signalCode).toBe("SIGTERM");
+          else expect(proc.exitCode).toBe(0);
+        }
+      } finally {
+        await terminateProcessTree(proc, { freeze: true });
+        // Only our stand-ins, and only while their own connection shows them
+        // running, even if a broken helper has already killed their parent.
+        probe.killSurvivors();
+        await vi.waitFor(() => expect(proc.exitCode !== null || proc.signalCode !== null).toBe(true), { timeout: 10_000 });
       }
     } finally {
-      await terminateProcessTree(proc, { freeze: true });
-      // Only our two known child PIDs, retained even if a broken helper has
-      // already killed their parent and destroyed the parentage relation.
-      for (const pid of [ready.vendorPid, ready.agentPid]) {
-        if (alive(pid)) {
-          try { process.kill(pid, "SIGKILL"); } catch { /* already exited */ }
-        }
-      }
-      await vi.waitFor(() => expect(proc.exitCode !== null || proc.signalCode !== null).toBe(true), { timeout: 10_000 });
+      await probe.close();
     }
   });
 });

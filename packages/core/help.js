@@ -1706,6 +1706,65 @@ const ORCHESTRATOR_HELP_DEFS = {
     ],
     related: ["status", "work", "update"],
   },
+  tree: {
+    summary: "show the full PRD hierarchy with color-coded status",
+    description: "Prints every PRD item as an indented tree, colored by status.\nDeleted items are left out. Delegates to 'rex tree'.",
+    usage: "ndx tree [options] [dir]",
+    options: [
+      { flag: "--format=json", description: "Print the same items as JSON ({ items })" },
+    ],
+    examples: [
+      { command: "ndx tree", description: "Show the PRD tree" },
+      { command: "ndx tree --format=json .", description: "Machine-readable hierarchy" },
+    ],
+    related: ["status", "next", "tree-diff"],
+  },
+  "tree-diff": {
+    summary: "compare two PRD trees",
+    description:
+      "Diffs two versions of the PRD tree by item id into added, changed,\n" +
+      "completed, moved and removed. With no flags it compares this checkout's\n" +
+      "working tree against the default branch. Read-only: takes no PRD lock\n" +
+      "and writes nothing. Delegates to 'rex tree-diff'.",
+    usage: "ndx tree-diff [options] [dir]",
+    options: [
+      { flag: "--from=<ref>", description: "Baseline commit (default: the default branch)" },
+      { flag: "--to=<ref>", description: "Target commit (default: the working tree)" },
+      { flag: "--against=<dir>", description: "Compare against another checkout's tree instead of a commit" },
+      { flag: "--json", description: "Machine-readable output (same as --format=json)" },
+      { flag: "--format=markdown", description: "Pull-request comment as host-neutral Markdown" },
+      { flag: "--out=<file>", description: "Write the report to a file instead of stdout" },
+    ],
+    examples: [
+      { command: "ndx tree-diff", description: "What this branch changed, against the default branch" },
+      { command: "ndx tree-diff --from=v0.7.0 --to=HEAD", description: "Compare two commits" },
+      { command: "ndx tree-diff --against=../main-checkout", description: "Compare this worktree against its anchor" },
+    ],
+    related: ["tree", "status"],
+  },
+  claim: {
+    summary: "inspect and free cross-worktree task claims",
+    description:
+      "Lists the task claims worktrees hold, and frees them. A claim is held\n" +
+      "deliberately when a run refused to complete its task because the work\n" +
+      "was still uncommitted; releasing it says that work has been dealt with.\n" +
+      "Delegates to 'rex claim'.",
+    usage: [
+      "ndx claim list [dir]",
+      "ndx claim release <taskId> [dir]",
+      "ndx claim release --all [dir]",
+    ],
+    options: [
+      { flag: "--force", description: "Release even while the holding process is alive" },
+      { flag: "--format=json", description: "Machine-readable output" },
+    ],
+    examples: [
+      { command: "ndx claim list", description: "Show every live claim in this repository" },
+      { command: "ndx claim release abc123", description: "Free one task's claim" },
+      { command: "ndx claim release --all", description: "Free every claim this worktree holds" },
+    ],
+    related: ["next", "work", "status"],
+  },
   readiness: {
     summary: "score how ready this repo is to be worked by an agent",
     description:

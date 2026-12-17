@@ -28,6 +28,13 @@
  * the shell-backed version of that tree, and skips where no shell exists.
  *
  * So: a new kill path needs a liveness case, not another strategy assertion.
+ *
+ * NO PROCESS-TABLE SWEEP, UNLIKE THE llm-client TWIN. `process-tree.ts` also reads
+ * `ps` to reach children that started a process group of their own. Nothing here
+ * reads a process table: POSIX signals the group only, so such a child is never
+ * swept, but no kill can report success from an unread table either.
+ * `tests/unit/tree-kill-parity.test.js` pins only the Windows argv and the
+ * group-leader decision; adding a sweep here is a separate change.
  */
 import { spawnCli } from "./win-spawn.js";
 

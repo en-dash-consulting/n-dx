@@ -20,7 +20,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { initRunRecord } from "../../../src/agent/lifecycle/shared.js";
+import { startRun, endStartedRun } from "../../helpers/run-lifecycle.js";
 import { saveRun, loadRun } from "../../../src/store/runs.js";
 import type { RunLoopPosition } from "../../../src/schema/index.js";
 
@@ -34,11 +34,12 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endStartedRun();
   await rm(tmpBase, { recursive: true, force: true });
 });
 
 async function initWith(loop?: RunLoopPosition) {
-  return (await initRunRecord({
+  return (await startRun({
     taskId: "t-1",
     taskTitle: "A task",
     model: "claude-sonnet-5",

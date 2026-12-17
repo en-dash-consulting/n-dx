@@ -1327,11 +1327,11 @@ describe("shared lifecycle", () => {
     it("does not print the events it records", async () => {
       // The stream is a side channel. Verbose output is whatever it was before
       // this existed, which is what keeps `--verbose` unchanged.
-      const { initRunRecord } = await import("../../../src/agent/lifecycle/shared.js");
+      const { initRunRecord, finalizeRun } = await import("../../../src/agent/lifecycle/shared.js");
       const { emitRunEvent } = await import("../../../src/store/run-events.js");
       const { getCapturedLines } = await import("../../../src/types/output.js");
 
-      await initRunRecord({
+      const { run, memoryCtx } = await initRunRecord({
         taskId: "task-1",
         taskTitle: "Test task",
         model: "sonnet",
@@ -1340,12 +1340,18 @@ describe("shared lifecycle", () => {
         vendor: "claude",
       });
 
-      const before = getCapturedLines().length;
-      const printedBefore = consoleLog.mock.calls.length;
-      emitRunEvent("gate", "Test gate passed", { ok: true });
+      try {
+        const before = getCapturedLines().length;
+        const printedBefore = consoleLog.mock.calls.length;
+        emitRunEvent("gate", "Test gate passed", { ok: true });
 
-      expect(getCapturedLines().length).toBe(before);
-      expect(consoleLog.mock.calls.length).toBe(printedBefore);
+        expect(getCapturedLines().length).toBe(before);
+        expect(consoleLog.mock.calls.length).toBe(printedBefore);
+      } finally {
+        // Close the events file and run log this run opened, even when an
+        // assertion fails, before afterEach removes the directory.
+        await finalizeRun({ run, henchDir, projectDir, memoryCtx });
+      }
     });
 
     it("loads a run record written before eventsPath existed", async () => {
