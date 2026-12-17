@@ -109,4 +109,26 @@ describe("terminateOwnTree", () => {
     await terminateOwnTree({ platform: "win32", pid: 77, execFileSyncImpl: execFileSyncImpl as never, killImpl: vi.fn() });
     expect(execFileSyncImpl).toHaveBeenCalledWith("taskkill", ["/PID", "77", "/T", "/F"], expect.anything());
   });
+
+  it("reports an incomplete kill on Windows when taskkill cannot run", async () => {
+    const execFileSyncImpl = vi.fn(() => {
+      throw Object.assign(new Error("spawnSync taskkill ENOENT"), { code: "ENOENT" });
+    });
+    const killImpl = vi.fn();
+    const result = await terminateOwnTree({ platform: "win32", pid: 77, execFileSyncImpl: execFileSyncImpl as never, killImpl });
+    expect(killImpl.mock.calls).toEqual([[77, "SIGTERM"]]);
+    expect(result).toMatchObject({
+      complete: false,
+      treeWalkFailed: true,
+      failedLookups: [{ command: "taskkill /PID 77 /T /F", reason: "ENOENT" }],
+    });
+  });
+
+  it("stays complete on Windows when taskkill ran and exited non-zero", async () => {
+    const execFileSyncImpl = vi.fn(() => {
+      throw Object.assign(new Error("Command failed: taskkill"), { status: 128 });
+    });
+    const result = await terminateOwnTree({ platform: "win32", pid: 77, execFileSyncImpl: execFileSyncImpl as never, killImpl: vi.fn() });
+    expect(result.complete).toBe(true);
+  });
 });

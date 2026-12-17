@@ -2724,7 +2724,8 @@ async function handleMcpShim(rest) {
 
 async function handleHub(rest) {
   try {
-    exitWithCleanup(await runHub(rest));
+    // `tools` and `__dir`: `ndx hub start` spawns the hub from this install's web entry.
+    exitWithCleanup(await runHub(rest, { tools, __dir }));
   } catch (err) {
     if (err instanceof ExitRequest) throw err;
     console.error(formatError(err));

@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { bundledName, standaloneBinary, standaloneTarget } from "../../scripts/standalone-ndx.mjs";
+import { appBinary, bundledName, runtimeSource, standaloneBinary, standaloneTarget } from "../../scripts/standalone-ndx.mjs";
 
 describe("the standalone ndx each app carries", () => {
   it("uses build-exe's target names", () => {
@@ -19,5 +19,11 @@ describe("the standalone ndx each app carries", () => {
     expect(standaloneBinary("/repo", "darwin", "arm64")).toBe(join("/repo", "dist-exe", "darwin-arm64", "ndx"));
     expect(bundledName("win32")).toBe("ndx.exe");
     expect(bundledName("darwin")).toBe("ndx");
+  });
+
+  it("puts build-exe's sealed copy in the Mac app and the plain one in the Windows app", () => {
+    expect(appBinary("/repo", "darwin", "x64")).toBe(join("/repo", "dist-exe", "darwin-x64", "app", "ndx"));
+    expect(appBinary("/repo", "win32", "x64")).toBe(standaloneBinary("/repo", "win32", "x64"));
+    expect(runtimeSource("/repo")).toBe(join("/repo", "dist-exe", "runtime"));
   });
 });

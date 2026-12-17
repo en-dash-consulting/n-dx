@@ -227,6 +227,12 @@ export interface MachineTile {
   warn: boolean;
 }
 
+/** What the slots tile says while the hub holds new runs for an update. */
+export const HELD_FOR_UPDATE = "New work is paused for an update";
+
+/** Live's paused cards and the job tray's paused row say the same thing. */
+export { pausedRunDetail } from "../hooks/index.js";
+
 /** The machine strip, one tile per question an operator asks before starting more work. */
 export function machineTiles(machine: LiveSnapshot["machine"], runningJobs: number, starting: number): MachineTile[] {
   const { slots, memory, llm, worktrees, spend } = machine;
@@ -236,8 +242,10 @@ export function machineTiles(machine: LiveSnapshot["machine"], runningJobs: numb
       // The scope is in the label so the number cannot pass for the run list's count.
       label: slots.scope === "machine" ? "Hench slots · this machine" : "Hench slots · this repository",
       value: `${slots.inUse} of ${slots.max}`,
-      detail: slots.queued > 0 ? `${starting} starting · ${slots.queued} queued` : `${starting} starting`,
-      warn: slots.available <= 0,
+      detail: slots.held
+        ? HELD_FOR_UPDATE
+        : slots.queued > 0 ? `${starting} starting · ${slots.queued} queued` : `${starting} starting`,
+      warn: slots.held === true || slots.available <= 0,
     },
     { key: "jobs", label: "Running jobs", value: String(runningJobs), detail: null, warn: false },
     {

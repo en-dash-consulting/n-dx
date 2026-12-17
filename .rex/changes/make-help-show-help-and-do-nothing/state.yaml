@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "6106b2b7-a480-47a0-a0ae-3c0e2074fbbe":
+    status: "completed"
+    startedAt: "2026-12-16T16:57:00.447Z"
+    completedAt: "2026-12-16T17:08:56.786Z"
+    endedAt: "2026-12-16T17:08:56.786Z"
+    activeIntervals: [{"end":"2026-12-16T17:01:22.067Z","start":"2026-12-16T16:57:00.447Z"},{"end":"2026-12-16T17:08:56.786Z","start":"2026-12-16T17:08:56.786Z"}]
+    failureReason: "Test gate failed [command: npm run test]: desktop, graview, graview-face, hench, lang-go, lang-java, lang-kit, lang-php, lang-python, lang-runtime, lang-sql, lang-terraform, llm-client, rex, sourcevision, web\nLast 20 lines of the test gate output:\n  FAIL  @n-dx/rex             → .test-logs/n-dx-rex.log\n  FAIL  @n-dx/sourcevision    → .test-logs/n-dx-sourcevision.log\n  FAIL  @n-dx/web             → .test-logs/n-dx-web.log\n0/17 suites passed — failed: root (tests/**), @n-dx/desktop, @n-dx/graview, @n-dx/graview-face, @n-dx/hench, @n-dx/lang-go, @n-dx/lang-java, @n-dx/lang-kit, @n-dx/lang-php, @n-dx/lang-python, @n-dx/lang-runtime, @n-dx/lang-sql, @n-dx/lang-…\ntest-gate: failed-suites=root,desktop,graview,graview-face,hench,lang-go,lang-java,lang-kit,lang-php,lang-python,lang-runtime,lang-sql,lang-terraform,llm-client,rex,sourcevision,web\nValidation slot: ran inside the slot of the process that started this runner\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found\nsh: vitest: command not found"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand; the hench test gate did not pass. Fix in 72891b894: help defs for claim, tree, tree-diff, install-sample and destroy-sample in packages/core/help.js, e2e test tests/e2e/cli-help-runs-nothing.test.js, and a patch changeset for @n-dx/core. Gate cause (environment, not code): a fresh worktree with no node_modules (\"vitest: command not found\") and untrusted repository config, so the gate auto-detected `npm run test`. Run by hand outside the sandbox after pnpm install and build, all passing: `node scripts/run-all-tests.mjs affected afa8124d5` (root; 270 files, 5581 tests, none excluded), tests/e2e/cli-dev.test.js, tests/integration/scheduler-startup.test.js, and the new test by name, which fails 5/5 against main's help.js. Not run in hench's gate: any of those suites. Linux and Windows have not run it."
+    lastModified: "2026-12-16T17:08:56.786Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "efa5b34d-db50-4c3d-ac7b-59239028cae3":
+    status: "completed"
+    startedAt: "2026-12-16T17:08:56.786Z"
+    completedAt: "2026-12-16T17:08:56.786Z"
+    endedAt: "2026-12-16T17:08:56.786Z"
+    activeIntervals: [{"end":"2026-12-16T17:08:56.786Z","start":"2026-12-16T17:08:56.786Z"}]
+    appliedAt: "2026-12-16T17:08:56.786Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-16T16:54:09.908Z"
+    lastModified: "2026-12-16T17:08:56.786Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

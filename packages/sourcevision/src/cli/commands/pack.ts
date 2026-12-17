@@ -33,7 +33,10 @@ import {
   defaultPackDir,
   INSTALLABLE_PACKS,
   KNOWN_PACKS,
+  SEALED_PACK_REASON,
+  isSealedRuntime,
   loadPack,
+  sealedPackRemedy,
   type InstallablePack,
   type PackLoaderOptions,
 } from "../../language/pack-loader.js";
@@ -78,6 +81,8 @@ export interface PackCommandDeps {
   readonly isAlive?: (pid: number) => boolean;
   /** The most `add --from` lets a bundle inflate to; defaults to {@link MAX_BUNDLE_BYTES}. */
   readonly maxBundleBytes?: number;
+  /** Whether this is n-dx Desktop's sealed app, where `add` refuses; defaults to `isSealedRuntime()`. */
+  readonly sealed?: boolean;
 }
 
 /** Runs npm through llm-client's spawn helper, which goes through cmd.exe on Windows for npm's `.cmd` shim. */
@@ -690,6 +695,10 @@ export async function cmdPack(args: readonly string[], deps: PackCommandDeps = {
 
   switch (sub) {
     case "add": {
+      // The sealed app would never load what npm installs: refuse before running it.
+      if (deps.sealed ?? isSealedRuntime()) {
+        throw new CLIError(`${SEALED_PACK_REASON}, so it does not install language packs.`, sealedPackRemedy("other languages"));
+      }
       const from = values.get("--from");
       const sha256 = values.get("--sha256");
       if (sha256 !== undefined && !from) throw new CLIError("--sha256 checks a bundle: use it with add <lang> --from <bundle>.");

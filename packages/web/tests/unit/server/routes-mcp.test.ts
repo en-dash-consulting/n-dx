@@ -19,7 +19,9 @@ import {
   handleMcpRoute,
   closeAllMcpSessions,
   initMcpRoutes,
+  mcpActivity,
   mcpSessionCounts,
+  MCP_ACTIVE_WINDOW_MS,
   reloadMcpFactories,
 } from "../../../src/server/routes-mcp.js";
 import { liveWorkReport } from "../../../src/server/routes-live-work.js";
@@ -140,6 +142,20 @@ describe("MCP routes", () => {
     expect(await count()).toEqual({ rex: 1, sourcevision: 0 });
     // A session idle past the TTL is about to be swept, and is not counted.
     expect(mcpSessionCounts(Date.now() + 16 * 60 * 1000)).toEqual({ rex: 0, sourcevision: 0 });
+
+    await client.close();
+  });
+
+  it("reports a session as active for two minutes after its last call, and as open while merely connected", async () => {
+    expect(liveWorkReport().mcp).toEqual({ open: 0, active: 0 });
+
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp/rex`)));
+    await client.listTools();
+    expect(mcpActivity()).toEqual({ open: 1, active: 1 });
+    // Connected but quiet past the window: open, not active — the hub can restart under it.
+    expect(mcpActivity(Date.now() + MCP_ACTIVE_WINDOW_MS + 1_000)).toEqual({ open: 1, active: 0 });
+    expect(mcpActivity(Date.now() + 16 * 60 * 1000)).toEqual({ open: 0, active: 0 });
 
     await client.close();
   });

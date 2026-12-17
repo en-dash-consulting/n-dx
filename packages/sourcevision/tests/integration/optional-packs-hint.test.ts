@@ -5,11 +5,12 @@
  * at the loader: their import fails as an uninstalled package's does.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { resolveNdxHome } from "@n-dx/llm-client";
 import { cmdAnalyze } from "../../src/cli/commands/analyze.js";
+import { sourcevisionVersion } from "../../src/language/package-paths.js";
 
 vi.mock("../../src/language/pack-loader.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/language/pack-loader.js")>();
@@ -67,9 +68,37 @@ describe("analyze with opt-in packs missing", () => {
     await cmdAnalyze(dir, ["--fast"]);
     return {
       warnings: warnings.filter((w) => /java|terraform|python|php|pack/i.test(w)),
-      optional: logs.filter((l) => l.includes("Optional packs")),
+      optional: logs.filter((l) => l.includes("Optional packs") || l.includes("ships with")),
     };
   }
+
+  describe("in n-dx Desktop's sealed app (NDX_SEALED_RUNTIME=1)", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("names an installed ndx once, never sv pack add, and imports nothing from the pack directory", async () => {
+      vi.stubEnv("NDX_SEALED_RUNTIME", "1");
+      const planted = join(resolveNdxHome(), "packs");
+      const java = join(planted, sourcevisionVersion(), "node_modules", "@n-dx", "lang-java");
+      mkdirSync(java, { recursive: true });
+      const sentinel = join(planted, "ran");
+      writeFileSync(join(java, "package.json"), JSON.stringify({ name: "@n-dx/lang-java", version: sourcevisionVersion(), main: "index.js" }));
+      writeFileSync(join(java, "index.js"), `require("node:fs").writeFileSync(${JSON.stringify(sentinel)}, "");\n`);
+      try {
+        const { warnings, optional } = await analyze({ ...POLYGLOT, ...JAVA, ".n-dx.json": JSON.stringify({ sourcevision: { packs: ["python"] } }) });
+        expect(warnings).toEqual([
+          "Python: n-dx Desktop runs only the code it ships with, so the Python pack is not loaded here; Python files get inventory only. " +
+            "Analyse Python with an ndx you installed: start its hub from a terminal and the app joins it.",
+        ]);
+        expect(optional).toEqual([
+          "n-dx Desktop runs only the code it ships with, so these packs are not loaded here: Java, Terraform. " +
+            "Analyse these languages with an ndx you installed: start its hub from a terminal and the app joins it.",
+        ]);
+        expect(existsSync(sentinel)).toBe(false);
+      } finally {
+        rmSync(planted, { recursive: true, force: true });
+      }
+    }, 60_000);
+  });
 
   it("names every unlisted missing pack in one line, with no per-language warning", async () => {
     const { warnings, optional } = await analyze(POLYGLOT);

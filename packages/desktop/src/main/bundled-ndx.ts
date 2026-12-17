@@ -5,20 +5,20 @@
  *
  * The packaging scripts put it at `Contents/MacOS/ndx` on macOS (beside the
  * app's executable, where Apple puts helper tools) and `resources\ndx\ndx.exe`
- * on Windows. The app runs a per-user copy of it instead,
- * `<local data>/ndx/<app version>/ndx(.exe)`, because the hub it starts
- * outlives the app and spawns every project server through its own
- * executable:
+ * on Windows.
  *
- * - Windows will not let a user replace an app folder holding a running
- *   executable, which is how a Windows update goes in.
- * - On macOS a hub running from inside the app breaks when the app is moved
- *   (people open it from Downloads or the disk image, then move it), and
- *   keeps a disk image from ejecting. The copy keeps its code signature.
+ * macOS runs it in place: it runs only the runtime sealed in the bundle
+ * (src/main/sealed-app.ts), so a copy elsewhere would not run, and a copy is
+ * what the seal exists to rule out. Copies earlier versions left in
+ * `<userData>/ndx/` are removed. A hub run from the bundle breaks when the app
+ * moves, so desktop.ts starts none until the app is in an Applications folder.
  *
- * Local data is `%LOCALAPPDATA%\n-dx Desktop` on Windows, not the roaming
- * `userData`, which a roaming profile would copy to the server at every
- * sign-out; `userData` elsewhere.
+ * Windows runs a per-user copy, `<local data>/ndx/<app version>/ndx.exe`,
+ * because the hub it starts outlives the app and spawns every project server
+ * through its own executable, and Windows will not let a user replace an app
+ * folder holding a running executable, which is how a Windows update goes in.
+ * Local data is `%LOCALAPPDATA%\n-dx Desktop`, not the roaming `userData`,
+ * which a roaming profile would copy to the server at every sign-out.
  */
 
 import { constants } from "node:fs";
@@ -72,13 +72,19 @@ const sizeOf = async (path: string): Promise<number | null> => {
 };
 
 /**
- * The `ndx` to run: the bundled one, copied first to the per-user place. Null
- * when the app has none (a source checkout, or a build made without it), so
- * the usual lookup applies.
+ * The `ndx` to run: on macOS the bundled one in place, on Windows the bundled
+ * one copied first to the per-user place. Null when the app has none (a source
+ * checkout, or a build made without it).
  */
 export async function prepareBundledNdx(input: BundledNdxInput): Promise<string | null> {
   const bundled = bundledNdxPath(input);
   if (!bundled) return null;
+  if (input.platform === "darwin") {
+    // The per-user copies earlier versions ran. desktop.ts gets here only
+    // when hub.pid names no live hub, so no hub is running one of them.
+    await rm(join(input.userData, "ndx"), { recursive: true, force: true }).catch(() => undefined);
+    return (await sizeOf(bundled)) === null ? null : bundled;
+  }
   const size = await sizeOf(bundled);
   if (size === null) return null;
 

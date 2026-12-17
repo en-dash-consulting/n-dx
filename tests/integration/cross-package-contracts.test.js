@@ -413,6 +413,8 @@ describe("hench → llm-client gateway contract", () => {
     "buildWindowsCliCommandLine",
     "spawnCli",
     "terminateProcessTree",
+    // The test gate and run interrupt warn when a tree kill could not read the process table.
+    "describeIncompleteTreeKill",
     "diagnoseCliInvocation",
     "diagnoseCliNotFound",
     "resolveLayout",
@@ -427,12 +429,14 @@ describe("hench → llm-client gateway contract", () => {
     "vendorSessionDriver",
     "normalizeCodexResponse",
     "parseMaybeJson",
+    "readUpdateHold",
+    "writeHeldForUpdateOutcome",
   ];
 
   const GATEWAY_CLASSES = ["CLIError", "ClaudeClientError", "ProcessPool", "ProcessLimitError"];
 
   const GATEWAY_CONSTANTS = ["PROJECT_DIRS", "VENDOR_CONTEXT_CHAR_LIMITS", "SECRET_PATH_PATTERNS", "NDX_CONFIG_BLOCKED_PATHS", "HOME_SECRET_DIRS", "DEFAULT_ENV_DENY", "DEFAULT_ENV_ALLOW", "claudeSessionDriver", "codexSessionDriver"];
-  const GATEWAY_STRING_CONSTANTS = ["NDX_CONTAINER_DIRNAME", "CLI_LOG_FILENAME", "WINDOWS_STDIN_PROMPT_SEPARATOR"];
+  const GATEWAY_STRING_CONSTANTS = ["NDX_CONTAINER_DIRNAME", "CLI_LOG_FILENAME", "WINDOWS_STDIN_PROMPT_SEPARATOR", "UPDATE_HOLD_ENV", "RUN_OUTCOME_ENV"];
 
   for (const name of GATEWAY_FUNCTIONS) {
     it(`re-exports "${name}" as a function`, async () => {
@@ -1017,6 +1021,8 @@ describe("gateway export auto-detection", () => {
         "toGeminiFunctionDeclarations", "ProviderRegistry", "defaultRegistry", "createOpenAiApiProvider", "supportsOpenAiTurns",
         "classifyLLMError", "isAuthError", "parseLmStudioError", "resolveLocalTimeoutMs", "fetchLocalCompletion",
         "getNextFailoverAttempt", "quoteWindowsToken", "buildWindowsCliCommandLine", "spawnCli", "terminateProcessTree",
+        // The test gate and run interrupt warn when a tree kill could not read the process table.
+        "describeIncompleteTreeKill",
         "diagnoseCliInvocation", "diagnoseCliNotFound", "isLLMVendor",
         // Folder-layout resolution. Lives in llm-client so every package
         // resolves `.hench/` against the same lookup order; a hench-local copy
@@ -1038,7 +1044,9 @@ describe("gateway export auto-detection", () => {
         "readAvailableMemory", "getAvailableMemory", "createAvailableMemoryReader",
         // Vendor session drivers: hench's CLI adapters resume, fork and parse
         // through the same drivers llm-client's resumable sessions use.
-        "vendorSessionDriver", "normalizeCodexResponse", "parseMaybeJson"],
+        "vendorSessionDriver", "normalizeCodexResponse", "parseMaybeJson",
+        // The update hold: a loop stops between tasks while the hub holds for an update.
+        "readUpdateHold", "writeHeldForUpdateOutcome"],
       ...["PROJECT_DIRS", "NEWEST_MODELS", "TIER_MODELS", "REVIEW_MODELS", "GOOGLE_MODELS",
         "VENDOR_CONTEXT_CHAR_LIMITS",
         "DEFAULT_EXECUTION_POLICY", "CANONICAL_PROMPT_SECTIONS", "ALL_FAILURE_CATEGORIES",
@@ -1053,7 +1061,8 @@ describe("gateway export auto-detection", () => {
         // The vendor-CLI invocation log's file name: the uncommitted-work gate
         // discounts n-dx's own output by the name the writer uses.
         "CLI_LOG_FILENAME",
-        "claudeSessionDriver", "codexSessionDriver", "WINDOWS_STDIN_PROMPT_SEPARATOR"],
+        "claudeSessionDriver", "codexSessionDriver", "WINDOWS_STDIN_PROMPT_SEPARATOR",
+        "UPDATE_HOLD_ENV", "RUN_OUTCOME_ENV"],
       ...["DEFAULT_ENV_DENY", "DEFAULT_ENV_ALLOW"],
     ]);
 

@@ -22,6 +22,7 @@ import {
   saveCount,
   savedCount,
   optionsProblem,
+  queuedReason,
   reviewModelField,
   runOptionsOf,
   setField,
@@ -232,6 +233,14 @@ describe("prepare task model", () => {
     expect(paused.queues).toBe(true);
     expect(paused.text).toContain("available memory is below the floor");
     expect(paused.text).toContain("2.0 GB available, pressure critical");
+    // A hold says why in its own words, ahead of memory or capacity.
+    const held = admissionLine({ ...base, held: true, memoryPaused: true })!;
+    expect(held.queues).toBe(true);
+    expect(held.text).toMatch(/^Execute will queue: new work is paused for an update/);
+  });
+
+  it("names a queued run's hold as a pause for an update", () => {
+    expect(queuedReason("held")).toBe("new work is paused for an update");
   });
 
   it("builds the command with the server's builder, from the changed options", () => {

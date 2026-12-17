@@ -913,12 +913,42 @@ const STRING_SETTINGS = new Set(["llm.local.host", "llm.local.verifier.host", "h
 const NUMBER_SETTINGS = new Set(["llm.local.port", "llm.local.verifier.port"]);
 
 /**
- * `coerceValue`, except that a known string setting is stored as typed and a
- * known number setting is read as a number whatever the file holds today.
+ * Settings that are booleans whatever the file holds today. `coerceValue`
+ * keeps a first-time `yes` as a string, and from then on stores "false" as a
+ * string too; hench refuses both, so the command its error points at could
+ * never repair the file. A boolean setting takes only `true` or `false`.
+ * tests/unit/hench-boolean-settings-parity.test.js holds the hench entries to
+ * the boolean fields of hench's config schema.
+ */
+export const BOOLEAN_SETTINGS = new Set([
+  "hench.autoCommit",
+  "hench.autonomous",
+  "hench.escalation.enabled",
+  "hench.git.requireCleanTree",
+  "hench.guard.memoryMonitor.enabled",
+  "hench.guard.memoryThrottle.enabled",
+  "hench.promptAgentToMarkInProgress",
+  "hench.promptCache",
+  "hench.rollbackOnFailure",
+  "hench.selfHeal",
+  "hench.skipFullTestGate",
+  "hench.testGate.hostSlot",
+  "hench.useEventPipeline",
+  "hench.useRegistryProvider",
+]);
+
+/**
+ * `coerceValue`, except that a known string setting is stored as typed, and a
+ * known number or boolean setting is read as one whatever the file holds today.
  */
 function coerceSettingValue(pkg, settingPath, newValue, existingValue) {
   const key = `${pkg}.${settingPath}`;
   if (STRING_SETTINGS.has(key)) return newValue;
+  if (BOOLEAN_SETTINGS.has(key)) {
+    if (newValue === "true") return true;
+    if (newValue === "false") return false;
+    throw new Error(`Expected "true" or "false", got "${newValue}"`);
+  }
   if (NUMBER_SETTINGS.has(key)) {
     // A value that is not a number stays as typed, so the refusal quotes it.
     const n = newValue.trim() === "" ? NaN : Number(newValue);

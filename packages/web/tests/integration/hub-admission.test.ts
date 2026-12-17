@@ -757,7 +757,7 @@ describe("hub admission gate", () => {
     freeMemory = 500;
     await fetch(`http://127.0.0.1:${h.port}/p/beta/api/hench/prep/task-1`);
     expect(beta.liveAdmission).toEqual([
-      JSON.stringify({ running: 0, maxSessions: 4, queued: 0, queue: [], availableBytes: 500, pressure: "critical", memoryPaused: true }),
+      JSON.stringify({ running: 0, maxSessions: 4, queued: 0, queue: [], availableBytes: 500, pressure: "critical", memoryPaused: true, held: false }),
     ]);
   });
 

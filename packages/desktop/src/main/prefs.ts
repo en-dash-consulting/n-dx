@@ -1,7 +1,9 @@
 /**
  * What the app remembers between launches, in `<userData>/desktop-state.json`:
  * the last repository and worktree, whether the sidebar was open, the `ndx`
- * the user chose, and whether the app checks for updates on its own. Nothing credential-shaped is ever written here.
+ * the user chose, whether the app checks for updates on its own and how it
+ * installs them, and whether a hub stopped for an update is to be started.
+ * Nothing credential-shaped is ever written here.
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -10,6 +12,8 @@ import { dirname, isAbsolute } from "node:path";
 import type { Selection } from "../shared/addresses.js";
 import { isGrouping } from "../shared/ipc.js";
 import type { Grouping } from "../shared/monitor-model.js";
+import { isInstallMode, type InstallMode } from "../shared/quiet-update.js";
+import { isPort } from "./home.js";
 
 export interface Prefs {
   sidebarOpen: boolean;
@@ -20,9 +24,15 @@ export interface Prefs {
   ndxBin: string | null;
   /** Automatic update checks (packaged builds only); "Check for Updates…" works either way. */
   updateChecks: boolean;
+  /** "Install updates": automatically when agents are quiet, or ask first (the Mac). */
+  installUpdates: InstallMode;
+  /** The hub was stopped for an update: the next launch runs `ndx hub start`, which brings back its queue. */
+  resumeHub: boolean;
+  /** The port that hub was stopped on, where its hand-over waits; null for the configured one (and in files from before it was kept). */
+  resumeHubPort: number | null;
 }
 
-export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true };
+export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false, resumeHubPort: null };
 
 export function parsePrefs(value: unknown): Prefs {
   if (typeof value !== "object" || value === null) return { ...DEFAULT_PREFS };
@@ -38,6 +48,9 @@ export function parsePrefs(value: unknown): Prefs {
     grouping: isGrouping(raw.grouping) ? raw.grouping : DEFAULT_PREFS.grouping,
     ndxBin: typeof raw.ndxBin === "string" && isAbsolute(raw.ndxBin) ? raw.ndxBin : null,
     updateChecks: typeof raw.updateChecks === "boolean" ? raw.updateChecks : DEFAULT_PREFS.updateChecks,
+    installUpdates: isInstallMode(raw.installUpdates) ? raw.installUpdates : DEFAULT_PREFS.installUpdates,
+    resumeHub: raw.resumeHub === true,
+    resumeHubPort: raw.resumeHub === true && isPort(raw.resumeHubPort) ? raw.resumeHubPort : null,
   };
 }
 

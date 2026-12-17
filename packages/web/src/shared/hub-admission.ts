@@ -80,6 +80,8 @@ export interface HubAdmissionHeader {
   pressure?: HubMemoryPressure;
   /** The gate is holding runs back for memory rather than for the session cap. Absent from older hubs. */
   memoryPaused?: boolean;
+  /** New work is paused for an update: a hold is in force. Absent from older hubs. */
+  held?: boolean;
 }
 
 export function formatHubAdmissionHeader(admission: HubAdmissionHeader): string {
@@ -93,6 +95,7 @@ export function formatHubAdmissionHeader(admission: HubAdmissionHeader): string 
     ...(admission.availableBytes !== undefined ? { availableBytes: admission.availableBytes } : {}),
     ...(admission.pressure !== undefined ? { pressure: admission.pressure } : {}),
     ...(admission.memoryPaused !== undefined ? { memoryPaused: admission.memoryPaused } : {}),
+    ...(admission.held !== undefined ? { held: admission.held } : {}),
   });
 }
 
@@ -151,7 +154,7 @@ export function parseHubAdmissionHeader(value: string | string[] | undefined): H
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
-  const { running, maxSessions, queued, queue, availableBytes, pressure, memoryPaused } = parsed as Record<string, unknown>;
+  const { running, maxSessions, queued, queue, availableBytes, pressure, memoryPaused, held } = parsed as Record<string, unknown>;
   if (!isCount(running) || !isCount(maxSessions) || !isCount(queued)) return null;
   const entries = parseQueue(queue);
   return {
@@ -162,5 +165,6 @@ export function parseHubAdmissionHeader(value: string | string[] | undefined): H
     ...(availableBytes === null || (typeof availableBytes === "number" && availableBytes >= 0) ? { availableBytes } : {}),
     ...(typeof pressure === "string" && MEMORY_PRESSURES.includes(pressure) ? { pressure: pressure as HubMemoryPressure } : {}),
     ...(typeof memoryPaused === "boolean" ? { memoryPaused } : {}),
+    ...(typeof held === "boolean" ? { held } : {}),
   };
 }

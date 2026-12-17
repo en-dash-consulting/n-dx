@@ -1215,28 +1215,43 @@ const ORCHESTRATOR_HELP_DEFS = {
     related: ["hub", "web", "dev"],
   },
   hub: {
-    summary: "inspect or stop the per-user n-dx hub",
+    summary: "inspect, start or stop the per-user n-dx hub",
     description:
       "The hub is one process per user: it owns port 3117, keeps the project\n" +
       "registry in ~/.ndx/hub.json, and runs one dashboard server per registered\n" +
       "repository. 'ndx start' starts and registers with it; these subcommands\n" +
       "address the hub itself, from any directory. A machine that still has\n" +
       "~/.n-dx keeps using it; $NDX_HOME overrides either.",
-    usage: "ndx hub [status|stop] [options]",
+    usage: "ndx hub [status|start|stop] [options]",
     sections: [
       {
         title: "Subcommands",
         content:
           "status              Hub pid, port, uptime and every registered project (default)\n" +
+          "start               Start the hub when none runs; it brings back every project in hub.json\n" +
           "stop                Stop the hub and every project server it runs",
+      },
+      {
+        title: "Stopping for an update",
+        content:
+          "'stop --for-update --holder=<name>' is what the desktop app runs before it\n" +
+          "installs n-dx. It stops the hub only while <name> holds new runs and nothing\n" +
+          "is running; otherwise it exits with code 75 and changes nothing. The hub\n" +
+          "writes its signed-in tabs and its queue, held loops included, for the next\n" +
+          "hub: 'ndx hub start' within 30 minutes brings them back. A plain stop\n" +
+          "discards them, so every tab signs in again and the queue starts empty.",
       },
     ],
     options: [
       { flag: "--port=<N>", description: "Hub port (default: 3117, or hub.port in ~/.ndx/config.json)" },
+      { flag: "--for-update", description: "stop: only when quiet, keeping tabs and queue for the next hub" },
+      { flag: "--holder=<name>", description: "stop --for-update: the holder whose hold must be in force" },
     ],
     examples: [
       { command: "ndx hub status", description: "What the hub is serving right now" },
+      { command: "ndx hub start", description: "Start the hub and its registered projects" },
       { command: "ndx hub stop", description: "Stop the hub and every project server" },
+      { command: "ndx hub stop --for-update --holder=desktop", description: "Stop it for an update, keeping tabs and queue" },
     ],
     related: ["start"],
   },
@@ -1354,6 +1369,30 @@ const ORCHESTRATOR_HELP_DEFS = {
       { command: "ndx dev --port=8080 .", description: "Custom port" },
     ],
     related: ["start"],
+  },
+  "install-sample": {
+    summary: "install a safe, easily destroyable sample webapp",
+    description:
+      "Writes a small static webapp to <dir>/sample-app/ and adds a sample change\n" +
+      "to the PRD with two tasks: a counter bug to fix and a dark mode to add.\n" +
+      "Use it to try 'ndx work' and the dashboard on something disposable.\n" +
+      "'ndx destroy-sample' removes both again.",
+    usage: "ndx install-sample [dir]",
+    examples: [
+      { command: "ndx install-sample .", description: "Install into the current project" },
+      { command: "ndx work --auto .", description: "Then let the agent pick up a sample task" },
+    ],
+    related: ["destroy-sample", "start", "work"],
+  },
+  "destroy-sample": {
+    summary: "remove the sample webapp and its PRD items",
+    description:
+      "Removes <dir>/sample-app/ and the sample PRD items 'ndx install-sample'\n" +
+      "added. It removes the PRD items first, and stops without deleting\n" +
+      "anything when the PRD is locked by another writer.",
+    usage: "ndx destroy-sample [dir]",
+    examples: [{ command: "ndx destroy-sample .", description: "Remove the sample from the current project" }],
+    related: ["install-sample"],
   },
   iso: {
     tool: "ndx",
@@ -1681,6 +1720,65 @@ const ORCHESTRATOR_HELP_DEFS = {
       { command: "ndx next --format=json .", description: "JSON output" },
     ],
     related: ["status", "work", "update"],
+  },
+  tree: {
+    summary: "show the full PRD hierarchy with color-coded status",
+    description: "Prints every PRD item as an indented tree, colored by status.\nDeleted items are left out. Delegates to 'rex tree'.",
+    usage: "ndx tree [options] [dir]",
+    options: [
+      { flag: "--format=json", description: "Print the same items as JSON ({ items })" },
+    ],
+    examples: [
+      { command: "ndx tree", description: "Show the PRD tree" },
+      { command: "ndx tree --format=json .", description: "Machine-readable hierarchy" },
+    ],
+    related: ["status", "next", "tree-diff"],
+  },
+  "tree-diff": {
+    summary: "compare two PRD trees",
+    description:
+      "Diffs two versions of the PRD tree by item id into added, changed,\n" +
+      "completed, moved and removed. With no flags it compares this checkout's\n" +
+      "working tree against the default branch. Read-only: takes no PRD lock\n" +
+      "and writes nothing. Delegates to 'rex tree-diff'.",
+    usage: "ndx tree-diff [options] [dir]",
+    options: [
+      { flag: "--from=<ref>", description: "Baseline commit (default: the default branch)" },
+      { flag: "--to=<ref>", description: "Target commit (default: the working tree)" },
+      { flag: "--against=<dir>", description: "Compare against another checkout's tree instead of a commit" },
+      { flag: "--json", description: "Machine-readable output (same as --format=json)" },
+      { flag: "--format=markdown", description: "Pull-request comment as host-neutral Markdown" },
+      { flag: "--out=<file>", description: "Write the report to a file instead of stdout" },
+    ],
+    examples: [
+      { command: "ndx tree-diff", description: "What this branch changed, against the default branch" },
+      { command: "ndx tree-diff --from=v0.7.0 --to=HEAD", description: "Compare two commits" },
+      { command: "ndx tree-diff --against=../main-checkout", description: "Compare this worktree against its anchor" },
+    ],
+    related: ["tree", "status"],
+  },
+  claim: {
+    summary: "inspect and free cross-worktree task claims",
+    description:
+      "Lists the task claims worktrees hold, and frees them. A claim is held\n" +
+      "deliberately when a run refused to complete its task because the work\n" +
+      "was still uncommitted; releasing it says that work has been dealt with.\n" +
+      "Delegates to 'rex claim'.",
+    usage: [
+      "ndx claim list [dir]",
+      "ndx claim release <taskId> [dir]",
+      "ndx claim release --all [dir]",
+    ],
+    options: [
+      { flag: "--force", description: "Release even while the holding process is alive" },
+      { flag: "--format=json", description: "Machine-readable output" },
+    ],
+    examples: [
+      { command: "ndx claim list", description: "Show every live claim in this repository" },
+      { command: "ndx claim release abc123", description: "Free one task's claim" },
+      { command: "ndx claim release --all", description: "Free every claim this worktree holds" },
+    ],
+    related: ["next", "work", "status"],
   },
   readiness: {
     summary: "score how ready this repo is to be worked by an agent",
