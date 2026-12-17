@@ -13,8 +13,21 @@ import { createDataWatcher, handleDataRoute } from "../../../src/server/routes-d
 import { handleRequestSecurity } from "../../../src/server/request-security.js";
 import { guardHubRequest } from "../../../src/hub/request-guard.js";
 import { forwardedOrigin } from "../../../src/hub/proxy.js";
-import { PAGE_CSP, STRICT_CSP, loopbackOrigin } from "../../../src/shared/index.js";
+import { PAGE_CSP, SAME_ORIGIN_FRAME_PAGE_CSP, STRICT_CSP, loopbackOrigin } from "../../../src/shared/index.js";
 import { startRouteTestServer, type RouteTestServer } from "../../helpers/server-route-test-support.js";
+
+describe("content security policy sources", () => {
+  it("allows WebSockets to this origin and the IPv4/localhost loopback names only", () => {
+    const connectSrc = PAGE_CSP.split("; ").find((d) => d.startsWith("connect-src "));
+    expect(connectSrc).toBe("connect-src 'self' ws://localhost:* ws://127.0.0.1:*");
+  });
+
+  it("names no bracketed IPv6 host, which CSP host-source grammar cannot express", () => {
+    for (const [name, csp] of Object.entries({ PAGE_CSP, STRICT_CSP, SAME_ORIGIN_FRAME_PAGE_CSP })) {
+      expect(csp, name).not.toMatch(/\[[^\]]*\]/);
+    }
+  });
+});
 
 function get(port: number, path: string, headers: Record<string, string> = {}): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((resolve, reject) => {
