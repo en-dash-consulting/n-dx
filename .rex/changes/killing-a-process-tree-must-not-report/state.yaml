@@ -78,10 +78,15 @@ items:
     lastModified: "2026-12-16T05:47:29.350Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5b415749-64cd-4082-857e-75e0888dd330":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T02:06:59.647Z"
-    activeIntervals: [{"start":"2026-12-17T02:06:59.647Z"}]
-    lastModified: "2026-12-17T02:07:00.978Z"
+    completedAt: "2026-12-17T02:15:19.538Z"
+    endedAt: "2026-12-17T02:15:19.538Z"
+    activeIntervals: [{"end":"2026-12-17T02:14:56.836Z","start":"2026-12-17T02:06:59.647Z"},{"end":"2026-12-17T02:15:19.538Z","start":"2026-12-17T02:15:19.538Z"}]
+    failureReason: "Test gate failed [command: npm run test]: desktop, graview-face, hench, llm-client, rex, sourcevision, web\nFailing tests (35):\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n… and 27 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Code 2f5e04a95 (ndx work run 92f4878d), test only: exec-exited-child-output-open-windows.test.ts spawns its worker with detached: true (stdio inherit, unref and the pid cleanup unchanged), with a comment on the libuv KILL_ON_JOB_CLOSE job. Evidence it was broken, from my own read of the native Windows CI log on #1217 (run 49951463670, job 153964148112 \"Tests (Windows, root+llm-client)\"): llm-client \"Tests 1 failed | 3109 passed | 85 skipped (3195)\", the one failure this test at line 69, `expect(result.exitCode).toBe(null)` → \"AssertionError: expected +0 to be null\" (the worker died with its parent's job, so exec exited 0 before the timeout). Cannot fail-first on macOS (no job objects); passes locally with the Windows branch selected (1/1). Native-Windows proof comes from the next #1217 CI run. Hench's sandboxed gate failed only for the same accepted sandbox causes as the two previous tasks (loopback listen EPERM, ~/.codex EPERM, holder.json ps x2, rex analyze-usage-window x2). Closed by hand."
+    lastModified: "2026-12-17T02:15:19.538Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5e1febae-ad5a-425d-889b-0e4fa90a3fa9":
     status: "completed"
