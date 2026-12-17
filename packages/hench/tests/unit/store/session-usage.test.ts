@@ -403,12 +403,19 @@ describe("readUsageDelta", () => {
 
 describe("resolveTranscriptPath", () => {
   let home: string;
+  let savedConfigDir: string | undefined;
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), "session-usage-home-"));
+    // The harness gives the worker its own CLAUDE_CONFIG_DIR, which outranks
+    // `home`. These tests resolve through `home` unless they set it themselves.
+    savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.CLAUDE_CONFIG_DIR;
   });
 
   afterEach(async () => {
+    if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
     await rm(home, { recursive: true, force: true });
   });
 

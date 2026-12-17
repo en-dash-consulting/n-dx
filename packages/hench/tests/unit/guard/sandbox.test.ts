@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -373,6 +373,19 @@ function hostMdsCacheDir(): string | null {
 }
 
 describe.skipIf(process.platform !== "darwin")("macOS Security MDS cache", () => {
+  // The harness gives the worker a CLAUDE_CONFIG_DIR under /private/var/folders,
+  // which the vendor-CLI profile opens. These tests count every path opened
+  // there, so the config resolves to the home directory instead.
+  let savedConfigDir: string | undefined;
+  beforeEach(() => {
+    savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.CLAUDE_CONFIG_DIR;
+  });
+  afterEach(() => {
+    if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
+  });
+
   it("is read-write to the vendor CLI, and the only path opened under /private/var/folders besides its scratch dir", () => {
     const mds = hostMdsCacheDir();
     const project = tempProject();

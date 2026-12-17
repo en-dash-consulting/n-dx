@@ -7,7 +7,7 @@
  * 1. `installWorkerEnv()` — the worker's own `process.env`, applied by the
  *    setupFile `tests/setup-hermetic-env.js` before any test module loads. It
  *    removes ambient session and git variables, writes the shared fixture
- *    gitconfig, points the ndx home and CODEX_HOME at temp directories and turns hench's OS
+ *    gitconfig, points the ndx home, CODEX_HOME and CLAUDE_CONFIG_DIR at temp directories and turns hench's OS
  *    sandbox off. In-process code and every child inherits it. PATH and the
  *    user's home are left alone here: in-process tests find real tools (go,
  *    php, pnpm) the way they always have.
@@ -104,6 +104,7 @@ export function installWorkerEnv() {
   }
   installNdxHome();
   installCodexHome();
+  installClaudeConfigDir();
   // Production confines every agent command in an OS sandbox and refuses an
   // autonomous run when no backend is usable. Many hosts that run the suite
   // have none (Linux CI without bubblewrap, Seatbelt nested inside an agent
@@ -126,7 +127,7 @@ function clearSessionEnv() {
   // CODEX_HOME is replaced, not cleared: see installCodexHome().
   delete process.env.CODEX_THREAD_ID;
   delete process.env.CLAUDE_CODE_SESSION_ID;
-  delete process.env.CLAUDE_CONFIG_DIR;
+  // CLAUDE_CONFIG_DIR is replaced, not cleared: see installClaudeConfigDir().
   // `ndx work` marks its hench run with NDX_AGENT_RUN=1 and hench's test gate
   // inherits it; `ndx migrate` refuses under it. Tests that want the refusal
   // set it on the spawn (tests/e2e/cli-agent-run-env.test.js).
@@ -251,6 +252,21 @@ function installCodexHome() {
   process.env.CODEX_HOME = s.codexHome;
 }
 
+/**
+ * Point `CLAUDE_CONFIG_DIR` at the worker's throwaway {@link claudeConfigDir}.
+ * The worker keeps the real home, so unset, in-process code resolves Claude
+ * Code's config through `homedir()` and reads the developer's real
+ * `~/.claude.json` (packages/core/claude-integration.js, hench's
+ * claude-mcp-registration, session-usage and sandbox). Harness-built children
+ * get the same directory.
+ *
+ * A test that needs it unset or elsewhere sets it in its own `beforeEach` and
+ * restores it in `afterEach`.
+ */
+function installClaudeConfigDir() {
+  process.env.CLAUDE_CONFIG_DIR = claudeConfigDir();
+}
+
 /** The worker's empty `CODEX_HOME`, or undefined before `installWorkerEnv()`. */
 export function workerCodexHome() {
   return state().codexHome;
@@ -325,7 +341,7 @@ function seedUpdateCheck(tmp) {
   );
 }
 
-/** Throwaway `CLAUDE_CONFIG_DIR` for every harness-built spawn. */
+/** Throwaway `CLAUDE_CONFIG_DIR` for the worker and every harness-built spawn. */
 export function claudeConfigDir() {
   const s = state();
   if (s.claudeConfigDir) return s.claudeConfigDir;
