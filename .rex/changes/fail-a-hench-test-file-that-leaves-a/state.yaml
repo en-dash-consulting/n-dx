@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "33f316be-33a7-4a2f-b9f3-22bbf5390adf":
+    status: "completed"
+    startedAt: "2026-12-16T05:10:33.659Z"
+    completedAt: "2026-12-16T05:47:55.582Z"
+    endedAt: "2026-12-16T05:47:55.582Z"
+    activeIntervals: [{"end":"2026-12-16T05:33:39.502Z","start":"2026-12-16T05:10:33.659Z"},{"end":"2026-12-16T05:47:55.582Z","start":"2026-12-16T05:47:55.582Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 15f4e66ea42233fe22f1aa442459a947f9be0a49]: hench; hench failed again on a re-run\nFailing tests (151):\n- orients once and forks each task without ever resuming the shared parent\n- drops the parent when identity changes during orientation\n- reorients Codex when the sanitized child environment changes\n- uses cold sessions when the supported binary has an opaque account identity\n- falls back cold without orienting when the selected binary is unsupported\n- spawns the codex CLI fresh, on the reviewer model, and tells it to edit nothing\n- parses the reviewer's report and records mode, vendor and model on the run\n- resumes the executor with the must-fix finding, re-runs its tests, and completes once the reviewer passes\n… and 143 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand at 18860c2af on feat/hench-run-file-guard (stacked on #1208). No gate passed: the gate (run 76b153f4) selected root-policy, graview and hench; hench failed the same 91 tests in 10 files as #1208's gate, all sandbox refusals (~/.codex/config.toml EPERM, refused ps). Own runs outside the sandbox: run-file-guard.test.ts 3 passed on Node 26 (leak fails naming both files; close and last-hook close pass). Negative control in the real suite: with main's leaking run-record-loop-position.test.ts put back, the guard failed that file by name on 3 of 3 runs and no other file. Full hench suite with the guard: Node 26.14.0 twice and Node 22.23.5 once, each 394 files, 6434 passed, 1 skipped, exit 0, no guard failure, unhandled error or GC warning. Cost: guarded Node 26 runs 263-288 s against 254-311 s unguarded, within noise. root-policy 270, graview 110, cli-dev, scheduler-startup, changeset-body-policy and pnpm typecheck pass."
+    lastModified: "2026-12-16T05:47:55.582Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a16ac41f-e1a5-4244-af78-340c70d8971d":
+    status: "completed"
+    startedAt: "2026-12-16T05:47:55.582Z"
+    completedAt: "2026-12-16T05:47:55.582Z"
+    endedAt: "2026-12-16T05:47:55.582Z"
+    activeIntervals: [{"end":"2026-12-16T05:47:55.582Z","start":"2026-12-16T05:47:55.582Z"}]
+    appliedAt: "2026-12-16T05:47:55.582Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-16T04:58:35.471Z"
+    lastModified: "2026-12-16T05:47:55.582Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

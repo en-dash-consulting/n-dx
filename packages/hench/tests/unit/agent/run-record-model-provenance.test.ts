@@ -21,7 +21,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { initRunRecord } from "../../../src/agent/lifecycle/shared.js";
+import { startRun, endStartedRun } from "../../helpers/run-lifecycle.js";
 import { saveRun, loadRun } from "../../../src/store/runs.js";
 
 let tmpBase: string;
@@ -34,12 +34,13 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endStartedRun();
   await rm(tmpBase, { recursive: true, force: true });
 });
 
 describe("the model's tier and source on a run record", () => {
   it("records the weight the caller resolved, not the field's default", async () => {
-    const { run } = await initRunRecord({
+    const { run } = await startRun({
       taskId: "t-1",
       taskTitle: "Heavy task",
       model: "claude-opus-5-5",
@@ -62,7 +63,7 @@ describe("the model's tier and source on a run record", () => {
   it("still defaults the weight to standard, and leaves the source absent, for a caller that supplies neither", async () => {
     // The floor for a caller that cannot compute a tier — not a routing
     // decision, and not a claim about where the model came from.
-    const { run } = await initRunRecord({
+    const { run } = await startRun({
       taskId: "t-2",
       taskTitle: "Plain task",
       model: "claude-sonnet-5",
@@ -76,7 +77,7 @@ describe("the model's tier and source on a run record", () => {
   });
 
   it("keeps a weight that names no tier, so a custom model is not filed as standard", async () => {
-    const { run } = await initRunRecord({
+    const { run } = await startRun({
       taskId: "t-3",
       taskTitle: "Custom task",
       model: "claude-3-5-haiku-20241022",
