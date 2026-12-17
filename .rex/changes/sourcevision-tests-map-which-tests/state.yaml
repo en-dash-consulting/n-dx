@@ -114,7 +114,15 @@ items:
     lastModified: "2026-12-15T23:27:35.599Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bbf137e4-cf04-4245-9375-88feb09c10c2":
-    lastModified: "2026-12-16T17:59:51.457Z"
+    status: "completed"
+    startedAt: "2026-12-17T02:40:23.207Z"
+    completedAt: "2026-12-17T03:34:13.715Z"
+    endedAt: "2026-12-17T03:34:13.715Z"
+    activeIntervals: [{"end":"2026-12-17T03:02:06.757Z","start":"2026-12-17T02:40:23.207Z"},{"end":"2026-12-17T03:34:13.715Z","start":"2026-12-17T03:34:13.715Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected b7bb20b3a24b628b8f15efcce000368927f0529f]: hench, sourcevision, web\nFailing tests (11):\n- no direct child_process imports outside allowed files\n- ndx ci's architecture-policy step reaches the same verdict as this test\n- ndx ci's step enforces the allowlist on the monorepo\n- terminates every process, detached grandchild included, within a few seconds of the timeout\n- escalates past a worker that ignores SIGTERM, within the kill's grace period\n- tests/e2e/architecture-policy.test.js > architecture policy: process execution > no direct child_process imports outside allowed files\n  AssertionError: Direct child_process imports found outside allowed files.\n- tests/e2e/architecture-policy.test.js > architecture policy: process execution > ndx ci's architecture-policy step reaches the same verdict as this test\n  AssertionError: expected false to be true // Object.is equality\n- tests/e2e/architecture-policy.test.js > architecture policy: process execution > scope: only the n-dx monorepo > ndx ci's step enforces the allowlist on the monorepo\n  AssertionError: expected false to be true // Object.is equality\n… and 3 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Work commit e7e016a5c (run 8b283463), plus two one-line hand fixes on the user's OK: 324d64809 rewords a tests-map.ts comment that the child_process import policy matched as text (the gate's only real failure), and d0a467e0e is the design owner's lang-kit doc wording. The gate's other failures were sandbox causes (listen EPERM, loopback unavailable, ps refused). Own runs outside the sandbox on d0a467e0e: build, typecheck and validate ok; affected b7bb20b3a 16/16; graview-face 47; required 20; lang-kit contracts 39; root cross-package contracts 356. Revert proof: exactly the 7 new tests fail. The design owner OK'd the lang-kit fields. F5/F6 (Jest-only) are follow-ups. Linux and Windows have not run these commits."
+    lastModified: "2026-12-17T03:34:13.715Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bfd4e398-fee6-416c-8589-8cbb31e1c99b":
     status: "completed"
