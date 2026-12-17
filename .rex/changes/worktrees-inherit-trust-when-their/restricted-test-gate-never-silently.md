@@ -10,6 +10,7 @@ acceptanceCriteria:
   - "A restricted gate runs the scoped command confined under the restricted environment; a test with a synthetic credential in the repository's guard.env.allow shows the child does not receive it"
   - "A restricted gate blocks before launching anything beyond scope determination when the sandbox is off, when no backend is available, when the base cannot be resolved, and when no scoped command exists; each case is tested"
   - "A blocked gate leaves the task not completed and nothing committed, under --auto and --loop as well as interactively"
+  - "The block reasons knowable before a run (unconfined validation, no scoped command) are exposed through the same shared decision the readiness report of change 715de7e2 reads, so a preflight can stop an unattended run before it claims the task"
   - "In restricted mode, a known change set that affects every suite still runs, and the run record gives the reason"
   - "A restricted gate's run record marks its selection and pass as runner-reported, not verified coverage"
   - "The run output and run record name the withheld command, with terminal control characters escaped, and say how to accept the checkout"
