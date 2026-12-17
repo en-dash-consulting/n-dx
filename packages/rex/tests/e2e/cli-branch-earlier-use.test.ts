@@ -333,6 +333,27 @@ describe("a work set and an earlier branch of the same name", () => {
     await expectNoWarning();
   });
 
+  it("without the marker, a task blocked while other work is assigned is kept in the marker, and the warning returns when it reopens", async () => {
+    await init("main");
+    await addNewTask();
+    squashIntoMainAndMergeBack();
+    git("config", "--unset", "branch.feat/x.ndxWorkSetBase");
+
+    rex("update", LOW_TASK, "--status=blocked");
+    const added = spawnSync("node", [cliPath, "branch", "add", NEW_TASK, dir], { encoding: "utf-8", timeout: 20000 });
+    expect(added.status, added.stderr).toBe(0);
+    // Blocked, it cannot be added now: no suggestion names it.
+    expect(added.stdout + added.stderr).not.toContain(`rex branch add ${LOW_TASK}`);
+    expect(git("config", "--get", "branch.feat/x.ndxWorkSetReadopt")).toBe(LOW_TASK);
+    const blocked = json("next");
+    expect(blocked).toMatchObject({ item: { id: NEW_TASK }, workSetBranch: "feat/x" });
+    expect(blocked.earlierUse?.readopt).toBeUndefined();
+    expect(rex("branch", "show")).not.toContain(`rex branch add ${LOW_TASK}`);
+
+    rex("update", LOW_TASK, "--status=pending");
+    await expectReaddWarning();
+  });
+
   it("an earlier branch whose rows are all done gets the plain earlier-use line, not the warning", async () => {
     await init("main");
     finishMergeAndReuse("main");

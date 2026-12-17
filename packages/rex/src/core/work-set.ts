@@ -177,9 +177,16 @@ export interface WorkSet {
    * either the read used the merge-base (no recorded fork point) or the fork
    * point was recorded while they read so (`workSetReadoptKey`): those open
    * units, which may be this branch's own after its merge-base moved.
-   * Readers point at `rex branch add`.
+   * Readers point at `rex branch add`. Only units that can join a set now
+   * (pending, in progress or failing); see {@link WorkSet.readoptHeld}.
    */
   readopt?: string[];
+  /**
+   * Units that would be in {@link WorkSet.readopt} but are blocked or
+   * deferred: kept in the marker so the warning returns when they reopen,
+   * left out of the `rex branch add` readers suggest.
+   */
+  readoptHeld?: string[];
 }
 
 /** Assign the units `refs` name to `branch`. Throws {@link WorkSetError} on a refusal. */
@@ -403,22 +410,33 @@ export function branchWorkState(tree: V2Tree, projectDir: string, branch: string
   const earlier = earlierUseRows(projectDir, branch, tree);
   const state = readWorkSet(tree, branch, earlier?.ids ?? new Set());
   if (earlier) {
-    const open = readoptUnits(projectDir, branch, earlier, state, index);
-    if (open.length > 0) state.readopt = open;
+    setReadopt(state, readoptUnits(projectDir, branch, earlier, state, index), index);
   }
   return state;
 }
 
 /**
- * {@link WorkSet.readopt} for `state`: its open earlier units when `earlier`
- * was read at the merge-base; with a recorded fork point, only those the
- * marker listed when it was recorded (`readWorkSetReadopt`).
+ * The earlier units of `state` that carry the earlier-use warning, in any
+ * unfinished status: all of them when `earlier` was read at the merge-base;
+ * with a recorded fork point, only those the marker listed when it was
+ * recorded (`readWorkSetReadopt`). This is what the marker keeps: a unit
+ * leaves it only once re-added or finished.
  */
 function readoptUnits(projectDir: string, branch: string, earlier: EarlierRows, state: WorkSet, index: ReturnType<typeof indexTree>): string[] {
   if (state.earlier.length === 0) return [];
   const listed = earlier.recorded ? new Set(readWorkSetReadopt(projectDir, branch)) : null;
   if (listed?.size === 0) return [];
-  return state.earlier.filter((id) => (listed === null || listed.has(id)) && isActionableStatus(index.resolve(id)?.status));
+  return state.earlier.filter((id) => (listed === null || listed.has(id)) && !isFinishedStatus(index.resolve(id)?.status));
+}
+
+/** Split `units` ({@link readoptUnits}) into `state`'s {@link WorkSet.readopt} (can join a set now) and {@link WorkSet.readoptHeld}. */
+function setReadopt(state: WorkSet, units: readonly string[], index: ReturnType<typeof indexTree>): void {
+  delete state.readopt;
+  delete state.readoptHeld;
+  const open = units.filter((id) => isActionableStatus(index.resolve(id)?.status));
+  const held = units.filter((id) => !open.includes(id));
+  if (open.length > 0) state.readopt = open;
+  if (held.length > 0) state.readoptHeld = held;
 }
 
 /**
@@ -580,8 +598,10 @@ export interface AssignToBranchOptions extends Omit<AssignOptions, "earlier"> {
  * later reads keep finding this branch's own rows after its merge-base moves.
  * Open units that carry the earlier-use warning ({@link WorkSet.readopt})
  * and that the call does not take back are named in the report
- * (`earlierUse`) and listed with the marker (`recordWorkSetReadopt`), so
- * readers keep warning until each is re-added or finished.
+ * (`earlierUse`). They, and those blocked or deferred for now
+ * ({@link WorkSet.readoptHeld}), are listed with the marker
+ * (`recordWorkSetReadopt`), so readers keep warning until each is re-added
+ * or finished.
  */
 export async function assignToBranch(rexDir: string, refs: readonly string[], branch: string, options: AssignToBranchOptions = {}): Promise<AssignReport> {
   const { workspace, ...rest } = options;
@@ -589,23 +609,26 @@ export async function assignToBranch(rexDir: string, refs: readonly string[], br
     const earlier = workspace === undefined ? null : earlierUseRows(workspace, branch, tree);
     const plan = planAssignToBranch(tree, refs, branch, earlier ? { ...rest, earlier } : rest);
     let after: WorkSet | null = null;
+    let marked: string[] = [];
     if (workspace !== undefined && earlier) {
       const assigned = new Set(plan.report.assigned);
       after = readWorkSet(plan.tree, branch, new Set([...earlier.ids].filter((id) => !assigned.has(id))));
-      after.readopt = readoptUnits(workspace, branch, earlier, after, indexTree(plan.tree));
+      const index = indexTree(plan.tree);
+      marked = readoptUnits(workspace, branch, earlier, after, index);
+      setReadopt(after, marked, index);
     }
-    return { tree: plan.tree, result: { report: plan.report, earlier, after } };
+    return { tree: plan.tree, result: { report: plan.report, earlier, after, marked } };
   });
-  const { report, earlier, after } = result;
+  const { report, earlier, after, marked } = result;
   if (workspace === undefined || !earlier || !after) return report;
-  const open = after.readopt ?? [];
+  // The marker keeps blocked and deferred units too, so the warning returns when they reopen.
   if (!earlier.recorded) {
-    if (recordWorkSetBase(workspace, branch, earlier.since) && open.length > 0) recordWorkSetReadopt(workspace, branch, open);
+    if (recordWorkSetBase(workspace, branch, earlier.since) && marked.length > 0) recordWorkSetReadopt(workspace, branch, marked);
   } else {
     // Drops the units re-added or finished since the marker was recorded; removes the key once none is left.
-    recordWorkSetReadopt(workspace, branch, open);
+    recordWorkSetReadopt(workspace, branch, marked);
   }
-  const use = open.length > 0 ? earlierUseOf(after) : null;
+  const use = after.readopt?.length ? earlierUseOf(after) : null;
   return use ? { ...report, earlierUse: use } : report;
 }
 
