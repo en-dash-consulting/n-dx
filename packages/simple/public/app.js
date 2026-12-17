@@ -356,8 +356,27 @@ function render() {
   const kids = [header(r), SCREENS[r](), h("footer", {}, "Simple works on top of n-dx. For everything else, use the full n-dx dashboard.")];
   if (loadError) kids.splice(1, 0, h("div", { class: "now" }, h("div", { class: "bar err" }, `Connection problem: ${loadError}`)));
   if (toast) kids.push(h("div", { class: "toast", role: "status" }, toast.message, toast.undo && S.undo ? h("button", { onclick: () => act(() => api("/api/undo", {}), "Undone.", false) }, "Undo") : null));
+  const keep = lastRoute === r ? snapshot(app) : null;
   app.replaceChildren(...kids);
+  if (keep) restore(app, keep);
+  lastRoute = r;
   if (active) document.getElementById(active)?.focus();
+}
+
+// Re-rendering rebuilds the page. Keep what the user is looking at: open "details" blocks,
+// typed text, and the scroll position of log boxes, as long as the screen has not changed.
+let lastRoute = null;
+function snapshot(app) {
+  return {
+    open: [...app.querySelectorAll("details")].map((d) => d.open),
+    text: [...app.querySelectorAll("textarea, input[type=text]")].map((e) => e.value),
+    scroll: [...app.querySelectorAll("pre")].map((e) => [e.scrollTop, e.scrollHeight - e.scrollTop - e.clientHeight < 8]),
+  };
+}
+function restore(app, keep) {
+  app.querySelectorAll("details").forEach((d, i) => { if (keep.open[i]) d.open = true; });
+  app.querySelectorAll("textarea, input[type=text]").forEach((e, i) => { if (keep.text[i] !== undefined && keep.text[i] !== e.value && !e.value) e.value = keep.text[i]; });
+  app.querySelectorAll("pre").forEach((e, i) => { const k = keep.scroll[i]; if (k) e.scrollTop = k[1] ? e.scrollHeight : k[0]; });
 }
 window.addEventListener("hashchange", () => { confirming = false; render(); if (route() === "build") { preflight = null; refresh(); } else refresh(); });
 refresh();
