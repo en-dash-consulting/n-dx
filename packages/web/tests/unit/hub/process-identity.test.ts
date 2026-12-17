@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseLsofIdentity, parseProcStartTime } from "../../../src/hub/process-identity.js";
+import { darwinIdentity, parseLsofIdentity, parseProcStartTime } from "../../../src/hub/process-identity.js";
 
 describe("parseProcStartTime", () => {
   // Fields 3..22 after `comm`: state ppid pgrp session tty tpgid flags minflt cminflt majflt
@@ -34,5 +34,29 @@ describe("parseLsofIdentity", () => {
   it("reads none from output that names no command", () => {
     expect(parseLsofIdentity("")).toBeNull();
     expect(parseLsofIdentity("p123\n")).toBeNull();
+  });
+});
+
+describe("darwinIdentity", () => {
+  // Two Node children of one process group, started in one directory: lsof sees them alike.
+  const lsof = (pid: number) => [`p${pid}`, "g100", "cnode", "fcwd", "n/repo", "ftxt", "n/usr/local/bin/node"].join("\n");
+
+  it("tells apart processes lsof sees alike by their start time", () => {
+    const first = darwinIdentity("Thu Dec 17 05:00:01 2026", lsof(201));
+    const reused = darwinIdentity("Thu Dec 17 05:07:42 2026", lsof(201));
+    expect(first).not.toBeNull();
+    expect(reused).not.toBeNull();
+    expect(reused).not.toBe(first);
+    expect(darwinIdentity("Thu Dec 17 05:00:01 2026", lsof(201))).toBe(first);
+  });
+
+  it("reads none when the start time cannot be read", () => {
+    expect(darwinIdentity(null, lsof(201))).toBeNull();
+    expect(darwinIdentity("", lsof(201))).toBeNull();
+  });
+
+  it("reads none when lsof names no command", () => {
+    expect(darwinIdentity("Thu Dec 17 05:00:01 2026", null)).toBeNull();
+    expect(darwinIdentity("Thu Dec 17 05:00:01 2026", "p201\n")).toBeNull();
   });
 });

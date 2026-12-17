@@ -7,12 +7,12 @@
  *
  * - **Linux** — the start time in `/proc/<pid>/stat` (field 22, clock ticks
  *   since boot). No exec; unique per pid for the life of the boot.
- * - **macOS** — lsof's process-group, command, working directory and
- *   executable. `ps` would give a start time, but hench's Seatbelt profile
- *   refuses to exec it (it is setuid), and lsof is what the process-tree code
- *   already falls back to there. Weaker than a start time: a reused pid
- *   matches only if it runs the same executable from the same directory in
- *   the same process group.
+ * - **macOS** — the start time from `/bin/ps -o lstart=`, plus lsof's
+ *   process-group, command, working directory and executable. The lsof fields
+ *   alone are the same for two Node children of one group and directory, so
+ *   the start time is what tells a reused pid apart. Hench's Seatbelt profile
+ *   refuses to exec `ps` (it is setuid): there the identity is null, and the
+ *   hub never signals that pid.
  * - **Windows** — PowerShell's `Get-Process` start time.
  * - **Anything else** — `ps -o lstart=,args=`.
  *
@@ -29,6 +29,7 @@ import { exec } from "./exec-gateway.js";
 
 const READ_TIMEOUT_MS = 5_000;
 const LSOF_PATH = "/usr/sbin/lsof";
+const PS_PATH = "/bin/ps";
 
 /** Field 22 of a `/proc/<pid>/stat` line. `comm` may hold spaces and parentheses, so count from the last `)`. */
 export function parseProcStartTime(stat: string): string | null {
@@ -46,6 +47,17 @@ export function parseProcStartTime(stat: string): string | null {
 export function parseLsofIdentity(text: string): string | null {
   const lines = text.split("\n").filter((line) => line !== "" && !line.startsWith("p") && !line.startsWith("f"));
   return lines.some((line) => line.startsWith("c")) ? lines.join("\n") : null;
+}
+
+/**
+ * The macOS identity from `ps -o lstart=` and lsof's `-F gcn` output, or null
+ * when either is missing: a start time alone would not catch a pid reused
+ * within the same second, and lsof alone not a reused pid in one group.
+ */
+export function darwinIdentity(startTime: string | null, lsof: string | null): string | null {
+  const start = startTime?.trim();
+  const files = lsof === null ? null : parseLsofIdentity(lsof);
+  return start && files !== null ? `darwin:${start}\n${files}` : null;
 }
 
 /** Run `cmd` and give its trimmed stdout, or null when it did not run cleanly or printed nothing. */
@@ -71,9 +83,11 @@ export async function readProcessIdentity(pid: number): Promise<string | null> {
       return startTime === null ? null : `linux:${startTime}`;
     }
     case "darwin": {
-      const out = await stdoutOf(LSOF_PATH, ["-b", "-w", "-a", "-p", String(pid), "-d", "cwd,txt", "-F", "gcn"]);
-      const identity = out === null ? null : parseLsofIdentity(out);
-      return identity === null ? null : `darwin:${identity}`;
+      const [startTime, lsof] = await Promise.all([
+        stdoutOf(PS_PATH, ["-o", "lstart=", "-p", String(pid)]),
+        stdoutOf(LSOF_PATH, ["-b", "-w", "-a", "-p", String(pid), "-d", "cwd,txt", "-F", "gcn"]),
+      ]);
+      return darwinIdentity(startTime, lsof);
     }
     case "win32": {
       const out = await stdoutOf("powershell.exe", [
