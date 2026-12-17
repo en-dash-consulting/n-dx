@@ -17,6 +17,5 @@ tags:
   - "sandbox"
   - "docs"
 source: "ndx-capture"
-blockedBy:
-  - "69b4370d-d294-4278-8f96-50d607289c73"
+blockedBy: []
 ---
