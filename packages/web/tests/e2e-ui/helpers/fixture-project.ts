@@ -142,8 +142,9 @@ export async function createFixtureProject(options: FixtureOptions = {}): Promis
 
 /**
  * Remove the fixture. No EBUSY retries: {@link stopDashboardAndWait} returns
- * only once the server and every process it started are gone, so nothing holds
- * a handle in the directory any more.
+ * only once the server is gone and, on POSIX, every process it started; on
+ * Windows `taskkill /T /F` has ended the tree, so nothing holds a handle in
+ * the directory any more.
  */
 export async function cleanupFixtureProject(dir: string): Promise<void> {
   await rm(dir, { recursive: true, force: true });
@@ -255,7 +256,7 @@ async function within<T>(work: Promise<T>, ms: number, step: string): Promise<T>
 }
 
 /**
- * Stop the dashboard and wait for it and every process it had started, so a
+ * Stop the dashboard and wait for it, and on POSIX every process it started, so a
  * cleanup that follows does not hit EBUSY. Rejects, naming the step, when the
  * stop does not finish within `timeoutMs`.
  *
@@ -265,8 +266,11 @@ async function within<T>(work: Promise<T>, ms: number, step: string): Promise<T>
  *
  * Windows: `taskkill /T /F` through {@link terminateProcessTree}, which is
  * asynchronous and bounded. SIGTERM there is TerminateProcess anyway, so no
- * graceful shutdown is lost. Listing descendants first would need a PowerShell
- * process query, which can block the test worker for tens of seconds.
+ * graceful shutdown is lost. Only the dashboard's own exit is awaited: the
+ * descendants are left to taskkill, whose report is taken as it comes, so one
+ * it failed to end while still exiting 0 goes unnoticed here. Listing them
+ * would need a PowerShell process query, which can block the test worker for
+ * tens of seconds.
  */
 export async function stopDashboardAndWait(proc: ChildProcess, timeoutMs = 20_000): Promise<void> {
   if (hasExited(proc)) return;

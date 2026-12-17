@@ -122,6 +122,19 @@ describe("stopDashboardAndWait on POSIX", () => {
     expect(dashboard.exitCode).toBe(0);
   });
 
+  it("rejects naming a descendant that outlives the wait, after the dashboard itself exits", async () => {
+    // The process table lists one child of the dashboard, which never exits.
+    mocks.execFileSync.mockImplementation(() => "4243 4242\n4242 1\n");
+    const realKill = process.kill.bind(process);
+    vi.spyOn(process, "kill").mockImplementation((pid: number, signal?: string | number) =>
+      pid === 4243 && signal === 0 ? true : realKill(pid, signal),
+    );
+    const dashboard = fakeDashboard((proc) => setImmediate(() => proc.exit(0)));
+
+    await expect(stopDashboardAndWait(dashboard, 50)).rejects.toThrow(/did not exit within 50ms: 4243$/);
+    expect(dashboard.exitCode).toBe(0);
+  });
+
   it("rejects naming the dashboard exit when the dashboard ignores SIGTERM", async () => {
     const dashboard = fakeDashboard();
 
