@@ -239,11 +239,13 @@ describe("hub adopted-pid guard", () => {
     expect(decoyUntouched(decoy)).toEqual({ signals: [], exitCode: null, signalCode: null });
   });
 
-  it("does not signal a recorded pid that is no longer the process it adopted", async () => {
+  it("never signals a record pid the supervisor did not adopt", async () => {
     const repo = scratchDir("hub-pid-guard-repo-");
     const elsewhere = scratchDir("hub-pid-guard-other-");
     const adopted = await decoyIn(repo);
-    // Spawned in another directory, so its identity differs on every platform's reader.
+    // A live process the supervisor never adopted. The stop takes the
+    // pid-mismatch branch and reads no identity; the identity comparison is
+    // pinned by "does not signal the adopted pid once its identity has changed".
     const reused = await decoyIn(elsewhere);
     const standIn = await standInFor(repo, adopted.pid);
 
@@ -253,7 +255,7 @@ describe("hub adopted-pid guard", () => {
     await sup.attach();
     expect(sup.status()).toMatchObject({ state: "healthy", attached: true, pid: adopted.pid });
 
-    // The record now names a pid that is some other process: what a reused pid looks like.
+    // The record now names a pid other than the adopted one.
     sup.record.pid = reused.pid;
     standIn.mode = "hold";
     const tick = sup.healthCheck();
@@ -339,6 +341,83 @@ describe("hub adopted-pid guard", () => {
     await tick;
 
     expect(sent.filter(([pid]) => pid === process.pid)).toEqual([]);
+  });
+});
+
+describe("hub adopted pid whose identity could not be read at attach", () => {
+  /** The first `failures` identity reads for `decoy` answer null, the rest "adopted"; `failForever` keeps them null. */
+  function flakyIdentity(decoy: Decoy, failures: number) {
+    let left = failures;
+    identityStub.read = async (pid) => {
+      if (pid !== decoy.pid) return null;
+      if (left > 0) {
+        left--;
+        return null;
+      }
+      return "adopted";
+    };
+    return { failForever: () => (left = Number.POSITIVE_INFINITY) };
+  }
+
+  it("reads it again once the server has answered, and close({stopChildren}) then stops the server", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    flakyIdentity(decoy, 1);
+    const sent = recordSignals(true);
+    const exited = new Promise((resolve) => decoy.child.once("exit", resolve));
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), { stopGraceMs: STOP_GRACE_MS });
+    await sup.attach();
+    await sup.close({ stopChildren: true });
+
+    expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)[0]).toBe("SIGTERM");
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
+    await exited;
+  });
+
+  it("identifies it on a later healthy check, so a later stop signals it", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    // Both attach reads fail; the first health tick's read succeeds.
+    flakyIdentity(decoy, 2);
+    const sent = recordSignals(true);
+    const exited = new Promise((resolve) => decoy.child.once("exit", resolve));
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), { stopGraceMs: STOP_GRACE_MS });
+    await sup.attach();
+    await sup.healthCheck();
+    // The server goes quiet before the stop, so only the identity from the tick can prove it.
+    standIn.mode = "down";
+    await sup.stop();
+
+    expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)[0]).toBe("SIGTERM");
+    await exited;
+  });
+
+  it("keeps a server it can never identify on the record, unsignalled, and starts no second one", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    flakyIdentity(decoy, 0).failForever();
+    const sent = recordSignals(false);
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), { stopGraceMs: STOP_GRACE_MS });
+    await sup.attach();
+
+    // A failed health check would respawn: the server stays, and nothing is spawned beside it.
+    standIn.mode = "down";
+    await sup.healthCheck();
+    expect(sup.status().state).not.toBe("stopped");
+    expect(sup.status()).toMatchObject({ pid: decoy.pid, port: standIn.port });
+    expect(sup.status().lastError).toMatch(/still running but could not be identified/);
+
+    // A closing hub that stops its servers leaves this one on the record for the next hub.
+    await sup.close({ stopChildren: true });
+    expect(sup.record).toMatchObject({ pid: decoy.pid, port: standIn.port });
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+    expect(decoyUntouched(decoy)).toEqual({ signals: [], exitCode: null, signalCode: null });
   });
 });
 
