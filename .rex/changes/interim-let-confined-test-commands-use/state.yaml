@@ -8,11 +8,11 @@ items:
     startedAt: "2026-12-17T03:27:36.930Z"
     activeIntervals: [{"end":"2026-12-17T03:49:14.493Z","start":"2026-12-17T03:27:36.930Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected a3d83641261ea700e4a6096039a9c09d3e56e40f]: hench, llm-client, rex, sourcevision, web\nFailing tests (64):\n- completes a Codex self-heal batch and populates run.testGate\n- retries Codex generic non-zero exit (no matching stderr) as transient\n- logs transient retry with vendor name and attempt info\n- returns error_transient status after max retries so outer loop can skip\n- fails immediately on auth/session loss without retrying, and surfaces re-auth guidance\n- retries on 429 rate-limit error and continues the self-heal pipeline\n- handles partial Codex JSON output without crashing and invokes self-heal gate\n- fails a ChatGPT model rejection once with an explicit migration choice\n… and 56 more"
-    lastModified: "2026-12-17T03:49:18.599Z"
+    lastModified: "2026-12-17T04:06:52.434Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c17b726e-c51c-4b60-9b14-12d2371e0f5f":
-    status: "in_progress"
     startedAt: "2026-12-17T03:53:40.948Z"
-    activeIntervals: [{"start":"2026-12-17T03:53:40.948Z"}]
-    lastModified: "2026-12-17T03:53:45.634Z"
+    activeIntervals: [{"end":"2026-12-17T04:06:04.143Z","start":"2026-12-17T03:53:40.948Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected b1aeae7378bbdda4202b4c6f94946c4ede0937b7]: hench, llm-client, rex, sourcevision, web, core\nFailing tests (35):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- orients once and forks each task without ever resuming the shared parent\n- drops the parent when identity changes during orientation\n- reorients Codex when the sanitized child environment changes\n- uses cold sessions when the supported binary has an opaque account identity\n- falls back cold without orienting when the selected binary is unsupported\n… and 27 more"
+    lastModified: "2026-12-17T04:06:04.990Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
