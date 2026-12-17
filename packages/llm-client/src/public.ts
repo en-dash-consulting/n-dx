@@ -445,6 +445,7 @@ export type {
   SandboxedInvocation,
   OsSandboxMode,
   SandboxSetting,
+  ToolNetwork,
   SandboxPathKind,
   GitControlPaths,
 } from "./sandbox.js";

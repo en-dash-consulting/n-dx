@@ -101,6 +101,10 @@ describe("formatSandboxPosture", () => {
     expect(formatSandboxPosture(resolveSandboxPosture("/p", { setting: on, backend: missing }).posture)).toMatch(/unavailable.*full user permissions/);
     expect(formatSandboxPosture(resolveSandboxPosture("/p", { setting: on, backend: seatbelt }).posture)).toBe("sandbox: on (seatbelt, tool network none)");
   });
+  it("reads tool network loopback when the operator set nothing", () => {
+    const resolved = resolveSandboxPosture(tempProject(), { env: {}, ndxHome: tempProject(), backend: seatbelt });
+    expect(formatSandboxPosture(resolved.posture)).toBe("sandbox: on (seatbelt, tool network loopback)");
+  });
 });
 
 posixOnly("createToolSandbox", () => {
@@ -231,6 +235,50 @@ describe.skipIf(!live.available)(`live ${live.name} confinement`, () => {
     const project = tempProject();
     const out = await confinedRun(project, `node -e "require('net').connect(443,'1.1.1.1').on('connect',()=>console.log('connected')).on('error',e=>console.log('blocked:'+e.code))"`);
     expect(out).not.toContain("connected");
+  });
+
+  /**
+   * Serves on 127.0.0.1:0 and connects to it, then connects to an outside
+   * address. Prints `loopback:<result>` and `outside:<result>`.
+   */
+  const NETWORK_PROBE = [
+    "const net = require('net');",
+    "const outside = () => {",
+    "  const c = net.connect(80, '1.1.1.1');",
+    "  const t = setTimeout(() => { console.log('outside:timeout'); c.destroy(); }, 5000);",
+    "  c.on('connect', () => { console.log('outside:connected'); clearTimeout(t); c.destroy(); });",
+    "  c.on('error', (e) => { console.log('outside:' + e.code); clearTimeout(t); });",
+    "};",
+    "const s = net.createServer((c) => c.end('hi'));",
+    "s.on('error', (e) => { console.log('loopback:' + e.code); outside(); });",
+    "s.listen(0, '127.0.0.1', () => {",
+    "  const c = net.connect(s.address().port, '127.0.0.1');",
+    "  c.on('data', (d) => { console.log('loopback:' + d); c.destroy(); s.close(); outside(); });",
+    "  c.on('error', (e) => { console.log('loopback:' + e.code); s.close(); outside(); });",
+    "});",
+  ].join("\n");
+
+  async function gateProbe(sandboxOptions: Parameters<typeof execRepoShellCmd>[2]): Promise<string> {
+    const project = tempProject();
+    writeFileSync(join(project, "probe.cjs"), NETWORK_PROBE);
+    const result = await execRepoShellCmd("node probe.cjs", { cwd: project, timeout: 30_000 }, sandboxOptions);
+    expect(result.launched).toBe(true);
+    return result.stdout;
+  }
+
+  it("lets the test gate serve and connect on loopback by default, and still reach no outside host", async () => {
+    const env = { ...process.env };
+    delete env.NDX_SANDBOX;
+    delete env.NDX_SANDBOX_NETWORK;
+    const out = await gateProbe({ env, ndxHome: tempProject() });
+    expect(out).toContain("loopback:hi");
+    expect(out).toMatch(/outside:(EPERM|EACCES|ENETUNREACH|EHOSTUNREACH)/);
+  });
+
+  it.runIf(live.name === "seatbelt")("denies loopback on macOS when the operator chose none", async () => {
+    const out = await gateProbe({ setting: on });
+    expect(out).toMatch(/loopback:(EPERM|EACCES)/);
+    expect(out).not.toContain("outside:connected");
   });
 });
 
