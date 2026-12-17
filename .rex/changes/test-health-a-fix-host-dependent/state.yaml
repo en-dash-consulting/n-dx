@@ -246,10 +246,15 @@ items:
     lastModified: "2026-12-15T15:07:21.146Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f9554d25-38b2-4d36-b33c-b718d96c5260":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T18:55:17.832Z"
-    activeIntervals: [{"start":"2026-12-17T18:55:17.832Z"}]
-    lastModified: "2026-12-17T18:55:18.655Z"
+    completedAt: "2026-12-17T19:27:47.013Z"
+    endedAt: "2026-12-17T19:27:47.013Z"
+    activeIntervals: [{"end":"2026-12-17T19:09:00.210Z","start":"2026-12-17T18:55:17.832Z"},{"end":"2026-12-17T19:27:47.013Z","start":"2026-12-17T19:27:47.013Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 415e140dfc4297d1a7a7c0374a15b65daf715950]: desktop, graview-face, llm-client, sourcevision, web\nFailing tests (24):\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n- requires review of this repository's own run posture and assistant grants\n- survives a server that is down for 60 s and then answers\n- throws a retryable network error naming the server, attempts and settings when retries run out\n- asks for a stream with usage and returns the assembled completion\n- passes a plain JSON answer through when the server does not stream\n- holds llm.local.timeoutMs over the whole read: headers at once, first token too late, not retried\n… and 16 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand after the gate failed only in the sandbox. Commit f3a05d220 moves the six #1206 files, unchanged, to the integration tier, and gives desktop a bind-aware runner profile. Run outside the sandbox at f3a05d220 with the gate's command (node scripts/run-all-tests.mjs affected 415e140df): every suite passes. Root passed 5827/17 skipped after rebuilding a stale hench dist. cli-dev and scheduler-startup passed 14/14. The unit-tier register reads 0/0/0. Linux and Windows have not run it."
+    lastModified: "2026-12-17T19:27:47.013Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fcdcd05f-a6cb-40a8-96d4-e3a828b5c1c4":
     status: "completed"
