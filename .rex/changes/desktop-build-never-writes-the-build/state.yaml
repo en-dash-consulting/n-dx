@@ -1,9 +1,9 @@
 schema: "rex/v2"
 items:
   "99412e2c-e14e-4fb8-9e38-ce4f77b93142":
-    status: "in_progress"
     startedAt: "2026-12-17T03:04:02.377Z"
-    activeIntervals: [{"start":"2026-12-17T03:04:02.377Z"}]
+    activeIntervals: [{"end":"2026-12-17T03:15:06.198Z","start":"2026-12-17T03:04:02.377Z"}]
+    failureReason: "Test gate failed [command: npm run test]: desktop, graview-face, hench, llm-client, rex, sourcevision, web\nFailing tests (35):\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n… and 27 more"
     createdAt: "2026-12-17T02:33:54.142Z"
-    lastModified: "2026-12-17T03:04:06.005Z"
+    lastModified: "2026-12-17T03:15:08.502Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
