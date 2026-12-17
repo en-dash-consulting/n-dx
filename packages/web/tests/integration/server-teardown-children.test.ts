@@ -16,10 +16,14 @@
  * The leaf comes from `tests/fixtures/orphan-tree/preload.mjs`, loaded into
  * every node process under the server: it replaces the hench run `ndx work`
  * spawns, and holds the real `sourcevision analyze` open, each with a
- * shell-started leaf that writes its pid. The tree includes the tool process
- * itself (the hench stand-in or `sv analyze`), which writes its own pid too:
- * both must be gone, so a tool that kills its leaf but outlives its own stop
- * signal is caught.
+ * shell-started leaf. The tree includes the tool process itself (the hench
+ * stand-in or `sv analyze`): both must be gone, so a tool that kills its leaf
+ * but outlives its own stop signal is caught.
+ *
+ * Both register with a liveness probe (`helpers/stand-in-liveness.ts`) and are
+ * judged alive only while their connection is open, never by a PID, which the
+ * OS may hand to an unrelated process once a stand-in exits. Cleanup likewise
+ * kills only stand-ins still connected.
  *
  * @see packages/llm-client/src/parent-watch.ts
  * @see packages/web/src/server/start.ts — gracefulShutdown
@@ -27,13 +31,13 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertFreshServerBuild } from "../helpers/built-server-guard.js";
-import { killEach, waitForPidFile } from "../helpers/orphan-pids.js";
+import { LIVENESS_PORT_ENV, startLivenessProbe, type LivenessProbe } from "../helpers/stand-in-liveness.js";
 import { removeTempDir } from "../helpers/temp-dir.js";
 
 const WEB_PKG = resolve(fileURLToPath(import.meta.url), "../../..");
@@ -45,15 +49,6 @@ const PRELOAD = pathToFileURL(join(WEB_PKG, "tests/fixtures/orphan-tree/preload.
 
 /** The watchdog polls every 500 ms; taskkill and a loaded host take the rest. */
 const GONE_WITHIN_MS = 20_000;
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
 
 function freePort(): Promise<number> {
   return new Promise((done, reject) => {
@@ -74,17 +69,24 @@ function addTask(dir: string, title: string, parent: string): string {
 let dir: string;
 let tasks: string[];
 let server: ChildProcess | null = null;
-/** Every leaf and tool pid a case recorded, killed in afterEach if still alive. */
-const recorded: number[] = [];
+/** The case's liveness probe; afterEach kills its still-connected stand-ins. */
+let probe: LivenessProbe | null = null;
 
 async function boot(): Promise<{ proc: ChildProcess; base: string }> {
+  probe = await startLivenessProbe();
   const port = await freePort();
   const nodeOptions = [process.env["NODE_OPTIONS"], `--import=${PRELOAD}`].filter(Boolean).join(" ");
   const proc = spawn("node", [WEB_CLI, "serve", `--port=${port}`, dir], {
     // Never the project as cwd: Windows locks a process's cwd outright.
     cwd: WEB_PKG,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, NODE_OPTIONS: nodeOptions, NDX_TEST_ORPHAN_DIR: dir, NDX_PREFLIGHT_PAUSE_MS: "0" },
+    env: {
+      ...process.env,
+      NODE_OPTIONS: nodeOptions,
+      NDX_TEST_ORPHAN_DIR: dir,
+      [LIVENESS_PORT_ENV]: String(probe.port),
+      NDX_PREFLIGHT_PAUSE_MS: "0",
+    },
   });
   server = proc;
   let out = "";
@@ -98,26 +100,17 @@ async function boot(): Promise<{ proc: ChildProcess; base: string }> {
   return { proc, base };
 }
 
-async function recordPid(name: string): Promise<number> {
-  const file = join(dir, name);
-  const pid = await waitForPidFile(file, { timeout: 60_000, interval: 200 });
-  recorded.push(pid);
-  await rm(file);
-  return pid;
+/** Waits for the tool process and its shell-started leaf, as preload.mjs registers them. */
+async function registeredTree(tool: string): Promise<string[]> {
+  const names = [tool, `${tool}-leaf`];
+  await probe!.waitForRegistered(names, 60_000);
+  return names;
 }
 
-/** The tool process and its shell-started leaf, as preload.mjs records them. */
-async function treePids(tool: string): Promise<{ toolPid: number; leaf: number }> {
-  return { toolPid: await recordPid(`${tool}.pid`), leaf: await recordPid(`${tool}.leaf.pid`) };
-}
-
-async function expectTreeGone({ toolPid, leaf }: { toolPid: number; leaf: number }): Promise<void> {
-  // One assertion over both, so a failure names every survivor.
+async function expectTreeGone(names: readonly string[]): Promise<void> {
+  // One assertion over every name, so a failure names every survivor.
   await vi.waitFor(() => {
-    expect({ [`leaf ${leaf} alive`]: isAlive(leaf), [`tool process ${toolPid} alive`]: isAlive(toolPid) }).toEqual({
-      [`leaf ${leaf} alive`]: false,
-      [`tool process ${toolPid} alive`]: false,
-    });
+    expect(probe!.alive().filter((name) => names.includes(name)), "stand-ins still connected").toEqual([]);
   }, { timeout: GONE_WITHIN_MS, interval: 200 });
 }
 
@@ -152,7 +145,12 @@ describe("killing web serve stops the process trees it spawned", () => {
     if (server && server.exitCode === null && server.signalCode === null) await kill(server, "SIGKILL");
     server = null;
     // A failed case must not leave its leaf or tool process behind.
-    killEach(recorded.splice(0));
+    const current = probe;
+    probe = null;
+    if (current) {
+      try { current.killSurvivors(); }
+      finally { await current.close(); }
+    }
   });
 
   afterAll(async () => {
@@ -169,7 +167,7 @@ describe("killing web serve stops the process trees it spawned", () => {
         body: JSON.stringify({ taskId }),
       });
       expect(res.status, await res.text()).toBeLessThan(300);
-      const tree = await treePids("hench");
+      const tree = await registeredTree("hench");
 
       await kill(proc, signal);
       await expectTreeGone(tree);
@@ -183,7 +181,7 @@ describe("killing web serve stops the process trees it spawned", () => {
         body: JSON.stringify({ full: true }),
       });
       expect(res.status, await res.text()).toBe(202);
-      const tree = await treePids("sourcevision");
+      const tree = await registeredTree("sourcevision");
 
       await kill(proc, signal);
       await expectTreeGone(tree);

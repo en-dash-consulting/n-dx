@@ -8,7 +8,8 @@
  *   real CLI alive past its own natural finish, so the analysis is still
  *   "running".
  *
- * Either tool writes its own pid to `<tool>.pid` beside the leaf's. Once a
+ * Either tool registers as `<tool>` with the test's liveness probe
+ * (report.mjs), and its leaf as `<tool>-leaf`. Once a
  * SIGTERM or SIGINT arrives, exit is no longer held: analyze's stop handler
  * really exits with 128 + signal, and a backstop exits the same way when no
  * other handler does, so the watchdog's self-kill takes the tool down too.
@@ -18,10 +19,9 @@
  * where an orphaned vendor CLI or test runner lives (tests/shell-spawn-inventory.md).
  */
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
 import { constants as osConstants } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { reportLiveness } from "./report.mjs";
 
 const dir = process.env.NDX_TEST_ORPHAN_DIR;
 const entry = process.argv[1] ?? "";
@@ -32,8 +32,6 @@ const tool = /[\\/]hench[\\/]dist[\\/]cli[\\/]index\.js$/.test(entry)
     : null;
 
 if (dir && tool) {
-  writeFileSync(join(dir, `${tool}.pid`), String(process.pid));
-
   // Installed before the CLI's own handlers, so it runs first and marks the
   // stop before analyze's handler calls process.exit.
   let stopping = false;
@@ -44,18 +42,20 @@ if (dir && tool) {
       setImmediate(() => realExit(128 + osConstants.signals[signal]));
     });
   }
+  // The real exit: analyze's no-op replacement below would swallow it.
+  reportLiveness(tool, realExit);
 
   const leaf = fileURLToPath(new URL("./leaf.mjs", import.meta.url));
   if (process.platform === "win32") {
     // `/s` strips the outer quotes and keeps the inner ones.
-    spawn("cmd.exe", ["/d", "/s", "/c", `""${process.execPath}" "${leaf}" "${dir}" ${tool}"`], {
+    spawn("cmd.exe", ["/d", "/s", "/c", `""${process.execPath}" "${leaf}" ${tool}"`], {
       stdio: "ignore",
       windowsHide: true,
       windowsVerbatimArguments: true,
     });
   } else {
     // `; :` keeps sh from exec'ing node in its own place.
-    spawn("sh", ["-c", '"$0" "$1" "$2" "$3"; :', process.execPath, leaf, dir, tool], { stdio: "ignore" });
+    spawn("sh", ["-c", '"$0" "$1" "$2"; :', process.execPath, leaf, tool], { stdio: "ignore" });
   }
   setInterval(() => {}, 60_000);
   if (tool === "hench") {

@@ -47,7 +47,10 @@ export interface LivenessProbe {
   isAlive(name: string): boolean;
   /** Resolves once every name has registered; rejects naming the missing ones. */
   waitForRegistered(names: readonly string[], timeoutMs: number): Promise<void>;
-  /** SIGKILLs only the stand-ins whose connection is still open. */
+  /**
+   * SIGKILLs only the stand-ins whose connection is still open. Attempts every
+   * one, then throws naming each failure other than ESRCH.
+   */
   killSurvivors(kill?: Kill): void;
   close(): Promise<void>;
 }
@@ -110,13 +113,18 @@ export async function startLivenessProbe(): Promise<LivenessProbe> {
       });
     },
     killSurvivors(kill = (pid, signal) => { process.kill(pid, signal); }) {
-      for (const standIn of standIns.values()) {
+      const failures: Error[] = [];
+      for (const [name, standIn] of standIns) {
         if (!standIn.open) continue;
         try { kill(standIn.pid, "SIGKILL"); }
         catch (error) {
           // It died after its last check and before its "close" event ran.
-          if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+          if ((error as NodeJS.ErrnoException).code === "ESRCH") continue;
+          failures.push(new Error(`${name} (pid ${standIn.pid}): ${(error as Error).message}`, { cause: error }));
         }
+      }
+      if (failures.length > 0) {
+        throw new AggregateError(failures, `Could not kill stand-ins: ${failures.map((f) => f.message).join("; ")}`);
       }
     },
     async close() {
