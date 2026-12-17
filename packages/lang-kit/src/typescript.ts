@@ -305,7 +305,7 @@ export interface TypescriptTestMockPatterns {
     readonly callee: string;
     readonly wraps: { readonly module: string; readonly callees: readonly string[] };
   };
-  /** Module mock calls that are not hoisted: they replace only modules loaded by a later dynamic `import()`. */
+  /** Module mock calls that are not hoisted: they replace a module only where it is loaded after them (a later dynamic `import()`; for Jest, also a later `require()`). */
   readonly deferredMockCalls: readonly string[];
   /** Calls that load a mocked module's real code inside its factory, beside the factory's own `importOriginal` parameter. */
   readonly actualImportCalls: readonly string[];
