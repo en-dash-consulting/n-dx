@@ -27,13 +27,13 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertFreshServerBuild } from "../helpers/built-server-guard.js";
+import { killEach, waitForPidFile } from "../helpers/orphan-pids.js";
 import { removeTempDir } from "../helpers/temp-dir.js";
 
 const WEB_PKG = resolve(fileURLToPath(import.meta.url), "../../..");
@@ -100,8 +100,7 @@ async function boot(): Promise<{ proc: ChildProcess; base: string }> {
 
 async function recordPid(name: string): Promise<number> {
   const file = join(dir, name);
-  await vi.waitFor(() => expect(existsSync(file)).toBe(true), { timeout: 60_000, interval: 200 });
-  const pid = Number(readFileSync(file, "utf-8"));
+  const pid = await waitForPidFile(file, { timeout: 60_000, interval: 200 });
   recorded.push(pid);
   await rm(file);
   return pid;
@@ -153,7 +152,7 @@ describe("killing web serve stops the process trees it spawned", () => {
     if (server && server.exitCode === null && server.signalCode === null) await kill(server, "SIGKILL");
     server = null;
     // A failed case must not leave its leaf or tool process behind.
-    for (const pid of recorded.splice(0)) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+    killEach(recorded.splice(0));
   });
 
   afterAll(async () => {
