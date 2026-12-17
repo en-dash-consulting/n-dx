@@ -35,6 +35,17 @@ items:
     resolutionDetail: "Hand-closed on bf566cf33eddcb00f49df6e52369e085c18731b3. Code: b17852eda (run 67116ba7-483d-403d-90bb-02500b59068b) plus bf566cf33 (task 5826dcbb, pair-programming via execFileSyncCli and the stronger Windows spawn guard). This task's own gate never ran: the old-build run was stopped unrun by the user's decision (\"Stop, close on own run\") while queued for the validation slot. My earlier own run on b17852eda found only windows-spawn-compat failing, fixed by 5826dcbb. Own run on bf566cf33 outside the sandbox, 21:54-22:28: affected 14/15 suites; root 259 files / 5413 tests, 0 failed; hench 6349/6349 plus the accepted pre-existing FileHandle GC flake (run-token-index.test.ts); all other suites passed; cli-dev, scheduler-startup, domain-isolation, architecture-policy, windows-spawn-compat passed (246 tests). Group B: \"gets its answers from this checkout's rex\" -> \"answers with this install's rex, never a decoy rex first on PATH\"; \"sv pr-markdown on a PRD larger than the default stdout buffer > still reports the completed work\" -> sourcevision tests/integration/rex-cli-resolution.test.ts \"readPRDFromInstalledRex on output over 1 MiB > parses the whole tree\"."
     lastModified: "2026-12-15T03:29:32.470Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "161eedd5-c8fc-45df-982c-477117442ab0":
+    status: "completed"
+    startedAt: "2026-12-17T21:31:44.172Z"
+    completedAt: "2026-12-17T22:01:04.422Z"
+    endedAt: "2026-12-17T22:01:04.422Z"
+    activeIntervals: [{"end":"2026-12-17T21:47:17.040Z","start":"2026-12-17T21:31:44.172Z"},{"end":"2026-12-17T22:01:04.422Z","start":"2026-12-17T22:01:04.422Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 6f7c4e98c57fa96c58114fbbac29acb60c4d3a14]: workspace; root failed again on a re-run\nFailing tests (1):\n- tests/e2e/prd-line-endings.test.js\n  Error: EPERM: operation not permitted, scandir '/Users/ryankeith/work-internal/n-dx/.claude/worktrees/exciting-albattani-78e990/.rex/product'"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand. dbb944421 moves desktop-preview-workflow.test.js unchanged (R100) to tests/integration/ and points the workflow comment at the new path. The gate failed only in the sandbox (EPERM reading .rex/product). Outside it, every suite affected since 910fa7b0b passes (17/17), cli-dev and scheduler-startup pass 14/14, and the register reads 0/0/0 with no row added. macOS only."
+    lastModified: "2026-12-17T22:01:04.422Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1792a767-7e6d-421e-9a38-bc0964f43fe3":
     status: "completed"
     startedAt: "2026-12-16T00:54:58.522Z"
@@ -74,7 +85,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-17T06:04:56.097Z"
+    lastModified: "2026-12-17T21:30:00.178Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -128,6 +139,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand under the hub's hand-close rules; the gate did not pass. Work: 17c4b2ac2.\n- Gate (run 2ef51dc2): \"Test gate selected: root, desktop, graview, graview-face, hench, lang-go, lang-java, lang-kit, lang-php, lang-python, lang-runtime, lang-sql, lang-terraform, llm-client, rex, sourcevision, web\". Every failure was an accepted cause:\n  - local port refused: root, sourcevision and web refused to start; desktop hub-connection, graview-face serve.test.ts and llm-client local-provider-streaming hit listen EPERM;\n  - ps refused: hench's two test-gate-kill-tree tests;\n  - .hench hidden: llm-client repo-trust.\n- My own run outside the sandbox at 747464ce4 passed: run-all-tests all 17/17, root-policy 282/282, register record (report mode) \"0 unregistered, 0 stale, 0 missing\", cli-dev 2/2, scheduler-startup 12/12.\n- Linux and Windows have not run this commit; the Windows rows and the cmd.exe unwrap are proven only by the Windows CI legs, which must pass on all three systems before merge."
     lastModified: "2026-12-16T17:42:25.346Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5cbd131e-4f57-4561-bcc3-490c0907c207":
+    status: "completed"
+    startedAt: "2026-12-17T20:54:45.792Z"
+    completedAt: "2026-12-17T21:26:09.174Z"
+    endedAt: "2026-12-17T21:26:09.174Z"
+    activeIntervals: [{"end":"2026-12-17T21:26:09.174Z","start":"2026-12-17T20:54:45.792Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand. 07dcedcd4 notes in TESTING.md that on Windows the hermetic PATH keeps node's directory, so a global ndx/rex installed beside node (nvm-windows, fnm) isn't hidden, and corrects the harness comment. The gate failed only in the sandbox; outside it, every failing file passes, and cli-dev, scheduler-startup and the instruction-file tests pass. Docs and a comment only; macOS only."
+    lastModified: "2026-12-17T21:26:09.174Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7b1c9ac9-bbe9-4e72-96fb-eca3d00b0b35":
     status: "completed"
