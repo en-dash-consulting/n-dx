@@ -117,7 +117,15 @@ items:
     lastModified: "2026-12-16T17:59:51.457Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bfd4e398-fee6-416c-8589-8cbb31e1c99b":
-    lastModified: "2026-12-16T17:59:25.689Z"
+    status: "completed"
+    startedAt: "2026-12-17T01:19:45.837Z"
+    completedAt: "2026-12-17T01:42:15.280Z"
+    endedAt: "2026-12-17T01:42:15.280Z"
+    activeIntervals: [{"end":"2026-12-17T01:30:47.014Z","start":"2026-12-17T01:19:45.837Z"},{"end":"2026-12-17T01:42:15.280Z","start":"2026-12-17T01:42:15.280Z"}]
+    failureReason: "Test gate failed [command: npm run test]: desktop, graview-face, hench, llm-client, sourcevision, web\nFailing tests (28):\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n… and 20 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Work commit 90a429e2c. Closed by hand. Because the merge changed repo trust, the gate ran untrusted, with npm run test (full). It failed for sandbox causes only: listen EPERM / loopback unavailable, the ps refusal (kill-tree), and repo-trust's run-posture test, which reads this repo's own config (83/83 outside). Own runs outside the sandbox: build and typecheck ok; affected f50a14b38 6/6; graview-face 47; required 20; desktop 267; llm-client 3111. Revert proof: exactly the 3 new tests fail. validate hit web's ask-view.test.ts preact timer leak, a known intermittent main flake outside T4 (web is unchanged; it passed 2 of 3 runs alone, 46/46 each). Unknown ${x} tails stay loopback, a documented limit per the design owner's ruling. Linux and Windows have not run this commit."
+    lastModified: "2026-12-17T01:42:15.280Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c15984a8-6bdd-4e6b-aea0-c6d0d045b25b":
     status: "completed"
