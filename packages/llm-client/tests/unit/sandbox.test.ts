@@ -14,6 +14,7 @@ import {
   nodeToolchainRoots,
   OUTER_PID_NAMESPACES_ENV,
   outerPidNamespacesForChild,
+  readableProjectPathsFor,
   readOnlyProjectPathsFor,
   removeSandboxPlaceholders,
   resolveSandboxSetting,
@@ -84,7 +85,7 @@ posixOnly("buildSeatbeltProfile", () => {
     const grant = profile.indexOf("(allow file-read* file-write*");
     expect(deny).toBeGreaterThan(grant);
     const denyLine = profile.slice(deny);
-    for (const p of ["/private/tmp/proj/.hench", "/private/tmp/proj/.rex", "/private/tmp/proj/.ndx", "/Users/op/.ssh", "/Users/op/.aws", "/Users/op/.config/gh", "/Users/op/Library/Keychains"]) {
+    for (const p of ["/private/tmp/proj/.hench", "/private/tmp/proj/.ndx", "/private/tmp/proj/.n-dx.local.json", "/Users/op/.ssh", "/Users/op/.aws", "/Users/op/.config/gh", "/Users/op/Library/Keychains"]) {
       expect(denyLine).toContain(`(subpath "${p}")`);
     }
   });
@@ -317,6 +318,129 @@ posixOnly("git-hook policy", () => {
     expect(joined).not.toContain("--tmpfs /private/tmp/proj/.hench");
     expect(joined).not.toContain("/private/tmp/proj/.rex");
     expect(joined.indexOf("--ro-bind /private/tmp/proj/.hench")).toBeGreaterThan(joined.indexOf("--bind /private/tmp/proj "));
+  });
+});
+
+/**
+ * What a Seatbelt profile decides for one file operation on one path: the
+ * last `allow`/`deny` rule naming the operation with a matching `subpath` or
+ * `literal` filter wins, and nothing matching is a denial (`deny default`).
+ * Regex filters are not modelled; the paths asked about here never meet one.
+ */
+function seatbeltDecision(profile: string, op: "file-read*" | "file-write*", path: string): "allow" | "deny" {
+  let decision: "allow" | "deny" = "deny";
+  for (const line of profile.split("\n")) {
+    const rule = /^\((allow|deny) ([^(]*)/.exec(line);
+    if (!rule || !rule[2].split(" ").includes(op)) continue;
+    for (const [, type, raw] of line.matchAll(/\((subpath|literal) "((?:[^"\\]|\\.)*)"\)/g)) {
+      const p = raw.replace(/\\(.)/g, "$1");
+      if (path === p || (type === "subpath" && path.startsWith(`${p}/`))) decision = rule[1] as "allow" | "deny";
+    }
+  }
+  return decision;
+}
+
+posixOnly("tool children and the project's own PRD and hench config", () => {
+  const proj = "/private/tmp/proj";
+  const layouts = {
+    legacy: { prd: `${proj}/.rex`, henchConfig: `${proj}/.hench/config.json`, hench: `${proj}/.hench`, localConfig: `${proj}/.n-dx.local.json` },
+    ndx: { prd: `${proj}/.ndx/rex`, henchConfig: `${proj}/.ndx/hench/config.json`, hench: `${proj}/.ndx/hench`, localConfig: `${proj}/.ndx/config.local.json` },
+  };
+
+  it("names the PRD directory and the hench config of both layouts, for tool children only", () => {
+    expect(readableProjectPathsFor("tool", proj)).toEqual([layouts.legacy.prd, layouts.ndx.prd, layouts.legacy.henchConfig, layouts.ndx.henchConfig]);
+    expect(readableProjectPathsFor("vendor-cli", proj)).toEqual([]);
+    expect(readableProjectPathsFor("git-hook", proj)).toEqual([]);
+  });
+
+  it.each(Object.entries(layouts))("Seatbelt (%s): reads the PRD and the hench config, writes neither, and still hides runs, MCP state, locks and the local config", (_name, l) => {
+    const profile = buildSeatbeltProfile(policy);
+    for (const path of [l.prd, `${l.prd}/changes/x/index.md`, l.henchConfig]) {
+      expect(seatbeltDecision(profile, "file-read*", path), path).toBe("allow");
+      expect(seatbeltDecision(profile, "file-write*", path), path).toBe("deny");
+    }
+    for (const path of [`${l.hench}/runs/r.json`, `${l.hench}/mcp/s.json`, `${l.hench}/locks/l`, `${l.hench}/usage-cursors.json`, `${l.hench}/session-cache.json`, l.localConfig, `${proj}/.ndx/sourcevision/x.json`]) {
+      expect(seatbeltDecision(profile, "file-read*", path), path).toBe("deny");
+      expect(seatbeltDecision(profile, "file-write*", path), path).toBe("deny");
+    }
+    // The grant follows the mask it carves into, and the write denial follows the grant.
+    const lines = profile.split("\n");
+    const mask = lines.findIndex((x) => x.startsWith("(deny file-read* file-write*"));
+    const grant = lines.findIndex((x) => x.startsWith("(allow file-read* ") && x.includes(`(subpath "${l.prd}")`));
+    const pin = lines.findIndex((x) => x.startsWith("(deny file-write* ") && x.includes(`(subpath "${l.prd}")`));
+    expect(grant).toBeGreaterThan(mask);
+    expect(pin).toBeGreaterThan(grant);
+  });
+
+  it("leaves the vendor CLI's PRD writable and its hench config hidden, as before", () => {
+    const vendor = buildSeatbeltProfile({ ...policy, kind: "vendor-cli", network: "vendor" });
+    expect(seatbeltDecision(vendor, "file-write*", `${proj}/.rex/changes/x/index.md`)).toBe("allow");
+    expect(seatbeltDecision(vendor, "file-read*", layouts.legacy.henchConfig)).toBe("deny");
+  });
+
+  it("bubblewrap (legacy): binds .rex read-only instead of hiding it, and the hench config into the .hench tmpfs", () => {
+    const exists = (p: string) => ["/usr", layouts.legacy.prd, layouts.legacy.hench, layouts.legacy.henchConfig].includes(p);
+    const isDir = (p: string) => p !== layouts.legacy.henchConfig;
+    const joined = buildBwrapArgs(policy, exists, isDir).join(" ");
+    expect(joined).toContain(`--ro-bind ${layouts.legacy.prd} ${layouts.legacy.prd}`);
+    expect(joined).not.toContain(`--tmpfs ${layouts.legacy.prd}`);
+    expect(joined.indexOf(`--ro-bind ${layouts.legacy.prd} `)).toBeGreaterThan(joined.indexOf(`--bind ${proj} `));
+    expect(joined).toContain(`--tmpfs ${layouts.legacy.hench}`);
+    expect(joined.indexOf(`--ro-bind ${layouts.legacy.henchConfig} ${layouts.legacy.henchConfig}`)).toBeGreaterThan(joined.indexOf(`--tmpfs ${layouts.legacy.hench}`));
+  });
+
+  it("bubblewrap (ndx): binds .ndx/rex and the hench config read-only on top of the .ndx tmpfs", () => {
+    const exists = (p: string) => ["/usr", `${proj}/.ndx`, layouts.ndx.prd, layouts.ndx.hench, layouts.ndx.henchConfig].includes(p);
+    const isDir = (p: string) => p !== layouts.ndx.henchConfig;
+    const joined = buildBwrapArgs(policy, exists, isDir).join(" ");
+    const mask = joined.indexOf(`--tmpfs ${proj}/.ndx `);
+    expect(mask).toBeGreaterThan(-1);
+    expect(joined.indexOf(`--ro-bind ${layouts.ndx.prd} ${layouts.ndx.prd}`)).toBeGreaterThan(mask);
+    expect(joined.indexOf(`--ro-bind ${layouts.ndx.henchConfig} ${layouts.ndx.henchConfig}`)).toBeGreaterThan(mask);
+    expect(joined).not.toContain(`${proj}/.rex`);
+  });
+
+  it("bubblewrap: binds nothing for an absent hench config, which the .hench tmpfs already covers", () => {
+    const exists = (p: string) => ["/usr", layouts.legacy.prd, layouts.legacy.hench].includes(p);
+    const joined = buildBwrapArgs({ ...policy, placeholders: true }, exists).join(" ");
+    expect(joined).not.toContain(layouts.legacy.henchConfig);
+  });
+
+  const host = detectSandboxBackend();
+  it.skipIf(!host.available)(`${host.name}: a confined tool child reads .rex and .hench/config.json, writes neither, and cannot read a run record`, () => {
+    const project = realTemp("sbx-prd-live-proj-");
+    mkdirSync(join(project, ".rex"));
+    writeFileSync(join(project, ".rex", "config.json"), '{"project":"x"}');
+    mkdirSync(join(project, ".hench", "runs"), { recursive: true });
+    writeFileSync(join(project, ".hench", "config.json"), '{"guard":{}}');
+    writeFileSync(join(project, ".hench", "runs", "r.json"), '{"transcript":"secret"}');
+    const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-prd-live-tmp-"), ndxHome: realTemp("sbx-prd-live-home-"), readOnlyRoots: nodeToolchainRoots().map((r) => realpathSync(r)) };
+    const probe = [
+      "const fs = require('fs');",
+      "const tryIt = (f) => { try { f(); return 'ok'; } catch (e) { return e.code; } };",
+      "console.log(JSON.stringify({",
+      "  listPrd: tryIt(() => fs.readdirSync('.rex')),",
+      "  readPrd: tryIt(() => fs.readFileSync('.rex/config.json')),",
+      "  readHenchConfig: tryIt(() => fs.readFileSync('.hench/config.json')),",
+      "  writePrd: tryIt(() => fs.writeFileSync('.rex/config.json', 'x')),",
+      "  createPrd: tryIt(() => fs.writeFileSync('.rex/new.md', 'x')),",
+      "  writeHenchConfig: tryIt(() => fs.writeFileSync('.hench/config.json', 'x')),",
+      "  readRun: tryIt(() => fs.readFileSync('.hench/runs/r.json')),",
+      "}));",
+    ].join("\n");
+    const inv = wrapInSandbox(process.execPath, ["-e", probe], p, host);
+    const out = spawnSync(inv.file, inv.args, { cwd: project, encoding: "utf-8", env: { ...process.env, ...inv.env } });
+    const seen = JSON.parse(out.stdout.trim());
+    expect(seen.listPrd).toBe("ok");
+    expect(seen.readPrd).toBe("ok");
+    expect(seen.readHenchConfig).toBe("ok");
+    expect(seen.writePrd).not.toBe("ok");
+    expect(seen.createPrd).not.toBe("ok");
+    expect(seen.writeHenchConfig).not.toBe("ok");
+    expect(seen.readRun).not.toBe("ok");
+    expect(readFileSync(join(project, ".rex", "config.json"), "utf-8")).toBe('{"project":"x"}');
+    expect(readFileSync(join(project, ".hench", "config.json"), "utf-8")).toBe('{"guard":{}}');
+    expect(existsSync(join(project, ".rex", "new.md"))).toBe(false);
   });
 });
 
