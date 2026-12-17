@@ -54,8 +54,9 @@ if (dir && tool) {
       windowsVerbatimArguments: true,
     });
   } else {
-    // `; :` keeps sh from exec'ing node in its own place.
-    spawn("sh", ["-c", '"$0" "$1" "$2"; :', process.execPath, leaf, tool], { stdio: "ignore" });
+    // leaf.sh runs its arguments, never a command string built from them.
+    const script = fileURLToPath(new URL("./leaf.sh", import.meta.url));
+    spawn("sh", [script, process.execPath, leaf, tool], { stdio: "ignore" });
   }
   setInterval(() => {}, 60_000);
   if (tool === "hench") {

@@ -6,56 +6,85 @@
  * PID owned by another user answers EPERM, which a probe that treats every
  * error but ESRCH as "alive" reads as survival (main run 49813552658).
  *
- * Here each stand-in connects to a server the test starts and sends its name
- * and PID. The OS closes that connection when the process dies, so an open
- * connection means the stand-in itself is still running. A PID is used only to
- * kill a stand-in whose connection is still open.
+ * Here each stand-in connects to a server the test starts and sends its name,
+ * its PID and the probe's per-run token. The OS closes that connection when the
+ * process dies, so an open connection means the stand-in itself is still
+ * running. A PID is never signalled: an open socket does not prove the PID it
+ * reported is its own. Stopping goes through the connection instead — the
+ * probe ends it, and the stand-in exits when its connection closes.
  */
 
+import { randomUUID } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
 
 /** Env var naming the probe's port, read by {@link standInReportScript}. */
 export const LIVENESS_PORT_ENV = "NDX_STAND_IN_LIVENESS_PORT";
+/** Env var carrying the probe's per-run token; a registration without it is refused. */
+export const LIVENESS_TOKEN_ENV = "NDX_STAND_IN_LIVENESS_TOKEN";
+
+/** A registration line longer than this is refused rather than buffered. */
+const MAX_LINE = 4096;
 
 /**
  * CommonJS snippet a stand-in runs (inside `node -e`) to register as `name`.
- * A stand-in whose connection fails exits, so a closed connection always
- * means a dead stand-in.
+ * The stand-in exits when its connection fails or closes, so a closed
+ * connection always means a dead stand-in, and ending it stops the stand-in.
  */
 export function standInReportScript(name: string): string {
   return `
     {
+      let exiting = false;
+      const exit = () => { if (!exiting) { exiting = true; process.exit(3); } };
       const socket = require('node:net').connect(Number(process.env.${LIVENESS_PORT_ENV}), '127.0.0.1', () => {
-        socket.write(JSON.stringify({ name: ${JSON.stringify(name)}, pid: process.pid }) + '\\n');
+        socket.write(JSON.stringify({ name: ${JSON.stringify(name)}, pid: process.pid, token: process.env.${LIVENESS_TOKEN_ENV} }) + '\\n');
       });
-      socket.on('error', () => process.exit(3));
+      socket.on('error', exit);
+      socket.on('close', exit);
     }
   `;
 }
 
-type Kill = (pid: number, signal: NodeJS.Signals) => void;
-
 interface StandIn {
+  /** Reported by the stand-in; for diagnostics only, never a signal target. */
   pid: number;
   open: boolean;
+  socket: Socket;
+  closed: Promise<void>;
 }
 
 export interface LivenessProbe {
   readonly port: number;
+  /** Port and token for a child's env: `{ ...process.env, ...probe.env }`. */
+  readonly env: Readonly<Record<string, string>>;
   /** Names of registered stand-ins whose connection is still open. */
   alive(): string[];
   isAlive(name: string): boolean;
   /** Resolves once every name has registered; rejects naming the missing ones. */
   waitForRegistered(names: readonly string[], timeoutMs: number): Promise<void>;
   /**
-   * SIGKILLs only the stand-ins whose connection is still open. Attempts every
-   * one, then throws naming each failure other than ESRCH.
+   * Ends the connection of every still-connected stand-in, which it treats as
+   * an order to exit, and resolves once each has closed. Rejects naming every
+   * stand-in still connected after `timeoutMs`. Never sends a signal.
    */
-  killSurvivors(kill?: Kill): void;
+  stopSurvivors(timeoutMs: number): Promise<void>;
   close(): Promise<void>;
 }
 
+/** The registration a line carries, or null when it must be refused. */
+function parseRegistration(line: string, token: string): { name: string; pid: number } | null {
+  let parsed: unknown;
+  try { parsed = JSON.parse(line); }
+  catch { return null; }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const { name, pid, token: sent } = parsed as Record<string, unknown>;
+  if (sent !== token) return null;
+  if (typeof name !== "string" || name.length === 0) return null;
+  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return null;
+  return { name, pid };
+}
+
 export async function startLivenessProbe(): Promise<LivenessProbe> {
+  const token = randomUUID();
   const standIns = new Map<string, StandIn>();
   const sockets = new Set<Socket>();
   let changed: () => void = () => {};
@@ -64,14 +93,23 @@ export async function startLivenessProbe(): Promise<LivenessProbe> {
     sockets.add(socket);
     let buffer = "";
     let entry: StandIn | undefined;
+    const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
     socket.setEncoding("utf8");
     socket.on("data", (chunk: string) => {
+      if (entry) return;
       buffer += chunk;
       const newline = buffer.indexOf("\n");
-      if (entry || newline < 0) return;
-      const { name, pid } = JSON.parse(buffer.slice(0, newline)) as { name: string; pid: number };
-      entry = { pid, open: true };
-      standIns.set(name, entry);
+      if (newline < 0) {
+        if (buffer.length > MAX_LINE) socket.destroy();
+        return;
+      }
+      const registration = parseRegistration(buffer.slice(0, newline), token);
+      if (!registration || standIns.has(registration.name)) {
+        socket.destroy();
+        return;
+      }
+      entry = { pid: registration.pid, open: true, socket, closed };
+      standIns.set(registration.name, entry);
       changed();
     });
     // A process killed outright on Windows resets the connection: the error
@@ -94,6 +132,7 @@ export async function startLivenessProbe(): Promise<LivenessProbe> {
 
   return {
     port: address.port,
+    env: { [LIVENESS_PORT_ENV]: String(address.port), [LIVENESS_TOKEN_ENV]: token },
     alive,
     isAlive: (name) => standIns.get(name)?.open === true,
     waitForRegistered(names, timeoutMs) {
@@ -112,19 +151,21 @@ export async function startLivenessProbe(): Promise<LivenessProbe> {
         };
       });
     },
-    killSurvivors(kill = (pid, signal) => { process.kill(pid, signal); }) {
-      const failures: Error[] = [];
-      for (const [name, standIn] of standIns) {
-        if (!standIn.open) continue;
-        try { kill(standIn.pid, "SIGKILL"); }
-        catch (error) {
-          // It died after its last check and before its "close" event ran.
-          if ((error as NodeJS.ErrnoException).code === "ESRCH") continue;
-          failures.push(new Error(`${name} (pid ${standIn.pid}): ${(error as Error).message}`, { cause: error }));
-        }
+    async stopSurvivors(timeoutMs) {
+      const open = [...standIns].filter(([, s]) => s.open);
+      if (open.length === 0) return;
+      for (const [, standIn] of open) standIn.socket.end();
+      let timer: NodeJS.Timeout | undefined;
+      const timedOut = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), timeoutMs); });
+      try {
+        const outcome = await Promise.race([Promise.all(open.map(([, s]) => s.closed)), timedOut]);
+        if (outcome !== "timeout") return;
+      } finally {
+        clearTimeout(timer);
       }
-      if (failures.length > 0) {
-        throw new AggregateError(failures, `Could not kill stand-ins: ${failures.map((f) => f.message).join("; ")}`);
+      const survivors = open.filter(([, s]) => s.open).map(([name, s]) => `${name} (reported pid ${s.pid})`);
+      if (survivors.length > 0) {
+        throw new Error(`Stand-ins still connected ${timeoutMs} ms after their connection was ended: ${survivors.join(", ")}`);
       }
     },
     async close() {

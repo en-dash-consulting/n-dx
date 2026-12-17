@@ -23,7 +23,8 @@
  * Both register with a liveness probe (`helpers/stand-in-liveness.ts`) and are
  * judged alive only while their connection is open, never by a PID, which the
  * OS may hand to an unrelated process once a stand-in exits. Cleanup likewise
- * kills only stand-ins still connected.
+ * signals no PID: it ends each still-connected stand-in's connection, and the
+ * stand-in exits.
  *
  * @see packages/llm-client/src/parent-watch.ts
  * @see packages/web/src/server/start.ts — gracefulShutdown
@@ -37,7 +38,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertFreshServerBuild } from "../helpers/built-server-guard.js";
-import { LIVENESS_PORT_ENV, startLivenessProbe, type LivenessProbe } from "../helpers/stand-in-liveness.js";
+import { startLivenessProbe, type LivenessProbe } from "../helpers/stand-in-liveness.js";
 import { removeTempDir } from "../helpers/temp-dir.js";
 
 const WEB_PKG = resolve(fileURLToPath(import.meta.url), "../../..");
@@ -49,6 +50,8 @@ const PRELOAD = pathToFileURL(join(WEB_PKG, "tests/fixtures/orphan-tree/preload.
 
 /** The watchdog polls every 500 ms; taskkill and a loaded host take the rest. */
 const GONE_WITHIN_MS = 20_000;
+/** How long cleanup gives a stand-in to exit once its probe connection is ended. */
+const STOP_WITHIN_MS = 10_000;
 
 function freePort(): Promise<number> {
   return new Promise((done, reject) => {
@@ -69,7 +72,7 @@ function addTask(dir: string, title: string, parent: string): string {
 let dir: string;
 let tasks: string[];
 let server: ChildProcess | null = null;
-/** The case's liveness probe; afterEach kills its still-connected stand-ins. */
+/** The case's liveness probe; afterEach stops its still-connected stand-ins. */
 let probe: LivenessProbe | null = null;
 
 async function boot(): Promise<{ proc: ChildProcess; base: string }> {
@@ -84,7 +87,7 @@ async function boot(): Promise<{ proc: ChildProcess; base: string }> {
       ...process.env,
       NODE_OPTIONS: nodeOptions,
       NDX_TEST_ORPHAN_DIR: dir,
-      [LIVENESS_PORT_ENV]: String(probe.port),
+      ...probe.env,
       NDX_PREFLIGHT_PAUSE_MS: "0",
     },
   });
@@ -148,7 +151,7 @@ describe("killing web serve stops the process trees it spawned", () => {
     const current = probe;
     probe = null;
     if (current) {
-      try { current.killSurvivors(); }
+      try { await current.stopSurvivors(STOP_WITHIN_MS); }
       finally { await current.close(); }
     }
   });
