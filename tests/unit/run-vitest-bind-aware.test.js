@@ -53,6 +53,7 @@ describe("bind-aware Vitest launcher", () => {
     ["root", "tests/e2e/mcp-transport.test.js"],
     ["sourcevision", "tests/e2e/cli-serve.test.ts"],
     ["web", "tests/integration/server/routes-hench-redaction.test.ts"],
+    ["desktop", "tests/integration/update-hub.test.ts"],
   ])("names the exact exclusions for standalone %s", (profile, file) => {
     const { marker, child, status } = launch(profile, { files: [file] });
     expect(status).toBe(0);

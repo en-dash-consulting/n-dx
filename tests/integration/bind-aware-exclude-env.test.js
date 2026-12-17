@@ -78,4 +78,32 @@ describe("run-vitest-bind-aware with loopback bind refused", () => {
     expect(moved.length).toBeGreaterThan(0);
     expect(moved.filter((file) => !recorded.exclude.split("\n").includes(file))).toEqual([]);
   });
+
+  it("passes desktop's listening integration suites, and only those, to vitest's environment", () => {
+    const { result, recorded } = runRefused("desktop");
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/Local socket bind unavailable\. Excluding \d+ desktop files\./);
+    expect(recorded?.exclude, "NDX_TEST_EXTRA_EXCLUDE never reached vitest's environment").toBeTypeOf("string");
+    const excluded = recorded.exclude.split("\n");
+    expect(excluded).toEqual(expect.arrayContaining([
+      "tests/integration/hub-connection.test.ts",
+      "tests/integration/update-hub.test.ts",
+    ]));
+    // sealed-app spawns codesign but opens no listener, so it still runs.
+    expect(excluded).not.toContain("tests/integration/sealed-app.test.ts");
+  });
+
+  it("drops NDX_TEST_EXTRA_EXCLUDE files from desktop's vitest run", () => {
+    const desktop = join(ROOT, "packages/desktop");
+    const result = spawnSync(process.execPath, [join(ROOT, "node_modules/vitest/vitest.mjs"), "list", "--filesOnly", "--json"], {
+      cwd: desktop,
+      env: { ...process.env, NDX_TEST_EXTRA_EXCLUDE: "tests/integration/update-hub.test.ts" },
+      encoding: "utf-8",
+      windowsHide: true,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const files = JSON.parse(result.stdout).map(({ file }) => file.split(sep).join("/"));
+    expect(files.some((file) => file.endsWith("/tests/integration/hub-connection.test.ts"))).toBe(true);
+    expect(files.some((file) => file.endsWith("/tests/integration/update-hub.test.ts"))).toBe(false);
+  });
 });

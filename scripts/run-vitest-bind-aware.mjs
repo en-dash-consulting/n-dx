@@ -25,12 +25,13 @@ async function canBindLoopback() {
 
 // Like the isolation split, scan for fixture calls so a new pure server test
 // runs by default. A missed helper runs its test and can never hide a failure.
-function webServerFixtures() {
-  const dir = resolve(ROOT_DIR, "packages/web/tests/integration/server");
+// `testsDir` is relative to the package, and so is every path returned.
+function listeningFixtures(pkg, testsDir) {
+  const dir = resolve(ROOT_DIR, "packages", pkg, testsDir);
   return readdirSync(dir, { recursive: true })
     .filter(file => file.endsWith(".test.ts") &&
       /(?:\.listen|\b(?:startRouteTestServer|startFakeOAuthMcpServer))\s*\(/.test(readFileSync(resolve(dir, file), "utf8")))
-    .map(file => "tests/integration/server/" + file.split(sep).join("/"))
+    .map(file => testsDir + "/" + file.split(sep).join("/"))
     .sort();
 }
 
@@ -45,12 +46,14 @@ function excludesForProfile(profile) {
       ];
     case "web":
       return [
-        ...webServerFixtures(),
+        ...listeningFixtures("web", "tests/integration/server"),
         "tests/integration/smart-add-dispatch.test.ts",
         "tests/integration/ws-health-integration.test.ts",
       ];
     case "sourcevision":
       return ["tests/e2e/cli-serve.test.ts"];
+    case "desktop":
+      return listeningFixtures("desktop", "tests/integration");
     default:
       return [];
   }

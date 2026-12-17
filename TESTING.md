@@ -408,6 +408,7 @@ Examples:
 - Tests for `src/shared/node-culler.ts` belong in `tests/unit/shared/`, not `tests/unit/viewer/`
 - Tests for `src/server/routes/` belong in `tests/unit/server/`, not `tests/unit/viewer/`; one that opens a real listener (`startRouteTestServer`, `.listen`) belongs in `tests/integration/server/`, which `scripts/run-vitest-bind-aware.mjs` skips where loopback bind is refused
 - Tests for `src/viewer/messaging/` belong in `tests/unit/viewer/` (messaging is a viewer sub-zone)
+- A desktop test that opens a real listener belongs in `packages/desktop/tests/integration/`; `scripts/run-vitest-bind-aware.mjs desktop` skips each one that calls `.listen(` where loopback bind is refused
 
 ### Web-Shared Admission Criteria
 
