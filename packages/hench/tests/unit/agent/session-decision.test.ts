@@ -20,8 +20,9 @@ import { saveRun, loadRun } from "../../../src/store/runs.js";
 import { formatSessionDecision } from "../../../src/cli/session-report.js";
 import { formatTokenReport } from "../../../src/cli/token-logging.js";
 import { cacheEntryAgeMs } from "../../../src/agent/lifecycle/session-cache.js";
-import { initRunRecord, API_SESSION_DECISION } from "../../../src/agent/lifecycle/shared.js";
+import { API_SESSION_DECISION } from "../../../src/agent/lifecycle/shared.js";
 import type { RunRecord, RunSessionRecord } from "../../../src/schema/index.js";
+import { startRun, endStartedRun } from "../../helpers/run-lifecycle.js";
 
 const FIXTURE = fileURLToPath(
   new URL("../../fixtures/run-record-pre-session-decision.json", import.meta.url),
@@ -133,6 +134,7 @@ describe("session decision", () => {
     });
 
     afterEach(async () => {
+      await endStartedRun();
       await rm(tmpBase, { recursive: true, force: true });
     });
 
@@ -146,7 +148,7 @@ describe("session decision", () => {
     });
 
     it("carries a supplied decision onto the record it creates", async () => {
-      const { run } = await initRunRecord({
+      const { run } = await startRun({
         taskId: "t-1",
         taskTitle: "Any task",
         model: "claude-opus-5",
@@ -167,7 +169,7 @@ describe("session decision", () => {
       // The CLI loop initializes its record well before it consults the cache.
       // Seeding a default here would let a run that died in between claim a
       // decision nobody made.
-      const { run } = await initRunRecord({
+      const { run } = await startRun({
         taskId: "t-2",
         taskTitle: "Any task",
         model: "claude-opus-5",
