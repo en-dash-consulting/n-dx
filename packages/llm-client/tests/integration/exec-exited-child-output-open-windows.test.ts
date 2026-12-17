@@ -14,6 +14,12 @@ import { describeIncompleteTreeKill } from "../../src/process-tree.js";
  * here; the kill used to report `complete` all the same. No shell: node starts
  * the worker with inherited stdio and exits, so this runs on every OS, with
  * `_platform: "win32"` choosing the Windows path.
+ *
+ * The worker is spawned `detached`. On native Windows libuv puts every
+ * non-detached child into the parent's job object with KILL_ON_JOB_CLOSE, so
+ * the worker would die with its node parent and close the pipe before the
+ * timeout (see exec-timeout-tree-kill.test.ts). `detached` keeps it out of
+ * that job; `afterEach` still kills it by its recorded pid.
  */
 describe("exec timeout after the command exited, output still open — Windows path", () => {
   let dir: string;
@@ -61,7 +67,7 @@ describe("exec timeout after the command exited, output still open — Windows p
     const parent = [
       "const { spawn } = require('child_process');",
       "const path = require('path');",
-      "spawn(process.execPath, [path.join(process.cwd(), 'worker.js')], { stdio: 'inherit' }).unref();",
+      "spawn(process.execPath, [path.join(process.cwd(), 'worker.js')], { stdio: 'inherit', detached: true }).unref();",
     ].join("\n");
 
     const result = await exec(process.execPath, ["-e", parent], { cwd: dir, timeout: TIMEOUT_MS, _platform: "win32" });
