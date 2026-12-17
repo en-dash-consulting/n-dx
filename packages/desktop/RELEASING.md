@@ -300,6 +300,13 @@ them.
    https://docs.n-dx.dev/desktop/, which explains how to open it. Review the
    draft and publish it only after an explicit yes.
 
+Do not run `update-feed.mjs` for a preview. The feed lists signed releases
+only: it names the signed zip, which a preview release does not have, and a
+signed copy would be offered an ad-hoc build Squirrel refuses. A preview
+therefore learns of signed releases through the feed, never of a newer
+preview; its **Check for Updates…** says so and points at
+https://docs.n-dx.dev/desktop/, where previews are listed.
+
 A preview takes the version's tag, so the signed release of that version needs
 a version bump first.
 
