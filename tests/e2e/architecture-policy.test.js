@@ -640,7 +640,7 @@ describe("architecture policy: pack tier boundary (@n-dx/lang-runtime and packs)
  */
 describe("architecture policy: packs are loaded, never imported", () => {
   /** Every package outside the pack tier, by directory under packages/. */
-  const NON_PACK_PACKAGES = ["sourcevision", "rex", "hench", "web", "core", "llm-client", "lang-kit", "graview", "graview-face"];
+  const NON_PACK_PACKAGES = ["sourcevision", "rex", "hench", "web", "core", "llm-client", "lang-kit", "graview", "graview-face", "simple"];
   const LOADER = "packages/sourcevision/src/language/pack-loader.ts";
   // The runtime, any pack (every @n-dx/lang-* but lang-kit), or web-tree-sitter.
   const TARGET = String.raw`["'](@n-dx\/lang-(?!kit["'])[a-z-]+|web-tree-sitter)["']`;
