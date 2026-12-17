@@ -43,7 +43,7 @@ test("what shipped lists accepted items only", () => {
 function setup(opts) {
   const p = tmpProject();
   const runner = fakeRunner(p.dir);
-  const app = createApp({ projectDir: p.dir, token: "tok", runner, spawnFn: opts?.spawn?.(runner) });
+  const app = createApp({ projectDir: p.dir, token: "tok", runner, spawnFn: opts?.spawn?.(runner), detectTests: opts?.detectTests ?? (async () => ({ found: true, source: "test" })) });
   return { ...p, runner, app, c: (m, path, b) => call(app, "tok", m, path, b) };
 }
 
@@ -142,5 +142,29 @@ test("at most five items per round", async () => {
     const res = await s.c("POST", "/api/build", { ids });
     assert.equal(res.status, 400);
     assert.match(res.json.error, /at most 5/);
+  } finally { s.cleanup(); }
+});
+
+test("a project with no test command cannot start a build unless the check is skipped", async () => {
+  const spawned = [];
+  const s = setup({
+    detectTests: async () => ({ found: false, source: null }),
+    spawn: (r) => (cmd, args) => { spawned.push(args); return fakeSpawn(r)(cmd, args); },
+  });
+  try {
+    const add = await s.c("POST", "/api/ideas", { title: "Needs tests", criteria: ["A visitor sees a hello page"] });
+    const pre = await s.c("GET", "/api/preflight");
+    assert.equal(pre.json.testCommand.found, false);
+    const refused = await s.c("POST", "/api/build", { ids: [add.json.id] });
+    assert.equal(refused.status, 400);
+    assert.match(refused.json.error, /No test command/);
+    assert.equal(spawned.length, 0);
+    const ok = await s.c("POST", "/api/build", { ids: [add.json.id], skipTestGate: true });
+    assert.equal(ok.status, 200);
+    for (let i = 0; i < 50; i++) {
+      if (!(await s.c("GET", "/api/state")).json.build.running) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(spawned[0].includes("--skip-test-gate"));
   } finally { s.cleanup(); }
 });

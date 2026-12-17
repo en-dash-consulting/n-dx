@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createRunner } from "./ndx.js";
 import { createStore } from "./store.js";
 import { createBuilder, MAX_PER_ROUND } from "./build.js";
+import { detectTestCommand } from "./testcmd.js";
 import { PRIORITIES, shippedMarkdown, titleFrom, visibleItems } from "./model.js";
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -45,7 +46,7 @@ function id(v) {
   return v;
 }
 
-export function createApp({ projectDir, token, runner = createRunner({ cwd: projectDir }), spawnFn }) {
+export function createApp({ projectDir, token, runner = createRunner({ cwd: projectDir }), spawnFn, detectTests = detectTestCommand }) {
   const store = createStore(projectDir);
   const undo = [];
   const pushUndo = (label, fn) => { undo.push({ label, fn }); if (undo.length > 20) undo.shift(); };
@@ -140,12 +141,16 @@ export function createApp({ projectDir, token, runner = createRunner({ cwd: proj
       return {};
     },
 
-    async "GET /api/preflight"() { return builder.preflight(); },
+    async "GET /api/preflight"() { return { ...(await builder.preflight()), testCommand: await detectTests(projectDir) }; },
 
     async "POST /api/build"(b) {
       if (!Array.isArray(b.ids)) throw new BadRequest("Pick items to build.");
       const ids = b.ids.map(id);
-      try { await builder.start(ids); } catch (e) { throw new BadRequest(e.message); }
+      const skipTestGate = b.skipTestGate === true;
+      if (!skipTestGate && !(await detectTests(projectDir)).found) {
+        throw new BadRequest("No test command found for this project. n-dx would run the whole build and then refuse to save it. Add a test command, or choose to build without a test check.");
+      }
+      try { await builder.start(ids, { skipTestGate }); } catch (e) { throw new BadRequest(e.message); }
       return {};
     },
     async "POST /api/build/stop"() { builder.stop(); return {}; },

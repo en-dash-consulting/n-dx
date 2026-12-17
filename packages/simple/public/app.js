@@ -47,6 +47,7 @@ let toastTimer = null;
 let wiz = freshWizard();
 let clar = { i: 0, drafts: {} };
 let confirming = false;
+let skipTests = false;
 let preflight = null;
 let pollTimer = null;
 let roundChain = Promise.resolve();
@@ -278,6 +279,10 @@ function clarify() {
 }
 
 // --- build -----------------------------------------------------------------
+function plainError(e) {
+  if (/No test command configured/i.test(e || "")) return "This project has no test command, so n-dx stopped without saving the work. Add a test command (see the Build screen), then try again.";
+  return e;
+}
 const RESULT = { waiting: ["Waiting", ""], working: ["Working…", ""], done: ["Finished, ready for your review", "ok"], failed: ["Needs attention", "bad"], stopped: ["Stopped", "warn"] };
 function build() {
   const b = S.build;
@@ -288,7 +293,7 @@ function build() {
       h("p", { class: "lead" }, b.running ? "You can leave this page. Progress stays in the bar at the top." : "Review what was built, or fix anything that needs attention."),
       ids.map((id) => {
         const r = b.results[id]; const it = stageOf(id); const [label, tone] = RESULT[r.state] ?? [r.state, ""];
-        return h("div", { class: "card" }, h("div", { class: "row center" }, h("div", { class: "grow" }, h("b", {}, it ? it.title : "Removed item"), h("div", { class: "small mute" }, r.error || r.summary || "")), h("span", { class: `tag ${tone}` }, label, r.state === "working" && b.step ? ` · step ${b.step}` : "")));
+        return h("div", { class: "card" }, h("div", { class: "row center" }, h("div", { class: "grow" }, h("b", {}, it ? it.title : "Removed item"), h("div", { class: "small mute" }, plainError(r.error) || r.summary || "")), h("span", { class: `tag ${tone}` }, label, r.state === "working" && b.step ? ` · step ${b.step}` : "")));
       }),
       b.log.length ? h("details", {}, h("summary", {}, "Technical details"), h("pre", {}, b.log.join("\n"))) : null,
       h("div", { class: "row", style: "margin-top:16px" },
@@ -303,13 +308,19 @@ function build() {
     ready.map((i, n) => h("div", { class: "card" }, h("div", { class: "row center" }, h("span", { class: "tag" }, n + 1), h("div", { class: "grow" }, h("b", {}, i.title), h("div", { class: "small mute" }, `${i.criteria.length} done-when · ${LABEL[i.priority]}`))))),
     blocked.map((i) => h("div", { class: "card" }, h("div", { class: "row center" }, h("div", { class: "grow" }, h("b", {}, i.title), h("div", { class: "hint" }, "Cannot build yet: it needs a “Done when”.")), h("a", { class: "btn", href: "#/clarify", onclick: () => { clar.i = roundItems().findIndex((x) => x.id === i.id); } }, "Add it")))),
     !items.length ? h("a", { class: "btn primary", href: "#/prioritize" }, "Choose items") : null,
+    ready.length && preflight && preflight.testCommand && !preflight.testCommand.found ? h("div", { class: "card", style: "border-color:var(--warn)" },
+      h("b", {}, "No test command found for this project"),
+      h("p", { class: "small" }, "n-dx checks the finished work by running the project's tests. Without a test command it runs the whole build and then refuses to save it."),
+      h("p", { class: "small" }, "To keep the check, add a \"test\" script to package.json, or run this in the project folder (replace the command with yours):"),
+      h("pre", {}, 'ndx config hench.fullTestCommand "npm test"'),
+      h("label", { style: "font-weight:400;display:flex;gap:8px;align-items:center" }, h("input", { type: "checkbox", checked: skipTests, onchange: (e) => { skipTests = e.target.checked; render(); } }), "Build without a test check (not recommended)")) : null,
     ready.length ? h("div", { class: "card" },
       h("div", {}, preflight ? `Branch: ${preflight.branch}` : "Checking your branch…"),
       preflight && preflight.uncommittedFiles ? h("div", { class: "hint" }, `${preflight.uncommittedFiles} files have uncommitted changes. They will not be overwritten, but save or commit them first if they matter.`) : null,
       h("div", { class: "small mute" }, "Nothing is pushed, merged, or sent anywhere. You review everything before it counts as done.")) : null,
     ready.length ? dock(h("span", {}, `${ready.length} to build`), confirming
-      ? h("span", { class: "row center" }, h("button", { class: "btn", onclick: () => { confirming = false; render(); } }, "Cancel"), h("button", { class: "btn primary", onclick: async () => { confirming = false; await act(() => api("/api/build", { ids: ready.map((i) => i.id) }), "Build started.", false); } }, `Yes, build ${ready.length}`))
-      : h("button", { class: "btn primary big", onclick: () => { confirming = true; render(); } }, `Build ${ready.length} ${ready.length === 1 ? "item" : "items"}`)) : null);
+      ? h("span", { class: "row center" }, h("button", { class: "btn", onclick: () => { confirming = false; render(); } }, "Cancel"), h("button", { class: "btn primary", onclick: async () => { confirming = false; await act(() => api("/api/build", { ids: ready.map((i) => i.id), skipTestGate: skipTests }), "Build started.", false); } }, `Yes, build ${ready.length}`))
+      : h("button", { class: "btn primary big", disabled: Boolean(preflight && preflight.testCommand && !preflight.testCommand.found && !skipTests), onclick: () => { confirming = true; render(); } }, `Build ${ready.length} ${ready.length === 1 ? "item" : "items"}`)) : null);
 }
 
 // --- review ----------------------------------------------------------------
@@ -333,7 +344,7 @@ function review() {
   return h("main", { id: "main" }, h("h1", {}, "Review"),
     h("p", { class: "lead" }, pending.length ? "Check each finished item against its “Done when”." : "Nothing is waiting for review."),
     cards,
-    attention.length ? [h("h2", {}, "Needs attention"), attention.map((i) => h("div", { class: "card" }, h("div", { class: "row center" }, h("div", { class: "grow" }, h("b", {}, i.title), h("div", { class: "small mute" }, results[i.id]?.error || i.failureReason || "The last build did not finish.")),
+    attention.length ? [h("h2", {}, "Needs attention"), attention.map((i) => h("div", { class: "card" }, h("div", { class: "row center" }, h("div", { class: "grow" }, h("b", {}, i.title), h("div", { class: "small mute" }, plainError(results[i.id]?.error || i.failureReason) || "The last build did not finish.")),
       h("button", { class: "btn", onclick: () => act(() => api("/api/retry", { id: i.id }), "Back on the build list.", false) }, "Try again"))))] : null,
     h("h2", {}, "What shipped"),
     shipped.length ? shipped.map((i) => h("div", { class: "card" }, h("b", {}, i.title), h("span", { class: "tag ok", style: "margin-left:8px" }, "Accepted"), i.summary ? h("div", { class: "small mute" }, i.summary) : null)) : h("p", { class: "mute" }, "Accepted items appear here."),
