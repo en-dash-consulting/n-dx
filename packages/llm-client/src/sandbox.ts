@@ -804,7 +804,11 @@ interface BwrapPlan {
  * mount points it creates on the host when {@link SandboxPolicy.placeholders}
  * is set.
  */
-function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind): BwrapPlan {
+function planBwrap(
+  policy: SandboxPolicy,
+  kindOf: (p: string) => SandboxPathKind,
+  realOf: (p: string) => string = realOr,
+): BwrapPlan {
   const args: string[] = ["--die-with-parent", "--new-session", "--unshare-pid"];
   for (const root of SYSTEM_READ_ROOTS_LINUX) {
     if (kindOf(root)) args.push("--ro-bind", root, root);
@@ -830,11 +834,32 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
   /** Strictly inside a writable root: a placeholder never replaces the root itself. */
   const isInsideWritable = (p: string) => writable.some((w) => p !== w && isWithin(w, p));
 
+  // bwrap resolves a bind's source on the host, following symlinks, so a
+  // protected path the child replaced with a link (an absent `.ndx/rex`,
+  // `.git/hooks` or `.hench/config.json` it created in an earlier spawn)
+  // would mount the link's target: the home directory, say, with the
+  // credentials masked only at their real paths. A path inside a writable
+  // root is bound only when its real location is somewhere this policy
+  // already grants and no credential mask covers. Otherwise it is left
+  // unbound: inside the sandbox the link then points at nothing mounted. A
+  // read-only control file left unbound this way is not pinned, the same gap
+  // an absent one has on Linux (see the git loop below); Seatbelt checks the
+  // resolved path and needs none of this.
+  const granted = [...writable, ...SYSTEM_READ_ROOTS_LINUX, ...readOnlyRootsFor(policy)].map(realOf);
+  const secrets = homeSecretPaths(policy).map(realOf);
+  const escapes = (p: string): boolean => {
+    if (!isInsideWritable(p)) return false;
+    const real = realOf(p);
+    if (real === p) return false;
+    if (secrets.some((s) => isWithin(s, real))) return true;
+    return !granted.some((root) => isWithin(root, real));
+  };
+
   // Pin each git directory with a bind onto itself: a mount point cannot be
   // renamed or removed, so the child cannot swap in a `.git` of its own.
   const git = gitControlPathsFor(policy.projectDir);
   for (const dir of git.dirs) {
-    if (isWritable(dir) && kindOf(dir) === "dir") args.push("--bind", dir, dir);
+    if (isWritable(dir) && kindOf(dir) === "dir" && !escapes(dir)) args.push("--bind", dir, dir);
   }
 
   const container = join(policy.projectDir, NDX_CONTAINER_DIRNAME);
@@ -858,13 +883,14 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
   // Linux a child can still create a missing `commondir`, `config.worktree`,
   // `hooks/` or `info/attributes`; Seatbelt denies those as well.
   for (const path of git.readOnly) {
-    if (isWritable(path) && kindOf(path)) args.push("--ro-bind", path, path);
+    if (isWritable(path) && kindOf(path) && !escapes(path)) args.push("--ro-bind", path, path);
   }
   const gitPaths = new Set(git.readOnly);
   for (const path of readOnlyProjectPathsFor(policy.kind, policy.projectDir)) {
     if (gitPaths.has(path)) continue;
-    if (kindOf(path)) args.push("--ro-bind", path, path);
-    else coverAbsent(path);
+    if (kindOf(path)) {
+      if (!escapes(path)) args.push("--ro-bind", path, path);
+    } else coverAbsent(path);
   }
   const maskedPaths = maskedProjectPaths(policy);
   for (const masked of maskedPaths) {
@@ -878,8 +904,9 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
   // it. An absent path inside a mask needs nothing: the child's writes there
   // land in the tmpfs and vanish.
   for (const path of readableProjectPathsFor(policy.kind, policy.projectDir)) {
-    if (kindOf(path)) args.push("--ro-bind", path, path);
-    else if (!maskedPaths.some((m) => isWithin(m, path))) coverAbsent(path);
+    if (kindOf(path)) {
+      if (!escapes(path)) args.push("--ro-bind", path, path);
+    } else if (!maskedPaths.some((m) => isWithin(m, path))) coverAbsent(path);
   }
   for (const target of placeholders) args.push("--ro-bind", "/dev/null", target);
   for (const secret of homeSecretPaths(policy)) {
@@ -921,13 +948,18 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
  *
  * `exists` and `isDir` probe the host; tests inject them. With only `exists`
  * given, an existing path counts as a directory unless `isDir` says otherwise.
+ * `real` resolves a path's real location; it defaults to the host's realpath
+ * when nothing is injected, and to the path itself when `exists` or `isDir`
+ * is, so a test's invented paths never meet the host filesystem.
  */
 export function buildBwrapArgs(
   policy: SandboxPolicy,
   exists?: (p: string) => boolean,
   isDir?: (p: string) => boolean,
+  real?: (p: string) => string,
 ): string[] {
-  return planBwrap(policy, pathKindProbe(exists, isDir)).args;
+  const realOf = real ?? (exists || isDir ? (p: string) => p : realOr);
+  return planBwrap(policy, pathKindProbe(exists, isDir), realOf).args;
 }
 
 function pathKindProbe(exists?: (p: string) => boolean, isDir?: (p: string) => boolean): (p: string) => SandboxPathKind {
