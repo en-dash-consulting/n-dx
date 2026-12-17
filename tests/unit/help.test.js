@@ -269,6 +269,12 @@ describe("help.js", () => {
       expect(formatOrchestratorCommandHelp("work")).toMatch(/--any\s+Pick outside the branch's work set/);
     });
 
+    it("ndx work's --any help says the run queue is taken before the work set", () => {
+      // hench run takes a queued item as an explicit --task, which bypasses the set.
+      const flat = formatOrchestratorCommandHelp("work").replace(/\s+/g, " ");
+      expect(flat).toContain("run queue are taken first, as an explicit --task, so they bypass it");
+    });
+
     it("returns null for a command with no help definition", () => {
       expect(formatOrchestratorCommandHelp("nonexistent")).toBeNull();
     });
