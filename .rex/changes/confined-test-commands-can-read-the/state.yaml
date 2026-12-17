@@ -1,10 +1,10 @@
 schema: "rex/v2"
 items:
   "1751b03c-ad84-4ff0-9b2e-33532b2ab94f":
-    status: "in_progress"
     startedAt: "2026-12-17T05:03:27.398Z"
-    activeIntervals: [{"start":"2026-12-17T05:03:27.398Z"}]
-    lastModified: "2026-12-17T05:03:28.231Z"
+    activeIntervals: [{"end":"2026-12-17T05:05:39.033Z","start":"2026-12-17T05:03:27.398Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected e2552db29a3fc4576ec04b39251b5789cae4ecbe]: workspace\nLast 20 lines of the test gate output:\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/e2e/prd-line-endings.test.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/e2e/prd-line-endings.test.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner"
+    lastModified: "2026-12-17T05:05:39.701Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "79302d55-338c-4144-9bda-c7bd63876328":
     createdAt: "2026-12-17T04:10:46.740Z"
