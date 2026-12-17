@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "0ba45e9c-804b-4547-bd2d-09b83402b537":
+    status: "completed"
+    startedAt: "2026-12-16T19:11:48.423Z"
+    completedAt: "2026-12-16T19:11:48.423Z"
+    endedAt: "2026-12-16T19:11:48.423Z"
+    activeIntervals: [{"end":"2026-12-16T19:11:48.423Z","start":"2026-12-16T19:11:48.423Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "HenchConfigSchema declares skipFullTestGate, planOnlyMaxRetries and selfHeal, so loadConfig keeps them from .hench/config.json. tests/unit/schema/config-schema-drift.test.ts holds every persisted HenchConfig field to a declaration; config.test.ts covers the load (both mutation-checked). Verified in a fresh init: `ndx config hench.skipFullTestGate true` loads as true."
+    appliedAt: "2026-12-16T19:11:48.423Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-16T19:00:21.045Z"
+    lastModified: "2026-12-16T19:11:48.423Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"

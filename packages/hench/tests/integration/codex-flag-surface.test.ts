@@ -26,6 +26,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RM_RETRY } from "../helpers/index.js";
 import { codexCliAdapter } from "../../src/agent/lifecycle/adapters/codex-cli-adapter.js";
 import {
   assertCodexScratchEnvironment,
@@ -133,7 +134,10 @@ describe.skipIf(!HAS_CODEX)("codex flag surface (installed CLI)", () => {
         await expect(check(["--ignore-user-config"])).rejects.toThrow(/app-server rejects --ignore-user-config/);
       }
     } finally {
-      await rm(root, { recursive: true, force: true });
+      // The check kills codex's tree before it returns, but Windows closes a
+      // killed process's handles a moment later (measured: up to ~400 ms), so
+      // an immediate rmdir of its CODEX_HOME fails with EBUSY.
+      await rm(root, { recursive: true, force: true, ...RM_RETRY });
     }
   });
 
