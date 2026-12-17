@@ -35,7 +35,11 @@
  *   completed, cancelled or deleted unit leaves the set), and whether the
  *   branch has any assignment at all, since a branch without one has no work
  *   set and selection there is unchanged.
- * - **Earlier use.** `delivery` is never cleared on merge; it stays as
+ * - **Restructure.** A moved node keeps its own `delivery` and inherits from
+ *   its new change. Merging changes (`mergeChanges` in `core/merge.ts`) gives
+ *   each unfinished unit that inherited an absorbed change's `delivery` that
+ *   `delivery` of its own, so no unit changes branch.
+ * - **Earlier use.** `delivery` is never cleared when the branch merges; it stays as
  *   provenance. Rows that already named the branch where it left the default
  *   branch ({@link earlierUseRows}) belong to an earlier branch of that name,
  *   so a branch cut again under a merged branch's name has no work set.
@@ -74,7 +78,6 @@
  */
 
 import { isAbsolute, join, relative, sep } from "node:path";
-import type { ItemStatus } from "../schema/v1.js";
 import { DeliverySchema, type Delivery, type ItemState } from "../schema/v2.js";
 import { awaitsPlacement, indexTree, type RuleNode, type V2Tree } from "../schema/v2-rules.js";
 import {
@@ -91,7 +94,7 @@ import { resolveRexPaths } from "../store/paths.js";
 import { CHANGES_DIRNAME } from "../store/prd-model-reader.js";
 import { parseStateYaml } from "../store/state-writer.js";
 import { withPrdModelTransaction } from "../store/prd-model-transaction.js";
-import { changeWorkShape, isActionableStatus, type UnpickableUnit } from "./change-selection.js";
+import { changeWorkShape, isActionableStatus, isFinishedStatus, type UnpickableUnit } from "./change-selection.js";
 
 /** A refused assignment or an unusable ref or branch. Nothing was changed. */
 export class WorkSetError extends Error {
@@ -664,13 +667,6 @@ function deliveryResolver(index: ReturnType<typeof indexTree>): (node: RuleNode)
     }
     return undefined;
   };
-}
-
-const FINISHED: ReadonlySet<ItemStatus> = new Set<ItemStatus>(["completed", "cancelled", "deleted"]);
-
-/** Completed, cancelled or deleted: a unit in any other status keeps its work set open. */
-function isFinishedStatus(status: ItemStatus | undefined): boolean {
-  return FINISHED.has(status ?? "pending");
 }
 
 /** A task, or a change worked as one unit. */

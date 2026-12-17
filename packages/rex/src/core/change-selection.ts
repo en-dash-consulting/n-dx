@@ -106,6 +106,13 @@ export function isActionableStatus(status: ItemStatus | undefined): boolean {
   return ACTIONABLE.has(status ?? "pending");
 }
 
+const FINISHED: ReadonlySet<ItemStatus> = new Set<ItemStatus>(["completed", "cancelled", "deleted"]);
+
+/** Completed, cancelled or deleted: a unit in any other status keeps its work set open (`core/work-set.ts`). */
+export function isFinishedStatus(status: ItemStatus | undefined): boolean {
+  return FINISHED.has(status ?? "pending");
+}
+
 /** Every autonomous candidate, best first. */
 export function findActionableWork(tree: V2Tree, options: WorkSelectionOptions = {}): WorkUnit[] {
   const index = indexTree(tree);
