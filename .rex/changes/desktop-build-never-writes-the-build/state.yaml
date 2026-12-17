@@ -1,9 +1,14 @@
 schema: "rex/v2"
 items:
   "99412e2c-e14e-4fb8-9e38-ce4f77b93142":
+    status: "completed"
     startedAt: "2026-12-17T03:04:02.377Z"
-    activeIntervals: [{"end":"2026-12-17T03:15:06.198Z","start":"2026-12-17T03:04:02.377Z"},{"end":"2026-12-17T03:31:49.888Z","start":"2026-12-17T03:18:53.616Z"}]
+    completedAt: "2026-12-17T20:48:12.658Z"
+    endedAt: "2026-12-17T20:48:12.658Z"
+    activeIntervals: [{"end":"2026-12-17T03:15:06.198Z","start":"2026-12-17T03:04:02.377Z"},{"end":"2026-12-17T03:31:49.888Z","start":"2026-12-17T03:18:53.616Z"},{"end":"2026-12-17T20:40:32.483Z","start":"2026-12-17T20:39:31.056Z"},{"end":"2026-12-17T20:48:12.658Z","start":"2026-12-17T20:48:12.658Z"}]
     failureReason: "Test gate failed [command: npm run test]: desktop, graview-face, hench, llm-client, rex, sourcevision, web\nFailing tests (35):\n- sends the token as X-Ndx-Token and keeps it out of the object's enumerable state\n- mints no nonce without a token, and reports an unreachable hub as status 0\n- finds the hub hub.pid records when its health answer names the same pid\n- reports the hub's build version from health, and null for a malformed one\n- is absent when the recorded pid is not a live process of this user, without sending the token\n- is unresponsive — never absent — when a live recorded hub answers as someone else or not at all\n- takes the next free port when the default one is held\n- refuses a port --port names when it is held, rather than serving somewhere else\n… and 27 more"
+    appliedAt: "2026-12-17T20:48:12.658Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T02:33:54.142Z"
-    lastModified: "2026-12-17T03:31:54.676Z"
+    lastModified: "2026-12-17T20:48:12.658Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
