@@ -154,6 +154,21 @@ paths. `bundle` never follows a symbolic link in the installed prefix; it
 leaves each one out and names it. Reading refuses links, bad checksums, truncation and any path that is
 absolute or contains `..`.
 
+### Pack corpus reports
+
+Scripts in `packages/sourcevision/scripts/` that measure a pack over its
+pinned corpus; `packages/sourcevision/AGENTS.md` links here.
+
+- **Python** (`python-corpus.json`): `python-corpus-report.mjs` measures the
+  pack, `python-build-report.mjs` lang-kit's build readers,
+  `python-resolve-report.mjs` the resolver, and `python-routes-report.mjs` and
+  `python-outbound-report.mjs` the route and outbound rules. The last three
+  print a hand-check sample.
+- **PHP** (`php-corpus.json`, where `php5` marks the PHP 5 era repositories):
+  `php-corpus-report.mjs` measures the clean-parse rate, holding the PHP 5
+  repositories to decision D4's 99.5% bar, and `php-resolve-report.mjs` the
+  resolver. Each script's header says what it prints.
+
 ### PHP pack rules
 
 Detail for `@n-dx/lang-php`'s include, resolution and framework rules;

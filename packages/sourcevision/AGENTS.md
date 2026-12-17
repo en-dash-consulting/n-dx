@@ -65,11 +65,8 @@ a Python repository beside TypeScript (root `pyproject.toml` and
 `package.json`) gets both. Inventory, not knowing whether a pack loads,
 leaves Python and Java out of `analysedLanguages`; the imports phase adds the
 packs that ran (`withPackAnalysedLanguages`), so a re-run
-without the pack drops it; inventory.json is untouched if nothing changes. Its dynamic-import and past-root notices go to `warn`. Over the pinned corpus (`python-corpus.json`),
-`scripts/python-corpus-report.mjs` measures the pack, `python-build-report.mjs`
-lang-kit's build readers, `python-resolve-report.mjs` the resolver, and
-`python-routes-report.mjs` and `python-outbound-report.mjs` the route and
-outbound rules; the last three print a hand-check sample. With the pack, components.json gains a `serverRoutes` group per
+without the pack drops it; inventory.json is untouched if nothing changes. Its dynamic-import and past-root notices go to `warn`. Corpus scripts:
+[Pack corpus reports](../../docs/packages/sourcevision.md#pack-corpus-reports). With the pack, components.json gains a `serverRoutes` group per
 Python file with routes (and `totalServerRoutes`), and
 outbound.json a dependency per Python outbound call, and a Python test's
 tests.json `behaviors` the pack's `testBehaviors` (`source: "pack"`); no
@@ -83,12 +80,8 @@ includes reach imports.json through `buildPackImportGraph` as edges
 (Composer autoload, PHP's include search order) and
 `php:<namespace>` externals, other languages' entries unchanged, and it joins
 `analysedLanguages`; missing and unlisted, it is only suggested and every
-artifact is unchanged (`tests/integration/php-pack-imports.test.ts`). Over
-the pinned corpus (`php-corpus.json`, `php5` marking the PHP 5 era
-repositories), `scripts/php-corpus-report.mjs` measures the clean-parse rate
-(the PHP 5 repositories against decision D4's 99.5% bar) and
-`scripts/php-resolve-report.mjs` the resolver; each script's header says
-what it prints.
+artifact is unchanged (`tests/integration/php-pack-imports.test.ts`). Corpus
+scripts: [Pack corpus reports](../../docs/packages/sourcevision.md#pack-corpus-reports).
 
 ### The Terraform model in infrastructure.json
 

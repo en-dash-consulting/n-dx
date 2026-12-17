@@ -248,6 +248,23 @@ build ignores it.
 It opens a window, so run it from a desktop session, not from a sandbox or CI.
 It is not part of `pnpm test` or CI.
 
+## Windows packaging
+
+`pnpm --filter @n-dx/desktop package:win [--arch=x64|arm64|all] [--out=<dir>] [--dir] [--reuse-ndx]`
+makes `n-dx-Desktop-<version>-win32-<arch>.zip`, by the same rules as
+`package:mac`:
+
+- Electron comes through `@electron/get`; the zip is made by Windows' own
+  `tar.exe`.
+- The icon and version resource are set by rcedit, downloaded and pinned by
+  SHA-256 in `scripts/package-win-model.mjs`. Never use the `rcedit` npm
+  package.
+- Authenticode signing is by signtool when `NDX_DESKTOP_WIN_SIGN_THUMBPRINT`
+  names a certificate in the user store.
+- The pure decisions are in `package-win-model.mjs`.
+- Smoke-test a build with
+  `node tests/smoke/desktop.smoke.mjs --app="release/win32-x64/n-dx Desktop"`.
+
 ## Security model
 
 - The hub token is read in the main process only. The renderers get a

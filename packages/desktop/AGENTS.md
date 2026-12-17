@@ -120,14 +120,8 @@ earlier `--dir` run left, so the app can be stapled in between. macOS only, **no
   `RELEASING.md`; `tests/unit/desktop-release-workflow.test.js` (root) holds
   its rules.
 - Check a build: `node tests/smoke/desktop.smoke.mjs --app="release/arm64/n-dx Desktop.app"`.
-- Windows: `package:win [--arch=x64|arm64|all] [--out=<dir>] [--dir] [--reuse-ndx]`
-  makes `n-dx-Desktop-<version>-win32-<arch>.zip`, same rules: Electron through
-  `@electron/get`, zips by Windows' own `tar.exe`, icon and version resource by
-  rcedit downloaded and pinned by SHA-256 in `scripts/package-win-model.mjs`
-  (never the `rcedit` npm package), Authenticode by signtool when
-  `NDX_DESKTOP_WIN_SIGN_THUMBPRINT` names a certificate in the user store.
-  Pure decisions in `package-win-model.mjs`; smoke with
-  `--app="release/win32-x64/n-dx Desktop"`.
+- Windows: `package:win` makes a zip by the same rules; tools, signing and
+  smoke: README "Windows packaging".
 - Both scripts turn Electron's RunAsNode, `NODE_OPTIONS` and `--inspect` fuses
   off before signing (`scripts/electron-fuses.mjs`, a byte patch: no
   `@electron/fuses`); the release workflow checks them with `--check`.
