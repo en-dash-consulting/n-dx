@@ -1,10 +1,15 @@
 schema: "rex/v2"
 items:
   "0cb8e81a-9eae-42e6-820d-f5c5aff225bc":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T16:47:01.322Z"
-    activeIntervals: [{"start":"2026-12-17T16:47:01.322Z"}]
-    lastModified: "2026-12-17T16:47:02.125Z"
+    completedAt: "2026-12-17T16:52:35.679Z"
+    endedAt: "2026-12-17T16:52:35.679Z"
+    activeIntervals: [{"end":"2026-12-17T16:50:10.913Z","start":"2026-12-17T16:47:01.322Z"},{"end":"2026-12-17T16:52:35.679Z","start":"2026-12-17T16:52:35.679Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 0f6c1877ed9bf6776b5c50a05a5a3eb206fc980c]: hench\nFailing tests (149):\n- resumes an eligible chain exactly once, with the exact codex exec resume argv\n- counts the resumed task against the chain rather than restarting it\n- never spawns a resume for a chain rejected as worktree-changed\n- never spawns a resume for a chain rejected as ref-changed\n- never spawns a resume for a chain rejected as sourcevision-changed\n- never spawns a resume for a chain rejected as policy-changed\n- never spawns a resume for a chain rejected as vendor-changed\n- never spawns a resume for a chain rejected as model-changed\n… and 141 more"
+    resolutionType: "code-change"
+    resolutionDetail: "59bf49b0d (run 1ae7a1c5): commands.md \"Branch work sets\" and both --any help strings now say run queue items are taken first, as an explicit --task, and bypass the set. Help tests were added in core and hench, with no behaviour change. In the sandbox the gate failed root only on the loopback refusal (vitest-bind-aware). Hench failed only in nine sandbox-only Codex, self-heal, pair-review and test-gate files, none of them edited. Outside the sandbox, targeted reruns pass: tests/unit/help.test.js and docs-command-refs (56), and hench help.test.ts plus all nine failing files (142). The full suites were not rerun because the hub asked for a pause."
+    lastModified: "2026-12-17T16:52:35.679Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "57dab125-20d4-43b2-b6b1-94fe1753bb18":
     status: "completed"
@@ -18,6 +23,13 @@ items:
     lastModified: "2026-12-17T16:46:47.747Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9d15303d-2398-49ca-880b-4197d3688099":
+    status: "completed"
+    startedAt: "2026-12-17T16:52:35.679Z"
+    completedAt: "2026-12-17T16:52:35.679Z"
+    endedAt: "2026-12-17T16:52:35.679Z"
+    activeIntervals: [{"end":"2026-12-17T16:52:35.679Z","start":"2026-12-17T16:52:35.679Z"}]
+    appliedAt: "2026-12-17T16:52:35.679Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T16:30:37.566Z"
-    lastModified: "2026-12-17T16:30:56.619Z"
+    lastModified: "2026-12-17T16:52:35.679Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
