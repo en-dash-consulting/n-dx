@@ -288,7 +288,11 @@ them.
    one that runs no project code, downloads them, requires exactly those two
    files, each listed once in `SHA256SUMS.txt` and nothing else beside it,
    checks them and attests their build provenance. Anyone can check a download
-   with `gh attestation verify <file> --repo en-dash-consulting/n-dx`.
+   with `gh attestation verify <file> --repo en-dash-consulting/n-dx
+   --signer-workflow en-dash-consulting/n-dx/.github/workflows/desktop-preview.yml
+   --source-ref refs/heads/main --deny-self-hosted-runners`. Leave none of the
+   flags out: `--repo` alone also accepts an attestation that any workflow on
+   any branch of the repository made, which anyone with push access can do.
 5. After the same file check, it creates a **draft** prerelease
    `desktop-v<version>` of those two files and `SHA256SUMS.txt`, titled
    "n-dx Desktop <version> (unsigned preview, Apple silicon)", never Latest.
