@@ -23,10 +23,15 @@ items:
     lastModified: "2026-12-15T19:43:18.334Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4b41a013-dcf5-416a-9a6f-950243668d3f":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T21:12:56.538Z"
-    activeIntervals: [{"start":"2026-12-17T21:12:56.538Z"}]
-    lastModified: "2026-12-17T21:12:57.351Z"
+    completedAt: "2026-12-17T21:30:37.296Z"
+    endedAt: "2026-12-17T21:30:37.296Z"
+    activeIntervals: [{"end":"2026-12-17T21:24:51.558Z","start":"2026-12-17T21:12:56.538Z"},{"end":"2026-12-17T21:30:37.296Z","start":"2026-12-17T21:30:37.296Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 4dc171a40d6f1ab48cc61124d3ac5ba7eefa9d5c]: workspace; root failed again on a re-run\nFailing tests (36):\n- passes when both lookups succeed with no match\n- fails the step when the tag lookup errors\n- fails the step when the release lookup errors\n- refuses an existing tag and an existing release\n- matches whole lines only\n- passes exactly this version's dmg and zip, each listed once, and names them\n- fails on an extra archive, listed or not\n- fails on a missing file, a missing or duplicate checksum line, or a wrong hash\n… and 28 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Closed by hand on the user's word (\"Close 4b41a013\"). Work commit 833c3dbf3 (run 473bb487) adds get_tests_map to MCP_CONTRACT.sourcevision.read in tests/helpers/hench-mcp-contract.js; the agent checked the handler is a pure lookup. The gate failed only for causes outside the task: tests/unit/desktop-preview-workflow.test.js (main #1222 under PR 1's unit-tier guard; PR 1's to move) and tests/e2e/prd-line-endings.test.js (EPERM reading .rex/product inside the seatbelt). Outside the sandbox at 833c3dbf3: hench-mcp-contract, codex-mcp-contract, mcp-transport, prd-line-endings, cli-dev and scheduler-startup pass, 129 tests (hench-mcp-cli-capability skipped by main's own NDX_MCP_CONTRACT_CODEX gate). Revert proof: the old helper fails hench-mcp-contract. Root suite at 833c3dbf3: 18 failed / 5856 passed / 17 skipped, all 18 in desktop-preview-workflow."
+    lastModified: "2026-12-17T21:30:37.296Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4d844421-b59a-4fd2-ae81-26ad67a2d8b7":
     status: "completed"
