@@ -783,7 +783,10 @@ spawn options) also gets:
   `/sbin`; node's own directory is left out because a global
   `npm i -g @n-dx/core` puts `ndx` and `rex` there. Windows: node's directory,
   git's, Git for Windows' `usr\bin` (for `sh`) and the system directories;
-  `PATHEXT`, `SystemRoot` and `ComSpec` are kept. A bin directory the test adds
+  `PATHEXT`, `SystemRoot` and `ComSpec` are kept. Node's directory stays on
+  the Windows PATH, so a global `ndx`/`rex` that nvm-windows or fnm installs
+  beside node is not hidden; no harnessed spawn resolves them by name today,
+  and the hostile profile does not run on Windows. A bin directory the test adds
   to the ambient PATH stays in front; a PATH that leaves ambient entries out is
   the test's own and is kept as is.
 - **A temp home and TMPDIR**, realpath'd (macOS `/var` is a symlink): `HOME`,

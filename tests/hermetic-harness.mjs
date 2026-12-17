@@ -406,8 +406,9 @@ function ambientPath() {
  * `npm i -g @n-dx/core` puts `ndx` and `rex` beside node, and those are the
  * binaries the harness exists to hide.
  *
- * Windows: node's directory (global npm bins live in %APPDATA%\npm, not
- * there), the directories of git and of Git for Windows' `sh` (`usr\bin`, also
+ * Windows: node's directory (the official installer puts global npm bins in
+ * %APPDATA%\npm, but nvm-windows and fnm put them beside node, so there a
+ * global `ndx`/`rex` is not hidden), the directories of git and of Git for Windows' `sh` (`usr\bin`, also
  * derived from git's install when `sh` is not on PATH), and the system
  * directories under SystemRoot.
  *
