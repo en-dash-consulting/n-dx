@@ -26,6 +26,7 @@ import {
 } from "./helpers/fixture-project.js";
 import { trackConsoleErrors } from "./helpers/console-errors.js";
 import { VIEW_META } from "../../src/viewer/views/view-meta.js";
+import { STAGE_ORDER } from "../../src/viewer/views/stages.js";
 
 let fixture: FixtureProject;
 let dashboard: RunningDashboard;
@@ -118,7 +119,12 @@ test("settings opened over a task page close back to it", async ({ page }) => {
 test("a bare URL lands on home; a stage tab and a section link update the active view", async ({ page }) => {
   const tracker = trackConsoleErrors(page);
   await page.goto(`${dashboard.baseUrl}/`, { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".stage-card")).toHaveCount(4, { timeout: 10_000 });
+  // Home shows one card per stage, in stage order — read from the navigation
+  // model, like VIEWS above, so folding or adding a stage cannot leave it stale.
+  await expect.poll(
+    () => page.locator(".stage-card").evaluateAll((cards) => cards.map((c) => c.getAttribute("data-stage"))),
+    { timeout: 10_000 },
+  ).toEqual([...STAGE_ORDER]);
   await expect(page).toHaveURL(/\/home$/);
 
   // The Plan column goes to the Plan stage and lights its tab.
