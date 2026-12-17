@@ -8,8 +8,8 @@ items:
     lastModified: "2026-12-17T20:56:19.153Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fb00ab1f-56b5-4134-a7d9-60c6db583168":
-    status: "in_progress"
     startedAt: "2026-12-17T20:57:42.796Z"
-    activeIntervals: [{"start":"2026-12-17T20:57:42.796Z"}]
-    lastModified: "2026-12-17T20:57:46.039Z"
+    activeIntervals: [{"end":"2026-12-17T21:32:18.580Z","start":"2026-12-17T20:57:42.796Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 76f20ea982bc39b5f1c592d9526c32b7928290ec]: `node scripts/run-all-tests.mjs affected 76f20ea982bc39b5f1c592d9526c32b7928290ec` did not finish within 30m 0s and was killed; t…\nFailing tests (35):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- resumes an eligible chain exactly once, with the exact codex exec resume argv\n- counts the resumed task against the chain rather than restarting it\n- never spawns a resume for a chain rejected as worktree-changed\n- never spawns a resume for a chain rejected as ref-changed\n- never spawns a resume for a chain rejected as sourcevision-changed\n… and 27 more"
+    lastModified: "2026-12-17T21:32:19.328Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
