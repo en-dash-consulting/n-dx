@@ -21,8 +21,18 @@
  *   `info/attributes`) are read-only to every confined process, because
  *   hench's own git runs unconfined and would run whatever program a child
  *   configured there (`core.fsmonitor`, a filter driver, `gpg.program`).
- * - **Network.** `none` for tool children — the parent makes the LLM calls,
- *   a test suite or build has no business on the network. `vendor` for the
+ * - **Network.** `loopback` by default for tool children — the parent makes
+ *   the LLM calls, so a test suite or build gets localhost and Unix sockets
+ *   inside the project and scratch directories, and nothing else: no other
+ *   host, no DNS, no Docker or ssh-agent socket. On macOS Seatbelt cannot
+ *   filter loopback by port or peer, so `loopback` reaches every listener on
+ *   the host's loopback (other worktrees' dev servers, the hub, local
+ *   databases). That is an interim grant until the confined loopback
+ *   validation change (9a63b049) moves required network assertions onto
+ *   fixtures the run owns; the default then returns to `none`. On Linux
+ *   `loopback` is a private network namespace with its own loopback, so it
+ *   reaches no host listener, and is the same namespace as `none`. `none`
+ *   denies all network, loopback included, on macOS. `vendor` for the
  *   vendor CLI on macOS: TCP to port 443 on any host, the system resolver
  *   (mDNSResponder, not raw UDP 53), loopback, and Unix sockets only inside the
  *   project and scratch directories. Seatbelt cannot filter by hostname or by
@@ -59,7 +69,7 @@ import { isLocalConfigTracked } from "./repo-trust.js";
 export type SandboxSpawnKind = "tool" | "vendor-cli" | "git-hook";
 
 /** Network reach a confined process gets. */
-export type SandboxNetwork = "none" | "vendor" | "allow";
+export type SandboxNetwork = "none" | "loopback" | "vendor" | "allow";
 
 export interface SandboxPolicy {
   kind: SandboxSpawnKind;
@@ -323,10 +333,17 @@ function probeBackendUsable(backend: "seatbelt" | "bwrap"): boolean {
 
 export type OsSandboxMode = "on" | "off";
 
+/** The network levels an operator may choose for tool children. */
+export type ToolNetwork = Extract<SandboxNetwork, "none" | "loopback" | "allow">;
+
+function isToolNetwork(n: unknown): n is ToolNetwork {
+  return n === "none" || n === "loopback" || n === "allow";
+}
+
 export interface SandboxSetting {
   mode: OsSandboxMode;
-  /** Network reach for tool children. The vendor CLI always gets at least `vendor`. */
-  toolNetwork: Extract<SandboxNetwork, "none" | "allow">;
+  /** Network reach for tool children (default `loopback`). The vendor CLI always gets at least `vendor`. */
+  toolNetwork: ToolNetwork;
   /** Where the effective values came from, for the run's posture line. */
   source: "default" | "env" | "local-config" | "user-config";
 }
@@ -360,12 +377,12 @@ export function resolveSandboxSetting(
 ): SandboxSetting {
   const env = options.env ?? process.env;
   let mode: OsSandboxMode | undefined;
-  let network: "none" | "allow" | undefined;
+  let network: ToolNetwork | undefined;
   let source: SandboxSetting["source"] = "default";
 
   const take = (m: unknown, n: unknown, from: SandboxSetting["source"]): void => {
     if (mode === undefined && (m === "on" || m === "off")) { mode = m; source = from; }
-    if (network === undefined && (n === "none" || n === "allow")) { network = n; if (source === "default") source = from; }
+    if (network === undefined && isToolNetwork(n)) { network = n; if (source === "default") source = from; }
   };
 
   take(env[SANDBOX_MODE_ENV], env[SANDBOX_NETWORK_ENV], "env");
@@ -379,7 +396,7 @@ export function resolveSandboxSetting(
   const user = readSandboxSection(join(home, "config.json"));
   if (user) take(user.mode, user.network, "user-config");
 
-  return { mode: mode ?? "on", toolNetwork: network ?? "none", source };
+  return { mode: mode ?? "on", toolNetwork: network ?? "loopback", source };
 }
 
 /** Quote a path for an SBPL string literal. */
@@ -528,7 +545,7 @@ export const SANDBOX_MACH_SERVICES: readonly string[] = [
   "com.apple.FSEvents",
 ];
 
-/** Name resolution, for a process that has network at all. Without these a `none` child cannot exfiltrate through DNS lookups. */
+/** Name resolution, for a process that reaches other hosts. Without these a `none` or `loopback` child cannot exfiltrate through DNS lookups. */
 export const SANDBOX_MACH_SERVICES_DNS: readonly string[] = [
   "com.apple.dnssd.service",
   "com.apple.mDNSResponder",
@@ -599,10 +616,35 @@ function seatbeltReadWriteExtras(policy: SandboxPolicy, securityCacheDir: () => 
 /** The system resolver's socket; with it, the vendor profile needs no UDP 53. */
 const MDNS_RESPONDER_SOCKET = "/private/var/run/mDNSResponder";
 
+/** Whether a network level reaches hosts beyond loopback, and so needs name resolution. */
+function reachesOtherHosts(network: SandboxNetwork): boolean {
+  return network === "vendor" || network === "allow";
+}
+
+/**
+ * Loopback and the sandbox's own Unix sockets: bind and accept on localhost,
+ * connect to localhost, and Unix sockets only under the project and scratch
+ * directories, where the sandbox's own processes create them (not the Docker
+ * or ssh-agent socket). Shared by `loopback` and `vendor`.
+ */
+function seatbeltLoopbackRules(policy: SandboxPolicy): string[] {
+  const own = [policy.projectDir, policy.tmpDir].map(sbplString);
+  return [
+    // A `(local ip …)` filter on network-outbound matches the unbound source
+    // address of every connect, so it would admit all egress; bind and accept
+    // take the local filter, connect the remote one.
+    "(allow network-bind network-inbound (local ip \"localhost:*\"))",
+    "(allow network-outbound (remote ip \"localhost:*\"))",
+    `(allow network-bind ${own.map((p) => `(local unix-socket (subpath ${p}))`).join(" ")})`,
+    `(allow network-outbound ${own.map((p) => `(remote unix-socket (subpath ${p}))`).join(" ")})`,
+    "(allow system-socket)",
+  ];
+}
+
 function machServicesFor(policy: SandboxPolicy): string[] {
   return [
     ...SANDBOX_MACH_SERVICES,
-    ...(policy.network === "none" ? [] : SANDBOX_MACH_SERVICES_DNS),
+    ...(reachesOtherHosts(policy.network) ? SANDBOX_MACH_SERVICES_DNS : []),
     ...(policy.kind === "vendor-cli" ? SANDBOX_MACH_SERVICES_VENDOR : []),
   ];
 }
@@ -665,23 +707,15 @@ export function buildSeatbeltProfile(
     case "none":
       lines.push("(deny network*)");
       break;
-    case "vendor": {
+    case "loopback":
+      lines.push(...seatbeltLoopbackRules(policy));
+      break;
+    case "vendor":
       // TLS anywhere; DNS through the system resolver's socket, never raw UDP.
       lines.push("(allow network-outbound (remote tcp \"*:443\"))");
       lines.push(`(allow network-outbound (remote unix-socket (subpath ${sbplString(MDNS_RESPONDER_SOCKET)})))`);
-      // Loopback. A `(local ip …)` filter on network-outbound matches the
-      // unbound source address of every connect, so it would admit all
-      // egress; bind and accept take the local filter, connect the remote one.
-      lines.push("(allow network-bind network-inbound (local ip \"localhost:*\"))");
-      lines.push("(allow network-outbound (remote ip \"localhost:*\"))");
-      // Unix sockets only where the sandbox's own processes create them; not
-      // the Docker socket or the ssh-agent socket.
-      const own = [policy.projectDir, policy.tmpDir].map(sbplString);
-      lines.push(`(allow network-bind ${own.map((p) => `(local unix-socket (subpath ${p}))`).join(" ")})`);
-      lines.push(`(allow network-outbound ${own.map((p) => `(remote unix-socket (subpath ${p}))`).join(" ")})`);
-      lines.push("(allow system-socket)");
+      lines.push(...seatbeltLoopbackRules(policy));
       break;
-    }
     case "allow":
       lines.push("(allow network*)");
       lines.push("(allow system-socket)");
@@ -733,7 +767,7 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
     if (kindOf(root)) args.push("--ro-bind", root, root);
   }
   args.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp");
-  if (policy.network !== "none") {
+  if (reachesOtherHosts(policy.network)) {
     for (const dir of RESOLVER_RUN_DIRS) args.push("--ro-bind-try", dir, dir);
   }
   // A vendor CLI rewrites files in the home directory by temp-and-rename, so
@@ -807,9 +841,16 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
   // creates it first).
   const slotDir = validationSlotDirFor(policy);
   if (slotDir && kindOf(slotDir) === "dir") args.push("--bind", slotDir, slotDir);
-  // Only `none` can be enforced: bubblewrap either keeps the host network or
-  // drops it, so `vendor` is the host network on Linux, unrestricted.
-  if (policy.network === "none") args.push("--unshare-net");
+  // bubblewrap either keeps the host network or drops it, so `vendor` is the
+  // host network on Linux, unrestricted. `none` and `loopback` both get a new
+  // network namespace and are the same namespace here: bwrap brings `lo` up in
+  // it (127.0.0.1/8, ::1), so a server on 127.0.0.1:0 or ::1 accepts a
+  // connection, an outside host is ENETUNREACH, DNS fails with EAI_AGAIN, and
+  // a listener on the host's loopback is ECONNREFUSED (tested with bubblewrap
+  // 0.13.1, root and non-root). That private loopback is stronger isolation
+  // than macOS gives `loopback`, and it means `none` does not deny loopback on
+  // Linux; only macOS distinguishes the two.
+  if (policy.network === "none" || policy.network === "loopback") args.push("--unshare-net");
   // The child's own PID namespace (`--unshare-pid`) hides every pid outside
   // it, the slot holder's included; say which namespaces those are.
   const outerPidNamespaces = slotDir ? outerPidNamespacesForChild() : undefined;

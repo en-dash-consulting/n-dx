@@ -93,7 +93,9 @@ when they cross a guard boundary.
 vendor CLI and the hooks of commits hench makes — may read and write only the
 project and a private scratch directory, read the toolchain, reach nothing in
 the operator's home beyond what the policy names, and not touch hench's masked
-state. Tool children get no network by default; on macOS the vendor CLI gets
+state. Tool children get loopback only by default (no other host, no DNS,
+Unix sockets only in the project and scratch directories; on macOS loopback
+reaches every local listener, an interim grant); on macOS the vendor CLI gets
 outbound HTTPS and the loopback services it needs. `sandbox.mode` and
 `sandbox.network` are read only from `NDX_SANDBOX` / `NDX_SANDBOX_NETWORK`,
 the operator's git-ignored `.n-dx.local.json` and `<ndx home>/config.json`,

@@ -5,5 +5,8 @@ items:
     lastModified: "2026-12-17T03:23:42.428Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "69b4370d-d294-4278-8f96-50d607289c73":
-    lastModified: "2026-12-17T03:23:42.428Z"
+    status: "in_progress"
+    startedAt: "2026-12-17T03:27:36.930Z"
+    activeIntervals: [{"start":"2026-12-17T03:27:36.930Z"}]
+    lastModified: "2026-12-17T03:27:41.937Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
