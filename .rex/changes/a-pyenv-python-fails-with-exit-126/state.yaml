@@ -1,12 +1,24 @@
 schema: "rex/v2"
 items:
   "01503d58-28a5-4a62-900a-59286e7a6075":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-17T05:59:53.378Z"
-    activeIntervals: [{"start":"2026-12-17T05:59:53.378Z"}]
-    lastModified: "2026-12-17T05:59:55.315Z"
+    completedAt: "2026-12-17T06:14:00.322Z"
+    endedAt: "2026-12-17T06:14:00.322Z"
+    activeIntervals: [{"end":"2026-12-17T06:06:38.109Z","start":"2026-12-17T05:59:53.378Z"},{"end":"2026-12-17T06:14:00.322Z","start":"2026-12-17T06:14:00.322Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 4e4e85d46b3a10fb365135b7ccb62ee8b009945f]: hench, llm-client, rex, sourcevision, web, core\nFailing tests (35):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- resumes an eligible chain exactly once, with the exact codex exec resume argv\n- counts the resumed task against the chain rather than restarting it\n- never spawns a resume for a chain rejected as worktree-changed\n- never spawns a resume for a chain rejected as ref-changed\n- never spawns a resume for a chain rejected as sourcevision-changed\n… and 27 more"
+    resolutionType: "code-change"
+    resolutionDetail: "PYENV_ROOT added to nodeToolchainRoots in 9ad4977f6, with a unit test, a live shim pair and an @n-dx/llm-client patch changeset. Closed by hand under the user's overnight rule: hench's gate failed only inside the installed runner's sandbox (listen EPERM on 127.0.0.1, 123 web files excluded). Own checks on macOS at 9ad4977f6: live Seatbelt pair ran and passed (shim exits 0 with PYENV_ROOT, 126 without); fail-first with PYENV_ROOT removed from the list fails the unit and live-positive tests; web routes-run-commands 15/15 inside the gate's own sandbox (execRepoShellCmd, seatbelt, confined) and outside; pyenv python3 shim prints and exits 0 in the gate sandbox. Outside the sandbox: llm-client 3210 passed / 0 failed with GOPATH unset; hench 6460/0; root 5670/0."
+    lastModified: "2026-12-17T06:14:00.322Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "16df7a58-0f48-440b-a921-aaa55b4ae013":
+    status: "completed"
+    startedAt: "2026-12-17T06:14:00.322Z"
+    completedAt: "2026-12-17T06:14:00.322Z"
+    endedAt: "2026-12-17T06:14:00.322Z"
+    activeIntervals: [{"end":"2026-12-17T06:14:00.322Z","start":"2026-12-17T06:14:00.322Z"}]
+    appliedAt: "2026-12-17T06:14:00.322Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T04:10:56.061Z"
-    lastModified: "2026-12-17T04:17:13.191Z"
+    lastModified: "2026-12-17T06:14:00.322Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
