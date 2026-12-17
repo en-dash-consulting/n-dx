@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "4540cc8a-45b4-4fb3-8413-87a109e5e65a":
+    status: "completed"
+    startedAt: "2026-12-17T06:52:41.084Z"
+    completedAt: "2026-12-17T06:52:41.084Z"
+    endedAt: "2026-12-17T06:52:41.084Z"
+    activeIntervals: [{"end":"2026-12-17T06:52:41.084Z","start":"2026-12-17T06:52:41.084Z"}]
+    appliedAt: "2026-12-17T06:52:41.084Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-17T06:46:20.691Z"
+    lastModified: "2026-12-17T06:52:41.084Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "7bb036ba-2b0f-44b2-8fc2-86ec1083c9cf":
+    status: "completed"
+    startedAt: "2026-12-17T06:46:55.836Z"
+    completedAt: "2026-12-17T06:52:41.084Z"
+    endedAt: "2026-12-17T06:52:41.084Z"
+    activeIntervals: [{"end":"2026-12-17T06:49:41.616Z","start":"2026-12-17T06:46:55.836Z"},{"end":"2026-12-17T06:52:41.084Z","start":"2026-12-17T06:52:41.084Z"}]
+    failureReason: "Test gate failed in hench's sandbox (web): no loopback there, and /bin/ps is refused, so the guard file's identity case cannot pass there. Outside the sandbox on macOS the only failure is hub-admission's RAM-dependent pressure case, which also fails on main."
+    resolutionType: "code-change"
+    resolutionDetail: "Fix in 43fed738f (test file only), closed by hand under the user's overnight rule after the test gate failed only inside hench's sandbox (no loopback; ps refused). Outside the sandbox on macOS: with folder removal made to refuse while a decoy's cwd is inside it (as Windows does), the old cleanup fails the same 10 cases CI run 49990419562 failed on Windows, and the fixed cleanup passes 13/13; the guard file passes 13/13 in 3 of 3 runs; required files 52/52; root policy passes; web 9,944 passed with one failure, hub-admission's RAM-dependent pressure case, which fails on main too. Not run on Windows yet."
+    lastModified: "2026-12-17T06:52:41.084Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -42,13 +42,16 @@ async function waitFor(check: () => boolean, timeoutMs = 10_000): Promise<void> 
   throw new Error("condition not met in time");
 }
 
-/** A separate process answering `/api/status` for `dir`, as a server an older hub started would. */
+/**
+ * A separate process answering `/api/status` for `dir`, as a server an older
+ * hub started would — its own pid included, which the hub needs to stop it.
+ */
 async function startStaleServer(dir: string): Promise<{ child: ChildProcess; port: number }> {
   const script = `
     const http = require("node:http");
     const s = http.createServer((req, res) => {
       res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ projectDir: ${JSON.stringify(dir)} }));
+      res.end(JSON.stringify({ projectDir: ${JSON.stringify(dir)}, server: { pid: process.pid } }));
     });
     s.listen(0, "127.0.0.1", () => process.stdout.write(String(s.address().port) + "\\n"));
   `;
