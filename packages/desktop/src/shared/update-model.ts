@@ -60,6 +60,11 @@ export function installMethod(platform: UpdatePlatform, { releaseSigned, testFee
   return platform === "darwin" && (releaseSigned || testFeed) ? "squirrel" : "browser";
 }
 
+/** Whether `source` installs an accepted update through Squirrel, the only path where the install mode applies. */
+export function installsWithSquirrel(source: UpdateSource): boolean {
+  return source.kind === "feed" && source.install === "squirrel";
+}
+
 /** Where an unsigned Mac build sends the user for a new version. */
 export const DESKTOP_DOWNLOAD_PAGE = `https://${UPDATE_FEED_HOST}/desktop/`;
 

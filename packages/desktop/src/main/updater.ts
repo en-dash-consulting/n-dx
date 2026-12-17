@@ -30,6 +30,7 @@ import {
   DESKTOP_DOWNLOAD_PAGE,
   MAX_FEED_BYTES,
   allowedFeedUrl,
+  installsWithSquirrel,
   isNewerVersion,
   parseFeed,
   type UpdateOffer,
@@ -202,6 +203,11 @@ export class Updater {
   /** Whether this copy reads a feed at all (false in a source checkout). */
   get available(): boolean {
     return this.#opts.source.kind === "feed";
+  }
+
+  /** Whether an accepted update installs through Squirrel (never on the browser path). */
+  get installsWithSquirrel(): boolean {
+    return installsWithSquirrel(this.#opts.source);
   }
 
   /** Schedules the automatic checks. A copy without a feed schedules none. */

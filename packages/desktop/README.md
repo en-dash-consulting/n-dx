@@ -290,6 +290,8 @@ a hub still running from it. A new version therefore waits for a quiet moment:
   Quiet** (the default) or **Ask Me First**. In ask mode **Later** lets the
   queue go and asks again the next day; a question left unanswered for five
   minutes lets the queue go and leaves **Install Update…** in the menu.
+  An unsigned preview has no **Install Updates** choice: it opens the download
+  page and you replace the app yourself.
 - **Update now** only skips the question; it never stops a running task.
   **Not now** lets the queue go until the next day.
 - If no quiet moment comes within an hour, the app lets the queue go and
