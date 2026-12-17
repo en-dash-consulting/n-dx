@@ -10,7 +10,7 @@ acceptanceCriteria:
   - "A committed inventory sorts each of the 96 files into in-memory or real-socket with a reason (WebSocket upgrade, raw socket, port conflict, bind family, proxying, MCP over HTTP, a child process that listens)."
   - "First batch: the 24 files with a local startTestServer copy move to the shared helper on the in-memory transport with unchanged assertions and stay where they are in the integration tier."
   - "Converted files pass in a confined Hench gate run with sandbox.network \"none\" on a scratch checkout, with the run log attached to the PR and no sandbox or trust setting changed; bind-aware excludes shrink and its tests are updated to match."
-  - "The non-excluded listening files in tests/integration are confirmed in a confined run and each is converted, excluded by the bind-aware scan, or listed as real-socket."
+  - "The non-excluded listening files in tests/integration are confirmed in a confined run and each is either converted to the in-memory transport or listed as real-socket in the inventory for isolated execution; none is added to the bind-aware exclusions, and a test compares the exclusion sets before and after so no previously included file drops out."
   - "One converted file shows a deliberately broken handler still fails; further batches are proposed as their own tasks, not done here."
   - "No test is skipped, excluded or weakened and no timeout is raised."
 priority: "medium"
