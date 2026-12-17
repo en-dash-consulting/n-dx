@@ -1,18 +1,35 @@
 schema: "rex/v2"
 items:
   "5d2f01d8-b803-4af3-8538-075a12c09468":
+    status: "completed"
+    startedAt: "2026-12-17T05:01:49.547Z"
+    completedAt: "2026-12-17T05:01:49.547Z"
+    endedAt: "2026-12-17T05:01:49.547Z"
+    activeIntervals: [{"end":"2026-12-17T05:01:49.547Z","start":"2026-12-17T05:01:49.547Z"}]
+    appliedAt: "2026-12-17T05:01:49.547Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T03:21:27.033Z"
-    lastModified: "2026-12-17T03:50:54.299Z"
+    lastModified: "2026-12-17T05:01:49.547Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "69b4370d-d294-4278-8f96-50d607289c73":
+    status: "completed"
     startedAt: "2026-12-17T03:27:36.930Z"
-    activeIntervals: [{"end":"2026-12-17T03:49:14.493Z","start":"2026-12-17T03:27:36.930Z"}]
+    completedAt: "2026-12-17T05:01:45.046Z"
+    endedAt: "2026-12-17T05:01:45.046Z"
+    activeIntervals: [{"end":"2026-12-17T03:49:14.493Z","start":"2026-12-17T03:27:36.930Z"},{"end":"2026-12-17T05:01:45.046Z","start":"2026-12-17T05:01:45.046Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected a3d83641261ea700e4a6096039a9c09d3e56e40f]: hench, llm-client, rex, sourcevision, web\nFailing tests (64):\n- completes a Codex self-heal batch and populates run.testGate\n- retries Codex generic non-zero exit (no matching stderr) as transient\n- logs transient retry with vendor name and attempt info\n- returns error_transient status after max retries so outer loop can skip\n- fails immediately on auth/session loss without retrying, and surfaces re-auth guidance\n- retries on 429 rate-limit error and continues the self-heal pipeline\n- handles partial Codex JSON output without crashing and invokes self-heal gate\n- fails a ChatGPT model rejection once with an explicit migration choice\n… and 56 more"
-    lastModified: "2026-12-17T04:06:52.434Z"
+    resolutionType: "code-change"
+    resolutionDetail: "Code in b4627ff42. Closed by hand at the user's choice: hench's gate cannot pass under the installed runner, which lacks the fix. Own runs outside the sandbox: at ea4fc523c, build OK, llm-client 3192 passed (1 known machine-local ~/go failure), hench 6452 passed, root 5614 passed, cli-dev + scheduler-startup 14 passed, live Seatbelt loopback tests passed. Linux bwrap --unshare-net checked by hand on bubblewrap 0.13.1 (colima). llm-client, root and required suites passed again on 2026-12-16 at a later head."
+    lastModified: "2026-12-17T05:01:45.046Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c17b726e-c51c-4b60-9b14-12d2371e0f5f":
+    status: "completed"
     startedAt: "2026-12-17T03:53:40.948Z"
-    activeIntervals: [{"end":"2026-12-17T04:06:04.143Z","start":"2026-12-17T03:53:40.948Z"}]
+    completedAt: "2026-12-17T05:01:49.547Z"
+    endedAt: "2026-12-17T05:01:49.547Z"
+    activeIntervals: [{"end":"2026-12-17T04:06:04.143Z","start":"2026-12-17T03:53:40.948Z"},{"end":"2026-12-17T05:01:49.547Z","start":"2026-12-17T05:01:49.547Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected b1aeae7378bbdda4202b4c6f94946c4ede0937b7]: hench, llm-client, rex, sourcevision, web, core\nFailing tests (35):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- orients once and forks each task without ever resuming the shared parent\n- drops the parent when identity changes during orientation\n- reorients Codex when the sanitized child environment changes\n- uses cold sessions when the supported binary has an opaque account identity\n- falls back cold without orienting when the selected binary is unsupported\n… and 27 more"
-    lastModified: "2026-12-17T04:06:04.990Z"
+    resolutionType: "code-change"
+    resolutionDetail: "Code in ea4fc523c (docs, comments and changeset no longer call loopback interim). Closed by hand at the user's choice: the gate cannot pass under the installed runner. Own runs outside the sandbox at ea4fc523c: build OK, llm-client 3192 passed (1 known machine-local ~/go failure), hench 6452 passed, root 5614 passed, cli-dev + scheduler-startup 14 passed."
+    lastModified: "2026-12-17T05:01:49.547Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
