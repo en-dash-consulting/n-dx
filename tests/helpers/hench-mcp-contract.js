@@ -15,7 +15,8 @@ export const MCP_CONTRACT = {
   },
   sourcevision: {
     read: ['get_overview', 'get_next_steps', 'get_zone', 'get_findings', 'get_file_info',
-      'search_files', 'get_imports', 'get_classifications', 'get_route_tree', 'get_readiness'],
+      'search_files', 'get_imports', 'get_classifications', 'get_route_tree', 'get_readiness',
+      'get_tests_map'],
     mixed: [],
     persist: ['set_file_archetype'],
     resources: ['sourcevision://summary', 'sourcevision://zones', 'sourcevision://routes'],
