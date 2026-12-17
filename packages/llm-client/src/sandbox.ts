@@ -22,12 +22,15 @@
  *   hench's own git runs unconfined and would run whatever program a child
  *   configured there (`core.fsmonitor`, a filter driver, `gpg.program`).
  * - **Network.** `loopback` by default for tool children — the parent makes
- *   the LLM calls, so a test suite or build gets localhost and Unix sockets
- *   inside the project and scratch directories, and nothing else: no other
- *   host, no DNS, no Docker or ssh-agent socket. On Linux `loopback` is a
+ *   the LLM calls, so a test suite or build gets localhost and Unix sockets,
+ *   and nothing else: no other host, no DNS, no Docker or ssh-agent socket.
+ *   On macOS Seatbelt limits Unix sockets to the project and scratch
+ *   directories ({@link seatbeltLoopbackRules}). On Linux `loopback` is a
  *   private per-run network namespace (`bwrap --unshare-net`) with its own
- *   loopback, so it reaches no host listener, and is the same namespace as
- *   `none`. On macOS Seatbelt can name an exact port but not a range or the
+ *   loopback and abstract-socket namespace, so it reaches no host listener,
+ *   and is the same namespace as `none`; pathname Unix sockets follow the
+ *   mount plan, so a child can bind one anywhere it can write (the project,
+ *   scratch and the host validation slot). On macOS Seatbelt can name an exact port but not a range or the
  *   run's own ephemeral listeners, so `loopback` reaches every listener on
  *   the host's loopback (other worktrees' dev servers, the hub, local
  *   databases); that is the accepted trade-off. An operator who wants
