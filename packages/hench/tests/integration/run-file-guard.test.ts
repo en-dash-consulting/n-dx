@@ -22,7 +22,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function runFixture(mode: "close" | "late-close" | "leak") {
+function runFixture(mode: "close" | "late-close" | "leak" | "module-leak") {
   const dir = mkdtempSync(join(tmpdir(), "run-file-guard-"));
   dirs.push(dir);
   const run = spawnSync(process.execPath, [VITEST, "run", "--config", join(FIXTURE, "vitest.config.mjs")], {
@@ -41,6 +41,13 @@ describe("setup-run-file-guard", () => {
     expect(run.output).toMatch(/run-files\.fixture\.ts left 2 run file\(s\) open/);
     expect(run.output).toMatch(/run-1\.events\.jsonl/);
     expect(run.output).toMatch(/\.run-logs[\\/]run-1\.log/);
+  }, 60_000);
+
+  it("fails the file that leaves a run file opened at module scope open, naming it", () => {
+    const run = runFixture("module-leak");
+    expect(run.status, run.output).toBe(1);
+    expect(run.output).toMatch(/run-files\.fixture\.ts left 1 run file\(s\) open/);
+    expect(run.output).toMatch(/module\.events\.jsonl/);
   }, 60_000);
 
   it("passes the file once it closes them", () => {
