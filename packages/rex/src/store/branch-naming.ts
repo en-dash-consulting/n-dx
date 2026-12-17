@@ -10,9 +10,36 @@ import { sanitizeBranchName } from "@n-dx/llm-client";
 
 export { sanitizeBranchName };
 
+/**
+ * How long one git call here may run before it is killed. These calls back
+ * `rex next`, MCP `get_next_task` (on the server's event loop), `rex branch`
+ * and `ndx work` selection; a git stuck on a lock or a hung filesystem would
+ * otherwise block all of them. A killed git throws like a failed one, so each
+ * caller takes its existing fallback. Ten seconds leaves room for a merge-base
+ * or `git grep` on a large, slow but healthy repository.
+ */
+export const GIT_TIMEOUT_MS = 10_000;
+
+let gitTimeoutMs = GIT_TIMEOUT_MS;
+
+/** Shorten {@link GIT_TIMEOUT_MS} for a test; returns a function that restores it. */
+export function _setGitTimeoutForTests(ms: number): () => void {
+  gitTimeoutMs = ms;
+  return () => {
+    gitTimeoutMs = GIT_TIMEOUT_MS;
+  };
+}
+
 // windowsHide: these run under the dashboard's hidden children too, where an
 // unhidden git would get its own console window (tests/e2e/windows-hide-policy).
-const QUIET_GIT = { stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"], windowsHide: true };
+// `timeout` is a getter so each `...QUIET_GIT` spread reads the current value.
+const QUIET_GIT = {
+  stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"],
+  windowsHide: true,
+  get timeout() {
+    return gitTimeoutMs;
+  },
+};
 
 /**
  * Resolve the current git branch name.
@@ -263,6 +290,7 @@ export function readStateFilesAt(projectDir: string, ref: string, dir: string, n
       input: objects.join("\n") + "\n",
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,
+      timeout: gitTimeoutMs,
       maxBuffer: 64 * 1024 * 1024,
     });
   } catch {
