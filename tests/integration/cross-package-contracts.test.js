@@ -413,6 +413,8 @@ describe("hench → llm-client gateway contract", () => {
     "buildWindowsCliCommandLine",
     "spawnCli",
     "terminateProcessTree",
+    // The test gate and run interrupt warn when a tree kill could not read the process table.
+    "describeIncompleteTreeKill",
     "diagnoseCliInvocation",
     "diagnoseCliNotFound",
     "resolveLayout",
@@ -1017,6 +1019,8 @@ describe("gateway export auto-detection", () => {
         "toGeminiFunctionDeclarations", "ProviderRegistry", "defaultRegistry", "createOpenAiApiProvider", "supportsOpenAiTurns",
         "classifyLLMError", "isAuthError", "parseLmStudioError", "resolveLocalTimeoutMs", "fetchLocalCompletion",
         "getNextFailoverAttempt", "quoteWindowsToken", "buildWindowsCliCommandLine", "spawnCli", "terminateProcessTree",
+        // The test gate and run interrupt warn when a tree kill could not read the process table.
+        "describeIncompleteTreeKill",
         "diagnoseCliInvocation", "diagnoseCliNotFound", "isLLMVendor",
         // Folder-layout resolution. Lives in llm-client so every package
         // resolves `.hench/` against the same lookup order; a hench-local copy
