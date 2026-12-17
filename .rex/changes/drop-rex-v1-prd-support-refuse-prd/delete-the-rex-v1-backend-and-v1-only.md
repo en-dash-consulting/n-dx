@@ -12,6 +12,7 @@ acceptanceCriteria:
   - "ChangeLayerStore no longer depends on FileStore for config, log or workflow"
   - "`ndx migrate` still converts v1 fixtures (folder tree, prd.md and prd.json sources) to v2, and import-bundle still accepts v1 bundles into v2"
   - "Every deleted test file or case tests behaviour this task removes on purpose and is named, with that behaviour, in the commit message; no test of kept behaviour is deleted, and required tests (TESTING.md) are untouched"
+  - "A `minor` changeset (not patch) for @n-dx/rex lists each removed command, including `rex restore` with 'recover a v2 tree from git history', so it joins the 1.1.0 release note"
   - "domain-isolation, architecture-policy, gateway inventory and mcp-tools-list-snapshot tests pass; the rex suite passes"
 priority: "medium"
 run: {"models":{"claude":"claude-opus-5-5"},"review":true,"reviewModels":{"claude":"claude-opus-5-5"}}
