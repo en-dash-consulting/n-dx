@@ -154,6 +154,7 @@ import {
   PRD_TREE_DIRNAME,
   walkTree,
   estimateCostFromTotals,
+  prdLayout,
 } from "./rex-gateway.js";
 import { summarizeEstimates, type EstimateRun } from "./run-estimates.js";
 import type { V2Tree } from "./rex-gateway.js";
@@ -1602,10 +1603,13 @@ const PLAN_QUEUE_TIMEOUT_MS = 60_000;
  * Spawns `ndx work --plan-queue --format=json` through the same ndx path a run
  * uses, so the rules stay hench's and web never imports it. The command starts
  * nothing and writes nothing; its JSON is passed through as hench printed it.
+ * On a v1 PRD it answers `200 { layout: "v1" }`, as the product routes do:
+ * the planner plans v2 only, so v1 is a state to show, not a failure.
  */
 async function handlePlanQueue(res: ServerResponse, ctx: ServerContext): Promise<boolean> {
   const read = await readQueuePlan(ctx);
   if (read.ok) jsonResponse(res, 200, read.plan);
+  else if ("layout" in read) jsonResponse(res, 200, { layout: read.layout });
   else errorResponse(res, 500, read.failure);
   return true;
 }
@@ -1615,13 +1619,20 @@ async function handlePlanQueue(res: ServerResponse, ctx: ServerContext): Promise
  * `ndx work --plan-queue --format=json`, its JSON passed through as hench
  * printed it. The Sidecar Guide lens reads it through here too, so there is
  * one spawn and one parse. `signal` aborts the spawn.
+ *
+ * A v1 PRD is refused here, before the spawn, rather than in the handler: the
+ * planner refuses v1 anyway, so neither caller should pay for a spawn, and the
+ * Guide lens's run-plan card gets the same reason as text.
  */
 export async function readQueuePlan(
   ctx: ServerContext,
   signal?: AbortSignal,
-): Promise<{ ok: true; plan: QueuePlan } | { ok: false; failure: string }> {
-  const { bin, args: prefixArgs } = resolveNdxBin(ctx);
+): Promise<{ ok: true; plan: QueuePlan } | { ok: false; layout: "v1"; failure: string } | { ok: false; failure: string }> {
   const cli = readCliName(ctx.projectDir);
+  if ((await prdLayout(ctx.rexDir)) !== "v2") {
+    return { ok: false, layout: "v1", failure: `the queue planner plans v2 PRDs (product/ and changes/); this project is still on v1. Run '${cli} migrate' to move it to v2` };
+  }
+  const { bin, args: prefixArgs } = resolveNdxBin(ctx);
   const result = await exec(
     bin,
     [...prefixArgs, "work", "--plan-queue", "--format=json", ctx.projectDir],

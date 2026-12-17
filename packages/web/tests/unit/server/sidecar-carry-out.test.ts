@@ -794,6 +794,8 @@ describe("propose_run_plan", () => {
 
   beforeEach(async () => {
     plan = PLAN;
+    // The planner plans v2 PRDs only; on v1 readQueuePlan answers without spawning it.
+    mkdirSync(join(root, ".rex", "product"));
     writeFileSync(join(root, ".n-dx.json"), JSON.stringify({ llm: { vendor: "claude" }, features: { hench: { readyNext: true } } }));
     execMock.mockImplementation(async (_bin: string, args: string[]) =>
       args.includes("--plan-queue")
@@ -980,6 +982,17 @@ describe("propose_run_plan", () => {
     const result = await client.callTool({ name: "propose_run_plan", arguments: {} });
     expect(result.isError).toBe(true);
     expect(resultText(result)).toMatch(/^No card was raised: '[\w-]+ work --plan-queue' did not complete: boom\. Nothing started\.$/);
+    expect(broker.cards(SESSION)).toEqual([]);
+    await client.close();
+  });
+
+  it("raises no card on a v1 PRD, says to migrate, and spawns no planner", async () => {
+    await removeTestDir(join(root, ".rex", "product"));
+    const client = await brokerClient();
+    const result = await client.callTool({ name: "propose_run_plan", arguments: {} });
+    expect(result.isError).toBe(true);
+    expect(resultText(result)).toMatch(/^No card was raised: the queue planner plans v2 PRDs .*still on v1\. Run '[\w-]+ migrate' to move it to v2\. Nothing started\.$/);
+    expect(planSpawns()).toBe(0);
     expect(broker.cards(SESSION)).toEqual([]);
     await client.close();
   });
