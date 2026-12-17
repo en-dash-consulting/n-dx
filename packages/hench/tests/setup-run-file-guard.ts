@@ -15,7 +15,9 @@
  * `syncBuiltinESMExports()` pushes the wrapper into the `node:fs/promises`
  * ESM namespace, so `import { open } from "node:fs/promises"` in hench's
  * sources calls it. Each handle opened on a run file is recorded against the
- * test file running at the time. In this file's `afterAll`, which runs after
+ * test file running at the time, from the moment this setup file executes
+ * (before the test file is collected, so module-scope opens count). In this
+ * file's `afterAll`, which runs after
  * the test file's own, the guard gives just-ended streams a moment to close
  * and fails the test file if any of its handles still has `fd !== -1`.
  * Node APIs only — no `lsof` — so it works on macOS, Linux and Windows.
@@ -43,7 +45,10 @@ interface Opened {
 }
 
 interface GuardState {
-  /** Handles opened while the current test file runs; null between files. */
+  /**
+   * Handles opened since the current test file's setup ran; null between
+   * files.
+   */
   current: Opened[] | null;
   /**
    * Handles a failed file left open. Held for the life of the worker so the
@@ -78,9 +83,13 @@ if (!globals[STATE]) {
 const state = globals[STATE];
 let testFile = "(unknown test file)";
 
+// Start recording now: this file executes before the test file is collected,
+// so a run file the test file opens at module scope is recorded too.
+// `beforeAll` would be too late — collection has already run by then.
+state.current = [];
+
 beforeAll(() => {
   testFile = expect.getState().testPath ?? testFile;
-  state.current = [];
 });
 
 afterAll(async () => {

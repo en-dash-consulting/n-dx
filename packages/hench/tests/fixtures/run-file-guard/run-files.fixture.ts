@@ -6,7 +6,10 @@
  *   close      — ends both streams and waits for them to close;
  *   late-close — ends them in afterAll without waiting, as a test that ends
  *                its run in its last hook does;
- *   leak       — never ends them.
+ *   leak       — never ends them;
+ *   module-leak — also opens `module.events.jsonl` while the module loads,
+ *                before any hook, and never ends it; the test's own files
+ *                are closed as in `close`.
  *
  * Files go under RUN_FILE_GUARD_DIR, which the parent test removes once this
  * process has exited (Windows cannot remove a file that is still open).
@@ -30,6 +33,15 @@ async function openRunFile(path: string): Promise<void> {
   kept.push({ handle, stream });
 }
 
+// Collection runs this before the setup file's beforeAll.
+const moduleScoped: { handle: FileHandle; stream: WriteStream }[] = [];
+if (mode === "module-leak") {
+  const handle = await open(join(dir, "module.events.jsonl"), "w", 0o600);
+  const stream = handle.createWriteStream({ encoding: "utf-8" });
+  stream.write("{}\n");
+  moduleScoped.push({ handle, stream });
+}
+
 afterAll(() => {
   if (mode === "late-close") for (const { stream } of kept) stream.end();
 });
@@ -39,7 +51,7 @@ it("opens a run's events file and run log", async () => {
   await mkdir(join(dir, ".run-logs"), { recursive: true });
   await openRunFile(join(dir, "run-1.events.jsonl"));
   await openRunFile(join(dir, ".run-logs", "run-1.log"));
-  if (mode === "close") {
+  if (mode === "close" || mode === "module-leak") {
     for (const { stream } of kept) {
       stream.end();
       await once(stream, "close");
