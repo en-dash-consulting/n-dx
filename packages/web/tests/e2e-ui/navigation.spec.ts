@@ -132,14 +132,18 @@ test("a bare URL lands on home; a stage tab and a section link update the active
   await expect(page).toHaveURL(/\/plan$/);
   await expect(page.locator(".topnav-tab.active .topnav-tab-label")).toHaveText("Plan");
 
-  // Tasks opens on arrival and shows the PRD's items, not an empty frame \u2014
-  // the tree's virtual scroller needs the section's bounded height to render rows.
-  const tasks = page.locator('.stage-section[data-view="prd"]');
-  await expect(tasks.locator(".stage-section-toggle")).toHaveAttribute("aria-expanded", "true");
-  await expect(tasks.getByText("E2E Fixture Epic").first()).toBeVisible({ timeout: 10_000 });
+  // The Tasks tile previews the PRD's items, not an empty frame \u2014
+  // the tree's virtual scroller needs the tile's bounded height to render rows.
+  const tasks = page.locator('section.stage-tile[data-tile="prd"]');
+  await expect(tasks.locator(".stage-tile-title")).toHaveText("Tasks", { timeout: 10_000 });
+  await expect(tasks.locator(".stage-tile-body").getByText("E2E Fixture Epic").first()).toBeVisible({ timeout: 10_000 });
 
-  // Its full page shows them too, and keeps the stage lit.
-  await tasks.locator(".stage-section-open").click();
+  // Opening the tile shows it full-screen; from there, its full page shows
+  // the items too, and keeps the stage lit.
+  await tasks.locator(".stage-tile-head").click();
+  const modal = page.getByRole("dialog", { name: "Tasks" });
+  await expect(modal).toBeVisible();
+  await modal.locator(".stage-tile-open-page").click();
   await expect(page).toHaveURL(/\/prd$/);
   await expect(page.locator("main").getByText("E2E Fixture Epic").first()).toBeVisible({ timeout: 10_000 });
   await expect(page.locator(".topnav-tab.active .topnav-tab-label")).toHaveText("Plan");
