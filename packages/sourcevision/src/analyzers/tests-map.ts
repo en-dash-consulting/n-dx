@@ -1340,7 +1340,7 @@ function promisifiedSpawn(
     const b = bindings.get(arg.text);
     return b?.kind === "named" ? fromModule(b, b.imported) : undefined;
   }
-  // `require("child_process").exec`
+  // a property read off a loaded module: `require(<child process module>).exec`
   const loaded = ts.isPropertyAccessExpression(arg) ? loadedModule(arg.expression) : undefined;
   if (loaded !== undefined) return fromModule({ module: loaded, kind: "namespace" }, (arg as ts.PropertyAccessExpression).name.text);
   if (ts.isPropertyAccessExpression(arg) && ts.isIdentifier(arg.expression)) {
