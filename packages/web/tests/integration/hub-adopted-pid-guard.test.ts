@@ -153,7 +153,6 @@ function adoptedRecord(id: string, dir: string, pid: number, port: number) {
 }
 
 const cleanups: Array<() => Promise<void> | void> = [];
-
 afterEach(async () => {
   vi.restoreAllMocks();
   identityStub.read = null;
@@ -162,16 +161,35 @@ afterEach(async () => {
 
 function scratchDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  // Windows holds a just-exited process's handles a moment longer; see tests/helpers/temp-dir.ts.
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   return dir;
 }
 
 async function decoyIn(dir: string): Promise<Decoy> {
   const decoy = await startDecoy(dir);
-  cleanups.push(() => {
-    if (decoy.child.exitCode === null && decoy.child.signalCode === null) decoy.child.kill("SIGKILL");
-  });
+  cleanups.push(() => killAndWait(decoy.child));
   return decoy;
+}
+
+/**
+ * SIGKILL `child` and resolve once it has exited, at once if it already has.
+ * Windows refuses to remove a live process's working directory, so the scratch
+ * directory cleanup popped next must not run before the exit.
+ */
+function killAndWait(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    child.once("exit", () => resolve());
+    child.kill("SIGKILL");
+  });
+}
+
+/** SIGKILL a process this file holds no handle to, and resolve once it is gone. */
+async function killPidAndWait(pid: number): Promise<void> {
+  if (!isPidAlive(pid)) return;
+  process.kill(pid, "SIGKILL");
+  while (isPidAlive(pid)) await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
 async function standInFor(dir: string, serverPid?: number): Promise<StandIn> {
@@ -441,13 +459,13 @@ describe("hub handover of a child still starting", () => {
     let onStart: (pid: number) => void = () => {};
     const beacon = createServer((req, res) => {
       const pid = Number(req.url!.slice(1));
-      started.push(pid);
-      res.end();
+      started.push(pid);      res.end();
       onStart(pid);
     });
     const beaconPort = await listenOnLoopback(beacon);
-    cleanups.push(() => {
-      for (const pid of started) if (isPidAlive(pid)) process.kill(pid, "SIGKILL");
+    // The serve stand-ins run with their cwd in `repo`: gone before it is removed.
+    cleanups.push(async () => {
+      for (const pid of started) await killPidAndWait(pid);
     });
     cleanups.push(
       () =>
