@@ -9,6 +9,7 @@ acceptanceCriteria:
   - "hench source has no prd_tree path and no v1/v2 layout parameter; completion and reset-deferred commits stage only product/ and changes/"
   - "graview emits no v1 layout and has no v1-only source; graview and graview-face tests pass"
   - "core's sample app has one (v2) install and remove path; `ndx migrate` is unchanged"
+  - "Every deleted test is of behaviour this task removes on purpose (expected: hench slug-migration-offer and slug-migration-stops-the-run, about 18 cases, plus v1 staging cases listed in the hench stage-1 log) and is named, with that behaviour, in the commit message; required tests (TESTING.md) are untouched"
   - "hench, graview and core suites, cli-dev.test.js and scheduler-startup.test.js pass; patch changesets for the touched scoped packages"
 priority: "medium"
 run: {"models":{"claude":"claude-opus-5-5"},"review":true,"reviewModels":{"claude":"claude-opus-5-5"}}

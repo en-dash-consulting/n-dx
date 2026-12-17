@@ -8,7 +8,9 @@ summary: "Finishes moving the test suites to the current PRD format and removes 
 description: "Stage 1, last step. Convert the remaining v1 fixtures: sourcevision (about 9 test files), graview (3), graview-face (2) and llm-client (2). Check each hit first; some use \"feature\" or \"epic\" in an unrelated sense.\n\nThen delete `process.env.NDX_INIT_LAYOUT = \"v1\"` and its comment from tests/setup-session-env.js (line 65). Remove the now-redundant per-spawn clears added in earlier tasks, and the `NDX_INIT_LAYOUT: undefined` in tests/e2e/cli-init.test.js:1095 and packages/rex/tests/e2e/cli-init.test.ts. `INIT_LAYOUT_ENV` itself stays in rex until stage 2.\n\nRun the whole workspace suite once with the default gone, to catch any fixture the earlier tasks missed."
 acceptanceCriteria:
   - "tests/setup-session-env.js no longer sets NDX_INIT_LAYOUT, and no test or helper sets it"
+  - "TESTING.md's 'rex init gives fixtures a v1 tree' note (about line 943) is replaced by how to build a v1 fixture through the helper"
   - "No suite builds a v1 tree except through the v1-fixture helper or tests listed for stage-3 deletion"
+  - "No test is deleted in stage 1; the workspace test count is unchanged or higher"
   - "The full workspace test run passes (pnpm test at the root), including cli-dev.test.js and scheduler-startup.test.js"
   - "No product code changes"
 priority: "high"

@@ -8,6 +8,7 @@ description: "Stage 3. About 25 server files and 30 viewer files branch on the l
 acceptanceCriteria:
   - "No file under packages/web/src compares a PRD layout to \"v1\" or defines v1-only tiles or views"
   - "Hub extension endpoint responses are unchanged"
+  - "Every deleted web test or spec case tests a v1-only view or response this task removes on purpose and is named, with that behaviour, in the commit message; navigation.spec.ts and the other required tests (TESTING.md) are kept and pass"
   - "Web unit, integration and Playwright suites pass, and the main dashboard pages render on a v2 fixture in a browser"
   - "web architecture and gateway policy tests pass; a patch changeset for @n-dx/web"
 priority: "medium"

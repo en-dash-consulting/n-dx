@@ -10,6 +10,7 @@ acceptanceCriteria:
   - "`ndx migrate` on a v1 project converts it, and the same commands then succeed"
   - "`ndx start` refuses a v1 project at startup; hub extension endpoints keep their response shapes"
   - "NDX_LEGACY_NOTICE and the deprecation-line code are gone from core and rex"
+  - "The notice tests (tests/e2e/cli-legacy-notice-once.test.js, web start-legacy-notice and start-legacy-notice-env) are rewritten to assert the refusal, not deleted; new tests cover hench run refusing before a brief and ndx start refusing a v1 project"
   - "public-surface.md describes v1 as refused and keeps the v1-bundle import promise"
   - "Changesets for @n-dx/core, @n-dx/hench and @n-dx/web at the recorded bump; cli-dev.test.js and scheduler-startup.test.js pass"
 priority: "high"

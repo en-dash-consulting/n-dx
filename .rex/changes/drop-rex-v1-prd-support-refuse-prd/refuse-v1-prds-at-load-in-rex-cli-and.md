@@ -12,6 +12,7 @@ acceptanceCriteria:
   - "`ndx migrate` still converts a v1 fixture to v2 end to end, and `rex import-bundle` of a v1 bundle into a v2 tree still works"
   - "NDX_INIT_LAYOUT / INIT_LAYOUT_ENV no longer exist; rex init never creates prd_tree/"
   - "mcp-tools-list-snapshot.test.ts input schemas are unchanged"
+  - "The legacy-notice tests (rex cli-legacy-layout-notice) are rewritten to assert the refusal, not deleted; new refusal tests cover the CLI (one case per command group plus the merge-driver and migration-step exemptions), the MCP server and init; any other test removed here tests v1 CLI or MCP behaviour removed on purpose and is named in the commit message"
   - "A changeset for @n-dx/rex at the bump recorded on the change cites the 0.10.0 deprecation"
 priority: "high"
 run: {"models":{"claude":"claude-opus-5-5"},"review":true,"reviewModels":{"claude":"claude-opus-5-5"}}
