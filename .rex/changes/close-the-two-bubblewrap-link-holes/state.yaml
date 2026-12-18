@@ -8,5 +8,8 @@ items:
     lastModified: "2026-12-18T19:03:49.968Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "eb57fe7b-6f02-4a7a-bc34-20c230bf8038":
-    lastModified: "2026-12-18T19:03:43.886Z"
+    startedAt: "2026-12-18T19:05:16.815Z"
+    activeIntervals: [{"end":"2026-12-18T19:39:34.803Z","start":"2026-12-18T19:05:16.815Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 333856408c5043f4a90af2fbc7630af133037889]: `node scripts/run-all-tests.mjs affected 333856408c5043f4a90af2fbc7630af133037889` did not finish within 30m 0s and was killed; t…\nFailing tests (37):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- completes a Codex self-heal batch and populates run.testGate\n- retries Codex generic non-zero exit (no matching stderr) as transient\n- logs transient retry with vendor name and attempt info\n- returns error_transient status after max retries so outer loop can skip\n- fails immediately on auth/session loss without retrying, and surfaces re-auth guidance\n… and 29 more"
+    lastModified: "2026-12-18T19:39:41.208Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
