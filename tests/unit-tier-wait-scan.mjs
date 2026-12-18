@@ -245,7 +245,7 @@ function keptHandle(before) {
 
 /** Whether the code calls `clearTimeout`/`clearInterval` on `name` (also as `Number(name)`). */
 function isCleared(source, name) {
-  const escaped = name.replace(/[.$]/g, "\\$&");
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`\\bclear(?:Timeout|Interval)\\s*\\(\\s*(?:Number\\s*\\(\\s*)?${escaped}(?![\\w$.])`).test(source);
 }
 

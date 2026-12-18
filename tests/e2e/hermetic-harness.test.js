@@ -312,7 +312,8 @@ describe("fetch recorder", () => {
   it("still follows a loopback fetch's redirect that stays on loopback", async () => {
     await withServer((req, res) => {
       if (req.url === "/start") res.writeHead(302, { location: "/final" }).end();
-      else res.end(`at ${req.url}`);
+      else if (req.url === "/final") res.end("at /final");
+      else res.writeHead(404).end();
     }, async (port) => {
       const report = await probeAsync(hermeticEnv({ ...process.env, PROBE_FETCH: `http://127.0.0.1:${port}/start` }));
       expect(report.fetch).toEqual({ status: 200, body: "at /final" });

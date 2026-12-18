@@ -359,7 +359,8 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
     // Only pids this suite recorded: the hub's own, its sidecars' and its
     // project servers'. The hub has usually stopped by now, so nothing is
     // asked of it here.
-    const pids = [...sidecarPids, ...projectPids];    if (existsSync(join(home, "hub.pid"))) pids.unshift(readJson(join(home, "hub.pid")).pid);
+    const pids = [...sidecarPids, ...projectPids];
+    if (existsSync(join(home, "hub.pid"))) pids.unshift(readJson(join(home, "hub.pid")).pid);
     for (const pid of pids) {
       if (typeof pid !== "number" || !isAlive(pid)) continue;
       try { process.kill(pid, "SIGTERM"); } catch { /* exited meanwhile */ }
