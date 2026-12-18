@@ -1,9 +1,23 @@
 schema: "rex/v2"
 items:
   "6de37419-5caf-45ba-89f0-965fc89d82b4":
+    status: "completed"
+    startedAt: "2026-12-18T23:13:00.897Z"
+    completedAt: "2026-12-18T23:13:00.897Z"
+    endedAt: "2026-12-18T23:13:00.897Z"
+    activeIntervals: [{"end":"2026-12-18T23:13:00.897Z","start":"2026-12-18T23:13:00.897Z"}]
+    appliedAt: "2026-12-18T23:13:00.897Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-18T23:05:35.271Z"
-    lastModified: "2026-12-18T23:05:36.682Z"
+    lastModified: "2026-12-18T23:13:00.897Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a776c7ee-25ec-4615-a7c3-b4b2dbe47361":
-    lastModified: "2026-12-18T23:05:36.682Z"
+    status: "completed"
+    startedAt: "2026-12-18T23:05:51.442Z"
+    completedAt: "2026-12-18T23:13:00.897Z"
+    endedAt: "2026-12-18T23:13:00.897Z"
+    activeIntervals: [{"end":"2026-12-18T23:13:00.897Z","start":"2026-12-18T23:05:51.442Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "collectPausedEpicRuns/sweepHeldExecutions use workViews(); a queued run for a withheld project is dropped with the pending-replacement reason; healthCheck checks withheld before the stopped return, and replaceRecorded leaves a withheld server untouched while there is no binary."
+    lastModified: "2026-12-18T23:13:00.897Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

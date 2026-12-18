@@ -33,7 +33,8 @@
  *   A child that stops answering is marked unreachable and respawned once;
  *   a second failure stays visible as `unreachable` for the operator rather
  *   than looping. A withheld server is not asked: each tick tries its
- *   replacement again instead, outside that one-respawn budget.
+ *   replacement again instead, outside that one-respawn budget, and is left
+ *   untouched while the hub has no binary to replace it with.
  * - **stop** — SIGTERM, grace period, SIGKILL.
  * - **close** — on the hub's close: a probe in flight is cancelled, and from
  *   then on the supervisor neither signals nor spawns, except the close's own
@@ -343,8 +344,9 @@ export class ProjectSupervisor {
 
   /**
    * The port the recorded server listens on, withheld or not: for reading the
-   * runs and live work on it, which still count while it is withheld. Never
-   * for routing a request — that is {@link status}'s port.
+   * runs and live work on it, which still count while it is withheld: the hub
+   * managing work already on that server. Never for routing a client's
+   * request or starting new work — that is {@link status}'s port.
    */
   workPort(): number | null {
     return this.record.port;
@@ -509,13 +511,16 @@ export class ProjectSupervisor {
    */
   healthCheck(): Promise<void> {
     return this.serialize(async () => {
-      if (this.closed || this.state === "stopped" || this.record.port === null) return;
+      if (this.closed) return;
+      // Before the "stopped" return: an attach that found no binary leaves a
+      // withheld record "stopped". One stopped on request has no port, so is
+      // not withheld. Its answer would prove nothing about its binary: try the
+      // replacement again instead, without spending the respawn budget on it.
       if (this.withheld()) {
-        // Its answer would prove nothing about its binary: try the replacement
-        // again instead, without spending the respawn budget on it.
         await this.replaceRecorded();
         return;
       }
+      if (this.state === "stopped" || this.record.port === null) return;
       const health = await this.probe(this.record.port);
       if (this.closed) return;
       if (health.ok) {
@@ -545,6 +550,15 @@ export class ProjectSupervisor {
    * One that has exited is simply replaced.
    */
   private async replaceRecorded(): Promise<void> {
+    // Nothing to replace it with: stopping it now would leave a record with
+    // no port, which no health check retries. Keep it withheld until there is.
+    if (!this.currentNdxBin()) {
+      // Not "stopped", which would let spawnAndWait start a server beside it.
+      this.state = "unreachable";
+      this.attached = false;
+      this.lastError = NO_NDX_BIN;
+      return;
+    }
     const outcome = await this.stopNow();
     if (this.closed) return;
     if (outcome.stopped) {
@@ -557,11 +571,16 @@ export class ProjectSupervisor {
     this.opts.log?.(`[hub] ${this.record.id}: ${pendingReplacementReason(outcome.pid)}`);
   }
 
+  /** The binary a server would be spawned from now; empty when there is none. */
+  private currentNdxBin(): string {
+    return (this.opts.ndxBinOf?.() ?? this.opts.ndxBin) || "";
+  }
+
   private async spawnAndWait(): Promise<void> {
     if (this.closed) return;
     if (this.state !== "stopped" && this.record.pid && isPidAlive(this.record.pid)) return;
 
-    const ndxBin = this.opts.ndxBinOf?.() ?? this.opts.ndxBin;
+    const ndxBin = this.currentNdxBin();
     if (!ndxBin) {
       this.state = "stopped";
       this.lastError = NO_NDX_BIN;

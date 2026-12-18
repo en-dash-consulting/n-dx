@@ -714,58 +714,127 @@ describe("hub adopted-pid confirmation", () => {
   });
 });
 
-describe("hub handover of a child still starting", () => {
-  /**
-   * A stand-in for `serve`: it reports its pid to `beaconPort` once running,
-   * then, with `publish`, serves `/api/status` and writes the port marker the
-   * supervisor waits for; without it, it never does.
-   */
-  function serveScript(dir: string, beaconPort: number, publish: boolean): string {
-    const path = join(dir, publish ? "serve-ready.mjs" : "serve-stuck.mjs");
-    writeFileSync(path, `
-      import { createServer } from "node:http";
-      import { renameSync, writeFileSync } from "node:fs";
-      import { join } from "node:path";
-      const repoRoot = process.argv[4]; // <script> serve --port=0 <repoRoot>
-      setInterval(() => {}, 1e9);
-      await fetch("http://127.0.0.1:${beaconPort}/" + process.pid);
-      if (${publish}) {
-        const server = createServer((req, res) => {
-          res.setHeader("Content-Type", "application/json");
-          res.end(JSON.stringify({ projectDir: repoRoot, server: { pid: process.pid } }));
-        });
-        server.listen(0, "127.0.0.1", () => {
-          const marker = join(repoRoot, ".n-dx-web.port");
-          writeFileSync(marker + ".tmp", String(server.address().port));
-          renameSync(marker + ".tmp", marker);
-        });
-      }
-    `);
-    return path;
+/**
+ * A stand-in for `serve`: it reports its pid to `beaconPort` once running,
+ * then, with `publish`, serves `/api/status` and writes the port marker the
+ * supervisor waits for; without it, it never does.
+ */
+function serveScript(dir: string, beaconPort: number, publish: boolean): string {
+  const path = join(dir, publish ? "serve-ready.mjs" : "serve-stuck.mjs");
+  writeFileSync(path, `
+    import { createServer } from "node:http";
+    import { renameSync, writeFileSync } from "node:fs";
+    import { join } from "node:path";
+    const repoRoot = process.argv[4]; // <script> serve --port=0 <repoRoot>
+    setInterval(() => {}, 1e9);
+    await fetch("http://127.0.0.1:${beaconPort}/" + process.pid);
+    if (${publish}) {
+      const server = createServer((req, res) => {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ projectDir: repoRoot, server: { pid: process.pid } }));
+      });
+      server.listen(0, "127.0.0.1", () => {
+        const marker = join(repoRoot, ".n-dx-web.port");
+        writeFileSync(marker + ".tmp", String(server.address().port));
+        renameSync(marker + ".tmp", marker);
+      });
+    }
+  `);
+  return path;
+}
+
+/**
+ * A loopback server the {@link serveScript} stand-ins report their pids to.
+ * Every one started is killed, and the beacon closed, on cleanup.
+ */
+async function serveBeacon(): Promise<{ port: number; started: number[]; onStart: (fn: (pid: number) => void) => void }> {
+  const started: number[] = [];
+  let notify: (pid: number) => void = () => {};
+  const beacon = createServer((req, res) => {
+    const pid = Number(req.url!.slice(1));
+    started.push(pid);
+    res.end();
+    notify(pid);
+  });
+  const port = await listenOnLoopback(beacon);
+  // The serve stand-ins run with their cwd in the repository: gone before it is removed.
+  cleanups.push(async () => {
+    for (const pid of started) await killPidAndWait(pid);
+  });
+  cleanups.push(
+    () =>
+      new Promise<void>((resolve) => {
+        beacon.closeAllConnections();
+        beacon.close(() => resolve());
+      }),
+  );
+  return { port, started, onStart: (fn) => { notify = fn; } };
+}
+
+describe("a withheld record attached while the hub has no binary", () => {
+  /** A live recorded pid whose port does not answer, on a record marked for replacement, attached with no binary. */
+  async function attachWithoutBinary() {
+    const scripts = scratchDir("hub-pid-guard-serve-");
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    standIn.mode = "down";
+    const beacon = await serveBeacon();
+    const sent = recordSignals(true);
+    const bin = { path: "" };
+    const record = { ...adoptedRecord("withheld", repo, decoy.pid, standIn.port), pendingReplacement: true as const };
+    const sup = new ProjectSupervisor(record, {
+      ndxBinOf: () => bin.path,
+      portFileTimeoutMs: 30_000,
+      stopGraceMs: STOP_GRACE_MS,
+    });
+    cleanups.push(() => sup.close({ stopChildren: true }));
+    await sup.attach();
+    expect(sup.withheld()).toBe(true);
+    expect(sup.status()).toMatchObject({ state: "unreachable", pid: decoy.pid, port: null });
+    return { sup, record, decoy, beacon, sent, bin, ready: () => serveScript(scripts, beacon.port, true) };
   }
 
+  it("is replaced from the hub's own entry on a health check once the binary is there, with the marker cleared", async () => {
+    const { sup, record, decoy, beacon, sent, bin, ready } = await attachWithoutBinary();
+
+    // Still no binary: the tick leaves it withheld, and signals and starts nothing.
+    await sup.healthCheck();
+    expect(sup.withheld()).toBe(true);
+    expect(beacon.started).toEqual([]);
+
+    bin.path = ready();
+    await sup.healthCheck();
+    expect(beacon.started).toHaveLength(1);
+    expect(sup.status()).toMatchObject({ state: "healthy", attached: false, pid: beacon.started[0] });
+    expect(record.pendingReplacement).toBeUndefined();
+    // Never adopted (its port did not answer), so the old pid is forgotten, not signalled.
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+    expect(decoyUntouched(decoy)).toEqual({ signals: [], exitCode: null, signalCode: null });
+  });
+
+  it("is not started again by a health check once stopped on request", async () => {
+    const { sup, decoy, beacon, sent, bin, ready } = await attachWithoutBinary();
+
+    expect(await sup.stop()).toEqual({ stopped: true });
+    expect(sup.withheld()).toBe(false);
+    bin.path = ready();
+    await sup.healthCheck();
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null, port: null });
+    expect(beacon.started).toEqual([]);
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+  });
+});
+
+describe("hub handover of a child still starting", () => {
   it("stops, on a close that leaves servers running, a child that has not published its port", async () => {
     const scripts = scratchDir("hub-pid-guard-serve-");
     const repo = scratchDir("hub-pid-guard-repo-");
-    const started: number[] = [];
+    const beacon = await serveBeacon();
+    const { started } = beacon;
+    const beaconPort = beacon.port;
     let onStart: (pid: number) => void = () => {};
-    const beacon = createServer((req, res) => {
-      const pid = Number(req.url!.slice(1));
-      started.push(pid);      res.end();
-      onStart(pid);
-    });
-    const beaconPort = await listenOnLoopback(beacon);
-    // The serve stand-ins run with their cwd in `repo`: gone before it is removed.
-    cleanups.push(async () => {
-      for (const pid of started) await killPidAndWait(pid);
-    });
-    cleanups.push(
-      () =>
-        new Promise<void>((resolve) => {
-          beacon.closeAllConnections();
-          beacon.close(() => resolve());
-        }),
-    );
+    beacon.onStart((pid) => onStart(pid));
 
     const record = { id: "handover", name: "handover", repoRoot: repo, worktrees: [repo], port: null, pid: null, lastSeen: null };
     const first = new ProjectSupervisor(record, {
