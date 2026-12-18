@@ -8,7 +8,9 @@ import {
   ROOT_DOCS_TEST_FILES,
   ROOT_EXTENSIONS_TEST_FILES,
   ROOT_DRIFT_TEST_FILES,
+  ROOT_PART_LABELS,
   ROOT_POLICY_TEST_FILES,
+  ROOT_SHARD_LABELS,
   ROOT_SUBSET_LABELS,
   ROOT_SUBSET_TEST_FILES,
   VALIDATED_ARTIFACTS,
@@ -131,8 +133,8 @@ const MANIFESTS = [
   pkg("web", ["llm-client", "rex", "sourcevision"]),
 ];
 
-/** Every suite `all` and run-everything selections run: the root subsets are inside root. */
-const everySuite = validLabels(MANIFESTS).filter((l) => !ROOT_SUBSET_LABELS.includes(l));
+/** Every suite `all` and run-everything selections run: the root shards and subsets are inside root. */
+const everySuite = validLabels(MANIFESTS).filter((l) => !ROOT_PART_LABELS.includes(l));
 
 const select = (...files) => selectAffected(files, MANIFESTS);
 
@@ -382,6 +384,20 @@ describe("resolveLabels", () => {
     expect(resolveLabels(["root-policy,root-drift,root", "rex"], MANIFESTS).labels).toEqual(["root", "rex"]);
   });
 
+  it("accepts each root shard, and drops them when root is also wanted", () => {
+    expect(ROOT_SHARD_LABELS).toEqual(["root-shard-1", "root-shard-2"]);
+    expect(resolveLabels(["root-shard-2,llm-client"], MANIFESTS).labels).toEqual(["root-shard-2", "llm-client"]);
+    expect(resolveLabels(["root-shard-2,root-shard-1"], MANIFESTS).labels).toEqual(["root-shard-1", "root-shard-2"]);
+    expect(resolveLabels(["root-shard-1,root"], MANIFESTS).labels).toEqual(["root"]);
+    expect(resolveLabels(["all"], MANIFESTS).labels).not.toContain("root-shard-1");
+  });
+
+  it("never selects a root shard for a change: root covers it", () => {
+    for (const files of [["package.json"], ["packages/core/cli.js"], ["packages/rex/src/cli/index.ts"]]) {
+      expect(select(...files).suites.filter((s) => ROOT_SHARD_LABELS.includes(s))).toEqual([]);
+    }
+  });
+
   it("reports unknown labels with the valid set; core has no suite", () => {
     expect(resolveLabels(["rex,nope", "core"], MANIFESTS)).toEqual({
       unknown: ["nope", "core"],
@@ -448,6 +464,7 @@ describe("root subset test files", () => {
       "tests/e2e/integration-coverage-policy.test.js",
       "tests/e2e/windows-hide-policy.test.js",
       "tests/e2e/credential-isolation-setup-policy.test.js",
+      "tests/e2e/unit-tier-register-policy.test.js",
     ]);
   });
 });

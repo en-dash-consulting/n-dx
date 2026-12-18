@@ -154,6 +154,9 @@ async function runDocsPhase(dir, info, isJSON, spawnTracked) {
     let stderr = "";
     child.stdout.on("data", (d) => { stdout += d; });
     child.stderr.on("data", (d) => { stderr += d; });
+    // pnpm missing from PATH: record a failed docs build, as for any other
+    // failure, instead of an unhandled 'error' that ends `ndx ci`.
+    child.on("error", (err) => res({ code: 1, stdout, stderr: `${stderr}${err.message}\n` }));
     child.on("close", (code) => res({ code: code ?? 1, stdout, stderr }));
   });
   const docsBuildOk = docsBuild.code === 0;

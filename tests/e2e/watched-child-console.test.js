@@ -23,7 +23,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CLI_PATH, createTmpDir, removeTmpDir } from "./e2e-helpers.js";
+import { CLI_PATH, createTmpDir, hermeticEnv, removeTmpDir } from "./e2e-helpers.js";
 
 const PROBE = `
 import { spawnSync } from "node:child_process";
@@ -56,12 +56,12 @@ describe.runIf(process.platform === "win32")("a watched ndx child has no visible
       detached: true,
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
-      env: {
+      env: hermeticEnv({
         ...process.env,
         NDX_PARENT_PID: String(process.pid),
         NDX_TEST_CONSOLE_PROBE: out,
         NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(join(dir, "probe.mjs")).href}`].filter(Boolean).join(" "),
-      },
+      }),
     });
     let output = "";
     child.stdout.on("data", (d) => { output += d; });

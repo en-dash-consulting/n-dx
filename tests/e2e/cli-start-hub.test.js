@@ -27,7 +27,7 @@ import {
   setupRexDir,
   setupSourcevisionDir,
   waitForPidExit,
-  withSandboxedClaudeConfig,
+  withHarnessEnv,
 } from "./e2e-helpers.js";
 
 function git(cwd, ...args) {
@@ -136,7 +136,7 @@ describe("ndx start --hub (e2e)", { timeout: 180_000 }, () => {
         encoding: "utf-8",
         timeout: 120_000,
         stdio: "pipe",
-        ...withSandboxedClaudeConfig({ env: { ...process.env, N_DX_HOME: home } }),
+        ...withHarnessEnv({ env: { ...process.env, N_DX_HOME: home } }),
       });
       return { stdout, stderr: "", code: 0 };
     } catch (err) {
@@ -150,7 +150,7 @@ describe("ndx start --hub (e2e)", { timeout: 180_000 }, () => {
         encoding: "utf-8",
         timeout: 120_000,
         stdio: "pipe",
-        ...withSandboxedClaudeConfig({ env: { ...process.env, N_DX_HOME: home } }),
+        ...withHarnessEnv({ env: { ...process.env, N_DX_HOME: home } }),
       });
       return { stdout, stderr: "", code: 0 };
     } catch (err) {

@@ -34,7 +34,7 @@ function createMockApi(options: MockApiOptions = {}): typeof fetch {
     if (url.startsWith("/api/token/utilization?")) {
       // Mirrors the live shape of GET /api/token/utilization, cache token
       // fields and the `web` (dashboard) bucket included. The route's own
-      // contract is asserted in tests/unit/server/routes-token-usage.test.ts;
+      // contract is asserted in tests/integration/server/routes-token-usage.test.ts;
       // what this file cares about is that the view renders at all from a
       // realistic payload, which it cannot do from a shape the server stopped
       // serving.

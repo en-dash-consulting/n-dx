@@ -126,6 +126,20 @@ describe("n-dx ci", () => {
         expect(quiet.stdout).toBeDefined();
       });
 
+      it("records a missing pnpm as a failed docs build and still exits 0", () => {
+        // The harness PATH holds no pnpm, so the docs build cannot start.
+        const docs = report.steps.find((step) => step.name === "docs-build");
+        expect(docs).toMatchObject({ ok: false, detail: "docs build failed" });
+        // Each system names the missing command in its own words: Windows runs
+        // the step through cmd.exe, elsewhere the spawn itself fails.
+        expect(docs.stderr).toContain(
+          process.platform === "win32"
+            ? "'pnpm' is not recognized as an internal or external command"
+            : "spawn pnpm ENOENT",
+        );
+        expect(json.code).toBe(0);
+      });
+
       it("shows analysis step in non-quiet mode", () => {
         expect(text.stdout).toContain("sourcevision");
       });

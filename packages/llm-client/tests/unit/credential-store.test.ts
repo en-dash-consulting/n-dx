@@ -16,6 +16,7 @@ import {
   createFilled,
   credentialStatus,
   credentialStorePath,
+  credentialStoreStatKey,
   inspectLock,
   parseIcaclsOutput,
   takeOverStaleLock,
@@ -64,6 +65,13 @@ const PLACEHOLDER = "placeholder-file-key";
  */
 const DEAD_PID = 2 ** 30;
 
+/**
+ * icacls stand-in for every write: on win32 the store restricts its file with
+ * icacls, and this file starts no process on any system.
+ */
+const ownerOnlyIcacls = ((_binary: string, args: string[]) => (args.length === 1 ? `${args[0]} alice:(F)` : "")) as unknown as
+  CredentialWriteOptions["execFileSyncImpl"];
+
 let home: string;
 let warnings: string[];
 let options: CredentialWriteOptions;
@@ -71,7 +79,7 @@ let options: CredentialWriteOptions;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "ndx-cred-store-"));
   warnings = [];
-  options = { ndxHome: home, env: {}, warn: (m) => warnings.push(m) };
+  options = { ndxHome: home, env: {}, warn: (m) => warnings.push(m), execFileSyncImpl: ownerOnlyIcacls, username: "alice" };
 });
 afterEach(() => {
   rmSync(home, { recursive: true, force: true });
@@ -307,6 +315,18 @@ describe("read cache", () => {
     expect(resolveCredential("typesafe", options)).toBeDefined();
     rmSync(storePath());
     expect(resolveCredential("typesafe", options)).toBeUndefined();
+  });
+
+  // On Linux two chmods close together often leave the change time unmoved,
+  // so the mode itself must be part of the key.
+  it("keys a permission change apart even when no timestamp moved", () => {
+    setCredential("typesafe", PLACEHOLDER, options);
+    const stats = statSync(storePath());
+    // Explicit modes: on Windows a file's mode is 0o100666, so OR-ing bits in changes nothing.
+    const closed = { ...stats, mode: 0o100600 } as typeof stats;
+    const opened = { ...stats, mode: 0o100644 } as typeof stats;
+    expect(credentialStoreStatKey(opened)).not.toBe(credentialStoreStatKey(closed));
+    expect(credentialStoreStatKey({ ...closed } as typeof stats)).toBe(credentialStoreStatKey(closed));
   });
 });
 
@@ -569,10 +589,6 @@ function holder(pid: number): string {
 
 describe("Windows delete-pending lock files", () => {
   const lockPath = (): string => `${storePath()}.lock`;
-  /** icacls stand-in, so the win32 write path runs on any host. */
-  const icacls = ((_binary: string, args: string[]) => (args.length === 1 ? `${args[0]} alice:(F)` : "")) as unknown as
-    CredentialWriteOptions["execFileSyncImpl"];
-
   /**
    * Real fs whose `op` on `target` throws `code` the first `times` calls, as
    * Windows does for a file another process is deleting.
@@ -599,7 +615,7 @@ describe("Windows delete-pending lock files", () => {
   const lockTempsIn = (): string[] => readdirSync(home).filter((name) => lockTemp(join(home, name)));
 
   const win32 = (lockFs: LockFs, extra: Partial<CredentialWriteOptions> = {}): CredentialWriteOptions => ({
-    ...options, platform: "win32", execFileSyncImpl: icacls, username: "alice", lockFs, lockTimeoutMs: 2_000, ...extra,
+    ...options, platform: "win32", lockFs, lockTimeoutMs: 2_000, ...extra,
   });
 
   for (const [op, code] of [["stat", "EPERM"], ["stat", "EBUSY"], ["readFile", "EPERM"], ["readFile", "EACCES"]] as const) {

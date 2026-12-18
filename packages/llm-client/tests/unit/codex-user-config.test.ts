@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { codexUserConfigPath, codexUserModelProvider } from "../../src/codex-user-config.js";
 
@@ -20,6 +20,20 @@ describe("codexUserConfigPath", () => {
   it("reads CODEX_HOME, else ~/.codex", () => {
     expect(codexUserConfigPath(env())).toBe(join(codexHome, "config.toml"));
     expect(codexUserConfigPath({}, "/home/u")).toBe(join("/home/u", ".codex", "config.toml"));
+  });
+
+  it("resolves neither to the real ~/.codex nor inside it in a test worker, to no config (tests/hermetic-harness.mjs)", () => {
+    const path = resolve(codexUserConfigPath(process.env));
+    // Real paths, case-folded on Windows, so a short (8.3) or differently cased
+    // spelling of ~/.codex cannot slip past. The temp folder may itself be
+    // inside the home folder (the Windows default), so only ~/.codex is barred.
+    const fold = (p: string): string => (process.platform === "win32" ? p.toLowerCase() : p);
+    const realCodex = fold(join(realpathSync.native(homedir()), ".codex"));
+    const home = fold(realpathSync.native(dirname(path)));
+    expect(home).not.toBe(realCodex);
+    expect(home.startsWith(realCodex + sep)).toBe(false);
+    expect(existsSync(path)).toBe(false);
+    expect(codexUserModelProvider(process.env)).toBeUndefined();
   });
 });
 

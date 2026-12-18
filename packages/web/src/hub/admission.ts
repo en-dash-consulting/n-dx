@@ -421,6 +421,12 @@ export interface AdmissionGateOptions {
    * (`null` when the machine could not be read).
    */
   freeMemory?: () => number | null;
+  /**
+   * Total memory the injected `freeMemory` is a share of; defaults to
+   * `os.totalmem()`. Inject both, or the pressure a test asserts depends on
+   * the machine it runs on.
+   */
+  totalMemory?: () => number;
   /** How often to retry while anything is queued. Default 2 s. */
   drainIntervalMs?: number;
   /** Called after every change, for anything reporting queue state. */
@@ -512,9 +518,10 @@ export class AdmissionGate {
       return { availableBytes: reading.availableBytes, pressure: reading.pressure };
     }
     const availableBytes = injected();
+    const totalBytes = (this.options.totalMemory ?? totalmem)();
     return {
       availableBytes,
-      pressure: availableBytes === null ? "unknown" : derivePressure(availableBytes, totalmem()),
+      pressure: availableBytes === null ? "unknown" : derivePressure(availableBytes, totalBytes),
     };
   }
 

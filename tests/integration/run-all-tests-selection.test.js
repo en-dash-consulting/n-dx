@@ -52,6 +52,12 @@ describe("run-all-tests.mjs suite selection", () => {
     expect(run("root-drift,root", "--list").stdout.trim()).toBe("test-gate: selected-suites=root");
   });
 
+  it("accepts each root shard as a label, and drops them when root is also asked for", () => {
+    expect(run("root-shard-1,llm-client", "--list").stdout.trim()).toBe("test-gate: selected-suites=root-shard-1,llm-client");
+    expect(run("root-shard-2", "--list").stdout.trim()).toBe("test-gate: selected-suites=root-shard-2");
+    expect(run("root,root-shard-2", "--list").stdout.trim()).toBe("test-gate: selected-suites=root");
+  });
+
   it("falls back to every suite, with a warning, for an unresolvable base ref", () => {
     const result = run("affected", "no-such-ref-for-test-gate", "--list");
     expect(result.status).toBe(0);
@@ -60,6 +66,7 @@ describe("run-all-tests.mjs suite selection", () => {
     // root runs their files already; the fallback must not run them twice.
     expect(result.stdout).not.toContain("root-policy");
     expect(result.stdout).not.toContain("root-drift");
+    expect(result.stdout).not.toContain("root-shard");
   });
 
   it("prints a reason per suite in affected mode", () => {
@@ -174,7 +181,7 @@ if (process.env.FAKE_PNPM === "build") {
   /**
    * The runner's environment. A suite run by a hench gate inherits the gate's
    * slot token and directory; the runner under test must see only those a
-   * test gives it (tests/setup-ndx-home.js clears them too).
+   * test gives it (tests/hermetic-harness.mjs clears them too).
    */
   const gateEnv = (mode, extraEnv = {}) => {
     const { NDX_VALIDATION_SLOT: _token, NDX_VALIDATION_SLOT_DIR: _dir, ...base } = process.env;
@@ -267,7 +274,7 @@ if (process.env.FAKE_PNPM === "build") {
     };
     const holderFile = () => join(slotDir, "holder.json");
     const readHolderRecord = () => JSON.parse(readFileSync(holderFile(), "utf-8"));
-    // tests/setup-ndx-home.js clears NDX_HOME, so N_DX_HOME decides the ndx home.
+    // tests/hermetic-harness.mjs clears NDX_HOME, so N_DX_HOME decides the ndx home.
     const homeEnv = (extra = {}) => ({ N_DX_HOME: home, ...extra });
     /**
      * A tests-only edit: selects llm-client and root-policy, both stand-ins

@@ -187,6 +187,8 @@ describe("hub admission gate", () => {
       healthIntervalMs: 60_000,
       limits: { maxSessions, memoryFloorBytes },
       freeMemory: () => freeMemory,
+      // Pressure is free over total; injecting only free made it the host's.
+      totalMemory: () => 16 * 1024 ** 3,
       drainIntervalMs: 50,
     });
     return hub;

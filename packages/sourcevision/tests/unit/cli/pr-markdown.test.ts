@@ -8,6 +8,7 @@ import { CLIError } from "../../../src/cli/errors.js";
 import type { BranchWorkResult } from "../../../src/analyzers/branch-work-collector.js";
 import { existsSync } from "node:fs";
 import { fixtureRex } from "../../helpers/index.js";
+import { RexCliNotFoundError, REX_CLI_MISSING_MESSAGE } from "../../../src/analyzers/rex-cli.js";
 
 function git(cwd: string, args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
@@ -305,6 +306,24 @@ describe("cmdPrMarkdown", () => {
     expect(markdown).not.toContain("workstream");
     expect(markdown).not.toContain("## Modified But Unstaged Files");
     expect(markdown).not.toContain("## Untracked Files");
+  });
+
+  it("prints the missing-rex message when this install has no rex", async () => {
+    mkdirSync(join(tmpDir, ".sourcevision"), { recursive: true });
+    // beforeEach already silences console.log; read that spy's calls.
+    const log = vi.mocked(console.log);
+
+    await cmdPrMarkdown(tmpDir, {
+      rex: {
+        readPRD: () => {
+          throw new RexCliNotFoundError();
+        },
+      },
+    });
+
+    const printed = log.mock.calls.map((args) => args.join(" ")).join("\n");
+    expect(printed).toContain(REX_CLI_MISSING_MESSAGE);
+    expect(printed).not.toContain("no_branch_scoped_completed_rex_items");
   });
 
   it("generates meaningful output when rex data is missing", async () => {

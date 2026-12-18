@@ -21,6 +21,14 @@ packages/<name>/tests/
 
 Pure function tests with no I/O or network access. Fast and deterministic.
 
+A guard enforces this while the tests run: a test under `tests/unit/` that
+spawns a process, listens on a socket, reaches a non-loopback host, or leaves a
+promise-settling timer above 0 ms uncancelled at the end of the test fails with
+a message to move it to `tests/integration/` (or cancel the limit). Temp-file
+access is allowed. Files that broke the rule before it was enforced are listed
+in `tests/unit-tier-register.md`, which only shrinks. See
+[TESTING.md, Unit-tier guard](https://github.com/en-dash-consulting/n-dx/blob/main/TESTING.md#unit-tier-guard).
+
 ```sh
 pnpm --filter rex test          # run all rex tests
 pnpm --filter rex exec vitest run tests/unit/  # unit tests only
@@ -92,4 +100,10 @@ When a feature has a standalone utility with a framework hook wrapper, **both la
 pnpm test           # all packages
 pnpm build && pnpm test  # build first (required for e2e)
 pnpm --filter <pkg> test # single package
+pnpm test:hostile   # root suite on an awkward machine (macOS, Linux)
 ```
+
+E2E tests spawn CLIs through the hermetic harness, which gives every child an
+allow-listed PATH, a temp home and no network unless the test opts in. See
+[Hermetic Harness](https://github.com/en-dash-consulting/n-dx/blob/main/TESTING.md#hermetic-harness)
+in `TESTING.md`.

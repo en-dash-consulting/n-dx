@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CLI_PATH, createTmpDir, removeTmpDir, setupSourcevisionDir, withSandboxedClaudeConfig } from "./e2e-helpers.js";
+import { CLI_PATH, createTmpDir, removeTmpDir, setupSourcevisionDir, withHarnessEnv } from "./e2e-helpers.js";
 
 const NOTICE = "Deprecated: this PRD uses the v1 layout (prd_tree/). Run 'ndx migrate'";
 
@@ -22,7 +22,7 @@ function runResult(args, opts = {}) {
     encoding: "utf-8",
     timeout: 60_000,
     windowsHide: true,
-    ...withSandboxedClaudeConfig({ env, ...opts }),
+    ...withHarnessEnv({ env, ...opts }),
   });
   return { stdout: out.stdout, stderr: out.stderr, status: out.status };
 }

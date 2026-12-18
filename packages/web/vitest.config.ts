@@ -57,8 +57,7 @@ export default defineConfig({
       // Start routes answer for the sandbox gate; keep them host-independent.
       "tests/setup/sandbox-env.ts",
       "../../tests/setup-color-env.js",
-      "../../tests/setup-session-env.js", "../../tests/setup-exit-trace.js",
-      "../../tests/setup-ndx-home.js",
+      "../../tests/setup-hermetic-env.js", "../../tests/setup-exit-trace.js",
       // Clears TYPESAFE_API_KEY so no test resolves a live judgment route.
       "../../tests/setup-judgment-env.js",
     ],

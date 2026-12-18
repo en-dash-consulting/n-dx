@@ -4,7 +4,7 @@ import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { DEFAULT_TIMEOUT, withHarnessEnv } from "./e2e-helpers.js";
 
 /**
  * Integration tests for stale-setup notice detection.
@@ -29,7 +29,7 @@ function runWithOutput(args, cwd, opts = {}) {
       encoding: "utf-8",
       timeout: DEFAULT_TIMEOUT,
       cwd,
-      ...opts,
+      ...withHarnessEnv(opts),
     });
     // When using 2>&1, stdout and stderr are merged, so we get everything in output
     // We can't separate them, so we'll return all output as stdout for successful commands
