@@ -286,7 +286,14 @@ items:
     lastModified: "2026-12-18T04:26:50.909Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b486a94c-536a-405c-9286-5763db6dcc97":
-    lastModified: "2026-12-18T22:23:26.483Z"
+    status: "completed"
+    startedAt: "2026-12-18T22:23:50.608Z"
+    completedAt: "2026-12-18T22:25:38.228Z"
+    endedAt: "2026-12-18T22:25:38.228Z"
+    activeIntervals: [{"end":"2026-12-18T22:25:38.228Z","start":"2026-12-18T22:23:50.608Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "routes-hench-plan-queue.test.ts moved from web tests/unit/server to tests/integration/server (git rename, 100% similarity, 3b60c7af8). 13/13 pass unchanged."
+    lastModified: "2026-12-18T22:25:38.228Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "baa3ab8d-3233-4321-89a7-c97efb7b92f4":
     status: "completed"
