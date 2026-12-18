@@ -7,7 +7,8 @@
  * shows the command that runs it and the reason for each of its tasks; the
  * ready tasks left out are listed with theirs. Advisory: nothing here starts
  * a run. On a v1 PRD the server answers `{ layout: "v1" }` without planning,
- * and the section says so rather than raising an error.
+ * and with no PRD `{ layout: "none" }`; the section says which, naming
+ * migrate or init, rather than raising an error.
  *
  * @module web/viewer/views/live-ready-next
  */
@@ -22,21 +23,29 @@ import type { NavigateTo } from "../types.js";
 /** The registry key in routes-features.ts. */
 export const READY_NEXT_FEATURE = "hench.readyNext";
 
-/** `GET /api/hench/plan-queue` on a v1 PRD: the planner plans v2 only, so nothing was planned. */
-interface QueuePlanV1 {
-  layout: "v1";
+/**
+ * `GET /api/hench/plan-queue` when nothing was planned: a v1 PRD (the planner
+ * plans v2 only) or no PRD at all.
+ */
+interface QueuePlanUnplanned {
+  layout: "v1" | "none";
 }
 
 /** What `GET /api/hench/plan-queue` answers with 200 (`handlePlanQueue` in routes-hench.ts). */
-type QueuePlanResponse = QueuePlan | QueuePlanV1;
+type QueuePlanResponse = QueuePlan | QueuePlanUnplanned;
 
-function isV1(body: QueuePlanResponse): body is QueuePlanV1 {
-  return (body as Partial<QueuePlanV1>).layout === "v1";
+function isUnplanned(body: QueuePlanResponse): body is QueuePlanUnplanned {
+  const layout = (body as Partial<QueuePlanUnplanned>).layout;
+  return layout === "v1" || layout === "none";
 }
 
 /** `{cli}` is the project's CLI name (resolveCliLabel). */
 export const READY_NEXT_V1_NOTE =
   "Ready next plans v2 PRDs (product/ and changes/); this project is still on v1. Run `{cli} migrate` to move it.";
+
+/** `{cli}` is the project's CLI name (resolveCliLabel). */
+export const READY_NEXT_NONE_NOTE =
+  "Ready next plans the project's PRD, and this project has none yet. Run `{cli} init` to set one up.";
 
 /** A planned task: its title opens the task, as Work › Now's Up next rows do. */
 function TaskLine({ task, navigateTo }: { task: PlanTask; navigateTo: NavigateTo }) {
@@ -80,8 +89,9 @@ export function ReadyNext({ refreshKey, navigateTo }: { refreshKey: string; navi
       ? h("p", { class: "live-error", role: "alert" }, error)
       : plan === null
         ? h("p", { class: "live-muted", role: "status" }, "Planning…")
-        : isV1(plan)
-          ? h("p", { class: "live-muted", role: "status" }, resolveCliLabel(READY_NEXT_V1_NOTE, cliName))
+        : isUnplanned(plan)
+          ? h("p", { class: "live-muted", role: "status" },
+            resolveCliLabel(plan.layout === "v1" ? READY_NEXT_V1_NOTE : READY_NEXT_NONE_NOTE, cliName))
           : [
             h("p", { key: "s", class: "live-muted" }, plan.summary),
             plan.lanes.length > 0

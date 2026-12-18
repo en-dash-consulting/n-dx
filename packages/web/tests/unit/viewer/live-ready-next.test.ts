@@ -155,6 +155,17 @@ describe("Live Ready next", () => {
     expect(ready.querySelector(".live-ready-lanes")).toBeNull();
   });
 
+  it("with no PRD says to set one up with init, as a status note and not an alert", async () => {
+    stub(true, { layout: "none" });
+    await mount();
+    const ready = root.querySelector(".live-ready")!;
+    const note = ready.querySelector('[role="status"]')!;
+    expect(note.textContent).toBe("Ready next plans the project's PRD, and this project has none yet. Run `n-dx init` to set one up.");
+    expect(note.classList.contains("live-muted")).toBe(true);
+    expect(ready.querySelector('[role="alert"]')).toBeNull();
+    expect(ready.querySelector(".live-ready-lanes")).toBeNull();
+  });
+
   it("lists no upcoming tasks and never asks for the plan when off", async () => {
     stub(false);
     await mount();
