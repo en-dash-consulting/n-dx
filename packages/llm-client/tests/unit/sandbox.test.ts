@@ -419,7 +419,7 @@ posixOnly("tool children and the project's own PRD and hench config", () => {
     mkdirSync(join(project, ".hench", "runs"), { recursive: true });
     writeFileSync(join(project, ".hench", "config.json"), '{"guard":{}}');
     writeFileSync(join(project, ".hench", "runs", "r.json"), '{"transcript":"secret"}');
-    const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-prd-live-tmp-"), ndxHome: realTemp("sbx-prd-live-home-"), readOnlyRoots: nodeToolchainRoots().map((r) => realpathSync(r)) };
+    const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-prd-live-tmp-"), ndxHome: realTemp("sbx-prd-live-home-"), readOnlyRoots: liveRoots(nodeToolchainRoots()) };
     const probe = [
       "const fs = require('fs');",
       "const tryIt = (f) => { try { f(); return 'ok'; } catch (e) { return e.code; } };",
@@ -530,7 +530,7 @@ describe("bubblewrap and a protected path replaced by a symlink", () => {
     mkdirSync(join(project, ".git"));
     writeFileSync(join(project, ".git", "config"), "[core]\n");
     symlinkSync(outside, join(project, ".git", "hooks"));
-    const policy: SandboxPolicy = { ...p, projectDir: project, homeDir: undefined, tmpDir: realTemp("sbx-link-tmp-"), ndxHome: realTemp("sbx-link-home-"), readOnlyRoots: nodeToolchainRoots().map((r) => realpathSync(r)) };
+    const policy: SandboxPolicy = { ...p, projectDir: project, homeDir: undefined, tmpDir: realTemp("sbx-link-tmp-"), ndxHome: realTemp("sbx-link-home-"), readOnlyRoots: liveRoots(nodeToolchainRoots()) };
     const probe = [
       "const fs = require('fs');",
       "const tryIt = (f) => { try { return String(f()); } catch (e) { return e.code; } };",
@@ -548,7 +548,7 @@ describe("bubblewrap and a protected path replaced by a symlink", () => {
     writeFileSync(join(project, ".n-dx.local.json"), '{"key":"secret"}');
     mkdirSync(join(project, ".ndx"));
     symlinkSync(project, join(project, ".ndx", "rex"));
-    const policy: SandboxPolicy = { ...p, projectDir: project, homeDir: undefined, tmpDir: realTemp("sbx-link-root-tmp-"), ndxHome: realTemp("sbx-link-root-home-"), readOnlyRoots: nodeToolchainRoots().map((r) => realpathSync(r)) };
+    const policy: SandboxPolicy = { ...p, projectDir: project, homeDir: undefined, tmpDir: realTemp("sbx-link-root-tmp-"), ndxHome: realTemp("sbx-link-root-home-"), readOnlyRoots: liveRoots(nodeToolchainRoots()) };
     const probe = [
       "const fs = require('fs');",
       "const tryIt = (f) => { try { return String(f()); } catch (e) { return e.code; } };",
@@ -565,6 +565,11 @@ describe("bubblewrap and a protected path replaced by a symlink", () => {
 /** A real, realpath'd temp directory: Seatbelt and the git walk see resolved paths. */
 function realTemp(prefix: string): string {
   return realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+}
+
+/** Toolchain roots as a live policy grants them: an existing root resolved, a missing one (a GOPATH nobody created) kept as given, as product code does. */
+function liveRoots(roots: readonly string[]): string[] {
+  return roots.map((r) => (existsSync(r) ? realpathSync(r) : r));
 }
 
 function denyWriteLines(profile: string): string {
@@ -1107,7 +1112,7 @@ describe("a pyenv shim inside the tool sandbox", () => {
     const rootsEnv: NodeJS.ProcessEnv = { ...env };
     if (!granted) delete rootsEnv.PYENV_ROOT;
     const project = realTemp("sbx-pyenv-proj-");
-    const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-pyenv-tmp-"), homeDir: realTemp("sbx-pyenv-home-"), readOnlyRoots: nodeToolchainRoots(rootsEnv).map((r) => realpathSync(r)) };
+    const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-pyenv-tmp-"), homeDir: realTemp("sbx-pyenv-home-"), readOnlyRoots: liveRoots(nodeToolchainRoots(rootsEnv)) };
     const inv = wrapInSandbox("/bin/bash", ["-c", `"${shim}"`], p, host);
     return spawnSync(inv.file, inv.args, { cwd: project, encoding: "utf-8", env: { ...env, ...inv.env } });
   }
