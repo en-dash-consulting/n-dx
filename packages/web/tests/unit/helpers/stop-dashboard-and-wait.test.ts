@@ -189,6 +189,25 @@ describe("stopDashboardAndWait on POSIX", () => {
     expect(events).toEqual(["SIGTERM", "exit", "rejected"]);
   });
 
+  it("names the refusal the same way when execFile throws EPERM synchronously, as Node does for a refused exec", async () => {
+    mocks.execFile.mockImplementation(() => {
+      throw Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+    });
+    const events: string[] = [];
+    const dashboard = fakeDashboard((proc) => {
+      events.push("SIGTERM");
+      setTimeout(() => { events.push("exit"); proc.exit(0); }, 30);
+    });
+
+    const err: Error = await stopDashboardAndWait(dashboard, 1_000).then(
+      () => { throw new Error("stop resolved as a success"); },
+      (e: Error) => { events.push("rejected"); return e; },
+    );
+
+    expect(err.message).toMatch(/process query `ps -A -o pid=,ppid=` failed \(EPERM\): spawn EPERM/);
+    expect(events).toEqual(["SIGTERM", "exit", "rejected"]);
+  });
+
   it("waits for the dashboard's exit with the budget left after the query, not a fresh bound", async () => {
     answeringPs("", 60);
     const dashboard = fakeDashboard();

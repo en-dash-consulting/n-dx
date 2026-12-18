@@ -211,20 +211,26 @@ const PS_ARGS = ["-A", "-o", "pid=,ppid="];
  * stop below can wait for the processes a server started, whose pids it never
  * printed. Asynchronous, and `ps` is killed through `signal`, so a slow query
  * cannot hold the worker past the stop's deadline. Rejects when `ps` fails,
- * including when a sandbox refuses to exec it (setuid `/bin/ps` on macOS).
+ * including when a sandbox refuses to exec it (setuid `/bin/ps` on macOS) —
+ * which Node reports by throwing from `execFile` rather than through its
+ * callback, so both paths reject with the same named error.
  * Never called on Windows (see {@link stopDashboardAndWait}).
  */
 function descendantPids(root: number, signal: AbortSignal): Promise<number[]> {
   return new Promise((resolveQuery, rejectQuery) => {
-    execFile("ps", PS_ARGS, { encoding: "utf-8", signal }, (err, table) => {
-      if (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        const reason = code ? ` (${code})` : "";
-        rejectQuery(new Error(`Dashboard stop: process query \`ps ${PS_ARGS.join(" ")}\` failed${reason}: ${err.message}`));
-        return;
-      }
-      resolveQuery(descendantsIn(String(table), root));
-    });
+    const fail = (err: Error): void => {
+      const code = (err as NodeJS.ErrnoException).code;
+      const reason = code ? ` (${code})` : "";
+      rejectQuery(new Error(`Dashboard stop: process query \`ps ${PS_ARGS.join(" ")}\` failed${reason}: ${err.message}`));
+    };
+    try {
+      execFile("ps", PS_ARGS, { encoding: "utf-8", signal }, (err, table) => {
+        if (err) fail(err);
+        else resolveQuery(descendantsIn(String(table), root));
+      });
+    } catch (err) {
+      fail(err as Error);
+    }
   });
 }
 
