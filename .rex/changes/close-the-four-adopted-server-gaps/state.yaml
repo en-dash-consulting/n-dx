@@ -28,5 +28,12 @@ items:
     lastModified: "2026-12-18T22:36:51.179Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f34dacae-6d0e-4151-83a7-d9afaf554d24":
-    lastModified: "2026-12-18T22:41:36.693Z"
+    status: "completed"
+    startedAt: "2026-12-18T22:41:57.342Z"
+    completedAt: "2026-12-18T22:48:54.135Z"
+    endedAt: "2026-12-18T22:48:54.135Z"
+    activeIntervals: [{"end":"2026-12-18T22:48:54.135Z","start":"2026-12-18T22:41:57.342Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "ProjectSupervisor.stop() answers stopped | still running (pid). Hub.removeProject returns unknown | removed | still-running and keeps supervisor, registry entry, queue and held runs on still-running; removeWorktree leaves the worktree list untouched until the server is gone. Both DELETE routes answer 409 naming the pid, telling the reader to check it is this project's server before ending it, with the project view; the hub stays up. Tests: hub-adopted-pid-guard (both routes, refused then removed once stoppable/exited; fail on old code), root start-stop-hub-refusal (ndx start stop prints reason, exits non-zero, keeps markers). Changeset wording extended."
+    lastModified: "2026-12-18T22:48:54.135Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

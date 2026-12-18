@@ -53,7 +53,7 @@ import { ndxCliLister } from "./extensions.js";
 import type { ListExtensions } from "./extensions.js";
 import type { SidecarManagerOptions } from "./sidecars.js";
 import { HubSessionHostPicker } from "./session-host.js";
-import type { ProjectView, RegisterProjectInput, WorktreeRemoval } from "./project-view.js";
+import type { ProjectRemoval, ProjectView, RegisterProjectInput, WorktreeRemoval } from "./project-view.js";
 import type { HubHost } from "./hub-host.js";
 import { proxiedTickPost, TrackerSyncClock } from "./tracker-sync.js";
 import type { TrackerSyncClockOptions } from "./tracker-sync.js";
@@ -165,7 +165,7 @@ export interface HubHandle {
 // Registration's input, the project view and a worktree's removal are in
 // project-view.ts, so the modules this one imports can read them; re-exported
 // here for every caller that always had them.
-export type { ProjectView, RegisterProjectInput, WorktreeRemoval } from "./project-view.js";
+export type { ProjectRemoval, ProjectView, RegisterProjectInput, WorktreeRemoval } from "./project-view.js";
 
 /**
  * Trailing separators are the only difference worth absorbing: both sides
@@ -941,24 +941,35 @@ export class Hub implements HubHost {
    * repository root is listed from the first registration onwards because it
    * is what the project's server actually serves. Removing the last of them
    * unregisters the project and stops that server; while any remain, the
-   * server keeps running for them.
+   * server keeps running for them. A last worktree whose server could not be
+   * stopped stays registered, with the project, as {@link removeProject} does.
    */
   async removeWorktree(id: string, worktree: string): Promise<WorktreeRemoval> {
     const sup = this.supervisors.get(id);
     if (!sup) {
-      return { projectKnown: false, worktreeKnown: false, projectRemoved: false, remaining: [], project: null, hubExiting: false };
+      return {
+        projectKnown: false, worktreeKnown: false, projectRemoved: false,
+        remaining: [], project: null, hubExiting: false, stillRunningPid: null,
+      };
     }
     const target = normalizeWorktree(worktree);
     const before = sup.record.worktrees;
     const remaining = before.filter((wt) => normalizeWorktree(wt) !== target);
     const worktreeKnown = remaining.length !== before.length;
-    sup.record.worktrees = remaining;
 
     if (remaining.length === 0) {
-      await this.removeProject(id);
+      // The list is left as it was until the server is gone, so a refused stop has nothing to undo.
+      const removal = await this.removeProject(id);
+      if (removal.outcome === "still-running") {
+        return {
+          projectKnown: true, worktreeKnown, projectRemoved: false,
+          remaining: [...sup.record.worktrees], project: removal.project, hubExiting: false, stillRunningPid: removal.pid,
+        };
+      }
       const hubExiting = this.supervisors.size === 0 && !this.keepAlive;
-      return { projectKnown: true, worktreeKnown, projectRemoved: true, remaining, project: null, hubExiting };
+      return { projectKnown: true, worktreeKnown, projectRemoved: true, remaining, project: null, hubExiting, stillRunningPid: null };
     }
+    sup.record.worktrees = remaining;
     this.persist();
     return {
       projectKnown: true,
@@ -967,6 +978,7 @@ export class Hub implements HubHost {
       remaining,
       project: this.view(sup),
       hubExiting: false,
+      stillRunningPid: null,
     };
   }
 
@@ -980,18 +992,28 @@ export class Hub implements HubHost {
     this.onEmpty?.();
   }
 
-  /** Stop a project's server and forget it. False when the id is unknown. */
-  async removeProject(id: string): Promise<boolean> {
+  /**
+   * Stop a project's server and forget it. A server that could not be stopped
+   * keeps everything — supervisor, registry entry, held runs and queue — so a
+   * later registration attaches to it rather than starting a second one.
+   */
+  async removeProject(id: string): Promise<ProjectRemoval> {
     const sup = this.supervisors.get(id);
-    if (!sup) return false;
-    await sup.stop();
+    if (!sup) return { outcome: "unknown" };
+    const stop = await sup.stop();
+    if (!stop.stopped) {
+      this.persist();
+      return { outcome: "still-running", pid: stop.pid, project: this.view(sup) };
+    }
+    // A second removal may have finished while this one waited for the stop.
+    if (this.supervisors.get(id) !== sup) return { outcome: "removed" };
     this.supervisors.delete(id);
     this.serverInstances.delete(id);
     delete this.registry.projects[id];
     // Anything queued for it can never start now.
     this.admission.forgetProject(id);
     this.persist();
-    return true;
+    return { outcome: "removed" };
   }
 
   /** One health tick across every project. */
