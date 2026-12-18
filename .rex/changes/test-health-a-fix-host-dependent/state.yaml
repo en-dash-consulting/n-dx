@@ -85,7 +85,16 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-17T21:30:00.178Z"
+    lastModified: "2026-12-18T19:58:38.546Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "24f7c4b8-8bed-4ed8-9a2a-5d1d41bb24ef":
+    status: "completed"
+    startedAt: "2026-12-18T19:59:03.594Z"
+    completedAt: "2026-12-18T20:24:22.434Z"
+    endedAt: "2026-12-18T20:24:22.434Z"
+    activeIntervals: [{"end":"2026-12-18T20:09:27.550Z","start":"2026-12-18T19:59:03.594Z"},{"end":"2026-12-18T20:24:22.434Z","start":"2026-12-18T20:24:22.434Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 9065eb5d307d0c6e858a7ed244ce7ede11965523]: web; web failed again on a re-run\nFailing tests (18):\n- reads the same identity twice for one process and different ones for two\n- runs a command to completion and reports its output\n- leaves no agent or vendor child alive (termination API fails: false)\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n- signals the process the progress file names when its command line is an analyze\n- replaces a live server an older record left running instead of adopting it\n- an ndx work run, on SIGTERM\n… and 10 more"
+    lastModified: "2026-12-18T20:24:22.434Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -150,6 +159,24 @@ items:
     resolutionDetail: "Closed by hand. 07dcedcd4 notes in TESTING.md that on Windows the hermetic PATH keeps node's directory, so a global ndx/rex installed beside node (nvm-windows, fnm) isn't hidden, and corrects the harness comment. The gate failed only in the sandbox; outside it, every failing file passes, and cli-dev, scheduler-startup and the instruction-file tests pass. Docs and a comment only; macOS only."
     lastModified: "2026-12-17T21:26:09.174Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5e151452-9411-4f40-a51a-f41ec746b1ad":
+    status: "completed"
+    startedAt: "2026-12-18T04:27:01.441Z"
+    completedAt: "2026-12-18T05:22:17.524Z"
+    endedAt: "2026-12-18T05:22:17.524Z"
+    activeIntervals: [{"end":"2026-12-18T05:09:34.718Z","start":"2026-12-18T04:27:01.441Z"},{"end":"2026-12-18T05:22:17.524Z","start":"2026-12-18T05:22:17.524Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected ea2fa406e8eaabc52a7cae3c7b56b0d3cff6c0af]: llm-client, sourcevision, web; root, llm-client, sourcevision, web failed again on a re-run\nFailing tests (33):\n- requires review of this repository's own run posture and assistant grants\n- reads a live process's command line\n- reads the same identity twice for one process and different ones for two\n- leaves no agent or vendor child alive (termination API fails: false)\n- runs a command to completion and reports its output\n- signals the process the progress file names when its command line is an analyze\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n… and 25 more"
+    lastModified: "2026-12-18T05:22:17.524Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "7435978f-9dd4-40dd-aa8f-4e8681b4cab7":
+    status: "completed"
+    startedAt: "2026-12-18T18:34:01.076Z"
+    completedAt: "2026-12-18T19:37:22.929Z"
+    endedAt: "2026-12-18T19:37:22.929Z"
+    activeIntervals: [{"end":"2026-12-18T18:59:17.003Z","start":"2026-12-18T18:34:01.076Z"},{"end":"2026-12-18T19:37:22.929Z","start":"2026-12-18T19:37:22.929Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 627ec66d1401f4c6eb147541bd336ab0fe08553c]: llm-client, sourcevision, web; root, llm-client, sourcevision, web failed again on a re-run\nFailing tests (33):\n- requires review of this repository's own run posture and assistant grants\n- reads a live process's command line\n- reads the same identity twice for one process and different ones for two\n- runs a command to completion and reports its output\n- leaves no agent or vendor child alive (termination API fails: false)\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n- signals the process the progress file names when its command line is an analyze\n… and 25 more"
+    lastModified: "2026-12-18T19:37:22.929Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7b1c9ac9-bbe9-4e72-96fb-eca3d00b0b35":
     status: "completed"
     startedAt: "2026-12-15T04:02:31.405Z"
@@ -183,6 +210,15 @@ items:
     resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 280 s, not a timeout, 3 of 8 suites passed), only on sandbox errors. Local ports are blocked: web left out 121 files and sourcevision 1 (cli-serve), root's command-effects-manifest-contract test failed, and 14 llm-client local-provider-retry and local-provider-streaming tests failed. ps is blocked: the two hench test-gate-kill-tree tests failed. .hench/ is hidden: one llm-client repo-trust test failed. A full run outside the sandbox on f5391f22f passed 15 of 16 suites and every test in them. The exception is llm-client, where every test passed but the unit-tier guard reports two register rows as out of date: codex-effort.test.ts and codex-scratch-cleanup.test.ts. That is a known gap in the open task 0083c82a. Linux in a container on this Mac (ARM, node:22-bookworm, normal user): credential-store.test.ts passed 10 of 10 runs with the fix and failed 3 of 3 without it (4 of 4 before). CI, GitHub's Linux, macOS and Windows have not run this commit."
     lastModified: "2026-12-15T21:54:45.146Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "906d0b46-8edf-4abd-87a2-27f45d493566":
+    status: "completed"
+    startedAt: "2026-12-18T03:36:27.440Z"
+    completedAt: "2026-12-18T04:03:37.923Z"
+    endedAt: "2026-12-18T04:03:37.923Z"
+    activeIntervals: [{"end":"2026-12-18T03:54:33.557Z","start":"2026-12-18T03:36:27.440Z"},{"end":"2026-12-18T04:03:37.923Z","start":"2026-12-18T04:03:37.923Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected bfe7f0c44a5c09500365adc40713862a8ed6b337]: sourcevision, web; root, sourcevision, web failed again on a re-run\nFailing tests (30):\n- reads a live process's command line\n- reads the same identity twice for one process and different ones for two\n- runs a command to completion and reports its output\n- leaves no agent or vendor child alive (termination API fails: false)\n- signals the process the progress file names when its command line is an analyze\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n- replaces a live server an older record left running instead of adopting it\n… and 22 more"
+    lastModified: "2026-12-18T04:03:37.923Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     startedAt: "2026-12-15T11:42:38.165Z"
     activeIntervals: [{"end":"2026-12-15T12:35:41.238Z","start":"2026-12-15T11:42:38.165Z"}]
@@ -211,6 +247,24 @@ items:
     resolutionDetail: "Closed by hand under the hub's hand-close rules; the gate did not pass. Work: d60ca28a6.\n- Gate (run 55866994): \"Test gate selected: root-policy, desktop\". desktop failed only hub-connection's 6 listen EPERM tests (accepted: local port refused); the probe test passed in the gate.\n- Suites the gate did not run are covered by my own run outside the sandbox at 747464ce4: run-all-tests all 17/17 (desktop 267/267), root-policy 282/282, register record 0/0/0, cli-dev 2/2, scheduler-startup 12/12. Before the restack, at 4c625c507: desktop 267/267 and the probe file 5/5 in a row at load about 20. The agent's kill-only-the-shell copy failed on isAlive and was not committed.\n- Linux and Windows have not run this commit; CI must pass on all three systems before merge."
     lastModified: "2026-12-16T17:42:21.949Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ac17323f-4a90-4718-9cdd-2c1364dbad21":
+    status: "completed"
+    startedAt: "2026-12-18T05:22:28.066Z"
+    completedAt: "2026-12-18T06:07:18.398Z"
+    endedAt: "2026-12-18T06:07:18.398Z"
+    activeIntervals: [{"end":"2026-12-18T05:54:36.715Z","start":"2026-12-18T05:22:28.066Z"},{"end":"2026-12-18T06:07:18.398Z","start":"2026-12-18T06:07:18.398Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected ed0697be2b6e8ee8ac06a7d99ddbd31a61ecf2ea]: llm-client, sourcevision, web; root, llm-client, sourcevision, web failed again on a re-run\nFailing tests (33):\n- requires review of this repository's own run posture and assistant grants\n- reads a live process's command line\n- reads the same identity twice for one process and different ones for two\n- runs a command to completion and reports its output\n- leaves no agent or vendor child alive (termination API fails: false)\n- signals the process the progress file names when its command line is an analyze\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n… and 25 more"
+    lastModified: "2026-12-18T06:07:18.398Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b0bc36aa-c2b4-4784-9ee6-387b93ffb719":
+    status: "completed"
+    startedAt: "2026-12-18T18:05:47.000Z"
+    completedAt: "2026-12-18T18:19:35.825Z"
+    endedAt: "2026-12-18T18:19:35.825Z"
+    activeIntervals: [{"end":"2026-12-18T18:15:25.458Z","start":"2026-12-18T18:05:47.000Z"},{"end":"2026-12-18T18:19:35.825Z","start":"2026-12-18T18:19:35.825Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 02846b115662e9326d9165050803778b3ae1eb0d]: workspace; root failed again on a re-run\nFailing tests (1):\n- tests/e2e/prd-line-endings.test.js\n  Error: EPERM: operation not permitted, scandir '/Users/ryankeith/work-internal/n-dx/.claude/worktrees/exciting-albattani-78e990/.rex/product'"
+    lastModified: "2026-12-18T18:19:35.825Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b218e532-14c2-4c30-9151-c68a2a4d290f":
     status: "completed"
     startedAt: "2026-12-16T04:58:53.579Z"
@@ -221,6 +275,24 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand under the hub's hand-close rules; the gate did not pass. Work: ecf38459f; the probe race it left is fixed by ac038bd8 (d60ca28a6).\n- Gate (run 0766ce02): \"Test gate selected: root, desktop\". root was excluded because loopback was unavailable (its 4 port files). desktop failed 6 listen EPERM tests in hub-connection (accepted: local port refused) and the probe ENOENT, which ac038bd8 fixes.\n- The gate ran no root suite at all. My own run outside the sandbox at 747464ce4 (this work plus the restack onto 231040bc7) passed: run-all-tests all 17/17 (root 5704 passed, desktop 267), root-policy 282/282, unit-tier register record 0 unregistered/0 stale/0 missing, cli-dev 2/2, scheduler-startup 12/12, init-subprocess integration 5/5.\n- Linux and Windows have not run this commit; CI must pass on all three systems before merge."
     lastModified: "2026-12-16T17:42:17.665Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b42eae3e-4ab7-4dae-a401-32aabe9094f5":
+    status: "completed"
+    startedAt: "2026-12-18T04:04:08.385Z"
+    completedAt: "2026-12-18T04:26:50.909Z"
+    endedAt: "2026-12-18T04:26:50.909Z"
+    activeIntervals: [{"end":"2026-12-18T04:17:50.714Z","start":"2026-12-18T04:04:08.385Z"},{"end":"2026-12-18T04:26:50.909Z","start":"2026-12-18T04:26:50.909Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 994b58adc02587f2fc9716429d7c696db3d62521]: sourcevision; root, sourcevision failed again on a re-run\nFailing tests (3):\n- reads a live process's command line\n- tests/unit/analyzers/analyze-progress.test.ts > readProcessCommandLine > reads a live process's command line\n  AssertionError: the given combination of arguments (null and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string\n- tests/e2e/prd-line-endings.test.js > reads a live process's command line"
+    lastModified: "2026-12-18T04:26:50.909Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "baa3ab8d-3233-4321-89a7-c97efb7b92f4":
+    status: "completed"
+    startedAt: "2026-12-18T02:47:41.391Z"
+    completedAt: "2026-12-18T03:36:14.119Z"
+    endedAt: "2026-12-18T03:36:14.119Z"
+    activeIntervals: [{"end":"2026-12-18T03:16:07.461Z","start":"2026-12-18T02:47:41.391Z"},{"end":"2026-12-18T03:36:14.119Z","start":"2026-12-18T03:36:14.119Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 37817299e58e92c0c8f7e874bc8fb694c0f95970]: llm-client, sourcevision, web; root, llm-client, sourcevision, web failed again on a re-run\nFailing tests (33):\n- requires review of this repository's own run posture and assistant grants\n- reads a live process's command line\n- reads the same identity twice for one process and different ones for two\n- runs a command to completion and reports its output\n- leaves no agent or vendor child alive (termination API fails: false)\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n- signals the process the progress file names when its command line is an analyze\n… and 25 more"
+    lastModified: "2026-12-18T03:36:14.119Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
     status: "completed"
@@ -243,6 +315,15 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand: hench's test gate FAILED at once (exit 1 after 194 ms), because local ports are blocked in its sandbox and root refused to run without its 4 files that need them. No test ran in the gate. Outside the sandbox on c2588f652, the changed test, the whole root-policy suite, cli-dev, scheduler-startup and ndx validate pass. The full run of all 16 suites passed on f547a150b, the commit before; only this one test file has changed since. In a scratch copy, renaming a group fails the Node 22 and Node 26 tests, and so does adding one. CI has not run this commit on any system."
     lastModified: "2026-12-16T00:54:31.656Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c16b76fe-120a-469b-83f7-8b5ca01aa797":
+    status: "completed"
+    startedAt: "2026-12-18T02:33:13.184Z"
+    completedAt: "2026-12-18T02:47:01.142Z"
+    endedAt: "2026-12-18T02:47:01.142Z"
+    activeIntervals: [{"end":"2026-12-18T02:42:31.012Z","start":"2026-12-18T02:33:13.184Z"},{"end":"2026-12-18T02:47:01.142Z","start":"2026-12-18T02:47:01.142Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 5c1d12e6cf7a35263039d539abbba9dba884a7c8]: core; root failed again on a re-run\nFailing tests (74):\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- writes no README.md and no README.proposed.md without --readme\n- writes no README.proposed.md beside an existing README without --readme\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 66 more"
+    lastModified: "2026-12-18T02:47:01.142Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
     status: "completed"

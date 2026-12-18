@@ -80,22 +80,64 @@ describe("run-all-tests.mjs suite selection", () => {
   it("requires a base ref for affected", () => {
     expect(run("affected").status).toBe(2);
   });
+
+  it("selects desktop for a coverage run of every suite", () => {
+    const result = run("all", "--coverage", "--list");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/selected-suites=root,.*\bdesktop\b/);
+  });
+});
+
+const REPO = join(import.meta.dirname, "../..");
+/** The runner and everything it imports, copied into a throwaway repository. */
+const RUNNER_FILES = [
+  "scripts/run-all-tests.mjs",
+  "scripts/lib/select-suites.mjs",
+  "scripts/lib/stale-dist.mjs",
+  "scripts/lib/validation-slot.mjs",
+  "scripts/lib/workspace-manifests.mjs",
+  "packages/core/layout.js",
+  "packages/core/build-identity.mjs",
+  "packages/core/win-spawn.js",
+  "packages/core/cli-log.js",
+];
+
+describe("run-all-tests.mjs --coverage on a package without test:coverage", () => {
+  let root;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "coverage-gate-"));
+    const write = (rel, content) => {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      writeFileSync(join(root, rel), content);
+    };
+    for (const rel of RUNNER_FILES) write(rel, readFileSync(join(REPO, rel), "utf-8"));
+    write("packages/a/package.json", JSON.stringify({ name: "@n-dx/a", scripts: { test: "vitest run", "test:coverage": "vitest run --coverage" } }));
+    write("packages/b/package.json", JSON.stringify({ name: "@n-dx/b", scripts: { test: "vitest run" } }));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const runIn = (...args) => spawnSync(process.execPath, [join(root, "scripts/run-all-tests.mjs"), ...args], { encoding: "utf-8" });
+
+  it("refuses the selection before running or listing anything", () => {
+    for (const args of [["packages", "--coverage", "--no-slot"], ["all", "--coverage", "--list"]]) {
+      const result = runIn(...args);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("--coverage selects b, which has no `test:coverage` script");
+      expect(result.stdout).not.toContain("test-gate:");
+      expect(existsSync(join(root, ".test-logs"))).toBe(false);
+    }
+  });
+
+  it("lets through a selection whose packages all have the script", () => {
+    const result = runIn("a", "--coverage", "--list");
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe("test-gate: selected-suites=a");
+  });
 });
 
 describe("run-all-tests.mjs affected gate on a stale build", () => {
-  const REPO = join(import.meta.dirname, "../..");
-  /** The runner and everything it imports, copied into a throwaway repository. */
-  const RUNNER_FILES = [
-    "scripts/run-all-tests.mjs",
-    "scripts/lib/select-suites.mjs",
-    "scripts/lib/stale-dist.mjs",
-    "scripts/lib/validation-slot.mjs",
-    "scripts/lib/workspace-manifests.mjs",
-    "packages/core/layout.js",
-    "packages/core/build-identity.mjs",
-    "packages/core/win-spawn.js",
-    "packages/core/cli-log.js",
-  ];
   let root;
   // The repository sits one level down so fakebin/ can be its sibling: the
   // runner's PATH-only lookup skips every PATH entry inside the project.

@@ -18,6 +18,7 @@ import {
   parsePorcelainZ,
   resolveLabels,
   selectAffected,
+  suitesWithoutCoverageScript,
   validLabels,
   vitestConfigTooling,
 } from "../../scripts/lib/select-suites.mjs";
@@ -403,6 +404,23 @@ describe("resolveLabels", () => {
       unknown: ["nope", "core"],
       valid: validLabels(MANIFESTS),
     });
+  });
+});
+
+describe("suitesWithoutCoverageScript", () => {
+  it("names the selected packages that have no test:coverage script, never a root label", () => {
+    const manifests = MANIFESTS.map((m) => ({ ...m, hasTestCoverage: m.dir !== "web" }));
+    expect(suitesWithoutCoverageScript(["root", "root-policy", "rex", "web"], manifests)).toEqual(["web"]);
+    expect(suitesWithoutCoverageScript(["root", "rex"], manifests)).toEqual([]);
+  });
+
+  // `pnpm test:coverage` runs every suite `all` selects as its test:coverage
+  // script; a package without one fails with ERR_PNPM_RECURSIVE_RUN_NO_SCRIPT.
+  it("finds a test:coverage script in every real package that --coverage selects", () => {
+    const manifests = readWorkspaceManifests(ROOT);
+    const { labels } = resolveLabels(["all"], manifests);
+    expect(labels).toContain("desktop");
+    expect(suitesWithoutCoverageScript(labels, manifests)).toEqual([]);
   });
 });
 

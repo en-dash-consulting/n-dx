@@ -1,9 +1,9 @@
 /**
  * scripts/unit-tier-register.mjs: the systems a recorded spawns-process row
- * applies to, and when a recording proves a row stale.
+ * applies to, when a recording proves a row stale, and what `--write` keeps.
  */
 import { describe, expect, it } from "vitest";
-import { compare, summarise, systemsFor } from "../../scripts/unit-tier-register.mjs";
+import { compare, rewriteRows, summarise, systemsFor } from "../../scripts/unit-tier-register.mjs";
 
 describe("unit-tier register recorder", () => {
   it("names the systems a host probe runs on", () => {
@@ -24,5 +24,26 @@ describe("unit-tier register recorder", () => {
     const quiet = JSON.stringify({ file: plain, complete: true, platform: "darwin" });
     const plainRow = { ...row, file: plain };
     expect(compare(summarise(quiet), [plainRow], "darwin").stale).toEqual([plainRow]);
+  });
+
+  describe("--write", () => {
+    const plain = "tests/unit/unit-tier-register-script.test.js";
+    const quiet = summarise(JSON.stringify({ file: plain, complete: true, platform: "darwin" }));
+    const write = (rows) => rewriteRows(rows, compare(quiet, rows, "darwin"), quiet, "darwin");
+
+    it("takes only the recorded system off a stale row", () => {
+      const row = { file: plain, reason: "spawns-process", systems: ["linux", "darwin", "win32"], note: "", line: 1 };
+      expect(write([row])).toEqual([{ ...row, systems: ["linux", "win32"] }]);
+    });
+
+    it("drops a stale row once no system is left", () => {
+      const row = { file: plain, reason: "spawns-process", systems: ["darwin"], note: "", line: 1 };
+      expect(write([row])).toEqual([]);
+    });
+
+    it("drops a row whose file is gone, whatever its systems", () => {
+      const row = { file: "tests/unit/no-such-file.test.js", reason: "listens", systems: ["linux", "darwin", "win32"], note: "", line: 1 };
+      expect(write([row])).toEqual([]);
+    });
   });
 });

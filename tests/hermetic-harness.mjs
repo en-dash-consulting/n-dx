@@ -568,6 +568,10 @@ export function hermeticEnv(env = process.env, { network = false, ambientPath: k
     setVar(out, "NODE_OPTIONS", [...nodeOptions, RECORDER_FLAG].join(" "));
     const log = readVar(out, "NDX_TEST_FETCH_LOG").value;
     setVar(out, "NDX_TEST_FETCH_LOG", log && log !== process.env.NDX_TEST_FETCH_LOG ? log : fetchLogPath());
+    // npm (a `tools: ["npm"]` child) checks the registry for its own update on
+    // its first run in the fresh temp home. npm reads npm_config_* in any
+    // case; readVar matches Windows keys uppercased. A value already set is kept.
+    if (readVar(out, "NPM_CONFIG_UPDATE_NOTIFIER").value === undefined) setVar(out, "NPM_CONFIG_UPDATE_NOTIFIER", "false");
   }
 
   // CODEX_HOME outranks HOME. The worker's empty one, copied through, would

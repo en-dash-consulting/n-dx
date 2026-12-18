@@ -68,6 +68,7 @@ export function readWorkspaceManifests(root) {
       dir: entry.name,
       name: manifest.name,
       hasTest: Boolean(manifest.scripts?.test),
+      hasTestCoverage: Boolean(manifest.scripts?.["test:coverage"]),
       dependencies: manifest.dependencies,
       devDependencies: manifest.devDependencies,
       testTooling: testToolingOf(root, join(packagesDir, entry.name)),

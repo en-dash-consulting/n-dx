@@ -41,11 +41,14 @@
  * patches are applied once per worker and the guard is switched on or off for
  * each file from `expect.getState().testPath` before the file is imported.
  * Spawns are checked in `tests/hidden-child-process.js`, the `child_process`
- * alias every vitest config uses, through `globalThis[GUARD]`;
- * `ChildProcess.prototype.spawn` is checked too, for a module vitest does not
- * transform. In-process `fetch` and socket connects use the loopback rule of
- * the hermetic harness's fetch recorder (`fixtures/no-network/loopback.mjs`),
- * so the two never disagree about what the network is.
+ * alias every vitest config uses, through `globalThis[GUARD]`. For a module
+ * vitest does not transform (CommonJS, `createRequire`), the real module's
+ * `spawnSync`, `execSync` and `execFileSync` are checked, and
+ * `ChildProcess.prototype.spawn` catches every async form; a call already
+ * checked by the alias is not checked again. In-process `fetch` and socket
+ * connects use the loopback rule of the hermetic harness's fetch recorder
+ * (`fixtures/no-network/loopback.mjs`), so the two never disagree about what
+ * the network is.
  *
  * THE REGISTER. Files that broke the rule when the guard was written are
  * listed, one row per file and reason, in `tests/unit-tier-register.md`. A
@@ -68,7 +71,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { basename, join, relative, sep } from "node:path";
-import { isLoopbackHost, isLoopbackUrl } from "./fixtures/no-network/loopback.mjs";
+import { connectTarget, isLocalConnect, isLoopbackUrl } from "./fixtures/no-network/loopback.mjs";
 import { findPromiseWaits } from "./unit-tier-wait-scan.mjs";
 
 const require = createRequire(import.meta.url);
@@ -416,17 +419,6 @@ export function leaveFile(suite) {
 // Patches, applied once per worker
 // ---------------------------------------------------------------------------
 
-function connectHost(args) {
-  const [first, second] = args;
-  if (Array.isArray(first)) return connectHost(first); // net's internal normalized form
-  if (first !== null && typeof first === "object") {
-    if (first.path !== undefined) return { local: true };
-    return { host: first.host ?? first.hostname ?? "localhost" };
-  }
-  if (typeof first === "string" && !/^\d+$/.test(first)) return { local: true }; // IPC path
-  return { host: typeof second === "string" ? second : "localhost" };
-}
-
 /**
  * Remember a promise-settling timer with a delay above 0, to be judged at the
  * end of the test (`judgeTimers`). `handle` is what a clear call names.
@@ -500,6 +492,20 @@ export function installUnitTierGuard({ beforeEach, afterEach, afterAll, testPath
       if (!state().depth) onSpawn("spawn", [options?.file, options?.args?.slice(1)]);
       return realChildSpawn.call(this, options);
     };
+    // The synchronous forms never construct a ChildProcess, so a caller that
+    // reaches the real module (CommonJS `require`, `createRequire`) would slip
+    // past the backstop above. The async forms all end in that backstop.
+    for (const name of ["spawnSync", "execSync", "execFileSync"]) {
+      const real = cp[name];
+      cp[name] = Object.defineProperty(
+        function (...args) {
+          // Inside the alias's `through` the call was already checked.
+          return state().depth ? real.apply(this, args) : through(name, args, () => real.apply(this, args));
+        },
+        "name",
+        { value: name },
+      );
+    }
 
     const net = require("net");
     const realListen = net.Server.prototype.listen;
@@ -516,8 +522,7 @@ export function installUnitTierGuard({ beforeEach, afterEach, afterAll, testPath
     const realConnect = net.Socket.prototype.connect;
     net.Socket.prototype.connect = function (...args) {
       if (state().active) {
-        const target = connectHost(args);
-        if (!target.local && !isLoopbackHost(target.host)) attempt("network", `connect to ${target.host}`);
+        if (!isLocalConnect(args)) attempt("network", `connect to ${connectTarget(args).host}`);
       }
       return realConnect.apply(this, args);
     };

@@ -131,15 +131,19 @@ function isOwnLauncher(
 /**
  * Absolute path of the rex CLI script that belongs to this install, or null.
  *
- * Candidates, first existing wins:
- * 1. rex beside this package — `packages/rex` in the monorepo, or
+ * The launcher is the first of `NDX_CLI_PATH` and `N_DX_CLI_PATH` (which
+ * core's `cli.js` exports for its children) that exists and would load this
+ * sourcevision, so a foreign `NDX_CLI_PATH` does not hide a valid
+ * `N_DX_CLI_PATH`. Candidates, first existing wins:
+ * 1. `@n-dx/rex` as module resolution finds it from that launcher: core's own
+ *    dependency. It goes first because an npm install can hoist a project's
+ *    direct `@n-dx/rex` of another version beside sourcevision and nest
+ *    core's own one under `@n-dx/core/node_modules`; it also covers pnpm,
+ *    where sourcevision sits in the store with only its own dependencies.
+ * 2. rex beside this package — `packages/rex` in the monorepo, or
  *    `node_modules/@n-dx/rex` in a flat install.
- * 2. rex as the ndx that launched this run finds it: the first of
- *    `NDX_CLI_PATH` and `N_DX_CLI_PATH` (which core's `cli.js` exports for its
- *    children) that exists and would load this sourcevision, so a foreign
- *    `NDX_CLI_PATH` does not hide a valid `N_DX_CLI_PATH`. @n-dx/core depends on rex,
- *    so this covers a pnpm install, where sourcevision sits in the store with
- *    only its own dependencies beside it.
+ * 3. rex beside the launcher's package — the monorepo's `packages/rex` when
+ *    its workspace link is missing.
  *
  * Module resolution of `@n-dx/rex` from this package is deliberately not a
  * candidate: sourcevision does not depend on rex, so whatever it found would
@@ -161,14 +165,18 @@ export function resolveRexCli(lookup: RexCliLookup = {}): string | null {
   // No identity check, by decision: this is the @n-dx/rex that this install's
   // own dependency tree placed next to sourcevision, not one found through a
   // caller's module resolution or environment.
-  const candidates: (string | null)[] = [join(dirname(ownRoot), "rex", REX_CLI_SUBPATH)];
+  const sibling = join(dirname(ownRoot), "rex", REX_CLI_SUBPATH);
+  let candidates: (string | null)[] = [sibling];
 
   for (const rawLauncher of [env.NDX_CLI_PATH, env.N_DX_CLI_PATH]) {
     if (!rawLauncher || !exists(rawLauncher)) continue;
     const launcher = realpath(rawLauncher);
     if (!isOwnLauncher(launcher, ownRoot, realpath, packageRootFrom, platform)) continue;
-    candidates.push(join(dirname(launcher), "..", "rex", REX_CLI_SUBPATH));
-    candidates.push(resolveFrom(launcher, REX_CLI_SPECIFIER));
+    candidates = [
+      resolveFrom(launcher, REX_CLI_SPECIFIER),
+      sibling,
+      join(dirname(launcher), "..", "rex", REX_CLI_SUBPATH),
+    ];
     break;
   }
   return candidates.find((path): path is string => path !== null && exists(path)) ?? null;

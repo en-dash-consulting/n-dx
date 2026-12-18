@@ -8,11 +8,14 @@
  * delay is not 0. A delay that is not a literal (`ms`, `DELAY`) counts, since
  * nothing here can prove it is 0.
  *
- * EXEMPTION. A `setTimeout` whose handle is kept (`t = setTimeout(…)`) is
- * skipped, because keeping the handle is how a time limit gets cancelled.
- * That is acceptable only because the run-time rule (tests/unit-tier-guard.mjs)
- * still catches such a timer when nothing cancels it by the end of the test;
- * tests/unit/unit-tier-guard.test.js has a test for exactly that case.
+ * EXEMPTION. A `setTimeout` whose handle is kept (`t = setTimeout(…)`) is a
+ * time limit, not a wait, when the file's code also cancels that name
+ * (`clearTimeout(t)`, `clearInterval(t)`). Keeping a handle alone proves
+ * nothing: `const t = setTimeout(() => resolve(1), 5)` never cancelled is a
+ * wait, and the run-time rule cannot see its wrapped resolve. A cancel on
+ * some path only is still accepted here; the run-time rule
+ * (tests/unit-tier-guard.mjs) judges whether a directly settling timer was
+ * cancelled by the end of the test.
  *
  * The run-time rule cannot see a wrapped resolve (the timer's callback is an
  * arrow function, not the promise's own resolve), and a timer that only runs
@@ -229,6 +232,24 @@ function delayOf(arg) {
 }
 
 /**
+ * The name a `setTimeout` handle is kept in, from the code just before the
+ * call: `t` in `const t = `, `this.limit` in `this.limit = `. `undefined` when
+ * the handle is not assigned.
+ *
+ * @param {string} before
+ */
+function keptHandle(before) {
+  if (/[=!<>]=\s*$/.test(before)) return undefined; // a comparison, not an assignment
+  return /([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*=\s*$/.exec(before)?.[1]?.replace(/\s+/g, "");
+}
+
+/** Whether the code calls `clearTimeout`/`clearInterval` on `name` (also as `Number(name)`). */
+function isCleared(source, name) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\bclear(?:Timeout|Interval)\\s*\\(\\s*(?:Number\\s*\\(\\s*)?${escaped}(?![\\w$.])`).test(source);
+}
+
+/**
  * The waits above 0 ms a test file's own code writes.
  *
  * @param {string} source
@@ -248,8 +269,9 @@ export function findPromiseWaits(text) {
     if (names.length === 0) continue;
     const timer = /\bsetTimeout\s*\(/g;
     for (let t; (t = timer.exec(executor)); ) {
-      // A kept handle is a limit someone may cancel; the run-time rule judges it.
-      if (/(?:^|[^=!<>])=\s*$/.test(executor.slice(0, t.index))) continue;
+      // A kept handle is a limit, not a wait, only when the file cancels it.
+      const kept = keptHandle(executor.slice(0, t.index));
+      if (kept !== undefined && isCleared(source, kept)) continue;
       const tOpen = t.index + t[0].length - 1;
       const [callback, delay] = splitArgs(executor.slice(tOpen + 1, closeOf(executor, tOpen) - 1));
       if (callback === undefined || !settles(callback, names)) continue;

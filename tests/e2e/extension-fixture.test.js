@@ -298,6 +298,11 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
   let canBindPorts = true;
   /** Every sidecar pid seen, for the sweep in afterAll. */
   const sidecarPids = new Set();
+  /**
+   * Every project-server pid seen while the hub was up, for the same sweep:
+   * the last test stops the hub, so afterAll cannot ask it any more.
+   */
+  const projectPids = new Set();
 
   const auth = () => ({ "X-Ndx-Token": token });
   const get = (path, headers = auth()) => hubRequest(port, path, { headers });
@@ -313,6 +318,13 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
     const body = JSON.parse(res.text);
     sidecarPids.add(body.pid);
     return body;
+  }
+
+  /** Records the pid of every project server the running hub reports. */
+  async function recordProjectPids() {
+    const { status, body } = await getJson("/api/hub/projects");
+    expect(status).toBe(200);
+    for (const p of body.projects) if (typeof p.pid === "number") projectPids.add(p.pid);
   }
 
   const fixtureView = async (query = "") =>
@@ -339,17 +351,15 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
     const started = ndx(["start", "--hub", `--port=${port}`, repo], { cwd: repo });
     expect(started.code, started.stderr + started.stdout).toBe(0);
     token = readFileSync(join(home, "auth.token"), "utf-8").trim();
+    await recordProjectPids();
   }, 120_000);
 
   afterAll(async () => {
     if (!canBindPorts) return;
-    const pids = [...sidecarPids];
-    try {
-      const { body } = await getJson("/api/hub/projects");
-      for (const p of body.projects ?? []) if (typeof p.pid === "number") pids.push(p.pid);
-    } catch {
-      // the hub has already stopped — the last test stops it
-    }
+    // Only pids this suite recorded: the hub's own, its sidecars' and its
+    // project servers'. The hub has usually stopped by now, so nothing is
+    // asked of it here.
+    const pids = [...sidecarPids, ...projectPids];
     if (existsSync(join(home, "hub.pid"))) pids.unshift(readJson(join(home, "hub.pid")).pid);
     for (const pid of pids) {
       if (typeof pid !== "number" || !isAlive(pid)) continue;
@@ -575,6 +585,7 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
   it("exits its sidecar after an abrupt hub death and restarts without an orphan", async () => {
     if (!canBindPorts) return;
     const sidecar = (await echo()).pid;
+    await recordProjectPids();
     const hubPid = readJson(join(home, "hub.pid")).pid;
     process.kill(hubPid, "SIGKILL");
     expect(await waitForPidExit(hubPid, 15_000)).toBe(true);
@@ -589,6 +600,7 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
       await expect.poll(async () => (await get(`/p/${PROJECT_ID}/api/status`)).status, { timeout: 15_000 }).toBe(200);
       ndxOk(["start", "--hub", `--port=${port}`, repo], { cwd: repo });
     }
+    await recordProjectPids();
     expect(readJson(join(home, "hub.pid")).pid).not.toBe(hubPid);
     expect((await echo()).pid).not.toBe(sidecar);
   });
@@ -596,6 +608,7 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
   it("ndx hub stop stops the sidecar with the hub", async () => {
     if (!canBindPorts) return;
     const sidecar = (await echo()).pid;
+    await recordProjectPids();
     ndxOk(["hub", "stop", `--port=${port}`]);
     expect(await waitForPidExit(sidecar, 20_000)).toBe(true);
   });

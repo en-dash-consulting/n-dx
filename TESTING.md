@@ -35,7 +35,7 @@ every suite. In a test file under any `tests/unit/` directory it refuses:
 
 | Reason | What it catches |
 |---|---|
-| `spawns-git`, `spawns-process` | Any `child_process` spawn, checked in the alias every vitest config uses (`tests/hidden-child-process.js`) before the OS sees it, plus `ChildProcess.prototype.spawn` for untransformed modules |
+| `spawns-git`, `spawns-process` | Any `child_process` spawn, checked in the alias every vitest config uses (`tests/hidden-child-process.js`) before the OS sees it; for untransformed modules (CommonJS `require`, `createRequire`), the real module's `spawnSync`, `execSync` and `execFileSync` and `ChildProcess.prototype.spawn`. A call is counted once |
 | `listens` | `net.Server#listen` (so every HTTP server) and `dgram` bind |
 | `network` | A socket connect or in-process `fetch` to a host that is not loopback. Loopback is the fetch recorder's rule (`tests/fixtures/no-network/loopback.mjs`), so the two never disagree |
 | `sleeps` | A timer with a delay above 0 that settles a promise and is never cancelled (rule below) |
@@ -69,9 +69,10 @@ code counts: the contents of quoted strings, template text, line and block
 comments and regular expression literals are blanked before it looks, so
 sample code kept in a string is not a wait, while code inside a template's
 `${...}` still is. A
-timer whose handle is kept in a variable is skipped, because that is how a
-limit gets cancelled; this is acceptable only because the run-time rule still
-catches such a timer when it is never cancelled. The policy test fails a file
+timer whose handle is kept in a variable is skipped only when the file's code
+also cancels that name (`clearTimeout(t)` or `clearInterval(t)`): keeping a
+handle is not evidence of a cancel, and the run-time rule cannot see a kept,
+wrapped resolve. The policy test fails a file
 with such a wait and no `sleeps` row; only the guard's own test file is
 exempt, by name, because it waits on purpose.
 
@@ -119,8 +120,9 @@ node scripts/unit-tier-register.mjs record           # all suites; `record rex,w
 node scripts/unit-tier-register.mjs report --write   # apply the last recording to the register
 ```
 
-`--write` adds each new offence and drops each row the run proved stale, and
-keeps rows for other systems. Its `Systems` for a `spawns-process` row comes
+`--write` adds each new offence, takes the recording's system off each row the
+run proved stale (dropping a row once no system is left), drops each row whose
+file is gone, and keeps rows for other systems. Its `Systems` for a `spawns-process` row comes
 from the programs the file started (`sandbox-exec`, `vm_stat`, `sysctl` and
 `getconf` run only on macOS; the sandbox probe is `which bwrap` on Linux;
 `ioreg` is `reg` on Windows). A recording covers
@@ -195,8 +197,8 @@ them most tests in `@n-dx/lang-runtime` and the `@n-dx/lang-*` packs, and
 sourcevision's pack tests, **skip** and pass green — `skipUnlessGrammar`
 (lang-runtime) and `skipUnlessPackRuns`
 (`packages/sourcevision/tests/helpers/workspace-pack.ts`) name the missing
-grammar as the skip reason. The suites affected are listed by
-`node scripts/grammar-suites.mjs`.
+grammar as the skip reason. `node scripts/grammar-suites.mjs --list` prints
+the affected suites, one per line.
 
 ```sh
 pnpm -r --workspace-concurrency=1 run build:grammars   # every pack, one at a time, as CI does
@@ -474,6 +476,11 @@ pnpm coverage:lines web --hot 20            # the 20 most-executed lines in web
 ```
 
 `pnpm test:coverage` needs the language grammars built first (`pnpm -r --workspace-concurrency=1 run build:grammars`); without them the lang packages skip tests and miss their floors.
+
+`--coverage` runs each selected package as its `test:coverage` script, so every
+package with a `test` script needs one: the runner refuses a selection that
+includes a package without it before running anything, and
+`tests/unit/select-suites.test.js` fails on the real manifests.
 
 Coverage is off in a plain `vitest run`; `--coverage` turns it on. The
 settings live in one helper, `tests/vitest-coverage.mjs`
@@ -803,8 +810,13 @@ spawn options) also gets:
   the test sets is kept.
 - **The fetch recorder** (`tests/fixtures/no-network/fetch-recorder.mjs`,
   through `NODE_OPTIONS`). A non-loopback `fetch` in the child is refused and
-  logged, and the setupFile fails the test afterwards, naming each URL.
-  Loopback passes through.
+  logged, and so is a socket connect to a non-loopback host (node:http, https,
+  net, undici), before DNS, as `connect <host>:<port>`. A loopback fetch
+  follows its redirects one hop at a time and refuses a hop off loopback. The
+  setupFile fails the test afterwards, naming each one. Loopback passes
+  through.
+- **npm's update check off** (`NPM_CONFIG_UPDATE_NOTIFIER=false`): npm asks
+  the registry about itself on its first run in a fresh home.
 
 The root `run*` helpers in `tests/e2e/e2e-helpers.js` and the package e2e
 helpers spawn through it. A test opts in **on its own spawn** only:
@@ -817,10 +829,12 @@ helpers spawn through it. A test opts in **on its own spawn** only:
 
 Never widen the allow-list itself to get a test green.
 
-A test under `tests/e2e` or `tests/integration` that spawns one of our CLIs
-itself builds the env with `hermeticEnv` or the options with
-`withHarnessEnv`. `tests/e2e/hermetic-spawn-policy.test.js` fails a spawn
-that does not; its header says what a text scan cannot see.
+A test under `tests/e2e`, `tests/integration` or `packages/<pkg>/tests/e2e`
+that spawns one of our CLIs itself builds the env with `hermeticEnv` or the
+options with `withHarnessEnv`. `tests/e2e/hermetic-spawn-policy.test.js` fails
+a spawn that does not; its header says what a text scan cannot see. Its
+`PACKAGE_E2E_BASELINE` names package e2e files not yet converted; it only
+shrinks, and a listed file that no longer offends fails until removed.
 
 ### Hostile profile
 
