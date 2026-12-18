@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "08d08c6f-4ad6-4490-b09d-735663a418ad":
+    needsPlacement: true
+    createdAt: "2026-12-18T02:37:02.418Z"
+    lastModified: "2026-12-18T02:37:12.006Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "75fe12bb-7553-4e92-8207-a72c3066ebff":
+    status: "completed"
+    startedAt: "2026-12-18T02:29:59.937Z"
+    completedAt: "2026-12-18T02:37:22.322Z"
+    endedAt: "2026-12-18T02:37:22.322Z"
+    activeIntervals: [{"end":"2026-12-18T02:37:22.322Z","start":"2026-12-18T02:29:59.937Z"}]
+    lastModified: "2026-12-18T02:37:22.322Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
