@@ -2,10 +2,12 @@
  * A stand-in CLI for tests/e2e/hermetic-harness.test.js: prints, as JSON, the
  * home-derived paths it sees and where each name in argv resolves on its
  * PATH. With PROBE_FETCH set it fetches that URL first and reports the result;
- * with PROBE_GIT set it reports the global config file the git it starts reads.
+ * with PROBE_GIT set it reports the global config file the git it starts reads;
+ * with PROBE_HTTP set it makes a node:http request through a stub lookup.
  */
 import { execFileSync } from "node:child_process";
 import { statSync } from "node:fs";
+import { request } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -51,6 +53,30 @@ if (process.env.PROBE_FETCH) {
   } catch (err) {
     report.fetch = { error: err.message };
   }
+}
+
+if (process.env.PROBE_HTTP) {
+  // A node:http request, with a stub lookup in place of DNS that resolves
+  // every host to PROBE_HTTP_RESOLVE (default 127.0.0.1) and records the names
+  // it was asked for. An empty `lookups` means the request stopped before DNS.
+  const lookups = [];
+  const resolveTo = process.env.PROBE_HTTP_RESOLVE ?? "127.0.0.1";
+  const lookup = (hostname, options, callback) => {
+    lookups.push(hostname);
+    if (options?.all) callback(null, [{ address: resolveTo, family: 4 }]);
+    else callback(null, resolveTo, 4);
+  };
+  report.http = await new Promise((resolve) => {
+    const req = request(process.env.PROBE_HTTP, { lookup }, (res) => {
+      let body = "";
+      res.setEncoding("utf-8");
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => resolve({ status: res.statusCode, body }));
+    });
+    req.on("error", (err) => resolve({ error: err.message, code: err.code ?? null }));
+    req.end();
+  });
+  report.http.lookups = lookups;
 }
 
 process.stdout.write(JSON.stringify(report));

@@ -71,7 +71,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { basename, join, relative, sep } from "node:path";
-import { isLoopbackHost, isLoopbackUrl } from "./fixtures/no-network/loopback.mjs";
+import { connectTarget, isLocalConnect, isLoopbackUrl } from "./fixtures/no-network/loopback.mjs";
 import { findPromiseWaits } from "./unit-tier-wait-scan.mjs";
 
 const require = createRequire(import.meta.url);
@@ -419,17 +419,6 @@ export function leaveFile(suite) {
 // Patches, applied once per worker
 // ---------------------------------------------------------------------------
 
-function connectHost(args) {
-  const [first, second] = args;
-  if (Array.isArray(first)) return connectHost(first); // net's internal normalized form
-  if (first !== null && typeof first === "object") {
-    if (first.path !== undefined) return { local: true };
-    return { host: first.host ?? first.hostname ?? "localhost" };
-  }
-  if (typeof first === "string" && !/^\d+$/.test(first)) return { local: true }; // IPC path
-  return { host: typeof second === "string" ? second : "localhost" };
-}
-
 /**
  * Remember a promise-settling timer with a delay above 0, to be judged at the
  * end of the test (`judgeTimers`). `handle` is what a clear call names.
@@ -533,8 +522,7 @@ export function installUnitTierGuard({ beforeEach, afterEach, afterAll, testPath
     const realConnect = net.Socket.prototype.connect;
     net.Socket.prototype.connect = function (...args) {
       if (state().active) {
-        const target = connectHost(args);
-        if (!target.local && !isLoopbackHost(target.host)) attempt("network", `connect to ${target.host}`);
+        if (!isLocalConnect(args)) attempt("network", `connect to ${connectTarget(args).host}`);
       }
       return realConnect.apply(this, args);
     };

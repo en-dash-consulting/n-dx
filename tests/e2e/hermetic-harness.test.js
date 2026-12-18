@@ -32,6 +32,29 @@ function probe(names = [], opts = {}) {
   return JSON.parse(runScript(PROBE, names, opts));
 }
 
+/**
+ * The probe's report, spawned asynchronously with `env` so a loopback server
+ * in this process can answer it (a sync spawn would block its event loop).
+ */
+function probeAsync(env) {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, [PROBE], { env, encoding: "utf-8", windowsHide: true }, (err, stdout) =>
+      err ? reject(err) : resolve(JSON.parse(stdout)),
+    );
+  });
+}
+
+/** Run `fn(port)` against a loopback HTTP server answering with `handler`. */
+async function withServer(handler, fn) {
+  const server = createServer(handler);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    return await fn(server.address().port);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
 /** A fake `name` in `dir` that exits 97 if anything runs it. */
 function writeDecoy(dir, name) {
   if (isWin) {
@@ -254,6 +277,62 @@ describe("fetch recorder", () => {
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+
+  it("refuses a node:http request to a non-loopback host before DNS and records it", async () => {
+    // The stub lookup would resolve to loopback, so only the guard stops it.
+    const report = await probeAsync(hermeticEnv({ ...process.env, PROBE_HTTP: "http://example.invalid:8123/" }));
+    expect(report.http.lookups).toEqual([]);
+    expect(report.http.error).toContain("example.invalid:8123");
+    expect(report.http.status).toBeUndefined();
+    expect(takeFetchedUrls()).toEqual(["connect example.invalid:8123"]);
+  });
+
+  it("lets a node:http request to loopback through unrecorded", async () => {
+    await withServer((_req, res) => res.end("local"), async (port) => {
+      const report = await probeAsync(hermeticEnv({ ...process.env, PROBE_HTTP: `http://127.0.0.1:${port}/` }));
+      expect(report.http).toMatchObject({ status: 200, body: "local" });
+      expect(takeFetchedUrls()).toEqual([]);
+    });
+  });
+
+  it("does not follow a loopback fetch's redirect off loopback, and records its target", async () => {
+    let requests = 0;
+    await withServer((_req, res) => {
+      requests++;
+      res.writeHead(302, { location: "http://example.invalid/after-redirect" }).end();
+    }, async (port) => {
+      const report = await probeAsync(hermeticEnv({ ...process.env, PROBE_FETCH: `http://127.0.0.1:${port}/` }));
+      expect(report.fetch.error).toContain("http://example.invalid/after-redirect");
+      expect(requests).toBe(1);
+      expect(takeFetchedUrls()).toEqual(["http://example.invalid/after-redirect"]);
+    });
+  });
+
+  it("still follows a loopback fetch's redirect that stays on loopback", async () => {
+    await withServer((req, res) => {
+      if (req.url === "/start") res.writeHead(302, { location: "/final" }).end();
+      else res.end(`at ${req.url}`);
+    }, async (port) => {
+      const report = await probeAsync(hermeticEnv({ ...process.env, PROBE_FETCH: `http://127.0.0.1:${port}/start` }));
+      expect(report.fetch).toEqual({ status: 200, body: "at /final" });
+      expect(takeFetchedUrls()).toEqual([]);
+    });
+  });
+
+  it("lets a spawn that opts in to the network make the request", async () => {
+    // The stub lookup sends example.invalid to a loopback server: no real DNS or network.
+    await withServer((req, res) => res.end(`host ${req.headers.host}`), async (port) => {
+      const env = hermeticEnv({ ...process.env, PROBE_HTTP: `http://example.invalid:${port}/` }, { network: true });
+      const report = await probeAsync(env);
+      expect(report.http).toEqual({ status: 200, body: `host example.invalid:${port}`, lookups: ["example.invalid"] });
+      expect(takeFetchedUrls()).toEqual([]);
+    });
+  });
+
+  it("turns npm's registry update check off unless the spawn opts in to the network", () => {
+    expect(hermeticEnv().NPM_CONFIG_UPDATE_NOTIFIER).toBe("false");
+    expect(hermeticEnv(process.env, { network: true }).NPM_CONFIG_UPDATE_NOTIFIER).toBe(process.env.NPM_CONFIG_UPDATE_NOTIFIER);
   });
 
   it("is left out of a spawn that opts in to the network", () => {

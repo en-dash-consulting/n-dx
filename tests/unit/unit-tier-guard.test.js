@@ -6,6 +6,7 @@
  */
 import { exec, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { createRequire } from "node:module";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -81,6 +82,15 @@ describe("unit-tier guard: refused calls", () => {
     expect(drained()).toEqual(["network", "network"]);
   });
 
+  it("refuses a node:http request to a host that is not loopback before DNS", () => {
+    // http's agent hands net `path: null`, which is not an IPC path.
+    const lookup = vi.fn();
+    expect(() => httpRequest("http://example.invalid:8123/", { lookup }).end()).toThrow(
+      /network: connect to example\.invalid/,
+    );
+    expect(lookup).not.toHaveBeenCalled();
+    expect(drained()).toEqual(["network"]);
+  });
 });
 
 /**

@@ -810,8 +810,13 @@ spawn options) also gets:
   the test sets is kept.
 - **The fetch recorder** (`tests/fixtures/no-network/fetch-recorder.mjs`,
   through `NODE_OPTIONS`). A non-loopback `fetch` in the child is refused and
-  logged, and the setupFile fails the test afterwards, naming each URL.
-  Loopback passes through.
+  logged, and so is a socket connect to a non-loopback host (node:http, https,
+  net, undici), before DNS, as `connect <host>:<port>`. A loopback fetch
+  follows its redirects one hop at a time and refuses a hop off loopback. The
+  setupFile fails the test afterwards, naming each one. Loopback passes
+  through.
+- **npm's update check off** (`NPM_CONFIG_UPDATE_NOTIFIER=false`): npm asks
+  the registry about itself on its first run in a fresh home.
 
 The root `run*` helpers in `tests/e2e/e2e-helpers.js` and the package e2e
 helpers spawn through it. A test opts in **on its own spawn** only:
