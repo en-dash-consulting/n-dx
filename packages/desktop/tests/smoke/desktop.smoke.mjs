@@ -182,7 +182,9 @@ class App {
     const [executable, entry] = APP_BINARY
       ? [APP_BINARY, []]
       : [createRequire(import.meta.url)("electron"), [join(PKG, "dist/main.js")]];
-    const env = { ...process.env, NDX_HOME: this.fx.ndxHome, NDX_DESKTOP_HUB_PORT: String(this.fx.port) };
+    // A packaged Mac app starts a hub only from Applications; the test runs it
+    // from release/<arch>/. Only an ad-hoc build honours this (src/main/sealed-app.ts).
+    const env = { ...process.env, NDX_HOME: this.fx.ndxHome, NDX_DESKTOP_HUB_PORT: String(this.fx.port), NDX_DESKTOP_ALLOW_ANY_LOCATION: "1" };
     delete env.ELECTRON_RUN_AS_NODE;
     this.child = spawn(executable, [...entry, `--remote-debugging-port=${this.debugPort}`, `--user-data-dir=${this.userData}`], {
       cwd: PKG,

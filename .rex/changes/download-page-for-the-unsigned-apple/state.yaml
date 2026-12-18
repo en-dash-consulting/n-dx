@@ -1,0 +1,12 @@
+schema: "rex/v2"
+items:
+  "97886758-d52a-4ef2-bab0-51b8e1344ad6":
+    startedAt: "2026-12-16T05:48:30.453Z"
+    activeIntervals: [{"end":"2026-12-16T05:49:39.760Z","start":"2026-12-16T05:48:30.453Z"},{"end":"2026-12-16T05:50:29.429Z","start":"2026-12-16T05:50:29.429Z"}]
+    failureReason: "The completion was refused: the run left work uncommitted."
+    lastModified: "2026-12-17T05:18:40.238Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "cd751832-a4ff-45aa-b173-9dd366198285":
+    createdAt: "2026-12-17T05:17:52.109Z"
+    lastModified: "2026-12-17T05:18:40.238Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -20,6 +20,7 @@ import { nameInBackground, type UnnamedItem } from "./routes-rex/short-titles.js
 import { resolveEffectiveCliTimeoutMs } from "./routes-cli-timeout.js";
 import { resolveOwnPackageCli } from "./own-cli.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
+import { refuseWhileHeldForUpdate } from "./update-hold.js";
 import { startAsyncJob, stopAsyncJob, newAsyncJob } from "./routes-commands.js";
 import type { AsyncJobStatus } from "./routes-commands.js";
 
@@ -374,6 +375,8 @@ export function routeProposals(
 
   // POST /api/rex/analyze — start analysis as a background job
   if (path === "analyze" && method === "POST") {
+    // Not in the hub's queue, so its update hold is applied here.
+    if (refuseWhileHeldForUpdate(res)) return true;
     return handleAnalyze(req, res, ctx, broadcast);
   }
 

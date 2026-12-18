@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { goConfig, javaConfig, terraformConfig, type LanguageConfig, type LanguagePackEntry } from "@n-dx/lang-kit";
 import { resolveNdxHome } from "@n-dx/llm-client";
@@ -105,6 +105,22 @@ describe("sv pack add", () => {
     });
     await expect(cmdPack(["bundle"], deps())).rejects.toThrow("Missing language");
     expect(npmCalls).toEqual([]);
+  });
+
+  it("refuses in n-dx Desktop's sealed app (NDX_SEALED_RUNTIME=1) before running npm, naming an installed ndx", async () => {
+    vi.stubEnv("NDX_SEALED_RUNTIME", "1");
+    try {
+      for (const args of [["add", "java"], ["add"], ["add", "java", "--from", "java.tgz"]]) {
+        await expect(cmdPack(args, deps())).rejects.toMatchObject({
+          message: "n-dx Desktop runs only the code it ships with, so it does not install language packs.",
+          suggestion: "Analyse other languages with an ndx you installed: start its hub from a terminal and the app joins it.",
+        });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(npmCalls).toEqual([]);
+    expect(existsSync(packDir)).toBe(false);
   });
 
   it("fails with npm's output when npm fails", async () => {

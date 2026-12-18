@@ -81,6 +81,8 @@ export interface HubQueueSnapshot {
   /** Kernel memory pressure, or "unknown" when nothing could be read. */
   pressure?: "normal" | "warn" | "critical" | "unknown";
   limits: { maxSessions: number; memoryFloorBytes: number };
+  /** New work is paused for an update: the hub holds every run. Absent from an older hub. */
+  held?: boolean;
   /**
    * Nothing is being admitted because available memory is below the floor.
    * Never true on an unknown reading — the hub admits those.
