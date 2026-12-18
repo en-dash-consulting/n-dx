@@ -23,7 +23,8 @@ const FEED = JSON.stringify({
 });
 /** What Squirrel.Mac reports when the update's signature is not the running app's developer's. */
 const SQUIRREL_SIGNATURE_ERROR = "Code signature at URL … did not pass validation: code failed to satisfy specified code requirement(s)";
-const OFFICIAL: UpdateSource = { kind: "feed", url: feedUrl("arm64"), testFeed: false, install: "squirrel" };
+const UNSIGNED_MAC: UpdateSource = { kind: "feed", url: feedUrl("arm64"), testFeed: false, install: "browser", platform: "darwin" };
+const OFFICIAL: UpdateSource ={ kind: "feed", url: feedUrl("arm64"), testFeed: false, install: "squirrel", platform: "darwin" };
 
 /** Every call into Squirrel and the hub, in order, so tests can say what happened before what. */
 type Log = string[];
@@ -530,6 +531,18 @@ describe("a hub left running from a replaced bundle", () => {
     expect(t.asked).toEqual([]);
   });
 
+  it("is restarted the same way by an unsigned Mac build, whose updates go to the browser", async () => {
+    const t = setup({ releaseSigned: false, source: UNSIGNED_MAC });
+    t.hub.kind = "stale";
+    t.hub.live = { quiet: true, ours: true, runs: 0, pausedRuns: 0 };
+    await t.updater.checkRunningHub();
+    await flush();
+    t.timers.tick();
+    await flush();
+    expect(t.log).toEqual(["hub:classify", "hub:classify", "hub:hold", "hub:liveWork", "hub:stop", "hub:resume=false", "hub:start"]);
+    expect(t.opened).toEqual([]);
+  });
+
   it("leaves a hub of the app's own or the user's alone", async () => {
     for (const role of ["own", "other", "none"] as const) {
       const t = setup();
@@ -588,7 +601,7 @@ describe("when there is nothing to offer", () => {
   });
 
   it("refuses a feed address off the allow-list without fetching it", async () => {
-    const t = setup({ source: { kind: "feed", url: "https://evil.example/desktop/darwin-arm64.json", testFeed: false, install: "squirrel" } });
+    const t = setup({ source: { kind: "feed", url: "https://evil.example/desktop/darwin-arm64.json", testFeed: false, install: "squirrel", platform: "darwin" } });
     await t.updater.check({ manual: true });
     expect(t.fetched).toEqual([]);
     expect(t.informed[0]).toMatch(/allow-list/);
@@ -640,21 +653,25 @@ describe("scheduling", () => {
 });
 
 describe("builds that cannot install", () => {
-  it("says an unsigned build cannot install, instead of holding the hub or handing Squirrel the feed", async () => {
-    const t = setup({ releaseSigned: false });
-    await t.updater.check({ manual: false });
-    expect(t.log).toEqual([]);
-    expect(t.informed).toEqual([]);
+  it("sends an unsigned Mac build to the download page: no hold, no loop paused, no Squirrel", async () => {
+    const t = setup({ releaseSigned: false, source: UNSIGNED_MAC });
     await t.updater.check({ manual: true });
+    expect(t.opened).toEqual(["https://docs.n-dx.dev/desktop/"]);
     expect(t.log).toEqual([]);
-    expect(t.informed).toEqual([expect.stringMatching(/^This copy cannot install updates — .*not signed for release.*1\.2\.0.*docs\.n-dx\.dev/)]);
+    expect(t.squirrel.feed).toBeNull();
+    expect(t.phase()).toBe("idle");
+    expect(t.informed).toEqual([expect.stringMatching(/^Version 1\.2\.0 is on the download page — .*not signed for release/)]);
+    const text = t.informed[0]!;
+    expect(text).toContain("let any running work finish, then quit n-dx Desktop, replace it in Applications and reopen it promptly");
+    expect(text).toContain("Your settings are kept.");
+    expect(text).not.toMatch(/keep going/);
   });
 
   it("with a local test feed, goes as far as Squirrel and reports its signature refusal plainly", async () => {
     const local = "http://127.0.0.1:8000/darwin-arm64.json";
     const t = setup({
       releaseSigned: false,
-      source: { kind: "feed", url: local, testFeed: true, install: "squirrel" },
+      source: { kind: "feed", url: local, testFeed: true, install: "squirrel", platform: "darwin" },
       feed: { status: 200, text: FEED.replace(ZIP, "http://127.0.0.1:8000/n-dx-Desktop-1.2.0-arm64.zip") },
     });
     t.hub.live = { quiet: true, ours: true, runs: 0, pausedRuns: 0 };
@@ -705,7 +722,7 @@ describe("fetchFeedText", () => {
 describe("Windows: the browser downloads, the app replaces nothing", () => {
   const WIN_ZIP = "https://github.com/en-dash-consulting/n-dx/releases/download/desktop-v1.2.0/n-dx-Desktop-1.2.0-win32-x64.zip";
   const WIN_FEED = JSON.stringify({ currentRelease: "1.2.0", releases: [{ version: "1.2.0", updateTo: { version: "1.2.0", url: WIN_ZIP } }] });
-  const WINDOWS: UpdateSource = { kind: "feed", url: feedUrl("x64", "win32"), testFeed: false, install: "browser" };
+  const WINDOWS: UpdateSource = { kind: "feed", url: feedUrl("x64", "win32"), testFeed: false, install: "browser", platform: "win32" };
 
   it("opens the release zip only after Update, never touching Squirrel or the hub, signed or not", async () => {
     for (const releaseSigned of [true, false]) {

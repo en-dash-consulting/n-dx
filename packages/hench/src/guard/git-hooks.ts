@@ -12,9 +12,11 @@
  * The hook's policy (`git-hook` kind): read-write to the project, the git
  * common directory of a linked worktree and a private scratch directory;
  * read-only to the toolchain and to hench's own state and the operator's local
- * config; no credential directories; the tool network setting (`none` unless
- * the operator set `sandbox.network: "allow"`, which a hook that fetches
- * needs). The PRD stays writable because the commit stages PRD files hench
+ * config; no credential directories; the tool network setting (`loopback`
+ * unless the operator set `sandbox.network` to `none`, or to `allow`, which a
+ * hook that fetches needs). On Linux `loopback` is a private per-run loopback
+ * that reaches no host listener; on macOS it reaches every listener on the
+ * host's loopback, the accepted trade-off. The PRD stays writable because the commit stages PRD files hench
  * wrote and a formatter hook may rewrite staged files.
  *
  * When the operator turned the sandbox off, or the host has no backend, no
