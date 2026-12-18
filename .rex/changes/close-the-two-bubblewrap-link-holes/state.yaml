@@ -5,10 +5,10 @@ items:
     lastModified: "2026-12-18T19:03:49.968Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "98dc3d90-f06a-4794-b1a2-6979e426841c":
-    status: "in_progress"
     startedAt: "2026-12-18T19:41:05.022Z"
-    activeIntervals: [{"start":"2026-12-18T19:41:05.022Z"}]
-    lastModified: "2026-12-18T19:41:08.327Z"
+    activeIntervals: [{"end":"2026-12-18T19:44:03.734Z","start":"2026-12-18T19:41:05.022Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected d550603a9993005e0972ae0a09d53e6bcdfcf60e]: llm-client; llm-client failed again on a re-run\nFailing tests (42):\n- CLI checks advertised efforts, preserving operator flags: undefined\n- CLI checks advertised efforts, preserving operator flags: high\n- CLI checks advertised efforts, preserving operator flags: ultra\n- CLI checks advertised efforts, preserving operator flags: max\n- CLI checks advertised efforts, preserving operator flags: bogus\n- preserves child exit 0 when cleanup is irrecoverable and reports once\n- preserves child exit 7 when cleanup is irrecoverable and reports once\n- api: the codex CLI child gets the stored key under its own name only\n… and 34 more"
+    lastModified: "2026-12-18T19:44:05.191Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "eb57fe7b-6f02-4a7a-bc34-20c230bf8038":
     startedAt: "2026-12-18T19:05:16.815Z"
