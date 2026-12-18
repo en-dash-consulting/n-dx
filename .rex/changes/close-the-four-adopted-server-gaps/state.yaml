@@ -4,7 +4,14 @@ items:
     lastModified: "2026-12-18T22:28:15.341Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5e2d21c9-8690-442f-9a98-f0de6de9dc55":
-    lastModified: "2026-12-18T22:28:08.208Z"
+    status: "completed"
+    startedAt: "2026-12-18T22:37:42.641Z"
+    completedAt: "2026-12-18T22:40:52.252Z"
+    endedAt: "2026-12-18T22:40:52.252Z"
+    activeIntervals: [{"end":"2026-12-18T22:40:52.252Z","start":"2026-12-18T22:37:42.641Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "identifyAdopted reads a candidate identity, then keeps it only when a fresh /api/status answer for the project names the same pid; three new tests fail on the old code."
+    lastModified: "2026-12-18T22:40:52.252Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6950795e-0030-499d-89c1-95dd980eb7da":
     createdAt: "2026-12-18T22:28:02.248Z"

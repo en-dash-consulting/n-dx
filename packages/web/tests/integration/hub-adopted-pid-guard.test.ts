@@ -94,6 +94,9 @@ interface StandIn {
   port: number;
   /** "ok" answers `/api/status`; "hold" keeps the request open until {@link failHeld}; "down" answers 503. */
   mode: "ok" | "hold" | "down";
+  /** The directory and pid (`server.pid`) it answers with; a case may change them between probes. */
+  dir: string;
+  serverPid: number | undefined;
   /** Resolves when the first held probe arrives. */
   held: Promise<void>;
   /** Destroy every held probe's socket, so the probe fails. */
@@ -112,6 +115,8 @@ async function startStandIn(dir: string, serverPid?: number): Promise<StandIn> {
     server: null as unknown as Server,
     port: 0,
     mode: "ok",
+    dir,
+    serverPid,
     held: new Promise<void>((resolve) => {
       notifyHeld = resolve;
     }),
@@ -130,7 +135,8 @@ async function startStandIn(dir: string, serverPid?: number): Promise<StandIn> {
       return;
     }
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ projectDir: dir, ...(serverPid === undefined ? {} : { server: { pid: serverPid } }) }));
+    const pid = standIn.serverPid;
+    res.end(JSON.stringify({ projectDir: standIn.dir, ...(pid === undefined ? {} : { server: { pid } }) }));
   });
   standIn.port = await listenOnLoopback(standIn.server);
   return standIn;
@@ -481,6 +487,67 @@ describe("hub adopted pid whose identity cannot be read just before a signal", (
     expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)).toEqual(["SIGTERM", "SIGTERM", "SIGKILL"]);
     expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
     await exited;
+  });
+});
+
+describe("hub adopted pid identified only after the server confirms it again", () => {
+  /**
+   * The attach's first read fails; the retry after the server's answer runs
+   * `onRetry` (which changes what the server answers next) and reads `identity`,
+   * as does every later read.
+   */
+  function retryReads(decoy: Decoy, identity: string, onRetry: () => void) {
+    let reads = 0;
+    identityStub.read = async (pid) => {
+      if (pid !== decoy.pid) return null;
+      reads++;
+      if (reads === 1) return null;
+      if (reads === 2) onRetry();
+      return identity;
+    };
+  }
+
+  it("stores no identity, and sends no SIGTERM or SIGKILL, when the server stops answering before the retry is confirmed", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    // The server exits after answering and its pid now names another process, stably.
+    retryReads(decoy, "replacement", () => (standIn.mode = "down"));
+    const sent = recordSignals(false);
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), { stopGraceMs: STOP_GRACE_MS });
+    await sup.attach();
+    await sup.healthCheck();
+    await sup.stop();
+
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+    expect(sup.status()).toMatchObject({ pid: decoy.pid, port: standIn.port });
+    expect(sup.status().lastError).toMatch(/still running but could not be identified/);
+  });
+
+  it.each([
+    ["another pid", "pid"],
+    ["another project", "dir"],
+  ])("stores no identity when the fresh answer names %s", async (_label, change) => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const elsewhere = scratchDir("hub-pid-guard-other-");
+    const decoy = await decoyIn(repo);
+    const other = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    retryReads(decoy, "adopted", () => {
+      if (change === "pid") standIn.serverPid = other.pid;
+      else standIn.dir = elsewhere;
+    });
+    const sent = recordSignals(false);
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), { stopGraceMs: STOP_GRACE_MS });
+    await sup.attach();
+    // A stored identity would let this stop signal the pid.
+    await sup.stop();
+
+    expect(sent.filter(([pid]) => pid === decoy.pid || pid === other.pid)).toEqual([]);
+    expect(sup.status()).toMatchObject({ pid: decoy.pid, port: standIn.port });
+    expect(sup.status().lastError).toMatch(/still running but could not be identified/);
   });
 });
 
