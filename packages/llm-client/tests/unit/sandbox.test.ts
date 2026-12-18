@@ -494,7 +494,8 @@ describe("bubblewrap and a protected path replaced by a symlink", () => {
   });
 
   it("does not bind a PRD directory linked to a granted toolchain root that holds a credential", () => {
-    const cargo = join(home, ".cargo");
+    // resolve(), like homeSecretPaths(): on Windows join() leaves the root drive-less, so no credential would sit under it.
+    const cargo = resolve(home, ".cargo");
     const joined = plan([container, ndxRex], { [ndxRex]: cargo }, { ...p, readOnlyRoots: [cargo] });
     expect(joined).toContain(`--ro-bind-try ${cargo} ${cargo}`);
     expect(joined).not.toContain(roBind(ndxRex));
