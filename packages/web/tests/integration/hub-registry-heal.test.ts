@@ -2,16 +2,18 @@
  * A registry saved by an older hub names a binary per project (`ndxBin`). The
  * hub must never spawn it: on start it drops the field, writes the healed
  * registry back, and spawns every project server from its own entry — and a
- * live server that older record left running is replaced, not adopted.
+ * live server that older record left running is replaced, not adopted. One it
+ * cannot stop yet is withheld, and the registry remembers it is due.
  *
  * Children are the compiled `dist/cli/index.js serve`, so this needs a fresh
  * build (see built-server-guard.ts).
  */
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -19,6 +21,21 @@ import { assertFreshServerBuild } from "../helpers/built-server-guard.js";
 import { removeTempDir } from "../helpers/temp-dir.js";
 import { startHub, isPidAlive, registryPath } from "../../src/hub/index.js";
 import type { HubHandle } from "../../src/hub/index.js";
+
+/**
+ * Set to answer `readProcessIdentity` for the hub; null reads the real
+ * identity. Lets a case make an old server's identity unreadable, then
+ * readable, on every platform.
+ */
+const identityStub = vi.hoisted(() => ({ read: null as null | ((pid: number) => Promise<string | null>) }));
+
+vi.mock("../../src/hub/process-identity.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/hub/process-identity.js")>();
+  return {
+    ...actual,
+    readProcessIdentity: (pid: number) => (identityStub.read ? identityStub.read(pid) : actual.readProcessIdentity(pid)),
+  };
+});
 
 const WEB_PKG = resolve(fileURLToPath(import.meta.url), "../../..");
 const NDX_BIN = join(WEB_PKG, "dist/cli/index.js");
@@ -42,26 +59,88 @@ async function waitFor(check: () => boolean, timeoutMs = 10_000): Promise<void> 
   throw new Error("condition not met in time");
 }
 
+interface StaleServer {
+  child: ChildProcess;
+  pid: number;
+  port: number;
+  /** How many `/api/status` requests it has answered. */
+  statusHits(): number;
+}
+
 /**
  * A separate process answering `/api/status` for `dir`, as a server an older
  * hub started would — its own pid included, which the hub needs to stop it.
+ * It reports one dashboard run in progress, on the routes the hub counts
+ * running work from.
  */
-async function startStaleServer(dir: string): Promise<{ child: ChildProcess; port: number }> {
+async function startStaleServer(dir: string): Promise<StaleServer> {
   const script = `
     const http = require("node:http");
     const s = http.createServer((req, res) => {
       res.setHeader("Content-Type", "application/json");
+      if (req.url === "/api/hench/execute/status") {
+        res.end(JSON.stringify({ executions: [{ status: "running" }] }));
+        return;
+      }
+      if (req.url === "/api/live-work") {
+        res.end(JSON.stringify({ runs: 1, commands: 0, mcp: { open: 0, active: 0 }, sidecarTurns: { worktree: 0, hub: 0 } }));
+        return;
+      }
+      if (req.url === "/api/status") process.stdout.write("status\\n");
       res.end(JSON.stringify({ projectDir: ${JSON.stringify(dir)}, server: { pid: process.pid } }));
     });
-    s.listen(0, "127.0.0.1", () => process.stdout.write(String(s.address().port) + "\\n"));
+    s.listen(0, "127.0.0.1", () => process.stdout.write("port " + s.address().port + "\\n"));
   `;
   const child = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "inherit"] });
   strays.push(child);
+  let hits = 0;
   const port = await new Promise<number>((resolvePort, reject) => {
-    child.stdout!.once("data", (chunk: Buffer) => resolvePort(parseInt(chunk.toString(), 10)));
+    child.stdout!.on("data", (chunk: Buffer) => {
+      for (const line of chunk.toString().split("\n")) {
+        if (line.startsWith("port ")) resolvePort(parseInt(line.slice(5), 10));
+        else if (line === "status") hits++;
+      }
+    });
     child.once("exit", () => reject(new Error("stale server exited early")));
   });
-  return { child, port };
+  return { child, pid: child.pid!, port, statusHits: () => hits };
+}
+
+/** The first line a WebSocket upgrade to `path` on the hub is answered with. */
+function upgradeStatusLine(hubPort: number, path: string, token: string): Promise<string> {
+  return new Promise((resolveLine, reject) => {
+    const socket = connect(hubPort, "127.0.0.1", () => {
+      socket.write(
+        `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${hubPort}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`
+          + `Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nX-Ndx-Token: ${token}\r\n\r\n`,
+      );
+    });
+    let text = "";
+    socket.on("data", (chunk: Buffer) => {
+      text += chunk.toString();
+      const end = text.indexOf("\r\n");
+      if (end >= 0) {
+        resolveLine(text.slice(0, end));
+        socket.destroy();
+      }
+    });
+    socket.once("error", reject);
+  });
+}
+
+interface ProjectAnswer {
+  port: number | null;
+  pid: number | null;
+  status: { state: string; port: number | null; attached: boolean; lastError: string | null };
+}
+
+async function projectOf(hubPort: number, id: string, token: string): Promise<ProjectAnswer> {
+  const res = await fetch(`http://127.0.0.1:${hubPort}/api/hub/projects/${id}`, { headers: { "X-Ndx-Token": token } });
+  return ((await res.json()) as { project: ProjectAnswer }).project;
+}
+
+function savedRecord(home: string, id: string): Record<string, unknown> {
+  return (JSON.parse(readFileSync(registryPath(home), "utf-8")) as { projects: Record<string, Record<string, unknown>> }).projects[id];
 }
 
 beforeAll(() => {
@@ -76,6 +155,7 @@ beforeAll(() => {
 afterEach(async () => {
   while (hubs.length) await hubs.pop()!.close({ stopChildren: true });
   for (const child of strays.splice(0)) if (child.exitCode === null) child.kill("SIGKILL");
+  identityStub.read = null;
 });
 
 afterAll(async () => {
@@ -137,4 +217,97 @@ describe("hub registry healing", () => {
     expect(existsSync(marker)).toBe(false);
     expect(readFileSync(registryPath(home), "utf-8")).not.toContain("ndxBin");
   }, 60_000);
+
+  describe("a live old server whose identity cannot be read at first", () => {
+    /** A stale server for `id`, recorded with the planted binary, whose identity reads as `identity.value`. */
+    async function setUp(id: string) {
+      const home = mkdtempSync(join(scratch, "home-"));
+      const repo = mkdtempSync(join(scratch, "repo-"));
+      const stale = await startStaleServer(repo);
+      const identity = { value: null as string | null };
+      identityStub.read = async (pid) => (pid === stale.pid ? identity.value : null);
+      writeFileSync(registryPath(home), JSON.stringify({
+        version: 1,
+        projects: { [id]: legacyRecord(id, repo, { pid: stale.pid, port: stale.port }) },
+      }));
+      const tokenFile = join(home, "auth.token");
+      const options = {
+        port: 0, homeDir: home, selfBin: NDX_BIN, tokenFile,
+        supervisor: { portFileTimeoutMs: 30_000, stopGraceMs: 3_000 },
+      };
+      return { home, stale, identity, options, token: () => readFileSync(tokenFile, "utf-8").trim() };
+    }
+
+    it("is withheld while it cannot be stopped, still counts its runs, and is replaced once it can be", async () => {
+      const { home, stale, identity, options, token } = await setUp("gamma");
+      const hub = await startHub({ ...options, healthIntervalMs: 200 });
+      hubs.push(hub);
+      const base = `http://127.0.0.1:${hub.port}`;
+      const headers = { "X-Ndx-Token": token() };
+
+      const withheld = await projectOf(hub.port, "gamma", token());
+      expect(withheld.status.state).toBe("unreachable");
+      expect(withheld.port).toBeNull();
+      expect(withheld.status.port).toBeNull();
+      expect(withheld.pid).toBe(stale.pid);
+      expect(withheld.status.lastError).toContain("has not been replaced");
+      const record = savedRecord(home, "gamma");
+      expect(record.pendingReplacement).toBe(true);
+      expect(record).not.toHaveProperty("ndxBin");
+      expect(readFileSync(registryPath(home), "utf-8")).not.toContain(planted);
+
+      // The old server answers its health checks; that does not put it back in service.
+      const asked = stale.statusHits();
+      await waitFor(() => stale.statusHits() >= asked + 2);
+      const after = await projectOf(hub.port, "gamma", token());
+      expect(after.status.state).toBe("unreachable");
+      expect(after.status.lastError).toContain("has not been replaced");
+      expect(isPidAlive(stale.pid)).toBe(true);
+
+      // Nothing is routed to it: its prefix, the root alias and a WebSocket upgrade are refused.
+      for (const path of ["/p/gamma/api/status", "/api/status"]) {
+        const res = await fetch(`${base}${path}`, { headers });
+        expect(res.status).toBe(503);
+        expect(((await res.json()) as { error: string }).error).toContain("has not been replaced");
+      }
+      expect(await upgradeStatusLine(hub.port, "/p/gamma/", token())).toBe("HTTP/1.1 503 Service Unavailable");
+
+      // The run on it still counts: towards the run limit, and in the live-work answer.
+      const queue = (await (await fetch(`${base}/api/hub/queue`, { headers })).json()) as { running: number };
+      expect(queue.running).toBe(1);
+      const live = (await (await fetch(`${base}/api/hub/live-work`, { headers })).json()) as { runs: number; unchecked: string[] };
+      expect(live.runs).toBe(1);
+      expect(live.unchecked).toEqual([]);
+
+      // Once its identity can be read, a health check stops it and spawns the hub's own.
+      identity.value = "stale-server-identity";
+      await waitFor(() => !isPidAlive(stale.pid), 30_000);
+      await waitFor(() => savedRecord(home, "gamma").pendingReplacement === undefined, 30_000);
+      const replaced = await projectOf(hub.port, "gamma", token());
+      expect(replaced.pid).not.toBe(stale.pid);
+      expect(replaced.status.attached).toBe(false);
+      expect(existsSync(marker)).toBe(false);
+    }, 90_000);
+
+    it("is still replaced, not adopted, by a hub started from the saved registry", async () => {
+      const { home, stale, identity, options, token } = await setUp("delta");
+      const first = await startHub({ ...options, healthIntervalMs: 60_000 });
+      hubs.push(first); // closing it again in afterEach does nothing
+      expect((await projectOf(first.port, "delta", token())).status.state).toBe("unreachable");
+      // Left running for the next hub, as a hub replaced for an update leaves it.
+      await first.close({ stopChildren: false });
+      expect(isPidAlive(stale.pid)).toBe(true);
+      expect(savedRecord(home, "delta")).toMatchObject({ pendingReplacement: true, pid: stale.pid, port: stale.port });
+
+      identity.value = "stale-server-identity";
+      const second = await startHub({ ...options, healthIntervalMs: 60_000 });
+      hubs.push(second);
+      await waitFor(() => !isPidAlive(stale.pid), 30_000);
+      const project = await projectOf(second.port, "delta", token());
+      expect(project.status.state).toBe("healthy");
+      expect(project.status.attached).toBe(false);
+      expect(project.pid).not.toBe(stale.pid);
+      expect(savedRecord(home, "delta")).not.toHaveProperty("pendingReplacement");
+    }, 90_000);
+  });
 });
