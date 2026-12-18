@@ -667,6 +667,7 @@ describe("rex add with piped stdin", () => {
     await useTemplate(tmpDir);
 
     const result = spawnSync("node", [cliPath, "add", tmpDir], {
+      env: hermeticEnv(),
       input: "Add a notifications system with email and push support",
       encoding: "utf-8",
       timeout: 3000,
@@ -687,6 +688,7 @@ describe("rex add with piped stdin", () => {
 
     const input = "Add user authentication\nwith OAuth and JWT support\nand password reset";
     const result = spawnSync("node", [cliPath, "add", tmpDir], {
+      env: hermeticEnv(),
       input,
       encoding: "utf-8",
       timeout: 3000,
@@ -711,6 +713,7 @@ describe("rex add with piped stdin", () => {
       "node",
       [cliPath, "add", "Build caching layer", tmpDir],
       {
+        env: hermeticEnv(),
         input: "Add monitoring dashboard",
         encoding: "utf-8",
         timeout: 3000,
@@ -735,6 +738,7 @@ describe("rex add with piped stdin", () => {
       "node",
       [cliPath, "add", "Build caching layer", tmpDir],
       {
+        env: hermeticEnv(),
         input: "",
         encoding: "utf-8",
         timeout: 3000,
@@ -757,6 +761,7 @@ describe("rex add with piped stdin", () => {
     await useTemplate(tmpDir);
 
     const result = spawnSync("node", [cliPath, "add", tmpDir], {
+      env: hermeticEnv(),
       input: "Build a REST API for user management",
       encoding: "utf-8",
       timeout: 3000,

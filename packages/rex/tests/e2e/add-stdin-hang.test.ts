@@ -145,6 +145,7 @@ describe("rex add with an open stdin pipe", () => {
 
     const outcome = await new Promise<RunOutcome>((resolve) => {
       const child = spawn("node", [CLI, "parse-md", "--stdin=true"], {
+        env: hermeticEnv(),
         stdio: ["pipe", "pipe", "pipe"],
       });
       let stdout = "";

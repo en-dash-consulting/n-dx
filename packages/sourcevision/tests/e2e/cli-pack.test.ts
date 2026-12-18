@@ -9,6 +9,7 @@ import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const PACKAGE_JSON = join(import.meta.dirname, "../../package.json");
@@ -33,7 +34,7 @@ describe("sv pack (built CLI)", () => {
 
   function runPack(args: string[]): { stdout: string; stderr: string; status: number | null } {
     // NDX_HOME wins over N_DX_HOME in resolveNdxHome; --dry-run spawns no npm.
-    const env = { ...process.env, NDX_HOME: ndxHome };
+    const env = hermeticEnv({ ...process.env, NDX_HOME: ndxHome });
     delete env["N_DX_HOME"];
     const run = spawnSync(process.execPath, [CLI_PATH, "pack", ...args], {
       cwd: ndxHome,

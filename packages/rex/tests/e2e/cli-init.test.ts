@@ -174,7 +174,7 @@ describe("rex init", () => {
     const { status, stderr } = spawnSync(
       "node",
       [cliPath, "add", "epic", tmpDir, "--title=Second Epic"],
-      { encoding: "utf-8", timeout: 10000 },
+      { env: hermeticEnv(), encoding: "utf-8", timeout: 10000 },
     );
 
     expect(status).toBe(0);
@@ -267,7 +267,7 @@ describe("rex init on a new project (v2 default)", () => {
   let tmpDir: string;
 
   const userEnv = (): NodeJS.ProcessEnv => {
-    const env = { ...process.env };
+    const env = hermeticEnv();
     delete env[INIT_LAYOUT_ENV];
     delete env[LEGACY_NOTICE_ENV];
     return env;

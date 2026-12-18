@@ -832,9 +832,9 @@ Never widen the allow-list itself to get a test green.
 A test under `tests/e2e`, `tests/integration` or `packages/<pkg>/tests/e2e`
 that spawns one of our CLIs itself builds the env with `hermeticEnv` or the
 options with `withHarnessEnv`. `tests/e2e/hermetic-spawn-policy.test.js` fails
-a spawn that does not; its header says what a text scan cannot see. Its
-`PACKAGE_E2E_BASELINE` names package e2e files not yet converted; it only
-shrinks, and a listed file that no longer offends fails until removed.
+a spawn that does not; its header says what a text scan cannot see. A file
+that cannot use the harness goes in its `EXCEPTIONS` with the reason; an
+exception that no longer offends fails until removed.
 
 ### Hostile profile
 

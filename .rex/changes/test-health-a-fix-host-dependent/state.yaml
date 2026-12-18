@@ -149,6 +149,15 @@ items:
     resolutionDetail: "Closed by hand under the hub's hand-close rules; the gate did not pass. Work: 17c4b2ac2.\n- Gate (run 2ef51dc2): \"Test gate selected: root, desktop, graview, graview-face, hench, lang-go, lang-java, lang-kit, lang-php, lang-python, lang-runtime, lang-sql, lang-terraform, llm-client, rex, sourcevision, web\". Every failure was an accepted cause:\n  - local port refused: root, sourcevision and web refused to start; desktop hub-connection, graview-face serve.test.ts and llm-client local-provider-streaming hit listen EPERM;\n  - ps refused: hench's two test-gate-kill-tree tests;\n  - .hench hidden: llm-client repo-trust.\n- My own run outside the sandbox at 747464ce4 passed: run-all-tests all 17/17, root-policy 282/282, register record (report mode) \"0 unregistered, 0 stale, 0 missing\", cli-dev 2/2, scheduler-startup 12/12.\n- Linux and Windows have not run this commit; the Windows rows and the cmd.exe unwrap are proven only by the Windows CI legs, which must pass on all three systems before merge."
     lastModified: "2026-12-16T17:42:25.346Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5c145efd-80be-49d9-8689-d9c7397f0188":
+    status: "completed"
+    startedAt: "2026-12-18T21:01:22.867Z"
+    completedAt: "2026-12-18T22:04:49.801Z"
+    endedAt: "2026-12-18T22:04:49.801Z"
+    activeIntervals: [{"end":"2026-12-18T21:19:33.371Z","start":"2026-12-18T21:01:22.867Z"},{"end":"2026-12-18T22:04:49.801Z","start":"2026-12-18T22:04:49.801Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 799e50981febdc5a5c45b4ca1013fbee642e4cf4]: sourcevision; root, sourcevision failed again on a re-run\nFailing tests (3):\n- reads a live process's command line\n- tests/unit/analyzers/analyze-progress.test.ts > readProcessCommandLine > reads a live process's command line\n  AssertionError: the given combination of arguments (null and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string\n- tests/e2e/prd-line-endings.test.js > reads a live process's command line"
+    lastModified: "2026-12-18T22:04:49.801Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5cbd131e-4f57-4561-bcc3-490c0907c207":
     status: "completed"
     startedAt: "2026-12-17T20:54:45.792Z"

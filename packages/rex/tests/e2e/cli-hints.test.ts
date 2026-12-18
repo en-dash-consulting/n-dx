@@ -53,6 +53,7 @@ describe("rex CLI hint surfacing and follow-through", () => {
     tmpDir = await mkdtemp(join(tmpdir(), "rex-hints-"));
     // Initialize so unknown-command hints are reachable (see runResult docs).
     execFileSync("node", [CLI_PATH, "init", tmpDir], {
+      env: hermeticEnv(),
       encoding: "utf-8",
       timeout: TIMEOUT,
       stdio: "pipe",

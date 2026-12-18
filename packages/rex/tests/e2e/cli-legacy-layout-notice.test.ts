@@ -13,12 +13,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { LEGACY_LAYOUT_NOTICE, LEGACY_NOTICE_ENV } from "../../src/cli/legacy-layout-notice.js";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 
-/** The inherited environment without the notice switch: `ndx work` on a v1 tree exports it as "off". */
+/** The harness environment without the notice switch: `ndx work` on a v1 tree exports it as "off". */
 function cleanEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env };
+  const env = hermeticEnv();
   delete env[LEGACY_NOTICE_ENV];
   return env;
 }
@@ -67,7 +68,7 @@ describe("rex on a v1 PRD", () => {
     const out = spawnSync("node", [cliPath, "status", dir], {
       encoding: "utf-8",
       timeout: 20_000,
-      env: { ...process.env, [LEGACY_NOTICE_ENV]: "off" },
+      env: { ...hermeticEnv(), [LEGACY_NOTICE_ENV]: "off" },
     });
     expect(out.status).toBe(0);
     expect(count(out.stderr)).toBe(0);

@@ -1,6 +1,6 @@
 /**
  * Every root e2e and integration test, and every packages/<pkg>/tests/e2e
- * test outside PACKAGE_E2E_BASELINE, starts our CLIs through the hermetic
+ * test, starts our CLIs through the hermetic
  * harness (TESTING.md#hermetic-harness): an allow-listed PATH, a temp home,
  * the fetch recorder. A CLI spawned with the worker's own env reads the
  * developer's home (~/.codex/config.toml, a global `rex` on PATH) and passes
@@ -40,33 +40,6 @@ const SCAN_DIRS = ["tests/e2e", "tests/integration", ...PACKAGE_E2E_DIRS];
 
 /** file → why it starts a CLI outside the harness. Keep it short. */
 const EXCEPTIONS = {};
-
-/**
- * Package e2e files that started a CLI outside the harness when the scan was
- * extended to packages/<pkg>/tests/e2e. A follow-up converts them; the list
- * only shrinks, and no file may join it.
- */
-const PACKAGE_E2E_BASELINE = [
-  "packages/graview/tests/e2e/serve-face.test.ts",
-  "packages/hench/tests/e2e/cli-init.test.ts",
-  "packages/rex/tests/e2e/add-stdin-hang.test.ts",
-  "packages/rex/tests/e2e/cli-hints.test.ts",
-  "packages/rex/tests/e2e/cli-init.test.ts",
-  "packages/rex/tests/e2e/cli-legacy-layout-notice.test.ts",
-  "packages/rex/tests/e2e/cli-migrate-diff.test.ts",
-  "packages/rex/tests/e2e/cli-smart-add.test.ts",
-  "packages/sourcevision/tests/e2e/cli-analyze-credentials.test.ts",
-  "packages/sourcevision/tests/e2e/cli-analyze-manifest-packs.test.ts",
-  "packages/sourcevision/tests/e2e/cli-analyze-parse-issues.test.ts",
-  "packages/sourcevision/tests/e2e/cli-analyze-php-docroot-routes.test.ts",
-  "packages/sourcevision/tests/e2e/cli-analyze-schema-version.test.ts",
-  "packages/sourcevision/tests/e2e/cli-analyze-third-party.test.ts",
-  "packages/sourcevision/tests/e2e/cli-analyze.test.ts",
-  "packages/sourcevision/tests/e2e/cli-legacy-php-estate.test.ts",
-  "packages/sourcevision/tests/e2e/cli-pack.test.ts",
-  "packages/sourcevision/tests/e2e/cli-serve.test.ts",
-  "packages/sourcevision/tests/e2e/cli-workspace-discover.test.ts",
-];
 
 /** A literal path to one of our CLIs. */
 const CLI_PATH_RE = /core\/cli\.js|["'`]cli\.js["'`]|dist\/cli\/|["'`]dist["'`]\s*,\s*["'`]cli["'`]|bin\/(?:rex|hench|sourcevision)\.js/;
@@ -251,7 +224,7 @@ describe("root e2e and integration tests and package e2e tests start our CLIs th
 
   it("no file starts a CLI with the worker's own env", () => {
     const unexpected = Object.entries(found)
-      .filter(([file]) => !(file in EXCEPTIONS) && !PACKAGE_E2E_BASELINE.includes(file))
+      .filter(([file]) => !(file in EXCEPTIONS))
       .map(([file, lines]) => `${file}:${lines.join(",")}`);
     expect(
       unexpected,
@@ -264,11 +237,6 @@ describe("root e2e and integration tests and package e2e tests start our CLIs th
   it("every exception still applies", () => {
     const stale = Object.keys(EXCEPTIONS).filter((file) => !existsSync(join(ROOT, file)) || !(file in found));
     expect(stale, "These files no longer start a CLI outside the harness; remove them from EXCEPTIONS").toEqual([]);
-  });
-
-  it("every package e2e baseline file still starts a CLI outside the harness", () => {
-    const stale = PACKAGE_E2E_BASELINE.filter((file) => !existsSync(join(ROOT, file)) || !(file in found));
-    expect(stale, "These files no longer start a CLI outside the harness; remove them from PACKAGE_E2E_BASELINE").toEqual([]);
   });
 
   it("every exception gives a reason", () => {
