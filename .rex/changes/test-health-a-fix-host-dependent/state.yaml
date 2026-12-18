@@ -239,10 +239,13 @@ items:
     lastModified: "2026-12-18T06:07:18.398Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b0bc36aa-c2b4-4784-9ee6-387b93ffb719":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-18T18:05:47.000Z"
-    activeIntervals: [{"start":"2026-12-18T18:05:47.000Z"}]
-    lastModified: "2026-12-18T18:05:47.627Z"
+    completedAt: "2026-12-18T18:19:35.825Z"
+    endedAt: "2026-12-18T18:19:35.825Z"
+    activeIntervals: [{"end":"2026-12-18T18:15:25.458Z","start":"2026-12-18T18:05:47.000Z"},{"end":"2026-12-18T18:19:35.825Z","start":"2026-12-18T18:19:35.825Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 02846b115662e9326d9165050803778b3ae1eb0d]: workspace; root failed again on a re-run\nFailing tests (1):\n- tests/e2e/prd-line-endings.test.js\n  Error: EPERM: operation not permitted, scandir '/Users/ryankeith/work-internal/n-dx/.claude/worktrees/exciting-albattani-78e990/.rex/product'"
+    lastModified: "2026-12-18T18:19:35.825Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b218e532-14c2-4c30-9151-c68a2a4d290f":
     status: "completed"
