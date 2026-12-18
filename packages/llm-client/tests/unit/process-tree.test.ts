@@ -706,6 +706,36 @@ describe("terminateProcessTree — Windows", () => {
     expect(result.failedLookups).toEqual([]);
   });
 
+  it("reports an incomplete kill when taskkill exits non-zero and only the fallback stops the child", async () => {
+    const child = fakeChild(777);
+    const spawnImpl = (() => {
+      const killer = new EventEmitter();
+      setTimeout(() => killer.emit("close", 1), 5);
+      return killer;
+    }) as unknown as typeof import("node:child_process").spawn;
+
+    const result = await terminateProcessTree(child, { ...win, spawnImpl });
+
+    expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(result).toMatchObject({
+      complete: false,
+      treeWalkFailed: true,
+      failedLookups: [{ command: "taskkill /PID 777 /T /F", reason: "exit 1" }],
+    });
+    expect(describeIncompleteTreeKill(result)).toContain("`taskkill /PID 777 /T /F` failed (exit 1)");
+  });
+
+  it("stays complete when taskkill exits zero but only the fallback stops the child", async () => {
+    // Only a non-zero exit is taskkill's own report of failure; this pins the rule's edge.
+    const child = fakeChild(777);
+    const spawn = fakeSpawn();
+
+    const result = await terminateProcessTree(child, { ...win, spawnImpl: spawn.impl });
+
+    expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(result.complete).toBe(true);
+  });
+
   it("never signals a process group on Windows", async () => {
     const child = fakeChild(777);
     const killGroup = vi.fn();
