@@ -24,7 +24,8 @@
  *   `process.kill` with the same SIGTERM→SIGKILL escalation — and only when the
  *   server reported the recorded pid as its own (`server.pid`), while the pid
  *   still names the process adopted ({@link readProcessIdentity}, read at
- *   attach and again before each signal), and never the hub's own. Any other
+ *   attach, or later when the server confirms the pid again after the read,
+ *   and checked before each signal), and never the hub's own. Any other
  *   pid is forgotten, never signalled.
  * - **health** — every interval the hub asks each child `GET /api/status`.
  *   A child that stops answering is marked unreachable and respawned once;
@@ -321,19 +322,30 @@ export class ProjectSupervisor {
     return health.ok && health.projectDir !== null && sameDirectory(health.projectDir, this.record.repoRoot);
   }
 
+  /** Whether a status answer is this project's server naming the adopted pid as its own. */
+  private namesAdopted(health: ProjectHealth, adopted: AdoptedProcess): boolean {
+    return health.serverPid === adopted.pid && this.answersForProject(health);
+  }
+
   /**
-   * Read the adopted pid's identity again while there is fresh proof it is
-   * this project's server: a status answer for this repository naming that
-   * pid. Attach reads it once, before its probe; a read that failed then (a
-   * PowerShell past its timeout, a missing lsof) would otherwise leave the
-   * server unstoppable for the hub's whole life. The server has just answered,
-   * so its pid cannot have been reused in between.
+   * Read the identity of an adopted pid that has none, after `health` (a
+   * status answer for this repository naming that pid). Attach reads it once,
+   * before its probe; a read that failed then (a PowerShell past its timeout,
+   * a missing lsof) would otherwise leave the server unstoppable for the hub's
+   * whole life. The server may exit after answering and its pid be reused
+   * before the read, so the identity read is only a candidate: it is kept
+   * once a fresh answer, taken after the read, still names the pid for this
+   * project. A probe cancelled by {@link close} fails, so it keeps nothing.
    */
   private async identifyAdopted(health: ProjectHealth): Promise<void> {
     const adopted = this.adopted;
-    if (!adopted || adopted.identity !== null || health.serverPid !== adopted.pid || !this.answersForProject(health)) return;
-    const identity = await readProcessIdentity(adopted.pid);
-    if (identity !== null && this.adopted === adopted) this.adopted = { pid: adopted.pid, identity };
+    if (!adopted || adopted.identity !== null || !this.namesAdopted(health, adopted)) return;
+    const candidate = await readProcessIdentity(adopted.pid);
+    const port = this.record.port;
+    if (candidate === null || port === null || this.closed) return;
+    const fresh = await this.probe(port);
+    if (this.closed || this.adopted !== adopted || !this.namesAdopted(fresh, adopted)) return;
+    this.adopted = { pid: adopted.pid, identity: candidate };
   }
 
   /** Record a health check that answered: healthy, and seen, as of now. */
