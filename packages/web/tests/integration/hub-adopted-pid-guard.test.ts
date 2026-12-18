@@ -421,6 +421,69 @@ describe("hub adopted pid whose identity could not be read at attach", () => {
   });
 });
 
+describe("hub adopted pid whose identity cannot be read just before a signal", () => {
+  /** Identity reads for `decoy` answer `reads` in order, then `then` for every later read. */
+  function identitySequence(decoy: Decoy, reads: Array<string | null>, then: string) {
+    const left = [...reads];
+    identityStub.read = async (pid) => (pid !== decoy.pid ? null : left.length ? left.shift()! : then);
+  }
+
+  it("keeps a live identified server, unsignalled, when the read before SIGTERM fails, and stops it once it reads the same", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    // Attach: both reads fail. Health tick: identified as "adopted". Failed tick's stop: unreadable.
+    identitySequence(decoy, [null, null, "adopted", null], "adopted");
+    const sent = recordSignals(true);
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), { stopGraceMs: STOP_GRACE_MS });
+    await sup.attach();
+    await sup.healthCheck();
+    // A failed health check would respawn: the server stays, and nothing is spawned beside it.
+    standIn.mode = "down";
+    await sup.healthCheck();
+
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+    expect(sup.status().state).not.toBe("stopped");
+    expect(sup.status()).toMatchObject({ pid: decoy.pid, port: standIn.port });
+    // A spawn attempt would have replaced this with NO_NDX_BIN.
+    expect(sup.status().lastError).toMatch(/still running but could not be identified/);
+
+    // The identity reads the same again: a later stop signals it.
+    const exited = new Promise((resolve) => decoy.child.once("exit", resolve));
+    await sup.stop();
+    expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)[0]).toBe("SIGTERM");
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
+    await exited;
+  });
+
+  it("sends no SIGKILL, and keeps the server, when its identity cannot be read after SIGTERM", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    // Attach: identified. Stop: same before SIGTERM, unreadable before SIGKILL.
+    identitySequence(decoy, ["adopted", "adopted", null], "adopted");
+    const sent = recordSignals(true);
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), { stopGraceMs: STOP_GRACE_MS });
+    await sup.attach();
+    // The decoy survives SIGTERM, so the stop reaches the check before SIGKILL.
+    await sup.stop();
+
+    expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)).toEqual(["SIGTERM"]);
+    expect(sup.status()).toMatchObject({ pid: decoy.pid, port: standIn.port });
+    expect(sup.status().lastError).toMatch(/still running but could not be identified/);
+    expect(decoy.child.exitCode).toBeNull();
+    expect(decoy.child.signalCode).toBeNull();
+
+    const exited = new Promise((resolve) => decoy.child.once("exit", resolve));
+    await sup.stop();
+    expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)).toEqual(["SIGTERM", "SIGTERM", "SIGKILL"]);
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
+    await exited;
+  });
+});
+
 describe("hub adopted-pid confirmation", () => {
   it("sends no signal to a recorded pid whose probe failed, when no server could be started either", async () => {
     const repo = scratchDir("hub-pid-guard-repo-");

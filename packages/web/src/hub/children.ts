@@ -229,21 +229,28 @@ interface AdoptedProcess {
 }
 
 /**
- * Whether `adopted` may be signalled now: never the hub's own pid, and only
- * while the pid still names the process that was adopted.
+ * Whether the pid still names the adopted process: `same` may be signalled;
+ * `different` (another process, or the hub's own pid) never; `unavailable`
+ * when no identity is known or it could not be read now, so it cannot tell.
  */
-async function stillAdopted(adopted: AdoptedProcess): Promise<boolean> {
-  if (adopted.pid === process.pid || adopted.identity === null) return false;
-  return (await readProcessIdentity(adopted.pid)) === adopted.identity;
+async function adoptedIdentity(adopted: AdoptedProcess): Promise<"same" | "different" | "unavailable"> {
+  if (adopted.pid === process.pid) return "different";
+  if (adopted.identity === null) return "unavailable";
+  const now = await readProcessIdentity(adopted.pid);
+  if (now === null) return "unavailable";
+  return now === adopted.identity ? "same" : "different";
 }
 
 /**
  * Stop a process the hub did not spawn: SIGTERM, wait, SIGKILL. The identity
- * is checked again before each signal; a pid that no longer names the adopted
- * process is left alone, and the result says so.
+ * is checked again before each signal; a pid that names another process, or
+ * that cannot be identified while it is alive, is left alone, and the result
+ * says which. One that has exited by then is stopped.
  */
-async function stopForeignPid(adopted: AdoptedProcess, graceMs: number): Promise<"stopped" | "unidentified"> {
-  if (!(await stillAdopted(adopted))) return "unidentified";
+async function stopForeignPid(adopted: AdoptedProcess, graceMs: number): Promise<"stopped" | "different" | "unavailable"> {
+  const before = await adoptedIdentity(adopted);
+  if (before === "different") return "different";
+  if (before === "unavailable") return isPidAlive(adopted.pid) ? "unavailable" : "stopped";
   try {
     process.kill(adopted.pid, "SIGTERM");
   } catch {
@@ -254,7 +261,9 @@ async function stopForeignPid(adopted: AdoptedProcess, graceMs: number): Promise
     if (!isPidAlive(adopted.pid)) return "stopped";
     await sleep(100);
   }
-  if (!(await stillAdopted(adopted))) return "unidentified";
+  const after = await adoptedIdentity(adopted);
+  if (after === "different") return "different";
+  if (after === "unavailable") return isPidAlive(adopted.pid) ? "unavailable" : "stopped";
   try {
     process.kill(adopted.pid, "SIGKILL");
   } catch {
@@ -552,25 +561,27 @@ export class ProjectSupervisor {
       if (this.adopted?.pid === pid && this.adopted.identity === null && this.record.port !== null && !this.closed) {
         await this.identifyAdopted(await this.probe(this.record.port));
       }
-      // A pid this supervisor neither spawned nor adopted is unidentified, so never signalled.
-      const adopted = this.adopted?.pid === pid ? this.adopted : { pid, identity: null };
-      if ((await stopForeignPid(adopted, this.opts.stopGraceMs)) === "unidentified") {
-        if (this.adopted === adopted && adopted.identity === null && adopted.pid !== process.pid && isPidAlive(pid)) {
-          // Proven to be this project's server at attach, but never identified,
-          // so it cannot be signalled. It is still running: keep its pid and
-          // port, so the hub neither reports it stopped nor starts a second
-          // server beside it, and the next hub can adopt it again.
-          this.stopping = false;
-          this.attached = false;
-          // Not "stopped": that state lets spawnAndWait start a server beside it.
-          // Only attach reaches here from "stopped", just after the server answered.
-          if (this.state === "stopped") this.state = "healthy";
-          this.lastError = `pid ${pid} is still running but could not be identified, so the hub did not stop it`;
-          this.opts.log?.(`[hub] ${this.record.id}: ${this.lastError}`);
-          return;
-        }
+      // A pid this supervisor neither spawned nor adopted is never signalled, only forgotten.
+      const adopted = this.adopted?.pid === pid ? this.adopted : null;
+      const result = adopted ? await stopForeignPid(adopted, this.opts.stopGraceMs) : "different";
+      if (result === "unavailable" && this.adopted === adopted && isPidAlive(pid)) {
+        // Proven to be this project's server at attach, but its identity
+        // cannot be read now, so it cannot be signalled. It is still running:
+        // keep its pid, port and adoption, so the hub neither reports it
+        // stopped nor starts a second server beside it, a later stop or
+        // health check tries again, and the next hub can adopt it again.
+        this.stopping = false;
+        this.attached = false;
+        // Not "stopped": that state lets spawnAndWait start a server beside it.
+        // Only attach reaches here from "stopped", just after the server answered.
+        if (this.state === "stopped") this.state = "healthy";
+        this.lastError = `pid ${pid} is still running but could not be identified, so the hub did not stop it`;
+        this.opts.log?.(`[hub] ${this.record.id}: ${this.lastError}`);
+        return;
+      }
+      if (result === "different") {
         this.opts.log?.(
-          `[hub] ${this.record.id}: pid ${pid} is not the server it adopted, or cannot be identified; forgetting it without a signal`,
+          `[hub] ${this.record.id}: pid ${pid} is not the server it adopted; forgetting it without a signal`,
         );
       }
     }
