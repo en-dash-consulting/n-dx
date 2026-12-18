@@ -11,7 +11,14 @@ items:
     lastModified: "2026-12-18T22:28:15.341Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "85c6c9f4-21d8-4eb4-9cdb-055ba818e7aa":
-    lastModified: "2026-12-18T22:28:05.081Z"
+    status: "completed"
+    startedAt: "2026-12-18T22:33:32.085Z"
+    completedAt: "2026-12-18T22:36:51.179Z"
+    endedAt: "2026-12-18T22:36:51.179Z"
+    activeIntervals: [{"end":"2026-12-18T22:36:51.179Z","start":"2026-12-18T22:33:32.085Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Three-way adopted identity check (same/different/unavailable); unavailable on a live pid keeps pid, port and adoption without a signal, before SIGTERM and before SIGKILL."
+    lastModified: "2026-12-18T22:36:51.179Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f34dacae-6d0e-4151-83a7-d9afaf554d24":
     lastModified: "2026-12-18T22:28:11.911Z"
