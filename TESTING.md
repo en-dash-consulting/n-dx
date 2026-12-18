@@ -195,8 +195,8 @@ them most tests in `@n-dx/lang-runtime` and the `@n-dx/lang-*` packs, and
 sourcevision's pack tests, **skip** and pass green — `skipUnlessGrammar`
 (lang-runtime) and `skipUnlessPackRuns`
 (`packages/sourcevision/tests/helpers/workspace-pack.ts`) name the missing
-grammar as the skip reason. The suites affected are listed by
-`node scripts/grammar-suites.mjs`.
+grammar as the skip reason. `node scripts/grammar-suites.mjs --list` prints
+the affected suites, one per line.
 
 ```sh
 pnpm -r --workspace-concurrency=1 run build:grammars   # every pack, one at a time, as CI does
