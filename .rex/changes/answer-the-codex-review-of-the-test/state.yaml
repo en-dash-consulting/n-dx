@@ -1,9 +1,8 @@
 schema: "rex/v2"
 items:
   "08d08c6f-4ad6-4490-b09d-735663a418ad":
-    needsPlacement: true
     createdAt: "2026-12-18T02:37:02.418Z"
-    lastModified: "2026-12-18T02:37:12.006Z"
+    lastModified: "2026-12-18T02:38:21.342Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "75fe12bb-7553-4e92-8207-a72c3066ebff":
     status: "completed"
