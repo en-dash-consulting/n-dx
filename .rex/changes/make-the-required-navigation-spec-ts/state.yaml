@@ -1,0 +1,46 @@
+schema: "rex/v2"
+items:
+  "86195bbf-f67a-4c1a-b3d6-0fd6ace0dac8":
+    status: "completed"
+    startedAt: "2026-12-17T17:44:42.546Z"
+    completedAt: "2026-12-17T17:44:42.546Z"
+    endedAt: "2026-12-17T17:44:42.546Z"
+    activeIntervals: [{"end":"2026-12-17T17:44:42.546Z","start":"2026-12-17T17:44:42.546Z"}]
+    appliedAt: "2026-12-17T17:44:42.546Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-17T16:36:01.628Z"
+    lastModified: "2026-12-17T17:44:42.546Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "98aaa2df-5616-476c-ad15-fa91771de7a1":
+    status: "completed"
+    startedAt: "2026-12-17T16:47:16.537Z"
+    completedAt: "2026-12-17T16:48:51.421Z"
+    endedAt: "2026-12-17T16:48:51.421Z"
+    activeIntervals: [{"end":"2026-12-17T16:48:26.516Z","start":"2026-12-17T16:47:16.537Z"},{"end":"2026-12-17T16:48:51.421Z","start":"2026-12-17T16:48:51.421Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected f7241cbce48d493db8b45df3c72493c72aa6399f]: web\nLast 20 lines of the test gate output:\n──────── root policy (static) ────────\n RUN  v5.1.2 /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22\n Test Files  9 passed (9)\n      Tests  271 passed (271)\n   Start at  11:48:19\n   Duration  3.14s (tests 96%, setup 2%, transform 1%, import 1%)\n──────── @n-dx/web ────────\n> @n-dx/web@1.0.1 test /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/web\n> node ../../scripts/run-vitest-bind-aware.mjs web\ntest-gate: excluded={\"profile\":\"web\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/unit/server/capture-ask.test.ts\",\"tests/unit/server/capture-next-steps.test.ts\",\"tests/unit/server/capture-recommendations.test.ts\",\"tests/unit/server/con…\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n/Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/web:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @n-dx/web@1.0.1 test: `node ../../scripts/run-vitest-bind-aware.mjs web`\nExit status 1\n──────── summary ────────\n  PASS  root policy (static)\n  FAIL  @n-dx/web             → .test-logs/n-dx-web.log\n1/2 suites passed — failed: @n-dx/web\ntest-gate: failed-suites=web\nValidation slot: ran inside the slot of the process that started this runner"
+    resolutionType: "code-change"
+    resolutionDetail: "navigation.spec.ts now imports STAGE_ORDER and polls the .stage-card data-stage values to equal it in order, with the same 10_000 ms timeout, replacing the stale toHaveCount(4) (fd96eb335). Test-only; closed on evidence, see the gate_verified_on_evidence log entry."
+    lastModified: "2026-12-17T16:48:51.421Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "cae0b8c4-2e88-4919-a878-6c6156a8302e":
+    status: "completed"
+    startedAt: "2026-12-17T16:39:39.710Z"
+    completedAt: "2026-12-17T16:46:59.198Z"
+    endedAt: "2026-12-17T16:46:59.198Z"
+    activeIntervals: [{"end":"2026-12-17T16:42:38.416Z","start":"2026-12-17T16:39:39.710Z"},{"end":"2026-12-17T16:46:59.198Z","start":"2026-12-17T16:46:59.198Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 62e8f53a3fe1b23b821dd85804822f286e91cc3f]: web, core\nFailing tests (10):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- tests/integration/command-effects-manifest-contract.test.js > command manifest ↔ core effects\n  Error: Required loopback fixture unavailable (EPERM)\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > shows 'Assistant surfaces:' header in init summary\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-gjVg0B/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > shows both 'Claude Code' and 'Codex' labels\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-gjVg0B/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > mentions both CLAUDE.md and AGENTS.md artifacts\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-gjVg0B/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > shows 'Assistant surfaces:' header in init summary\n… and 2 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Removed ws://[::1]:* from PAGE_CSP connect-src (now exactly 'self' ws://localhost:* ws://127.0.0.1:*), updated the comment, pinned the value and a no-bracketed-host check in response-headers.test.ts, and added a patch changeset (10866d852, review repair 23ea5432c). The gate was verified outside the sandbox; see the gate_verified_outside_sandbox log entry."
+    lastModified: "2026-12-17T16:46:59.198Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "e53c4b23-13c2-4b0c-92c3-a971ae5e9cfb":
+    status: "completed"
+    startedAt: "2026-12-17T17:31:38.148Z"
+    completedAt: "2026-12-17T17:44:42.546Z"
+    endedAt: "2026-12-17T17:44:42.546Z"
+    activeIntervals: [{"end":"2026-12-17T17:40:36.293Z","start":"2026-12-17T17:31:38.148Z"},{"end":"2026-12-17T17:44:42.546Z","start":"2026-12-17T17:44:42.546Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 60780eb7277f22cb36c5b9966218d895d2de0274]: web, core\nFailing tests (10):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- tests/integration/command-effects-manifest-contract.test.js > command manifest ↔ core effects\n  Error: Required loopback fixture unavailable (EPERM)\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > shows 'Assistant surfaces:' header in init summary\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-IiOxr5/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > shows both 'Claude Code' and 'Codex' labels\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-IiOxr5/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > init output includes both assistant labels > mentions both CLAUDE.md and AGENTS.md artifacts\n  Error: Command failed: node /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/core/cli.js init --provider=codex /private/var/folders/b8/f9f4rws92f1g9sy6f3scp1zc0000gn/T/hench-sbx-IiOxr5/ndx-parity-i…\n- tests/e2e/assistant-parity-smoke.test.js > shows 'Assistant surfaces:' header in init summary\n… and 2 more"
+    resolutionType: "code-change"
+    resolutionDetail: "readQueuePlan checks prdLayout before spawning; GET /api/hench/plan-queue answers 200 { layout: \"v1\" } on v1 and still 500 on a v2 planner failure; ReadyNext renders a muted role=status note naming `<cli> migrate`; server, viewer and sidecar tests added; patch changeset for @n-dx/web (04763bb6c). Closed on evidence: see the gate_verified_outside_sandbox log entry."
+    lastModified: "2026-12-17T17:44:42.546Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
