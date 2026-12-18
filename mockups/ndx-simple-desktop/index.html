@@ -182,6 +182,12 @@ h1,h2,h3,p{margin:0}
 .crow input{width:18px;height:18px;accent-color:var(--teal);margin-top:2px;flex:none}
 .crow .ex{margin:6px 0 0;padding:0;list-style:none;color:var(--muted);font-size:12px;font-family:var(--mono)}
 .tierh{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap}
+.pname{font:inherit;font-weight:700;color:inherit;background:none;border:1px solid transparent;border-radius:6px;cursor:pointer;padding:3px 8px;margin-left:-4px}
+.pname:hover,.pname[aria-expanded="true"]{background:var(--hover);border-color:var(--border)}
+.pmenu{position:absolute;top:calc(100% + 6px);left:-4px;z-index:40;width:290px;background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;padding:6px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.pi{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:8px 10px;color:inherit;font:inherit;cursor:pointer}
+.pi:hover{background:var(--hover)}.pi .su{display:block;color:var(--dim);font-size:12px}.pi .glyph{width:20px;text-align:center;color:var(--dim);font-weight:700}
+.land{border:1px solid var(--teal-dim);background:var(--teal-panel);border-radius:10px;padding:18px 20px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}
 .okchip{border:0;cursor:pointer;font:inherit;font-size:11px;font-weight:600}
 .kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px}
 [hidden]{display:none!important}
@@ -210,6 +216,8 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
   <button class="btn sm" data-act="multi" id="multiBtn" aria-pressed="false">Several builds at once</button>
   <button class="btn sm primary" data-act="tour">Start slideshow</button>
   <button class="btn sm ghost" data-go="welcome">Show first visit</button>
+  <button class="btn sm ghost" data-act="first-owner">First open: after setup</button>
+  <button class="btn sm ghost" data-act="first-mate">First open: teammate</button>
   <button class="btn sm ghost" data-act="reset">Reset prototype</button>
 </div>
 
@@ -231,7 +239,15 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
     <div class="titlebar">
       <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
       <button class="icon-btn" data-act="toggle-side" aria-label="Collapse or expand sidebar" title="Collapse or expand sidebar">☰</button>
-      <span class="logo">dx</span><button data-go="about" title="What is this project?" style="font:inherit;font-weight:700;color:inherit;background:none;border:0;cursor:pointer;padding:0">my-shop</button><span class="chip mono">saved 4m ago</span>
+      <span class="logo">dx</span><span style="position:relative"><button class="pname" id="pbtn" data-act="pmenu" aria-haspopup="menu" aria-expanded="false" aria-controls="pmenu">my-shop <span aria-hidden="true" class="dim">▾</span></button>
+        <div class="pmenu" id="pmenu" role="menu" hidden>
+          <button role="menuitem" class="pi" data-go="about"><span class="glyph">?</span><span><b>About my-shop</b><span class="su">What this project is and what it does</span></span></button>
+          <div class="eyebrow" style="padding:8px 10px 4px">Projects</div>
+          <button role="menuitem" class="pi" data-go="home"><span class="dot"></span><span><b>my-shop</b><span class="su">Open now</span></span><span class="tick" style="margin-left:auto">✓</span></button>
+          <button role="menuitem" class="pi" data-go="welcome"><span class="dot off"></span><span><b>n-dx-sample</b><span class="su">Practice project</span></span></button>
+          <div style="border-top:1px solid var(--border);margin:6px 0"></div>
+          <button role="menuitem" class="pi"><span class="glyph">+</span><span><b>Open another folder…</b></span></button>
+        </div></span><span class="chip mono">saved 4m ago</span>
       <span class="sp"></span>
       <div class="seg" role="group" aria-label="View mode"><button aria-pressed="true">Simple</button><button aria-pressed="false" title="Opens today's full dashboard">Advanced</button></div>
       <button class="btn sm" data-act="toggle-guide" id="guideBtn">Guide</button>
@@ -254,6 +270,7 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
           <button class="btn sm" data-q="Why did it stop?">Why did it stop?</button>
           <button class="btn sm" data-q="How much have I spent?">How much have I spent?</button>
           <button class="btn sm" data-q="What needs me?">What needs me?</button>
+          <button class="btn sm" data-q="What is this project?">What is this project?</button>
           <button class="btn sm" data-q="Add a newsletter sign-up to the footer">Add a newsletter sign-up to the footer</button>
         </div>
         <form id="gform"><label for="gin" style="position:absolute;left:-9999px">Ask the guide</label><input id="gin" class="field" style="min-height:36px" placeholder="Ask anything, or describe something to build" autocomplete="off"><button class="btn sm primary" style="min-height:36px">Send</button></form>
@@ -376,7 +393,7 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
   <section class="panel" style="border-color:var(--border-strong);gap:14px"><div style="display:flex;gap:12px;align-items:center"><span class="num now">2</span><div><h2 style="font-size:14px">Choose a project</h2><div class="dim">A project is a folder on your computer. The AI only works inside it.</div></div></div>
     <div class="cols"><button class="choice" aria-pressed="true" data-opt><span class="tile">◆</span><b style="font-size:15px">Try the sample</b><span class="dim">A small shop website made for practice.</span><span class="chip teal">best for a first try</span></button><button class="choice" aria-pressed="false" data-opt><span class="tile">+</span><b style="font-size:15px">Start something new</b><span class="dim">Name it and pick where it lives.</span><span class="chip">empty folder</span></button><button class="choice" aria-pressed="false" data-opt><span class="tile">▤</span><b style="font-size:15px">Open a folder</b><span class="dim">Use a project you already have.</span><span class="chip">existing project</span></button></div>
     <div class="card"><span class="eyebrow">Before you start</span><div><b>It stays in this folder.</b> <span class="dim">The AI can change files in the project and nowhere else.</span></div><div><b>Everything can be undone.</b> <span class="dim">Each build starts by saving your project.</span></div><div><b>Spending is capped.</b> <span class="dim">Builds stop at $10 a week.</span></div></div>
-    <div class="row"><span class="dim">Takes about a minute.</span><button class="btn primary" style="min-height:40px;padding:0 22px" data-go="home">Set up the sample</button></div></section>
+    <div class="row"><span class="dim">Takes about a minute.</span><button class="btn primary" style="min-height:40px;padding:0 22px" data-act="first-owner">Set up the sample</button></div></section>
   <section class="panel" style="flex-direction:row;align-items:center"><span class="num">3</span><div><b class="dim" style="font-size:14px">Make your first request</b><div class="dim">One sentence is enough.</div></div></section>
 </div></template>
 
@@ -514,9 +531,19 @@ function renderAbout(root){
     var r=el('div','row');var l=el('div');var t=el('b',null,'How n-dx keeps track of this');l.appendChild(t);l.appendChild(el('div','dim','The detailed records behind this page. You do not need them to use n-dx.'));r.appendChild(l);var b=el('button','btn sm',open?'Hide':'Show');b.dataset.exp=key;b.setAttribute('aria-expanded',String(open));r.appendChild(b);p.appendChild(r);
     if(open)rows.forEach(function(x){var d=el('div','row');d.style.borderTop='1px solid var(--border)';d.style.paddingTop='10px';var w=el('div');w.appendChild(el('b',null,x[0]));w.appendChild(el('div','dim',x[1]));d.appendChild(w);var a=el('a');a.appendChild(el('b',null,x[2]+' →'));a.style.whiteSpace='nowrap';d.appendChild(a);p.appendChild(d)});
     root.appendChild(p)};
+  if(!A&&S.first){
+    var own=S.first==='owner',L=el('section','land');var lt=el('div');lt.style.flex='1 1 340px';
+    lt.appendChild(el('div','eyebrow',own?'Setup · last step':'New to this project'));
+    var lh=el('h1',null,own?'Here is what n-dx understood about your project':'Welcome to my-shop');lh.style.fontSize='20px';lh.style.margin='4px 0';lt.appendChild(lh);
+    lt.appendChild(el('div',null,own?'Does this look right? n-dx uses it to work out which part of the product each request belongs to, so it is worth a minute now.':'This page is the quickest way to learn what the product is. Open any part below to see what it does. Nothing here starts any work.'));
+    L.appendChild(lt);var lb=el('div');lb.style.display='flex';lb.style.gap='8px';lb.style.flexWrap='wrap';
+    if(own){lb.appendChild(el('button','btn','Something is wrong'));var ok=el('button','btn primary','Looks right');ok.dataset.act='first-done';lb.appendChild(ok)}
+    else{var tg=el('button','btn','Ask the Guide to walk me through');tg.dataset.act='askabout';lb.appendChild(tg);var go=el('button','btn primary','Go to Home');go.dataset.act='first-done';lb.appendChild(go)}
+    L.appendChild(lb);root.appendChild(L);
+  }
   if(!A){
-    var hd=el('div','row');hd.style.alignItems='flex-start';hd.style.flexWrap='wrap';var hl=el('div');var h1=el('h1',null,'my-shop');h1.style.fontSize='22px';hl.appendChild(h1);hl.appendChild(el('div','dim','Written by n-dx from the code and the plan · updated today'));hd.appendChild(hl);
-    var bs=el('div');bs.style.display='flex';bs.style.gap='8px';var e1=el('button','btn','Edit');bs.appendChild(e1);var g=el('button','btn primary','Ask about this project');g.dataset.act='askabout';bs.appendChild(g);hd.appendChild(bs);root.appendChild(hd);
+    var hd=el('div','row');hd.style.alignItems='flex-start';hd.style.flexWrap='wrap';var hl=el('div');var h1=el('h1',null,'my-shop');h1.style.fontSize='22px';hl.appendChild(h1);hl.appendChild(el('div','dim',S.first==='owner'?'Written by n-dx from the code just now · you can change any of it':S.first==='mate'?'Written by n-dx, checked by Dana on 2 Dec · updated today':'Written by n-dx from the code and the plan · updated today'));hd.appendChild(hl);
+    var bs=el('div');bs.style.display='flex';bs.style.gap='8px';var e1=el('button','btn','Edit');bs.appendChild(e1);var g=el('button','btn'+(S.first?'':' primary'),'Ask about this project');g.dataset.act='askabout';bs.appendChild(g);hd.appendChild(bs);root.appendChild(hd);
     root.appendChild(el('div','lead','An online shop for a small bakery. Customers browse products, pay by card and get a receipt by email. The owner manages products and orders from an admin page.'));
     var f=el('div','kv');[['Who uses it','Customers, and the shop owner'],['Where it runs','A website, with a database and an email service'],['Right now',countText()+(S.items.length?' · '+S.items.length+' waiting for you':'')]].forEach(function(x){f.appendChild(el('span','dim',x[0]));f.appendChild(el('span',null,x[1]))});root.appendChild(f);
     var h2=el('h2',null,'What it does');h2.style.fontSize='14px';root.appendChild(h2);
@@ -557,7 +584,7 @@ var SECTIONS={
   team:{name:'Team activity',g:'T',ext:'team'},
   machine:{name:'This computer',g:'C'}
 };
-var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,wide:false,multi:false,log:[],said:'',picker:false,cstep:0,sel:{srv:true,an:true,wt1:true,holds:true},cleaned:[],last:[],exp:{un:true,hub:true,'hub/0':true},mtab:'tree',warn:false,area:''};
+var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,wide:false,multi:false,log:[],said:'',picker:false,cstep:0,sel:{srv:true,an:true,wt1:true,holds:true},cleaned:[],last:[],exp:{un:true,hub:true,'hub/0':true},mtab:'tree',warn:false,area:'',pmenu:false,first:''};
 var S=load();
 function load(){try{var j=JSON.parse(localStorage.getItem(KEY));if(j&&j.shown)return Object.assign({},DEFAULTS,j)}catch(e){}return JSON.parse(JSON.stringify(DEFAULTS))}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -619,7 +646,6 @@ function secBody(id){
   }else if(id==='projects'){
     item(S.items.length?'amber':'', 'my-shop', (S.items.length?S.items.length+' need you · ':'')+countText(),{go:'home'});
     item('off','n-dx-sample','Practice project · idle',{go:'welcome'});
-    var ab=el('a','dim','What is my-shop? →');ab.dataset.go='about';ab.style.padding='2px 12px 6px 30px';ab.style.display='block';box.appendChild(ab);
   }else if(id==='building'){
     builds().forEach(function(b){item(b.paused?'red':b.queued?'off':'',b.t,b.paused?'Paused · '+b.ai:b.queued?'Waiting for a free slot':'Step '+b.step+' of '+b.of+' · '+b.ai,{go:S.multi?'builds':'building'})});
   }else if(id==='ideas'){
@@ -720,7 +746,7 @@ function renderMain(){
 /* ── guide ── */
 function answer(q){
   var s=q.toLowerCase();
-  if(/what is|put together|about (this|my)/.test(s))return 'my-shop is an online shop for a small bakery. It has four parts: the shop front, checkout, accounts and the admin page.\n\nIt is a website with a database behind it and an email service for receipts. Three things are being built right now. Ask me about any part, or open About my-shop to look around.';
+  if(/what is|put together|about (this|my)|walk me/.test(s))return 'my-shop is an online shop for a small bakery. It has four parts: the shop front, checkout, accounts and the admin page.\n\nIt is a website with a database behind it and an email service for receipts. Three things are being built right now. Ask me about any part, or open About my-shop to look around.';
   if(/^(add|make|build|create|change|fix|put|remove|update)\b/.test(s))return {text:'Here is what I understood. Check it, then start it or keep it for later.',card:'draft',said:q.replace(/[.!]+$/,'')};
   if(/need|waiting on me|attention/.test(s))return S.items.length?{text:S.items.length+(S.items.length===1?' thing is':' things are')+' waiting on you:',card:'needs'}:'Nothing needs you right now. I\'ll notify you the moment something does.';
   if(/doing|right now|progress|building/.test(s)&&S.multi)return {text:'Here is everything in progress. '+countText()+'.',card:'builds'};
@@ -778,7 +804,7 @@ function renderChrome(){
   s(has('codex')?'red':'off',has('codex')?'Codex at its limit until 3:40 pm':(S.multi?'Codex connected · building 1':'Codex on standby'));
   s(counts().run?'':'off',countText());
   if(n)s('amber',n+' need'+(n===1?'s':'')+' you');
-  $('#multiBtn').setAttribute('aria-pressed',String(S.multi));$('#multiBtn').classList.toggle('primary',S.multi);$('#warnBtn').setAttribute('aria-pressed',String(S.warn));$('#warnBtn').classList.toggle('primary',S.warn);
+  $('#multiBtn').setAttribute('aria-pressed',String(S.multi));$('#multiBtn').classList.toggle('primary',S.multi);$('#pmenu').hidden=!S.pmenu;$('#pbtn').setAttribute('aria-expanded',String(!!S.pmenu));$('#warnBtn').setAttribute('aria-pressed',String(S.warn));$('#warnBtn').classList.toggle('primary',S.warn);
   document.body.classList.toggle('tour',S.tour!=null);
   if(S.tour!=null){var sl=TOUR[S.tour];$('#tourN').textContent=(S.tour+1)+' / '+TOUR.length;$('#tourT').textContent=sl.t+'.';$('#tourC').textContent=sl.c;$('#playBtn').textContent=playing?'Pause':'Play'}
   var sp=el('span','sp');st.appendChild(sp);
@@ -805,6 +831,9 @@ var TOUR=[
  {t:'Chatting with the Guide',c:'Answers arrive with live cards, and a request typed here becomes a build without leaving the chat.',s:{view:'builds',multi:true,items:['ready'],guide:true,wide:true,sideW:56,log:[{who:'you',text:'What is building right now?'},{who:'guide',text:'Here is everything in progress. 3 building · 1 waiting.',card:'builds'},{who:'you',text:'Add a newsletter sign-up to the footer'},{who:'guide',text:'Here is what I understood. Check it, then start it or keep it for later.',card:'draft',said:'Add a newsletter sign-up to the footer'}]}},
  {t:'A fresh conversation',c:'A new chat opens with one question and a few suggestions, the way a chat app does.',s:{view:'home',guide:true,wide:true,sideW:56}},
  {t:'Resolved',c:'One click signed back in. The builds resumed and the item cleared itself everywhere.',s:{view:'builds',multi:true,guide:true,log:[Q('claude',1),{who:'you',text:'Sign in to Claude'},{who:'guide',text:GUIDE.claude.acts[0].done}]}},
+ {t:'First open, after setup',c:'The owner lands here once, straight after setup, and confirms or corrects what n-dx understood.',s:{view:'about',first:'owner'}},
+ {t:'First open, for a teammate',c:'Someone joining lands on the same page, already checked by the owner, with a way to be walked through it.',s:{view:'about',first:'mate'}},
+ {t:'Finding it again',c:'The project name in the title bar is a menu. About is its first entry, above the project switcher.',s:{view:'home',pmenu:true}},
  {t:'What is this project?',c:'A plain overview for a new user or teammate: what it is, who uses it, and what it does in four parts.',s:{view:'about'}},
  {t:'One part, one level down',c:'What this part does in plain statements, marked only where something is being built or planned.',s:{view:'about',area:'acct'}},
  {t:'The n-dx records, on request',c:'The plan, the product map and the code analysis sit behind one disclosure for those who want them.',s:{view:'about',exp:{adv:true}}},
@@ -842,7 +871,7 @@ document.addEventListener('click',function(ev){
   if(d.area!=null&&ev.target.closest('[data-area]')){S.area=d.area;S.view='about';render();return}
   if(d.exp){S.exp[d.exp]=!S.exp[d.exp];ev.preventDefault();render();return}
   if(d.mtab){S.mtab=d.mtab;render();return}
-  if(d.go){if(d.go==='cleanup'&&S.cstep===2)S.cstep=0;S.view=d.go;render();return}
+  if(d.go){S.pmenu=false;if(d.go!=='about')S.first='';if(d.go==='about')S.area='';if(d.go==='cleanup'&&S.cstep===2)S.cstep=0;S.view=d.go;render();return}
   if(d.fold){if(S.sideW<110){S.sideW=270;S.closed[d.fold]=false}else S.closed[d.fold]=!S.closed[d.fold];render();return}
   if(d.hide){S.shown=S.shown.filter(function(x){return x!==d.hide});render();return}
   if(d.show){S.shown.push(d.show);render();return}
@@ -851,7 +880,11 @@ document.addEventListener('click',function(ev){
   if(d.gdo){var g2=d.gdo.split(':'),e2=S.log[+g2[1]];e2.used=g2[0];S.log.push({who:'guide',text:g2[0]==='build'?'Started. Your project was saved first. I\'ll tell you here, and with a notification, when it\'s ready to try.':'Saved to Ideas. Nothing will start until you say so.'});render();return}
   if(d.gact){var q=d.gact.split(':'),e=S.log[+q[0]],act=GUIDE[e.item].acts[+q[1]];e.used=true;S.log.push({who:'you',text:act.l});S.log.push({who:'guide',text:act.done});resolve(e.item);render();return}
   if(d.opt!==undefined){$$('[data-opt]',t.parentNode).forEach(function(o){o.setAttribute('aria-pressed',String(o===t))});return}
-  if(d.act==='warn'){S.warn=!S.warn;render()}
+  if(d.act==='pmenu'){S.pmenu=!S.pmenu;render();return}
+  if(S.pmenu){S.pmenu=false}
+  if(d.act==='first-owner'||d.act==='first-mate'){S.first=d.act==='first-owner'?'owner':'mate';S.view='about';S.area='';S.items=[];$('#banners').textContent='';render()}
+  else if(d.act==='first-done'){S.first='';S.view='home';render()}
+  else if(d.act==='warn'){S.warn=!S.warn;render()}
   else if(d.act==='askabout'){S.guide=true;ask('What is my-shop and how is it put together?')}
   else if(d.act==='cprev'){S.cstep=1;render()}
   else if(d.act==='cback'){S.cstep=0;render()}
@@ -872,6 +905,8 @@ document.addEventListener('click',function(ev){
   else if(d.act==='clear'){S.items=[];$('#banners').textContent='';render()}
   else if(d.act==='reset'){try{localStorage.removeItem(KEY)}catch(e){}S=JSON.parse(JSON.stringify(DEFAULTS));$('#banners').textContent='';render()}
 });
+document.addEventListener('mousedown',function(ev){if(S.pmenu&&!ev.target.closest('#pmenu,#pbtn')){S.pmenu=false;render()}});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&S.pmenu){S.pmenu=false;render();$('#pbtn').focus()}});
 document.addEventListener('change',function(ev){var id=ev.target.dataset&&ev.target.dataset.sel;if(id){S.sel[id]=ev.target.checked;render()}});
 document.addEventListener('submit',function(ev){
   ev.preventDefault();
