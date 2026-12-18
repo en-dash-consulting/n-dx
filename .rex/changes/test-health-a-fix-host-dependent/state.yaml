@@ -85,7 +85,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-17T21:30:00.178Z"
+    lastModified: "2026-12-18T02:28:42.209Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -150,6 +150,9 @@ items:
     resolutionDetail: "Closed by hand. 07dcedcd4 notes in TESTING.md that on Windows the hermetic PATH keeps node's directory, so a global ndx/rex installed beside node (nvm-windows, fnm) isn't hidden, and corrects the harness comment. The gate failed only in the sandbox; outside it, every failing file passes, and cli-dev, scheduler-startup and the instruction-file tests pass. Docs and a comment only; macOS only."
     lastModified: "2026-12-17T21:26:09.174Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5e151452-9411-4f40-a51a-f41ec746b1ad":
+    lastModified: "2026-12-18T02:28:40.834Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7b1c9ac9-bbe9-4e72-96fb-eca3d00b0b35":
     status: "completed"
     startedAt: "2026-12-15T04:02:31.405Z"
@@ -183,6 +186,9 @@ items:
     resolutionDetail: "Closed by hand: hench's test gate FAILED (exit 1 after 280 s, not a timeout, 3 of 8 suites passed), only on sandbox errors. Local ports are blocked: web left out 121 files and sourcevision 1 (cli-serve), root's command-effects-manifest-contract test failed, and 14 llm-client local-provider-retry and local-provider-streaming tests failed. ps is blocked: the two hench test-gate-kill-tree tests failed. .hench/ is hidden: one llm-client repo-trust test failed. A full run outside the sandbox on f5391f22f passed 15 of 16 suites and every test in them. The exception is llm-client, where every test passed but the unit-tier guard reports two register rows as out of date: codex-effort.test.ts and codex-scratch-cleanup.test.ts. That is a known gap in the open task 0083c82a. Linux in a container on this Mac (ARM, node:22-bookworm, normal user): credential-store.test.ts passed 10 of 10 runs with the fix and failed 3 of 3 without it (4 of 4 before). CI, GitHub's Linux, macOS and Windows have not run this commit."
     lastModified: "2026-12-15T21:54:45.146Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "906d0b46-8edf-4abd-87a2-27f45d493566":
+    lastModified: "2026-12-18T02:28:37.885Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     startedAt: "2026-12-15T11:42:38.165Z"
     activeIntervals: [{"end":"2026-12-15T12:35:41.238Z","start":"2026-12-15T11:42:38.165Z"}]
@@ -211,6 +217,9 @@ items:
     resolutionDetail: "Closed by hand under the hub's hand-close rules; the gate did not pass. Work: d60ca28a6.\n- Gate (run 55866994): \"Test gate selected: root-policy, desktop\". desktop failed only hub-connection's 6 listen EPERM tests (accepted: local port refused); the probe test passed in the gate.\n- Suites the gate did not run are covered by my own run outside the sandbox at 747464ce4: run-all-tests all 17/17 (desktop 267/267), root-policy 282/282, register record 0/0/0, cli-dev 2/2, scheduler-startup 12/12. Before the restack, at 4c625c507: desktop 267/267 and the probe file 5/5 in a row at load about 20. The agent's kill-only-the-shell copy failed on isAlive and was not committed.\n- Linux and Windows have not run this commit; CI must pass on all three systems before merge."
     lastModified: "2026-12-16T17:42:21.949Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ac17323f-4a90-4718-9cdd-2c1364dbad21":
+    lastModified: "2026-12-18T02:28:42.209Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b218e532-14c2-4c30-9151-c68a2a4d290f":
     status: "completed"
     startedAt: "2026-12-16T04:58:53.579Z"
@@ -221,6 +230,12 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand under the hub's hand-close rules; the gate did not pass. Work: ecf38459f; the probe race it left is fixed by ac038bd8 (d60ca28a6).\n- Gate (run 0766ce02): \"Test gate selected: root, desktop\". root was excluded because loopback was unavailable (its 4 port files). desktop failed 6 listen EPERM tests in hub-connection (accepted: local port refused) and the probe ENOENT, which ac038bd8 fixes.\n- The gate ran no root suite at all. My own run outside the sandbox at 747464ce4 (this work plus the restack onto 231040bc7) passed: run-all-tests all 17/17 (root 5704 passed, desktop 267), root-policy 282/282, unit-tier register record 0 unregistered/0 stale/0 missing, cli-dev 2/2, scheduler-startup 12/12, init-subprocess integration 5/5.\n- Linux and Windows have not run this commit; CI must pass on all three systems before merge."
     lastModified: "2026-12-16T17:42:17.665Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b42eae3e-4ab7-4dae-a401-32aabe9094f5":
+    lastModified: "2026-12-18T02:28:39.341Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "baa3ab8d-3233-4321-89a7-c97efb7b92f4":
+    lastModified: "2026-12-18T02:28:36.481Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
     status: "completed"
