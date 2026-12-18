@@ -42,6 +42,21 @@ function fakeDashboard(onSignal?: (proc: FakeProc) => void): FakeProc {
 
 type FakeProc = ChildProcess & { exit(code: number): void };
 
+/**
+ * Fake clock for the tests that run into a time limit. The helper's deadline
+ * reads Date.now() and the stand-ins exit through setImmediate, so both are faked.
+ */
+function useFakeClock(): void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setImmediate", "clearImmediate", "Date"] });
+}
+
+/** Attach the expectation before the clock moves, so the rejection is never unhandled. */
+async function expectRejectionAfter(work: Promise<void>, pattern: RegExp, advanceMs: number): Promise<void> {
+  const settled = expect(work).rejects.toThrow(pattern);
+  await vi.advanceTimersByTimeAsync(advanceMs);
+  await settled;
+}
+
 /** A taskkill that kills the dashboard (exit code 1, as on Windows) and closes. */
 function answeringTaskkill(dashboard: FakeProc): void {
   mocks.spawn.mockImplementation(() => {
@@ -64,6 +79,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   setPlatform(realPlatform);
   vi.resetAllMocks();
 });
@@ -86,10 +102,11 @@ describe("stopDashboardAndWait on Windows", () => {
   });
 
   it("rejects naming the tree kill when it does not finish within the bound", async () => {
+    useFakeClock();
     const dashboard = fakeDashboard();
     mocks.spawn.mockImplementation(() => new EventEmitter());
 
-    await expect(stopDashboardAndWait(dashboard, 50)).rejects.toThrow(/tree kill did not finish within 50ms/);
+    await expectRejectionAfter(stopDashboardAndWait(dashboard, 50), /tree kill did not finish within 50ms/, 51);
   });
 
   it("rejects with the tree kill's own report when taskkill could not run", async () => {
@@ -129,15 +146,17 @@ describe("stopDashboardAndWait on POSIX", () => {
     vi.spyOn(process, "kill").mockImplementation((pid: number, signal?: string | number) =>
       pid === 4243 && signal === 0 ? true : realKill(pid, signal),
     );
+    useFakeClock();
     const dashboard = fakeDashboard((proc) => setImmediate(() => proc.exit(0)));
 
-    await expect(stopDashboardAndWait(dashboard, 50)).rejects.toThrow(/did not exit within 50ms: 4243$/);
+    await expectRejectionAfter(stopDashboardAndWait(dashboard, 50), /did not exit within 50ms: 4243$/, 100);
     expect(dashboard.exitCode).toBe(0);
   });
 
   it("rejects naming the dashboard exit when the dashboard ignores SIGTERM", async () => {
+    useFakeClock();
     const dashboard = fakeDashboard();
 
-    await expect(stopDashboardAndWait(dashboard, 50)).rejects.toThrow(/dashboard exit did not finish within 50ms/);
+    await expectRejectionAfter(stopDashboardAndWait(dashboard, 50), /dashboard exit did not finish within 50ms/, 51);
   });
 });
