@@ -14,6 +14,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hermeticEnv } from "../hermetic-harness.mjs";
 
 const CLI = fileURLToPath(new URL("../../packages/core/cli.js", import.meta.url));
 const GITIGNORE = "node_modules/\n# keep\n";
@@ -29,7 +30,7 @@ function ndx(args, env = {}) {
     cwd: repo,
     encoding: "utf8",
     timeout: 110_000,
-    env: { ...process.env, NDX_CLI_LOG_PATH: "", ...env },
+    env: hermeticEnv({ ...process.env, NDX_CLI_LOG_PATH: "", ...env }),
   });
 }
 

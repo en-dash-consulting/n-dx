@@ -18,7 +18,7 @@ import {
   removeTmpDir,
   setupHenchDir,
   setupSourcevisionDir,
-  withSandboxedClaudeConfig,
+  withHarnessEnv,
 } from "./e2e-helpers.js";
 
 const PRELOAD = pathToFileURL(join(import.meta.dirname, "../fixtures/agent-run-env/spawn-preload.mjs")).href;
@@ -34,7 +34,7 @@ function ndx(args, { env: extra = {}, ...opts } = {}) {
     encoding: "utf-8",
     timeout: 60_000,
     windowsHide: true,
-    ...withSandboxedClaudeConfig({ env, ...opts }),
+    ...withHarnessEnv({ env, ...opts }),
   });
   return { stdout: out.stdout, stderr: out.stderr, status: out.status };
 }

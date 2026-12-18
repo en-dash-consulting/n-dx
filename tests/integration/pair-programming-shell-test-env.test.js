@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { hermeticEnv } from "../hermetic-harness.mjs";
 import {
   runShellTestCommand,
   runCrossVendorReview,
@@ -184,7 +185,7 @@ describe("runShellTestCommand environment", () => {
 
   it("collects the same merged guard that core's config loader resolves", () => {
     writeHenchAndProjectGuards("NDX_REVIEW_FIXTURE_DB_URL");
-    const shown = spawnSync(process.execPath, [CLI, "config", "hench.guard", "--json", tmpDir], { encoding: "utf-8" });
+    const shown = spawnSync(process.execPath, [CLI, "config", "hench.guard", "--json", tmpDir], { encoding: "utf-8", env: hermeticEnv() });
     expect(shown.status, shown.stderr).toBe(0);
     const coreGuard = JSON.parse(shown.stdout.slice(shown.stdout.indexOf("{"), shown.stdout.lastIndexOf("}") + 1));
 

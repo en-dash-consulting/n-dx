@@ -362,7 +362,7 @@ export function cliSpawnsOnly(
  * `core.eol=lf` so a byte-exact content assertion is not broken by the
  * Git-for-Windows installer default, `commit.gpgsign=false` so a developer's
  * signing setup cannot leave the repo with an unborn HEAD — comes from the
- * gitconfig that tests/setup-session-env.js writes and points
+ * gitconfig that tests/hermetic-harness.mjs writes and points
  * `GIT_CONFIG_GLOBAL` at, in every vitest worker. This helper used to set the
  * same five values per repo with five `git config` spawns, which on the
  * Windows CI runner cost about as much as the init itself, multiplied by every

@@ -11,7 +11,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, 
 import { delimiter, join } from "node:path";
 
 import { spawnSync } from "node:child_process";
-import { CLI_PATH, createTmpDir, removeTmpDir, run, runResult, setupHenchDir, setupRexDir, setupSourcevisionDir } from "./e2e-helpers.js";
+import { CLI_PATH, createTmpDir, hermeticEnv, removeTmpDir, run, runResult, setupHenchDir, setupRexDir, setupSourcevisionDir } from "./e2e-helpers.js";
 
 /** Every file under `dir` with its bytes, so "leaves it unchanged" is a comparison. */
 function snapshot(dir) {
@@ -114,7 +114,7 @@ describe("ndx migrate --plan", () => {
         ...extra,
       };
       for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY"]) delete env[key];
-      return env;
+      return hermeticEnv(env);
     }
 
     function migratePlan(args, extra, cwd = dir) {

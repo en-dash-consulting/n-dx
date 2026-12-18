@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 const LLM_CLIENT = pathToFileURL(join(import.meta.dirname, "../../packages/llm-client/dist/public.js")).href;
@@ -25,7 +25,7 @@ function ndxConfig(...args) {
   return spawnSync(process.execPath, [CLI_PATH, "config", ...args, dir], {
     encoding: "utf-8",
     timeout: DEFAULT_TIMEOUT,
-    env: { ...process.env, NO_COLOR: "1" },
+    env: hermeticEnv({ ...process.env, NO_COLOR: "1" }),
   });
 }
 
@@ -76,7 +76,7 @@ describe("ndx config credentials --import after a run ended", () => {
         encoding: "utf-8",
         input: "",
         timeout: DEFAULT_TIMEOUT,
-        env,
+        env: hermeticEnv(env),
       });
       expect(res.status, res.stderr).toBe(0);
       expect(readFileSync(join(dir, ".n-dx.local.json"), "utf-8")).not.toContain("sk-ant-placeholder");
@@ -92,7 +92,7 @@ describe("ndx init while a run holds the config", () => {
   it("waits for the run before it writes any of n-dx's config", async () => {
     const release = record.holdConfigForRun(dir);
     const child = spawn(process.execPath, [CLI_PATH, "init", "--no-llm", "--no-git", "--no-commit", "--quiet", dir], {
-      env: { ...process.env, NO_COLOR: "1" },
+      env: hermeticEnv({ ...process.env, NO_COLOR: "1" }),
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stderr = "";
@@ -122,7 +122,7 @@ describe("ndx config while a run holds the config", () => {
   it("waits for the run to let go, then saves, unflagged", async () => {
     const release = record.holdConfigForRun(dir);
     const child = spawn(process.execPath, [CLI_PATH, "config", "web.port", "4123", dir], {
-      env: { ...process.env, NO_COLOR: "1" },
+      env: hermeticEnv({ ...process.env, NO_COLOR: "1" }),
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stderr = "";
@@ -152,7 +152,7 @@ describe("ndx config while a run holds the config", () => {
     // A run taking its hold and snapshot holds the lock; here for 4 s, far
     // longer than a real one, so the save has time to try to land beside it.
     const child = spawn(process.execPath, [CLI_PATH, "config", "web.port", "4123", dir], {
-      env: { ...process.env, NO_COLOR: "1" },
+      env: hermeticEnv({ ...process.env, NO_COLOR: "1" }),
       stdio: ["ignore", "ignore", "pipe"],
     });
     let stderr = "";

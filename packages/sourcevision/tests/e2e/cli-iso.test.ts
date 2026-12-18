@@ -4,12 +4,14 @@ import { mkdtemp, cp, rm } from "node:fs/promises";
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const FIXTURE_DIR = join(import.meta.dirname, "../fixtures/small-ts-project");
 
 function run(args: string[], cwd?: string): string {
   return execFileSync(process.execPath, [CLI_PATH, ...args], {
+    env: hermeticEnv(),
     encoding: "utf-8",
     timeout: 60_000,
     cwd,

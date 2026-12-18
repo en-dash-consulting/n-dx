@@ -30,7 +30,7 @@ import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
-import { CLI_PATH, DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { CLI_PATH, DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
 
 /**
  * `claude` resolves the project key through realpath, so these tests compare on
@@ -50,6 +50,13 @@ function claudeAvailable() {
 }
 
 const HAS_CLAUDE = claudeAvailable();
+
+/**
+ * The harness env with the real `claude` on PATH. The harness forces its own
+ * throwaway CLAUDE_CONFIG_DIR; these tests read the registrations back, so
+ * each uses a throwaway directory of its own instead.
+ */
+const claudeEnv = () => ({ ...hermeticEnv(process.env, { tools: ["claude"] }), CLAUDE_CONFIG_DIR: configDir });
 
 let projectDir;
 let cwdDir;
@@ -90,7 +97,7 @@ describe.skipIf(!HAS_CLAUDE)("ndx init MCP registration scope (default — track
       timeout: DEFAULT_TIMEOUT,
       stdio: "pipe",
       cwd: cwdDir,
-      env: { ...process.env, CLAUDE_CONFIG_DIR: configDir },
+      env: claudeEnv(),
     });
 
     const byProject = await readRegistrations();
@@ -108,7 +115,7 @@ describe.skipIf(!HAS_CLAUDE)("ndx init MCP registration scope (--mcp-scope=local
       timeout: DEFAULT_TIMEOUT,
       stdio: "pipe",
       cwd: cwdDir,
-      env: { ...process.env, CLAUDE_CONFIG_DIR: configDir },
+      env: claudeEnv(),
     });
 
     const byProject = await readRegistrations();
@@ -138,7 +145,7 @@ describe.skipIf(!HAS_CLAUDE)("ndx init MCP registration scope (--mcp-scope=local
       timeout: DEFAULT_TIMEOUT,
       stdio: "pipe",
       cwd: cwdDir,
-      env: { ...process.env, CLAUDE_CONFIG_DIR: configDir },
+      env: claudeEnv(),
     });
 
     const byProject = await readRegistrations();
@@ -172,7 +179,7 @@ describe.skipIf(!HAS_CLAUDE)("ndx init MCP registration scope (--mcp-scope=local
         stdio: "ignore",
         timeout: DEFAULT_TIMEOUT,
         cwd: cwdDir,
-        env: { ...process.env, CLAUDE_CONFIG_DIR: configDir },
+        env: claudeEnv(),
       },
     );
 
@@ -181,7 +188,7 @@ describe.skipIf(!HAS_CLAUDE)("ndx init MCP registration scope (--mcp-scope=local
       timeout: DEFAULT_TIMEOUT,
       stdio: "pipe",
       cwd: cwdDir,
-      env: { ...process.env, CLAUDE_CONFIG_DIR: configDir },
+      env: claudeEnv(),
     });
 
     const byProject = await readRegistrations();

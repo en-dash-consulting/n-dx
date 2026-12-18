@@ -38,10 +38,9 @@ export default defineConfig({
     // shell cannot change test verdicts. See tests/setup-color-env.js.
     setupFiles: [
       "../../tests/setup-color-env.js",
-      "../../tests/setup-session-env.js", "../../tests/setup-exit-trace.js",
-      // Credential isolation: a temp ndx home and no ambient TYPESAFE_API_KEY.
-      // Required by tests/e2e/credential-isolation-setup-policy.test.js.
-      "../../tests/setup-ndx-home.js",
+      // Credential isolation: a temp ndx home (the harness) and no ambient
+      // TYPESAFE_API_KEY. Required by tests/e2e/credential-isolation-setup-policy.test.js.
+      "../../tests/setup-hermetic-env.js", "../../tests/setup-exit-trace.js",
       "../../tests/setup-judgment-env.js",
     ],
     include: ["tests/**/*.test.ts"],

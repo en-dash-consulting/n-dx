@@ -12,6 +12,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { runRexPhase } from "../../packages/core/ci.js";
+import { hermeticEnv, withHarnessEnv } from "../hermetic-harness.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const REX = join(ROOT, "packages/rex/dist/cli/index.js");
@@ -30,7 +31,7 @@ afterEach(async () => {
 });
 
 async function structureHealth() {
-  const { steps } = await runRexPhase(dir, (...a) => lines.push(a.join(" ")), false, { rex: REX }, spawn);
+  const { steps } = await runRexPhase(dir, (...a) => lines.push(a.join(" ")), false, { rex: REX }, (cmd, args, opts) => spawn(cmd, args, withHarnessEnv(opts)));
   return steps.find((s) => s.name === "structure-health");
 }
 
@@ -76,7 +77,7 @@ describe("ndx ci structure health on a v2 tree", () => {
 
 describe("ndx ci structure health on a v1 tree", () => {
   it("keeps the score-based step", async () => {
-    execFileSync(process.execPath, [REX, "init", dir], { stdio: "ignore" });
+    execFileSync(process.execPath, [REX, "init", dir], { stdio: "ignore", env: hermeticEnv() });
     const step = await structureHealth();
     expect(step.ok).toBe(true);
     expect(step.detail).toMatch(/^score: \d+\/100/);

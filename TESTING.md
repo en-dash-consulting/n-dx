@@ -27,6 +27,112 @@ packages/<name>/tests/
   fixtures/       # Shared test data
 ```
 
+### Unit-tier guard
+
+"No I/O, no network" is enforced while the tests run, by
+`tests/unit-tier-guard.mjs`, which `tests/setup-hermetic-env.js` installs in
+every suite. In a test file under any `tests/unit/` directory it refuses:
+
+| Reason | What it catches |
+|---|---|
+| `spawns-git`, `spawns-process` | Any `child_process` spawn, checked in the alias every vitest config uses (`tests/hidden-child-process.js`) before the OS sees it; for untransformed modules (CommonJS `require`, `createRequire`), the real module's `spawnSync`, `execSync` and `execFileSync` and `ChildProcess.prototype.spawn`. A call is counted once |
+| `listens` | `net.Server#listen` (so every HTTP server) and `dgram` bind |
+| `network` | A socket connect or in-process `fetch` to a host that is not loopback. Loopback is the fetch recorder's rule (`tests/fixtures/no-network/loopback.mjs`), so the two never disagree |
+| `sleeps` | A timer with a delay above 0 that settles a promise and is never cancelled (rule below) |
+
+A refused spawn, listen or connect throws at the call. Every violation,
+sleeps included, also fails the test in `afterEach`, so code that catches the
+error cannot hide it. The message names the rule and says to move the test to
+`tests/integration/`. Reading and writing files, temp directories included,
+is allowed.
+
+**What a sleep is.** A timer settles a promise when its callback is a
+promise's own resolve or reject (`new Promise((r) => setTimeout(r, ms))`), or
+when it comes from `node:timers/promises` (so `util.promisify(setTimeout)`).
+Delay 0 or none is a yield, never a sleep. The verdict is reached at the end
+of each test, in the guard's `afterEach` (after the file's own `afterEach`):
+a timer set during the test that nobody has cleared by then is a sleep,
+whether or not it fired; a cleared one is not, even if it ran out first.
+Timers set in `beforeAll` or `afterAll` are judged the same way at the end of
+the file. Whether a timer fired is never asked, so machine load cannot change
+a verdict. A `timers/promises` timer is cancelled only when its abort signal
+was aborted. So a time limit that is never cancelled fails too: the message
+says to cancel it, or to move the test to `tests/integration/` if the wait is
+real. Fake timers are never sleeps.
+
+**The code check.** The run-time rule cannot see a timer whose callback wraps
+the resolve (`setTimeout(() => resolve(v), ms)`), nor a wait that only runs
+on a slow machine. `tests/unit-tier-wait-scan.mjs` reads each unit test
+file's own code, without a compiler, for a `setTimeout` above 0 ms inside
+`new Promise(...)` that settles it, directly or through such a wrapper. Only
+code counts: the contents of quoted strings, template text, line and block
+comments and regular expression literals are blanked before it looks, so
+sample code kept in a string is not a wait, while code inside a template's
+`${...}` still is. A
+timer whose handle is kept in a variable is skipped only when the file's code
+also cancels that name (`clearTimeout(t)` or `clearInterval(t)`): keeping a
+handle is not evidence of a cancel, and the run-time rule cannot see a kept,
+wrapped resolve. The policy test fails a file
+with such a wait and no `sleeps` row; only the guard's own test file is
+exempt, by name, because it waits on purpose.
+
+**Known limit: a test that waits for a limit to run out passes,** because the
+code cancels the timer afterwards. Three files do this:
+hench `tests/unit/process/validation-run-session-slot-dir.test.ts`,
+llm-client `tests/unit/codex-scratch-env.test.ts` and
+rex `tests/unit/cli/mcp-workspace.test.ts`. They are acceptable because the
+wait is the behaviour under test, and it is short: 10 ms, once. A long limit,
+such as 5 seconds, cannot cite them as a precedent; give it an injectable
+clock or fake timers, or move the test to `tests/integration/`.
+
+**The register.** Files that broke the rule when it was enforced are listed in
+[`tests/unit-tier-register.md`](tests/unit-tier-register.md), one row per file
+and reason from the fixed set above, with the systems the row applies to.
+`spawns-git` rows read `to move to integration`: that move is deferred, not
+waived. The register only shrinks:
+
+- An unregistered offender fails at the call (a sleep, at the end of the test).
+- Every registered file runs in a worker of its own: `tests/vitest-isolation.mjs`
+  reads the register when vitest starts and puts each listed file in the
+  package's isolated project. There is no second list, and a missing or
+  malformed register is an error. A memoised host probe (`which sh`,
+  `vm_stat`, `ioreg`) therefore runs for every listed file that reaches it.
+- A listed file that ran every test, passed, and never did what its row says
+  fails in `afterAll` as stale, in any ordinary run. A `sleeps` row is stale
+  only when the run never waited *and* the code check finds no wait in the
+  file. A file that still lands in a shared (`isolate: false`) worker is never
+  judged stale.
+- `tests/e2e/unit-tier-register-policy.test.js` (in `root-policy`) fails a row
+  whose file is gone, whose reason is outside the set, or whose note is wrong;
+  a registered file left in a shared worker; and a file the code check flags
+  without a `sleeps` row.
+
+Isolating the listed files costs about 18 s on top of 117 s for all unit
+tests on one Mac, and falls as the register shrinks.
+
+**Recording it again.** One command runs every unit tier with the guard
+recording instead of refusing, each file in a worker of its own, and prints
+offending files per suite and reason, sleep calls per delay, and the
+differences from the register:
+
+```sh
+node scripts/unit-tier-register.mjs record           # all suites; `record rex,web` for some
+node scripts/unit-tier-register.mjs report --write   # apply the last recording to the register
+```
+
+`--write` adds each new offence, takes the recording's system off each row the
+run proved stale (dropping a row once no system is left), drops each row whose
+file is gone, and keeps rows for other systems. Its `Systems` for a `spawns-process` row comes
+from the programs the file started (`sandbox-exec`, `vm_stat`, `sysctl` and
+`getconf` run only on macOS; the sandbox probe is `which bwrap` on Linux;
+`ioreg` is `reg` on Windows). A recording covers
+only the system it ran on; record on Linux and Windows too before trusting a
+row's systems.
+
+**Footprint report.** `pnpm coverage:overlap <suite> --record` also lists unit
+test files that execute more than `--max-sources` source files (default 30).
+It never fails the run.
+
 ### Browser suites (web only)
 
 The web package has two Playwright suites beside its vitest tiers. Both drive
@@ -136,7 +242,9 @@ Test-file pointers for the scenarios added above:
 
 ### Running a subset of suites
 
-`node scripts/run-all-tests.mjs` runs every suite. Suites are labelled `root`, the four root subsets `root-policy`, `root-drift`, `root-docs` and `root-extensions`, plus each package directory that has a `test` script (`rex`, `hench`, `web`, …). `core` has no suite of its own; its tests are in `root`.
+`node scripts/run-all-tests.mjs` runs every suite. Suites are labelled `root`, the two root shards `root-shard-1` and `root-shard-2`, the four root subsets `root-policy`, `root-drift`, `root-docs` and `root-extensions`, plus each package directory that has a `test` script (`rex`, `hench`, `web`, …). `core` has no suite of its own; its tests are in `root`.
+
+The root shards are vitest's `--shard=1/2` and `--shard=2/2` of `root`: vitest sorts the files by a hash of each path and cuts the list into equal parts, so there is no list to keep, but leaving a file out moves the cut. `tests/e2e/root-shards.test.js` therefore lists the halves with the exclusion every root run has, as the runner does, and checks them against vitest's own listing. One root file runs in neither half: `tests/gauntlet/sourcevision-evals/evals.test.js`, which makes paid LLM calls and runs only through `pnpm gauntlet:evals` (the pattern is `EVALS_EXCLUDE` in `scripts/lib/evals-exclude.mjs`); the test fails if any other file is missing. CI runs one half per job (`root+llm-client` and `root+lang`) so no job carries the whole root suite. `root`, `all` and `affected` never select a shard. Without a local bind, every shard excludes every bind-needing root file, so both halves still split the same set, but each shard's `test-gate: excluded=` line names only the files vitest lists in that shard.
 
 ```sh
 node scripts/run-all-tests.mjs                       # root + every package
@@ -145,6 +253,7 @@ node scripts/run-all-tests.mjs root-policy           # static policy tests only 
 node scripts/run-all-tests.mjs root-drift            # source-vs-twin drift tests only (~14 s)
 node scripts/run-all-tests.mjs root-docs             # docs-page tests only (~2 s)
 node scripts/run-all-tests.mjs root-extensions       # the fixture extension through the CLI and hub (~10 s)
+node scripts/run-all-tests.mjs root-shard-1          # half of root, as CI's root+llm-client job runs it
 node scripts/run-all-tests.mjs affected <baseRef>    # only suites the change since <baseRef> touches
 node scripts/run-all-tests.mjs affected <baseRef> --list   # print the selection and why; run nothing
 node scripts/run-all-tests.mjs root-policy --no-slot # skip the host validation slot (deliberate parallel run)
@@ -153,9 +262,9 @@ node scripts/run-all-tests.mjs root-policy --no-slot # skip the host validation 
 `affected` compares the working tree to `<baseRef>` (committed, staged, unstaged and untracked files). Rules live in `scripts/lib/select-suites.mjs`:
 
 - A change to a package's sources selects that package and every workspace package that depends on it. A change under `src/cli/` also selects `root`, whose e2e tests spawn the CLIs. Tests-only changes select that package; docs and Markdown select nothing, **except for the checked-in artifacts a root test validates** (next rule).
-- Some Markdown and JSON under `tests/` and `docs/` is not prose — a root test parses it and fails when it disagrees with the code. The files whose test runs in a root subset are listed in `VALIDATED_ARTIFACTS` (`scripts/lib/select-suites.mjs`) against that subset, and select only it: the two inventories `tests/shell-spawn-inventory.md` and `tests/wall-clock-assertion-inventory.md` select `root-policy`; `docs/analysis/prompt-token-baseline.md` and `.json` select `root-drift` (`prompt-census`). It is an explicit list, not a `tests/*-inventory.md` glob, so a unit test can check each entry against the test that actually reads it; `tests/unit-test-constant-inventory.md` is absent because no test reads it, and `tests/layout-literal-inventory.md` left the list when its `.n-dx*` ratchet became a wall — the policy test no longer parses it for ceilings, so it is prose now too. A unit test also fails when a root-policy test reads a `tests/*.md` file that has no entry. Before this, such a file changed on its own selected no suite at all and the gate went green on a change CI fails (#546 review finding F2).
+- Some Markdown and JSON under `tests/` and `docs/` is not prose — a root test parses it and fails when it disagrees with the code. The files whose test runs in a root subset are listed in `VALIDATED_ARTIFACTS` (`scripts/lib/select-suites.mjs`) against that subset, and select only it: the inventories `tests/shell-spawn-inventory.md` and `tests/wall-clock-assertion-inventory.md` and the register `tests/unit-tier-register.md` select `root-policy`; `docs/analysis/prompt-token-baseline.md` and `.json` select `root-drift` (`prompt-census`). It is an explicit list, not a `tests/*-inventory.md` glob, so a unit test can check each entry against the test that actually reads it; `tests/unit-test-constant-inventory.md` is absent because no test reads it, and `tests/layout-literal-inventory.md` left the list when its `.n-dx*` ratchet became a wall — the policy test no longer parses it for ceilings, so it is prose now too. A unit test also fails when a root-policy test reads a `tests/*.md` file that has no entry. Before this, such a file changed on its own selected no suite at all and the gate went green on a change CI fails (#546 review finding F2).
 - Documentation pages that a root test reads select the `root-docs` subset (`ROOT_DOCS_TEST_FILES`, about 2 s: `command-docs-parity`, `docs-skill-refs`, `docs-command-refs`, `cli-ui-gap-drift`, `cli-smoke-parity`, `docs-skill-table-drift`), never full `root`. `VALIDATED_DOC_PAGES` maps them as groups, because a list of pages would go stale the day one is added: `README.md`, `packages/core/README.md` and `docs/guide/commands.md` (`command-docs-parity`); every `docs/guide/*.md` except `skills.md`, which it exempts (`docs-skill-refs`); `docs/index.md` and every page under `docs/guide/` and `docs/packages/`, `skills.md` and nested pages included (`docs-command-refs`); `docs/cli-ui-gap.md` (`cli-ui-gap-drift`); `docs/contributing/cli-smoke-parity.md` (`cli-smoke-parity`); `docs/guide/skills.md` (`docs-skill-table-drift`, whose Purpose cells must equal the manifest descriptions verbatim). Other `docs/` pages (architecture, analysis, archive, the rest of contributing) are prose. The groups are hand-written but checked: `tests/unit/select-suites.test.js` scans every root test for the docs pages and directories, and the root and package READMEs, it reads from the repository root (a `join`/`resolve` of a `const` whose name contains `ROOT` or `Root`, or of a path built from one, up to its first non-literal segment; a path constant imported by name from a relative module, as `DOC_PATH` from `scripts/build-cli-ui-gap.mjs`; or `new URL(…, import.meta.url)`; a path built inside a called helper is not seen) and fails on a read no group maps to a subset running that test, so a test that starts reading a new page must add a group. `docs/guide/troubleshooting.md` and `packages/web/README.md` also select `root-drift`, which runs `assistant-parity-smoke`, the test that reads them. `node scripts/run-all-tests.mjs root-docs` runs the subset alone.
-- Any change under `packages/<dir>/src/` or `packages/<dir>/tests/` also selects `root-policy`. `root-policy` is the ~2 s set of static root tests that police package sources and tests: `architecture-policy`, `domain-isolation`, `shell-spawn-inventory-policy`, `wall-clock-inventory-policy`, `layout-literal-policy`, `obfuscated-code-policy` and `integration-coverage-policy` (`ROOT_POLICY_TEST_FILES` in `scripts/lib/select-suites.mjs`). Run it alone with `node scripts/run-all-tests.mjs root-policy`.
+- Any change under `packages/<dir>/src/` or `packages/<dir>/tests/` also selects `root-policy`. `root-policy` is the ~2 s set of static root tests that police package sources and tests: `architecture-policy`, `domain-isolation`, `shell-spawn-inventory-policy`, `wall-clock-inventory-policy`, `layout-literal-policy`, `obfuscated-code-policy`, `integration-coverage-policy`, `windows-hide-policy`, `credential-isolation-setup-policy` and `unit-tier-register-policy` (`ROOT_POLICY_TEST_FILES` in `scripts/lib/select-suites.mjs`). Run it alone with `node scripts/run-all-tests.mjs root-policy`.
 - A change under `packages/<dir>/src/` *also* selects `root-drift` — the ~14 s set of root tests a package-source change can break on its own, because they assert that two definitions agree rather than that code behaves (`ROOT_DRIFT_TEST_FILES`). Its members and the audit that chose them are in [Root-drift membership](#root-drift-membership) below. It is a separate label from `root-policy` because it costs seven times as much; keeping them apart means the cheap policy gate stays cheap and can still be run on its own with `node scripts/run-all-tests.mjs root-drift`. A `tests/`-only change does not select it: no checked-in artifact is generated from a test file.
 - A change to a web hub source that serves extensions — `proxy.ts`, `sidecars.ts`, `extensions.ts` under `packages/web/src/hub/` (`EXTENSION_HUB_FILES`) — also selects `root-extensions`, which runs `tests/e2e/extension-fixture.test.js`, a required test. Dispatch and discovery are core, which selects `root` and so runs it already.
 - The subsets are dropped when `root` is selected (root runs their files already, so they never run twice), and `all` and `packages` include none of them.
@@ -299,8 +408,9 @@ reside under a directory corresponding to X, not a sibling zone's directory.
 
 Examples:
 - Tests for `src/shared/node-culler.ts` belong in `tests/unit/shared/`, not `tests/unit/viewer/`
-- Tests for `src/server/routes/` belong in `tests/unit/server/`, not `tests/unit/viewer/`
+- Tests for `src/server/routes/` belong in `tests/unit/server/`, not `tests/unit/viewer/`; one that opens a real listener (`startRouteTestServer`, `.listen`) belongs in `tests/integration/server/`, which `scripts/run-vitest-bind-aware.mjs` skips where loopback bind is refused
 - Tests for `src/viewer/messaging/` belong in `tests/unit/viewer/` (messaging is a viewer sub-zone)
+- A desktop test that opens a real listener belongs in `packages/desktop/tests/integration/`; `scripts/run-vitest-bind-aware.mjs desktop` skips each one that calls `.listen(` where loopback bind is refused
 
 ### Web-Shared Admission Criteria
 
@@ -351,17 +461,26 @@ coverage.
 
 ## Code Coverage
 
-Every package with a vitest suite can measure which source lines its tests
-execute, and how many times each one ran:
+Every package with a vitest suite, and the root suites, can measure which
+source lines their tests execute, and how many times each one ran:
 
 ```sh
-pnpm test:coverage                          # every package suite, with coverage
+pnpm test:coverage                          # root and every package suite, with coverage
 pnpm --filter @n-dx/rex test:coverage       # one package
+node scripts/run-all-tests.mjs root --coverage  # the root suites only
 pnpm coverage:lines rex                     # per-file table, most missed lines first
+pnpm coverage:lines root                    # the same for packages/core and scripts
 pnpm coverage:lines rex store/ --uncovered  # lines under src/store/ that never ran
 pnpm coverage:lines rex parser.ts           # each line of parser.ts with its hit count
 pnpm coverage:lines web --hot 20            # the 20 most-executed lines in web
 ```
+
+`pnpm test:coverage` needs the language grammars built first (`pnpm -r --workspace-concurrency=1 run build:grammars`); without them the lang packages skip tests and miss their floors.
+
+`--coverage` runs each selected package as its `test:coverage` script, so every
+package with a `test` script needs one: the runner refuses a selection that
+includes a package without it before running anything, and
+`tests/unit/select-suites.test.js` fails on the real manifests.
 
 Coverage is off in a plain `vitest run`; `--coverage` turns it on. The
 settings live in one helper, `tests/vitest-coverage.mjs`
@@ -383,9 +502,51 @@ coverage rises past it; lower one only with the reason in the commit that does
 it. The floors apply only to a whole-package run, so `vitest run <file>` never
 trips them.
 
-**Root suites are not measured.** `tests/**` drives the built CLIs in child
-processes, which the runner's V8 coverage cannot see, so `pnpm test:coverage`
-runs only the package suites.
+**Root suites.** `tests/**` drives `packages/core` and `scripts/` mostly
+through CLIs it spawns, so the root `vitest.config.js` sets
+`coverage.autoAttachSubprocess`: under `--coverage`, every child process a
+test starts inherits `NODE_V8_COVERAGE`, and the lines it executed are merged
+into the report. The report covers `packages/core/**` and `scripts/**` and is
+written to `coverage/` at the repository root. The root does not depend on
+`@vitest/coverage-v8`, so the config names `tests/v8-coverage-provider.mjs`,
+which re-exports the copy vitest itself links. `CORE_COVERAGE_FLOORS` in the
+same config is the floor for `packages/core`, set by the policy above;
+`scripts/` is measured but has no floor. Only the `root` label runs with
+coverage: the `root-*` subsets run unchanged under `--coverage`, since a
+partial run cannot meet the floor. Coverage stays its own command —
+`pnpm test`, `run-all-tests.mjs` without `--coverage` and hench's test gate
+never enable it, and no vitest config sets `coverage.enabled`.
+
+### Overlap between test files
+
+`pnpm coverage:overlap <package|root>` reports how much a suite's test files
+duplicate each other, from the covered lines of each test file:
+
+```sh
+pnpm coverage:overlap rex --record   # run rex's suite with the recorder, then report
+pnpm coverage:overlap rex            # report again from the last recording
+pnpm coverage:overlap root --record  # the root suites, for packages/core and scripts
+```
+
+It prints covered lines by the number of test files that cover them (1, 2–4,
+5–9, 10+), the test files that cover no line another file does not also cover,
+and the pairs of test files whose covered lines are at least 90% identical
+(each covering at least `--min-lines`, default 30). A file with no unique line
+is not automatically redundant — it may assert what the others only execute —
+but it is where to look first.
+
+`--record` runs the suite with `--coverage` and the recorder,
+`tests/per-test-coverage-provider.mjs`: vitest's v8 provider, extended to
+convert each test file's coverage separately and write
+`coverage/per-test.json` beside the normal report. Each file converted on its
+own makes it slower than `test:coverage`, which is why it runs only from this
+script. Two rules keep it working, and
+`tests/e2e/per-test-coverage-provider.test.js` holds it to both: it exports
+the stock runtime module object with only `getProvider` replaced (a copy loses
+the inspector session in shared, non-isolated workers), and it lives inside
+the repository root (jsdom workers cannot load a provider from outside it).
+In a shared worker a module's top-level code is credited to the first test
+file that imported it there.
 
 ## Capping Test Workers
 
@@ -593,6 +754,103 @@ bound that matches the failure mode:
   such as `execFileSync(..., { timeout })`, fake-timer driven progression, or
   helper polling with a fixed deadline. Those suites are already fail-fast and
   should not accumulate redundant timeout layers without a new hang mode.
+
+## Hermetic Harness
+
+`tests/hermetic-harness.mjs` decides the environment a test worker runs in
+and the environment of every CLI it spawns. Every suite loads it through the
+setupFile `tests/setup-hermetic-env.js` (`tests/e2e/hermetic-harness.test.js`
+fails a vitest config that does not). It is the only setupFile that prepares
+the environment; sourcevision's own `tests/setup-ndx-home.ts` adds its pack
+isolation on top.
+
+**The worker** (`installWorkerEnv`) clears ambient session and git variables,
+points `GIT_CONFIG_GLOBAL` at its own fixture gitconfig (inside the worker's
+harness temp directory, removed on exit; a path shared on the machine let
+another checkout rewrite it mid-run), clears the inherited validation-slot
+variables (`NDX_VALIDATION_SLOT`, `NDX_VALIDATION_SLOT_DIR` and the slot count
+`NDX_VALIDATION_SLOTS`), gives a temp ndx home and
+an empty temp `CODEX_HOME` (removed on exit), gives each worker a throwaway
+`CLAUDE_CONFIG_DIR` under its own harness temp directory (the one its spawned
+CLIs get), and sets `NDX_SANDBOX=off`. PATH
+and the home are left alone, so in-process tests find real tools as before.
+Unset, `CLAUDE_CONFIG_DIR` made in-process code read the developer's real
+`~/.claude.json` and `~/.claude/` through `homedir()`; a test that needs it
+unset or elsewhere sets it in its own `beforeEach` and restores it in
+`afterEach` (`packages/hench/tests/unit/store/session-usage.test.ts`). An
+in-process call that passes its own env without `CODEX_HOME` still reads
+`~/.codex` under the real home; such a test stubs `HOME` and `USERPROFILE` to a
+temp directory in its setup (`packages/llm-client/tests/unit/child-env.test.ts`).
+
+**A spawned CLI** (`hermeticEnv(env, options)`, or `withHarnessEnv(opts)` on
+spawn options) also gets:
+
+- **An allow-listed PATH**, computed once per worker by file lookups. POSIX: a
+  directory of `node` and `git` symlinks, then `/usr/bin`, `/bin`, `/usr/sbin`,
+  `/sbin`; node's own directory is left out because a global
+  `npm i -g @n-dx/core` puts `ndx` and `rex` there. Windows: node's directory,
+  git's, Git for Windows' `usr\bin` (for `sh`) and the system directories;
+  `PATHEXT`, `SystemRoot` and `ComSpec` are kept. Node's directory stays on
+  the Windows PATH, so a global `ndx`/`rex` that nvm-windows or fnm installs
+  beside node is not hidden; no harnessed spawn resolves them by name today,
+  and the hostile profile does not run on Windows. A bin directory the test adds
+  to the ambient PATH stays in front; a PATH that leaves ambient entries out is
+  the test's own and is kept as is.
+- **A temp home and TMPDIR**, realpath'd (macOS `/var` is a symlink): `HOME`,
+  `XDG_*_HOME`, and on Windows `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`
+  and `TMP`. The temp dir holds a fresh update-check cache, so `ndx` does not
+  ask the registry. A value the test sets that differs from the worker's own
+  wins.
+- **The worker's throwaway `CLAUDE_CONFIG_DIR`**, always ([Family 5](#family-5--the-suite-leaking-into-the-developers-environment)).
+- **No inherited `CODEX_HOME`.** The worker's empty one is dropped, so the
+  child reads `.codex` under its own home (the temp one, or one the test set);
+  a `CODEX_HOME` the test sets is kept.
+- **The worker's `GIT_CONFIG_GLOBAL`**, added when the test's env leaves it
+  out, so the child and every git it starts use the fixture gitconfig; a value
+  the test sets is kept.
+- **The fetch recorder** (`tests/fixtures/no-network/fetch-recorder.mjs`,
+  through `NODE_OPTIONS`). A non-loopback `fetch` in the child is refused and
+  logged, and so is a socket connect to a non-loopback host (node:http, https,
+  net, undici), before DNS, as `connect <host>:<port>`. A loopback fetch
+  follows its redirects one hop at a time and refuses a hop off loopback. The
+  setupFile fails the test afterwards, naming each one. Loopback passes
+  through.
+- **npm's update check off** (`NPM_CONFIG_UPDATE_NOTIFIER=false`): npm asks
+  the registry about itself on its first run in a fresh home.
+
+The root `run*` helpers in `tests/e2e/e2e-helpers.js` and the package e2e
+helpers spawn through it. A test opts in **on its own spawn** only:
+
+| Needs | Option (`hermeticEnv` second argument, or `harness:` on the `run*` helpers) |
+|---|---|
+| The network | `{ network: true }` |
+| A real tool (npm, go, php) | `{ tools: ["npm"] }`, which adds only that tool's directory |
+| PATH lookup itself | `{ ambientPath: true }` |
+
+Never widen the allow-list itself to get a test green.
+
+A test under `tests/e2e`, `tests/integration` or `packages/<pkg>/tests/e2e`
+that spawns one of our CLIs itself builds the env with `hermeticEnv` or the
+options with `withHarnessEnv`. `tests/e2e/hermetic-spawn-policy.test.js` fails
+a spawn that does not; its header says what a text scan cannot see. Its
+`PACKAGE_E2E_BASELINE` names package e2e files not yet converted; it only
+shrinks, and a listed file that no longer offends fails until removed.
+
+### Hostile profile
+
+`pnpm test:hostile` (`node scripts/hostile-profile.mjs [vitest args]`, macOS
+and Linux) runs the root suite as an awkward developer machine would:
+
+- decoy `ndx` and `rex` first on PATH, which log and exit 97;
+- a global git ignore file that lists `.env`;
+- a GOPATH that does not exist;
+- an unusual memory size injected into every node process.
+
+It must pass, and a decoy that ran fails the run even when every test passed.
+Pass test files to narrow it: `node scripts/hostile-profile.mjs tests/e2e/cli-init.test.js`.
+This is not hench's sandbox. Run it outside the sandbox: a failure that comes
+only from refused ports or a refused read under the home is not a profile
+finding.
 
 ## Flake Resistance
 
@@ -948,7 +1206,7 @@ an agent running the suite inside Claude Code — ever saw the failure.
 
 - **Pin the variable in a setupFile, not in each test.** `setupFiles` run inside
   every worker before it loads any test module, which is early enough to beat
-  memoised reads. `tests/setup-color-env.js` and `tests/setup-session-env.js` do
+  memoised reads. `tests/setup-color-env.js` and `tests/setup-hermetic-env.js` do
   this, and every package's `vitest.config.ts` registers both. `globalSetup` is
   the wrong hook — it runs in another process and does not affect the workers.
 - **Test files share a worker unless they mock.** Each package's `vitest.config.ts`
@@ -964,14 +1222,15 @@ an agent running the suite inside Claude Code — ever saw the failure.
   puts every file back in its own worker: a failure that disappears is a leak
   in the shared project, one that stays is the test's own.
 - **`rex init` gives fixtures a v1 tree.** A new project gets an empty v2 PRD,
-  but most fixtures init and then `rex add epic`, so `tests/setup-session-env.js`
-  sets `NDX_INIT_LAYOUT=v1`. A test of what users get deletes it from its spawn
+  but most fixtures init and then `rex add epic`, so the harness
+  (`tests/hermetic-harness.mjs`) sets `NDX_INIT_LAYOUT=v1`. A test of what users get deletes it from its spawn
   env (`packages/rex/tests/e2e/cli-init.test.ts`). Playwright loads no vitest
   setup, so its fixture passes it explicitly.
 - **Fixture repos get their git config from one file, not from `git config`.**
-  `tests/setup-session-env.js` writes a gitconfig (identity `Test
+  The harness writes a gitconfig (identity `Test
   <test@test.com>`, `core.autocrlf=false`, `core.eol=lf`, `commit.gpgsign=false`,
-  `core.hooksPath` at an empty directory) and points `GIT_CONFIG_GLOBAL` at it,
+  `core.hooksPath` at an empty directory, `core.excludesFile` and
+  `core.attributesFile` at empty files) and points `GIT_CONFIG_GLOBAL` at it,
   so every `git` the worker or its spawned CLIs run sees the same settings. A
   fixture is `git init` and nothing more; do not add per-repo `git config`
   calls for those keys. A test that needs a different identity sets it at local
@@ -1063,11 +1322,12 @@ under whichever directory the suite was launched from.
 **Rules:**
 
 - **Sandbox the config directory, do not rely on stubbing the binary.**
-  `CLAUDE_CONFIG_DIR` points claude at a throwaway config; `withSandboxedClaudeConfig()`
-  in `tests/e2e/e2e-helpers.js` applies it to every CLI spawn and overrides a
-  test-supplied `env`, because no E2E test has a reason to write the real
-  config. A file that defines its own runners must route them through it too —
-  `cli-init.test.js` does.
+  `CLAUDE_CONFIG_DIR` points claude at a throwaway config; the harness
+  ([Hermetic harness](#hermetic-harness)) sets it in every test worker, and
+  `hermeticEnv()` applies the same directory to every CLI spawn and
+  overrides a test-supplied `env`, because no E2E test has a reason to write
+  the real config. A file that defines its own runners must route them through
+  `withHarnessEnv()` too.
 - **A stub that fails is not a stub.** Discovery escalates on failure. When a
   test needs a vendor CLI to fail, make it fail at the operation under test and
   still answer `--version`, or pin discovery with `CLAUDE_CLI_PATH`.

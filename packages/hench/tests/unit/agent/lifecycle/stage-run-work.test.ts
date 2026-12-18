@@ -33,7 +33,7 @@ function git(dir: string, args: string[]): string {
 function initRepo(dir: string): void {
   git(dir, ["init"]);
   // Identity and line-ending config come from the gitconfig that
-  // tests/setup-session-env.js points GIT_CONFIG_GLOBAL at.
+  // tests/hermetic-harness.mjs points GIT_CONFIG_GLOBAL at.
   git(dir, ["checkout", "-b", "main"]);
 }
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm, writeFile, mkdir, symlink, rename, chmod } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import {
@@ -12,6 +12,7 @@ import {
   setupRexDir,
   setupSourcevisionDir,
 } from "./e2e-helpers.js";
+import { hermeticPathEntries, withHarnessEnv } from "../hermetic-harness.mjs";
 
 /**
  * Every `ndx ci` run here spawns sourcevision analyze, sourcevision validate,
@@ -34,8 +35,25 @@ function run(args, opts = {}) {
   return runBase(["ci", ...args], { timeout: 30000, ...opts });
 }
 
-function runResult(args) {
-  return runResultBase(["ci", ...args], { timeout: 30000 });
+function runResult(args, opts = {}) {
+  return runResultBase(["ci", ...args], { timeout: 30000, ...opts });
+}
+
+/** Whether `dir` holds a `pnpm` command, under any extension Windows would run. */
+function holdsPnpm(dir) {
+  return readdirSync(dir).some((name) => /^pnpm(?:\.[a-z0-9]+)?$/i.test(name));
+}
+
+/**
+ * The spawn env for a run that must not find pnpm, whatever the host has
+ * installed: the harness PATH without any directory holding a pnpm (on
+ * Windows node's own directory can hold Corepack's pnpm.cmd). ci starts its
+ * tools with process.execPath and git stays, so only the docs build is short.
+ */
+function envWithoutPnpm() {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== "PATH"));
+  env.PATH = hermeticPathEntries().filter((dir) => !holdsPnpm(dir)).join(delimiter);
+  return env;
 }
 
 /**
@@ -102,16 +120,18 @@ describe("n-dx ci", () => {
     /** `ndx ci --quiet <dir>` and `-q` */
     let quiet;
     let shortQuiet;
-    /** `ndx ci --format=json --quiet <dir>`, raw and parsed */
+    /** `ndx ci --format=json --quiet <dir>` with no pnpm on PATH, raw and parsed */
     let json;
     let report;
+    let noPnpmEnv;
 
     beforeAll(async () => {
       tmpDir = await freshProject();
       text = runResult([tmpDir]);
       quiet = runResult(["--quiet", tmpDir]);
       shortQuiet = runResult(["-q", tmpDir]);
-      json = runResult(["--format=json", "--quiet", tmpDir]);
+      noPnpmEnv = envWithoutPnpm();
+      json = runResult(["--format=json", "--quiet", tmpDir], { env: noPnpmEnv });
       report = parseReport(json, ["--format=json", "--quiet", tmpDir]);
     });
 
@@ -124,6 +144,18 @@ describe("n-dx ci", () => {
         expect(quiet.code).toBe(0);
         // Should include some structured output even in quiet mode
         expect(quiet.stdout).toBeDefined();
+      });
+
+      it("records a missing pnpm as a failed docs build and still exits 0", () => {
+        // The run's PATH, as the harness hands it to the child, holds no pnpm.
+        const childPath = withHarnessEnv({ env: noPnpmEnv }).env.PATH;
+        expect(childPath.split(delimiter).filter(holdsPnpm)).toEqual([]);
+        // The failure's wording is the system's (cmd.exe's is localized), so
+        // only the structured step is asserted.
+        const docs = report.steps.find((step) => step.name === "docs-build");
+        expect(docs).toMatchObject({ ok: false, detail: "docs build failed" });
+        expect(typeof docs.stderr).toBe("string");
+        expect(json.code).toBe(0);
       });
 
       it("shows analysis step in non-quiet mode", () => {

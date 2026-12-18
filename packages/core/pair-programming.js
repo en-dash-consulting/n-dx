@@ -23,8 +23,10 @@ import { createHash } from "node:crypto";
 import { execFileSyncCli, spawnCli } from "./win-spawn.js";
 import { terminateTree, treeKillSpawnOptions } from "./child-lifecycle.js";
 import { existsSync, readFileSync, writeFileSync, mkdtempSync } from "fs";
-import { join } from "path";
+import { createRequire } from "node:module";
+import { dirname, join } from "path";
 import { tmpdir } from "os";
+import { fileURLToPath } from "node:url";
 import { relativeToRoot, resolveLayout } from "./layout.js";
 import { isRepoRestricted, loadCodexReviewerFlags, loadShellTestEnv, loadVendorCliEnv, loadVendorCliPath } from "./config.js";
 
@@ -149,6 +151,45 @@ export function readContextMd(dir) {
 }
 
 /**
+ * @typedef {object} CoreRexLookup
+ * @property {string} [moduleUrl]  URL of a module inside core.
+ * @property {(moduleUrl: string, specifier: string) => string | null} [resolveFrom]
+ *   Module resolution of `specifier` from `moduleUrl`, or null when it fails.
+ */
+
+/** @type {(moduleUrl: string, specifier: string) => string | null} */
+function resolveFromModule(moduleUrl, specifier) {
+  try {
+    return createRequire(moduleUrl).resolve(specifier);
+  } catch {
+    // Not resolvable from there: the caller tries its next candidate.
+    return null;
+  }
+}
+
+/**
+ * The rex CLI script of this core's own install, or null.
+ *
+ * Run with the current Node rather than as `rex` from PATH, which may be
+ * another checkout's or a global install's rex at another version. `@n-dx/rex`
+ * as core resolves it first: core's own dependency, which an npm install may
+ * nest under `@n-dx/core/node_modules` while hoisting a project's direct
+ * `@n-dx/rex` of another version beside core. In the monorepo that is the
+ * workspace link to `packages/rex`. Then rex beside core, for a source checkout
+ * whose workspace link is missing. `bin/rex.js` and `cli.js` likewise resolve
+ * from core (their monorepo path does not exist in an install).
+ *
+ * @param {CoreRexLookup} [lookup]  Injection points; the defaults are the real ones.
+ * @returns {string | null}
+ */
+export function resolveCoreRexCli({ moduleUrl = import.meta.url, resolveFrom = resolveFromModule } = {}) {
+  const resolved = resolveFrom(moduleUrl, "@n-dx/rex/dist/cli/index.js");
+  if (resolved) return resolved;
+  const sibling = join(dirname(fileURLToPath(moduleUrl)), "..", "rex", "dist", "cli", "index.js");
+  return existsSync(sibling) ? sibling : null;
+}
+
+/**
  * Build a compact PRD status excerpt from the folder-tree (current source of
  * truth) or from legacy prd.json. Includes only epic/feature/task titles and
  * their statuses — no descriptions or acceptance criteria, to keep the payload
@@ -166,13 +207,14 @@ export function buildPrdStatusExcerpt(dir) {
   let doc = null;
 
   if (existsSync(prdTreePath)) {
+    const rexCli = resolveCoreRexCli();
+    if (!rexCli) {
+      return { content: null, warning: "Could not load PRD status: no rex CLI in this n-dx install" };
+    }
     try {
-      const out = execFileSyncCli("rex", ["status", "--format=json", dir], {
+      const out = execFileSyncCli(process.execPath, [rexCli, "status", "--format=json", dir], {
         encoding: "utf-8",
         stdio: ["pipe", "pipe", "pipe"],
-        // rex may be the project's own dev dependency, on PATH through its
-        // node_modules/.bin; the Windows PATH-only lookup would skip it.
-        searchPathOnly: false,
       });
       doc = JSON.parse(out);
     } catch (err) {

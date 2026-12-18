@@ -1,5 +1,6 @@
 /**
- * Guards tests/setup-ndx-home.js: the root suite runs sourcevision's analysis,
+ * Guards the ndx home the hermetic harness sets (tests/hermetic-harness.mjs,
+ * through tests/setup-hermetic-env.js): the root suite runs sourcevision's analysis,
  * and `~/.ndx/packs` on a developer's machine must never shadow a workspace
  * pack. Fails if the setupFile is dropped from vitest.config.js.
  */

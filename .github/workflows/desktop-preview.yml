@@ -23,7 +23,7 @@
 #
 # Actions are pinned by commit SHA with the tag in a comment (see ci.yml).
 # Values from the event and step outputs reach `run:` through `env:`, never
-# interpolated into the script. tests/unit/desktop-preview-workflow.test.js
+# interpolated into the script. tests/integration/desktop-preview-workflow.test.js
 # holds these rules.
 
 name: Desktop preview

@@ -223,9 +223,11 @@ const defaultWarn = (message: string): void => {
 // ── Reading ──────────────────────────────────────────────────────────────────
 
 /**
- * Per-process read cache, keyed by path. A hit needs the same mtime, ctime and
- * size: a rewrite changes the first, a chmod the second, so fixing a refused
- * store's mode is seen without a restart. A cached refusal does not warn again.
+ * Per-process read cache, keyed by path. A hit needs the same mtime, ctime,
+ * size and mode. The mode is in the key itself because a chmod need not move
+ * ctime: Linux file times are coarse, so two chmods close together often share
+ * one. Fixing a refused store's mode is therefore seen without a restart. A
+ * cached refusal does not warn again.
  */
 const readCache = new Map<string, { key: string } & StoreRead>();
 
@@ -236,8 +238,9 @@ interface StoreRead {
   problem: string | null;
 }
 
-function statKey(stats: Stats): string {
-  return `${stats.mtimeMs}:${stats.ctimeMs}:${stats.size}`;
+/** The {@link readCache} key for a stat. Exported for tests; not in public.ts. */
+export function credentialStoreStatKey(stats: Stats): string {
+  return `${stats.mtimeMs}:${stats.ctimeMs}:${stats.size}:${stats.mode}`;
 }
 
 /** The store's contents, or undefined when it is missing, refused or unreadable. */
@@ -273,7 +276,7 @@ function readStoreChecked(path: string, options: CredentialStoreOptions): StoreR
     readCache.delete(path);
     return { store: undefined, problem: null };
   }
-  const key = statKey(stats);
+  const key = credentialStoreStatKey(stats);
   const cached = readCache.get(path);
   if (cached?.key === key) return cached;
 

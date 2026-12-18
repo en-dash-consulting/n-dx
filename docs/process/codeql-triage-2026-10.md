@@ -180,7 +180,7 @@ changes `APPLYABLE_SUGGESTION_KEYS[key]` at `routes-workflow.ts:506` to
 `Object.hasOwn`, since a body key of `toString` is truthy on a plain object
 lookup and writes an own `toString` into `.hench/config.json`.
 
-**Tests.** `packages/web/tests/unit/server/routes-llm-tiers.test.ts` already
+**Tests.** `packages/web/tests/integration/server/routes-llm-tiers.test.ts` already
 boots `handleLlmRoute` on a local server: seed `llm.tiers.claude.light`,
 PUT the `__proto__.toString` delete with `null` and with `""`, expect 400,
 assert `Object.prototype.hasOwnProperty("toString")` and the file unchanged;

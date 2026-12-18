@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { ROOT_SHARD_LABELS } from "../../scripts/lib/select-suites.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const workflow = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8").replace(/\r\n/g, "\n");
@@ -13,8 +14,12 @@ const jobs = Object.fromEntries(
 
 describe("release validation", () => {
   it("runs every workspace test suite and root exactly once across the matrix", () => {
-    const suites = [...jobs.validate.matchAll(/^ {12}suites: (.+)$/gm)]
-      .flatMap(([, labels]) => labels.split(","));
+    const labels = [...jobs.validate.matchAll(/^ {12}suites: (.+)$/gm)]
+      .flatMap(([, list]) => list.split(","));
+    // Root runs as its shards, each once; together they are root.
+    const shards = labels.filter((l) => ROOT_SHARD_LABELS.includes(l));
+    expect(shards.sort()).toEqual([...ROOT_SHARD_LABELS].sort());
+    const suites = [...labels.filter((l) => !ROOT_SHARD_LABELS.includes(l)), "root"];
     const expected = ["root", ...readdirSync(join(ROOT, "packages")).filter((dir) => {
       const path = join(ROOT, "packages", dir, "package.json");
       return existsSync(path) && JSON.parse(readFileSync(path, "utf8")).scripts?.test;

@@ -71,7 +71,7 @@ describe("hench record", () => {
     expect(run.summary).toBe("Added auth flow");
     expect(run.assisted).toBe(true);
     expect(run.model).toBe("claude-sonnet-4-6");
-    // Zeros because no Claude Code session is visible: tests/setup-session-env.js
+    // Zeros because no Claude Code session is visible: tests/hermetic-harness.mjs
     // clears CLAUDE_CODE_SESSION_ID, which Claude Code otherwise exports to every
     // tool it runs — including the test runner. Without that, this case picked up
     // the ambient session's real transcript and asserted against live numbers.

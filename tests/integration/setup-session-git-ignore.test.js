@@ -7,7 +7,9 @@
  * file listing `.env` hid it from every fixture's `git status`, failing
  * hench's rollback and root git-preflight tests on that machine only.
  *
- * @see tests/setup-session-env.js
+ * The file keeps its old name until the superseded setup files are deleted.
+ *
+ * @see tests/hermetic-harness.mjs
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
@@ -15,7 +17,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-describe("setup-session-env git config", () => {
+describe("the harness's fixture git config", () => {
   let root;
   let repo;
   let env;

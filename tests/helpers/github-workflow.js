@@ -105,7 +105,8 @@ function parseValue(raw) {
  * product of the list keys, then each `include` entry merged into every
  * original combination it overwrites no original value of, or added on its
  * own when it fits none. An added combination is never merged into by a later
- * entry (GitHub's documented `fruit: banana` example).
+ * entry (GitHub's documented `fruit: banana` example). A matrix with no list
+ * keys has no original combination: each `include` entry is its own job.
  */
 export function matrixCombinations(jobLines) {
   const strategy = block(jobLines, "strategy", 4);
@@ -130,6 +131,7 @@ export function matrixCombinations(jobLines) {
     if (kv) includes[includes.length - 1][kv[1]] = parseValue(kv[2]);
   }
 
+  if (Object.keys(axes).length === 0 && includes.length > 0) return includes.map((entry) => ({ ...entry }));
   let combos = [{}];
   for (const [key, values] of Object.entries(axes)) {
     const list = Array.isArray(values) ? values : [values];
