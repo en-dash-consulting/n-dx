@@ -24,7 +24,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { existsSync, mkdirSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { isPackageNamed, WEB_PACKAGE_ROOT } from "./build-identity.js";
-import { ProjectSupervisor } from "./children.js";
+import { pendingReplacementReason, ProjectSupervisor } from "./children.js";
 import type { ChildStatus, SupervisorOptions } from "./children.js";
 import { AdmissionGate, countProjectExecutions, redactQueueEntry, replayedRunFields } from "./admission.js";
 import type { AdmissionHold, AdmissionLimits, ExecuteRefusal, PublicQueueSnapshot, QueueEntry, StartOutcome } from "./admission.js";
@@ -504,11 +504,11 @@ export class Hub implements HubHost {
     }
   }
 
-  /** The epic-by-epic runs every project server has paused; null when one could not be read. */
+  /** The epic-by-epic runs every project server has paused, a withheld one's included; null when one could not be read. */
   private async collectPausedEpicRuns(): Promise<HandedOverEpicRun[] | null> {
     let unreadable = false;
     const runs: HandedOverEpicRun[] = [];
-    await Promise.all(this.listProjects().map(async (project) => {
+    await Promise.all(this.workViews().map(async (project) => {
       const port = project.status.port ?? project.port;
       if (project.status.state === "stopped" || typeof port !== "number") return;
       const paused = await exportPausedEpicRuns(port, this.token);
@@ -687,11 +687,12 @@ export class Hub implements HubHost {
    * longer holds were stopped by the operator, and are forgotten — before the
    * hand-over writes the queue, so a stopped run never resumes on the next hub.
    * When the server names another process than last time, a restart lost
-   * them instead: they are kept as dropped, with that reason.
+   * them instead: they are kept as dropped, with that reason. A withheld
+   * server is asked too: its runs are queued, though none starts on it.
    */
   async sweepHeldExecutions(): Promise<number> {
     let requeued = 0;
-    await Promise.all(this.listProjects().map(async (project) => {
+    await Promise.all(this.workViews().map(async (project) => {
       const port = project.status.port ?? project.port;
       if (typeof port !== "number") return;
       // Epic-by-epic runs the hold paused go on once it has ended.
@@ -742,7 +743,14 @@ export class Hub implements HubHost {
    */
   private async startQueuedExecution(entry: QueueEntry): Promise<StartOutcome> {
     const port = this.projectPort(entry.projectId);
-    if (port === null) return { started: false, status: null, error: "Its project is no longer served by the hub." };
+    if (port === null) {
+      // Never started on a withheld server; the entry keeps why it is waiting.
+      const sup = this.supervisors.get(entry.projectId);
+      const error = sup?.withheld()
+        ? `Its project's server is withheld: ${pendingReplacementReason(sup.record.pid)}.`
+        : "Its project is no longer served by the hub.";
+      return { started: false, status: null, error };
+    }
     try {
       const res = await postExecute(port, "/api/hench/execute", entry, 30_000, this.token);
       if (!res.ok) {
@@ -886,7 +894,9 @@ export class Hub implements HubHost {
 
   /**
    * {@link listProjects} with each server's real port, a withheld one's
-   * included: only for counting the work running on them, never for routing.
+   * included: only for the hub managing work already on those servers —
+   * counting it, collecting and resuming paused runs, taking held ones into
+   * the queue. Never for routing a client's request or starting new work.
    */
   private workViews(): ProjectView[] {
     return Array.from(this.supervisors.values(), (sup) => {

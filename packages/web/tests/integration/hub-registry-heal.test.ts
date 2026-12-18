@@ -65,45 +65,75 @@ interface StaleServer {
   port: number;
   /** How many `/api/status` requests it has answered. */
   statusHits(): number;
+  /** How many requests for `path` it has answered. */
+  hits(path: string): number;
 }
+
+/** A held loop the stale server offers the hub until it is acknowledged. */
+const HELD_TASK = "held-task";
 
 /**
  * A separate process answering `/api/status` for `dir`, as a server an older
  * hub started would — its own pid included, which the hub needs to stop it.
- * It reports one dashboard run in progress, on the routes the hub counts
- * running work from.
+ * Unless `running` is false, it reports one dashboard run in progress, on the
+ * routes the hub counts running work from. It has one paused epic-by-epic run
+ * to export, and with `held`, offers one held loop ({@link HELD_TASK}).
  */
-async function startStaleServer(dir: string): Promise<StaleServer> {
+async function startStaleServer(dir: string, opts: { running?: boolean; held?: boolean } = {}): Promise<StaleServer> {
   const script = `
     const http = require("node:http");
+    let acked = false;
     const s = http.createServer((req, res) => {
+      process.stdout.write("hit " + req.url + "\\n");
       res.setHeader("Content-Type", "application/json");
       if (req.url === "/api/hench/execute/status") {
-        res.end(JSON.stringify({ executions: [{ status: "running" }] }));
+        res.end(JSON.stringify({ executions: ${opts.running === false ? "[]" : `[{ status: "running" }]`} }));
         return;
       }
       if (req.url === "/api/live-work") {
-        res.end(JSON.stringify({ runs: 1, commands: 0, mcp: { open: 0, active: 0 }, sidecarTurns: { worktree: 0, hub: 0 } }));
+        res.end(JSON.stringify({ runs: ${opts.running === false ? 0 : 1}, commands: 0, mcp: { open: 0, active: 0 }, sidecarTurns: { worktree: 0, hub: 0 } }));
         return;
       }
-      if (req.url === "/api/status") process.stdout.write("status\\n");
+      if (req.url === "/api/rex/execute/handover/export") {
+        res.end(JSON.stringify({ runs: [{ workspace: null, state: { epic: "paused-epic" } }] }));
+        return;
+      }
+      if (req.url === "/api/rex/execute/handover/resume-held") {
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (req.url === "/api/hench/execute/held/take") {
+        const held = ${opts.held === true} && !acked ? [{ heldId: "held-1", workspace: null, taskId: ${JSON.stringify(HELD_TASK)} }] : [];
+        res.end(JSON.stringify({ held }));
+        return;
+      }
+      if (req.url === "/api/hench/execute/held/ack") {
+        acked = true;
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
       res.end(JSON.stringify({ projectDir: ${JSON.stringify(dir)}, server: { pid: process.pid } }));
     });
     s.listen(0, "127.0.0.1", () => process.stdout.write("port " + s.address().port + "\\n"));
   `;
   const child = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "inherit"] });
   strays.push(child);
-  let hits = 0;
+  const hits = new Map<string, number>();
+  let buffered = "";
   const port = await new Promise<number>((resolvePort, reject) => {
     child.stdout!.on("data", (chunk: Buffer) => {
-      for (const line of chunk.toString().split("\n")) {
+      buffered += chunk.toString();
+      const lines = buffered.split("\n");
+      buffered = lines.pop()!;
+      for (const line of lines) {
         if (line.startsWith("port ")) resolvePort(parseInt(line.slice(5), 10));
-        else if (line === "status") hits++;
+        else if (line.startsWith("hit ")) hits.set(line.slice(4), (hits.get(line.slice(4)) ?? 0) + 1);
       }
     });
     child.once("exit", () => reject(new Error("stale server exited early")));
   });
-  return { child, pid: child.pid!, port, statusHits: () => hits };
+  const count = (path: string): number => hits.get(path) ?? 0;
+  return { child, pid: child.pid!, port, statusHits: () => count("/api/status"), hits: count };
 }
 
 /** The first line a WebSocket upgrade to `path` on the hub is answered with. */
@@ -220,10 +250,10 @@ describe("hub registry healing", () => {
 
   describe("a live old server whose identity cannot be read at first", () => {
     /** A stale server for `id`, recorded with the planted binary, whose identity reads as `identity.value`. */
-    async function setUp(id: string) {
+    async function setUp(id: string, server: Parameters<typeof startStaleServer>[1] = {}) {
       const home = mkdtempSync(join(scratch, "home-"));
       const repo = mkdtempSync(join(scratch, "repo-"));
-      const stale = await startStaleServer(repo);
+      const stale = await startStaleServer(repo, server);
       const identity = { value: null as string | null };
       identityStub.read = async (pid) => (pid === stale.pid ? identity.value : null);
       writeFileSync(registryPath(home), JSON.stringify({
@@ -308,6 +338,50 @@ describe("hub registry healing", () => {
       expect(project.status.attached).toBe(false);
       expect(project.pid).not.toBe(stale.pid);
       expect(savedRecord(home, "delta")).not.toHaveProperty("pendingReplacement");
+    }, 90_000);
+
+    it("is asked to resume its paused epic-by-epic runs with no hold in force, and hands them over", async () => {
+      const { stale, options, token } = await setUp("epsilon");
+      // Held runs are swept after each health tick.
+      const hub = await startHub({ ...options, healthIntervalMs: 200 });
+      hubs.push(hub);
+      expect((await projectOf(hub.port, "epsilon", token())).status.state).toBe("unreachable");
+
+      // The sweep after startup, with no hold in force, reaches it on its real port.
+      await waitFor(() => stale.hits("/api/rex/execute/handover/resume-held") >= 1);
+
+      const res = await fetch(`http://127.0.0.1:${hub.port}/api/hub/handover`, {
+        method: "POST",
+        headers: { "X-Ndx-Token": token(), "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { epicRuns: number }).epicRuns).toBe(1);
+      expect(stale.hits("/api/rex/execute/handover/export")).toBeGreaterThanOrEqual(1);
+      expect(isPidAlive(stale.pid)).toBe(true);
+    }, 90_000);
+
+    it("has its held loops taken into the queue, never started on it, and dropped with why", async () => {
+      const { stale, options, token } = await setUp("zeta", { running: false, held: true });
+      const hub = await startHub({ ...options, healthIntervalMs: 200 });
+      hubs.push(hub);
+      const headers = { "X-Ndx-Token": token() };
+
+      // Queued: the hub acknowledges a held run only once it is in its queue.
+      await waitFor(() => stale.hits("/api/hench/execute/held/ack") >= 1);
+      type Entry = { projectId: string; taskId: string; error: string };
+      let dropped: Entry | undefined;
+      const deadline = Date.now() + 10_000;
+      while (!dropped && Date.now() < deadline) {
+        const queue = (await (await fetch(`http://127.0.0.1:${hub.port}/api/hub/queue`, { headers })).json()) as { dropped: Entry[] };
+        dropped = queue.dropped.find((entry) => entry.projectId === "zeta" && entry.taskId === HELD_TASK);
+        if (!dropped) await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(dropped?.error).toContain("has not been replaced");
+      expect(dropped?.error).not.toContain("no longer served");
+      // Never sent to the old server.
+      expect(stale.hits("/api/hench/execute")).toBe(0);
+      expect(stale.hits("/api/hench/execute/check")).toBe(0);
     }, 90_000);
   });
 });
