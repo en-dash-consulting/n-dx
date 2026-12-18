@@ -481,6 +481,37 @@ describe("bubblewrap and a protected path replaced by a symlink", () => {
     expect(plan([legacyRex], { [legacyRex]: join(home, "elsewhere") })).not.toContain(roBind(legacyRex));
   });
 
+  it("does not bind a .ndx/rex linked to the project root, which holds masked paths", () => {
+    expect(plan([container, ndxRex], { [ndxRex]: proj })).not.toContain(roBind(ndxRex));
+  });
+
+  it("does not bind a .ndx/rex linked to the masked .n-dx.local.json", () => {
+    expect(plan([container, ndxRex], { [ndxRex]: join(proj, ".n-dx.local.json") })).not.toContain(roBind(ndxRex));
+  });
+
+  it("does not bind a .rex linked to the masked .ndx container", () => {
+    expect(plan([container, legacyRex, ndxRex], { [legacyRex]: container })).not.toContain(roBind(legacyRex));
+  });
+
+  it("does not bind a PRD directory linked to a granted toolchain root that holds a credential", () => {
+    const cargo = join(home, ".cargo");
+    const joined = plan([container, ndxRex], { [ndxRex]: cargo }, { ...p, readOnlyRoots: [cargo] });
+    expect(joined).toContain(`--ro-bind-try ${cargo} ${cargo}`);
+    expect(joined).not.toContain(roBind(ndxRex));
+  });
+
+  posixOnly("unlinked protected paths in a real checkout", () => {
+    it("still binds .rex, .ndx/rex, both hench configs, the git directory and its read-only control files", () => {
+      const project = realTemp("sbx-unlinked-");
+      const [rex, nRex, henchConfig, ndxHenchConfig] = readableProjectPathsFor("tool", project);
+      for (const dir of [rex, nRex, join(project, ".hench"), join(project, ".ndx", "hench"), join(project, ".git", "hooks")]) mkdirSync(dir, { recursive: true });
+      for (const file of [henchConfig, ndxHenchConfig, join(project, ".git", "config")]) writeFileSync(file, "{}");
+      const joined = buildBwrapArgs({ ...p, projectDir: project, tmpDir: realTemp("sbx-unlinked-tmp-"), homeDir: undefined, ndxHome: realTemp("sbx-unlinked-home-") }).join(" ");
+      for (const path of [rex, nRex, henchConfig, ndxHenchConfig, join(project, ".git", "config"), join(project, ".git", "hooks")]) expect(joined).toContain(roBind(path));
+      expect(joined).toContain(`--bind ${join(project, ".git")} ${join(project, ".git")}`);
+    });
+  });
+
   it("does not bind a git hook's read-only path linked out of the project", () => {
     const hench = join(proj, ".hench");
     const hook: SandboxPolicy = { ...p, kind: "git-hook" };
@@ -510,6 +541,24 @@ describe("bubblewrap and a protected path replaced by a symlink", () => {
     const seen = JSON.parse(out.stdout.trim());
     expect(seen.viaPrd).not.toBe("secret");
     expect(seen.viaHooks).not.toBe("secret");
+  });
+
+  it.skipIf(host.name !== "bwrap" || !host.available)("bwrap: a child cannot read .n-dx.local.json through a .ndx/rex it linked to the project root", () => {
+    const project = realTemp("sbx-link-root-");
+    writeFileSync(join(project, ".n-dx.local.json"), '{"key":"secret"}');
+    mkdirSync(join(project, ".ndx"));
+    symlinkSync(project, join(project, ".ndx", "rex"));
+    const policy: SandboxPolicy = { ...p, projectDir: project, homeDir: undefined, tmpDir: realTemp("sbx-link-root-tmp-"), ndxHome: realTemp("sbx-link-root-home-"), readOnlyRoots: nodeToolchainRoots().map((r) => realpathSync(r)) };
+    const probe = [
+      "const fs = require('fs');",
+      "const tryIt = (f) => { try { return String(f()); } catch (e) { return e.code; } };",
+      "console.log(JSON.stringify({ direct: tryIt(() => fs.readFileSync('.n-dx.local.json', 'utf8')), viaPrd: tryIt(() => fs.readFileSync('.ndx/rex/.n-dx.local.json', 'utf8')) }));",
+    ].join("\n");
+    const inv = wrapInSandbox(process.execPath, ["-e", probe], policy, host);
+    const out = spawnSync(inv.file, inv.args, { cwd: project, encoding: "utf-8", env: { ...process.env, ...inv.env } });
+    const seen = JSON.parse(out.stdout.trim());
+    expect(seen.direct).not.toContain("secret");
+    expect(seen.viaPrd).not.toContain("secret");
   });
 });
 
