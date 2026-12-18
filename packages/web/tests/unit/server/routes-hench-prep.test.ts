@@ -370,12 +370,13 @@ describe("hench prep routes", () => {
         availableBytes: 123456,
         pressure: "warn",
         memoryPaused: true,
+        held: true,
       });
       const body = await (await fetch(`http://127.0.0.1:${port}/api/hench/prep/task-1`, {
         headers: { [HUB_ADMISSION_HEADER]: header },
       })).json();
       expect(body.admission).toEqual({
-        running: 3, max: 4, queued: 2, availableBytes: 123456, pressure: "warn", memoryPaused: true,
+        running: 3, max: 4, queued: 2, availableBytes: 123456, pressure: "warn", memoryPaused: true, held: true,
       });
     });
 
@@ -385,7 +386,7 @@ describe("hench prep routes", () => {
         headers: { [HUB_ADMISSION_HEADER]: formatHubAdmissionHeader({ running: 1, maxSessions: 4, queued: 0 }) },
       })).json();
       expect(body.admission).toEqual({
-        running: 1, max: 4, queued: 0, availableBytes: null, pressure: "unknown", memoryPaused: false,
+        running: 1, max: 4, queued: 0, availableBytes: null, pressure: "unknown", memoryPaused: false, held: false,
       });
     });
 

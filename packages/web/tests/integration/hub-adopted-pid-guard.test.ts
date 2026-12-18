@@ -1,0 +1,528 @@
+/**
+ * A hub signals only a process it can still prove is the server it adopted.
+ *
+ * Main CI run 49965754009: hub-tracker-sync recorded the Vitest worker's own
+ * pid as an adopted server, a probe in flight at `close()` failed once the
+ * test closed its stand-ins, and the closed hub SIGTERMed its own worker. The
+ * same path SIGTERMs, then SIGKILLs, an unrelated process that reused an
+ * adopted server's pid. These cases pin the three guards:
+ *
+ * - after `close()` resolves, no supervisor signals or spawns anything;
+ * - a recorded pid that is no longer the adopted process is never signalled;
+ * - the hub never signals its own pid.
+ *
+ * Every decoy is a process this file spawned and kills through its own handle.
+ */
+
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { createServer } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isPidAlive, NO_NDX_BIN, ProjectSupervisor, registryPath, startHub } from "../../src/hub/index.js";
+import type { HubHandle } from "../../src/hub/index.js";
+import { readProcessIdentity } from "../../src/hub/process-identity.js";
+
+/**
+ * Set to answer `readProcessIdentity` for the supervisor; null reads the real
+ * identity. Lets a case change a live pid's identity on every platform — a
+ * chdir would change it only on macOS, where lsof reports the directory.
+ */
+const identityStub = vi.hoisted(() => ({ read: null as null | ((pid: number) => Promise<string | null>) }));
+
+vi.mock("../../src/hub/process-identity.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/hub/process-identity.js")>();
+  return {
+    ...actual,
+    readProcessIdentity: (pid: number) => (identityStub.read ? identityStub.read(pid) : actual.readProcessIdentity(pid)),
+  };
+});
+
+/** Record every non-probe signal; deliver it only when `deliver` is set. */
+function recordSignals(deliver: boolean): Array<[number, string | number | undefined]> {
+  const realKill = process.kill.bind(process);
+  const sent: Array<[number, string | number | undefined]> = [];
+  vi.spyOn(process, "kill").mockImplementation((pid: number, signal?: string | number) => {
+    if (signal === 0) return realKill(pid, 0);
+    sent.push([pid, signal]);
+    return deliver ? realKill(pid, signal) : true;
+  });
+  return sent;
+}
+
+/** How long a decoy is watched for a signal that must not come. See the wall-clock inventory. */
+const ABSENCE_WINDOW_MS = 1_000;
+const STOP_GRACE_MS = 200;
+
+interface Decoy {
+  child: ChildProcess;
+  pid: number;
+  /** Signals the decoy reported receiving. It survives SIGTERM to report it. */
+  signals: string[];
+}
+
+/** A long-lived process that reports a SIGTERM instead of dying of it. */
+async function startDecoy(cwd: string): Promise<Decoy> {
+  const script = `
+    process.on("SIGTERM", () => process.stdout.write("SIGTERM\\n"));
+    setInterval(() => {}, 1e9);
+    process.stdout.write("ready\\n");
+  `;
+  const child = spawn(process.execPath, ["-e", script], { cwd, stdio: ["ignore", "pipe", "inherit"] });
+  const signals: string[] = [];
+  await new Promise<void>((resolve, reject) => {
+    child.stdout!.on("data", (chunk: Buffer) => {
+      for (const line of chunk.toString().split("\n")) {
+        if (line === "ready") resolve();
+        else if (line) signals.push(line);
+      }
+    });
+    child.once("exit", () => reject(new Error("decoy exited before it was ready")));
+  });
+  return { child, pid: child.pid!, signals };
+}
+
+function decoyUntouched(decoy: Decoy): { signals: string[]; exitCode: number | null; signalCode: string | null } {
+  return { signals: decoy.signals, exitCode: decoy.child.exitCode, signalCode: decoy.child.signalCode };
+}
+
+interface StandIn {
+  server: Server;
+  port: number;
+  /** "ok" answers `/api/status`; "hold" keeps the request open until {@link failHeld}; "down" answers 503. */
+  mode: "ok" | "hold" | "down";
+  /** Resolves when the first held probe arrives. */
+  held: Promise<void>;
+  /** Destroy every held probe's socket, so the probe fails. */
+  failHeld(): void;
+}
+
+/**
+ * A project server stand-in answering for `dir`, whose probes the test can
+ * hold and then fail. `serverPid` is the pid it reports as its own
+ * (`server.pid`); without it, it reports none, so the hub never signals it.
+ */
+async function startStandIn(dir: string, serverPid?: number): Promise<StandIn> {
+  const heldRequests: IncomingMessage[] = [];
+  let notifyHeld: () => void = () => {};
+  const standIn: StandIn = {
+    server: null as unknown as Server,
+    port: 0,
+    mode: "ok",
+    held: new Promise<void>((resolve) => {
+      notifyHeld = resolve;
+    }),
+    failHeld() {
+      for (const req of heldRequests.splice(0)) req.socket.destroy();
+    },
+  };
+  standIn.server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    if (standIn.mode === "hold") {
+      heldRequests.push(req);
+      notifyHeld();
+      return;
+    }
+    if (standIn.mode === "down") {
+      res.writeHead(503).end();
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ projectDir: dir, ...(serverPid === undefined ? {} : { server: { pid: serverPid } }) }));
+  });
+  standIn.port = await listenOnLoopback(standIn.server);
+  return standIn;
+}
+
+/** Listen on an ephemeral loopback port; rejects at once when listening fails (loopback denied, say). */
+function listenOnLoopback(server: Server): Promise<number> {
+  return new Promise<number>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      const addr = server.address();
+      resolve(typeof addr === "object" && addr ? addr.port : 0);
+    });
+  });
+}
+
+function adoptedRecord(id: string, dir: string, pid: number, port: number) {
+  return { id, name: id, repoRoot: dir, worktrees: [dir], port, pid, lastSeen: null };
+}
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  identityStub.read = null;
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+function scratchDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  // Windows holds a just-exited process's handles a moment longer; see tests/helpers/temp-dir.ts.
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  return dir;
+}
+
+async function decoyIn(dir: string): Promise<Decoy> {
+  const decoy = await startDecoy(dir);
+  cleanups.push(() => killAndWait(decoy.child));
+  return decoy;
+}
+
+/**
+ * SIGKILL `child` and resolve once it has exited, at once if it already has.
+ * Windows refuses to remove a live process's working directory, so the scratch
+ * directory cleanup popped next must not run before the exit.
+ */
+function killAndWait(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    child.once("exit", () => resolve());
+    child.kill("SIGKILL");
+  });
+}
+
+/** SIGKILL a process this file holds no handle to, and resolve once it is gone. */
+async function killPidAndWait(pid: number): Promise<void> {
+  if (!isPidAlive(pid)) return;
+  process.kill(pid, "SIGKILL");
+  while (isPidAlive(pid)) await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+async function standInFor(dir: string, serverPid?: number): Promise<StandIn> {
+  const standIn = await startStandIn(dir, serverPid);
+  cleanups.push(
+    () =>
+      new Promise<void>((resolve) => {
+        standIn.failHeld();
+        standIn.server.closeAllConnections();
+        standIn.server.close(() => resolve());
+      }),
+  );
+  return standIn;
+}
+
+describe("hub adopted-pid guard", () => {
+  it("does not signal an adopted pid when a probe in flight at close() fails after it", async () => {
+    const home = scratchDir("hub-pid-guard-home-");
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    writeFileSync(registryPath(home), JSON.stringify({
+      version: 1,
+      projects: { decoy: adoptedRecord("decoy", repo, decoy.pid, standIn.port) },
+    }));
+
+    const hub: HubHandle = await startHub({
+      port: 0, homeDir: home, healthIntervalMs: 50,
+      supervisor: { stopGraceMs: STOP_GRACE_MS },
+    });
+    let closed = false;
+    cleanups.push(async () => {
+      if (!closed) await hub.close({ stopChildren: false });
+    });
+
+    // The next health tick's probe stays open: it is in flight when close() is called.
+    standIn.mode = "hold";
+    await standIn.held;
+    const closing = hub.close({ stopChildren: false });
+    standIn.failHeld();
+    await closing;
+    closed = true;
+
+    // Proving an absence: a closed hub that still acted on the failed probe
+    // would SIGTERM the decoy within milliseconds of the socket closing.
+    await new Promise((resolve) => setTimeout(resolve, ABSENCE_WINDOW_MS));
+    expect(decoyUntouched(decoy)).toEqual({ signals: [], exitCode: null, signalCode: null });
+  });
+
+  it("does not signal a recorded pid that is no longer the process it adopted", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const elsewhere = scratchDir("hub-pid-guard-other-");
+    const adopted = await decoyIn(repo);
+    // Spawned in another directory, so its identity differs on every platform's reader.
+    const reused = await decoyIn(elsewhere);
+    const standIn = await standInFor(repo, adopted.pid);
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, adopted.pid, standIn.port), {
+      stopGraceMs: STOP_GRACE_MS,
+    });
+    await sup.attach();
+    expect(sup.status()).toMatchObject({ state: "healthy", attached: true, pid: adopted.pid });
+
+    // The record now names a pid that is some other process: what a reused pid looks like.
+    sup.record.pid = reused.pid;
+    standIn.mode = "hold";
+    const tick = sup.healthCheck();
+    await standIn.held;
+    standIn.failHeld();
+    await tick;
+
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
+    await new Promise((resolve) => setTimeout(resolve, ABSENCE_WINDOW_MS));
+    expect(decoyUntouched(reused)).toEqual({ signals: [], exitCode: null, signalCode: null });
+    expect(decoyUntouched(adopted)).toEqual({ signals: [], exitCode: null, signalCode: null });
+  });
+
+  /** Attach to `decoy` as identity "adopted", then fail one health probe with the identity now `identityAtStop`. */
+  async function failProbeWithIdentity(repo: string, decoy: Decoy, standIn: StandIn, identityAtStop: string) {
+    let identity = "adopted";
+    identityStub.read = async (pid) => (pid === decoy.pid ? identity : null);
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), {
+      stopGraceMs: STOP_GRACE_MS,
+    });
+    await sup.attach();
+    expect(sup.status()).toMatchObject({ state: "healthy", attached: true, pid: decoy.pid });
+
+    identity = identityAtStop;
+    standIn.mode = "hold";
+    const tick = sup.healthCheck();
+    await standIn.held;
+    standIn.failHeld();
+    await tick;
+    return sup;
+  }
+
+  it("does not signal the adopted pid once its identity has changed", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    const sent = recordSignals(false);
+
+    const sup = await failProbeWithIdentity(repo, decoy, standIn, "someone else");
+
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+  });
+
+  it("stops the adopted pid while its identity is unchanged", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    const sent = recordSignals(true);
+    const exited = new Promise((resolve) => decoy.child.once("exit", (_code, signal) => resolve(signal)));
+
+    const sup = await failProbeWithIdentity(repo, decoy, standIn, "adopted");
+
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
+    expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)[0]).toBe("SIGTERM");
+    await exited;
+  });
+
+  it("never signals its own pid, whatever the record says", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    // It even reports the hub's pid as its own, so only the own-pid guard stands in the way.
+    const standIn = await standInFor(repo, process.pid);
+    const realKill = process.kill.bind(process);
+    const sent: Array<[number, string | number | undefined]> = [];
+    // Probes (signal 0) pass through; anything else is recorded, never delivered,
+    // so a regression fails this test instead of killing the worker running it.
+    vi.spyOn(process, "kill").mockImplementation((pid: number, signal?: string | number) => {
+      if (signal === 0) return realKill(pid, 0);
+      sent.push([pid, signal]);
+      return true;
+    });
+
+    const sup = new ProjectSupervisor(adoptedRecord("self", repo, process.pid, standIn.port), {
+      stopGraceMs: STOP_GRACE_MS,
+    });
+    await sup.attach();
+    expect(sup.status()).toMatchObject({ state: "healthy", attached: true });
+
+    standIn.mode = "hold";
+    const tick = sup.healthCheck();
+    await standIn.held;
+    standIn.failHeld();
+    await tick;
+
+    expect(sent.filter(([pid]) => pid === process.pid)).toEqual([]);
+  });
+});
+
+describe("hub adopted-pid confirmation", () => {
+  it("sends no signal to a recorded pid whose probe failed, when no server could be started either", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    standIn.mode = "down";
+    const sent = recordSignals(false);
+
+    // No binary: after the failed probe the spawn returns at once, leaving the recorded pid.
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), {
+      stopGraceMs: STOP_GRACE_MS,
+    });
+    await sup.attach();
+    expect(sup.status()).toMatchObject({ state: "stopped", attached: false, pid: decoy.pid, lastError: NO_NDX_BIN });
+
+    await sup.stop();
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+  });
+
+  it("does not adopt, or signal, a server on the recorded port that answers for another directory", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const elsewhere = scratchDir("hub-pid-guard-other-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(elsewhere, decoy.pid);
+    const sent = recordSignals(false);
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), {
+      stopGraceMs: STOP_GRACE_MS,
+    });
+    await sup.attach();
+    expect(sup.status()).toMatchObject({ state: "stopped", attached: false, pid: decoy.pid, lastError: NO_NDX_BIN });
+
+    await sup.stop();
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+  });
+
+  it("adopts a server that names the record's directory by another path to it", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    // macOS: /var/… against /private/var/…; Windows: a short 8.3 temp path against the long one.
+    const standIn = await standInFor(realpathSync.native(repo), decoy.pid);
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), {
+      stopGraceMs: STOP_GRACE_MS,
+    });
+    await sup.attach();
+    expect(sup.status()).toMatchObject({ state: "healthy", attached: true, pid: decoy.pid });
+  });
+
+  it.each([
+    ["no pid", false],
+    ["another pid", true],
+  ])("adopts a server for the project that reports %s as its own, but never signals the recorded pid", async (_label, reportsOther) => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const other = reportsOther ? await decoyIn(repo) : null;
+    const standIn = await standInFor(repo, other?.pid);
+    const sent = recordSignals(false);
+    const logs: string[] = [];
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), {
+      stopGraceMs: STOP_GRACE_MS,
+      log: (message) => logs.push(message),
+    });
+    await sup.attach();
+    expect(sup.status()).toMatchObject({ state: "healthy", attached: true, pid: decoy.pid });
+    expect(logs.filter((line) => line.includes("will not signal"))).toHaveLength(1);
+
+    standIn.mode = "hold";
+    const tick = sup.healthCheck();
+    await standIn.held;
+    standIn.failHeld();
+    await tick;
+
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null });
+    expect(sent.filter(([pid]) => pid === decoy.pid || pid === other?.pid)).toEqual([]);
+  });
+});
+
+describe("hub handover of a child still starting", () => {
+  /**
+   * A stand-in for `serve`: it reports its pid to `beaconPort` once running,
+   * then, with `publish`, serves `/api/status` and writes the port marker the
+   * supervisor waits for; without it, it never does.
+   */
+  function serveScript(dir: string, beaconPort: number, publish: boolean): string {
+    const path = join(dir, publish ? "serve-ready.mjs" : "serve-stuck.mjs");
+    writeFileSync(path, `
+      import { createServer } from "node:http";
+      import { renameSync, writeFileSync } from "node:fs";
+      import { join } from "node:path";
+      const repoRoot = process.argv[4]; // <script> serve --port=0 <repoRoot>
+      setInterval(() => {}, 1e9);
+      await fetch("http://127.0.0.1:${beaconPort}/" + process.pid);
+      if (${publish}) {
+        const server = createServer((req, res) => {
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ projectDir: repoRoot, server: { pid: process.pid } }));
+        });
+        server.listen(0, "127.0.0.1", () => {
+          const marker = join(repoRoot, ".n-dx-web.port");
+          writeFileSync(marker + ".tmp", String(server.address().port));
+          renameSync(marker + ".tmp", marker);
+        });
+      }
+    `);
+    return path;
+  }
+
+  it("stops, on a close that leaves servers running, a child that has not published its port", async () => {
+    const scripts = scratchDir("hub-pid-guard-serve-");
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const started: number[] = [];
+    let onStart: (pid: number) => void = () => {};
+    const beacon = createServer((req, res) => {
+      const pid = Number(req.url!.slice(1));
+      started.push(pid);      res.end();
+      onStart(pid);
+    });
+    const beaconPort = await listenOnLoopback(beacon);
+    // The serve stand-ins run with their cwd in `repo`: gone before it is removed.
+    cleanups.push(async () => {
+      for (const pid of started) await killPidAndWait(pid);
+    });
+    cleanups.push(
+      () =>
+        new Promise<void>((resolve) => {
+          beacon.closeAllConnections();
+          beacon.close(() => resolve());
+        }),
+    );
+
+    const record = { id: "handover", name: "handover", repoRoot: repo, worktrees: [repo], port: null, pid: null, lastSeen: null };
+    const first = new ProjectSupervisor(record, {
+      ndxBin: serveScript(scripts, beaconPort, false),
+      portFileTimeoutMs: 30_000,
+      stopGraceMs: STOP_GRACE_MS,
+    });
+    const stuckStarted = new Promise<number>((resolve) => {
+      onStart = resolve;
+    });
+    const starting = first.start();
+    const stuck = await stuckStarted;
+    expect(first.status()).toMatchObject({ state: "starting", pid: stuck, port: null });
+
+    await first.close({ stopChildren: false });
+    await starting;
+    expect(isPidAlive(stuck)).toBe(false);
+
+    // The next hub, from the record as the registry would have saved it.
+    const persisted = JSON.parse(JSON.stringify(first.record)) as typeof record;
+    const second = new ProjectSupervisor(persisted, {
+      ndxBin: serveScript(scripts, beaconPort, true),
+      portFileTimeoutMs: 30_000,
+      stopGraceMs: STOP_GRACE_MS,
+    });
+    cleanups.push(() => second.close({ stopChildren: true }));
+    await second.attach();
+
+    const serving = second.status().pid;
+    expect(second.status()).toMatchObject({ state: "healthy", attached: false });
+    expect(started.filter((pid) => isPidAlive(pid))).toEqual([serving]);
+  });
+});
+
+describe("readProcessIdentity", () => {
+  it("reads the same identity twice for one process and different ones for two", async () => {
+    const one = await decoyIn(scratchDir("hub-pid-identity-a-"));
+    const two = await decoyIn(scratchDir("hub-pid-identity-b-"));
+    const first = await readProcessIdentity(one.pid);
+    expect(first).not.toBeNull();
+    expect(await readProcessIdentity(one.pid)).toBe(first);
+    expect(await readProcessIdentity(two.pid)).not.toBe(first);
+  });
+
+  it("reads none for a process that has exited", async () => {
+    const decoy = await decoyIn(scratchDir("hub-pid-identity-gone-"));
+    const exited = new Promise((resolve) => decoy.child.once("exit", resolve));
+    decoy.child.kill("SIGKILL");
+    await exited;
+    expect(await readProcessIdentity(decoy.pid)).toBeNull();
+  });
+});

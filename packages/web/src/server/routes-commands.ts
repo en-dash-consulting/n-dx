@@ -54,6 +54,7 @@ import { jsonResponse, errorResponse, readBody, errorMessage } from "./response-
 import { readCliName } from "./cli-name.js";
 import { resolveOwnNdxCli, resolveOwnPackageCli, type CliInvocation } from "./own-cli.js";
 import { refuseWhileRestricted } from "./trust-gate.js";
+import { heldForUpdate, refuseWhileHeldForUpdate, UPDATE_PAUSED_MESSAGE } from "./update-hold.js";
 import { isForeignSiteRequest, refuseForeignSite } from "./request-security.js";
 import { resolveEffectiveCliTimeoutMs } from "./routes-cli-timeout.js";
 import { readEffectiveNdxConfig } from "./effective-agent-config.js";
@@ -1473,6 +1474,7 @@ export async function startSidecarCommand(
   if (job.status.running) {
     return { started: false, reason: `Sidecar command ${job.status.jobId} (${job.status.command}) is still running` };
   }
+  if (heldForUpdate()) return { started: false, reason: UPDATE_PAUSED_MESSAGE };
   let bin: string;
   let args: string[];
   let timeout: number;
@@ -1517,6 +1519,14 @@ export async function startSidecarCommand(
   }
 }
 
+/** Every background job slot, in every workspace. */
+function commandJobSlots(): JobSlot<StoppableStatus>[] {
+  const registries: Array<WorkspaceScoped<JobSlot<StoppableStatus>>> = [
+    svAnalyzeSlots, selfHealSlots, refreshSlots, ciJobs, reshapeJobs, recommendJobs, sidecarCommandJobs,
+  ];
+  return registries.flatMap((registry) => [...registry.values()]);
+}
+
 /**
  * Stop every running background job, process tree and all — the server's
  * graceful shutdown calls this so an analysis, a self-heal loop or a refresh
@@ -1526,15 +1536,23 @@ export async function startSidecarCommand(
 export async function shutdownCommandJobs(
   gracePeriodMs: number = Number(process.env["HENCH_SHUTDOWN_TIMEOUT_MS"] ?? 5_000),
 ): Promise<{ terminated: number }> {
-  const registries: Array<WorkspaceScoped<JobSlot<StoppableStatus>>> = [
-    svAnalyzeSlots, selfHealSlots, refreshSlots, ciJobs, reshapeJobs, recommendJobs, sidecarCommandJobs,
-  ];
-  const running = registries.flatMap((registry) => [...registry.values()]).filter((slot) => slot.child !== null);
+  const running = commandJobSlots().filter((slot) => slot.child !== null);
   await Promise.all(running.map((slot) => {
     slot.stopRequested = true;
     return terminateManagedTree(slot.child!, gracePeriodMs);
   }));
   return { terminated: running.length };
+}
+
+/**
+ * Dashboard-started commands running in this server, across every workspace:
+ * the job tray's background jobs and the setup wizard's init. What
+ * `GET /api/live-work` reports as `commands`, with rex's analyze job.
+ */
+export function commandJobsInFlight(): number {
+  const jobs = commandJobSlots().filter((slot) => slot.status.running).length;
+  const inits = [...initStatuses.values()].filter((status) => status.running).length;
+  return jobs + inits;
 }
 
 /** The dashboard-started background jobs the job tray and the Live overview list. */
@@ -2316,6 +2334,13 @@ const TRUST_GATED_POSTS = new Set([
   "reshape",
 ]);
 
+/**
+ * POST routes that start a job {@link commandJobsInFlight} counts, refused
+ * while the hub holds new work for an update: the hub's queue never sees them.
+ * The Sidecar's commands are refused in {@link startSidecarCommand}.
+ */
+const HOLD_GATED_POSTS = new Set(["init", "sv-analyze", "recommend", "self-heal", "refresh", "ci", "reshape"]);
+
 /** Options threaded into {@link handleCommandsRoute} from start.ts, beyond the plain ctx/broadcast pair. */
 export interface CommandsRouteOptions {
   /**
@@ -2354,6 +2379,9 @@ export function handleCommandsRoute(
     invalidateAuthCheckCache(ctx.projectDir);
     return true;
   }
+  // The background jobs `commandJobsInFlight` counts do not pass through the
+  // hub's queue, so its update hold is applied here (update-hold.ts).
+  if (method === "POST" && HOLD_GATED_POSTS.has(path) && refuseWhileHeldForUpdate(res)) return true;
 
   if (path === "init" && method === "POST") {
     return handleInit(req, res, ctx, options?.onProjectInitialized);

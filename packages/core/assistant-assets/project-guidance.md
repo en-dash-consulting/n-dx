@@ -164,6 +164,8 @@ Re-run `ndx init --no-commit .` after editing `packages/core/assistant-assets/`.
 `tests/e2e/agents-md-size-budget.test.js` caps root + nested instructions:
 Codex truncates past `project_doc_max_bytes`. Put detail in `docs/`.
 
+[MCP authority](docs/architecture/hench-mcp-access.md).
+
 ## n-dx Orchestration Commands
 
 Run `ndx <command> --help` for full usage, or see `README.md` for the command reference and direct-tool-access aliases (`ndx rex`, `ndx hench`, `ndx sv`, or the standalone binaries).
@@ -201,7 +203,7 @@ Rex and sourcevision expose MCP servers over stdio (default) and HTTP (`ndx star
 - `move_item` — reparent an item in the PRD tree
 - `merge_items` — consolidate duplicate sibling items
 - `get_recommendations` — sourcevision-based recommendations
-- `verify_criteria` — map acceptance criteria to test files
+- `verify_criteria` — map criteria by default. Explicit `runTests: true` can execute a trusted repository test command. The managed MCP contract requires mapping only, even with trust, until the MCP server process is confined. Executors test through their sandboxed shell.
 - `reorganize` — detect and fix structural issues
 - `health` — PRD structure health score
 - `facets` — list configured facets with distribution

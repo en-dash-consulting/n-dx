@@ -197,13 +197,29 @@ describe("resolveSandboxSetting", () => {
     return { dir, home };
   }
 
-  it("defaults to on with no tool network", () => {
+  it("defaults to on with a loopback-only tool network", () => {
     const { dir, home } = project({});
-    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "none", source: "default" });
+    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "loopback", source: "default" });
   });
   it("ignores the tracked project config entirely", () => {
     const { dir, home } = project({ ".n-dx.json": { sandbox: { mode: "off", network: "allow" } }, ".hench/config.json": { sandbox: { mode: "off" } } });
-    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toMatchObject({ mode: "on", toolNetwork: "none" });
+    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "loopback", source: "default" });
+    const loopback = project({ ".n-dx.json": { sandbox: { network: "loopback" } } });
+    expect(resolveSandboxSetting(loopback.dir, { env: {}, ndxHome: loopback.home })).toMatchObject({ source: "default" });
+  });
+  it("keeps none and allow as explicit choices", () => {
+    const { dir, home } = project({ ".n-dx.local.json": { sandbox: { network: "none" } } });
+    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toMatchObject({ toolNetwork: "none", source: "local-config" });
+    expect(resolveSandboxSetting(dir, { env: { NDX_SANDBOX_NETWORK: "allow" }, ndxHome: home })).toMatchObject({ toolNetwork: "allow", source: "env" });
+  });
+  it.each([
+    ["the environment", { NDX_SANDBOX_NETWORK: "loopback" }, {}, "env"],
+    ["the git-ignored local config", {}, { ".n-dx.local.json": { sandbox: { network: "loopback" } } }, "local-config"],
+    ["the user config in ndx home", {}, { "~/config.json": { sandbox: { network: "loopback" } } }, "user-config"],
+  ] as const)("accepts loopback from %s", (_where, env, files, source) => {
+    // A weaker source says `none`, so only a read of the stronger one yields loopback.
+    const { dir, home } = project({ "~/config.json": { sandbox: { network: "none" } }, ...files });
+    expect(resolveSandboxSetting(dir, { env, ndxHome: home })).toMatchObject({ toolNetwork: "loopback", source });
   });
   it("honours the git-ignored local config", () => {
     const { dir, home } = project({ ".n-dx.local.json": { sandbox: { mode: "off" } } });
@@ -219,7 +235,7 @@ describe("resolveSandboxSetting", () => {
   });
   it("ignores unrecognised values rather than trusting them", () => {
     const { dir, home } = project({ ".n-dx.local.json": { sandbox: { mode: "disabled", network: "everything" } } });
-    expect(resolveSandboxSetting(dir, { env: { NDX_SANDBOX: "false" }, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "none", source: "default" });
+    expect(resolveSandboxSetting(dir, { env: { NDX_SANDBOX: "false" }, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "loopback", source: "default" });
   });
 });
 
@@ -442,6 +458,52 @@ describe("vendor network profile", () => {
     expect(profile).not.toMatch(/\(allow network\* \(local ip/);
     expect(profile).not.toMatch(/\(allow network-outbound \(local ip/);
     expect(profile).toContain('(allow network-outbound (remote ip "localhost:*"))');
+  });
+});
+
+posixOnly("loopback network profile", () => {
+  const loopback: SandboxPolicy = { ...policy, network: "loopback" };
+  const profile = buildSeatbeltProfile(loopback);
+  const networkRules = (p: string) => p.split("\n").filter((l) => /network|system-socket/.test(l) && !l.startsWith(";"));
+
+  it("allows bind, accept and connect on localhost, and Unix sockets only in the project and scratch directories", () => {
+    expect(profile).toContain('(allow network-bind network-inbound (local ip "localhost:*"))');
+    expect(profile).toContain('(allow network-outbound (remote ip "localhost:*"))');
+    expect(profile).toContain('(allow network-bind (local unix-socket (subpath "/private/tmp/proj")) (local unix-socket (subpath "/private/tmp/scratch")))');
+    expect(profile).toContain('(allow network-outbound (remote unix-socket (subpath "/private/tmp/proj")) (remote unix-socket (subpath "/private/tmp/scratch")))');
+    expect(profile).not.toContain("(deny network*)");
+  });
+  it("allows no other host, no resolver and no Docker or ssh-agent socket", () => {
+    expect(profile).not.toContain("remote tcp");
+    expect(profile).not.toContain("(allow network*)");
+    expect(profile).not.toMatch(/\(allow network-outbound \(local ip/);
+    expect(profile).not.toMatch(/\(remote unix-socket\)/);
+    expect(profile).not.toContain("mDNSResponder");
+    expect(profile).not.toContain("com.apple.dnssd.service");
+    expect(profile).not.toContain("docker.sock");
+    expect(profile).not.toContain("SSH_AUTH_SOCK");
+  });
+  it("is exactly the vendor profile's loopback rules, without its HTTPS and resolver grants", () => {
+    const vendor = networkRules(buildSeatbeltProfile({ ...loopback, network: "vendor" }));
+    const extra = vendor.filter((l) => !networkRules(profile).includes(l));
+    expect(networkRules(profile).every((l) => vendor.includes(l))).toBe(true);
+    expect(extra).toEqual([
+      '(allow network-outbound (remote tcp "*:443"))',
+      '(allow network-outbound (remote unix-socket (subpath "/private/var/run/mDNSResponder")))',
+    ]);
+  });
+  it("leaves explicit none denying loopback, and allow unchanged", () => {
+    const none = buildSeatbeltProfile(policy);
+    expect(none).toContain("(deny network*)");
+    expect(none).not.toContain("localhost");
+    expect(networkRules(buildSeatbeltProfile({ ...policy, network: "allow" }))).toEqual(["(allow network*)", "(allow system-socket)"]);
+  });
+  it("gives bubblewrap a private network namespace and no resolver files, like none", () => {
+    const exists = () => true;
+    const args = buildBwrapArgs(loopback, exists);
+    expect(args).toContain("--unshare-net");
+    expect(args.join(" ")).not.toContain("/run/systemd/resolve");
+    expect(args).toEqual(buildBwrapArgs(policy, exists));
   });
 });
 
@@ -735,7 +797,15 @@ describe("resolveSandboxSetting and a committed local config", () => {
   it("ignores a .n-dx.local.json the repository commits", () => {
     const { dir, home } = repoWithLocal();
     execFileSync("git", ["add", "-f", ".n-dx.local.json"], { cwd: dir, stdio: "ignore" });
-    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "none", source: "default" });
+    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "loopback", source: "default" });
+  });
+
+  it("ignores loopback from a .n-dx.local.json the repository commits", () => {
+    const { dir, home } = repoWithLocal();
+    writeFileSync(join(dir, ".n-dx.local.json"), JSON.stringify({ sandbox: { network: "loopback" } }));
+    writeFileSync(join(home, "config.json"), JSON.stringify({ sandbox: { network: "none" } }));
+    execFileSync("git", ["add", "-f", ".n-dx.local.json"], { cwd: dir, stdio: "ignore" });
+    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "none", source: "user-config" });
   });
 
   it("still honours an untracked one inside a git work tree", () => {

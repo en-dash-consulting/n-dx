@@ -126,6 +126,8 @@ export interface PrepResponse {
     availableBytes: number | null;
     pressure: HubMemoryPressure;
     memoryPaused: boolean;
+    /** New work is paused for an update. Absent from a server that predates it. */
+    held?: boolean;
   } | null;
   recommendation: unknown;
 }
@@ -625,14 +627,16 @@ const GIB = 1024 ** 3;
 export function admissionLine(admission: PrepResponse["admission"]): { queues: boolean; text: string } | null {
   if (!admission) return null;
   const full = admission.running >= admission.max;
-  const queues = admission.memoryPaused || full;
+  const queues = admission.held === true || admission.memoryPaused || full;
   const parts = [`${admission.running} of ${admission.max} run slots in use`];
   if (admission.queued > 0) parts.push(`${admission.queued} queued`);
   // An unknown reading admits, so it is stated plainly rather than as a warning.
   if (admission.pressure !== "unknown" && admission.availableBytes !== null) {
     parts.push(`${(admission.availableBytes / GIB).toFixed(1)} GB available, pressure ${admission.pressure}`);
   }
-  const why = admission.memoryPaused ? "available memory is below the floor" : "every run slot is busy";
+  const why = admission.held
+    ? queuedReason("held")
+    : admission.memoryPaused ? "available memory is below the floor" : "every run slot is busy";
   return {
     queues,
     text: queues ? `Execute will queue: ${why} (${parts.join(", ")})` : `Hub: ${parts.join(", ")}`,
@@ -683,12 +687,13 @@ export function providerChoices(prep: PrepResponse): string[] {
 export interface QueuedReply {
   queued: true;
   position: number;
-  reason: "at-capacity" | "low-memory" | string;
+  reason: "held" | "at-capacity" | "low-memory" | string;
   /** Worktree the hub queued it for; null for the anchor. */
   workspace?: string | null;
 }
 
 export function queuedReason(reason: string): string {
+  if (reason === "held") return "new work is paused for an update";
   if (reason === "low-memory") return "available memory is below the hub's floor";
   if (reason === "at-capacity") return "every run slot on this machine is busy";
   return reason;

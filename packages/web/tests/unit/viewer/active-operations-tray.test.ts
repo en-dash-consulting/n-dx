@@ -57,6 +57,20 @@ describe("ActiveOperationsTray", () => {
     expect(root.querySelector(".active-operations-toggle-error")).not.toBeNull();
   });
 
+  it("shows a run paused for an update as paused, with a Stop, not as failed or finished", () => {
+    const onStop = vi.fn();
+    const paused = makeOp({ status: "paused", detail: "Paused for an update · 2 tasks left · resumes once it is installed" });
+    act(() => { render(h(ActiveOperationsTray, { operations: [paused], onStop }), root); });
+    expect(root.querySelector(".active-operations-summary")!.textContent).toBe("1 paused for an update");
+    expect(root.querySelector(".active-operations-toggle-error")).toBeNull();
+    act(() => { root.querySelector<HTMLButtonElement>(".active-operations-toggle")!.click(); });
+    const row = root.querySelector(".active-op-row-paused")!;
+    expect(row.textContent).toContain("2 tasks left");
+    expect(row.textContent).not.toMatch(/failed|complete/i);
+    act(() => { row.querySelector<HTMLButtonElement>(".active-op-stop")!.click(); });
+    expect(onStop).toHaveBeenCalledWith(paused);
+  });
+
   it("does not render the list until expanded", () => {
     act(() => { render(h(ActiveOperationsTray, { operations: [makeOp()] }), root); });
     expect(root.querySelector(".active-operations-list")).toBeNull();

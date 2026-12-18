@@ -276,19 +276,16 @@ jobs:
               exit 1
             fi
             codesign --verify --strict --verbose=2 "$app/Contents/MacOS/ndx"
-            # Run it as signed, hardened runtime and entitlements on: a missing
-            # entitlement only shows here (x64 V8 needs allow-unsigned-executable-memory).
-            # The x64 build runs under Rosetta on this arm64 runner.
-            local ndx_version
-            if lipo -archs "$app/Contents/MacOS/ndx" | grep -qw x86_64; then
-              ndx_version=$(NDX_EXE_CACHE="$RUNNER_TEMP/verify-ndx-cache" arch -x86_64 "$app/Contents/MacOS/ndx" --version)
-            else
-              ndx_version=$(NDX_EXE_CACHE="$RUNNER_TEMP/verify-ndx-cache" "$app/Contents/MacOS/ndx" --version)
-            fi
-            if [ "$ndx_version" != "$(node -p "require('./packages/core/package.json').version")" ]; then
-              echo "::error::$app: the signed Contents/MacOS/ndx printed '$ndx_version'."
-              exit 1
-            fi
+            # Its runtime is the one sealed in the bundle, byte for byte, and
+            # the ndx runs as signed (hardened runtime and entitlements on: a
+            # missing entitlement only shows here, x64 V8 needs
+            # allow-unsigned-executable-memory) using only that runtime, without
+            # writing a runtime cache or changing the bundle. The x64 build
+            # runs under Rosetta on this arm64 runner; --require-run fails
+            # rather than skip it.
+            node packages/desktop/scripts/sealed-runtime.mjs --check "$app" --require-run
+            # Opened by macOS, the app gets Node's compile cache turned off.
+            test "$(plutil -extract LSEnvironment.NODE_DISABLE_COMPILE_CACHE raw -o - "$app/Contents/Info.plist")" = "1"
             # Not usable as a signed Node.js: RunAsNode, NODE_OPTIONS, --inspect off.
             node packages/desktop/scripts/electron-fuses.mjs --check "$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework"
             codesign --verify --deep --strict --verbose=2 "$app"

@@ -167,9 +167,12 @@ has leaked.
       App Store Connect key is on disk only while `notarytool` runs. If
       Apple returns any status but `Accepted`, the job prints Apple's log and
       stops;
-   7. runs the signed `Contents/MacOS/ndx --version` in every artifact (the
-      x64 one under Rosetta), so a missing entitlement fails here and not on
-      a user's Mac, then checks every zip and dmg, and the app inside each, for Electron's
+   7. checks the sealed n-dx runtime in every artifact
+      (`scripts/sealed-runtime.mjs --check --require-run`): it must be the
+      payload `Contents/MacOS/ndx` was built with, byte for byte, and running
+      that signed ndx (the x64 one under Rosetta, so a missing entitlement fails
+      here and not on a user's Mac) must use only it, refuse a script from
+      outside the bundle, and write no runtime cache; then checks every zip and dmg, and the app inside each, for Electron's
       RunAsNode, `NODE_OPTIONS` and `--inspect` fuses being off
       (`electron-fuses.mjs --check`), and with
       `codesign --verify --deep --strict` (`--strict` for the dmg),
@@ -215,9 +218,12 @@ was created but is wrong, delete the draft before you run it again.
 Installed apps read `https://docs.n-dx.dev/desktop/darwin-arm64.json`,
 `darwin-x64.json`, `win32-x64.json` and `win32-arm64.json`, built from
 `docs/public/desktop/` in this repository. Squirrel.Mac's static JSON format;
-the app offers the version in `currentRelease` when it is newer than its own,
-and does nothing until the user agrees. The Mac app then downloads and installs
-the update through Squirrel. The Windows app opens the release's zip in the
+the app offers the version in `currentRelease` when it is newer than its own.
+The Mac app holds new runs, waits until no agent run is in progress (and, in
+"Ask Me First" mode, for the user's yes), downloads through Squirrel, stops
+its own hub with `ndx hub stop --for-update`, installs and relaunches; the new
+app runs `ndx hub start`, which resumes the queue (README, "Updates"). A Mac
+user may therefore take hours to pick a release up. The Windows app opens the release's zip in the
 browser and tells the user to replace the app's folder with it: there is no
 Windows installer, so nothing can update the app in place. Until the first
 signed release no feed is committed, and the app treats the 404 as "no update".
@@ -237,8 +243,10 @@ signed release no feed is committed, and the app treats the 404 as "no update".
 2. Check that every download URL in the files answers (a `HEAD` request
    redirects to GitHub's asset storage), then merge. The docs workflow
    publishes the site; the files are live once it finishes.
-3. On a Mac that has the previous version, choose **Check for Updates…** and
-   install it. On Windows, the same menu item opens the zip in the browser.
+3. On a Mac that has the previous version, choose **Check for Updates…**,
+   then **Update now** in the sidebar; with no run in progress it installs and
+   the hub comes back with its queue. On Windows, the same menu item opens the
+   zip in the browser.
 
 The app accepts only a `https://github.com/en-dash-consulting/n-dx/releases/download/desktop-v<version>/<name>.zip`
 URL for the version in the feed, so a feed edited by hand any other way is
@@ -251,11 +259,45 @@ update back from a Mac that already has it.
 
 1. **Stop offering it.** Run `update-feed.mjs` again with the last good
    version and merge. No one else is offered the bad version. This downgrades
-   no one: the app never offers a version older than its own. A Mac that has
-   already downloaded it installs it the next time the app quits.
+   no one: the app never offers a version older than its own. A Mac downloads
+   only at a quiet moment and installs straight after, so few hold a download
+   long; one that has it installs it the next time the app quits.
 2. **Ship a fix for those who have it.** Release a higher version (a patch
    bump, with the fix or a revert) and offer that. The bad release can stay
    published or be deleted; deleting it breaks only its own download links.
+
+## Unsigned preview
+
+`.github/workflows/desktop-preview.yml` builds an Apple silicon preview
+without any Apple credential and drafts it as a prerelease. Start it by hand
+from `main` (**Actions → Desktop preview → Run workflow**). It reads no secret,
+but its jobs run in the `desktop-release` environment, so a reviewer approves
+them.
+
+1. It refuses a version whose `desktop-v<version>` tag or release (draft
+   included) exists, as the signed release does, and stops if either lookup
+   fails.
+2. It typechecks, tests and builds `@n-dx/desktop`, then runs
+   `package:mac --arch=arm64` ad-hoc signed (no `NDX_DESKTOP_SIGN_IDENTITY`,
+   not notarized).
+3. On the app in the zip and in the dmg it runs `sealed-runtime.mjs --check
+   --require-run`, `electron-fuses.mjs --check` and `codesign --verify --deep
+   --strict`, then `tests/smoke/desktop.smoke.mjs` on the zip's app.
+4. It names the files `n-dx-Desktop-<version>-arm64-unsigned.dmg|zip`, writes
+   `SHA256SUMS.txt`. A separate `attest` job, the only one that can sign and
+   one that runs no project code, downloads them, requires exactly those two
+   files, each listed once in `SHA256SUMS.txt` and nothing else beside it,
+   checks them and attests their build provenance. Anyone can check a download
+   with `gh attestation verify <file> --repo en-dash-consulting/n-dx`.
+5. After the same file check, it creates a **draft** prerelease
+   `desktop-v<version>` of those two files and `SHA256SUMS.txt`, titled
+   "n-dx Desktop <version> (unsigned preview, Apple silicon)", never Latest.
+   The notes say it is unsigned and not notarized and link
+   https://docs.n-dx.dev/desktop/, which explains how to open it. Review the
+   draft and publish it only after an explicit yes.
+
+A preview takes the version's tag, so the signed release of that version needs
+a version bump first.
 
 ## Building without credentials
 

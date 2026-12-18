@@ -14,7 +14,7 @@ import { connect } from "node:net";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   HubSessionHostPicker,
   MAX_HUB_SESSION_BODY_BYTES,
@@ -44,6 +44,9 @@ interface Upstream {
   sidecarOff: boolean;
   /** What the host's hub-lens read reports. */
   lensAvailable: boolean;
+  /** When set, a POST is left unanswered until its entry in `held` is called. */
+  holdPosts: boolean;
+  held: Array<() => void>;
 }
 
 let home: string;
@@ -51,6 +54,8 @@ let upstreams: Upstream[];
 let projects: ProjectView[];
 let hubServer: Server;
 let hubPort: number;
+/** Requests the proxy counts as forwarding (`Hub.beginForward`), which keep the hub's live work from reading quiet. */
+let forwarding: number;
 
 async function listen(server: Server): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -63,7 +68,7 @@ async function startUpstream(): Promise<Upstream> {
   const seen: Upstream["seen"] = [];
   const upgrades: string[] = [];
   const upgradeTokens: Upstream["upgradeTokens"] = [];
-  const upstream: Upstream = { server: undefined as unknown as Server, port: 0, seen, upgrades, upgradeTokens, requests: [], sidecarOff: false, lensAvailable: false };
+  const upstream: Upstream = { server: undefined as unknown as Server, port: 0, seen, upgrades, upgradeTokens, requests: [], sidecarOff: false, lensAvailable: false, holdPosts: false, held: [] };
   const requests: Upstream["requests"] = [];
   upstream.requests = requests;
   const server = createServer((req: IncomingMessage, res) => {
@@ -72,6 +77,13 @@ async function startUpstream(): Promise<Upstream> {
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
       requests.push({ method: req.method ?? "", url: req.url ?? "", headers: req.headers, body: Buffer.concat(chunks).toString() });
+      if (upstream.holdPosts && req.method === "POST") {
+        upstream.held.push(() => {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end("{}");
+        });
+        return;
+      }
       if (upstream.sidecarOff) {
         res.writeHead(403, { "Content-Type": "application/json", [FEATURE_DISABLED_HEADER]: "web.sidecar" });
         res.end(JSON.stringify({ kind: "feature_disabled", feature: "web.sidecar" }));
@@ -145,11 +157,23 @@ beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), "hub-session-proxy-"));
   upstreams = [];
   projects = [];
+  forwarding = 0;
   const hub = {
     token: TOKEN,
     listProjects: () => projects,
     getProject: (id: string) => projects.find((p) => p.id === id) ?? null,
     sessionHosts: new HubSessionHostPicker(home),
+    // Not sealed for an update: the proxy forwards as usual.
+    admission: { sealed: false },
+    // As Hub.beginForward: counted until the returned function is called.
+    beginForward: () => {
+      forwarding++;
+      let done = false;
+      return () => {
+        if (!done) forwarding--;
+        done = true;
+      };
+    },
   } as unknown as Hub;
   hubServer = createServer((req, res) => {
     if (guardHubRequest(req, res, hubPort, TOKEN)) return;
@@ -174,6 +198,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  for (const upstream of upstreams) for (const answer of upstream.held.splice(0)) answer();
   for (const server of [hubServer, ...upstreams.map((u) => u.server)]) {
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
@@ -328,6 +353,26 @@ describe("/hub/session/ through the hub", () => {
     expect(replay.headers["content-type"]).toBe("application/json");
     expect(replay.headers["x-custom"]).toBe("kept");
     expect(a.requests[0].body).toBe(payload);
+  });
+
+  it("counts a Sidecar turn as forwarding while it is in flight, and a read not at all", async () => {
+    // Third review of #1206, finding 7: an uncounted turn let the hub read quiet and hand over under it.
+    const a = await startUpstream();
+    a.holdPosts = true;
+    projects = [project("a", a.port)];
+    const pending = fetch(`http://127.0.0.1:${hubPort}/hub/session/sessions/s-1/turns`, {
+      method: "POST",
+      headers: { "X-Ndx-Token": TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hello" }),
+    });
+    await vi.waitFor(() => expect(a.held).toHaveLength(1));
+    expect(forwarding).toBe(1);
+    a.held.shift()!();
+    expect((await pending).status).toBe(200);
+    await vi.waitFor(() => expect(forwarding).toBe(0));
+
+    expect((await hubGet("/hub/session/sessions")).status).toBe(200);
+    expect(forwarding).toBe(0);
   });
 
   it("refuses a body over the buffering limit with 413 and forwards nothing", async () => {
