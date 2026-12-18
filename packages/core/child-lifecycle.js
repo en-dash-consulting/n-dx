@@ -373,8 +373,16 @@ export function treeKillCommand(pid) {
  * Shared by the ChildProcess and PID paths so the Windows tree kill is invoked in
  * exactly one place. Never throws: a taskkill that cannot spawn leaves the caller
  * to fall back to signalling directly.
+ *
+ * Resolves taskkill's exit code (null when it closed without one), or undefined
+ * when it did not run or did not report back. A non-zero code usually means
+ * "process not found" (128), a normal shutdown race; the caller judges it
+ * against whether the target outlived taskkill ({@link taskkillExitFailure}).
+ *
+ * @returns {Promise<number | null | undefined>}
  */
 async function runWindowsTreeKill(pid, forceKillTimeoutMs, spawnCliImpl) {
+  let exitCode;
   try {
     // Routed through win-spawn.js rather than a hand-built command line:
     // repo policy (the DEP0190 guard in tests/e2e/architecture-policy.test.js)
@@ -383,19 +391,65 @@ async function runWindowsTreeKill(pid, forceKillTimeoutMs, spawnCliImpl) {
     const killer = spawnCliImpl(command, args, { stdio: "ignore", windowsHide: true });
 
     // Bounded: a taskkill that never reports back must not wedge shutdown.
-    // Any exit code counts as done — a non-zero status usually means
-    // "process not found" (128), which during shutdown is a normal race, not
-    // an error worth surfacing or throwing on.
+    // The first of `error` and `close` decides: one that cannot start emits
+    // `error`, then `close` with a negative code that is not taskkill's own.
+    let settled = false;
     await raceWithTimeout(
       new Promise((resolve) => {
-        killer.once("close", resolve);
-        killer.once("error", resolve);
+        killer.once("close", (code) => {
+          if (!settled) exitCode = code;
+          settled = true;
+          resolve();
+        });
+        killer.once("error", () => {
+          settled = true;
+          resolve();
+        });
       }),
       forceKillTimeoutMs,
     );
   } catch {
     // taskkill itself could not be spawned — caller falls back to a direct kill.
   }
+  return exitCode;
+}
+
+/**
+ * Why a taskkill that ran left the tree kill incomplete, or null when it did not.
+ *
+ * Incomplete only when taskkill exited non-zero AND the target was still running
+ * after the wait, so the direct fallback had to stop it: processes beneath it may
+ * still be running. A non-zero exit after the target had exited is the usual
+ * "process not found" race and counts as complete.
+ *
+ * TWIN: mirrored by `taskkillExitFailure` in
+ * `packages/llm-client/src/process-tree.ts`; `tests/unit/tree-kill-parity.test.js`
+ * fails if they diverge.
+ *
+ * @param {number | null} exitCode
+ * @param {boolean} targetOutlivedTaskkill
+ * @returns {string | null}
+ */
+export function taskkillExitFailure(exitCode, targetOutlivedTaskkill) {
+  if (!targetOutlivedTaskkill || exitCode === 0) return null;
+  return exitCode === null ? "no exit code" : `exit ${exitCode}`;
+}
+
+/**
+ * Called when the target outlived taskkill and the direct fallback is about to
+ * stop it. Warns, whatever the debug gate, when taskkill ran and failed — the
+ * core counterpart of llm-client's `describeIncompleteTreeKill`, since
+ * `terminateTree` resolves no result.
+ */
+function warnIfTaskkillFailed(pid, exitCode) {
+  if (exitCode === undefined) return;
+  const reason = taskkillExitFailure(exitCode, true);
+  if (!reason) return;
+  const { command, args } = treeKillCommand(pid);
+  process.stderr.write(
+    `[child-lifecycle] The process tree kill \`${[command, ...args].join(" ")}\` failed (${reason}); ` +
+      "only the direct child was stopped, and processes it started may still be running.\n",
+  );
 }
 
 /**
@@ -433,13 +487,14 @@ async function terminateWindowsTree(child, forceKillTimeoutMs, spawnCliImpl, env
   }
 
   traceStrategy(`taskkill /PID ${child.pid} /T /F`, env);
-  await runWindowsTreeKill(child.pid, forceKillTimeoutMs, spawnCliImpl);
+  const exitCode = await runWindowsTreeKill(child.pid, forceKillTimeoutMs, spawnCliImpl);
 
   await raceWithTimeout(waitForChildExit(child), forceKillTimeoutMs);
 
   if (!isChildRunning(child)) return;
 
   // taskkill did not get it (or never ran): still deal with the direct child.
+  warnIfTaskkillFailed(child.pid, exitCode);
   return terminateChildProcess(child, forceKillTimeoutMs);
 }
 
@@ -515,11 +570,12 @@ export async function terminateTreeByPid(pid, {
   }
 
   traceStrategy(`taskkill /PID ${pid} /T /F`, env);
-  await runWindowsTreeKill(pid, forceKillTimeoutMs, spawnCliImpl);
+  const exitCode = await runWindowsTreeKill(pid, forceKillTimeoutMs, spawnCliImpl);
   await target.waitForExit(forceKillTimeoutMs);
   if (!target.isAlive()) return true;
 
   // taskkill did not get it (or never ran): fall back to signalling the pid.
+  warnIfTaskkillFailed(pid, exitCode);
   return escalateTermination(target, forceKillTimeoutMs);
 }
 

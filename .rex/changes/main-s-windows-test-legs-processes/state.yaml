@@ -42,5 +42,12 @@ items:
     lastModified: "2026-12-18T18:45:43.403Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ba1a60fe-9903-4306-9679-68fc03c9e499":
-    lastModified: "2026-12-17T20:50:55.602Z"
+    status: "completed"
+    startedAt: "2026-12-18T20:19:43.277Z"
+    completedAt: "2026-12-18T20:26:08.054Z"
+    endedAt: "2026-12-18T20:26:08.054Z"
+    activeIntervals: [{"end":"2026-12-18T20:26:08.054Z","start":"2026-12-18T20:19:43.277Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "taskkill's exit code is kept; nonzero with the child still running (fallback needed) reports treeWalkFailed naming taskkill and exit code, in llm-client and core (stderr warning); shared rule taskkillExitFailure pinned by parity test."
+    lastModified: "2026-12-18T20:26:08.054Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

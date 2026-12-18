@@ -257,6 +257,46 @@ describe("terminateTree — Windows taskkill strategy", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("warns that the kill was incomplete when taskkill exits non-zero and only the fallback stops the child", async () => {
+    const child = new FakeChildProcess();
+    child.pid = 9876;
+    const writes = [];
+    const originalWrite = process.stderr.write;
+    process.stderr.write = (chunk) => { writes.push(String(chunk)); return true; };
+    try {
+      await terminateTree(child, {
+        forceKillTimeoutMs: 5,
+        platform: "win32",
+        spawnCliImpl: makeFakeSpawn({ exitCode: 1 }),
+      });
+    } finally {
+      process.stderr.write = originalWrite;
+    }
+
+    expect(child.killSignals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(writes.join("")).toContain("`taskkill /PID 9876 /T /F` failed (exit 1)");
+  });
+
+  it("stays silent when taskkill exits non-zero after the child had already exited", async () => {
+    const child = new FakeChildProcess();
+    child.pid = 9876;
+    setTimeout(() => child.close(1, null), 2);
+    const writes = [];
+    const originalWrite = process.stderr.write;
+    process.stderr.write = (chunk) => { writes.push(String(chunk)); return true; };
+    try {
+      await terminateTree(child, {
+        forceKillTimeoutMs: 200,
+        platform: "win32",
+        spawnCliImpl: makeFakeSpawn({ exitCode: 128 }),
+      });
+    } finally {
+      process.stderr.write = originalWrite;
+    }
+
+    expect(writes.join("")).toBe("");
+  });
+
   it("does not throw when taskkill itself cannot be spawned", async () => {
     const child = new FakeChildProcess();
     child.pid = 9876;
