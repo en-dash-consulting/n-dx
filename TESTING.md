@@ -475,6 +475,11 @@ pnpm coverage:lines web --hot 20            # the 20 most-executed lines in web
 
 `pnpm test:coverage` needs the language grammars built first (`pnpm -r --workspace-concurrency=1 run build:grammars`); without them the lang packages skip tests and miss their floors.
 
+`--coverage` runs each selected package as its `test:coverage` script, so every
+package with a `test` script needs one: the runner refuses a selection that
+includes a package without it before running anything, and
+`tests/unit/select-suites.test.js` fails on the real manifests.
+
 Coverage is off in a plain `vitest run`; `--coverage` turns it on. The
 settings live in one helper, `tests/vitest-coverage.mjs`
 (`coverageConfig()`), which every package `vitest.config.ts` reads at the top

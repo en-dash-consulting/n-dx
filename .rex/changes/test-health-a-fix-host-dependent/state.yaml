@@ -235,7 +235,10 @@ items:
     lastModified: "2026-12-18T02:28:39.341Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "baa3ab8d-3233-4321-89a7-c97efb7b92f4":
-    lastModified: "2026-12-18T02:28:36.481Z"
+    status: "in_progress"
+    startedAt: "2026-12-18T02:47:41.391Z"
+    activeIntervals: [{"start":"2026-12-18T02:47:41.391Z"}]
+    lastModified: "2026-12-18T02:47:42.405Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
     status: "completed"
@@ -258,6 +261,15 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand: hench's test gate FAILED at once (exit 1 after 194 ms), because local ports are blocked in its sandbox and root refused to run without its 4 files that need them. No test ran in the gate. Outside the sandbox on c2588f652, the changed test, the whole root-policy suite, cli-dev, scheduler-startup and ndx validate pass. The full run of all 16 suites passed on f547a150b, the commit before; only this one test file has changed since. In a scratch copy, renaming a group fails the Node 22 and Node 26 tests, and so does adding one. CI has not run this commit on any system."
     lastModified: "2026-12-16T00:54:31.656Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c16b76fe-120a-469b-83f7-8b5ca01aa797":
+    status: "completed"
+    startedAt: "2026-12-18T02:33:13.184Z"
+    completedAt: "2026-12-18T02:47:01.142Z"
+    endedAt: "2026-12-18T02:47:01.142Z"
+    activeIntervals: [{"end":"2026-12-18T02:42:31.012Z","start":"2026-12-18T02:33:13.184Z"},{"end":"2026-12-18T02:47:01.142Z","start":"2026-12-18T02:47:01.142Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 5c1d12e6cf7a35263039d539abbba9dba884a7c8]: core; root failed again on a re-run\nFailing tests (74):\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- writes no README.md and no README.proposed.md without --readme\n- writes no README.proposed.md beside an existing README without --readme\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 66 more"
+    lastModified: "2026-12-18T02:47:01.142Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
     status: "completed"
@@ -302,13 +314,4 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand on commit 5feeb35c1. The hench gate (run 3e59659e) failed in the sandbox, in suites \"desktop, graview-face, llm-client, sourcevision, web\" and in root's loopback-only files: listen EPERM / loopback unavailable. The one other failure, llm-client repo-trust (run-posture), passes outside the sandbox (83/83). I re-ran the gate's own command outside the sandbox at 5feeb35c1 (node scripts/run-all-tests.mjs affected c68da0e5e): 17/17 suites passed, among them root 5741, hench 6451, llm-client 3186, web 9815, sourcevision 3754, desktop 267 and graview-face 47. The required cli-dev (2/2) and scheduler-startup (12/12) also passed. unit-tier-register record: 0 unregistered, 0 stale, 0 missing. Covered on macOS only; Linux and Windows haven't run it."
     lastModified: "2026-12-17T05:38:03.486Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
-  "c16b76fe-120a-469b-83f7-8b5ca01aa797":
-    status: "completed"
-    startedAt: "2026-12-18T02:33:13.184Z"
-    completedAt: "2026-12-18T02:47:01.142Z"
-    endedAt: "2026-12-18T02:47:01.142Z"
-    activeIntervals: [{"end":"2026-12-18T02:42:31.012Z","start":"2026-12-18T02:33:13.184Z"},{"end":"2026-12-18T02:47:01.142Z","start":"2026-12-18T02:47:01.142Z"}]
-    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 5c1d12e6cf7a35263039d539abbba9dba884a7c8]: core; root failed again on a re-run\nFailing tests (74):\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- writes no README.md and no README.proposed.md without --readme\n- writes no README.proposed.md beside an existing README without --readme\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 66 more"
-    lastModified: "2026-12-18T02:47:01.142Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

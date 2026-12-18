@@ -69,7 +69,7 @@ import { constants as osConstants } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSyncCli, spawnCli } from "../packages/core/win-spawn.js";
-import { ROOT_LABEL, ROOT_PART_LABELS, ROOT_SHARDS, ROOT_SUBSET_LABELS, ROOT_SUBSET_TEST_FILES, parsePorcelainZ, resolveLabels, selectAffected, validLabels } from "./lib/select-suites.mjs";
+import { ROOT_LABEL, ROOT_PART_LABELS, ROOT_SHARDS, ROOT_SUBSET_LABELS, ROOT_SUBSET_TEST_FILES, parsePorcelainZ, resolveLabels, selectAffected, suitesWithoutCoverageScript, validLabels } from "./lib/select-suites.mjs";
 
 import { staleChangedPackages, staleDistMessage } from "./lib/stale-dist.mjs";
 import { readWorkspaceManifests } from "./lib/workspace-manifests.mjs";
@@ -389,6 +389,20 @@ if (positional[0] === "affected") {
     process.exit(2);
   }
   labels = resolved.labels;
+}
+
+// --coverage runs each package as its `test:coverage` script. Refuse a
+// selection with a package that has none before running anything, rather than
+// reporting it as a failed suite after the others have run.
+if (coverage) {
+  const missing = suitesWithoutCoverageScript(labels, manifests);
+  if (missing.length > 0) {
+    console.error(
+      `--coverage selects ${missing.join(", ")}, which ${missing.length === 1 ? "has" : "have"} no \`test:coverage\` script. ` +
+      `Add one (see tests/vitest-coverage.mjs), or run without --coverage.`,
+    );
+    process.exit(2);
+  }
 }
 
 // An affected run that selects nothing and has nothing to rebuild loads

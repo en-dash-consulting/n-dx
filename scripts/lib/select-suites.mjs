@@ -376,6 +376,7 @@ export function vitestConfigTooling(configText) {
  * @property {string} dir  directory name under packages/
  * @property {string} name package name (`@n-dx/rex`)
  * @property {boolean} hasTest whether it defines a `test` script
+ * @property {boolean} [hasTestCoverage] whether it defines a `test:coverage` script
  * @property {Record<string, string>} [dependencies]
  * @property {Record<string, string>} [devDependencies]
  * @property {string[]} [testTooling] root `tests/` modules its vitest config
@@ -417,6 +418,20 @@ export function resolveLabels(tokens, manifests) {
   // root runs every shard's and subset's files already; never run them twice.
   if (wanted.has(ROOT_LABEL)) ROOT_PART_LABELS.forEach((l) => wanted.delete(l));
   return { labels: valid.filter((l) => wanted.has(l)) };
+}
+
+/**
+ * The package suites among `labels` that `--coverage` cannot run: it runs a
+ * package as its `test:coverage` script, so a package without one would fail
+ * with ERR_PNPM_RECURSIVE_RUN_NO_SCRIPT. Root labels run through the root
+ * vitest config and never need the script.
+ * @param {string[]} labels canonical labels, as resolveLabels or selectAffected return them
+ * @param {Manifest[]} manifests
+ * @returns {string[]}
+ */
+export function suitesWithoutCoverageScript(labels, manifests) {
+  const byDir = new Map(manifests.map((m) => [m.dir, m]));
+  return labels.filter((label) => byDir.has(label) && !byDir.get(label).hasTestCoverage);
 }
 
 /** Package dirs that depend on `dir`, transitively, via manifest dependencies. */

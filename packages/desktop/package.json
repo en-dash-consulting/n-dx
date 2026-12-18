@@ -14,6 +14,7 @@
     "build": "tsc && node scripts/copy-assets.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "node ../../scripts/run-vitest-bind-aware.mjs desktop",
+    "test:coverage": "node ../../scripts/run-vitest-bind-aware.mjs desktop --coverage",
     "test:watch": "vitest",
     "smoke": "pnpm run build && node scripts/ensure-electron.mjs && node tests/smoke/desktop.smoke.mjs",
     "package:mac": "pnpm run build && node scripts/package-mac.mjs",
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
     "electron": "45.7.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
