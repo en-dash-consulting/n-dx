@@ -61,7 +61,7 @@
  */
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, statSync, unlinkSync } from "node:fs";
-import { delimiter, dirname, join, resolve, sep } from "node:path";
+import { delimiter, dirname, join, relative, resolve, sep } from "node:path";
 import { buildShellInvocation, execFileSyncCli, execFileSyncNoShell, isExecutableOnPath } from "./exec.js";
 import { NDX_CONTAINER_DIRNAME, detectLayoutMode, resolveLayout, resolveNdxHome } from "./layout.js";
 import { AUTH_TOKEN_FILENAME } from "./auth-token.js";
@@ -840,19 +840,27 @@ function planBwrap(
   // would mount the link's target: the home directory, say, with the
   // credentials masked only at their real paths. A path inside a writable
   // root is bound only when its real location is somewhere this policy
-  // already grants and no credential mask covers. Otherwise it is left
-  // unbound: inside the sandbox the link then points at nothing mounted. A
-  // read-only control file left unbound this way is not pinned, the same gap
-  // an absent one has on Linux (see the git loop below); Seatbelt checks the
-  // resolved path and needs none of this.
+  // already grants and neither lies inside nor holds a credential or a masked
+  // project path: masks apply at real paths, so a link to the project root,
+  // `.n-dx.local.json` or a toolchain root that holds a credential would mount
+  // the unmasked host content. Otherwise it is left unbound: inside the
+  // sandbox the link then points at nothing mounted, or resolves through the
+  // masked view. Only a link is judged so: an unlinked `.ndx/rex` sits inside
+  // the masked `.ndx` by design. A read-only control file left unbound this
+  // way is not pinned, the same gap an absent one has on Linux (see the git
+  // loop below); Seatbelt checks the resolved path and needs none of this.
   const granted = [...writable, ...SYSTEM_READ_ROOTS_LINUX, ...readOnlyRootsFor(policy)].map(realOf);
-  const secrets = homeSecretPaths(policy).map(realOf);
+  const guarded = [...homeSecretPaths(policy), ...maskedProjectPaths(policy)].map(realOf);
   const escapes = (p: string): boolean => {
-    if (!isInsideWritable(p)) return false;
+    const root = writable.find((w) => p !== w && isWithin(w, p));
+    if (root === undefined) return false;
     const real = realOf(p);
-    if (real === p) return false;
-    if (secrets.some((s) => isWithin(s, real))) return true;
-    return !granted.some((root) => isWithin(root, real));
+    // Where p would be with no link under its writable root: a root that is
+    // itself reached through a link (a temp directory under /tmp, say) moves
+    // every path, linked or not.
+    if (real === p || real === join(realOf(root), relative(root, p))) return false;
+    if (guarded.some((g) => isWithin(g, real) || isWithin(real, g))) return true;
+    return !granted.some((r) => isWithin(r, real));
   };
 
   // Pin each git directory with a bind onto itself: a mount point cannot be
