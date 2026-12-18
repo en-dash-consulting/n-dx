@@ -1,5 +1,24 @@
 # @n-dx/lang-php
 
+## 1.0.2
+
+### Patch Changes
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`6d4cc61`](https://github.com/en-dash-consulting/n-dx/commit/6d4cc61336b5e791b9a9048c1d5277828338a255) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: the PHP pack's golden `facts.json` now includes the `parse` report that lang-runtime always returns.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`57483e8`](https://github.com/en-dash-consulting/n-dx/commit/57483e83ccbbcd2a3ef7bd17d7b405101a6c7eb7) Thanks [@ryrykeith](https://github.com/ryrykeith)! - With the PHP pack, `sv analyze` now writes `sites.json`: every dynamic and database-fed PHP site, file by file, instead of only the first five locations in a console notice.
+  
+  Each site has its notice code (`php-dynamic-include`, `php-host-include`, `php-dynamic-exec`, `php-dynamic-dispatch`, `php-db-exec`, `php-db-dispatch`), construct, line and column. An include lists the files it could load: at most 50, with the total and `truncated: true` past that. A database-fed site lists the tables and `table.column` names it reads, never row data or values. The file carries `schemaVersion`, is byte-identical across runs, and is not written (a stale one is removed) when no site is found. The console notices are unchanged.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`90da656`](https://github.com/en-dash-consulting/n-dx/commit/90da656d118777205b6efb7f83469a6042a338c5) Thanks [@ryrykeith](https://github.com/ryrykeith)! - With the PHP pack, a script a crontab runs now has its cron schedule as a structured field in classifications.json. The field gives the schedule as the crontab writes it (`*/5 * * * *`) and the crontab's path and line. Before, the schedule appeared only in the evidence text. CLI scripts get no schedule, and older classifications.json files still load.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`9d46761`](https://github.com/en-dash-consulting/n-dx/commit/9d46761e762c93794f512cf7e6b9ce45ab8f65ff) Thanks [@ryrykeith](https://github.com/ryrykeith)! - With the PHP pack, `sv analyze` now writes `declarations.json`: each PHP file's namespace and the classes, interfaces, traits and enums it declares, with the short name, fully qualified name and line. A class nothing imports, which imports.json never shows, is listed too.
+  
+  A class declared inside an `if` block is listed; an anonymous class is not. A file with no namespace has an empty `namespaces` list. The file carries `schemaVersion`, is byte-identical across runs, and is not written (a stale one is removed) when no pack reports declarations, so a repository without PHP is unchanged.
+- Updated dependencies [[`aef5587`](https://github.com/en-dash-consulting/n-dx/commit/aef5587aa05cd938859a83bd64d7b881e39982b9), [`57483e8`](https://github.com/en-dash-consulting/n-dx/commit/57483e83ccbbcd2a3ef7bd17d7b405101a6c7eb7), [`90da656`](https://github.com/en-dash-consulting/n-dx/commit/90da656d118777205b6efb7f83469a6042a338c5), [`9d46761`](https://github.com/en-dash-consulting/n-dx/commit/9d46761e762c93794f512cf7e6b9ce45ab8f65ff), [`b202d98`](https://github.com/en-dash-consulting/n-dx/commit/b202d9860b29ebac578209df35cb1bde5e6893d9)]:
+  - @n-dx/lang-runtime@1.0.2
+  - @n-dx/lang-kit@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

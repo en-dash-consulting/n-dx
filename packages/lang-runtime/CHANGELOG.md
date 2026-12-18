@@ -1,5 +1,19 @@
 # @n-dx/lang-runtime
 
+## 1.0.2
+
+### Patch Changes
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`aef5587`](https://github.com/en-dash-consulting/n-dx/commit/aef5587aa05cd938859a83bd64d7b881e39982b9) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `imports.json` `summary.parseIssues` now has an entry for every language pack that ran, with zero counts when it parsed every file cleanly.
+  
+  A pack that did not run has no entry, and the field is absent only in analyses made before it existed or when no pack ran. A tree-sitter pack's `parse` report is now returned on every run that is not degraded, with empty lists when all files are clean. A clean parse prints no `[<pack>-parse]` line, as before.
+
+- [#1181](https://github.com/en-dash-consulting/n-dx/pull/1181) [`b202d98`](https://github.com/en-dash-consulting/n-dx/commit/b202d9860b29ebac578209df35cb1bde5e6893d9) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: routine minor and patch dependency updates; no behavior change.
+  
+  Runtime: `@modelcontextprotocol/sdk` ^1.32.1 → ^1.32.2 (rex, sourcevision, web), `d3-force` and `d3-selection` ^3.0.0 → ^3.0.1 (web), `web-tree-sitter` 0.27.1 → 0.27.2 (lang-runtime), `react-router-dom` ^7.1.1 → ^7.18.7 and `vite` ^8.3.4 → ^8.4.1 (graview-face). Development only: vitest 5.1, Playwright 1.65, `@types/node`, `@types/react`, `@types/react-dom`, `@types/d3-selection` and `axe-core`.
+- Updated dependencies [[`aef5587`](https://github.com/en-dash-consulting/n-dx/commit/aef5587aa05cd938859a83bd64d7b881e39982b9), [`57483e8`](https://github.com/en-dash-consulting/n-dx/commit/57483e83ccbbcd2a3ef7bd17d7b405101a6c7eb7), [`90da656`](https://github.com/en-dash-consulting/n-dx/commit/90da656d118777205b6efb7f83469a6042a338c5), [`9d46761`](https://github.com/en-dash-consulting/n-dx/commit/9d46761e762c93794f512cf7e6b9ce45ab8f65ff)]:
+  - @n-dx/lang-kit@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes
