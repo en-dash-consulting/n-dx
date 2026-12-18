@@ -273,6 +273,12 @@ async function stopForeignPid(adopted: AdoptedProcess, graceMs: number): Promise
   return "stopped";
 }
 
+/**
+ * What {@link ProjectSupervisor.stop} left behind: the server is gone, or it
+ * is still running at `pid` because the hub could not stop it.
+ */
+export type StopOutcome = { stopped: true } | { stopped: false; pid: number };
+
 /** Supervises the server process for one registered project. */
 export class ProjectSupervisor {
   readonly record: ProjectRecord;
@@ -449,11 +455,22 @@ export class ProjectSupervisor {
     });
   }
 
-  /** Stop the project server, escalating SIGTERM→SIGKILL. Idempotent. */
-  stop(): Promise<void> {
-    return this.serialize(async () => {
-      if (!this.closed) await this.stopNow();
+  /**
+   * Stop the project server, escalating SIGTERM→SIGKILL. Idempotent. Answers
+   * still running when the server outlives it: an adopted server whose
+   * identity cannot be read, or one a closed supervisor no longer signals.
+   */
+  async stop(): Promise<StopOutcome> {
+    let outcome: StopOutcome = { stopped: true };
+    await this.serialize(async () => {
+      if (!this.closed) {
+        outcome = await this.stopNow();
+        return;
+      }
+      const pid = this.record.pid;
+      if (pid && isPidAlive(pid)) outcome = { stopped: false, pid };
     });
+    return outcome;
   }
 
   /**
@@ -561,7 +578,7 @@ export class ProjectSupervisor {
     this.state = "stopped";
   }
 
-  private async stopNow(): Promise<void> {
+  private async stopNow(): Promise<StopOutcome> {
     this.stopping = true;
     const handle = this.handle;
     const pid = this.record.pid;
@@ -589,7 +606,7 @@ export class ProjectSupervisor {
         if (this.state === "stopped") this.state = "healthy";
         this.lastError = `pid ${pid} is still running but could not be identified, so the hub did not stop it`;
         this.opts.log?.(`[hub] ${this.record.id}: ${this.lastError}`);
-        return;
+        return { stopped: false, pid };
       }
       if (result === "different") {
         this.opts.log?.(
@@ -604,5 +621,6 @@ export class ProjectSupervisor {
     this.attached = false;
     this.state = "stopped";
     removePortFile(this.record.repoRoot);
+    return { stopped: true };
   }
 }

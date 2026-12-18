@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -548,6 +548,89 @@ describe("hub adopted pid identified only after the server confirms it again", (
     expect(sent.filter(([pid]) => pid === decoy.pid || pid === other.pid)).toEqual([]);
     expect(sup.status()).toMatchObject({ pid: decoy.pid, port: standIn.port });
     expect(sup.status().lastError).toMatch(/still running but could not be identified/);
+  });
+});
+
+describe("removing a project whose adopted server could not be stopped", () => {
+  /** A hub that adopted `decoy` (answering through `standIn`) as project "decoy", the only one registered. */
+  async function hubAdopting(repo: string, decoy: Decoy, standIn: StandIn): Promise<HubHandle> {
+    const home = scratchDir("hub-pid-guard-home-");
+    writeFileSync(registryPath(home), JSON.stringify({
+      version: 1,
+      projects: { decoy: adoptedRecord("decoy", repo, decoy.pid, standIn.port) },
+    }));
+    const hub = await startHub({
+      port: 0, homeDir: home, healthIntervalMs: 60_000,
+      supervisor: { stopGraceMs: STOP_GRACE_MS },
+    });
+    cleanups.push(() => hub.close({ stopChildren: false }));
+    return hub;
+  }
+
+  async function del(hub: HubHandle, path: string): Promise<{ status: number; body: any }> {
+    const res = await fetch(`http://127.0.0.1:${hub.port}${path}`, { method: "DELETE" });
+    return { status: res.status, body: await res.json() };
+  }
+
+  /** The hub still answers: it did not take a refused removal as its cue to exit. */
+  async function stillServing(hub: HubHandle): Promise<number> {
+    return (await fetch(`http://127.0.0.1:${hub.port}/api/hub/health`)).status;
+  }
+
+  function expectStillRunning(body: any, pid: number, port: number): void {
+    expect(body.error).toContain(`pid ${pid}`);
+    expect(body.error).toMatch(/still running/);
+    expect(body.error).toMatch(/stays registered/);
+    expect(body.error).toMatch(new RegExp(`Check that pid ${pid} is this project's n-dx server`));
+    expect(body.pid).toBe(pid);
+    expect(body.project).toMatchObject({ id: "decoy", pid, port });
+  }
+
+  it("keeps the project, its last worktree, pid and port when that worktree is removed while identity reads are unavailable", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    identityStub.read = async () => null;
+    const hub = await hubAdopting(repo, decoy, standIn);
+    const path = `/api/hub/projects/decoy/worktrees/${encodeURIComponent(repo)}`;
+
+    const refused = await del(hub, path);
+    expect(refused.status).toBe(409);
+    expectStillRunning(refused.body, decoy.pid, standIn.port);
+    expect(refused.body).toMatchObject({ projectRemoved: false, hubExiting: false, remaining: [repo] });
+    expect(await stillServing(hub)).toBe(200);
+    expect(decoyUntouched(decoy)).toEqual({ signals: [], exitCode: null, signalCode: null });
+    const saved = JSON.parse(readFileSync(registryPath(hub.hubHome), "utf-8"));
+    expect(saved.projects.decoy).toMatchObject({ pid: decoy.pid, port: standIn.port, worktrees: [repo] });
+
+    // Its identity reads the same again: the same request now stops it and removes the project.
+    identityStub.read = async (pid) => (pid === decoy.pid ? "adopted" : null);
+    const exited = new Promise((resolve) => decoy.child.once("exit", resolve));
+    const removed = await del(hub, path);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toMatchObject({ projectRemoved: true, remaining: [] });
+    await exited;
+  });
+
+  it("answers 409 to removing the project while its server cannot be stopped, and removes it once the server has exited", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    identityStub.read = async () => null;
+    const hub = await hubAdopting(repo, decoy, standIn);
+
+    const refused = await del(hub, "/api/hub/projects/decoy");
+    expect(refused.status).toBe(409);
+    expectStillRunning(refused.body, decoy.pid, standIn.port);
+    expect(await stillServing(hub)).toBe(200);
+    expect(decoyUntouched(decoy)).toEqual({ signals: [], exitCode: null, signalCode: null });
+    const saved = JSON.parse(readFileSync(registryPath(hub.hubHome), "utf-8"));
+    expect(saved.projects.decoy).toMatchObject({ pid: decoy.pid, port: standIn.port, worktrees: [repo] });
+
+    await killAndWait(decoy.child);
+    const removed = await del(hub, "/api/hub/projects/decoy");
+    expect(removed.status).toBe(200);
+    expect(removed.body).toMatchObject({ removed: "decoy" });
   });
 });
 
