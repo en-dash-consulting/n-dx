@@ -78,11 +78,15 @@ export async function stopManualDashboard(dashboard: RunningDashboard, options: 
     await terminateProcessTree(dashboard.proc, { freeze: true });
     throw error;
   } finally {
-    await stopDashboardAndWait(dashboard.proc);
-    if (dashboard.proc.exitCode === null && dashboard.proc.signalCode === null) {
-      await terminateProcessTree(dashboard.proc, { freeze: true });
+    // A stop that fails still reports its error; the dashboard is killed anyway.
+    try {
+      await stopDashboardAndWait(dashboard.proc);
+    } finally {
       if (dashboard.proc.exitCode === null && dashboard.proc.signalCode === null) {
-        throw new Error("Manual flow dashboard did not exit after process-tree termination");
+        await terminateProcessTree(dashboard.proc, { freeze: true });
+        if (dashboard.proc.exitCode === null && dashboard.proc.signalCode === null) {
+          throw new Error("Manual flow dashboard did not exit after process-tree termination");
+        }
       }
     }
   }

@@ -150,13 +150,26 @@ export function helperPlistEdits(helper) {
 }
 
 /**
- * Whether a path under the checkout's `dist/` goes into the app. Source maps
- * and type declarations stay out; everything else tsc and copy-assets emitted
- * is the app.
+ * Whether a path under the checkout's `dist/` goes into the app. Source maps,
+ * type declarations and the build stamp (test-gate bookkeeping written by the
+ * root `scripts/write-build-stamp.mjs`) stay out; everything else tsc and
+ * copy-assets emitted is the app.
  */
 export function includeDistFile(relPath) {
   const p = relPath.split("\\").join("/");
-  return !(p.endsWith(".map") || p.endsWith(".d.ts") || p.endsWith(".d.mts") || p.endsWith(".d.cts") || p.endsWith(".tsbuildinfo"));
+  return !(
+    p.endsWith(".map") ||
+    p.endsWith(".d.ts") ||
+    p.endsWith(".d.mts") ||
+    p.endsWith(".d.cts") ||
+    p.endsWith(".tsbuildinfo") ||
+    isBuildStamp(p)
+  );
+}
+
+/** `dist/.build-stamp.json` (see `scripts/lib/stale-dist.mjs`), at any depth of a relative path. */
+function isBuildStamp(p) {
+  return p.split("/").at(-1) === ".build-stamp.json";
 }
 
 /**
@@ -186,14 +199,14 @@ export function teamIdFromIdentity(identity) {
 
 /**
  * Entries of `Contents/Resources/app` that must not ship: source maps, tests,
- * scripts, fixtures and TypeScript sources.
+ * scripts, fixtures, TypeScript sources and the build stamp.
  * @param {string[]} relPaths paths relative to `Contents/Resources/app`
  */
 export function forbiddenAppEntries(relPaths) {
   return relPaths.filter((raw) => {
     const p = raw.split("\\").join("/");
     const segments = p.split("/");
-    if (p.endsWith(".map")) return true;
+    if (p.endsWith(".map") || isBuildStamp(p)) return true;
     if (/\.(ts|mts|cts)$/.test(p) && !/\.d\.(ts|mts|cts)$/.test(p)) return true;
     return segments.some((s) => ["tests", "test", "scripts", "fixtures", "src", "__tests__"].includes(s));
   });
