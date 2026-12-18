@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "61903825-3414-4e94-99b6-a126e663b085":
+    status: "completed"
+    startedAt: "2026-12-17T18:39:52.286Z"
+    completedAt: "2026-12-17T18:39:52.286Z"
+    endedAt: "2026-12-17T18:39:52.286Z"
+    activeIntervals: [{"end":"2026-12-17T18:39:52.286Z","start":"2026-12-17T18:39:52.286Z"}]
+    appliedAt: "2026-12-17T18:39:52.286Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-17T17:50:28.550Z"
+    lastModified: "2026-12-17T18:39:52.286Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b1f3e483-95a1-49c2-826e-2ae6d9b8c094":
+    status: "completed"
+    startedAt: "2026-12-17T18:34:09.799Z"
+    completedAt: "2026-12-17T18:39:52.286Z"
+    endedAt: "2026-12-17T18:39:52.286Z"
+    activeIntervals: [{"end":"2026-12-17T18:37:08.259Z","start":"2026-12-17T18:34:09.799Z"},{"end":"2026-12-17T18:39:52.286Z","start":"2026-12-17T18:39:52.286Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 1fe0acaa708e4233d04ce72eddc45e6001efd6a8]: web\nLast 20 lines of the test gate output:\n──────── root policy (static) ────────\n RUN  v5.1.2 /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22\n Test Files  9 passed (9)\n      Tests  271 passed (271)\n   Start at  13:37:01\n   Duration  2.50s (tests 96%, setup 2%, transform 1%, import 1%)\n──────── @n-dx/web ────────\n> @n-dx/web@1.0.1 test /Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/web\n> node ../../scripts/run-vitest-bind-aware.mjs web\ntest-gate: excluded={\"profile\":\"web\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/unit/server/capture-ask.test.ts\",\"tests/unit/server/capture-next-steps.test.ts\",\"tests/unit/server/capture-recommendations.test.ts\",\"tests/unit/server/con…\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n/Users/ryankeith/work-internal/n-dx/.claude/worktrees/ndx-desktop-beta-dev-3c7c22/packages/web:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @n-dx/web@1.0.1 test: `node ../../scripts/run-vitest-bind-aware.mjs web`\nExit status 1\n──────── summary ────────\n  PASS  root policy (static)\n  FAIL  @n-dx/web             → .test-logs/n-dx-web.log\n1/2 suites passed — failed: @n-dx/web\ntest-gate: failed-suites=web\nValidation slot: ran inside the slot of the process that started this runner"
+    resolutionType: "code-change"
+    resolutionDetail: "navigation.spec.ts's Plan step now asserts the Tasks tile (data-tile=\"prd\"): its title, the fixture epic in its preview, opening it full-screen, and Open ↗ to /prd with the Plan tab lit (d29f14c85). Test-only. navigation.spec.ts passes 55/55 outside the sandbox; closed on evidence, see the gate_verified_outside_sandbox log entry."
+    lastModified: "2026-12-17T18:39:52.286Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
