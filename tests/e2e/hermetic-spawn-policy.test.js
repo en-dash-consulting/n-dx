@@ -1,5 +1,6 @@
 /**
- * Every root e2e and integration test starts our CLIs through the hermetic
+ * Every root e2e and integration test, and every packages/<pkg>/tests/e2e
+ * test outside PACKAGE_E2E_BASELINE, starts our CLIs through the hermetic
  * harness (TESTING.md#hermetic-harness): an allow-listed PATH, a temp home,
  * the fetch recorder. A CLI spawned with the worker's own env reads the
  * developer's home (~/.codex/config.toml, a global `rex` on PATH) and passes
@@ -32,10 +33,40 @@ import { join, relative, sep } from "node:path";
 import { callText } from "../../scripts/lib/windows-hide-scan.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
-const SCAN_DIRS = ["tests/e2e", "tests/integration"];
+const PACKAGE_E2E_DIRS = readdirSync(join(ROOT, "packages"), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && existsSync(join(ROOT, "packages", entry.name, "tests/e2e")))
+  .map((entry) => `packages/${entry.name}/tests/e2e`);
+const SCAN_DIRS = ["tests/e2e", "tests/integration", ...PACKAGE_E2E_DIRS];
 
 /** file → why it starts a CLI outside the harness. Keep it short. */
 const EXCEPTIONS = {};
+
+/**
+ * Package e2e files that started a CLI outside the harness when the scan was
+ * extended to packages/<pkg>/tests/e2e. A follow-up converts them; the list
+ * only shrinks, and no file may join it.
+ */
+const PACKAGE_E2E_BASELINE = [
+  "packages/graview/tests/e2e/serve-face.test.ts",
+  "packages/hench/tests/e2e/cli-init.test.ts",
+  "packages/rex/tests/e2e/add-stdin-hang.test.ts",
+  "packages/rex/tests/e2e/cli-hints.test.ts",
+  "packages/rex/tests/e2e/cli-init.test.ts",
+  "packages/rex/tests/e2e/cli-legacy-layout-notice.test.ts",
+  "packages/rex/tests/e2e/cli-migrate-diff.test.ts",
+  "packages/rex/tests/e2e/cli-smart-add.test.ts",
+  "packages/sourcevision/tests/e2e/cli-analyze-credentials.test.ts",
+  "packages/sourcevision/tests/e2e/cli-analyze-manifest-packs.test.ts",
+  "packages/sourcevision/tests/e2e/cli-analyze-parse-issues.test.ts",
+  "packages/sourcevision/tests/e2e/cli-analyze-php-docroot-routes.test.ts",
+  "packages/sourcevision/tests/e2e/cli-analyze-schema-version.test.ts",
+  "packages/sourcevision/tests/e2e/cli-analyze-third-party.test.ts",
+  "packages/sourcevision/tests/e2e/cli-analyze.test.ts",
+  "packages/sourcevision/tests/e2e/cli-legacy-php-estate.test.ts",
+  "packages/sourcevision/tests/e2e/cli-pack.test.ts",
+  "packages/sourcevision/tests/e2e/cli-serve.test.ts",
+  "packages/sourcevision/tests/e2e/cli-workspace-discover.test.ts",
+];
 
 /** A literal path to one of our CLIs. */
 const CLI_PATH_RE = /core\/cli\.js|["'`]cli\.js["'`]|dist\/cli\/|["'`]dist["'`]\s*,\s*["'`]cli["'`]|bin\/(?:rex|hench|sourcevision)\.js/;
@@ -44,6 +75,11 @@ const CLI_PATH_RE = /core\/cli\.js|["'`]cli\.js["'`]|dist\/cli\/|["'`]dist["'`]\
 const HARNESS_RE = /\b(?:hermeticEnv|withHarnessEnv|withSandboxedClaudeConfig)\s*\(/;
 const SPAWN_NAMES = new Set(["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]);
 const MAX_DEPTH = 3;
+
+/** `text` with every RegExp metacharacter escaped, for building a pattern from an identifier. */
+export function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+}
 
 /** Local names the file imports from child_process, mapped from the real name. */
 function childProcessImports(source) {
@@ -104,7 +140,7 @@ function statementEnd(source, index) {
  */
 function definitionRanges(source, name) {
   const ranges = [];
-  const escaped = name.replace(/\$/g, "\\$");
+  const escaped = escapeRegExp(name);
   for (const m of source.matchAll(new RegExp(`\\bfunction\\s+${escaped}\\s*\\(`, "g"))) {
     const brace = source.indexOf("{", source.indexOf(")", m.index));
     if (brace === -1) continue;
@@ -156,8 +192,8 @@ export function unharnessedCliSpawns(source) {
   if (names.length === 0) return [];
   const ids = cliIdentifiers(source);
   const namesCli = (text) =>
-    CLI_PATH_RE.test(text) || [...ids].some((id) => new RegExp(`(?<![\\w$])${id.replace(/\$/g, "\\$")}(?![\\w$])`).test(text));
-  const callRe = new RegExp(`(?<![.\\w$])(?:${names.map((n) => n.replace(/\$/g, "\\$")).join("|")})\\s*\\(`, "g");
+    CLI_PATH_RE.test(text) || [...ids].some((id) => new RegExp(`(?<![\\w$])${escapeRegExp(id)}(?![\\w$])`).test(text));
+  const callRe = new RegExp(`(?<![.\\w$])(?:${names.map(escapeRegExp).join("|")})\\s*\\(`, "g");
   const spawns = [...source.matchAll(callRe)].map((m) => ({ index: m.index, text: callText(source, m.index + m[0].length - 1) }));
 
   // A same-file function that spawns and is called with a CLI path
@@ -167,7 +203,7 @@ export function unharnessedCliSpawns(source) {
     const name = m[1] ?? m[2];
     const range = definitionRanges(source, name).find((r) => r.start === m.index);
     if (!range || !spawns.some((s) => s.index > range.start && s.index < range.end)) continue;
-    const invoked = [...source.matchAll(new RegExp(`(?<![.\\w$])${name.replace(/\$/g, "\\$")}\\s*\\(`, "g"))]
+    const invoked = [...source.matchAll(new RegExp(`(?<![.\\w$])${escapeRegExp(name)}\\s*\\(`, "g"))]
       .some((call) => (call.index < range.start || call.index >= range.end) && namesCli(callText(source, call.index + call[0].length - 1)));
     if (invoked) viaParameter.push(range);
   }
@@ -205,12 +241,17 @@ function offenders() {
   return found;
 }
 
-describe("root e2e and integration tests start our CLIs through the hermetic harness", () => {
+describe("root e2e and integration tests and package e2e tests start our CLIs through the hermetic harness", () => {
   const found = offenders();
+
+  it("scans every package's e2e directory", () => {
+    expect(SCAN_DIRS).toContain("packages/rex/tests/e2e");
+    expect(SCAN_DIRS).toContain("packages/sourcevision/tests/e2e");
+  });
 
   it("no file starts a CLI with the worker's own env", () => {
     const unexpected = Object.entries(found)
-      .filter(([file]) => !(file in EXCEPTIONS))
+      .filter(([file]) => !(file in EXCEPTIONS) && !PACKAGE_E2E_BASELINE.includes(file))
       .map(([file, lines]) => `${file}:${lines.join(",")}`);
     expect(
       unexpected,
@@ -223,6 +264,11 @@ describe("root e2e and integration tests start our CLIs through the hermetic har
   it("every exception still applies", () => {
     const stale = Object.keys(EXCEPTIONS).filter((file) => !existsSync(join(ROOT, file)) || !(file in found));
     expect(stale, "These files no longer start a CLI outside the harness; remove them from EXCEPTIONS").toEqual([]);
+  });
+
+  it("every package e2e baseline file still starts a CLI outside the harness", () => {
+    const stale = PACKAGE_E2E_BASELINE.filter((file) => !existsSync(join(ROOT, file)) || !(file in found));
+    expect(stale, "These files no longer start a CLI outside the harness; remove them from PACKAGE_E2E_BASELINE").toEqual([]);
   });
 
   it("every exception gives a reason", () => {
@@ -254,6 +300,14 @@ describe("the scanner", () => {
 
   it("ignores spawns of other programs and method calls named like spawns", () => {
     expect(unharnessedCliSpawns(`${head}const CLI = "packages/core/cli.js";\nspawnSync("git", ["init"]);\nre.exec(CLI);\n`)).toEqual([]);
+  });
+
+  it("matches identifiers literally, whatever characters they hold", () => {
+    expect(escapeRegExp("a.b*c+d?e^f$g{h}i(j)k|l[m]n\\o/p-q")).toBe(
+      "a\\.b\\*c\\+d\\?e\\^f\\$g\\{h\\}i\\(j\\)k\\|l\\[m\\]n\\\\o\\/p\\-q",
+    );
+    const dollar = `${head}const $CLI = "packages/core/cli.js";\nspawnSync("node", [$CLI]);\n`;
+    expect(unharnessedCliSpawns(dollar)).toEqual([3]);
   });
 
   it("ignores a file that does not import child_process", () => {
