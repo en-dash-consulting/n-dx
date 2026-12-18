@@ -40,11 +40,12 @@
  * that resolution as one `ndx work` would reject.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_LLM_VENDOR,
   LLM_VENDOR,
+  PROJECT_DIRS,
   deepMerge,
   isLLMVendor,
   mergeWithOverrides,
@@ -410,4 +411,42 @@ export function readHenchReviewSettings(snapshot: ConfigSnapshot): HenchReviewSe
     ...(vendor ? { vendor } : {}),
     ...(rounds ? { rounds } : {}),
   };
+}
+
+/**
+ * The rex folder `ndx work --plan-queue` plans from, or `undefined` when it
+ * cannot be told from here.
+ *
+ * Twin of hench's `cmdPlanQueue` read: `loadConfig` layers `rexDir` from
+ * `.hench/config.json`, then the `hench` sections of `.n-dx.json` and
+ * `.n-dx.local.json` (local wins), and `resolveHenchRexDir`
+ * (`packages/hench/src/store/paths.ts`) maps the legacy `.rex` to the
+ * layout's rex folder and joins anything else to the project root.
+ * `tests/integration/effective-agent-config-contract.test.js` pins the two.
+ *
+ * An absent `.hench/config.json` is hench's default, `.rex`. One that does not
+ * parse as an object, or a `rexDir` that is not a string in any layer, is
+ * where hench's salvage and warnings take over, so the answer is `undefined`
+ * and the caller asks the planner instead of guessing.
+ */
+export function resolveEffectiveHenchRexDir(projectDir: string): string | undefined {
+  const layout = resolveLayout(projectDir);
+  let configured: unknown = PROJECT_DIRS.REX;
+  const configPath = join(layout.henchDir, "config.json");
+  if (existsSync(configPath)) {
+    let saved: unknown;
+    try {
+      saved = JSON.parse(readFileSync(configPath, "utf-8"));
+    } catch {
+      return undefined;
+    }
+    if (!isRecord(saved)) return undefined;
+    if ("rexDir" in saved) configured = saved["rexDir"];
+  }
+  for (const file of [layout.configFile, layout.localConfigFile]) {
+    const section = readJsonObject(file)["hench"];
+    if (isRecord(section) && "rexDir" in section) configured = section["rexDir"];
+  }
+  if (typeof configured !== "string") return undefined;
+  return configured === PROJECT_DIRS.REX ? layout.rexDir : join(projectDir, configured);
 }

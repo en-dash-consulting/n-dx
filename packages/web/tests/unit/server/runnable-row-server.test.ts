@@ -27,6 +27,8 @@ let ctx: ServerContext;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "runnable-row-server-"));
   mkdirSync(join(root, ".rex", ".cache"), { recursive: true });
+  // A v2 layout: readQueuePlan answers v1 without planning.
+  mkdirSync(join(root, ".rex", "product"));
   writeFileSync(join(root, ".rex", ".cache", "prd.json"), JSON.stringify({
     schema: "rex/v1",
     title: "v2 fixture",
