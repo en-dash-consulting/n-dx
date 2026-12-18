@@ -10,7 +10,7 @@ export const MCP_CONTRACT = {
       'get_recommendations', 'get_token_usage', 'health', 'facets', 'get_product', 'get_capability'],
     mixed: ['merge_items', 'reorganize', 'place_change', 'verify_criteria'],
     persist: ['claim_task', 'release_task', 'update_task_status', 'add_item', 'edit_item',
-      'move_item', 'append_log', 'apply_change'],
+      'move_item', 'append_log', 'apply_change', 'assign_to_branch'],
     resources: ['rex://prd', 'rex://workflow', 'rex://log'],
   },
   sourcevision: {

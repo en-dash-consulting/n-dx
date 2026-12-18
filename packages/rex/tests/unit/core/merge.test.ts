@@ -350,3 +350,69 @@ describe("mergeChanges placement", () => {
     expect(findItem(items, "a")!.item.needsPlacement).toBeUndefined();
   });
 });
+
+describe("mergeChanges delivery", () => {
+  const change = (id: string, extra: Record<string, unknown> = {}, children: PRDItem[] = []): PRDItem =>
+    makeItem({ id, title: id, level: "epic", type: "change", touches: ["A1"], ...(children.length ? { children } : {}), ...extra } as never);
+  const task = (id: string, extra: Record<string, unknown> = {}): PRDItem => makeItem({ id, title: id, type: "task", ...extra } as never);
+  const deliveryOf = (items: PRDItem[], id: string) => findItem(items, id)!.item.delivery;
+
+  it("gives each unfinished task that inherited the absorbed change's branch that branch of its own", () => {
+    const items = [
+      change("absorbed", { delivery: { branch: "feat/x", since: "abc" } }, [
+        task("open"),
+        task("deferred", { status: "deferred" }),
+        task("done", { status: "completed" }),
+        task("own", { delivery: { branch: "feat/y" } }),
+      ]),
+      change("target", {}, [task("target-task")]),
+    ];
+    const outcome = mergeChanges(items, ["target", "absorbed"], "target");
+    expect(outcome.valid).toBe(true);
+    expect(deliveryOf(items, "open")).toEqual({ branch: "feat/x", since: "abc" });
+    expect(deliveryOf(items, "deferred")).toEqual({ branch: "feat/x", since: "abc" });
+    expect(deliveryOf(items, "done")).toBeUndefined();
+    expect(deliveryOf(items, "own")).toEqual({ branch: "feat/y" });
+    expect(deliveryOf(items, "target")).toBeUndefined();
+    expect(deliveryOf(items, "target-task")).toBeUndefined();
+    expect(outcome.valid && outcome.result.droppedDeliveries).toBeUndefined();
+  });
+
+  it("carries the branch through a nested change to its tasks and task-less changes", () => {
+    const items = [
+      change("absorbed", { delivery: { branch: "feat/x" } }, [change("nested", {}, [task("deep")]), change("leaf")]),
+      change("target"),
+    ];
+    expect(mergeChanges(items, ["target", "absorbed"], "target").valid).toBe(true);
+    expect(deliveryOf(items, "deep")).toEqual({ branch: "feat/x" });
+    expect(deliveryOf(items, "leaf")).toEqual({ branch: "feat/x" });
+    expect(deliveryOf(items, "nested")).toBeUndefined();
+  });
+
+  it("passes a task-less absorbed change's branch to a target on no branch", () => {
+    const items = [change("target"), change("absorbed", { delivery: { branch: "feat/x" } })];
+    const outcome = mergeChanges(items, ["target", "absorbed"], "target");
+    expect(deliveryOf(items, "target")).toEqual({ branch: "feat/x" });
+    expect(outcome.valid && outcome.result.droppedDeliveries).toBeUndefined();
+  });
+
+  it("keeps the target's own branch and names the dropped one when they differ", () => {
+    const items = [change("target", { delivery: { branch: "feat/t" } }), change("absorbed", { delivery: { branch: "feat/x" } })];
+    const outcome = mergeChanges(items, ["target", "absorbed"], "target");
+    expect(deliveryOf(items, "target")).toEqual({ branch: "feat/t" });
+    expect(outcome.valid && outcome.result.droppedDeliveries).toEqual([{ id: "absorbed", branch: "feat/x" }]);
+  });
+
+  it("drops nothing when the target is already on the absorbed change's branch", () => {
+    const items = [change("target", { delivery: { branch: "feat/x" } }), change("absorbed", { delivery: { branch: "feat/x" } })];
+    const outcome = mergeChanges(items, ["target", "absorbed"], "target");
+    expect(outcome.valid && outcome.result.droppedDeliveries).toBeUndefined();
+  });
+
+  it("passes nothing from a finished task-less change", () => {
+    const items = [change("target"), change("absorbed", { status: "completed", delivery: { branch: "feat/x" } })];
+    const outcome = mergeChanges(items, ["target", "absorbed"], "target");
+    expect(deliveryOf(items, "target")).toBeUndefined();
+    expect(outcome.valid && outcome.result.droppedDeliveries).toBeUndefined();
+  });
+});

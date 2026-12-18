@@ -75,6 +75,19 @@ describe("hench CLI help", () => {
       expect(output).toContain("--auto");
     });
 
+    it("run help lists --any, which picks outside the branch's work set", () => {
+      showCommandHelp("run");
+      const output = logSpy.mock.calls[0][0] as string;
+      expect(output).toMatch(/--any\s+Pick outside the branch's work set/);
+    });
+
+    it("run help says the run queue is taken before the work set", () => {
+      // runOne takes a queued item as an explicit --task, which bypasses the set.
+      showCommandHelp("run");
+      const flat = (logSpy.mock.calls[0][0] as string).replace(/\s+/g, " ");
+      expect(flat).toContain("run queue are taken first, as an explicit --task, so they bypass it");
+    });
+
     it("status help includes --last and --format flags", () => {
       showCommandHelp("status");
       const output = logSpy.mock.calls[0][0] as string;

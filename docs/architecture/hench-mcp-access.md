@@ -220,9 +220,10 @@ and identity verification before any allowance. The launcher verifies the
 binding. The server validates arguments because the vendor CLI sends calls
 directly to the server. Neither decision accepts caller-supplied evidence.
 
-The inventory is exact. If #1010 introduces `assign_to_branch`, classify it
-explicitly before accepting the registry update. Keep it outside the
-unattended read grant.
+The inventory is exact. Rex `assign_to_branch` (#1010) is classified
+persist: every call writes `state.yaml` delivery rows and it has no preview
+mode. It stays outside the unattended read grant and out of Hench's agent
+Rex tools.
 
 The shared production types and policy belong in `@n-dx/llm-client`. Hench
 will consume them through its LLM gateway. Rex and Sourcevision will use them

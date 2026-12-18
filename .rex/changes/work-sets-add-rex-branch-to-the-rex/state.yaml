@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "dbe27b81-9e5b-4326-98b8-4912b41d18b4":
+    status: "completed"
+    startedAt: "2026-12-14T20:58:38.165Z"
+    completedAt: "2026-12-14T21:00:02.447Z"
+    endedAt: "2026-12-14T21:00:02.447Z"
+    activeIntervals: [{"end":"2026-12-14T21:00:02.447Z","start":"2026-12-14T20:58:38.165Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added \"branch\" to REX_COMMANDS in tests/e2e/cli-arg-contracts.test.js. tests/e2e/cli-arg-contracts.test.js passes (23/23) after rebuilding @n-dx/rex."
+    appliedAt: "2026-12-14T21:00:02.447Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-14T20:58:11.761Z"
+    lastModified: "2026-12-14T21:00:02.447Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
