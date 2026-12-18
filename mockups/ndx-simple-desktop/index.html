@@ -182,6 +182,12 @@ h1,h2,h3,p{margin:0}
 .crow input{width:18px;height:18px;accent-color:var(--teal);margin-top:2px;flex:none}
 .crow .ex{margin:6px 0 0;padding:0;list-style:none;color:var(--muted);font-size:12px;font-family:var(--mono)}
 .tierh{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap}
+.okchip{border:0;cursor:pointer;font:inherit;font-size:11px;font-weight:600}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px}
+[hidden]{display:none!important}
+.acard{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.acard:hover{border-color:var(--border-strong);background:var(--hover)}
+.lead{font-size:17px;line-height:1.5;max-width:720px}
 #tourbar{display:none;align-items:center;gap:12px;padding:8px 14px;background:#1b1640;border-bottom:1px solid var(--purple);font-size:13px}
 #tourbar .cap{flex:1;min-width:0}
 body.tour #tourbar{display:flex}body.tour .demo{display:none}
@@ -198,6 +204,7 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
   <button class="btn sm" data-fire="codex">Codex hits its limit</button>
   <button class="btn sm" data-fire="cost">Spending limit reached</button>
   <button class="btn sm" data-fire="leftovers">Leftovers found</button>
+  <button class="btn sm" data-act="warn" id="warnBtn" aria-pressed="false">Result has a problem</button>
   <button class="btn sm ghost" data-act="clear">Clear all</button>
   <span style="flex:1"></span>
   <button class="btn sm" data-act="multi" id="multiBtn" aria-pressed="false">Several builds at once</button>
@@ -224,7 +231,7 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
     <div class="titlebar">
       <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
       <button class="icon-btn" data-act="toggle-side" aria-label="Collapse or expand sidebar" title="Collapse or expand sidebar">☰</button>
-      <span class="logo">dx</span><span style="font-weight:700">my-shop</span><span class="chip mono">saved 4m ago</span>
+      <span class="logo">dx</span><button data-go="about" title="What is this project?" style="font:inherit;font-weight:700;color:inherit;background:none;border:0;cursor:pointer;padding:0">my-shop</button><span class="chip mono">saved 4m ago</span>
       <span class="sp"></span>
       <div class="seg" role="group" aria-label="View mode"><button aria-pressed="true">Simple</button><button aria-pressed="false" title="Opens today's full dashboard">Advanced</button></div>
       <button class="btn sm" data-act="toggle-guide" id="guideBtn">Guide</button>
@@ -307,7 +314,7 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
   <div data-slot="blocked"></div>
   <div class="bar" style="height:6px"><i style="width:58%" data-slot="bbar"></i></div>
   <div class="split"><div class="l">
-    <section class="panel" style="padding:0;gap:0"><div class="row" style="padding:12px 18px"><h2 style="font-size:14px">Steps</h2><a class="dim"><b>Show technical details →</b></a></div>
+    <section class="panel" style="padding:0;gap:0"><div class="row" style="padding:12px 18px"><h2 style="font-size:14px">Steps</h2><span style="display:flex;gap:14px"><a class="dim" data-exp="bdet"><b>Request and cost</b></a><a class="dim"><b>Technical details →</b></a></span></div>
       <div class="step"><span class="num done">✓</span><div style="flex:1"><div class="row"><b style="font-size:14px">Find the problem</b><span class="chip">done · 32s</span></div><div class="dim">The email field rejects addresses longer than 30 characters.</div></div></div>
       <div class="step" style="background:var(--teal-panel)" data-slot="step2wrap"><span class="num now" data-slot="step2num">2</span><div style="flex:1;display:flex;flex-direction:column;gap:6px"><div class="row"><b style="font-size:14px">Fix the sign-up form</b><span data-slot="step2chip"></span></div>
         <div class="act"><span class="t">09:38:30</span><span>Read the sign-up form and its rules</span></div>
@@ -316,10 +323,8 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
         <div class="act" data-slot="lastact"></div></div></div>
       <div class="step"><span class="num">3</span><div style="flex:1"><div class="row"><b style="font-size:14px" class="dim">Check it works</b><span class="chip">up next</span></div><div class="dim">Runs every automatic test, then asks for a second opinion.</div></div></div></section>
     <section class="panel" style="flex-direction:row;flex-wrap:wrap;align-items:center"><div style="flex:1 1 280px"><b>You don't need to stay.</b> <span class="dim">This keeps going if you close the window. n-dx notifies you when it's ready or if it needs you.</span></div><button class="btn" data-fire="ready">Simulate: finished</button></section>
-  </div><div class="r">
-    <section class="panel"><h2 style="font-size:14px">You asked for</h2><div>People with long email addresses can't sign up. Fix it.</div><span class="eyebrow">Done when</span><div style="display:flex;gap:10px"><span class="ring"></span><div>A long email address can sign up.</div></div><div style="display:flex;gap:10px"><span class="ring"></span><div>A wrong address shows a clear message.</div></div></section>
-    <section class="panel"><h2 style="font-size:14px">Cost so far</h2><div class="row"><span class="dim">This build</span><span class="mono">$0.04</span></div><div class="row"><span class="dim">Stops if it passes</span><span class="mono">$0.50</span></div><div class="bar"><i style="width:8%"></i></div></section>
-    <section class="panel" style="background:var(--teal-panel);border-color:var(--teal-dim)"><h2 style="font-size:14px">Safe to stop</h2><div>Stopping puts your project back to the save point from 09:38.</div></section>
+    <section class="panel" data-if="exp:bdet" style="background:var(--bg)"><div class="row"><h2 style="font-size:14px">Request and cost</h2><a class="dim" data-exp="bdet"><b>Hide</b></a></div>
+      <div class="kv"><span class="dim">You asked for</span><span>People with long email addresses can't sign up. Fix it.</span><span class="dim">Done when</span><span>A long email address can sign up, and a wrong address shows a clear message.</span><span class="dim">Cost so far</span><span>$0.04. Stops by itself at $0.50.</span><span class="dim">Save point</span><span>09:38. Stopping puts your project back to it.</span></div></section>
   </div></div>
 </div></template>
 
@@ -342,21 +347,27 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
 
 <template id="v-cleanup"><div class="page" data-slot="cbody"></div></template>
 
+<template id="v-about"><div class="page" data-slot="about"></div></template>
+
 <template id="v-result"><div class="page">
   <div class="crumb"><a data-go="home">Home</a> / Contact page</div>
-  <div class="row" style="align-items:flex-start;flex-wrap:wrap"><div style="display:flex;flex-direction:column;gap:8px"><h1 style="font-size:20px">Contact page is ready to try</h1><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip amber">waiting for you</span><span class="chip">3 steps finished</span><span class="chip">took 2m 14s</span><span class="chip">cost $0.06</span></div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-go="home" data-also="resolve:ready">Undo</button><button class="btn">Ask for a tweak</button><button class="btn primary" data-go="home" data-also="resolve:ready">Keep it</button></div></div>
-  <div class="split"><div class="l">
-    <section class="panel" style="padding:0;gap:0;overflow:hidden"><div class="row" style="padding:10px 14px;border-bottom:1px solid var(--border)"><span class="eyebrow">Try it</span><span class="chip mono" style="flex:1;background:var(--bg);border:1px solid var(--border);padding:4px 10px">my-shop.local/contact</span><a><b>Open in a new tab →</b></a></div>
-      <div class="preview"><div class="row" style="color:#5c6078"><b style="color:#1a1d2e">My Shop</b><span>Home · Products · <b style="color:#1a1d2e">Contact</b></span></div><div style="font-size:20px;font-weight:700">Get in touch</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:480px"><div class="in">Your name</div><div class="in">Email address</div></div><div class="in" style="max-width:480px;min-height:70px">How can we help?</div><div style="align-self:flex-start;background:#1a1d2e;color:#fff;border-radius:6px;padding:8px 16px;font-weight:600">Send message</div></div></section>
-    <section class="panel"><h2 style="font-size:14px">What changed</h2>
-      <div style="display:flex;gap:10px"><span class="tick">✓</span><div><b>A new Contact page</b> <span class="dim">with name, email and message fields.</span></div></div>
-      <div style="display:flex;gap:10px"><span class="tick">✓</span><div><b>A Contact link in the menu</b> <span class="dim">on every page.</span></div></div>
-      <div style="display:flex;gap:10px"><span class="tick">✓</span><div><b>Messages are emailed to you</b> <span class="dim">at the address in your shop settings.</span></div></div></section>
-  </div><div class="r">
-    <section class="panel"><h2 style="font-size:14px">Checks</h2><div class="row"><span class="dim">Automatic tests</span><b style="color:var(--teal)">14 of 14 pass</b></div><div class="row"><span class="dim">Second opinion</span><b>No problems found</b></div></section>
-    <section class="panel" style="background:var(--teal-panel);border-color:var(--teal-dim)"><h2 style="font-size:14px">Safe to undo</h2><div>Your project was saved before this build started. Undo puts everything back exactly as it was.</div></section>
-  </div></div>
+  <div class="row" style="align-items:flex-start;flex-wrap:wrap"><div style="display:flex;flex-direction:column;gap:8px"><h1 style="font-size:20px">Contact page is ready to try</h1>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button class="chip teal okchip" data-exp="checks" data-if="!warn" aria-controls="resdet">✓ All checks passed</button>
+        <button class="chip amber okchip" data-exp="checks" data-if="warn" aria-controls="resdet">1 thing to look at · other checks passed</button>
+        <a class="dim" data-exp="checks" data-slot="detlink">Details</a></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-go="home" data-also="resolve:ready" title="Puts your project back exactly as it was before this build">Undo</button><button class="btn">Ask for a tweak</button><button class="btn primary" data-go="home" data-also="resolve:ready">Keep it</button></div></div>
+  <section class="panel" data-if="warn" style="border-color:var(--amber);flex-direction:row;flex-wrap:wrap;align-items:center"><div style="flex:1 1 320px"><b>Messages have nowhere to go yet.</b> <span class="dim">The form works, but your shop settings have no email address, so anything customers send would be lost.</span></div><div style="display:flex;gap:8px"><button class="btn">Ask for a fix</button><button class="btn primary">Add my email address</button></div></section>
+  <section class="panel" id="resdet" data-if="exp:checks" style="background:var(--bg)">
+    <div class="row"><h2 style="font-size:14px">Details</h2><a class="dim" data-exp="checks"><b>Hide</b></a></div>
+    <div class="kv"><span class="dim">Automatic tests</span><span>14 of 14 pass</span><span class="dim">Second opinion</span><span data-if="!warn">No problems found</span><span data-if="warn" style="color:var(--amber)">1 problem: no email address is set</span><span class="dim">Steps</span><span>3 finished</span><span class="dim">Time</span><span>2m 14s</span><span class="dim">Cost</span><span>$0.06</span><span class="dim">Save point</span><span>Taken at 09:36, before this build started</span></div>
+    <a class="dim"><b>Show technical details →</b></a></section>
+  <section class="panel" style="padding:0;gap:0;overflow:hidden"><div class="row" style="padding:10px 14px;border-bottom:1px solid var(--border)"><span class="eyebrow">Try it</span><span class="chip mono" style="flex:1;background:var(--bg);border:1px solid var(--border);padding:4px 10px">my-shop.local/contact</span><a><b>Open in a new tab →</b></a></div>
+    <div class="preview"><div class="row" style="color:#5c6078"><b style="color:#1a1d2e">My Shop</b><span>Home · Products · <b style="color:#1a1d2e">Contact</b></span></div><div style="font-size:20px;font-weight:700">Get in touch</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:480px"><div class="in">Your name</div><div class="in">Email address</div></div><div class="in" style="max-width:480px;min-height:70px">How can we help?</div><div style="align-self:flex-start;background:#1a1d2e;color:#fff;border-radius:6px;padding:8px 16px;font-weight:600">Send message</div></div></section>
+  <section class="panel"><h2 style="font-size:14px">What changed</h2>
+    <div style="display:flex;gap:10px"><span class="tick">✓</span><div><b>A new Contact page</b> <span class="dim">with name, email and message fields.</span></div></div>
+    <div style="display:flex;gap:10px"><span class="tick">✓</span><div><b>A Contact link in the menu</b> <span class="dim">on every page.</span></div></div>
+    <div style="display:flex;gap:10px"><span class="tick">✓</span><div><b>Messages are emailed to you</b> <span class="dim">at the address in your shop settings.</span></div></div></section>
 </div></template>
 
 <template id="v-welcome"><div class="page" style="max-width:860px">
@@ -486,6 +497,46 @@ function renderCleanup(root){
     var f3=el('div','row');f3.style.justifyContent='flex-end';var b3=el('button','btn primary','Back to this computer');b3.dataset.act='cdone';f3.appendChild(b3);root.appendChild(f3);
   }
 }
+var ABOUT={
+ shop:{n:'Shop front',one:'Customers browse products and read about the shop.',does:[['ok','Shows products with photos, prices and stock'],['ok','Lets customers search and filter by category'],['ok','Shows opening hours on the home page'],['build','Offers a dark mode'],['ok','Has a contact page that emails the owner']],rules:['Pages load in under 2 seconds on a phone','Prices always include tax'],zones:'storefront, catalogue',prd:'Shop front'},
+ pay:{n:'Checkout',one:'Customers pay and get a receipt.',does:[['ok','Takes card payments'],['ok','Emails a receipt after every order'],['ok','Applies discount codes'],['plan','Accepts gift cards']],rules:['Card details never touch our servers','An order is never charged twice'],zones:'checkout, payments',prd:'Checkout'},
+ acct:{n:'Accounts',one:'Customers sign up, sign in and see past orders.',does:[['build','Lets anyone sign up with an email address'],['ok','Lets customers reset a forgotten password'],['ok','Shows a customer their past orders']],rules:['Passwords are never stored in readable form'],zones:'accounts',prd:'Accounts'},
+ admin:{n:'Shop admin',one:'The owner manages products, orders and settings.',does:[['ok','Add, edit and hide products'],['ok','See and refund orders'],['ok','Change shop settings such as the contact address'],['plan','Weekly sales summary by email']],rules:['Only the owner can sign in here'],zones:'admin, shared-ui',prd:'Shop admin'}
+};
+var ASTATE={ok:['','Works'],build:['amber','Being built'],plan:['off','Planned']};
+function renderAbout(root){
+  var k=S.area,A=k&&ABOUT[k];
+  var cr=el('div','crumb');var h=el('a',null,'Home');h.dataset.go='home';cr.appendChild(h);
+  if(A){cr.appendChild(document.createTextNode(' / '));var a2=el('a',null,'About my-shop');a2.dataset.area='';cr.appendChild(a2);cr.appendChild(document.createTextNode(' / '+A.n))}else cr.appendChild(document.createTextNode(' / About my-shop'));
+  root.appendChild(cr);
+  var adv=function(key,rows){
+    var open=!!S.exp[key];var p=el('section','panel');p.style.background='var(--bg)';
+    var r=el('div','row');var l=el('div');var t=el('b',null,'How n-dx keeps track of this');l.appendChild(t);l.appendChild(el('div','dim','The detailed records behind this page. You do not need them to use n-dx.'));r.appendChild(l);var b=el('button','btn sm',open?'Hide':'Show');b.dataset.exp=key;b.setAttribute('aria-expanded',String(open));r.appendChild(b);p.appendChild(r);
+    if(open)rows.forEach(function(x){var d=el('div','row');d.style.borderTop='1px solid var(--border)';d.style.paddingTop='10px';var w=el('div');w.appendChild(el('b',null,x[0]));w.appendChild(el('div','dim',x[1]));d.appendChild(w);var a=el('a');a.appendChild(el('b',null,x[2]+' →'));a.style.whiteSpace='nowrap';d.appendChild(a);p.appendChild(d)});
+    root.appendChild(p)};
+  if(!A){
+    var hd=el('div','row');hd.style.alignItems='flex-start';hd.style.flexWrap='wrap';var hl=el('div');var h1=el('h1',null,'my-shop');h1.style.fontSize='22px';hl.appendChild(h1);hl.appendChild(el('div','dim','Written by n-dx from the code and the plan · updated today'));hd.appendChild(hl);
+    var bs=el('div');bs.style.display='flex';bs.style.gap='8px';var e1=el('button','btn','Edit');bs.appendChild(e1);var g=el('button','btn primary','Ask about this project');g.dataset.act='askabout';bs.appendChild(g);hd.appendChild(bs);root.appendChild(hd);
+    root.appendChild(el('div','lead','An online shop for a small bakery. Customers browse products, pay by card and get a receipt by email. The owner manages products and orders from an admin page.'));
+    var f=el('div','kv');[['Who uses it','Customers, and the shop owner'],['Where it runs','A website, with a database and an email service'],['Right now',countText()+(S.items.length?' · '+S.items.length+' waiting for you':'')]].forEach(function(x){f.appendChild(el('span','dim',x[0]));f.appendChild(el('span',null,x[1]))});root.appendChild(f);
+    var h2=el('h2',null,'What it does');h2.style.fontSize='14px';root.appendChild(h2);
+    var g2=el('div','cols');
+    Object.keys(ABOUT).forEach(function(id){var a=ABOUT[id],c=el('button','acard');c.dataset.area=id;c.appendChild(el('b',null,a.n));c.appendChild(el('span','dim',a.one));
+      var nb=a.does.filter(function(d){return d[0]==='build'}).length,np=a.does.filter(function(d){return d[0]==='plan'}).length;
+      var m=el('span','dim',a.does.length+' things'+(nb?' · '+nb+' being built':'')+(np?' · '+np+' planned':''));m.style.fontSize='12px';c.appendChild(m);g2.appendChild(c)});
+    root.appendChild(g2);
+    adv('adv',[['The plan (PRD)','4 areas, 16 things the product does, 6 rules it must keep, and every request made so far.','Open the plan'],['Product map','A picture of how the areas, the code and the builds connect.','Open the map'],['Code analysis','212 files in 9 groups, and which group each area lives in.','Open the analysis']]);
+  }else{
+    var h1b=el('h1',null,A.n);h1b.style.fontSize='22px';root.appendChild(h1b);root.appendChild(el('div','lead',A.one));
+    var p=el('section','panel');p.style.padding='0';p.style.gap='0';
+    var ph=el('div','tierh');var t2=el('h2',null,'What it does');t2.style.fontSize='14px';ph.appendChild(t2);p.appendChild(ph);
+    A.does.forEach(function(d){var r=el('div','trow');r.appendChild(el('span','dot '+ASTATE[d[0]][0]));var w=el('div',null,d[1]);w.style.flex='1';r.appendChild(w);if(d[0]!=='ok')r.appendChild(el('span','chip '+(d[0]==='build'?'amber':''),ASTATE[d[0]][1]));p.appendChild(r)});
+    root.appendChild(p);
+    var q=el('section','panel');var t3=el('h2',null,'Rules it always keeps');t3.style.fontSize='14px';q.appendChild(t3);A.rules.forEach(function(x){var l=el('div');l.style.display='flex';l.style.gap='10px';l.appendChild(el('span','tick','✓'));l.appendChild(el('div',null,x));q.appendChild(l)});root.appendChild(q);
+    var ar=el('div','row');ar.style.justifyContent='flex-start';var nb2=el('button','btn primary','Ask for a change here');nb2.dataset.go='home';ar.appendChild(nb2);root.appendChild(ar);
+    adv('adv2',[['In the plan (PRD)','Area "'+A.prd+'": '+A.does.length+' capabilities and '+A.rules.length+' constraints, each with its criteria.','Open this area'],['In the code','Lives in the code groups: '+A.zones+'.','Open in the map']]);
+  }
+}
 var GUIDE={
   claude:{text:'Claude stopped answering at 9:41. The reason: this computer was signed out of Claude.\n\nYour build "Fix the sign-up error" is paused at step 2 of 3. Your project is safe at the 9:38 save point, and the two finished changes are kept.\n\nWhat would you like to do?',
     acts:[{l:'Sign in to Claude',p:1,done:'Signed in. "Fix the sign-up error" picked up again at step 2.'},{l:'Continue this build with Codex',done:'Switched this build to Codex. It restarted step 2 from your save point.'},{l:'Pause for now',done:'Paused. Your project is at the 9:38 save point. Start it again from Home whenever you like.'}]},
@@ -506,7 +557,7 @@ var SECTIONS={
   team:{name:'Team activity',g:'T',ext:'team'},
   machine:{name:'This computer',g:'C'}
 };
-var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,wide:false,multi:false,log:[],said:'',picker:false,cstep:0,sel:{srv:true,an:true,wt1:true,holds:true},cleaned:[],last:[],exp:{un:true,hub:true,'hub/0':true},mtab:'tree'};
+var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,wide:false,multi:false,log:[],said:'',picker:false,cstep:0,sel:{srv:true,an:true,wt1:true,holds:true},cleaned:[],last:[],exp:{un:true,hub:true,'hub/0':true},mtab:'tree',warn:false,area:''};
 var S=load();
 function load(){try{var j=JSON.parse(localStorage.getItem(KEY));if(j&&j.shown)return Object.assign({},DEFAULTS,j)}catch(e){}return JSON.parse(JSON.stringify(DEFAULTS))}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -568,6 +619,7 @@ function secBody(id){
   }else if(id==='projects'){
     item(S.items.length?'amber':'', 'my-shop', (S.items.length?S.items.length+' need you · ':'')+countText(),{go:'home'});
     item('off','n-dx-sample','Practice project · idle',{go:'welcome'});
+    var ab=el('a','dim','What is my-shop? →');ab.dataset.go='about';ab.style.padding='2px 12px 6px 30px';ab.style.display='block';box.appendChild(ab);
   }else if(id==='building'){
     builds().forEach(function(b){item(b.paused?'red':b.queued?'off':'',b.t,b.paused?'Paused · '+b.ai:b.queued?'Waiting for a free slot':'Step '+b.step+' of '+b.of+' · '+b.ai,{go:S.multi?'builds':'building'})});
   }else if(id==='ideas'){
@@ -643,6 +695,9 @@ function renderMain(){
     bl.forEach(function(b){bc.appendChild(buildRow(b,false))});
     var rc=card('Contact page','Finished. Waiting for you to try it and keep or undo.','ready to try','amber','Try it →','result');rc.style.borderColor='var(--amber-border)';bc.appendChild(rc);
   }
+  $$('[data-if]',main).forEach(function(e){var c=e.dataset.if,v=c==='warn'?S.warn:c==='!warn'?!S.warn:!!S.exp[c.slice(4)];e.hidden=!v});
+  var dl=slot('detlink');if(dl)dl.textContent=S.exp.checks?'Hide details':'Details';
+  if(S.view==='about')renderAbout(slot('about'));
   if(S.view==='machine')renderMachine(slot);
   if(S.view==='cleanup')renderCleanup(slot('cbody'));
   if(S.view==='builds'){
@@ -665,6 +720,7 @@ function renderMain(){
 /* ── guide ── */
 function answer(q){
   var s=q.toLowerCase();
+  if(/what is|put together|about (this|my)/.test(s))return 'my-shop is an online shop for a small bakery. It has four parts: the shop front, checkout, accounts and the admin page.\n\nIt is a website with a database behind it and an email service for receipts. Three things are being built right now. Ask me about any part, or open About my-shop to look around.';
   if(/^(add|make|build|create|change|fix|put|remove|update)\b/.test(s))return {text:'Here is what I understood. Check it, then start it or keep it for later.',card:'draft',said:q.replace(/[.!]+$/,'')};
   if(/need|waiting on me|attention/.test(s))return S.items.length?{text:S.items.length+(S.items.length===1?' thing is':' things are')+' waiting on you:',card:'needs'}:'Nothing needs you right now. I\'ll notify you the moment something does.';
   if(/doing|right now|progress|building/.test(s)&&S.multi)return {text:'Here is everything in progress. '+countText()+'.',card:'builds'};
@@ -722,7 +778,7 @@ function renderChrome(){
   s(has('codex')?'red':'off',has('codex')?'Codex at its limit until 3:40 pm':(S.multi?'Codex connected · building 1':'Codex on standby'));
   s(counts().run?'':'off',countText());
   if(n)s('amber',n+' need'+(n===1?'s':'')+' you');
-  $('#multiBtn').setAttribute('aria-pressed',String(S.multi));$('#multiBtn').classList.toggle('primary',S.multi);
+  $('#multiBtn').setAttribute('aria-pressed',String(S.multi));$('#multiBtn').classList.toggle('primary',S.multi);$('#warnBtn').setAttribute('aria-pressed',String(S.warn));$('#warnBtn').classList.toggle('primary',S.warn);
   document.body.classList.toggle('tour',S.tour!=null);
   if(S.tour!=null){var sl=TOUR[S.tour];$('#tourN').textContent=(S.tour+1)+' / '+TOUR.length;$('#tourT').textContent=sl.t+'.';$('#tourC').textContent=sl.c;$('#playBtn').textContent=playing?'Pause':'Play'}
   var sp=el('span','sp');st.appendChild(sp);
@@ -738,7 +794,9 @@ var TOUR=[
  {t:'Ask flow',c:'The request is restated in plain terms, with at most one question and a drafted "Done when".',s:{view:'ask'}},
  {t:'Building',c:'Progress as steps in plain language, cost so far, and a promise that stopping is safe.',s:{view:'building'}},
  {t:'A result is ready',c:'The user was elsewhere. A notification, the dock count, the sidebar and the home strip all say the same thing.',s:{view:'home',items:['ready']},b:['ready']},
- {t:'Result',c:'Try it, see what changed, then Keep it, Undo, or ask for a tweak.',s:{view:'result',items:['ready']}},
+ {t:'Result',c:'Good news takes one line: a checkmark. The page is the thing to try, what changed, and the decision.',s:{view:'result',items:['ready']}},
+ {t:'Result: details on request',c:'Test counts, time, cost and the save point are one click away, never in the way.',s:{view:'result',items:['ready'],exp:{checks:true}}},
+ {t:'Result with a problem',c:'Only something that could change the decision gets space on the page, with the way to fix it.',s:{view:'result',items:['ready'],warn:true}},
  {t:'Several builds at once',c:'The Building list grows, and each card names the AI doing the work.',s:{view:'home',multi:true}},
  {t:'All builds',c:'One row per build with its current activity. Each works on its own copy, so they do not collide.',s:{view:'builds',multi:true}},
  {t:'An AI gets blocked',c:'Claude is signed out. Its two builds pause, the Codex build carries on, and the user is told straight away.',s:{view:'builds',multi:true,items:['claude']},b:['claude']},
@@ -747,6 +805,9 @@ var TOUR=[
  {t:'Chatting with the Guide',c:'Answers arrive with live cards, and a request typed here becomes a build without leaving the chat.',s:{view:'builds',multi:true,items:['ready'],guide:true,wide:true,sideW:56,log:[{who:'you',text:'What is building right now?'},{who:'guide',text:'Here is everything in progress. 3 building · 1 waiting.',card:'builds'},{who:'you',text:'Add a newsletter sign-up to the footer'},{who:'guide',text:'Here is what I understood. Check it, then start it or keep it for later.',card:'draft',said:'Add a newsletter sign-up to the footer'}]}},
  {t:'A fresh conversation',c:'A new chat opens with one question and a few suggestions, the way a chat app does.',s:{view:'home',guide:true,wide:true,sideW:56}},
  {t:'Resolved',c:'One click signed back in. The builds resumed and the item cleared itself everywhere.',s:{view:'builds',multi:true,guide:true,log:[Q('claude',1),{who:'you',text:'Sign in to Claude'},{who:'guide',text:GUIDE.claude.acts[0].done}]}},
+ {t:'What is this project?',c:'A plain overview for a new user or teammate: what it is, who uses it, and what it does in four parts.',s:{view:'about'}},
+ {t:'One part, one level down',c:'What this part does in plain statements, marked only where something is being built or planned.',s:{view:'about',area:'acct'}},
+ {t:'The n-dx records, on request',c:'The plan, the product map and the code analysis sit behind one disclosure for those who want them.',s:{view:'about',exp:{adv:true}}},
  {t:'Everything running on this computer',c:'One tree: n-dx, each project, each working copy, each build and its processes. Whatever nothing owns sits at the top.',s:{view:'machine',multi:true,items:['leftovers']},b:['leftovers']},
  {t:'Ports',c:'The same information by port, which is the quickest way to spot two servers for one project.',s:{view:'machine',multi:true,items:['leftovers'],mtab:'ports'}},
  {t:'Cleanup: choose',c:'Three tiers. Safe is selected for you, Worth a look is your call, and anything holding the only copy of work cannot be selected.',s:{view:'cleanup',multi:true,items:['leftovers']}},
@@ -778,6 +839,7 @@ document.addEventListener('click',function(ev){
   if(d.fire){fire(d.fire);return}
   if(d.open){openItem(d.open);return}
   if(d.dismiss){var b=t.closest('.banner');if(b)b.remove();return}
+  if(d.area!=null&&ev.target.closest('[data-area]')){S.area=d.area;S.view='about';render();return}
   if(d.exp){S.exp[d.exp]=!S.exp[d.exp];ev.preventDefault();render();return}
   if(d.mtab){S.mtab=d.mtab;render();return}
   if(d.go){if(d.go==='cleanup'&&S.cstep===2)S.cstep=0;S.view=d.go;render();return}
@@ -789,7 +851,9 @@ document.addEventListener('click',function(ev){
   if(d.gdo){var g2=d.gdo.split(':'),e2=S.log[+g2[1]];e2.used=g2[0];S.log.push({who:'guide',text:g2[0]==='build'?'Started. Your project was saved first. I\'ll tell you here, and with a notification, when it\'s ready to try.':'Saved to Ideas. Nothing will start until you say so.'});render();return}
   if(d.gact){var q=d.gact.split(':'),e=S.log[+q[0]],act=GUIDE[e.item].acts[+q[1]];e.used=true;S.log.push({who:'you',text:act.l});S.log.push({who:'guide',text:act.done});resolve(e.item);render();return}
   if(d.opt!==undefined){$$('[data-opt]',t.parentNode).forEach(function(o){o.setAttribute('aria-pressed',String(o===t))});return}
-  if(d.act==='cprev'){S.cstep=1;render()}
+  if(d.act==='warn'){S.warn=!S.warn;render()}
+  else if(d.act==='askabout'){S.guide=true;ask('What is my-shop and how is it put together?')}
+  else if(d.act==='cprev'){S.cstep=1;render()}
   else if(d.act==='cback'){S.cstep=0;render()}
   else if(d.act==='cgo'){S.last=CLEAN.filter(function(g){return g.tier!=='protected'&&!wasCleaned(g.id)&&S.sel[g.id]}).map(function(g){return g.id});S.cleaned=S.cleaned.concat(S.last);S.cstep=2;if(!leftN())resolve('leftovers');render()}
   else if(d.act==='cdone'){S.cstep=0;S.view='machine';render()}
