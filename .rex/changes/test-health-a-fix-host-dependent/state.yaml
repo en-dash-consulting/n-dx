@@ -235,10 +235,13 @@ items:
     lastModified: "2026-12-18T02:28:39.341Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "baa3ab8d-3233-4321-89a7-c97efb7b92f4":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-18T02:47:41.391Z"
-    activeIntervals: [{"start":"2026-12-18T02:47:41.391Z"}]
-    lastModified: "2026-12-18T02:47:42.405Z"
+    completedAt: "2026-12-18T03:36:14.119Z"
+    endedAt: "2026-12-18T03:36:14.119Z"
+    activeIntervals: [{"end":"2026-12-18T03:16:07.461Z","start":"2026-12-18T02:47:41.391Z"},{"end":"2026-12-18T03:36:14.119Z","start":"2026-12-18T03:36:14.119Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 37817299e58e92c0c8f7e874bc8fb694c0f95970]: llm-client, sourcevision, web; root, llm-client, sourcevision, web failed again on a re-run\nFailing tests (33):\n- requires review of this repository's own run posture and assistant grants\n- reads a live process's command line\n- reads the same identity twice for one process and different ones for two\n- runs a command to completion and reports its output\n- leaves no agent or vendor child alive (termination API fails: false)\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n- signals the process the progress file names when its command line is an analyze\n… and 25 more"
+    lastModified: "2026-12-18T03:36:14.119Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
     status: "completed"
