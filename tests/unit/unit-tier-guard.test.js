@@ -6,6 +6,7 @@
  */
 import { exec, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,6 +46,21 @@ describe("unit-tier guard: refused calls", () => {
   it("refuses a process spawn before it starts, naming the rule", () => {
     expect(() => spawnSync(process.execPath, ["-e", ""])).toThrow(RULE);
     expect(drained()).toEqual(["spawns-process"]);
+  });
+
+  it("refuses a synchronous spawn through the real module, once per call", () => {
+    const real = createRequire(import.meta.url)("node:child_process");
+    expect(() => real.spawnSync(process.execPath, ["-e", ""])).toThrow(RULE);
+    expect(() => real.execFileSync(process.execPath, ["-e", ""])).toThrow(RULE);
+    expect(() => real.execSync("git --version")).toThrow(/spawns-git: execSync\(git --version\)/);
+    expect(drained()).toEqual(["spawns-process", "spawns-process", "spawns-git"]);
+  });
+
+  it("refuses a synchronous spawn from a CommonJS module, once per call", () => {
+    const helper = createRequire(import.meta.url)("../fixtures/unit-tier-guard/cjs-spawn.cjs");
+    expect(() => helper.spawnSyncNode()).toThrow(/spawns-process: spawnSync\(/);
+    expect(() => helper.execFileSyncNode()).toThrow(/spawns-process: execFileSync\(/);
+    expect(drained()).toEqual(["spawns-process", "spawns-process"]);
   });
 
   it("names a git spawn separately, through exec and its promisified form", async () => {
@@ -98,23 +114,42 @@ describe("unit-tier guard: a sleep is a promise-settling timer never cancelled",
     clearTimeout(handle);
   });
 
-  it("calls a timer kept in a variable and never cancelled a sleep, which the code check skips", async () => {
+  it("calls a timer kept in a variable and never cancelled a sleep, as the code check does", async () => {
     let handle;
     await new Promise((resolve) => {
       handle = setTimeout(resolve, 1);
     });
     expect(handle).toBeDefined();
     expect(judged()).toEqual([expect.stringMatching(/sleeps: 1 ms/)]);
-    expect(findPromiseWaits("await new Promise((resolve) => { handle = setTimeout(resolve, 1); });")).toEqual([]);
+    expect(findPromiseWaits("await new Promise((resolve) => { handle = setTimeout(resolve, 1); });")).toEqual([
+      { line: 1, delay: "1" },
+    ]);
   });
 
-  it("does not call a cancelled time limit a sleep", () => {
+  it("leaves a kept, uncancelled, wrapped resolve to the code check, which reports it", async () => {
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(1), 5);
+      expect(timer).toBeDefined();
+    });
+    expect(judged()).toEqual([]);
+    expect(findPromiseWaits("await new Promise(resolve => { const timer = setTimeout(() => resolve(1), 5) })")).toEqual([
+      { line: 1, delay: "5" },
+    ]);
+  });
+
+  it("does not call a cancelled time limit a sleep, nor does the code check", () => {
     let limit;
     void new Promise((_, reject) => {
       limit = setTimeout(reject, 50);
     });
     clearTimeout(limit);
     expect(judged()).toEqual([]);
+    expect(
+      findPromiseWaits("void new Promise((_, reject) => { limit = setTimeout(reject, 50); });\nclearTimeout(limit);"),
+    ).toEqual([]);
+    expect(
+      findPromiseWaits("new Promise((r) => { this.limit = setTimeout(() => r(1), 50); });\nclearTimeout(Number(this.limit));"),
+    ).toEqual([]);
   });
 
   it("does not call a limit cancelled after it ran out a sleep", async () => {
@@ -185,11 +220,23 @@ describe("unit-tier guard: the code check", () => {
     ]);
   });
 
-  it("skips a yield, a kept handle, a timer that settles nothing, and one outside a promise", () => {
+  it("reports a kept handle that nothing cancels, or that only a different name cancels", () => {
+    const source = [
+      "await new Promise((resolve) => { const t = setTimeout(resolve, 50); });",
+      "await new Promise((resolve) => { const timer = setTimeout(resolve, 50); });",
+      "clearTimeout(timerB); clearTimeout(timer.other);",
+    ].join("\n");
+    expect(findPromiseWaits(source)).toEqual([
+      { line: 1, delay: "50" },
+      { line: 2, delay: "50" },
+    ]);
+  });
+
+  it("skips a yield, a cancelled kept handle, a timer that settles nothing, and one outside a promise", () => {
     const source = [
       "await new Promise((resolve) => setTimeout(resolve, 0));",
       "await new Promise((resolve) => setTimeout(resolve));",
-      "await new Promise((resolve) => { const t = setTimeout(resolve, 50); });",
+      "await new Promise((resolve) => { const t = setTimeout(resolve, 50); t.unref(); clearTimeout(t); });",
       "await new Promise((resolve) => { setTimeout(() => console.log('tick'), 50); resolve(); });",
       "setTimeout(done, 50);",
     ].join("\n");

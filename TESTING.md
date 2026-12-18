@@ -35,7 +35,7 @@ every suite. In a test file under any `tests/unit/` directory it refuses:
 
 | Reason | What it catches |
 |---|---|
-| `spawns-git`, `spawns-process` | Any `child_process` spawn, checked in the alias every vitest config uses (`tests/hidden-child-process.js`) before the OS sees it, plus `ChildProcess.prototype.spawn` for untransformed modules |
+| `spawns-git`, `spawns-process` | Any `child_process` spawn, checked in the alias every vitest config uses (`tests/hidden-child-process.js`) before the OS sees it; for untransformed modules (CommonJS `require`, `createRequire`), the real module's `spawnSync`, `execSync` and `execFileSync` and `ChildProcess.prototype.spawn`. A call is counted once |
 | `listens` | `net.Server#listen` (so every HTTP server) and `dgram` bind |
 | `network` | A socket connect or in-process `fetch` to a host that is not loopback. Loopback is the fetch recorder's rule (`tests/fixtures/no-network/loopback.mjs`), so the two never disagree |
 | `sleeps` | A timer with a delay above 0 that settles a promise and is never cancelled (rule below) |
@@ -69,9 +69,10 @@ code counts: the contents of quoted strings, template text, line and block
 comments and regular expression literals are blanked before it looks, so
 sample code kept in a string is not a wait, while code inside a template's
 `${...}` still is. A
-timer whose handle is kept in a variable is skipped, because that is how a
-limit gets cancelled; this is acceptable only because the run-time rule still
-catches such a timer when it is never cancelled. The policy test fails a file
+timer whose handle is kept in a variable is skipped only when the file's code
+also cancels that name (`clearTimeout(t)` or `clearInterval(t)`): keeping a
+handle is not evidence of a cancel, and the run-time rule cannot see a kept,
+wrapped resolve. The policy test fails a file
 with such a wait and no `sleeps` row; only the guard's own test file is
 exempt, by name, because it waits on purpose.
 
@@ -119,8 +120,9 @@ node scripts/unit-tier-register.mjs record           # all suites; `record rex,w
 node scripts/unit-tier-register.mjs report --write   # apply the last recording to the register
 ```
 
-`--write` adds each new offence and drops each row the run proved stale, and
-keeps rows for other systems. Its `Systems` for a `spawns-process` row comes
+`--write` adds each new offence, takes the recording's system off each row the
+run proved stale (dropping a row once no system is left), drops each row whose
+file is gone, and keeps rows for other systems. Its `Systems` for a `spawns-process` row comes
 from the programs the file started (`sandbox-exec`, `vm_stat`, `sysctl` and
 `getconf` run only on macOS; the sandbox probe is `which bwrap` on Linux;
 `ioreg` is `reg` on Windows). A recording covers

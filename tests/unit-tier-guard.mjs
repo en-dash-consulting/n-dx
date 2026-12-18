@@ -41,11 +41,14 @@
  * patches are applied once per worker and the guard is switched on or off for
  * each file from `expect.getState().testPath` before the file is imported.
  * Spawns are checked in `tests/hidden-child-process.js`, the `child_process`
- * alias every vitest config uses, through `globalThis[GUARD]`;
- * `ChildProcess.prototype.spawn` is checked too, for a module vitest does not
- * transform. In-process `fetch` and socket connects use the loopback rule of
- * the hermetic harness's fetch recorder (`fixtures/no-network/loopback.mjs`),
- * so the two never disagree about what the network is.
+ * alias every vitest config uses, through `globalThis[GUARD]`. For a module
+ * vitest does not transform (CommonJS, `createRequire`), the real module's
+ * `spawnSync`, `execSync` and `execFileSync` are checked, and
+ * `ChildProcess.prototype.spawn` catches every async form; a call already
+ * checked by the alias is not checked again. In-process `fetch` and socket
+ * connects use the loopback rule of the hermetic harness's fetch recorder
+ * (`fixtures/no-network/loopback.mjs`), so the two never disagree about what
+ * the network is.
  *
  * THE REGISTER. Files that broke the rule when the guard was written are
  * listed, one row per file and reason, in `tests/unit-tier-register.md`. A
@@ -500,6 +503,20 @@ export function installUnitTierGuard({ beforeEach, afterEach, afterAll, testPath
       if (!state().depth) onSpawn("spawn", [options?.file, options?.args?.slice(1)]);
       return realChildSpawn.call(this, options);
     };
+    // The synchronous forms never construct a ChildProcess, so a caller that
+    // reaches the real module (CommonJS `require`, `createRequire`) would slip
+    // past the backstop above. The async forms all end in that backstop.
+    for (const name of ["spawnSync", "execSync", "execFileSync"]) {
+      const real = cp[name];
+      cp[name] = Object.defineProperty(
+        function (...args) {
+          // Inside the alias's `through` the call was already checked.
+          return state().depth ? real.apply(this, args) : through(name, args, () => real.apply(this, args));
+        },
+        "name",
+        { value: name },
+      );
+    }
 
     const net = require("net");
     const realListen = net.Server.prototype.listen;

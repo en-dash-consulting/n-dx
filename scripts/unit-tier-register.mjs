@@ -19,9 +19,10 @@
  *            report on every suite recorded there
  *   report   report again from the recordings
  *   --write  rewrite the register rows from the recording: add each
- *            unregistered offence (Systems `all`) and drop each row this run
- *            proved stale. Rows for other systems, or for files that did not
- *            run every test, are kept.
+ *            unregistered offence (Systems `all`), take this system off each
+ *            row this run proved stale (dropping a row left with none), and
+ *            drop each row whose file is gone. Rows for other systems, or for
+ *            files that did not run every test, are kept.
  *
  * The report prints offending files per package and reason, sleep calls and
  * files per delay, and what differs from the register on this system. It
@@ -164,6 +165,39 @@ export function withRows(text, rows) {
   return [...lines.slice(0, header + 2), ...body, ...lines.slice(end)].join("\n");
 }
 
+/**
+ * The register rows after a recording on `platform`, as `--write` saves them.
+ * A recording proves a row stale only on the system it ran on, so a stale row
+ * loses that system and goes only when none is left. A row whose file is gone
+ * goes whole. An unregistered offence joins a row for another system, or
+ * becomes a new row.
+ *
+ * @param {ReturnType<typeof parseRegister>} rows
+ * @param {ReturnType<typeof compare>} diff
+ * @param {ReturnType<typeof summarise>} summary
+ * @param {string} platform
+ */
+export function rewriteRows(rows, { unregistered, stale, missing }, summary, platform) {
+  const gone = new Set(missing);
+  const staleHere = new Set(stale);
+  const kept = rows
+    .filter((r) => !gone.has(r))
+    .map((r) => ({ ...r, systems: staleHere.has(r) ? r.systems.filter((s) => s !== platform) : [...r.systems] }))
+    .filter((r) => r.systems.length > 0);
+  const fresh = unregistered.filter(({ file, reason }) => {
+    const row = kept.find((r) => r.file === file && r.reason === reason);
+    if (row) row.systems = SYSTEMS.filter((s) => s === platform || row.systems.includes(s));
+    return !row;
+  });
+  const added = fresh.map(({ file, reason }) => ({
+    file,
+    reason,
+    systems: reason === "spawns-process" ? systemsFor(summary.files.get(file).programs) : [...SYSTEMS],
+    note: reason === "spawns-git" ? SPAWNS_GIT_NOTE : "",
+  }));
+  return [...kept, ...added];
+}
+
 function record(suites) {
   mkdirSync(RECORD_DIR, { recursive: true });
   let failed = 0;
@@ -229,21 +263,7 @@ function report(write) {
   console.log(`\n${unregistered.length} unregistered, ${stale.length} stale, ${missing.length} missing.`);
 
   if (write && differs > 0) {
-    const drop = new Set([...stale, ...missing]);
-    const kept = rows.filter((r) => !drop.has(r));
-    // A row for another system gains this one rather than a second row.
-    const fresh = unregistered.filter(({ file, reason }) => {
-      const row = kept.find((r) => r.file === file && r.reason === reason);
-      if (row) row.systems = SYSTEMS.filter((s) => s === process.platform || row.systems.includes(s));
-      return !row;
-    });
-    const added = fresh.map(({ file, reason }) => ({
-      file,
-      reason,
-      systems: reason === "spawns-process" ? systemsFor(summary.files.get(file).programs) : [...SYSTEMS],
-      note: reason === "spawns-git" ? SPAWNS_GIT_NOTE : "",
-    }));
-    writeFileSync(REGISTER_PATH, withRows(text, [...kept, ...added]));
+    writeFileSync(REGISTER_PATH, withRows(text, rewriteRows(rows, { unregistered, stale, missing }, summary, process.platform)));
     console.log(`Rewrote ${REGISTER_PATH}.`);
   } else if (differs > 0) {
     process.exitCode = 1;
