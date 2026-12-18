@@ -172,6 +172,16 @@ h1,h2,h3,p{margin:0}
 .mcard{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 .conv{display:block;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:7px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .conv:hover{background:var(--hover)}.conv.on{background:var(--active);font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:12px}
+.tile2{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
+.tile2 b{font-size:20px;display:block}
+.trow{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--border)}
+.trow:first-child{border-top:0}
+.tmeta{font-size:12px;white-space:nowrap;text-align:right}
+.crow{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-top:1px solid var(--border)}
+.crow input{width:18px;height:18px;accent-color:var(--teal);margin-top:2px;flex:none}
+.crow .ex{margin:6px 0 0;padding:0;list-style:none;color:var(--muted);font-size:12px;font-family:var(--mono)}
+.tierh{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap}
 #tourbar{display:none;align-items:center;gap:12px;padding:8px 14px;background:#1b1640;border-bottom:1px solid var(--purple);font-size:13px}
 #tourbar .cap{flex:1;min-width:0}
 body.tour #tourbar{display:flex}body.tour .demo{display:none}
@@ -187,6 +197,7 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
   <button class="btn sm" data-fire="claude">Claude signed out</button>
   <button class="btn sm" data-fire="codex">Codex hits its limit</button>
   <button class="btn sm" data-fire="cost">Spending limit reached</button>
+  <button class="btn sm" data-fire="leftovers">Leftovers found</button>
   <button class="btn sm ghost" data-act="clear">Clear all</button>
   <span style="flex:1"></span>
   <button class="btn sm" data-act="multi" id="multiBtn" aria-pressed="false">Several builds at once</button>
@@ -320,6 +331,17 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
   <section class="panel" style="flex-direction:row;flex-wrap:wrap;align-items:center"><div style="flex:1 1 280px"><b>Builds don't get in each other's way.</b> <span class="dim">Each one works on its own copy of your project. You try and keep them one at a time.</span></div></section>
 </div></template>
 
+<template id="v-machine"><div class="page">
+  <div class="crumb"><a data-go="home">Home</a> / This computer</div>
+  <div class="row" style="align-items:flex-start;flex-wrap:wrap"><div><h1 style="font-size:20px">Running on this computer</h1><div class="dim">Everything n-dx has started, what owns it, and anything left behind.</div></div>
+    <div style="display:flex;gap:8px;align-items:center"><div class="seg" role="group" aria-label="View"><button data-mtab="tree">Tree</button><button data-mtab="ports">Ports</button></div><span data-slot="mcta"></span></div></div>
+  <div class="tiles" data-slot="mtiles"></div>
+  <section class="panel" style="padding:0;gap:0" data-slot="mbody"></section>
+  <div class="dim" style="font-size:12px">Checked 4 seconds ago. n-dx compares its own records with what the computer reports, so things it lost track of still show up.</div>
+</div></template>
+
+<template id="v-cleanup"><div class="page" data-slot="cbody"></div></template>
+
 <template id="v-result"><div class="page">
   <div class="crumb"><a data-go="home">Home</a> / Contact page</div>
   <div class="row" style="align-items:flex-start;flex-wrap:wrap"><div style="display:flex;flex-direction:column;gap:8px"><h1 style="font-size:20px">Contact page is ready to try</h1><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip amber">waiting for you</span><span class="chip">3 steps finished</span><span class="chip">took 2m 14s</span><span class="chip">cost $0.06</span></div></div>
@@ -360,6 +382,110 @@ var ITEMS={
   codex:{tone:'red',kind:'AI blocked',title:'Codex reached its usage limit',body:'Resets at 3:40 pm. "Dark mode for the shop" is waiting.',action:'See options',guide:'codex'},
   cost:{tone:'red',kind:'Limit reached',title:'Weekly spending limit reached',body:'$10.00 of $10.00 used. New builds are paused.',action:'Review limit',guide:'cost'}
 };
+ITEMS.leftovers={tone:'amber',kind:'Cleanup',title:'28 leftover processes are using 2.6 GB',body:'Nothing owns them. A test run left them behind yesterday.',action:'Review',go:'cleanup'};
+var CLEAN=[
+  {id:'srv',tier:'safe',n:22,t:'leftover preview servers',why:'No owner. The folders they served are gone. Running for 23 hours.',does:'Stop them',free:'2.3 GB of memory and 22 ports',ex:['port 49575 · since yesterday 1:34 pm · from copy "desktop-beta"','port 49576 · since yesterday 1:34 pm · from copy "desktop-beta"','port 49621 · since yesterday 1:34 pm · from copy "desktop-beta"','and 19 more']},
+  {id:'an',tier:'safe',n:6,t:'leftover analyses',why:'No owner. Each is working in a temporary folder that a finished test created.',does:'Stop them',free:'0.3 GB of memory',ex:['since yesterday 1:53 pm · from copy "turing"','since yesterday 4:25 pm · from copy "albattani"','and 4 more']},
+  {id:'wt1',tier:'safe',n:23,t:'working copies with nothing to lose',why:'No uncommitted changes, and every commit is already in main.',does:'Remove the folders. Their branches stay.',free:'4.1 GB of disk',ex:['prd-pr-review · nothing beyond main','ndx-desktop-preview · 55 commits, all in main','mock-network-plan · 14 commits, all in main','and 20 more']},
+  {id:'holds',tier:'safe',n:3,t:'holds left by finished builds',why:'The builds that took them have ended, so other builds are being kept off these tasks for no reason.',does:'Release them',free:'3 tasks become available',ex:['claim on "Gift cards at checkout" · owner process gone','validation slot · owner process gone','and 1 more']},
+  {id:'wt2',tier:'review',n:14,t:'working copies with unmerged work that is backed up',why:'Everything is pushed to GitHub. 9 of them have a pull request that was merged.',does:'Remove the folders. Branches stay here and on GitHub.',free:'2.6 GB of disk',ex:['stack-aware-ci · 2 commits · pushed · PR merged','sandbox-loopback · 12 commits · pushed · PR merged','health-insurance-history · 22 commits · pushed · PR open','and 11 more']},
+  {id:'hubr',tier:'review',t:'n-dx is running an outdated copy of itself',why:'Its program folder was removed 3 days ago, so it is running code that is no longer on disk. No build is going through it right now.',does:'Restart it. Open dashboards reconnect on their own.',free:'fixes and updates take effect'},
+  {id:'dup',tier:'review',t:'A second dashboard is serving my-shop',why:'Two servers answer for the same project. The registered one is on port 54082.',does:'Stop the unregistered one on port 54120',free:'0.2 GB of memory and 1 port'},
+  {id:'p1',tier:'protected',n:9,t:'working copies hold the only copy of some work',why:'They have uncommitted changes, or commits that were never pushed anywhere.'},
+  {id:'p2',tier:'protected',t:'Builds in progress and their processes',why:'Stop a build from its own page if you need to.'},
+  {id:'p3',tier:'protected',n:24,t:'assistant connections using 1.8 GB',why:'Owned by 6 open Claude sessions. They close when those sessions do.'}
+];
+function gtitle(g){return (g.n?g.n+' ':'')+g.t}
+function wasCleaned(id){return S.cleaned.indexOf(id)>=0}
+function leftN(){return (wasCleaned('srv')?0:22)+(wasCleaned('an')?0:6)}
+function mstats(){return {procs:32+leftN(),mem:(2.8+(wasCleaned('srv')?0:2.3)+(wasCleaned('an')?0:0.3)-(wasCleaned('dup')?0.2:0)).toFixed(1),ports:5+(wasCleaned('srv')?0:22)-(wasCleaned('dup')?1:0),copies:49-(wasCleaned('wt1')?23:0)-(wasCleaned('wt2')?14:0)}}
+function mtree(){
+  var t=[],un=[];
+  if(!wasCleaned('srv'))un.push({t:'22 preview servers',sub:'Left by a test run yesterday. The folders they served are gone.',meta:'2.3 GB · ports 49575–49749',state:'bad',chip:['safe to stop','teal']});
+  if(!wasCleaned('an'))un.push({t:'6 analyses',sub:'Left by a test run yesterday, working in temporary folders.',meta:'0.3 GB',state:'bad',chip:['safe to stop','teal']});
+  if(un.length)t.push({id:'un',t:'Not attached to anything',sub:leftN()+' processes that nothing owns',state:'bad',act:{l:'Review cleanup',go:'cleanup',p:1},kids:un});
+  var old=!wasCleaned('hubr');
+  var shop=[{t:'Main copy',sub:'main · no build running here',state:'off',kids:[{t:'24 assistant connections',sub:'Owned by 6 open Claude sessions',meta:'1.8 GB',chip:['protected','']}]}];
+  builds().forEach(function(b){shop.push({t:'Copy for "'+b.t+'"',sub:b.paused?'Build paused':b.queued?'Build waiting for a free slot':'Build on step '+b.step+' of '+b.of,state:b.paused?'bad':b.queued?'off':'ok',kids:b.queued?[]:[{t:'Build runner',sub:'Started from the dashboard',meta:'0.1 GB'},{t:b.ai,sub:'The AI doing the work',meta:'0.3 GB',state:b.paused?'bad':'ok'},{t:'Test run',sub:'Inside the sandbox',meta:'0.1 GB'}]})});
+  shop.push({t:'Preview of your shop',sub:'Started by "Try it" · still running',meta:'port 5173'});
+  if(!wasCleaned('dup'))shop.push({t:'Second dashboard server',sub:'Duplicate: also serving my-shop, but not registered',meta:'0.2 GB · port 54120',state:'warn',chip:['review','amber']});
+  t.push({id:'hub',t:'n-dx',sub:old?'Outdated: its program folder was removed 3 days ago':'Up to date · restarted just now',state:old?'warn':'ok',meta:'0.1 GB · port 3117',chip:old?['restart advised','amber']:null,kids:[
+    {t:'my-shop',sub:'Dashboard server',meta:'0.2 GB · port 54082',kids:shop},
+    {t:'n-dx-sample',sub:'Dashboard server · idle',meta:'0.2 GB · port 53610',state:'off'}]});
+  var c=[];
+  if(!wasCleaned('wt1'))c.push({t:'23 with nothing to lose',sub:'Clean, and already in main',chip:['safe to remove','teal'],state:'off'});
+  if(!wasCleaned('wt2'))c.push({t:'14 unmerged but backed up',sub:'Pushed to GitHub',chip:['review','amber'],state:'off'});
+  c.push({t:'9 hold the only copy of some work',sub:'Uncommitted or never pushed',chip:['protected',''],state:'warn'});
+  c.push({t:'3 in use',sub:'A build or an open session is working in them'});
+  t.push({id:'wt',t:'Working copies',sub:mstats().copies+' on disk',state:'off',kids:c});
+  return t;
+}
+function nodeRow(n,id,depth,root){
+  var open=!!S.exp[id],has=n.kids&&n.kids.length;
+  var r=el('div','trow');r.style.paddingLeft=(12+depth*22)+'px';
+  if(has){var c=el('button','icon-btn',open?'▾':'▸');c.dataset.exp=id;c.setAttribute('aria-expanded',String(open));c.setAttribute('aria-label',(open?'Collapse ':'Expand ')+n.t);r.appendChild(c)}
+  else{var sp=el('span');sp.style.width='22px';sp.style.flex='none';r.appendChild(sp)}
+  r.appendChild(el('span','dot '+({ok:'',warn:'amber',bad:'red',off:'off'})[n.state||'ok']));
+  var w=el('div');w.style.flex='1';w.style.minWidth='0';w.appendChild(el('b',null,n.t));if(n.sub)w.appendChild(el('div','dim',n.sub));r.appendChild(w);
+  if(n.chip)r.appendChild(el('span','chip '+n.chip[1],n.chip[0]));
+  if(n.meta)r.appendChild(el('span','mono dim tmeta',n.meta));
+  if(n.act){var a=el('button','btn sm'+(n.act.p?' primary':''),n.act.l);a.dataset.go=n.act.go;r.appendChild(a)}
+  root.appendChild(r);
+  if(open&&has)n.kids.forEach(function(k,i){nodeRow(k,id+'/'+i,depth+1,root)});
+}
+function renderMachine(slot){
+  var m=mstats(),tiles=slot('mtiles');
+  [[m.procs,'processes'],[m.mem+' GB','memory in use'],[m.ports,'ports held'],[m.copies,'working copies'],[leftN(),'leftovers']].forEach(function(x,i){var d=el('div','tile2');var b=el('b',null,String(x[0]));if(i===4&&leftN())b.style.color='var(--amber)';d.appendChild(b);d.appendChild(el('span','eyebrow',x[1]));tiles.appendChild(d)});
+  $$('[data-mtab]').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.mtab===S.mtab))});
+  var todo=CLEAN.filter(function(g){return g.tier!=='protected'&&!wasCleaned(g.id)}).length;
+  var cta=el('button','btn'+(leftN()?' primary':''),todo?'Review cleanup':'Nothing to clean');cta.dataset.go='cleanup';slot('mcta').appendChild(cta);
+  var body=slot('mbody');
+  if(S.mtab==='ports'){
+    var rows=[['3117','n-dx','n-dx itself','3 days',wasCleaned('hubr')?'ok':'warn'],['54082','Dashboard server','my-shop','3 days','ok'],['53610','Dashboard server','n-dx-sample','3 days','off'],['5173','Preview of your shop','my-shop · started by "Try it"','40 min','ok']];
+    if(!wasCleaned('dup'))rows.push(['54120','Second dashboard server','my-shop · not registered','2 days','warn']);
+    if(!wasCleaned('srv'))rows.push(['49575–49749','22 preview servers','nothing · left by a test run','23 hours','bad']);
+    rows.forEach(function(x){var r=el('div','trow');r.appendChild(el('span','dot '+({ok:'',warn:'amber',bad:'red',off:'off'})[x[4]]));var pt=el('b','mono',x[0]);pt.style.width='120px';pt.style.flex='none';r.appendChild(pt);var w=el('div');w.style.flex='1';w.appendChild(el('b',null,x[1]));w.appendChild(el('div','dim','Owner: '+x[2]));r.appendChild(w);r.appendChild(el('span','mono dim tmeta','open '+x[3]));body.appendChild(r)});
+  }else mtree().forEach(function(n){nodeRow(n,n.id,0,body)});
+}
+function renderCleanup(root){
+  var sel=CLEAN.filter(function(g){return g.tier!=='protected'&&!wasCleaned(g.id)&&S.sel[g.id]});
+  var cr=el('div','crumb');var a=el('a',null,'This computer');a.dataset.go='machine';cr.appendChild(a);cr.appendChild(document.createTextNode(' / Clean up'));root.appendChild(cr);
+  var steps=el('div','seg');steps.style.alignSelf='flex-start';['1 Choose','2 Preview','3 Done'].forEach(function(t,i){var b=el('button',null,t);b.setAttribute('aria-pressed',String(i===S.cstep));b.disabled=true;steps.appendChild(b)});
+  var head=function(t,sub){var d=el('div','row');d.style.flexWrap='wrap';d.style.alignItems='flex-start';var l=el('div');var h=el('h1',null,t);h.style.fontSize='20px';l.appendChild(h);l.appendChild(el('div','dim',sub));d.appendChild(l);d.appendChild(steps);root.appendChild(d)};
+  if(S.cstep===0){
+    head('Clean up this computer','Nothing is touched until you preview and confirm.');
+    [['safe','Safe to clean','Nothing is lost. Selected for you.','teal'],['review','Worth a look','Probably fine to clean, but your call.','amber'],['protected','Left alone','n-dx will not clean these.','']].forEach(function(T){
+      var gs=CLEAN.filter(function(g){return g.tier===T[0]&&!wasCleaned(g.id)});
+      var p=el('section','panel');p.style.padding='0';p.style.gap='0';
+      var h=el('div','tierh');var l=el('div');var h2=el('h2',null,T[1]);h2.style.fontSize='14px';l.appendChild(h2);l.appendChild(el('div','dim',T[2]));h.appendChild(l);h.appendChild(el('span','chip '+T[3],gs.length+(gs.length===1?' group':' groups')));p.appendChild(h);
+      if(!gs.length){var e=el('div','crow');e.appendChild(el('span','dim','Nothing here.'));p.appendChild(e)}
+      gs.forEach(function(g){var r=el('label','crow');r.style.cursor=T[0]==='protected'?'default':'pointer';var c=document.createElement('input');c.type='checkbox';c.dataset.sel=g.id;c.checked=!!S.sel[g.id]&&T[0]!=='protected';c.disabled=T[0]==='protected';r.appendChild(c);
+        var w=el('div');w.style.flex='1';w.style.minWidth='0';w.appendChild(el('b',null,gtitle(g)));w.appendChild(el('div','dim',g.why));
+        if(g.does){var dl=el('div');dl.style.marginTop='4px';dl.appendChild(el('span','eyebrow','Cleaning will '));dl.appendChild(document.createTextNode(g.does.charAt(0).toLowerCase()+g.does.slice(1)+(/\.$/.test(g.does)?'':'.')+' Frees '+g.free+'.'));w.appendChild(dl)}
+        if(g.ex&&S.exp['c:'+g.id]){var ul=el('ul','ex');g.ex.forEach(function(x){ul.appendChild(el('li',null,x))});w.appendChild(ul)}
+        r.appendChild(w);
+        if(g.ex){var b=el('button','btn sm ghost',S.exp['c:'+g.id]?'Hide':'Show them');b.dataset.exp='c:'+g.id;b.type='button';r.appendChild(b)}
+        p.appendChild(r)});
+      root.appendChild(p)});
+    var f=el('section','panel');f.style.flexDirection='row';f.style.flexWrap='wrap';f.style.alignItems='center';var ft=el('div');ft.style.flex='1 1 260px';ft.appendChild(el('b',null,sel.length?sel.length+(sel.length===1?' group selected. ':' groups selected. '):'Nothing selected. '));ft.appendChild(el('span','dim','The next step shows exactly what will happen.'));f.appendChild(ft);
+    var nb=el('button','btn primary','Preview cleanup');nb.dataset.act='cprev';if(!sel.length){nb.className='btn';nb.dataset.act='noop'}f.appendChild(nb);root.appendChild(f);
+  }else if(S.cstep===1){
+    head('Preview','This is everything that will happen. Nothing has been touched yet.');
+    var p=el('section','panel');var h2=el('h2',null,'This will');h2.style.fontSize='14px';p.appendChild(h2);
+    sel.forEach(function(g){var l=el('div');l.style.display='flex';l.style.gap='10px';l.appendChild(el('span','tick','✓'));var w=el('div');w.appendChild(el('b',null,g.does.replace(/\.$/,'')+': '));w.appendChild(document.createTextNode(gtitle(g).charAt(0).toLowerCase()+gtitle(g).slice(1)+'.'));w.appendChild(el('div','dim','Frees '+g.free+'.'));l.appendChild(w);p.appendChild(l)});root.appendChild(p);
+    var q=el('section','panel');var h3=el('h2',null,'This will not touch');h3.style.fontSize='14px';q.appendChild(h3);
+    CLEAN.filter(function(g){return !wasCleaned(g.id)&&sel.indexOf(g)<0}).forEach(function(g){var l=el('div');l.style.display='flex';l.style.gap='10px';l.appendChild(el('span','ring'));l.appendChild(el('span','dim',gtitle(g)));q.appendChild(l)});root.appendChild(q);
+    var hw=el('section','panel');hw.style.background='var(--teal-panel)';hw.style.borderColor='var(--teal-dim)';var h4=el('h2',null,'How it is done');h4.style.fontSize='14px';hw.appendChild(h4);hw.appendChild(el('div',null,'Each process is checked to be the one n-dx saw, asked to close, given 5 seconds, and only then stopped. Processes go first and folders after, so nothing is left running from a folder that is gone.'));root.appendChild(hw);
+    var f2=el('div','row');f2.style.justifyContent='flex-end';var bk=el('button','btn','Back');bk.dataset.act='cback';f2.appendChild(bk);var go=el('button','btn primary','Clean up now');go.dataset.act='cgo';f2.appendChild(go);root.appendChild(f2);
+  }else{
+    head('Cleaned up','Here is what was done.');
+    var done=CLEAN.filter(function(g){return S.last.indexOf(g.id)>=0});
+    var p2=el('section','panel');done.forEach(function(g){var l=el('div');l.style.display='flex';l.style.gap='10px';l.appendChild(el('span','tick','✓'));var w=el('div');w.appendChild(el('b',null,gtitle(g)));w.appendChild(el('div','dim','Freed '+g.free+'.'));l.appendChild(w);p2.appendChild(l)});
+    if(S.last.indexOf('wt1')>=0){var sk=el('div');sk.style.display='flex';sk.style.gap='10px';sk.appendChild(el('span','ring'));var sw=el('div');sw.appendChild(el('b',null,'1 working copy was skipped'));sw.appendChild(el('div','dim','A file in it changed while cleaning, so it was left alone and moved to "Left alone".'));sk.appendChild(sw);p2.appendChild(sk)}
+    root.appendChild(p2);
+    var f3=el('div','row');f3.style.justifyContent='flex-end';var b3=el('button','btn primary','Back to this computer');b3.dataset.act='cdone';f3.appendChild(b3);root.appendChild(f3);
+  }
+}
 var GUIDE={
   claude:{text:'Claude stopped answering at 9:41. The reason: this computer was signed out of Claude.\n\nYour build "Fix the sign-up error" is paused at step 2 of 3. Your project is safe at the 9:38 save point, and the two finished changes are kept.\n\nWhat would you like to do?',
     acts:[{l:'Sign in to Claude',p:1,done:'Signed in. "Fix the sign-up error" picked up again at step 2.'},{l:'Continue this build with Codex',done:'Switched this build to Codex. It restarted step 2 from your save point.'},{l:'Pause for now',done:'Paused. Your project is at the 9:38 save point. Start it again from Home whenever you like.'}]},
@@ -377,9 +503,10 @@ var SECTIONS={
   cost:{name:'Cost this week',g:'$'},
   ai:{name:'AI connections',g:'A'},
   map:{name:'Product map',g:'M',ext:'graview'},
-  team:{name:'Team activity',g:'T',ext:'team'}
+  team:{name:'Team activity',g:'T',ext:'team'},
+  machine:{name:'This computer',g:'C'}
 };
-var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,wide:false,multi:false,log:[],said:'',picker:false};
+var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,wide:false,multi:false,log:[],said:'',picker:false,cstep:0,sel:{srv:true,an:true,wt1:true,holds:true},cleaned:[],last:[],exp:{un:true,hub:true,'hub/0':true},mtab:'tree'};
 var S=load();
 function load(){try{var j=JSON.parse(localStorage.getItem(KEY));if(j&&j.shown)return Object.assign({},DEFAULTS,j)}catch(e){}return JSON.parse(JSON.stringify(DEFAULTS))}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -455,6 +582,9 @@ function secBody(id){
     item(has('codex')?'red':'', 'Codex', has('codex')?'Usage limit until 3:40 pm':'Connected · standby',has('codex')?{open:'codex'}:{});
   }else if(id==='map'){
     item('','Talking to customers','1 feature · new',{});item('','Checkout','4 features · all working',{});item('','Catalogue','6 features · all working',{});
+  }else if(id==='machine'){
+    var ms=mstats();item('',ms.procs+' processes · '+ms.mem+' GB',ms.ports+' ports · '+ms.copies+' working copies',{go:'machine'});
+    if(leftN())item('amber',leftN()+' leftovers','Nothing owns them',{go:'cleanup'});
   }else if(id==='team'){
     item('off','No teammates yet','Invite someone from Advanced',{});
   }
@@ -513,6 +643,8 @@ function renderMain(){
     bl.forEach(function(b){bc.appendChild(buildRow(b,false))});
     var rc=card('Contact page','Finished. Waiting for you to try it and keep or undo.','ready to try','amber','Try it →','result');rc.style.borderColor='var(--amber-border)';bc.appendChild(rc);
   }
+  if(S.view==='machine')renderMachine(slot);
+  if(S.view==='cleanup')renderCleanup(slot('cbody'));
   if(S.view==='builds'){
     var c2=counts(),ch=slot('allchips');ch.appendChild(el('span','chip teal',c2.run+' working'));if(c2.paused)ch.appendChild(el('span','chip red',c2.paused+' paused · needs you'));if(c2.queued)ch.appendChild(el('span','chip',c2.queued+' waiting for a slot'));ch.appendChild(el('span','chip','$0.11 so far'));
     builds().forEach(function(b){slot('allrows').appendChild(buildRow(b,true))});
@@ -593,7 +725,8 @@ function renderChrome(){
   $('#multiBtn').setAttribute('aria-pressed',String(S.multi));$('#multiBtn').classList.toggle('primary',S.multi);
   document.body.classList.toggle('tour',S.tour!=null);
   if(S.tour!=null){var sl=TOUR[S.tour];$('#tourN').textContent=(S.tour+1)+' / '+TOUR.length;$('#tourT').textContent=sl.t+'.';$('#tourC').textContent=sl.c;$('#playBtn').textContent=playing?'Pause':'Play'}
-  var sp=el('span','sp');st.appendChild(sp);st.appendChild(el('span',null,has('cost')?'$10.00 of $10 this week':'$1.20 of $10 this week'));
+  var sp=el('span','sp');st.appendChild(sp);
+  var ml=el('a');var ms2=mstats();ml.dataset.go='machine';ml.textContent=ms2.procs+' processes · '+ms2.mem+' GB';ml.style.color=leftN()?'var(--amber)':'var(--dim)';ml.title='See everything running on this computer';st.appendChild(ml);st.appendChild(el('span',null,has('cost')?'$10.00 of $10 this week':'$1.20 of $10 this week'));
 }
 function render(){renderSide();renderMain();renderGuide();renderChrome();save()}
 
@@ -614,7 +747,13 @@ var TOUR=[
  {t:'Chatting with the Guide',c:'Answers arrive with live cards, and a request typed here becomes a build without leaving the chat.',s:{view:'builds',multi:true,items:['ready'],guide:true,wide:true,sideW:56,log:[{who:'you',text:'What is building right now?'},{who:'guide',text:'Here is everything in progress. 3 building · 1 waiting.',card:'builds'},{who:'you',text:'Add a newsletter sign-up to the footer'},{who:'guide',text:'Here is what I understood. Check it, then start it or keep it for later.',card:'draft',said:'Add a newsletter sign-up to the footer'}]}},
  {t:'A fresh conversation',c:'A new chat opens with one question and a few suggestions, the way a chat app does.',s:{view:'home',guide:true,wide:true,sideW:56}},
  {t:'Resolved',c:'One click signed back in. The builds resumed and the item cleared itself everywhere.',s:{view:'builds',multi:true,guide:true,log:[Q('claude',1),{who:'you',text:'Sign in to Claude'},{who:'guide',text:GUIDE.claude.acts[0].done}]}},
- {t:'Extending the sidebar',c:'Sections fold, reorder and hide. More can be added, including ones supplied by extensions.',s:{view:'home',multi:true,items:['question'],shown:['needs','projects','building','ai','cost'],picker:true,sideW:300}},
+ {t:'Everything running on this computer',c:'One tree: n-dx, each project, each working copy, each build and its processes. Whatever nothing owns sits at the top.',s:{view:'machine',multi:true,items:['leftovers']},b:['leftovers']},
+ {t:'Ports',c:'The same information by port, which is the quickest way to spot two servers for one project.',s:{view:'machine',multi:true,items:['leftovers'],mtab:'ports'}},
+ {t:'Cleanup: choose',c:'Three tiers. Safe is selected for you, Worth a look is your call, and anything holding the only copy of work cannot be selected.',s:{view:'cleanup',multi:true,items:['leftovers']}},
+ {t:'Cleanup: preview',c:'Exactly what will happen and what will not, before anything is touched.',s:{view:'cleanup',multi:true,items:['leftovers'],cstep:1}},
+ {t:'Cleanup: done',c:'A plain report, including anything that was skipped and why.',s:{view:'cleanup',multi:true,cstep:2,cleaned:['srv','an','wt1','holds'],last:['srv','an','wt1','holds']}},
+ {t:'After cleanup',c:'The leftovers are gone, memory and ports are back, and what needs a decision is still listed.',s:{view:'machine',multi:true,cleaned:['srv','an','wt1','holds']}},
+ {t:'Extending the sidebar',c:'Sections fold, reorder and hide. More can be added, including ones supplied by extensions.',s:{view:'home',multi:true,items:['question'],shown:['needs','projects','building','ai','machine'],picker:true,sideW:300}},
  {t:'Sidebar as a rail',c:'Collapsed, it keeps the one number that matters: how many things need you.',s:{view:'home',multi:true,items:['question','ready'],sideW:56}}
 ];
 var playing=null;
@@ -639,7 +778,9 @@ document.addEventListener('click',function(ev){
   if(d.fire){fire(d.fire);return}
   if(d.open){openItem(d.open);return}
   if(d.dismiss){var b=t.closest('.banner');if(b)b.remove();return}
-  if(d.go){S.view=d.go;render();return}
+  if(d.exp){S.exp[d.exp]=!S.exp[d.exp];ev.preventDefault();render();return}
+  if(d.mtab){S.mtab=d.mtab;render();return}
+  if(d.go){if(d.go==='cleanup'&&S.cstep===2)S.cstep=0;S.view=d.go;render();return}
   if(d.fold){if(S.sideW<110){S.sideW=270;S.closed[d.fold]=false}else S.closed[d.fold]=!S.closed[d.fold];render();return}
   if(d.hide){S.shown=S.shown.filter(function(x){return x!==d.hide});render();return}
   if(d.show){S.shown.push(d.show);render();return}
@@ -648,7 +789,11 @@ document.addEventListener('click',function(ev){
   if(d.gdo){var g2=d.gdo.split(':'),e2=S.log[+g2[1]];e2.used=g2[0];S.log.push({who:'guide',text:g2[0]==='build'?'Started. Your project was saved first. I\'ll tell you here, and with a notification, when it\'s ready to try.':'Saved to Ideas. Nothing will start until you say so.'});render();return}
   if(d.gact){var q=d.gact.split(':'),e=S.log[+q[0]],act=GUIDE[e.item].acts[+q[1]];e.used=true;S.log.push({who:'you',text:act.l});S.log.push({who:'guide',text:act.done});resolve(e.item);render();return}
   if(d.opt!==undefined){$$('[data-opt]',t.parentNode).forEach(function(o){o.setAttribute('aria-pressed',String(o===t))});return}
-  if(d.act==='multi'){S.multi=!S.multi;if(S.view==='builds'&&!S.multi)S.view='home';render()}
+  if(d.act==='cprev'){S.cstep=1;render()}
+  else if(d.act==='cback'){S.cstep=0;render()}
+  else if(d.act==='cgo'){S.last=CLEAN.filter(function(g){return g.tier!=='protected'&&!wasCleaned(g.id)&&S.sel[g.id]}).map(function(g){return g.id});S.cleaned=S.cleaned.concat(S.last);S.cstep=2;if(!leftN())resolve('leftovers');render()}
+  else if(d.act==='cdone'){S.cstep=0;S.view='machine';render()}
+  else if(d.act==='multi'){S.multi=!S.multi;if(S.view==='builds'&&!S.multi)S.view='home';render()}
   else if(d.act==='wide'){S.wide=!S.wide;render()}
   else if(d.act==='newchat'){S.log=[];render()}
   else if(d.act==='tour'){slide(0)}
@@ -663,6 +808,7 @@ document.addEventListener('click',function(ev){
   else if(d.act==='clear'){S.items=[];$('#banners').textContent='';render()}
   else if(d.act==='reset'){try{localStorage.removeItem(KEY)}catch(e){}S=JSON.parse(JSON.stringify(DEFAULTS));$('#banners').textContent='';render()}
 });
+document.addEventListener('change',function(ev){var id=ev.target.dataset&&ev.target.dataset.sel;if(id){S.sel[id]=ev.target.checked;render()}});
 document.addEventListener('submit',function(ev){
   ev.preventDefault();
   if(ev.target.id==='gform'){var i=$('#gin');ask(i.value);i.value='';return}
