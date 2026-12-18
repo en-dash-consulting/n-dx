@@ -1,9 +1,23 @@
 schema: "rex/v2"
 items:
   "3b3aabbe-6695-4dc6-827c-c114259bfdc5":
-    lastModified: "2026-12-17T20:54:56.814Z"
+    status: "completed"
+    startedAt: "2026-12-18T02:30:15.701Z"
+    completedAt: "2026-12-18T02:32:35.497Z"
+    endedAt: "2026-12-18T02:32:35.497Z"
+    activeIntervals: [{"end":"2026-12-18T02:32:35.497Z","start":"2026-12-18T02:30:15.701Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "toolchain-cache.test.ts builds its fixture with a local in-process ustar+gzip helper (tarGz); no PATH tar. Patch changeset added."
+    lastModified: "2026-12-18T02:32:35.497Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ce8ba088-be3a-4af7-9b8b-6203631f9c92":
+    status: "completed"
+    startedAt: "2026-12-18T02:32:35.497Z"
+    completedAt: "2026-12-18T02:32:35.497Z"
+    endedAt: "2026-12-18T02:32:35.497Z"
+    activeIntervals: [{"end":"2026-12-18T02:32:35.497Z","start":"2026-12-18T02:32:35.497Z"}]
+    appliedAt: "2026-12-18T02:32:35.497Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-17T20:54:37.486Z"
-    lastModified: "2026-12-18T02:30:02.661Z"
+    lastModified: "2026-12-18T02:32:35.497Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

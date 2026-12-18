@@ -1,10 +1,39 @@
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { afterEach, expect, it, vi } from "vitest";
 import { installToolchain, TOOLCHAIN_PLATFORM, WASM_TOOLCHAIN } from "../../scripts/build-grammars.mjs";
+
+/**
+ * A gzipped ustar archive of `entries` (a name ending in `/` is a directory),
+ * built in-process so the fixture never depends on whichever `tar` comes first
+ * on PATH: Git for Windows' GNU tar fails to write one to a `C:` path.
+ */
+function tarGz(entries: { name: string; body?: string }[]): Buffer {
+  const blocks: Buffer[] = [];
+  for (const { name, body = "" } of entries) {
+    const dir = name.endsWith("/");
+    const data = Buffer.from(body);
+    const header = Buffer.alloc(512);
+    const octal = (offset: number, width: number, value: number) =>
+      header.write(`${value.toString(8).padStart(width - 1, "0")}\0`, offset, width, "ascii");
+    header.write(name, 0, 100, "ascii");
+    octal(100, 8, dir ? 0o755 : 0o644);
+    octal(108, 8, 0); octal(116, 8, 0);
+    octal(124, 12, data.length);
+    octal(136, 12, 0);
+    header.write(dir ? "5" : "0", 156, 1, "ascii");
+    header.write("ustar\u000000", 257, 8, "ascii");
+    // The checksum is summed with its own field read as eight spaces.
+    header.fill(0x20, 148, 156);
+    const sum = header.reduce((total, byte) => total + byte, 0);
+    header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+    blocks.push(header, data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+  return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
+}
 
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllGlobals(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -26,11 +55,7 @@ it("uses a matching extracted marker without fetching or hashing its obsolete ar
 
 it.each([undefined, "mismatched"])("downloads and extracts when the marker is %s, then removes the archive", async (marker) => {
   const root = mkdtempSync(join(tmpdir(), "toolchain-cache-")); roots.push(root);
-  const source = join(root, "source"); mkdirSync(join(source, "tool/bin"), { recursive: true });
-  writeFileSync(join(source, "tool/bin/tool"), "verified tool");
-  const fixture = join(root, "fixture.tar.gz");
-  expect(spawnSync("tar", ["-czf", fixture, "-C", source, "tool"]).status).toBe(0);
-  const bytes = readFileSync(fixture);
+  const bytes = tarGz([{ name: "tool/" }, { name: "tool/bin/" }, { name: "tool/bin/tool", body: "verified tool" }]);
   const expected = createHash("sha256").update(bytes).digest("hex");
   const key = "linux-x64"; const platform = TOOLCHAIN_PLATFORM[key]!; const tool = WASM_TOOLCHAIN.binaryen;
   const old = tool.sha256[platform]; tool.sha256[platform] = expected;
