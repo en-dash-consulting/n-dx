@@ -9,8 +9,9 @@
  * ci.yml asks this script rather than keeping its own list, and
  * tests/e2e/ci-grammar-steps.test.js holds it to that.
  *
- * Usage: node scripts/grammar-suites.mjs <comma-separated suite labels>
- * Prints `true` when any label needs grammars, `false` otherwise.
+ * Usage:
+ *   node scripts/grammar-suites.mjs [--list]       prints each grammar suite, one per line
+ *   node scripts/grammar-suites.mjs <suite,...>    prints `true` when any label needs grammars, `false` otherwise
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -40,9 +41,14 @@ export function needsGrammars(labels, root = ROOT) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const labels = process.argv[2];
+  const args = process.argv.slice(2);
+  if (args.length === 0 || (args.length === 1 && args[0] === "--list")) {
+    for (const suite of grammarSuites()) console.log(suite);
+    process.exit(0);
+  }
+  const labels = args[0];
   if (!labels) {
-    console.error("usage: node scripts/grammar-suites.mjs <suite,suite,...>");
+    console.error("usage: node scripts/grammar-suites.mjs [--list] | <suite,suite,...>");
     process.exit(2);
   }
   console.log(String(needsGrammars(labels)));
