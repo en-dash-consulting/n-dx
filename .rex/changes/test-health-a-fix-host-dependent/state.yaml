@@ -187,10 +187,13 @@ items:
     lastModified: "2026-12-15T21:54:45.146Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "906d0b46-8edf-4abd-87a2-27f45d493566":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-18T03:36:27.440Z"
-    activeIntervals: [{"start":"2026-12-18T03:36:27.440Z"}]
-    lastModified: "2026-12-18T03:36:28.090Z"
+    completedAt: "2026-12-18T04:03:37.923Z"
+    endedAt: "2026-12-18T04:03:37.923Z"
+    activeIntervals: [{"end":"2026-12-18T03:54:33.557Z","start":"2026-12-18T03:36:27.440Z"},{"end":"2026-12-18T04:03:37.923Z","start":"2026-12-18T04:03:37.923Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected bfe7f0c44a5c09500365adc40713862a8ed6b337]: sourcevision, web; root, sourcevision, web failed again on a re-run\nFailing tests (30):\n- reads a live process's command line\n- reads the same identity twice for one process and different ones for two\n- runs a command to completion and reports its output\n- leaves no agent or vendor child alive (termination API fails: false)\n- signals the process the progress file names when its command line is an analyze\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n- replaces a live server an older record left running instead of adopting it\n… and 22 more"
+    lastModified: "2026-12-18T04:03:37.923Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     startedAt: "2026-12-15T11:42:38.165Z"
