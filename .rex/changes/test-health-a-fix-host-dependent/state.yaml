@@ -88,7 +88,13 @@ items:
     lastModified: "2026-12-18T19:58:38.546Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "24f7c4b8-8bed-4ed8-9a2a-5d1d41bb24ef":
-    lastModified: "2026-12-18T19:58:44.432Z"
+    status: "completed"
+    startedAt: "2026-12-18T19:59:03.594Z"
+    completedAt: "2026-12-18T20:24:22.434Z"
+    endedAt: "2026-12-18T20:24:22.434Z"
+    activeIntervals: [{"end":"2026-12-18T20:09:27.550Z","start":"2026-12-18T19:59:03.594Z"},{"end":"2026-12-18T20:24:22.434Z","start":"2026-12-18T20:24:22.434Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 9065eb5d307d0c6e858a7ed244ce7ede11965523]: web; web failed again on a re-run\nFailing tests (18):\n- reads the same identity twice for one process and different ones for two\n- runs a command to completion and reports its output\n- leaves no agent or vendor child alive (termination API fails: false)\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n- signals the process the progress file names when its command line is an analyze\n- replaces a live server an older record left running instead of adopting it\n- an ndx work run, on SIGTERM\n… and 10 more"
+    lastModified: "2026-12-18T20:24:22.434Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
