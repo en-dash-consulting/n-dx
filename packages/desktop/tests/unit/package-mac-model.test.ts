@@ -122,6 +122,7 @@ describe("what goes into the app", () => {
     expect(includeDistFile("main.js.map")).toBe(false);
     expect(includeDistFile("shared/addresses.d.ts")).toBe(false);
     expect(includeDistFile("tsconfig.tsbuildinfo")).toBe(false);
+    expect(includeDistFile(".build-stamp.json")).toBe(false);
     expect(includeDistFile("main.js")).toBe(true);
     expect(includeDistFile("preload/shell.cjs")).toBe(true);
     expect(includeDistFile("renderer/index.html")).toBe(true);
@@ -152,12 +153,13 @@ describe("what goes into the app", () => {
     ]);
   });
 
-  it("flags maps, tests, scripts, fixtures and sources, not the app", () => {
+  it("flags maps, the build stamp, tests, scripts, fixtures and sources, not the app", () => {
     expect(
       forbiddenAppEntries([
         "package.json",
         "dist/main.js",
         "dist/main.js.map",
+        "dist/.build-stamp.json",
         "dist/renderer/index.html",
         "tests/unit/a.test.js",
         "scripts/package-mac.mjs",
@@ -165,7 +167,7 @@ describe("what goes into the app", () => {
         "src/main.ts",
         "dist/shared/x.d.ts",
       ]),
-    ).toEqual(["dist/main.js.map", "tests/unit/a.test.js", "scripts/package-mac.mjs", "dist/fixtures/x.json", "src/main.ts"]);
+    ).toEqual(["dist/main.js.map", "dist/.build-stamp.json", "tests/unit/a.test.js", "scripts/package-mac.mjs", "dist/fixtures/x.json", "src/main.ts"]);
   });
 });
 
