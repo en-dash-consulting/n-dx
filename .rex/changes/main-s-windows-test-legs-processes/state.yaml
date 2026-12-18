@@ -10,7 +10,14 @@ items:
     lastModified: "2026-12-16T19:42:56.636Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "624fde87-1f30-47b9-953f-16348cdae96c":
-    lastModified: "2026-12-18T18:45:39.769Z"
+    status: "completed"
+    startedAt: "2026-12-18T19:01:17.851Z"
+    completedAt: "2026-12-18T19:58:34.184Z"
+    endedAt: "2026-12-18T19:58:34.184Z"
+    activeIntervals: [{"end":"2026-12-18T19:36:45.708Z","start":"2026-12-18T19:01:17.851Z"},{"end":"2026-12-18T19:58:34.184Z","start":"2026-12-18T19:58:30.151Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "POSIX stopDashboardAndWait queries ps asynchronously (execFile, aborted at the deadline), signals the dashboard whatever the query does, waits its exit with the remaining budget, then rejects naming the query on failure, refusal or lateness."
+    lastModified: "2026-12-18T19:58:37.365Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "69c8a73f-6b78-49b3-82b2-ae02f1d6b7bf":
     status: "completed"
