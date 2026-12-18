@@ -104,7 +104,9 @@ process.env.NDX_TEST_NO_SHORT_TITLE_CALLS = "1";
 // `$XDG_CONFIG_HOME/git/ignore` (`~/.config/git/ignore`) even with
 // GIT_CONFIG_GLOBAL replaced, so a developer who ignores `.env` there hid the
 // `.env` fixtures in tests/unit/git-preflight.test.js and hench's
-// rollback.test.ts from `git status` while CI passed.
+// rollback.test.ts from `git status` while CI passed. `core.attributesFile`
+// points at one too, for the same reason: unset, git reads
+// `$XDG_CONFIG_HOME/git/attributes`, which can change line endings and diffs.
 //
 // Written only when the content differs, through a rename, so the thousands
 // of worker processes a run forks do not each leave a file behind and do not
@@ -180,10 +182,12 @@ function userSegment() {
 const gitTestDir = join(tmpdir(), `ndx-test-git-${userSegment()}`);
 const gitHooksDir = join(gitTestDir, "no-hooks");
 const gitExcludesPath = join(gitTestDir, "no-excludes");
+const gitAttributesPath = join(gitTestDir, "no-attributes");
 
 // Forward slashes: git parses backslashes in config values as escapes.
 const hooksPathValue = gitHooksDir.split("\\").join("/");
 const excludesFileValue = gitExcludesPath.split("\\").join("/");
+const attributesFileValue = gitAttributesPath.split("\\").join("/");
 const gitConfigContent = [
   "# Written by tests/setup-session-env.js for every vitest worker. Safe to delete.",
   "[user]",
@@ -194,14 +198,16 @@ const gitConfigContent = [
   "\teol = lf",
   `\thooksPath = ${hooksPathValue}`,
   `\texcludesFile = ${excludesFileValue}`,
+  `\tattributesFile = ${attributesFileValue}`,
   "[commit]",
   "\tgpgsign = false",
   "",
 ].join("\n");
 
 mkdirSync(gitHooksDir, { recursive: true });
-// Append mode creates the file without truncating a concurrent worker's copy.
+// Append mode creates each file without truncating a concurrent worker's copy.
 writeFileSync(gitExcludesPath, "", { flag: "a" });
+writeFileSync(gitAttributesPath, "", { flag: "a" });
 process.env.GIT_CONFIG_GLOBAL = writeSharedGitConfig(gitTestDir, gitConfigContent);
 
 // Git's command-line config scope and repository location, as listed by

@@ -4,7 +4,12 @@ items:
     lastModified: "2026-12-14T20:47:18.113Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "069a8b4f-6f5b-4ac5-baaa-5963d1ed0e0b":
-    lastModified: "2026-12-14T20:47:04.233Z"
+    status: "completed"
+    startedAt: "2026-12-14T22:58:50.824Z"
+    completedAt: "2026-12-15T02:28:13.207Z"
+    endedAt: "2026-12-15T02:28:13.207Z"
+    activeIntervals: [{"end":"2026-12-15T02:28:13.207Z","start":"2026-12-14T22:58:50.824Z"}]
+    lastModified: "2026-12-15T02:28:13.207Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "12803025-c6d4-465b-8771-1aeabdd1f8f3":
     lastModified: "2026-12-15T16:35:49.730Z"
@@ -12,12 +17,21 @@ items:
   "1882c1b1-40b6-4fe3-b1b5-3a300105dc51":
     lastModified: "2026-12-14T20:46:51.823Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "1cdcd4f3-52f0-4769-b2ec-0d10f7c68020":
+    status: "completed"
+    startedAt: "2026-12-15T02:34:41.461Z"
+    completedAt: "2026-12-15T03:43:10.907Z"
+    endedAt: "2026-12-15T03:43:10.907Z"
+    activeIntervals: [{"end":"2026-12-15T03:08:47.506Z","start":"2026-12-15T02:34:41.461Z"},{"end":"2026-12-15T03:43:10.907Z","start":"2026-12-15T03:43:10.907Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected e0bed9a8db49c11d9147716feb2b65f8519c7f28]: `node scripts/run-all-tests.mjs affected e0bed9a8db49c11d9147716feb2b65f8519c7f28` did not finish within 30m 0s and was killed; t…\nFailing tests (30):\n- names the project's branch, not the branch of the checkout n-dx runs from\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- sends no request to an untrusted repository's llm.claude.api_endpoint\n- sends no request to an untrusted repository's legacy claude.api_endpoint\n- uses an api_endpoint from .n-dx.local.json\n- tests the stored key under auth api\n- does not test a stored key under auth cli\n… and 22 more"
+    lastModified: "2026-12-15T03:43:10.907Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1f640218-7444-4424-ab05-9e9f72db2c1e":
     lastModified: "2026-12-15T21:10:30.566Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-15T16:48:32.879Z"
+    lastModified: "2026-12-18T02:27:50.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     lastModified: "2026-12-14T20:46:41.343Z"
@@ -27,4 +41,13 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bbfb3daf-966f-4e36-98d4-b336a9c0225c":
     lastModified: "2026-12-15T16:48:32.879Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c16b76fe-120a-469b-83f7-8b5ca01aa797":
+    status: "completed"
+    startedAt: "2026-12-18T02:33:13.184Z"
+    completedAt: "2026-12-18T02:47:01.142Z"
+    endedAt: "2026-12-18T02:47:01.142Z"
+    activeIntervals: [{"end":"2026-12-18T02:42:31.012Z","start":"2026-12-18T02:33:13.184Z"},{"end":"2026-12-18T02:47:01.142Z","start":"2026-12-18T02:47:01.142Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 5c1d12e6cf7a35263039d539abbba9dba884a7c8]: core; root failed again on a re-run\nFailing tests (74):\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- writes no README.md and no README.proposed.md without --readme\n- writes no README.proposed.md beside an existing README without --readme\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 66 more"
+    lastModified: "2026-12-18T02:47:01.142Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

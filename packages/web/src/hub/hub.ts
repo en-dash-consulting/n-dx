@@ -101,6 +101,8 @@ export interface HubOptions {
    * the machine could not be read, which admits rather than queues.
    */
   freeMemory?: () => number | null;
+  /** Injectable for tests — the total `freeMemory` is a share of. Default `os.totalmem()`. */
+  totalMemory?: () => number;
   /** How often the gate retries queued runs. Default 2 s. */
   drainIntervalMs?: number;
   /**
@@ -377,6 +379,7 @@ export class Hub implements HubHost {
       start: (entry) => this.startQueuedExecution(entry),
       validate: (request) => this.validateQueuedExecution(request),
       freeMemory: options.freeMemory,
+      totalMemory: options.totalMemory,
       drainIntervalMs: options.drainIntervalMs,
       onHoldChange: (hold) => this.onHoldChange(hold),
       onSealEnd: () => this.cancelUpdateHandover(),

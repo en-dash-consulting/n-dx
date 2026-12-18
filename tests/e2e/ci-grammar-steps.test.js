@@ -11,6 +11,7 @@
 
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { grammarSuites, needsGrammars } from "../../scripts/grammar-suites.mjs";
 import { matrixCombinations, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
@@ -222,5 +223,26 @@ describe("the guard itself", () => {
   it("refuses an if: it cannot evaluate", () => {
     const text = job([...DECIDE, ...GUARDED.map((l) => l.replace(/if: .*/, "if: runner.os == 'Linux'")), ...RUN].join("\n") + "\n", MATRIX);
     expect(() => problemsOf(text)).toThrow(/cannot evaluate/);
+  });
+});
+
+describe(`node ${DECIDER}`, () => {
+  const run = (...args) =>
+    spawnSync(process.execPath, [join(ROOT, DECIDER), ...args], { cwd: ROOT, encoding: "utf-8" });
+
+  it.each([[[]], [["--list"]]])("lists every grammar suite, one per line, with args %j", (args) => {
+    const result = run(...args);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trimEnd().split(/\r?\n/)).toEqual(grammarSuites());
+    expect(grammarSuites()).toContain("lang-runtime");
+  });
+
+  it("prints a boolean for suite labels, as CI reads it", () => {
+    expect(run("hench,sourcevision")).toMatchObject({ status: 0, stdout: "true\n" });
+    expect(run("hench")).toMatchObject({ status: 0, stdout: "false\n" });
+  });
+
+  it("refuses an empty label list rather than answering", () => {
+    expect(run("")).toMatchObject({ status: 2, stdout: "" });
   });
 });

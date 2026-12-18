@@ -83,6 +83,27 @@ gitignored.
 - Run one flow at a time while iterating: `-- --grep prompt`, `--grep analysis`,
   `--grep Claude`.
 
+### Tests that need built grammars
+
+`pnpm build` does not build the tree-sitter grammars; they are a separate,
+never-committed build artifact (`build/grammars/*.wasm` in each pack). Without
+them most tests in `@n-dx/lang-runtime` and the `@n-dx/lang-*` packs, and
+sourcevision's pack tests, **skip** and pass green — `skipUnlessGrammar`
+(lang-runtime) and `skipUnlessPackRuns`
+(`packages/sourcevision/tests/helpers/workspace-pack.ts`) name the missing
+grammar as the skip reason. `node scripts/grammar-suites.mjs --list` prints
+the affected suites, one per line.
+
+```sh
+pnpm -r --workspace-concurrency=1 run build:grammars   # every pack, one at a time, as CI does
+pnpm --filter @n-dx/lang-php build:grammars            # one pack
+```
+
+The first build downloads the pinned tree-sitter CLI and wasm toolchain into
+`packages/lang-runtime/build/cache`. CI builds the grammars and sets
+`SV_REQUIRE_GRAMMARS=1`, which turns every such skip into a failure; set it
+locally to be sure a grammar test ran.
+
 ## Integration Test Tier
 
 The integration tier bridges the gap between unit tests (isolated) and e2e tests
