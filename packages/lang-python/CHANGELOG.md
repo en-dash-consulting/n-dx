@@ -1,5 +1,14 @@
 # @n-dx/lang-python
 
+## 1.0.2
+
+### Patch Changes
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`6d4cc61`](https://github.com/en-dash-consulting/n-dx/commit/6d4cc61336b5e791b9a9048c1d5277828338a255) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: the Python pack's golden `facts.json` now includes the `parse` report that lang-runtime always returns.
+- Updated dependencies [[`aef5587`](https://github.com/en-dash-consulting/n-dx/commit/aef5587aa05cd938859a83bd64d7b881e39982b9), [`57483e8`](https://github.com/en-dash-consulting/n-dx/commit/57483e83ccbbcd2a3ef7bd17d7b405101a6c7eb7), [`90da656`](https://github.com/en-dash-consulting/n-dx/commit/90da656d118777205b6efb7f83469a6042a338c5), [`9d46761`](https://github.com/en-dash-consulting/n-dx/commit/9d46761e762c93794f512cf7e6b9ce45ab8f65ff), [`b202d98`](https://github.com/en-dash-consulting/n-dx/commit/b202d9860b29ebac578209df35cb1bde5e6893d9)]:
+  - @n-dx/lang-runtime@1.0.2
+  - @n-dx/lang-kit@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

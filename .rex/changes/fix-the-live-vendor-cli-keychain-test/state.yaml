@@ -9,6 +9,7 @@ items:
     failureReason: "Test gate failed [command: npm run test]: `npm run test` did not finish within 30m 0s and was killed; the whole process tree was gone 0.2s after the kill began (ran for 30m 0s in all). If the suite legitimately takes longer, raise `hench.f…\nFailing tests (29):\n- filters async function runReviewerLlm(options) {\n- filters async function runReviewerLlmCapturing(options) {\n- returns mode=llm-review and passed=true when mock reviewer exits 0\n- returns mode=llm-review and passed=false when mock reviewer exits 1\n- invokes LLM even when no test command is configured\n- includes contextFiles in result when reviewer passes and contextFiles provided\n- uses 'exec -' subcommand (stdin) when reviewer is codex\n- includes feedback object in llm-review result\n… and 21 more"
     appliedAt: "2026-12-14T20:14:12.579Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-14T19:15:45.026Z"
     lastModified: "2026-12-14T20:14:12.579Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
