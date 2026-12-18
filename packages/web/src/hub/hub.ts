@@ -309,8 +309,6 @@ export class Hub implements HubHost {
   private readonly supervisorOptions: SupervisorOptions;
   private readonly log: (message: string) => void;
   private readonly onEmpty: (() => void) | undefined;
-  /** Projects whose saved record named a binary other than {@link selfBin}; their live server is replaced, not adopted. */
-  private readonly replaceOnAttach = new Set<string>();
   /**
    * `<hub home>/update-hold.json`: present while a hold is in force, for the
    * runs the project servers spawned to read between tasks (llm-client
@@ -626,10 +624,10 @@ export class Hub implements HubHost {
     };
   }
 
-  /** What stopping this hub now would end, for `GET /api/hub/live-work` (live-work.ts). */
+  /** What stopping this hub now would end, for `GET /api/hub/live-work` (live-work.ts); a withheld server's work counts. */
   liveWork(): Promise<HubLiveWork> {
     return collectLiveWork({
-      projects: this.listProjects(),
+      projects: this.workViews(),
       startsInFlight: () => this.admission.startsInFlight(),
       holder: () => this.admission.currentHold()?.holder ?? null,
       forwarding: () => this.forwards,
@@ -727,9 +725,9 @@ export class Hub implements HubHost {
     return requeued;
   }
 
-  /** Dashboard-started runs in flight across every project that has a server. */
+  /** Dashboard-started runs in flight across every project that has a server, a withheld one's included. */
   private async countRunningExecutions(): Promise<number> {
-    const ports = this.listProjects()
+    const ports = this.workViews()
       .map((project) => project.status.port ?? project.port)
       .filter((port): port is number => typeof port === "number");
     const counts = await Promise.all(ports.map((port) => countProjectExecutions(port, this.token)));
@@ -834,17 +832,20 @@ export class Hub implements HubHost {
   /**
    * Drop the binaries an older hub recorded per project and write the healed
    * registry back, before anything is spawned. A record whose binary was not
-   * this hub's own also has its live server replaced rather than adopted by
-   * {@link attachAll}, so nothing that binary started keeps serving.
+   * this hub's own is marked for replacement in the same write
+   * (`pendingReplacement`), so its live server is replaced rather than
+   * adopted by {@link attachAll} — by this hub or, should it stop first, by
+   * the next one — and nothing that binary started keeps serving.
    */
   private healRecordedBinaries(healed: HealedRecord[]): void {
     if (healed.length === 0) return;
     for (const { id, ndxBin } of healed) {
-      const name = this.registry.projects[id]?.name ?? id;
+      const record = this.registry.projects[id];
+      const name = record?.name ?? id;
       if (ndxBin === this.selfBin) {
         this.log(`[hub] ${id} (${name}): dropped its recorded binary; servers are spawned from the hub's own entry`);
       } else {
-        this.replaceOnAttach.add(id);
+        if (record) record.pendingReplacement = true;
         this.log(
           `[hub] ${id} (${name}): ignoring recorded binary ${ndxBin}; its server is spawned from ${this.selfBin || "(none found yet: the hub looks again before each start)"}`,
         );
@@ -864,7 +865,7 @@ export class Hub implements HubHost {
     await Promise.all(
       Array.from(this.supervisors.values()).map(async (sup) => {
         try {
-          await sup.attach({ adopt: !this.replaceOnAttach.has(sup.record.id) });
+          await sup.attach();
         } catch (err) {
           this.log(`[hub] ${sup.record.id}: attach failed — ${(err as Error).message}`);
         }
@@ -873,9 +874,26 @@ export class Hub implements HubHost {
     this.persist();
   }
 
-  /** A supervisor's record joined with its live status, as every project-returning method answers it. */
+  /**
+   * A supervisor's record joined with its live status, as every
+   * project-returning method answers it. The port is the status's: none for a
+   * withheld server, so nothing reading the view routes to it.
+   */
   private view(sup: ProjectSupervisor): ProjectView {
-    return { ...sup.record, ndxBin: this.selfBin, status: sup.status() };
+    const status = sup.status();
+    return { ...sup.record, port: status.port, ndxBin: this.selfBin, status };
+  }
+
+  /**
+   * {@link listProjects} with each server's real port, a withheld one's
+   * included: only for counting the work running on them, never for routing.
+   */
+  private workViews(): ProjectView[] {
+    return Array.from(this.supervisors.values(), (sup) => {
+      const view = this.view(sup);
+      const port = sup.workPort();
+      return { ...view, port, status: { ...view.status, port } };
+    });
   }
 
   listProjects(): ProjectView[] {

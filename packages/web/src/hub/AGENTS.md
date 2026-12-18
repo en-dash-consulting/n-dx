@@ -78,12 +78,12 @@ request (`isPublicOnlyHubRequest`) is proxied with none, and the hub's own API
 refuses it. See [web-server.md](../../../../docs/architecture/web-server.md#authentication).
 
 **Spawned binary.** Project servers are spawned from `hub.selfBin`, the hub's
-own entry point, passed to every supervisor as `SupervisorOptions.ndxBin`. A
-registration body's `ndxBin` is ignored, and a registry record has no binary
-field: one saved by an older hub is stripped on load (`loadRegistryHealing`),
-logged, and `hub.json` rewritten before anything spawns; a live server such a
-record left running is replaced rather than adopted. `resolveSelfBin` never
-falls back to the registry.
+entry, given to each supervisor as `SupervisorOptions.ndxBin`. A registration
+body's `ndxBin` is ignored; a record has no binary field: an older hub's is
+stripped on load (`loadRegistryHealing`), logged, and `hub.json` rewritten
+before anything spawns. A live server such a record left is withheld until
+replaced, never adopted (`pendingReplacement`). `resolveSelfBin` never falls
+back to the registry.
 
 The viewer derives the same prefix from `location.pathname` at boot
 (`viewer/base-path.ts`), and both sides use `src/shared/base-path.ts`, so where

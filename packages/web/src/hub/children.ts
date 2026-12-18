@@ -16,9 +16,11 @@
  *   previous run is removed before spawning.
  * - **attach** — on hub restart, a project whose recorded pid is alive and
  *   whose port answers `GET /api/status` for the record's directory is adopted
- *   as-is — unless the hub asks for a replacement (`attach({ adopt: false })`),
- *   which it does for a record an older hub saved with its own binary: that
- *   server is stopped and respawned from the hub's entry. A port answering for
+ *   as-is — unless the record is marked for replacement
+ *   (`ProjectRecord.pendingReplacement`), as the hub marks one an older hub
+ *   saved with its own binary: that server is stopped and respawned from the
+ *   hub's entry. Until it has been, it is withheld ({@link
+ *   ProjectSupervisor.withheld}). A port answering for
  *   another directory is treated as a server that is not running. The hub has
  *   no child handle for an adopted server, so stopping goes through
  *   `process.kill` with the same SIGTERM→SIGKILL escalation — and only when the
@@ -30,7 +32,8 @@
  * - **health** — every interval the hub asks each child `GET /api/status`.
  *   A child that stops answering is marked unreachable and respawned once;
  *   a second failure stays visible as `unreachable` for the operator rather
- *   than looping.
+ *   than looping. A withheld server is not asked: each tick tries its
+ *   replacement again instead, outside that one-respawn budget.
  * - **stop** — SIGTERM, grace period, SIGKILL.
  * - **close** — on the hub's close: a probe in flight is cancelled, and from
  *   then on the supervisor neither signals nor spawns, except the close's own
@@ -123,6 +126,11 @@ const DEFAULTS: Required<Omit<SupervisorOptions, UndefaultedOption>> = {
 
 /** The hub restarts an unreachable child this many times before leaving it to the operator. */
 export const MAX_RESPAWNS = 1;
+
+/** Why a server marked for replacement is still running and withheld. */
+export function pendingReplacementReason(pid: number | null): string {
+  return `the server${pid ? ` (pid ${pid})` : ""} was started from another n-dx binary and has not been replaced yet; the hub routes nothing to it and tries to replace it at each health check`;
+}
 
 /**
  * The command that serves one project. Pure, so the shape is testable.
@@ -306,16 +314,40 @@ export class ProjectSupervisor {
     this.opts = { ...DEFAULTS, ...options };
   }
 
+  /**
+   * The live status. A withheld server reports `unreachable`, no port and why,
+   * whatever its health answers: nothing is routed to a port the hub does not
+   * report. {@link workPort} still names it, for counting the work on it.
+   */
   status(): ChildStatus {
+    const withheld = this.withheld();
     return {
-      state: this.state,
+      state: withheld ? "unreachable" : this.state,
       pid: this.record.pid,
-      port: this.record.port,
+      port: withheld ? null : this.record.port,
       attached: this.attached,
       respawns: this.respawns,
       lastHealthAt: this.lastHealthAt,
-      lastError: this.lastError,
+      lastError: withheld ? pendingReplacementReason(this.record.pid) : this.lastError,
     };
+  }
+
+  /**
+   * Whether the recorded server is one marked for replacement that is still
+   * the record's: started by another binary, not yet stopped and replaced by
+   * one from the hub's entry. It serves nothing through the hub until then.
+   */
+  withheld(): boolean {
+    return this.record.pendingReplacement === true && this.handle === null && this.record.port !== null;
+  }
+
+  /**
+   * The port the recorded server listens on, withheld or not: for reading the
+   * runs and live work on it, which still count while it is withheld. Never
+   * for routing a request — that is {@link status}'s port.
+   */
+  workPort(): number | null {
+    return this.record.port;
   }
 
   /** `GET /api/status` on `port`, with this supervisor's timeout and token. */
@@ -405,12 +437,11 @@ export class ProjectSupervisor {
    * Adopt the recorded process if it is alive and answering for this
    * repository; otherwise spawn a fresh one. Used on hub restart.
    *
-   * `adopt: false` replaces a live recorded server instead of adopting it:
-   * the hub asks for that when the record was saved with a binary other than
-   * its own, so whatever that binary started does not keep serving.
+   * A record marked for replacement (`pendingReplacement`) has its live
+   * server replaced instead of adopted, so whatever another binary started
+   * does not keep serving; one that cannot be stopped yet is withheld.
    */
-  attach(options: { adopt?: boolean } = {}): Promise<void> {
-    const adopt = options.adopt ?? true;
+  attach(): Promise<void> {
     return this.serialize(async () => {
       if (this.closed) return;
       const { pid, port } = this.record;
@@ -434,10 +465,9 @@ export class ProjectSupervisor {
           } else if (this.adopted.identity === null) {
             this.opts.log?.(`[hub] ${this.record.id}: cannot identify pid ${pid}; the hub will not signal it`);
           }
-          if (!adopt) {
+          if (this.record.pendingReplacement) {
             this.opts.log?.(`[hub] ${this.record.id}: replacing server pid ${pid} started from a recorded binary`);
-            await this.stopNow();
-            await this.spawnAndWait();
+            await this.replaceRecorded();
             return;
           }
           this.attached = true;
@@ -480,6 +510,12 @@ export class ProjectSupervisor {
   healthCheck(): Promise<void> {
     return this.serialize(async () => {
       if (this.closed || this.state === "stopped" || this.record.port === null) return;
+      if (this.withheld()) {
+        // Its answer would prove nothing about its binary: try the replacement
+        // again instead, without spending the respawn budget on it.
+        await this.replaceRecorded();
+        return;
+      }
       const health = await this.probe(this.record.port);
       if (this.closed) return;
       if (health.ok) {
@@ -500,6 +536,25 @@ export class ProjectSupervisor {
       await this.stopNow();
       await this.spawnAndWait();
     });
+  }
+
+  /**
+   * Stop the recorded server of a record marked for replacement and spawn one
+   * from the hub's entry. One that cannot be stopped yet (its identity cannot
+   * be read) keeps running, withheld; the next health check calls this again.
+   * One that has exited is simply replaced.
+   */
+  private async replaceRecorded(): Promise<void> {
+    const outcome = await this.stopNow();
+    if (this.closed) return;
+    if (outcome.stopped) {
+      await this.spawnAndWait();
+      return;
+    }
+    // Not "stopped", which would let spawnAndWait start a server beside it.
+    this.state = "unreachable";
+    this.attached = false;
+    this.opts.log?.(`[hub] ${this.record.id}: ${pendingReplacementReason(outcome.pid)}`);
   }
 
   private async spawnAndWait(): Promise<void> {
@@ -527,6 +582,8 @@ export class ProjectSupervisor {
     this.adopted = null;
     this.record.pid = handle.pid ?? null;
     this.record.port = null;
+    // The server this record names is now one from the hub's own entry.
+    if (handle.pid !== undefined) delete this.record.pendingReplacement;
 
     let exited = false;
     let exitCode: number | null = null;
