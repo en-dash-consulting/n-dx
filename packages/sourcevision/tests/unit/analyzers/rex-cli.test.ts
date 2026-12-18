@@ -62,6 +62,17 @@ describe("resolveRexCli with injected lookups", () => {
     expect(result).toBe(coreRex);
   });
 
+  it("prefers the launcher's resolved rex over the rex beside this package", () => {
+    const ndxCli = resolve("/", "install", "node_modules", "@n-dx", "core", "cli.js");
+    const nested = resolve("/", "install", "node_modules", "@n-dx", "core", "node_modules", "@n-dx", "rex", REX_ENTRY);
+    const result = lookup([ndxCli, SIBLING, nested], {
+      env: { NDX_CLI_PATH: ndxCli },
+      packageRootFrom: () => OWN,
+      resolveFrom: (from, specifier) => (from === ndxCli && specifier.startsWith("@n-dx/rex/") ? nested : null),
+    });
+    expect(result).toBe(nested);
+  });
+
   it("reads N_DX_CLI_PATH when NDX_CLI_PATH is unset", () => {
     const ndxCli = resolve("/", "store", "@n-dx", "core", "cli.js");
     const coreRex = resolve("/", "store", "@n-dx", "rex", REX_ENTRY);
@@ -204,5 +215,32 @@ describe("resolveRexCli against installs on disk", () => {
     });
 
     expect(resolved && realpathSync(resolved)).toBe(rexCli);
+  });
+
+  /** A rex package whose exports reach its CLI, as the published one's do. */
+  function rexPkg(root: string, version: string): string {
+    writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ name: "@n-dx/rex", version, exports: { "./dist/*": "./dist/*" } }),
+    );
+    return writeFile(join(root, REX_ENTRY), "");
+  }
+
+  it("uses core's nested rex over a project's hoisted rex of another version in an npm install", () => {
+    const root = tempRoot();
+    const hoisted = join(root, "node_modules", "@n-dx");
+    // The project depends on @n-dx/rex 0.9.0 directly, so npm hoists it;
+    // core's own 1.0.1 cannot sit beside it and is nested under core.
+    const sv = pkg(join(hoisted, "sourcevision"), "@n-dx/sourcevision");
+    const hoistedRexCli = rexPkg(join(hoisted, "rex"), "0.9.0");
+    const core = pkg(join(hoisted, "core"), "@n-dx/core");
+    const ndxCli = writeFile(join(core, "cli.js"), "");
+    const coreRexCli = rexPkg(join(core, "node_modules", "@n-dx", "rex"), "1.0.1");
+
+    const withLauncher = resolveRexCli({ moduleUrl: moduleUrlIn(sv), env: { NDX_CLI_PATH: ndxCli } });
+    expect(withLauncher && realpathSync(withLauncher)).toBe(coreRexCli);
+
+    // Without a launcher, a standalone sv still uses the rex beside it.
+    expect(resolveRexCli({ moduleUrl: moduleUrlIn(sv), env: {} })).toBe(hoistedRexCli);
   });
 });

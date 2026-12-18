@@ -151,25 +151,42 @@ export function readContextMd(dir) {
 }
 
 /**
+ * @typedef {object} CoreRexLookup
+ * @property {string} [moduleUrl]  URL of a module inside core.
+ * @property {(moduleUrl: string, specifier: string) => string | null} [resolveFrom]
+ *   Module resolution of `specifier` from `moduleUrl`, or null when it fails.
+ */
+
+/** @type {(moduleUrl: string, specifier: string) => string | null} */
+function resolveFromModule(moduleUrl, specifier) {
+  try {
+    return createRequire(moduleUrl).resolve(specifier);
+  } catch {
+    // Not resolvable from there: the caller tries its next candidate.
+    return null;
+  }
+}
+
+/**
  * The rex CLI script of this core's own install, or null.
  *
  * Run with the current Node rather than as `rex` from PATH, which may be
- * another checkout's or a global install's rex at another version. rex beside
- * core first (`packages/rex` in the monorepo, `node_modules/@n-dx/rex` in a
- * flat install), then `@n-dx/rex` as core resolves it — core depends on rex,
- * so that covers pnpm. The same order as `bin/rex.js`.
+ * another checkout's or a global install's rex at another version. `@n-dx/rex`
+ * as core resolves it first: core's own dependency, which an npm install may
+ * nest under `@n-dx/core/node_modules` while hoisting a project's direct
+ * `@n-dx/rex` of another version beside core. In the monorepo that is the
+ * workspace link to `packages/rex`. Then rex beside core, for a source checkout
+ * whose workspace link is missing. `bin/rex.js` and `cli.js` likewise resolve
+ * from core (their monorepo path does not exist in an install).
  *
+ * @param {CoreRexLookup} [lookup]  Injection points; the defaults are the real ones.
  * @returns {string | null}
  */
-export function resolveCoreRexCli() {
-  const sibling = join(dirname(fileURLToPath(import.meta.url)), "..", "rex", "dist", "cli", "index.js");
-  if (existsSync(sibling)) return sibling;
-  try {
-    return createRequire(import.meta.url).resolve("@n-dx/rex/dist/cli/index.js");
-  } catch {
-    // core's own rex is not installed; the caller reports it.
-    return null;
-  }
+export function resolveCoreRexCli({ moduleUrl = import.meta.url, resolveFrom = resolveFromModule } = {}) {
+  const resolved = resolveFrom(moduleUrl, "@n-dx/rex/dist/cli/index.js");
+  if (resolved) return resolved;
+  const sibling = join(dirname(fileURLToPath(moduleUrl)), "..", "rex", "dist", "cli", "index.js");
+  return existsSync(sibling) ? sibling : null;
 }
 
 /**

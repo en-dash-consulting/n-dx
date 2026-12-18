@@ -3556,7 +3556,7 @@ async function handlePairProgramming(rest) {
     process.stderr.write("⚠ pair-programming: creating temporary task...\n");
 
     const readRexStatus = () => JSON.parse(execFileSync(process.execPath, [
-      resolve(__dir, "../rex/dist/cli/index.js"),
+      tools.rex,
       "status",
       "--format=json",
       dir,
