@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>n-dx Desktop — simple mode prototype</title>
+<title>n-dx Desktop — prototype</title>
 <style>
 :root{
   --bg:#0c0e1a;--surface:#151829;--hover:#1e2240;--active:#262b4a;--border:#2a2f4a;--border-strong:#3d4470;
@@ -249,7 +249,6 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
           <button role="menuitem" class="pi"><span class="glyph">+</span><span><b>Open another folder…</b></span></button>
         </div></span><span class="chip mono">saved 4m ago</span>
       <span class="sp"></span>
-      <div class="seg" role="group" aria-label="View mode"><button aria-pressed="true">Simple</button><button aria-pressed="false" title="Opens today's full dashboard">Advanced</button></div>
       <button class="btn sm" data-act="toggle-guide" id="guideBtn">Guide</button>
     </div>
 
@@ -664,7 +663,7 @@ function secBody(id){
     var ms=mstats();item('',ms.procs+' processes · '+ms.mem+' GB',ms.ports+' ports · '+ms.copies+' working copies',{go:'machine'});
     if(leftN())item('amber',leftN()+' leftovers','Nothing owns them',{go:'cleanup'});
   }else if(id==='team'){
-    item('off','No teammates yet','Invite someone from Advanced',{});
+    item('off','No teammates yet','Invite someone from Settings',{});
   }
   return box;
 }
