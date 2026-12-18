@@ -86,7 +86,7 @@ export { takeSaveFileReport } from "./store/contracts.js";
 // Product and Changes views or the Graview projection holds one code path over
 // any repository. Zod schemas for the v2 node shapes stay internal.
 
-export { loadPrdModel, prdLayout, V1_LEVEL_TYPES, NEWEST_SCHEMA, SchemaSkewError } from "./store/prd-model-reader.js";
+export { loadPrdModel, prdLayout, rexDirHoldsPrd, V1_LEVEL_TYPES, NEWEST_SCHEMA, SchemaSkewError } from "./store/prd-model-reader.js";
 export type { PrdModel, LoadPrdModelOptions, FolderStateKeys } from "./store/prd-model-reader.js";
 
 // ---- Schema: v2 node types ---------------------------------------------------
