@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>n-dx Desktop — simple mode prototype</title>
+<style>
+:root{
+  --bg:#0c0e1a;--surface:#151829;--hover:#1e2240;--active:#262b4a;--border:#2a2f4a;--border-strong:#3d4470;
+  --text:#e8eaf0;--dim:#9ea3bc;--muted:#868aaa;--teal:#00E5B9;--teal-dim:#008f75;--teal-bg:#12302f;--teal-panel:#0f1a22;
+  --purple:#6c41f0;--navy:#001769;--orange:#ff8060;--amber:#ffb48f;--amber-bg:#241d16;--amber-border:#5a4424;--red:#ff7f9c;--red-bg:#2a1620;--red-border:#6b2a40;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#05060d;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;font-size:13px;line-height:1.5;display:flex;flex-direction:column}
+button{font-family:inherit;font-size:inherit;cursor:pointer;color:inherit}
+a{color:var(--teal);text-decoration:none;cursor:pointer}a:hover{color:#7ff2dc}
+h1,h2,h3,p{margin:0}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.eyebrow{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);font-weight:600}
+.mono{font-family:var(--mono)}
+.dim{color:var(--dim)}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:4px;background:var(--hover);color:var(--dim);font-size:11px;white-space:nowrap}
+.chip.teal{color:var(--teal);background:var(--teal-bg)}.chip.amber{color:var(--amber)}.chip.red{color:var(--red);background:var(--red-bg)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--teal);flex:none}.dot.amber{background:var(--orange)}.dot.red{background:var(--red)}.dot.off{background:var(--border-strong)}
+.btn{background:transparent;border:1px solid var(--border-strong);color:var(--text);border-radius:6px;padding:6px 14px;font-weight:600;min-height:34px}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--teal);border-color:var(--teal);color:#04122b;font-weight:700}.btn.primary:hover{background:#4df0d0}
+.btn.sm{min-height:26px;padding:2px 10px;font-size:12px}
+.btn.ghost{border-color:transparent;color:var(--dim)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.bar{height:4px;border-radius:2px;background:var(--active)}.bar>i{display:block;height:100%;border-radius:2px;background:var(--teal)}
+
+/* prototype controls */
+.demo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;background:#11131f;border-bottom:1px solid var(--border);font-size:12px}
+.demo b{color:var(--amber);font-weight:600;margin-right:4px}
+
+/* desktop backdrop */
+.desk{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;background:radial-gradient(ellipse at 30% 0%,#1a1440 0%,#070812 60%)}
+.menubar{display:flex;align-items:center;gap:18px;padding:3px 14px;font-size:12px;background:rgba(10,11,22,.8);color:#d5d8e6}
+.menubar .sp{flex:1}
+.tray{display:inline-flex;align-items:center;gap:5px;padding:1px 7px;border-radius:4px;background:transparent;border:0;font-weight:700}
+.tray:hover{background:var(--hover)}
+.badge{min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#ff453a;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.stage{flex:1;min-height:0;display:flex;padding:14px 18px 6px}
+.win{flex:1;min-width:0;max-width:1320px;margin:0 auto;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--border-strong);border-radius:10px;overflow:hidden}
+.titlebar{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:40px;border-bottom:1px solid var(--border);background:#0a0c17}
+.lights{display:flex;gap:7px;margin-right:6px}.lights i{width:11px;height:11px;border-radius:50%;background:#3a3f5c}
+.logo{width:24px;height:24px;border-radius:5px;background:var(--purple);border:2px solid var(--teal);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;color:#fff;flex:none}
+.titlebar .sp{flex:1}
+.seg{display:flex;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:2px}
+.seg button{background:transparent;border:0;color:var(--dim);font-weight:600;padding:3px 12px;border-radius:4px}
+.seg button[aria-pressed=true]{background:var(--active);color:var(--text)}
+.body{flex:1;min-height:0;display:flex}
+
+/* sidebar */
+#side{position:relative;flex:none;width:270px;border-right:1px solid var(--border);background:#0a0c17;display:flex;flex-direction:column;min-height:0}
+#side .scroll{flex:1;overflow-y:auto;padding:8px 0 12px}
+#grip{position:absolute;top:0;right:-4px;width:8px;height:100%;cursor:col-resize;z-index:3}
+#grip:hover,#grip.on{background:linear-gradient(90deg,transparent 3px,var(--teal) 3px,var(--teal) 5px,transparent 5px)}
+.sec{border-bottom:1px solid var(--border)}
+.sec-h{display:flex;align-items:center;gap:6px;padding:8px 10px 8px 12px}
+.sec-h .t{flex:1;display:flex;align-items:center;gap:8px;background:none;border:0;padding:0;text-align:left;min-height:24px}
+.sec-h .caret{display:inline-block;width:10px;color:var(--muted);font-size:10px}
+.sec-tools{display:flex;gap:2px;opacity:0}.sec:hover .sec-tools,.sec:focus-within .sec-tools{opacity:1}
+.icon-btn{background:none;border:0;color:var(--muted);width:22px;height:22px;border-radius:4px;font-size:12px;padding:0}
+.icon-btn:hover{background:var(--hover);color:var(--text)}
+.sec-b{padding:0 8px 10px}
+.item{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:6px 8px}
+.item:hover{background:var(--hover)}
+.item .dot{margin-top:6px}
+.item .ti{font-weight:600}.item .su{color:var(--dim);font-size:12px}
+.need{border:1px solid var(--amber-border);background:var(--amber-bg);margin-bottom:6px;padding:8px 10px}
+.need.red{border-color:var(--red-border);background:var(--red-bg)}
+.need:hover{background:#2e251b}.need.red:hover{background:#341b27}
+.empty{color:var(--muted);padding:4px 8px 2px;font-size:12px}
+.add{margin:10px 10px 0}
+.add>button{width:100%;border:1px dashed var(--border-strong);background:none;border-radius:6px;color:var(--dim);padding:8px;font-weight:600}
+.add>button:hover{color:var(--text);background:var(--hover)}
+.picker{margin-top:6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);padding:6px}
+.picker .eyebrow{padding:4px 8px}
+#side.rail .sec-h .lbl,#side.rail .sec-b,#side.rail .sec-tools,#side.rail .add,#side.rail .caret{display:none}
+#side.rail .sec-h{justify-content:center;padding:10px 4px}
+#side.rail .sec-h .t{flex:none;flex-direction:column;gap:3px}
+.glyph{width:22px;height:22px;border-radius:5px;background:var(--hover);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--dim);flex:none}
+
+/* main */
+#main{flex:1;min-width:0;overflow-y:auto}
+.page{max-width:1000px;margin:0 auto;padding:28px 24px 32px;display:flex;flex-direction:column;gap:16px}
+.crumb{color:var(--dim);font-size:12px}
+.askbox{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;padding:8px 8px 8px 16px}
+.askbox input,.field{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--text);font-size:15px;font-family:inherit;min-height:40px}
+.field{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:0 12px;font-size:13px}
+.strip{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:var(--amber-bg);border:1px solid var(--amber-border);border-radius:8px;padding:12px 16px}
+.strip.red{background:var(--red-bg);border-color:var(--red-border)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.col{display:flex;flex-direction:column;gap:10px}
+.card{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.card .ti{font-size:14px;font-weight:600}
+.split{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.split>.l{flex:999 1 460px;min-width:0;display:flex;flex-direction:column;gap:16px}
+.split>.r{flex:1 1 250px;min-width:0;display:flex;flex-direction:column;gap:16px}
+.tick{flex:none;width:16px;height:16px;border-radius:50%;background:#0f2a2a;border:1px solid var(--teal-dim);color:var(--teal);font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:2px}
+.ring{flex:none;width:14px;height:14px;border-radius:50%;border:1px solid var(--border-strong);margin-top:3px}
+.num{flex:none;width:24px;height:24px;border-radius:50%;background:var(--hover);color:var(--dim);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.num.done{background:#0f2a2a;border:1px solid var(--teal-dim);color:var(--teal)}.num.now{background:var(--teal);color:#04122b}.num.paused{background:var(--red);color:#2a0a14}
+.step{display:flex;gap:14px;padding:14px 18px;border-top:1px solid var(--border)}
+.act{display:flex;gap:12px;align-items:baseline;padding:4px 10px;border-radius:4px}.act .t{color:var(--muted);font-size:11px;font-family:var(--mono)}
+.opt{display:flex;align-items:center;gap:10px;text-align:left;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:10px 14px;min-height:44px}
+.opt[aria-pressed=true]{border-color:var(--teal);background:var(--teal-panel)}
+.opt .rd{flex:none;width:14px;height:14px;border-radius:50%;border:1px solid var(--border-strong)}.opt[aria-pressed=true] .rd{border:4px solid var(--teal)}
+.preview{background:#f5f6fa;color:#1a1d2e;padding:24px 28px;display:flex;flex-direction:column;gap:12px}
+.preview .in{background:#fff;border:1px solid #d8dce6;border-radius:6px;padding:8px 12px;color:#6b6e88}
+.choice{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:18px 14px}
+.choice[aria-pressed=true]{border-color:var(--teal);background:var(--teal-panel)}
+.tile{width:64px;height:64px;border-radius:6px;background:var(--navy);border:1px solid var(--border);border-bottom:5px solid var(--teal);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:var(--teal)}
+
+/* guide drawer */
+#guide{flex:none;width:340px;border-left:1px solid var(--border);background:#0a0c17;display:none;flex-direction:column;min-height:0}
+#guide.open{display:flex}
+#guide header{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:6px}
+#glog{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:92%;padding:9px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--border)}
+.msg.you{align-self:flex-end;background:var(--active)}
+.msg .acts{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.msg .acts .btn{text-align:left}
+.quick{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 10px}
+#gform{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border)}
+
+/* status bar, banners, dock */
+.status{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:6px 14px;min-height:34px;border-top:1px solid var(--border);color:var(--dim);font-size:12px}
+.status span{display:inline-flex;align-items:center;gap:7px}.status .sp{flex:1}
+#banners{position:absolute;top:34px;right:14px;width:340px;display:flex;flex-direction:column;gap:8px;z-index:20}
+.banner{background:#26283a;border:1px solid #5a6088;box-shadow:0 0 0 1px #05060d;border-radius:14px;padding:11px 12px;display:flex;gap:10px;animation:in .25s ease-out}
+@keyframes in{from{transform:translateX(30px);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.banner{animation:none}}
+.banner .who{font-size:11px;color:#b9bdd4;display:flex;justify-content:space-between}
+.banner .ti{font-weight:700}.banner .acts{display:flex;gap:6px;margin-top:8px}
+.dock{display:flex;justify-content:center;gap:10px;padding:6px 0 8px}
+.dock .ic{position:relative;width:38px;height:38px;border-radius:9px;background:#23263a;border:1px solid #33375a}
+.dock .ic.ndx{background:var(--purple);border:2px solid var(--teal);display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff}
+.dock .badge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;border:1px solid #05060d}
+@media (max-width:900px){#side{display:none}#guide.open{position:absolute;right:0;top:0;bottom:0;z-index:10;width:min(340px,100%)}.body{position:relative}}
+</style>
+</head>
+<body>
+
+<div class="demo" role="region" aria-label="Prototype controls">
+  <b>Prototype controls</b><span class="dim">Make something need you:</span>
+  <button class="btn sm" data-fire="ready">Result ready</button>
+  <button class="btn sm" data-fire="question">AI has a question</button>
+  <button class="btn sm" data-fire="claude">Claude signed out</button>
+  <button class="btn sm" data-fire="codex">Codex hits its limit</button>
+  <button class="btn sm" data-fire="cost">Spending limit reached</button>
+  <button class="btn sm ghost" data-act="clear">Clear all</button>
+  <span style="flex:1"></span>
+  <button class="btn sm ghost" data-go="welcome">Show first visit</button>
+  <button class="btn sm ghost" data-act="reset">Reset prototype</button>
+</div>
+
+<div class="desk">
+  <div class="menubar"><b>n-dx</b><span>File</span><span>View</span><span>Window</span><span>Help</span><span class="sp"></span>
+    <button class="tray" data-act="focus-needs" aria-label="n-dx menu bar status"><span style="color:var(--teal)">dx</span><span id="trayCount"></span></button><span>Thu 9:41</span></div>
+  <div id="banners" aria-live="polite"></div>
+
+  <div class="stage"><div class="win">
+    <div class="titlebar">
+      <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+      <button class="icon-btn" data-act="toggle-side" aria-label="Collapse or expand sidebar" title="Collapse or expand sidebar">☰</button>
+      <span class="logo">dx</span><span style="font-weight:700">my-shop</span><span class="chip mono">saved 4m ago</span>
+      <span class="sp"></span>
+      <div class="seg" role="group" aria-label="View mode"><button aria-pressed="true">Simple</button><button aria-pressed="false" title="Opens today's full dashboard">Advanced</button></div>
+      <button class="btn sm" data-act="toggle-guide" id="guideBtn">Guide</button>
+    </div>
+
+    <div class="body">
+      <aside id="side" aria-label="Sidebar"><div class="scroll" id="sections"></div><div id="grip" title="Drag to resize"></div></aside>
+      <main id="main"></main>
+      <aside id="guide" aria-label="Guide">
+        <header>
+          <div class="row"><h2 style="font-size:14px">Guide</h2><button class="icon-btn" data-act="toggle-guide" aria-label="Close guide">✕</button></div>
+          <div class="dim">Your overview of everything in n-dx. It stays available when a build's AI is blocked.</div>
+          <div><span class="chip" id="gmode"></span></div>
+        </header>
+        <div id="glog"></div>
+        <div class="quick">
+          <button class="btn sm" data-q="What is it doing right now?">What is it doing right now?</button>
+          <button class="btn sm" data-q="Why did it stop?">Why did it stop?</button>
+          <button class="btn sm" data-q="How much have I spent?">How much have I spent?</button>
+        </div>
+        <form id="gform"><label for="gin" style="position:absolute;left:-9999px">Ask the guide</label><input id="gin" class="field" style="min-height:36px" placeholder="Ask about your builds" autocomplete="off"><button class="btn sm primary" style="min-height:36px">Send</button></form>
+      </aside>
+    </div>
+
+    <div class="status" id="status"></div>
+  </div></div>
+
+  <div class="dock" aria-hidden="true"><span class="ic"></span><span class="ic"></span><span class="ic ndx">dx<span class="badge" id="dockBadge"></span></span><span class="ic"></span><span class="ic"></span></div>
+</div>
+
+<!-- ───────────── screens ───────────── -->
+<template id="v-home"><div class="page">
+  <h1 style="font-size:22px">What do you want to build or change?</h1>
+  <form class="askbox" data-form="ask"><label for="ask" style="position:absolute;left:-9999px">Describe your request</label><input id="ask" placeholder="Add a contact page with a form that emails me" autocomplete="off"><span class="chip mono" style="background:none;border:1px solid var(--border)">Enter</span><button class="btn primary" style="min-height:40px;padding:0 20px">Ask</button></form>
+  <div data-slot="strip"></div>
+  <section class="panel">
+    <div class="row" style="flex-wrap:wrap"><h2 style="font-size:16px">Your requests</h2><span class="dim">Ideas wait for you. Building runs on its own. Done can be undone.</span></div>
+    <div class="cols">
+      <div class="col"><div class="row"><span class="eyebrow">Ideas</span><span class="mono dim">2</span></div>
+        <div class="card"><div class="ti">Dark mode for the shop</div><div class="dim">Done when visitors can switch themes and the choice is remembered.</div><div class="row"><span class="chip">about 2 steps</span><a data-go="building"><b>Start →</b></a></div></div>
+        <div class="card"><div class="ti">Faster checkout</div><div class="dim">The assistant has one question before this can start.</div><div class="row"><span class="chip amber">needs an answer</span><a data-go="ask"><b>Answer →</b></a></div></div></div>
+      <div class="col"><div class="row"><span class="eyebrow">Building</span><span class="mono dim">2</span></div>
+        <div class="card" style="border-color:var(--teal-dim);background:var(--teal-panel)"><div class="ti">Fix the sign-up error</div><div class="dim">Updating the form so it accepts longer email addresses.</div><div class="bar"><i style="width:62%"></i></div><div class="row"><span data-slot="buildchip"></span><a data-go="building"><b>Watch →</b></a></div></div>
+        <div class="card" style="border-color:var(--amber-border)"><div class="ti">Contact page</div><div class="dim">Finished. Waiting for you to try it and keep or undo.</div><div class="row"><span class="chip amber">ready to try</span><a data-go="result"><b>Try it →</b></a></div></div></div>
+      <div class="col"><div class="row"><span class="eyebrow">Done</span><span class="mono dim">5</span></div>
+        <div class="card"><div class="ti">New logo in the header</div><div class="dim">Kept yesterday. Cost $0.03.</div><div class="row"><span class="chip">kept</span><a class="dim"><b>Undo</b></a></div></div>
+        <div class="card"><div class="ti">Opening hours on the home page</div><div class="dim">Kept on Monday. Cost $0.02.</div><div class="row"><span class="chip">kept</span><a class="dim"><b>Undo</b></a></div></div>
+        <a><b>Show 3 more →</b></a></div>
+    </div>
+  </section>
+</div></template>
+
+<template id="v-ask"><div class="page">
+  <div class="crumb"><a data-go="home">Home</a> / New request</div>
+  <h1 style="font-size:20px">Check that I understood</h1>
+  <div class="split"><div class="l">
+    <section class="panel" style="background:var(--bg)"><div class="row"><span class="eyebrow">You said</span><a data-go="home"><b>Edit</b></a></div><div style="font-size:16px" data-slot="said">Add a contact page with a form that emails me</div></section>
+    <section class="panel"><span class="eyebrow" style="color:var(--teal)">In plain terms</span><div style="font-size:14px">I'll add a new Contact page with a short form for a visitor's name, email and message. I'll link it from the menu on every page. When someone sends the form, the message is emailed to you.</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">about 3 steps</span><span class="chip">a few minutes</span><span class="chip">usually under $0.10</span></div></section>
+    <section class="panel" style="border-color:var(--amber-border)"><span class="eyebrow" style="color:var(--amber)">One question first</span><h2 style="font-size:14px">Where should the messages go?</h2>
+      <div class="cols" style="gap:10px"><button class="opt" aria-pressed="true" data-opt><span class="rd"></span><span><b>Email me</b><br><span class="dim">owner@my-shop.example</span></span></button><button class="opt" aria-pressed="false" data-opt><span class="rd"></span><span><b>Keep a list</b><br><span class="dim">Read them in the shop admin</span></span></button><button class="opt" aria-pressed="false" data-opt><span class="rd"></span><span><b>Both</b><br><span class="dim">Email me and keep a list</span></span></button></div></section>
+    <section class="panel"><div class="row"><span class="eyebrow">Done when</span><span class="dim" style="font-size:12px">This is how the result gets checked</span></div>
+      <div style="display:flex;gap:10px"><span class="tick">✓</span><div>Visitors can reach the Contact page from the menu.</div></div>
+      <div style="display:flex;gap:10px"><span class="tick">✓</span><div>Sending the form emails you the message.</div></div>
+      <div style="display:flex;gap:10px"><span class="tick">✓</span><div>An empty or invalid form shows a clear message and is not sent.</div></div></section>
+    <div class="row" style="flex-wrap:wrap"><span class="dim" style="flex:1 1 220px">Building starts on its own and you can stop it at any time.</span><button class="btn" data-go="home" data-also="resolve:question">Save as idea</button><button class="btn primary" style="min-height:40px;padding:0 22px" data-go="building" data-also="resolve:question">Build now</button></div>
+  </div><div class="r">
+    <section class="panel"><h2 style="font-size:14px">What happens next</h2>
+      <div style="display:flex;gap:10px"><span class="num">1</span><div><b>Your project is saved</b><br><span class="dim">So anything can be undone.</span></div></div>
+      <div style="display:flex;gap:10px"><span class="num">2</span><div><b>The AI builds it</b><br><span class="dim">Watch, or come back later.</span></div></div>
+      <div style="display:flex;gap:10px"><span class="num">3</span><div><b>You try the result</b><br><span class="dim">Keep it, undo it, or ask for a tweak.</span></div></div></section>
+    <section class="panel"><div class="row"><h2 style="font-size:14px">Where it fits</h2><a><b>Change</b></a></div><b>Talking to customers</b><div class="dim">New. Nothing in your shop covers this yet, so I'll add it to the product map.</div></section>
+  </div></div>
+</div></template>
+
+<template id="v-building"><div class="page">
+  <div class="crumb"><a data-go="home">Home</a> / Fix the sign-up error</div>
+  <div class="row" style="align-items:flex-start;flex-wrap:wrap"><div style="display:flex;flex-direction:column;gap:8px"><h1 style="font-size:20px" data-slot="btitle">Building: Fix the sign-up error</h1><div style="display:flex;gap:6px;flex-wrap:wrap" data-slot="bchips"></div></div>
+    <div style="display:flex;gap:8px"><button class="btn" data-go="home">Back to home</button><button class="btn" style="border-color:var(--red);color:var(--red)">Stop</button></div></div>
+  <div data-slot="blocked"></div>
+  <div class="bar" style="height:6px"><i style="width:58%" data-slot="bbar"></i></div>
+  <div class="split"><div class="l">
+    <section class="panel" style="padding:0;gap:0"><div class="row" style="padding:12px 18px"><h2 style="font-size:14px">Steps</h2><a class="dim"><b>Show technical details →</b></a></div>
+      <div class="step"><span class="num done">✓</span><div style="flex:1"><div class="row"><b style="font-size:14px">Find the problem</b><span class="chip">done · 32s</span></div><div class="dim">The email field rejects addresses longer than 30 characters.</div></div></div>
+      <div class="step" style="background:var(--teal-panel)" data-slot="step2wrap"><span class="num now" data-slot="step2num">2</span><div style="flex:1;display:flex;flex-direction:column;gap:6px"><div class="row"><b style="font-size:14px">Fix the sign-up form</b><span data-slot="step2chip"></span></div>
+        <div class="act"><span class="t">09:38:30</span><span>Read the sign-up form and its rules</span></div>
+        <div class="act"><span class="t">09:38:41</span><span>Raised the email length limit to the standard 254 characters</span></div>
+        <div class="act"><span class="t">09:38:52</span><span>Updated the error message so it explains what is wrong</span></div>
+        <div class="act" data-slot="lastact"></div></div></div>
+      <div class="step"><span class="num">3</span><div style="flex:1"><div class="row"><b style="font-size:14px" class="dim">Check it works</b><span class="chip">up next</span></div><div class="dim">Runs every automatic test, then asks for a second opinion.</div></div></div></section>
+    <section class="panel" style="flex-direction:row;flex-wrap:wrap;align-items:center"><div style="flex:1 1 280px"><b>You don't need to stay.</b> <span class="dim">This keeps going if you close the window. n-dx notifies you when it's ready or if it needs you.</span></div><button class="btn" data-fire="ready">Simulate: finished</button></section>
+  </div><div class="r">
+    <section class="panel"><h2 style="font-size:14px">You asked for</h2><div>People with long email addresses can't sign up. Fix it.</div><span class="eyebrow">Done when</span><div style="display:flex;gap:10px"><span class="ring"></span><div>A long email address can sign up.</div></div><div style="display:flex;gap:10px"><span class="ring"></span><div>A wrong address shows a clear message.</div></div></section>
+    <section class="panel"><h2 style="font-size:14px">Cost so far</h2><div class="row"><span class="dim">This build</span><span class="mono">$0.04</span></div><div class="row"><span class="dim">Stops if it passes</span><span class="mono">$0.50</span></div><div class="bar"><i style="width:8%"></i></div></section>
+    <section class="panel" style="background:var(--teal-panel);border-color:var(--teal-dim)"><h2 style="font-size:14px">Safe to stop</h2><div>Stopping puts your project back to the save point from 09:38.</div></section>
+  </div></div>
+</div></template>
+
+<template id="v-result"><div class="page">
+  <div class="crumb"><a data-go="home">Home</a> / Contact page</div>
+  <div class="row" style="align-items:flex-start;flex-wrap:wrap"><div style="display:flex;flex-direction:column;gap:8px"><h1 style="font-size:20px">Contact page is ready to try</h1><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip amber">waiting for you</span><span class="chip">3 steps finished</span><span class="chip">took 2m 14s</span><span class="chip">cost $0.06</span></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-go="home" data-also="resolve:ready">Undo</button><button class="btn">Ask for a tweak</button><button class="btn primary" data-go="home" data-also="resolve:ready">Keep it</button></div></div>
+  <div class="split"><div class="l">
+    <section class="panel" style="padding:0;gap:0;overflow:hidden"><div class="row" style="padding:10px 14px;border-bottom:1px solid var(--border)"><span class="eyebrow">Try it</span><span class="chip mono" style="flex:1;background:var(--bg);border:1px solid var(--border);padding:4px 10px">my-shop.local/contact</span><a><b>Open in a new tab →</b></a></div>
+      <div class="preview"><div class="row" style="color:#5c6078"><b style="color:#1a1d2e">My Shop</b><span>Home · Products · <b style="color:#1a1d2e">Contact</b></span></div><div style="font-size:20px;font-weight:700">Get in touch</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:480px"><div class="in">Your name</div><div class="in">Email address</div></div><div class="in" style="max-width:480px;min-height:70px">How can we help?</div><div style="align-self:flex-start;background:#1a1d2e;color:#fff;border-radius:6px;padding:8px 16px;font-weight:600">Send message</div></div></section>
+    <section class="panel"><h2 style="font-size:14px">What changed</h2>
+      <div style="display:flex;gap:10px"><span class="tick">✓</span><div><b>A new Contact page</b> <span class="dim">with name, email and message fields.</span></div></div>
+      <div style="display:flex;gap:10px"><span class="tick">✓</span><div><b>A Contact link in the menu</b> <span class="dim">on every page.</span></div></div>
+      <div style="display:flex;gap:10px"><span class="tick">✓</span><div><b>Messages are emailed to you</b> <span class="dim">at the address in your shop settings.</span></div></div></section>
+  </div><div class="r">
+    <section class="panel"><h2 style="font-size:14px">Checks</h2><div class="row"><span class="dim">Automatic tests</span><b style="color:var(--teal)">14 of 14 pass</b></div><div class="row"><span class="dim">Second opinion</span><b>No problems found</b></div></section>
+    <section class="panel" style="background:var(--teal-panel);border-color:var(--teal-dim)"><h2 style="font-size:14px">Safe to undo</h2><div>Your project was saved before this build started. Undo puts everything back exactly as it was.</div></section>
+  </div></div>
+</div></template>
+
+<template id="v-welcome"><div class="page" style="max-width:860px">
+  <h1 style="font-size:22px">Welcome to n-dx</h1><div style="font-size:15px;color:#c9cce0">Say what you want. The AI builds it in your project. You try it, then keep it or undo it.</div>
+  <section class="panel" style="flex-direction:row;align-items:center;flex-wrap:wrap"><span class="num done">✓</span><div style="flex:1 1 240px"><b style="font-size:14px">Connect your AI</b><div class="dim">Claude is connected and signed in.</div></div><span class="chip teal"><span class="dot"></span>connected</span></section>
+  <section class="panel" style="border-color:var(--border-strong);gap:14px"><div style="display:flex;gap:12px;align-items:center"><span class="num now">2</span><div><h2 style="font-size:14px">Choose a project</h2><div class="dim">A project is a folder on your computer. The AI only works inside it.</div></div></div>
+    <div class="cols"><button class="choice" aria-pressed="true" data-opt><span class="tile">◆</span><b style="font-size:15px">Try the sample</b><span class="dim">A small shop website made for practice.</span><span class="chip teal">best for a first try</span></button><button class="choice" aria-pressed="false" data-opt><span class="tile">+</span><b style="font-size:15px">Start something new</b><span class="dim">Name it and pick where it lives.</span><span class="chip">empty folder</span></button><button class="choice" aria-pressed="false" data-opt><span class="tile">▤</span><b style="font-size:15px">Open a folder</b><span class="dim">Use a project you already have.</span><span class="chip">existing project</span></button></div>
+    <div class="card"><span class="eyebrow">Before you start</span><div><b>It stays in this folder.</b> <span class="dim">The AI can change files in the project and nowhere else.</span></div><div><b>Everything can be undone.</b> <span class="dim">Each build starts by saving your project.</span></div><div><b>Spending is capped.</b> <span class="dim">Builds stop at $10 a week.</span></div></div>
+    <div class="row"><span class="dim">Takes about a minute.</span><button class="btn primary" style="min-height:40px;padding:0 22px" data-go="home">Set up the sample</button></div></section>
+  <section class="panel" style="flex-direction:row;align-items:center"><span class="num">3</span><div><b class="dim" style="font-size:14px">Make your first request</b><div class="dim">One sentence is enough.</div></div></section>
+</div></template>
+
+<script>
+(function(){
+'use strict';
+var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+var KEY='ndx-simple-desktop-v1';
+
+var ITEMS={
+  ready:{tone:'amber',kind:'Result ready',title:'Contact page is ready to try',body:'3 steps finished, all checks passed, cost $0.06.',action:'Try it',go:'result'},
+  question:{tone:'amber',kind:'Question',title:'Faster checkout needs an answer',body:'One question before this can start.',action:'Answer',go:'ask'},
+  claude:{tone:'red',kind:'AI blocked',title:'Claude was signed out',body:'"Fix the sign-up error" is paused at step 2. Nothing was lost.',action:'Get help',guide:'claude'},
+  codex:{tone:'red',kind:'AI blocked',title:'Codex reached its usage limit',body:'Resets at 3:40 pm. "Dark mode for the shop" is waiting.',action:'See options',guide:'codex'},
+  cost:{tone:'red',kind:'Limit reached',title:'Weekly spending limit reached',body:'$10.00 of $10.00 used. New builds are paused.',action:'Review limit',guide:'cost'}
+};
+var GUIDE={
+  claude:{text:'Claude stopped answering at 9:41. The reason: this computer was signed out of Claude.\n\nYour build "Fix the sign-up error" is paused at step 2 of 3. Your project is safe at the 9:38 save point, and the two finished changes are kept.\n\nWhat would you like to do?',
+    acts:[{l:'Sign in to Claude',p:1,done:'Signed in. "Fix the sign-up error" picked up again at step 2.'},{l:'Continue this build with Codex',done:'Switched this build to Codex. It restarted step 2 from your save point.'},{l:'Pause for now',done:'Paused. Your project is at the 9:38 save point. Start it again from Home whenever you like.'}]},
+  codex:{text:'Codex has used up its allowance for now and won\'t accept new work until 3:40 pm.\n\nNothing was running, so nothing was interrupted. "Dark mode for the shop" is waiting to start.',
+    acts:[{l:'Build it with Claude instead',p:1,done:'Started "Dark mode for the shop" with Claude.'},{l:'Start automatically at 3:40 pm',done:'Scheduled. I\'ll start it at 3:40 pm and notify you when it\'s ready.'},{l:'Leave it as an idea',done:'Left in Ideas. Nothing will start on its own.'}]},
+  cost:{text:'You\'ve reached the $10.00 weekly limit you set, so new builds are paused. Running builds were allowed to finish.\n\nThe limit resets on Monday. This week went on 14 builds, the largest being "Contact page" at $0.06.',
+    acts:[{l:'Raise the limit to $20 this week',p:1,done:'Limit raised to $20 for this week only. Builds can start again.'},{l:'Wait until Monday',done:'Okay. Builds resume on Monday. Ideas you add meanwhile are saved.'}]}
+};
+var SECTIONS={
+  needs:{name:'Needs you',g:'!',pinned:true},
+  projects:{name:'Projects',g:'P'},
+  building:{name:'Building now',g:'B'},
+  ideas:{name:'Ideas',g:'I'},
+  results:{name:'Recent results',g:'R'},
+  cost:{name:'Cost this week',g:'$'},
+  ai:{name:'AI connections',g:'A'},
+  map:{name:'Product map',g:'M',ext:'graview'},
+  team:{name:'Team activity',g:'T',ext:'team'}
+};
+var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,log:[],said:'',picker:false};
+var S=load();
+function load(){try{var j=JSON.parse(localStorage.getItem(KEY));if(j&&j.shown)return Object.assign({},DEFAULTS,j)}catch(e){}return JSON.parse(JSON.stringify(DEFAULTS))}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function has(id){return S.items.indexOf(id)>=0}
+function blocked(){return has('claude')}
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+
+/* ── needs-you items ── */
+function fire(id){
+  if(!has(id))S.items.unshift(id);
+  showBanner(id);render();
+}
+function resolve(id){S.items=S.items.filter(function(x){return x!==id});var b=$('#banners [data-b="'+id+'"]');if(b)b.remove()}
+function openItem(id){
+  var it=ITEMS[id];var b=$('#banners [data-b="'+id+'"]');if(b)b.remove();
+  if(it.guide){S.guide=true;var last=S.log[S.log.length-1];if(!(last&&last.item===id&&!last.used))S.log.push({who:'guide',text:GUIDE[id].text,item:id});}
+  else S.view=it.go;
+  render();
+}
+function showBanner(id){
+  var old=$('#banners [data-b="'+id+'"]');if(old)old.remove();
+  var it=ITEMS[id],b=el('div','banner');b.dataset.b=id;
+  var ic=el('span','logo','dx');b.appendChild(ic);
+  var body=el('div');body.style.flex='1';
+  var who=el('div','who');who.appendChild(el('span',null,'n-dx · '+it.kind));who.appendChild(el('span',null,'now'));body.appendChild(who);
+  body.appendChild(el('div','ti',it.title));body.appendChild(el('div',null,it.body));
+  var acts=el('div','acts');var a=el('button','btn sm primary',it.action);a.dataset.open=id;acts.appendChild(a);
+  var l=el('button','btn sm','Later');l.dataset.dismiss=id;acts.appendChild(l);body.appendChild(acts);b.appendChild(body);
+  $('#banners').prepend(b);
+}
+
+/* ── sidebar ── */
+function secBody(id){
+  var box=el('div','sec-b');
+  function item(dot,ti,su,attrs){var b=el('button','item');var d=el('span','dot '+(dot||''));b.appendChild(d);var w=el('span');w.appendChild(el('div','ti',ti));if(su)w.appendChild(el('div','su',su));b.appendChild(w);for(var k in attrs||{})b.dataset[k]=attrs[k];box.appendChild(b);return b}
+  if(id==='needs'){
+    if(!S.items.length)box.appendChild(el('div','empty','Nothing needs you right now.'));
+    S.items.forEach(function(i){var it=ITEMS[i];var b=item(it.tone==='red'?'red':'amber',it.title,it.body,{open:i});b.className='item need'+(it.tone==='red'?' red':'')});
+  }else if(id==='projects'){
+    item(S.items.length?'amber':'', 'my-shop', S.items.length?S.items.length+' need you · 1 building':'1 building',{go:'home'});
+    item('off','n-dx-sample','Practice project · idle',{go:'welcome'});
+  }else if(id==='building'){
+    item(blocked()?'red':'', 'Fix the sign-up error', blocked()?'Paused at step 2 of 3':'Step 2 of 3 · $0.04',{go:'building'});
+  }else if(id==='ideas'){
+    item('off','Dark mode for the shop','About 2 steps',{go:'home'});item('amber','Faster checkout','Needs an answer',{go:'ask'});
+  }else if(id==='results'){
+    item('','New logo in the header','Kept yesterday',{go:'home'});item('','Opening hours on the home page','Kept on Monday',{go:'home'});
+  }else if(id==='cost'){
+    var over=has('cost');var w=el('div');w.style.padding='2px 8px';var r=el('div','row');r.appendChild(el('b',null,over?'$10.00':'$1.20'));r.appendChild(el('span','dim','of $10 limit'));w.appendChild(r);
+    var bar=el('div','bar');bar.style.marginTop='6px';var i=el('i');i.style.width=over?'100%':'12%';if(over)i.style.background='var(--red)';bar.appendChild(i);w.appendChild(bar);box.appendChild(w);
+  }else if(id==='ai'){
+    item(blocked()?'red':'', 'Claude', blocked()?'Signed out':'Connected · used for builds',blocked()?{open:'claude'}:{});
+    item(has('codex')?'red':'', 'Codex', has('codex')?'Usage limit until 3:40 pm':'Connected · standby',has('codex')?{open:'codex'}:{});
+  }else if(id==='map'){
+    item('','Talking to customers','1 feature · new',{});item('','Checkout','4 features · all working',{});item('','Catalogue','6 features · all working',{});
+  }else if(id==='team'){
+    item('off','No teammates yet','Invite someone from Advanced',{});
+  }
+  return box;
+}
+function renderSide(){
+  var side=$('#side'),rail=S.sideW<110;side.style.width=(rail?56:S.sideW)+'px';side.classList.toggle('rail',rail);
+  var root=$('#sections');root.textContent='';
+  S.shown.forEach(function(id,idx){
+    var def=SECTIONS[id];if(!def)return;
+    var sec=el('div','sec'),h=el('div','sec-h'),t=el('button','t');t.dataset.fold=id;t.setAttribute('aria-expanded',String(!S.closed[id]));t.title=def.name;
+    t.appendChild(el('span','caret',S.closed[id]?'▸':'▾'));
+    if(rail){var g=el('span','glyph',def.g);if(id==='needs'&&S.items.length){g.style.background='#ff453a';g.style.color='#fff';g.textContent=S.items.length}t.appendChild(g)}
+    var lbl=el('span','eyebrow lbl',def.name);t.appendChild(lbl);
+    if(id==='needs'&&S.items.length&&!rail)t.appendChild(el('span','badge',S.items.length));
+    if(def.ext&&!rail)t.appendChild(el('span','chip','extension'));
+    h.appendChild(t);
+    var tools=el('span','sec-tools');
+    if(idx>0){var up=el('button','icon-btn','↑');up.dataset.up=id;up.title='Move up';up.setAttribute('aria-label','Move '+def.name+' up');tools.appendChild(up)}
+    if(!def.pinned){var x=el('button','icon-btn','✕');x.dataset.hide=id;x.title='Hide section';x.setAttribute('aria-label','Hide '+def.name);tools.appendChild(x)}
+    h.appendChild(tools);sec.appendChild(h);
+    if(!S.closed[id])sec.appendChild(secBody(id));
+    root.appendChild(sec);
+  });
+  var hidden=Object.keys(SECTIONS).filter(function(k){return S.shown.indexOf(k)<0});
+  var add=el('div','add'),ab=el('button',null,'+ Add a section');ab.dataset.act='picker';ab.setAttribute('aria-expanded',String(S.picker));add.appendChild(ab);
+  if(S.picker){
+    var p=el('div','picker');
+    var own=hidden.filter(function(k){return !SECTIONS[k].ext}),ext=hidden.filter(function(k){return SECTIONS[k].ext});
+    if(!hidden.length)p.appendChild(el('div','empty','Every section is already showing.'));
+    if(own.length)p.appendChild(el('div','eyebrow','Built in'));
+    own.forEach(function(k){var b=el('button','item');b.appendChild(el('span','glyph',SECTIONS[k].g));b.appendChild(el('span','ti',SECTIONS[k].name));b.dataset.show=k;p.appendChild(b)});
+    if(ext.length)p.appendChild(el('div','eyebrow','From extensions'));
+    ext.forEach(function(k){var b=el('button','item');b.appendChild(el('span','glyph',SECTIONS[k].g));b.appendChild(el('span','ti',SECTIONS[k].name));b.dataset.show=k;p.appendChild(b)});
+    add.appendChild(p);
+  }
+  root.appendChild(add);
+}
+
+/* ── main view ── */
+function renderMain(){
+  var tpl=$('#v-'+S.view)||$('#v-home'),main=$('#main');main.textContent='';main.appendChild(tpl.content.cloneNode(true));
+  var slot=function(n){return $('[data-slot="'+n+'"]',main)};
+  if(S.view==='home'){
+    var s=slot('strip');
+    if(S.items.length){var it=ITEMS[S.items[0]];var d=el('section','strip'+(it.tone==='red'?' red':''));
+      var e=el('span','eyebrow','Needs you'+(S.items.length>1?' · '+S.items.length:''));e.style.color=it.tone==='red'?'var(--red)':'var(--amber)';d.appendChild(e);
+      var t=el('div');t.style.flex='1 1 280px';t.appendChild(el('b',null,it.title+' '));t.appendChild(el('span','dim',it.body));d.appendChild(t);
+      var b=el('button','btn primary',it.action);b.dataset.open=S.items[0];d.appendChild(b);s.appendChild(d)}
+    var c=slot('buildchip');var chip=el('span','chip'+(blocked()?' red':''));chip.appendChild(el('span','dot'+(blocked()?' red':'')));chip.appendChild(document.createTextNode(blocked()?'paused · needs you':'step 2 of 3 · $0.04'));c.appendChild(chip);
+  }
+  if(S.view==='ask'&&S.said)slot('said').textContent=S.said;
+  if(S.view==='building'){
+    var bl=blocked();
+    slot('btitle').textContent=(bl?'Paused: ':'Building: ')+'Fix the sign-up error';
+    var chips=slot('bchips');[[bl?'paused · AI blocked':'working · 1m 20s',bl?'red':'teal'],['step 2 of 3',''],['$0.04 so far','']].forEach(function(c){chips.appendChild(el('span','chip '+c[1],c[0]))});
+    slot('step2chip').appendChild(el('span','chip '+(bl?'red':'teal'),bl?'paused here':'working now'));
+    var la=slot('lastact');la.appendChild(el('span','t',bl?'09:41:12':'09:39:04'));var lt=el('b',null,bl?'Stopped: Claude is not answering':'Adding a test for long email addresses');la.appendChild(lt);la.style.background=bl?'var(--red-bg)':'var(--teal-bg)';
+    if(bl){slot('step2num').className='num paused';slot('step2wrap').style.background='transparent';slot('bbar').style.background='var(--red)';
+      var d2=el('section','strip red');var e2=el('span','eyebrow','Needs you');e2.style.color='var(--red)';d2.appendChild(e2);var t2=el('div');t2.style.flex='1 1 280px';t2.appendChild(el('b',null,'Claude was signed out. '));t2.appendChild(el('span','dim','This build is paused and your work so far is kept.'));d2.appendChild(t2);var b2=el('button','btn primary','Get help');b2.dataset.open='claude';d2.appendChild(b2);slot('blocked').appendChild(d2)}
+  }
+  main.scrollTop=0;
+}
+
+/* ── guide ── */
+function answer(q){
+  var s=q.toLowerCase();
+  if(/doing|right now|progress/.test(s))return blocked()?'Nothing is running. "Fix the sign-up error" is paused at step 2 because Claude was signed out.':'"Fix the sign-up error" is on step 2 of 3: it is adding a test for long email addresses. About a minute left.';
+  if(/stop|block|why|wrong|stuck/.test(s))return blocked()?'Claude was signed out on this computer at 9:41, so the build could not continue. Signing in again resumes it from step 2.':(has('codex')?'Codex reached its usage limit and resets at 3:40 pm. Claude is still available.':'Nothing is stopped. One build is running normally.');
+  if(/spen|cost|money|\$/.test(s))return has('cost')?'You have used $10.00 of your $10.00 weekly limit, so new builds are paused until Monday.':'$1.20 of your $10.00 weekly limit, across 14 builds. The current build has cost $0.04.';
+  return 'I can tell you what is building, why something stopped, what is waiting on you and what you have spent. To change your project, use the ask box on Home.';
+}
+function renderGuide(){
+  var g=$('#guide');g.classList.toggle('open',S.guide);$('#guideBtn').setAttribute('aria-pressed',String(S.guide));
+  var m=$('#gmode');m.className='chip '+(blocked()?'amber':'teal');m.textContent=blocked()?'Built-in answers only while Claude is blocked':'Answering with Claude';
+  var log=$('#glog');log.textContent='';
+  if(!S.log.length)log.appendChild(el('div','msg','Hello. I keep track of every project, build and limit, so ask me if anything is unclear. If something stops, I\'ll explain why here and offer a way forward.'));
+  S.log.forEach(function(e,i){
+    var d=el('div','msg'+(e.who==='you'?' you':''));e.text.split('\n\n').forEach(function(p,j){var x=el('div',null,p);if(j)x.style.marginTop='8px';d.appendChild(x)});
+    if(e.item&&!e.used&&has(e.item)){var a=el('div','acts');GUIDE[e.item].acts.forEach(function(act,k){var b=el('button','btn'+(act.p?' primary':''),act.l);b.dataset.gact=i+':'+k;a.appendChild(b)});d.appendChild(a)}
+    log.appendChild(d);
+  });
+  log.scrollTop=log.scrollHeight;
+}
+function ask(q){if(!q.trim())return;S.guide=true;S.log.push({who:'you',text:q});S.log.push({who:'guide',text:answer(q)});render()}
+
+/* ── chrome ── */
+function renderChrome(){
+  var n=S.items.length;
+  $('#dockBadge').textContent=n||'';$('#dockBadge').style.display=n?'inline-flex':'none';
+  var tc=$('#trayCount');tc.textContent=n||'';tc.className=n?'badge':'';
+  var st=$('#status');st.textContent='';
+  function s(dot,text){var x=el('span');x.appendChild(el('span','dot '+dot));x.appendChild(document.createTextNode(text));st.appendChild(x)}
+  s(blocked()?'red':'',blocked()?'Claude blocked · signed out':'AI connected · Claude');
+  s(has('codex')?'red':'off',has('codex')?'Codex at its limit until 3:40 pm':'Codex on standby');
+  s(blocked()?'off':'',blocked()?'0 building · 1 paused':'1 building');
+  if(n)s('amber',n+' need'+(n===1?'s':'')+' you');
+  var sp=el('span','sp');st.appendChild(sp);st.appendChild(el('span',null,has('cost')?'$10.00 of $10 this week':'$1.20 of $10 this week'));
+}
+function render(){renderSide();renderMain();renderGuide();renderChrome();save()}
+
+/* ── events ── */
+document.addEventListener('click',function(ev){
+  var t=ev.target.closest('button,a');if(!t)return;var d=t.dataset;
+  if(d.also){var p=d.also.split(':');if(p[0]==='resolve')resolve(p[1])}
+  if(d.fire){fire(d.fire);return}
+  if(d.open){openItem(d.open);return}
+  if(d.dismiss){var b=t.closest('.banner');if(b)b.remove();return}
+  if(d.go){S.view=d.go;render();return}
+  if(d.fold){if(S.sideW<110){S.sideW=270;S.closed[d.fold]=false}else S.closed[d.fold]=!S.closed[d.fold];render();return}
+  if(d.hide){S.shown=S.shown.filter(function(x){return x!==d.hide});render();return}
+  if(d.show){S.shown.push(d.show);render();return}
+  if(d.up){var i=S.shown.indexOf(d.up);if(i>0){S.shown.splice(i,1);S.shown.splice(i-1,0,d.up)}render();return}
+  if(d.q){ask(d.q);return}
+  if(d.gact){var q=d.gact.split(':'),e=S.log[+q[0]],act=GUIDE[e.item].acts[+q[1]];e.used=true;S.log.push({who:'you',text:act.l});S.log.push({who:'guide',text:act.done});resolve(e.item);render();return}
+  if(d.opt!==undefined){$$('[data-opt]',t.parentNode).forEach(function(o){o.setAttribute('aria-pressed',String(o===t))});return}
+  if(d.act==='toggle-side'){S.sideW=S.sideW<110?270:56;render()}
+  else if(d.act==='toggle-guide'){S.guide=!S.guide;render()}
+  else if(d.act==='picker'){S.picker=!S.picker;render()}
+  else if(d.act==='focus-needs'){if(S.sideW<110)S.sideW=270;S.closed.needs=false;if(S.shown.indexOf('needs')<0)S.shown.unshift('needs');render()}
+  else if(d.act==='clear'){S.items=[];$('#banners').textContent='';render()}
+  else if(d.act==='reset'){try{localStorage.removeItem(KEY)}catch(e){}S=JSON.parse(JSON.stringify(DEFAULTS));$('#banners').textContent='';render()}
+});
+document.addEventListener('submit',function(ev){
+  ev.preventDefault();
+  if(ev.target.id==='gform'){var i=$('#gin');ask(i.value);i.value='';return}
+  if(ev.target.dataset.form==='ask'){var v=$('#ask').value.trim();S.said=v||'Add a contact page with a form that emails me';S.view='ask';render()}
+});
+/* drag to resize the sidebar */
+(function(){var grip=$('#grip'),on=false;
+  grip.addEventListener('mousedown',function(e){on=true;grip.classList.add('on');e.preventDefault()});
+  document.addEventListener('mousemove',function(e){if(!on)return;var left=$('#side').getBoundingClientRect().left;var w=Math.round(e.clientX-left);S.sideW=w<110?56:Math.min(460,Math.max(200,w));renderSide()});
+  document.addEventListener('mouseup',function(){if(on){on=false;grip.classList.remove('on');save()}});
+})();
+render();
+})();
+</script>
+</body>
+</html>
