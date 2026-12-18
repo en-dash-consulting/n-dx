@@ -1,0 +1,217 @@
+/**
+ * `web serve` started as a watching child stops itself when its starter dies.
+ *
+ * A stand-in parent starts the real server the way `startDashboard` does
+ * (`tests/e2e-ui/helpers/dashboard-spawn.mjs`), the server starts a full
+ * `sv analyze`, and the stand-in is SIGKILLed — a test worker killed before
+ * its teardown. The server must run its graceful shutdown (the port file goes)
+ * and release the port, and the analysis tree it started must go with it.
+ *
+ * Without a watch — no `NDX_PARENT_PID`, or one naming a process that is not
+ * the server's parent — the server outlives its starter, as `ndx start`, the
+ * hub's per-project servers and a server started by hand always have.
+ *
+ * Liveness is judged by the port and by the stand-in liveness probe
+ * (`helpers/stand-in-liveness.ts`), never by a PID. A server left running is
+ * stopped by ending its probe connection (`web-serve`, registered by
+ * `tests/fixtures/orphan-tree/preload.mjs`).
+ *
+ * @see packages/llm-client/src/parent-watch.ts
+ * @see packages/web/src/cli/index.ts — the `serve` command's watch
+ */
+
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { connect, createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolveLayout } from "@n-dx/llm-client";
+import { assertFreshServerBuild } from "../helpers/built-server-guard.js";
+import { startLivenessProbe, type LivenessProbe } from "../helpers/stand-in-liveness.js";
+import { removeTempDir } from "../helpers/temp-dir.js";
+
+const WEB_PKG = resolve(fileURLToPath(import.meta.url), "../../..");
+const REPO_ROOT = resolve(WEB_PKG, "../..");
+const WEB_CLI = join(WEB_PKG, "dist/cli/index.js");
+const CORE_CLI = join(REPO_ROOT, "packages/core/cli.js");
+const PRELOAD = pathToFileURL(join(WEB_PKG, "tests/fixtures/orphan-tree/preload.mjs")).href;
+const DASHBOARD_SPAWN = pathToFileURL(join(WEB_PKG, "tests/e2e-ui/helpers/dashboard-spawn.mjs")).href;
+
+/** The watch polls every 500 ms, and terminateOwnTree gives children a grace period. */
+const GONE_WITHIN_MS = 20_000;
+/** How long an unwatched server is given to (wrongly) stop after its starter dies. */
+const OUTLIVES_FOR_MS = 3_000;
+/** How long cleanup gives a stand-in to exit once its probe connection is ended. */
+const STOP_WITHIN_MS = 10_000;
+
+type Mode = "watched" | "unwatched" | "foreign-pid";
+
+/**
+ * The stand-in parent. `watched` is startDashboard's spawn; `unwatched` has no
+ * NDX_PARENT_PID; `foreign-pid` names a live process that is not its parent
+ * (the test worker), with the IPC channel a watch would use.
+ */
+const STAND_IN = `
+  const { spawn } = await import("node:child_process");
+  const { mode, webCli, dir, port, cwd, foreignPid, spawnModule } = JSON.parse(process.env.STAND_IN_CONFIG);
+  delete process.env.STAND_IN_CONFIG;
+  const args = [webCli, "serve", "--port=" + port, dir];
+  let server;
+  if (mode === "watched") {
+    const { spawnDashboardServer } = await import(spawnModule);
+    server = spawnDashboardServer(webCli, dir, port, { cwd });
+  } else if (mode === "foreign-pid") {
+    server = spawn(process.execPath, args, { cwd, stdio: ["pipe", "pipe", "pipe", "ipc"], env: { ...process.env, NDX_PARENT_PID: String(foreignPid) } });
+    server.channel.unref();
+  } else {
+    server = spawn(process.execPath, args, { cwd, stdio: "pipe" });
+  }
+  server.stdout.on("data", (d) => process.stderr.write(d));
+  server.stderr.on("data", (d) => process.stderr.write(d));
+  setInterval(() => {}, 60_000);
+`;
+
+function freePort(): Promise<number> {
+  return new Promise((done, reject) => {
+    const srv = createServer();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      srv.close(() => done(typeof addr === "object" && addr ? addr.port : 0));
+    });
+  });
+}
+
+/** Whether something accepts a connection on the port. */
+function listening(port: number): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = connect(port, "127.0.0.1");
+    socket.once("connect", () => { socket.destroy(); done(true); });
+    socket.once("error", () => done(false));
+  });
+}
+
+let dir: string;
+let standIn: ChildProcess | null = null;
+let probe: LivenessProbe | null = null;
+
+interface Booted {
+  port: number;
+  base: string;
+  /** Everything the stand-in relayed from the server, for failure messages. */
+  output(): string;
+}
+
+async function boot(mode: Mode): Promise<Booted> {
+  probe = await startLivenessProbe();
+  const port = await freePort();
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    NODE_OPTIONS: [process.env["NODE_OPTIONS"], `--import=${PRELOAD}`].filter(Boolean).join(" "),
+    NDX_TEST_ORPHAN_DIR: dir,
+    ...probe.env,
+    NDX_PREFLIGHT_PAUSE_MS: "0",
+    STAND_IN_CONFIG: JSON.stringify({
+      mode, webCli: WEB_CLI, dir, port, cwd: WEB_PKG, foreignPid: process.pid, spawnModule: DASHBOARD_SPAWN,
+    }),
+  };
+  // A value inherited from whatever started this worker must not reach the server.
+  delete env["NDX_PARENT_PID"];
+  const proc = spawn(process.execPath, ["--input-type=module", "-e", STAND_IN], {
+    // Never the project as cwd: Windows locks a process's cwd outright.
+    cwd: WEB_PKG,
+    stdio: ["ignore", "ignore", "pipe"],
+    env,
+    windowsHide: true,
+  });
+  standIn = proc;
+  let out = "";
+  proc.stderr!.on("data", (d: Buffer) => { out += d.toString(); });
+  const base = `http://127.0.0.1:${port}`;
+  await vi.waitFor(async () => {
+    if (proc.exitCode !== null) throw new Error(`stand-in parent exited early:\n${out}`);
+    expect((await fetch(`${base}/api/status`)).ok).toBe(true);
+  }, { timeout: 30_000, interval: 200 });
+  await probe.waitForRegistered(["web-serve"], 10_000);
+  return { port, base, output: () => out };
+}
+
+async function killStandIn(): Promise<void> {
+  const proc = standIn!;
+  const exited = new Promise((done) => proc.once("exit", done));
+  proc.kill("SIGKILL");
+  await exited;
+}
+
+describe("web serve and the process that started it", () => {
+  beforeAll(async () => {
+    assertFreshServerBuild();
+    dir = await mkdtemp(join(tmpdir(), "ndx-serve-parent-watch-"));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+    git("init", "-q");
+    await writeFile(join(dir, "README.md"), "parent watch fixture\n");
+    git("add", "README.md");
+    git("-c", "user.email=t@test.local", "-c", "user.name=t", "commit", "-q", "-m", "init");
+    execFileSync("node", [CORE_CLI, "init", "--provider=local", "--no-claude", "--no-codex", dir], {
+      stdio: "pipe",
+      env: { ...process.env, NDX_INIT_LAYOUT: "v1" },
+    });
+    execFileSync("node", [CORE_CLI, "config", "llm.local.port", String(await freePort()), dir], { stdio: "pipe" });
+    execFileSync("node", [CORE_CLI, "config", "llm.local.maxRetries", "0", dir], { stdio: "pipe" });
+  }, 180_000);
+
+  afterEach(async () => {
+    if (standIn && standIn.exitCode === null && standIn.signalCode === null) await killStandIn();
+    standIn = null;
+    // A server, tool or leaf that outlived its case is stopped over its connection.
+    const current = probe;
+    probe = null;
+    if (current) {
+      try { await current.stopSurvivors(STOP_WITHIN_MS); }
+      finally { await current.close(); }
+    }
+  });
+
+  afterAll(async () => {
+    if (dir) await removeTempDir(dir);
+  });
+
+  it("a watched server shuts down gracefully, with its sv analyze tree, when its starter is SIGKILLed", async () => {
+    const { port, base, output } = await boot("watched");
+    const portFile = resolveLayout(dir).webPortFile;
+    expect(existsSync(portFile), "server wrote its port file").toBe(true);
+    const res = await fetch(`${base}/api/commands/sv-analyze`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ full: true }),
+    });
+    expect(res.status, await res.text()).toBe(202);
+    const tree = ["sourcevision", "sourcevision-leaf"];
+    await probe!.waitForRegistered(tree, 60_000);
+
+    await killStandIn();
+
+    await vi.waitFor(async () => {
+      expect(await listening(port), `server still listening on ${port}:\n${output()}`).toBe(false);
+      expect(probe!.alive().filter((n) => [...tree, "web-serve"].includes(n)), "still connected").toEqual([]);
+    }, { timeout: GONE_WITHIN_MS, interval: 200 });
+    // Step 4 of the graceful shutdown; a crash or a forced exit leaves it behind.
+    expect(existsSync(portFile), "graceful shutdown removed the port file").toBe(false);
+  }, 180_000);
+
+  for (const mode of ["unwatched", "foreign-pid"] as const) {
+    it(`a ${mode === "unwatched" ? "server started without NDX_PARENT_PID" : "server whose NDX_PARENT_PID is not its parent"} keeps running when its starter dies`, async () => {
+      const { port, base } = await boot(mode);
+
+      await killStandIn();
+      await new Promise((r) => setTimeout(r, OUTLIVES_FOR_MS));
+
+      expect(await listening(port)).toBe(true);
+      expect((await fetch(`${base}/api/status`)).ok).toBe(true);
+      expect(probe!.isAlive("web-serve")).toBe(true);
+    }, 120_000);
+  }
+});

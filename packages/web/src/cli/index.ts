@@ -10,7 +10,7 @@
  */
 
 import { resolve } from "node:path";
-import { disableCwdCommandSearch, suppressKnownDeprecations, setVerbose, setDebug } from "@n-dx/llm-client";
+import { disableCwdCommandSearch, suppressKnownDeprecations, setVerbose, setDebug, watchParentProcess } from "@n-dx/llm-client";
 import { startServer } from "../server/start.js";
 import { startHub, DEFAULT_HUB_PORT } from "../hub/index.js";
 import { buildFeaturesResponse } from "../server/routes-features.js";
@@ -65,6 +65,13 @@ if (command === "serve") {
   // process's own isVerbose()/isDebug() flags (for its heartbeat/error
   // output) are unaffected, since those read module-local state, not env.
   delete process.env.NDX_DEBUG;
+
+  // A starter that names itself in NDX_PARENT_PID (a test helper, a parentWatch
+  // spawn) is watched: once it is gone, the server's children are stopped and
+  // the server gets SIGTERM, so its graceful shutdown runs. A no-op otherwise,
+  // so `ndx start`, the hub's project servers and a hand-started server are
+  // unaffected. Not on `hub`: it outlives whatever started it by design.
+  watchParentProcess();
 
   const dir = resolve(targetArg || ".");
   const dev = args.includes("--dev");
