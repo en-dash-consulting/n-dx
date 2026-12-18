@@ -31,8 +31,10 @@ export const PAGE_CSP = [
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   // Loopback WebSockets only: the live feeds are on this server, and some
-  // browsers do not yet match ws: against 'self'.
-  "connect-src 'self' ws://localhost:* ws://127.0.0.1:* ws://[::1]:*",
+  // browsers do not yet match ws: against 'self'. No IPv6 entry: CSP
+  // host-source grammar has no bracketed-literal form (Chromium logs
+  // `ws://[::1]:*` as an invalid source), and every server binds 127.0.0.1.
+  "connect-src 'self' ws://localhost:* ws://127.0.0.1:*",
   "frame-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
