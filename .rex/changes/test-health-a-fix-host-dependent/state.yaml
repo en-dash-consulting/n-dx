@@ -85,7 +85,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-18T19:58:38.546Z"
+    lastModified: "2026-12-18T22:23:26.483Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "24f7c4b8-8bed-4ed8-9a2a-5d1d41bb24ef":
     status: "completed"
@@ -284,6 +284,16 @@ items:
     activeIntervals: [{"end":"2026-12-18T04:17:50.714Z","start":"2026-12-18T04:04:08.385Z"},{"end":"2026-12-18T04:26:50.909Z","start":"2026-12-18T04:26:50.909Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 994b58adc02587f2fc9716429d7c696db3d62521]: sourcevision; root, sourcevision failed again on a re-run\nFailing tests (3):\n- reads a live process's command line\n- tests/unit/analyzers/analyze-progress.test.ts > readProcessCommandLine > reads a live process's command line\n  AssertionError: the given combination of arguments (null and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string\n- tests/e2e/prd-line-endings.test.js > reads a live process's command line"
     lastModified: "2026-12-18T04:26:50.909Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b486a94c-536a-405c-9286-5763db6dcc97":
+    status: "completed"
+    startedAt: "2026-12-18T22:23:50.608Z"
+    completedAt: "2026-12-18T22:25:38.228Z"
+    endedAt: "2026-12-18T22:25:38.228Z"
+    activeIntervals: [{"end":"2026-12-18T22:25:38.228Z","start":"2026-12-18T22:23:50.608Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "routes-hench-plan-queue.test.ts moved from web tests/unit/server to tests/integration/server (git rename, 100% similarity, 3b60c7af8). 13/13 pass unchanged."
+    lastModified: "2026-12-18T22:25:38.228Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "baa3ab8d-3233-4321-89a7-c97efb7b92f4":
     status: "completed"

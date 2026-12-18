@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "db35045c-4ca5-4a00-9199-fc1442f25e6b":
+    status: "completed"
+    startedAt: "2026-12-18T02:07:59.461Z"
+    completedAt: "2026-12-18T02:49:49.322Z"
+    endedAt: "2026-12-18T02:49:49.322Z"
+    activeIntervals: [{"end":"2026-12-18T02:44:14.490Z","start":"2026-12-18T02:07:59.461Z"},{"end":"2026-12-18T02:49:49.322Z","start":"2026-12-18T02:49:49.322Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 855cb6cdb360add742bca0c9530e283d88ef8e2e]: `node scripts/run-all-tests.mjs affected 855cb6cdb360add742bca0c9530e283d88ef8e2e` did not finish within 30m 0s and was killed; t…\nFailing tests (55):\n- reads the same identity twice for one process and different ones for two\n- Codex's spawn names no connection: no MCP server override and neither server's address\n- runs in a read-only sandbox that never asks for approval, fresh and resumed\n- carries the broker on every turn through -c flags, its credential only in the child's environment\n- follows a saved idle window for the tool timeout\n- without a broker endpoint, names no MCP server but still skips the user config and both features\n- turns off every project MCP server but the broker, re-reading the project config for each turn\n- refuses a turn when a project server declares neither command nor url, naming the file and the server, and spawns nothing\n… and 47 more"
+    resolutionType: "code-change"
+    resolutionDetail: "hub-update-restart.test.ts asserts the hub's dispatch order from its \"started queued\" log lines instead of the order two concurrently starting fake ndx children append to a log; all prior assertions kept (453867e56). Test-only, no changeset. 30/30 local repeats; closed on evidence, see the gate_verified_outside_sandbox log entry."
+    lastModified: "2026-12-18T02:49:49.322Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f602f2f1-ee1f-4f6c-8fee-5762c460bcf6":
+    status: "completed"
+    startedAt: "2026-12-18T02:49:49.322Z"
+    completedAt: "2026-12-18T02:49:49.322Z"
+    endedAt: "2026-12-18T02:49:49.322Z"
+    activeIntervals: [{"end":"2026-12-18T02:49:49.322Z","start":"2026-12-18T02:49:49.322Z"}]
+    appliedAt: "2026-12-18T02:49:49.322Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-18T02:06:17.794Z"
+    lastModified: "2026-12-18T02:49:49.322Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
