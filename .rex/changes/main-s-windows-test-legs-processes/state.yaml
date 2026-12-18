@@ -4,7 +4,14 @@ items:
     lastModified: "2026-12-16T16:59:34.700Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "10994075-faff-4693-9440-52ef29bfe3bd":
-    lastModified: "2026-12-18T18:45:43.403Z"
+    status: "completed"
+    startedAt: "2026-12-18T20:04:45.171Z"
+    completedAt: "2026-12-18T20:13:09.338Z"
+    endedAt: "2026-12-18T20:13:09.338Z"
+    activeIntervals: [{"end":"2026-12-18T20:13:09.338Z","start":"2026-12-18T20:04:45.171Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "web serve installs watchParentProcess; startDashboard spawns via shared dashboard-spawn.mjs with NDX_PARENT_PID, IPC on fd 3, process.execPath, parentWatchSpawnOptions. Fail-first integration test serve-parent-watch.test.ts."
+    lastModified: "2026-12-18T20:13:09.338Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4391fb11-096a-40cb-9b7b-5a2d2fa6374d":
     lastModified: "2026-12-16T19:42:56.636Z"
