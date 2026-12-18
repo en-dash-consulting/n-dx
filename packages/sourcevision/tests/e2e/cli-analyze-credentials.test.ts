@@ -7,6 +7,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -54,7 +55,7 @@ function analyzed(files: Record<string, string>): string {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), text);
   }
-  execFileSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], { encoding: "utf-8", timeout: 90_000 });
+  execFileSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], withHarnessEnv({ encoding: "utf-8" as const, timeout: 90_000 }));
   return dir;
 }
 

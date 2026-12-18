@@ -9,6 +9,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -49,7 +50,7 @@ describe("sv analyze --fast leaves copied-in third-party code out of the map", {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), content);
     }
-    const run = spawnSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast", "--third-party=js/charts/**"], { encoding: "utf-8", timeout: 90_000 });
+    const run = spawnSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast", "--third-party=js/charts/**"], withHarnessEnv({ encoding: "utf-8" as const, timeout: 90_000 }));
     status = run.status;
     output = `${run.stdout}${run.stderr}`;
   });
@@ -111,7 +112,7 @@ describe("sv analyze --fast counts a mirrored folder once", { timeout: 120_000 }
       write(`app/src/m${i}.js`, body);
       write(`edit/src/m${i}.js`, i < 2 ? body.replace(`return ${i}`, `return ${i} + 100`) : body);
     }
-    const run = spawnSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], { encoding: "utf-8", timeout: 90_000 });
+    const run = spawnSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], withHarnessEnv({ encoding: "utf-8" as const, timeout: 90_000 }));
     output = `${run.stdout}${run.stderr}`;
     expect(run.status, output).toBe(0);
   });

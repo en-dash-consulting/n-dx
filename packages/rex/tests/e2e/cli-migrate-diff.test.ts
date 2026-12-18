@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { formatPlanFile, type PlanFile } from "../../src/migrations/plan-file.js";
 import { v1ToV2, v1TreeSource } from "../../src/migrations/v1-to-v2/index.js";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cli = fileURLToPath(new URL("../../dist/cli/index.js", import.meta.url));
 
@@ -13,9 +14,9 @@ describe("rex migrate-diff", () => {
   let dir: string;
   let before: PlanFile;
   let after: PlanFile;
-  const run = (args: string[]) => spawnSync(process.execPath, [cli, "migrate-diff", ...args], {
-    cwd: dir, encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "pipe"],
-  });
+  const run = (args: string[]) => spawnSync(process.execPath, [cli, "migrate-diff", ...args], withHarnessEnv({
+    cwd: dir, encoding: "utf8" as const, timeout: 15_000, stdio: ["ignore", "pipe", "pipe"] as const,
+  }));
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "rex-plan-diff-"));
     before = await v1ToV2.plan(v1TreeSource([
