@@ -1,9 +1,21 @@
 schema: "rex/v2"
 items:
   "2871f9d7-aa08-4765-bc3f-4de87b94d6bc":
+    status: "completed"
+    startedAt: "2026-12-21T14:44:13.031Z"
+    completedAt: "2026-12-21T14:44:13.031Z"
+    endedAt: "2026-12-21T14:44:13.031Z"
+    activeIntervals: [{"end":"2026-12-21T14:44:13.031Z","start":"2026-12-21T14:44:13.031Z"}]
+    appliedAt: "2026-12-21T14:44:13.031Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-21T14:35:30.028Z"
-    lastModified: "2026-12-21T14:35:37.399Z"
+    lastModified: "2026-12-21T14:44:13.031Z"
     lastModifiedBy: "sterling.h@endash.us <sterling.h@endash.us>"
   "a5fe1ad7-92ff-4b27-8a81-e8269aab56a7":
-    lastModified: "2026-12-21T14:35:37.399Z"
+    status: "completed"
+    startedAt: "2026-12-21T14:44:04.889Z"
+    completedAt: "2026-12-21T14:44:13.031Z"
+    endedAt: "2026-12-21T14:44:13.031Z"
+    activeIntervals: [{"end":"2026-12-21T14:44:13.031Z","start":"2026-12-21T14:44:04.889Z"}]
+    lastModified: "2026-12-21T14:44:13.031Z"
     lastModifiedBy: "sterling.h@endash.us <sterling.h@endash.us>"
