@@ -11,5 +11,10 @@ items:
     lastModified: "2026-12-21T14:13:18.447Z"
     lastModifiedBy: "sterling.h@endash.us <sterling.h@endash.us>"
   "d21077fa-0911-4507-8458-650a2e15892f":
-    lastModified: "2026-12-21T14:13:18.447Z"
+    status: "completed"
+    startedAt: "2026-12-21T14:15:17.402Z"
+    completedAt: "2026-12-21T14:15:25.553Z"
+    endedAt: "2026-12-21T14:15:25.553Z"
+    activeIntervals: [{"end":"2026-12-21T14:15:25.553Z","start":"2026-12-21T14:15:17.402Z"}]
+    lastModified: "2026-12-21T14:15:25.553Z"
     lastModifiedBy: "sterling.h@endash.us <sterling.h@endash.us>"

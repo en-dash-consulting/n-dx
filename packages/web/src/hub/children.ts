@@ -32,9 +32,11 @@
  * - **health** — every interval the hub asks each child `GET /api/status`.
  *   A child that stops answering is marked unreachable and respawned once;
  *   a second failure stays visible as `unreachable` for the operator rather
- *   than looping. A withheld server is not asked: each tick tries its
- *   replacement again instead, outside that one-respawn budget, and is left
- *   untouched while the hub has no binary to replace it with.
+ *   than looping. A stop that was refused (the server's identity could not be
+ *   read) is not a respawn: the next tick tries again. A withheld server is
+ *   not asked for its health: each tick tries its replacement again instead,
+ *   outside that one-respawn budget, and is left untouched while the hub has
+ *   no binary to replace it with.
  * - **stop** — SIGTERM, grace period, SIGKILL.
  * - **close** — on the hub's close: a probe in flight is cancelled, and from
  *   then on the supervisor neither signals nor spawns, except the close's own
@@ -536,9 +538,13 @@ export class ProjectSupervisor {
         this.opts.log?.(`[hub] ${this.record.id} unreachable (${health.error}); respawn budget used`);
         return;
       }
-      this.respawns++;
       this.opts.log?.(`[hub] ${this.record.id} unreachable (${health.error}); respawning`);
-      await this.stopNow();
+      const outcome = await this.stopNow();
+      if (this.closed) return;
+      // A refused stop started nothing, so it is not the one respawn: the
+      // next tick tries the stop, and the identity read it needs, again.
+      if (!outcome.stopped) return;
+      this.respawns++;
       await this.spawnAndWait();
     });
   }

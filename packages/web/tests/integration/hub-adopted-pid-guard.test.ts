@@ -463,6 +463,32 @@ describe("hub adopted pid whose identity cannot be read just before a signal", (
     await exited;
   });
 
+  it("does not spend the one respawn on a stop it refused, so a later failed check stops the server", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const decoy = await decoyIn(repo);
+    const standIn = await standInFor(repo, decoy.pid);
+    // Attach: identified. First failed tick's stop: unreadable. From then on: the same again.
+    identitySequence(decoy, ["adopted", null], "adopted");
+    const sent = recordSignals(true);
+
+    const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), { stopGraceMs: STOP_GRACE_MS });
+    await sup.attach();
+    standIn.mode = "down";
+    await sup.healthCheck();
+
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+    expect(sup.status()).toMatchObject({ state: "unreachable", pid: decoy.pid, port: standIn.port, respawns: 0 });
+    expect(sup.status().lastError).toMatch(/still running but could not be identified/);
+
+    // Still not answering: the next tick is not out of budget, reads the identity again and stops it.
+    const exited = new Promise((resolve) => decoy.child.once("exit", resolve));
+    await sup.healthCheck();
+    expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)[0]).toBe("SIGTERM");
+    await exited;
+    // The stop went through, so this tick is the one respawn (with no binary here, it starts nothing).
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null, port: null, respawns: 1, lastError: NO_NDX_BIN });
+  });
+
   it("sends no SIGKILL, and keeps the server, when its identity cannot be read after SIGTERM", async () => {
     const repo = scratchDir("hub-pid-guard-repo-");
     const decoy = await decoyIn(repo);
