@@ -844,6 +844,46 @@ describe("a withheld record attached while the hub has no binary", () => {
     expect(decoyUntouched(decoy)).toEqual({ signals: [], exitCode: null, signalCode: null });
   });
 
+  it("stops a recorded server that answers again before the binary is back, instead of spawning beside it", async () => {
+    const { sup, record, decoy, standIn, beacon, sent, bin, ready } = await attachWithoutBinary();
+    identityStub.read = async (pid) => (pid === decoy.pid ? "recorded" : null);
+    const exited = new Promise((resolve) => decoy.child.once("exit", resolve));
+
+    // The 503 clears while the hub still has no binary: confirmed, so its work is the hub's to manage again.
+    expect(sup.workPort()).toBeNull();
+    standIn.mode = "ok";
+    await sup.healthCheck();
+    expect(sup.withheld()).toBe(true);
+    expect(sup.workPort()).toBe(standIn.port);
+    expect(sup.status().lastError).toContain("has not been replaced");
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+
+    bin.path = ready();
+    await sup.healthCheck();
+    // Stopped under the identity guard before its replacement was spawned.
+    expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)[0]).toBe("SIGTERM");
+    await exited;
+    expect(beacon.started).toHaveLength(1);
+    expect(sup.status()).toMatchObject({ state: "healthy", attached: false, pid: beacon.started[0] });
+    expect(record.pendingReplacement).toBeUndefined();
+  });
+
+  it("keeps a recorded server that answers again but cannot be identified, and spawns nothing beside it", async () => {
+    const { sup, record, decoy, standIn, beacon, sent, bin, ready } = await attachWithoutBinary();
+    identityStub.read = async () => null;
+
+    standIn.mode = "ok";
+    bin.path = ready();
+    await sup.healthCheck();
+
+    expect(beacon.started).toEqual([]);
+    expect(sup.withheld()).toBe(true);
+    expect(sup.status()).toMatchObject({ state: "unreachable", pid: decoy.pid, port: null });
+    expect(record).toMatchObject({ pid: decoy.pid, port: standIn.port, pendingReplacement: true });
+    expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+    expect(decoyUntouched(decoy)).toEqual({ signals: [], exitCode: null, signalCode: null });
+  });
+
   it("is not started again by a health check once stopped on request", async () => {
     const { sup, decoy, beacon, sent, bin, ready } = await attachWithoutBinary();
 

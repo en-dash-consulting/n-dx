@@ -37,8 +37,9 @@
  *   than looping. A stop that was refused (the server's identity could not be
  *   read) is not a respawn: the next tick tries again. A withheld server is
  *   not asked for its health: each tick tries its replacement again instead,
- *   outside that one-respawn budget, and is left untouched while the hub has
- *   no binary to replace it with.
+ *   outside that one-respawn budget, first asking a recorded server that has
+ *   not yet answered for this project whether it does now. It is left
+ *   untouched while the hub has no binary to replace it with.
  * - **stop** — SIGTERM, grace period, SIGKILL.
  * - **close** — on the hub's close: a probe in flight is cancelled, and from
  *   then on the supervisor neither signals nor spawns, except the close's own
@@ -143,7 +144,7 @@ export function pendingReplacementReason(pid: number | null): string {
  * another project's server by now, so the hub asks it for no work either.
  */
 export function unconfirmedRecordedReason(pid: number | null): string {
-  return `the recorded server${pid ? ` (pid ${pid})` : ""} has not answered for this project, so the hub cannot tell that it is this project's; it routes nothing to it and manages no work on it`;
+  return `the recorded server${pid ? ` (pid ${pid})` : ""} has not answered for this project, so the hub cannot tell that it is this project's; it routes nothing to it, manages no work on it, and asks again at each health check`;
 }
 
 /**
@@ -363,8 +364,8 @@ export class ProjectSupervisor {
   /**
    * Whether the recorded server is known to be this project's: spawned here,
    * or one that answered for the record's directory naming the recorded pid.
-   * A record loaded from the registry is neither until attach has had that
-   * answer.
+   * A record loaded from the registry is neither until attach, or a later
+   * health check, has had that answer.
    */
   private confirmed(): boolean {
     return this.handle !== null || (this.adopted !== null && this.adopted.pid === this.record.pid);
@@ -585,6 +586,10 @@ export class ProjectSupervisor {
    * One that has exited is simply replaced.
    */
   private async replaceRecorded(): Promise<void> {
+    // Before anything else: a server confirmed now is stopped under the
+    // identity guard rather than forgotten, and its work counts meanwhile.
+    await this.confirmRecorded();
+    if (this.closed) return;
     // Nothing to replace it with: stopping it now would leave a record with
     // no port, which no health check retries. Keep it withheld until there is.
     if (!this.currentNdxBin()) {
@@ -604,6 +609,25 @@ export class ProjectSupervisor {
     this.state = "unreachable";
     this.attached = false;
     this.opts.log?.(`[hub] ${this.record.id}: ${pendingReplacementReason(outcome.pid)}`);
+  }
+
+  /**
+   * Ask a live recorded server that was not confirmed at attach (its probe
+   * failed, or the port answered for another project or pid) once more. If it
+   * now answers for this project naming the recorded pid, it is adopted, with
+   * an identity read under {@link identifyAdopted}'s rule: the stop that
+   * follows then signals it, or keeps it when it cannot be identified,
+   * instead of forgetting a live server and spawning a second one beside it.
+   */
+  private async confirmRecorded(): Promise<void> {
+    const { pid, port } = this.record;
+    if (this.confirmed() || !pid || !port || !isPidAlive(pid)) return;
+    const health = await this.probe(port);
+    if (this.closed || this.record.pid !== pid || this.adopted !== null) return;
+    if (health.serverPid !== pid || !this.answersForProject(health)) return;
+    this.adopted = { pid, identity: null };
+    this.opts.log?.(`[hub] ${this.record.id}: recorded server pid ${pid} now answers for this project`);
+    await this.identifyAdopted(health);
   }
 
   /** The binary a server would be spawned from now; empty when there is none. */
