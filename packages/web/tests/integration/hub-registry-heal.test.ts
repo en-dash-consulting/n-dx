@@ -18,6 +18,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { assertFreshServerBuild } from "../helpers/built-server-guard.js";
+import { psExecRefused } from "../helpers/ps-refused.js";
 import { removeTempDir } from "../helpers/temp-dir.js";
 import { startHub, isPidAlive, registryPath } from "../../src/hub/index.js";
 import type { HubHandle } from "../../src/hub/index.js";
@@ -225,6 +226,10 @@ describe("hub registry healing", () => {
     const home = mkdtempSync(join(scratch, "home-"));
     const repo = mkdtempSync(join(scratch, "repo-"));
     const stale = await startStaleServer(repo);
+    // The one case here that reads the old server's real identity. Where the
+    // sandbox refuses to run ps there is none to read, and the hub would
+    // rightly signal nothing: give the server a fixed identity there instead.
+    if (psExecRefused()) identityStub.read = async (pid) => (pid === stale.pid ? "stale-server-identity" : null);
     writeFileSync(registryPath(home), JSON.stringify({
       version: 1,
       projects: { beta: legacyRecord("beta", repo, { pid: stale.child.pid, port: stale.port }) },
