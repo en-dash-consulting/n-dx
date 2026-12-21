@@ -97,6 +97,8 @@ interface StandIn {
   /** The directory and pid (`server.pid`) it answers with; a case may change them between probes. */
   dir: string;
   serverPid: number | undefined;
+  /** The path of every request it has received, in order. */
+  hits: string[];
   /** Resolves when the first held probe arrives. */
   held: Promise<void>;
   /** Destroy every held probe's socket, so the probe fails. */
@@ -117,6 +119,7 @@ async function startStandIn(dir: string, serverPid?: number): Promise<StandIn> {
     mode: "ok",
     dir,
     serverPid,
+    hits: [],
     held: new Promise<void>((resolve) => {
       notifyHeld = resolve;
     }),
@@ -125,6 +128,7 @@ async function startStandIn(dir: string, serverPid?: number): Promise<StandIn> {
     },
   };
   standIn.server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    standIn.hits.push(req.url ?? "");
     if (standIn.mode === "hold") {
       heldRequests.push(req);
       notifyHeld();
@@ -818,7 +822,8 @@ describe("a withheld record attached while the hub has no binary", () => {
     await sup.attach();
     expect(sup.withheld()).toBe(true);
     expect(sup.status()).toMatchObject({ state: "unreachable", pid: decoy.pid, port: null });
-    return { sup, record, decoy, beacon, sent, bin, ready: () => serveScript(scripts, beacon.port, true) };
+    expect(sup.status().lastError).toContain("has not answered for this project");
+    return { sup, record, decoy, standIn, beacon, sent, bin, ready: () => serveScript(scripts, beacon.port, true) };
   }
 
   it("is replaced from the hub's own entry on a health check once the binary is there, with the marker cleared", async () => {
@@ -849,6 +854,47 @@ describe("a withheld record attached while the hub has no binary", () => {
     expect(sup.status()).toMatchObject({ state: "stopped", pid: null, port: null });
     expect(beacon.started).toEqual([]);
     expect(sent.filter(([pid]) => pid === decoy.pid)).toEqual([]);
+  });
+});
+
+describe("a withheld record whose port answers for another project", () => {
+  it("is asked for no work, imports and acknowledges none, and stays unchecked, while the hub has no binary", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const elsewhere = scratchDir("hub-pid-guard-other-");
+    const decoy = await decoyIn(repo);
+    const other = await decoyIn(elsewhere);
+    // Project B's server now holds the saved port, under its own pid.
+    const standIn = await standInFor(elsewhere, other.pid);
+    const sent = recordSignals(false);
+    const home = scratchDir("hub-pid-guard-home-");
+    writeFileSync(registryPath(home), JSON.stringify({
+      version: 1,
+      projects: { a: { ...adoptedRecord("a", repo, decoy.pid, standIn.port), pendingReplacement: true } },
+    }));
+    const tokenFile = join(home, "auth.token");
+    // No selfBin: under Vitest the hub finds no binary.
+    const hub = await startHub({
+      port: 0, homeDir: home, tokenFile, healthIntervalMs: 60_000,
+      supervisor: { stopGraceMs: STOP_GRACE_MS },
+    });
+    cleanups.push(() => hub.close({ stopChildren: false }));
+    const headers = { "X-Ndx-Token": readFileSync(tokenFile, "utf-8").trim(), "Content-Type": "application/json" };
+    const base = `http://127.0.0.1:${hub.port}`;
+
+    const project = ((await (await fetch(`${base}/api/hub/projects/a`, { headers })).json()) as { project: any }).project;
+    expect(project.status).toMatchObject({ state: "unreachable", port: null });
+    expect(project.status.lastError).toContain("has not answered for this project");
+    const live = (await (await fetch(`${base}/api/hub/live-work`, { headers })).json()) as { quiet: boolean; unchecked: string[] };
+    expect(live).toMatchObject({ quiet: false, unchecked: ["a"] });
+
+    // The hand-over sweeps held runs (resume, take, acknowledge) and exports paused epic runs.
+    const handover = await fetch(`${base}/api/hub/handover`, { method: "POST", headers, body: "{}" });
+    expect(handover.status).toBe(200);
+    expect(await handover.json()).toMatchObject({ epicRuns: 0, queued: 0 });
+
+    // B's server was only ever asked who it is: no resume, take, acknowledge, export or count.
+    expect([...new Set(standIn.hits)]).toEqual(["/api/status"]);
+    expect(sent.filter(([pid]) => pid === decoy.pid || pid === other.pid)).toEqual([]);
   });
 });
 

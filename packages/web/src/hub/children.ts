@@ -20,7 +20,9 @@
  *   (`ProjectRecord.pendingReplacement`), as the hub marks one an older hub
  *   saved with its own binary: that server is stopped and respawned from the
  *   hub's entry. Until it has been, it is withheld ({@link
- *   ProjectSupervisor.withheld}). A port answering for
+ *   ProjectSupervisor.withheld}); the hub manages the work on it only once it
+ *   has answered for the record's directory naming the recorded pid
+ *   ({@link ProjectSupervisor.workPort}). A port answering for
  *   another directory is treated as a server that is not running. The hub has
  *   no child handle for an adopted server, so stopping goes through
  *   `process.kill` with the same SIGTERM→SIGKILL escalation — and only when the
@@ -133,6 +135,15 @@ export const MAX_RESPAWNS = 1;
 /** Why a server marked for replacement is still running and withheld. */
 export function pendingReplacementReason(pid: number | null): string {
   return `the server${pid ? ` (pid ${pid})` : ""} was started from another n-dx binary and has not been replaced yet; the hub routes nothing to it and tries to replace it at each health check`;
+}
+
+/**
+ * Why a record marked for replacement is withheld while its recorded server
+ * has not answered for this project naming the recorded pid: the port may be
+ * another project's server by now, so the hub asks it for no work either.
+ */
+export function unconfirmedRecordedReason(pid: number | null): string {
+  return `the recorded server${pid ? ` (pid ${pid})` : ""} has not answered for this project, so the hub cannot tell that it is this project's; it routes nothing to it and manages no work on it`;
 }
 
 /**
@@ -331,8 +342,13 @@ export class ProjectSupervisor {
       attached: this.attached,
       respawns: this.respawns,
       lastHealthAt: this.lastHealthAt,
-      lastError: withheld ? pendingReplacementReason(this.record.pid) : this.lastError,
+      lastError: withheld ? this.withheldReason() : this.lastError,
     };
+  }
+
+  /** Why the recorded server is withheld: waiting to be replaced, or not yet shown to be this project's. */
+  withheldReason(): string {
+    return this.confirmed() ? pendingReplacementReason(this.record.pid) : unconfirmedRecordedReason(this.record.pid);
   }
 
   /**
@@ -345,12 +361,25 @@ export class ProjectSupervisor {
   }
 
   /**
+   * Whether the recorded server is known to be this project's: spawned here,
+   * or one that answered for the record's directory naming the recorded pid.
+   * A record loaded from the registry is neither until attach has had that
+   * answer.
+   */
+  private confirmed(): boolean {
+    return this.handle !== null || (this.adopted !== null && this.adopted.pid === this.record.pid);
+  }
+
+  /**
    * The port the recorded server listens on, withheld or not: for reading the
    * runs and live work on it, which still count while it is withheld: the hub
    * managing work already on that server. Never for routing a client's
-   * request or starting new work — that is {@link status}'s port.
+   * request or starting new work — that is {@link status}'s port. None for a
+   * withheld record whose server is not {@link confirmed}: that port may
+   * answer for another project, whose work is not this one's to take.
    */
   workPort(): number | null {
+    if (this.withheld() && !this.confirmed()) return null;
     return this.record.port;
   }
 

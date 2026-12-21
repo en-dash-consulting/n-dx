@@ -24,7 +24,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { existsSync, mkdirSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { isPackageNamed, WEB_PACKAGE_ROOT } from "./build-identity.js";
-import { pendingReplacementReason, ProjectSupervisor } from "./children.js";
+import { ProjectSupervisor } from "./children.js";
 import type { ChildStatus, SupervisorOptions } from "./children.js";
 import { AdmissionGate, countProjectExecutions, redactQueueEntry, replayedRunFields } from "./admission.js";
 import type { AdmissionHold, AdmissionLimits, ExecuteRefusal, PublicQueueSnapshot, QueueEntry, StartOutcome } from "./admission.js";
@@ -747,7 +747,7 @@ export class Hub implements HubHost {
       // Never started on a withheld server; the entry keeps why it is waiting.
       const sup = this.supervisors.get(entry.projectId);
       const error = sup?.withheld()
-        ? `Its project's server is withheld: ${pendingReplacementReason(sup.record.pid)}.`
+        ? `Its project's server is withheld: ${sup.withheldReason()}.`
         : "Its project is no longer served by the hub.";
       return { started: false, status: null, error };
     }
@@ -897,6 +897,9 @@ export class Hub implements HubHost {
    * included: only for the hub managing work already on those servers —
    * counting it, collecting and resuming paused runs, taking held ones into
    * the queue. Never for routing a client's request or starting new work.
+   * A withheld record whose server has not answered for its project has no
+   * port here either (`ProjectSupervisor.workPort`): it is asked for nothing,
+   * and live work reports it unchecked.
    */
   private workViews(): ProjectView[] {
     return Array.from(this.supervisors.values(), (sup) => {

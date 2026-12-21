@@ -1,7 +1,12 @@
 schema: "rex/v2"
 items:
   "3a07b40d-8b23-4279-a8df-b0f2b9790cb9":
-    lastModified: "2026-12-21T14:13:10.122Z"
+    status: "completed"
+    startedAt: "2026-12-21T14:16:40.860Z"
+    completedAt: "2026-12-21T14:16:49.166Z"
+    endedAt: "2026-12-21T14:16:49.166Z"
+    activeIntervals: [{"end":"2026-12-21T14:16:49.166Z","start":"2026-12-21T14:16:40.860Z"}]
+    lastModified: "2026-12-21T14:16:49.166Z"
     lastModifiedBy: "sterling.h@endash.us <sterling.h@endash.us>"
   "4a0dd8b0-6b44-4171-a813-341579144f79":
     lastModified: "2026-12-21T14:13:14.184Z"
