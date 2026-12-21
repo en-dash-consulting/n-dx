@@ -25,6 +25,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isPidAlive, NO_NDX_BIN, ProjectSupervisor, registryPath, startHub } from "../../src/hub/index.js";
 import type { HubHandle } from "../../src/hub/index.js";
 import { readProcessIdentity } from "../../src/hub/process-identity.js";
+import { psExecRefused } from "../helpers/ps-refused.js";
 
 /**
  * Set to answer `readProcessIdentity` for the supervisor; null reads the real
@@ -982,13 +983,24 @@ describe("hub handover of a child still starting", () => {
 });
 
 describe("readProcessIdentity", () => {
-  it("reads the same identity twice for one process and different ones for two", async () => {
+  // A sandbox that refuses to exec the setuid `ps` (macOS Seatbelt) leaves no
+  // identity to read. Only that refusal picks the second case: where `ps` can
+  // run, a null read fails the first.
+  const refused = psExecRefused();
+
+  it.runIf(!refused)("reads the same identity twice for one process and different ones for two", async () => {
     const one = await decoyIn(scratchDir("hub-pid-identity-a-"));
     const two = await decoyIn(scratchDir("hub-pid-identity-b-"));
     const first = await readProcessIdentity(one.pid);
     expect(first).not.toBeNull();
     expect(await readProcessIdentity(one.pid)).toBe(first);
     expect(await readProcessIdentity(two.pid)).not.toBe(first);
+  });
+
+  it.runIf(refused)("reads none for a live process where the sandbox refuses to run ps, so the hub signals nothing", async () => {
+    const decoy = await decoyIn(scratchDir("hub-pid-identity-refused-"));
+    expect(isPidAlive(decoy.pid)).toBe(true);
+    expect(await readProcessIdentity(decoy.pid)).toBeNull();
   });
 
   it("reads none for a process that has exited", async () => {
