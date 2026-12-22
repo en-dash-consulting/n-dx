@@ -1,0 +1,45 @@
+schema: "rex/v2"
+items:
+  "1751b03c-ad84-4ff0-9b2e-33532b2ab94f":
+    status: "completed"
+    startedAt: "2026-12-17T05:03:27.398Z"
+    completedAt: "2026-12-17T05:12:00.149Z"
+    endedAt: "2026-12-17T05:12:00.149Z"
+    activeIntervals: [{"end":"2026-12-17T05:05:39.033Z","start":"2026-12-17T05:03:27.398Z"},{"end":"2026-12-17T05:12:00.149Z","start":"2026-12-17T05:12:00.149Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected e2552db29a3fc4576ec04b39251b5789cae4ecbe]: workspace\nLast 20 lines of the test gate output:\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/e2e/prd-line-endings.test.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner\ntest-gate: selected-suites=root\ntest-gate: reason root: tests/e2e/prd-line-endings.test.js\n──────── root (tests/**) ────────\ntest-gate: excluded={\"profile\":\"root\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/e2e/cli-start.test.js\",\"tests/e2e/cli-start-two-projects.test.js\",\"tests/e2e/cli-web.test.js\",\"tests/e2e/mcp-transport.test.js\"]}\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n──────── summary ────────\n  FAIL  root (tests/**)  → .test-logs/root-tests.log\n0/1 suites passed — failed: root (tests/**)\ntest-gate: failed-suites=root\nValidation slot: ran inside the slot of the process that started this runner"
+    resolutionType: "code-change"
+    resolutionDetail: "Code in da596c1ec. Closed by hand at the user's choice: hench's gate could not run under the installed runner (root suite refused: required loopback tests need local socket binding). Own checks on macOS: tests/e2e/prd-line-endings.test.js 36/36 outside the sandbox and 36/36 inside hench's tool sandbox (execRepoShellCmd, Seatbelt, loopback, confined); fail-first with f43277e01's hash-only method put back, the no-pin autocrlf=true case fails; cli-dev + scheduler-startup + prd-line-endings 50/50 on the branch after merging #1191 at 2e96ea238."
+    lastModified: "2026-12-17T05:12:00.149Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "79302d55-338c-4144-9bda-c7bd63876328":
+    status: "completed"
+    startedAt: "2026-12-17T05:31:12.434Z"
+    completedAt: "2026-12-17T05:31:12.434Z"
+    endedAt: "2026-12-17T05:31:12.434Z"
+    activeIntervals: [{"end":"2026-12-17T05:31:12.434Z","start":"2026-12-17T05:31:12.434Z"}]
+    appliedAt: "2026-12-17T05:31:12.434Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-17T04:10:46.740Z"
+    lastModified: "2026-12-17T05:31:12.434Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d7cf1f8e-caa9-4e07-929c-6d7e74d58f8a":
+    status: "completed"
+    startedAt: "2026-12-17T05:16:23.662Z"
+    completedAt: "2026-12-17T05:31:05.861Z"
+    endedAt: "2026-12-17T05:31:05.861Z"
+    activeIntervals: [{"end":"2026-12-17T05:26:20.818Z","start":"2026-12-17T05:16:23.662Z"},{"end":"2026-12-17T05:31:05.861Z","start":"2026-12-17T05:31:05.861Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected c468d665729185d9007e91facc7c398f6d943b66]: hench; hench failed again on a re-run\nFailing tests (149):\n- orients once and forks each task without ever resuming the shared parent\n- drops the parent when identity changes during orientation\n- reorients Codex when the sanitized child environment changes\n- uses cold sessions when the supported binary has an opaque account identity\n- falls back cold without orienting when the selected binary is unsupported\n- spawns the codex CLI fresh, on the reviewer model, and tells it to edit nothing\n- parses the reviewer's report and records mode, vendor and model on the run\n- resumes the executor with the must-fix finding, re-runs its tests, and completes once the reviewer passes\n… and 141 more"
+    resolutionType: "code-change"
+    resolutionDetail: "Code in dc262b944. Closed by hand under the user's overnight rule: hench's gate ran inside the installed runner's sandbox, where Codex tests cannot read ~/.codex and fail as in earlier gates. Own checks on macOS, outside the sandbox, real Seatbelt backend: validation-gate-outcomes.test.ts 20/20; full hench suite 6460 passed, 1 skipped, 0 failed. The fixture now proves .hench/config.json is readable (saved fullTestCommand), not writable (EPERM/EACCES/EROFS), and a planted .hench/runs/ file is unreadable."
+    lastModified: "2026-12-17T05:31:05.861Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ec8bf951-a244-4d27-beb8-81e172366fb1":
+    status: "completed"
+    startedAt: "2026-12-17T04:19:07.604Z"
+    completedAt: "2026-12-17T05:31:12.434Z"
+    endedAt: "2026-12-17T05:31:12.434Z"
+    activeIntervals: [{"end":"2026-12-17T05:31:12.434Z","start":"2026-12-17T04:19:07.604Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Code in f43277e01, with test fixes 1751b03c (da596c1ec, restores the Windows churn check the rewrite dropped) and d7cf1f8e (dc262b944, gate fixture follows the new read-only policy). Closed by hand under the user's overnight rule; the original run 9ff79c49 was killed before its gate. Own checks on macOS: sandbox.test.ts 99 passed / 2 skipped (with GOPATH unset; the dangling ~/go is machine-local); prd-line-endings 36/36 and repo-trust 83/83 inside hench's tool sandbox (execRepoShellCmd, Seatbelt, loopback, confined); root 5614 passed / 0 failed at f43277e01; hench 6460 passed / 0 failed at dc262b944; required tests pass."
+    lastModified: "2026-12-17T05:31:12.434Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

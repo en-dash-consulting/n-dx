@@ -53,7 +53,7 @@ import { ndxCliLister } from "./extensions.js";
 import type { ListExtensions } from "./extensions.js";
 import type { SidecarManagerOptions } from "./sidecars.js";
 import { HubSessionHostPicker } from "./session-host.js";
-import type { ProjectView, RegisterProjectInput, WorktreeRemoval } from "./project-view.js";
+import type { ProjectRemoval, ProjectView, RegisterProjectInput, WorktreeRemoval } from "./project-view.js";
 import type { HubHost } from "./hub-host.js";
 import { proxiedTickPost, TrackerSyncClock } from "./tracker-sync.js";
 import type { TrackerSyncClockOptions } from "./tracker-sync.js";
@@ -167,7 +167,7 @@ export interface HubHandle {
 // Registration's input, the project view and a worktree's removal are in
 // project-view.ts, so the modules this one imports can read them; re-exported
 // here for every caller that always had them.
-export type { ProjectView, RegisterProjectInput, WorktreeRemoval } from "./project-view.js";
+export type { ProjectRemoval, ProjectView, RegisterProjectInput, WorktreeRemoval } from "./project-view.js";
 
 /**
  * Trailing separators are the only difference worth absorbing: both sides
@@ -311,8 +311,6 @@ export class Hub implements HubHost {
   private readonly supervisorOptions: SupervisorOptions;
   private readonly log: (message: string) => void;
   private readonly onEmpty: (() => void) | undefined;
-  /** Projects whose saved record named a binary other than {@link selfBin}; their live server is replaced, not adopted. */
-  private readonly replaceOnAttach = new Set<string>();
   /**
    * `<hub home>/update-hold.json`: present while a hold is in force, for the
    * runs the project servers spawned to read between tasks (llm-client
@@ -509,11 +507,11 @@ export class Hub implements HubHost {
     }
   }
 
-  /** The epic-by-epic runs every project server has paused; null when one could not be read. */
+  /** The epic-by-epic runs every project server has paused, a withheld one's included; null when one could not be read. */
   private async collectPausedEpicRuns(): Promise<HandedOverEpicRun[] | null> {
     let unreadable = false;
     const runs: HandedOverEpicRun[] = [];
-    await Promise.all(this.listProjects().map(async (project) => {
+    await Promise.all(this.workViews().map(async (project) => {
       const port = project.status.port ?? project.port;
       if (project.status.state === "stopped" || typeof port !== "number") return;
       const paused = await exportPausedEpicRuns(port, this.token);
@@ -629,10 +627,10 @@ export class Hub implements HubHost {
     };
   }
 
-  /** What stopping this hub now would end, for `GET /api/hub/live-work` (live-work.ts). */
+  /** What stopping this hub now would end, for `GET /api/hub/live-work` (live-work.ts); a withheld server's work counts. */
   liveWork(): Promise<HubLiveWork> {
     return collectLiveWork({
-      projects: this.listProjects(),
+      projects: this.workViews(),
       startsInFlight: () => this.admission.startsInFlight(),
       holder: () => this.admission.currentHold()?.holder ?? null,
       forwarding: () => this.forwards,
@@ -692,11 +690,12 @@ export class Hub implements HubHost {
    * longer holds were stopped by the operator, and are forgotten — before the
    * hand-over writes the queue, so a stopped run never resumes on the next hub.
    * When the server names another process than last time, a restart lost
-   * them instead: they are kept as dropped, with that reason.
+   * them instead: they are kept as dropped, with that reason. A withheld
+   * server is asked too: its runs are queued, though none starts on it.
    */
   async sweepHeldExecutions(): Promise<number> {
     let requeued = 0;
-    await Promise.all(this.listProjects().map(async (project) => {
+    await Promise.all(this.workViews().map(async (project) => {
       const port = project.status.port ?? project.port;
       if (typeof port !== "number") return;
       // Epic-by-epic runs the hold paused go on once it has ended.
@@ -730,9 +729,9 @@ export class Hub implements HubHost {
     return requeued;
   }
 
-  /** Dashboard-started runs in flight across every project that has a server. */
+  /** Dashboard-started runs in flight across every project that has a server, a withheld one's included. */
   private async countRunningExecutions(): Promise<number> {
-    const ports = this.listProjects()
+    const ports = this.workViews()
       .map((project) => project.status.port ?? project.port)
       .filter((port): port is number => typeof port === "number");
     const counts = await Promise.all(ports.map((port) => countProjectExecutions(port, this.token)));
@@ -747,7 +746,14 @@ export class Hub implements HubHost {
    */
   private async startQueuedExecution(entry: QueueEntry): Promise<StartOutcome> {
     const port = this.projectPort(entry.projectId);
-    if (port === null) return { started: false, status: null, error: "Its project is no longer served by the hub." };
+    if (port === null) {
+      // Never started on a withheld server; the entry keeps why it is waiting.
+      const sup = this.supervisors.get(entry.projectId);
+      const error = sup?.withheld()
+        ? `Its project's server is withheld: ${sup.withheldReason()}.`
+        : "Its project is no longer served by the hub.";
+      return { started: false, status: null, error };
+    }
     try {
       const res = await postExecute(port, "/api/hench/execute", entry, 30_000, this.token);
       if (!res.ok) {
@@ -837,17 +843,20 @@ export class Hub implements HubHost {
   /**
    * Drop the binaries an older hub recorded per project and write the healed
    * registry back, before anything is spawned. A record whose binary was not
-   * this hub's own also has its live server replaced rather than adopted by
-   * {@link attachAll}, so nothing that binary started keeps serving.
+   * this hub's own is marked for replacement in the same write
+   * (`pendingReplacement`), so its live server is replaced rather than
+   * adopted by {@link attachAll} — by this hub or, should it stop first, by
+   * the next one — and nothing that binary started keeps serving.
    */
   private healRecordedBinaries(healed: HealedRecord[]): void {
     if (healed.length === 0) return;
     for (const { id, ndxBin } of healed) {
-      const name = this.registry.projects[id]?.name ?? id;
+      const record = this.registry.projects[id];
+      const name = record?.name ?? id;
       if (ndxBin === this.selfBin) {
         this.log(`[hub] ${id} (${name}): dropped its recorded binary; servers are spawned from the hub's own entry`);
       } else {
-        this.replaceOnAttach.add(id);
+        if (record) record.pendingReplacement = true;
         this.log(
           `[hub] ${id} (${name}): ignoring recorded binary ${ndxBin}; its server is spawned from ${this.selfBin || "(none found yet: the hub looks again before each start)"}`,
         );
@@ -867,7 +876,7 @@ export class Hub implements HubHost {
     await Promise.all(
       Array.from(this.supervisors.values()).map(async (sup) => {
         try {
-          await sup.attach({ adopt: !this.replaceOnAttach.has(sup.record.id) });
+          await sup.attach();
         } catch (err) {
           this.log(`[hub] ${sup.record.id}: attach failed — ${(err as Error).message}`);
         }
@@ -876,9 +885,31 @@ export class Hub implements HubHost {
     this.persist();
   }
 
-  /** A supervisor's record joined with its live status, as every project-returning method answers it. */
+  /**
+   * A supervisor's record joined with its live status, as every
+   * project-returning method answers it. The port is the status's: none for a
+   * withheld server, so nothing reading the view routes to it.
+   */
   private view(sup: ProjectSupervisor): ProjectView {
-    return { ...sup.record, ndxBin: this.selfBin, status: sup.status() };
+    const status = sup.status();
+    return { ...sup.record, port: status.port, ndxBin: this.selfBin, status };
+  }
+
+  /**
+   * {@link listProjects} with each server's real port, a withheld one's
+   * included: only for the hub managing work already on those servers —
+   * counting it, collecting and resuming paused runs, taking held ones into
+   * the queue. Never for routing a client's request or starting new work.
+   * A withheld record whose server has not answered for its project has no
+   * port here either (`ProjectSupervisor.workPort`): it is asked for nothing,
+   * and live work reports it unchecked.
+   */
+  private workViews(): ProjectView[] {
+    return Array.from(this.supervisors.values(), (sup) => {
+      const view = this.view(sup);
+      const port = sup.workPort();
+      return { ...view, port, status: { ...view.status, port } };
+    });
   }
 
   listProjects(): ProjectView[] {
@@ -944,24 +975,35 @@ export class Hub implements HubHost {
    * repository root is listed from the first registration onwards because it
    * is what the project's server actually serves. Removing the last of them
    * unregisters the project and stops that server; while any remain, the
-   * server keeps running for them.
+   * server keeps running for them. A last worktree whose server could not be
+   * stopped stays registered, with the project, as {@link removeProject} does.
    */
   async removeWorktree(id: string, worktree: string): Promise<WorktreeRemoval> {
     const sup = this.supervisors.get(id);
     if (!sup) {
-      return { projectKnown: false, worktreeKnown: false, projectRemoved: false, remaining: [], project: null, hubExiting: false };
+      return {
+        projectKnown: false, worktreeKnown: false, projectRemoved: false,
+        remaining: [], project: null, hubExiting: false, stillRunningPid: null,
+      };
     }
     const target = normalizeWorktree(worktree);
     const before = sup.record.worktrees;
     const remaining = before.filter((wt) => normalizeWorktree(wt) !== target);
     const worktreeKnown = remaining.length !== before.length;
-    sup.record.worktrees = remaining;
 
     if (remaining.length === 0) {
-      await this.removeProject(id);
+      // The list is left as it was until the server is gone, so a refused stop has nothing to undo.
+      const removal = await this.removeProject(id);
+      if (removal.outcome === "still-running") {
+        return {
+          projectKnown: true, worktreeKnown, projectRemoved: false,
+          remaining: [...sup.record.worktrees], project: removal.project, hubExiting: false, stillRunningPid: removal.pid,
+        };
+      }
       const hubExiting = this.supervisors.size === 0 && !this.keepAlive;
-      return { projectKnown: true, worktreeKnown, projectRemoved: true, remaining, project: null, hubExiting };
+      return { projectKnown: true, worktreeKnown, projectRemoved: true, remaining, project: null, hubExiting, stillRunningPid: null };
     }
+    sup.record.worktrees = remaining;
     this.persist();
     return {
       projectKnown: true,
@@ -970,6 +1012,7 @@ export class Hub implements HubHost {
       remaining,
       project: this.view(sup),
       hubExiting: false,
+      stillRunningPid: null,
     };
   }
 
@@ -983,18 +1026,28 @@ export class Hub implements HubHost {
     this.onEmpty?.();
   }
 
-  /** Stop a project's server and forget it. False when the id is unknown. */
-  async removeProject(id: string): Promise<boolean> {
+  /**
+   * Stop a project's server and forget it. A server that could not be stopped
+   * keeps everything — supervisor, registry entry, held runs and queue — so a
+   * later registration attaches to it rather than starting a second one.
+   */
+  async removeProject(id: string): Promise<ProjectRemoval> {
     const sup = this.supervisors.get(id);
-    if (!sup) return false;
-    await sup.stop();
+    if (!sup) return { outcome: "unknown" };
+    const stop = await sup.stop();
+    if (!stop.stopped) {
+      this.persist();
+      return { outcome: "still-running", pid: stop.pid, project: this.view(sup) };
+    }
+    // A second removal may have finished while this one waited for the stop.
+    if (this.supervisors.get(id) !== sup) return { outcome: "removed" };
     this.supervisors.delete(id);
     this.serverInstances.delete(id);
     delete this.registry.projects[id];
     // Anything queued for it can never start now.
     this.admission.forgetProject(id);
     this.persist();
-    return true;
+    return { outcome: "removed" };
   }
 
   /** One health tick across every project. */
