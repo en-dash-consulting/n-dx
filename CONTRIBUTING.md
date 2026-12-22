@@ -312,6 +312,22 @@ including after you update it from `main`. CodeQL and Dependency Review still
 run automatically on ready PRs. Only people with write access can add labels,
 so outside contributors ask a maintainer.
 
+**Jobs GitHub found no runner for are re-run automatically.** GitHub cancels a
+job it cannot get a runner for ("The job was not acquired by Runner of type
+hosted"). When a CI run, or a pull-request run of Standalone executables,
+fails only because of such jobs, the Runner retry workflow waits 10 minutes,
+checks again and re-runs the failed jobs, up to run attempt 7 (manual re-runs
+count). It never re-runs a run that also has a real failure, a time-limit kill
+or a job cancelled by a person or a newer run, nor one whose PR is closed,
+whose head commit has moved or that a newer run of the same workflow replaced.
+When it reaches attempt 7 it gives up: its own run fails and it posts (or
+updates) one PR comment naming the lost jobs. That comment means GitHub had no
+runner, not that a test failed; re-run with the command it gives. To see what
+it would do for a run without changing anything, start Runner retry from the
+Actions tab with that run's id and `dry-run` left on, or
+`gh workflow run runner-retry.yml -f run-id=<id>`. The decisions are in
+`scripts/lib/runner-retry.mjs`.
+
 ---
 
 ### Linking code to PRD items
