@@ -31,7 +31,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-18T02:27:50.523Z"
+    lastModified: "2026-12-22T19:20:35.394Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     lastModified: "2026-12-14T20:46:41.343Z"
@@ -50,4 +50,7 @@ items:
     activeIntervals: [{"end":"2026-12-18T02:42:31.012Z","start":"2026-12-18T02:33:13.184Z"},{"end":"2026-12-18T02:47:01.142Z","start":"2026-12-18T02:47:01.142Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 5c1d12e6cf7a35263039d539abbba9dba884a7c8]: core; root failed again on a re-run\nFailing tests (74):\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- writes no README.md and no README.proposed.md without --readme\n- writes no README.proposed.md beside an existing README without --readme\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 66 more"
     lastModified: "2026-12-18T02:47:01.142Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c7f7c9b0-c749-4716-bf5d-b3a4fd2420c0":
+    lastModified: "2026-12-22T19:20:35.394Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
