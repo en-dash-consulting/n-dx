@@ -274,9 +274,11 @@ from `main` (**Actions → Desktop preview → Run workflow**). It reads no secr
 but its jobs run in the `desktop-release` environment, so a reviewer approves
 them.
 
-1. It refuses a version whose `desktop-v<version>` tag or release (draft
-   included) exists, as the signed release does, and stops if either lookup
-   fails.
+1. It refuses a version whose `desktop-v<version>` tag or published release
+   exists, as the signed release does, and stops if either lookup fails. The
+   build job's read-only token cannot see draft releases, so an existing
+   draft is refused only by the publish step, after the build and the
+   attestation have run: delete a stale draft before you start a new run.
 2. It typechecks, tests and builds `@n-dx/desktop`, then runs
    `package:mac --arch=arm64` ad-hoc signed (no `NDX_DESKTOP_SIGN_IDENTITY`,
    not notarized).
@@ -288,13 +290,24 @@ them.
    one that runs no project code, downloads them, requires exactly those two
    files, each listed once in `SHA256SUMS.txt` and nothing else beside it,
    checks them and attests their build provenance. Anyone can check a download
-   with `gh attestation verify <file> --repo en-dash-consulting/n-dx`.
+   with `gh attestation verify <file> --repo en-dash-consulting/n-dx
+   --signer-workflow en-dash-consulting/n-dx/.github/workflows/desktop-preview.yml
+   --source-ref refs/heads/main --deny-self-hosted-runners`. Leave none of the
+   flags out: `--repo` alone also accepts an attestation that any workflow on
+   any branch of the repository made, which anyone with push access can do.
 5. After the same file check, it creates a **draft** prerelease
    `desktop-v<version>` of those two files and `SHA256SUMS.txt`, titled
    "n-dx Desktop <version> (unsigned preview, Apple silicon)", never Latest.
    The notes say it is unsigned and not notarized and link
    https://docs.n-dx.dev/desktop/, which explains how to open it. Review the
    draft and publish it only after an explicit yes.
+
+Do not run `update-feed.mjs` for a preview. The feed lists signed releases
+only: it names the signed zip, which a preview release does not have, and a
+signed copy would be offered an ad-hoc build Squirrel refuses. A preview
+therefore learns of signed releases through the feed, never of a newer
+preview; its **Check for Updates…** says so and points at
+https://docs.n-dx.dev/desktop/, where previews are listed.
 
 A preview takes the version's tag, so the signed release of that version needs
 a version bump first.
