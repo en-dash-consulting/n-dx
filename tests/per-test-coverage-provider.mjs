@@ -26,10 +26,13 @@
  *    provider in each worker through its module runner, and jsdom workers
  *    cannot load one from outside the root.
  *
- * Attribution follows V8's counters: they reset each time a test file's
- * coverage is taken, so a module's top-level code in a shared worker is
- * credited to the first file that imported it there. Several files vitest ran
- * as one batch share one key, joined with ",".
+ * Attribution follows V8's counters, which reset each time a test file's
+ * coverage is taken. In a shared worker that would credit a module's top-level
+ * code to whichever file loaded it first, so the report would change from run
+ * to run; `scripts/coverage-overlap.mjs --record` therefore runs every test
+ * file isolated (`NDX_TEST_ISOLATE_ALL=1`), which makes recording slower than
+ * `test:coverage`, and each file is credited with every line it ran. Several
+ * files vitest ran as one batch share one key, joined with ",".
  *
  * @module tests/per-test-coverage-provider
  */
