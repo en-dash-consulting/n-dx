@@ -140,9 +140,16 @@ jobs:
             fetch-depth: 0
             timeout: 15
           # Without the test suites these legs are install, build and the
-          # smoke collector: under three minutes measured. 10 is headroom for
-          # a slow runner, not an expectation.
-          - os: macos-latest
+          # smoke collector: under three minutes measured (on macos-latest for
+          # macOS). 10 is headroom for a slow runner, not an expectation.
+          #
+          # macOS runs on GitHub's Intel label, macos-15-intel, not
+          # macos-latest (Apple silicon): from late 2026 GitHub often found no
+          # Apple silicon runner and cancelled the job. The macOS 15 images
+          # retire in November 2027
+          # (https://github.com/actions/runner-images/issues/15456). The
+          # `test` job uses the same label.
+          - os: macos-15-intel
             name: CLI Smoke (macOS)
             smoke: macos
             fetch-depth: 1
@@ -370,7 +377,10 @@ jobs:
       # whether a defect is platform-specific or suite-specific.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS is the Intel label (see the CLI Smoke (macOS) entry in
+        # `build`). The axis value and the macOS include entry must match, or
+        # the include entry becomes a job of its own.
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
         node: [22]
         group: [root+llm-client, rex+sourcevision, hench, web]
         include:
@@ -389,8 +399,9 @@ jobs:
           # most macos-latest runners (6 on a fast one), and on 2026-11-30 it
           # was killed at 15 on several PRs whose changes did not touch those
           # suites, with every test passing up to the kill (runs 46466165916,
-          # 46470249944, 46470234554).
-          - os: macos-latest
+          # 46470249944, 46470234554). Those times are from macos-latest
+          # (Apple silicon); the Intel runner's are not measured yet.
+          - os: macos-15-intel
             runner: macOS
             timeout: 20
           # Windows gets 25. It had 20 since the heaviest group measured 10.4
@@ -471,7 +482,9 @@ jobs:
       # wasi-sdk and binaryen archives (re-verified on use) and the extracted
       # toolchains, all under packages/lang-runtime/build/cache; the CLI is
       # pointed at those and never downloads into the OS cache dir. Key on the
-      # script, which holds every pin.
+      # script, which holds every pin, and on the architecture: the toolchains
+      # are per-architecture, so without it an Intel leg would restore an
+      # Apple silicon cache and download its own again on every run.
       - name: Decide whether this group needs grammars
         id: grammars
         shell: bash
@@ -487,7 +500,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/lang-runtime/build/cache
-          key: grammars-${{ runner.os }}-${{ hashFiles('packages/lang-runtime/scripts/build-grammars.mjs') }}
+          key: grammars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/lang-runtime/scripts/build-grammars.mjs') }}
 
       # Every language pack builds its own grammar (`build:grammars`) into its
       # own build/grammars; sourcevision has none. One at a time, since they

@@ -29,7 +29,7 @@ describe("ci.yml test job", () => {
   const groups = [...new Set(matrixCombinations(job).map((c) => c.group))];
 
   it("runs every group on Node 22 on every OS", () => {
-    for (const os of ["ubuntu-latest", "macos-latest", "windows-latest"]) {
+    for (const os of ["ubuntu-latest", "macos-15-intel", "windows-latest"]) {
       const floor = runs.filter((r) => r.combo.os === os && r.version === FLOOR).map((r) => r.combo.group);
       expect(floor.sort(), os).toEqual([...groups].sort());
     }

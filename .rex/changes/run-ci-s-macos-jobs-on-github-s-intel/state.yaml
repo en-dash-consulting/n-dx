@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "146f2a82-9084-4f34-8728-9ecfafc61984":
+    status: "completed"
+    startedAt: "2026-12-22T19:19:39.615Z"
+    completedAt: "2026-12-22T19:21:24.019Z"
+    endedAt: "2026-12-22T19:21:24.019Z"
+    activeIntervals: [{"end":"2026-12-22T19:21:24.019Z","start":"2026-12-22T19:19:39.615Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "ci.yml macOS jobs on macos-15-intel; grammar cache key gains runner.arch; ci-node-versions OS list updated."
+    appliedAt: "2026-12-22T19:21:24.019Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-22T19:18:36.036Z"
-    lastModified: "2026-12-22T19:18:36.036Z"
+    lastModified: "2026-12-22T19:21:24.019Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
