@@ -42,14 +42,21 @@ vi.mock("../../src/hub/process-identity.js", async (importOriginal) => {
   };
 });
 
-/** Record every non-probe signal; deliver it only when `deliver` is set. */
-function recordSignals(deliver: boolean): Array<[number, string | number | undefined]> {
+/**
+ * Record every non-probe signal; deliver it only when `deliver` is set, or
+ * answers true for that signal. On Windows a delivered SIGTERM ends the
+ * process at once (it has no signal to handle), so a case that needs the
+ * process alive after SIGTERM delivers only SIGKILL.
+ */
+function recordSignals(
+  deliver: boolean | ((signal: string | number | undefined) => boolean),
+): Array<[number, string | number | undefined]> {
   const realKill = process.kill.bind(process);
   const sent: Array<[number, string | number | undefined]> = [];
   vi.spyOn(process, "kill").mockImplementation((pid: number, signal?: string | number) => {
     if (signal === 0) return realKill(pid, 0);
     sent.push([pid, signal]);
-    return deliver ? realKill(pid, signal) : true;
+    return (typeof deliver === "function" ? deliver(signal) : deliver) ? realKill(pid, signal) : true;
   });
   return sent;
 }
@@ -500,11 +507,12 @@ describe("hub adopted pid whose identity cannot be read just before a signal", (
     const standIn = await standInFor(repo, decoy.pid);
     // Attach: identified. Stop: same before SIGTERM, unreadable before SIGKILL.
     identitySequence(decoy, ["adopted", "adopted", null], "adopted");
-    const sent = recordSignals(true);
+    // SIGTERM is recorded, not delivered: Windows would end the decoy with it.
+    const sent = recordSignals((signal) => signal === "SIGKILL");
 
     const sup = new ProjectSupervisor(adoptedRecord("decoy", repo, decoy.pid, standIn.port), { stopGraceMs: STOP_GRACE_MS });
     await sup.attach();
-    // The decoy survives SIGTERM, so the stop reaches the check before SIGKILL.
+    // The decoy is still alive after SIGTERM, so the stop reaches the check before SIGKILL.
     await sup.stop();
 
     expect(sent.filter(([pid]) => pid === decoy.pid).map(([, signal]) => signal)).toEqual(["SIGTERM"]);
