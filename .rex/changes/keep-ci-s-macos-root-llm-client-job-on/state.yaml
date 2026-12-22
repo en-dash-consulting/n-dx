@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "c867e924-6be0-4f3d-be8d-f95b08188ac6":
+    status: "completed"
+    startedAt: "2026-12-22T21:07:09.278Z"
+    completedAt: "2026-12-22T21:08:50.188Z"
+    endedAt: "2026-12-22T21:08:50.188Z"
+    activeIntervals: [{"end":"2026-12-22T21:08:50.188Z","start":"2026-12-22T21:07:09.278Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "ci.yml test job: os axis and macOS include back to macos-latest; runs-on is matrix.machine || matrix.os; three include entries put rex+sourcevision, hench and web on macos-15-intel. CLI Smoke (macOS) stays Intel; cache key keeps runner.arch. ci-node-versions restores macos-latest and adds a per-group machine test."
+    appliedAt: "2026-12-22T21:08:50.188Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-22T21:06:57.333Z"
-    lastModified: "2026-12-22T21:06:57.333Z"
+    lastModified: "2026-12-22T21:08:50.188Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

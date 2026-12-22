@@ -23,13 +23,31 @@ function nodeVersions(jobName, jobLines) {
   );
 }
 
+/**
+ * Resolves `runs-on` for one matrix combination. `${{ matrix.a || matrix.b }}`
+ * takes the first key the combination sets, as GitHub's `||` does; any other
+ * expression throws rather than guess.
+ */
+function resolveRunsOn(text, combo) {
+  const expr = /^\$\{\{\s*(.*?)\s*\}\}$/.exec(text);
+  if (!expr) return text;
+  const keys = expr[1].split(/\s*\|\|\s*/).map((operand) => {
+    const key = /^matrix\.([\w-]+)$/.exec(operand);
+    if (!key) throw new Error(`runs-on: unsupported operand '${operand}' in ${text}`);
+    return key[1];
+  });
+  const hit = keys.find((key) => combo[key]);
+  if (!hit) throw new Error(`runs-on: ${text} is empty for ${JSON.stringify(combo)}`);
+  return combo[hit];
+}
+
 describe("ci.yml test job", () => {
   const job = workflow("ci.yml").test;
   const runs = nodeVersions("test", job);
   const groups = [...new Set(matrixCombinations(job).map((c) => c.group))];
 
   it("runs every group on Node 22 on every OS", () => {
-    for (const os of ["ubuntu-latest", "macos-15-intel", "windows-latest"]) {
+    for (const os of ["ubuntu-latest", "macos-latest", "windows-latest"]) {
       const floor = runs.filter((r) => r.combo.os === os && r.version === FLOOR).map((r) => r.combo.group);
       expect(floor.sort(), os).toEqual([...groups].sort());
     }
@@ -45,6 +63,20 @@ describe("ci.yml test job", () => {
       expect(combo.runner, combo.group).toMatch(/Node 26/);
       expect(combo.timeout, combo.group).toBeTruthy();
     }
+  });
+
+  // macOS runs on two machines: root+llm-client on Apple silicon, the other
+  // groups on Intel (see ci.yml). Resolved through the job's own runs-on.
+  it("runs each macOS group on its machine", () => {
+    const runsOn = jobScalar(job, "runs-on");
+    const macos = matrixCombinations(job).filter((c) => c.runner === "macOS");
+    const machines = Object.fromEntries(macos.map((c) => [c.group, resolveRunsOn(runsOn, c)]));
+    expect(machines).toEqual({
+      "root+llm-client": "macos-latest",
+      "rex+sourcevision": "macos-15-intel",
+      hench: "macos-15-intel",
+      web: "macos-15-intel",
+    });
   });
 
   // Check names as GitHub renders them, from the job's own `name:` template.

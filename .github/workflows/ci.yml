@@ -148,7 +148,9 @@ jobs:
           # Apple silicon runner and cancelled the job. The macOS 15 images
           # retire in November 2027
           # (https://github.com/actions/runner-images/issues/15456). The
-          # `test` job uses the same label.
+          # `test` job puts three of its four macOS groups on it too (see
+          # `machine` there). On Intel this leg took 2.4 minutes (run
+          # 51158226872, one run).
           - os: macos-15-intel
             name: CLI Smoke (macOS)
             smoke: macos
@@ -368,7 +370,9 @@ jobs:
   # this shape.
   test:
     name: Tests (${{ matrix.runner }}, ${{ matrix.group }})
-    runs-on: ${{ matrix.os }}
+    # `machine`, where an include entry sets one, picks the runner; `os` stays
+    # the matrix axis, so a machine never changes the job count or a check name.
+    runs-on: ${{ matrix.machine || matrix.os }}
     # Same gate as `build` (see the comment there).
     if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
     timeout-minutes: ${{ matrix.timeout }}
@@ -377,10 +381,10 @@ jobs:
       # whether a defect is platform-specific or suite-specific.
       fail-fast: false
       matrix:
-        # macOS is the Intel label (see the CLI Smoke (macOS) entry in
-        # `build`). The axis value and the macOS include entry must match, or
-        # the include entry becomes a job of its own.
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        # The axis value and every macOS include entry must match, or the
+        # entry becomes a job of its own. Which machine each macOS group
+        # runs on is set by `machine` below.
+        os: [ubuntu-latest, macos-latest, windows-latest]
         node: [22]
         group: [root+llm-client, rex+sourcevision, hench, web]
         include:
@@ -400,10 +404,27 @@ jobs:
           # was killed at 15 on several PRs whose changes did not touch those
           # suites, with every test passing up to the kill (runs 46466165916,
           # 46470249944, 46470234554). Those times are from macos-latest
-          # (Apple silicon); the Intel runner's are not measured yet.
-          - os: macos-15-intel
+          # (Apple silicon).
+          - os: macos-latest
             runner: macOS
             timeout: 20
+          # Three macOS groups run on GitHub's Intel label, macos-15-intel,
+          # which is far easier to get than Apple silicon (see CLI Smoke
+          # (macOS) in `build`). One run on Intel (51158226872, 2026-12-22):
+          # hench 13.8 minutes, web 14.1, rex+sourcevision 15.3, all passed;
+          # root+llm-client was killed at 20 with no failed test and the root
+          # suite unfinished, so it stays on macos-latest until the root suite
+          # is split. These entries set only `machine`: any other key would
+          # make them new jobs.
+          - os: macos-latest
+            group: rex+sourcevision
+            machine: macos-15-intel
+          - os: macos-latest
+            group: hench
+            machine: macos-15-intel
+          - os: macos-latest
+            group: web
+            machine: macos-15-intel
           # Windows gets 25. It had 20 since the heaviest group measured 10.4
           # minutes of suite time, 11.9 for the job (run 38274629084); hench
           # alone has since taken 703-711 s of suite time there (2026-11-13),
@@ -482,9 +503,10 @@ jobs:
       # wasi-sdk and binaryen archives (re-verified on use) and the extracted
       # toolchains, all under packages/lang-runtime/build/cache; the CLI is
       # pointed at those and never downloads into the OS cache dir. Key on the
-      # script, which holds every pin, and on the architecture: the toolchains
-      # are per-architecture, so without it an Intel leg would restore an
-      # Apple silicon cache and download its own again on every run.
+      # script, which holds every pin, and on the architecture: macOS legs run
+      # on both Intel and Apple silicon and the toolchains are
+      # per-architecture, so without it one would restore the other's cache
+      # and download its own again on every run.
       - name: Decide whether this group needs grammars
         id: grammars
         shell: bash
