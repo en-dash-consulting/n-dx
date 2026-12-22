@@ -127,11 +127,20 @@ export async function assess(api, repo, runId) {
   return { run, decision: decide(state) };
 }
 
-/** Posts the give-up comment, or updates the one an earlier give-up for this run posted. */
+/**
+ * Posts the give-up comment, or updates the one an earlier give-up for this run
+ * posted. Anyone can write the marker on a public repository, so only a comment
+ * by GitHub Actions counts as ours.
+ */
 async function postGiveUpComment(api, repo, run, decision) {
   const body = giveUpComment(repo, run, decision);
   const comments = await api.list(`/repos/${repo}/issues/${decision.pr.number}/comments`);
-  const mine = comments.find((c) => String(c.body ?? "").startsWith(commentMarker(run.id)));
+  const mine = comments.find(
+    (c) =>
+      c.user?.login === "github-actions[bot]" &&
+      c.user?.type === "Bot" &&
+      String(c.body ?? "").startsWith(commentMarker(run.id)),
+  );
   if (mine) await api.patch(`/repos/${repo}/issues/comments/${mine.id}`, { body });
   else await api.post(`/repos/${repo}/issues/${decision.pr.number}/comments`, { body });
 }

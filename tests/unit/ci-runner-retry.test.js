@@ -24,6 +24,7 @@ const baseRun = {
 };
 const ok = (id, name) => ({ id, name, conclusion: "success", runner_name: "r", steps: [{}] });
 const lost = (id, name) => ({ id, name, conclusion: "cancelled", runner_name: null, steps: [] });
+const ACTIONS_BOT = { login: "github-actions[bot]", type: "Bot" };
 const openPr = { number: 7, state: "open", head: { ref: "feature", sha: "abc", repo: { full_name: REPO } } };
 
 /**
@@ -196,11 +197,27 @@ describe("ci-runner-retry", () => {
     const world = lostWorld({
       run: { ...baseRun, run_attempt: 7 },
       jobs: { 7: [lost(2, "T")] },
-      comments: [{ id: 41, body: "other" }, { id: 42, body: "<!-- ndx-runner-retry run=100 -->\nold" }],
+      comments: [{ id: 41, body: "other" }, { id: 42, body: "<!-- ndx-runner-retry run=100 -->\nold", user: ACTIONS_BOT }],
     });
     const gh = fakeGitHub(world);
     expect(await main(gh.io)).toBe(1);
     expect(gh.writes().map((c) => `${c.method} ${c.path}`)).toEqual([`PATCH /repos/${REPO}/issues/comments/42`]);
+  });
+
+  it("never edits another author's comment that carries the marker, and posts a new one", async () => {
+    const marked = "<!-- ndx-runner-retry run=100 -->\nspoof";
+    const world = lostWorld({
+      run: { ...baseRun, run_attempt: 7 },
+      jobs: { 7: [lost(2, "T")] },
+      comments: [
+        { id: 43, body: marked, user: { login: "mallory", type: "User" } },
+        { id: 44, body: marked, user: { login: "github-actions[bot]", type: "User" } },
+        { id: 45, body: marked, user: { login: "other-app[bot]", type: "Bot" } },
+      ],
+    });
+    const gh = fakeGitHub(world);
+    expect(await main(gh.io)).toBe(1);
+    expect(gh.writes().map((c) => `${c.method} ${c.path}`)).toEqual([`POST /repos/${REPO}/issues/7/comments`]);
   });
 
   it("gives up without a comment for a run not from a pull request", async () => {
