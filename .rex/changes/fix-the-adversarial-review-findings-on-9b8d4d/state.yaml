@@ -1,0 +1,29 @@
+schema: "rex/v2"
+items:
+  "2f84db7f-ddfd-4464-adc2-75245486ef77":
+    status: "completed"
+    startedAt: "2026-12-17T16:23:53.094Z"
+    completedAt: "2026-12-17T16:23:53.094Z"
+    endedAt: "2026-12-17T16:23:53.094Z"
+    activeIntervals: [{"end":"2026-12-17T16:23:53.094Z","start":"2026-12-17T16:23:53.094Z"}]
+    lastModified: "2026-12-17T16:23:53.094Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
+  "86559926-1997-4f95-b996-8a333ce02300":
+    status: "completed"
+    startedAt: "2026-12-17T16:24:03.358Z"
+    completedAt: "2026-12-17T16:24:03.358Z"
+    endedAt: "2026-12-17T16:24:03.358Z"
+    activeIntervals: [{"end":"2026-12-17T16:24:03.358Z","start":"2026-12-17T16:24:03.358Z"}]
+    lastModified: "2026-12-17T16:24:03.358Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
+  "9b8d4d82-b440-4221-bf32-daf8e8aae36f":
+    status: "completed"
+    startedAt: "2026-12-17T16:24:03.358Z"
+    completedAt: "2026-12-17T16:24:03.358Z"
+    endedAt: "2026-12-17T16:24:03.358Z"
+    activeIntervals: [{"end":"2026-12-17T16:24:03.358Z","start":"2026-12-17T16:24:03.358Z"}]
+    appliedAt: "2026-12-17T16:24:03.358Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-17T16:14:49.451Z"
+    lastModified: "2026-12-17T16:24:03.358Z"
+    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
