@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  ClaudeClientError, createOpenAiApiProvider, getNextFailoverAttempt,
+  ClaudeClientError, claudeApiClientOptions, createOpenAiApiProvider, getNextFailoverAttempt,
   type LLMConfig, type LLMProvider,
 } from "../../prd/llm-gateway.js";
 import { resolveClaudeApiAuth } from "../../store/project-config.js";
@@ -60,7 +60,7 @@ export class OpenAiFailover {
     if (auth.apiRefusal || !auth.key) {
       throw auth.apiRefusal ?? new ClaudeClientError("Claude API credentials unavailable", "auth", false);
     }
-    const client = new Anthropic({ apiKey: auth.key.value, baseURL: claude.api_endpoint,
+    const client = new Anthropic({ ...claudeApiClientOptions(auth.key.value, claude),
       maxRetries: 0, timeout: attemptTimeoutMs(this.config.maxTokens) });
     return async request => {
       // The SDK's fetch timeout alone does not bound reading the response body.

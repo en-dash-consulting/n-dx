@@ -171,7 +171,11 @@
     },
     {
       "path": "packages/desktop/scripts/standalone-ndx.mjs",
-      "reason": "Packaging helper for package-mac.mjs and package-win.mjs — runs the repository's scripts/build-exe.mjs to build the standalone ndx the app carries, then runs that ndx once with --version to check it. Standalone, never part of a build or test run, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+      "reason": "Packaging helper for package-mac.mjs and package-win.mjs — runs the repository's scripts/build-exe.mjs to build the standalone ndx the app carries, then runs the plain ndx built for this machine once with --version, against a throwaway runtime cache, to check it. Standalone, never part of a build or test run, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+    },
+    {
+      "path": "packages/desktop/scripts/sealed-runtime.mjs",
+      "reason": "Packaging and release check for the Mac app's sealed n-dx runtime — runs the app's own ndx with an empty home and runtime cache (under `arch -x86_64` for the Intel build), `lipo -archs`, and `codesign --verify` afterwards, to prove ndx runs only the runtime sealed in the bundle and writes nothing. Run by package-mac.mjs and the desktop release workflow, never part of a build or test run, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
     },
     {
       "path": "packages/desktop/scripts/fixture-workspace.mjs",
@@ -183,7 +187,7 @@
     },
     {
       "path": "packages/desktop/src/main/hub-launch.ts",
-      "reason": "The desktop app's only process spawns: `ndx start <dir>` detached into its own process group and unref'd, run only when hub.pid names no live hub, so the hub it brings up outlives the app; and bounded first-run probes (`node --version`, `ndx --version`, one read of the login shell's PATH) that find the installed ndx when the app was opened from Finder, or check the ndx built into the app. A managed or tracked spawn would tie the hub to the app's lifetime, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
+      "reason": "The desktop app's only process spawns: `ndx start <dir>` detached into its own process group and unref'd, run only when hub.pid names no live hub, so the hub it brings up outlives the app; and bounded first-run probes (`node --version`, `ndx --version`, one read of the login shell's PATH) that find the installed ndx when the app was opened from Finder, or check the ndx built into the app; and the sealed Mac app's bounded `/usr/bin/codesign --verify --deep --strict` of its own bundle before it runs any n-dx. A managed or tracked spawn would tie the hub to the app's lifetime, and @n-dx/desktop imports no @n-dx package, so it cannot use @n-dx/llm-client's exec()."
     }
   ]
 }

@@ -46,7 +46,8 @@ interface ExecutionState {
   taskId: string;
   taskTitle: string;
   runId: string;
-  status: "starting" | "running" | "completed" | "failed";
+  /** `held`: paused between tasks for an update. */
+  status: "starting" | "running" | "completed" | "failed" | "held";
   startedAt: string;
   finishedAt?: string;
   lastOutput?: string;
@@ -286,6 +287,13 @@ export function ActiveTasksPanel({ runs, navigateTo }: ActiveTasksPanelProps) {
             knownActiveTaskIds.current.add(state.taskId);
           }
           setExecutions((prev) => {
+            // Paused for an update: no longer active, and neither done nor
+            // failed — off the list, without a notification. The job tray
+            // and Live show it paused.
+            if (state.status === "held") {
+              knownActiveTaskIds.current.delete(state.taskId);
+              return prev.filter((e) => e.taskId !== state.taskId);
+            }
             // If completed/failed, remove from the list and notify
             if (state.status === "completed" || state.status === "failed") {
               const wasActive =

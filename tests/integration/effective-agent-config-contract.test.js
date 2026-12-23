@@ -34,6 +34,13 @@
  * @see packages/web/src/server/effective-agent-config.ts
  * @see packages/hench/src/cli/commands/agent-model.ts
  * @see packages/hench/src/cli/commands/provider-support.ts
+ *
+ * The last block pins a second twin in the same file: the rex folder
+ * `ndx work --plan-queue` plans from (hench's `loadConfig` then
+ * `resolveHenchRexDir`), which the plan-queue route compares with the
+ * layout's rex folder before answering v1 or no-PRD without a spawn.
+ *
+ * @see packages/hench/src/store/paths.ts
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -46,8 +53,9 @@ import {
   isProviderSupported,
   DEFAULT_HENCH_CONFIG,
 } from "../../packages/hench/dist/public.js";
-import { resolveEffectiveAgentConfig } from "../../packages/web/dist/server/effective-agent-config.js";
-import { loadLLMConfig, DEFAULT_LLM_VENDOR } from "../../packages/llm-client/dist/public.js";
+import { resolveEffectiveAgentConfig, resolveEffectiveHenchRexDir } from "../../packages/web/dist/server/effective-agent-config.js";
+import { loadLLMConfig, DEFAULT_LLM_VENDOR, resolveLayout } from "../../packages/llm-client/dist/public.js";
+import { resolveHenchRexDir } from "../../packages/hench/dist/store/paths.js";
 // Not on hench's public API — reached through the documented `./dist/*`
 // subpath, as `tests/e2e/hench-config-gate-contract.test.js` already does for
 // the same schema. `loadConfig` is this test's oracle for what hench's own
@@ -128,8 +136,7 @@ async function seed(ndxConfig, henchConfig, localNdxConfig) {
  * puts an override in `.n-dx.json` (the ones that do seed an empty
  * `.hench/config.json` instead, so `loadConfig` actually runs its merge).
  */
-async function henchConfigFor(dir) {
-  const henchDir = join(dir, ".hench");
+async function henchConfigFor(dir, henchDir = join(dir, ".hench")) {
   try {
     return await loadConfig(henchDir, { onInvalid: "use-defaults" });
   } catch {
@@ -469,5 +476,64 @@ describe("web's provider switch agrees with hench's isProviderSupported", () => 
 
     await seed({ llm: { vendor: "claude" } }, { provider: "cli" });
     expect((await resolveEffectiveAgentConfig(projectDir)).provider).toBe("cli");
+  });
+});
+
+describe("contract: the rex folder the queue planner reads", () => {
+  /**
+   * Seed one layout's files. `hench` is `.hench/config.json` (or the `.ndx`
+   * layout's), `undefined` to leave it absent; `shared` and `local` are the
+   * `hench` sections of the project config and its local overlay.
+   */
+  async function seedLayout({ ndx = false, hench, shared, local }) {
+    if (ndx) await mkdir(join(projectDir, ".ndx", "rex"), { recursive: true });
+    const layout = resolveLayout(projectDir);
+    expect(layout.mode).toBe(ndx ? "ndx" : "legacy");
+    await mkdir(layout.henchDir, { recursive: true });
+    if (hench !== undefined) await writeFile(join(layout.henchDir, "config.json"), JSON.stringify(hench), "utf-8");
+    if (shared !== undefined) await writeFile(layout.configFile, JSON.stringify({ hench: shared }), "utf-8");
+    if (local !== undefined) await writeFile(layout.localConfigFile, JSON.stringify({ hench: local }), "utf-8");
+    return layout;
+  }
+
+  /** hench's own answer: the read `cmdPlanQueue` does. */
+  async function henchRexDir(layout) {
+    return resolveHenchRexDir(projectDir, (await henchConfigFor(projectDir, layout.henchDir)).rexDir);
+  }
+
+  const SHAPES = [
+    ["legacy layout, no .hench/config.json", {}],
+    ["legacy layout, rexDir .rex", { hench: { rexDir: ".rex" } }],
+    ["legacy layout, rexDir elsewhere in .hench/config.json", { hench: { rexDir: "prd/elsewhere" } }],
+    ["legacy layout, rexDir elsewhere in .n-dx.json", { hench: {}, shared: { rexDir: "prd/elsewhere" } }],
+    ["legacy layout, .n-dx.local.json wins", { hench: { rexDir: "a" }, shared: { rexDir: "b" }, local: { rexDir: "c" } }],
+    ["legacy layout, .n-dx.local.json sets .rex back", { hench: { rexDir: "a" }, shared: { rexDir: "b" }, local: { rexDir: ".rex" } }],
+    [".ndx layout, rexDir .rex", { ndx: true, hench: { rexDir: ".rex" } }],
+    [".ndx layout, rexDir .ndx/rex", { ndx: true, hench: { rexDir: ".ndx/rex" } }],
+    [".ndx layout, rexDir elsewhere in the project config", { ndx: true, hench: { rexDir: ".rex" }, shared: { rexDir: "custom" } }],
+  ];
+
+  for (const [name, shape] of SHAPES) {
+    it(`${name}: web and hench resolve the same folder`, async () => {
+      const layout = await seedLayout(shape);
+      expect(resolveEffectiveHenchRexDir(projectDir)).toBe(await henchRexDir(layout));
+    });
+  }
+
+  it("covers both a folder the layout owns and one it does not", async () => {
+    // Vacuity guard: agreement must include the case the route treats differently.
+    const own = await seedLayout({ ndx: true, hench: { rexDir: ".ndx/rex" } });
+    expect(resolveEffectiveHenchRexDir(projectDir)).toBe(own.rexDir);
+    await writeFile(join(own.henchDir, "config.json"), JSON.stringify({ rexDir: "custom" }), "utf-8");
+    expect(resolveEffectiveHenchRexDir(projectDir)).toBe(join(projectDir, "custom"));
+  });
+
+  it("answers undefined, never a guess, where hench salvages: an unparseable config.json or a non-string rexDir", async () => {
+    const layout = await seedLayout({});
+    await writeFile(join(layout.henchDir, "config.json"), "{ not json", "utf-8");
+    expect(resolveEffectiveHenchRexDir(projectDir)).toBeUndefined();
+    await writeFile(join(layout.henchDir, "config.json"), JSON.stringify({ rexDir: ".rex" }), "utf-8");
+    await writeFile(layout.configFile, JSON.stringify({ hench: { rexDir: 7 } }), "utf-8");
+    expect(resolveEffectiveHenchRexDir(projectDir)).toBeUndefined();
   });
 });

@@ -1,0 +1,23 @@
+schema: "rex/v2"
+items:
+  "023c9e39-f9aa-49d1-b026-f3f42fcc5a54":
+    status: "completed"
+    startedAt: "2026-12-16T17:58:31.106Z"
+    completedAt: "2026-12-16T19:36:32.624Z"
+    endedAt: "2026-12-16T19:36:32.624Z"
+    activeIntervals: [{"end":"2026-12-16T18:03:52.386Z","start":"2026-12-16T17:58:31.106Z"},{"end":"2026-12-16T18:31:34.716Z","start":"2026-12-16T18:31:18.976Z"},{"end":"2026-12-16T18:34:35.744Z","start":"2026-12-16T18:32:06.154Z"},{"end":"2026-12-16T19:36:32.624Z","start":"2026-12-16T19:36:32.624Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected df3dbcfdea793a706b3dde92ff51d82295a07b49]: web\nLast 20 lines of the test gate output:\n──────── root policy (static) ────────\n RUN  v5.1.2 /Users/ryankeith/work-internal/n-dx/.claude/worktrees/main-windows-ci-a8c49a\n Test Files  9 passed (9)\n      Tests  270 passed (270)\n   Start at  13:34:17\n   Duration  5.80s (tests 96%, setup 2%, transform 1%, import 1%)\n──────── @n-dx/web ────────\n> @n-dx/web@1.0.1 test /Users/ryankeith/work-internal/n-dx/.claude/worktrees/main-windows-ci-a8c49a/packages/web\n> node ../../scripts/run-vitest-bind-aware.mjs web\ntest-gate: excluded={\"profile\":\"web\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/unit/server/capture-ask.test.ts\",\"tests/unit/server/capture-next-steps.test.ts\",\"tests/unit/server/capture-recommendations.test.ts\",\"tests/unit/server/con…\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n/Users/ryankeith/work-internal/n-dx/.claude/worktrees/main-windows-ci-a8c49a/packages/web:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @n-dx/web@1.0.1 test: `node ../../scripts/run-vitest-bind-aware.mjs web`\nExit status 1\n──────── summary ────────\n  PASS  root policy (static)\n  FAIL  @n-dx/web             → .test-logs/n-dx-web.log\n1/2 suites passed — failed: @n-dx/web\ntest-gate: failed-suites=web\nValidation slot: ran inside the slot of the process that started this runner"
+    resolutionType: "code-change"
+    resolutionDetail: "7b4acdecb + c0e3b7257: the manual-dashboard cleanup test judges the agent and vendor stand-ins dead when their TCP connection to a test-owned probe closes, not by kill(pid, 0); teardown SIGKILLs only stand-ins still connected; a failure names the stand-ins still connected. Probe test (EPERM-answering reused PID reported dead, old check reported alive) is in packages/web/tests/integration/helpers/. Closed by hand: hench's gate refused the web suite in its sandbox (loopback unavailable), an accepted cause. Outside the sandbox: changed tests 15/15 repeats; web suite 9813 passed, 1 failed (hub-admission memory pressure \"warn\", also fails on untouched main on this Mac); required root tests tests/e2e/cli-dev.test.js + tests/integration/scheduler-startup.test.js 14/0. The real Windows check is CI."
+    lastModified: "2026-12-16T19:36:32.624Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "6e68d095-e88c-4ede-967b-c4b7b351b835":
+    status: "completed"
+    startedAt: "2026-12-16T18:34:03.716Z"
+    completedAt: "2026-12-16T18:34:03.716Z"
+    endedAt: "2026-12-16T18:34:03.716Z"
+    activeIntervals: [{"end":"2026-12-16T18:34:03.716Z","start":"2026-12-16T18:34:03.716Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "c0e3b7257: stand-in-liveness.test.ts moved unchanged to packages/web/tests/integration/helpers/ (out of #1207's unit-tier guard); manual-dashboard-cleanup.test.ts compares registered names sorted on both sides. Closed by hand: hench's gate refused the web suite in its sandbox (loopback unavailable), an accepted cause. Outside the sandbox: changed tests 15/15 repeats; web suite 9813 passed, 1 failed (hub-admission memory pressure \"warn\", also fails on untouched main on this Mac); required root tests 14/0."
+    lastModified: "2026-12-16T19:36:24.826Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

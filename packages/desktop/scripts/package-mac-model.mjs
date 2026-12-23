@@ -18,6 +18,11 @@ export const APP_EXECUTABLE = APP_NAME;
  * `Resources` is not expected and can fail notarization.
  */
 export const BUNDLED_NDX = "Contents/MacOS/ndx";
+/**
+ * The runtime that ndx runs, unpacked before signing so the bundle's seal
+ * covers it (scripts/sealed-runtime.mjs). The launcher uses only this one.
+ */
+export const SEALED_RUNTIME_ROOT = "Contents/Resources/ndx-runtime";
 /** Where Electron's fuse wire is in the app; patched before signing (scripts/electron-fuses.mjs). */
 export const ELECTRON_FRAMEWORK_BINARY = "Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework";
 
@@ -116,11 +121,23 @@ export const PLIST_REMOVALS = [
 ];
 
 /**
+ * Environment macOS gives the app when it opens it (`LSEnvironment`). Electron's
+ * main process honours `NODE_COMPILE_CACHE` from the environment and would read
+ * compiled code from outside the bundle; this turns Node's compile cache off.
+ * It does not apply to a binary run directly, so the app also strips the
+ * variable itself (src/main/sealed-app.ts).
+ */
+export const LS_ENVIRONMENT = { NODE_DISABLE_COMPILE_CACHE: "1" };
+
+/**
  * Main-app keys replaced by a JSON value (`plutil -replace key -json`). The hub
  * is plain HTTP on 127.0.0.1 and everything else is HTTPS, so App Transport
  * Security allows local networking, not arbitrary loads.
  */
-export const MAIN_PLIST_JSON_EDITS = [["NSAppTransportSecurity", { NSAllowsLocalNetworking: true }]];
+export const MAIN_PLIST_JSON_EDITS = [
+  ["NSAppTransportSecurity", { NSAllowsLocalNetworking: true }],
+  ["LSEnvironment", LS_ENVIRONMENT],
+];
 
 /** Info.plist keys for one helper (an entry of {@link helperApps}). */
 export function helperPlistEdits(helper) {
@@ -133,37 +150,63 @@ export function helperPlistEdits(helper) {
 }
 
 /**
- * Whether a path under the checkout's `dist/` goes into the app. Source maps
- * and type declarations stay out; everything else tsc and copy-assets emitted
- * is the app.
+ * Whether a path under the checkout's `dist/` goes into the app. Source maps,
+ * type declarations and the build stamp (test-gate bookkeeping written by the
+ * root `scripts/write-build-stamp.mjs`) stay out; everything else tsc and
+ * copy-assets emitted is the app.
  */
 export function includeDistFile(relPath) {
   const p = relPath.split("\\").join("/");
-  return !(p.endsWith(".map") || p.endsWith(".d.ts") || p.endsWith(".d.mts") || p.endsWith(".d.cts") || p.endsWith(".tsbuildinfo"));
+  return !(
+    p.endsWith(".map") ||
+    p.endsWith(".d.ts") ||
+    p.endsWith(".d.mts") ||
+    p.endsWith(".d.cts") ||
+    p.endsWith(".tsbuildinfo") ||
+    isBuildStamp(p)
+  );
+}
+
+/** `dist/.build-stamp.json` (see `scripts/lib/stale-dist.mjs`), at any depth of a relative path. */
+function isBuildStamp(p) {
+  return p.split("/").at(-1) === ".build-stamp.json";
 }
 
 /**
  * The generated `Contents/Resources/app/package.json`: only what Electron reads
- * to start, plus `ndxDesktop.releaseSigned` on a Developer ID build. The app
- * reads that marker (inside the sealed bundle) to ignore a test update feed;
- * an ad-hoc build has none.
+ * to start, plus `ndxDesktop.releaseSigned` on a release-signed build. The app
+ * reads that marker (inside the sealed bundle) to ignore a test update feed.
+ * A Developer ID build also records its `teamId`, which the Mac app requires of
+ * its own signature before it starts n-dx; an ad-hoc build has neither.
  * @param {{ name: string, version: string, main: string, type: string }} pkg
- * @param {{ releaseSigned?: boolean }} [opts]
+ * @param {{ releaseSigned?: boolean, teamId?: string | null }} [opts]
  */
-export function appPackageJson(pkg, { releaseSigned = false } = {}) {
-  return { name: pkg.name, version: pkg.version, main: pkg.main, type: pkg.type, ...(releaseSigned && { ndxDesktop: { releaseSigned: true } }) };
+export function appPackageJson(pkg, { releaseSigned = false, teamId = null } = {}) {
+  const marker = releaseSigned || teamId ? { ndxDesktop: { releaseSigned: true, ...(teamId && { teamId }) } } : {};
+  return { name: pkg.name, version: pkg.version, main: pkg.main, type: pkg.type, ...marker };
+}
+
+/**
+ * The team ID in a Developer ID identity name, `Developer ID Application: Name (TEAMID)`.
+ * The app checks its own signature against it, so a build without one is refused.
+ * @param {string} identity
+ */
+export function teamIdFromIdentity(identity) {
+  const match = /\(([A-Z0-9]{10})\)\s*$/.exec(identity);
+  if (!match) throw new Error(`NDX_DESKTOP_SIGN_IDENTITY must be the full identity name ending in the team ID, "Developer ID Application: <name> (<TEAMID>)", got "${identity}"`);
+  return match[1];
 }
 
 /**
  * Entries of `Contents/Resources/app` that must not ship: source maps, tests,
- * scripts, fixtures and TypeScript sources.
+ * scripts, fixtures, TypeScript sources and the build stamp.
  * @param {string[]} relPaths paths relative to `Contents/Resources/app`
  */
 export function forbiddenAppEntries(relPaths) {
   return relPaths.filter((raw) => {
     const p = raw.split("\\").join("/");
     const segments = p.split("/");
-    if (p.endsWith(".map")) return true;
+    if (p.endsWith(".map") || isBuildStamp(p)) return true;
     if (/\.(ts|mts|cts)$/.test(p) && !/\.d\.(ts|mts|cts)$/.test(p)) return true;
     return segments.some((s) => ["tests", "test", "scripts", "fixtures", "src", "__tests__"].includes(s));
   });

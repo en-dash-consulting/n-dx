@@ -913,12 +913,42 @@ const STRING_SETTINGS = new Set(["llm.local.host", "llm.local.verifier.host", "h
 const NUMBER_SETTINGS = new Set(["llm.local.port", "llm.local.verifier.port"]);
 
 /**
- * `coerceValue`, except that a known string setting is stored as typed and a
- * known number setting is read as a number whatever the file holds today.
+ * Settings that are booleans whatever the file holds today. `coerceValue`
+ * keeps a first-time `yes` as a string, and from then on stores "false" as a
+ * string too; hench refuses both, so the command its error points at could
+ * never repair the file. A boolean setting takes only `true` or `false`.
+ * tests/unit/hench-boolean-settings-parity.test.js holds the hench entries to
+ * the boolean fields of hench's config schema.
+ */
+export const BOOLEAN_SETTINGS = new Set([
+  "hench.autoCommit",
+  "hench.autonomous",
+  "hench.escalation.enabled",
+  "hench.git.requireCleanTree",
+  "hench.guard.memoryMonitor.enabled",
+  "hench.guard.memoryThrottle.enabled",
+  "hench.promptAgentToMarkInProgress",
+  "hench.promptCache",
+  "hench.rollbackOnFailure",
+  "hench.selfHeal",
+  "hench.skipFullTestGate",
+  "hench.testGate.hostSlot",
+  "hench.useEventPipeline",
+  "hench.useRegistryProvider",
+]);
+
+/**
+ * `coerceValue`, except that a known string setting is stored as typed, and a
+ * known number or boolean setting is read as one whatever the file holds today.
  */
 function coerceSettingValue(pkg, settingPath, newValue, existingValue) {
   const key = `${pkg}.${settingPath}`;
   if (STRING_SETTINGS.has(key)) return newValue;
+  if (BOOLEAN_SETTINGS.has(key)) {
+    if (newValue === "true") return true;
+    if (newValue === "false") return false;
+    throw new Error(`Expected "true" or "false", got "${newValue}"`);
+  }
   if (NUMBER_SETTINGS.has(key)) {
     // A value that is not a number stays as typed, so the refusal quotes it.
     const n = newValue.trim() === "" ? NaN : Number(newValue);
@@ -1440,10 +1470,10 @@ function oneOf(...allowed) {
 }
 
 /** `sandbox.*` as resolveSandboxSetting (@n-dx/llm-client) reads it. */
-const SANDBOX_VALIDATORS = { mode: oneOf("on", "off"), network: oneOf("none", "allow") };
+const SANDBOX_VALIDATORS = { mode: oneOf("on", "off"), network: oneOf("loopback", "none", "allow") };
 
 function rejectUnknownSandboxSetting() {
-  throw new Error("the sandbox settings are sandbox.mode (on or off) and sandbox.network (none or allow)");
+  throw new Error("the sandbox settings are sandbox.mode (on or off) and sandbox.network (loopback, none or allow)");
 }
 
 /** A setting the reader takes only as true or false: `yes` or `1` would be stored and then ignored. */
@@ -3046,8 +3076,10 @@ Sandbox settings (.n-dx.local.json, this machine only):
                                     is usable, Windows included, until this is "off".
                                     Never read from a tracked file. NDX_SANDBOX=off
                                     does the same for one command
-  sandbox.network          string    "none" (default) or "allow": network reach for
-                                    sandboxed agent commands
+  sandbox.network          string    "loopback" (default), "none" or "allow": network
+                                    reach for sandboxed agent commands. "loopback"
+                                    is localhost only; on macOS it reaches every
+                                    local listener
 
 Web dashboard settings (.n-dx.json):
   web.port                 number    Dashboard server port (default: 3117)

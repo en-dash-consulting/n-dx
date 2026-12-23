@@ -74,6 +74,7 @@
  * - `repo-command-env.ts` — the sanitized environment for repository-owned commands
  * - `redact.ts` — credential redaction for run records, logs and live output
  * - `auth-token.ts` — per-user dashboard token file (`<ndx home>/auth.token`)
+ * - `update-hold.ts` — the hub's update hold as a file, read by dashboard runs between tasks
  * - `credential-store.ts` — per-user credential store (`<ndx home>/credentials.json`)
  * - `output.ts` — CLI output control (quiet mode)
  * - `suggest.ts` — CLI typo correction
@@ -265,6 +266,7 @@ export type {
 // Providers
 export { createApiClient } from "./api-provider.js";
 export type { ApiProviderOptions } from "./api-provider.js";
+export { claudeApiClientOptions } from "./anthropic-client-options.js";
 
 export { createCliClient } from "./cli-provider.js";
 export type { CliProviderOptions } from "./cli-provider.js";
@@ -443,6 +445,7 @@ export type {
   SandboxedInvocation,
   OsSandboxMode,
   SandboxSetting,
+  ToolNetwork,
   SandboxPathKind,
   GitControlPaths,
 } from "./sandbox.js";
@@ -456,11 +459,18 @@ export {
   terminateProcessTree,
   terminateTreeByPidSync,
   terminateOwnTree,
+  describeIncompleteTreeKill,
   treeKillSpawnOptions,
   treeKillCommand,
   parentWatchSpawnOptions,
 } from "./process-tree.js";
-export type { TerminateTreeOptions, TerminateByPidOptions, TerminateOwnTreeOptions } from "./process-tree.js";
+export type {
+  TerminateTreeOptions,
+  TerminateByPidOptions,
+  TerminateOwnTreeOptions,
+  TreeKillResult,
+  FailedProcessLookup,
+} from "./process-tree.js";
 
 // A child that terminates its own tree when the process that spawned it is gone.
 export { PARENT_PID_ENV, watchParentProcess } from "./parent-watch.js";
@@ -618,6 +628,20 @@ export type { ParsedGitRemote, RemoteHostKind } from "./git-remote-url.js";
 // Per-user dashboard token file (`<ndx home>/auth.token`); the request check lives in web/shared/auth.ts
 export { AUTH_TOKEN_FILENAME, resolveAuthTokenPath, readAuthToken, ensureAuthToken, hasAuthToken, writeOwnerOnlyFile } from "./auth-token.js";
 export type { AuthTokenPathOptions } from "./auth-token.js";
+
+// The hub's update hold as a file (`<ndx home>/update-hold.json`): the hub
+// writes it, dashboard-spawned runs read it between tasks
+export {
+  UPDATE_HOLD_ENV,
+  UPDATE_HOLD_FILENAME,
+  RUN_OUTCOME_ENV,
+  writeUpdateHold,
+  removeUpdateHold,
+  readUpdateHold,
+  writeHeldForUpdateOutcome,
+  takeHeldForUpdateOutcome,
+} from "./update-hold.js";
+export type { UpdateHold } from "./update-hold.js";
 
 // Per-user credential store (`<ndx home>/credentials.json`). The orchestration
 // tier spawns dist/cli/credentials.js rather than importing these.

@@ -120,6 +120,7 @@ describe("a hub session upgrade across two real project servers", () => {
       listProjects: () => projects,
       getProject: (id: string) => projects.find((p) => p.id === id) ?? null,
       sessionHosts: new HubSessionHostPicker(home),
+      admission: { sealed: false },
     } as unknown as Hub;
     hubServer = createServer((_req, res) => { res.writeHead(404); res.end(); });
     hubServer.on("upgrade", (req, socket, head) => {

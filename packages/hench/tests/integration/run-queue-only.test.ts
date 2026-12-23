@@ -138,6 +138,21 @@ describe("ndx work --queue-only", () => {
     expect(output()).toContain("none of the 1 queued item can run now");
   });
 
+  // The dashboard's resume of a queue run paused for an update with one task
+  // left: no --task, no --iterations, still --queue-only.
+  it("a resumed single run takes from the queue, and runs nothing when no queued item can run", async () => {
+    await writeRunQueue(henchDir, [queued("t-b")]);
+    await cmdRun(projectDir, { auto: "true", "queue-only": "true", "allow-dirty": "true" });
+    expect(ranIds()).toEqual(["t-b"]);
+
+    mockedAgentLoop.mockClear();
+    await writeRunQueue(henchDir, [queued("t-deferred")]);
+    await cmdRun(projectDir, { auto: "true", "queue-only": "true", "allow-dirty": "true" });
+    expect(ranIds()).toEqual([]);
+    expect(await queueIds()).toEqual(["t-deferred"]);
+    expect(output()).toContain("none of the 1 queued item can run now");
+  });
+
   it("the same queue without --queue-only falls back to rex's own pick", async () => {
     await writeRunQueue(henchDir, [queued("t-a"), queued("t-deferred")]);
 

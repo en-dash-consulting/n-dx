@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "24f554cf-1838-4746-afb7-21ff9a01208d":
+    status: "completed"
+    startedAt: "2026-12-17T02:23:33.860Z"
+    completedAt: "2026-12-17T03:03:10.978Z"
+    endedAt: "2026-12-17T03:03:10.978Z"
+    activeIntervals: [{"end":"2026-12-17T02:47:24.022Z","start":"2026-12-17T02:23:33.860Z"},{"end":"2026-12-17T03:03:10.978Z","start":"2026-12-17T03:01:17.673Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected fdf86a65d8c943b01ee74d369429f61ed40a8c08]: web\nLast 20 lines of the test gate output:\n──────── root policy (static) ────────\n RUN  v5.1.2 /Users/ryankeith/work-internal/n-dx/.claude/worktrees/sweet-margulis-fab7ce\n Test Files  9 passed (9)\n      Tests  270 passed (270)\n   Start at  21:47:44\n   Duration  3.47s (tests 93%, transform 4%, setup 2%, import 1%)\n──────── @n-dx/web ────────\n> @n-dx/web@1.0.1 test /Users/ryankeith/work-internal/n-dx/.claude/worktrees/sweet-margulis-fab7ce/packages/web\n> node ../../scripts/run-vitest-bind-aware.mjs web\ntest-gate: excluded={\"profile\":\"web\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/unit/server/capture-ask.test.ts\",\"tests/unit/server/capture-next-steps.test.ts\",\"tests/unit/server/capture-recommendations.test.ts\",\"tests/unit/server/con…\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n/Users/ryankeith/work-internal/n-dx/.claude/worktrees/sweet-margulis-fab7ce/packages/web:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @n-dx/web@1.0.1 test: `node ../../scripts/run-vitest-bind-aware.mjs web`\nExit status 1\n──────── summary ────────\n  PASS  root policy (static)\n  FAIL  @n-dx/web             → .test-logs/n-dx-web.log\n1/2 suites passed — failed: @n-dx/web\ntest-gate: failed-suites=web\nValidation slot: ran inside the slot of the process that started this runner"
+    resolutionType: "code-change"
+    resolutionDetail: "e8444364a: preload lets exit through after SIGTERM/SIGINT and writes <tool>.pid; teardown test asserts tool+leaf gone and SIGKILLs survivors in afterEach. Verified outside the sandbox: teardown test 2x pass with 0 orphans; old preload makes the SIGKILL sv case fail on the tool pid; web suite 9810 pass, 1 fail (hub-admission pressure warn, fails identically on main's web files: host memory); cli-dev + scheduler-startup 14/14. The hench gate failed only because its sandbox has no loopback."
+    lastModified: "2026-12-17T03:03:10.978Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "2900aed9-dcb5-42c2-a7b7-3da289c89d0e":
+    status: "completed"
+    startedAt: "2026-12-17T03:03:10.978Z"
+    completedAt: "2026-12-17T03:03:10.978Z"
+    endedAt: "2026-12-17T03:03:10.978Z"
+    activeIntervals: [{"end":"2026-12-17T03:03:10.978Z","start":"2026-12-17T03:03:10.978Z"}]
+    appliedAt: "2026-12-17T03:03:10.978Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-17T02:21:02.912Z"
+    lastModified: "2026-12-17T03:03:10.978Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

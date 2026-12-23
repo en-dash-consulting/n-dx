@@ -47,7 +47,8 @@ export function QueuedNotice({ reply, taskId, onOpenLive, liveHref, onDropped, o
   return h("div", { class: "prep-queued", role: "status" },
     admitted
       ? h("span", null, "Admitted — the run is starting.")
-      : h("span", null, `Queued — position ${position}: ${queuedReason(reply.reason)}.`),
+      // A hold taken after the 202 is why the run waits now, whatever held it then.
+      : h("span", null, `Queued — position ${position}: ${queuedReason(queue?.held ? "held" : reply.reason)}.`),
     " ",
     h("a", {
       href: liveHref ? liveHref(taskId) : appUrl(`/live/task/${encodeURIComponent(taskId)}`),

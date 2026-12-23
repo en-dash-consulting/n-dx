@@ -65,6 +65,7 @@ import {
 import {
   concurrencyLevelOf,
   dashboardExecutionsFor,
+  heldExecutionsFor,
   getEffectiveMaxConcurrent,
   readSystemMemory,
   type ConcurrencyLevel,
@@ -213,6 +214,21 @@ export interface LiveStartingExecution {
 }
 
 /**
+ * A dashboard run that stopped between tasks for the hub's update hold. It
+ * resumes on its own once the update is installed; Stop forgets it.
+ */
+export interface LivePausedExecution {
+  /** The task the run started on — what Stop names. */
+  taskId: string;
+  taskTitle: string;
+  /** When it stopped. */
+  pausedAt: string | null;
+  /** Tasks of a fixed count still to run; null for a loop. */
+  remaining: number | null;
+  worktree: LiveWorktree;
+}
+
+/**
  * An execute request the hub's admission gate is holding for this project.
  *
  * Only ever non-empty behind the hub: standalone there is no gate and nothing
@@ -252,6 +268,8 @@ export interface LiveSlots {
   level: ConcurrencyLevel;
   /** Execute requests the hub has queued; always 0 standalone. */
   queued: number;
+  /** The hub holds new runs while the app updates n-dx. Absent standalone and from older hubs. */
+  held?: boolean;
 }
 
 function liveSlots(scope: LiveSlots["scope"], inUse: number, max: number, queued = 0): LiveSlots {
@@ -264,7 +282,8 @@ function liveSlots(scope: LiveSlots["scope"], inUse: number, max: number, queued
  * sessions, so a terminal-started run would otherwise be listed but not counted.
  */
 function hubSlots(admission: HubAdmissionHeader, repositoryInUse: number): LiveSlots {
-  return liveSlots("machine", Math.max(admission.running, repositoryInUse), admission.maxSessions, admission.queued);
+  const slots = liveSlots("machine", Math.max(admission.running, repositoryInUse), admission.maxSessions, admission.queued);
+  return admission.held ? { ...slots, held: true } : slots;
 }
 
 export interface LiveSnapshot {
@@ -276,6 +295,8 @@ export interface LiveSnapshot {
     next: LiveNextTask[];
     /** Dashboard executions spawned but not yet writing a run record. */
     starting: LiveStartingExecution[];
+    /** Dashboard runs paused between tasks for an update, every worktree. */
+    paused: LivePausedExecution[];
     /**
      * Execute requests the hub has queued for this project, oldest first.
      * Always empty standalone, and capped behind the hub at the admission
@@ -602,6 +623,7 @@ export function buildLiveSnapshot(ctx: ServerContext, sources: LiveSources, now 
   const runs: LiveRun[] = [];
   const recent: LiveRun[] = [];
   const starting: LiveStartingExecution[] = [];
+  const paused: LivePausedExecution[] = [];
   const jobs: LiveJob[] = [];
   const runningTaskIds = new Set<string>();
   const runningDigests: RunDigest[] = [];
@@ -708,6 +730,15 @@ export function buildLiveSnapshot(ctx: ServerContext, sources: LiveSources, now 
       starting.push({ taskId: execution.taskId, taskTitle: execution.taskTitle, startedAt: execution.startedAt, worktree });
       runningTaskIds.add(execution.taskId);
     }
+    for (const held of heldExecutionsFor(ws.path)) {
+      paused.push({
+        taskId: held.taskId,
+        taskTitle: held.taskTitle,
+        pausedAt: held.finishedAt ?? null,
+        remaining: held.remaining ?? null,
+        worktree,
+      });
+    }
     if (liveHere) withLiveRun++;
 
     // Jobs: the dashboard's slots for this workspace, and an analysis seen
@@ -771,7 +802,7 @@ export function buildLiveSnapshot(ctx: ServerContext, sources: LiveSources, now 
     jobs,
     // `queued` is the hub's to fill: handleLiveRoute lays it over from the
     // admission header, which a standalone server never receives.
-    queue: { next, starting, queued: [] },
+    queue: { next, starting, paused, queued: [] },
     machine: {
       // Standalone; handleLiveRoute replaces it with the hub's when served through one.
       slots: liveSlots("repository", liveRuns, getEffectiveMaxConcurrent(ctx.projectDir)),

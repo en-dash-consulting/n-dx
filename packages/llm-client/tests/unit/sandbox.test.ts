@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildBwrapArgs,
@@ -14,6 +14,7 @@ import {
   nodeToolchainRoots,
   OUTER_PID_NAMESPACES_ENV,
   outerPidNamespacesForChild,
+  readableProjectPathsFor,
   readOnlyProjectPathsFor,
   removeSandboxPlaceholders,
   resolveSandboxSetting,
@@ -84,7 +85,7 @@ posixOnly("buildSeatbeltProfile", () => {
     const grant = profile.indexOf("(allow file-read* file-write*");
     expect(deny).toBeGreaterThan(grant);
     const denyLine = profile.slice(deny);
-    for (const p of ["/private/tmp/proj/.hench", "/private/tmp/proj/.rex", "/private/tmp/proj/.ndx", "/Users/op/.ssh", "/Users/op/.aws", "/Users/op/.config/gh", "/Users/op/Library/Keychains"]) {
+    for (const p of ["/private/tmp/proj/.hench", "/private/tmp/proj/.ndx", "/private/tmp/proj/.n-dx.local.json", "/Users/op/.ssh", "/Users/op/.aws", "/Users/op/.config/gh", "/Users/op/Library/Keychains"]) {
       expect(denyLine).toContain(`(subpath "${p}")`);
     }
   });
@@ -157,6 +158,11 @@ posixOnly("nodeToolchainRoots", () => {
     const roots = nodeToolchainRoots({ PNPM_HOME: "/Users/op/Library/pnpm", NVM_DIR: "/Users/op/.nvm" }, "/Users/op/.nvm/versions/node/v22.1.0/bin/node");
     expect(roots).toEqual(["/Users/op/.nvm/versions/node/v22.1.0", "/Users/op/Library/pnpm", "/Users/op/.nvm"]);
   });
+  it("adds PYENV_ROOT when set, and nothing for it when unset", () => {
+    const node = "/opt/node/bin/node";
+    expect(nodeToolchainRoots({ PYENV_ROOT: "/Users/op/.pyenv" }, node, () => null)).toEqual(["/opt/node", "/Users/op/.pyenv"]);
+    expect(nodeToolchainRoots({}, node, () => null)).toEqual(["/opt/node"]);
+  });
   it("keeps a bare binary directory when it is not named bin", () => {
     expect(nodeToolchainRoots({}, "/opt/node/node")).toEqual(["/opt/node"]);
   });
@@ -197,13 +203,29 @@ describe("resolveSandboxSetting", () => {
     return { dir, home };
   }
 
-  it("defaults to on with no tool network", () => {
+  it("defaults to on with a loopback-only tool network", () => {
     const { dir, home } = project({});
-    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "none", source: "default" });
+    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "loopback", source: "default" });
   });
   it("ignores the tracked project config entirely", () => {
     const { dir, home } = project({ ".n-dx.json": { sandbox: { mode: "off", network: "allow" } }, ".hench/config.json": { sandbox: { mode: "off" } } });
-    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toMatchObject({ mode: "on", toolNetwork: "none" });
+    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "loopback", source: "default" });
+    const loopback = project({ ".n-dx.json": { sandbox: { network: "loopback" } } });
+    expect(resolveSandboxSetting(loopback.dir, { env: {}, ndxHome: loopback.home })).toMatchObject({ source: "default" });
+  });
+  it("keeps none and allow as explicit choices", () => {
+    const { dir, home } = project({ ".n-dx.local.json": { sandbox: { network: "none" } } });
+    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toMatchObject({ toolNetwork: "none", source: "local-config" });
+    expect(resolveSandboxSetting(dir, { env: { NDX_SANDBOX_NETWORK: "allow" }, ndxHome: home })).toMatchObject({ toolNetwork: "allow", source: "env" });
+  });
+  it.each([
+    ["the environment", { NDX_SANDBOX_NETWORK: "loopback" }, {}, "env"],
+    ["the git-ignored local config", {}, { ".n-dx.local.json": { sandbox: { network: "loopback" } } }, "local-config"],
+    ["the user config in ndx home", {}, { "~/config.json": { sandbox: { network: "loopback" } } }, "user-config"],
+  ] as const)("accepts loopback from %s", (_where, env, files, source) => {
+    // A weaker source says `none`, so only a read of the stronger one yields loopback.
+    const { dir, home } = project({ "~/config.json": { sandbox: { network: "none" } }, ...files });
+    expect(resolveSandboxSetting(dir, { env, ndxHome: home })).toMatchObject({ toolNetwork: "loopback", source });
   });
   it("honours the git-ignored local config", () => {
     const { dir, home } = project({ ".n-dx.local.json": { sandbox: { mode: "off" } } });
@@ -219,7 +241,7 @@ describe("resolveSandboxSetting", () => {
   });
   it("ignores unrecognised values rather than trusting them", () => {
     const { dir, home } = project({ ".n-dx.local.json": { sandbox: { mode: "disabled", network: "everything" } } });
-    expect(resolveSandboxSetting(dir, { env: { NDX_SANDBOX: "false" }, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "none", source: "default" });
+    expect(resolveSandboxSetting(dir, { env: { NDX_SANDBOX: "false" }, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "loopback", source: "default" });
   });
 });
 
@@ -304,9 +326,251 @@ posixOnly("git-hook policy", () => {
   });
 });
 
+/**
+ * What a Seatbelt profile decides for one file operation on one path: the
+ * last `allow`/`deny` rule naming the operation with a matching `subpath` or
+ * `literal` filter wins, and nothing matching is a denial (`deny default`).
+ * Regex filters are not modelled; the paths asked about here never meet one.
+ */
+function seatbeltDecision(profile: string, op: "file-read*" | "file-write*", path: string): "allow" | "deny" {
+  let decision: "allow" | "deny" = "deny";
+  for (const line of profile.split("\n")) {
+    const rule = /^\((allow|deny) ([^(]*)/.exec(line);
+    if (!rule || !rule[2].split(" ").includes(op)) continue;
+    for (const [, type, raw] of line.matchAll(/\((subpath|literal) "((?:[^"\\]|\\.)*)"\)/g)) {
+      const p = raw.replace(/\\(.)/g, "$1");
+      if (path === p || (type === "subpath" && path.startsWith(`${p}/`))) decision = rule[1] as "allow" | "deny";
+    }
+  }
+  return decision;
+}
+
+posixOnly("tool children and the project's own PRD and hench config", () => {
+  const proj = "/private/tmp/proj";
+  const layouts = {
+    legacy: { prd: `${proj}/.rex`, henchConfig: `${proj}/.hench/config.json`, hench: `${proj}/.hench`, localConfig: `${proj}/.n-dx.local.json` },
+    ndx: { prd: `${proj}/.ndx/rex`, henchConfig: `${proj}/.ndx/hench/config.json`, hench: `${proj}/.ndx/hench`, localConfig: `${proj}/.ndx/config.local.json` },
+  };
+
+  it("names the PRD directory and the hench config of both layouts, for tool children only", () => {
+    expect(readableProjectPathsFor("tool", proj)).toEqual([layouts.legacy.prd, layouts.ndx.prd, layouts.legacy.henchConfig, layouts.ndx.henchConfig]);
+    expect(readableProjectPathsFor("vendor-cli", proj)).toEqual([]);
+    expect(readableProjectPathsFor("git-hook", proj)).toEqual([]);
+  });
+
+  it.each(Object.entries(layouts))("Seatbelt (%s): reads the PRD and the hench config, writes neither, and still hides runs, MCP state, locks and the local config", (_name, l) => {
+    const profile = buildSeatbeltProfile(policy);
+    for (const path of [l.prd, `${l.prd}/changes/x/index.md`, l.henchConfig]) {
+      expect(seatbeltDecision(profile, "file-read*", path), path).toBe("allow");
+      expect(seatbeltDecision(profile, "file-write*", path), path).toBe("deny");
+    }
+    for (const path of [`${l.hench}/runs/r.json`, `${l.hench}/mcp/s.json`, `${l.hench}/locks/l`, `${l.hench}/usage-cursors.json`, `${l.hench}/session-cache.json`, l.localConfig, `${proj}/.ndx/sourcevision/x.json`]) {
+      expect(seatbeltDecision(profile, "file-read*", path), path).toBe("deny");
+      expect(seatbeltDecision(profile, "file-write*", path), path).toBe("deny");
+    }
+    // The grant follows the mask it carves into, and the write denial follows the grant.
+    const lines = profile.split("\n");
+    const mask = lines.findIndex((x) => x.startsWith("(deny file-read* file-write*"));
+    const grant = lines.findIndex((x) => x.startsWith("(allow file-read* ") && x.includes(`(subpath "${l.prd}")`));
+    const pin = lines.findIndex((x) => x.startsWith("(deny file-write* ") && x.includes(`(subpath "${l.prd}")`));
+    expect(grant).toBeGreaterThan(mask);
+    expect(pin).toBeGreaterThan(grant);
+  });
+
+  it("leaves the vendor CLI's PRD writable and its hench config hidden, as before", () => {
+    const vendor = buildSeatbeltProfile({ ...policy, kind: "vendor-cli", network: "vendor" });
+    expect(seatbeltDecision(vendor, "file-write*", `${proj}/.rex/changes/x/index.md`)).toBe("allow");
+    expect(seatbeltDecision(vendor, "file-read*", layouts.legacy.henchConfig)).toBe("deny");
+  });
+
+  it("bubblewrap (legacy): binds .rex read-only instead of hiding it, and the hench config into the .hench tmpfs", () => {
+    const exists = (p: string) => ["/usr", layouts.legacy.prd, layouts.legacy.hench, layouts.legacy.henchConfig].includes(p);
+    const isDir = (p: string) => p !== layouts.legacy.henchConfig;
+    const joined = buildBwrapArgs(policy, exists, isDir).join(" ");
+    expect(joined).toContain(`--ro-bind ${layouts.legacy.prd} ${layouts.legacy.prd}`);
+    expect(joined).not.toContain(`--tmpfs ${layouts.legacy.prd}`);
+    expect(joined.indexOf(`--ro-bind ${layouts.legacy.prd} `)).toBeGreaterThan(joined.indexOf(`--bind ${proj} `));
+    expect(joined).toContain(`--tmpfs ${layouts.legacy.hench}`);
+    expect(joined.indexOf(`--ro-bind ${layouts.legacy.henchConfig} ${layouts.legacy.henchConfig}`)).toBeGreaterThan(joined.indexOf(`--tmpfs ${layouts.legacy.hench}`));
+  });
+
+  it("bubblewrap (ndx): binds .ndx/rex and the hench config read-only on top of the .ndx tmpfs", () => {
+    const exists = (p: string) => ["/usr", `${proj}/.ndx`, layouts.ndx.prd, layouts.ndx.hench, layouts.ndx.henchConfig].includes(p);
+    const isDir = (p: string) => p !== layouts.ndx.henchConfig;
+    const joined = buildBwrapArgs(policy, exists, isDir).join(" ");
+    const mask = joined.indexOf(`--tmpfs ${proj}/.ndx `);
+    expect(mask).toBeGreaterThan(-1);
+    expect(joined.indexOf(`--ro-bind ${layouts.ndx.prd} ${layouts.ndx.prd}`)).toBeGreaterThan(mask);
+    expect(joined.indexOf(`--ro-bind ${layouts.ndx.henchConfig} ${layouts.ndx.henchConfig}`)).toBeGreaterThan(mask);
+    expect(joined).not.toContain(`${proj}/.rex`);
+  });
+
+  it("bubblewrap: binds nothing for an absent hench config, which the .hench tmpfs already covers", () => {
+    const exists = (p: string) => ["/usr", layouts.legacy.prd, layouts.legacy.hench].includes(p);
+    const joined = buildBwrapArgs({ ...policy, placeholders: true }, exists).join(" ");
+    expect(joined).not.toContain(layouts.legacy.henchConfig);
+  });
+
+  const host = detectSandboxBackend();
+  it.skipIf(!host.available)(`${host.name}: a confined tool child reads .rex and .hench/config.json, writes neither, and cannot read a run record`, () => {
+    const project = realTemp("sbx-prd-live-proj-");
+    mkdirSync(join(project, ".rex"));
+    writeFileSync(join(project, ".rex", "config.json"), '{"project":"x"}');
+    mkdirSync(join(project, ".hench", "runs"), { recursive: true });
+    writeFileSync(join(project, ".hench", "config.json"), '{"guard":{}}');
+    writeFileSync(join(project, ".hench", "runs", "r.json"), '{"transcript":"secret"}');
+    const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-prd-live-tmp-"), ndxHome: realTemp("sbx-prd-live-home-"), readOnlyRoots: liveRoots(nodeToolchainRoots()) };
+    const probe = [
+      "const fs = require('fs');",
+      "const tryIt = (f) => { try { f(); return 'ok'; } catch (e) { return e.code; } };",
+      "console.log(JSON.stringify({",
+      "  listPrd: tryIt(() => fs.readdirSync('.rex')),",
+      "  readPrd: tryIt(() => fs.readFileSync('.rex/config.json')),",
+      "  readHenchConfig: tryIt(() => fs.readFileSync('.hench/config.json')),",
+      "  writePrd: tryIt(() => fs.writeFileSync('.rex/config.json', 'x')),",
+      "  createPrd: tryIt(() => fs.writeFileSync('.rex/new.md', 'x')),",
+      "  writeHenchConfig: tryIt(() => fs.writeFileSync('.hench/config.json', 'x')),",
+      "  readRun: tryIt(() => fs.readFileSync('.hench/runs/r.json')),",
+      "}));",
+    ].join("\n");
+    const inv = wrapInSandbox(process.execPath, ["-e", probe], p, host);
+    const out = spawnSync(inv.file, inv.args, { cwd: project, encoding: "utf-8", env: { ...process.env, ...inv.env } });
+    const seen = JSON.parse(out.stdout.trim());
+    expect(seen.listPrd).toBe("ok");
+    expect(seen.readPrd).toBe("ok");
+    expect(seen.readHenchConfig).toBe("ok");
+    expect(seen.writePrd).not.toBe("ok");
+    expect(seen.createPrd).not.toBe("ok");
+    expect(seen.writeHenchConfig).not.toBe("ok");
+    expect(seen.readRun).not.toBe("ok");
+    expect(readFileSync(join(project, ".rex", "config.json"), "utf-8")).toBe('{"project":"x"}');
+    expect(readFileSync(join(project, ".hench", "config.json"), "utf-8")).toBe('{"guard":{}}');
+    expect(existsSync(join(project, ".rex", "new.md"))).toBe(false);
+  });
+});
+
+// Paths built with the host separator, so these cases run on every host: the
+// plan is pure once the probes are injected.
+describe("bubblewrap and a protected path replaced by a symlink", () => {
+  const root = join(sep, "srv");
+  const proj = join(root, "proj");
+  const home = join(root, "home", "op");
+  const p: SandboxPolicy = { kind: "tool", projectDir: proj, tmpDir: join(root, "scratch"), network: "none", homeDir: home, readOnlyRoots: [] };
+  const [legacyRex, ndxRex, legacyHenchConfig] = readableProjectPathsFor("tool", proj);
+  const container = join(proj, ".ndx");
+  const roBind = (path: string) => `--ro-bind ${path} ${path}`;
+  const plan = (existing: string[], links: Record<string, string>, policy: SandboxPolicy = p) =>
+    buildBwrapArgs(policy, (q) => existing.includes(q), (q) => q !== legacyHenchConfig, (q) => links[q] ?? q).join(" ");
+
+  it("does not bind a .ndx/rex the child linked to the home directory, and still binds the real .rex", () => {
+    const joined = plan([legacyRex, container, ndxRex], { [ndxRex]: home });
+    expect(joined).toContain(`--tmpfs ${container}`);
+    expect(joined).not.toContain(roBind(ndxRex));
+    expect(joined).toContain(roBind(legacyRex));
+  });
+
+  it("does not bind a hench config linked to a credential, even one inside a granted root", () => {
+    const token = resolve(home, ".ssh", "id_ed25519");
+    const joined = plan([legacyRex, legacyHenchConfig], { [legacyHenchConfig]: token }, { ...p, readOnlyRoots: [resolve(home, ".ssh")] });
+    expect(joined).not.toContain(roBind(legacyHenchConfig));
+  });
+
+  it("binds a PRD directory linked somewhere the policy already grants: inside the project, or a system root", () => {
+    expect(plan([legacyRex], { [legacyRex]: join(proj, "shared", "rex") })).toContain(roBind(legacyRex));
+    expect(plan([legacyRex], { [legacyRex]: "/usr/share/rex" })).toContain(roBind(legacyRex));
+    expect(plan([legacyRex], { [legacyRex]: join(home, "elsewhere") })).not.toContain(roBind(legacyRex));
+  });
+
+  it("does not bind a .ndx/rex linked to the project root, which holds masked paths", () => {
+    expect(plan([container, ndxRex], { [ndxRex]: proj })).not.toContain(roBind(ndxRex));
+  });
+
+  it("does not bind a .ndx/rex linked to the masked .n-dx.local.json", () => {
+    expect(plan([container, ndxRex], { [ndxRex]: join(proj, ".n-dx.local.json") })).not.toContain(roBind(ndxRex));
+  });
+
+  it("does not bind a .rex linked to the masked .ndx container", () => {
+    expect(plan([container, legacyRex, ndxRex], { [legacyRex]: container })).not.toContain(roBind(legacyRex));
+  });
+
+  it("does not bind a PRD directory linked to a granted toolchain root that holds a credential", () => {
+    // resolve(), like homeSecretPaths(): on Windows join() leaves the root drive-less, so no credential would sit under it.
+    const cargo = resolve(home, ".cargo");
+    const joined = plan([container, ndxRex], { [ndxRex]: cargo }, { ...p, readOnlyRoots: [cargo] });
+    expect(joined).toContain(`--ro-bind-try ${cargo} ${cargo}`);
+    expect(joined).not.toContain(roBind(ndxRex));
+  });
+
+  posixOnly("unlinked protected paths in a real checkout", () => {
+    it("still binds .rex, .ndx/rex, both hench configs, the git directory and its read-only control files", () => {
+      const project = realTemp("sbx-unlinked-");
+      const [rex, nRex, henchConfig, ndxHenchConfig] = readableProjectPathsFor("tool", project);
+      for (const dir of [rex, nRex, join(project, ".hench"), join(project, ".ndx", "hench"), join(project, ".git", "hooks")]) mkdirSync(dir, { recursive: true });
+      for (const file of [henchConfig, ndxHenchConfig, join(project, ".git", "config")]) writeFileSync(file, "{}");
+      const joined = buildBwrapArgs({ ...p, projectDir: project, tmpDir: realTemp("sbx-unlinked-tmp-"), homeDir: undefined, ndxHome: realTemp("sbx-unlinked-home-") }).join(" ");
+      for (const path of [rex, nRex, henchConfig, ndxHenchConfig, join(project, ".git", "config"), join(project, ".git", "hooks")]) expect(joined).toContain(roBind(path));
+      expect(joined).toContain(`--bind ${join(project, ".git")} ${join(project, ".git")}`);
+    });
+  });
+
+  it("does not bind a git hook's read-only path linked out of the project", () => {
+    const hench = join(proj, ".hench");
+    const hook: SandboxPolicy = { ...p, kind: "git-hook" };
+    expect(plan([hench], { [hench]: home }, hook)).not.toContain(roBind(hench));
+    expect(plan([hench], {}, hook)).toContain(roBind(hench));
+  });
+
+  const host = detectSandboxBackend();
+  it.skipIf(host.name !== "bwrap" || !host.available)("bwrap: a child cannot read outside the sandbox through a .ndx/rex or .git/hooks it linked there", () => {
+    const project = realTemp("sbx-link-proj-");
+    const outside = realTemp("sbx-link-outside-");
+    writeFileSync(join(outside, "secret.txt"), "secret");
+    mkdirSync(join(project, ".rex"));
+    mkdirSync(join(project, ".ndx"));
+    symlinkSync(outside, join(project, ".ndx", "rex"));
+    mkdirSync(join(project, ".git"));
+    writeFileSync(join(project, ".git", "config"), "[core]\n");
+    symlinkSync(outside, join(project, ".git", "hooks"));
+    const policy: SandboxPolicy = { ...p, projectDir: project, homeDir: undefined, tmpDir: realTemp("sbx-link-tmp-"), ndxHome: realTemp("sbx-link-home-"), readOnlyRoots: liveRoots(nodeToolchainRoots()) };
+    const probe = [
+      "const fs = require('fs');",
+      "const tryIt = (f) => { try { return String(f()); } catch (e) { return e.code; } };",
+      "console.log(JSON.stringify({ viaPrd: tryIt(() => fs.readFileSync('.ndx/rex/secret.txt', 'utf8')), viaHooks: tryIt(() => fs.readFileSync('.git/hooks/secret.txt', 'utf8')) }));",
+    ].join("\n");
+    const inv = wrapInSandbox(process.execPath, ["-e", probe], policy, host);
+    const out = spawnSync(inv.file, inv.args, { cwd: project, encoding: "utf-8", env: { ...process.env, ...inv.env } });
+    const seen = JSON.parse(out.stdout.trim());
+    expect(seen.viaPrd).not.toBe("secret");
+    expect(seen.viaHooks).not.toBe("secret");
+  });
+
+  it.skipIf(host.name !== "bwrap" || !host.available)("bwrap: a child cannot read .n-dx.local.json through a .ndx/rex it linked to the project root", () => {
+    const project = realTemp("sbx-link-root-");
+    writeFileSync(join(project, ".n-dx.local.json"), '{"key":"secret"}');
+    mkdirSync(join(project, ".ndx"));
+    symlinkSync(project, join(project, ".ndx", "rex"));
+    const policy: SandboxPolicy = { ...p, projectDir: project, homeDir: undefined, tmpDir: realTemp("sbx-link-root-tmp-"), ndxHome: realTemp("sbx-link-root-home-"), readOnlyRoots: liveRoots(nodeToolchainRoots()) };
+    const probe = [
+      "const fs = require('fs');",
+      "const tryIt = (f) => { try { return String(f()); } catch (e) { return e.code; } };",
+      "console.log(JSON.stringify({ direct: tryIt(() => fs.readFileSync('.n-dx.local.json', 'utf8')), viaPrd: tryIt(() => fs.readFileSync('.ndx/rex/.n-dx.local.json', 'utf8')) }));",
+    ].join("\n");
+    const inv = wrapInSandbox(process.execPath, ["-e", probe], policy, host);
+    const out = spawnSync(inv.file, inv.args, { cwd: project, encoding: "utf-8", env: { ...process.env, ...inv.env } });
+    const seen = JSON.parse(out.stdout.trim());
+    expect(seen.direct).not.toContain("secret");
+    expect(seen.viaPrd).not.toContain("secret");
+  });
+});
+
 /** A real, realpath'd temp directory: Seatbelt and the git walk see resolved paths. */
 function realTemp(prefix: string): string {
   return realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+}
+
+/** Toolchain roots as a live policy grants them: an existing root resolved, a missing one (a GOPATH nobody created) kept as given, as product code does. */
+function liveRoots(roots: readonly string[]): string[] {
+  return roots.map((r) => (existsSync(r) ? realpathSync(r) : r));
 }
 
 function denyWriteLines(profile: string): string {
@@ -442,6 +706,52 @@ describe("vendor network profile", () => {
     expect(profile).not.toMatch(/\(allow network\* \(local ip/);
     expect(profile).not.toMatch(/\(allow network-outbound \(local ip/);
     expect(profile).toContain('(allow network-outbound (remote ip "localhost:*"))');
+  });
+});
+
+posixOnly("loopback network profile", () => {
+  const loopback: SandboxPolicy = { ...policy, network: "loopback" };
+  const profile = buildSeatbeltProfile(loopback);
+  const networkRules = (p: string) => p.split("\n").filter((l) => /network|system-socket/.test(l) && !l.startsWith(";"));
+
+  it("allows bind, accept and connect on localhost, and Unix sockets only in the project and scratch directories", () => {
+    expect(profile).toContain('(allow network-bind network-inbound (local ip "localhost:*"))');
+    expect(profile).toContain('(allow network-outbound (remote ip "localhost:*"))');
+    expect(profile).toContain('(allow network-bind (local unix-socket (subpath "/private/tmp/proj")) (local unix-socket (subpath "/private/tmp/scratch")))');
+    expect(profile).toContain('(allow network-outbound (remote unix-socket (subpath "/private/tmp/proj")) (remote unix-socket (subpath "/private/tmp/scratch")))');
+    expect(profile).not.toContain("(deny network*)");
+  });
+  it("allows no other host, no resolver and no Docker or ssh-agent socket", () => {
+    expect(profile).not.toContain("remote tcp");
+    expect(profile).not.toContain("(allow network*)");
+    expect(profile).not.toMatch(/\(allow network-outbound \(local ip/);
+    expect(profile).not.toMatch(/\(remote unix-socket\)/);
+    expect(profile).not.toContain("mDNSResponder");
+    expect(profile).not.toContain("com.apple.dnssd.service");
+    expect(profile).not.toContain("docker.sock");
+    expect(profile).not.toContain("SSH_AUTH_SOCK");
+  });
+  it("is exactly the vendor profile's loopback rules, without its HTTPS and resolver grants", () => {
+    const vendor = networkRules(buildSeatbeltProfile({ ...loopback, network: "vendor" }));
+    const extra = vendor.filter((l) => !networkRules(profile).includes(l));
+    expect(networkRules(profile).every((l) => vendor.includes(l))).toBe(true);
+    expect(extra).toEqual([
+      '(allow network-outbound (remote tcp "*:443"))',
+      '(allow network-outbound (remote unix-socket (subpath "/private/var/run/mDNSResponder")))',
+    ]);
+  });
+  it("leaves explicit none denying loopback, and allow unchanged", () => {
+    const none = buildSeatbeltProfile(policy);
+    expect(none).toContain("(deny network*)");
+    expect(none).not.toContain("localhost");
+    expect(networkRules(buildSeatbeltProfile({ ...policy, network: "allow" }))).toEqual(["(allow network*)", "(allow system-socket)"]);
+  });
+  it("gives bubblewrap a private network namespace and no resolver files, like none", () => {
+    const exists = () => true;
+    const args = buildBwrapArgs(loopback, exists);
+    expect(args).toContain("--unshare-net");
+    expect(args.join(" ")).not.toContain("/run/systemd/resolve");
+    expect(args).toEqual(buildBwrapArgs(policy, exists));
   });
 });
 
@@ -717,7 +1027,15 @@ describe("resolveSandboxSetting and a committed local config", () => {
   it("ignores a .n-dx.local.json the repository commits", () => {
     const { dir, home } = repoWithLocal();
     execFileSync("git", ["add", "-f", ".n-dx.local.json"], { cwd: dir, stdio: "ignore" });
-    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "none", source: "default" });
+    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "loopback", source: "default" });
+  });
+
+  it("ignores loopback from a .n-dx.local.json the repository commits", () => {
+    const { dir, home } = repoWithLocal();
+    writeFileSync(join(dir, ".n-dx.local.json"), JSON.stringify({ sandbox: { network: "loopback" } }));
+    writeFileSync(join(home, "config.json"), JSON.stringify({ sandbox: { network: "none" } }));
+    execFileSync("git", ["add", "-f", ".n-dx.local.json"], { cwd: dir, stdio: "ignore" });
+    expect(resolveSandboxSetting(dir, { env: {}, ndxHome: home })).toEqual({ mode: "on", toolNetwork: "none", source: "user-config" });
   });
 
   it("still honours an untracked one inside a git work tree", () => {
@@ -768,5 +1086,50 @@ posixOnly("buildSeatbeltProfile: macOS Security MDS cache", () => {
     const keychains = '(subpath "/Users/op/Library/Keychains")';
     const profile = buildSeatbeltProfile({ ...vendor, readOnlyRoots: ["/Users/op/Library/Keychains"] }, () => mds);
     expect(profile.split("\n").some((l) => l.startsWith("(allow") && l.includes("file-write*") && l.includes(keychains))).toBe(false);
+  });
+});
+
+describe("a pyenv shim inside the tool sandbox", () => {
+  const host = detectSandboxBackend();
+  /**
+   * A pyenv install in miniature: PATH's `python3` is a bash shim under
+   * PYENV_ROOT that execs the real interpreter, also under PYENV_ROOT. Without
+   * the root in the policy bash cannot read the shim: Seatbelt refuses the
+   * read (126), and bubblewrap never mounts it (127).
+   */
+  function pyenvRoot(): { root: string; shim: string } {
+    const root = realTemp("sbx-pyenv-root-");
+    const bin = join(root, "versions", "3.12.0", "bin");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(join(root, "shims"));
+    writeFileSync(join(bin, "python3"), "#!/bin/bash\necho ok\n", { mode: 0o755 });
+    const shim = join(root, "shims", "python3");
+    writeFileSync(shim, '#!/bin/bash\nexec "$PYENV_ROOT/versions/3.12.0/bin/python3" "$@"\n', { mode: 0o755 });
+    return { root, shim };
+  }
+
+  function runShim(root: string, shim: string, granted: boolean) {
+    const env: NodeJS.ProcessEnv = { ...process.env, PYENV_ROOT: root };
+    const rootsEnv: NodeJS.ProcessEnv = { ...env };
+    if (!granted) delete rootsEnv.PYENV_ROOT;
+    const project = realTemp("sbx-pyenv-proj-");
+    const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-pyenv-tmp-"), homeDir: realTemp("sbx-pyenv-home-"), readOnlyRoots: liveRoots(nodeToolchainRoots(rootsEnv)) };
+    const inv = wrapInSandbox("/bin/bash", ["-c", `"${shim}"`], p, host);
+    return spawnSync(inv.file, inv.args, { cwd: project, encoding: "utf-8", env: { ...env, ...inv.env } });
+  }
+
+  it.skipIf(!host.available)(`${host.name}: runs a script through a shim under PYENV_ROOT`, () => {
+    const { root, shim } = pyenvRoot();
+    const out = runShim(root, shim, true);
+    expect(out.stderr).toBe("");
+    expect(out.stdout.trim()).toBe("ok");
+    expect(out.status).toBe(0);
+  });
+
+  it.skipIf(!host.available)(`${host.name}: cannot run the same shim when PYENV_ROOT is not in the policy`, () => {
+    const { root, shim } = pyenvRoot();
+    const out = runShim(root, shim, false);
+    expect(out.stdout).toBe("");
+    expect(out.status).toBe(host.name === "seatbelt" ? 126 : 127);
   });
 });

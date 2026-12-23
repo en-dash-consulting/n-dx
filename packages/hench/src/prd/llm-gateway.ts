@@ -161,6 +161,12 @@ export { suppressKnownDeprecations, disableCwdCommandSearch } from "@n-dx/llm-cl
 // server killed outright leaves no vendor CLI running behind hench.
 export { watchParentProcess } from "@n-dx/llm-client";
 
+// ---- Update hold (process/update-hold.ts) -----------------------------------
+// A dashboard loop stops between tasks while the hub holds new work for an
+// update; the hub writes the hold file, the run records its outcome in the
+// file its project server named, and the server reads it back.
+export { UPDATE_HOLD_ENV, RUN_OUTCOME_ENV, readUpdateHold, writeHeldForUpdateOutcome } from "@n-dx/llm-client";
+
 // ---- Vendor/model header ----------------------------------------------------
 export { printVendorModelHeader } from "@n-dx/llm-client";
 export type { VendorModelHeaderOptions } from "@n-dx/llm-client";
@@ -217,6 +223,7 @@ export {
   buildWindowsCliCommandLine,
   spawnCli,
   terminateProcessTree,
+  describeIncompleteTreeKill,
   diagnoseCliInvocation,
   diagnoseCliNotFound,
 } from "@n-dx/llm-client";
@@ -332,6 +339,11 @@ export {
 
 // ---- Local API error parsing, streamed completions and connection retries ---
 export { parseLmStudioError, resolveLocalTimeoutMs, fetchLocalCompletion } from "@n-dx/llm-client";
+
+// ---- Anthropic client options -----------------------------------------------
+// The key, endpoint and auth headers every Anthropic SDK client is built with:
+// a custom claude.api_endpoint keeps x-api-key, the default host gets Bearer.
+export { claudeApiClientOptions } from "@n-dx/llm-client";
 
 // ---- Provider registry ------------------------------------------------------
 export {

@@ -1,0 +1,372 @@
+# Build the unsigned Apple silicon preview of n-dx Desktop and draft its
+# prerelease. Started by hand only.
+#
+# Separate from desktop-release.yml, which signs and notarizes with Apple
+# credentials: this workflow reads no secret at all. The app is ad-hoc signed
+# (no NDX_DESKTOP_SIGN_IDENTITY), not notarized, and arm64 only; macOS asks the
+# user to allow it once (https://docs.n-dx.dev/desktop/).
+#
+# Flow (packages/desktop/RELEASING.md, "Unsigned preview"):
+#  1. guard: refuses any ref but main.
+#  2. build, in the protected `desktop-release` environment on an arm64 Mac:
+#     no tag or published release for the version (its read-only token cannot
+#     see drafts; publish refuses one) → typecheck, test and build desktop →
+#     package:mac --arch=arm64 (ad-hoc) → sealed-runtime, fuse, codesign and
+#     smoke checks on the packaged app → -unsigned names → SHA256SUMS.txt →
+#     workflow artifact. It holds contents: read only.
+#  3. attest: downloads that artifact, requires exactly the build's version's
+#     two -unsigned files, each listed once in SHA256SUMS.txt, checks them and
+#     signs their build provenance. Runs no project code and is the only job
+#     with id-token and attestations write.
+#  4. publish, in the same environment: the same file check, then a draft
+#     prerelease desktop-v<version> of those two files and SHA256SUMS.txt,
+#     never "Latest". A person reviews and publishes it.
+#
+# Actions are pinned by commit SHA with the tag in a comment (see ci.yml).
+# Values from the event and step outputs reach `run:` through `env:`, never
+# interpolated into the script. tests/unit/desktop-preview-workflow.test.js
+# holds these rules.
+
+name: Desktop preview
+
+on:
+  workflow_dispatch:
+
+# Deny by default; each job grants itself what it needs.
+permissions: {}
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Refuse anything but main
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require a manual run from main
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$EVENT" != "workflow_dispatch" ]; then
+            echo "::error::The desktop preview starts only by hand (workflow_dispatch), not from '$EVENT'."
+            exit 1
+          fi
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::The desktop preview starts only from main, not '$REF'. Choose main under 'Use workflow from'."
+            exit 1
+          fi
+
+  build:
+    name: Build the unsigned Apple silicon app
+    needs: guard
+    # Repeats the guard so the environment is never entered from another ref or event.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    environment: desktop-release
+    timeout-minutes: 75
+    permissions:
+      # Check out the repository and read its tags and releases. Nothing more:
+      # this job runs the dependency install and the build, so it can never sign.
+      contents: read
+    outputs:
+      # attest and publish name the exact files from it.
+      version: ${{ steps.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      OUT: ${{ github.workspace }}/packages/desktop/release
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the desktop version and refuse one already released
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          version=$(node -p "require('./packages/desktop/package.json').version")
+          tag="desktop-v$version"
+          # Each lookup is its own assignment, so a failed gh call fails the step.
+          # Inside an `if` errexit is off: a failed lookup there reads as "no match".
+          refs=$(gh api "repos/$REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fqx "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::Tag $tag already exists. Bump @n-dx/desktop with a changeset and merge it first."
+            exit 1
+          fi
+          # Drafts have no tag yet, so look for the release by name as well.
+          # This job's read-only token lists published releases only: GitHub
+          # shows drafts to push access alone. An existing draft is refused by
+          # publish, after the build and the attestation have run.
+          releases=$(gh release list --repo "$REPO" --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -Fqx "$tag" <<< "$releases"; then
+            echo "::error::A release (draft or published) for $tag already exists. Delete the draft or bump the version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building the n-dx Desktop $version preview as $tag"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # The app carries a standalone ndx with this Node built in, as the signed
+      # release does. No dependency cache: any workflow on main can write one,
+      # and a restored pnpm store is not checked against the lockfile again.
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test and build desktop
+        run: |
+          pnpm --filter @n-dx/desktop typecheck
+          pnpm --filter @n-dx/desktop test
+          pnpm --filter @n-dx/desktop build
+
+      # Ad-hoc signed: NDX_DESKTOP_SIGN_IDENTITY is never set in this workflow.
+      # Builds the standalone ndx, then the app, zip and dmg.
+      - name: Package the arm64 app
+        run: node packages/desktop/scripts/package-mac.mjs --arch=arm64 --out="$OUT"
+
+      - name: Check the packaged app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          check_app() {
+            local app="$1"
+            # The built-in n-dx, so the user installs nothing else.
+            if [ ! -x "$app/Contents/MacOS/ndx" ]; then
+              echo "::error::$app has no Contents/MacOS/ndx."
+              exit 1
+            fi
+            # Its runtime is the one sealed in the bundle, and the ndx runs using
+            # only that runtime without writing a cache or changing the bundle.
+            node packages/desktop/scripts/sealed-runtime.mjs --check "$app" --require-run
+            # Not usable as a Node.js: RunAsNode, NODE_OPTIONS, --inspect off.
+            node packages/desktop/scripts/electron-fuses.mjs --check "$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework"
+            codesign --verify --deep --strict --verbose=2 "$app"
+          }
+          zip="$OUT/n-dx-Desktop-$VERSION-arm64.zip"
+          dmg="$OUT/n-dx-Desktop-$VERSION-arm64.dmg"
+          dir="$RUNNER_TEMP/verify/zip"
+          rm -rf "$dir" && mkdir -p "$dir"
+          ditto -x -k "$zip" "$dir"
+          check_app "$dir/n-dx Desktop.app"
+          mount="$RUNNER_TEMP/verify/dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" >/dev/null
+          check_app "$mount/n-dx Desktop.app"
+          hdiutil detach "$mount" >/dev/null
+          # A real window against the fixture hub, driving the app from the zip.
+          node packages/desktop/tests/smoke/desktop.smoke.mjs --app="$dir/n-dx Desktop.app"
+
+      - name: Name the files unsigned and write SHA256SUMS.txt
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cd "$OUT"
+          for ext in dmg zip; do
+            mv "n-dx-Desktop-$VERSION-arm64.$ext" "n-dx-Desktop-$VERSION-arm64-unsigned.$ext"
+          done
+          shasum -a 256 "n-dx-Desktop-$VERSION-arm64-unsigned.dmg" "n-dx-Desktop-$VERSION-arm64-unsigned.zip" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload the preview artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-preview
+          path: |
+            packages/desktop/release/n-dx-Desktop-${{ steps.version.outputs.version }}-arm64-unsigned.dmg
+            packages/desktop/release/n-dx-Desktop-${{ steps.version.outputs.version }}-arm64-unsigned.zip
+            packages/desktop/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that can sign. It runs no project code (no install, no build,
+  # no repository script), so nothing from a dependency can mint its token.
+  attest:
+    name: Attest the build provenance
+    needs: [guard, build]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: desktop-release
+    timeout-minutes: 10
+    permissions:
+      # Sign the build provenance attestation (Sigstore, through OIDC).
+      id-token: write
+      # Store that attestation.
+      attestations: write
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Download the preview artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-preview
+          path: artifacts
+
+      # Same script as in publish (the test holds them equal). Exactly this
+      # version's dmg and zip plus SHA256SUMS.txt, each archive listed once.
+      - name: Check the files against SHA256SUMS.txt
+        id: files
+        working-directory: artifacts
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            echo "::error::The build job gave no version."
+            exit 1
+          fi
+          dmg="n-dx-Desktop-$VERSION-arm64-unsigned.dmg"
+          zip="n-dx-Desktop-$VERSION-arm64-unsigned.zip"
+          # Nothing else: an extra archive, of this version or another, fails.
+          present=$(ls -A | LC_ALL=C sort)
+          expected=$(printf '%s\n' "$dmg" "$zip" SHA256SUMS.txt | LC_ALL=C sort)
+          if [ "$present" != "$expected" ]; then
+            echo "::error::The artifact must hold exactly $dmg, $zip and SHA256SUMS.txt. It holds: ${present//$'\n'/ }"
+            exit 1
+          fi
+          # Each archive listed exactly once and nothing else listed, so the
+          # check below covers both files.
+          listed=$(sed -E 's/^[0-9a-f]{64}  //' SHA256SUMS.txt | LC_ALL=C sort)
+          expected=$(printf '%s\n' "$dmg" "$zip" | LC_ALL=C sort)
+          if [ "$listed" != "$expected" ]; then
+            echo "::error::SHA256SUMS.txt must list $dmg and $zip once each and nothing else."
+            exit 1
+          fi
+          sha256sum --check --strict SHA256SUMS.txt
+          echo "dmg=$dmg" >> "$GITHUB_OUTPUT"
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+
+      # Proof the files came from this workflow on main, but only when the check
+      # names both: `--repo` alone accepts an attestation any workflow on any
+      # branch of the repository made. The release notes give the full command.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        with:
+          subject-path: |
+            artifacts/${{ steps.files.outputs.dmg }}
+            artifacts/${{ steps.files.outputs.zip }}
+
+  publish:
+    name: Draft the preview prerelease
+    needs: [guard, build, attest]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: desktop-release
+    timeout-minutes: 10
+    permissions:
+      # Create the draft release and upload its assets.
+      contents: write
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the desktop version and refuse one already released
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          version=$(node -p "require('./packages/desktop/package.json').version")
+          tag="desktop-v$version"
+          # Each lookup is its own assignment, so a failed gh call fails the step.
+          # Inside an `if` errexit is off: a failed lookup there reads as "no match".
+          refs=$(gh api "repos/$REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fqx "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::Tag $tag already exists. Bump @n-dx/desktop with a changeset and merge it first."
+            exit 1
+          fi
+          # Drafts have no tag yet, so look for the release by name as well.
+          releases=$(gh release list --repo "$REPO" --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -Fqx "$tag" <<< "$releases"; then
+            echo "::error::A release (draft or published) for $tag already exists. Delete the draft or bump the version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Download the preview artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-preview
+          path: artifacts
+
+      # Same script as in attest (the test holds them equal).
+      - name: Check the files against SHA256SUMS.txt
+        id: files
+        working-directory: artifacts
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            echo "::error::The build job gave no version."
+            exit 1
+          fi
+          dmg="n-dx-Desktop-$VERSION-arm64-unsigned.dmg"
+          zip="n-dx-Desktop-$VERSION-arm64-unsigned.zip"
+          # Nothing else: an extra archive, of this version or another, fails.
+          present=$(ls -A | LC_ALL=C sort)
+          expected=$(printf '%s\n' "$dmg" "$zip" SHA256SUMS.txt | LC_ALL=C sort)
+          if [ "$present" != "$expected" ]; then
+            echo "::error::The artifact must hold exactly $dmg, $zip and SHA256SUMS.txt. It holds: ${present//$'\n'/ }"
+            exit 1
+          fi
+          # Each archive listed exactly once and nothing else listed, so the
+          # check below covers both files.
+          listed=$(sed -E 's/^[0-9a-f]{64}  //' SHA256SUMS.txt | LC_ALL=C sort)
+          expected=$(printf '%s\n' "$dmg" "$zip" | LC_ALL=C sort)
+          if [ "$listed" != "$expected" ]; then
+            echo "::error::SHA256SUMS.txt must list $dmg and $zip once each and nothing else."
+            exit 1
+          fi
+          sha256sum --check --strict SHA256SUMS.txt
+          echo "dmg=$dmg" >> "$GITHUB_OUTPUT"
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+
+      # The only step that publishes. A draft, a prerelease and never Latest.
+      - name: Create the draft prerelease
+        working-directory: artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILT_VERSION: ${{ needs.build.outputs.version }}
+          DMG: ${{ steps.files.outputs.dmg }}
+          ZIP: ${{ steps.files.outputs.zip }}
+        run: |
+          if [ "$VERSION" != "$BUILT_VERSION" ]; then
+            echo "::error::The build made $BUILT_VERSION, but this checkout is $VERSION."
+            exit 1
+          fi
+          notes="n-dx Desktop $VERSION, an unsigned preview for Apple silicon Macs."
+          notes="$notes It is not signed with a Developer ID and not notarized by Apple, so macOS blocks the first open:"
+          notes="$notes see https://docs.n-dx.dev/desktop/ for how to open it and what that means."
+          notes="$notes Verify a download with SHA256SUMS.txt or \`gh attestation verify <file> --repo $REPO --signer-workflow $REPO/.github/workflows/desktop-preview.yml --source-ref refs/heads/main --deny-self-hosted-runners\`."
+          notes="$notes Changes: packages/desktop/CHANGELOG.md."
+          gh release create "$TAG" --repo "$REPO" --target "$SHA" \
+            --draft --prerelease --latest=false \
+            --title "n-dx Desktop $VERSION (unsigned preview, Apple silicon)" --notes "$notes" \
+            "./$DMG" "./$ZIP" SHA256SUMS.txt
+          echo "Draft prerelease $TAG created. Review it, then publish it (keep 'Set as a pre-release', leave 'Set as the latest release' off)."

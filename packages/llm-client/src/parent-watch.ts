@@ -125,7 +125,7 @@ export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   if (!raw || !Number.isInteger(parentPid) || parentPid <= 0) return () => {};
 
   const isAlive = opts.isAlive ?? signalZero;
-  const onParentGone = opts.onParentGone ?? (() => terminateOwnTree());
+  const onParentGone = opts.onParentGone ?? (async () => { await terminateOwnTree(); });
   const channel = opts.channel === undefined ? processChannel() : opts.channel;
   if (ppid() !== parentPid) {
     const channelClosed = opts.channelClosed ?? (() => process.connected === false);

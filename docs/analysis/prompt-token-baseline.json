@@ -5,15 +5,15 @@
     "perCallTokens": 24480,
     "uniqueTokens": 15238,
     "skills": 15,
-    "skillTokens": 26782
+    "skillTokens": 26621
   },
   "skills": [
     {
       "name": "ndx-adversarial-review",
       "file": "packages/core/assistant-assets/skills/ndx-adversarial-review.md",
       "shipped": true,
-      "chars": 24745,
-      "tokens": 6187
+      "chars": 24611,
+      "tokens": 6153
     },
     {
       "name": "ndx-reshape",
@@ -44,18 +44,18 @@
       "tokens": 2162
     },
     {
-      "name": "ndx-release-notes",
-      "file": ".claude/skills/ndx-release-notes/SKILL.md",
-      "shipped": false,
-      "chars": 8354,
-      "tokens": 2089
-    },
-    {
       "name": "iso-map",
       "file": ".claude/skills/iso-map/SKILL.md",
       "shipped": false,
       "chars": 8285,
       "tokens": 2072
+    },
+    {
+      "name": "ndx-release-notes",
+      "file": ".claude/skills/ndx-release-notes/SKILL.md",
+      "shipped": false,
+      "chars": 7846,
+      "tokens": 1962
     },
     {
       "name": "triage",
@@ -1100,8 +1100,8 @@
       }
     ]
   },
-  "contentHash": "57da19700e2ea438",
-  "recordedAt": "2026-12-14T20:09:32.144Z",
-  "commit": "39a6fc188328",
+  "contentHash": "5d1c916cfa862dfb",
+  "recordedAt": "2026-12-15T21:04:17.425Z",
+  "commit": "aae7ab5612ff",
   "dirty": false
 }

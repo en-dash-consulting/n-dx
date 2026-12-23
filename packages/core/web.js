@@ -1104,6 +1104,8 @@ const HUB_REGISTER_TIMEOUT_MS = 60_000;
 const HUB_UNREGISTER_TIMEOUT_MS = 30_000;
 /** `ndx hub stop`: long enough for the hub to stop every project server in order. */
 const HUB_STOP_GRACE_MS = Number(process.env.N_DX_STOP_GRACE_MS ?? 10_000);
+/** A hand-over, for an update or a plain replacement: the hub sweeps held runs and asks every project server before it writes. */
+const HUB_HANDOVER_TIMEOUT_MS = 30_000;
 
 /** The per-user directory — the same resolution the hub itself uses. */
 export function hubHome() {
@@ -2217,8 +2219,9 @@ async function replaceOrDeferHub(port, reason, { tools, __dir, home, tokenFile, 
   console.error(hubReplacementNotice(reason, port, Object.keys(projects).length, plan.interrupts));
   // Signed-in dashboard tabs stay signed in: the old hub writes its live
   // sessions (digests only) for the new one to take at startup. A hub too old
-  // to have the route answers 404, and its tabs sign in again.
-  await hubRequest(port, "POST", "/api/hub/handover", undefined, PROBE_TIMEOUT_MS, { sendToken: true });
+  // to have the route answers 404, and its tabs sign in again. It sweeps held
+  // runs from every project server first, so it gets as long as an update's.
+  await hubRequest(port, "POST", "/api/hub/handover", undefined, HUB_HANDOVER_TIMEOUT_MS, { sendToken: true });
   // SIGTERM first and a long grace, as `ndx hub stop` does: the hub's handler
   // stops every project server before exiting. hub.json is kept, and the new
   // hub brings each project back from it under the same id.
@@ -2661,7 +2664,7 @@ async function unregisterFromHub(dir, marker, label, hubPortFlag = null) {
  *
  * @returns {Promise<number>} exit code
  */
-export async function runHub(rest, { commandName = "hub" } = {}) {
+export async function runHub(rest, { commandName = "hub", tools = null, __dir = null } = {}) {
   const flags = {};
   let subcommand = null;
   for (const arg of rest) {
@@ -2688,6 +2691,10 @@ export async function runHub(rest, { commandName = "hub" } = {}) {
     return 0;
   }
 
+  if (subcommand === "start") return startHubIfStopped(port, home, { tools, __dir });
+
+  if (subcommand === "stop" && flags["for-update"]) return stopHubForUpdate(port, home, flags.holder);
+
   if (subcommand === "stop") {
     // A stop is not a replacement: a hand-over left by one that failed must
     // not sign the next hub's tabs in.
@@ -2710,8 +2717,140 @@ export async function runHub(rest, { commandName = "hub" } = {}) {
   }
 
   console.error(`Unknown ${commandName} subcommand: ${subcommand}`);
-  console.error("Available: status, stop");
+  console.error("Available: status, start, stop");
   return 1;
+}
+
+/**
+ * Exit code of `hub stop --for-update` when it refused and changed nothing:
+ * the holder's hold is not in force, or something is running. EX_TEMPFAIL —
+ * the desktop app asks again later rather than treating it as a failure.
+ */
+export const HUB_NOT_QUIET_EXIT = 75;
+
+/**
+ * `ndx hub start`: start the hub with no project argument when none runs; it
+ * brings back every project `hub.json` lists, and takes what a hub stopped
+ * for an update handed over. Nothing to do when this user's hub runs.
+ *
+ * @param {number} port
+ * @param {string} home
+ * @param {{ tools: Record<string, string>, __dir: string }} paths
+ * @returns {Promise<number>}
+ */
+async function startHubIfStopped(port, home, { tools, __dir }) {
+  const running = await findOwnRunningHub(home, port);
+  if (running) {
+    log(`The n-dx hub is already running on port ${running.port} (PID ${running.pid}).`);
+    return 0;
+  }
+  if (await isPortInUse(port)) {
+    console.error(`Port ${port} is held by something that is not this user's n-dx hub; nothing was started.`);
+    return 1;
+  }
+  if (!tools?.web || !__dir) throw new Error("ndx hub start needs the n-dx web entry point");
+  // The token mode the user configured for every hub: `web.auth` in <ndx home>/config.json.
+  const tokenFile = (await loadUserWebConfig(home)).auth === false ? null : authTokenPath(home);
+  const started = await spawnHub(port, { tools, __dir, home, tokenFile });
+  const projects = Object.keys(await readHubRegistry(home)).length;
+  log(`Started the n-dx hub on http://127.0.0.1:${port} (PID ${started.pid ?? "unknown"}); it brings back ${projects} registered project${projects === 1 ? "" : "s"}.`);
+  return 0;
+}
+
+/**
+ * `ndx hub stop --for-update --holder=<name>`: what the desktop app runs
+ * before it installs an update. Refuses with {@link HUB_NOT_QUIET_EXIT},
+ * changing nothing, unless that holder's hold is in force and the hub's live
+ * work is quiet. The hub then makes the same check itself as it writes its
+ * hand-over (`POST /api/hub/handover`), and admits nothing more until it
+ * exits, so nothing starts between the check and the stop. The hand-over
+ * file is kept for the next hub — valid for thirty minutes, the install's
+ * time — unless the stop fails. Exit 0 with nothing stopped only when no hub
+ * is there at all; a live recorded hub or a taken port that cannot be
+ * identified (no lsof, say) is refused with 1.
+ *
+ * @param {number} port
+ * @param {string} home
+ * @param {unknown} holder
+ * @returns {Promise<number>}
+ */
+async function stopHubForUpdate(port, home, holder) {
+  if (typeof holder !== "string" || !holder.trim()) {
+    console.error("--for-update needs --holder=<name>: the holder of the hold on new runs.");
+    return 1;
+  }
+  const running = await findOwnRunningHub(home, port);
+  if (!running) {
+    // Exit 0 tells the app it may install, so "not identified" must not read
+    // as "absent": a hub lsof cannot see is still running from the bundle.
+    const unverified = await unverifiedHubPresence(home, port);
+    if (unverified) {
+      console.error(`The n-dx hub was not stopped for the update: ${unverified}`);
+      return 1;
+    }
+    log(`No n-dx hub is running on port ${port}.`);
+    return 0;
+  }
+  const refuse = (why) => {
+    console.error(`The n-dx hub was not stopped for the update: ${why}`);
+    return HUB_NOT_QUIET_EXIT;
+  };
+  const work = await credentialedHubRequest(running.port, "GET", "/api/hub/live-work", undefined, PROBE_TIMEOUT_MS, { home });
+  if (work.status !== 200 || typeof work.body?.quiet !== "boolean") return refuse("its live work could not be read.");
+  if (work.body.holder !== holder) {
+    return refuse(work.body.holder ? `new runs are held by ${work.body.holder}, not ${holder}.` : `new runs are not held by ${holder}.`);
+  }
+  if (!work.body.quiet) return refuse(describeLiveWork(work.body));
+  // The last check, made by the hub, which seals itself when it passes.
+  const handover = await credentialedHubRequest(running.port, "POST", "/api/hub/handover", { forUpdate: true, holder }, HUB_HANDOVER_TIMEOUT_MS, { home });
+  if (handover.status !== 200) {
+    const why = typeof handover.body?.error === "string" ? handover.body.error : `the hub answered HTTP ${handover.status}`;
+    return refuse(handover.body?.liveWork ? describeLiveWork(handover.body.liveWork) : `${why}.`);
+  }
+  // SIGTERM and the long grace, as a plain stop: the hub stops every project
+  // server before it exits.
+  await terminateTreeByPid(running.pid, { forceKillTimeoutMs: HUB_STOP_GRACE_MS });
+  if (isProcessRunning(running.pid)) {
+    // Still sealed until its hold ends; the hand-over must not outlive it.
+    await discardSessionHandover(home);
+    console.error(`The n-dx hub (PID ${running.pid}) did not stop; it starts work again once the hold by ${holder} ends.`);
+    return 1;
+  }
+  const { queued = 0 } = handover.body ?? {};
+  log(`Stopped the n-dx hub (PID ${running.pid}, port ${running.port}) for an update; ${queued} queued run${queued === 1 ? "" : "s"} wait for the next hub.`);
+  return 0;
+}
+
+/**
+ * Why a hub may be running though none was identified, or null when its
+ * absence is confirmed: no live recorded hub of this user's, and `port` free.
+ *
+ * @param {string} home
+ * @param {number} port
+ * @returns {Promise<string | null>}
+ */
+async function unverifiedHubPresence(home, port) {
+  const recordedPid = await readHubPid(home);
+  const alive = recordedPid !== null && probeProcessOwnership(recordedPid) === "ours";
+  const occupied = await isPortInUse(port);
+  if (!alive && !occupied) return null;
+  const { reason } = await identifyOwnHub(port, home);
+  const what = alive ? `the recorded hub (PID ${recordedPid}) is running` : `port ${port} is in use`;
+  return `${what}, but it could not be identified as this user's hub (${reason ?? "unknown"}).`;
+}
+
+/** What `/api/hub/live-work` says is running, as one sentence. */
+function describeLiveWork(work) {
+  const parts = [];
+  const add = (n, one, many) => { if (Number(n) > 0) parts.push(`${n} ${Number(n) === 1 ? one : many}`); };
+  add(work.runs, "run", "runs");
+  add(work.pausedRuns, "paused loop not yet queued", "paused loops not yet queued");
+  add(work.commands, "command", "commands");
+  add(work.sidecarTurns, "Sidecar turn", "Sidecar turns");
+  add(work.mcpSessions?.active, "active MCP session", "active MCP sessions");
+  add(work.forwarding, "request in flight", "requests in flight");
+  if (Array.isArray(work.unchecked) && work.unchecked.length > 0) parts.push(`unreadable: ${work.unchecked.join(", ")}`);
+  return parts.length > 0 ? `work is running (${parts.join(", ")}).` : "work is running.";
 }
 
 /** The per-user `hub.pid` record — the running hub's pid and port — or null. */

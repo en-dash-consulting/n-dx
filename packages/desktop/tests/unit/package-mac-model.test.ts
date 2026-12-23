@@ -16,7 +16,9 @@ import {
   mainPlistEdits,
   PLIST_REMOVALS,
   parseArgs,
+  SEALED_RUNTIME_ROOT,
   signOrder,
+  teamIdFromIdentity,
 } from "../../scripts/package-mac-model.mjs";
 
 const mac = { platform: "darwin", defaultOut: "/pkg/release" };
@@ -99,7 +101,11 @@ describe("bundle names", () => {
   });
 
   it("allows local networking only, in place of arbitrary loads", () => {
-    expect(Object.fromEntries(MAIN_PLIST_JSON_EDITS)).toEqual({ NSAppTransportSecurity: { NSAllowsLocalNetworking: true } });
+    expect(Object.fromEntries(MAIN_PLIST_JSON_EDITS)).toMatchObject({ NSAppTransportSecurity: { NSAllowsLocalNetworking: true } });
+  });
+
+  it("turns Node's compile cache off for the app macOS opens", () => {
+    expect(Object.fromEntries(MAIN_PLIST_JSON_EDITS).LSEnvironment).toEqual({ NODE_DISABLE_COMPILE_CACHE: "1" });
   });
 
   it("points each helper's plist at its renamed executable", () => {
@@ -116,6 +122,7 @@ describe("what goes into the app", () => {
     expect(includeDistFile("main.js.map")).toBe(false);
     expect(includeDistFile("shared/addresses.d.ts")).toBe(false);
     expect(includeDistFile("tsconfig.tsbuildinfo")).toBe(false);
+    expect(includeDistFile(".build-stamp.json")).toBe(false);
     expect(includeDistFile("main.js")).toBe(true);
     expect(includeDistFile("preload/shell.cjs")).toBe(true);
     expect(includeDistFile("renderer/index.html")).toBe(true);
@@ -128,14 +135,31 @@ describe("what goes into the app", () => {
     expect(appPackageJson(pkg)).toEqual(fields);
     expect(appPackageJson(pkg, { releaseSigned: false })).toEqual(fields);
     expect(appPackageJson(pkg, { releaseSigned: true })).toEqual({ ...fields, ndxDesktop: { releaseSigned: true } });
+    // A Developer ID Mac build records the team the app requires of its own signature.
+    expect(appPackageJson(pkg, { teamId: "ABCDE12345" })).toEqual({ ...fields, ndxDesktop: { releaseSigned: true, teamId: "ABCDE12345" } });
   });
 
-  it("flags maps, tests, scripts, fixtures and sources, not the app", () => {
+  it("takes the team ID from the Developer ID identity, and refuses an identity without one", () => {
+    expect(teamIdFromIdentity("Developer ID Application: En Dash Consulting (ABCDE12345)")).toBe("ABCDE12345");
+    expect(() => teamIdFromIdentity("Developer ID Application: En Dash Consulting")).toThrow(/team ID/);
+  });
+
+  it("seals the runtime under Resources, beside the ndx in MacOS", () => {
+    expect(SEALED_RUNTIME_ROOT).toBe("Contents/Resources/ndx-runtime");
+    // Mach-O files in it are signed inside out, before the bundle.
+    expect(signOrder([".", "Contents/MacOS/ndx", `${SEALED_RUNTIME_ROOT}/1.0.0-ab/node_modules/x/build/x.node`]).slice(0, 2)).toEqual([
+      `${SEALED_RUNTIME_ROOT}/1.0.0-ab/node_modules/x/build/x.node`,
+      "Contents/MacOS/ndx",
+    ]);
+  });
+
+  it("flags maps, the build stamp, tests, scripts, fixtures and sources, not the app", () => {
     expect(
       forbiddenAppEntries([
         "package.json",
         "dist/main.js",
         "dist/main.js.map",
+        "dist/.build-stamp.json",
         "dist/renderer/index.html",
         "tests/unit/a.test.js",
         "scripts/package-mac.mjs",
@@ -143,7 +167,7 @@ describe("what goes into the app", () => {
         "src/main.ts",
         "dist/shared/x.d.ts",
       ]),
-    ).toEqual(["dist/main.js.map", "tests/unit/a.test.js", "scripts/package-mac.mjs", "dist/fixtures/x.json", "src/main.ts"]);
+    ).toEqual(["dist/main.js.map", "dist/.build-stamp.json", "tests/unit/a.test.js", "scripts/package-mac.mjs", "dist/fixtures/x.json", "src/main.ts"]);
   });
 });
 
