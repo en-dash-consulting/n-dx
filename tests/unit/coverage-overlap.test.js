@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { MAX_UNIT_SOURCES, overlapReport, wideUnitTests } from "../../scripts/coverage-overlap.mjs";
+import { join } from "node:path";
+import { MAX_UNIT_SOURCES, overlapReport, recordEnv, wideUnitTests } from "../../scripts/coverage-overlap.mjs";
+import { isolationProjects } from "../vitest-isolation.mjs";
 
 /** `count` consecutive lines starting at `from`. */
 const lines = (from, count) => Array.from({ length: count }, (_, i) => from + i);
@@ -76,5 +78,35 @@ describe("wideUnitTests", () => {
   it(`defaults the limit to ${MAX_UNIT_SOURCES}`, () => {
     expect(wideUnitTests({ "tests/unit/a.test.js": sources(MAX_UNIT_SOURCES) })).toEqual([]);
     expect(wideUnitTests({ "tests/unit/a.test.js": sources(MAX_UNIT_SOURCES + 1) })).toHaveLength(1);
+  });
+});
+
+describe("overlapReport order", () => {
+  it("does not depend on the order test files finished in", () => {
+    const same = { "src/x.js": lines(1, 40) };
+    const perTest = { "c.test.js": same, "a.test.js": same, "b.test.js": same, "d.test.js": { "src/x.js": lines(1, 39) } };
+    const reversed = Object.fromEntries(Object.entries(perTest).reverse());
+    const report = overlapReport(perTest);
+    expect(overlapReport(reversed)).toEqual(report);
+    expect(report.nearDuplicates.slice(0, 3).map((p) => `${p.a}~${p.b}`)).toEqual(["a.test.js~b.test.js", "a.test.js~c.test.js", "b.test.js~c.test.js"]);
+  });
+});
+
+describe("recordEnv", () => {
+  it("runs every test file isolated, the shared isolate: false projects included", () => {
+    const env = { PATH: "/bin" };
+    const recorded = recordEnv(env);
+    expect(recorded).toEqual({ PATH: "/bin", NDX_TEST_ISOLATE_ALL: "1" });
+    expect(env).toEqual({ PATH: "/bin" });
+
+    const root = join(import.meta.dirname, "..", "..", "packages", "lang-kit");
+    const projects = isolationProjects({ root, name: "lang-kit", env: recorded });
+    expect(projects.map((p) => p.test.name)).toEqual(["lang-kit:isolated"]);
+    expect(projects.every((p) => p.test.isolate !== false)).toBe(true);
+
+    // Without it, plain test and test:coverage runs keep the shared project.
+    const plain = isolationProjects({ root, name: "lang-kit", env });
+    expect(plain.map((p) => p.test.name)).toEqual(["lang-kit:shared", "lang-kit:isolated"]);
+    expect(plain[0].test.isolate).toBe(false);
   });
 });

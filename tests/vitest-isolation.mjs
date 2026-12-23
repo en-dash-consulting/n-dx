@@ -119,6 +119,9 @@ function listTestFiles(root, dir, isTestFile) {
  * @param {string} opts.name        Short package name, used as the project name prefix in reporter output.
  * @param {string} [opts.testsDir]  Where the test files live, relative to `root`. Default "tests".
  * @param {(name: string) => boolean} [opts.isTestFile]  Default: `*.test.ts` / `*.test.js`.
+ * @param {Record<string, string | undefined>} [opts.env]  Where NDX_TEST_ISOLATE_ALL and
+ *   NDX_TEST_EXTRA_EXCLUDE are read. Default `process.env`; a test passes its own
+ *   instead of stubbing the worker's.
  * @returns {object[]} Project configs. Both `extends: true`, so the root config's
  *   setupFiles, aliases, timeouts and `silent` apply to each; the shared one
  *   adds `isolate: false`. Each project EXCLUDES the other's files rather than
@@ -127,7 +130,7 @@ function listTestFiles(root, dir, isTestFile) {
  *   the project would run everything, whereas an appended `exclude` only
  *   narrows. (Observed: every file ran twice before this was exclude-only.)
  */
-export function isolationProjects({ root, name, testsDir = "tests", isTestFile = defaultIsTestFile }) {
+export function isolationProjects({ root, name, testsDir = "tests", isTestFile = defaultIsTestFile, env = process.env }) {
   // Escape hatch for diagnosing a suspected cross-file leak: with the variable
   // set, every file runs in its own worker as it did before the split. A
   // failure that disappears under it is a leak in the shared project; one
@@ -139,12 +142,12 @@ export function isolationProjects({ root, name, testsDir = "tests", isTestFile =
   // `scripts/run-vitest-bind-aware.mjs` passes when loopback bind is
   // unavailable never reached a project at all — the network suites they name
   // ran anyway. Appending here is the only place both projects see them.
-  const extraExclude = (process.env["NDX_TEST_EXTRA_EXCLUDE"] ?? "")
+  const extraExclude = (env["NDX_TEST_EXTRA_EXCLUDE"] ?? "")
     .split("\n")
     .map((pattern) => pattern.trim())
     .filter(Boolean);
 
-  if (process.env["NDX_TEST_ISOLATE_ALL"]) {
+  if (env["NDX_TEST_ISOLATE_ALL"]) {
     return [{ extends: true, test: { name: `${name}:isolated`, exclude: [...extraExclude] } }];
   }
   const files = listTestFiles(root, join(root, testsDir), isTestFile);

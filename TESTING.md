@@ -538,15 +538,22 @@ but it is where to look first.
 `--record` runs the suite with `--coverage` and the recorder,
 `tests/per-test-coverage-provider.mjs`: vitest's v8 provider, extended to
 convert each test file's coverage separately and write
-`coverage/per-test.json` beside the normal report. Each file converted on its
-own makes it slower than `test:coverage`, which is why it runs only from this
-script. Two rules keep it working, and
+`coverage/per-test.json` beside the normal report. It runs every test file
+isolated (`NDX_TEST_ISOLATE_ALL=1`), the files of the shared `isolate: false`
+projects included: V8's counters reset each time a file's coverage is taken,
+so in a shared worker a module's top-level lines would go to whichever file
+loaded it first and two recordings of unchanged code would disagree. Isolated,
+each file is credited with every line it ran, and two recordings print the
+same report, except where a test's own timing picks a branch (rex's
+`prd-model-transaction.test.ts` reaches the lock's "gone" retry in about one
+run in five). No shared workers, and each file converted on its own, make
+recording slower than `test:coverage`, which is why it runs only from this
+script; plain test runs and `test:coverage` keep their isolation split. Two
+rules keep it working, and
 `tests/e2e/per-test-coverage-provider.test.js` holds it to both: it exports
 the stock runtime module object with only `getProvider` replaced (a copy loses
 the inspector session in shared, non-isolated workers), and it lives inside
 the repository root (jsdom workers cannot load a provider from outside it).
-In a shared worker a module's top-level code is credited to the first test
-file that imported it there.
 
 ## Capping Test Workers
 

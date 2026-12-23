@@ -22,9 +22,11 @@
  *                  `root` is the root suites (tests/**), which measure
  *                  packages/core and scripts
  *   --record       first run that suite with coverage and the recorder, which
- *                  writes per-test.json into its coverage/ directory. Slower
- *                  than `test:coverage`: each test file's coverage is converted
- *                  on its own. A failing suite or floor still leaves a report;
+ *                  writes per-test.json into its coverage/ directory. Every
+ *                  test file runs isolated, so two recordings of unchanged code
+ *                  match. Slower than `test:coverage`: no worker is shared and
+ *                  each test file's coverage is converted on its own. A failing
+ *                  suite or floor still leaves a report;
  *                  the script prints it and exits with the suite's status
  *   --min-lines    smallest footprint compared for near-identical pairs (default 30)
  *   --max-sources  list unit test files executing more source files than this (default 30)
@@ -54,7 +56,9 @@ const bucketOf = (n) => (n === 1 ? "1" : n < 5 ? "2-4" : n < 10 ? "5-9" : "10+")
  * @param {{ minLines?: number }} [options]
  */
 export function overlapReport(perTest, { minLines = 30 } = {}) {
-  const tests = Object.keys(perTest);
+  // Sorted: per-test.json lists test files in the order they finished, which
+  // changes from run to run, and pair order among ties would follow it.
+  const tests = Object.keys(perTest).sort();
   /** @type {Map<string, number>} "file:line" -> test files covering it */
   const coverers = new Map();
   const footprints = tests.map((test) => {
@@ -91,7 +95,7 @@ export function overlapReport(perTest, { minLines = 30 } = {}) {
       }
     }
   }
-  nearDuplicates.sort((p, q) => q.similarity - p.similarity || p.a.localeCompare(q.a));
+  nearDuplicates.sort((p, q) => q.similarity - p.similarity || p.a.localeCompare(q.a) || p.b.localeCompare(q.b));
 
   return { testFiles: tests.length, coveredLines: coverers.size, byCoveringFiles, noUniqueLine, nearDuplicates };
 }
@@ -132,6 +136,20 @@ function numberFlag(argv, flag, fallback) {
   return n;
 }
 
+/**
+ * The environment a recording runs the suite in: `env` with every test file in
+ * a worker of its own (`NDX_TEST_ISOLATE_ALL`, tests/vitest-isolation.mjs),
+ * the shared `isolate: false` projects included. V8's counters reset each time
+ * a file's coverage is taken, so in a shared worker a module's top-level lines
+ * go to whichever file loaded it first and the report changes with scheduling.
+ * Root and the packages without the split already isolate every file.
+ *
+ * @param {NodeJS.ProcessEnv} env
+ */
+export function recordEnv(env) {
+  return { ...env, NDX_TEST_ISOLATE_ALL: "1" };
+}
+
 /** Run the suite in `dir` with coverage and the recorder; returns its exit status. */
 function record(target, dir) {
   // The same runner the root and the web/sourcevision test scripts use; its
@@ -145,7 +163,12 @@ function record(target, dir) {
     `--coverage.customProviderModule=${PROVIDER}`,
   ];
   console.log(`Recording per-test coverage for ${target} …`);
-  const result = spawnSyncCli(process.execPath, args, { cwd: dir, stdio: "inherit", logInvocation: false });
+  const result = spawnSyncCli(process.execPath, args, {
+    cwd: dir,
+    stdio: "inherit",
+    env: recordEnv(process.env),
+    logInvocation: false,
+  });
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
