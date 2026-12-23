@@ -148,7 +148,7 @@ jobs:
           # Apple silicon runner and cancelled the job. The macOS 15 images
           # retire in November 2027
           # (https://github.com/actions/runner-images/issues/15456). The
-          # `test` job puts three of its four macOS groups on it too (see
+          # `test` job puts two of its four macOS groups on it too (see
           # `machine` there). On Intel this leg took 2.4 minutes (run
           # 51158226872, one run).
           - os: macos-15-intel
@@ -408,22 +408,23 @@ jobs:
           - os: macos-latest
             runner: macOS
             timeout: 20
-          # Three macOS groups run on GitHub's Intel label, macos-15-intel,
+          # Two macOS groups run on GitHub's Intel label, macos-15-intel,
           # which is far easier to get than Apple silicon (see CLI Smoke
-          # (macOS) in `build`). One run on Intel (51158226872, 2026-12-22):
-          # hench 13.8 minutes, web 14.1, rex+sourcevision 15.3, all passed;
-          # root+llm-client was killed at 20 with no failed test and the root
-          # suite unfinished, so it stays on macos-latest until the root suite
-          # is split. These entries set only `machine`: any other key would
-          # make them new jobs.
+          # (macOS) in `build`). Over three Intel runs (51158226872,
+          # 51170598112, 51235064054): hench 8.3-13.8 minutes,
+          # rex+sourcevision 9.3-19.1, against the 20 limit.
+          # root+llm-client was killed at 20 on Intel with no failed test and
+          # the root suite unfinished, so it stays on macos-latest until the
+          # root suite is split. web stays on macos-latest too: on Intel it
+          # failed 2 of 5 runs (first attempts of 51170598112 and
+          # 51235064054), each in a different test, one unexplained, against
+          # 3 of 235 jobs on Apple silicon. These entries set only `machine`:
+          # any other key would make them new jobs.
           - os: macos-latest
             group: rex+sourcevision
             machine: macos-15-intel
           - os: macos-latest
             group: hench
-            machine: macos-15-intel
-          - os: macos-latest
-            group: web
             machine: macos-15-intel
           # Windows gets 25. It had 20 since the heaviest group measured 10.4
           # minutes of suite time, 11.9 for the job (run 38274629084); hench

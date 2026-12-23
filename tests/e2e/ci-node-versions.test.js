@@ -65,8 +65,9 @@ describe("ci.yml test job", () => {
     }
   });
 
-  // macOS runs on two machines: root+llm-client on Apple silicon, the other
-  // groups on Intel (see ci.yml). Resolved through the job's own runs-on.
+  // macOS runs on two machines: root+llm-client and web on Apple silicon,
+  // rex+sourcevision and hench on Intel (see ci.yml). Resolved through the
+  // job's own runs-on.
   it("runs each macOS group on its machine", () => {
     const runsOn = jobScalar(job, "runs-on");
     const macos = matrixCombinations(job).filter((c) => c.runner === "macOS");
@@ -75,7 +76,7 @@ describe("ci.yml test job", () => {
       "root+llm-client": "macos-latest",
       "rex+sourcevision": "macos-15-intel",
       hench: "macos-15-intel",
-      web: "macos-15-intel",
+      web: "macos-latest",
     });
   });
 

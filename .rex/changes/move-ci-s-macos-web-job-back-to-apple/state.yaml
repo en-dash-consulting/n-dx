@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "0b8a59e8-a3af-4eda-a9a7-e9acebdecf94":
+    status: "completed"
+    startedAt: "2026-12-23T16:48:16.605Z"
+    completedAt: "2026-12-23T16:49:00.286Z"
+    endedAt: "2026-12-23T16:49:00.286Z"
+    activeIntervals: [{"end":"2026-12-23T16:49:00.286Z","start":"2026-12-23T16:48:16.605Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Removed web's macos-15-intel include entry in ci.yml test job; corrected comments; test expects macos-latest for web."
+    appliedAt: "2026-12-23T16:49:00.286Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-23T16:47:59.907Z"
-    lastModified: "2026-12-23T16:47:59.907Z"
+    lastModified: "2026-12-23T16:49:00.286Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
