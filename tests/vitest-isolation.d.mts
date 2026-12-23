@@ -20,6 +20,8 @@ export interface IsolationProjectsOptions {
   testsDir?: string;
   /** Default: `*.test.ts` / `*.test.js` / `*.test.mjs`. */
   isTestFile?: (fileName: string) => boolean;
+  /** Where NDX_TEST_ISOLATE_ALL and NDX_TEST_EXTRA_EXCLUDE are read. Default `process.env`. */
+  env?: Record<string, string | undefined>;
 }
 
 export interface IsolationProject {

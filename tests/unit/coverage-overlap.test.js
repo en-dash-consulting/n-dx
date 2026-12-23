@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { MAX_UNIT_SOURCES, overlapReport, recordEnv, wideUnitTests } from "../../scripts/coverage-overlap.mjs";
 import { isolationProjects } from "../vitest-isolation.mjs";
@@ -99,13 +99,14 @@ describe("recordEnv", () => {
     expect(recorded).toEqual({ PATH: "/bin", NDX_TEST_ISOLATE_ALL: "1" });
     expect(env).toEqual({ PATH: "/bin" });
 
-    vi.stubEnv("NDX_TEST_ISOLATE_ALL", recorded.NDX_TEST_ISOLATE_ALL);
-    try {
-      const projects = isolationProjects({ root: join(import.meta.dirname, "..", "..", "packages", "lang-kit"), name: "lang-kit" });
-      expect(projects.map((p) => p.test.name)).toEqual(["lang-kit:isolated"]);
-      expect(projects.every((p) => p.test.isolate !== false)).toBe(true);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    const root = join(import.meta.dirname, "..", "..", "packages", "lang-kit");
+    const projects = isolationProjects({ root, name: "lang-kit", env: recorded });
+    expect(projects.map((p) => p.test.name)).toEqual(["lang-kit:isolated"]);
+    expect(projects.every((p) => p.test.isolate !== false)).toBe(true);
+
+    // Without it, plain test and test:coverage runs keep the shared project.
+    const plain = isolationProjects({ root, name: "lang-kit", env });
+    expect(plain.map((p) => p.test.name)).toEqual(["lang-kit:shared", "lang-kit:isolated"]);
+    expect(plain[0].test.isolate).toBe(false);
   });
 });
