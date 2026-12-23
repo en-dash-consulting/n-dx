@@ -32,6 +32,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runTestGate, describeTermination } from "../../src/tools/test-runner.js";
 import { RM_RETRY } from "../helpers/index.js";
+import { boundedLifetime, untilStarted } from "../helpers/until-started.js";
 
 const TIMEOUT_MS = 1_500;
 
@@ -49,8 +50,19 @@ const KILL_GRACE_MS = 5_000;
  *   a second SIGTERM-ignoring member outside the group, so the sweep waits a
  *   second grace: 11,559ms. Bound: one and a half graces.
  */
-const PLAIN_TREE_BOUND_MS = TIMEOUT_MS + KILL_GRACE_MS / 2;
-const STUBBORN_TREE_BOUND_MS = TIMEOUT_MS + KILL_GRACE_MS * 1.5;
+const plainTreeBoundMs = (windowMs: number) => windowMs + KILL_GRACE_MS / 2;
+const stubbornTreeBoundMs = (windowMs: number) => windowMs + KILL_GRACE_MS * 1.5;
+
+/**
+ * Three node starts in a row must all finish inside the window; on a slow
+ * host (an Intel macOS runner) they did not. That attempt is inconclusive, so
+ * it gets one more, with a fresh pid file. The stubborn case's 20s limit holds
+ * both windows, one grace each and the 1s liveness wait.
+ */
+const WINDOWS_MS = [TIMEOUT_MS, 4_500];
+
+/** The gate's own rendering of a limit: whole seconds below a minute. */
+const formatWindow = (windowMs: number) => `${Math.round(windowMs / 1000)}s`;
 
 /**
  * The tree. `mid` stands in for pnpm/vitest: it spawns workers into its own
@@ -60,7 +72,7 @@ const STUBBORN_TREE_BOUND_MS = TIMEOUT_MS + KILL_GRACE_MS * 1.5;
  */
 function treeScript(pidFile: string, { ignoreTerm }: { ignoreTerm: boolean }): string {
   const record = `require("fs").appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`;
-  const idle = "setInterval(() => {}, 1000);";
+  const idle = `setInterval(() => {}, 1000); ${boundedLifetime()}`;
   const stubborn = `process.on("SIGTERM", () => {}); ${record} ${idle}`;
   const plain = `${record} ${idle}`;
   const mid = [
@@ -101,53 +113,81 @@ async function waitAllDead(pids: number[], withinMs: number): Promise<number[]> 
 
 describe.skipIf(process.platform === "win32")("test gate timeout kills the whole tree", () => {
   let dir: string;
-  let pidFile: string;
+  /** The conclusive attempt's pids; `pidFiles` holds every attempt's file, for cleanup. */
   let pids: number[] = [];
+  let pidFiles: string[] = [];
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "hench-gate-kill-"));
-    pidFile = join(dir, "pids");
-    await writeFile(pidFile, "");
     pids = [];
+    pidFiles = [];
   });
 
   afterEach(async () => {
-    for (const pid of pids) {
-      try { process.kill(pid, "SIGKILL"); } catch { /* gone, as asserted */ }
+    // Every attempt's file, re-read: a helper that started after its attempt
+    // ended recorded itself late.
+    for (const file of pidFiles) {
+      for (const pid of await readPids(file)) {
+        try { process.kill(pid, "SIGKILL"); } catch { /* gone, as asserted */ }
+      }
     }
     await rm(dir, { recursive: true, force: true, ...RM_RETRY });
   });
 
-  async function runTree(ignoreTerm: boolean) {
-    await writeFile(join(dir, "suite.cjs"), treeScript(pidFile, { ignoreTerm }));
-    const gate = await runTestGate({
-      projectDir: dir,
-      filesChanged: ["src/a.ts"],
-      testCommand: `node suite.cjs`,
-      timeout: TIMEOUT_MS,
+  async function readPids(file: string): Promise<number[]> {
+    return (await readFile(file, "utf-8")).trim().split("\n").filter(Boolean).map(Number);
+  }
+
+  /**
+   * Runs the gate, once more with a fresh pid file only when fewer than
+   * `treeSize` processes had recorded themselves. Any that had must be dead
+   * before the retry, so a survivor fails on the first attempt.
+   */
+  async function runTree(ignoreTerm: boolean, treeSize: number) {
+    const { outcome: gate, windowMs } = await untilStarted({
+      windowsMs: WINDOWS_MS,
+      attempt: async (timeout) => {
+        const pidFile = join(dir, `pids-${pidFiles.length + 1}`);
+        pidFiles.push(pidFile);
+        await writeFile(pidFile, "");
+        await writeFile(join(dir, "suite.cjs"), treeScript(pidFile, { ignoreTerm }));
+        const result = await runTestGate({
+          projectDir: dir,
+          filesChanged: ["src/a.ts"],
+          testCommand: `node suite.cjs`,
+          timeout,
+        });
+        pids = await readPids(pidFile);
+        return result;
+      },
+      started: () => pids.length >= treeSize,
+      onInconclusive: async () => {
+        expect(await waitAllDead(pids, 1_000)).toEqual([]);
+      },
     });
-    pids = (await readFile(pidFile, "utf-8")).trim().split("\n").filter(Boolean).map(Number);
-    return gate;
+    return { gate, windowMs };
   }
 
   it("terminates every process, detached grandchild included, within a few seconds of the timeout", async () => {
-    const gate = await runTree(false);
+    // shell-launched node, mid, a worker, the detached grandchild
+    const { gate, windowMs } = await runTree(false, 4);
 
     expect(gate.passed).toBe(false);
-    // shell-launched node, mid, a worker, the detached grandchild
     expect(pids.length).toBeGreaterThanOrEqual(4);
     expect(await waitAllDead(pids, 1_000)).toEqual([]);
-    expect(gate.totalDurationMs!).toBeLessThanOrEqual(PLAIN_TREE_BOUND_MS);
-    expect(gate.error).toMatch(/did not finish within 2s and was killed; the whole process tree was gone \d+\.\ds after/);
+    expect(gate.totalDurationMs!).toBeLessThanOrEqual(plainTreeBoundMs(windowMs));
+    expect(gate.error).toMatch(
+      new RegExp(`did not finish within ${formatWindow(windowMs)} and was killed; the whole process tree was gone \\d+\\.\\ds after`),
+    );
   });
 
   it("escalates past a worker that ignores SIGTERM, within the kill's grace period", async () => {
-    const gate = await runTree(true);
+    const { gate, windowMs } = await runTree(true, 5);
 
     expect(pids.length).toBeGreaterThanOrEqual(5);
     expect(await waitAllDead(pids, 1_000)).toEqual([]);
     // One grace on the group before SIGKILL — never a second.
-    expect(gate.totalDurationMs!).toBeLessThanOrEqual(STUBBORN_TREE_BOUND_MS);
+    expect(gate.totalDurationMs!).toBeLessThanOrEqual(stubbornTreeBoundMs(windowMs));
   }, 20_000);
 });
 
