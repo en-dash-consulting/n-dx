@@ -33,6 +33,9 @@ export { PRD_CACHE_DIRNAME, PRD_TREE_DIRNAME, resolveStore, cascadeParentReset, 
 // On a v2 tree the dashboard's PRD cache is the change-layer projection
 // `resolveStore` returns, not a parse of `prd_tree/`.
 export { prdLayout } from "@n-dx/rex";
+// prdLayout says v1 whenever product/ is absent, PRD or not; Ready next tells
+// a project with no PRD to run init, not migrate.
+export { rexDirHoldsPrd } from "@n-dx/rex";
 export { findNextWorkTask, findActionableWork } from "@n-dx/rex";
 // Whether a change runs as one task (a task-less change is the unit `ndx work`
 // runs) is rex's selection rule; the server sends the viewer the computed flag.

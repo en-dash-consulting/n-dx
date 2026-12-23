@@ -1,0 +1,23 @@
+schema: "rex/v2"
+items:
+  "9e719da7-c646-4d87-b03b-2a3c8479a3ed":
+    status: "completed"
+    startedAt: "2026-12-18T23:43:28.672Z"
+    completedAt: "2026-12-18T23:44:38.433Z"
+    endedAt: "2026-12-18T23:44:38.433Z"
+    activeIntervals: [{"end":"2026-12-18T23:44:38.433Z","start":"2026-12-18T23:43:28.672Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Test builds cargo root with resolve(home, \".cargo\") plus a one-line comment; assertions and src unchanged. sandbox.test.ts passes (106 passed, 9 skipped)."
+    lastModified: "2026-12-18T23:44:38.433Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "cc05424b-4e86-47d9-8a54-6e1fe5b4d6bc":
+    status: "completed"
+    startedAt: "2026-12-18T23:44:38.433Z"
+    completedAt: "2026-12-18T23:44:38.433Z"
+    endedAt: "2026-12-18T23:44:38.433Z"
+    activeIntervals: [{"end":"2026-12-18T23:44:38.433Z","start":"2026-12-18T23:44:38.433Z"}]
+    appliedAt: "2026-12-18T23:44:38.433Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-18T23:43:06.459Z"
+    lastModified: "2026-12-18T23:44:38.433Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
