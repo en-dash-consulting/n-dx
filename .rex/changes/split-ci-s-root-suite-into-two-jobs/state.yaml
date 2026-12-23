@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "af7020d3-5d74-44ad-8414-18edcf134ef9":
+    status: "completed"
+    startedAt: "2026-12-23T18:43:34.339Z"
+    completedAt: "2026-12-23T18:48:44.596Z"
+    endedAt: "2026-12-23T18:48:44.596Z"
+    activeIntervals: [{"end":"2026-12-23T18:48:44.596Z","start":"2026-12-23T18:43:34.339Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Brought over the root-shard split (4e690155b, c1c299f55, 1c4a2ace0, c2588f652, minus .rex/ and hostile-profile files); root+llm-client and root+lang on macos-15-intel, web on macos-latest."
+    appliedAt: "2026-12-23T18:48:44.596Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-23T18:43:16.119Z"
-    lastModified: "2026-12-23T18:43:16.119Z"
+    lastModified: "2026-12-23T18:48:44.596Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

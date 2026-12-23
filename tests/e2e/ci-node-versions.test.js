@@ -65,15 +65,15 @@ describe("ci.yml test job", () => {
     }
   });
 
-  // macOS runs on two machines: root+llm-client and web on Apple silicon,
-  // rex+sourcevision and hench on Intel (see ci.yml). Resolved through the
-  // job's own runs-on.
+  // macOS runs on two machines: web on Apple silicon, the other four groups on
+  // Intel (see ci.yml). Resolved through the job's own runs-on.
   it("runs each macOS group on its machine", () => {
     const runsOn = jobScalar(job, "runs-on");
     const macos = matrixCombinations(job).filter((c) => c.runner === "macOS");
     const machines = Object.fromEntries(macos.map((c) => [c.group, resolveRunsOn(runsOn, c)]));
     expect(machines).toEqual({
-      "root+llm-client": "macos-latest",
+      "root+llm-client": "macos-15-intel",
+      "root+lang": "macos-15-intel",
       "rex+sourcevision": "macos-15-intel",
       hench: "macos-15-intel",
       web: "macos-latest",
@@ -90,12 +90,21 @@ describe("ci.yml test job", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it("keeps the Node 22 check names branch protection requires", () => {
-    const expected = ["Linux", "macOS", "Windows"].flatMap((os) =>
-      ["root+llm-client", "rex+sourcevision", "hench", "web"].map((group) => `Tests (${os}, ${group})`),
-    );
-    const floor = checks.filter((c) => String(c.combo.node) === FLOOR).map((c) => c.name);
-    expect(floor.sort()).toEqual(expected.sort());
+  // The exact check names CI must report. main's ruleset requires check names
+  // by string, so adding, removing or renaming a group here means editing that
+  // ruleset too.
+  const GROUPS = ["root+llm-client", "root+lang", "rex+sourcevision", "hench", "web"];
+  const namesOn = (node) => checks.filter((c) => String(c.combo.node) === node).map((c) => c.name).sort();
+
+  it("reports exactly these Node 22 check names; changing them means changing main's ruleset", () => {
+    const expected = ["Linux", "macOS", "Windows"].flatMap((os) => GROUPS.map((group) => `Tests (${os}, ${group})`));
+    expect(expected).toHaveLength(15);
+    expect(namesOn(FLOOR)).toEqual(expected.sort());
+  });
+
+  it("reports exactly these Node 26 check names; changing them means changing main's ruleset", () => {
+    const expected = GROUPS.map((group) => `Tests (Linux, Node 26, ${group})`);
+    expect(namesOn(CURRENT)).toEqual(expected.sort());
   });
 });
 

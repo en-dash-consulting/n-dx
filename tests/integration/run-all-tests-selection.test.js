@@ -52,6 +52,12 @@ describe("run-all-tests.mjs suite selection", () => {
     expect(run("root-drift,root", "--list").stdout.trim()).toBe("test-gate: selected-suites=root");
   });
 
+  it("accepts each root shard as a label, and drops them when root is also asked for", () => {
+    expect(run("root-shard-1,llm-client", "--list").stdout.trim()).toBe("test-gate: selected-suites=root-shard-1,llm-client");
+    expect(run("root-shard-2", "--list").stdout.trim()).toBe("test-gate: selected-suites=root-shard-2");
+    expect(run("root,root-shard-2", "--list").stdout.trim()).toBe("test-gate: selected-suites=root");
+  });
+
   it("falls back to every suite, with a warning, for an unresolvable base ref", () => {
     const result = run("affected", "no-such-ref-for-test-gate", "--list");
     expect(result.status).toBe(0);
@@ -60,6 +66,7 @@ describe("run-all-tests.mjs suite selection", () => {
     // root runs their files already; the fallback must not run them twice.
     expect(result.stdout).not.toContain("root-policy");
     expect(result.stdout).not.toContain("root-drift");
+    expect(result.stdout).not.toContain("root-shard");
   });
 
   it("prints a reason per suite in affected mode", () => {
