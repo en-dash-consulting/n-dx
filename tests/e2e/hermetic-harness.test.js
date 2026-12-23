@@ -233,11 +233,15 @@ describe("every suite", () => {
     }
     expect(configs).toContain("packages/graview-face/vitest.config.ts");
     const missing = [];
+    const noTeardown = [];
     for (const config of configs) {
-      const files = (await import(pathToFileURL(join(ROOT, config)).href)).default?.test?.setupFiles ?? [];
-      if (![files].flat().some((f) => basename(f) === "setup-hermetic-env.js")) missing.push(config);
+      const test = (await import(pathToFileURL(join(ROOT, config)).href)).default?.test ?? {};
+      if (![test.setupFiles ?? []].flat().some((f) => basename(f) === "setup-hermetic-env.js")) missing.push(config);
+      if (![test.globalSetup ?? []].flat().some((f) => basename(f) === "setup-hermetic-run.js")) noTeardown.push(config);
     }
     expect(missing, "add ../../tests/setup-hermetic-env.js to test.setupFiles").toEqual([]);
+    // Without it a worker's temp directories carry no run id and outlive the run.
+    expect(noTeardown, "add ../../tests/setup-hermetic-run.js to test.globalSetup").toEqual([]);
   });
 });
 
@@ -347,7 +351,7 @@ describe("fetch recorder", () => {
     const config = join(ROOT, "tests/fixtures/hermetic/vitest.config.mjs");
     let result;
     try {
-      execFileSync(process.execPath, [join(ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", config], {
+      execFileSync(process.execPath, [join(ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", config, "network-leak"], {
         cwd: ROOT,
         encoding: "utf-8",
         stdio: "pipe",

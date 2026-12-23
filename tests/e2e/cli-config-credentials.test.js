@@ -28,7 +28,6 @@ afterEach(async () => {
 function config(args, input) {
   const env = { ...process.env, NDX_HOME: home };
   delete env.N_DX_HOME;
-  for (const name of ["TYPESAFE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete env[name];
   const r = spawnSync(process.execPath, [CLI_PATH, "config", ...args], {
     cwd,
     env: hermeticEnv(env),

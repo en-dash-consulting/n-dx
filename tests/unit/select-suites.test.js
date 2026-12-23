@@ -217,6 +217,24 @@ describe("selectAffected", () => {
     expect(reasons.web).toContain(file);
   });
 
+  // Preloaded into every harness-built CLI through a path made with join(),
+  // which the tooling scan cannot see.
+  it.each([
+    "tests/fixtures/no-network/fetch-recorder.mjs",
+    "tests/fixtures/no-network/loopback.mjs",
+    "tests/fixtures/no-network/a-new-helper.mjs",
+  ])("runs every suite when %s changes", (file) => {
+    const { suites, reasons } = select(file);
+    expect(suites).toEqual(everySuite);
+    expect(reasons.rex).toContain(file);
+  });
+
+  it("runs every suite for the real recorder against the real workspace", () => {
+    const manifests = readWorkspaceManifests(ROOT);
+    const { suites } = selectAffected(["tests/fixtures/no-network/fetch-recorder.mjs"], manifests);
+    expect(suites).toEqual(validLabels(manifests).filter((l) => !ROOT_PART_LABELS.includes(l)));
+  });
+
   it("selects the package and root-policy, but not root-drift, for a test-only change in it", () => {
     expect(select("packages/llm-client/tests/unit/a.test.ts").suites).toEqual(["root-policy", "llm-client"]);
     const hench = select("packages/hench/tests/unit/tools/new.test.ts");

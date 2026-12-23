@@ -23,6 +23,11 @@
  * (`isolate: false`) projects re-run setupFiles before every test file in the
  * same process, and nothing here spawns a process.
  *
+ * The per-worker temp directories carry the run id that the globalSetup
+ * `tests/setup-hermetic-run.js` puts in {@link RUN_ID_ENV}, and its teardown
+ * removes them ({@link removeRunDirs}). A worker's own `exit` handler is not
+ * enough: vitest stops a fork worker with SIGTERM, and `exit` never fires.
+ *
  * @see TESTING.md#hermetic-harness
  */
 
@@ -30,6 +35,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -55,6 +61,44 @@ const RECORDER_FLAG = `--import=${FETCH_RECORDER_URL}`;
 function state() {
   globalThis[STATE] ??= {};
   return globalThis[STATE];
+}
+
+// ---------------------------------------------------------------------------
+// Per-run temp directories
+// ---------------------------------------------------------------------------
+
+/** The variable the globalSetup passes each run's id to its workers in. */
+export const RUN_ID_ENV = "NDX_TEST_RUN_ID";
+
+/** Prefixes of the temp directories a worker creates under `tmpdir()`. */
+const RUN_DIR_PREFIXES = ["ndx-h-", "ndx-test-codex-", "ndx-test-home-"];
+
+/**
+ * A new temp directory for `prefix` (one of {@link RUN_DIR_PREFIXES}), named
+ * with the run id when the worker has one, so its run's teardown finds it. It
+ * is also removed on the worker's own exit, for a process that exits normally.
+ */
+function makeWorkerDir(prefix) {
+  const runId = process.env[RUN_ID_ENV];
+  const dir = mkdtempSync(join(tmpdir(), runId ? `${prefix}${runId}-` : prefix));
+  process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/**
+ * Remove the temp directories created by the run `runId`, and only those: a
+ * run started at the same time has another id. Returns the removed names.
+ *
+ * @param {string} runId
+ * @param {string} [dir] the temp directory the workers used
+ * @returns {string[]}
+ */
+export function removeRunDirs(runId, dir = tmpdir()) {
+  if (!runId) throw new Error("removeRunDirs: a run id is required");
+  const own = RUN_DIR_PREFIXES.map((prefix) => `${prefix}${runId}-`);
+  const removed = readdirSync(dir).filter((name) => own.some((prefix) => name.startsWith(prefix)));
+  for (const name of removed) rmSync(join(dir, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  return removed;
 }
 
 // ---------------------------------------------------------------------------
@@ -164,7 +208,7 @@ const gitConfigPathValue = (path) => path.split("\\").join("/");
  * The system config stays: Git for Windows keeps fscache and the credential
  * helper there, and its `core.autocrlf=true` is overridden here.
  *
- * One per worker, inside its harness root and removed with it on exit: a path
+ * One per worker, inside its harness root and removed with it: a path
  * shared on the machine let another checkout's harness, writing different
  * content, replace the file under this one's running tests.
  *
@@ -217,11 +261,7 @@ function fixtureGitConfig() {
  */
 function installNdxHome() {
   const s = state();
-  if (s.ndxHome === undefined) {
-    const home = mkdtempSync(join(tmpdir(), "ndx-test-home-"));
-    s.ndxHome = home;
-    process.on("exit", () => rmSync(home, { recursive: true, force: true }));
-  }
+  s.ndxHome ??= makeWorkerDir("ndx-test-home-");
   process.env.N_DX_HOME = s.ndxHome;
   delete process.env.NDX_HOME;
   delete process.env.NDX_VALIDATION_SLOT;
@@ -244,11 +284,7 @@ function installNdxHome() {
  */
 function installCodexHome() {
   const s = state();
-  if (s.codexHome === undefined) {
-    const home = mkdtempSync(join(tmpdir(), "ndx-test-codex-"));
-    s.codexHome = home;
-    process.on("exit", () => rmSync(home, { recursive: true, force: true }));
-  }
+  s.codexHome ??= makeWorkerDir("ndx-test-codex-");
   process.env.CODEX_HOME = s.codexHome;
 }
 
@@ -284,10 +320,8 @@ export function workerCodexHome() {
 function harnessRoot() {
   const s = state();
   if (s.root) return s.root;
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "ndx-h-")));
-  process.on("exit", () => rmSync(root, { recursive: true, force: true }));
-  s.root = root;
-  return root;
+  s.root = realpathSync(makeWorkerDir("ndx-h-"));
+  return s.root;
 }
 
 /**
@@ -509,6 +543,39 @@ function toolDirs(tools, ambient) {
 }
 
 /**
+ * Vendor credentials, endpoints and CLI-path overrides a developer or a CI
+ * runner may export. Copied into a child, they let a CLI under test bill a
+ * real account, reach a real hub, or run another install's binary. Each is
+ * dropped from a spawn env unless the test set it (see {@link hermeticEnv}).
+ * The list is the names the packages' own sources read.
+ */
+export const AMBIENT_CREDENTIAL_VARS = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "OPENAI_API_KEY",
+  "AZURE_OPENAI_API_KEY",
+  "CODEX_API_KEY",
+  "CODEX_ACCESS_TOKEN",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "TYPESAFE_API_KEY",
+  "GH_TOKEN",
+  "GITHUB_TOKEN",
+  "GH_ENTERPRISE_TOKEN",
+  "GITHUB_ENTERPRISE_TOKEN",
+  "NPM_TOKEN",
+  "NODE_AUTH_TOKEN",
+  "CLAUDE_CLI_PATH",
+  "NDX_CLI_PATH",
+  "N_DX_CLI_PATH",
+  "NDX_GRAVIEW_BIN",
+  "NDX_HUB_URL",
+  "NDX_TOKEN_FILE",
+];
+
+/**
  * @typedef {object} HarnessOptions
  * @property {boolean} [network] Let the child reach the network: no fetch
  *   recorder. Opt in only in the test that needs it.
@@ -529,7 +596,9 @@ function toolDirs(tools, ambient) {
  * config, and `ndx init` registers MCP servers through the real `claude`.
  * The worker's own `CODEX_HOME` is dropped, so the child reads `.codex` under
  * its home; a `CODEX_HOME` the test set is kept. `GIT_CONFIG_GLOBAL` is the
- * worker's git config unless the test set one.
+ * worker's git config unless the test set one. Each of
+ * {@link AMBIENT_CREDENTIAL_VARS} is dropped when its value is the worker's
+ * own, by the same rule as the home variables; a value the test set is kept.
  *
  * @param {Record<string, string | undefined>} [env]
  * @param {HarnessOptions} [options]
@@ -538,6 +607,10 @@ function toolDirs(tools, ambient) {
 export function hermeticEnv(env = process.env, { network = false, ambientPath: keepPath = false, tools = [] } = {}) {
   const out = { ...env };
 
+  for (const name of AMBIENT_CREDENTIAL_VARS) {
+    const given = readVar(out, name).value;
+    setVar(out, name, given !== undefined && given !== process.env[name] ? given : undefined);
+  }
   for (const [name, value] of Object.entries(harnessHome().vars)) {
     const given = readVar(out, name).value;
     const chosen = given !== undefined && given !== process.env[name] ? given : value;

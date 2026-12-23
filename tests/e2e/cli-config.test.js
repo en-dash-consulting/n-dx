@@ -62,17 +62,9 @@ const SHARED_CONFIG_PATH = (dir) => join(dir, ".n-dx.json");
 const LOCAL_CONFIG_PATH = (dir) => join(dir, ".n-dx.local.json");
 
 // A vendor key exported in the developer's shell outranks the credential store
-// when `ndx config` reports where a key comes from, so a test asserting
-// "credential store" fails on any machine with GEMINI_API_KEY set. The CLI
-// runs without them unless a test passes its own `env`.
-const VENDOR_KEY_VARS = [
-  "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
-];
-function isolatedEnv() {
-  const env = { ...process.env };
-  for (const name of VENDOR_KEY_VARS) delete env[name];
-  return env;
-}
+// when `ndx config` reports where a key comes from. The harness drops the
+// worker's keys from every spawn (AMBIENT_CREDENTIAL_VARS in
+// tests/hermetic-harness.mjs); a test that wants one passes its own `env`.
 
 function run(args, opts = {}) {
   return execFileSync("node", [CLI_PATH, "config", ...args], {
@@ -82,7 +74,7 @@ function run(args, opts = {}) {
     // set, so without this the CLI's own notices print into the vitest report
     // and read as failures of the run rather than output of a fixture.
     stdio: "pipe",
-    ...withHarnessEnv({ env: isolatedEnv(), ...opts }),
+    ...withHarnessEnv(opts),
   });
 }
 
@@ -92,7 +84,7 @@ function runFail(args, opts = {}) {
       encoding: "utf-8",
       timeout: DEFAULT_TIMEOUT,
       stdio: "pipe",
-      ...withHarnessEnv({ env: isolatedEnv(), ...opts }),
+      ...withHarnessEnv(opts),
     });
     throw new Error("Expected command to fail");
   } catch (err) {
@@ -932,7 +924,7 @@ describe("n-dx config", () => {
 
     it("refuses a graview.allowNpx that is not true or false, which the reader would ignore", async () => {
       for (const value of ["yes", "1"]) {
-        const result = spawnSync(process.execPath, [CLI_PATH, "config", "graview.allowNpx", value, tmpDir], { encoding: "utf-8", env: hermeticEnv(isolatedEnv()), timeout: DEFAULT_TIMEOUT });
+        const result = spawnSync(process.execPath, [CLI_PATH, "config", "graview.allowNpx", value, tmpDir], { encoding: "utf-8", env: hermeticEnv(), timeout: DEFAULT_TIMEOUT });
         expect(result.status, value).not.toBe(0);
         expect(result.stderr, value).toContain("expected true or false");
       }
@@ -950,7 +942,7 @@ describe("n-dx config", () => {
 
     it("refuses a rex.generateShortTitles that is not true or false, which rex would read as on", async () => {
       for (const value of ["off", "0", "no"]) {
-        const result = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", value, tmpDir], { encoding: "utf-8", env: hermeticEnv(isolatedEnv()), timeout: DEFAULT_TIMEOUT });
+        const result = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", value, tmpDir], { encoding: "utf-8", env: hermeticEnv(), timeout: DEFAULT_TIMEOUT });
         expect(result.status, value).not.toBe(0);
         expect(result.stderr, value).toContain("expected true or false");
       }
@@ -961,12 +953,12 @@ describe("n-dx config", () => {
     it("says so when the project config holds a different value for a rex setting, since that one wins", async () => {
       // The dashboard saves rex settings to .n-dx.json, which is merged over rex's own file.
       await writeFile(SHARED_CONFIG_PATH(tmpDir), JSON.stringify({ rex: { generateShortTitles: true } }, null, 2) + "\n");
-      const result = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", "false", tmpDir], { encoding: "utf-8", env: hermeticEnv(isolatedEnv()), timeout: DEFAULT_TIMEOUT });
+      const result = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", "false", tmpDir], { encoding: "utf-8", env: hermeticEnv(), timeout: DEFAULT_TIMEOUT });
       expect(result.status).toBe(0);
       expect(result.stderr).toContain(".n-dx.json");
       expect(result.stderr).toContain("wins");
       // Agreeing values need no note.
-      const same = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", "true", tmpDir], { encoding: "utf-8", env: hermeticEnv(isolatedEnv()), timeout: DEFAULT_TIMEOUT });
+      const same = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", "true", tmpDir], { encoding: "utf-8", env: hermeticEnv(), timeout: DEFAULT_TIMEOUT });
       expect(same.stderr).not.toContain("wins");
     });
 
@@ -2066,13 +2058,12 @@ describe("n-dx config", () => {
       return { stdout: res.stdout ?? "", stderr: res.stderr ?? "", status: res.status };
     }
 
-    // No GEMINI_API_KEY → runGoogleApiPreflight returns NO_KEY offline (no HTTP).
-    const noKeyEnv = () => ({ ...process.env, GEMINI_API_KEY: "" });
+    // The harness drops an exported GEMINI_API_KEY, so runGoogleApiPreflight
+    // returns NO_KEY offline (no HTTP).
 
     it("persists vendor=google and warns when the Gemini preflight fails, without aborting", async () => {
       const { stdout, stderr, status } = runCapture(
         ["llm.vendor", "google", tmpDir, "--soft-preflight"],
-        noKeyEnv(),
       );
 
       // Soft mode does not abort.
@@ -2092,7 +2083,6 @@ describe("n-dx config", () => {
     it("without --soft-preflight, the same failure aborts and writes nothing (manual-use path)", async () => {
       const { stderr, status } = runCapture(
         ["llm.vendor", "google", tmpDir],
-        noKeyEnv(),
       );
 
       expect(status).toBe(1);
@@ -2101,7 +2091,7 @@ describe("n-dx config", () => {
     });
 
     it("persists the configured Gemini model alongside the soft-preflighted vendor", async () => {
-      runCapture(["llm.vendor", "google", tmpDir, "--soft-preflight"], noKeyEnv());
+      runCapture(["llm.vendor", "google", tmpDir, "--soft-preflight"]);
       run(["llm.google.model", "gemini-2.5-pro", tmpDir]);
 
       const config = JSON.parse(await readFile(SHARED_CONFIG_PATH(tmpDir), "utf-8"));
@@ -2449,12 +2439,8 @@ describe("n-dx config", () => {
     });
 
     it("google: concise missing-key guidance when no key is configured", async () => {
-      // No cli_path needed; clear any ambient API key so preflight hits NO_KEY.
-      const stderr = runVendorFail("google", tmpDir, {
-        GEMINI_API_KEY: "",
-        GOOGLE_API_KEY: "",
-        GOOGLE_GENAI_API_KEY: "",
-      });
+      // No cli_path needed; the harness drops any ambient API key, so preflight hits NO_KEY.
+      const stderr = runVendorFail("google", tmpDir);
 
       expect(stderr).toContain("No API key configured for Google");
       expect(stderr).toContain("ndx config credentials.google");

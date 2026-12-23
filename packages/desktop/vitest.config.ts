@@ -19,6 +19,8 @@ export default defineConfig({
     coverage: coverageConfig({ thresholds: COVERAGE_FLOORS }),
     // NDX_TEST_MAX_WORKERS caps workers for every project; unset keeps vitest's default.
     maxWorkers: testMaxWorkers(),
+    // Run id for the per-worker temp dirs, and their removal at the end. See tests/setup-hermetic-run.js.
+    globalSetup: ["../../tests/setup-hermetic-run.js"],
     setupFiles: [
       "../../tests/setup-color-env.js",
       "../../tests/setup-hermetic-env.js",

@@ -37,7 +37,9 @@ export default defineConfig({
     // lines a failure needs are exactly the ones this still prints.
     silent: "passed-only",
     include: ["tests/**/*.test.js"],
-    globalSetup: ["tests/e2e/verify-build.js"],
+    // verify-build: dist/ is current. setup-hermetic-run: the run id for the
+    // per-worker temp dirs, and their removal at the end (see its header).
+    globalSetup: ["tests/e2e/verify-build.js", "tests/setup-hermetic-run.js"],
     // Runs inside each worker before it loads any test module — early enough to
     // beat the memoised color cache in cli-brand.js. See the file header.
     setupFiles: ["tests/setup-color-env.js", "tests/setup-hermetic-env.js", "tests/setup-exit-trace.js", "tests/setup-judgment-env.js"],

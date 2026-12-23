@@ -233,7 +233,14 @@ items:
     lastModified: "2026-12-18T04:03:37.923Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9984de26-14c9-4039-a5cf-01eb07a700a3":
-    lastModified: "2026-12-23T16:48:40.611Z"
+    status: "completed"
+    startedAt: "2026-12-23T16:54:56.508Z"
+    completedAt: "2026-12-23T17:06:13.872Z"
+    endedAt: "2026-12-23T17:06:13.872Z"
+    activeIntervals: [{"end":"2026-12-23T17:06:13.872Z","start":"2026-12-23T16:54:56.508Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "hermeticEnv drops AMBIENT_CREDENTIAL_VARS unless the test set them; globalSetup tests/setup-hermetic-run.js gives each run an id and removes that run's ndx-h-/ndx-test-codex-/ndx-test-home- dirs; tests/fixtures/no-network/ runs every suite."
+    lastModified: "2026-12-23T17:06:13.872Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     startedAt: "2026-12-15T11:42:38.165Z"

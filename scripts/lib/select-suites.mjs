@@ -337,6 +337,15 @@ export const RUN_EVERYTHING_FILES = [
   "scripts/run-vitest-bind-aware.mjs",
 ];
 
+/**
+ * Directories whose every file can alter every suite. The fetch recorder in
+ * tests/fixtures/no-network/ is preloaded into every harness-built CLI and its
+ * loopback rule is the unit-tier guard's, in every suite; the harness names it
+ * with join(), which the tooling scan (scripts/lib/workspace-manifests.mjs)
+ * cannot read.
+ */
+export const RUN_EVERYTHING_PREFIXES = ["tests/fixtures/no-network/"];
+
 /** Instruction surfaces the root e2e tests assert on (drift, parity). */
 const INSTRUCTION_EXACT = new Set([
   "AGENTS.md",
@@ -473,7 +482,9 @@ export function selectAffected(changedFiles, manifests) {
     return { suites, reasons: Object.fromEntries(suites.map((l) => [l, reasons.get(l)])) };
   };
 
-  const everything = changedFiles.find((f) => RUN_EVERYTHING_FILES.includes(f));
+  const everything = changedFiles.find(
+    (f) => RUN_EVERYTHING_FILES.includes(f) || RUN_EVERYTHING_PREFIXES.some((p) => f.startsWith(p)),
+  );
   if (everything) {
     testable.forEach((l) => mark(l, `${everything} changed (runs every suite)`));
     return finish();

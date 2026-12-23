@@ -16,6 +16,8 @@ export default defineConfig({
     environment: "node",
     include: ["tests/**/*.test.ts"],
     // The hermetic harness, as every package suite (TESTING.md#hermetic-harness).
+    // Run id for the per-worker temp dirs, and their removal at the end. See tests/setup-hermetic-run.js.
+    globalSetup: ["../../tests/setup-hermetic-run.js"],
     setupFiles: ["../../tests/setup-hermetic-env.js"],
   },
 });
