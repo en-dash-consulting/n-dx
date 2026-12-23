@@ -85,13 +85,21 @@ wait is the behaviour under test, and it is short: 10 ms, once. A long limit,
 such as 5 seconds, cannot cite them as a precedent; give it an injectable
 clock or fake timers, or move the test to `tests/integration/`.
 
+**Known limit: a wait in product code or a helper is not detected.** The code
+check reads only the test file, and the run-time rule sees only a timer whose
+callback is the promise's own settle. So a wrapped resolve
+(`setTimeout(() => resolve(v), ms)`) in the module under test or in a shared
+helper passes both, and a unit test that awaits it really sleeps.
+
 **The register.** Files that broke the rule when it was enforced are listed in
 [`tests/unit-tier-register.md`](tests/unit-tier-register.md), one row per file
 and reason from the fixed set above, with the systems the row applies to.
 `spawns-git` rows read `to move to integration`: that move is deferred, not
 waived. The register only shrinks:
 
-- An unregistered offender fails at the call (a sleep, at the end of the test).
+- An unregistered offender fails at the call (a sleep, at the end of the
+  test, and only one the checks see: not a wrapped wait in product code or a
+  helper, above).
 - Every registered file runs in a worker of its own: `tests/vitest-isolation.mjs`
   reads the register when vitest starts and puts each listed file in the
   package's isolated project. There is no second list, and a missing or
@@ -269,7 +277,7 @@ node scripts/run-all-tests.mjs root-policy --no-slot # skip the host validation 
 - A change to a web hub source that serves extensions — `proxy.ts`, `sidecars.ts`, `extensions.ts` under `packages/web/src/hub/` (`EXTENSION_HUB_FILES`) — also selects `root-extensions`, which runs `tests/e2e/extension-fixture.test.js`, a required test. Dispatch and discovery are core, which selects `root` and so runs it already.
 - The subsets are dropped when `root` is selected (root runs their files already, so they never run twice), and `all` and `packages` include none of them.
 - `scripts/`, `tests/`, `.github/`, other top-level files, `packages/core/` (non-Markdown) and instruction surfaces (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/`, `.codex/`, `.mcp.json`, `.rex/workflow.md`, `packages/core/assistant-assets/`) select `root`.
-- Run-everything triggers: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `vitest.config.js`, `scripts/run-all-tests.mjs`, `scripts/run-vitest-bind-aware.mjs`.
+- Run-everything triggers: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `vitest.config.js`, `scripts/run-all-tests.mjs`, `scripts/run-vitest-bind-aware.mjs`, and any file in `tests/fixtures/no-network/` (the fetch recorder, preloaded into every harness-built CLI through a path the tooling scan cannot read, and the loopback rule the unit-tier guard shares).
 - Machine-written state (`.rex/prd_tree/`, `.hench/`, `.sourcevision/`) selects nothing.
 - **Stale builds fail the gate.** Several root tests read a package through `dist/` (`catalog-runtime-contract`, `layout-resolver-contract`, …), so against an old build they pass on a source change they should fail. Freshness is judged by content, not mtimes. A package's full build (`build` script) ends with `scripts/write-build-stamp.mjs`, which writes `dist/.build-stamp.json` holding a hash of the `src/` it compiled. When a changed file is under `packages/<dir>/src/` and that stamp is missing or differs from the current source hash, `affected` runs nothing: it exits 1 naming the package and `pnpm --filter <name> build`, and prints `test-gate: stale-dist=<dirs>`. Build the packages you changed and re-run. Consequences: a partial build (web `build:landing`) never writes the stamp, so it cannot mask stale compiled code; a source rewritten with identical content needs no rebuild (the hash is unchanged, even though incremental `tsc` emits nothing). Any new package build that produces `dist/` must end with the stamp step. `--list` runs nothing and skips the check. (The e2e `verify-build.js` still only warns locally outside CI; it shares the same check, `scripts/lib/stale-dist.mjs`.)
 
@@ -773,11 +781,11 @@ isolation on top.
 
 **The worker** (`installWorkerEnv`) clears ambient session and git variables,
 points `GIT_CONFIG_GLOBAL` at its own fixture gitconfig (inside the worker's
-harness temp directory, removed on exit; a path shared on the machine let
+harness temp directory; a path shared on the machine let
 another checkout rewrite it mid-run), clears the inherited validation-slot
 variables (`NDX_VALIDATION_SLOT`, `NDX_VALIDATION_SLOT_DIR` and the slot count
 `NDX_VALIDATION_SLOTS`), gives a temp ndx home and
-an empty temp `CODEX_HOME` (removed on exit), gives each worker a throwaway
+an empty temp `CODEX_HOME`, gives each worker a throwaway
 `CLAUDE_CONFIG_DIR` under its own harness temp directory (the one its spawned
 CLIs get), and sets `NDX_SANDBOX=off`. PATH
 and the home are left alone, so in-process tests find real tools as before.
@@ -788,6 +796,21 @@ unset or elsewhere sets it in its own `beforeEach` and restores it in
 in-process call that passes its own env without `CODEX_HOME` still reads
 `~/.codex` under the real home; such a test stubs `HOME` and `USERPROFILE` to a
 temp directory in its setup (`packages/llm-client/tests/unit/child-env.test.ts`).
+
+**Removing the worker's temp directories.** Each worker makes three under
+`tmpdir()`: `ndx-h-*` (the harness root: gitconfig, temp home, Claude config
+directory, fetch log), `ndx-test-codex-*` and `ndx-test-home-*`. A worker's
+`exit` handler cannot remove them, because vitest stops a fork worker with
+SIGTERM and `exit` never fires. Instead the globalSetup
+`tests/setup-hermetic-run.js` puts a fresh run id in `NDX_TEST_RUN_ID` before
+any worker starts, the workers put it in each directory's name
+(`ndx-h-<run id>-…`), and its teardown removes that run's directories and no
+others, so two runs on one TMPDIR never delete each other's. Every suite's
+config lists it in `test.globalSetup` (`tests/e2e/hermetic-harness.test.js`
+fails one that does not); `tests/integration/hermetic-worker-dirs.test.js`
+runs real vitest runs, a root-harness file and a package file, to show nothing
+is left. A run that is killed before its teardown leaves its directories;
+they are safe to delete.
 
 **A spawned CLI** (`hermeticEnv(env, options)`, or `withHarnessEnv(opts)` on
 spawn options) also gets:
@@ -808,6 +831,17 @@ spawn options) also gets:
   and `TMP`. The temp dir holds a fresh update-check cache, so `ndx` does not
   ask the registry. A value the test sets that differs from the worker's own
   wins.
+- **No inherited credentials or CLI-path overrides.** Each variable in
+  `AMBIENT_CREDENTIAL_VARS` (vendor keys and tokens such as
+  `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`,
+  `GEMINI_API_KEY`, `GITHUB_TOKEN` and `NPM_TOKEN`, endpoints such as
+  `ANTHROPIC_BASE_URL` and `NDX_HUB_URL`, and `CLAUDE_CLI_PATH`,
+  `NDX_CLI_PATH` and `N_DX_CLI_PATH`) is dropped when its value is the
+  worker's own, by the rule the home variables use. A value the test sets,
+  an empty string included, is kept. A test does not delete these
+  from its spawn env itself; `tests/unit/hermetic-env-credentials.test.js`
+  covers the rule. The list is the names the packages' sources read: add a
+  new one there.
 - **The worker's throwaway `CLAUDE_CONFIG_DIR`**, always ([Family 5](#family-5--the-suite-leaking-into-the-developers-environment)).
 - **No inherited `CODEX_HOME`.** The worker's empty one is dropped, so the
   child reads `.codex` under its own home (the temp one, or one the test set);

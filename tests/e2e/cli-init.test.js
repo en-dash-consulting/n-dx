@@ -436,13 +436,13 @@ describe("n-dx init provider selection", () => {
      *
      * Happy-path tests set NDX_TEST_GOOGLE_PREFLIGHT=ok (test bypass that skips
      * the live HTTP call) and a format-valid GEMINI_API_KEY.  Missing-key tests
-     * omit both so the preflight returns a key-not-found error before any HTTP.
+     * omit both so the preflight returns a key-not-found error before any HTTP;
+     * the harness drops an exported GEMINI_API_KEY from every spawn.
      */
     function googleEnv(overrides = {}) {
       return {
         ...process.env,
         // Suppress accidental real HTTP calls in CI by default (overridden per test)
-        GEMINI_API_KEY: undefined,
         NDX_TEST_GOOGLE_PREFLIGHT: undefined,
         ...overrides,
       };
@@ -497,8 +497,8 @@ describe("n-dx init provider selection", () => {
       const tmpDir = await mkdtemp(join(tmpdir(), "ndx-init-e2e-"));
       try {
         const result = runCapture(["init", "--provider=google", "--no-claude", tmpDir], {
-          // Explicitly strip the key and bypass flag so preflight runs for real
-          env: googleEnv({ GEMINI_API_KEY: undefined, NDX_TEST_GOOGLE_PREFLIGHT: undefined }),
+          // No key (the harness drops an exported one) and no bypass flag, so preflight runs for real
+          env: googleEnv(),
         });
         // init persists the chosen vendor (so `ndx add`/`work` use Gemini and the
         // auth error surfaces clearly at use time) and emits a visible warning

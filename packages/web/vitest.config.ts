@@ -50,6 +50,8 @@ export default defineConfig({
     include: [
       "tests/**/*.test.ts",
     ],
+    // Run id for the per-worker temp dirs, and their removal at the end. See tests/setup-hermetic-run.js.
+    globalSetup: ["../../tests/setup-hermetic-run.js"],
     setupFiles: [
       "tests/setup/local-storage.ts",
       "tests/setup/preact-frame-leak-guard.ts",

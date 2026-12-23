@@ -31,6 +31,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { callText } from "../../scripts/lib/windows-hide-scan.mjs";
+import { maskNonCode } from "../unit-tier-wait-scan.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const PACKAGE_E2E_DIRS = readdirSync(join(ROOT, "packages"), { withFileTypes: true })
@@ -54,16 +55,27 @@ export function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
 }
 
-/** Local names the file imports from child_process, mapped from the real name. */
+/**
+ * What the file imports from child_process: `names`, the local names of the
+ * spawn functions it imports by name, and `modules`, the local names bound to
+ * the module itself by a default or namespace import (`cp.spawnSync(…)`).
+ */
 function childProcessImports(source) {
   const names = [];
-  for (const m of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'](?:node:)?child_process["']/g)) {
-    for (const part of m[1].split(",")) {
+  const modules = [];
+  const clauses = /import\s+((?:[A-Za-z_$][\w$]*\s*,?\s*)?(?:\*\s*as\s+[A-Za-z_$][\w$]*|\{[^}]*\})?)\s*from\s*["'](?:node:)?child_process["']/g;
+  for (const [, clause] of source.matchAll(clauses)) {
+    const named = /\{([^}]*)\}/.exec(clause);
+    for (const part of named ? named[1].split(",") : []) {
       const [real, local] = part.trim().split(/\s+as\s+/);
       if (real && SPAWN_NAMES.has(real)) names.push(local ?? real);
     }
+    const namespace = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause);
+    if (namespace) modules.push(namespace[1]);
+    const fallback = /^([A-Za-z_$][\w$]*)/.exec(clause.trim());
+    if (fallback) modules.push(fallback[1]);
   }
-  return names;
+  return { names, modules };
 }
 
 /** Text of the balanced `open…close` block starting at `index`, skipping strings and comments. */
@@ -129,7 +141,11 @@ function definitionRanges(source, name) {
 
 const definitionsOf = (source, name) => definitionRanges(source, name).map((r) => r.text);
 
-/** Whether `text`, or a same-file definition it names (to MAX_DEPTH), builds the env through the harness. */
+/**
+ * Whether `text`, or a same-file definition it names (to MAX_DEPTH), builds
+ * the env through the harness. `source` and `text` are masked code
+ * ({@link maskNonCode}), so only identifiers outside strings and comments count.
+ */
 function reachesHarness(source, text, depth = 0, seen = new Set()) {
   if (HARNESS_RE.test(text)) return true;
   if (depth >= MAX_DEPTH) return false;
@@ -161,30 +177,45 @@ function cliIdentifiers(source) {
  * @returns {number[]}
  */
 export function unharnessedCliSpawns(source) {
-  const names = childProcessImports(source);
-  if (names.length === 0) return [];
+  const { names, modules } = childProcessImports(source);
+  if (names.length === 0 && modules.length === 0) return [];
+  // Calls, definitions and the harness are found in `code`, where string
+  // contents and comments are blanked: a word in an argument string ("init")
+  // is not a reference to a same-file function of that name. CLI paths are
+  // literals, so they are read from `source` at the same offsets.
+  const code = maskNonCode(source);
   const ids = cliIdentifiers(source);
   const namesCli = (text) =>
     CLI_PATH_RE.test(text) || [...ids].some((id) => new RegExp(`(?<![\\w$])${escapeRegExp(id)}(?![\\w$])`).test(text));
-  const callRe = new RegExp(`(?<![.\\w$])(?:${names.map(escapeRegExp).join("|")})\\s*\\(`, "g");
-  const spawns = [...source.matchAll(callRe)].map((m) => ({ index: m.index, text: callText(source, m.index + m[0].length - 1) }));
+  /** The call whose `(` ends `match`: its offsets, its source text and its code text. */
+  const callAt = (match) => {
+    const open = match.index + match[0].length - 1;
+    const text = callText(code, open);
+    return { index: match.index, text, raw: source.slice(open, open + text.length) };
+  };
+  const callees = [
+    ...names.map(escapeRegExp),
+    ...modules.map((m) => `${escapeRegExp(m)}\\s*\\.\\s*(?:${[...SPAWN_NAMES].join("|")})`),
+  ];
+  const callRe = new RegExp(`(?<![.\\w$])(?:${callees.join("|")})\\s*\\(`, "g");
+  const spawns = [...code.matchAll(callRe)].map(callAt);
 
   // A same-file function that spawns and is called with a CLI path
   // (`spawnCLI(REX_CLI, …)`): its spawns start that CLI.
   const viaParameter = [];
-  for (const m of source.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(|\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(/g)) {
+  for (const m of code.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(|\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(/g)) {
     const name = m[1] ?? m[2];
-    const range = definitionRanges(source, name).find((r) => r.start === m.index);
+    const range = definitionRanges(code, name).find((r) => r.start === m.index);
     if (!range || !spawns.some((s) => s.index > range.start && s.index < range.end)) continue;
-    const invoked = [...source.matchAll(new RegExp(`(?<![.\\w$])${escapeRegExp(name)}\\s*\\(`, "g"))]
-      .some((call) => (call.index < range.start || call.index >= range.end) && namesCli(callText(source, call.index + call[0].length - 1)));
+    const invoked = [...code.matchAll(new RegExp(`(?<![.\\w$])${escapeRegExp(name)}\\s*\\(`, "g"))]
+      .some((call) => (call.index < range.start || call.index >= range.end) && namesCli(callAt(call).raw));
     if (invoked) viaParameter.push(range);
   }
 
   const lines = [];
-  for (const { index, text } of spawns) {
-    const startsCli = namesCli(text) || viaParameter.some((r) => index > r.start && index < r.end);
-    if (startsCli && !reachesHarness(source, text)) lines.push(source.slice(0, index).split("\n").length);
+  for (const { index, text, raw } of spawns) {
+    const startsCli = namesCli(raw) || viaParameter.some((r) => index > r.start && index < r.end);
+    if (startsCli && !reachesHarness(code, text)) lines.push(source.slice(0, index).split("\n").length);
   }
   return lines;
 }
@@ -276,6 +307,25 @@ describe("the scanner", () => {
     );
     const dollar = `${head}const $CLI = "packages/core/cli.js";\nspawnSync("node", [$CLI]);\n`;
     expect(unharnessedCliSpawns(dollar)).toEqual([3]);
+  });
+
+  it("does not resolve a word inside a string or comment to a harnessed same-file helper", () => {
+    const init = "function init(dir) {\n  return spawnSync(\"node\", [CLI, \"init\", dir], { env: hermeticEnv() });\n}\n";
+    const file = `${head}const CLI = "packages/hench/dist/cli/index.js";\n${init}spawnSync("node", [CLI, "init"]); // init\n`;
+    expect(unharnessedCliSpawns(file)).toEqual([6]);
+    expect(unharnessedCliSpawns(`${head}spawnSync("node", ["packages/core/cli.js", \`\${"init"}\`], { env: process.env });\nfunction init() { return hermeticEnv(); }\n`)).toEqual([2]);
+    // Code inside a template's ${…} still counts.
+    expect(unharnessedCliSpawns(`${head}const env = () => hermeticEnv();\nspawnSync("node", ["packages/core/cli.js"], JSON.parse(\`{"env": \${env()}}\`));\n`)).toEqual([]);
+  });
+
+  it("treats default and namespace imports of child_process as spawn sources", () => {
+    const from = ' from "node:' + 'child_process";\n';
+    const call = (cp) => `${cp}.spawnSync("node", ["packages/core/cli.js", "status"], { env: process.env });\n`;
+    expect(unharnessedCliSpawns(`import cp${from}${call("cp")}`)).toEqual([2]);
+    expect(unharnessedCliSpawns(`import * as childProcess${from}${call("childProcess")}`)).toEqual([2]);
+    expect(unharnessedCliSpawns(`import cp, { spawn }${from}${call("cp")}spawn("node", ["packages/core/cli.js"]);\n`)).toEqual([2, 3]);
+    expect(unharnessedCliSpawns(`import cp${from}cp.spawnSync("node", ["packages/core/cli.js"], { env: hermeticEnv() });\n`)).toEqual([]);
+    expect(unharnessedCliSpawns(`import cp${from}cp.spawnSync("git", ["init"]);\nother.cp.spawnSync("node", ["packages/core/cli.js"]);\n`)).toEqual([]);
   });
 
   it("ignores a file that does not import child_process", () => {

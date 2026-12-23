@@ -29,6 +29,7 @@ import { findSharedSecrets, loadProjectConfigStrict, loadShellTestEnv, LOCAL_CON
 import { localConfigStatus } from "./local-config-status.js";
 import { isGitTracked } from "./gitignore.js";
 import { layoutStateNames, relativeToRoot, resolveLayout } from "./layout.js";
+import { resolveCommandOnPath } from "./win-spawn.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MONOREPO_ROOT = resolve(__dir, "../..");
@@ -170,6 +171,10 @@ async function runDocsPhase(dir, info, isJSON, spawnTracked) {
   });
   if (docsBuildOk) {
     info("  ✓ docs build");
+  } else if (resolveCommandOnPath("pnpm", { env: docsBuildEnv }) === null) {
+    // Asked of PATH, not of the failure's text: a missing pnpm is `spawn pnpm
+    // ENOENT` on POSIX and a localized cmd.exe message on Windows.
+    info("  ✗ docs build failed: pnpm is not on PATH, so `pnpm docs:build` could not run");
   } else {
     info("  ✗ docs build failed");
     if (!isJSON) {

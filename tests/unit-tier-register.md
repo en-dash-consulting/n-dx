@@ -9,7 +9,11 @@ temp directories included, is allowed.
 **The policy is in [TESTING.md](../TESTING.md#unit-tier-guard).** The guard,
 `tests/unit-tier-guard.mjs`, enforces it while the tests run: a file that is not
 listed here fails at the call with a message telling its author to move the
-test to `tests/integration/`.
+test to `tests/integration/`. A sleep fails at the end of the test instead, and
+only when the run sees it: a wrapped resolve
+(`setTimeout(() => resolve(v), ms)`) in product code or a helper module is
+neither the promise's own settle nor in the test file's code, so neither check
+detects it.
 
 **Every file listed here runs in a worker of its own.** `tests/vitest-isolation.mjs`
 reads this table when vitest starts; there is no other list.
