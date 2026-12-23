@@ -99,7 +99,13 @@ reaches every local listener, the accepted trade-off, which
 `sandbox.network: none` denies; on Linux a private per-run IP and abstract-socket
 namespace that reaches no host listener, with pathname Unix sockets limited only
 by the writable mounts — the project, scratch and the host validation slot); on macOS the vendor CLI gets
-outbound HTTPS and the loopback services it needs. `sandbox.mode` and
+outbound HTTPS and the loopback services it needs. Because macOS loopback
+reaches every local listener, a confined process there can call the dashboard
+whenever dashboard auth is off (`ndx start --no-auth` or `web.auth: false`):
+its write routes start detected commands outside the sandbox and accept
+repository trust. With auth on, the token sits in the ndx home, which the
+sandbox denies. A forward proxy or SOCKS tunnel listening on loopback likewise
+lets a confined process reach other hosts through it. `sandbox.mode` and
 `sandbox.network` are read only from `NDX_SANDBOX` / `NDX_SANDBOX_NETWORK`,
 the operator's git-ignored `.n-dx.local.json` and `<ndx home>/config.json`,
 and an autonomous run refuses to start when no backend is usable. A sandbox

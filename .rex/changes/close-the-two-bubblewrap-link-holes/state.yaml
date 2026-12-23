@@ -1,0 +1,31 @@
+schema: "rex/v2"
+items:
+  "983f1932-9542-4796-bbb7-b27b1dbfb7da":
+    status: "completed"
+    startedAt: "2026-12-18T19:58:04.268Z"
+    completedAt: "2026-12-18T19:58:04.268Z"
+    endedAt: "2026-12-18T19:58:04.268Z"
+    activeIntervals: [{"end":"2026-12-18T19:58:04.268Z","start":"2026-12-18T19:58:04.268Z"}]
+    appliedAt: "2026-12-18T19:58:04.268Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-18T19:03:37.681Z"
+    lastModified: "2026-12-18T19:58:04.268Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "98dc3d90-f06a-4794-b1a2-6979e426841c":
+    status: "completed"
+    startedAt: "2026-12-18T19:41:05.022Z"
+    completedAt: "2026-12-18T19:58:04.268Z"
+    endedAt: "2026-12-18T19:58:04.268Z"
+    activeIntervals: [{"end":"2026-12-18T19:44:03.734Z","start":"2026-12-18T19:41:05.022Z"},{"end":"2026-12-18T19:58:04.268Z","start":"2026-12-18T19:57:59.718Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected d550603a9993005e0972ae0a09d53e6bcdfcf60e]: llm-client; llm-client failed again on a re-run\nFailing tests (42):\n- CLI checks advertised efforts, preserving operator flags: undefined\n- CLI checks advertised efforts, preserving operator flags: high\n- CLI checks advertised efforts, preserving operator flags: ultra\n- CLI checks advertised efforts, preserving operator flags: max\n- CLI checks advertised efforts, preserving operator flags: bogus\n- preserves child exit 0 when cleanup is irrecoverable and reports once\n- preserves child exit 7 when cleanup is irrecoverable and reports once\n- api: the codex CLI child gets the stored key under its own name only\n… and 34 more"
+    lastModified: "2026-12-18T19:58:04.268Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "eb57fe7b-6f02-4a7a-bc34-20c230bf8038":
+    status: "completed"
+    startedAt: "2026-12-18T19:05:16.815Z"
+    completedAt: "2026-12-18T19:57:56.939Z"
+    endedAt: "2026-12-18T19:57:56.939Z"
+    activeIntervals: [{"end":"2026-12-18T19:39:34.803Z","start":"2026-12-18T19:05:16.815Z"},{"end":"2026-12-18T19:57:56.939Z","start":"2026-12-18T19:57:52.441Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 333856408c5043f4a90af2fbc7630af133037889]: `node scripts/run-all-tests.mjs affected 333856408c5043f4a90af2fbc7630af133037889` did not finish within 30m 0s and was killed; t…\nFailing tests (37):\n- shows 'Assistant surfaces:' header in init summary\n- shows both 'Claude Code' and 'Codex' labels\n- mentions both CLAUDE.md and AGENTS.md artifacts\n- completes a Codex self-heal batch and populates run.testGate\n- retries Codex generic non-zero exit (no matching stderr) as transient\n- logs transient retry with vendor name and attempt info\n- returns error_transient status after max retries so outer loop can skip\n- fails immediately on auth/session loss without retrying, and surfaces re-auth guidance\n… and 29 more"
+    lastModified: "2026-12-18T19:57:56.939Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
