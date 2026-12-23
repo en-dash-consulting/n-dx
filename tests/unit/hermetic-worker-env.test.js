@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { claudeConfigDir, installWorkerEnv, workerCodexHome } from "../hermetic-harness.mjs";
+import { RUN_ID_ENV, claudeConfigDir, installWorkerEnv, workerCodexHome } from "../hermetic-harness.mjs";
 
 // Location values must be paths that do not exist, so nothing can act on a
 // real repository if the setup failed to clear them.
@@ -68,7 +68,10 @@ describe("installWorkerEnv", () => {
     // a fresh mkdtemp directory per worker, so nothing else can name the file.
     const root = dirname(claudeConfigDir());
     expect(dirname(root)).toBe(realpathSync(tmpdir()));
-    expect(basename(root)).toMatch(/^ndx-h-.{6}$/);
+    // Under the run globalSetup the name carries this run's id, so its
+    // teardown removes it; without one, the plain form.
+    const runId = process.env[RUN_ID_ENV];
+    expect(basename(root)).toMatch(runId ? new RegExp(`^ndx-h-${runId}-.{6}$`) : /^ndx-h-.{6}$/);
     const config = process.env.GIT_CONFIG_GLOBAL;
     expect(config).toBe(join(root, "git", "gitconfig"));
     expect(readFileSync(config, "utf-8")).toContain(
