@@ -1,14 +1,23 @@
 schema: "rex/v2"
 items:
   "b6788f4d-d486-402e-b525-603fd737d25f":
-    lastModified: "2026-12-23T00:09:17.519Z"
+    status: "completed"
+    startedAt: "2026-12-23T00:11:51.093Z"
+    completedAt: "2026-12-23T00:11:51.093Z"
+    endedAt: "2026-12-23T00:11:51.093Z"
+    activeIntervals: [{"end":"2026-12-23T00:11:51.093Z","start":"2026-12-23T00:11:51.093Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "isolationProjects takes an env option; recordEnv test passes it instead of vi.stubEnv (c39126ddc)."
+    lastModified: "2026-12-23T00:11:51.093Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c7f7c9b0-c749-4716-bf5d-b3a4fd2420c0":
-    status: "failing"
+    status: "completed"
     startedAt: "2026-12-22T22:06:59.020Z"
-    activeIntervals: [{"end":"2026-12-22T22:24:53.787Z","start":"2026-12-22T22:06:59.020Z"}]
+    completedAt: "2026-12-23T00:12:06.765Z"
+    endedAt: "2026-12-23T00:12:06.765Z"
+    activeIntervals: [{"end":"2026-12-22T22:24:53.787Z","start":"2026-12-22T22:06:59.020Z"},{"end":"2026-12-23T00:12:06.765Z","start":"2026-12-23T00:10:39.706Z"}]
     failureReason: "Root policy tests/unit/color-env-neutralized.test.js fails: the new recordEnv test in tests/unit/coverage-overlap.test.js calls vi.stubEnv(\"NDX_TEST_ISOLATE_ALL\", ...). Root suite outside the sandbox on c80311449: 1 failed, 5925 passed (macOS). Fix is subtask b6788f4d."
     resolutionType: "code-change"
-    resolutionDetail: "--record sets NDX_TEST_ISOLATE_ALL=1 (recordEnv); overlapReport orders test files and tied pairs by name. lang-kit and rex consecutive recordings identical; docs updated."
-    lastModified: "2026-12-23T00:10:30.407Z"
+    resolutionDetail: "--record runs every file isolated via NDX_TEST_ISOLATE_ALL (c80311449); policy failure fixed by injecting env into isolationProjects (c39126ddc)."
+    lastModified: "2026-12-23T00:12:06.765Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
