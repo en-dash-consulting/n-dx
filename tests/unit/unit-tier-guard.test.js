@@ -76,6 +76,13 @@ describe("unit-tier guard: refused calls", () => {
     expect(drained()).toEqual(["listens"]);
   });
 
+  it("refuses a listen whose options JSON cannot hold, naming them", () => {
+    const options = { port: 0, big: 1n };
+    options.self = options;
+    expect(() => createServer().listen(options)).toThrow(/listen\(<ref \*1> \{ port: 0, big: 1n, self: \[Circular \*1\] \}\)/);
+    expect(drained()).toEqual(["listens"]);
+  });
+
   it("refuses a connection or a fetch to a host that is not loopback", async () => {
     expect(() => connect(80, "example.invalid")).toThrow(/network: connect to example\.invalid/);
     await expect(fetch("https://example.invalid/x")).rejects.toThrow(/network: fetch https:\/\/example\.invalid\/x/);

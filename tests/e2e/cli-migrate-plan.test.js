@@ -76,10 +76,9 @@ describe("ndx migrate --plan", () => {
     chmodSync(stub, 0o755);
     const plan = join(outDir, "plan.json");
 
-    // Without these keys the client takes the CLI path (the stub) and Jev stays off,
-    // so nothing reaches a paid API.
+    // The harness drops the vendor and Jev keys, so the client takes the CLI
+    // path (the stub) and Jev stays off: nothing reaches a paid API.
     const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` };
-    for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY"]) delete env[key];
     run(["migrate", "--plan", "--out", plan, dir], { env });
 
     const { header } = JSON.parse(readFileSync(plan, "utf-8"));
@@ -98,7 +97,7 @@ describe("ndx migrate --plan", () => {
   describe("preflight banner and run summary", () => {
     const plan = () => join(outDir, "plan.json");
 
-    /** Keyless and stubbed, so no model call reaches a paid API. */
+    /** Keyless (the harness drops the keys) and stubbed, so no model call reaches a paid API. */
     function keylessEnv(extra = {}) {
       const bin = join(outDir, "bin");
       mkdirSync(bin, { recursive: true });
@@ -113,7 +112,6 @@ describe("ndx migrate --plan", () => {
         CI: "",
         ...extra,
       };
-      for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY"]) delete env[key];
       return hermeticEnv(env);
     }
 

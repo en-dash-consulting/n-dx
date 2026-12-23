@@ -16,6 +16,7 @@ acceptanceCriteria:
   - "After a run, the run record holds a test audit with tests added, tests extended, overlap of each new test file with existing tests, and criteria with no test, for both the CLI and API loops"
   - "The audit is saved and loaded back intact by the run-record schema"
   - "With `hench.testing.audit` at its default, a run whose audit finds a duplicate test prints a warning and still completes; with `off` no audit runs"
+  - "Until the measured-evidence change ships, a run with `hench.testing.audit` set to `gate` prints that gate is not enforced yet and behaves as `warn`"
   - "The adversarial review prompt includes the audit facts when the review runs"
   - "The dashboard run view shows tests added versus extended and audit warnings"
 touches:
@@ -26,4 +27,6 @@ tags:
   - "hench"
   - "testing-stage"
 source: "ndx-capture"
+blockedBy:
+  - "ecc868bc-3613-4769-ab19-d5cc360260ec"
 ---

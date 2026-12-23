@@ -163,7 +163,6 @@ describe("ndx auth", () => {
         SENTINEL_KEY,
         [SENTINEL_VAR]: SENTINEL_KEY,
       };
-      delete env.GEMINI_API_KEY;
       delete env.NDX_TEST_GOOGLE_PREFLIGHT;
     });
 
@@ -249,7 +248,6 @@ describe("ndx auth", () => {
         EXPORTED_KEY_LABEL_VALUE: EXPORTED_KEY,
       };
       delete env.N_DX_HOME;
-      delete env.GEMINI_API_KEY;
       delete env.NDX_TEST_GOOGLE_PREFLIGHT;
     });
 

@@ -71,6 +71,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { basename, join, relative, sep } from "node:path";
+import { inspect } from "node:util";
 import { connectTarget, isLocalConnect, isLoopbackUrl } from "./fixtures/no-network/loopback.mjs";
 import { findPromiseWaits } from "./unit-tier-wait-scan.mjs";
 
@@ -510,7 +511,11 @@ export function installUnitTierGuard({ beforeEach, afterEach, afterAll, testPath
     const net = require("net");
     const realListen = net.Server.prototype.listen;
     net.Server.prototype.listen = function (...args) {
-      attempt("listens", `listen(${args.filter((a) => typeof a !== "function").map((a) => JSON.stringify(a)).join(", ")})`);
+      // Inactive (any file outside a unit tier), the call is Node's own: no
+      // formatting that could throw on an option JSON cannot hold (a cycle, a BigInt).
+      if (state().active) {
+        attempt("listens", `listen(${args.filter((a) => typeof a !== "function").map((a) => inspect(a, { breakLength: Infinity })).join(", ")})`);
+      }
       return realListen.apply(this, args);
     };
     const dgram = require("dgram");

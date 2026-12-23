@@ -8,6 +8,7 @@ export default {
   resolve: { alias: [...hiddenChildProcessAlias] },
   test: {
     include: ["tests/unit/**/*.case.js"],
+    globalSetup: ["../../setup-hermetic-run.js"],
     setupFiles: ["../../setup-hermetic-env.js"],
   },
 };
