@@ -85,7 +85,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-23T00:32:34.677Z"
+    lastModified: "2026-12-23T16:48:42.989Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "24f7c4b8-8bed-4ed8-9a2a-5d1d41bb24ef":
     status: "completed"
@@ -95,6 +95,9 @@ items:
     activeIntervals: [{"end":"2026-12-18T20:09:27.550Z","start":"2026-12-18T19:59:03.594Z"},{"end":"2026-12-18T20:24:22.434Z","start":"2026-12-18T20:24:22.434Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 9065eb5d307d0c6e858a7ed244ce7ede11965523]: web; web failed again on a re-run\nFailing tests (18):\n- reads the same identity twice for one process and different ones for two\n- runs a command to completion and reports its output\n- leaves no agent or vendor child alive (termination API fails: false)\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n- signals the process the progress file names when its command line is an analyze\n- replaces a live server an older record left running instead of adopting it\n- an ndx work run, on SIGTERM\n… and 10 more"
     lastModified: "2026-12-18T20:24:22.434Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "2eb9cd8c-7a92-452a-b9b7-024b87172bd7":
+    lastModified: "2026-12-23T16:48:42.989Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
@@ -106,6 +109,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed with its follow-ups on bf566cf33eddcb00f49df6e52369e085c18731b3. Code: 88e605374 (this task), b17852eda (follow-up 13a7f022: launcher identity check, distinct no-rex error, core runs its own rex, group B rewrites) and bf566cf33 (5826dcbb). This task's hench gate and review never ran on 88e605374: the first run was stopped on the user's instruction, the rerun hit \"No changes detected\" (completion-held). Own run on bf566cf33 outside the sandbox, 21:54-22:28: affected 14/15 suites, root 0 failures (incl. tests/e2e/cli-init.test.js no-llm network cases with decoy rex and ndx on PATH, rex-cli tests), hench 6349/6349 plus the accepted pre-existing FileHandle GC flake; all other suites, cli-dev, scheduler-startup, domain-isolation, architecture-policy passed."
     lastModified: "2026-12-15T03:29:38.327Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4576494d-64f9-4f7e-8973-e3529b99ab62":
+    lastModified: "2026-12-23T16:48:38.145Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4915decd-e0c0-476d-91d6-6414cf2895ab":
     status: "completed"
@@ -218,6 +224,9 @@ items:
     activeIntervals: [{"end":"2026-12-18T03:54:33.557Z","start":"2026-12-18T03:36:27.440Z"},{"end":"2026-12-18T04:03:37.923Z","start":"2026-12-18T04:03:37.923Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected bfe7f0c44a5c09500365adc40713862a8ed6b337]: sourcevision, web; root, sourcevision, web failed again on a re-run\nFailing tests (30):\n- reads a live process's command line\n- reads the same identity twice for one process and different ones for two\n- runs a command to completion and reports its output\n- leaves no agent or vendor child alive (termination API fails: false)\n- signals the process the progress file names when its command line is an analyze\n- records the change as accepted without a run, so the next start is not refused on it\n- accepts the files the user was shown when they are still what changed\n- replaces a live server an older record left running instead of adopting it\n… and 22 more"
     lastModified: "2026-12-18T04:03:37.923Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "9984de26-14c9-4039-a5cf-01eb07a700a3":
+    lastModified: "2026-12-23T16:48:40.611Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9b47c607-be75-4588-8d21-47e167244c36":
     startedAt: "2026-12-15T11:42:38.165Z"
