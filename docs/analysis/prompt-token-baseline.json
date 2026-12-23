@@ -5,7 +5,7 @@
     "perCallTokens": 24480,
     "uniqueTokens": 15238,
     "skills": 15,
-    "skillTokens": 26748
+    "skillTokens": 26791
   },
   "skills": [
     {
@@ -47,8 +47,8 @@
       "name": "ndx-release-notes",
       "file": ".claude/skills/ndx-release-notes/SKILL.md",
       "shipped": false,
-      "chars": 8354,
-      "tokens": 2089
+      "chars": 8525,
+      "tokens": 2132
     },
     {
       "name": "iso-map",
@@ -1100,8 +1100,8 @@
       }
     ]
   },
-  "contentHash": "537aeff16fadb672",
-  "recordedAt": "2026-12-23T18:06:15.252Z",
-  "commit": "781925bbd341",
+  "contentHash": "7e8546cad6e7cbbf",
+  "recordedAt": "2026-12-23T18:30:12.758Z",
+  "commit": "a4ad3d2cb102",
   "dirty": false
 }
