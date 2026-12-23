@@ -338,16 +338,6 @@ items:
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 5c1d12e6cf7a35263039d539abbba9dba884a7c8]: core; root failed again on a re-run\nFailing tests (74):\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- writes no README.md and no README.proposed.md without --readme\n- writes no README.proposed.md beside an existing README without --readme\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 66 more"
     lastModified: "2026-12-18T02:47:01.142Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
-  "c7f7c9b0-c749-4716-bf5d-b3a4fd2420c0":
-    status: "completed"
-    startedAt: "2026-12-22T22:06:59.020Z"
-    completedAt: "2026-12-22T22:24:53.787Z"
-    endedAt: "2026-12-22T22:24:53.787Z"
-    activeIntervals: [{"end":"2026-12-22T22:24:53.787Z","start":"2026-12-22T22:06:59.020Z"}]
-    resolutionType: "code-change"
-    resolutionDetail: "--record sets NDX_TEST_ISOLATE_ALL=1 (recordEnv); overlapReport orders test files and tied pairs by name. lang-kit and rex consecutive recordings identical; docs updated."
-    lastModified: "2026-12-22T22:24:53.787Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
     status: "completed"
     startedAt: "2026-12-15T03:30:10.373Z"
