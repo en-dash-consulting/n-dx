@@ -295,7 +295,11 @@ jobs:
           # the empty-changeset trap (a marker changeset added solely to
           # satisfy this rule will later stall the Release run with
           # "All changesets are empty; not creating PR" and block publish).
-          PKG_CHANGES=$(git diff --name-only origin/main...HEAD -- 'packages/' ':!packages/*/CHANGELOG.md' ':!packages/*/package.json' || true)
+          # AGENTS.md and CLAUDE.md are never published, so a PR touching only
+          # those needs no changeset; that list mirrors changedFilePatterns in
+          # .changeset/config.json (a pathspec * also matches /, so nested
+          # files count). tests/e2e/changeset-instruction-files.test.js.
+          PKG_CHANGES=$(git diff --name-only origin/main...HEAD -- 'packages/' ':!packages/*/CHANGELOG.md' ':!packages/*/package.json' ':!packages/*/AGENTS.md' ':!packages/*/CLAUDE.md' || true)
           if [ -z "$PKG_CHANGES" ]; then
             echo "PR touches no package source — skipping changeset requirement."
             exit 0

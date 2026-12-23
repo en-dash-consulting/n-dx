@@ -25,6 +25,8 @@ Write a short description of the change. This becomes the CHANGELOG entry.
 
 Multiple changesets can accumulate between releases. Changesets picks the highest bump level across all pending changesets.
 
+A PR that changes only `AGENTS.md` or `CLAUDE.md` files, at any depth in a package, needs no changeset: no package publishes them. `changedFilePatterns` in `.changeset/config.json` and the "Require changeset" step in `ci.yml` both exempt exactly these two names, and `tests/e2e/changeset-instruction-files.test.js` fails if they disagree. Any other package file, `README.md` and tests included, still needs a changeset.
+
 ### What gets committed
 
 A `.changeset/<random-name>.md` file is created. Commit it with your PR — it's consumed during the release step.

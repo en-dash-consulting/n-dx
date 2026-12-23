@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "4d9faf27-1ba2-470e-b532-63e61fcda1db":
-    lastModified: "2026-12-23T18:07:35.811Z"
+    status: "completed"
+    startedAt: "2026-12-23T18:14:56.708Z"
+    completedAt: "2026-12-23T18:17:29.612Z"
+    endedAt: "2026-12-23T18:17:29.612Z"
+    activeIntervals: [{"end":"2026-12-23T18:17:29.612Z","start":"2026-12-23T18:14:56.708Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "changedFilePatterns + Require changeset pathspecs exempt AGENTS.md/CLAUDE.md; behaviour test with mutations; RELEASING.md documented. Skill sentence blocked by permissions, logged for operator."
+    lastModified: "2026-12-23T18:17:29.612Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d2f9980a-a221-4ca4-a0c6-fe82dbeceb52":
     status: "completed"
@@ -14,6 +21,13 @@ items:
     lastModified: "2026-12-23T18:14:12.441Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f23c586a-fd01-4289-9c06-3736f8263d32":
+    status: "completed"
+    startedAt: "2026-12-23T18:17:29.612Z"
+    completedAt: "2026-12-23T18:17:29.612Z"
+    endedAt: "2026-12-23T18:17:29.612Z"
+    activeIntervals: [{"end":"2026-12-23T18:17:29.612Z","start":"2026-12-23T18:17:29.612Z"}]
+    appliedAt: "2026-12-23T18:17:29.612Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-23T18:06:46.941Z"
-    lastModified: "2026-12-23T18:07:24.328Z"
+    lastModified: "2026-12-23T18:17:29.612Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
