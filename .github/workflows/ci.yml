@@ -1,13 +1,14 @@
 # GitHub Actions — PR validation and main branch CI for n-dx
 #
 # Replicates the pipeline previously defined in bitbucket-pipelines.yml.
-# One `build` matrix job runs ubuntu, macOS and Windows in parallel:
+# One `build` matrix job runs ubuntu and Windows in parallel:
 #   install → build → (Linux: policy, typecheck, docs, PR check, PRD structure)
-#   → (macOS/Windows: smoke collect)
-# then smoke-parity compares the macOS and Windows smoke artifacts.
+#   → (Windows: smoke collect)
+# The `macos` job collects the macOS smoke artifact and runs the Mac-relevant
+# tests; smoke-parity compares the macOS and Windows smoke artifacts.
 #
-# The test suites run in a separate `test` matrix job: four suite groups per
-# OS, twelve jobs in all, each doing its own install and build. They used to be
+# The test suites run in a separate `test` matrix job: four suite groups on
+# Linux and on Windows, each doing its own install and build. They used to be
 # two steps at the end of `build`, which ran the root suite and then every
 # package suite in series on one runner: 28 to 29 minutes on Windows against a
 # 30 minute timeout (run 38193308009). Splitting by suite group turns that
@@ -107,16 +108,14 @@ jobs:
           REPO: ${{ github.repository }}
         run: gh pr edit "$PR" --repo "$REPO" --remove-label ci:run
 
-  # ONE MATRIX JOB, THREE OSes, ALL IN PARALLEL. ubuntu, macOS and Windows run
-  # the same install -> build -> test sequence; the legs start together rather
-  # than the smoke legs waiting on ubuntu. Steps that only need to run once
+  # ONE MATRIX JOB, TWO OSes, IN PARALLEL. Steps that only need to run once
   # (policy checks, typecheck, docs, PRD structure, changesets) are gated to
-  # the Linux leg; the cross-OS smoke collector runs on the macOS and Windows
-  # legs, whose artifacts smoke-parity compares.
+  # the Linux leg; the cross-OS smoke collector runs on the Windows leg here
+  # and in the `macos` job, whose artifacts smoke-parity compares.
   #
-  # `name:` comes from the matrix so the three check names — "Build &
-  # Validate", "CLI Smoke (macOS)", "CLI Smoke (Windows)" — stay exactly what
-  # they were. They are load-bearing for branch protection; keep them stable.
+  # `name:` comes from the matrix so the check names — "Build & Validate",
+  # "CLI Smoke (Windows)" — stay exactly what they were. They are
+  # load-bearing for branch protection; keep them stable.
   #
   # `fail-fast: false`: the default would cancel the other OS legs the moment
   # one fails, hiding whether a defect is platform-specific.
@@ -139,14 +138,9 @@ jobs:
             # changeset status compares against main to compute the release plan
             fetch-depth: 0
             timeout: 15
-          # Without the test suites these legs are install, build and the
-          # smoke collector: under three minutes measured. 10 is headroom for
-          # a slow runner, not an expectation.
-          - os: macos-latest
-            name: CLI Smoke (macOS)
-            smoke: macos
-            fetch-depth: 1
-            timeout: 10
+          # Without the test suites this leg is install, build and the smoke
+          # collector: under three minutes measured. 10 is headroom for a slow
+          # runner, not an expectation.
           - os: windows-latest
             name: CLI Smoke (Windows)
             smoke: windows
@@ -316,8 +310,8 @@ jobs:
         if: runner.os == 'Linux'
         run: pnpm exec changeset status --since=origin/main
 
-  # THE TEST SUITES: FOUR GROUPS PER OS ON NODE 22, PLUS THE FOUR ON NODE 26 ON
-  # LINUX: SIXTEEN JOBS, ALL IN PARALLEL.
+  # THE TEST SUITES: FOUR GROUPS ON LINUX AND ON WINDOWS ON NODE 22, PLUS THE
+  # FOUR ON NODE 26 ON LINUX: TWELVE JOBS, ALL IN PARALLEL.
   #
   # Each group is a comma list of suite labels that scripts/run-all-tests.mjs
   # already accepts (`root` is tests/**, the rest are package directory names).
@@ -328,14 +322,11 @@ jobs:
   # timeout once hench reached 703-711 s beside web's ~400 s (2026-11-13).
   # Rebalance when those move.
   #
-  # Every group runs on EVERY OS and EVERY event, macOS included. macOS bills at
-  # 10x Linux minutes, but coverage is not traded for speed here: tests/** is
-  # where every cross-OS behaviour lives (spawn/quoting, child-process
-  # lifecycle, config file permissions, init, the CLI e2e flows), and its one
-  # historical catch on macOS (run 32283838405: a test assuming synchronous
-  # reaping, true for `taskkill /T /F` but not POSIX `SIGKILL`) was exactly the
-  # kind of defect that must be caught before merge. Reduce cost by making the
-  # suites faster, not by skipping an OS.
+  # Every group runs on Linux and Windows on every event. macOS is not in this
+  # matrix: hosted Macs are scarce, and five Mac jobs lost a runner on most
+  # runs. The `macos` job runs the files a Mac can break instead
+  # (scripts/lib/macos-tests.mjs); macos-full.yml runs every group on macOS,
+  # by hand, before a release.
   #
   # The runner is scripts/run-all-tests.mjs, NOT `pnpm -r run test`: that bails
   # on the first failing package, and because hench and web depend on rex they
@@ -355,7 +346,7 @@ jobs:
   # from the axis value cannot merge into an original combination, so GitHub
   # adds it as a new one that no later entry fills in. Linux only: what a Node
   # major breaks (runtime APIs, the module loader, native addons) is rarely
-  # OS-specific, and doubling macOS (10x minutes) and Windows would buy little.
+  # OS-specific, and doubling Windows would buy little.
   # The `runner` value carries the version so the Node 22 check names stay
   # what branch protection expects. tests/e2e/ci-node-versions.test.js holds
   # this shape.
@@ -366,11 +357,11 @@ jobs:
     if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
-      # The default would cancel the other eleven the moment one fails, hiding
+      # The default would cancel the others the moment one fails, hiding
       # whether a defect is platform-specific or suite-specific.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [22]
         group: [root+llm-client, rex+sourcevision, hench, web]
         include:
@@ -385,14 +376,6 @@ jobs:
           - os: ubuntu-latest
             runner: Linux
             timeout: 15
-          # macOS gets 20 rather than 15: root+llm-client takes 13-15 minutes on
-          # most macos-latest runners (6 on a fast one), and on 2026-11-30 it
-          # was killed at 15 on several PRs whose changes did not touch those
-          # suites, with every test passing up to the kill (runs 46466165916,
-          # 46470249944, 46470234554).
-          - os: macos-latest
-            runner: macOS
-            timeout: 20
           # Windows gets 25. It had 20 since the heaviest group measured 10.4
           # minutes of suite time, 11.9 for the job (run 38274629084); hench
           # alone has since taken 703-711 s of suite time there (2026-11-13),
@@ -517,6 +500,58 @@ jobs:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
         run: node scripts/run-all-tests.mjs ${{ matrix.suites }}
 
+  # THE ONE macOS JOB. Collects the macOS smoke artifact, then runs the test
+  # files a Mac can break: `run-all-tests.mjs macos` reads
+  # scripts/lib/macos-tests.mjs, which tests/unit/macos-tests.test.js keeps in
+  # step with every test file that has a Mac condition. Every file still runs
+  # on Linux and Windows above. On Intel, where hosted runners queue less. No
+  # grammar steps: no listed file needs a grammar. 25 minutes: it replaces a
+  # 10 minute smoke job and four 20 minute test jobs.
+  macos:
+    name: Tests (macOS)
+    runs-on: macos-15-intel
+    # Same gate as `build` (see the comment there).
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      # Asserts the macOS baseline as well as collecting (see the step of the
+      # same name in `build`).
+      - name: Collect normalized smoke artifact
+        run: node scripts/cli-smoke-parity.mjs collect --output ndx-cli-smoke-macos.json
+
+      # `always()`: a failed baseline still writes the artifact (see `build`).
+      - name: Upload smoke artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ndx-cli-smoke-macos
+          path: ndx-cli-smoke-macos.json
+
+      # NODE_COMPILE_CACHE: see the run step of `test`.
+      - name: Run the macOS test list
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
+        run: node scripts/run-all-tests.mjs macos
+
   smoke-parity:
     name: CLI Smoke Parity
     runs-on: ubuntu-latest
@@ -525,6 +560,7 @@ jobs:
     if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
     needs:
       - build
+      - macos
     timeout-minutes: 10
 
     steps:
@@ -550,7 +586,7 @@ jobs:
 
       # Pure cross-OS comparison: canonical sequence metadata, the `comparable`
       # projection, normalized failure codes, and the raw separator/line-ending
-      # fingerprint. The per-OS baseline is enforced in each smoke job's collect
+      # fingerprint. The per-OS baseline is enforced in each OS's collect
       # step, so this job no longer holds a contract that gets skipped whenever a
       # platform is red.
       - name: Compare smoke artifacts

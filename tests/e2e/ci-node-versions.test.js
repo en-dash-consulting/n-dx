@@ -1,7 +1,8 @@
 /**
  * Node versions across CI. Node 22 is the floor (engines, .nvmrc, the release
  * and docs builds); CI also runs every test group on Node 26, the current
- * release, on Linux only so the macOS and Windows legs are not doubled.
+ * release, on Linux only so the Windows legs are not doubled. macOS has one
+ * job of its own, `macos`.
  */
 
 import { describe, it, expect } from "vitest";
@@ -28,11 +29,15 @@ describe("ci.yml test job", () => {
   const runs = nodeVersions("test", job);
   const groups = [...new Set(matrixCombinations(job).map((c) => c.group))];
 
-  it("runs every group on Node 22 on every OS", () => {
-    for (const os of ["ubuntu-latest", "macos-latest", "windows-latest"]) {
+  it("runs every group on Node 22 on Linux and Windows", () => {
+    for (const os of ["ubuntu-latest", "windows-latest"]) {
       const floor = runs.filter((r) => r.combo.os === os && r.version === FLOOR).map((r) => r.combo.group);
       expect(floor.sort(), os).toEqual([...groups].sort());
     }
+  });
+
+  it("has no macOS leg (the macos job covers macOS)", () => {
+    expect(matrixCombinations(job).filter((c) => /macos/i.test(String(c.os)))).toEqual([]);
   });
 
   it("runs every group on Node 26 on Linux, with its suites, runner and timeout", () => {
@@ -58,11 +63,42 @@ describe("ci.yml test job", () => {
   });
 
   it("keeps the Node 22 check names branch protection requires", () => {
-    const expected = ["Linux", "macOS", "Windows"].flatMap((os) =>
+    const expected = ["Linux", "Windows"].flatMap((os) =>
       ["root+llm-client", "rex+sourcevision", "hench", "web"].map((group) => `Tests (${os}, ${group})`),
     );
     const floor = checks.filter((c) => String(c.combo.node) === FLOOR).map((c) => c.name);
     expect(floor.sort()).toEqual(expected.sort());
+  });
+});
+
+describe("ci.yml macos job", () => {
+  const jobs = workflow("ci.yml");
+  // Every leg's runner, matrix legs included.
+  const macosLegs = Object.entries(jobs).flatMap(([name, lines]) =>
+    matrixCombinations(lines)
+      .map((combo) => substitute(jobScalar(lines, "runs-on") ?? "", combo, `job ${name} runs-on`))
+      .filter((runner) => /macos/i.test(runner))
+      .map(() => name),
+  );
+
+  it("is the only job on a macOS runner, named Tests (macOS), on macos-15-intel, on Node 22", () => {
+    expect(macosLegs).toEqual(["macos"]);
+    const job = jobs.macos;
+    expect(jobScalar(job, "name")).toBe("Tests (macOS)");
+    expect(jobScalar(job, "runs-on")).toBe("macos-15-intel");
+    expect(nodeVersions("macos", job).map((r) => r.version)).toEqual([FLOOR]);
+  });
+
+  it("uploads the macOS smoke artifact before it runs the macOS list, and smoke-parity waits for it", () => {
+    const steps = parseSteps(jobs.macos);
+    const collect = steps.findIndex((s) => s.run.includes("cli-smoke-parity.mjs collect --output ndx-cli-smoke-macos.json"));
+    const upload = steps.findIndex((s) => /^actions\/upload-artifact@/.test(s.uses ?? "") && s.path === "ndx-cli-smoke-macos.json");
+    const run = steps.findIndex((s) => /run-all-tests\.mjs macos\s*$/.test(s.run));
+    expect(collect).toBeGreaterThanOrEqual(0);
+    expect(upload).toBeGreaterThan(collect);
+    expect(steps[upload].if).toBe("always()");
+    expect(run).toBeGreaterThan(upload);
+    expect(jobs["smoke-parity"].join("\n")).toMatch(/needs:\n\s+- build\n\s+- macos\n/);
   });
 });
 

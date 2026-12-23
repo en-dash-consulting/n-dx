@@ -155,6 +155,14 @@ node scripts/run-all-tests.mjs root-policy --no-slot # skip the host validation 
 
 The runner prints `test-gate: selected-suites=…` and, on failure, `test-gate: failed-suites=…`. Hench reads these for `hench.testGate.command` / `rerunCommand` (see [`docs/packages/hench.md`](docs/packages/hench.md)). This repo opts in through `.n-dx.json`. CI still runs everything.
 
+### The macOS CI job
+
+Every test runs on Linux and Windows. On macOS, CI runs one job, `Tests (macOS)`, on `macos-15-intel`: the CLI smoke collection, then `node scripts/run-all-tests.mjs macos`, which runs only the files listed in `scripts/lib/macos-tests.mjs`. Hosted Macs are scarce, and the files there are the ones a Mac can break: darwin conditions, the Seatbelt sandbox, process trees and signals, file locks and permissions, the hub, spawned CLIs.
+
+- **Adding a test.** A test under a listed directory (an entry ending in `/`) is included already. Otherwise add its path under its suite's label. `tests/unit/macos-tests.test.js` fails when a test file that checks `process.platform` against darwin, calls `detectSandboxBackend(` or mentions Seatbelt or `sandbox-exec` is neither listed nor exempted there with a reason, and when a listed path no longer exists.
+- **`macos` stands alone.** It is never part of `all`, `packages` or `affected`, and cannot be combined with other labels. `--list` prints the files.
+- **Before a release**, start the full macOS run by hand: `gh workflow run macos-full.yml --ref <branch>`. It runs every suite group `ci.yml` runs, on `macos-latest`.
+
 ### Root-drift membership
 
 **Admission rule.** A root test belongs in `root-drift` when it reads a package source — or two packages' definitions of one thing — and fails on a *mismatch*. A root test that drives a package through its public API and asserts *behaviour* does not: those regressions are the package suite's job, and running them all here would be running `root`.

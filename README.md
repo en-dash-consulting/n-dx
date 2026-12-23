@@ -35,7 +35,7 @@ ndx destroy-sample .
 
 | Platform | Support | Notes |
 |----------|---------|-------|
-| macOS | ✅ Supported | CI smoke tests on `macos-latest` every run; the root e2e / integration suite runs on merges to `main` rather than on every PR (macOS bills at 10× Linux) |
+| macOS | ✅ Supported | One CI job on `macos-15-intel` every run: CLI smoke tests plus the test files a Mac can break (`scripts/lib/macos-tests.mjs`); every suite runs on macOS by hand before a release (`macos-full.yml`) |
 | Linux | ✅ Supported | Full CI (build, typecheck, unit tests, root e2e / integration) on `ubuntu-latest` every run |
 | Windows — WSL2 | ✅ Supported | Runs as Linux; no separate CI coverage needed |
 | Windows — native | ⚠️ Experimental | CLI smoke tests plus the root and per-package suites run in CI on every run, with macOS parity checks; process group management and shell spawning differ from POSIX; `ndx work` agent loop has reduced native test coverage |
