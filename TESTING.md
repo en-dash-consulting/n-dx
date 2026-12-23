@@ -85,13 +85,21 @@ wait is the behaviour under test, and it is short: 10 ms, once. A long limit,
 such as 5 seconds, cannot cite them as a precedent; give it an injectable
 clock or fake timers, or move the test to `tests/integration/`.
 
+**Known limit: a wait in product code or a helper is not detected.** The code
+check reads only the test file, and the run-time rule sees only a timer whose
+callback is the promise's own settle. So a wrapped resolve
+(`setTimeout(() => resolve(v), ms)`) in the module under test or in a shared
+helper passes both, and a unit test that awaits it really sleeps.
+
 **The register.** Files that broke the rule when it was enforced are listed in
 [`tests/unit-tier-register.md`](tests/unit-tier-register.md), one row per file
 and reason from the fixed set above, with the systems the row applies to.
 `spawns-git` rows read `to move to integration`: that move is deferred, not
 waived. The register only shrinks:
 
-- An unregistered offender fails at the call (a sleep, at the end of the test).
+- An unregistered offender fails at the call (a sleep, at the end of the
+  test, and only one the checks see: not a wrapped wait in product code or a
+  helper, above).
 - Every registered file runs in a worker of its own: `tests/vitest-isolation.mjs`
   reads the register when vitest starts and puts each listed file in the
   package's isolated project. There is no second list, and a missing or

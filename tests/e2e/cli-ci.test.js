@@ -124,6 +124,8 @@ describe("n-dx ci", () => {
     let json;
     let report;
     let noPnpmEnv;
+    /** `ndx ci <dir>` with no pnpm on PATH */
+    let noPnpmText;
 
     beforeAll(async () => {
       tmpDir = await freshProject();
@@ -133,6 +135,7 @@ describe("n-dx ci", () => {
       noPnpmEnv = envWithoutPnpm();
       json = runResult(["--format=json", "--quiet", tmpDir], { env: noPnpmEnv });
       report = parseReport(json, ["--format=json", "--quiet", tmpDir]);
+      noPnpmText = runResult([tmpDir], { env: noPnpmEnv });
     });
 
     afterAll(async () => {
@@ -156,6 +159,11 @@ describe("n-dx ci", () => {
         expect(docs).toMatchObject({ ok: false, detail: "docs build failed" });
         expect(typeof docs.stderr).toBe("string");
         expect(json.code).toBe(0);
+      });
+
+      it("names pnpm as the reason the docs build failed in human mode", () => {
+        expect(noPnpmText.stdout).toContain("docs build failed: pnpm is not on PATH");
+        expect(noPnpmText.code).toBe(0);
       });
 
       it("shows analysis step in non-quiet mode", () => {

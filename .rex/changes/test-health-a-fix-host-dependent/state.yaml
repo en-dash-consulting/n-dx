@@ -97,7 +97,14 @@ items:
     lastModified: "2026-12-18T20:24:22.434Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "2eb9cd8c-7a92-452a-b9b7-024b87172bd7":
-    lastModified: "2026-12-23T16:48:42.989Z"
+    status: "completed"
+    startedAt: "2026-12-23T17:07:31.408Z"
+    completedAt: "2026-12-23T17:14:12.765Z"
+    endedAt: "2026-12-23T17:14:12.765Z"
+    activeIntervals: [{"end":"2026-12-23T17:14:12.765Z","start":"2026-12-23T17:07:31.408Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Spawn scan masks strings/comments and covers default/namespace imports; listen guard inert when inactive; ndx ci names a missing pnpm; changesets and TESTING.md updated."
+    lastModified: "2026-12-23T17:14:12.765Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3dab4a1a-7cf4-48b2-b078-5976653d3d69":
     status: "completed"
