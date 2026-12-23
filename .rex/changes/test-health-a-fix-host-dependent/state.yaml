@@ -85,7 +85,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-23T16:48:42.989Z"
+    lastModified: "2026-12-23T17:14:43.168Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "24f7c4b8-8bed-4ed8-9a2a-5d1d41bb24ef":
     status: "completed"
@@ -384,6 +384,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Closed by hand on an own run at e4df625cc, outside hench's sandbox. Hench's gate was killed at 30 min and named 30 failures in cli-init, cli-init-readme, cli-config and codex-integration; all 30 pass by name in the own run. Own run: run-all-tests affected against feat/ndx-test-coverage-review-705dfb, 15/15 suites passed (root 5417 passed, 0 failed, 190.5 s; hench 6349 passed, no FileHandle error), plus cli-dev, scheduler-startup, domain-isolation and architecture-policy, 241 passed. Criterion 2 shown in the test-health-a-host-fixes worktree, whose folder is named after its branch: the old test fails there (\"not to contain 'test-health-a-host-fixes'\"), the new one passes 8/8."
     lastModified: "2026-12-15T06:44:21.283Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "dec84c75-a9e1-4755-b7a9-ab65fceb5627":
+    lastModified: "2026-12-23T17:14:43.168Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f48001e2-442c-4baa-b570-61232224a245":
     status: "completed"
