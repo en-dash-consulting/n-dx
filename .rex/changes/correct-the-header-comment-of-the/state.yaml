@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "0b8f6d64-ad60-49de-921c-48602544f45d":
+    status: "completed"
+    startedAt: "2026-12-23T20:34:07.137Z"
+    completedAt: "2026-12-23T20:34:31.640Z"
+    endedAt: "2026-12-23T20:34:31.640Z"
+    activeIntervals: [{"end":"2026-12-23T20:34:31.640Z","start":"2026-12-23T20:34:07.137Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Rewrote header paragraph of scripts/lib/macos-tests.mjs: all 2,260 test files run on all three OSes; only twelve tests run on a Mac alone. List of Mac-breakable areas kept."
+    appliedAt: "2026-12-23T20:34:31.640Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-23T20:33:55.362Z"
-    lastModified: "2026-12-23T20:33:55.362Z"
+    lastModified: "2026-12-23T20:34:31.640Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

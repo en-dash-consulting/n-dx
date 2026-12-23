@@ -1,11 +1,11 @@
 /**
  * What CI's one macOS job (`Tests (macOS)`) runs: `node scripts/run-all-tests.mjs macos`.
  *
- * Every test runs on Linux and Windows. A 2026-12-23 audit of the CI logs of
- * all 2,260 test files found none that runs only on macOS's other legs and
- * twelve tests that run on a Mac alone, so the Mac job runs the files a Mac
- * can break: platform conditions on darwin, the seatbelt sandbox, process
- * trees, signals, file locks and permissions, the hub, spawned CLIs.
+ * A 2026-12-23 audit of the CI logs found that all 2,260 test files run on
+ * Linux, macOS and Windows, and only twelve individual tests run on a Mac
+ * alone. So the Mac job runs only the files a Mac can break: platform
+ * conditions on darwin, the seatbelt sandbox, process trees, signals, file
+ * locks and permissions, the hub, spawned CLIs.
  *
  * Keyed by suite label (as run-all-tests.mjs accepts it). A value is `true`
  * for the whole suite, or a list of paths relative to the suite's directory
