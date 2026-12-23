@@ -19,9 +19,12 @@
  *
  * PATH is never a fallback, and neither is module resolution from the scanned
  * project: when no rex of this install is found, {@link execRexCli} throws
- * {@link RexCliNotFoundError} rather than running a stranger's binary. A
- * standalone `sv` under pnpm, whose store keeps rex away from sourcevision,
- * therefore reads no PRD; running it through `ndx` does.
+ * {@link RexCliNotFoundError} rather than running a stranger's binary.
+ * Core's `cli.js` and its `sourcevision` / `sv` bin (`bin/sourcevision.js`)
+ * both set the launcher variables to core's `cli.js`, so every sourcevision
+ * command of `@n-dx/core` reads the PRD, under pnpm too. `@n-dx/sourcevision`
+ * installed without core has no launcher; under pnpm, whose store keeps rex
+ * away from sourcevision, it therefore reads no PRD.
  */
 
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:child_process";
