@@ -2,7 +2,7 @@
 
 > Cost/value review of this stage: [Cross-OS Pipeline Review — 2026-09](./cross-os-pipeline-review-2026-09.md). Its recommendations are applied as of 2026-09-02.
 
-The macOS and Windows smoke jobs in [ci.yml](../../.github/workflows/ci.yml) must run the same canonical `ndx` validation sequence by invoking:
+The `Tests (macOS)` job and the `CLI Smoke (Windows)` leg in [ci.yml](../../.github/workflows/ci.yml) must run the same canonical `ndx` validation sequence by invoking:
 
 ```bash
 node scripts/cli-smoke-parity.mjs collect --output <artifact-path>
@@ -18,7 +18,7 @@ This split is deliberate and load-bearing — a per-OS contract enforced in the 
 
 | Check | Command | Job |
 |---|---|---|
-| Per-OS baseline: exit code, `stdoutExact`/`stderrExact`, required substrings, `stderrCode`, `stdoutJson` literal | `collect` (`validateBaseline`) | `CLI Smoke (macOS)` / `CLI Smoke (Windows)` |
+| Per-OS baseline: exit code, `stdoutExact`/`stderrExact`, required substrings, `stderrCode`, `stdoutJson` literal | `collect` (`validateBaseline`) | `Tests (macOS)` / `CLI Smoke (Windows)` |
 | Canonical sequence metadata equality | `compare` (`compareSequence`) | `CLI Smoke Parity` |
 | `comparable` projection and normalized failure codes, macOS vs Windows | `compare` (`compareArtifacts`) | `CLI Smoke Parity` |
 | Raw separator / line-ending fingerprint, macOS vs Windows | `compare` (`shape`) | `CLI Smoke Parity` |

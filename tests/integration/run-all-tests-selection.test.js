@@ -80,6 +80,7 @@ describe("run-all-tests.mjs affected gate on a stale build", () => {
   /** The runner and everything it imports, copied into a throwaway repository. */
   const RUNNER_FILES = [
     "scripts/run-all-tests.mjs",
+    "scripts/lib/macos-tests.mjs",
     "scripts/lib/select-suites.mjs",
     "scripts/lib/stale-dist.mjs",
     "scripts/lib/validation-slot.mjs",
