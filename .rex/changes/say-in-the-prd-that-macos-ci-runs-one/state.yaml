@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "36314ca7-1df7-4910-9a53-f07808b054ca":
+    status: "completed"
+    startedAt: "2026-12-23T20:30:43.877Z"
+    completedAt: "2026-12-23T20:30:43.877Z"
+    endedAt: "2026-12-23T20:30:43.877Z"
+    activeIntervals: [{"end":"2026-12-23T20:30:43.877Z","start":"2026-12-23T20:30:43.877Z"}]
+    resolutionType: "acknowledgment"
+    resolutionDetail: "Wording approved by the user on 2026-12-23; the CI change is 983b42e5."
+    appliedAt: "2026-12-23T20:30:43.877Z"
+    appliedAmendsHash: "fe63b0149442e7286e85347980e14e5ffc8735a757f4e39e7fcb25f08336008a"
+    createdAt: "2026-12-23T20:30:39.088Z"
+    lastModified: "2026-12-23T20:30:43.877Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

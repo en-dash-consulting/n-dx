@@ -35,6 +35,8 @@
  *   node scripts/run-all-tests.mjs root-shard-1    # half of root (vitest --shard=1/2); root-shard-2 is the other half
  *   node scripts/run-all-tests.mjs rex,web   # named suites (root, or a package dir name)
  *   node scripts/run-all-tests.mjs affected <baseRef>   # only suites the change touches
+ *   node scripts/run-all-tests.mjs macos     # CI's macOS job: the files in scripts/lib/macos-tests.mjs;
+ *     never part of all, packages or affected, and not combinable with other labels
  *   add --list to print the selection and exit without running anything
  *   add --no-slot to run without the host validation slot (a deliberate parallel run)
  *   add --coverage to run each package suite as its `test:coverage` script, which
@@ -71,6 +73,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSyncCli, spawnCli } from "../packages/core/win-spawn.js";
 import { ROOT_LABEL, ROOT_PART_LABELS, ROOT_SHARDS, ROOT_SUBSET_LABELS, ROOT_SUBSET_TEST_FILES, parsePorcelainZ, resolveLabels, selectAffected, suitesWithoutCoverageScript, validLabels } from "./lib/select-suites.mjs";
 
+import { MACOS_LABEL, MACOS_TESTS, macosSuiteFiles, suiteDir } from "./lib/macos-tests.mjs";
 import { staleChangedPackages, staleDistMessage } from "./lib/stale-dist.mjs";
 import { readWorkspaceManifests } from "./lib/workspace-manifests.mjs";
 import {
@@ -175,8 +178,13 @@ function runSuite(label, binary, args) {
   });
 }
 
-/** The runnable suite for a canonical short label. */
-function suiteFor(label, manifests, coverage = false) {
+/**
+ * The runnable suite for a canonical short label. `files` (absolute paths)
+ * restricts it to those test files. Vitest reads a positional filter as a
+ * substring of the absolute path, so an absolute path ending in `.test.<ext>`
+ * matches that one file only.
+ */
+function suiteFor(label, manifests, coverage = false, files = []) {
   if (label === ROOT_LABEL) {
     // The root-level tests/** suites, which live outside any package.
     return {
@@ -184,7 +192,7 @@ function suiteFor(label, manifests, coverage = false) {
       label: "root (tests/**)",
       // process.execPath avoids the shim question entirely for this one.
       binary: process.execPath,
-      args: [resolve(ROOT, "scripts/run-vitest-bind-aware.mjs"), "root", ...(coverage ? ["--coverage"] : [])],
+      args: [resolve(ROOT, "scripts/run-vitest-bind-aware.mjs"), "root", ...(coverage ? ["--coverage"] : []), ...files],
     };
   }
   if (label in ROOT_SHARDS) {
@@ -214,7 +222,7 @@ function suiteFor(label, manifests, coverage = false) {
     // (web, sourcevision and desktop wrap vitest in the bind-aware runner). pnpm is a
     // .cmd shim on Windows, hence spawnCli rather than a raw spawn.
     binary: "pnpm",
-    args: ["--filter", name, "run", coverage ? "test:coverage" : "test"],
+    args: ["--filter", name, "run", coverage ? "test:coverage" : "test", ...files],
   };
 }
 
@@ -356,8 +364,27 @@ let changedForRebuild = null;
 let labels;
 /** @type {Record<string, string> | null} */
 let reasons = null;
+/** For `macos`: each label's test files, absolute; a label absent here runs whole. */
+const filesByLabel = {};
 
-if (positional[0] === "affected") {
+const tokens = positional.flatMap((p) => p.split(",")).map((t) => t.trim()).filter(Boolean);
+const macosRun = tokens.includes(MACOS_LABEL);
+if (macosRun) {
+  if (tokens.length > 1) {
+    console.error(`"${MACOS_LABEL}" runs CI's macOS list on its own; it cannot be combined with "${tokens.filter((t) => t !== MACOS_LABEL).join('", "')}".`);
+    process.exit(2);
+  }
+  const resolved = resolveLabels(Object.keys(MACOS_TESTS), manifests);
+  if (resolved.unknown) {
+    console.error(`scripts/lib/macos-tests.mjs names unknown suite "${resolved.unknown.join('", "')}".`);
+    process.exit(2);
+  }
+  labels = resolved.labels;
+  for (const label of labels) {
+    const files = macosSuiteFiles(ROOT, label);
+    if (files) filesByLabel[label] = files.map((f) => join(ROOT, suiteDir(label), f));
+  }
+} else if (positional[0] === "affected") {
   const baseRef = positional[1];
   if (!baseRef) {
     console.error("Usage: run-all-tests.mjs affected <baseRef> [--list] [--no-slot]");
@@ -420,9 +447,20 @@ for (const label of labels) {
   if (reasons?.[label]) console.log(`test-gate: reason ${label}: ${reasons[label]}`);
 }
 
-if (listOnly) process.exit(0);
+if (listOnly) {
+  for (const label of macosRun ? labels : []) {
+    const files = filesByLabel[label];
+    if (!files) {
+      console.log(`${label}: whole suite`);
+      continue;
+    }
+    console.log(`${label}: ${files.length} files`);
+    for (const file of files) console.log(`  ${relative(ROOT, file).split("\\").join("/")}`);
+  }
+  process.exit(0);
+}
 
-const suites = labels.map((label) => suiteFor(label, manifests, coverage));
+const suites = labels.map((label) => suiteFor(label, manifests, coverage, filesByLabel[label]));
 if (suites.length === 0) console.log("No suites affected by this change — nothing to run.");
 
 mkdirSync(LOG_DIR, { recursive: true });

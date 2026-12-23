@@ -14,11 +14,11 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { grammarSuites, needsGrammars } from "../../scripts/grammar-suites.mjs";
-import { matrixCombinations, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
+import { jobScalar, matrixCombinations, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 // A Windows checkout (core.autocrlf=true) gives ci.yml CRLF line endings.
-const WORKFLOWS = ["ci.yml", "release.yml"].map((file) => ({
+const WORKFLOWS = ["ci.yml", "release.yml", "macos-full.yml"].map((file) => ({
   file,
   text: readFileSync(join(ROOT, ".github/workflows", file), "utf-8").replace(/\r\n/g, "\n"),
 }));
@@ -130,6 +130,49 @@ describe.each(WORKFLOWS)("$file grammar steps", ({ file, text }) => {
     const rootAndLlm = combos.filter((c) => c.group === "root+llm-client");
     expect(rootAndLlm.length).toBeGreaterThan(0);
     for (const c of rootAndLlm) expect(needsGrammars(c.suites), c.suites).toBe(false);
+  });
+});
+
+describe("macos-full.yml", () => {
+  const textOf = (file) => WORKFLOWS.find((w) => w.file === file).text;
+  const ci = parseJobs(textOf("ci.yml"));
+  const full = parseJobs(textOf("macos-full.yml"));
+  /** `{ group: suites }` of a job's legs; fails on a group with two suite lists. */
+  const groups = (lines) => {
+    const out = {};
+    for (const { group, suites } of matrixCombinations(lines)) {
+      expect(out[group] ?? suites, `group ${group}`).toBe(suites);
+      out[group] = suites;
+    }
+    return out;
+  };
+  const checkNames = (jobs) =>
+    Object.entries(jobs).flatMap(([name, lines]) =>
+      matrixCombinations(lines).map((combo) => substitute(jobScalar(lines, "name") ?? name, combo, `job ${name} name`)),
+    );
+
+  it("runs the same groups and suites as ci.yml's test job, on macOS", () => {
+    expect(Object.keys(full)).toEqual(["test"]);
+    expect(groups(full.test)).toEqual(groups(ci.test));
+    expect(jobScalar(full.test, "runs-on")).toMatch(/^macos-/);
+  });
+
+  it("starts only by hand", () => {
+    const lines = textOf("macos-full.yml").split("\n");
+    const start = lines.findIndex((l) => /^on:\s*$/.test(l));
+    const triggers = [];
+    for (const l of lines.slice(start + 1)) {
+      if (/^\S/.test(l) && !l.startsWith("#")) break;
+      const key = /^ {2}([\w-]+):/.exec(l);
+      if (key) triggers.push(key[1]);
+    }
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(triggers).toEqual(["workflow_dispatch"]);
+  });
+
+  it("uses no check name ci.yml uses", () => {
+    const ciNames = new Set(checkNames(ci));
+    expect(checkNames(full).filter((n) => ciNames.has(n))).toEqual([]);
   });
 });
 

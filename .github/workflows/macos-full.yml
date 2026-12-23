@@ -1,0 +1,89 @@
+# Every test suite on macOS, started by hand before a release.
+#
+# CI (ci.yml) runs only the Mac-relevant test files on macOS, in one job
+# (scripts/lib/macos-tests.mjs). This workflow runs the same five suite groups
+# ci.yml's `test` job runs on Linux and Windows, on macos-latest. Start it with
+# the Run workflow button or `gh workflow run macos-full.yml --ref <branch>`.
+#
+# tests/e2e/ci-grammar-steps.test.js keeps its groups and suites equal to
+# ci.yml's, its only trigger workflow_dispatch, and its grammar steps in place.
+# Job names must differ from every ci.yml check name, so a run here never
+# reports as a required check.
+
+name: macOS full suite
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Full macOS (${{ matrix.group }})
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [root+llm-client, root+lang, rex+sourcevision, hench, web]
+        include:
+          - group: root+llm-client
+            suites: root-shard-1,llm-client
+          - group: root+lang
+            suites: root-shard-2,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
+          - group: rex+sourcevision
+            suites: rex,sourcevision,graview,graview-face,desktop
+          - group: hench
+            suites: hench
+          - group: web
+            suites: web
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      # Grammar steps as in ci.yml's `test` job (see the comment there).
+      - name: Decide whether this group needs grammars
+        id: grammars
+        shell: bash
+        run: |
+          build=$(node scripts/grammar-suites.mjs ${{ matrix.suites }})
+          case "$build" in true|false) ;; *) echo "grammar-suites.mjs printed '$build'"; exit 1 ;; esac
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - name: Cache grammar build downloads
+        if: steps.grammars.outputs.build == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/lang-runtime/build/cache
+          key: grammars-${{ runner.os }}-${{ hashFiles('packages/lang-runtime/scripts/build-grammars.mjs') }}
+
+      - name: Build tree-sitter grammars
+        if: steps.grammars.outputs.build == 'true'
+        run: pnpm -r --workspace-concurrency=1 run build:grammars
+
+      - name: Require built grammars in tests
+        if: steps.grammars.outputs.build == 'true'
+        shell: bash
+        run: echo "SV_REQUIRE_GRAMMARS=1" >> "$GITHUB_ENV"
+
+      - name: Run ${{ matrix.suites }}
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
+        run: node scripts/run-all-tests.mjs ${{ matrix.suites }}

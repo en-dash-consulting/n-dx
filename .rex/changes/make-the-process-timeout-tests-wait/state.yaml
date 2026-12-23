@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "b6d0a559-4778-4761-a13c-92e4b2499340":
+    status: "completed"
+    startedAt: "2026-12-23T21:13:05.156Z"
+    completedAt: "2026-12-23T21:20:33.006Z"
+    endedAt: "2026-12-23T21:20:33.006Z"
+    activeIntervals: [{"end":"2026-12-23T21:20:33.006Z","start":"2026-12-23T21:13:05.156Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Four timeout test files retry once with a wider window only when helpers had not started; vendor-session identity test split in three; Internal patch changeset for llm-client and hench."
+    appliedAt: "2026-12-23T21:20:33.006Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-23T21:12:41.860Z"
+    lastModified: "2026-12-23T21:20:33.006Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

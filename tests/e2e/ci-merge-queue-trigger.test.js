@@ -37,7 +37,7 @@ describe("ci.yml merge queue support", () => {
 
   it.each([
     "name: Build & Validate",
-    "name: CLI Smoke (macOS)",
+    "name: Tests (macOS)",
     "name: CLI Smoke (Windows)",
     "name: CLI Smoke Parity",
   ])("keeps required check %s", (entry) => {

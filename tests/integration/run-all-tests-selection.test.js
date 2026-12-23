@@ -92,6 +92,7 @@ const REPO = join(import.meta.dirname, "../..");
 /** The runner and everything it imports, copied into a throwaway repository. */
 const RUNNER_FILES = [
   "scripts/run-all-tests.mjs",
+  "scripts/lib/macos-tests.mjs",
   "scripts/lib/select-suites.mjs",
   "scripts/lib/stale-dist.mjs",
   "scripts/lib/validation-slot.mjs",

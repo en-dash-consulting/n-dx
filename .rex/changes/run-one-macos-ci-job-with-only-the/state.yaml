@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "983b42e5-ed53-4bb8-92fd-9c01910b3aaa":
+    status: "completed"
+    startedAt: "2026-12-23T20:21:54.126Z"
+    completedAt: "2026-12-23T20:30:04.600Z"
+    endedAt: "2026-12-23T20:30:04.600Z"
+    activeIntervals: [{"end":"2026-12-23T20:30:04.600Z","start":"2026-12-23T20:21:54.126Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "One macOS CI job (Tests (macOS), macos-15-intel) runs smoke + scripts/lib/macos-tests.mjs list via run-all-tests.mjs macos; macos-full.yml by hand; guard test for Mac conditions."
+    appliedAt: "2026-12-23T20:30:04.600Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-23T20:21:25.470Z"
+    lastModified: "2026-12-23T20:30:04.600Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -44,10 +44,10 @@ items:
     startedAt: "2026-10-14T14:19:56.857Z"
     completedAt: "2026-10-14T14:19:56.857Z"
     endedAt: "2026-10-14T14:19:56.857Z"
-    metAt: "0b4d51bb5e9d5d5bf0712fb5c0263e3fa0029ba182d3999ca7deeeed611f2451"
+    metAt: "b4d435f624eb57f78501012bf31dbc7ea878e8c133cf0e3200b1b2f303db9fcf"
     assignee: "Sterling H <sterling.h@endash.us>"
-    lastModified: "2026-10-14T14:19:57.133Z"
-    lastModifiedBy: "Sterling H <sterling.h@endash.us>"
+    lastModified: "2026-12-23T20:30:43.877Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "52ecd173-5437-47fe-b9b7-48b0c930d187":
     status: "completed"
     startedAt: "2026-04-16T20:25:18.971Z"
