@@ -14,6 +14,9 @@ items:
     activeIntervals: [{"end":"2026-12-15T02:28:13.207Z","start":"2026-12-14T22:58:50.824Z"}]
     lastModified: "2026-12-15T02:28:13.207Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "08e6c864-5bd7-4cb7-8a56-68ec16f2fe77":
+    lastModified: "2026-12-22T22:24:26.157Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "12803025-c6d4-465b-8771-1aeabdd1f8f3":
     status: "completed"
     startedAt: "2026-12-15T18:00:53.256Z"
@@ -85,7 +88,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22e4c58c-6192-4640-bc57-f52f3c6f72b4":
     createdAt: "2026-12-14T20:42:33.648Z"
-    lastModified: "2026-12-22T19:20:35.394Z"
+    lastModified: "2026-12-22T22:24:20.091Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "24f7c4b8-8bed-4ed8-9a2a-5d1d41bb24ef":
     status: "completed"
@@ -334,9 +337,6 @@ items:
     activeIntervals: [{"end":"2026-12-18T02:42:31.012Z","start":"2026-12-18T02:33:13.184Z"},{"end":"2026-12-18T02:47:01.142Z","start":"2026-12-18T02:47:01.142Z"}]
     failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected 5c1d12e6cf7a35263039d539abbba9dba884a7c8]: core; root failed again on a re-run\nFailing tests (74):\n- skips Codex artifacts when --no-codex is passed\n- generates Codex artifacts by default (no --no-codex)\n- writes no README.md and no README.proposed.md without --readme\n- writes no README.proposed.md beside an existing README without --readme\n- writes README.md referencing the target project when no README exists\n- leaves an existing README.md byte-for-byte and writes README.proposed.md\n- uses the proposed-file path when README exists\n- uses the proposed-file path when README.rst exists\n… and 66 more"
     lastModified: "2026-12-18T02:47:01.142Z"
-    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
-  "c7f7c9b0-c749-4716-bf5d-b3a4fd2420c0":
-    lastModified: "2026-12-22T19:20:35.394Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d7ebbb45-76d0-409b-a665-76a515a47ade":
     status: "completed"
