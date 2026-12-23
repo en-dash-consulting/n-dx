@@ -386,7 +386,14 @@ items:
     lastModified: "2026-12-15T06:44:21.283Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dec84c75-a9e1-4755-b7a9-ab65fceb5627":
-    lastModified: "2026-12-23T17:14:43.168Z"
+    status: "completed"
+    startedAt: "2026-12-23T17:14:57.710Z"
+    completedAt: "2026-12-23T17:17:30.657Z"
+    endedAt: "2026-12-23T17:17:30.657Z"
+    activeIntervals: [{"end":"2026-12-23T17:17:30.657Z","start":"2026-12-23T17:14:57.710Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "credential-store-writers childEnv() builds on hermeticEnv with NDX_HOME kept (new assertion: CLI writes into the test's home); CLI_PATH_RE recognizes \"cli/<name>.js\" with a scanner test; EXCEPTIONS empty; changeset lists @n-dx/llm-client."
+    lastModified: "2026-12-23T17:17:30.657Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f48001e2-442c-4baa-b570-61232224a245":
     status: "completed"

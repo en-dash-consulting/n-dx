@@ -42,8 +42,11 @@ const SCAN_DIRS = ["tests/e2e", "tests/integration", ...PACKAGE_E2E_DIRS];
 /** file → why it starts a CLI outside the harness. Keep it short. */
 const EXCEPTIONS = {};
 
-/** A literal path to one of our CLIs. */
-const CLI_PATH_RE = /core\/cli\.js|["'`]cli\.js["'`]|dist\/cli\/|["'`]dist["'`]\s*,\s*["'`]cli["'`]|bin\/(?:rex|hench|sourcevision)\.js/;
+/**
+ * A literal path to one of our CLIs, including a `"cli/<name>.js"` segment
+ * joined onto a dist directory held in a variable (`join(DIST, "cli/credentials.js")`).
+ */
+const CLI_PATH_RE = /core\/cli\.js|["'`]cli\.js["'`]|dist\/cli\/|["'`]cli\/[\w.-]+\.js["'`]|["'`]dist["'`]\s*,\s*["'`]cli["'`]|bin\/(?:rex|hench|sourcevision)\.js/;
 // withSandboxedClaudeConfig is withHarnessEnv's former name, still imported by
 // tests/e2e/cli-init.test.js (edited on another open branch).
 const HARNESS_RE = /\b(?:hermeticEnv|withHarnessEnv|withSandboxedClaudeConfig)\s*\(/;
@@ -282,6 +285,12 @@ describe("the scanner", () => {
   it("flags a CLI spawn with the worker's env", () => {
     expect(unharnessedCliSpawns(`${head}const CLI = join(ROOT, "packages/core/cli.js");\nspawnSync("node", [CLI, "status"], { env: process.env });\n`)).toEqual([3]);
     expect(unharnessedCliSpawns(`${head}run(process.execPath, [join(ROOT, "packages", pkg, "dist", "cli", "index.js")]);\n`)).toEqual([2]);
+  });
+
+  it("flags a CLI path joined onto a dist directory held in a variable", () => {
+    const cli = `${head}const CLI = join(DIST, "cli/credentials.js");\n`;
+    expect(unharnessedCliSpawns(`${cli}spawnSync(process.execPath, [CLI, "status"], { env: { ...process.env } });\n`)).toEqual([3]);
+    expect(unharnessedCliSpawns(`${cli}spawnSync(process.execPath, [CLI, "status"], { env: hermeticEnv({ ...process.env }) });\n`)).toEqual([]);
   });
 
   it("accepts the harness on the call or through a same-file helper", () => {
