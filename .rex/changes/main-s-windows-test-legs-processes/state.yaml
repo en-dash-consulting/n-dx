@@ -10,7 +10,14 @@ items:
     lastModified: "2026-12-16T19:42:56.636Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "624fde87-1f30-47b9-953f-16348cdae96c":
-    lastModified: "2026-12-18T18:45:39.769Z"
+    status: "completed"
+    startedAt: "2026-12-18T19:01:17.851Z"
+    completedAt: "2026-12-18T20:00:23.641Z"
+    endedAt: "2026-12-18T20:00:23.641Z"
+    activeIntervals: [{"end":"2026-12-18T19:36:45.708Z","start":"2026-12-18T19:01:17.851Z"},{"end":"2026-12-18T19:58:34.184Z","start":"2026-12-18T19:58:30.151Z"},{"end":"2026-12-18T20:00:23.641Z","start":"2026-12-18T19:59:12.444Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "descendantPids catches execFile's synchronous throw (Node's refused-exec EPERM) and rejects with the same named process-query error as a callback failure; rest of 20ea0eb5e kept."
+    lastModified: "2026-12-18T20:00:23.641Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "69c8a73f-6b78-49b3-82b2-ae02f1d6b7bf":
     status: "completed"
