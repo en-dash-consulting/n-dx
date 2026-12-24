@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Does not reproduce: on a cold server the refusal shows 2.8 s after the click. The minute-long 'Starting…' was the demo recorder holding its last frame while it waited for the Live link without capturing; the recorder is fixed (outside the repo). The button's wait is already bounded by the server's 15 s resolve timeout, verified on Windows."
     appliedAt: "2026-12-16T19:48:29.327Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-16T19:00:31.983Z"
     lastModified: "2026-12-16T19:48:29.327Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

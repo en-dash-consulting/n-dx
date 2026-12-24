@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Wording approved by the user on 2026-12-23; the CI change is 983b42e5."
     appliedAt: "2026-12-23T20:30:43.877Z"
     appliedAmendsHash: "fe63b0149442e7286e85347980e14e5ffc8735a757f4e39e7fcb25f08336008a"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-23T20:30:39.088Z"
     lastModified: "2026-12-23T20:30:43.877Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

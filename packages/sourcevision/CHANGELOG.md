@@ -1,5 +1,86 @@
 # @n-dx/sourcevision
 
+## 1.0.2
+
+### Patch Changes
+
+- [#1109](https://github.com/en-dash-consulting/n-dx/pull/1109) [`08e5d80`](https://github.com/en-dash-consulting/n-dx/commit/08e5d80d8c3d8900cf1ee40d05fff4599c09c82e) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx analyze --help` and `sv analyze --help` now list `--narrate` and say what the default mode, `--narrate`, `--fast` and `--deep` each send to a model.
+  
+  A new "Model use" section says that the default run sends code facts to the configured model: file paths and roles, the zone structure, each file's leading doc comment and the project's rule documents, but never whole source files. `--fast` sends nothing. `--deep` analyses each sub-package first and adds no model use of its own. `ndx analyze --help` also lists `--wait` now, and no longer describes `--deep` as AI enrichment.
+
+- [#1109](https://github.com/en-dash-consulting/n-dx/pull/1109) [`ceb7b7c`](https://github.com/en-dash-consulting/n-dx/commit/ceb7b7cf8e54a0256e1f26ead099bb49072d9b7a) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx analyze` now runs in a repository `ndx init` never touched, and writes nothing outside its own output folder.
+  
+  The output folder is created where init would put it: `.ndx/sourcevision/`, or `.sourcevision/` beside legacy `.rex`, `.hench` or `.n-dx.json` state. `ndx status`, `ndx work` and the other commands that need init still refuse such a repository.
+  
+  `sv init` and `sv analyze` no longer append to the project's `.gitignore`. The machine-local `.cache/` is ignored by a `.gitignore` inside the output folder instead, and `sv reset` adds `.backup/` to that file rather than replacing it. Existing projects gain that one file on their next analysis; projects set up with `ndx init` already ignore the cache from the root.
+  
+  In a repository with no rex or hench state, vendor-CLI calls made during `ndx analyze` are logged to `<output folder>/.cache/claude_commands.log` rather than `claude_commands.log` at the root, unless `NDX_CLI_LOG_PATH` is set. The run no longer reports such a repository as "Project setup incomplete".
+
+- [#1205](https://github.com/en-dash-consulting/n-dx/pull/1205) [`f8a66d9`](https://github.com/en-dash-consulting/n-dx/commit/f8a66d9af743e39b2c65c30ad5c09704a4a07593) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: update `ora` to 10 (rex, sourcevision) and `pdfkit` to 0.21 (sourcevision). No change to commands, output or reports.
+
+- [#1206](https://github.com/en-dash-consulting/n-dx/pull/1206) [`51039f1`](https://github.com/en-dash-consulting/n-dx/commit/51039f122f0fe3e7d9702b681a3ce46c696d4e39) Thanks [@ryrykeith](https://github.com/ryrykeith)! - In n-dx Desktop for macOS, analysis no longer loads language packs from `~/.ndx/packs`, and `sv pack add` refuses.
+  
+  The app runs only the code it ships with. Go is built in and works as before. Java, PHP, Python and Terraform files get inventory only, and analysis says so once per run instead of suggesting `ndx sv pack add`. To analyse those languages, start a hub from a terminal with an `ndx` you installed; the app joins it. The standalone `ndx` and npm installs are unchanged.
+
+- [#1210](https://github.com/en-dash-consulting/n-dx/pull/1210) [`ec0dc4c`](https://github.com/en-dash-consulting/n-dx/commit/ec0dc4c19cbff14bc8986ed66ed4d5918295ed66) Thanks [@dependabot](https://github.com/apps/dependabot)! - Internal: development-only dependency updates with no behavior change.
+  
+  Development only: `@types/pdfkit` 0.17.6 → 0.17.7 (sourcevision) and `jsdom` 31.2.0 → 31.3.0 (sourcevision, web).
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`18657d8`](https://github.com/en-dash-consulting/n-dx/commit/18657d88d50f5942eee8c4ffa52fcbc93fe08cbb) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Every analysis file `sv analyze` writes (`imports.json`, `zones.json`, `outbound.json`, `readiness.json`, `config.json`, `legacy.json` and the rest) now carries a top-level `schemaVersion`.
+  
+  It is the same version `manifest.json` carries. `sv validate` still accepts files written before the field existed. Output stays canonical: two analyses of an unchanged repository write byte-identical files.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`0eaf19e`](https://github.com/en-dash-consulting/n-dx/commit/0eaf19ed2c240d1e87f86eb6e94a90d33a0b8510) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `manifest.json` now lists the language packs that ran in the analysis, as `packs: [{ id, version }]` sorted by id.
+  
+  A pack is listed only when it loaded and ran over files of its language: an installed pack with nothing to read, or one that degraded, is left out, and `[]` means no pack ran. Manifests written before the field existed still validate.
+
+- [#1258](https://github.com/en-dash-consulting/n-dx/pull/1258) [`cd0a6a8`](https://github.com/en-dash-consulting/n-dx/commit/cd0a6a8b0a909436308cd7ca664ebf0e03af84df) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: every package e2e test that starts an n-dx CLI now builds the child's environment with the hermetic test harness.
+  
+  The last files on the spawn policy's exemption list are converted and the list is gone, and llm-client's credential store test now starts the credentials CLI and its writer processes through the harness too. The policy test fails any package e2e file that starts one of our CLIs, by a path it recognizes, without `hermeticEnv` or `withHarnessEnv`; it now also recognizes a `"cli/<name>.js"` path joined onto a dist directory held in a variable.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`aef5587`](https://github.com/en-dash-consulting/n-dx/commit/aef5587aa05cd938859a83bd64d7b881e39982b9) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `imports.json` `summary.parseIssues` now has an entry for every language pack that ran, with zero counts when it parsed every file cleanly.
+  
+  A pack that did not run has no entry, and the field is absent only in analyses made before it existed or when no pack ran. A tree-sitter pack's `parse` report is now returned on every run that is not degraded, with empty lists when all files are clean. A clean parse prints no `[<pack>-parse]` line, as before.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`57483e8`](https://github.com/en-dash-consulting/n-dx/commit/57483e83ccbbcd2a3ef7bd17d7b405101a6c7eb7) Thanks [@ryrykeith](https://github.com/ryrykeith)! - With the PHP pack, `sv analyze` now writes `sites.json`: every dynamic and database-fed PHP site, file by file, instead of only the first five locations in a console notice.
+  
+  Each site has its notice code (`php-dynamic-include`, `php-host-include`, `php-dynamic-exec`, `php-dynamic-dispatch`, `php-db-exec`, `php-db-dispatch`), construct, line and column. An include lists the files it could load: at most 50, with the total and `truncated: true` past that. A database-fed site lists the tables and `table.column` names it reads, never row data or values. The file carries `schemaVersion`, is byte-identical across runs, and is not written (a stale one is removed) when no site is found. The console notices are unchanged.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`90da656`](https://github.com/en-dash-consulting/n-dx/commit/90da656d118777205b6efb7f83469a6042a338c5) Thanks [@ryrykeith](https://github.com/ryrykeith)! - With the PHP pack, a script a crontab runs now has its cron schedule as a structured field in classifications.json. The field gives the schedule as the crontab writes it (`*/5 * * * *`) and the crontab's path and line. Before, the schedule appeared only in the evidence text. CLI scripts get no schedule, and older classifications.json files still load.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`9d46761`](https://github.com/en-dash-consulting/n-dx/commit/9d46761e762c93794f512cf7e6b9ce45ab8f65ff) Thanks [@ryrykeith](https://github.com/ryrykeith)! - With the PHP pack, `sv analyze` now writes `declarations.json`: each PHP file's namespace and the classes, interfaces, traits and enums it declares, with the short name, fully qualified name and line. A class nothing imports, which imports.json never shows, is listed too.
+  
+  A class declared inside an `if` block is listed; an anonymous class is not. A file with no namespace has an empty `namespaces` list. The file carries `schemaVersion`, is byte-identical across runs, and is not written (a stale one is removed) when no pack reports declarations, so a repository without PHP is unchanged.
+
+- [#1258](https://github.com/en-dash-consulting/n-dx/pull/1258) [`651f08a`](https://github.com/en-dash-consulting/n-dx/commit/651f08a64a0080de30376eb7c385a7089931d096) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx` runs its own rex when your project depends on a different `@n-dx/rex` version.
+  
+  In an npm install, a project's direct `@n-dx/rex` is hoisted beside core and core's own copy is nested under `@n-dx/core/node_modules`. Sourcevision, when launched by `ndx`, and the PRD status read by `ndx pair-programming` used the hoisted copy. Both now resolve `@n-dx/rex` from core first, as do core's own `sv` and `sourcevision` commands. `@n-dx/sourcevision` installed without core still uses the rex beside it.
+
+- [#1181](https://github.com/en-dash-consulting/n-dx/pull/1181) [`b202d98`](https://github.com/en-dash-consulting/n-dx/commit/b202d9860b29ebac578209df35cb1bde5e6893d9) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: routine minor and patch dependency updates; no behavior change.
+  
+  Runtime: `@modelcontextprotocol/sdk` ^1.32.1 → ^1.32.2 (rex, sourcevision, web), `d3-force` and `d3-selection` ^3.0.0 → ^3.0.1 (web), `web-tree-sitter` 0.27.1 → 0.27.2 (lang-runtime), `react-router-dom` ^7.1.1 → ^7.18.7 and `vite` ^8.3.4 → ^8.4.1 (graview-face). Development only: vitest 5.1, Playwright 1.65, `@types/node`, `@types/react`, `@types/react-dom`, `@types/d3-selection` and `axe-core`.
+
+- [#1258](https://github.com/en-dash-consulting/n-dx/pull/1258) [`4050e56`](https://github.com/en-dash-consulting/n-dx/commit/4050e566be3896ae6c900688f19352d57bc1b8c4) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx analyze`, `ndx init --no-llm`, `ndx plan --no-llm`, `ndx sv pr-markdown` and the `sv` and `sourcevision` commands of `@n-dx/core` read the PRD with your n-dx install's rex, never another `rex` on `PATH`.
+  
+  Action needed: run sourcevision from `@n-dx/core` (`ndx sv pr-markdown .`, or core's `sv` command) when you want PRD work in its output. `@n-dx/sourcevision` installed without core, such as a project that adds `@n-dx/sourcevision` and `@n-dx/rex` itself under pnpm, no longer reads the PRD, and its PR markdown says "No rex CLI in this install".
+  
+  Sourcevision used to spawn `rex tree` and `rex tree-diff` by bare name, so another checkout's or a global install's `rex` could run, at another version and with its own update check. It now runs the rex script that belongs to its own install with the current Node: the rex beside it, or the one of the `ndx` that launched it: the first of `NDX_CLI_PATH` and `N_DX_CLI_PATH` whose `ndx` would load this same sourcevision. An inherited launcher from a different install is skipped, so it no longer hides a valid one in the other variable, and on Windows a launcher path that differs only in drive-letter case still counts as this install's. When no rex of its own is found, the PR markdown's errors say so instead of reporting the PRD unreadable.
+  
+  `ndx pair-programming` (`ndx bicker`) now reads the PRD status it hands the agent with core's own rex too, not `rex` from `PATH`.
+
+- [#1109](https://github.com/en-dash-consulting/n-dx/pull/1109) [`c8d446a`](https://github.com/en-dash-consulting/n-dx/commit/c8d446a6eba1b476a282a2e298d3d376b0119ea8) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `sv workspace --discover <dir>` finds the repositories under a folder, analyses each with `analyze --fast`, and aggregates them into one workspace.
+  
+  A repository root is a folder with `.git` (directory or file) or `.svn`. The walk never descends into a found repository and never follows a symlink; a symlink to a repository outside the folder is reported. A repository that already has an analysis of its current HEAD is not analysed again. Analyses run in child processes with no model or network call and credentials stripped from their environment, `--jobs=<n>` at a time (default 2), each stopped after `--timeout=<s>` seconds (default 600). Repositories that fail, time out or have no supported files are listed with the reason and left out; `--json` prints the found and skipped lists. The folder becomes the workspace root, so a folder that is itself a repository is refused.
+
+- [#1109](https://github.com/en-dash-consulting/n-dx/pull/1109) [`2f5fba3`](https://github.com/en-dash-consulting/n-dx/commit/2f5fba3a34c2da9674f81df0622e2e55a731e205) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `sv workspace --add a --add b ws` now writes the members into `ws`'s config. It used to take `a`, the value of the first `--add`, as the workspace root. The command now reads its `--add` and `--remove` values first (in both the `--add a` and `--add=a` spellings), and the one argument left over is the root. A new `--root=<dir>` option names the root explicitly. Two leftover arguments, or a `--root` that names a different directory from the leftover argument, are refused with an error naming both, and nothing is written. `sv workspace --help` documents the argument order.
+
+- [#1181](https://github.com/en-dash-consulting/n-dx/pull/1181) [`8fbeca4`](https://github.com/en-dash-consulting/n-dx/commit/8fbeca4ce07d843e9e6c1265aa2f9b3f29899047) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: sourcevision's TypeScript analyzers load the TypeScript 6 compiler API from `@typescript/typescript6` instead of `typescript`.
+  
+  The n-dx packages now build with TypeScript 7, whose `typescript` package ships only the `tsc` binary and no compiler API. Analysis output is unchanged.
+- Updated dependencies [[`f8a66d9`](https://github.com/en-dash-consulting/n-dx/commit/f8a66d9af743e39b2c65c30ad5c09704a4a07593), [`f5391f2`](https://github.com/en-dash-consulting/n-dx/commit/f5391f22f29be1aa80e6793be5bb9b8e6060eca6), [`3686383`](https://github.com/en-dash-consulting/n-dx/commit/368638327b006f10cf861e989ef72faa195eac58), [`99c684b`](https://github.com/en-dash-consulting/n-dx/commit/99c684bfbf42843446e95f593b5afbfac1772692), [`cd0a6a8`](https://github.com/en-dash-consulting/n-dx/commit/cd0a6a8b0a909436308cd7ca664ebf0e03af84df), [`aef5587`](https://github.com/en-dash-consulting/n-dx/commit/aef5587aa05cd938859a83bd64d7b881e39982b9), [`57483e8`](https://github.com/en-dash-consulting/n-dx/commit/57483e83ccbbcd2a3ef7bd17d7b405101a6c7eb7), [`90da656`](https://github.com/en-dash-consulting/n-dx/commit/90da656d118777205b6efb7f83469a6042a338c5), [`9d46761`](https://github.com/en-dash-consulting/n-dx/commit/9d46761e762c93794f512cf7e6b9ce45ab8f65ff), [`1f60f98`](https://github.com/en-dash-consulting/n-dx/commit/1f60f9883ff5dad0d44d4664faad0fcd4046ba9a), [`e1a3bcb`](https://github.com/en-dash-consulting/n-dx/commit/e1a3bcbd2b44fb713b2f92390587e54a580d4813), [`c1c977a`](https://github.com/en-dash-consulting/n-dx/commit/c1c977abd8469c93f910d7a46bf19401128e65c5), [`09a2cd9`](https://github.com/en-dash-consulting/n-dx/commit/09a2cd9a3a152698add4eb1ce65353340def55c8), [`442dd78`](https://github.com/en-dash-consulting/n-dx/commit/442dd788d6f385d01abafd185a5ccb5d6212c024), [`442dd78`](https://github.com/en-dash-consulting/n-dx/commit/442dd788d6f385d01abafd185a5ccb5d6212c024), [`7b933fe`](https://github.com/en-dash-consulting/n-dx/commit/7b933fe3c469f9eae1fe0cbf6dd4a753f040baba), [`bd9f90c`](https://github.com/en-dash-consulting/n-dx/commit/bd9f90c6099e58c758721daf2872870a6c3d9b7b), [`46011a2`](https://github.com/en-dash-consulting/n-dx/commit/46011a260ad91c033e22792aeb226a8cd0349607), [`f29e08e`](https://github.com/en-dash-consulting/n-dx/commit/f29e08e855da027f36372bc00f6b70e4984e0918), [`cc6f63f`](https://github.com/en-dash-consulting/n-dx/commit/cc6f63f42e4b716fb6adf86ff4dec3e2d3d2aaf4), [`570aa35`](https://github.com/en-dash-consulting/n-dx/commit/570aa35355b0e501f92129f67e08573e8d446c1f), [`49c5845`](https://github.com/en-dash-consulting/n-dx/commit/49c58452575d704ea86631cd03be218025383b95), [`760f47e`](https://github.com/en-dash-consulting/n-dx/commit/760f47e53926ed85d5c196f49a87dd9fd35fc47f), [`ec0a723`](https://github.com/en-dash-consulting/n-dx/commit/ec0a7230cb50aa28db643e7226e892c38585f2c7), [`06960f9`](https://github.com/en-dash-consulting/n-dx/commit/06960f902349775b76f2279f94b0b5b703abd201), [`0111262`](https://github.com/en-dash-consulting/n-dx/commit/01112620f74f0b06bc05eee06beaa0655aec9ea9)]:
+  - @n-dx/llm-client@1.0.2
+  - @n-dx/lang-kit@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

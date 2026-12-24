@@ -10,6 +10,7 @@ items:
     resolutionDetail: "help.js has install-sample and destroy-sample entries, so the per-command --help path prints them; both handlers refuse a flag-shaped argument with a usage hint instead of resolving it as a directory. tests/e2e/cli-install-sample.test.js covers --help and an unknown flag for both commands."
     appliedAt: "2026-12-16T19:11:55.315Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-16T19:00:17.254Z"
     lastModified: "2026-12-16T19:11:55.315Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

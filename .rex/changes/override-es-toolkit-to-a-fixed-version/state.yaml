@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Added the es-toolkit@>=1.26.0 <1.53.1 → ^1.53.1 override in package.json and pnpm-lock.yaml; the lockfile now resolves es-toolkit to 1.54.0 (packages, snapshots, ink@8.0.0 dep). The operator still has to verify a frozen install and the audit outside the sandbox."
     appliedAt: "2026-12-22T21:32:50.130Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-22T21:30:30.191Z"
     lastModified: "2026-12-22T21:32:50.130Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

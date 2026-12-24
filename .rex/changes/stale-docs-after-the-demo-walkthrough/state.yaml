@@ -10,6 +10,7 @@ items:
     resolutionDetail: "sampleTargetDir moved above handleInstallSample's JSDoc, which again documents handleInstallSample; template.ts comment no longer names skipFullTestGate/planOnlyMaxRetries as undeclared."
     appliedAt: "2026-12-16T19:39:33.904Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-16T19:35:43.095Z"
     lastModified: "2026-12-16T19:39:33.904Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

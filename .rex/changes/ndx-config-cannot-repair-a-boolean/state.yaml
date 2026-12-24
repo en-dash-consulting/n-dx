@@ -10,6 +10,7 @@ items:
     resolutionDetail: "ndx config reads the hench schema's boolean settings as true/false whatever the file holds and refuses other values; a parity test holds the list to the schema; e2e covers repair and refusal."
     appliedAt: "2026-12-16T20:56:21.518Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-16T20:52:45.771Z"
     lastModified: "2026-12-16T20:56:21.518Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
