@@ -12,12 +12,13 @@
  * since the last build — the tests exercise dist/, not src/.
  */
 
-import { spawn, execFile, execFileSync, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { describeIncompleteTreeKill, terminateProcessTree } from "@n-dx/llm-client";
+import { spawnDashboardServer } from "./dashboard-spawn.mjs";
 
 // packages/web/tests/e2e-ui/helpers -> repo root is 5 levels up.
 const REPO_ROOT = resolve(import.meta.dirname, "../../../../..");
@@ -182,7 +183,8 @@ export async function startDashboard(dir: string): Promise<RunningDashboard> {
   const port = await getFreePort();
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const proc = spawn("node", [WEB_CLI, "serve", `--port=${port}`, dir], { stdio: "pipe" });
+  // Watches this worker: killed before its teardown, it takes the server down.
+  const proc = spawnDashboardServer(WEB_CLI, dir, port);
   proc.stdout?.on("data", (d) => stdout.push(String(d)));
   proc.stderr?.on("data", (d) => stderr.push(String(d)));
 

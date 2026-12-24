@@ -9,7 +9,8 @@
  *   "running".
  *
  * Either tool registers as `<tool>` with the test's liveness probe
- * (report.mjs), and its leaf as `<tool>-leaf`. Once a
+ * (report.mjs), and its leaf as `<tool>-leaf`; `web serve` registers as
+ * `web-serve` and exits when its connection is ended. Once a
  * SIGTERM or SIGINT arrives, exit is no longer held: analyze's stop handler
  * really exits with 128 + signal, and a backstop exits the same way when no
  * other handler does, so the watchdog's self-kill takes the tool down too.
@@ -30,6 +31,11 @@ const tool = /[\\/]hench[\\/]dist[\\/]cli[\\/]index\.js$/.test(entry)
   : /[\\/]sourcevision[\\/]dist[\\/]cli[\\/]index\.js$/.test(entry) && process.argv[2] === "analyze"
     ? "sourcevision"
     : null;
+
+// `web serve` itself registers as `web-serve`, so a test can stop a server it
+// holds no handle to (one whose starter it killed) by ending the connection.
+const serving = /[\\/]web[\\/]dist[\\/]cli[\\/]index\.js$/.test(entry) && process.argv[2] === "serve";
+if (dir && serving) reportLiveness("web-serve", (code) => process.exit(code));
 
 if (dir && tool) {
   // Installed before the CLI's own handlers, so it runs first and marks the
