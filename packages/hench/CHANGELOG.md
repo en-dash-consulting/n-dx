@@ -1,5 +1,104 @@
 # @n-dx/hench
 
+## 1.0.2
+
+### Patch Changes
+
+- [#1205](https://github.com/en-dash-consulting/n-dx/pull/1205) [`f8a66d9`](https://github.com/en-dash-consulting/n-dx/commit/f8a66d9af743e39b2c65c30ad5c09704a4a07593) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Claude API calls to Anthropic now send the API key as `Authorization: Bearer`; a custom `claude.api_endpoint` or `ANTHROPIC_BASE_URL` gateway still receives `x-api-key` and no `Authorization`.
+  
+  The Anthropic SDK moves to 1.x, which authenticates with a Bearer header by default. Anthropic accepts both forms, but a gateway may read only `x-api-key`, so the Claude API clients n-dx builds through the SDK (the API provider and API key validation in `@n-dx/llm-client`, and hench's API loop and failover) keep the old header whenever `claude.api_endpoint` is configured or `ANTHROPIC_BASE_URL` is set. A configured `claude.api_endpoint` takes precedence over the variable. Nothing needs changing in an existing setup.
+
+- [#1206](https://github.com/en-dash-consulting/n-dx/pull/1206) [`99c684b`](https://github.com/en-dash-consulting/n-dx/commit/99c684bfbf42843446e95f593b5afbfac1772692) Thanks [@ryrykeith](https://github.com/ryrykeith)! - A dashboard `--loop`, `--iterations` or epic-by-epic run now finishes its current task and pauses while the hub holds new work for an update, then resumes where it stopped.
+  
+  Between tasks, a run the hub's project server started reads the hub's hold file (`update-hold.json` in the per-user n-dx directory). While a hold is in force it stops before choosing the next task, says it stopped for an update and how many tasks are left, and exits cleanly. The dashboard records the run as paused, not failed or completed. Live lists it under "Paused for an update" and the job tray shows it paused. Once the hold is released, the hub puts it back at the head of its queue with the same options and mode, and the run resumes without repeating a finished task. Stop on a paused run removes it.
+  
+  A run started from a terminal never reads the hold and is unaffected. A missing, expired or unreadable hold file means no hold.
+
+- [#1181](https://github.com/en-dash-consulting/n-dx/pull/1181) [`8fbeca4`](https://github.com/en-dash-consulting/n-dx/commit/8fbeca4ce07d843e9e6c1265aa2f9b3f29899047) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `hench`'s dead-code analyzer no longer depends on another package having installed TypeScript: hench now declares the compiler it loads.
+  
+  The analyzer imported `typescript` at run time while hench listed it only as a development dependency, so it worked only when a neighbouring package's copy happened to be resolvable. It now loads the TypeScript 6 compiler API from `@typescript/typescript6`, a runtime dependency of hench.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`6e2e6b2`](https://github.com/en-dash-consulting/n-dx/commit/6e2e6b263d7b32f0e0df5ce5440adbc6b7a23b76) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: the hench suite now fails, by name, any test file that leaves a run's events file or run log open, instead of failing an unrelated test at random on Node 26.
+
+- [#1216](https://github.com/en-dash-consulting/n-dx/pull/1216) [`33b0f43`](https://github.com/en-dash-consulting/n-dx/commit/33b0f4344a038b1bd3700611a2e6490c1a12a750) Thanks [@endash-shal](https://github.com/endash-shal)! - `ndx config hench.skipFullTestGate true` now turns off the full test gate; before, the setting was saved to `.hench/config.json` and silently ignored.
+  
+  Action needed: if `.hench/config.json` already has `"skipFullTestGate": true`, runs now skip the gate. Remove the key (or set it to `false`) to keep the gate.
+  
+  The config schema did not declare `skipFullTestGate`, `planOnlyMaxRetries` or `selfHeal`, and loading `.hench/config.json` dropped every undeclared key. The same keys in `.n-dx.json` were already honored. A non-boolean `skipFullTestGate` in `.hench/config.json` is now refused like any other invalid field.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`dc2b3b7`](https://github.com/en-dash-consulting/n-dx/commit/dc2b3b7449141135e52a658c10b3c8d6954e0cab) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: five hench agent tests now end the runs they start, so the suite no longer fails at random on Node 26 with a FileHandle garbage-collection error.
+
+- [#1184](https://github.com/en-dash-consulting/n-dx/pull/1184) [`7c1ab4b`](https://github.com/en-dash-consulting/n-dx/commit/7c1ab4b6b2f1f108496c979f0224ad2d8a147947) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx work` and `hench show` now show how Hench chose the test command, how long it waited and ran, and why a check failed.
+  
+  New run records keep the command source, exit result and a short failure reason when available. A test that could not start stays distinct from a failing suite.
+  
+  If the launcher reports excluded required tests, the gate fails even when the command exits successfully. The run lists the affected files and the reason. A partial retry cannot turn the omission into a pass.
+
+- [#1258](https://github.com/en-dash-consulting/n-dx/pull/1258) [`cd0a6a8`](https://github.com/en-dash-consulting/n-dx/commit/cd0a6a8b0a909436308cd7ca664ebf0e03af84df) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: every package e2e test that starts an n-dx CLI now builds the child's environment with the hermetic test harness.
+  
+  The last files on the spawn policy's exemption list are converted and the list is gone, and llm-client's credential store test now starts the credentials CLI and its writer processes through the harness too. The policy test fails any package e2e file that starts one of our CLIs, by a path it recognizes, without `hermeticEnv` or `withHarnessEnv`; it now also recognizes a `"cli/<name>.js"` path joined onto a dist directory held in a variable.
+
+- [#1257](https://github.com/en-dash-consulting/n-dx/pull/1257) [`1f60f98`](https://github.com/en-dash-consulting/n-dx/commit/1f60f9883ff5dad0d44d4664faad0fcd4046ba9a) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: the process-timeout tests no longer fail on a slow host when their helper program had not started before the timeout fired.
+  
+  An attempt whose helper never started is inconclusive and runs once more with a wider window; a helper that started and survived the kill still fails at once. The vendor-session identity test is split in three so each stays well inside its time limit.
+
+- [#1184](https://github.com/en-dash-consulting/n-dx/pull/1184) [`770c274`](https://github.com/en-dash-consulting/n-dx/commit/770c274f51d2f982fc2efe0c8808ca2d2125d646) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx work` can run validation checks that read tracked files and diffs in a linked Git worktree.
+  
+  Hench verifies the link in both directions before granting read access to selected Git metadata. The checks recognize the default merge drivers installed by `ndx init` and desktop worktree settings such as `core.untrackedCache`. When Git cannot read a refused worktree, Hench identifies the link, file or configuration line to inspect without printing private values. The validation process cannot write to the external Git directory.
+
+- [#1184](https://github.com/en-dash-consulting/n-dx/pull/1184) [`b813197`](https://github.com/en-dash-consulting/n-dx/commit/b8131972b843b11e09f4779b5d58a5fd78cabd48) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx work` now tells test launchers when a complete run is required.
+  
+  Hench sets `NDX_TEST_GATE_REQUIRED=1` for the mandatory command and its retry. A launcher can stop with a clear failure if a required test needs an unavailable local socket.
+
+- [#1227](https://github.com/en-dash-consulting/n-dx/pull/1227) [`c1c977a`](https://github.com/en-dash-consulting/n-dx/commit/c1c977abd8469c93f910d7a46bf19401128e65c5) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Sandboxed agent commands (`ndx work`'s test gate, validation commands, typecheck and commit hooks) can now start and reach their own localhost servers, under the new default `sandbox.network: "loopback"`.
+  
+  Action needed: to keep denying loopback on macOS, set `sandbox.network` to `none` with `ndx config sandbox.network none .` (or `NDX_SANDBOX_NETWORK=none`; local or user config only).
+  
+  `loopback` allows binding, accepting and connecting on localhost and Unix sockets. Other hosts, DNS and the Docker and ssh-agent sockets stay denied. Before this, the default `none` also blocked localhost, so every test suite that starts a local server failed inside the sandbox.
+  
+  On macOS Seatbelt limits Unix sockets to the project and scratch directories. On Linux `loopback` is a private per-run network namespace (IP and abstract Unix sockets), so nothing on the host's loopback is reachable, and `none` is the same namespace there; pathname Unix sockets are limited only by what the sandbox's mounts make writable: the project, scratch and the host validation slot. On macOS Seatbelt can name an exact port but not a range or the run's own ephemeral listeners, so `loopback` reaches every listener on the machine's loopback, including other worktrees' dev servers and the hub. That is the accepted trade-off; set `none` to deny loopback on macOS.
+  
+  A repository still cannot set the value: a tracked `.n-dx.json` or a committed `.n-dx.local.json` is ignored. `ndx config sandbox.network` accepts `loopback`, and the run's posture line reads `tool network loopback` by default. The vendor CLI's network is unchanged.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`b5d2a3a`](https://github.com/en-dash-consulting/n-dx/commit/b5d2a3aab73568ca335b54b3124b279672552cfb) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx work` now names the sandbox when a confined Claude CLI cannot sign in, and leaves the task pending instead of deferred.
+  
+  A run whose CLI printed "Not logged in" or "Authentication failed … Invalid or expired credentials" used to end with "No recorded signal explains this run's failure." It now classifies as a vendor auth failure. When hench's sandbox confined the CLI, the verdict says the sandboxed CLI could not read its login and suggests `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or `NDX_SANDBOX=off`; otherwise it still says to re-authenticate. The run record carries the new `vendorCliSandbox` field the verdict reads.
+
+- [#1258](https://github.com/en-dash-consulting/n-dx/pull/1258) [`5feeb35`](https://github.com/en-dash-consulting/n-dx/commit/5feeb35c1cff3153cb5cae7d57170d419018e800) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: every test worker now gets its own throwaway `CLAUDE_CONFIG_DIR`, so n-dx's suites no longer read the developer's or runner's real `~/.claude.json` or `~/.claude/`.
+  
+  The hermetic harness used to clear the variable in the worker while keeping the real home, so in-process code resolved Claude Code's config through the home directory. The worker and the CLIs it spawns now share one directory under the worker's temp root. Tests that need the variable unset set it up themselves and restore it afterwards.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`46011a2`](https://github.com/en-dash-consulting/n-dx/commit/46011a260ad91c033e22792aeb226a8cd0349607) Thanks [@ryrykeith](https://github.com/ryrykeith)! - When `ps` is refused, as inside a macOS sandbox, stopping a command now still finds and stops child processes that started a process group of their own.
+  
+  On Linux the process table is read from `/proc` first, with no subprocess, then `ps`. On macOS `ps` is tried first, then `/usr/sbin/lsof`, then `pgrep -P`. Under hench's own Seatbelt profile setuid `ps` cannot run and `pgrep` is refused too, because it needs the `com.apple.sysmond` service the profile does not grant. `lsof` works there. Windows is unchanged. A lookup that fails, prints nothing, or lists neither n-dx's own process nor the one being stopped counts as unread, never as "no children". `lsof` and `pgrep` report no process state, so a kill that used them is never reported as fully confirmed.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`f29e08e`](https://github.com/en-dash-consulting/n-dx/commit/f29e08e855da027f36372bc00f6b70e4984e0918) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: `terminateProcessTree` and `terminateOwnTree` now resolve a `TreeKillResult` saying whether the process table was read.
+  
+  A refused, failed, timed-out or empty `ps` used to read as "no children". The result now reports the table as unread and names the failed lookup. The kill still signals the process group and the direct child. `TreeKillResult` and `FailedProcessLookup` are exported from `@n-dx/llm-client`.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`cc6f63f`](https://github.com/en-dash-consulting/n-dx/commit/cc6f63f42e4b716fb6adf86ff4dec3e2d3d2aaf4) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx work` now warns when stopping a test gate or the agent could not read the process table, naming the refused command (for example `ps`), since child processes may still be running.
+  
+  The test gate's timeout message keeps its wording and adds the warning on a new line. An interrupt, timeout, turn-cap, plan-mode or livelock stop of the vendor CLI prints it through hench's output. A table read with process state prints nothing. `exec` results carry the tree kill's result as an optional `treeKill` field after a timeout or abort kill, and `describeIncompleteTreeKill` is exported from `@n-dx/llm-client`.
+
+- [#1206](https://github.com/en-dash-consulting/n-dx/pull/1206) [`06960f9`](https://github.com/en-dash-consulting/n-dx/commit/06960f902349775b76f2279f94b0b5b703abd201) Thanks [@ryrykeith](https://github.com/ryrykeith)! - A dashboard run is shown paused for an update only when it actually stopped for one, never because the agent's output contained the outcome text.
+  
+  A run that stops between tasks for the hub's update hold now records that in a file of its own, which only dashboard and epic-by-epic runs are given, instead of a line on stdout. Agent text and tool output go to stdout, so a line there could make a finished single run come back as a `--loop` after the update. A single run is never paused, and a run of a fixed count resumes with no more tasks than it asked for.
+
+- [#1194](https://github.com/en-dash-consulting/n-dx/pull/1194) [`2761bb0`](https://github.com/en-dash-consulting/n-dx/commit/2761bb01d1f9944c7230310ae627f512796224f7) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `NDX_VALIDATION_SLOTS` lets the host validation slot (`hench.testGate.hostSlot`) admit several test runs at once on one machine, instead of queueing every worktree's gate behind one.
+  
+  Set it once per machine in your shell profile, a whole number from 1 to 64, for example `export NDX_VALIDATION_SLOTS=3` beside `export NDX_TEST_MAX_WORKERS=4` on a 10-core machine. Unset or empty keeps today's one run at a time. Any other value (`0`, `-1`, `2.5`, `abc`, `65`) prints a warning once and is read as 1. Hench passes the variable to the test commands it runs and to the vendor CLI session.
+  
+  Run 2 and up each hold a `lane-<k>/holder.json` under the slot directory; the first still holds the slot directory's own `holder.json`, so an older n-dx build on the same machine counts as one of the runs and never shares it. With more than one slot, a waiting run prints `Waiting for one of <N> validation slots, held by …` and lists every holder. `ndx config --help` documents the variable next to `hench.testGate.hostSlot`.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`0111262`](https://github.com/en-dash-consulting/n-dx/commit/01112620f74f0b06bc05eee06beaa0655aec9ea9) Thanks [@ryrykeith](https://github.com/ryrykeith)! - On macOS, `ndx work` runs the Claude CLI inside its sandbox without failing with "Not logged in": the CLI can read its keychain login again.
+  
+  Every keychain lookup opens the Security framework's per-user MDS cache, `$(getconf DARWIN_USER_CACHE_DIR)mds`, read-write. The vendor-cli sandbox left it read-only, so the lookup failed with "A Module Directory Service error has occurred". That one folder is now writable to the Claude CLI only; the tool sandbox, the rest of `/private/var/folders` and `~/Library/Keychains` (still read-only) are unchanged. When `getconf` fails or the folder is missing, the sandbox is built as before.
+  
+  `@n-dx/llm-client`'s Seatbelt profile builder opens the folder itself for the vendor CLI.
+- Updated dependencies [[`f8a66d9`](https://github.com/en-dash-consulting/n-dx/commit/f8a66d9af743e39b2c65c30ad5c09704a4a07593), [`f5391f2`](https://github.com/en-dash-consulting/n-dx/commit/f5391f22f29be1aa80e6793be5bb9b8e6060eca6), [`f8a66d9`](https://github.com/en-dash-consulting/n-dx/commit/f8a66d9af743e39b2c65c30ad5c09704a4a07593), [`3686383`](https://github.com/en-dash-consulting/n-dx/commit/368638327b006f10cf861e989ef72faa195eac58), [`99c684b`](https://github.com/en-dash-consulting/n-dx/commit/99c684bfbf42843446e95f593b5afbfac1772692), [`cd0a6a8`](https://github.com/en-dash-consulting/n-dx/commit/cd0a6a8b0a909436308cd7ca664ebf0e03af84df), [`1f60f98`](https://github.com/en-dash-consulting/n-dx/commit/1f60f9883ff5dad0d44d4664faad0fcd4046ba9a), [`4e97acc`](https://github.com/en-dash-consulting/n-dx/commit/4e97accb8248a3366eb826006b356940e9f08aca), [`74317ce`](https://github.com/en-dash-consulting/n-dx/commit/74317ce1f97742ee28f7d9cbd3ea64002a398d2a), [`79fd4d6`](https://github.com/en-dash-consulting/n-dx/commit/79fd4d6a6db38e9bc572dcd5a3317ebcc41e32d6), [`de685bc`](https://github.com/en-dash-consulting/n-dx/commit/de685bc5ed685b2c78c01d4431d31eefeaea0a9d), [`b202d98`](https://github.com/en-dash-consulting/n-dx/commit/b202d9860b29ebac578209df35cb1bde5e6893d9), [`e1a3bcb`](https://github.com/en-dash-consulting/n-dx/commit/e1a3bcbd2b44fb713b2f92390587e54a580d4813), [`c1c977a`](https://github.com/en-dash-consulting/n-dx/commit/c1c977abd8469c93f910d7a46bf19401128e65c5), [`09a2cd9`](https://github.com/en-dash-consulting/n-dx/commit/09a2cd9a3a152698add4eb1ce65353340def55c8), [`442dd78`](https://github.com/en-dash-consulting/n-dx/commit/442dd788d6f385d01abafd185a5ccb5d6212c024), [`442dd78`](https://github.com/en-dash-consulting/n-dx/commit/442dd788d6f385d01abafd185a5ccb5d6212c024), [`7b933fe`](https://github.com/en-dash-consulting/n-dx/commit/7b933fe3c469f9eae1fe0cbf6dd4a753f040baba), [`bd9f90c`](https://github.com/en-dash-consulting/n-dx/commit/bd9f90c6099e58c758721daf2872870a6c3d9b7b), [`46011a2`](https://github.com/en-dash-consulting/n-dx/commit/46011a260ad91c033e22792aeb226a8cd0349607), [`f29e08e`](https://github.com/en-dash-consulting/n-dx/commit/f29e08e855da027f36372bc00f6b70e4984e0918), [`cc6f63f`](https://github.com/en-dash-consulting/n-dx/commit/cc6f63f42e4b716fb6adf86ff4dec3e2d3d2aaf4), [`570aa35`](https://github.com/en-dash-consulting/n-dx/commit/570aa35355b0e501f92129f67e08573e8d446c1f), [`49c5845`](https://github.com/en-dash-consulting/n-dx/commit/49c58452575d704ea86631cd03be218025383b95), [`760f47e`](https://github.com/en-dash-consulting/n-dx/commit/760f47e53926ed85d5c196f49a87dd9fd35fc47f), [`ec0a723`](https://github.com/en-dash-consulting/n-dx/commit/ec0a7230cb50aa28db643e7226e892c38585f2c7), [`06960f9`](https://github.com/en-dash-consulting/n-dx/commit/06960f902349775b76f2279f94b0b5b703abd201), [`0111262`](https://github.com/en-dash-consulting/n-dx/commit/01112620f74f0b06bc05eee06beaa0655aec9ea9)]:
+  - @n-dx/llm-client@1.0.2
+  - @n-dx/rex@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

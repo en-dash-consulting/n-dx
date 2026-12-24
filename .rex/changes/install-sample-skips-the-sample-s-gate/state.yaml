@@ -10,6 +10,7 @@ items:
     resolutionDetail: "projectHasTestCommand counts package.json only with scripts.test or scripts.test:all, matching hench auto-detection; package.json removed from TEST_MARKERS. e2e covers a package.json with only a build script (command set) and one with test:all (left alone)."
     appliedAt: "2026-12-16T19:39:25.959Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-16T19:35:39.354Z"
     lastModified: "2026-12-16T19:39:25.959Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

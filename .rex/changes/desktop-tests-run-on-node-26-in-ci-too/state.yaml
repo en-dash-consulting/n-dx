@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Added desktop to the Node 26 rex+sourcevision matrix entry in .github/workflows/ci.yml so it matches the Node 22 suites list. tests/e2e/ci-node-versions.test.js passes (7/7)."
     appliedAt: "2026-12-15T20:04:22.942Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-15T20:02:33.889Z"
     lastModified: "2026-12-15T20:04:22.942Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

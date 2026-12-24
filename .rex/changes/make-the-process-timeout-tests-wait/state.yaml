@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Four timeout test files retry once with a wider window only when helpers had not started; vendor-session identity test split in three; Internal patch changeset for llm-client and hench."
     appliedAt: "2026-12-23T21:20:33.006Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-23T21:12:41.860Z"
     lastModified: "2026-12-23T21:20:33.006Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
