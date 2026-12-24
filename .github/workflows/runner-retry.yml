@@ -1,0 +1,69 @@
+# Runner retry: re-run CI jobs GitHub never found a runner for.
+#
+# GitHub cancels a job it cannot find a runner for, with the annotation "The
+# job was not acquired by Runner of type hosted". Of 440 CI attempts from
+# 2026-11-30 to 2026-12-22, 161 lost a job this way and 92 had nothing else
+# wrong. When a CI or Standalone executables (pull_request) run completes
+# unsuccessfully, scripts/ci-runner-retry.mjs reads its jobs and re-runs the
+# failed ones only when every unsuccessful job was lost for want of a runner,
+# the run is still current and no newer run exists, up to run attempt 7. It
+# decides, waits 10 minutes, decides again, then re-runs. Giving up fails this
+# run and, for a PR, posts one comment. The decisions are in
+# scripts/lib/runner-retry.mjs and tested in tests/unit/runner-retry*.test.js.
+#
+# Why workflow_run is safe here: it runs this file and the script as they are
+# on the default branch, with this repository's token, never the PR's. The job
+# checks out the default branch without credentials, installs nothing, runs
+# no PR code, and passes event values to the script only through `env:`. It
+# reads job names, branch names and logins from the API as data and escapes
+# them before writing Markdown.
+#
+# workflow_run and the Run workflow button take effect only once this file is
+# on main. desktop-preview.yml and desktop-release.yml are left out on
+# purpose: they can publish files, as a manual Standalone executables run can.
+
+name: Runner retry
+
+on:
+  workflow_run:
+    workflows: [CI, Standalone executables]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: "The run to check (its id from the run URL)"
+        required: true
+      dry-run:
+        description: "Only say what would be done: no wait, no re-run, no comment"
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: runner-retry-${{ github.event.workflow_run.id || inputs.run-id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Retry jobs without a runner
+    if: (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || (github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') && (github.event.workflow_run.name == 'CI' || github.event.workflow_run.event == 'pull_request'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Decide and retry
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || 'false' }}
+        run: node scripts/ci-runner-retry.mjs
