@@ -154,6 +154,14 @@
       "reason": "Local harness: starts `vite preview` for the axe-core pass and stops it. Not shipped runtime code, and the package imports no @n-dx/* package by design."
     },
     {
+      "path": "packages/simple/src/ndx.js",
+      "reason": "The page's only door into n-dx: runs `ndx status --format=json` and `ndx rex add|update` as child processes, one write at a time. @n-dx/simple imports no @n-dx/* package by design (it is an extension, spawned and never imported), so it cannot use @n-dx/llm-client's exec()."
+    },
+    {
+      "path": "packages/simple/src/build.js",
+      "reason": "Runs `ndx work --task=<id> --yes` for each item the user chose, one at a time, and `git` reads for the branch, HEAD and changed files. Same constraint as src/ndx.js: no @n-dx/* imports, so no spawnManaged()."
+    },
+    {
       "path": "packages/lang-runtime/scripts/build-grammars.mjs",
       "reason": "Developer build script — runs the pinned tree-sitter CLI binary to compile grammars to WASM. Runs before the packages are built, and the parser runtime package may import nothing but @n-dx/lang-kit, so it cannot use @n-dx/llm-client's exec()."
     },

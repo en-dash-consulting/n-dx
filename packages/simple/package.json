@@ -1,0 +1,44 @@
+{
+  "name": "@n-dx/simple",
+  "version": "1.0.1",
+  "description": "A plain-language front end for n-dx: add ideas, prioritize, say what done means, build and review. Runs as an extension; spawns ndx and imports no other n-dx package.",
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "Elastic-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/en-dash-consulting/n-dx.git",
+    "directory": "packages/simple"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "ndx-simple": "./bin/cli.js"
+  },
+  "ndx": {
+    "extension": {
+      "apiVersion": 1,
+      "name": "simple",
+      "displayName": "Simple",
+      "ndxVersion": ">=1.0.0",
+      "commands": [
+        {
+          "name": "simple",
+          "bin": "bin/cli.js",
+          "summary": "Plain-language front end: add ideas, prioritize, build, review"
+        }
+      ]
+    }
+  },
+  "files": [
+    "bin",
+    "src",
+    "public"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  }
+}

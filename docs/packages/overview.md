@@ -19,6 +19,7 @@ Three packages sit beside the hierarchy:
 - `@n-dx/web` is a coordination layer, importing from both domain packages through gateway modules.
 - `@n-dx/graview` projects the PRD, the analysis and the runs into a Graview document for `ndx graview`.
 - `@n-dx/graview-face` is the Vite + React app that `ndx graview serve` runs; no other package depends on it.
+- `@n-dx/simple` is a local web page for the product loop (add, prioritize, clarify, build, review). It spawns `ndx` and imports no other `@n-dx/*` package; no package depends on it.
 
 ## Package Summary
 
@@ -73,6 +74,7 @@ All packages are published under the `@n-dx/` scope. The root package `@n-dx/cor
 | `@n-dx/lang-go`, `@n-dx/lang-java`, `@n-dx/lang-python`, `@n-dx/lang-php`, `@n-dx/lang-sql`, `@n-dx/lang-terraform` | — | Language packs; install with `ndx sv pack add <lang>` |
 | `@n-dx/graview` | `ndx-graview` (run as `ndx graview`) | Graview projection |
 | `@n-dx/graview-face` | `ndx-graview-face` (run as `ndx graview serve`) | Graview product face |
+| `@n-dx/simple` | `ndx-simple` (run as `ndx simple`) | Plain-language front end for the product loop |
 
 ## Public API
 
