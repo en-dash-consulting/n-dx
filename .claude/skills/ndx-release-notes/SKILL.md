@@ -30,7 +30,11 @@ The existing rules in CLAUDE.md / AGENTS.md ("Changeset Versioning") still apply
 - Use scoped package names.
 - Default to `patch`.
 
-The rules here only govern the **body**.
+Add a new changeset file; don't edit, rename or delete one already on `main`. The next release may consume and delete that file, so the change is lost or conflicts, as PR #1094's modify/delete conflict on `.changeset/hench-php-guards.md` showed. Build & Validate fails a PR that does any of these unless it carries the `changeset:edit-ok` label. That label is for deliberate cases: rewording pending notes before a release, or reverting a feature whose changeset is pending. Add the label before `ci:run`.
+
+A PR that changes only `AGENTS.md` or `CLAUDE.md` files needs no changeset, since no package publishes them; any other package file, README.md included, still needs one.
+
+The rules below only govern the **body**.
 
 ### Body structure
 

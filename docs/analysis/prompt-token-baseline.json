@@ -5,7 +5,7 @@
     "perCallTokens": 24480,
     "uniqueTokens": 15238,
     "skills": 15,
-    "skillTokens": 26621
+    "skillTokens": 26791
   },
   "skills": [
     {
@@ -44,18 +44,18 @@
       "tokens": 2162
     },
     {
+      "name": "ndx-release-notes",
+      "file": ".claude/skills/ndx-release-notes/SKILL.md",
+      "shipped": false,
+      "chars": 8525,
+      "tokens": 2132
+    },
+    {
       "name": "iso-map",
       "file": ".claude/skills/iso-map/SKILL.md",
       "shipped": false,
       "chars": 8285,
       "tokens": 2072
-    },
-    {
-      "name": "ndx-release-notes",
-      "file": ".claude/skills/ndx-release-notes/SKILL.md",
-      "shipped": false,
-      "chars": 7846,
-      "tokens": 1962
     },
     {
       "name": "triage",
@@ -1100,8 +1100,8 @@
       }
     ]
   },
-  "contentHash": "5d1c916cfa862dfb",
-  "recordedAt": "2026-12-15T21:04:17.425Z",
-  "commit": "aae7ab5612ff",
+  "contentHash": "7e8546cad6e7cbbf",
+  "recordedAt": "2026-12-23T18:30:12.758Z",
+  "commit": "a4ad3d2cb102",
   "dirty": false
 }

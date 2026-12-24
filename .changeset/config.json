@@ -28,6 +28,11 @@
     ]
   ],
   "linked": [],
+  "privatePackages": {
+    "version": true,
+    "tag": false
+  },
+  "changedFilePatterns": ["**", "!**/AGENTS.md", "!**/CLAUDE.md"],
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch"
