@@ -1,7 +1,7 @@
 # Every test suite on macOS, started by hand before a release.
 #
 # CI (ci.yml) runs only the Mac-relevant test files on macOS, in one job
-# (scripts/lib/macos-tests.mjs). This workflow runs the same four suite groups
+# (scripts/lib/macos-tests.mjs). This workflow runs the same five suite groups
 # ci.yml's `test` job runs on Linux and Windows, on macos-latest. Start it with
 # the Run workflow button or `gh workflow run macos-full.yml --ref <branch>`.
 #
@@ -26,10 +26,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [root+llm-client, rex+sourcevision, hench, web]
+        group: [root+llm-client, root+lang, rex+sourcevision, hench, web]
         include:
           - group: root+llm-client
-            suites: root,llm-client,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
+            suites: root-shard-1,llm-client
+          - group: root+lang
+            suites: root-shard-2,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
           - group: rex+sourcevision
             suites: rex,sourcevision,graview,graview-face,desktop
           - group: hench

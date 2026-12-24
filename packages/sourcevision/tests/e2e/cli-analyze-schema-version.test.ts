@@ -10,6 +10,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,7 +51,7 @@ function scratch(): string {
 }
 
 function analyze(dir: string): void {
-  const run = spawnSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], { encoding: "utf-8", timeout: 240_000 });
+  const run = spawnSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], withHarnessEnv({ encoding: "utf-8" as const, timeout: 240_000 }));
   expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
 }
 

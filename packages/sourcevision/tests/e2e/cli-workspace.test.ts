@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -32,11 +33,11 @@ describe("sv workspace root argument (built CLI)", () => {
   });
 
   function run(args: string[]) {
-    const r = spawnSync(process.execPath, [CLI_PATH, "workspace", ...args], {
-      cwd,
-      encoding: "utf-8",
-      timeout: SPAWN_TIMEOUT,
-    });
+    const r = spawnSync(
+      process.execPath,
+      [CLI_PATH, "workspace", ...args],
+      withHarnessEnv({ cwd, encoding: "utf-8" as const, timeout: SPAWN_TIMEOUT }),
+    );
     return { status: r.status, output: `${r.stdout}${r.stderr}` };
   }
 

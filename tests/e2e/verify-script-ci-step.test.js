@@ -21,6 +21,7 @@ import {
   setupRexDir,
   setupSourcevisionDir,
   DEFAULT_TIMEOUT,
+  hermeticEnv,
 } from "./e2e-helpers.js";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -58,6 +59,7 @@ describe("pnpm verify CI step", () => {
       cwd: ROOT,
       encoding: "utf-8",
       timeout: DEFAULT_TIMEOUT,
+      env: hermeticEnv(),
     });
 
     expect(result.stdout.trim(), "CI step printed no report — it ran no CI phase").not.toBe("");

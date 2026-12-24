@@ -333,7 +333,7 @@ describe.skipIf(!GIT_OK)("git-preflight: committing init's paths in an existing 
   }
 
   beforeEach(async () => {
-    // The global config is the suite's own (tests/setup-session-env.js, which
+    // The global config is the suite's own (tests/hermetic-harness.mjs, which
     // also empties core.excludesFile); this drops the system one, so a host
     // excludes file cannot hide the `.env` these tests expect git to list.
     vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
@@ -523,7 +523,7 @@ describe.skipIf(!GIT_OK)("git-preflight: committing init's paths in an existing 
   });
 
   it("does not run the project's commit hooks", async () => {
-    // tests/setup-session-env.js points the global core.hooksPath at an empty
+    // tests/hermetic-harness.mjs points the global core.hooksPath at an empty
     // directory; a repository-local value overrides it.
     const hooks = join(tmpDir, ".git", "hooks-under-test");
     await mkdir(hooks, { recursive: true });

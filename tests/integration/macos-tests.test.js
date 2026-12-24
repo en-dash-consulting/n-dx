@@ -31,7 +31,8 @@ const manifests = readWorkspaceManifests(ROOT);
  * on the list.
  */
 const EXEMPT = {
-  "tests/unit/macos-tests.test.js": "the guard's own fixtures spell out the conditions it looks for",
+  "tests/integration/macos-tests.test.js": "the guard's own fixtures spell out the conditions it looks for",
+  "tests/unit/unit-tier-register-script.test.js": "passes tool and system names to pure functions; nothing runs or depends on the host",
 };
 
 /** Source with comments removed; `//` after `:` or inside a word (URLs) is kept. */
@@ -58,7 +59,7 @@ function unlistedMacFiles(files, read, list = MACOS_TESTS, exempt = EXEMPT) {
     if (isMacosTest(file, list) || exempt[file]) return [];
     const why = macCondition(read(file));
     return why
-      ? [`${file} has ${why}: add it to scripts/lib/macos-tests.mjs, or exempt it in tests/unit/macos-tests.test.js with a reason`]
+      ? [`${file} has ${why}: add it to scripts/lib/macos-tests.mjs, or exempt it in tests/integration/macos-tests.test.js with a reason`]
       : [];
   });
 }

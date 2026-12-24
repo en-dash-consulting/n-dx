@@ -8,6 +8,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,7 +29,7 @@ function project(files: Record<string, string>): string {
 }
 
 function analyze(dir: string): Record<string, unknown> & { packs?: Array<{ id: string; version: string }> } {
-  const run = spawnSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], { encoding: "utf-8", timeout: 90_000 });
+  const run = spawnSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], withHarnessEnv({ encoding: "utf-8" as const, timeout: 90_000 }));
   expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
   return JSON.parse(readFileSync(join(dir, ".sourcevision", "manifest.json"), "utf-8"));
 }

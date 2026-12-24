@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, symlinkSync } from "node:fs";
-import { DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { DEFAULT_TIMEOUT, hermeticEnv, withHarnessEnv } from "./e2e-helpers.js";
 
 const isWin = process.platform === "win32";
 
@@ -62,28 +62,19 @@ const SHARED_CONFIG_PATH = (dir) => join(dir, ".n-dx.json");
 const LOCAL_CONFIG_PATH = (dir) => join(dir, ".n-dx.local.json");
 
 // A vendor key exported in the developer's shell outranks the credential store
-// when `ndx config` reports where a key comes from, so a test asserting
-// "credential store" fails on any machine with GEMINI_API_KEY set. The CLI
-// runs without them unless a test passes its own `env`.
-const VENDOR_KEY_VARS = [
-  "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
-];
-function isolatedEnv() {
-  const env = { ...process.env };
-  for (const name of VENDOR_KEY_VARS) delete env[name];
-  return env;
-}
+// when `ndx config` reports where a key comes from. The harness drops the
+// worker's keys from every spawn (AMBIENT_CREDENTIAL_VARS in
+// tests/hermetic-harness.mjs); a test that wants one passes its own `env`.
 
 function run(args, opts = {}) {
   return execFileSync("node", [CLI_PATH, "config", ...args], {
     encoding: "utf-8",
     timeout: DEFAULT_TIMEOUT,
-    env: isolatedEnv(),
     // execFileSync sends child stderr to the parent's stderr unless stdio is
     // set, so without this the CLI's own notices print into the vitest report
     // and read as failures of the run rather than output of a fixture.
     stdio: "pipe",
-    ...opts,
+    ...withHarnessEnv(opts),
   });
 }
 
@@ -92,9 +83,8 @@ function runFail(args, opts = {}) {
     execFileSync("node", [CLI_PATH, "config", ...args], {
       encoding: "utf-8",
       timeout: DEFAULT_TIMEOUT,
-      env: isolatedEnv(),
       stdio: "pipe",
-      ...opts,
+      ...withHarnessEnv(opts),
     });
     throw new Error("Expected command to fail");
   } catch (err) {
@@ -232,6 +222,7 @@ describe("n-dx config", () => {
         cwd: tmpDir,
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
+        env: hermeticEnv(),
       });
       expect(res.stderr ?? "").not.toContain("Project setup incomplete");
       expect(res.stdout).toContain("hench");
@@ -244,6 +235,7 @@ describe("n-dx config", () => {
         cwd: tmpDir,
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
+        env: hermeticEnv(),
       });
       expect(res.stderr ?? "").not.toContain("Project setup incomplete");
     });
@@ -932,7 +924,7 @@ describe("n-dx config", () => {
 
     it("refuses a graview.allowNpx that is not true or false, which the reader would ignore", async () => {
       for (const value of ["yes", "1"]) {
-        const result = spawnSync(process.execPath, [CLI_PATH, "config", "graview.allowNpx", value, tmpDir], { encoding: "utf-8", env: isolatedEnv(), timeout: DEFAULT_TIMEOUT });
+        const result = spawnSync(process.execPath, [CLI_PATH, "config", "graview.allowNpx", value, tmpDir], { encoding: "utf-8", env: hermeticEnv(), timeout: DEFAULT_TIMEOUT });
         expect(result.status, value).not.toBe(0);
         expect(result.stderr, value).toContain("expected true or false");
       }
@@ -950,7 +942,7 @@ describe("n-dx config", () => {
 
     it("refuses a rex.generateShortTitles that is not true or false, which rex would read as on", async () => {
       for (const value of ["off", "0", "no"]) {
-        const result = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", value, tmpDir], { encoding: "utf-8", env: isolatedEnv(), timeout: DEFAULT_TIMEOUT });
+        const result = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", value, tmpDir], { encoding: "utf-8", env: hermeticEnv(), timeout: DEFAULT_TIMEOUT });
         expect(result.status, value).not.toBe(0);
         expect(result.stderr, value).toContain("expected true or false");
       }
@@ -961,12 +953,12 @@ describe("n-dx config", () => {
     it("says so when the project config holds a different value for a rex setting, since that one wins", async () => {
       // The dashboard saves rex settings to .n-dx.json, which is merged over rex's own file.
       await writeFile(SHARED_CONFIG_PATH(tmpDir), JSON.stringify({ rex: { generateShortTitles: true } }, null, 2) + "\n");
-      const result = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", "false", tmpDir], { encoding: "utf-8", env: isolatedEnv(), timeout: DEFAULT_TIMEOUT });
+      const result = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", "false", tmpDir], { encoding: "utf-8", env: hermeticEnv(), timeout: DEFAULT_TIMEOUT });
       expect(result.status).toBe(0);
       expect(result.stderr).toContain(".n-dx.json");
       expect(result.stderr).toContain("wins");
       // Agreeing values need no note.
-      const same = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", "true", tmpDir], { encoding: "utf-8", env: isolatedEnv(), timeout: DEFAULT_TIMEOUT });
+      const same = spawnSync(process.execPath, [CLI_PATH, "config", "rex.generateShortTitles", "true", tmpDir], { encoding: "utf-8", env: hermeticEnv(), timeout: DEFAULT_TIMEOUT });
       expect(same.stderr).not.toContain("wins");
     });
 
@@ -1055,6 +1047,7 @@ describe("n-dx config", () => {
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
         stdio: "pipe",
+        env: hermeticEnv(),
       });
       expect(result.status).toBe(0);
       const local = JSON.parse(await readFile(LOCAL_CONFIG_PATH(tmpDir), "utf-8"));
@@ -1067,6 +1060,7 @@ describe("n-dx config", () => {
       const result = spawnSync("node", [CLI_PATH, "config", "claude.model", "claude-sonnet-5", tmpDir], {
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
+        env: hermeticEnv(),
       });
       expect(result.status).toBe(0);
       expect(result.stdout).toContain("claude.model = claude-sonnet-5");
@@ -1173,6 +1167,7 @@ describe("n-dx config", () => {
       const result = spawnSync("node", [CLI_PATH, "config", "claude.model", "claude-sonnet-5", tmpDir], {
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
+        env: hermeticEnv(),
       });
       expect(result.status).toBe(0);
       expect(result.stderr).toContain(".n-dx.json");
@@ -1184,6 +1179,7 @@ describe("n-dx config", () => {
       const result = spawnSync("node", [CLI_PATH, "config", "claude.model", "claude-sonnet-5", tmpDir], {
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
+        env: hermeticEnv(),
       });
       expect(result.status).toBe(0);
       expect(result.stderr).not.toContain("api_key");
@@ -1570,6 +1566,8 @@ describe("n-dx config", () => {
             REQUESTS_PATH: requestsPath,
             SENTINEL_KEY,
           },
+          // The fetch stub answers every request; the recorder would refuse it.
+          harness: { network: true },
         });
       }
 
@@ -1773,6 +1771,7 @@ describe("n-dx config", () => {
       const result = spawnSync("node", [CLI_PATH, "config", "llm.local.host", host, tmpDir], {
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
+        env: hermeticEnv(),
       });
 
       expect(result.status).not.toBe(0);
@@ -2054,18 +2053,17 @@ describe("n-dx config", () => {
       const res = spawnSync("node", [CLI_PATH, "config", ...args], {
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
-        env: env ?? process.env,
+        env: hermeticEnv(env ?? process.env),
       });
       return { stdout: res.stdout ?? "", stderr: res.stderr ?? "", status: res.status };
     }
 
-    // No GEMINI_API_KEY → runGoogleApiPreflight returns NO_KEY offline (no HTTP).
-    const noKeyEnv = () => ({ ...process.env, GEMINI_API_KEY: "" });
+    // The harness drops an exported GEMINI_API_KEY, so runGoogleApiPreflight
+    // returns NO_KEY offline (no HTTP).
 
     it("persists vendor=google and warns when the Gemini preflight fails, without aborting", async () => {
       const { stdout, stderr, status } = runCapture(
         ["llm.vendor", "google", tmpDir, "--soft-preflight"],
-        noKeyEnv(),
       );
 
       // Soft mode does not abort.
@@ -2085,7 +2083,6 @@ describe("n-dx config", () => {
     it("without --soft-preflight, the same failure aborts and writes nothing (manual-use path)", async () => {
       const { stderr, status } = runCapture(
         ["llm.vendor", "google", tmpDir],
-        noKeyEnv(),
       );
 
       expect(status).toBe(1);
@@ -2094,7 +2091,7 @@ describe("n-dx config", () => {
     });
 
     it("persists the configured Gemini model alongside the soft-preflighted vendor", async () => {
-      runCapture(["llm.vendor", "google", tmpDir, "--soft-preflight"], noKeyEnv());
+      runCapture(["llm.vendor", "google", tmpDir, "--soft-preflight"]);
       run(["llm.google.model", "gemini-2.5-pro", tmpDir]);
 
       const config = JSON.parse(await readFile(SHARED_CONFIG_PATH(tmpDir), "utf-8"));
@@ -2378,7 +2375,7 @@ describe("n-dx config", () => {
           encoding: "utf-8",
           timeout: DEFAULT_TIMEOUT,
           stdio: "pipe",
-          env: { ...process.env, ...env },
+          env: hermeticEnv({ ...process.env, ...env }),
         });
         throw new Error("Expected command to fail");
       } catch (err) {
@@ -2442,12 +2439,8 @@ describe("n-dx config", () => {
     });
 
     it("google: concise missing-key guidance when no key is configured", async () => {
-      // No cli_path needed; clear any ambient API key so preflight hits NO_KEY.
-      const stderr = runVendorFail("google", tmpDir, {
-        GEMINI_API_KEY: "",
-        GOOGLE_API_KEY: "",
-        GOOGLE_GENAI_API_KEY: "",
-      });
+      // No cli_path needed; the harness drops any ambient API key, so preflight hits NO_KEY.
+      const stderr = runVendorFail("google", tmpDir);
 
       expect(stderr).toContain("No API key configured for Google");
       expect(stderr).toContain("ndx config credentials.google");
@@ -2480,6 +2473,7 @@ describe("n-dx config", () => {
       const res = spawnSync("node", [CLI_PATH, "config", ...args], {
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
+        env: hermeticEnv(),
       });
       return { stdout: res.stdout ?? "", stderr: res.stderr ?? "", status: res.status };
     }
@@ -2628,14 +2622,14 @@ describe("writes to git-tracked machine-local configuration", () => {
   // `auth api` is not written into repository config.
   it("stores a credential without printing it or persisting it in the tracked file", async () => {
     const key = "sk-ant-fixture-never-print";
-    const result = spawnSync(process.execPath, [CLI_PATH, "config", "llm.claude.api_key", key, dir], { encoding: "utf8" });
+    const result = spawnSync(process.execPath, [CLI_PATH, "config", "llm.claude.api_key", key, dir], { encoding: "utf8", env: hermeticEnv() });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("stored in the credential store");
     expect(result.stdout + result.stderr).not.toContain(key);
     expect(JSON.parse(await readFile(LOCAL_CONFIG_PATH(dir), "utf8"))).toEqual({});
   });
   it("warns for a nonsecret local setting", () => {
-    const result = spawnSync(process.execPath, [CLI_PATH, "config", "cli.claudePath", "/fixture/claude", dir], { encoding: "utf8" });
+    const result = spawnSync(process.execPath, [CLI_PATH, "config", "cli.claudePath", "/fixture/claude", dir], { encoding: "utf8", env: hermeticEnv() });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).toContain("repository config");
     expect(result.stderr).toContain("trust-gated");
@@ -2645,7 +2639,7 @@ describe("writes to git-tracked machine-local configuration", () => {
   it("stores a credential and does not recreate the tracked file deleted from the work tree", async () => {
     await rm(LOCAL_CONFIG_PATH(dir));
     const key = "sk-ant-fixture-deleted-tracked";
-    const result = spawnSync(process.execPath, [CLI_PATH, "config", "llm.claude.api_key", key, dir], { encoding: "utf8" });
+    const result = spawnSync(process.execPath, [CLI_PATH, "config", "llm.claude.api_key", key, dir], { encoding: "utf8", env: hermeticEnv() });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("tracked by git");
     expect(result.stdout + result.stderr).not.toContain(key);
@@ -2670,7 +2664,7 @@ describe("writes through a committed dangling symlink at the local config path",
   it("stores a credential and leaves the link in place, writing nothing through it", async (ctx) => {
     if (!linked) ctx.skip();
     const key = "sk-ant-fixture-dangling-link";
-    const result = spawnSync(process.execPath, [CLI_PATH, "config", "llm.claude.api_key", key, dir], { encoding: "utf8" });
+    const result = spawnSync(process.execPath, [CLI_PATH, "config", "llm.claude.api_key", key, dir], { encoding: "utf8", env: hermeticEnv() });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout + result.stderr).not.toContain(key);
     expect(lstatSync(LOCAL_CONFIG_PATH(dir)).isSymbolicLink()).toBe(true);

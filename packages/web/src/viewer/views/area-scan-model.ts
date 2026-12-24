@@ -2,7 +2,7 @@
  * Wire shapes of Plan's area routes, as the viewer reads them.
  *
  * Mirrors `server/routes-rex/product-areas.ts`;
- * `tests/unit/server/routes-rex-product-areas.test.ts` fails to compile when
+ * `tests/integration/server/routes-rex-product-areas.test.ts` fails to compile when
  * the two drift.
  */
 

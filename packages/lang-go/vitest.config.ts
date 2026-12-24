@@ -29,9 +29,11 @@ export default defineConfig({
     maxWorkers: testMaxWorkers(),
     silent: "passed-only",
     // Pin color and session env so ambient shell state cannot change verdicts.
+    // Run id for the per-worker temp dirs, and their removal at the end. See tests/setup-hermetic-run.js.
+    globalSetup: ["../../tests/setup-hermetic-run.js"],
     setupFiles: [
       "../../tests/setup-color-env.js",
-      "../../tests/setup-session-env.js", "../../tests/setup-exit-trace.js",
+      "../../tests/setup-hermetic-env.js", "../../tests/setup-exit-trace.js",
     ],
     include: ["tests/**/*.test.ts"],
     projects: isolationProjects({ root: import.meta.dirname, name: "lang-go" }),

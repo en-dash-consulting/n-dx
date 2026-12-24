@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CLI_PATH, createTmpDir, removeTmpDir, run, runResult } from "./e2e-helpers.js";
+import { CLI_PATH, createTmpDir, hermeticEnv, removeTmpDir, run, runResult } from "./e2e-helpers.js";
 
 let root;
 let home;
@@ -24,7 +24,7 @@ afterEach(async () => {
   await removeTmpDir(root);
 });
 
-const env = () => ({ ...process.env, N_DX_HOME: home, NDX_HOME: "" });
+const env = () => hermeticEnv({ ...process.env, N_DX_HOME: home, NDX_HOME: "" });
 const opts = () => ({ cwd: root, env: env() });
 
 /** A user-installed extension whose command bin is missing. */

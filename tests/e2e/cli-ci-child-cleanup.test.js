@@ -56,6 +56,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { hermeticEnv } from "../hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 const PRELOAD_PATH = join(
@@ -305,7 +306,7 @@ function spawnCI(tmpDir, mode) {
     // the test uses a Node IPC channel there to emit SIGINT through the CLI's
     // real listener. POSIX keeps the ordinary OS signal route.
     stdio: isWindows ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
-    env: {
+    env: hermeticEnv({
       ...process.env,
       NODE_OPTIONS: withImportedNodeOptions(PRELOAD_PATH),
       // The asserted strategy line proves the console event reached ndx's
@@ -315,7 +316,7 @@ function spawnCI(tmpDir, mode) {
       NDX_TEST_CI_PID_FILE: pidFile,
       NDX_TEST_CI_REDIRECT_SCRIPT: CI_DOUBLE_PATH,
       ...(isWindows ? { NDX_TEST_INTERRUPT_IPC: "1" } : {}),
-    },
+    }),
   });
 
   const stdout = [];

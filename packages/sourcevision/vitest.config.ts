@@ -35,9 +35,11 @@ export default defineConfig({
     silent: "passed-only",
     // Shared: pin color detection so an ambient FORCE_COLOR in the developer's
     // shell cannot change test verdicts. See tests/setup-color-env.js.
+    // Run id for the per-worker temp dirs, and their removal at the end. See tests/setup-hermetic-run.js.
+    globalSetup: ["../../tests/setup-hermetic-run.js"],
     setupFiles: [
       "../../tests/setup-color-env.js",
-      "../../tests/setup-session-env.js", "../../tests/setup-exit-trace.js",
+      "../../tests/setup-hermetic-env.js", "../../tests/setup-exit-trace.js",
       // Clears TYPESAFE_API_KEY so no test resolves a live judgment route.
       "../../tests/setup-judgment-env.js",
       // Keeps a pack installed in the developer's ndx home out of the tests.

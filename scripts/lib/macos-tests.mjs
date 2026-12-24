@@ -16,7 +16,7 @@
  *     the text before the `*`;
  *   - anything else: one exact file.
  *
- * tests/unit/macos-tests.test.js fails when a listed path matches no test
+ * tests/integration/macos-tests.test.js fails when a listed path matches no test
  * file, and when a test file with a Mac condition is neither listed nor
  * exempted there.
  */
@@ -39,12 +39,12 @@ export const MACOS_TESTS = {
     ...js("tests/e2e", [
       "assistant-integration", "cli-child-cleanup", "cli-ci-child-cleanup", "cli-dev", "cli-hub-update-stop",
       "cli-orphan-cleanup", "cli-start", "cli-start-auth-token", "cli-start-hub", "cli-start-hub-auth-mode",
-      "cli-start-stale-hub", "cli-start-two-projects", "cli-web", "mcp-json-tracked", "mcp-registration",
-      "mcp-transport", "mcp-transport-hub", "pair-programming-timeout-tree-kill", "run-liveness-parity",
+      "cli-start-stale-hub", "cli-start-two-projects", "cli-web", "hermetic-harness", "mcp-json-tracked",
+      "mcp-registration", "mcp-transport", "mcp-transport-hub", "pair-programming-timeout-tree-kill", "run-liveness-parity",
       "stop-orphan-children", "validation-slot-parity",
     ]),
     ...js("tests/integration", [
-      "claude-config-validation", "exec-interrupt-forwarding", "late-arrival-child-cleanup",
+      "claude-config-validation", "exec-interrupt-forwarding", "hermetic-worker-dirs", "late-arrival-child-cleanup",
       "run-all-tests-selection", "scheduler-startup", "terminate-tree-liveness",
     ]),
     ...js("tests/unit", [
@@ -62,7 +62,7 @@ export const MACOS_TESTS = {
   ],
   sourcevision: [
     "tests/e2e/cli-serve.test.ts",
-    ...ts("tests/unit/analyzers", ["workspace", "workspace-aggregate", "workspace-crossings", "workspace-crossing-sources"]),
+    ...ts("tests/unit/analyzers", ["rex-cli", "workspace", "workspace-aggregate", "workspace-crossings", "workspace-crossing-sources"]),
     ...ts("tests/unit/cli", ["git-credential-helper", "workspace", "workspace-discover"]),
     "tests/unit/schema/validate.test.ts",
   ],
@@ -79,7 +79,7 @@ export const MACOS_TESTS = {
       "claude-api-completion-slot-abort", "livelock-cli-spawn", "local-tool-loop", "plan-queue-worktrees",
       "protected-config-backstop", "session-bounds-spawn", "test-gate", "test-gate-flaky-rerun",
       "test-gate-inconclusive", "test-gate-kill-tree", "test-gate-message-diagnostics", "test-gate-template",
-      "test-gate-timeout-config", "validation-gate-outcomes",
+      "test-gate-timeout-config", "validation-gate-outcomes", "validation-slot-lookup-timeout",
     ]),
     ...ts("tests/unit/agent", ["claude-cli-adapter", "codex-cli-adapter", "shared-lifecycle"]),
     ...ts("tests/unit/agent/lifecycle", ["commit-msg-watcher", "commit-msg-watcher-options", "commit-msg-watcher-watch-failure"]),
@@ -94,8 +94,9 @@ export const MACOS_TESTS = {
       "seam-register-scheduler", "server-teardown-children",
     ]),
     "tests/integration/helpers/stand-in-liveness.test.ts",
+    "tests/integration/server/routes-hench-memory.test.ts",
     ...ts("tests/unit/helpers", ["manual-dashboard-cleanup", "stop-dashboard-and-wait"]),
-    ...ts("tests/unit/server", ["memory-leak-fixes", "routes-hench-memory", "run-liveness", "run-staleness", "sandbox-gate"]),
+    ...ts("tests/unit/server", ["memory-leak-fixes", "run-liveness", "run-staleness", "sandbox-gate"]),
   ],
 };
 

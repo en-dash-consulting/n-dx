@@ -111,7 +111,7 @@ describe("Claude API completion check inside the validation slot", () => {
     config.testGate = { ...config.testGate, hostSlot: true };
     const store = createStore("file", join(projectDir, ".rex"));
 
-    // The slot directory is the per-worker temp ndx home (tests/setup-ndx-home.js).
+    // The slot directory is the per-worker temp ndx home (tests/hermetic-harness.mjs).
     const lease = await acquireValidationSlot({ slotDir: await resolveValidationSlotDir(), projectDir: "/elsewhere", env: {} });
     const controller = new AbortController();
     let waits = 0;

@@ -19,6 +19,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const DIST = join(import.meta.dirname, "../../dist");
 const PUBLIC_URL = pathToFileURL(join(DIST, "public.js")).href;
@@ -46,11 +47,13 @@ let home: string;
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), "ndx-cred-e2e-")); });
 afterEach(() => { rmSync(home, { recursive: true, force: true }); });
 
-/** A clean environment pointing the ndx home at the temp directory. */
-function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, NDX_HOME: home, ...extra };
-  delete env.TYPESAFE_API_KEY;
-  return env;
+/**
+ * The harness's environment with the ndx home at the temp directory. The
+ * harness drops ambient credentials, TYPESAFE_API_KEY among them, so the CLI
+ * reads only the file store.
+ */
+function childEnv(): Record<string, string> {
+  return hermeticEnv({ ...process.env, NDX_HOME: home });
 }
 
 /**
@@ -139,6 +142,8 @@ describe("credential store across processes", () => {
     const set = spawnSync(process.execPath, [CLI, "set", "typesafe"], { env: childEnv(), input: `${value}\n`, encoding: "utf-8" });
     expect(set.status).toBe(0);
     expect(set.stdout + set.stderr).not.toContain(value);
+    // The test's NDX_HOME reached the child: the entry is in this home's store.
+    expect(Object.keys(JSON.parse(readFileSync(join(home, "credentials.json"), "utf-8")).entries)).toContain("typesafe");
 
     const status = spawnSync(process.execPath, [CLI, "status", "--json"], { env: childEnv(), encoding: "utf-8" });
     expect(status.status).toBe(0);

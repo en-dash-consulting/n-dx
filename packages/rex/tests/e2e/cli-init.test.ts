@@ -15,6 +15,7 @@ import { SCHEMA_VERSION_V2 } from "../../src/schema/v2.js";
 import { loadPrdModel } from "../../src/store/prd-model-reader.js";
 import { INIT_LAYOUT_ENV } from "../../src/cli/commands/init.js";
 import { LEGACY_LAYOUT_NOTICE, LEGACY_NOTICE_ENV } from "../../src/cli/legacy-layout-notice.js";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -29,6 +30,7 @@ const cliPath = join(
 function run(args: string[], expectFail = false): string {
   try {
     return execFileSync("node", [cliPath, ...args], {
+      env: hermeticEnv(),
       encoding: "utf-8",
       timeout: 10000,
     });
@@ -172,7 +174,7 @@ describe("rex init", () => {
     const { status, stderr } = spawnSync(
       "node",
       [cliPath, "add", "epic", tmpDir, "--title=Second Epic"],
-      { encoding: "utf-8", timeout: 10000 },
+      { env: hermeticEnv(), encoding: "utf-8", timeout: 10000 },
     );
 
     expect(status).toBe(0);
@@ -259,13 +261,13 @@ describe("rex init", () => {
   });
 });
 
-// The suites default `rex init` to v1 (tests/setup-session-env.js); these runs
+// The suites default `rex init` to v1 (tests/hermetic-harness.mjs); these runs
 // clear that opt-in to see what a user gets.
 describe("rex init on a new project (v2 default)", () => {
   let tmpDir: string;
 
   const userEnv = (): NodeJS.ProcessEnv => {
-    const env = { ...process.env };
+    const env = hermeticEnv();
     delete env[INIT_LAYOUT_ENV];
     delete env[LEGACY_NOTICE_ENV];
     return env;

@@ -1,5 +1,5 @@
 /**
- * Guards tests/setup-ndx-home.js (wired in vitest.config.ts): web's suite runs
+ * Guards tests/hermetic-harness.mjs (wired in vitest.config.ts): web's suite runs
  * sourcevision's analysis, and a developer's real `~/.ndx/packs` must never
  * shadow a workspace pack.
  */

@@ -11,6 +11,7 @@
 
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { grammarSuites, needsGrammars } from "../../scripts/grammar-suites.mjs";
 import { jobScalar, matrixCombinations, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
@@ -116,6 +117,20 @@ describe.each(WORKFLOWS)("$file grammar steps", ({ file, text }) => {
     const problems = runningJobs.flatMap(([name, lines]) => grammarStepProblems(name, lines));
     expect(problems).toEqual([]);
   });
+
+  // Root is split across two groups; the half beside the packs builds grammars
+  // and the half beside llm-client, which runs no grammar suite, does not.
+  it("builds grammars for the group with the runtime and every pack, and not for root+llm-client", () => {
+    const combos = Object.values(parseJobs(text)).flatMap((lines) => matrixCombinations(lines)).filter((c) => c.suites);
+    const runtimeAndPacks = grammarSuites().filter((s) => s.startsWith("lang-"));
+    expect(runtimeAndPacks).toContain("lang-runtime");
+    const withPacks = combos.filter((c) => runtimeAndPacks.every((s) => c.suites.split(",").includes(s)));
+    expect(withPacks.map((c) => c.group)).toContain("root+lang");
+    for (const c of withPacks) expect(needsGrammars(c.suites), c.group).toBe(true);
+    const rootAndLlm = combos.filter((c) => c.group === "root+llm-client");
+    expect(rootAndLlm.length).toBeGreaterThan(0);
+    for (const c of rootAndLlm) expect(needsGrammars(c.suites), c.suites).toBe(false);
+  });
 });
 
 describe("macos-full.yml", () => {
@@ -214,6 +229,12 @@ describe("the guard itself", () => {
     expect(combos.slice(4)).toEqual([{ os: "c", group: "one" }, { os: "c", group: "two" }]);
   });
 
+  it("makes each include entry its own combination when the matrix has no list keys", () => {
+    const includeOnly = MATRIX.replace("        os: [a, b]\n        group: [one, two]\n", "");
+    const combos = matrixCombinations(parseJobs(job("", includeOnly)).test);
+    expect(combos).toEqual([{ group: "one", suites: "root,lang-java" }, { group: "two", suites: "hench" }]);
+  });
+
   it("passes when the steps precede the run for the grammar groups", () => {
     expect(problemsOf(job([...DECIDE, ...GUARDED, ...RUN].join("\n") + "\n", MATRIX))).toEqual([]);
   });
@@ -265,5 +286,26 @@ describe("the guard itself", () => {
   it("refuses an if: it cannot evaluate", () => {
     const text = job([...DECIDE, ...GUARDED.map((l) => l.replace(/if: .*/, "if: runner.os == 'Linux'")), ...RUN].join("\n") + "\n", MATRIX);
     expect(() => problemsOf(text)).toThrow(/cannot evaluate/);
+  });
+});
+
+describe(`node ${DECIDER}`, () => {
+  const run = (...args) =>
+    spawnSync(process.execPath, [join(ROOT, DECIDER), ...args], { cwd: ROOT, encoding: "utf-8" });
+
+  it.each([[[]], [["--list"]]])("lists every grammar suite, one per line, with args %j", (args) => {
+    const result = run(...args);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trimEnd().split(/\r?\n/)).toEqual(grammarSuites());
+    expect(grammarSuites()).toContain("lang-runtime");
+  });
+
+  it("prints a boolean for suite labels, as CI reads it", () => {
+    expect(run("hench,sourcevision")).toMatchObject({ status: 0, stdout: "true\n" });
+    expect(run("hench")).toMatchObject({ status: 0, stdout: "false\n" });
+  });
+
+  it("refuses an empty label list rather than answering", () => {
+    expect(run("")).toMatchObject({ status: 2, stdout: "" });
   });
 });

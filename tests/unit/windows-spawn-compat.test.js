@@ -68,14 +68,17 @@ describe("cli.js — Windows-compatible spawn patterns", () => {
 describe("pair-programming.js — Windows-compatible rex CLI calls", () => {
   const source = readSource("packages/core/pair-programming.js");
 
-  it("routes the rex status call through execFileSyncCli (win-spawn.js), not bare execFileSync with shell:true", () => {
-    // The shell: "win32" + args pattern was superseded by the Windows-safe
-    // helper (cmd.exe /d /s /c + verbatim quoting) — see win-spawn.js and the
-    // DEP0190 guard in tests/e2e/architecture-policy.test.js.
-    const callIndex = source.indexOf('execFileSyncCli("rex"');
-    expect(callIndex).toBeGreaterThan(-1);
+  it("runs core's own rex CLI through execFileSyncCli(process.execPath, …) and never looks rex up on PATH", () => {
+    // The rex status call runs this install's rex script (resolveCoreRexCli)
+    // with the current node, through the Windows-safe helper in win-spawn.js —
+    // the shell:true+args form (DEP0190, see the guard in
+    // tests/e2e/architecture-policy.test.js) must not come back.
+    expect(source).toMatch(
+      /execFileSyncCli\(process\.execPath,\s*\[rexCli,\s*"status"/,
+    );
 
-    // No CLI spawn may reintroduce the deprecated shell:true+args form.
+    // A bare "rex" would resolve whatever rex is first on PATH, not this install's.
+    expect(source).not.toContain('execFileSyncCli("rex"');
     expect(source).not.toContain('execFileSync("rex"');
   });
 

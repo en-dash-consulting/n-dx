@@ -5,7 +5,8 @@
  * and get back which suites to run and why. Keeping it pure is what makes the
  * rules testable without running a suite.
  *
- * Suites are named by short label: `root`, plus each package's directory name.
+ * Suites are named by short label: `root`, the labels that run part of it
+ * (root shards and subsets), plus each package's directory name.
  */
 
 export const ROOT_LABEL = "root";
@@ -52,6 +53,9 @@ export const ROOT_POLICY_TEST_FILES = [
   // Reads every package's vitest config and package.json; a package that
   // gains an llm-client dependency breaks it from a package change alone.
   "tests/e2e/credential-isolation-setup-policy.test.js",
+  // Checks tests/unit-tier-register.md's rows against the unit test files;
+  // deleting or renaming a registered unit test breaks it. 0.1 s.
+  "tests/e2e/unit-tier-register-policy.test.js",
 ];
 
 /**
@@ -176,6 +180,24 @@ export const ROOT_SUBSET_TEST_FILES = {
 export const ROOT_SUBSET_LABELS = Object.keys(ROOT_SUBSET_TEST_FILES);
 
 /**
+ * Labels that each run one vitest `--shard` of `root`, mapped to the shard.
+ * Vitest sorts the files by a hash of each path and cuts the list into equal
+ * parts, so there is no file list to keep, though leaving a file out moves the
+ * cut. tests/e2e/root-shards.test.js lists the halves with the runner's evals
+ * exclusion (scripts/lib/evals-exclude.mjs) and checks them against vitest's
+ * own listing. CI runs one half per job so no job
+ * carries the whole root suite. `root` supersedes them, and `all`, `packages`
+ * and `affected` never select them.
+ */
+export const ROOT_SHARDS = { "root-shard-1": "1/2", "root-shard-2": "2/2" };
+
+/** The root-shard labels, in run order. */
+export const ROOT_SHARD_LABELS = Object.keys(ROOT_SHARDS);
+
+/** Every label that runs part of `root`: the shards and the subsets. */
+export const ROOT_PART_LABELS = [...ROOT_SHARD_LABELS, ...ROOT_SUBSET_LABELS];
+
+/**
  * Checked-in artifacts that a root test parses and validates, each mapped to
  * the root subset that runs that test and to the test itself.
  *
@@ -209,6 +231,13 @@ export const VALIDATED_ARTIFACTS = {
   "tests/wall-clock-assertion-inventory.md": {
     label: ROOT_POLICY_LABEL,
     test: "tests/e2e/wall-clock-inventory-policy.test.js",
+  },
+  // Also read at run time by the guard in every unit tier; a row removed
+  // without fixing its file fails there, which the file's own package catches
+  // when the fix lands in the same change.
+  "tests/unit-tier-register.md": {
+    label: ROOT_POLICY_LABEL,
+    test: "tests/e2e/unit-tier-register-policy.test.js",
   },
   // `tests/layout-literal-inventory.md` was here while the `.n-dx*` half was a
   // ratchet and the policy test parsed its rows for ceilings. That sweep
@@ -308,6 +337,15 @@ export const RUN_EVERYTHING_FILES = [
   "scripts/run-vitest-bind-aware.mjs",
 ];
 
+/**
+ * Directories whose every file can alter every suite. The fetch recorder in
+ * tests/fixtures/no-network/ is preloaded into every harness-built CLI and its
+ * loopback rule is the unit-tier guard's, in every suite; the harness names it
+ * with join(), which the tooling scan (scripts/lib/workspace-manifests.mjs)
+ * cannot read.
+ */
+export const RUN_EVERYTHING_PREFIXES = ["tests/fixtures/no-network/"];
+
 /** Instruction surfaces the root e2e tests assert on (drift, parity). */
 const INSTRUCTION_EXACT = new Set([
   "AGENTS.md",
@@ -347,6 +385,7 @@ export function vitestConfigTooling(configText) {
  * @property {string} dir  directory name under packages/
  * @property {string} name package name (`@n-dx/rex`)
  * @property {boolean} hasTest whether it defines a `test` script
+ * @property {boolean} [hasTestCoverage] whether it defines a `test:coverage` script
  * @property {Record<string, string>} [dependencies]
  * @property {Record<string, string>} [devDependencies]
  * @property {string[]} [testTooling] root `tests/` modules its vitest config
@@ -354,12 +393,12 @@ export function vitestConfigTooling(configText) {
  */
 
 /**
- * Canonical labels, in run order: root, the root subsets, then packages in
- * manifest order. `all` and run-everything selections leave out the subsets,
- * which root already covers.
+ * Canonical labels, in run order: root, the root shards and subsets, then
+ * packages in manifest order. `all` and run-everything selections leave out
+ * the shards and subsets, which root already covers.
  */
 export function validLabels(manifests) {
-  return [ROOT_LABEL, ...ROOT_SUBSET_LABELS, ...manifests.filter((m) => m.hasTest).map((m) => m.dir)];
+  return [ROOT_LABEL, ...ROOT_PART_LABELS, ...manifests.filter((m) => m.hasTest).map((m) => m.dir)];
 }
 
 /**
@@ -370,7 +409,7 @@ export function validLabels(manifests) {
  */
 export function resolveLabels(tokens, manifests) {
   const valid = validLabels(manifests);
-  const packageLabels = valid.filter((l) => l !== ROOT_LABEL && !ROOT_SUBSET_LABELS.includes(l));
+  const packageLabels = valid.filter((l) => l !== ROOT_LABEL && !ROOT_PART_LABELS.includes(l));
   const byName = new Map(manifests.filter((m) => m.hasTest).map((m) => [m.name, m.dir]));
   const wanted = new Set();
   const unknown = [];
@@ -385,9 +424,23 @@ export function resolveLabels(tokens, manifests) {
     else unknown.push(token);
   }
   if (unknown.length > 0) return { unknown, valid };
-  // root runs every subset's files already; never run them twice.
-  if (wanted.has(ROOT_LABEL)) ROOT_SUBSET_LABELS.forEach((l) => wanted.delete(l));
+  // root runs every shard's and subset's files already; never run them twice.
+  if (wanted.has(ROOT_LABEL)) ROOT_PART_LABELS.forEach((l) => wanted.delete(l));
   return { labels: valid.filter((l) => wanted.has(l)) };
+}
+
+/**
+ * The package suites among `labels` that `--coverage` cannot run: it runs a
+ * package as its `test:coverage` script, so a package without one would fail
+ * with ERR_PNPM_RECURSIVE_RUN_NO_SCRIPT. Root labels run through the root
+ * vitest config and never need the script.
+ * @param {string[]} labels canonical labels, as resolveLabels or selectAffected return them
+ * @param {Manifest[]} manifests
+ * @returns {string[]}
+ */
+export function suitesWithoutCoverageScript(labels, manifests) {
+  const byDir = new Map(manifests.map((m) => [m.dir, m]));
+  return labels.filter((label) => byDir.has(label) && !byDir.get(label).hasTestCoverage);
 }
 
 /** Package dirs that depend on `dir`, transitively, via manifest dependencies. */
@@ -424,12 +477,14 @@ export function selectAffected(changedFiles, manifests) {
   const dirs = new Set(manifests.map((m) => m.dir));
   const testable = validLabels(manifests);
   const finish = () => {
-    if (reasons.has(ROOT_LABEL)) ROOT_SUBSET_LABELS.forEach((l) => reasons.delete(l));
+    if (reasons.has(ROOT_LABEL)) ROOT_PART_LABELS.forEach((l) => reasons.delete(l));
     const suites = testable.filter((l) => reasons.has(l));
     return { suites, reasons: Object.fromEntries(suites.map((l) => [l, reasons.get(l)])) };
   };
 
-  const everything = changedFiles.find((f) => RUN_EVERYTHING_FILES.includes(f));
+  const everything = changedFiles.find(
+    (f) => RUN_EVERYTHING_FILES.includes(f) || RUN_EVERYTHING_PREFIXES.some((p) => f.startsWith(p)),
+  );
   if (everything) {
     testable.forEach((l) => mark(l, `${everything} changed (runs every suite)`));
     return finish();

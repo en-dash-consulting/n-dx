@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { CLI_PATH, DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { CLI_PATH, DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
 
 const isWin = process.platform === "win32";
 // Placeholder only: any real-looking key would trip secret scanners.
@@ -28,10 +28,9 @@ afterEach(async () => {
 function config(args, input) {
   const env = { ...process.env, NDX_HOME: home };
   delete env.N_DX_HOME;
-  for (const name of ["TYPESAFE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete env[name];
   const r = spawnSync(process.execPath, [CLI_PATH, "config", ...args], {
     cwd,
-    env,
+    env: hermeticEnv(env),
     input: input ?? "",
     encoding: "utf-8",
     timeout: DEFAULT_TIMEOUT,
@@ -444,7 +443,7 @@ describe("ndx config credentials --import", () => {
     const blocked = join(root, "blocked");
     await writeFile(blocked, "");
     const r = spawnSync(process.execPath, [CLI_PATH, "config", "credentials", "--import", cwd], {
-      env: { ...process.env, NDX_HOME: join(blocked, "home") },
+      env: hermeticEnv({ ...process.env, NDX_HOME: join(blocked, "home") }),
       encoding: "utf-8",
       timeout: DEFAULT_TIMEOUT,
     });

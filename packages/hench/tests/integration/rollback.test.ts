@@ -48,7 +48,7 @@ describe("finalizeRun git rollback (prompt-only, non-interactive path)", () => {
   let henchDir: string;
 
   beforeEach(async () => {
-    // The global config is the suite's own (tests/setup-session-env.js, which
+    // The global config is the suite's own (tests/hermetic-harness.mjs, which
     // also empties core.excludesFile); this drops the system one, so a host
     // excludes file cannot hide the `.env` the #303 test expects git to list.
     vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");

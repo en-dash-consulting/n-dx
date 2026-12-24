@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { execFileSync, spawn } from "node:child_process";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 import { mkdtemp, cp, rm } from "node:fs/promises";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +20,9 @@ const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const FIXTURE_DIR = join(import.meta.dirname, "../fixtures/small-ts-project");
 const REMIX_FIXTURE = join(import.meta.dirname, "../fixtures/remix-app");
 
+/** Options for a synchronous analyze run through the hermetic harness. */
+const syncOpts = () => withHarnessEnv({ encoding: "utf-8" as const, timeout: 30000 });
+
 describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
   let tmpDir: string;
 
@@ -37,10 +41,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     tmpDir = await mkdtemp(join(tmpdir(), "sv-e2e-"));
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
 
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
 
     const svDir = join(tmpDir, ".sourcevision");
 
@@ -98,10 +99,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     tmpDir = await mkdtemp(join(tmpdir(), "sv-e2e-"));
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
 
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
 
     const svDir = join(tmpDir, ".sourcevision");
     const profilePath = join(svDir, DATA_FILES.sdlcProfile);
@@ -131,7 +129,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
 
     const svDir = join(tmpDir, ".sourcevision");
     const outboundPath = join(svDir, "outbound.json");
-    const run = () => execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], { encoding: "utf-8", timeout: 30000 });
+    const run = () => execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
 
     run();
     expect(existsSync(outboundPath)).toBe(true);
@@ -157,7 +155,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     tmpDir = await mkdtemp(join(tmpdir(), "sv-e2e-"));
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
     const svDir = join(tmpDir, ".sourcevision");
-    const run = () => execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], { encoding: "utf-8", timeout: 30000 });
+    const run = () => execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
 
     run();
     const first = readAnalyzeProgress(svDir)!;
@@ -201,7 +199,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
     const svDir = join(tmpDir, ".sourcevision");
 
-    const child = spawn(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], { stdio: "ignore" });
+    const child = spawn(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], withHarnessEnv({ stdio: "ignore" as const }));
     const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolveExit) => {
       child.once("exit", (code, signal) => resolveExit({ code, signal }));
     });
@@ -235,7 +233,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
     const svDir = join(tmpDir, ".sourcevision");
 
-    const child = spawn(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], { stdio: "ignore" });
+    const child = spawn(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], withHarnessEnv({ stdio: "ignore" as const }));
     const exited = new Promise<void>((resolveExit) => child.once("exit", () => resolveExit()));
     try {
       await vi.waitFor(() => expect(readAnalyzeProgress(svDir)?.status).toBe("running"), {
@@ -258,10 +256,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
 
     // First run
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
 
     const svDir = join(tmpDir, ".sourcevision");
     const inv1 = readFileSync(join(svDir, "inventory.json"), "utf-8");
@@ -271,10 +266,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     // Retry: on Windows, antivirus/indexer can briefly hold freshly written files (EBUSY).
     await rm(svDir, { recursive: true, maxRetries: 10, retryDelay: 100 });
 
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
 
     const inv2 = readFileSync(join(svDir, "inventory.json"), "utf-8");
     const imp2 = readFileSync(join(svDir, "imports.json"), "utf-8");
@@ -289,10 +281,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
 
     // Run only phase 1
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--phase=1"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--phase=1"], syncOpts());
 
     const svDir = join(tmpDir, ".sourcevision");
     expect(existsSync(join(svDir, "inventory.json"))).toBe(true);
@@ -305,10 +294,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
 
     // Run only inventory
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--only=inventory"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--only=inventory"], syncOpts());
 
     const svDir = join(tmpDir, ".sourcevision");
     expect(existsSync(join(svDir, "inventory.json"))).toBe(true);
@@ -320,16 +306,10 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
 
     // First run
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
 
     // Second run — should show "cached" in output
-    const output = execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    const output = execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
 
     expect(output).toContain("cached");
 
@@ -350,16 +330,10 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     const manifestPath = join(tmpDir, ".sourcevision", "manifest.json");
     const readManifest = () => JSON.parse(readFileSync(manifestPath, "utf-8"));
 
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
     const first = readManifest();
 
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
     const second = readManifest();
 
     expect(first.analysisFingerprint).toMatch(/^[0-9a-f]{16}$/);
@@ -374,20 +348,14 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
     const manifestPath = join(tmpDir, ".sourcevision", "manifest.json");
 
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
     const before = JSON.parse(readFileSync(manifestPath, "utf-8")).analysisFingerprint;
 
     writeFileSync(
       join(tmpDir, "src", "added-by-test.ts"),
       "export const addedByTest = 1;\n",
     );
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
 
     expect(JSON.parse(readFileSync(manifestPath, "utf-8")).analysisFingerprint).not.toBe(before);
   });
@@ -396,10 +364,7 @@ describe("sourcevision analyze (e2e)", { timeout: 120_000 }, () => {
     tmpDir = await mkdtemp(join(tmpdir(), "sv-e2e-"));
     await cp(REMIX_FIXTURE, tmpDir, { recursive: true });
 
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
-      timeout: 30000,
-    });
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], syncOpts());
 
     const svDir = join(tmpDir, ".sourcevision");
     const components = JSON.parse(readFileSync(join(svDir, "components.json"), "utf-8"));
