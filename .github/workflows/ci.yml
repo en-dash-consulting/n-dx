@@ -316,7 +316,12 @@ jobs:
         # otherwise only fail in the Release workflow after merge to main).
         # --since=origin/main is required because PR checkouts are detached
         # HEAD with no local "main" branch for changeset to diff against.
-        if: runner.os == 'Linux'
+        #
+        # Skipped on the Changesets release PR only, like the step above: it
+        # changes every package and has consumed the changesets, which
+        # `changeset status` reports as an error. On push and merge_group
+        # head_ref is empty, so the step still runs there.
+        if: runner.os == 'Linux' && github.head_ref != 'changeset-release/main'
         run: pnpm exec changeset status --since=origin/main
 
   # THE TEST SUITES: FIVE GROUPS ON LINUX AND ON WINDOWS ON NODE 22, PLUS THE
