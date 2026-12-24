@@ -1,0 +1,13 @@
+schema: "rex/v2"
+items:
+  "32827ef2-c689-4b12-ae69-edcbafb7c322":
+    lastModified: "2026-12-18T22:45:03.053Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "54dd3430-80a5-4253-be4d-f67b3ea46cf4":
+    needsPlacement: true
+    createdAt: "2026-12-18T22:43:50.663Z"
+    lastModified: "2026-12-18T22:45:04.859Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "6690347f-4d45-4db2-9efe-6e3ccdcfdcf3":
+    lastModified: "2026-12-18T22:45:04.859Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
