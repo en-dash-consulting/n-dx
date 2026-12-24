@@ -123,6 +123,44 @@ describe("stopDashboardAndWait on Windows", () => {
 
     await expect(stopDashboardAndWait(dashboard, 1_000)).rejects.toThrow(/could not run `taskkill \/PID 4242 \/T \/F` \(ENOENT\)/);
   });
+
+  describe("when taskkill exits non-zero", () => {
+    // terminateProcessTree waits its default 5 s for the dashboard before the
+    // fallback signal; fake setTimeout lets the test reach it without that wait.
+    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+    afterEach(() => vi.useRealTimers());
+
+    it("rejects naming taskkill's exit when the dashboard exits only on the fallback signal", async () => {
+      const dashboard = fakeDashboard((proc) => proc.exit(1));
+      mocks.spawn.mockImplementation(() => {
+        const killer = new EventEmitter();
+        setImmediate(() => killer.emit("close", 1));
+        return killer;
+      });
+
+      const stop = stopDashboardAndWait(dashboard);
+      const settled = expect(stop).rejects.toThrow(/`taskkill \/PID 4242 \/T \/F` failed \(exit 1\)/);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await settled;
+      expect(dashboard.kill).toHaveBeenCalledWith("SIGTERM");
+    });
+
+    it("resolves when the dashboard had already exited (taskkill's not-found race)", async () => {
+      const dashboard = fakeDashboard();
+      mocks.spawn.mockImplementation(() => {
+        const killer = new EventEmitter();
+        setImmediate(() => {
+          dashboard.exit(1);
+          killer.emit("close", 128);
+        });
+        return killer;
+      });
+
+      await stopDashboardAndWait(dashboard, 1_000);
+
+      expect(dashboard.kill).not.toHaveBeenCalled();
+    });
+  });
 });
 
 type ExecFileCallback = (err: NodeJS.ErrnoException | null, stdout: string, stderr: string) => void;

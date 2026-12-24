@@ -376,14 +376,16 @@ export interface TreeKillResult {
   failedLookups: FailedProcessLookup[];
   /**
    * True only when the table was not needed, or was read with state — and, on
-   * Windows, only when taskkill ran; under freeze, only when the freeze was
+   * Windows, only when taskkill ran and did not exit non-zero with the child still running; under freeze, only when the freeze was
    * confirmed (see `freezeUnconfirmed`).
    */
   complete: boolean;
   /**
-   * Windows: `taskkill /T` did not run (`failedLookups` names the command and
-   * why), so only the direct child was stopped and processes it started may
-   * still be running. `table` stays `not-needed`: Windows reads no table.
+   * Windows: `taskkill /T` did not run, or ran and exited non-zero while the
+   * child kept running (`failedLookups` names the command and why: an error
+   * code, `timeout`, or `exit <code>`), so only the direct child was stopped
+   * and processes it started may still be running. A non-zero exit after the
+   * child had exited is taskkill's "process not found" race and is not set. `table` stays `not-needed`: Windows reads no table.
    * `complete` is false whenever this is set.
    */
   treeWalkFailed?: true;
@@ -810,7 +812,9 @@ function notNeeded(): TreeKillResult {
 export function describeIncompleteTreeKill(result: TreeKillResult | undefined): string | null {
   if (!result || result.complete) return null;
   if (result.treeWalkFailed) {
-    const failures = result.failedLookups.map((f) => `could not run \`${f.command}\` (${f.reason})`);
+    // A taskkill that ran and exited non-zero failed; one with any other reason never ran.
+    const failures = result.failedLookups.map((f) =>
+      /^(exit |no exit code$)/.test(f.reason) ? `\`${f.command}\` failed (${f.reason})` : `could not run \`${f.command}\` (${f.reason})`);
     const what = failures.length > 0 ? failures.join("; ") : "could not walk the process tree";
     return `The process tree kill ${what}; only the direct child was stopped, ` +
       "and processes it started may still be running.";
@@ -1148,30 +1152,50 @@ async function terminateWindowsTree(
     return null;
   }
 
-  const failed = await runTaskkill(child.pid, forceKillTimeoutMs, spawnImpl);
+  const outcome = await runTaskkill(child.pid, forceKillTimeoutMs, spawnImpl);
 
   await raceWithTimeout(waitForChildExit(child), forceKillTimeoutMs);
-  if (isChildRunning(child)) {
+  const outlivedTaskkill = isChildRunning(child);
+  if (outlivedTaskkill) {
     // taskkill did not get it (or never ran): still deal with the direct child.
     await terminateChildProcess(child, forceKillTimeoutMs);
   }
-  return failed;
+  if ("failed" in outcome) return outcome.failed;
+  const reason = taskkillExitFailure(outcome.exitCode, outlivedTaskkill);
+  return reason ? { command: outcome.command, reason } : null;
+}
+
+/**
+ * Why a taskkill that ran left the tree kill incomplete, or null when it did not.
+ *
+ * Incomplete only when taskkill exited non-zero AND the child was still running
+ * after the wait, so the direct-child fallback had to stop it: taskkill reported
+ * its own failure and the surviving child confirms it, so processes beneath it
+ * may still be running. A non-zero exit after the child had exited is the usual
+ * "process not found" race and counts as complete.
+ *
+ * TWIN: mirrored by `taskkillExitFailure` in `packages/core/child-lifecycle.js`;
+ * `tests/unit/tree-kill-parity.test.js` fails if they diverge.
+ */
+export function taskkillExitFailure(exitCode: number | null, childOutlivedTaskkill: boolean): string | null {
+  if (!childOutlivedTaskkill || exitCode === 0) return null;
+  return exitCode === null ? "no exit code" : `exit ${exitCode}`;
 }
 
 /**
  * Run `taskkill /T /F` on `pid` and wait, bounded, for it to report back.
  *
- * Null when the tree walk ran: taskkill spawned and closed before the deadline.
- * Any exit code counts — non-zero usually means "process not found", which
- * during termination is a normal race, not an error worth surfacing. Otherwise
- * the command and why it did not run: the spawn error code, the `error`
- * event's code, or `timeout`.
+ * `exitCode` when the tree walk ran: taskkill spawned and closed before the
+ * deadline. Non-zero usually means "process not found", a normal race when the
+ * child had already exited, so the caller judges it against the child's state.
+ * Otherwise `failed`: the command and why it did not run — the spawn error
+ * code, the `error` event's code, or `timeout`.
  */
 async function runTaskkill(
   pid: number,
   timeoutMs: number,
   spawnImpl: typeof spawn,
-): Promise<FailedProcessLookup | null> {
+): Promise<{ command: string; exitCode: number | null } | { failed: FailedProcessLookup }> {
   const { command, args } = treeKillCommand(pid);
   const label = taskkillLabel(command, args);
   let killer: ChildProcess;
@@ -1182,7 +1206,7 @@ async function runTaskkill(
     // exec.ts. No shell is involved either way.
     killer = spawnImpl(command, args, { stdio: "ignore", windowsHide: true });
   } catch (error) {
-    return { command: label, reason: failureReason(error) };
+    return { failed: { command: label, reason: failureReason(error) } };
   }
 
   // Bounded: a taskkill that never reports back must not wedge the caller.
@@ -1190,21 +1214,23 @@ async function runTaskkill(
   // (ENOENT, EACCES, …) emits `error` and then `close` with a negative code,
   // and that `close` must not turn the failure into success.
   let failure: string | null = "timeout";
+  let exitCode: number | null = null;
   let settled = false;
   await raceWithTimeout(
     new Promise<void>((resolve) => {
-      const settle = (reason: string | null): void => {
+      const settle = (reason: string | null, code: number | null = null): void => {
         if (settled) return;
         settled = true;
         failure = reason;
+        exitCode = code;
         resolve();
       };
-      killer.once("close", () => settle(null));
+      killer.once("close", (code: number | null) => settle(null, code));
       killer.once("error", (error: Error) => settle(failureReason(error)));
     }),
     timeoutMs,
   );
-  return failure === null ? null : { command: label, reason: failure };
+  return failure === null ? { command: label, exitCode } : { failed: { command: label, reason: failure } };
 }
 
 /**
@@ -1258,7 +1284,8 @@ async function stopExitedLeaderGroup(
  * Children must be spawned with {@link treeKillSpawnOptions} for the POSIX path
  * to reach grandchildren. Never rejects. Resolves what the kill could see of the
  * process table ({@link TreeKillResult}); Windows never reads one, and reports
- * `treeWalkFailed` when taskkill could not run. A child that
+ * `treeWalkFailed` when taskkill could not run, or exited non-zero and left the
+ * child to the direct-child fallback. A child that
  * has already exited resolves not-needed, unless it was `spawnedAsGroupLeader`
  * and its group still has members (stopped, `leaderExited`), or its
  * `outputStillOpen` — on POSIX only with `spawnedAsGroupLeader` and an empty
@@ -1302,7 +1329,7 @@ export async function terminateProcessTree(
   return failed ? treeWalkFailed(failed) : notNeeded();
 }
 
-/** Windows: taskkill did not run, so only the direct child was stopped. */
+/** Windows: taskkill did not run or did not stop the child, so only the direct child was stopped. */
 function treeWalkFailed(failed: FailedProcessLookup): TreeKillResult {
   return { ...notNeeded(), failedLookups: [failed], complete: false, treeWalkFailed: true };
 }
