@@ -228,7 +228,7 @@ jobs:
         # chaining lives in the root `version-packages` script. The stamp never
         # blocks a release: if it fails, the script prints a warning and
         # versioning continues (release tags remain the shippedIn fallback).
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2 branch head, 2026-10-09 — upstream ships no v2 tag
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2 branch head, 2026-10-09 — upstream ships no v2 tag
         with:
           version-script: pnpm run version-packages
           publish-script: pnpm exec changeset publish
