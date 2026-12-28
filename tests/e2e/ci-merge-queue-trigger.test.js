@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "../..");
-const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf-8");
+// A Windows checkout has CRLF line endings; the parsing below splits on LF.
+const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf-8").replace(/\r\n/g, "\n");
 
 /** Lines of the top-level `on:` block (up to the next top-level key). */
 function onBlock(text) {
