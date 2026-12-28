@@ -1488,7 +1488,6 @@ describe("architecture policy: zone cohesion gate", () => {
     const zonesDir = join(ROOT, ".sourcevision/zones");
     if (!existsSync(zonesDir)) ctx.skip(ANALYSIS_ABSENT);
 
-    const configPath = join(ROOT, ".n-dx.json");
     const zoneTypes = loadZoneTypeOverrides(ROOT);
 
     const violations = [];

@@ -82,7 +82,7 @@ Zone IDs should encode their package to prevent cross-package prefix collisions 
 | Prefix | Package path | Example zone IDs |
 |--------|-------------|-----------------|
 | `sv-` | `packages/sourcevision/` | `sv-analyzer`, `sv-cli` |
-| `rex-` | `packages/rex/` | `rex-cli`, `rex-prd-engine` |
+| `rex-` | `packages/rex/` | `rex-cli`, `rex-migrations` |
 | `hench-` | `packages/hench/` | `hench-agent`, `hench-gateway` |
 | `llm-` | `packages/llm-client/` | `llm-adapter` |
 | `web-server-` | `packages/web/src/server/` zones | `web-server-gateway` |
@@ -138,10 +138,10 @@ Files pinned to eliminate phantom cross-zone edges from Louvain misclassificatio
 
 **web-viewer zone** — Viewer infrastructure and viewer-prd-interaction zone containment:
 - `packages/web/src/viewer/external.ts` → `web-viewer` — Intra-package gateway anchor
-- `packages/web/src/viewer/components/{progressive-loader,guide}.ts` → `web-viewer`
+- `packages/web/src/viewer/components/guide.ts` → `web-viewer`
 - `packages/web/src/viewer/views/status-filter.ts` → `web-viewer`
 - `packages/web/src/viewer/views/{enrichment-thresholds,graph,view-meta,token-usage,prd}.ts` → `web-viewer`
-- `packages/web/src/viewer/usage/{constants,index}.ts` → `web-viewer`
+- `packages/web/src/viewer/usage/constants.ts` → `web-viewer`
 - `packages/web/src/viewer/views/import-graph/{model,layout}.ts` → `web-viewer`
 - `packages/web/src/viewer/components/prd-tree/bulk-actions.ts` → `web-viewer` — viewer-prd-interaction zone containment
 - `packages/web/src/viewer/hooks/{use-feature-toggle,use-toast}.ts` → `web-viewer` — contained hooks
@@ -151,10 +151,9 @@ Files pinned to eliminate phantom cross-zone edges from Louvain misclassificatio
 - `packages/web/src/viewer/messaging/{call-rate-limiter,fetch-pipeline,index,message-coalescer,message-throttle,request-dedup,ws-pipeline}.ts` → `viewer-message-pipeline`
 
 **Other web zones:**
-- `packages/web/src/viewer/views/hench-runs.ts` → `web-dashboard`
-- `packages/web/src/viewer/hooks/use-polling.ts` → `web-dashboard`
+- `packages/web/src/viewer/hooks/use-polling.ts` → `web-viewer`
 - `packages/web/src/landing/landing.ts` → `web-landing`
-- `packages/web/{build,dev}.js`, `packages/web/{package.json,tsconfig.json,vitest.config.ts,*.png}` → `web-package-assets`
+- `packages/web/src/shared/{index,data-files,features,view-id,view-routing}.ts` → `web-shared` — redundant with the `web-shared` anchor on a fresh scan; kept so the web load-order gate places these files on the older committed analysis, which predates the anchor
 
 **web-sv-view-tests zone** — Tests for viewer tabs rendering sourcevision-derived data. Pinned to prevent `sourcevision-` prefix misclassification:
 - `packages/web/tests/unit/viewer/enrichment-thresholds.test.ts` → `web-sv-view-tests`
@@ -181,25 +180,21 @@ Files pinned to keep critical modules stable across re-analyses regardless of im
 - `packages/hench/src/tools/test-runner.ts` → `hench-agent` — Overflow community (hench-4); tool file belongs with other hench tools
 - `packages/hench/tests/unit/tools/go-test-runner.test.ts` → `hench-agent` — Test for test-runner.ts; follows source file pin
 - `packages/hench/tests/unit/tools/test-runner.test.ts` → `hench-agent` — Test for test-runner.ts; follows source file pin
-- `packages/rex/tests/helpers/rex-dir-test-support.ts` → `rex-unit` — Overflow community (rex-2); test helper used by rex unit tests
-- `packages/rex/tests/unit/cli/commands/next-colors.test.ts` → `rex-unit` — Overflow community (rex-2); unit test for CLI color output
-- `packages/rex/tests/unit/cli/commands/usage.test.ts` → `rex-unit` — Overflow community (rex-2); unit test for CLI usage command
-- `packages/hench/src/prd/rex-gateway.ts` → `hench-gateway` — Cross-package gateway; prevents hench-agent misclassification
-- `packages/rex/src/core/{fix,keywords,verify,tree}.ts` → `rex-prd-engine` — Domain logic; must not drift into rex-cli
-- `packages/rex/src/analyze/batch-types.ts` → `rex-prd-engine`
-- `packages/rex/src/schema/{index,v1,levels}.ts` → `rex-prd-engine`
-- `packages/rex/src/cli/commands/fix.ts` → `rex-prd-engine` — Logic-heavy; belongs with domain not CLI zone
-- `packages/rex/tests/unit/core/{fix,keywords,verify}.test.ts` → `rex-prd-engine`
-- `packages/rex/tests/unit/cli/commands/fix.test.ts` → `rex-prd-engine`
-- `packages/rex/vitest.config.ts` → `rex-prd-engine`
-- `packages/rex/tests/e2e/{cli-quiet,cli-recommend,cli-smart-add,cli-sync,cli-workflow}.test.ts` → `rex-cli-e2e`
-- `packages/rex/tests/e2e/fixtures/sample-prd/.rex/execution-log.jsonl` → `rex-cli-e2e`
+
+A pin whose target is neither a declared anchor (`sourcevision.zones.anchors`)
+nor a zone that forms on every scan applies only when Louvain happens to
+produce that id, and is otherwise skipped. Pin to an anchor, or declare one.
+The `rex-cli` anchor holds rex's domain code (`analyze/`, `core/`, `fix/`,
+`schema/`, `store/`) beside its CLI; the `web-shared` anchor holds
+`packages/web/src/shared/`. The old `rex-prd-engine`, `rex-unit`,
+`rex-cli-e2e`, `hench-gateway`, `web-dashboard` and `web-package-assets`
+pins were removed because those zones stopped forming; their test files fall
+to the `tests-*` zones by the file rule in `tests/helpers/zone-type.js`.
 
 ### Pending Pins (identified but not yet applied)
 
 | File | Recommended zone | Reason |
 |------|-----------------|--------|
-| `packages/web/src/shared/index.ts` | `web-server` | Phantom web-server↔web-viewer coupling driver |
 | `packages/web/src/viewer/crash/view-id.ts` (if exists) | `web-viewer` | Phantom viewer-crash-recovery↔web-viewer coupling |
 | `packages/web/src/server/task-usage/shared-types.ts` (if exists) | `web-server` | Phantom task-usage-scheduler↔web-server coupling |
 
