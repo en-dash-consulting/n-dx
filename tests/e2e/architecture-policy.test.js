@@ -33,6 +33,7 @@ import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { checkArchitecturePolicy, checkRestrictedImports, isNdxMonorepo } from "../../packages/core/ci.js";
+import { loadZoneTypeOverrides, zoneType } from "../helpers/zone-type.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 
@@ -888,15 +889,13 @@ describe("architecture policy: zone import cycle detection", () => {
 
     // Load zone types from .n-dx.json to identify test/infrastructure zones
     const configPath = join(ROOT, ".n-dx.json");
-    const zoneTypes = existsSync(configPath)
-      ? JSON.parse(readFileSync(configPath, "utf-8"))?.sourcevision?.zones?.types ?? {}
-      : {};
+    const zoneTypes = loadZoneTypeOverrides(ROOT);
 
     // Build set of production zone IDs (exclude test and infrastructure zones)
     const productionZones = new Set();
     for (const zone of data.zones || []) {
-      const zoneType = zoneTypes[zone.id];
-      if ((!zoneType || !CYCLE_EXEMPT_ZONE_TYPES.has(zoneType)) && !CYCLE_EXCEPTIONS.has(zone.id)) {
+      const type = zoneType(zone, zoneTypes);
+      if ((!type || !CYCLE_EXEMPT_ZONE_TYPES.has(type)) && !CYCLE_EXCEPTIONS.has(zone.id)) {
         productionZones.add(zone.id);
       }
     }
@@ -1049,14 +1048,12 @@ describe("architecture policy: non-web zone coupling guard", () => {
     const crossings = data.crossings || [];
 
     // Load zone types to exclude test/infrastructure zones
-    const zoneTypes = existsSync(configPath)
-      ? JSON.parse(readFileSync(configPath, "utf-8"))?.sourcevision?.zones?.types ?? {}
-      : {};
+    const zoneTypes = loadZoneTypeOverrides(ROOT);
 
     const productionZones = new Set();
     for (const zone of data.zones || []) {
-      const zoneType = zoneTypes[zone.id];
-      if (!zoneType || !CYCLE_EXEMPT_ZONE_TYPES.has(zoneType)) {
+      const type = zoneType(zone, zoneTypes);
+      if (!type || !CYCLE_EXEMPT_ZONE_TYPES.has(type)) {
         productionZones.add(zone.id);
       }
     }
@@ -1492,9 +1489,7 @@ describe("architecture policy: zone cohesion gate", () => {
     if (!existsSync(zonesDir)) ctx.skip(ANALYSIS_ABSENT);
 
     const configPath = join(ROOT, ".n-dx.json");
-    const zoneTypes = existsSync(configPath)
-      ? JSON.parse(readFileSync(configPath, "utf-8"))?.sourcevision?.zones?.types ?? {}
-      : {};
+    const zoneTypes = loadZoneTypeOverrides(ROOT);
 
     const violations = [];
 
@@ -1513,8 +1508,8 @@ describe("architecture policy: zone cohesion gate", () => {
       if (fileCount < MIN_FILES_FOR_COHESION_GATE) continue;
 
       // Skip test/infrastructure zones
-      const zoneType = zoneTypes[dir];
-      if (zoneType && CYCLE_EXEMPT_ZONE_TYPES.has(zoneType)) continue;
+      const type = zoneType({ id: dir, files: summary.files }, zoneTypes);
+      if (type && CYCLE_EXEMPT_ZONE_TYPES.has(type)) continue;
 
       // Skip exempted zones
       if (COHESION_EXCEPTIONS.has(dir)) continue;
@@ -1775,9 +1770,8 @@ describe("architecture policy: web package intra-zone cycle detection", () => {
     WEB_ZONE_LOAD_ORDER.forEach((z, i) => zoneRank.set(z, i));
 
     // Load zone types to identify test zones
-    const zoneTypes = existsSync(configPath)
-      ? JSON.parse(readFileSync(configPath, "utf-8"))?.sourcevision?.zones?.types ?? {}
-      : {};
+    const zoneTypes = loadZoneTypeOverrides(ROOT);
+    const zonesById = new Map((data.zones || []).map((z) => [z.id, z]));
 
     // Check for reverse edges (lower-rank zone importing from higher-rank zone
     // is fine; higher-rank importing from lower-rank would be a violation if it
@@ -1792,8 +1786,7 @@ describe("architecture policy: web package intra-zone cycle detection", () => {
       if (!zoneRank.has(fromZone) || !zoneRank.has(toZone)) continue;
 
       // Skip edges originating from test zones or test files
-      const fromZoneType = zoneTypes[fromZone];
-      if (fromZoneType === "test") continue;
+      if (zoneType(zonesById.get(fromZone) ?? { id: fromZone }, zoneTypes) === "test") continue;
       if (c.from.includes("/tests/") || c.from.includes(".test.")) continue;
 
       // Skip package entry points — public.ts and cli/index.ts are composition

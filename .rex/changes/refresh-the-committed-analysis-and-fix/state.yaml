@@ -10,7 +10,14 @@ items:
     lastModified: "2026-12-28T23:25:57.386Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "88cc79c3-0bf2-4aed-8064-3c1d1f2c38e1":
-    lastModified: "2026-12-28T23:25:54.546Z"
+    status: "completed"
+    startedAt: "2026-12-28T23:30:08.032Z"
+    completedAt: "2026-12-28T23:33:59.234Z"
+    endedAt: "2026-12-28T23:33:59.234Z"
+    activeIntervals: [{"end":"2026-12-28T23:33:59.234Z","start":"2026-12-28T23:30:08.032Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added tests/helpers/zone-type.js (zoneType: explicit .n-dx.json type wins, else 'test' when every file is a test/test-support file); all four zone gates in architecture-policy.test.js use it. Unit tests in tests/unit/zone-type.test.js."
+    lastModified: "2026-12-28T23:33:59.234Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b309987f-a0aa-4f7f-9f7a-7e1c6a152572":
     lastModified: "2026-12-28T23:26:24.990Z"
