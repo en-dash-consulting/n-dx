@@ -29,6 +29,15 @@ export interface ProjectView extends ProjectRecord {
   status: ChildStatus;
 }
 
+/**
+ * Outcome of unregistering a project. `still-running`: its server could not
+ * be stopped, so the project stays registered exactly as it was.
+ */
+export type ProjectRemoval =
+  | { outcome: "unknown" }
+  | { outcome: "removed" }
+  | { outcome: "still-running"; pid: number; project: ProjectView };
+
 /** Outcome of unregistering one worktree from a project. */
 export interface WorktreeRemoval {
   /** False when no project carries that id — the caller's marker files are stale. */
@@ -43,4 +52,9 @@ export interface WorktreeRemoval {
   project: ProjectView | null;
   /** The hub has nothing left to serve and will exit (keepAlive is off). */
   hubExiting: boolean;
+  /**
+   * Set when this was the last worktree but the server, at this pid, could not
+   * be stopped: nothing was removed, the worktree included. Null otherwise.
+   */
+  stillRunningPid: number | null;
 }

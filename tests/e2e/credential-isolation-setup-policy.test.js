@@ -3,7 +3,8 @@
  * against a temp ndx home with Jev's key cleared.
  *
  * The resolver reads the developer's real credential store and an exported
- * TYPESAFE_API_KEY. A suite without `tests/setup-ndx-home.js` reads the real
+ * TYPESAFE_API_KEY. A suite without the hermetic harness
+ * (`tests/setup-hermetic-env.js`, which sets the temp ndx home) reads the real
  * store; one without `tests/setup-judgment-env.js` sends live, billed Jev
  * requests whenever the key is exported. Neither failure shows up as a red
  * test, so the guard is on the configs.
@@ -11,9 +12,9 @@
  * A suite can reach the resolver when its package depends on
  * @n-dx/llm-client, is llm-client itself, or is the root suite (which spawns
  * the built CLIs). sourcevision keeps a package-local `setup-ndx-home.ts`, so
- * the home check matches the basename.
+ * the home check also accepts that basename.
  *
- * @see tests/setup-ndx-home.js
+ * @see tests/hermetic-harness.mjs
  * @see tests/setup-judgment-env.js
  */
 
@@ -26,7 +27,10 @@ const ROOT = join(import.meta.dirname, "../..");
 const LLM_CLIENT = "@n-dx/llm-client";
 
 const REQUIRED = [
-  { label: "setup-ndx-home", matches: (f) => /^setup-ndx-home\.(js|ts)$/.test(basename(f)) },
+  {
+    label: "a temp ndx home (setup-hermetic-env.js)",
+    matches: (f) => basename(f) === "setup-hermetic-env.js" || basename(f) === "setup-ndx-home.ts",
+  },
   { label: "setup-judgment-env", matches: (f) => basename(f) === "setup-judgment-env.js" },
 ];
 
@@ -80,7 +84,7 @@ describe("suites that reach the credential resolver isolate credentials", () => 
     expect(
       missing,
       "These suites can reach @n-dx/llm-client's credential resolver but do not " +
-        "isolate it: add ../../tests/setup-ndx-home.js and ../../tests/setup-judgment-env.js " +
+        "isolate it: add ../../tests/setup-hermetic-env.js and ../../tests/setup-judgment-env.js " +
         "to test.setupFiles.",
     ).toEqual([]);
   });

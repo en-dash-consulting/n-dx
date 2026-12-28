@@ -241,11 +241,11 @@ export class Updater {
     if (!manual && !this.#opts.getAutoChecks()) return;
 
     this.#setChecking(true);
-    const offer = await this.#readFeed(source.url, source.testFeed, manual);
+    const offer = await this.#readFeed(source, manual);
     this.#setChecking(false);
     if (!offer) return;
     if (!isNewerVersion(offer.version, this.#opts.currentVersion)) {
-      if (manual) await this.#upToDate();
+      if (manual) await this.#upToDate(source);
       return;
     }
     if (source.install === "browser") return this.#offerInBrowser(offer, source.platform);
@@ -460,12 +460,26 @@ export class Updater {
 
   // ── feed and messages ─────────────────────────────────────────────────
 
-  async #upToDate(): Promise<void> {
-    await this.#opts.prompts.inform("n-dx Desktop is up to date", `You have version ${this.#opts.currentVersion}.`);
+  /**
+   * What a manual check that found nothing newer says. An unsigned Mac build
+   * is a preview: the feed lists signed releases only, so it cannot say a
+   * newer preview does not exist, and points at the page that lists them.
+   */
+  async #upToDate(source: UpdateSource, feedPublished = true): Promise<void> {
+    const current = this.#opts.currentVersion;
+    if (source.kind === "feed" && source.install === "browser" && source.platform === "darwin") {
+      await this.#opts.prompts.inform(
+        feedPublished ? "No newer signed release" : "No update information is published yet",
+        `You have version ${current}, an unsigned preview. Checking for updates finds signed releases only; newer previews are listed at ${DESKTOP_DOWNLOAD_PAGE}.`,
+      );
+      return;
+    }
+    await this.#opts.prompts.inform("n-dx Desktop is up to date", `You have version ${current}.`);
   }
 
   /** The feed's offer; null when there is none, saying why only when the user asked. */
-  async #readFeed(url: string, testFeed: boolean, manual: boolean): Promise<UpdateOffer | null> {
+  async #readFeed(source: UpdateSource & { kind: "feed" }, manual: boolean): Promise<UpdateOffer | null> {
+    const { url, testFeed } = source;
     const fail = async (detail: string): Promise<null> => {
       this.#opts.log?.(`n-dx desktop: update check failed (${detail})`);
       if (manual) await this.#opts.prompts.inform("Could not check for updates", `${detail} Try again later.`);
@@ -480,7 +494,7 @@ export class Updater {
     }
     // No feed published yet (or withdrawn): there is simply no update.
     if (answer.status === 404) {
-      if (manual) await this.#upToDate();
+      if (manual) await this.#upToDate(source, false);
       return null;
     }
     if (answer.status !== 200) return fail(`The update server answered HTTP ${answer.status}.`);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { feedUrl, MAX_FEED_BYTES, type UpdateSource } from "../../src/shared/update-model.js";
+import { DESKTOP_DOWNLOAD_PAGE, feedUrl, MAX_FEED_BYTES, type UpdateSource } from "../../src/shared/update-model.js";
 import { QUIET_TIMING, type HubRole, type InstallMode } from "../../src/shared/quiet-update.js";
 import {
   CHECK_INTERVAL_MS,
@@ -574,6 +574,25 @@ describe("when there is nothing to offer", () => {
     const asked = setup({ feed: { status: 404, text: "" } });
     await asked.updater.check({ manual: true });
     expect(asked.informed[0]).toMatch(/up to date/);
+  });
+
+  it("never tells an unsigned Mac preview it is up to date: the feed lists signed releases only", async () => {
+    const noFeed = setup({ source: UNSIGNED_MAC, releaseSigned: false, feed: { status: 404, text: "" } });
+    await noFeed.updater.check({ manual: true });
+    expect(noFeed.informed).toHaveLength(1);
+    expect(noFeed.informed[0]).toMatch(/^No update information is published yet — /);
+    expect(noFeed.informed[0]).toContain(DESKTOP_DOWNLOAD_PAGE);
+    expect(noFeed.informed[0]).not.toMatch(/up to date/);
+
+    const nothingNewer = setup({ source: UNSIGNED_MAC, releaseSigned: false, current: "9.9.9" });
+    await nothingNewer.updater.check({ manual: true });
+    expect(nothingNewer.informed).toHaveLength(1);
+    expect(nothingNewer.informed[0]).toMatch(/^No newer signed release — /);
+    expect(nothingNewer.informed[0]).toContain(DESKTOP_DOWNLOAD_PAGE);
+
+    const automatic = setup({ source: UNSIGNED_MAC, releaseSigned: false, feed: { status: 404, text: "" } });
+    await automatic.updater.check({ manual: false });
+    expect(automatic.informed).toEqual([]);
   });
 
   it("stays quiet on failed, offline or malformed automatic checks and says so when asked", async () => {

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { existsSync } from "node:fs";
-import { DEFAULT_TIMEOUT, removeTmpDir, waitForPidExit } from "./e2e-helpers.js";
+import { DEFAULT_TIMEOUT, hermeticEnv, removeTmpDir, waitForPidExit } from "./e2e-helpers.js";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 const LOOPBACK_HOST = "127.0.0.1";
@@ -20,6 +20,7 @@ function runResult(args) {
       encoding: "utf-8",
       timeout: DEFAULT_TIMEOUT,
       stdio: "pipe",
+      env: hermeticEnv(),
     });
     return { stdout, stderr: "", code: 0 };
   } catch (err) {
@@ -362,6 +363,7 @@ describe("n-dx start", { timeout: 120_000 }, () => {
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
         stdio: "pipe",
+        env: hermeticEnv(),
       });
       // `start` serves through the hub since 0.7.0, so the summary says so and
       // names the way back to the single-project server.

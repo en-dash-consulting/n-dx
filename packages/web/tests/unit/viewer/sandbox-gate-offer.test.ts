@@ -9,7 +9,7 @@
  * confirm button posts. The run is not started: the operator starts again.
  *
  * @see packages/web/src/viewer/components/sandbox-gate-offer.ts
- * @see packages/web/tests/unit/server/routes-hench-sandbox-off.test.ts — the server side
+ * @see packages/web/tests/integration/server/routes-hench-sandbox-off.test.ts — the server side
  */
 
 import { describe, it, expect, afterEach, vi } from "vitest";

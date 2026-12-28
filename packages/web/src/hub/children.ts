@@ -16,20 +16,30 @@
  *   previous run is removed before spawning.
  * - **attach** — on hub restart, a project whose recorded pid is alive and
  *   whose port answers `GET /api/status` for the record's directory is adopted
- *   as-is — unless the hub asks for a replacement (`attach({ adopt: false })`),
- *   which it does for a record an older hub saved with its own binary: that
- *   server is stopped and respawned from the hub's entry. A port answering for
+ *   as-is — unless the record is marked for replacement
+ *   (`ProjectRecord.pendingReplacement`), as the hub marks one an older hub
+ *   saved with its own binary: that server is stopped and respawned from the
+ *   hub's entry. Until it has been, it is withheld ({@link
+ *   ProjectSupervisor.withheld}); the hub manages the work on it only once it
+ *   has answered for the record's directory naming the recorded pid
+ *   ({@link ProjectSupervisor.workPort}). A port answering for
  *   another directory is treated as a server that is not running. The hub has
  *   no child handle for an adopted server, so stopping goes through
  *   `process.kill` with the same SIGTERM→SIGKILL escalation — and only when the
  *   server reported the recorded pid as its own (`server.pid`), while the pid
  *   still names the process adopted ({@link readProcessIdentity}, read at
- *   attach and again before each signal), and never the hub's own. Any other
+ *   attach, or later when the server confirms the pid again after the read,
+ *   and checked before each signal), and never the hub's own. Any other
  *   pid is forgotten, never signalled.
  * - **health** — every interval the hub asks each child `GET /api/status`.
  *   A child that stops answering is marked unreachable and respawned once;
  *   a second failure stays visible as `unreachable` for the operator rather
- *   than looping.
+ *   than looping. A stop that was refused (the server's identity could not be
+ *   read) is not a respawn: the next tick tries again. A withheld server is
+ *   not asked for its health: each tick tries its replacement again instead,
+ *   outside that one-respawn budget, first asking a recorded server that has
+ *   not yet answered for this project whether it does now. It is left
+ *   untouched while the hub has no binary to replace it with.
  * - **stop** — SIGTERM, grace period, SIGKILL.
  * - **close** — on the hub's close: a probe in flight is cancelled, and from
  *   then on the supervisor neither signals nor spawns, except the close's own
@@ -122,6 +132,20 @@ const DEFAULTS: Required<Omit<SupervisorOptions, UndefaultedOption>> = {
 
 /** The hub restarts an unreachable child this many times before leaving it to the operator. */
 export const MAX_RESPAWNS = 1;
+
+/** Why a server marked for replacement is still running and withheld. */
+export function pendingReplacementReason(pid: number | null): string {
+  return `the server${pid ? ` (pid ${pid})` : ""} was started from another n-dx binary and has not been replaced yet; the hub routes nothing to it and tries to replace it at each health check`;
+}
+
+/**
+ * Why a record marked for replacement is withheld while its recorded server
+ * has not answered for this project naming the recorded pid: the port may be
+ * another project's server by now, so the hub asks it for no work either.
+ */
+export function unconfirmedRecordedReason(pid: number | null): string {
+  return `the recorded server${pid ? ` (pid ${pid})` : ""} has not answered for this project, so the hub cannot tell that it is this project's; it routes nothing to it, manages no work on it, and asks again at each health check`;
+}
 
 /**
  * The command that serves one project. Pure, so the shape is testable.
@@ -229,21 +253,28 @@ interface AdoptedProcess {
 }
 
 /**
- * Whether `adopted` may be signalled now: never the hub's own pid, and only
- * while the pid still names the process that was adopted.
+ * Whether the pid still names the adopted process: `same` may be signalled;
+ * `different` (another process, or the hub's own pid) never; `unavailable`
+ * when no identity is known or it could not be read now, so it cannot tell.
  */
-async function stillAdopted(adopted: AdoptedProcess): Promise<boolean> {
-  if (adopted.pid === process.pid || adopted.identity === null) return false;
-  return (await readProcessIdentity(adopted.pid)) === adopted.identity;
+async function adoptedIdentity(adopted: AdoptedProcess): Promise<"same" | "different" | "unavailable"> {
+  if (adopted.pid === process.pid) return "different";
+  if (adopted.identity === null) return "unavailable";
+  const now = await readProcessIdentity(adopted.pid);
+  if (now === null) return "unavailable";
+  return now === adopted.identity ? "same" : "different";
 }
 
 /**
  * Stop a process the hub did not spawn: SIGTERM, wait, SIGKILL. The identity
- * is checked again before each signal; a pid that no longer names the adopted
- * process is left alone, and the result says so.
+ * is checked again before each signal; a pid that names another process, or
+ * that cannot be identified while it is alive, is left alone, and the result
+ * says which. One that has exited by then is stopped.
  */
-async function stopForeignPid(adopted: AdoptedProcess, graceMs: number): Promise<"stopped" | "unidentified"> {
-  if (!(await stillAdopted(adopted))) return "unidentified";
+async function stopForeignPid(adopted: AdoptedProcess, graceMs: number): Promise<"stopped" | "different" | "unavailable"> {
+  const before = await adoptedIdentity(adopted);
+  if (before === "different") return "different";
+  if (before === "unavailable") return isPidAlive(adopted.pid) ? "unavailable" : "stopped";
   try {
     process.kill(adopted.pid, "SIGTERM");
   } catch {
@@ -254,7 +285,9 @@ async function stopForeignPid(adopted: AdoptedProcess, graceMs: number): Promise
     if (!isPidAlive(adopted.pid)) return "stopped";
     await sleep(100);
   }
-  if (!(await stillAdopted(adopted))) return "unidentified";
+  const after = await adoptedIdentity(adopted);
+  if (after === "different") return "different";
+  if (after === "unavailable") return isPidAlive(adopted.pid) ? "unavailable" : "stopped";
   try {
     process.kill(adopted.pid, "SIGKILL");
   } catch {
@@ -262,6 +295,12 @@ async function stopForeignPid(adopted: AdoptedProcess, graceMs: number): Promise
   }
   return "stopped";
 }
+
+/**
+ * What {@link ProjectSupervisor.stop} left behind: the server is gone, or it
+ * is still running at `pid` because the hub could not stop it.
+ */
+export type StopOutcome = { stopped: true } | { stopped: false; pid: number };
 
 /** Supervises the server process for one registered project. */
 export class ProjectSupervisor {
@@ -290,21 +329,95 @@ export class ProjectSupervisor {
     this.opts = { ...DEFAULTS, ...options };
   }
 
+  /**
+   * The live status. A withheld server reports `unreachable`, no port and why,
+   * whatever its health answers: nothing is routed to a port the hub does not
+   * report. {@link workPort} still names it, for counting the work on it.
+   */
   status(): ChildStatus {
+    const withheld = this.withheld();
     return {
-      state: this.state,
+      state: withheld ? "unreachable" : this.state,
       pid: this.record.pid,
-      port: this.record.port,
+      port: withheld ? null : this.record.port,
       attached: this.attached,
       respawns: this.respawns,
       lastHealthAt: this.lastHealthAt,
-      lastError: this.lastError,
+      lastError: withheld ? this.withheldReason() : this.lastError,
     };
+  }
+
+  /** Why the recorded server is withheld: waiting to be replaced, or not yet shown to be this project's. */
+  withheldReason(): string {
+    return this.confirmed() ? pendingReplacementReason(this.record.pid) : unconfirmedRecordedReason(this.record.pid);
+  }
+
+  /**
+   * Whether the recorded server is one marked for replacement that is still
+   * the record's: started by another binary, not yet stopped and replaced by
+   * one from the hub's entry. It serves nothing through the hub until then.
+   */
+  withheld(): boolean {
+    return this.record.pendingReplacement === true && this.handle === null && this.record.port !== null;
+  }
+
+  /**
+   * Whether the recorded server is known to be this project's: spawned here,
+   * or one that answered for the record's directory naming the recorded pid.
+   * A record loaded from the registry is neither until attach, or a later
+   * health check, has had that answer.
+   */
+  private confirmed(): boolean {
+    return this.handle !== null || (this.adopted !== null && this.adopted.pid === this.record.pid);
+  }
+
+  /**
+   * The port the recorded server listens on, withheld or not: for reading the
+   * runs and live work on it, which still count while it is withheld: the hub
+   * managing work already on that server. Never for routing a client's
+   * request or starting new work — that is {@link status}'s port. None for a
+   * withheld record whose server is not {@link confirmed}: that port may
+   * answer for another project, whose work is not this one's to take.
+   */
+  workPort(): number | null {
+    if (this.withheld() && !this.confirmed()) return null;
+    return this.record.port;
   }
 
   /** `GET /api/status` on `port`, with this supervisor's timeout and token. */
   private probe(port: number): ReturnType<typeof checkProjectHealth> {
     return checkProjectHealth(port, this.opts.healthTimeoutMs, this.opts.token ?? null, this.cancel.signal);
+  }
+
+  /** Whether a status answer came from this project's server: its directory is the record's repository. */
+  private answersForProject(health: ProjectHealth): boolean {
+    return health.ok && health.projectDir !== null && sameDirectory(health.projectDir, this.record.repoRoot);
+  }
+
+  /** Whether a status answer is this project's server naming the adopted pid as its own. */
+  private namesAdopted(health: ProjectHealth, adopted: AdoptedProcess): boolean {
+    return health.serverPid === adopted.pid && this.answersForProject(health);
+  }
+
+  /**
+   * Read the identity of an adopted pid that has none, after `health` (a
+   * status answer for this repository naming that pid). Attach reads it once,
+   * before its probe; a read that failed then (a PowerShell past its timeout,
+   * a missing lsof) would otherwise leave the server unstoppable for the hub's
+   * whole life. The server may exit after answering and its pid be reused
+   * before the read, so the identity read is only a candidate: it is kept
+   * once a fresh answer, taken after the read, still names the pid for this
+   * project. A probe cancelled by {@link close} fails, so it keeps nothing.
+   */
+  private async identifyAdopted(health: ProjectHealth): Promise<void> {
+    const adopted = this.adopted;
+    if (!adopted || adopted.identity !== null || !this.namesAdopted(health, adopted)) return;
+    const candidate = await readProcessIdentity(adopted.pid);
+    const port = this.record.port;
+    if (candidate === null || port === null || this.closed) return;
+    const fresh = await this.probe(port);
+    if (this.closed || this.adopted !== adopted || !this.namesAdopted(fresh, adopted)) return;
+    this.adopted = { pid: adopted.pid, identity: candidate };
   }
 
   /** Record a health check that answered: healthy, and seen, as of now. */
@@ -358,12 +471,11 @@ export class ProjectSupervisor {
    * Adopt the recorded process if it is alive and answering for this
    * repository; otherwise spawn a fresh one. Used on hub restart.
    *
-   * `adopt: false` replaces a live recorded server instead of adopting it:
-   * the hub asks for that when the record was saved with a binary other than
-   * its own, so whatever that binary started does not keep serving.
+   * A record marked for replacement (`pendingReplacement`) has its live
+   * server replaced instead of adopted, so whatever another binary started
+   * does not keep serving; one that cannot be stopped yet is withheld.
    */
-  attach(options: { adopt?: boolean } = {}): Promise<void> {
-    const adopt = options.adopt ?? true;
+  attach(): Promise<void> {
     return this.serialize(async () => {
       if (this.closed) return;
       const { pid, port } = this.record;
@@ -373,21 +485,23 @@ export class ProjectSupervisor {
         const identity = await readProcessIdentity(pid);
         const health = await this.probe(port);
         if (this.closed) return;
-        const forProject = health.ok && health.projectDir !== null && sameDirectory(health.projectDir, this.record.repoRoot);
+        const forProject = this.answersForProject(health);
         if (forProject) {
           // Eligible for a signal only when the server names the recorded pid as its own.
           this.adopted = health.serverPid === pid ? { pid, identity } : null;
+          // A read that failed before the probe gets one more try now that the server has named the pid.
+          await this.identifyAdopted(health);
+          if (this.closed) return;
           if (this.adopted === null) {
             this.opts.log?.(
               `[hub] ${this.record.id}: server on port ${port} reports pid ${health.serverPid ?? "none"}, not ${pid}; the hub will not signal it`,
             );
-          } else if (identity === null) {
+          } else if (this.adopted.identity === null) {
             this.opts.log?.(`[hub] ${this.record.id}: cannot identify pid ${pid}; the hub will not signal it`);
           }
-          if (!adopt) {
+          if (this.record.pendingReplacement) {
             this.opts.log?.(`[hub] ${this.record.id}: replacing server pid ${pid} started from a recorded binary`);
-            await this.stopNow();
-            await this.spawnAndWait();
+            await this.replaceRecorded();
             return;
           }
           this.attached = true;
@@ -405,11 +519,22 @@ export class ProjectSupervisor {
     });
   }
 
-  /** Stop the project server, escalating SIGTERM→SIGKILL. Idempotent. */
-  stop(): Promise<void> {
-    return this.serialize(async () => {
-      if (!this.closed) await this.stopNow();
+  /**
+   * Stop the project server, escalating SIGTERM→SIGKILL. Idempotent. Answers
+   * still running when the server outlives it: an adopted server whose
+   * identity cannot be read, or one a closed supervisor no longer signals.
+   */
+  async stop(): Promise<StopOutcome> {
+    let outcome: StopOutcome = { stopped: true };
+    await this.serialize(async () => {
+      if (!this.closed) {
+        outcome = await this.stopNow();
+        return;
+      }
+      const pid = this.record.pid;
+      if (pid && isPidAlive(pid)) outcome = { stopped: false, pid };
     });
+    return outcome;
   }
 
   /**
@@ -418,10 +543,21 @@ export class ProjectSupervisor {
    */
   healthCheck(): Promise<void> {
     return this.serialize(async () => {
-      if (this.closed || this.state === "stopped" || this.record.port === null) return;
+      if (this.closed) return;
+      // Before the "stopped" return: an attach that found no binary leaves a
+      // withheld record "stopped". One stopped on request has no port, so is
+      // not withheld. Its answer would prove nothing about its binary: try the
+      // replacement again instead, without spending the respawn budget on it.
+      if (this.withheld()) {
+        await this.replaceRecorded();
+        return;
+      }
+      if (this.state === "stopped" || this.record.port === null) return;
       const health = await this.probe(this.record.port);
       if (this.closed) return;
       if (health.ok) {
+        await this.identifyAdopted(health);
+        if (this.closed) return;
         this.markHealthy();
         this.lastError = null;
         return;
@@ -432,18 +568,78 @@ export class ProjectSupervisor {
         this.opts.log?.(`[hub] ${this.record.id} unreachable (${health.error}); respawn budget used`);
         return;
       }
-      this.respawns++;
       this.opts.log?.(`[hub] ${this.record.id} unreachable (${health.error}); respawning`);
-      await this.stopNow();
+      const outcome = await this.stopNow();
+      if (this.closed) return;
+      // A refused stop started nothing, so it is not the one respawn: the
+      // next tick tries the stop, and the identity read it needs, again.
+      if (!outcome.stopped) return;
+      this.respawns++;
       await this.spawnAndWait();
     });
+  }
+
+  /**
+   * Stop the recorded server of a record marked for replacement and spawn one
+   * from the hub's entry. One that cannot be stopped yet (its identity cannot
+   * be read) keeps running, withheld; the next health check calls this again.
+   * One that has exited is simply replaced.
+   */
+  private async replaceRecorded(): Promise<void> {
+    // Before anything else: a server confirmed now is stopped under the
+    // identity guard rather than forgotten, and its work counts meanwhile.
+    await this.confirmRecorded();
+    if (this.closed) return;
+    // Nothing to replace it with: stopping it now would leave a record with
+    // no port, which no health check retries. Keep it withheld until there is.
+    if (!this.currentNdxBin()) {
+      // Not "stopped", which would let spawnAndWait start a server beside it.
+      this.state = "unreachable";
+      this.attached = false;
+      this.lastError = NO_NDX_BIN;
+      return;
+    }
+    const outcome = await this.stopNow();
+    if (this.closed) return;
+    if (outcome.stopped) {
+      await this.spawnAndWait();
+      return;
+    }
+    // Not "stopped", which would let spawnAndWait start a server beside it.
+    this.state = "unreachable";
+    this.attached = false;
+    this.opts.log?.(`[hub] ${this.record.id}: ${pendingReplacementReason(outcome.pid)}`);
+  }
+
+  /**
+   * Ask a live recorded server that was not confirmed at attach (its probe
+   * failed, or the port answered for another project or pid) once more. If it
+   * now answers for this project naming the recorded pid, it is adopted, with
+   * an identity read under {@link identifyAdopted}'s rule: the stop that
+   * follows then signals it, or keeps it when it cannot be identified,
+   * instead of forgetting a live server and spawning a second one beside it.
+   */
+  private async confirmRecorded(): Promise<void> {
+    const { pid, port } = this.record;
+    if (this.confirmed() || !pid || !port || !isPidAlive(pid)) return;
+    const health = await this.probe(port);
+    if (this.closed || this.record.pid !== pid || this.adopted !== null) return;
+    if (health.serverPid !== pid || !this.answersForProject(health)) return;
+    this.adopted = { pid, identity: null };
+    this.opts.log?.(`[hub] ${this.record.id}: recorded server pid ${pid} now answers for this project`);
+    await this.identifyAdopted(health);
+  }
+
+  /** The binary a server would be spawned from now; empty when there is none. */
+  private currentNdxBin(): string {
+    return (this.opts.ndxBinOf?.() ?? this.opts.ndxBin) || "";
   }
 
   private async spawnAndWait(): Promise<void> {
     if (this.closed) return;
     if (this.state !== "stopped" && this.record.pid && isPidAlive(this.record.pid)) return;
 
-    const ndxBin = this.opts.ndxBinOf?.() ?? this.opts.ndxBin;
+    const ndxBin = this.currentNdxBin();
     if (!ndxBin) {
       this.state = "stopped";
       this.lastError = NO_NDX_BIN;
@@ -464,6 +660,8 @@ export class ProjectSupervisor {
     this.adopted = null;
     this.record.pid = handle.pid ?? null;
     this.record.port = null;
+    // The server this record names is now one from the hub's own entry.
+    if (handle.pid !== undefined) delete this.record.pendingReplacement;
 
     let exited = false;
     let exitCode: number | null = null;
@@ -515,18 +713,39 @@ export class ProjectSupervisor {
     this.state = "stopped";
   }
 
-  private async stopNow(): Promise<void> {
+  private async stopNow(): Promise<StopOutcome> {
     this.stopping = true;
     const handle = this.handle;
     const pid = this.record.pid;
     if (handle) {
       await killWithFallback(handle, this.opts.stopGraceMs);
     } else if (pid && isPidAlive(pid)) {
-      // A pid this supervisor neither spawned nor adopted is unidentified, so never signalled.
-      const adopted = this.adopted?.pid === pid ? this.adopted : { pid, identity: null };
-      if ((await stopForeignPid(adopted, this.opts.stopGraceMs)) === "unidentified") {
+      // Last chance to identify a server adopted without an identity: a live
+      // answer naming its pid. Not after close(), whose probes are cancelled.
+      if (this.adopted?.pid === pid && this.adopted.identity === null && this.record.port !== null && !this.closed) {
+        await this.identifyAdopted(await this.probe(this.record.port));
+      }
+      // A pid this supervisor neither spawned nor adopted is never signalled, only forgotten.
+      const adopted = this.adopted?.pid === pid ? this.adopted : null;
+      const result = adopted ? await stopForeignPid(adopted, this.opts.stopGraceMs) : "different";
+      if (result === "unavailable" && this.adopted === adopted && isPidAlive(pid)) {
+        // Proven to be this project's server at attach, but its identity
+        // cannot be read now, so it cannot be signalled. It is still running:
+        // keep its pid, port and adoption, so the hub neither reports it
+        // stopped nor starts a second server beside it, a later stop or
+        // health check tries again, and the next hub can adopt it again.
+        this.stopping = false;
+        this.attached = false;
+        // Not "stopped": that state lets spawnAndWait start a server beside it.
+        // Only attach reaches here from "stopped", just after the server answered.
+        if (this.state === "stopped") this.state = "healthy";
+        this.lastError = `pid ${pid} is still running but could not be identified, so the hub did not stop it`;
+        this.opts.log?.(`[hub] ${this.record.id}: ${this.lastError}`);
+        return { stopped: false, pid };
+      }
+      if (result === "different") {
         this.opts.log?.(
-          `[hub] ${this.record.id}: pid ${pid} is not the server it adopted, or cannot be identified; forgetting it without a signal`,
+          `[hub] ${this.record.id}: pid ${pid} is not the server it adopted; forgetting it without a signal`,
         );
       }
     }
@@ -537,5 +756,6 @@ export class ProjectSupervisor {
     this.attached = false;
     this.state = "stopped";
     removePortFile(this.record.repoRoot);
+    return { stopped: true };
   }
 }

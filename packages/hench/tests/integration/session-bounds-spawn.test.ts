@@ -19,6 +19,7 @@ import { codexCliAdapter } from "../../src/agent/lifecycle/adapters/codex-cli-ad
 import type { VendorAdapter } from "../../src/agent/lifecycle/vendor-adapter.js";
 import { liveVendorProcessCount } from "../../src/process/run-interrupt.js";
 import type { HostIdentity } from "../../src/process/validation-slot-dir.js";
+import { boundedLifetime, untilStarted } from "../helpers/until-started.js";
 
 /**
  * `forever` emits a text turn then a tool call every 10ms until signalled.
@@ -27,6 +28,7 @@ import type { HostIdentity } from "../../src/process/validation-slot-dir.js";
  */
 const FAKE_CLI = `
 import { writeFileSync } from "node:fs";
+${boundedLifetime()}
 const mode = process.argv[2];
 if (process.env.HENCH_TEST_CHILD_PID) writeFileSync(process.env.HENCH_TEST_CHILD_PID, String(process.pid));
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
@@ -160,9 +162,27 @@ describe("spawnWithAdapter session bounds", () => {
   });
 
   it("the session time limit terminates the tree and marks the result timed out", async () => {
-    const result = await spawn("slow", { timeoutMs: 300 });
+    // A slow host can start node too late to record its pid inside 300ms. That
+    // attempt is inconclusive, so it gets one more with a fresh pid file; a
+    // child that recorded its pid makes the attempt conclusive at once.
+    let attempts = 0;
+    const { outcome: result, windowMs } = await untilStarted({
+      windowsMs: [300, 3000],
+      attempt: (timeoutMs) => {
+        if (attempts++ > 0) pidFile = join(dir, `child-${attempts}.pid`);
+        return spawn("slow", { timeoutMs });
+      },
+      started: async () => {
+        try {
+          await readFile(pidFile, "utf-8");
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    });
 
-    expect(result.timedOut).toEqual({ timeoutMs: 300 });
+    expect(result.timedOut).toEqual({ timeoutMs: windowMs });
     expect(result.error).toMatch(/exceeded guard\.sessionTimeout/);
     // Not the synthesized exit-code text, which the retry classifier reads as transient.
     expect(result.error).not.toMatch(/exited with code/);

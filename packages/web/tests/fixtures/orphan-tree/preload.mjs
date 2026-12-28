@@ -39,6 +39,12 @@ if (dir && tool) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.on(signal, () => {
       stopping = true;
+      // The backstop is only for a process no other handler will end: the
+      // hench stand-in, or analyze once its natural finish removed its stop
+      // handlers. While analyze's handler is attached (it was registered after
+      // this one, so it is still counted here), ending the process is its job;
+      // exiting for it would let a handler that no longer exits pass the test.
+      if (process.listenerCount(signal) > 1) return;
       setImmediate(() => realExit(128 + osConstants.signals[signal]));
     });
   }
