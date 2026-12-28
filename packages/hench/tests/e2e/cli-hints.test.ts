@@ -11,6 +11,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const UNKNOWN_COMMAND_CODE = "NDX_CLI_UNKNOWN_COMMAND";
@@ -21,6 +22,7 @@ function runResult(
 ): { stdout: string; stderr: string; code: number } {
   try {
     const stdout = execFileSync("node", [CLI_PATH, ...args], {
+      env: hermeticEnv(),
       encoding: "utf-8",
       timeout: TIMEOUT,
       stdio: "pipe",

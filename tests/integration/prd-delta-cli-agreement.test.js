@@ -23,6 +23,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { hermeticEnv } from "../hermetic-harness.mjs";
 
 const REX_CLI = join(import.meta.dirname, "../../packages/rex/dist/cli/index.js");
 
@@ -98,7 +99,7 @@ describe("PRD delta and rex tree-diff agree", () => {
     const stdout = execFileSync(
       process.execPath,
       [REX_CLI, "tree-diff", "--json", `--against=${anchorDir}`, workspaceDir],
-      { encoding: "utf-8" },
+      { encoding: "utf-8", env: hermeticEnv() },
     );
     cliDiff = JSON.parse(stdout);
 

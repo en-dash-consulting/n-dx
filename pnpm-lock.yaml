@@ -89,6 +89,9 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.12
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
       electron:
         specifier: 45.7.0
         version: 45.7.0

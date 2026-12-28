@@ -287,14 +287,14 @@ What [`ci.yml`](../.github/workflows/ci.yml) actually runs across platforms:
 | Job | Runner | Contents |
 |-----|--------|----------|
 | `Build & Validate` | `ubuntu-latest` | obfuscation check, build, publish source-map check, typecheck, docs build, `pnpm pr-check`, per-package suites, root e2e / integration, changeset gates |
-| `CLI Smoke (macOS)` | `macos-latest` | smoke collection **with per-OS baseline assertions**; root e2e / integration only on merges to `main` (macOS bills at 10× Linux) |
+| `Tests (macOS)` | `macos-15-intel` | smoke collection **with per-OS baseline assertions**, then the test files a Mac can break (`node scripts/run-all-tests.mjs macos`) — on every run |
 | `CLI Smoke (Windows)` | `windows-latest` | smoke collection with per-OS baseline assertions, root e2e / integration, per-package suites — all on every run |
 | `CLI Smoke Parity` | `ubuntu-latest` | cross-OS comparison only: canonical sequence, `comparable` projection, normalized failure codes, raw separator / line-ending fingerprint |
 
 Two consequences worth knowing before you rely on either surface:
 
 - The per-OS CLI contract is asserted in the smoke **collect** step, so a platform-specific regression fails the platform that broke it. It is no longer checked in the parity job, where it was skipped whenever a smoke job was already red.
-- A POSIX-semantics defect can pass PR CI and be caught on the merge-to-`main` run instead. If you are changing spawn, process-lifecycle, or path-handling code, run the root suite locally — via the containers here or directly — rather than waiting on the macOS PR job.
+- On macOS, CI runs only the files on the Mac list. If you are changing spawn, process-lifecycle, or path-handling code, run the root suite on a Mac locally or start `macos-full.yml`.
 
 Full detail: [`docs/contributing/cli-smoke-parity.md`](../docs/contributing/cli-smoke-parity.md) and the cost/value rationale in [`docs/contributing/cross-os-pipeline-review-2026-09.md`](../docs/contributing/cross-os-pipeline-review-2026-09.md).
 

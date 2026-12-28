@@ -469,22 +469,34 @@ describe("Codex fork protocol", () => {
     return { vendor: "codex" as const, binary, cwd: dir, fork: true, env: { ...process.env, CODEX_HOME: dir },
       codex: { resumePolicyFlags: compileCodexPolicyFlags(DEFAULT_EXECUTION_POLICY, { resume: true }) } };
   }
-  it("invalidates identity when credentials, config or child environment change", () => {
+  // Identity invalidation, split by input: every probe starts a program, and
+  // one test doing all of them took most of its limit on a slow Intel runner.
+  function identityProbe() {
     const binary = forkBinary();
     const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: dir };
     writeFileSync(join(dir, "auth.json"), JSON.stringify({ token: "fixture-a" }));
-    const probe = (e = env) => codexSessionDriver.probeFork!(binary, e, dir);
+    return { env, probe: (e = env) => codexSessionDriver.probeFork!(binary, e, dir) };
+  }
+  it("invalidates identity when credentials change", () => {
+    const { probe } = identityProbe();
     const first = probe();
     expect(first.supported).toBe(true);
     expect(probe().identity).toBe(first.identity);
     writeFileSync(join(dir, "auth.json"), JSON.stringify({ token: "fixture-b" }));
     const second = probe();
     expect(second.identity).not.toBe(first.identity);
-    writeFileSync(join(dir, "config.toml"), 'model="intentional-pin"');
-    expect(probe().identity).not.toBe(second.identity);
-    expect(probe().orientationFlags).toEqual(expect.arrayContaining(["--ignore-user-config", "features.apps=false", "features.shell_snapshot=false", 'model="intentional-pin"']));
-    expect(probe({ ...env, CODEX_API_KEY: "fixture-key" }).identity).not.toBe(probe().identity);
     expect(JSON.stringify(probe())).not.toContain("fixture-b");
+  });
+  it("invalidates identity when config changes", () => {
+    const { probe } = identityProbe();
+    const before = probe().identity;
+    writeFileSync(join(dir, "config.toml"), 'model="intentional-pin"');
+    expect(probe().identity).not.toBe(before);
+    expect(probe().orientationFlags).toEqual(expect.arrayContaining(["--ignore-user-config", "features.apps=false", "features.shell_snapshot=false", 'model="intentional-pin"']));
+  });
+  it("invalidates identity when the child environment or project config changes", () => {
+    const { env, probe } = identityProbe();
+    expect(probe({ ...env, CODEX_API_KEY: "fixture-key" }).identity).not.toBe(probe().identity);
     const beforeProject = probe().identity;
     mkdirSync(join(dir, ".codex"));
     writeFileSync(join(dir, ".codex", "config.toml"), 'model_reasoning_effort="high"');

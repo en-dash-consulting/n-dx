@@ -24,6 +24,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const CLI = join(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -43,7 +44,7 @@ interface RunOutcome {
  */
 function runWithOpenStdin(args: string[], write?: string): Promise<RunOutcome> {
   return new Promise((resolve) => {
-    const child = spawn("node", [CLI, ...args], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn("node", [CLI, ...args], { env: hermeticEnv(), stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => { stdout += d.toString(); });
@@ -144,6 +145,7 @@ describe("rex add with an open stdin pipe", () => {
 
     const outcome = await new Promise<RunOutcome>((resolve) => {
       const child = spawn("node", [CLI, "parse-md", "--stdin=true"], {
+        env: hermeticEnv(),
         stdio: ["pipe", "pipe", "pipe"],
       });
       let stdout = "";
