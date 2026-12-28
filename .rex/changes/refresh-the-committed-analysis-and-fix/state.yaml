@@ -13,7 +13,14 @@ items:
     lastModified: "2026-12-28T23:49:52.904Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "57d861ee-b717-40e0-816c-70773810baed":
-    lastModified: "2026-12-28T23:25:57.386Z"
+    status: "completed"
+    startedAt: "2026-12-28T23:50:39.496Z"
+    completedAt: "2026-12-28T23:52:04.450Z"
+    endedAt: "2026-12-28T23:52:04.450Z"
+    activeIntervals: [{"end":"2026-12-28T23:52:04.450Z","start":"2026-12-28T23:50:39.496Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "TESTING.md zone-gate section, ANALYSIS_ABSENT comment and architecture-gate-reporting header now say the gates run in CI on the committed baseline; added refresh guidance."
+    lastModified: "2026-12-28T23:52:04.450Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "88cc79c3-0bf2-4aed-8064-3c1d1f2c38e1":
     status: "completed"

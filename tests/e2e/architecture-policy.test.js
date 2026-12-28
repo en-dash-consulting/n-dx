@@ -1436,12 +1436,12 @@ describe("architecture policy: process execution", () => {
 /**
  * Why a gate is being skipped rather than passed.
  *
- * `.sourcevision/*` is gitignored (only `.gitignore` and `hints.md` are
- * tracked) and no CI step runs `ndx analyze`, so these inputs are absent in CI
- * and present only on a machine that has analysed locally. These gates used to
- * `return`, which vitest counts as a pass — so they reported green in CI while
- * checking nothing, and a zone sitting at cohesion 0.25 went unnoticed for
- * however long. Skipping says "not run"; passing said "checked, fine".
+ * The zone gates read the committed `.sourcevision/` baseline (zones.json,
+ * zones/), so they run in CI against the zones as last committed; no CI step
+ * runs `ndx analyze`. The inputs are absent only in a checkout that lacks the
+ * baseline. These gates used to `return` then, which vitest counts as a pass —
+ * it reported "checked, fine" while checking nothing, and a zone sitting at
+ * cohesion 0.25 went unnoticed. Skipping says "not run".
  *
  * See TESTING.md — "Which architecture gates run where".
  */
