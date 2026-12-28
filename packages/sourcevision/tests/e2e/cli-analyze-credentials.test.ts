@@ -7,14 +7,15 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { phpConfig } from "@n-dx/lang-kit";
-import { KNOWN_PACKS, loadPack } from "../../src/language/pack-loader.js";
 import { REDACTED } from "../../src/util/redact-literals.js";
+import { skipUnlessPackRuns } from "../helpers/workspace-pack.js";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -54,7 +55,7 @@ function analyzed(files: Record<string, string>): string {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), text);
   }
-  execFileSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], { encoding: "utf-8", timeout: 90_000 });
+  execFileSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], withHarnessEnv({ encoding: "utf-8" as const, timeout: 90_000 }));
   return dir;
 }
 
@@ -64,11 +65,8 @@ const targetsOf = (dir: string): string[] =>
 describe("sv analyze --fast writes no credential from source", { timeout: 120_000 }, () => {
   let jsDir: string;
   let phpDir: string;
-  let phpRuns = false;
 
-  beforeAll(async () => {
-    const php = KNOWN_PACKS.find((p) => p.id === phpConfig.id)!;
-    phpRuns = (await loadPack(php, { packDir: join(tmpdir(), "sv-no-packs-here") })).status === "loaded";
+  beforeAll(() => {
     jsDir = analyzed(JS_FILES);
     phpDir = analyzed(PHP_FILES);
   });
@@ -84,8 +82,10 @@ describe("sv analyze --fast writes no credential from source", { timeout: 120_00
     for (const target of targets) expect(target).not.toMatch(/:\/\/[^/?#]*@/);
   });
 
-  it("does the same for the PHP pack's targets", (ctx) => {
-    if (!phpRuns) ctx.skip();
+  it("does the same for the PHP pack's targets", async (ctx) => {
+    // The pack loads without its grammar and degrades, so loading is not the
+    // guard: an unbuilt grammar skips, and SV_REQUIRE_GRAMMARS=1 fails instead.
+    await skipUnlessPackRuns(ctx, phpConfig.id);
     const targets = targetsOf(phpDir);
     expect(targets).toContain("https://api.example.invalid/v1");
     expect(targets).toContain(`https://feed.example.invalid/rss?api_key=${REDACTED}&page=2`);

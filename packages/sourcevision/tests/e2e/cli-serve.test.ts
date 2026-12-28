@@ -4,6 +4,7 @@ import { mkdtemp, cp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer as createNetServer } from "node:net";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const FIXTURE_DIR = join(import.meta.dirname, "../fixtures/small-ts-project");
@@ -104,19 +105,19 @@ describe.skipIf(!canBindLoopbackSync())("sourcevision serve (e2e)", () => {
     await cp(FIXTURE_DIR, tmpDir, { recursive: true });
 
     // Analyze first
-    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], {
-      encoding: "utf-8",
+    execFileSync(process.execPath, [CLI_PATH, "analyze", tmpDir, "--fast"], withHarnessEnv({
+      encoding: "utf-8" as const,
       timeout: 30000,
-    });
+    }));
 
     // Use a separate process group so teardown can kill the entire tree.
     const port = await getFreePort();
-    serverProc = spawn(process.execPath, [CLI_PATH, "serve", tmpDir, `--port=${port}`], {
-      stdio: ["ignore", "pipe", "pipe"],
+    serverProc = spawn(process.execPath, [CLI_PATH, "serve", tmpDir, `--port=${port}`], withHarnessEnv({
+      stdio: ["ignore", "pipe", "pipe"] as const,
       detached: true,
       // On Windows, detached without windowsHide opens a visible console window.
       windowsHide: true,
-    });
+    }));
 
     await waitForServer(port);
 

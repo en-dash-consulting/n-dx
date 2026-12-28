@@ -45,6 +45,35 @@ function identityLineOf(stdout) {
   return lines.length === 0 ? null : lines[0];
 }
 
+/**
+ * The branch field of an identity line, or null when it has none. The line is
+ * `ndx <version> · <cli path> · <project dir>[ · <branch>]`; the branch is
+ * the fourth field. Matching the whole line instead would trip on a cli path
+ * that contains the install's branch name, as a worktree folder named after
+ * its branch does.
+ */
+function branchFieldOf(line) {
+  const fields = line.split(` ${SEP} `);
+  return fields.length === 4 ? fields[3] : null;
+}
+
+describe("branchFieldOf", () => {
+  it("reads the branch field, not a branch name inside the cli path", () => {
+    const line = `ndx 1.0.0 ${SEP} /w/.claude/worktrees/my-branch/packages/core/cli.js ${SEP} /tmp/p ${SEP} feature/identity`;
+    expect(branchFieldOf(line)).toBe("feature/identity");
+    expect(branchFieldOf(line)).not.toBe("my-branch");
+  });
+
+  it("returns the install's branch when the line reports it", () => {
+    const line = `ndx 1.0.0 ${SEP} /w/cli.js ${SEP} /tmp/p ${SEP} my-branch`;
+    expect(branchFieldOf(line)).toBe("my-branch");
+  });
+
+  it("returns null for a line without a branch field", () => {
+    expect(branchFieldOf(`ndx 1.0.0 ${SEP} /w/cli.js ${SEP} /tmp/p`)).toBeNull();
+  });
+});
+
 describe("ndx work identity line", () => {
   let repo;
   let plain;
@@ -83,10 +112,11 @@ describe("ndx work identity line", () => {
     // This CLI runs from the n-dx checkout, which is on its own branch; the
     // line must report the temp repository's.
     const line = identityLineOf(runResult(["work", "--dry-run", repo]).stdout);
-    expect(line).toContain("feature/identity");
+    const branch = branchFieldOf(line);
+    expect(branch, line).toBe("feature/identity");
 
     const ndxBranch = git(REPO_ROOT, "rev-parse", "--abbrev-ref", "HEAD").trim();
-    if (ndxBranch !== "feature/identity") expect(line).not.toContain(ndxBranch);
+    if (ndxBranch !== "feature/identity") expect(branch).not.toBe(ndxBranch);
   });
 
   it("drops the branch segment for a project that is not a git working tree", () => {

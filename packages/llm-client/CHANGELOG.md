@@ -1,5 +1,103 @@
 # @n-dx/llm-client
 
+## 1.0.2
+
+### Patch Changes
+
+- [#1205](https://github.com/en-dash-consulting/n-dx/pull/1205) [`f8a66d9`](https://github.com/en-dash-consulting/n-dx/commit/f8a66d9af743e39b2c65c30ad5c09704a4a07593) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Claude API calls to Anthropic now send the API key as `Authorization: Bearer`; a custom `claude.api_endpoint` or `ANTHROPIC_BASE_URL` gateway still receives `x-api-key` and no `Authorization`.
+  
+  The Anthropic SDK moves to 1.x, which authenticates with a Bearer header by default. Anthropic accepts both forms, but a gateway may read only `x-api-key`, so the Claude API clients n-dx builds through the SDK (the API provider and API key validation in `@n-dx/llm-client`, and hench's API loop and failover) keep the old header whenever `claude.api_endpoint` is configured or `ANTHROPIC_BASE_URL` is set. A configured `claude.api_endpoint` takes precedence over the variable. Nothing needs changing in an existing setup.
+
+- [#1258](https://github.com/en-dash-consulting/n-dx/pull/1258) [`f5391f2`](https://github.com/en-dash-consulting/n-dx/commit/f5391f22f29be1aa80e6793be5bb9b8e6060eca6) Thanks [@ryrykeith](https://github.com/ryrykeith)! - After you fix the permissions on a refused credential store (`chmod 600 ~/.ndx/credentials.json`), n-dx reads your keys again straight away, on Linux too.
+  
+  Before, a running process could keep refusing the store until restart. It cached the refusal by the file's timestamps and size, and Linux often leaves those unchanged when two permission changes happen close together. The cache now keys on the file's permissions as well.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`3686383`](https://github.com/en-dash-consulting/n-dx/commit/368638327b006f10cf861e989ef72faa195eac58) Thanks [@ryrykeith](https://github.com/ryrykeith)! - With `NDX_POSIX_FREEZE_KILL=1`, a timed-out command's child processes that started a process group of their own are now stopped too, including any such child starts while the kill waits for the others to stop. Before, freezing and killing the command's group reported full success while such a child kept running. The process table is read again until one read finds nothing new and shows every process stopped. A kill that could not read the table, read it without process state, or ran out of time before that read is reported as unconfirmed, so callers warn.
+
+- [#1206](https://github.com/en-dash-consulting/n-dx/pull/1206) [`99c684b`](https://github.com/en-dash-consulting/n-dx/commit/99c684bfbf42843446e95f593b5afbfac1772692) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: adds the update hold file helpers shared by the hub, the project server and hench (`UPDATE_HOLD_ENV`, `UPDATE_HOLD_FILENAME`, `writeUpdateHold`, `removeUpdateHold`, `readUpdateHold`, `heldForUpdateOutcome`, `parseHeldForUpdateOutcome`, `HELD_FOR_UPDATE_MARKER`).
+
+- [#1258](https://github.com/en-dash-consulting/n-dx/pull/1258) [`cd0a6a8`](https://github.com/en-dash-consulting/n-dx/commit/cd0a6a8b0a909436308cd7ca664ebf0e03af84df) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: every package e2e test that starts an n-dx CLI now builds the child's environment with the hermetic test harness.
+  
+  The last files on the spawn policy's exemption list are converted and the list is gone, and llm-client's credential store test now starts the credentials CLI and its writer processes through the harness too. The policy test fails any package e2e file that starts one of our CLIs, by a path it recognizes, without `hermeticEnv` or `withHarnessEnv`; it now also recognizes a `"cli/<name>.js"` path joined onto a dist directory held in a variable.
+
+- [#1257](https://github.com/en-dash-consulting/n-dx/pull/1257) [`1f60f98`](https://github.com/en-dash-consulting/n-dx/commit/1f60f9883ff5dad0d44d4664faad0fcd4046ba9a) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: the process-timeout tests no longer fail on a slow host when their helper program had not started before the timeout fired.
+  
+  An attempt whose helper never started is inconclusive and runs once more with a wider window; a helper that started and survived the kill still fails at once. The vendor-session identity test is split in three so each stays well inside its time limit.
+
+- [#1229](https://github.com/en-dash-consulting/n-dx/pull/1229) [`e1a3bcb`](https://github.com/en-dash-consulting/n-dx/commit/e1a3bcbd2b44fb713b2f92390587e54a580d4813) Thanks [@ryrykeith](https://github.com/ryrykeith)! - On Linux, a sandboxed agent command can no longer read files outside the sandbox through a symlink it planted at a protected path such as `.ndx/rex`, `.git/hooks` or `.hench/config.json`.
+  
+  bubblewrap follows a bind's source on the host, so a protected path a command had replaced with a link to the home directory was mounted, on its next run, with the home directory's contents, credentials included. A protected path the command linked elsewhere is now bound only when its real location is one the sandbox already grants (the project, the scratch directory or a read-only toolchain root) and neither lies inside nor holds a credential or a masked project path such as `.n-dx.local.json`, `.ndx` or `.hench`; otherwise it is left unbound and the link resolves only through what the sandbox shows. A link to the project root, or to a toolchain folder such as `~/.cargo` that holds a credential, is therefore no longer bound. Protected paths that are not links are bound as before. macOS Seatbelt checks the resolved path and was not affected.
+
+- [#1227](https://github.com/en-dash-consulting/n-dx/pull/1227) [`c1c977a`](https://github.com/en-dash-consulting/n-dx/commit/c1c977abd8469c93f910d7a46bf19401128e65c5) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Sandboxed agent commands (`ndx work`'s test gate, validation commands, typecheck and commit hooks) can now start and reach their own localhost servers, under the new default `sandbox.network: "loopback"`.
+  
+  Action needed: to keep denying loopback on macOS, set `sandbox.network` to `none` with `ndx config sandbox.network none .` (or `NDX_SANDBOX_NETWORK=none`; local or user config only).
+  
+  `loopback` allows binding, accepting and connecting on localhost and Unix sockets. Other hosts, DNS and the Docker and ssh-agent sockets stay denied. Before this, the default `none` also blocked localhost, so every test suite that starts a local server failed inside the sandbox.
+  
+  On macOS Seatbelt limits Unix sockets to the project and scratch directories. On Linux `loopback` is a private per-run network namespace (IP and abstract Unix sockets), so nothing on the host's loopback is reachable, and `none` is the same namespace there; pathname Unix sockets are limited only by what the sandbox's mounts make writable: the project, scratch and the host validation slot. On macOS Seatbelt can name an exact port but not a range or the run's own ephemeral listeners, so `loopback` reaches every listener on the machine's loopback, including other worktrees' dev servers and the hub. That is the accepted trade-off; set `none` to deny loopback on macOS.
+  
+  A repository still cannot set the value: a tracked `.n-dx.json` or a committed `.n-dx.local.json` is ignored. `ndx config sandbox.network` accepts `loopback`, and the run's posture line reads `tool network loopback` by default. The vendor CLI's network is unchanged.
+
+- [#1229](https://github.com/en-dash-consulting/n-dx/pull/1229) [`09a2cd9`](https://github.com/en-dash-consulting/n-dx/commit/09a2cd9a3a152698add4eb1ce65353340def55c8) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test commands inside the tool sandbox now run a pyenv Python: `python3` no longer exits 126 when it is a pyenv shim.
+  
+  The sandbox now grants the `PYENV_ROOT` directory read-only, beside the other toolchain roots it already reads from the environment (`NVM_DIR`, `GOPATH`, `CARGO_HOME`, `RUSTUP_HOME` and the rest). The shims pyenv puts on `PATH` are bash scripts under that directory, and the sandbox refused to read them. Nothing new is granted when `PYENV_ROOT` is unset, and the home-directory credential denies still apply.
+
+- [#1229](https://github.com/en-dash-consulting/n-dx/pull/1229) [`442dd78`](https://github.com/en-dash-consulting/n-dx/commit/442dd788d6f385d01abafd185a5ccb5d6212c024) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Commands an agent runs inside the OS sandbox can no longer read or change `.n-dx.local.json` on the legacy layout, matching `.ndx/config.local.json`, which was already hidden.
+  
+  Action needed: if a test suite reads `.n-dx.local.json` from the project root, point it at a fixture instead; turning confinement off (`NDX_SANDBOX=off`, local or user config only) also lifts the restriction.
+  
+  The file holds your machine-local settings, the sandbox setting among them, so a confined command must not be able to change it for later runs. On macOS the command cannot create the file either. On Linux the mask covers the file only when it exists, so a command can create a missing one; hench's config check removes it after the run and fails the run before the test gate.
+
+- [#1229](https://github.com/en-dash-consulting/n-dx/pull/1229) [`442dd78`](https://github.com/en-dash-consulting/n-dx/commit/442dd788d6f385d01abafd185a5ccb5d6212c024) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Sandboxed agent commands can now read the project's PRD and `.hench/config.json`, so tests that check the checkout's own PRD or guard pass in the test gate.
+  
+  Both stay read-only: a confined command still cannot write the PRD (`.rex/`, or `.ndx/rex/` on the `.ndx` layout) or hench's config. Hench's run records, MCP state, locks and the rest of `.hench/` and `.ndx/` stay hidden. The vendor CLI and git hooks keep their existing rules.
+
+- [#1197](https://github.com/en-dash-consulting/n-dx/pull/1197) [`7b933fe`](https://github.com/en-dash-consulting/n-dx/commit/7b933fe3c469f9eae1fe0cbf6dd4a753f040baba) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx init` in a terminal now works with the standalone executable on a machine without Node.js, and agent runs can use the `npm` of a Node.js found on `PATH`.
+  
+  The animated `ndx init` ran its file work with `node` from `PATH` and `node -e` scripts. It now runs them with n-dx's own Node.js and a script file (`packages/core/init-subprocess.js`), so the standalone executable, which has no `node` beside it and does not run `-e`, gets through `init` instead of stopping with `spawn node ENOENT`.
+  
+  The agent sandbox allowed reads of the Node.js install that runs n-dx. Under the standalone executable that is the executable itself, so a Node.js from nvm, Homebrew or volta was outside the sandbox and `npm test` failed to read its own files. The sandbox now also allows the install of the first `node` on `PATH`, resolved through symlinks.
+  
+  The standalone build also works on Node.js 26, where a single executable's `import()` loads only built-in modules: the launcher now loads n-dx through the default module loader. `scripts/build-exe.mjs` runs the executable it built for this machine before saying done, and refuses an empty `--target=`.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`bd9f90c`](https://github.com/en-dash-consulting/n-dx/commit/bd9f90c6099e58c758721daf2872870a6c3d9b7b) Thanks [@ryrykeith](https://github.com/ryrykeith)! - A timed-out or aborted command whose shell had already exited, leaving a background process holding its output, is now stopped, or reported when it cannot be. Before, the kill reported success and the background process kept running. When that process is still in the shell's process group it is now signalled, and the kill is reported as unconfirmed, because anything it started in a process group of its own can no longer be found. When it left the group (started `detached`), it cannot be found at all: nothing is signalled, and the kill is reported as unconfirmed with a warning that says so. `terminateProcessTree` takes a new `spawnedAsGroupLeader` option, and its result carries `leaderExited` or `outputHeldOutsideGroup`.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`46011a2`](https://github.com/en-dash-consulting/n-dx/commit/46011a260ad91c033e22792aeb226a8cd0349607) Thanks [@ryrykeith](https://github.com/ryrykeith)! - When `ps` is refused, as inside a macOS sandbox, stopping a command now still finds and stops child processes that started a process group of their own.
+  
+  On Linux the process table is read from `/proc` first, with no subprocess, then `ps`. On macOS `ps` is tried first, then `/usr/sbin/lsof`, then `pgrep -P`. Under hench's own Seatbelt profile setuid `ps` cannot run and `pgrep` is refused too, because it needs the `com.apple.sysmond` service the profile does not grant. `lsof` works there. Windows is unchanged. A lookup that fails, prints nothing, or lists neither n-dx's own process nor the one being stopped counts as unread, never as "no children". `lsof` and `pgrep` report no process state, so a kill that used them is never reported as fully confirmed.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`f29e08e`](https://github.com/en-dash-consulting/n-dx/commit/f29e08e855da027f36372bc00f6b70e4984e0918) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: `terminateProcessTree` and `terminateOwnTree` now resolve a `TreeKillResult` saying whether the process table was read.
+  
+  A refused, failed, timed-out or empty `ps` used to read as "no children". The result now reports the table as unread and names the failed lookup. The kill still signals the process group and the direct child. `TreeKillResult` and `FailedProcessLookup` are exported from `@n-dx/llm-client`.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`cc6f63f`](https://github.com/en-dash-consulting/n-dx/commit/cc6f63f42e4b716fb6adf86ff4dec3e2d3d2aaf4) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx work` now warns when stopping a test gate or the agent could not read the process table, naming the refused command (for example `ps`), since child processes may still be running.
+  
+  The test gate's timeout message keeps its wording and adds the warning on a new line. An interrupt, timeout, turn-cap, plan-mode or livelock stop of the vendor CLI prints it through hench's output. A table read with process state prints nothing. `exec` results carry the tree kill's result as an optional `treeKill` field after a timeout or abort kill, and `describeIncompleteTreeKill` is exported from `@n-dx/llm-client`.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`570aa35`](https://github.com/en-dash-consulting/n-dx/commit/570aa35355b0e501f92129f67e08573e8d446c1f) Thanks [@ryrykeith](https://github.com/ryrykeith)! - On Windows, a timed-out or aborted command that had already exited while processes it started kept its output open is now reported as possibly leaving them running, instead of as a full stop.
+  
+  The tree kill's result carries `exitedWithOutputOpen` and is not `complete`, so callers warn. Nothing is found or stopped yet: Windows has no process group to probe, and `taskkill /T` cannot reach the descendants of a pid that has exited.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`49c5845`](https://github.com/en-dash-consulting/n-dx/commit/49c58452575d704ea86631cd03be218025383b95) Thanks [@ryrykeith](https://github.com/ryrykeith)! - On Windows, stopping a command no longer reports success when `taskkill` could not run (missing, refused, or never reporting back). Only the command itself was stopped in that case, so processes it started may still be running; the kill is now reported as incomplete and the warning names the `taskkill` command and why it failed. A `taskkill` that ran but exited non-zero still counts as success. `TreeKillResult` carries a new `treeWalkFailed` flag.
+
+- [#1217](https://github.com/en-dash-consulting/n-dx/pull/1217) [`760f47e`](https://github.com/en-dash-consulting/n-dx/commit/760f47e53926ed85d5c196f49a87dd9fd35fc47f) Thanks [@ryrykeith](https://github.com/ryrykeith)! - On Windows, stopping a command now reports an incomplete kill when `taskkill` could not start, instead of counting it as success.
+  
+  Node reports a missing or refused `taskkill` (ENOENT, EACCES, …) as an `error` event followed by `close`. That `close` used to overwrite the failure, so only the command itself was stopped while the kill claimed the whole tree. The first of the two events now decides, and the warning names the `taskkill` command and the error code.
+
+- [#1216](https://github.com/en-dash-consulting/n-dx/pull/1216) [`ec0a723`](https://github.com/en-dash-consulting/n-dx/commit/ec0a7230cb50aa28db643e7226e892c38585f2c7) Thanks [@endash-shal](https://github.com/endash-shal)! - A fresh `ndx init` no longer reports its own generated `.codex/config.toml` as NOT TRUSTED.
+  
+  The trust review flagged that file whenever it existed. It is now judged by content, like `.mcp.json`: a file that declares only n-dx's own `rex` and `sourcevision` MCP servers, as `ndx init` writes it, is no finding, and any other setting, server or argument in it is reviewed as before. The file still counts toward the trust digest, so an edit to it after `ndx trust accept` asks for review again.
+
+- [#1206](https://github.com/en-dash-consulting/n-dx/pull/1206) [`06960f9`](https://github.com/en-dash-consulting/n-dx/commit/06960f902349775b76f2279f94b0b5b703abd201) Thanks [@ryrykeith](https://github.com/ryrykeith)! - A dashboard run is shown paused for an update only when it actually stopped for one, never because the agent's output contained the outcome text.
+  
+  A run that stops between tasks for the hub's update hold now records that in a file of its own, which only dashboard and epic-by-epic runs are given, instead of a line on stdout. Agent text and tool output go to stdout, so a line there could make a finished single run come back as a `--loop` after the update. A single run is never paused, and a run of a fixed count resumes with no more tasks than it asked for.
+
+- [#1110](https://github.com/en-dash-consulting/n-dx/pull/1110) [`0111262`](https://github.com/en-dash-consulting/n-dx/commit/01112620f74f0b06bc05eee06beaa0655aec9ea9) Thanks [@ryrykeith](https://github.com/ryrykeith)! - On macOS, `ndx work` runs the Claude CLI inside its sandbox without failing with "Not logged in": the CLI can read its keychain login again.
+  
+  Every keychain lookup opens the Security framework's per-user MDS cache, `$(getconf DARWIN_USER_CACHE_DIR)mds`, read-write. The vendor-cli sandbox left it read-only, so the lookup failed with "A Module Directory Service error has occurred". That one folder is now writable to the Claude CLI only; the tool sandbox, the rest of `/private/var/folders` and `~/Library/Keychains` (still read-only) are unchanged. When `getconf` fails or the folder is missing, the sandbox is built as before.
+  
+  `@n-dx/llm-client`'s Seatbelt profile builder opens the folder itself for the vendor CLI.
+
 ## 1.0.1
 
 No changes in this release.
