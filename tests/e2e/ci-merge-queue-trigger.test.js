@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "../..");
-const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf-8");
+// A Windows checkout has CRLF line endings; the parsing below splits on LF.
+const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf-8").replace(/\r\n/g, "\n");
 
 /** Lines of the top-level `on:` block (up to the next top-level key). */
 function onBlock(text) {
@@ -37,7 +38,7 @@ describe("ci.yml merge queue support", () => {
 
   it.each([
     "name: Build & Validate",
-    "name: CLI Smoke (macOS)",
+    "name: Tests (macOS)",
     "name: CLI Smoke (Windows)",
     "name: CLI Smoke Parity",
   ])("keeps required check %s", (entry) => {
@@ -48,4 +49,15 @@ describe("ci.yml merge queue support", () => {
     const step = ci.split("- name: Require changeset")[1]?.split("\n      - name:")[0];
     expect(step).toContain("github.event_name == 'pull_request'");
   });
+
+  it.each(["Require changeset", "Validate changesets"])(
+    "exempts only the release PR branch from %s",
+    (name) => {
+      const step = ci.split(`- name: ${name}\n`)[1]?.split("\n      - name:")[0];
+      const condition = step?.match(/^ {8}if: (.*)$/m)?.[1] ?? "";
+      expect(condition.match(/github\.head_ref.*$/)?.[0]).toBe(
+        "github.head_ref != 'changeset-release/main'",
+      );
+    },
+  );
 });

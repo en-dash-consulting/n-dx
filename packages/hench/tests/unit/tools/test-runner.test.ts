@@ -558,43 +558,45 @@ describe("runTestGate", () => {
     expect(DEFAULT_TEST_GATE_TIMEOUT_MS).toBe(900_000);
   });
 
-  it("returns failed gate on non-zero exit code", async () => {
-    const { runTestGate } = await import("../../../src/tools/test-runner.js");
-    const result = await runTestGate({
-      projectDir,
-      filesChanged: ["src/foo.ts"],
-      timeout: 1000,
+  // These once started a real `pnpm test` with a 1 s timeout, and on a slow
+  // run killed it and waited on its process group. The command's result is
+  // faked instead: the suite ran and exited 1.
+  async function gateWithFailingExit() {
+    vi.resetModules();
+    vi.doMock("../../../src/process/exec.js", () => ({
+      execShellCmd: async () => ({ stdout: "", stderr: "1 test failed", exitCode: 1, error: null, launched: true }),
+    }));
+    return (await import("../../../src/tools/test-runner.js")).runTestGate;
+  }
+
+  describe("given a suite that exits non-zero", () => {
+    afterEach(() => {
+      vi.doUnmock("../../../src/process/exec.js");
+      vi.resetModules();
     });
 
-    // In a test environment without actual pnpm test, this will fail
-    // The exact behavior depends on whether pnpm test is available
-    expect(result.ran).toBe(true);
-    // Result will be false since pnpm test will fail in /tmp
-    expect(typeof result.passed).toBe("boolean");
-  });
+    it("returns failed gate on non-zero exit code", async () => {
+      const runTestGate = await gateWithFailingExit();
+      const result = await runTestGate({ projectDir, filesChanged: ["src/foo.ts"] });
 
-  it("includes command in result", async () => {
-    const { runTestGate } = await import("../../../src/tools/test-runner.js");
-    const result = await runTestGate({
-      projectDir,
-      filesChanged: ["src/foo.ts"],
-      timeout: 1000,
+      expect(result.ran).toBe(true);
+      expect(result.passed).toBe(false);
     });
 
-    if (result.ran) {
+    it("includes command in result", async () => {
+      const runTestGate = await gateWithFailingExit();
+      const result = await runTestGate({ projectDir, filesChanged: ["src/foo.ts"] });
+
+      expect(result.ran).toBe(true);
       expect(result.command).toBe("pnpm test --reporter=json");
-    }
-  });
-
-  it("measures total duration", async () => {
-    const { runTestGate } = await import("../../../src/tools/test-runner.js");
-    const result = await runTestGate({
-      projectDir,
-      filesChanged: ["src/foo.ts"],
-      timeout: 1000,
     });
 
-    expect(result.totalDurationMs).toBeGreaterThanOrEqual(0);
+    it("measures total duration", async () => {
+      const runTestGate = await gateWithFailingExit();
+      const result = await runTestGate({ projectDir, filesChanged: ["src/foo.ts"] });
+
+      expect(result.totalDurationMs).toBeGreaterThanOrEqual(0);
+    });
   });
 });
 

@@ -10,7 +10,8 @@
  * Usage:
  *   node scripts/coverage-lines.mjs <package> [path-filter] [--uncovered] [--hot <n>]
  *
- *   <package>      package directory name under packages/ (rex, web, …)
+ *   <package>      package directory name under packages/ (rex, web, …), or
+ *                  `root` for the root suites' report (packages/core, scripts)
  *   path-filter    only files whose package-relative path contains this text
  *   --uncovered    print only the lines that never ran
  *   --hot <n>      instead of per-file listings, print the <n> most-executed
@@ -19,7 +20,8 @@
  * Without a filter or --hot it prints a per-file table (lines, lines hit,
  * lines missed), sorted by most lines missed, so the gaps are read first.
  *
- * Run `pnpm --filter @n-dx/<package> test:coverage` first.
+ * Run `pnpm --filter @n-dx/<package> test:coverage` first, or for `root`,
+ * `node scripts/run-all-tests.mjs root --coverage`.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -69,7 +71,7 @@ export function fileTable(coverage, label) {
 
 function usage(message) {
   if (message) console.error(message);
-  console.error("Usage: node scripts/coverage-lines.mjs <package> [path-filter] [--uncovered] [--hot <n>]");
+  console.error("Usage: node scripts/coverage-lines.mjs <package|root> [path-filter] [--uncovered] [--hot <n>]");
   process.exit(2);
 }
 
@@ -82,10 +84,11 @@ function main(argv) {
   const [pkg, filter] = positional;
   if (!pkg) usage();
 
-  const pkgDir = resolve(ROOT, "packages", pkg);
+  const pkgDir = pkg === "root" ? ROOT : resolve(ROOT, "packages", pkg);
   const reportPath = join(pkgDir, "coverage", "coverage-final.json");
   if (!existsSync(reportPath)) {
-    usage(`No coverage report at ${relative(ROOT, reportPath)}. Run: pnpm --filter ./packages/${pkg} test:coverage`);
+    const run = pkg === "root" ? "node scripts/run-all-tests.mjs root --coverage" : `pnpm --filter ./packages/${pkg} test:coverage`;
+    usage(`No coverage report at ${relative(ROOT, reportPath)}. Run: ${run}`);
   }
 
   const coverage = JSON.parse(readFileSync(reportPath, "utf8"));

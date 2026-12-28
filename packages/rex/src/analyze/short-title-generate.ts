@@ -124,7 +124,7 @@ export async function generateShortTitleWith(title: string, complete: ShortTitle
 }
 
 /**
- * Set by the shared vitest setup (`tests/setup-session-env.js`) and inherited
+ * Set by the shared vitest setup (`tests/hermetic-harness.mjs`) and inherited
  * by every CLI a test spawns: the real completer is never built, so a suite
  * that adds an item with a long title cannot start a vendor CLI or bill a
  * key. Tests of generation inject a factory, which this does not gate.

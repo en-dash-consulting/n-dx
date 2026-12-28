@@ -15,11 +15,12 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 
 function run(args: string[], cwd: string): { status: number | null; stdout: string; stderr: string } {
-  const r = spawnSync("node", [cliPath, ...args], { cwd, encoding: "utf-8", timeout: 10000 });
+  const r = spawnSync("node", [cliPath, ...args], { env: hermeticEnv(), cwd, encoding: "utf-8", timeout: 10000 });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 

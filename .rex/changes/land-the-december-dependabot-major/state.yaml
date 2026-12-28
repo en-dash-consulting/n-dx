@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Review fixes in 9b1160152: ANTHROPIC_BASE_URL gateway keeps x-api-key (api_endpoint wins, blank ignored) with wire tests; hench Bearer tests clear the variable; claudeApiClientOptions in both hench llm-gateway contract lists; changeset drops the ndx config claim."
     appliedAt: "2026-12-15T22:17:24.922Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-15T21:37:13.915Z"
     lastModified: "2026-12-15T22:22:45.461Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

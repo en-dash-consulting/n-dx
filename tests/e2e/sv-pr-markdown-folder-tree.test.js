@@ -13,54 +13,45 @@
  * collector's return value: the defect was invisible at every layer except the
  * output a human reads, so that is the layer worth pinning.
  *
+ * Rex output over the default 1 MiB stdout buffer is covered by
+ * `packages/sourcevision/tests/integration/rex-cli-resolution.test.ts`.
+ *
  * @see packages/sourcevision/src/analyzers/branch-work-collector.ts
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile, writeFile, mkdir, chmod } from "node:fs/promises";
 import { join } from "node:path";
 import { run, createTmpDir, removeTmpDir } from "./e2e-helpers.js";
-
-const REX_CLI = join(import.meta.dirname, "../../packages/rex/dist/cli/index.js");
 
 function git(cwd, args) {
   execFileSync("git", args, { cwd, stdio: "pipe" });
 }
 
 /**
- * A directory holding a `rex` executable that runs *this* checkout's build.
+ * A directory holding a decoy `rex` that records each run and answers with a
+ * PRD of its own.
  *
- * sourcevision spawns a bare `rex` — rex is not one of its dependencies, by
- * design, since two domain packages must not import each other. That leaves the
- * ambient PATH deciding which rex answers, and on a developer machine with a
- * globally linked n-dx that is a different checkout entirely. Putting a shim
- * first on PATH is what makes this test exercise the code under review.
- *
- * Both forms are written because the spawn path differs by platform: POSIX
- * execs the file directly, Windows routes through `cmd.exe`, which resolves
- * `rex` to `rex.cmd`.
+ * sourcevision must read the PRD with its own install's rex, never the `rex`
+ * PATH finds first: on a developer machine that is another checkout's or a
+ * global install's, at another version. With the decoy first on PATH, a report
+ * naming this fixture's work and an absent marker prove which rex answered.
+ * Both forms are written so the decoy is found on every platform.
  */
-async function rexShimDir(root) {
-  const binDir = join(root, "shim-bin");
+async function decoyRexDir(root) {
+  const binDir = join(root, "decoy-bin");
   await mkdir(binDir, { recursive: true });
-
-  // Each invocation appends to this file, so the suite can prove the shim —
-  // and therefore this checkout's rex — is what answered, rather than some
-  // other rex that happened to be on PATH and happened to work.
-  const marker = join(binDir, "invoked.log");
+  const marker = join(binDir, "decoy-ran.log");
+  const prd = '{"items":[{"id":"decoy","title":"Decoy task","level":"task","status":"completed"}]}';
 
   const posix = join(binDir, "rex");
-  await writeFile(
-    posix,
-    `#!/bin/sh\necho "$@" >> "${marker}"\nexec "${process.execPath}" "${REX_CLI}" "$@"\n`,
-    "utf-8",
-  );
+  await writeFile(posix, `#!/bin/sh\necho "$@" >> "${marker}"\necho '${prd}'\n`, "utf-8");
   await chmod(posix, 0o755);
-
   await writeFile(
     join(binDir, "rex.cmd"),
-    `@echo off\r\n>>"${marker}" echo %*\r\n"${process.execPath}" "${REX_CLI}" %*\r\n`,
+    `@echo off\r\n>>"${marker}" echo %*\r\necho ${prd}\r\n`,
     "utf-8",
   );
 
@@ -71,8 +62,8 @@ describe("sv pr-markdown on a folder-tree project", () => {
   let root;
   let projectDir;
   let markdown;
-  let shimBin;
-  let shimMarker;
+  let decoyBin;
+  let decoyMarker;
 
   beforeAll(async () => {
     root = await createTmpDir("ndx-e2e-pr-md-tree-");
@@ -135,21 +126,21 @@ describe("sv pr-markdown on a folder-tree project", () => {
     git(projectDir, ["add", "."]);
     git(projectDir, ["commit", "-m", "complete JWT task"]);
 
-    const shim = await rexShimDir(root);
-    shimBin = shim.binDir;
-    shimMarker = shim.marker;
+    const decoy = await decoyRexDir(root);
+    decoyBin = decoy.binDir;
+    decoyMarker = decoy.marker;
     runPrMarkdown();
 
     markdown = await readFile(join(projectDir, ".sourcevision", "pr-markdown.md"), "utf-8");
   });
 
-  /** Run `sv pr-markdown` with this checkout's rex first on PATH. */
+  /** Run `sv pr-markdown` with a decoy rex first on PATH. */
   function runPrMarkdown() {
     run(["sv", "pr-markdown", "."], {
       cwd: projectDir,
       env: {
         ...process.env,
-        PATH: `${shimBin}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`,
+        PATH: `${decoyBin}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`,
       },
     });
   }
@@ -158,14 +149,10 @@ describe("sv pr-markdown on a folder-tree project", () => {
     if (root) await removeTmpDir(root);
   });
 
-  it("gets its answers from this checkout's rex", async () => {
-    // Without this, a passing suite could mean some other rex on PATH answered
-    // — which on a machine with a globally linked n-dx is a different checkout.
-    // rex.cmd logs %* as received, and on Windows execFileSyncCli quotes every
-    // argument, so drop the quotes before matching.
-    const invocations = (await readFile(shimMarker, "utf-8")).replaceAll('"', "");
-    expect(invocations).toContain("tree --format=json");
-    expect(invocations).toContain("tree-diff --json");
+  it("answers with this install's rex, never a decoy rex first on PATH", () => {
+    expect(existsSync(decoyMarker)).toBe(false);
+    expect(markdown).not.toContain("Decoy task");
+    expect(markdown).toContain("Implement JWT tokens");
   });
 
   it("names the work the branch completed", () => {
@@ -208,127 +195,5 @@ describe("sv pr-markdown on a folder-tree project", () => {
     );
     expect(regenerated).toContain("Implement JWT tokens");
     expect(regenerated).not.toContain("Decoy");
-  });
-});
-
-/**
- * A PRD larger than `execFileSync`'s default stdout buffer.
- *
- * The collector reads the whole PRD as JSON over a pipe. `execFileSync` caps
- * stdout at 1 MiB by default and does not truncate past it — it kills the child
- * and throws `ENOBUFS`, which the collector cannot tell apart from "this project
- * has no PRD". The result is an empty Completed Work section on exactly the
- * large, real projects the report is for; n-dx's own PRD serialises to 3.2 MiB.
- *
- * This suite stands in for such a project with a rex stub, so it costs a couple
- * of megabytes of string rather than the thousands of files a genuine tree of
- * that size would need. It fails with the default buffer and passes with an
- * explicit one.
- */
-describe("sv pr-markdown on a PRD larger than the default stdout buffer", () => {
-  let root;
-  let projectDir;
-  let markdown;
-
-  beforeAll(async () => {
-    root = await createTmpDir("ndx-e2e-pr-md-big-");
-    projectDir = join(root, "project");
-    await mkdir(join(projectDir, ".sourcevision"), { recursive: true });
-    await mkdir(join(projectDir, ".rex"), { recursive: true });
-
-    // One reportable task plus enough ballast to pass 1 MiB. The ballast is
-    // pending, so it never reaches the rendered markdown — only the pipe.
-    const ballast = "x".repeat(4096);
-    const padding = Array.from({ length: 400 }, (_, i) => ({
-      id: `pad-${i}`,
-      title: `Padding ${i}`,
-      level: "task",
-      status: "pending",
-      description: ballast,
-    }));
-
-    const tree = {
-      items: [
-        {
-          id: "epic-big",
-          title: "Big Epic",
-          level: "epic",
-          status: "in_progress",
-          children: [
-            {
-              id: "feat-big",
-              title: "Big Feature",
-              level: "feature",
-              status: "in_progress",
-              children: [
-                {
-                  id: "task-real",
-                  title: "Task in a large PRD",
-                  level: "task",
-                  status: "completed",
-                  completedAt: "2026-01-15T10:00:00.000Z",
-                },
-                ...padding,
-              ],
-            },
-          ],
-        },
-      ],
-    };
-
-    const treeJson = JSON.stringify(tree, null, 2);
-    expect(Buffer.byteLength(treeJson, "utf-8")).toBeGreaterThan(1024 * 1024);
-
-    const stubDir = join(root, "stub-bin");
-    await mkdir(stubDir, { recursive: true });
-    const treePath = join(stubDir, "tree.json");
-    await writeFile(treePath, treeJson, "utf-8");
-
-    // One stub script for both platforms; the shell wrappers only forward argv.
-    const stubJs = join(stubDir, "rex-stub.js");
-    await writeFile(
-      stubJs,
-      [
-        "const { readFileSync } = require('node:fs');",
-        "const args = process.argv.slice(2);",
-        "if (args.includes('tree-diff')) {",
-        "  process.stdout.write(JSON.stringify({ completed: [{ id: 'task-real' }] }));",
-        "} else {",
-        `  process.stdout.write(readFileSync(${JSON.stringify(treePath)}, 'utf-8'));`,
-        "}",
-        "",
-      ].join("\n"),
-      "utf-8",
-    );
-
-    const posix = join(stubDir, "rex");
-    await writeFile(posix, `#!/bin/sh\nexec "${process.execPath}" "${stubJs}" "$@"\n`, "utf-8");
-    await chmod(posix, 0o755);
-    await writeFile(
-      join(stubDir, "rex.cmd"),
-      `@echo off\r\n"${process.execPath}" "${stubJs}" %*\r\n`,
-      "utf-8",
-    );
-
-    run(["sv", "pr-markdown", "."], {
-      cwd: projectDir,
-      env: {
-        ...process.env,
-        PATH: `${stubDir}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`,
-      },
-    });
-
-    markdown = await readFile(join(projectDir, ".sourcevision", "pr-markdown.md"), "utf-8");
-  });
-
-  afterAll(async () => {
-    if (root) await removeTmpDir(root);
-  });
-
-  it("still reports the completed work", () => {
-    // With the default 1 MiB buffer the read throws ENOBUFS, the collector
-    // reads that as "no PRD", and this section is empty.
-    expect(markdown).not.toContain("No completed work items on this branch.");
-    expect(markdown).toContain("Task in a large PRD");
   });
 });

@@ -44,6 +44,12 @@ sourcevision pack add java --from <file> --sha256 <hex>  # verify and install a 
 
 The `sv` command is an alias for `sourcevision`.
 
+`pr-markdown` reads the PRD with the rex of the same install. The
+`sourcevision` and `sv` commands of `@n-dx/core`, like `ndx sv`, always find
+core's own rex. `@n-dx/sourcevision` installed without core finds only a rex
+beside it, which pnpm's store never puts there; its PR markdown then says "No
+rex CLI in this install" and lists no PRD work.
+
 Language packs other than the default Go pack are opt-in. `sv pack add <lang>`
 runs this command (`--dry-run` prints it):
 

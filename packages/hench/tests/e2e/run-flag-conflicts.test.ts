@@ -16,6 +16,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const TIMEOUT = 30_000;
@@ -25,6 +26,7 @@ const V2_FIXTURE = join(import.meta.dirname, "../../../rex/tests/fixtures/v2-tre
 function runResult(args: string[]): { stdout: string; stderr: string; code: number } {
   try {
     const stdout = execFileSync("node", [CLI_PATH, ...args], {
+      env: hermeticEnv(),
       encoding: "utf-8",
       timeout: TIMEOUT,
       stdio: "pipe",

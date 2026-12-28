@@ -29,6 +29,7 @@ import { findSharedSecrets, loadProjectConfigStrict, loadShellTestEnv, LOCAL_CON
 import { localConfigStatus } from "./local-config-status.js";
 import { isGitTracked } from "./gitignore.js";
 import { layoutStateNames, relativeToRoot, resolveLayout } from "./layout.js";
+import { resolveCommandOnPath } from "./win-spawn.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MONOREPO_ROOT = resolve(__dir, "../..");
@@ -154,6 +155,9 @@ async function runDocsPhase(dir, info, isJSON, spawnTracked) {
     let stderr = "";
     child.stdout.on("data", (d) => { stdout += d; });
     child.stderr.on("data", (d) => { stderr += d; });
+    // pnpm missing from PATH: record a failed docs build, as for any other
+    // failure, instead of an unhandled 'error' that ends `ndx ci`.
+    child.on("error", (err) => res({ code: 1, stdout, stderr: `${stderr}${err.message}\n` }));
     child.on("close", (code) => res({ code: code ?? 1, stdout, stderr }));
   });
   const docsBuildOk = docsBuild.code === 0;
@@ -167,6 +171,10 @@ async function runDocsPhase(dir, info, isJSON, spawnTracked) {
   });
   if (docsBuildOk) {
     info("  ✓ docs build");
+  } else if (resolveCommandOnPath("pnpm", { env: docsBuildEnv }) === null) {
+    // Asked of PATH, not of the failure's text: a missing pnpm is `spawn pnpm
+    // ENOENT` on POSIX and a localized cmd.exe message on Windows.
+    info("  ✗ docs build failed: pnpm is not on PATH, so `pnpm docs:build` could not run");
   } else {
     info("  ✗ docs build failed");
     if (!isJSON) {
