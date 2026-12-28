@@ -13,7 +13,7 @@ import { readFileSync, mkdtempSync, rmSync, symlinkSync, realpathSync } from "no
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { run, runResult, CLI_PATH, DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { run, runResult, CLI_PATH, DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
 import { canCreateSymlinks } from "../helpers/symlink-support.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
@@ -120,6 +120,7 @@ describe("ndx which — install kind", () => {
       timeout: DEFAULT_TIMEOUT,
       stdio: "pipe",
       cwd: dir,
+      env: hermeticEnv(),
     });
     const info = JSON.parse(stdout);
 

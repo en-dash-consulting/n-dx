@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseDocument } from "../../src/store/markdown-parser.js";
 import { SCHEMA_VERSION, type PRDDocument } from "../../src/schema/index.js";
 import { toCanonicalJSON } from "../../src/core/canonical.js";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -20,6 +21,7 @@ const cliPath = join(
 
 function run(args: string[]): string {
   return execFileSync("node", [cliPath, ...args], {
+    env: hermeticEnv(),
     encoding: "utf-8",
     timeout: 10000,
   });

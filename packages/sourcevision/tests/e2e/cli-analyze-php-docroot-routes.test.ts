@@ -10,6 +10,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -44,7 +45,7 @@ describe("sv analyze --fast routes a nested *_htdocs docroot", { timeout: 120_00
       writeFileSync(join(dir, path), content);
     }
 
-    const run = spawnSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], { encoding: "utf-8", timeout: 90_000 });
+    const run = spawnSync(process.execPath, [CLI_PATH, "analyze", dir, "--fast"], withHarnessEnv({ encoding: "utf-8" as const, timeout: 90_000 }));
     const output = `${run.stdout}${run.stderr}`;
     expect(run.status, output).toBe(0);
 

@@ -12,9 +12,9 @@
 
 import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
-import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { withHarnessEnv } from "../hermetic-harness.mjs";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -38,58 +38,59 @@ export const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 export const DEFAULT_TIMEOUT = Number(process.env["NDX_E2E_TIMEOUT_MS"] ?? 45000);
 
 // ---------------------------------------------------------------------------
-// Claude config sandbox
+// Spawn environment
 // ---------------------------------------------------------------------------
 
 /**
- * Throwaway `CLAUDE_CONFIG_DIR` for every CLI spawn in the E2E suite.
+ * Every CLI these helpers spawn gets a harness-built environment
+ * (tests/hermetic-harness.mjs): an allow-listed PATH, a temp home and TMPDIR,
+ * the fetch recorder, and a throwaway `CLAUDE_CONFIG_DIR`.
  *
- * `ndx init` registers MCP servers by shelling out to the real `claude` binary
- * (`claude mcp remove` across all scopes, then `claude mcp add`). Without this,
- * an init test writes into the developer's own `~/.claude.json`: it removed
- * their `rex` / `sourcevision` registrations and replaced them with entries
- * pointing at the test's temp directory, which is deleted moments later. The
- * result is two dead MCP servers in whatever project the suite was run from,
- * and it recurred on every run — silently, because the tests passed.
+ * The Claude config directory is forced even over a test-supplied `env`.
+ * `ndx init` registers MCP servers through the real `claude` binary, and an
+ * init test once rewrote the developer's own `~/.claude.json` with entries
+ * pointing at a deleted temp directory. A fake `claude` on PATH is not
+ * enough: `discoverClaudeCli` treats one that fails `--version` as absent and
+ * falls through to well-known install locations.
  *
- * PATH stubbing was supposed to prevent this and mostly did, but it is not a
- * sufficient guard: `discoverClaudeCli` treats a PATH binary that fails
- * `--version` as absent and falls through to well-known install locations. A
- * test whose fake `claude` deliberately exits non-zero — as the auth-failure
- * tests do — therefore reaches the real binary. Isolating the config directory
- * makes the leak structurally impossible instead of relying on every future
- * test stubbing correctly.
- *
- * One directory per test process, created lazily.
+ * Options: `env` as for any spawn; `harness: { network, ambientPath }` opts the
+ * spawn in to the network or to the worker's whole PATH.
  */
-let claudeConfigSandbox;
-
-/** Path to this process's sandboxed Claude config directory. */
-export function claudeConfigDir() {
-  claudeConfigSandbox ??= mkdtempSync(join(tmpdir(), "ndx-e2e-claude-cfg-"));
-  return claudeConfigSandbox;
-}
+export { claudeConfigDir, hermeticEnv, withHarnessEnv } from "../hermetic-harness.mjs";
 
 /**
- * Merge the Claude config sandbox into spawn options.
- *
- * `CLAUDE_CONFIG_DIR` is applied last so it wins over a test-supplied `env`:
- * no E2E test has a legitimate reason to write the developer's real config,
- * and a test that overrides `env` wholesale would otherwise silently opt out.
- *
- * @param {object} opts - execFileSync / spawnSync options
- * @returns {object} opts with a sandboxed CLAUDE_CONFIG_DIR
+ * The former name of {@link withHarnessEnv}, kept while tests/e2e/cli-init.test.js
+ * (edited by another open change) still imports it. It now builds the whole
+ * harness env, not only `CLAUDE_CONFIG_DIR`.
  */
-export function withSandboxedClaudeConfig(opts = {}) {
-  return {
-    ...opts,
-    env: { ...(opts.env ?? process.env), CLAUDE_CONFIG_DIR: claudeConfigDir() },
-  };
-}
+export const withSandboxedClaudeConfig = withHarnessEnv;
 
 // ---------------------------------------------------------------------------
 // CLI execution helpers
 // ---------------------------------------------------------------------------
+
+/** Spawn options every helper shares, with the harness env. */
+function cliSpawnOptions(opts) {
+  return {
+    encoding: "utf-8",
+    timeout: DEFAULT_TIMEOUT,
+    stdio: "pipe",
+    windowsHide: true,
+    ...withHarnessEnv(opts),
+  };
+}
+
+/**
+ * Run a node script synchronously, with the same harness env as {@link run}.
+ *
+ * @param {string} script - Path to the script
+ * @param {string[]} [args] - Script arguments
+ * @param {object} [opts] - Additional execFileSync options
+ * @returns {string} stdout
+ */
+export function runScript(script, args = [], opts = {}) {
+  return execFileSync(process.execPath, [script, ...args], cliSpawnOptions(opts));
+}
 
 /**
  * Run an ndx CLI command synchronously.
@@ -99,13 +100,7 @@ export function withSandboxedClaudeConfig(opts = {}) {
  * @returns {string} stdout
  */
 export function run(args, opts = {}) {
-  return execFileSync("node", [CLI_PATH, ...args], {
-    encoding: "utf-8",
-    timeout: DEFAULT_TIMEOUT,
-    stdio: "pipe",
-    windowsHide: true,
-    ...withSandboxedClaudeConfig(opts),
-  });
+  return runScript(CLI_PATH, args, opts);
 }
 
 /**
@@ -118,13 +113,7 @@ export function run(args, opts = {}) {
  */
 export function runFail(args, opts = {}) {
   try {
-    execFileSync("node", [CLI_PATH, ...args], {
-      encoding: "utf-8",
-      timeout: DEFAULT_TIMEOUT,
-      stdio: "pipe",
-      windowsHide: true,
-      ...withSandboxedClaudeConfig(opts),
-    });
+    execFileSync(process.execPath, [CLI_PATH, ...args], cliSpawnOptions(opts));
     throw new Error("Expected command to fail");
   } catch (err) {
     if (err.message === "Expected command to fail") throw err;
@@ -141,13 +130,7 @@ export function runFail(args, opts = {}) {
  */
 export function runResult(args, opts = {}) {
   try {
-    const stdout = execFileSync("node", [CLI_PATH, ...args], {
-      encoding: "utf-8",
-      timeout: DEFAULT_TIMEOUT,
-      stdio: "pipe",
-      windowsHide: true,
-      ...withSandboxedClaudeConfig(opts),
-    });
+    const stdout = execFileSync(process.execPath, [CLI_PATH, ...args], cliSpawnOptions(opts));
     return { stdout, stderr: "", code: 0 };
   } catch (err) {
     return { stdout: err.stdout || "", stderr: err.stderr || "", code: err.status };

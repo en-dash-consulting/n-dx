@@ -8,7 +8,7 @@
  *
  * Uses raw fetch with JSON-RPC payloads to avoid SDK version coupling.
  *
- * @see packages/web/tests/unit/server/routes-mcp.test.ts — unit-level MCP tests
+ * @see packages/web/tests/integration/server/routes-mcp.test.ts — unit-level MCP tests
  * @see tests/e2e/cli-start.test.js — server lifecycle tests
  */
 
@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { MCP_CONTRACT, contractToolNames } from "../helpers/hench-mcp-contract.js";
 import {
   createTmpDir,
+  hermeticEnv,
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
@@ -139,7 +140,7 @@ describe("MCP HTTP transport (e2e)", { timeout: 120_000 }, () => {
     // endpoints. The hub-proxied ones are covered by mcp-transport-hub.test.js.
     serverProcess = spawn("node", [CLI_PATH, "start", "--here", "--no-auth", "--port=" + port, tmpDir], {
       stdio: "pipe",
-      env: { ...process.env },
+      env: hermeticEnv({ ...process.env }),
     });
 
     let stderr = "";

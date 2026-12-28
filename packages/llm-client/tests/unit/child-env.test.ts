@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +15,19 @@ const source: NodeJS.ProcessEnv = Object.freeze({
   GEMINI_API_KEY: "google-api", CUSTOM_API_KEY: "custom-google",
   FAKE_SERVICE_API_KEY: "fake-secret", GITHUB_TOKEN: "github-secret", TYPESAFE_API_KEY: "jev-secret",
   AWS_SECRET_ACCESS_KEY: "aws-secret", EXTRA_SETTING: "setting", CLAUDECODE: "nested", UNDEFINED: undefined,
+});
+
+// A codex source env without CODEX_HOME reads `~/.codex` under the process's
+// own home; give every test an empty one instead of the developer's.
+let processHome: string;
+beforeEach(() => {
+  processHome = mkdtempSync(join(tmpdir(), "child-env-home-"));
+  vi.stubEnv("HOME", processHome);
+  vi.stubEnv("USERPROFILE", processHome);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(processHome, { recursive: true, force: true });
 });
 
 /** Names in `source` that pass the default filter for every vendor (config dirs are paths, not credentials). */

@@ -7,9 +7,20 @@
  * serialized `.rex/` outputs. This test is platform-independent — it asserts
  * git's resolved `eol` attribute and that on-disk PRD markdown is LF-only.
  */
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { eolPatternsFor, gitattributesMergeRules } from "../../packages/core/gitattributes-pins.js";
 import { resolveLayout } from "../../packages/core/layout.js";
@@ -59,6 +70,8 @@ describe("PRD serialized files are pinned to LF (issue #283)", () => {
     // rex always serializes with LF. Without the .gitattributes rule and with
     // core.autocrlf=true, git flags every such write as modified. With the
     // rule, LF is the pinned form, so an LF write is a no-op to git.
+    // lfWriteChurn decides that without writing the file: the bytes on disk
+    // must already be LF and the LF content must hash to the index blob.
     //
     // The probe file must be one git currently reports as clean. Picking the
     // first tracked file unconditionally made this test fail whenever that
@@ -96,20 +109,91 @@ describe("PRD serialized files are pinned to LF (issue #283)", () => {
       "expected a clean tracked PRD markdown file present on disk",
     ).toBeTruthy();
 
-    const abs = join(REPO_ROOT, tracked);
-    const original = readFileSync(abs);
-    try {
-      // Re-write with guaranteed LF (as the serializer does).
-      const lf = readFileSync(abs, "utf8").replace(/\r\n/g, "\n");
-      writeFileSync(abs, lf, "utf8");
-      const status = execFileSync("git", ["status", "--porcelain", "--", tracked], {
-        encoding: "utf8",
-        cwd: REPO_ROOT,
-      });
-      expect(status.trim()).toBe("");
-    } finally {
-      writeFileSync(abs, original);
-    }
+    expect(lfWriteChurn(REPO_ROOT, tracked)).toEqual({ bytesDiffer: false, blobDiffers: false });
+  });
+});
+
+/**
+ * Whether rewriting the clean tracked file `path` with its LF form would make
+ * `git status` report it modified, decided without writing anything: the PRD
+ * is read-only inside hench's tool sandbox, and a write would race a
+ * concurrent PRD writer.
+ *
+ * Two halves, both needed for a clean status after the write:
+ * - `bytesDiffer`: the bytes on disk differ from their LF form. git sees the
+ *   size change and reports the file modified without rehashing it. This is
+ *   the #283 case — no eol pin, core.autocrlf=true, LF in the index, CRLF on
+ *   disk — where the blob below still matches.
+ * - `blobDiffers`: the LF content, run through the path's clean conversion
+ *   (eol, autocrlf), hashes to a blob other than the index's.
+ */
+function lfWriteChurn(root, path) {
+  const onDisk = readFileSync(join(root, path));
+  const lf = onDisk.toString("utf8").replace(/\r\n/g, "\n");
+  const written = execFileSync("git", ["hash-object", "--stdin", `--path=${path}`], {
+    input: lf,
+    encoding: "utf8",
+    cwd: root,
+  }).trim();
+  const indexed = execFileSync("git", ["rev-parse", `:${path}`], { encoding: "utf8", cwd: root }).trim();
+  return { bytesDiffer: !onDisk.equals(Buffer.from(lf, "utf8")), blobDiffers: written !== indexed };
+}
+
+describe("lfWriteChurn agrees with git status after an LF write", () => {
+  // A throwaway repository in the #283 setup: core.autocrlf=true and an LF blob
+  // checked out as CRLF. Only this repository is written; the PRD never is.
+  let dir;
+  const git = (...args) =>
+    execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const LF = "a\nb\n";
+
+  /** Re-check out f.md so its on-disk form comes from the current attributes. */
+  function checkoutFresh() {
+    rmSync(join(dir, "f.md"));
+    git("checkout", "--", "f.md");
+  }
+
+  /** The ground truth the check stands in for: write LF, ask git status. */
+  function statusAfterLfWrite() {
+    writeFileSync(join(dir, "f.md"), LF);
+    return git("status", "--porcelain", "--", "f.md").trim();
+  }
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "ndx-prd-eol-"));
+    git("init", "-q");
+    git("config", "core.autocrlf", "true");
+    git("config", "user.name", "test");
+    git("config", "user.email", "test@example.invalid");
+    git("config", "commit.gpgsign", "false");
+    writeFileSync(join(dir, "f.md"), LF);
+    git("add", "f.md");
+    git("commit", "-qm", "lf blob");
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("reports churn with no eol pin, autocrlf=true, LF in the index and CRLF on disk", () => {
+    checkoutFresh();
+    expect(readFileSync(join(dir, "f.md"), "utf8")).toBe("a\r\nb\r\n");
+    expect(git("status", "--porcelain").trim()).toBe("");
+
+    // The blob comparison alone passes here; the byte check catches it.
+    expect(lfWriteChurn(dir, "f.md")).toEqual({ bytesDiffer: true, blobDiffers: false });
+    expect(statusAfterLfWrite()).toBe("M f.md");
+  });
+
+  it("reports no churn with an eol=lf pin", () => {
+    writeFileSync(join(dir, ".gitattributes"), "*.md text eol=lf\n");
+    git("add", ".gitattributes");
+    git("commit", "-qm", "pin");
+    checkoutFresh();
+    expect(git("status", "--porcelain").trim()).toBe("");
+
+    expect(lfWriteChurn(dir, "f.md")).toEqual({ bytesDiffer: false, blobDiffers: false });
+    expect(statusAfterLfWrite()).toBe("");
   });
 });
 

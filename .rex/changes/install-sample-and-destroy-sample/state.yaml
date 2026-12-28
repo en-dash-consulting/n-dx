@@ -10,6 +10,7 @@ items:
     resolutionDetail: "sampleTargetDir skips --quiet, -q, --verbose, --debug (GLOBAL_FLAGS) and takes the first non-flag argument as the directory; other flags are still refused. e2e covers each global flag after the dir on install and before it on destroy."
     appliedAt: "2026-12-16T19:39:18.251Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-16T19:35:35.716Z"
     lastModified: "2026-12-16T19:39:18.251Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"
