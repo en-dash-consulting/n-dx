@@ -21,7 +21,7 @@ import {
   readWorkSetReadopt,
   recordWorkSetReadopt,
   readStateFilesAt,
-} from "../../../src/store/branch-naming.js";
+} from "../../src/store/branch-naming.js";
 
 // A shell script on PATH is not something execFileSync("git") finds on Windows.
 describe.skipIf(process.platform === "win32")("branch-naming git calls under a hung git", () => {

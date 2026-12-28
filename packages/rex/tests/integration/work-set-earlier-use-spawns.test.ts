@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { tmpdir } from "node:os";
-import type { V2Tree } from "../../../src/schema/v2-rules.js";
+import type { V2Tree } from "../../src/schema/v2-rules.js";
 
 const spawned = vi.hoisted(() => [] as string[][]);
 vi.mock("node:child_process", async (importOriginal) => {
@@ -18,7 +18,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
-const { branchWorkState } = await import("../../../src/core/work-set.js");
+const { branchWorkState } = await import("../../src/core/work-set.js");
 
 const tree = {
   product: [],

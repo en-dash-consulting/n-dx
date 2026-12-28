@@ -1,9 +1,23 @@
 schema: "rex/v2"
 items:
   "1bfdf837-00a8-4a85-95dd-c73e34a87d33":
-    lastModified: "2026-12-28T16:31:12.985Z"
+    status: "completed"
+    startedAt: "2026-12-28T16:38:17.613Z"
+    completedAt: "2026-12-28T16:41:11.341Z"
+    endedAt: "2026-12-28T16:41:11.341Z"
+    activeIntervals: [{"end":"2026-12-28T16:41:11.341Z","start":"2026-12-28T16:38:17.613Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Moved work-set-earlier-use-spawns and branch-naming-git-timeout to rex tests/integration; split change-next-task's workspace describe into tests/integration/change-next-task-workspace.test.ts. Bodies unchanged, imports fixed. Rex unit tier: 284 files pass, no UnitTierViolation."
+    lastModified: "2026-12-28T16:41:11.341Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "58b4dd68-0f52-4bcf-8018-41d59b4b105c":
+    status: "completed"
+    startedAt: "2026-12-28T16:41:11.341Z"
+    completedAt: "2026-12-28T16:41:11.341Z"
+    endedAt: "2026-12-28T16:41:11.341Z"
+    activeIntervals: [{"end":"2026-12-28T16:41:11.341Z","start":"2026-12-28T16:41:11.341Z"}]
+    appliedAt: "2026-12-28T16:41:11.341Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-28T16:31:02.472Z"
-    lastModified: "2026-12-28T16:31:12.985Z"
+    lastModified: "2026-12-28T16:41:11.341Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
