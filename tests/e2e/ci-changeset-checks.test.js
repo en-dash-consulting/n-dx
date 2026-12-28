@@ -186,6 +186,12 @@ function changesetStepProblems(text) {
     if (!/"\$verdict" -ne 1 \]; then exit/.test(run)) {
       problems.push(`"${VALIDATE}" does not fail when is-version-pr exits with a usage error`);
     }
+    // The verdict must decide: exit 0 is the version PR and skips the status
+    // call, anything else reaches it. An ordinary PR must never be skipped.
+    if (!/^ *verdict=0\n *node scripts\/changeset-pr-checks\.mjs is-version-pr \|\| verdict=\$\?\n *if \[ "\$verdict" -eq 0 \]; then\n *echo [^\n]*\n *exit 0\n *fi$/m.test(run)) {
+      problems.push(`"${VALIDATE}" does not skip changeset status exactly when is-version-pr exits 0`);
+    }
+    if ((run.match(/\bexit 0\b/g) ?? []).length > 1) problems.push(`"${VALIDATE}" exits 0 outside the version-PR branch`);
     problems.push(...quotePathProblems(VALIDATE, run));
     // The merge queue must run it: a pull_request gate would skip merge_group.
     if (ifCondition(validate).includes("'pull_request'")) {
@@ -222,7 +228,29 @@ describe("ci.yml changeset steps", () => {
     const mutated = editStep(ci, VALIDATE, (lines) =>
       lines.map((l) => l.replace("node scripts/changeset-pr-checks.mjs is-version-pr", "false")),
     );
-    expect(changesetStepProblems(mutated)).toEqual([`"${VALIDATE}" does not call is-version-pr`]);
+    expect(changesetStepProblems(mutated)).toEqual([
+      `"${VALIDATE}" does not call is-version-pr`,
+      `"${VALIDATE}" does not skip changeset status exactly when is-version-pr exits 0`,
+    ]);
+  });
+
+  it.each([
+    ["skips an ordinary PR too", (l) => l.replace('"$verdict" -eq 0', '"$verdict" -ge 0')],
+    ["discards the verdict, so every PR is skipped", (l) => l.replace("|| verdict=$?", "|| true")],
+    ["runs changeset status on the version PR", (l) => l.replace(/^( *)exit 0$/, "$1true")],
+  ])("rejects a copy of Validate changesets that %s", (_, edit) => {
+    const mutated = editStep(ci, VALIDATE, (lines) => lines.map(edit));
+    expect(mutated).not.toBe(ci);
+    expect(changesetStepProblems(mutated)).toEqual([
+      `"${VALIDATE}" does not skip changeset status exactly when is-version-pr exits 0`,
+    ]);
+  });
+
+  it("rejects a copy of Validate changesets that exits 0 before asking is-version-pr", () => {
+    const mutated = editStep(ci, VALIDATE, (lines) =>
+      lines.flatMap((l) => (/^ {8}run:/.test(l) ? [l, "          exit 0"] : [l])),
+    );
+    expect(changesetStepProblems(mutated)).toEqual([`"${VALIDATE}" exits 0 outside the version-PR branch`]);
   });
 
   const VERSION_PR_EXPORT = `export ${VERSION_PR_VARS.join(" ")}`;
