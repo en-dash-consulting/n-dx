@@ -183,6 +183,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Advisory: the zone gates read the committed .sourcevision baseline, so
+      # an old one checks a picture of the code that no longer exists. Warns
+      # past 30 days or 1,000 commits; never fails (the script exits 0, and
+      # continue-on-error covers a crash). This leg fetches full history, so
+      # the commit count is available; a shallow checkout judges by date.
+      - name: Committed analysis age
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: node scripts/check-analysis-age.mjs
+
       - name: Check obfuscated code policy
         if: runner.os == 'Linux'
         run: pnpm security:obfuscation

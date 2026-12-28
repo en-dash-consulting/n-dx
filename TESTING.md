@@ -1333,7 +1333,10 @@ the refresh PR, where the person who moved the zones can fix it.
 the baseline no longer reflects the code — after a structural change (new or
 moved packages or directories), when changing zone pins or types under
 `sourcevision.zones` in `.n-dx.json`, or when `manifest.json`'s `gitSha` is far
-behind `main`. Commit the tracked `.sourcevision/` files in their own PR, then
+behind `main`. CI's Build & Validate job warns (never fails) once the baseline
+is more than 30 days or 1,000 commits old: `node scripts/check-analysis-age.mjs`
+runs the same check locally, judging by date alone when the checkout is too
+shallow to count commits. Commit the tracked `.sourcevision/` files in their own PR, then
 run `node_modules/.bin/vitest run tests/e2e/architecture-policy.test.js`. The
 refresh PR must fix any gate it turns red — the code, the zone pins, or a
 justified `COHESION_EXCEPTIONS` entry — before it merges; a refresh never
