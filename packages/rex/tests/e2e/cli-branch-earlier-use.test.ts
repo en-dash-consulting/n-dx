@@ -15,6 +15,7 @@ import { FIXTURE_TASK, copyV2Fixture } from "../helpers/v2-fixture.js";
 import { handleAssignToBranch } from "../../src/cli/mcp-tools/assign-to-branch.js";
 import { handleGetNextTask } from "../../src/cli/mcp-tools/get-next-task.js";
 import { resolveStore } from "../../src/store/index.js";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 /** A second, low-priority task in the fixture change: picked only through a work set. */
@@ -26,7 +27,7 @@ let dir: string;
 const git = (...args: string[]) =>
   execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { cwd: dir, encoding: "utf-8" }).trim();
 const rex = (...args: string[]) => {
-  const out = spawnSync("node", [cliPath, ...args, dir], { encoding: "utf-8", timeout: 20000 });
+  const out = spawnSync("node", [cliPath, ...args, dir], withHarnessEnv({ encoding: "utf-8" as const, timeout: 20000 }));
   expect(out.status, out.stderr).toBe(0);
   return out.stdout;
 };
@@ -301,7 +302,7 @@ describe("a work set and an earlier branch of the same name", () => {
     squashIntoMainAndMergeBack();
     git("config", "--unset", "branch.feat/x.ndxWorkSetBase");
 
-    const added = spawnSync("node", [cliPath, "branch", "add", NEW_TASK, dir], { encoding: "utf-8", timeout: 20000 });
+    const added = spawnSync("node", [cliPath, "branch", "add", NEW_TASK, dir], withHarnessEnv({ encoding: "utf-8" as const, timeout: 20000 }));
     expect(added.status, added.stderr).toBe(0);
     expect(added.stdout).toContain("Added to feat/x");
     expect(added.stdout + added.stderr).toContain(`rex branch add ${LOW_TASK}`);
@@ -340,7 +341,7 @@ describe("a work set and an earlier branch of the same name", () => {
     git("config", "--unset", "branch.feat/x.ndxWorkSetBase");
 
     rex("update", LOW_TASK, "--status=blocked");
-    const added = spawnSync("node", [cliPath, "branch", "add", NEW_TASK, dir], { encoding: "utf-8", timeout: 20000 });
+    const added = spawnSync("node", [cliPath, "branch", "add", NEW_TASK, dir], withHarnessEnv({ encoding: "utf-8" as const, timeout: 20000 }));
     expect(added.status, added.stderr).toBe(0);
     // Blocked, it cannot be added now: no suggestion names it.
     expect(added.stdout + added.stderr).not.toContain(`rex branch add ${LOW_TASK}`);

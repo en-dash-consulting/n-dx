@@ -1,9 +1,23 @@
 schema: "rex/v2"
 items:
   "4827f62c-2546-48bd-b9cf-546784d925b5":
-    lastModified: "2026-12-28T16:51:46.940Z"
+    status: "completed"
+    startedAt: "2026-12-28T16:52:05.107Z"
+    completedAt: "2026-12-28T16:53:12.147Z"
+    endedAt: "2026-12-28T16:53:12.147Z"
+    activeIntervals: [{"end":"2026-12-28T16:53:12.147Z","start":"2026-12-28T16:52:05.107Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "5 rex CLI spawns in the three work-set e2e files now build options with withHarnessEnv; timeout 20000 kept, no opt-ins."
+    lastModified: "2026-12-28T16:53:12.147Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6588be3d-dcfc-45d5-9517-d45ac5cdf594":
+    status: "completed"
+    startedAt: "2026-12-28T16:53:12.147Z"
+    completedAt: "2026-12-28T16:53:12.147Z"
+    endedAt: "2026-12-28T16:53:12.147Z"
+    activeIntervals: [{"end":"2026-12-28T16:53:12.147Z","start":"2026-12-28T16:53:12.147Z"}]
+    appliedAt: "2026-12-28T16:53:12.147Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-28T16:51:38.626Z"
-    lastModified: "2026-12-28T16:51:46.940Z"
+    lastModified: "2026-12-28T16:53:12.147Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

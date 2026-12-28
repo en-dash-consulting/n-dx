@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { FIXTURE_TASK, copyV2Fixture } from "../helpers/v2-fixture.js";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 /** A second, low-priority task in the fixture change: picked only through a work set. */
@@ -19,7 +20,7 @@ const LOW_TASK = "c0000000-0000-4000-8000-0000000000a1";
 let dir: string;
 const git = (...args: string[]) =>
   execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { cwd: dir, encoding: "utf-8" }).trim();
-const rex = (...args: string[]) => spawnSync("node", [cliPath, ...args, dir], { encoding: "utf-8", timeout: 20000 });
+const rex = (...args: string[]) => spawnSync("node", [cliPath, ...args, dir], withHarnessEnv({ encoding: "utf-8" as const, timeout: 20000 }));
 const next = (...flags: string[]) => {
   const out = rex("next", "--format=json", ...flags);
   expect(out.status, out.stderr).toBe(0);
