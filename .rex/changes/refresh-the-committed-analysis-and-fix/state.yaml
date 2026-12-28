@@ -4,10 +4,13 @@ items:
     lastModified: "2026-12-28T23:25:58.812Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "322b67bb-a96c-4a0c-b179-26777fb496e9":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-28T23:34:36.183Z"
-    activeIntervals: [{"start":"2026-12-28T23:34:36.183Z"}]
-    lastModified: "2026-12-28T23:34:36.859Z"
+    completedAt: "2026-12-28T23:49:52.904Z"
+    endedAt: "2026-12-28T23:49:52.904Z"
+    activeIntervals: [{"end":"2026-12-28T23:45:33.803Z","start":"2026-12-28T23:34:36.183Z"},{"end":"2026-12-28T23:49:52.904Z","start":"2026-12-28T23:49:52.904Z"}]
+    failureReason: "The agent's completion is held: the run did not finish its gates."
+    lastModified: "2026-12-28T23:49:52.904Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "57d861ee-b717-40e0-816c-70773810baed":
     lastModified: "2026-12-28T23:25:57.386Z"
