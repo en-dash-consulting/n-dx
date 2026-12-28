@@ -1,6 +1,6 @@
 /**
  * Decisions for the runner retry (.github/workflows/runner-retry.yml): whether
- * a completed CI run lost jobs only because GitHub found no runner for them,
+ * a completed run of a covered workflow lost jobs only because GitHub found no runner for them,
  * and whether to re-run it. Pure: no I/O. scripts/ci-runner-retry.mjs reads
  * the GitHub API, waits and writes; everything it decides comes from here.
  */
@@ -19,6 +19,8 @@ export const COVERED_WORKFLOWS = {
   ".github/workflows/ci.yml": { name: "CI", events: null },
   // A manual run of it can attach files to a release: never re-run one.
   ".github/workflows/standalone-exe.yml": { name: "Standalone executables", events: ["pull_request"] },
+  // Started only by hand; it reads and publishes nothing.
+  ".github/workflows/macos-full.yml": { name: "macOS full suite", events: null },
 };
 
 const OK_CONCLUSIONS = new Set(["success", "skipped", "neutral"]);
@@ -149,7 +151,7 @@ export function decide({ run, jobs, pulls = [], branchSha = null, runs = [] }) {
 
   const newer = newerRuns(run, runs);
   if (newer.length > 0) {
-    return result("skip", "newer-run", `A newer run of this workflow exists (run ${newer[0].id}); re-running this one would cancel it.`, { lost, pr });
+    return result("skip", "newer-run", `A newer run of this workflow exists (run ${newer[0].id}), so this one is not re-run.`, { lost, pr });
   }
   if (run.run_attempt >= MAX_ATTEMPT) {
     return result("give-up", "attempt-limit", `GitHub had no runner for these jobs in attempt ${run.run_attempt}; retries stop at attempt ${MAX_ATTEMPT}.`, { lost, pr });

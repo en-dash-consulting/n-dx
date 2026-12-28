@@ -139,6 +139,38 @@ describe("decide", () => {
     }
   });
 
+  describe("a macOS full suite run started by hand", () => {
+    const full = (over = {}) => run({ path: ".github/workflows/macos-full.yml", event: "workflow_dispatch", workflow_id: 11, ...over });
+    const fullState = (over = {}) => state({ run: full(), pulls: [], branchSha: "abc", ...over });
+
+    it("is retried when only lost jobs are unsuccessful", () => {
+      expect(decide(fullState())).toMatchObject({ action: "retry", reason: "retry", lost: ["Tests (macOS, web)"], pr: null });
+    });
+
+    it("is not retried beside any other unsuccessful job", () => {
+      const d = decide(fullState({ jobs: [...lostJobs, { name: "Full macOS (hench)", kind: "failed" }] }));
+      expect(d).toMatchObject({ action: "skip", reason: "other-jobs-unsuccessful" });
+    });
+
+    it("is skipped when its branch moved or is gone", () => {
+      expect(decide(fullState({ branchSha: "def" })).reason).toBe("head-moved");
+      expect(decide(fullState({ branchSha: null })).reason).toBe("branch-gone");
+    });
+
+    it("is skipped when a newer run of it exists, without claiming a re-run would cancel that run", () => {
+      const newer = { ...full(), id: 101, run_number: 51, conclusion: "success" };
+      const d = decide(fullState({ runs: [full(), newer] }));
+      expect(d).toMatchObject({ action: "skip", reason: "newer-run" });
+      expect(d.message).toContain("run 101");
+      expect(d.message).not.toMatch(/cancel/);
+    });
+
+    it("gives up at attempt 7", () => {
+      expect(decide(fullState({ run: full({ run_attempt: 6 }) })).action).toBe("retry");
+      expect(decide(fullState({ run: full({ run_attempt: 7 }) }))).toMatchObject({ action: "give-up", reason: "attempt-limit" });
+    });
+  });
+
   it("retries attempt 6 and gives up at attempt 7", () => {
     expect(MAX_ATTEMPT).toBe(7);
     expect(decide(state({ run: run({ run_attempt: 6 }) })).action).toBe("retry");

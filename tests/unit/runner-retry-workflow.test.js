@@ -16,8 +16,8 @@ const steps = parseSteps(jobs.retry);
 const code = (lines) => lines.filter(meaningful).join("\n");
 
 describe("runner retry workflow", () => {
-  it("starts on completed CI and Standalone executables runs, or by hand with a run id and a dry run by default", () => {
-    expect(workflow).toMatch(/^on:\n {2}workflow_run:\n {4}workflows: \[CI, Standalone executables\]\n {4}types: \[completed\]\n {2}workflow_dispatch:\n/m);
+  it("starts on completed CI, Standalone executables and macOS full suite runs, or by hand with a run id and a dry run by default", () => {
+    expect(workflow).toMatch(/^on:\n {2}workflow_run:\n {4}workflows: \[CI, Standalone executables, macOS full suite\]\n {4}types: \[completed\]\n {2}workflow_dispatch:\n/m);
     expect(code(block(workflow.split("\n"), "dry-run", 6))).toMatch(/type: boolean\n\s+default: true/);
     expect(block(workflow.split("\n"), "run-id", 6)).not.toBeNull();
     expect(workflow).not.toMatch(/pull_request_target|^\s+pull_request:|push:|schedule:|workflow_call:/m);
@@ -28,13 +28,36 @@ describe("runner retry workflow", () => {
       expect(read(path)).toMatch(new RegExp(`^name: ${name}$`, "m"));
       expect(workflow).toContain(name);
     }
-    expect(Object.keys(COVERED_WORKFLOWS).sort()).toEqual([".github/workflows/ci.yml", ".github/workflows/standalone-exe.yml"]);
+    expect(Object.keys(COVERED_WORKFLOWS).sort()).toEqual([
+      ".github/workflows/ci.yml",
+      ".github/workflows/macos-full.yml",
+      ".github/workflows/standalone-exe.yml",
+    ]);
+  });
+
+  it("covers every run of a workflow only when it can publish nothing", () => {
+    // A re-run repeats whatever the run does, so a workflow retried from any
+    // event must only read: the reason the desktop workflows and manual
+    // Standalone executables runs are left out.
+    const anyEvent = Object.entries(COVERED_WORKFLOWS).filter(([, { events }]) => events === null);
+    expect(anyEvent.map(([path]) => path).sort()).toEqual([".github/workflows/ci.yml", ".github/workflows/macos-full.yml"]);
+    const full = read(".github/workflows/macos-full.yml");
+    expect(full).toMatch(/^on:\n {2}workflow_dispatch:\n\n/m);
+    expect(code(block(full.split("\n"), "permissions", 0))).toBe("  contents: read");
+    expect(full.match(/^\s+[\w-]+: (write|read)$/gm)).toEqual(["  contents: read"]);
+    expect(code(full.split("\n"))).not.toMatch(/secrets\.|release|publish|upload-artifact/i);
+    for (const path of [".github/workflows/desktop-preview.yml", ".github/workflows/desktop-release.yml"]) {
+      expect(COVERED_WORKFLOWS[path]).toBeUndefined();
+    }
   });
 
   it("runs only for a failed or cancelled run, Standalone executables only from a PR, and dispatch only on the default branch", () => {
     const cond = jobScalar(jobs.retry, "if");
     expect(cond).toContain("github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled'");
-    expect(cond).toContain("github.event.workflow_run.name == 'CI' || github.event.workflow_run.event == 'pull_request'");
+    expect(cond).toContain(
+      "(github.event.workflow_run.name == 'CI' || github.event.workflow_run.name == 'macOS full suite' || github.event.workflow_run.event == 'pull_request')",
+    );
+    expect(cond).not.toContain("'Standalone executables'");
     expect(cond).toContain("github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
   });
 

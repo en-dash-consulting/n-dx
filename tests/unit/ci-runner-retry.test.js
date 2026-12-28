@@ -231,6 +231,31 @@ describe("ci-runner-retry", () => {
     expect(gh.writes()).toEqual([]);
   });
 
+  describe("a macOS full suite run started by hand", () => {
+    const fullRun = { ...baseRun, path: ".github/workflows/macos-full.yml", event: "workflow_dispatch", head_branch: "release-prep" };
+    const fullWorld = (over = {}) =>
+      lostWorld({ run: fullRun, jobs: { 1: [ok(1, "Full macOS (web)"), lost(2, "Full macOS (hench)")] }, pulls: [], branchSha: "abc", ...over });
+
+    it("re-runs the lost jobs once after the wait, checking the branch tip and not looking for a PR", async () => {
+      const gh = fakeGitHub(fullWorld());
+      expect(await main(gh.io)).toBe(0);
+      expect(gh.sleeps).toEqual([WAIT_MS]);
+      expect(gh.writes().map((c) => `${c.method} ${c.path}`)).toEqual([`POST /repos/${REPO}/actions/runs/100/rerun-failed-jobs`]);
+      expect(gh.calls.filter((c) => c.path === `/repos/${REPO}/git/ref/heads/release-prep`)).toHaveLength(2);
+      expect(gh.calls.some((c) => c.path === `/repos/${REPO}/pulls`)).toBe(false);
+      const runs = gh.calls.find((c) => c.path === `/repos/${REPO}/actions/workflows/9/runs`);
+      expect(Object.fromEntries(new URLSearchParams(runs.query))).toMatchObject({ branch: "release-prep", event: "workflow_dispatch" });
+    });
+
+    it("gives up at attempt 7 with exit 1 and no comment", async () => {
+      const gh = fakeGitHub(fullWorld({ run: { ...fullRun, run_attempt: 7 }, jobs: { 7: [lost(2, "Full macOS (hench)")] } }));
+      expect(await main(gh.io)).toBe(1);
+      expect(gh.sleeps).toEqual([]);
+      expect(gh.writes()).toEqual([]);
+      expect(gh.logs.at(-1)).toMatch(/^::error::Runner retry gave up on run 100: /);
+    });
+  });
+
   it("refuses a run id or repository that is not one", async () => {
     const gh = fakeGitHub(lostWorld());
     await expect(main({ ...gh.io, env: { ...gh.io.env, RUN_ID: "1; rm -rf /" } })).rejects.toThrow(/RUN_ID/);
