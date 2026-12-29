@@ -32,7 +32,7 @@ import {
   removeTmpDir,
   setupRexDir,
   waitForPidExit,
-  withSandboxedClaudeConfig,
+  withHarnessEnv,
 } from "./e2e-helpers.js";
 
 function git(cwd, ...args) {
@@ -82,7 +82,7 @@ describe("ndx start — a hub in the other authentication mode (e2e)", { timeout
     execFile("node", [CLI_PATH, "start", `--port=${port}`, ...args], {
       encoding: "utf-8",
       timeout: 150_000,
-      ...withSandboxedClaudeConfig({ env: { ...process.env, N_DX_HOME: home } }),
+      ...withHarnessEnv({ env: { ...process.env, N_DX_HOME: home } }),
     }, (err, stdout, stderr) => resolvePromise({ code: err ? (err.code ?? 1) : 0, stdout, stderr }));
   });
   const token = () => readFileSync(join(home, "auth.token"), "utf-8").trim();

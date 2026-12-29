@@ -8,6 +8,9 @@
 /** Whether one test file's source asks for a worker of its own. */
 export function needsIsolation(source: string): boolean;
 
+/** Repository-relative paths of the files on tests/unit-tier-register.md; throws when it is missing or malformed. */
+export function registeredFiles(): Set<string>;
+
 export interface IsolationProjectsOptions {
   /** The package directory (the vitest config's `import.meta.dirname`). */
   root: string;
@@ -17,6 +20,8 @@ export interface IsolationProjectsOptions {
   testsDir?: string;
   /** Default: `*.test.ts` / `*.test.js` / `*.test.mjs`. */
   isTestFile?: (fileName: string) => boolean;
+  /** Where NDX_TEST_ISOLATE_ALL and NDX_TEST_EXTRA_EXCLUDE are read. Default `process.env`. */
+  env?: Record<string, string | undefined>;
 }
 
 export interface IsolationProject {

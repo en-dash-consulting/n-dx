@@ -31,7 +31,7 @@
  *
  * A missing hash answers 400, a v1 tree 409, a held PRD lock 409, and rex's
  * refusal 422 `{ error, problems }` with rex's own message. The wire types mirror
- * `viewer/views/product-model.ts`; `tests/unit/server/routes-rex-apply.test.ts`
+ * `viewer/views/product-model.ts`; `tests/integration/server/routes-rex-apply.test.ts`
  * fails to compile if they drift.
  */
 

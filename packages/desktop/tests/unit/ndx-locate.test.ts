@@ -1,16 +1,8 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { delimiter, join, normalize } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  LOGIN_PATH_MARKER,
-  parseLoginShellPath,
-  readLoginShellPath,
-  runBounded,
-  startHubDetached,
-  type SpawnEnv,
-} from "../../src/main/hub-launch.js";
+import { LOGIN_PATH_MARKER, parseLoginShellPath, type SpawnEnv } from "../../src/main/hub-launch.js";
 import {
   BUNDLED_FIRST_RUN_TIMEOUT_MS,
   findOnPath,
@@ -20,6 +12,7 @@ import {
   pathDirs,
   type LocateNdxDeps,
 } from "../../src/main/ndx-locate.js";
+import { tempScripts } from "../helpers/temp-scripts.js";
 
 /** What launchd gives an app opened from Finder. */
 const FINDER_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(delimiter);
@@ -197,72 +190,10 @@ describe("parseLoginShellPath", () => {
 });
 
 // The probes run real processes; the app targets macOS, and these use POSIX shells and process groups.
+// The tests that start processes are in tests/integration/ndx-locate-probes.test.ts.
 describe.skipIf(process.platform === "win32")("bounded probes", () => {
-  const dirs: string[] = [];
-  const tempDir = () => {
-    const dir = mkdtempSync(join(tmpdir(), "ndx-desktop-locate-"));
-    dirs.push(dir);
-    return dir;
-  };
-  afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-  });
-
-  function isAlive(pid: number): boolean {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ESRCH") return false;
-      throw err;
-    }
-  }
-
-  function script(body: string): string {
-    const file = join(tempDir(), "probe.sh");
-    writeFileSync(file, `#!/bin/sh\n${body}\n`);
-    chmodSync(file, 0o755);
-    return file;
-  }
-
-  it("returns stdout on exit 0 and null on failure or a missing binary", async () => {
-    expect(await runBounded(process.execPath, ["-e", "process.stdout.write('v22.1.0')"])).toBe("v22.1.0");
-    expect(await runBounded(process.execPath, ["-e", "process.exit(3)"])).toBeNull();
-    expect(await runBounded(join(tempDir(), "missing"), [])).toBeNull();
-  });
-
-  it("gives up at the timeout and kills the child's process group", async () => {
-    // The shell starts `sleep` as a separate process in its group: the group kill must reach it.
-    const pidFile = join(tempDir(), "sleep.pid");
-    expect(await runBounded(script(`sleep 30 &\necho $! > "${pidFile}"\nwait`), [], { timeoutMs: 200 })).toBeNull();
-    const sleeper = Number(readFileSync(pidFile, "utf-8"));
-    await expect.poll(() => isAlive(sleeper)).toBe(false);
-  });
-
-  it("caps the output it keeps", async () => {
-    const out = await runBounded(process.execPath, ["-e", "process.stdout.write('x'.repeat(10000))"], { maxBytes: 100 });
-    expect(out).toHaveLength(100);
-  });
-
-  it("reads PATH from a login shell that prints noise, passing it -i -l -c", async () => {
-    // A stand-in shell: rc noise, then run the -c script as sh would.
-    const shell = script(`echo "rc says hello"\n[ "$1 $2 $3" = "-i -l -c" ] || exit 9\nexec /bin/sh -c "$4"`);
-    expect(await readLoginShellPath(shell, { env: { PATH: `${NVM}${delimiter}/usr/bin${delimiter}/bin` } })).toBe(`${NVM}${delimiter}/usr/bin${delimiter}/bin`);
-  });
-
-  it("is null when the shell fails or hangs", async () => {
-    expect(await readLoginShellPath(script("exit 1"))).toBeNull();
-    expect(await readLoginShellPath(script("sleep 30"), { timeoutMs: 200 })).toBeNull();
-  });
-
-  it("starts `ndx start <dir>` with the given PATH and reports how it exited", async () => {
-    const dir = tempDir();
-    const out = join(dir, "seen");
-    const ndx = script(`printf '%s|%s' "$*" "$PATH" > "${out}"\nexit 3`);
-    const started = await startHubDetached({ ndxBin: ndx, projectDir: dir, port: null, env: { PATH: `${NVM}${delimiter}/usr/bin${delimiter}/bin` } });
-    expect(await started.exited).toBe(3);
-    expect(readFileSync(out, "utf-8")).toBe(`start ${dir}|${NVM}${delimiter}/usr/bin${delimiter}/bin`);
-  });
+  const { tempDir, script, cleanup } = tempScripts();
+  afterEach(cleanup);
 
   it("knows an executable file from a plain file or a directory", () => {
     const dir = tempDir();

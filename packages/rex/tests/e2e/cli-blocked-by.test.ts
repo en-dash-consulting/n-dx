@@ -12,11 +12,16 @@ import { fileURLToPath } from "node:url";
 import { FIXTURE_CHANGE, FIXTURE_TASK, copyV2Fixture } from "../helpers/v2-fixture.js";
 import { resolveStore } from "../../src/store/index.js";
 import { findItem } from "../../src/core/tree.js";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 
 function rex(args: string[], cwd: string): string {
-  const proc = spawnSync("node", [cliPath, ...args], { cwd, encoding: "utf-8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] });
+  const proc = spawnSync(
+    "node",
+    [cliPath, ...args],
+    withHarnessEnv({ cwd, encoding: "utf-8" as const, timeout: 20000, stdio: ["ignore", "pipe", "pipe"] as const }),
+  );
   const output = (proc.stdout ?? "") + (proc.stderr ?? "");
   if (proc.status !== 0) throw new Error(`rex ${args.join(" ")} exited ${proc.status}:\n${output}`);
   return output;
