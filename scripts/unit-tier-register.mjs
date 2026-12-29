@@ -8,6 +8,8 @@
  * tests/unit/, except where tests/unit-tier-register.md allows them. With
  * `NDX_UNIT_TIER_RECORD=<file>` it refuses nothing and instead appends each
  * attempt, before the operating system sees it, and each file's completion.
+ * An attempt names the running file and its owner, the file whose suite
+ * started the work; the report charges the owner.
  *
  * Usage:
  *   node scripts/unit-tier-register.mjs record [suite,…] [--write]
@@ -107,19 +109,26 @@ export function summarise(text) {
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     const rec = JSON.parse(line);
-    const e = entry(rec.file);
     if (rec.reason) {
+      // An attempt is charged to the file that started it, so work one file
+      // left running never writes a row for the file running after it. With
+      // no known owner (top-level code), the running file is all there is.
+      const owner = rec.owner ?? rec.file;
+      const e = entry(owner);
       e.reasons.add(rec.reason);
       if (rec.reason === "spawns-process") e.programs.add(programOf(rec.detail));
       if (rec.reason === "sleeps") {
         const d = delays.get(rec.delay) ?? { calls: 0, files: new Set() };
         d.calls += 1;
-        d.files.add(rec.file);
+        d.files.add(owner);
         delays.set(rec.delay, d);
       }
     }
     // A file seen in two runs counts as complete only if every run was.
-    if ("complete" in rec) e.complete = e.complete === undefined ? rec.complete : e.complete && rec.complete;
+    if ("complete" in rec) {
+      const e = entry(rec.file);
+      e.complete = e.complete === undefined ? rec.complete : e.complete && rec.complete;
+    }
   }
   return { files, delays };
 }

@@ -26,6 +26,29 @@ describe("unit-tier register recorder", () => {
     expect(compare(summarise(quiet), [plainRow], "darwin").stale).toEqual([plainRow]);
   });
 
+  it("charges an attempt to the file that started it, or with no owner to the running file", () => {
+    const leaker = "packages/x/tests/unit/leaker.test.ts";
+    const running = "packages/x/tests/unit/running.test.ts";
+    const recording = [
+      { file: running, owner: leaker, reason: "spawns-process", detail: "spawnSync(ps -A)", platform: "linux" },
+      { file: running, owner: leaker, reason: "sleeps", detail: "5 ms", delay: 5, platform: "linux" },
+      { file: running, owner: null, reason: "listens", detail: "listen(0)", platform: "linux" },
+      { file: running, complete: true, platform: "linux" },
+    ]
+      .map((r) => JSON.stringify(r))
+      .join("\n");
+    const { files, delays } = summarise(recording);
+    expect([...files.get(leaker).reasons].sort()).toEqual(["sleeps", "spawns-process"]);
+    expect([...files.get(leaker).programs]).toEqual(["ps"]);
+    expect(files.get(leaker).complete).toBeUndefined();
+    expect([...files.get(running).reasons]).toEqual(["listens"]);
+    expect(files.get(running).complete).toBe(true);
+    expect([...delays.get(5).files]).toEqual([leaker]);
+
+    const row = { file: running, reason: "spawns-process", systems: ["linux"], note: "", line: 1 };
+    expect(compare({ files }, [row], "linux").stale).toEqual([row]);
+  });
+
   describe("--write", () => {
     const plain = "tests/unit/unit-tier-register-script.test.js";
     const quiet = summarise(JSON.stringify({ file: plain, complete: true, platform: "darwin" }));

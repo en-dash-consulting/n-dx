@@ -46,6 +46,16 @@ error cannot hide it. The message names the rule and says to move the test to
 `tests/integration/`. Reading and writing files, temp directories included,
 is allowed.
 
+**Whose call it was.** Each file's suite runs inside an `AsyncLocalStorage`
+holding its path (an `aroundAll` in the setup file), so in a shared worker a
+call made by work an earlier file left running — a kill, a child's close
+handler, a timer — still fails, but the message names that file as the one to
+fix. The running file's register rows do not excuse it and it never keeps one
+of them alive. Top-level code and imports run before the suite, so a call from
+there has no known owner, and the message says so. A recording
+(`NDX_UNIT_TIER_RECORD`) stores the owner, and `scripts/unit-tier-register.mjs`
+charges it.
+
 **What a sleep is.** A timer settles a promise when its callback is a
 promise's own resolve or reject (`new Promise((r) => setTimeout(r, ms))`), or
 when it comes from `node:timers/promises` (so `util.promisify(setTimeout)`).
