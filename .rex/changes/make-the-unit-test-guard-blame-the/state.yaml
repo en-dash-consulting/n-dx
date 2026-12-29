@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "99305280-ccc9-4f3e-8aed-8c5eeb7a2ad1":
-    lastModified: "2026-12-29T18:02:00.151Z"
+    status: "completed"
+    startedAt: "2026-12-29T18:02:29.166Z"
+    completedAt: "2026-12-29T18:07:27.696Z"
+    endedAt: "2026-12-29T18:07:27.696Z"
+    activeIntervals: [{"end":"2026-12-29T18:07:27.696Z","start":"2026-12-29T18:02:29.166Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "vendor-session fork-identity kill and exec maxBuffer kill are now awaited before settling; exec keeps one kill per command; regression tests hold the mocked kill open."
+    lastModified: "2026-12-29T18:07:27.696Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b2f9009b-41f9-4959-b7de-ffed02901eeb":
     lastModified: "2026-12-29T18:02:05.318Z"

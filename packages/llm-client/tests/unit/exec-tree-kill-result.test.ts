@@ -71,6 +71,34 @@ describe("exec's treeKill result", () => {
     expect(result.treeKill).toEqual(UNREAD);
   });
 
+  it("is carried after a maxBuffer kill, which the call waits for even when the child closes first", async () => {
+    // The child writes past maxBuffer and closes by itself; the kill is held
+    // open by the test, so a settle before the kill finishes is visible.
+    vi.mocked(spawn).mockImplementation(fakeSpawn({ stdout: "x".repeat(32), code: 0 }).impl);
+    let finishKill!: (result: TreeKillResult) => void;
+    vi.mocked(terminateProcessTree).mockImplementation(() => new Promise((resolve) => { finishKill = resolve; }));
+
+    let settled = false;
+    const pending = exec("yes", [], { cwd: "/tmp", timeout: 600_000, maxBuffer: 8, _platform: "linux" });
+    void pending.then(() => { settled = true; });
+    // Let the data and the close events through (fakeSpawn emits on setImmediate).
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+
+    expect(terminateProcessTree).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+
+    finishKill(UNREAD);
+    const result = await pending;
+
+    expect(result.exitCode).toBeNull();
+    expect(result.launched).toBe(true);
+    expect(result.stdout).toBe("");
+    expect(result.error).toMatchObject({ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", killed: true });
+    expect(result.error?.message).toBe("stdout maxBuffer length exceeded");
+    expect(result.treeKill).toEqual(UNREAD);
+    expect(terminateProcessTree).toHaveBeenCalledTimes(1);
+  });
+
   it("is absent when the command exits on its own", async () => {
     vi.mocked(spawn).mockImplementation(fakeSpawn({ stdout: "ok" }).impl);
 

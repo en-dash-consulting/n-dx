@@ -74,7 +74,7 @@ export interface ExecResult {
   launched: boolean;
   /**
    * What the tree kill could see of the process table, when this command was
-   * stopped by its timeout or abort signal under `treeKill`. Absent otherwise,
+   * stopped by its timeout, its abort signal or `maxBuffer` under `treeKill`. Absent otherwise,
    * including when the kill itself threw. A result that is not `complete` means
    * descendants may still be running; see {@link TreeKillResult}.
    */
@@ -340,12 +340,18 @@ export function exec(
     // tree kill an exited child may have left such a worker behind.
     const spawnedAsGroupLeader = spawnOptions.detached === true;
     let closed = false;
-    const stopChild = async (): Promise<TreeKillResult | undefined> => {
-      if (treeKill) {
-        return terminateProcessTree(child, { platform: _platform, freeze, spawnedAsGroupLeader, outputStillOpen: !closed });
-      }
-      child.kill("SIGKILL");
-      return undefined;
+    // One kill per command: a timeout or abort that lands while the maxBuffer
+    // kill runs waits on that kill rather than starting a second one.
+    let kill: Promise<TreeKillResult | undefined> | undefined;
+    const stopChild = (): Promise<TreeKillResult | undefined> => {
+      kill ??= (async () => {
+        if (treeKill) {
+          return terminateProcessTree(child, { platform: _platform, freeze, spawnedAsGroupLeader, outputStillOpen: !closed });
+        }
+        child.kill("SIGKILL");
+        return undefined;
+      })();
+      return kill;
     };
 
     /**
@@ -379,7 +385,9 @@ export function exec(
       if (total > maxBuffer) {
         if (!overflowed) {
           overflowed = stream;
-          void stopChild();
+          // "close" settles on this kill and reads its outcome; this handler
+          // only keeps a rejection from going unhandled before then.
+          void stopChild().catch(() => undefined);
         }
         return;
       }
@@ -410,16 +418,25 @@ export function exec(
       const stderr = text(stderrChunks);
 
       if (overflowed) {
-        finish({
-          stdout,
-          stderr,
-          exitCode: null,
-          error: Object.assign(new Error(`${overflowed} maxBuffer length exceeded`), {
-            code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
-            killed: true,
-          }),
-          launched: true,
-        });
+        const stream = overflowed;
+        // Settle only once the kill the overflow started has finished, as the
+        // timeout and abort paths do: the pipes closing says nothing about the
+        // rest of the tree, and the kill must not outlive the call.
+        void stopChild()
+          .catch(() => undefined)
+          .then((treeKillResult) => {
+            finish({
+              stdout,
+              stderr,
+              exitCode: null,
+              error: Object.assign(new Error(`${stream} maxBuffer length exceeded`), {
+                code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+                killed: true,
+              }),
+              launched: true,
+              ...(treeKillResult ? { treeKill: treeKillResult } : {}),
+            });
+          });
         return;
       }
 
