@@ -11,6 +11,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { join, delimiter } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -79,13 +80,14 @@ describe("sv workspace --discover (built CLI)", () => {
       encoding: "utf-8",
       timeout: SPAWN_TIMEOUT,
       windowsHide: true,
-      env: {
+      // The fake vendors stay ahead of the harness's allow-listed PATH.
+      env: hermeticEnv({
         ...process.env,
         PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
         // A model or network call would need these; neither may be used.
         ANTHROPIC_API_KEY: "sk-test-unused",
         ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
-      },
+      }),
     });
     return { status: r.status, stdout: r.stdout, output: `${r.stdout}${r.stderr}` };
   }

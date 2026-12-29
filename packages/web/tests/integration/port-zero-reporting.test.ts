@@ -16,7 +16,7 @@
  *
  * ## Why an integration test and not a unit test
  *
- * `packages/web/tests/unit/server/port.test.ts` covers the allocator's return
+ * `packages/web/tests/integration/server/port.test.ts` covers the allocator's return
  * shape, and it passed throughout the defect — the numbers were always right.
  * The bug lived in how `start.ts` interpreted them, which only a booted server
  * exercises. A unit test on `findAvailablePort` cannot fail on this.

@@ -12,11 +12,12 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { FIXTURE_CHANGE, FIXTURE_TASK, completeFixtureTask, copyV2Fixture } from "../helpers/v2-fixture.js";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 
 function run(args: string[], cwd: string, expectFail = false): string {
-  const proc = spawnSync("node", [cliPath, ...args], { cwd, encoding: "utf-8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] });
+  const proc = spawnSync("node", [cliPath, ...args], { env: hermeticEnv(), cwd, encoding: "utf-8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] });
   const output = (proc.stdout ?? "") + (proc.stderr ?? "");
   if (proc.status !== 0 && !expectFail) throw new Error(`rex ${args.join(" ")} exited ${proc.status}:\n${output}`);
   if (proc.status === 0 && expectFail) throw new Error(`rex ${args.join(" ")} should have failed:\n${output}`);
