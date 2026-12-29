@@ -166,14 +166,28 @@ describe("syncing the issue", () => {
     expect(api.calls.slice(1)).toEqual([["update", 100, "open"], ["comment", 100, expect.stringContaining("web: coverage not measured")]]);
   });
 
-  it("leaves a closed issue alone when nothing is new", async () => {
+  it("rewrites a closed issue's body when nothing is new, without reopening or commenting", async () => {
     const api = fakeApi();
     await sync(api, [record("rex", { below: BELOW })]);
     api.issues[0].state = "closed";
-    const before = api.issues[0].body;
+    await sync(api, [record("rex", { below: [{ metric: "lines", actual: 70, floor: 80 }] })]);
+    expect(api.calls.slice(1)).toEqual([["update", 100, null]]);
+    expect(api.issues[0].state).toBe("closed");
+    expect(api.issues[0].body).toContain("lines 70 below its floor 80");
+  });
+
+  it("reopens a closed issue with a comment when a fixed problem comes back", async () => {
+    const api = fakeApi();
     await sync(api, [record("rex", { below: BELOW })]);
-    expect(api.calls).toHaveLength(1);
-    expect(api.issues[0].body).toBe(before);
+    api.issues[0].state = "closed";
+    await sync(api, [record("rex")]);
+    expect(api.issues[0].state).toBe("closed");
+    await sync(api, [record("rex", { below: BELOW })]);
+    expect(api.calls.slice(1)).toEqual([
+      ["update", 100, null],
+      ["update", 100, "open"],
+      ["comment", 100, expect.stringContaining("rex: lines 71.50 below its floor 80")],
+    ]);
   });
 
   it("treats a body with unreadable state as nothing reported", async () => {

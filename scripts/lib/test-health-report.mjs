@@ -3,19 +3,26 @@
  * (.github/workflows/test-health.yml, run through scripts/test-health-report.mjs).
  *
  * The report is a list of sections. Each section gives its Markdown, the
- * problems it found (a stable key and a line of text) and a state to keep for
- * the next run. Coverage is the first; more checks add sections.
+ * problems it found (a stable key and a line of text), optional `news` (lines
+ * to comment once, such as a test that flaked since the last report), an
+ * optional `headline` and `incomplete` flag for the report's first line, and
+ * a state to keep for the next run. Coverage is first, flaky tests
+ * (scripts/lib/flaky-tests.mjs) second.
  *
  * THE ISSUE. One issue carries the report, found by a hidden marker in its
  * body AND by being opened by the workflow's bot: anyone can open an issue
  * with the marker, so the marker alone proves nothing. Its body is rewritten
- * with the current state each time; editing a body notifies nobody, so a
- * comment is added for each problem that is new since the last report, and
- * only then. What was reported lives in the body as hidden JSON; unreadable
- * JSON counts as nothing reported. No issue and nothing wrong: none is
- * opened. Closed and something new: reopened, with a comment. Closed and
- * nothing new: left alone. GitHub calls come in through `api`, so tests need
- * no network.
+ * with the current state each time, open or closed; editing a body notifies
+ * nobody, so a comment is added for each problem new since the last report
+ * and each line of news, and only then. What was reported lives in the body
+ * as hidden JSON, so a problem that was fixed and comes back is new again;
+ * unreadable JSON counts as nothing reported. No issue and nothing to say:
+ * none is opened. Closed and something new: reopened, with a comment. Closed
+ * and nothing new: its body is rewritten, it stays closed, and no comment is
+ * added. GitHub calls come in through `api`, so tests need no network.
+ *
+ * Text from outside (test names) reaches Markdown only through codeSpan, and
+ * never the hidden JSON.
  */
 
 import { METRICS } from "./coverage-floors.mjs";
@@ -50,6 +57,26 @@ export function findTrackingIssue(issues, botLogin = BOT_LOGIN) {
   );
   ours.sort((a, b) => (a.state === "open") === (b.state === "open") ? b.number - a.number : a.state === "open" ? -1 : 1);
   return ours[0] ?? null;
+}
+
+/**
+ * Untrusted text as one inline code span it cannot leave: one line, at most
+ * `max` characters, no backtick to close the span, no `|` to end a table
+ * cell, no `<` or `>` to open or close an HTML comment. Inside a code span
+ * GitHub makes no mention, link or reference.
+ */
+export function codeSpan(text, max = 120) {
+  const clean = String(text ?? "")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/`/g, "'")
+    .replace(/\|/g, "¦")
+    .replace(/</g, "‹")
+    .replace(/>/g, "›")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chars = Array.from(clean);
+  const capped = chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : clean;
+  return `\`${capped || "(no name)"}\``;
 }
 
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
@@ -125,9 +152,12 @@ export function renderReport({ sections, runUrl, date }) {
   const state = { version: 1, reported: problems.map((p) => p.key), sections: Object.fromEntries(sections.map((s) => [s.id, s.state])) };
   // `>` escaped so no value can close the HTML comment early.
   const json = JSON.stringify(state).replace(/>/g, "\\u003e");
+  const lead = [problems.length ? `**${problems.length} problem${problems.length === 1 ? "" : "s"}.**` : null, ...sections.map((s) => s.headline)].filter(Boolean);
+  // Never "nothing wrong" when a section could not look.
+  if (!lead.length && !sections.some((s) => s.incomplete)) lead.push("**Nothing wrong.**");
   const parts = [
     `# Test health`,
-    `${problems.length ? `**${problems.length} problem${problems.length === 1 ? "" : "s"}.**` : "**Nothing wrong.**"} Updated ${date}${runUrl ? ` by [this run](${runUrl})` : ""}.`,
+    [...lead, `Updated ${date}${runUrl ? ` by [this run](${runUrl})` : ""}.`].join(" "),
     ...sections.map((s) => `## ${s.title}\n\n${s.markdown}`),
     MARKER,
     `<!-- test-health-state: ${json} -->`,
@@ -137,15 +167,17 @@ export function renderReport({ sections, runUrl, date }) {
 
 /**
  * What to do with the issue: `{ action: "none" | "create" | "update" | "reopen", number?, body?, comment? }`.
- * `issue` is findTrackingIssue's answer.
+ * `issue` is findTrackingIssue's answer; "update" leaves a closed issue closed.
  */
 export function planIssue({ issue, sections, body }) {
   const problems = sections.flatMap((s) => s.problems);
   const reported = new Set(readState(issue?.body).reported);
-  const fresh = problems.filter((p) => !reported.has(p.key));
-  const comment = fresh.length ? `New since the last report:\n\n${fresh.map((p) => `- ${p.text}`).join("\n")}` : null;
-  if (!issue) return problems.length ? { action: "create", body } : { action: "none" };
-  if (issue.state === "closed") return fresh.length ? { action: "reopen", number: issue.number, body, comment } : { action: "none" };
+  const lines = [...problems.filter((p) => !reported.has(p.key)).map((p) => p.text), ...sections.flatMap((s) => s.news ?? [])];
+  const comment = lines.length ? `New since the last report:\n\n${lines.map((l) => `- ${l}`).join("\n")}` : null;
+  if (!issue) return problems.length || lines.length ? { action: "create", body } : { action: "none" };
+  if (issue.state === "closed" && lines.length) return { action: "reopen", number: issue.number, body, comment };
+  // A closed issue with nothing new is rewritten too, without a comment, so a
+  // fixed problem leaves the hidden state and is new again if it comes back.
   return { action: "update", number: issue.number, body, comment };
 }
 

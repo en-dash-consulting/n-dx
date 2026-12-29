@@ -74,7 +74,7 @@ describe("test-health.yml", () => {
     expect(Object.keys(JOBS).sort()).toEqual(["changed", "coverage", "report"]);
     expect(jobPermissions(JOBS.changed)).toEqual({ actions: "read" });
     expect(jobPermissions(JOBS.coverage)).toEqual({ contents: "read" });
-    expect(jobPermissions(JOBS.report)).toEqual({ contents: "read", issues: "write" });
+    expect(jobPermissions(JOBS.report)).toEqual({ actions: "read", checks: "read", contents: "read", issues: "write", "pull-requests": "read" });
   });
 
   it("pins every action by SHA, keeps checkout credentials out, and passes values to run: only through env:", () => {
@@ -94,6 +94,15 @@ describe("test-health.yml", () => {
     const report = steps.find((s) => s.run.includes("scripts/test-health-report.mjs"));
     expect(report.run).toContain('if [ "$REF" = refs/heads/main ]; then args+=(--issue');
     expect(report.REF).toBe("${{ github.ref }}");
+  });
+
+  it("collects flaky tests on every run, also when coverage was skipped", () => {
+    const report = parseSteps(JOBS.report).find((s) => s.run.includes("scripts/test-health-report.mjs"));
+    expect(report.if).toBe("${{ !cancelled() }}");
+    const args = report.run.split("\n").find((l) => l.trim().startsWith("args=("));
+    expect(args).toContain('--repo "$REPO" --flaky');
+    expect(report.REPO).toBe("${{ github.repository }}");
+    expect(report.GH_TOKEN).toBe("${{ github.token }}");
   });
 
   it("uses no check name ci.yml uses", () => {

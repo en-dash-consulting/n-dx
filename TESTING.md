@@ -579,11 +579,36 @@ workflow button:
   whether its tests passed. It reads the runner's `.test-logs/results.json`,
   and it runs after a failure too. A suite without a coverage summary from
   this run is *not measured*, never fine.
-- **`report`** writes the report to the job summary. On `main` it also keeps
+- **`report`** collects flaky tests every night, also when coverage was
+  skipped, and writes the report to the job summary. On `main` it also keeps
   one tracking issue current: the issue the workflow's bot opened, carrying a
-  hidden marker (`scripts/lib/test-health-report.mjs`). It comments only on
-  problems new since the last report. It opens no issue when nothing is
-  wrong, and reopens a closed one only for something new.
+  hidden marker (`scripts/lib/test-health-report.mjs`). It rewrites the body
+  every night, also when the issue is closed, so a fixed problem that comes
+  back is new again. It comments only on what is new since the last report.
+  It opens no issue when there is nothing to say, and reopens a closed one
+  only for something new.
+
+The flaky-test section (`scripts/lib/flaky-tests.mjs`) recomputes ci.yml's
+last 30 days from GitHub's runs, jobs and annotations each night. It keeps
+nothing but the time of the last report.
+
+- **Counted, in two columns never added together:**
+  - **Passed on rerun:** a job failed, then passed on a later attempt of the
+    same run.
+  - **Failed on main only:** a push to main failed where the tree matched its
+    PR head's and the same job had passed on that head, and no rerun passed.
+- **How executions are counted:** each failed execution counts once per test
+  it names. Failures are read from the attempt that failed, and a job GitHub
+  copied into a later attempt counts as its original.
+- **Kept apart:** jobs that lost their runner, ran out of time, or failed
+  without naming a test are counted apart from the tests.
+- **Not counted:**
+  - jobs cancelled by a person or a newer run;
+  - a pass on another run of the same PR head;
+  - `CI Gate` and `CLI Smoke Parity`, which only repeat other jobs' results.
+- **Limits:** GitHub keeps at most 10 failure annotations per step, so a
+  count can be low. A failed request or the request budget marks the
+  section incomplete, never "no flaky tests".
 
 `tests/e2e/test-health-workflow.test.js` fails when a suite `all` selects is
 left out of the legs, and when any other workflow runs coverage. To

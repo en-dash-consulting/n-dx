@@ -1,8 +1,10 @@
 # Test health — nightly checks on main that pull request CI does not run.
 #
 # Today: every coverage floor (tests/vitest-coverage.mjs and root's
-# CORE_COVERAGE_FLOORS). The report is built from sections
-# (scripts/lib/test-health-report.mjs), so later checks add one each.
+# CORE_COVERAGE_FLOORS), and the tests that failed and then passed on the
+# same code in ci.yml over 30 days (scripts/lib/flaky-tests.mjs). The report
+# is built from sections (scripts/lib/test-health-report.mjs), so later
+# checks add one each.
 #
 #   changed   decides whether coverage runs: a scheduled run skips it when a
 #             completed, not cancelled, run of this workflow already had this
@@ -11,8 +13,10 @@
 #             `run-all-tests.mjs <suites> --coverage` fails the leg below a
 #             floor; scripts/coverage-floors.mjs then writes each suite's
 #             floors and numbers, also after a failure, and they are uploaded.
-#   report    writes the report to the job summary and, on main only, keeps
-#             the one tracking issue up to date (see the script's header).
+#   report    reads ci.yml's runs, jobs and annotations for flaky tests every
+#             night, also when coverage was skipped; writes the report to the
+#             job summary and, on main only, keeps the one tracking issue up
+#             to date (see the scripts' headers).
 #
 # tests/e2e/test-health-workflow.test.js holds this file to its contract: the
 # legs cover exactly the suites `run-all-tests.mjs all` selects, the triggers,
@@ -182,9 +186,14 @@ jobs:
     # After a failure too; a cancelled run changes nothing.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    # actions, checks: runs, jobs and annotations; pull-requests: a main
+    # commit's PR; issues: the tracking issue.
     permissions:
+      actions: read
+      checks: read
       contents: read
       issues: write
+      pull-requests: read
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -223,6 +232,6 @@ jobs:
           # Skipped only counts as "already checked" when `changed` said so;
           # skipped because `changed` failed means nothing was measured.
           if [ "$COVERAGE" = skipped ] && [ "$RUN" != false ]; then COVERAGE=failure; fi
-          args=(--coverage-dir coverage-results --coverage-result "$COVERAGE" --sha "$SHA" --run-url "$RUN_URL")
-          if [ "$REF" = refs/heads/main ]; then args+=(--issue --repo "$REPO"); fi
+          args=(--coverage-dir coverage-results --coverage-result "$COVERAGE" --sha "$SHA" --run-url "$RUN_URL" --repo "$REPO" --flaky)
+          if [ "$REF" = refs/heads/main ]; then args+=(--issue); fi
           node scripts/test-health-report.mjs "${args[@]}"
