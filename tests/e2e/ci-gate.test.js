@@ -54,6 +54,15 @@ describe("ci.yml CI Gate", () => {
     expect(comment).toMatch(new RegExp(`^ {2}# {2}- ${job}: \\S`, "m"));
   });
 
+  // Job-level continue-on-error reports a failed job's result as success, so
+  // the gate would pass it. Step-level uses are fine: the job still fails if
+  // any other step does.
+  it("no job it needs sets continue-on-error at job level", () => {
+    for (const job of needs) {
+      expect(jobScalar(jobs[job], "continue-on-error"), `${job}: job-level continue-on-error hides its failure from ${GATE}`).toBeNull();
+    }
+  });
+
   // A skipped matrix job reports under its unexpanded name, so a run that
   // skips every job never reports CI Gate. A plain name would report it as
   // skipped, which GitHub counts as passed.

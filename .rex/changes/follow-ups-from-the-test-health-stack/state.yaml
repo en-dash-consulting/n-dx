@@ -1,8 +1,18 @@
 schema: "rex/v2"
 items:
+  "103eb4a6-0732-45ed-b052-ff37ad9c27d6":
+    status: "completed"
+    startedAt: "2026-12-29T00:39:18.547Z"
+    completedAt: "2026-12-29T00:40:29.144Z"
+    endedAt: "2026-12-29T00:40:29.144Z"
+    activeIntervals: [{"end":"2026-12-29T00:40:29.144Z","start":"2026-12-29T00:39:18.547Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "ci-gate.test.js fails when a needed job sets job-level continue-on-error; ci.yml comment line; TESTING.md step 3 names root+lang checks."
+    lastModified: "2026-12-29T00:40:29.144Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5ca1a0fd-6ff7-4f14-9a7c-6706ab72b21a":
     createdAt: "2026-12-23T23:26:11.855Z"
-    lastModified: "2026-12-23T23:26:19.516Z"
+    lastModified: "2026-12-29T00:39:07.300Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ab801c27-4b75-4aff-95cf-865752475ba1":
     lastModified: "2026-12-23T23:26:16.244Z"

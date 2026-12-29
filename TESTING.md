@@ -317,7 +317,7 @@ main's ruleset requires check names by string. Only a maintainer changes it, in 
    - `Tests (Linux, hench)`, `Tests (Windows, hench)`
    - `Tests (Linux, web)`, `Tests (Windows, web)`
 
-   If the ruleset still lists `Tests (macOS)` or `CLI Smoke Parity`, remove them in the same edit.
+   Also remove `Tests (Linux, root+lang)` and `Tests (Windows, root+lang)`, which are present only if they were added before the switch.
 
 Open PRs need no special care, because the ruleset already makes them take main before merging. After the switch, renaming a job's check name needs no ruleset edit, except for `CI Gate` itself.
 
