@@ -2,7 +2,8 @@
 #
 # Today: every coverage floor (tests/vitest-coverage.mjs and root's
 # CORE_COVERAGE_FLOORS), and the tests that failed and then passed on the
-# same code in ci.yml over 30 days (scripts/lib/flaky-tests.mjs). The report
+# same code in ci.yml over 30 days (scripts/lib/flaky-tests.mjs), and the
+# repository's Actions cache size against GitHub's 10 GB limit. The report
 # is built from sections (scripts/lib/test-health-report.mjs), so later
 # checks add one each.
 #
@@ -13,8 +14,9 @@
 #             `run-all-tests.mjs <suites> --coverage` fails the leg below a
 #             floor; scripts/coverage-floors.mjs then writes each suite's
 #             floors and numbers, also after a failure, and they are uploaded.
-#   report    reads ci.yml's runs, jobs and annotations for flaky tests every
-#             night, also when coverage was skipped; writes the report to the
+#   report    reads ci.yml's runs, jobs and annotations for flaky tests and
+#             the cache size every night, also when coverage was skipped;
+#             writes the report to the
 #             job summary and, on main only, keeps the one tracking issue up
 #             to date (see the scripts' headers).
 #
@@ -122,10 +124,10 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: pnpm
+          package-manager-cache: false
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       - name: Build
         run: pnpm build
@@ -140,9 +142,10 @@ jobs:
           case "$build" in true|false) ;; *) echo "grammar-suites.mjs printed '$build'"; exit 1 ;; esac
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
-      - name: Cache grammar build downloads
+      - name: Restore grammar build downloads
+        id: grammar-cache
         if: steps.grammars.outputs.build == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/lang-runtime/build/cache
           key: grammars-${{ runner.os }}-${{ hashFiles('packages/lang-runtime/scripts/build-grammars.mjs') }}
@@ -150,6 +153,13 @@ jobs:
       - name: Build tree-sitter grammars
         if: steps.grammars.outputs.build == 'true'
         run: pnpm -r --workspace-concurrency=1 run build:grammars
+
+      - name: Save grammar build downloads
+        if: steps.grammars.outputs.build == 'true' && github.ref == 'refs/heads/main' && steps.grammar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/lang-runtime/build/cache
+          key: ${{ steps.grammar-cache.outputs.cache-primary-key }}
 
       - name: Require built grammars in tests
         if: steps.grammars.outputs.build == 'true'
@@ -186,7 +196,7 @@ jobs:
     # After a failure too; a cancelled run changes nothing.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    # actions, checks: runs, jobs and annotations; pull-requests: a main
+    # actions, checks: runs, jobs, annotations and the Actions cache size; pull-requests: a main
     # commit's PR; issues: the tracking issue.
     permissions:
       actions: read
@@ -206,6 +216,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
 
       - name: Download the coverage results
         if: needs.coverage.result != 'skipped'
@@ -232,6 +243,6 @@ jobs:
           # Skipped only counts as "already checked" when `changed` said so;
           # skipped because `changed` failed means nothing was measured.
           if [ "$COVERAGE" = skipped ] && [ "$RUN" != false ]; then COVERAGE=failure; fi
-          args=(--coverage-dir coverage-results --coverage-result "$COVERAGE" --sha "$SHA" --run-url "$RUN_URL" --repo "$REPO" --flaky)
+          args=(--coverage-dir coverage-results --coverage-result "$COVERAGE" --sha "$SHA" --run-url "$RUN_URL" --repo "$REPO" --flaky --cache)
           if [ "$REF" = refs/heads/main ]; then args+=(--issue); fi
           node scripts/test-health-report.mjs "${args[@]}"

@@ -3,6 +3,7 @@ import {
   BOT_LOGIN,
   ISSUE_TITLE,
   MARKER,
+  cacheSection,
   coverageSection,
   findTrackingIssue,
   readState,
@@ -78,6 +79,38 @@ describe("coverage section", () => {
     expect(section.markdown).toContain("71.50 / 80");
     expect(section.state).toBe(previous);
     expect(section.problems.map((p) => p.key)).toEqual(["coverage:below:rex:all:lines"]);
+  });
+});
+
+describe("Actions cache section", () => {
+  const GB = 1024 ** 3;
+  const usage = (gb, count = 67) => ({ full_name: "o/r", active_caches_size_in_bytes: Math.round(gb * GB), active_caches_count: count });
+
+  it("shows the total and the count under the limit, with no problem", () => {
+    const s = cacheSection({ usage: usage(3.6, 20) });
+    expect(s.markdown).toBe("3.60 GB in 20 caches, of GitHub's 10 GB limit.");
+    expect(s.problems).toEqual([]);
+    expect(s.incomplete).toBeFalsy();
+  });
+
+  it("marks a total over 10 GB as a problem, so the first report over it comments", async () => {
+    const s = cacheSection({ usage: usage(10.69) });
+    expect(s.markdown).toBe("**10.69 GB in 67 caches, over GitHub's 10 GB limit**: it evicts the least recently used.");
+    expect(s.problems).toEqual([{ key: "cache:over-limit", text: "Actions caches: 10.69 GB, over GitHub's 10 GB limit" }]);
+    const api = fakeApi([{ number: 7, state: "open", user: BOT, body: `${MARKER}` }]);
+    const over = (gb) => syncIssue({ api, buildSections: () => [cacheSection({ usage: usage(gb) })], runUrl: null, date: "d" });
+    await over(10.69);
+    expect(api.calls.filter((c) => c[0] === "comment")).toEqual([["comment", 7, expect.stringContaining("10.69 GB, over GitHub's 10 GB limit")]]);
+    await over(10.8);
+    expect(api.calls.filter((c) => c[0] === "comment")).toHaveLength(1);
+  });
+
+  it("says so when the lookup failed, and never reads as nothing wrong", () => {
+    const s = cacheSection({ error: new Error("GET /actions/cache/usage: 403 `nope`") });
+    expect(s.markdown).toBe("Cache size not read: `GET /actions/cache/usage: 403 'nope'`");
+    expect(s.problems).toEqual([]);
+    expect(s.incomplete).toBe(true);
+    expect(renderReport({ sections: [s], runUrl: null, date: "d" })).not.toContain("Nothing wrong");
   });
 });
 

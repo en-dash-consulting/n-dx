@@ -53,14 +53,18 @@ export function block(lines, key, indent) {
 /**
  * Steps of a job: `{ name, id, if, run, index, ... }`, with block scalars
  * joined. A `with:` map is flattened into the step under its own keys.
+ * `indent` is the indent of the `steps:` key: 4 in a workflow's job, 2 under
+ * a composite action's `runs:`.
  */
-export function parseSteps(jobLines) {
-  const stepsBlock = block(jobLines, "steps", 4) ?? [];
+export function parseSteps(jobLines, indent = 4) {
+  const stepsBlock = block(jobLines, "steps", indent) ?? [];
+  const itemRe = new RegExp(`^ {${indent + 2}}- (.*)$`);
+  const keyIndent = indent + 4;
   const steps = [];
   let current = null;
   let scalarKey = null;
   for (const line of stepsBlock) {
-    const item = /^ {6}- (.*)$/.exec(line);
+    const item = itemRe.exec(line);
     if (item) {
       current = { index: steps.length, run: "" };
       steps.push(current);
@@ -69,11 +73,11 @@ export function parseSteps(jobLines) {
       continue;
     }
     if (!current || !meaningful(line)) continue;
-    if (indentOf(line) === 8) {
+    if (indentOf(line) === keyIndent) {
       scalarKey = readStepKey(current, line.trim());
-    } else if (scalarKey && indentOf(line) > 8) {
+    } else if (scalarKey && indentOf(line) > keyIndent) {
       current[scalarKey] += `${line.trim()}\n`;
-    } else if (indentOf(line) === 10) {
+    } else if (indentOf(line) === keyIndent + 2) {
       readStepKey(current, line.trim());
     }
   }

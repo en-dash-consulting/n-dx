@@ -7,7 +7,7 @@
  * to comment once, such as a test that flaked since the last report), an
  * optional `headline` and `incomplete` flag for the report's first line, and
  * a state to keep for the next run. Coverage is first, flaky tests
- * (scripts/lib/flaky-tests.mjs) second.
+ * (scripts/lib/flaky-tests.mjs) second, the Actions cache's size third.
  *
  * THE ISSUE. One issue carries the report, found by a hidden marker in its
  * body AND by being opened by the workflow's bot: anyone can open an issue
@@ -144,6 +144,32 @@ export function coverageSection({ records, expected, skipped = false, previous =
     ? `${problems.length} problem${problems.length === 1 ? "" : "s"} at ${sha}:${problemList(problems)}`
     : `Every suite at or above its floors at ${sha}.`;
   return { id: "coverage", title: "Coverage floors", markdown: `${lead}\n\n${coverageTable(all)}`, problems, state: { sha, records: all } };
+}
+
+/** GitHub's per-repository Actions cache limit, which it states as 10 GB; read here as 10 GiB. */
+export const CACHE_LIMIT_BYTES = 10 * 1024 ** 3;
+
+/**
+ * The Actions cache section, from GitHub's `/actions/cache/usage` answer
+ * (`usage`) or the `error` that lookup threw. Over the limit is a problem, so
+ * the first report over it comments and later ones do not. A failed lookup
+ * marks the section incomplete, so the report never reads "Nothing wrong".
+ */
+export function cacheSection({ usage = null, error = null }) {
+  const base = { id: "cache", title: "Actions cache", state: null };
+  const bytes = usage?.active_caches_size_in_bytes;
+  if (error || typeof bytes !== "number") {
+    return { ...base, markdown: `Cache size not read: ${codeSpan(error?.message ?? error ?? "no size in GitHub's answer")}`, problems: [], incomplete: true };
+  }
+  const size = `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  const count = usage.active_caches_count;
+  const caches = `${count} cache${count === 1 ? "" : "s"}`;
+  if (bytes <= CACHE_LIMIT_BYTES) return { ...base, markdown: `${size} in ${caches}, of GitHub's 10 GB limit.`, problems: [] };
+  return {
+    ...base,
+    markdown: `**${size} in ${caches}, over GitHub's 10 GB limit**: it evicts the least recently used.`,
+    problems: [{ key: "cache:over-limit", text: `Actions caches: ${size}, over GitHub's 10 GB limit` }],
+  };
 }
 
 /** The issue body (and job summary): every section, then the hidden marker and state. */

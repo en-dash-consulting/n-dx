@@ -2,15 +2,16 @@
  * The `report` job of .github/workflows/test-health.yml: reads the coverage
  * files scripts/coverage-floors.mjs wrote, with --flaky reads ci.yml's last
  * 30 days of runs for tests that passed only on rerun
- * (scripts/lib/flaky-tests.mjs), writes the report to the job summary and,
- * with --issue, keeps the one tracking issue up to date
- * (scripts/lib/test-health-report.mjs holds the rules).
+ * (scripts/lib/flaky-tests.mjs), with --cache reads the repository's Actions
+ * cache size, writes the report to the job summary and, with --issue, keeps
+ * the one tracking issue up to date (scripts/lib/test-health-report.mjs holds
+ * the rules).
  *
  * Usage:
  *   node scripts/test-health-report.mjs --coverage-dir <dir> --coverage-result <success|failure|skipped|cancelled>
- *     --sha <commit> [--run-url <url>] [--repo <owner/name> [--flaky] [--issue]]
+ *     --sha <commit> [--run-url <url>] [--repo <owner/name> [--flaky] [--cache] [--issue]]
  *
- * --flaky and --issue need --repo and GH_TOKEN. GITHUB_STEP_SUMMARY, when
+ * --flaky, --cache and --issue need --repo and GH_TOKEN. GITHUB_STEP_SUMMARY, when
  * set, gets the report.
  */
 
@@ -19,22 +20,23 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveLabels } from "./lib/select-suites.mjs";
 import { collectFlakes, flakySection } from "./lib/flaky-tests.mjs";
-import { coverageSection, renderReport, syncIssue } from "./lib/test-health-report.mjs";
+import { cacheSection, coverageSection, renderReport, syncIssue } from "./lib/test-health-report.mjs";
 import { readWorkspaceManifests } from "./lib/workspace-manifests.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 function parseArgs(argv) {
-  const opts = { issue: false, flaky: false };
+  const opts = { issue: false, flaky: false, cache: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--issue") opts.issue = true;
     else if (arg === "--flaky") opts.flaky = true;
+    else if (arg === "--cache") opts.cache = true;
     else if (arg.startsWith("--")) opts[arg.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = argv[++i];
     else throw new Error(`unexpected argument ${arg}`);
   }
   if (!opts.coverageResult || !opts.sha) throw new Error("--coverage-result and --sha are required");
-  if ((opts.issue || opts.flaky) && !opts.repo) throw new Error("--issue and --flaky need --repo");
+  if ((opts.issue || opts.flaky || opts.cache) && !opts.repo) throw new Error("--issue, --flaky and --cache need --repo");
   return opts;
 }
 
@@ -89,7 +91,7 @@ async function main() {
   let api = null;
   if (opts.repo) {
     const token = process.env.GH_TOKEN;
-    if (!token) throw new Error("--issue and --flaky need GH_TOKEN");
+    if (!token) throw new Error("--issue, --flaky and --cache need GH_TOKEN");
     api = githubApi(opts.repo, token);
   }
 
@@ -104,6 +106,11 @@ async function main() {
     }));
     console.log(`Flaky tests: ${flakes.events.length} failed executions read in ${flakes.requests} requests${flakes.incomplete.length ? `; incomplete: ${flakes.incomplete.join("; ")}` : ""}.`);
   }
+  let cache = null;
+  if (opts.cache) {
+    cache = await api.get("/actions/cache/usage").then((usage) => ({ usage }), (error) => ({ error }));
+    console.log(cache.error ? `Actions cache size not read: ${cache.error.message ?? cache.error}` : `Actions cache: ${cache.usage.active_caches_size_in_bytes} bytes in ${cache.usage.active_caches_count} caches.`);
+  }
   const repoUrl = `${process.env.GITHUB_SERVER_URL ?? "https://github.com"}/${opts.repo}`;
   const buildSections = (previous) => [
     coverageSection({
@@ -114,6 +121,7 @@ async function main() {
       sha: opts.sha,
     }),
     ...(flakes ? [flakySection({ result: flakes, previous: previous.flaky ?? null, repoUrl })] : []),
+    ...(cache ? [cacheSection(cache)] : []),
   ];
   const date = new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
 

@@ -610,6 +610,17 @@ nothing but the time of the last report.
   count can be low. A failed request or the request budget marks the
   section incomplete, never "no flaky tests".
 
+The Actions cache section reads the repository's cache total from GitHub
+each night. Over GitHub's 10 GB limit it is a problem, so the first report
+over it comments; a failed lookup marks the section incomplete. Caches are
+saved only from `main` and restored everywhere, since a cache saved on a pull
+request can be read only by that pull request: the pnpm store through
+`.github/actions/pnpm-install`, the grammar downloads through
+`actions/cache/restore` and a main-only `actions/cache/save`.
+`tests/e2e/ci-cache-saves.test.js` fails any workflow or local action that
+saves a cache another way. Release, desktop and CodeQL workflows keep their own
+rules.
+
 `tests/e2e/test-health-workflow.test.js` fails when a suite `all` selects is
 left out of the legs, and when any other workflow runs coverage. To
 reproduce a leg locally:

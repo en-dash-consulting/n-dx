@@ -1,0 +1,45 @@
+# `pnpm install --frozen-lockfile` with the pnpm store cached: restored on
+# every ref, saved only from main.
+#
+# A cache saved on a pull request's ref can be read only by that PR, while
+# every ref can read main's, and the repository shares one 10 GB budget. So
+# main saves and everything else restores (tests/e2e/ci-cache-saves.test.js).
+# The save comes right after the install, not at the job's end as
+# setup-node's `cache: pnpm` did, so a failing test on main does not lose it.
+# A job using this sets setup-node's `package-manager-cache: false`.
+#
+# Needs pnpm (pnpm/action-setup) and Node first. The key is this action's
+# own, not setup-node's: the system, then the lockfile. A lockfile change
+# restores the same system's latest store and installs only what it lacks.
+
+name: Install dependencies
+description: pnpm install --frozen-lockfile, restoring the pnpm store on every ref and saving it only from main.
+
+runs:
+  using: composite
+  steps:
+    - name: Find the pnpm store
+      id: store
+      shell: bash
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the pnpm store
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: |
+          pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Install
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    # cache-hit is 'true' only for the exact key; a restore-keys match is a miss.
+    - name: Save the pnpm store
+      if: github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: ${{ steps.restore.outputs.cache-primary-key }}

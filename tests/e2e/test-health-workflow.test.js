@@ -80,12 +80,13 @@ describe("test-health.yml", () => {
   it("pins every action by SHA, keeps checkout credentials out, and passes values to run: only through env:", () => {
     for (const [name, lines] of Object.entries(JOBS)) {
       for (const step of parseSteps(lines)) {
-        if (step.uses) expect(step.uses, `${name}: ${step.name}`).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
+        // A local action is this checkout's own file; tests/e2e/ci-cache-saves.test.js pins its actions.
+        if (step.uses) expect(step.uses, `${name}: ${step.name}`).toMatch(/^(?:[\w.-]+\/[\w./-]+@[0-9a-f]{40}|\.\/\.github\/actions\/[\w-]+)$/);
         if ((step.uses ?? "").startsWith("actions/checkout@")) expect(step["persist-credentials"], name).toBe("false");
         expect(step.run, `${name}: ${step.name}`).not.toContain("${{");
       }
     }
-    for (const line of TEXT.split("\n").filter((l) => /^\s+(- )?uses:/.test(l))) expect(line).toMatch(/@[0-9a-f]{40} # v\d/);
+    for (const line of TEXT.split("\n").filter((l) => /^\s+(- )?uses:/.test(l) && !/uses: \.\//.test(l))) expect(line).toMatch(/@[0-9a-f]{40} # v\d/);
   });
 
   it("updates the issue only from main and changes nothing when cancelled", () => {
@@ -101,6 +102,8 @@ describe("test-health.yml", () => {
     expect(report.if).toBe("${{ !cancelled() }}");
     const args = report.run.split("\n").find((l) => l.trim().startsWith("args=("));
     expect(args).toContain('--repo "$REPO" --flaky');
+    // The Actions cache size, read with the job's actions: read.
+    expect(args).toMatch(/--flaky --cache\b/);
     expect(report.REPO).toBe("${{ github.repository }}");
     expect(report.GH_TOKEN).toBe("${{ github.token }}");
   });
