@@ -43,6 +43,9 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "hub-admission-")));
   dir = join(root, "hub"); repo = join(root, "repo");
   mkdirSync(dir); mkdirSync(repo);
+  // admitCodexHub reads the selected provider from process.env's CODEX_HOME:
+  // without this it is the developer's own ~/.codex/config.toml.
+  vi.stubEnv("CODEX_HOME", join(root, "codex-home"));
   fixture.binary = join(root, "codex");
   fixture.installedBinary = fixture.binary;
   writeFileSync(fixture.binary, "fixture executable, never executed"); chmodSync(fixture.binary, 0o700);
@@ -52,7 +55,7 @@ beforeEach(() => {
     cursor: 0, turns: 0, tokens: { input: 0, output: 0 }, createdAt: at, lastActivityAt: at };
   writeHubCodexSnapshot(dir, record.id, "bounded hub snapshot");
 });
-afterEach(() => { vi.restoreAllMocks(); rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
 it("admits the selected exact executable and wires production broker confinement on reconnect", async () => {
   const connect = sidecarSessionConnect(dir, () => endpoint, repo);
@@ -68,6 +71,12 @@ it("admits the selected exact executable and wires production broker confinement
     result.codex?.turnConfigFlags?.();
   }
   expect(fixture.probe).toHaveBeenCalledWith(fixture.binary, ["--version"], expect.objectContaining({ cwd: repo }));
+});
+
+it("reads the selected provider from the fixture's Codex home, not the developer's", async () => {
+  mkdirSync(join(root, "codex-home"));
+  writeFileSync(join(root, "codex-home", "config.toml"), 'profile = "absent-from-this-file"\n');
+  await expect(admitCodexHub(repo)).rejects.toThrow(/the selected profile is missing/);
 });
 
 it.each(["codex-cli 0.166.0", "codex-cli 0.167.0-alpha.3.3", "codex-cli 0.168.0", "unknown"])("refuses unaudited version %s", async (version) => {

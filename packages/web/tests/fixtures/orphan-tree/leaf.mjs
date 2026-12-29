@@ -1,10 +1,11 @@
 /**
- * Stands in for a vendor CLI or a test runner started through a shell: records
- * its pid and idles until killed. See preload.mjs.
+ * Stands in for a vendor CLI or a test runner started through a shell:
+ * registers as `<tool>-leaf` with the liveness probe and idles until killed or
+ * until its probe connection closes.
+ * See preload.mjs.
  */
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { reportLiveness } from "./report.mjs";
 
-const [dir, tool] = process.argv.slice(2);
-writeFileSync(join(dir, `${tool}.leaf.pid`), String(process.pid));
+const [tool] = process.argv.slice(2);
+reportLiveness(`${tool}-leaf`, (code) => process.exit(code));
 setInterval(() => {}, 60_000);

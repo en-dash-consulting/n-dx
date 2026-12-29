@@ -27,6 +27,35 @@ const stamped = packages.filter(({ pkg }) =>
   (pkg.scripts?.build ?? "").includes("write-build-stamp.mjs"),
 );
 
+/**
+ * Packages that compile `src/` into `dist/`. The affected gate
+ * (scripts/lib/stale-dist.mjs) judges every one of them by its stamp, so one
+ * whose build never writes it is stale forever and the gate refuses its changes.
+ */
+const STAMP_STEP = "node ../../scripts/write-build-stamp.mjs";
+const compilesSrcToDist = packages.filter(({ name }) => {
+  const dir = join(PACKAGES_DIR, name);
+  const tsconfig = join(dir, "tsconfig.json");
+  return (
+    existsSync(join(dir, "src")) &&
+    existsSync(tsconfig) &&
+    /"outDir"\s*:\s*"(\.\/)?dist\/?"/.test(readFileSync(tsconfig, "utf-8"))
+  );
+});
+
+describe("every package that compiles src/ into dist/ stamps its build", () => {
+  it("finds the compiled packages (guard is not vacuous)", () => {
+    expect(compilesSrcToDist.map(({ name }) => name)).toEqual(expect.arrayContaining(["rex", "desktop"]));
+  });
+
+  it.each(compilesSrcToDist.map(({ name, pkg }) => [name, pkg]))(
+    "%s ends its build with the stamp step",
+    (_name, pkg) => {
+      expect((pkg.scripts?.build ?? "").trim().endsWith(`&& ${STAMP_STEP}`)).toBe(true);
+    },
+  );
+});
+
 describe("build stamp stays out of published packages", () => {
   it("at least one package writes the stamp (guard is not vacuous)", () => {
     expect(stamped.length).toBeGreaterThan(0);

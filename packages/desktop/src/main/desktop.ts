@@ -69,7 +69,7 @@ import {
   type Workspace,
 } from "../shared/sidebar-model.js";
 import { updateSource } from "../shared/update-model.js";
-import { INSTALL_MODES, type InstallMode } from "../shared/quiet-update.js";
+import type { InstallMode } from "../shared/quiet-update.js";
 import { locateHub } from "./connection.js";
 import type { HubClient } from "./hub-client.js";
 import { runHubCommand, startHubDetached, verifyCodeSignature, type SpawnEnv } from "./hub-launch.js";
@@ -83,6 +83,7 @@ import { loadPrefs, savePrefs } from "./prefs.js";
 import { deriveProjectId, locateCheckout, projectName } from "./project-id.js";
 import { QuitGate } from "./quit-gate.js";
 import { Updater, fetchFeedText, type UpdatePrompts } from "./updater.js";
+import { updateMenuItems } from "./update-menu.js";
 
 /** Repository list refresh while connected. */
 const POLL_MS = 5_000;
@@ -1041,33 +1042,19 @@ export class Desktop {
 
   #updateMenuItems(): MenuItemConstructorOptions[] {
     const updater = this.#updater;
-    const status = updater.status;
-    const items: MenuItemConstructorOptions[] = [];
-    if (status?.canUpdateNow) items.push({ label: `Install Update ${status.version}…`, click: () => updater.updateNow() });
-    items.push({
-      // While one is in progress, this says what it waits for.
-      label: status ? `Update to ${status.version}…` : "Check for Updates…",
-      enabled: !updater.checking,
-      click: () => void updater.check({ manual: true }),
+    return updateMenuItems({
+      status: updater.status,
+      checking: updater.checking,
+      available: updater.available,
+      installsWithSquirrel: updater.installsWithSquirrel,
+      autoChecks: this.#updateChecks,
+      installMode: this.#installMode,
+      updateNow: () => updater.updateNow(),
+      check: () => void updater.check({ manual: true }),
+      notNow: () => updater.notNow(),
+      setAutoChecks: (on) => this.#setUpdateChecks(on),
+      setInstallMode: (mode) => this.#setInstallMode(mode),
     });
-    if (status?.canPutOff) items.push({ label: "Not Now — Update Tomorrow", click: () => updater.notNow() });
-    items.push({
-      label: "Check for Updates Automatically",
-      type: "checkbox",
-      checked: this.#updateChecks,
-      enabled: updater.available,
-      click: (item) => this.#setUpdateChecks(item.checked),
-    });
-    // The Mac's choice; Windows opens the download in the browser either way.
-    if (process.platform === "darwin") {
-      const labels: Record<InstallMode, string> = { auto: "Automatically When Agents Are Quiet", ask: "Ask Me First" };
-      items.push({
-        label: "Install Updates",
-        enabled: updater.available,
-        submenu: INSTALL_MODES.map((mode) => ({ label: labels[mode], type: "radio" as const, checked: this.#installMode === mode, click: () => this.#setInstallMode(mode) })),
-      });
-    }
-    return items;
   }
 
   #installMenu(): void {

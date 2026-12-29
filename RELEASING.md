@@ -2,6 +2,8 @@
 
 Every `@n-dx/*` package is published to npm, and all of them share a single version number via a [Changesets fixed group](https://github.com/changesets/changesets/blob/main/docs/fixed-packages.md). The group's member list is `fixed` in [`.changeset/config.json`](.changeset/config.json); that file is the authority, so a new package joins the group there.
 
+The private `@n-dx/desktop` stays outside that group. `privatePackages` in the same file (`version: true`, `tag: false`) makes the release version it and write its changelog, but tag nothing; the desktop workflow makes its own `desktop-v<version>` tag ([packages/desktop/RELEASING.md](packages/desktop/RELEASING.md)). Because `changeset status` now counts it, a PR that changes only desktop code needs a changeset naming `@n-dx/desktop`.
+
 ## How versioning works
 
 We use [Changesets](https://github.com/changesets/changesets) for version management, changelogs, and git tags.
@@ -22,6 +24,8 @@ This prompts you to pick a bump level:
 Write a short description of the change. This becomes the CHANGELOG entry.
 
 Multiple changesets can accumulate between releases. Changesets picks the highest bump level across all pending changesets.
+
+A PR that changes only `AGENTS.md` or `CLAUDE.md` files, at any depth in a package, needs no changeset: no package publishes them. `changedFilePatterns` in `.changeset/config.json` and the "Require changeset" step in `ci.yml` both exempt exactly these two names, and `tests/e2e/changeset-instruction-files.test.js` fails if they disagree. Any other package file, `README.md` and tests included, still needs a changeset.
 
 ### What gets committed
 

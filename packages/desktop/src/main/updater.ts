@@ -14,21 +14,27 @@
  * while the user leaves them on) are quiet when they fail. A check from the
  * menu always answers.
  *
- * On Windows (`install: "browser"`) there is no Squirrel to hand the feed to:
+ * On Windows, and on an unsigned (preview) Mac build that Squirrel could never
+ * update (`install: "browser"`), there is no Squirrel to hand the feed to:
  * "Update" opens the release's zip, already checked against the allow-list,
- * in the browser, and says how to replace the app. Nothing is downloaded or
- * replaced by the app itself, and no hub is held or stopped.
+ * in the browser (the Mac opens the download page instead), and says how to
+ * replace the app. Nothing is downloaded or replaced by the app itself, and no
+ * hold is taken. The only hub work in this mode is {@link Updater.checkRunningHub}'s
+ * restart of a hub left from a replaced bundle.
  *
  * No Electron import: desktop.ts passes in `autoUpdater`, the hub, the dialogs
  * and `shell.openExternal`, so tests drive the whole flow.
  */
 
 import {
+  DESKTOP_DOWNLOAD_PAGE,
   MAX_FEED_BYTES,
   allowedFeedUrl,
+  installsWithSquirrel,
   isNewerVersion,
   parseFeed,
   type UpdateOffer,
+  type UpdatePlatform,
   type UpdateSource,
 } from "../shared/update-model.js";
 import {
@@ -199,6 +205,11 @@ export class Updater {
     return this.#opts.source.kind === "feed";
   }
 
+  /** Whether an accepted update installs through Squirrel (never on the browser path). */
+  get installsWithSquirrel(): boolean {
+    return installsWithSquirrel(this.#opts.source);
+  }
+
   /** Schedules the automatic checks. A copy without a feed schedules none. */
   start(): void {
     if (!this.available || this.#handles.length > 0) return;
@@ -230,21 +241,15 @@ export class Updater {
     if (!manual && !this.#opts.getAutoChecks()) return;
 
     this.#setChecking(true);
-    const offer = await this.#readFeed(source.url, source.testFeed, manual);
+    const offer = await this.#readFeed(source, manual);
     this.#setChecking(false);
     if (!offer) return;
     if (!isNewerVersion(offer.version, this.#opts.currentVersion)) {
-      if (manual) await this.#upToDate();
+      if (manual) await this.#upToDate(source);
       return;
     }
-    if (source.install === "browser") return this.#offerInBrowser(offer);
+    if (source.install === "browser") return this.#offerInBrowser(offer, source.platform);
 
-    // macOS installs an update only over a copy signed by the same developer; a local feed is for trying the flow.
-    if (!this.#opts.releaseSigned && !source.testFeed) {
-      if (manual) await this.#unsigned(offer.version);
-      else this.#opts.log?.(`n-dx desktop: version ${offer.version} is available, but this copy is not signed for release`);
-      return;
-    }
     this.#feed = { url: source.url, version: offer.version };
     this.#dispatch({ type: "offer", version: offer.version, job: "install", manual });
     if (manual && this.#quiet.current.phase === "classifying") {
@@ -273,7 +278,7 @@ export class Updater {
    */
   async checkRunningHub(): Promise<void> {
     const hub = this.#opts.hub;
-    if (!hub || this.#quiet.current.phase !== "idle" || this.#opts.source.kind !== "feed" || this.#opts.source.install !== "squirrel") return;
+    if (!hub || this.#quiet.current.phase !== "idle" || this.#opts.source.kind !== "feed") return;
     if ((await hub.role()) !== "stale") return;
     this.#opts.log?.("n-dx desktop: the hub runs from a runtime this app no longer has; it restarts at the next quiet moment");
     this.#dispatch({ type: "offer", version: this.#opts.currentVersion, job: "restart", consent: true });
@@ -455,12 +460,26 @@ export class Updater {
 
   // ── feed and messages ─────────────────────────────────────────────────
 
-  async #upToDate(): Promise<void> {
-    await this.#opts.prompts.inform("n-dx Desktop is up to date", `You have version ${this.#opts.currentVersion}.`);
+  /**
+   * What a manual check that found nothing newer says. An unsigned Mac build
+   * is a preview: the feed lists signed releases only, so it cannot say a
+   * newer preview does not exist, and points at the page that lists them.
+   */
+  async #upToDate(source: UpdateSource, feedPublished = true): Promise<void> {
+    const current = this.#opts.currentVersion;
+    if (source.kind === "feed" && source.install === "browser" && source.platform === "darwin") {
+      await this.#opts.prompts.inform(
+        feedPublished ? "No newer signed release" : "No update information is published yet",
+        `You have version ${current}, an unsigned preview. Checking for updates finds signed releases only; newer previews are listed at ${DESKTOP_DOWNLOAD_PAGE}.`,
+      );
+      return;
+    }
+    await this.#opts.prompts.inform("n-dx Desktop is up to date", `You have version ${current}.`);
   }
 
   /** The feed's offer; null when there is none, saying why only when the user asked. */
-  async #readFeed(url: string, testFeed: boolean, manual: boolean): Promise<UpdateOffer | null> {
+  async #readFeed(source: UpdateSource & { kind: "feed" }, manual: boolean): Promise<UpdateOffer | null> {
+    const { url, testFeed } = source;
     const fail = async (detail: string): Promise<null> => {
       this.#opts.log?.(`n-dx desktop: update check failed (${detail})`);
       if (manual) await this.#opts.prompts.inform("Could not check for updates", `${detail} Try again later.`);
@@ -475,7 +494,7 @@ export class Updater {
     }
     // No feed published yet (or withdrawn): there is simply no update.
     if (answer.status === 404) {
-      if (manual) await this.#upToDate();
+      if (manual) await this.#upToDate(source, false);
       return null;
     }
     if (answer.status !== 200) return fail(`The update server answered HTTP ${answer.status}.`);
@@ -484,7 +503,10 @@ export class Updater {
   }
 
   /** Windows: the browser downloads the zip parseFeed allowed; the app changes nothing. */
-  async #offerInBrowser(offer: UpdateOffer): Promise<void> {
+  async #offerInBrowser(offer: UpdateOffer, platform: UpdatePlatform): Promise<void> {
+    // An unsigned Mac build can never install over itself: the download page, not the zip, and nothing held.
+    const mac = platform === "darwin";
+    const target = mac ? DESKTOP_DOWNLOAD_PAGE : offer.url;
     const autoChecks = this.#opts.getAutoChecks();
     this.#setChecking(true);
     const answer = await this.#opts.prompts.offer(offer, this.#opts.currentVersion, autoChecks);
@@ -496,7 +518,7 @@ export class Updater {
       return;
     }
     try {
-      await this.#opts.openDownload(offer.url);
+      await this.#opts.openDownload(target);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.#opts.log?.(`n-dx desktop: could not open the update download (${message})`);
@@ -504,15 +526,10 @@ export class Updater {
       return;
     }
     await this.#opts.prompts.inform(
-      `Downloading version ${offer.version} in your browser`,
-      "When it finishes, quit n-dx Desktop, then replace its folder with the n-dx Desktop folder from the downloaded zip. Your settings are kept. The hub and any runs keep going.",
-    );
-  }
-
-  async #unsigned(version: string): Promise<void> {
-    await this.#opts.prompts.inform(
-      "This copy cannot install updates",
-      `It is not signed for release, and macOS installs an update only over a copy signed by the same developer. Download version ${version} from ${DOWNLOAD_PAGE} instead.`,
+      mac ? `Version ${offer.version} is on the download page` : `Downloading version ${offer.version} in your browser`,
+      mac
+        ? "This copy is not signed for release, so it cannot update itself. Download the new version from the page that just opened, let any running work finish, then quit n-dx Desktop, replace it in Applications and reopen it promptly. Reopening restarts the hub from the new version. Your settings are kept."
+        : "When it finishes, quit n-dx Desktop, then replace its folder with the n-dx Desktop folder from the downloaded zip. Your settings are kept. The hub and any runs keep going.",
     );
   }
 

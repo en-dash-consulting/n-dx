@@ -164,6 +164,8 @@ Re-run `ndx init --no-commit .` after editing `packages/core/assistant-assets/`.
 `tests/e2e/agents-md-size-budget.test.js` caps root + nested instructions:
 Codex truncates past `project_doc_max_bytes`. Put detail in `docs/`.
 
+[MCP authority](docs/architecture/hench-mcp-access.md).
+
 ## n-dx Orchestration Commands
 
 Run `ndx <command> --help` for full usage, or see `README.md` for the command reference and direct-tool-access aliases (`ndx rex`, `ndx hench`, `ndx sv`, or the standalone binaries).
@@ -255,7 +257,7 @@ Two MCP servers provide structured access to project data. They are configured i
 - `get_product`
 - `get_capability`
 
-**Write tools** (modify project state, use with care):
+**Restricted tools**:
 
 - `claim_task`
 - `release_task`
@@ -285,7 +287,7 @@ Two MCP servers provide structured access to project data. They are configured i
 - `get_route_tree`
 - `get_readiness`
 
-**Write tools** (modify project state, use with care):
+**Restricted tools**:
 
 - `set_file_archetype`
 

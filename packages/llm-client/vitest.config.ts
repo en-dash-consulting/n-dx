@@ -27,15 +27,17 @@ export default defineConfig({
     silent: "passed-only",
     // Shared: pin color detection so an ambient FORCE_COLOR in the developer's
     // shell cannot change test verdicts. See tests/setup-color-env.js.
+    // Run id for the per-worker temp dirs, and their removal at the end. See tests/setup-hermetic-run.js.
+    globalSetup: ["../../tests/setup-hermetic-run.js"],
     setupFiles: [
       "../../tests/setup-color-env.js",
-      "../../tests/setup-session-env.js", "../../tests/setup-exit-trace.js",
+      // The harness gives a temp ndx home, so no test reads the developer's
+      // credential store.
+      "../../tests/setup-hermetic-env.js", "../../tests/setup-exit-trace.js",
       // Clears TYPESAFE_API_KEY. askJev reads it from process.env by default,
       // so without this an ambient key turns any test that forgets to pass
       // `env` into a live, billed request. Moved here with the Jev client.
       "../../tests/setup-judgment-env.js",
-      // Temp ndx home, so no test reads the developer's credential store.
-      "../../tests/setup-ndx-home.js",
     ],
     include: ["tests/**/*.test.ts"],
     // Two projects over the same files: the ones that mock modules or globals

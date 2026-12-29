@@ -33,7 +33,7 @@ Then read the argument, if any:
 
 In claim mode, also gather what the claim rests on: the item's acceptance criteria, the parent chain from `get_item`, the commits that touched the relevant files (`git log --oneline -- <paths>`), and the claimed test mapping from `verify_criteria` (rex MCP) — called with **`runTests: false`**.
 
-Pass that flag explicitly. `verify_criteria` defaults `runTests` to `true`, which spawns whatever the project set as its test command in `.rex/config.json` — a command this step has not discovered, has not vetted, and cannot narrow, at a point where the skill has promised to change nothing. The mapping of criteria to test files is the part you need here; running them is Step 2's job.
+Pass `runTests: false` explicitly to request only the mapping. This is also the default. With `runTests: true`, Rex can run the configured test command in a trusted repository. Keep execution in Step 2, after you have checked the command and its scope.
 
 State the resolved target in one line before continuing — mode, what is in scope, and what is not.
 

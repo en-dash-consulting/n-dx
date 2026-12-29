@@ -36,7 +36,7 @@ import {
   setupRexDir,
   setupSourcevisionDir,
   waitForPidExit,
-  withSandboxedClaudeConfig,
+  withHarnessEnv,
 } from "./e2e-helpers.js";
 
 const FIXTURE = join(import.meta.dirname, "fixture-extension");
@@ -73,12 +73,12 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf-8"));
 const env = () => ({ ...process.env, N_DX_HOME: home, NDX_HOME: "" });
 
 /** Run the CLI, keeping stdout, stderr and the exit code whatever happens. */
-function ndx(args, { cwd = workDir } = {}) {
+function ndx(args, { cwd = workDir, harness } = {}) {
   const result = spawnSync(process.execPath, [CLI_PATH, ...args], {
     encoding: "utf-8",
     timeout: DEFAULT_TIMEOUT,
     windowsHide: true,
-    ...withSandboxedClaudeConfig({ cwd, env: env() }),
+    ...withHarnessEnv({ cwd, env: env(), harness }),
   });
   return { stdout: result.stdout ?? "", stderr: result.stderr ?? "", code: result.status };
 }
@@ -203,7 +203,7 @@ describe("the fixture extension through the CLI", () => {
   });
 
   it.skipIf(process.platform === "win32")("forwards SIGTERM and passes the extension's exit code through", async () => {
-    const child = spawn(process.execPath, [CLI_PATH, "fixture", "wait"], { cwd: workDir, env: env(), stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [CLI_PATH, "fixture", "wait"], { ...withHarnessEnv({ cwd: workDir, env: env() }), stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
@@ -298,6 +298,11 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
   let canBindPorts = true;
   /** Every sidecar pid seen, for the sweep in afterAll. */
   const sidecarPids = new Set();
+  /**
+   * Every project-server pid seen while the hub was up, for the same sweep:
+   * the last test stops the hub, so afterAll cannot ask it any more.
+   */
+  const projectPids = new Set();
 
   const auth = () => ({ "X-Ndx-Token": token });
   const get = (path, headers = auth()) => hubRequest(port, path, { headers });
@@ -313,6 +318,13 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
     const body = JSON.parse(res.text);
     sidecarPids.add(body.pid);
     return body;
+  }
+
+  /** Records the pid of every project server the running hub reports. */
+  async function recordProjectPids() {
+    const { status, body } = await getJson("/api/hub/projects");
+    expect(status).toBe(200);
+    for (const p of body.projects) if (typeof p.pid === "number") projectPids.add(p.pid);
   }
 
   const fixtureView = async (query = "") =>
@@ -339,17 +351,15 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
     const started = ndx(["start", "--hub", `--port=${port}`, repo], { cwd: repo });
     expect(started.code, started.stderr + started.stdout).toBe(0);
     token = readFileSync(join(home, "auth.token"), "utf-8").trim();
+    await recordProjectPids();
   }, 120_000);
 
   afterAll(async () => {
     if (!canBindPorts) return;
-    const pids = [...sidecarPids];
-    try {
-      const { body } = await getJson("/api/hub/projects");
-      for (const p of body.projects ?? []) if (typeof p.pid === "number") pids.push(p.pid);
-    } catch {
-      // the hub has already stopped — the last test stops it
-    }
+    // Only pids this suite recorded: the hub's own, its sidecars' and its
+    // project servers'. The hub has usually stopped by now, so nothing is
+    // asked of it here.
+    const pids = [...sidecarPids, ...projectPids];
     if (existsSync(join(home, "hub.pid"))) pids.unshift(readJson(join(home, "hub.pid")).pid);
     for (const pid of pids) {
       if (typeof pid !== "number" || !isAlive(pid)) continue;
@@ -525,11 +535,12 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
 
   it("stops a removed user extension before purging or revealing another copy", async () => {
     if (!canBindPorts) return;
-    ndxOk(["extensions", "add", extensionDir]);
+    // `add` and `remove` run the real npm (a local directory, no network).
+    ndxOk(["extensions", "add", extensionDir], { harness: { tools: ["npm"] } });
     ndxOk(["extensions", "enable", "fixture", "--yes"]);
     const running = (await echo()).pid;
     try {
-      ndxOk(["extensions", "remove", "fixture", "--purge"]);
+      ndxOk(["extensions", "remove", "fixture", "--purge"], { harness: { tools: ["npm"] } });
       expect(await waitForPidExit(running, 15_000)).toBe(true);
       expect((await get("/x/fixture/")).status).toBe(404);
     } finally {
@@ -574,6 +585,7 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
   it("exits its sidecar after an abrupt hub death and restarts without an orphan", async () => {
     if (!canBindPorts) return;
     const sidecar = (await echo()).pid;
+    await recordProjectPids();
     const hubPid = readJson(join(home, "hub.pid")).pid;
     process.kill(hubPid, "SIGKILL");
     expect(await waitForPidExit(hubPid, 15_000)).toBe(true);
@@ -588,6 +600,7 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
       await expect.poll(async () => (await get(`/p/${PROJECT_ID}/api/status`)).status, { timeout: 15_000 }).toBe(200);
       ndxOk(["start", "--hub", `--port=${port}`, repo], { cwd: repo });
     }
+    await recordProjectPids();
     expect(readJson(join(home, "hub.pid")).pid).not.toBe(hubPid);
     expect((await echo()).pid).not.toBe(sidecar);
   });
@@ -595,6 +608,7 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
   it("ndx hub stop stops the sidecar with the hub", async () => {
     if (!canBindPorts) return;
     const sidecar = (await echo()).pid;
+    await recordProjectPids();
     ndxOk(["hub", "stop", `--port=${port}`]);
     expect(await waitForPidExit(sidecar, 20_000)).toBe(true);
   });

@@ -24,6 +24,7 @@ import { writePRD } from "../helpers/rex-dir-test-support.js";
 import { PRD_TREE_DIRNAME } from "../../src/store/index.js";
 import { SCHEMA_VERSION } from "../../src/schema/index.js";
 import type { PRDItem } from "../../src/schema/index.js";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 
@@ -85,7 +86,7 @@ async function snapshotTree(dir: string): Promise<Record<string, string>> {
 }
 
 function run(args: string[], expectFail = false): string {
-  const proc = spawnSync("node", [cliPath, ...args], { encoding: "utf-8", timeout: 30000, stdio: ["ignore", "pipe", "pipe"] });
+  const proc = spawnSync("node", [cliPath, ...args], { env: hermeticEnv(), encoding: "utf-8", timeout: 30000, stdio: ["ignore", "pipe", "pipe"] });
   const output = (proc.stdout ?? "") + (proc.stderr ?? "");
   if (proc.status !== 0 && !expectFail) throw new Error(`rex ${args.join(" ")} exited ${proc.status}:\n${output}`);
   if (proc.status === 0 && expectFail) throw new Error(`rex ${args.join(" ")} unexpectedly succeeded:\n${output}`);

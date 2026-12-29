@@ -14,15 +14,32 @@
  * - **Filesystem.** Read and write only the project directory and a private
  *   scratch directory. Read the toolchain (`/usr`, `/bin`, the Node install,
  *   the package store). Nothing under the operator's home except what the
- *   policy names. Project state the agent must not touch (`.hench/`, `.rex/`,
- *   the `.ndx/` container) is masked for tool children; the vendor CLI keeps
- *   `.rex/` because the rex MCP server it starts writes the PRD there. The
+ *   policy names. Project state the agent must not touch (`.hench/`, the
+ *   `.ndx/` container, the local config) is masked for tool children, except
+ *   that they may read, never write, the PRD directory (`.rex/` or
+ *   `.ndx/rex/`) and hench's config file; run records, MCP state and locks
+ *   stay hidden. The vendor CLI may write the PRD because the rex MCP server
+ *   it starts writes there. The
  *   repository's git control files (`.git/config`, hooks, `commondir`,
  *   `info/attributes`) are read-only to every confined process, because
  *   hench's own git runs unconfined and would run whatever program a child
  *   configured there (`core.fsmonitor`, a filter driver, `gpg.program`).
- * - **Network.** `none` for tool children — the parent makes the LLM calls,
- *   a test suite or build has no business on the network. `vendor` for the
+ * - **Network.** `loopback` by default for tool children — the parent makes
+ *   the LLM calls, so a test suite or build gets localhost and Unix sockets,
+ *   and nothing else: no other host, no DNS, no Docker or ssh-agent socket.
+ *   On macOS Seatbelt limits Unix sockets to the project and scratch
+ *   directories ({@link seatbeltLoopbackRules}). On Linux `loopback` is a
+ *   private per-run network namespace (`bwrap --unshare-net`) with its own
+ *   loopback and abstract-socket namespace, so it reaches no host listener,
+ *   and is the same namespace as `none`; pathname Unix sockets follow the
+ *   mount plan, so a child can bind one anywhere it can write (the project,
+ *   scratch and the host validation slot). On macOS Seatbelt can name an exact port but not a range or the
+ *   run's own ephemeral listeners, so `loopback` reaches every listener on
+ *   the host's loopback (other worktrees' dev servers, the hub, local
+ *   databases); that is the accepted trade-off. An operator who wants
+ *   loopback denied on macOS sets `sandbox.network` to `none`, which denies
+ *   all network there. Change 9a63b049 may narrow macOS further where
+ *   Seatbelt can enforce it. `vendor` for the
  *   vendor CLI on macOS: TCP to port 443 on any host, the system resolver
  *   (mDNSResponder, not raw UDP 53), loopback, and Unix sockets only inside the
  *   project and scratch directories. Seatbelt cannot filter by hostname or by
@@ -44,7 +61,7 @@
  */
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, statSync, unlinkSync } from "node:fs";
-import { delimiter, dirname, join, resolve, sep } from "node:path";
+import { delimiter, dirname, join, relative, resolve, sep } from "node:path";
 import { buildShellInvocation, execFileSyncCli, execFileSyncNoShell, isExecutableOnPath } from "./exec.js";
 import { NDX_CONTAINER_DIRNAME, detectLayoutMode, resolveLayout, resolveNdxHome } from "./layout.js";
 import { AUTH_TOKEN_FILENAME } from "./auth-token.js";
@@ -59,7 +76,7 @@ import { isLocalConfigTracked } from "./repo-trust.js";
 export type SandboxSpawnKind = "tool" | "vendor-cli" | "git-hook";
 
 /** Network reach a confined process gets. */
-export type SandboxNetwork = "none" | "vendor" | "allow";
+export type SandboxNetwork = "none" | "loopback" | "vendor" | "allow";
 
 export interface SandboxPolicy {
   kind: SandboxSpawnKind;
@@ -132,26 +149,53 @@ export const HOME_SECRET_DIRS: readonly string[] = [
   ".pypirc",
 ];
 
+/** Hench's config file in both layouts. */
+function henchConfigFilesFor(projectDir: string): string[] {
+  return [
+    join(resolveLayout(projectDir, { mode: "legacy" }).henchDir, "config.json"),
+    join(resolveLayout(projectDir, { mode: "ndx" }).henchDir, "config.json"),
+  ];
+}
+
 /**
  * Project state a confined process must not touch, in both layouts, from the
- * layout resolver rather than spelled here. A tool child is kept out of all of
- * n-dx's state; the vendor CLI may read and write the PRD (the rex MCP server
- * it starts writes there) but not hench's own configuration. In a legacy
- * project the vendor CLI may not create the `.ndx/` container either: its
- * appearance would move every later layout lookup (PRD, hench state, local
- * config) into a directory the child wrote.
+ * layout resolver rather than spelled here. A tool child is kept out of
+ * hench's state, the `.ndx/` container and the operator's local config (which
+ * holds the sandbox setting itself), except for what
+ * {@link readableProjectPathsFor} re-opens read-only; the vendor CLI may read
+ * and write the PRD (the rex MCP server it starts writes there) but not
+ * hench's own configuration. In a legacy project the vendor CLI may not
+ * create the `.ndx/` container either: its appearance would move every later
+ * layout lookup (PRD, hench state, local config) into a directory the child
+ * wrote.
  */
 export function maskedProjectPathsFor(kind: SandboxSpawnKind, projectDir: string): string[] {
   const legacy = resolveLayout(projectDir, { mode: "legacy" });
-  const ndx = resolveLayout(projectDir, { mode: "ndx" });
   const container = join(projectDir, NDX_CONTAINER_DIRNAME);
   if (kind === "tool") {
-    return [legacy.henchDir, legacy.rexDir, container];
+    return [legacy.henchDir, container, legacy.localConfigFile];
   }
   if (kind === "git-hook") return [];
-  const paths = [join(legacy.henchDir, "config.json"), join(ndx.henchDir, "config.json")];
+  const paths = henchConfigFilesFor(projectDir);
   if (detectLayoutMode(projectDir) === "legacy") paths.push(container);
   return paths;
+}
+
+/**
+ * Project state a tool child may read but never write, in both layouts: the
+ * PRD directory and hench's config file. Their tracked content is readable
+ * through `.git` anyway, and a test suite reads the checkout's own PRD and
+ * guard. Writes stay denied, because a child that could write the PRD could
+ * forge task status or break hench's PRD lock. Run records, MCP state, locks
+ * and the rest of `.hench/` and `.ndx/` stay masked. These paths sit inside
+ * masked state, so each backend applies them after the mask. Other kinds get
+ * none: the vendor CLI already writes the PRD, and a git hook reads the tree.
+ */
+export function readableProjectPathsFor(kind: SandboxSpawnKind, projectDir: string): string[] {
+  if (kind !== "tool") return [];
+  const legacy = resolveLayout(projectDir, { mode: "legacy" });
+  const ndx = resolveLayout(projectDir, { mode: "ndx" });
+  return [legacy.rexDir, ndx.rexDir, ...henchConfigFilesFor(projectDir)];
 }
 
 /**
@@ -323,10 +367,17 @@ function probeBackendUsable(backend: "seatbelt" | "bwrap"): boolean {
 
 export type OsSandboxMode = "on" | "off";
 
+/** The network levels an operator may choose for tool children. */
+export type ToolNetwork = Extract<SandboxNetwork, "none" | "loopback" | "allow">;
+
+function isToolNetwork(n: unknown): n is ToolNetwork {
+  return n === "none" || n === "loopback" || n === "allow";
+}
+
 export interface SandboxSetting {
   mode: OsSandboxMode;
-  /** Network reach for tool children. The vendor CLI always gets at least `vendor`. */
-  toolNetwork: Extract<SandboxNetwork, "none" | "allow">;
+  /** Network reach for tool children (default `loopback`). The vendor CLI always gets at least `vendor`. */
+  toolNetwork: ToolNetwork;
   /** Where the effective values came from, for the run's posture line. */
   source: "default" | "env" | "local-config" | "user-config";
 }
@@ -360,12 +411,12 @@ export function resolveSandboxSetting(
 ): SandboxSetting {
   const env = options.env ?? process.env;
   let mode: OsSandboxMode | undefined;
-  let network: "none" | "allow" | undefined;
+  let network: ToolNetwork | undefined;
   let source: SandboxSetting["source"] = "default";
 
   const take = (m: unknown, n: unknown, from: SandboxSetting["source"]): void => {
     if (mode === undefined && (m === "on" || m === "off")) { mode = m; source = from; }
-    if (network === undefined && (n === "none" || n === "allow")) { network = n; if (source === "default") source = from; }
+    if (network === undefined && isToolNetwork(n)) { network = n; if (source === "default") source = from; }
   };
 
   take(env[SANDBOX_MODE_ENV], env[SANDBOX_NETWORK_ENV], "env");
@@ -379,7 +430,7 @@ export function resolveSandboxSetting(
   const user = readSandboxSection(join(home, "config.json"));
   if (user) take(user.mode, user.network, "user-config");
 
-  return { mode: mode ?? "on", toolNetwork: network ?? "none", source };
+  return { mode: mode ?? "on", toolNetwork: network ?? "loopback", source };
 }
 
 /** Quote a path for an SBPL string literal. */
@@ -528,7 +579,7 @@ export const SANDBOX_MACH_SERVICES: readonly string[] = [
   "com.apple.FSEvents",
 ];
 
-/** Name resolution, for a process that has network at all. Without these a `none` child cannot exfiltrate through DNS lookups. */
+/** Name resolution, for a process that reaches other hosts. Without these a `none` or `loopback` child cannot exfiltrate through DNS lookups. */
 export const SANDBOX_MACH_SERVICES_DNS: readonly string[] = [
   "com.apple.dnssd.service",
   "com.apple.mDNSResponder",
@@ -599,10 +650,35 @@ function seatbeltReadWriteExtras(policy: SandboxPolicy, securityCacheDir: () => 
 /** The system resolver's socket; with it, the vendor profile needs no UDP 53. */
 const MDNS_RESPONDER_SOCKET = "/private/var/run/mDNSResponder";
 
+/** Whether a network level reaches hosts beyond loopback, and so needs name resolution. */
+function reachesOtherHosts(network: SandboxNetwork): boolean {
+  return network === "vendor" || network === "allow";
+}
+
+/**
+ * Loopback and the sandbox's own Unix sockets: bind and accept on localhost,
+ * connect to localhost, and Unix sockets only under the project and scratch
+ * directories, where the sandbox's own processes create them (not the Docker
+ * or ssh-agent socket). Shared by `loopback` and `vendor`.
+ */
+function seatbeltLoopbackRules(policy: SandboxPolicy): string[] {
+  const own = [policy.projectDir, policy.tmpDir].map(sbplString);
+  return [
+    // A `(local ip …)` filter on network-outbound matches the unbound source
+    // address of every connect, so it would admit all egress; bind and accept
+    // take the local filter, connect the remote one.
+    "(allow network-bind network-inbound (local ip \"localhost:*\"))",
+    "(allow network-outbound (remote ip \"localhost:*\"))",
+    `(allow network-bind ${own.map((p) => `(local unix-socket (subpath ${p}))`).join(" ")})`,
+    `(allow network-outbound ${own.map((p) => `(remote unix-socket (subpath ${p}))`).join(" ")})`,
+    "(allow system-socket)",
+  ];
+}
+
 function machServicesFor(policy: SandboxPolicy): string[] {
   return [
     ...SANDBOX_MACH_SERVICES,
-    ...(policy.network === "none" ? [] : SANDBOX_MACH_SERVICES_DNS),
+    ...(reachesOtherHosts(policy.network) ? SANDBOX_MACH_SERVICES_DNS : []),
     ...(policy.kind === "vendor-cli" ? SANDBOX_MACH_SERVICES_VENDOR : []),
   ];
 }
@@ -665,23 +741,15 @@ export function buildSeatbeltProfile(
     case "none":
       lines.push("(deny network*)");
       break;
-    case "vendor": {
+    case "loopback":
+      lines.push(...seatbeltLoopbackRules(policy));
+      break;
+    case "vendor":
       // TLS anywhere; DNS through the system resolver's socket, never raw UDP.
       lines.push("(allow network-outbound (remote tcp \"*:443\"))");
       lines.push(`(allow network-outbound (remote unix-socket (subpath ${sbplString(MDNS_RESPONDER_SOCKET)})))`);
-      // Loopback. A `(local ip …)` filter on network-outbound matches the
-      // unbound source address of every connect, so it would admit all
-      // egress; bind and accept take the local filter, connect the remote one.
-      lines.push("(allow network-bind network-inbound (local ip \"localhost:*\"))");
-      lines.push("(allow network-outbound (remote ip \"localhost:*\"))");
-      // Unix sockets only where the sandbox's own processes create them; not
-      // the Docker socket or the ssh-agent socket.
-      const own = [policy.projectDir, policy.tmpDir].map(sbplString);
-      lines.push(`(allow network-bind ${own.map((p) => `(local unix-socket (subpath ${p}))`).join(" ")})`);
-      lines.push(`(allow network-outbound ${own.map((p) => `(remote unix-socket (subpath ${p}))`).join(" ")})`);
-      lines.push("(allow system-socket)");
+      lines.push(...seatbeltLoopbackRules(policy));
       break;
-    }
     case "allow":
       lines.push("(allow network*)");
       lines.push("(allow system-socket)");
@@ -692,6 +760,15 @@ export function buildSeatbeltProfile(
   if (masked.length) {
     lines.push("; masked: project state and credentials (last so they win)");
     lines.push(`(deny file-read* file-write* ${masked.map((m) => `(subpath ${sbplString(m)}) (literal ${sbplString(m)})`).join(" ")})`);
+  }
+  const readable = readableProjectPathsFor(policy.kind, policy.projectDir);
+  if (readable.length) {
+    // After the mask, so the read grant wins for these paths only; the write
+    // denial after it keeps them read-only.
+    const filters = readable.map((m) => `(subpath ${sbplString(m)}) (literal ${sbplString(m)})`).join(" ");
+    lines.push("; readable project state: the PRD and the hench config, read-only");
+    lines.push(`(allow file-read* ${filters})`);
+    lines.push(`(deny file-write* ${filters})`);
   }
   const slotDir = validationSlotDirFor(policy);
   if (slotDir) {
@@ -727,13 +804,17 @@ interface BwrapPlan {
  * mount points it creates on the host when {@link SandboxPolicy.placeholders}
  * is set.
  */
-function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind): BwrapPlan {
+function planBwrap(
+  policy: SandboxPolicy,
+  kindOf: (p: string) => SandboxPathKind,
+  realOf: (p: string) => string = realOr,
+): BwrapPlan {
   const args: string[] = ["--die-with-parent", "--new-session", "--unshare-pid"];
   for (const root of SYSTEM_READ_ROOTS_LINUX) {
     if (kindOf(root)) args.push("--ro-bind", root, root);
   }
   args.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp");
-  if (policy.network !== "none") {
+  if (reachesOtherHosts(policy.network)) {
     for (const dir of RESOLVER_RUN_DIRS) args.push("--ro-bind-try", dir, dir);
   }
   // A vendor CLI rewrites files in the home directory by temp-and-rename, so
@@ -753,11 +834,40 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
   /** Strictly inside a writable root: a placeholder never replaces the root itself. */
   const isInsideWritable = (p: string) => writable.some((w) => p !== w && isWithin(w, p));
 
+  // bwrap resolves a bind's source on the host, following symlinks, so a
+  // protected path the child replaced with a link (an absent `.ndx/rex`,
+  // `.git/hooks` or `.hench/config.json` it created in an earlier spawn)
+  // would mount the link's target: the home directory, say, with the
+  // credentials masked only at their real paths. A path inside a writable
+  // root is bound only when its real location is somewhere this policy
+  // already grants and neither lies inside nor holds a credential or a masked
+  // project path: masks apply at real paths, so a link to the project root,
+  // `.n-dx.local.json` or a toolchain root that holds a credential would mount
+  // the unmasked host content. Otherwise it is left unbound: inside the
+  // sandbox the link then points at nothing mounted, or resolves through the
+  // masked view. Only a link is judged so: an unlinked `.ndx/rex` sits inside
+  // the masked `.ndx` by design. A read-only control file left unbound this
+  // way is not pinned, the same gap an absent one has on Linux (see the git
+  // loop below); Seatbelt checks the resolved path and needs none of this.
+  const granted = [...writable, ...SYSTEM_READ_ROOTS_LINUX, ...readOnlyRootsFor(policy)].map(realOf);
+  const guarded = [...homeSecretPaths(policy), ...maskedProjectPaths(policy)].map(realOf);
+  const escapes = (p: string): boolean => {
+    const root = writable.find((w) => p !== w && isWithin(w, p));
+    if (root === undefined) return false;
+    const real = realOf(p);
+    // Where p would be with no link under its writable root: a root that is
+    // itself reached through a link (a temp directory under /tmp, say) moves
+    // every path, linked or not.
+    if (real === p || real === join(realOf(root), relative(root, p))) return false;
+    if (guarded.some((g) => isWithin(g, real) || isWithin(real, g))) return true;
+    return !granted.some((r) => isWithin(r, real));
+  };
+
   // Pin each git directory with a bind onto itself: a mount point cannot be
   // renamed or removed, so the child cannot swap in a `.git` of its own.
   const git = gitControlPathsFor(policy.projectDir);
   for (const dir of git.dirs) {
-    if (isWritable(dir) && kindOf(dir) === "dir") args.push("--bind", dir, dir);
+    if (isWritable(dir) && kindOf(dir) === "dir" && !escapes(dir)) args.push("--bind", dir, dir);
   }
 
   const container = join(policy.projectDir, NDX_CONTAINER_DIRNAME);
@@ -781,20 +891,30 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
   // Linux a child can still create a missing `commondir`, `config.worktree`,
   // `hooks/` or `info/attributes`; Seatbelt denies those as well.
   for (const path of git.readOnly) {
-    if (isWritable(path) && kindOf(path)) args.push("--ro-bind", path, path);
+    if (isWritable(path) && kindOf(path) && !escapes(path)) args.push("--ro-bind", path, path);
   }
   const gitPaths = new Set(git.readOnly);
   for (const path of readOnlyProjectPathsFor(policy.kind, policy.projectDir)) {
     if (gitPaths.has(path)) continue;
-    if (kindOf(path)) args.push("--ro-bind", path, path);
-    else coverAbsent(path);
+    if (kindOf(path)) {
+      if (!escapes(path)) args.push("--ro-bind", path, path);
+    } else coverAbsent(path);
   }
-  for (const masked of maskedProjectPaths(policy)) {
+  const maskedPaths = maskedProjectPaths(policy);
+  for (const masked of maskedPaths) {
     const kind = kindOf(masked);
     // tmpfs only mounts on a directory; a file is covered by an empty one.
     if (kind === "dir") args.push("--tmpfs", masked);
     else if (kind === "file") args.push("--ro-bind", "/dev/null", masked);
     else coverAbsent(masked);
+  }
+  // After the masks, so a bind into a masked directory's tmpfs sits on top of
+  // it. An absent path inside a mask needs nothing: the child's writes there
+  // land in the tmpfs and vanish.
+  for (const path of readableProjectPathsFor(policy.kind, policy.projectDir)) {
+    if (kindOf(path)) {
+      if (!escapes(path)) args.push("--ro-bind", path, path);
+    } else if (!maskedPaths.some((m) => isWithin(m, path))) coverAbsent(path);
   }
   for (const target of placeholders) args.push("--ro-bind", "/dev/null", target);
   for (const secret of homeSecretPaths(policy)) {
@@ -807,9 +927,16 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
   // creates it first).
   const slotDir = validationSlotDirFor(policy);
   if (slotDir && kindOf(slotDir) === "dir") args.push("--bind", slotDir, slotDir);
-  // Only `none` can be enforced: bubblewrap either keeps the host network or
-  // drops it, so `vendor` is the host network on Linux, unrestricted.
-  if (policy.network === "none") args.push("--unshare-net");
+  // bubblewrap either keeps the host network or drops it, so `vendor` is the
+  // host network on Linux, unrestricted. `none` and `loopback` both get a new
+  // network namespace and are the same namespace here: bwrap brings `lo` up in
+  // it (127.0.0.1/8, ::1), so a server on 127.0.0.1:0 or ::1 accepts a
+  // connection, an outside host is ENETUNREACH, DNS fails with EAI_AGAIN, and
+  // a listener on the host's loopback is ECONNREFUSED (tested with bubblewrap
+  // 0.13.1, root and non-root). That private loopback is stronger isolation
+  // than macOS gives `loopback`, and it means `none` does not deny loopback on
+  // Linux; only macOS distinguishes the two.
+  if (policy.network === "none" || policy.network === "loopback") args.push("--unshare-net");
   // The child's own PID namespace (`--unshare-pid`) hides every pid outside
   // it, the slot holder's included; say which namespaces those are.
   const outerPidNamespaces = slotDir ? outerPidNamespacesForChild() : undefined;
@@ -824,17 +951,23 @@ function planBwrap(policy: SandboxPolicy, kindOf: (p: string) => SandboxPathKind
  * binds rather than a whole-root bind so the home directory is simply
  * absent; masked project state is covered by an empty tmpfs (a directory) or
  * an empty read-only file (a file), which hides its contents and refuses
- * writes to it.
+ * writes to it. A tool child's readable project state (the PRD directory,
+ * the hench config) is bound read-only instead, on top of any such mask.
  *
  * `exists` and `isDir` probe the host; tests inject them. With only `exists`
  * given, an existing path counts as a directory unless `isDir` says otherwise.
+ * `real` resolves a path's real location; it defaults to the host's realpath
+ * when nothing is injected, and to the path itself when `exists` or `isDir`
+ * is, so a test's invented paths never meet the host filesystem.
  */
 export function buildBwrapArgs(
   policy: SandboxPolicy,
   exists?: (p: string) => boolean,
   isDir?: (p: string) => boolean,
+  real?: (p: string) => string,
 ): string[] {
-  return planBwrap(policy, pathKindProbe(exists, isDir)).args;
+  const realOf = real ?? (exists || isDir ? (p: string) => p : realOr);
+  return planBwrap(policy, pathKindProbe(exists, isDir), realOf).args;
 }
 
 function pathKindProbe(exists?: (p: string) => boolean, isDir?: (p: string) => boolean): (p: string) => SandboxPathKind {
@@ -963,10 +1096,14 @@ function installRoot(nodeBinary: string): string {
 }
 
 /**
- * The read-only roots a Node toolchain needs: the directory tree holding the
- * running `node` binary, the one holding the `node` on PATH, and, when set,
- * the pnpm store and nvm directory. Derived from the parent's environment so a
- * sandboxed `npm test` finds the same binaries the operator's shell would.
+ * The read-only roots the project's toolchains need: the directory tree
+ * holding the running `node` binary, the one holding the `node` on PATH, and,
+ * when set, the roots the toolchain managers name in the environment — pnpm,
+ * nvm, volta and fnm for Node, GOROOT/GOPATH for Go, CARGO_HOME/RUSTUP_HOME
+ * for Rust, and PYENV_ROOT for pyenv, whose shims on PATH are scripts under
+ * it. Derived from the parent's environment so a sandboxed `npm test` finds
+ * the same binaries the operator's shell would. No other path under the home
+ * directory is added, and PATH entries are never turned into roots.
  *
  * Both binaries count because they can differ: under the standalone
  * executable (n-dx Desktop's built-in ndx) `process.execPath` is ndx itself,
@@ -983,7 +1120,7 @@ export function nodeToolchainRoots(
   roots.add(installRoot(execPath));
   const pathNode = findNode(env);
   if (pathNode) roots.add(installRoot(pathNode));
-  for (const name of ["PNPM_HOME", "NVM_DIR", "VOLTA_HOME", "FNM_DIR", "npm_config_store_dir", "GOROOT", "GOPATH", "CARGO_HOME", "RUSTUP_HOME"]) {
+  for (const name of ["PNPM_HOME", "NVM_DIR", "VOLTA_HOME", "FNM_DIR", "npm_config_store_dir", "GOROOT", "GOPATH", "CARGO_HOME", "RUSTUP_HOME", "PYENV_ROOT"]) {
     const v = env[name];
     if (v) roots.add(v);
   }

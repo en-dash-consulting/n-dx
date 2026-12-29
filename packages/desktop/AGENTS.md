@@ -109,19 +109,17 @@ earlier `--dir` run left, so the app can be stapled in between. macOS only, **no
 - Signing is ad-hoc unless `NDX_DESKTOP_SIGN_IDENTITY` names a Developer ID
   Application identity (full name, ending in `(<TEAMID>)`): then every nested binary, framework and helper is
   signed inside out, with hardened runtime, timestamp and
-  `build/entitlements.mac.plist`, which grants only `allow-jit` (tested
-  without `allow-unsigned-executable-memory`; `RELEASING.md` step 5 says what to
-  do if an Intel Mac fails). The built-in `ndx` gets
-  `build/entitlements.ndx.plist` instead, which adds that key: x64 Node needs
-  it. Every entitlement needs a written reason, and
-  `tests/unit/entitlements.test.ts` pins both granted lists. Notarization
-  belongs to the release workflow.
+  `build/entitlements.mac.plist`, which grants only `allow-jit` (`RELEASING.md`
+  step 5 covers an Intel Mac failing). The built-in `ndx` gets
+  `build/entitlements.ndx.plist`, which adds `allow-unsigned-executable-memory`:
+  x64 Node needs it. Every entitlement needs a written reason, and
+  `tests/unit/entitlements.test.ts` pins both lists. Notarization belongs to
+  the release workflow.
 - Releases: `.github/workflows/desktop-release.yml`, run by hand from `main`,
   never part of `release.yml`. Version scheme, secrets and steps are in
   `RELEASING.md`; `tests/unit/desktop-release-workflow.test.js` (root) holds
   its rules.
-- Check a build: `node tests/smoke/desktop.smoke.mjs --app="release/arm64/n-dx Desktop.app"`
-  (after `package:mac --dir`).
+- Check a build: `node tests/smoke/desktop.smoke.mjs --app="release/arm64/n-dx Desktop.app"`.
 - Windows: `package:win [--arch=x64|arm64|all] [--out=<dir>] [--dir] [--reuse-ndx]`
   makes `n-dx-Desktop-<version>-win32-<arch>.zip`, same rules: Electron through
   `@electron/get`, zips by Windows' own `tar.exe`, icon and version resource by
@@ -134,16 +132,14 @@ earlier `--dir` run left, so the app can be stapled in between. macOS only, **no
   off before signing (`scripts/electron-fuses.mjs`, a byte patch: no
   `@electron/fuses`); the release workflow checks them with `--check`.
 - Both scripts put the standalone `ndx` in the app (`Contents/MacOS/ndx`,
-  `resources/ndx/ndx.exe`) through `scripts/standalone-ndx.mjs`, which runs the
-  root `scripts/build-exe.mjs` (fresh unless `--reuse-ndx`) and checks its
-  version against a throwaway runtime cache.
+  `resources/ndx/ndx.exe`) via `scripts/standalone-ndx.mjs`, which runs the
+  root `scripts/build-exe.mjs` (fresh unless `--reuse-ndx`) and checks its version.
 - macOS ships build-exe's sealed `ndx`; `scripts/sealed-runtime.mjs` seals its
   runtime in `Contents/Resources/ndx-runtime/`. Nothing may write there at run
   time. Windows runs a per-user copy (`src/main/bundled-ndx.ts`).
 - The sealed `ndx` ignores `NODE_OPTIONS` (SEA `execArgvExtension: "none"`, sealed build only; `sealed-runtime.mjs --check` tests it). Info.plist `LSEnvironment` sets `NODE_DISABLE_COMPILE_CACHE=1`, checked at packaging and release.
-- The window frame per platform is `src/shared/window-chrome.ts`: macOS
-  `hiddenInset`, Windows `titleBarOverlay` in the strip's colours, else the
-  system frame. The shell gets it as `?chrome=` for its padding.
+- The window frame per platform is `src/shared/window-chrome.ts` (macOS
+  `hiddenInset`, Windows `titleBarOverlay`, else system); the shell gets it as `?chrome=`.
 
 ## Updates
 
@@ -153,9 +149,11 @@ earlier `--dir` run left, so the app can be stapled in between. macOS only, **no
   "Updates"): `checkForUpdates()` only once held and quiet, `quitAndInstall()`
   only after `ndx hub stop --for-update`; call neither elsewhere. Only a hub
   whose health `execPath`/`packageRoot` is in the bundle is held or stopped.
-  Left open: a quit after the download whose stop refuses; the next launch
-  restarts that hub.
-- Windows (`install: "browser"`) only opens the allow-listed zip.
+  A quit after the download whose stop refuses leaves the hub for the next launch.
+- `install: "browser"`: Windows opens the allow-listed zip; an ad-hoc Mac build
+  opens `DESKTOP_DOWNLOAD_PAGE`, never holding or touching Squirrel (it cannot
+  install). `squirrel` stays for release-signed builds and `NDX_DESKTOP_UPDATE_FEED`.
+  `checkRunningHub` restarts a stale hub in both modes.
 - Feeds (`docs/public/desktop/*.json`) come from `scripts/update-feed.mjs`;
   commit none before a signed release (`RELEASING.md`).
 
@@ -167,5 +165,5 @@ earlier `--dir` run left, so the app can be stapled in between. macOS only, **no
   `NDX_DESKTOP_PROJECT`, `NDX_DESKTOP_HUB_PORT`. Smoke-test with a temporary
   `NDX_HOME` and another port, never the live hub on 3117.
 - `pnpm desktop:fixture up|down [--dir <tmp>] [--port <n>]` (root) builds and
-  tears down an isolated hub with two repos, a worktree and simulated runs; see
-  `README.md`. Needs the built core CLI; allowlisted as a `child_process` user.
+  tears down an isolated hub with two repos, a worktree and simulated runs
+  (`README.md`). Needs the built core CLI.

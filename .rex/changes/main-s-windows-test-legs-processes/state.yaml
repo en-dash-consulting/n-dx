@@ -6,7 +6,18 @@ items:
   "4391fb11-096a-40cb-9b7b-5a2d2fa6374d":
     lastModified: "2026-12-16T19:42:56.636Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "69c8a73f-6b78-49b3-82b2-ae02f1d6b7bf":
+    status: "completed"
+    startedAt: "2026-12-17T05:06:22.879Z"
+    completedAt: "2026-12-17T05:16:57.409Z"
+    endedAt: "2026-12-17T05:16:57.409Z"
+    activeIntervals: [{"end":"2026-12-17T05:09:45.939Z","start":"2026-12-17T05:06:22.879Z"},{"end":"2026-12-17T05:13:07.245Z","start":"2026-12-17T05:11:01.472Z"},{"end":"2026-12-17T05:16:57.409Z","start":"2026-12-17T05:16:57.409Z"}]
+    failureReason: "Test gate failed [command: node scripts/run-all-tests.mjs affected d1b15f968a37e8a730363d93fcd3e53e75b4c536]: web\nLast 20 lines of the test gate output:\n──────── root policy (static) ────────\n RUN  v5.1.2 /Users/ryankeith/work-internal/n-dx/.claude/worktrees/busy-goldwasser-3a75ae\n Test Files  9 passed (9)\n      Tests  271 passed (271)\n   Start at  00:12:47\n   Duration  7.24s (tests 94%, transform 3%, setup 2%, import 1%)\n──────── @n-dx/web ────────\n> @n-dx/web@1.0.1 test /Users/ryankeith/work-internal/n-dx/.claude/worktrees/busy-goldwasser-3a75ae/packages/web\n> node ../../scripts/run-vitest-bind-aware.mjs web\ntest-gate: excluded={\"profile\":\"web\",\"reason\":\"loopback unavailable\",\"files\":[\"tests/unit/server/capture-ask.test.ts\",\"tests/unit/server/capture-next-steps.test.ts\",\"tests/unit/server/capture-recommendations.test.ts\",\"tests/unit/server/con…\n[vitest-bind-aware] Required tests need local socket binding. Cannot run the complete selection.\n/Users/ryankeith/work-internal/n-dx/.claude/worktrees/busy-goldwasser-3a75ae/packages/web:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @n-dx/web@1.0.1 test: `node ../../scripts/run-vitest-bind-aware.mjs web`\nExit status 1\n──────── summary ────────\n  PASS  root policy (static)\n  FAIL  @n-dx/web             → .test-logs/n-dx-web.log\n1/2 suites passed — failed: @n-dx/web\ntest-gate: failed-suites=web\nValidation slot: ran inside the slot of the process that started this runner"
+    resolutionType: "code-change"
+    resolutionDetail: "54a616934: on win32, stopDashboardAndWait kills the dashboard tree with terminateProcessTree (taskkill /T /F, asynchronous and bounded) instead of a synchronous PowerShell Get-CimInstance query. Every step rejects naming \"tree kill\" or \"dashboard exit\" instead of returning as if it had succeeded. manual-dashboard-cleanup.test.ts requires the stand-in's terminate-route report on every OS; POSIX keeps exitCode 0. Fail-first: on the old helper, 4 of the 5 new tests in tests/unit/helpers/stop-dashboard-and-wait.test.ts fail (the Windows ones on the injected PowerShell call). Closed by hand on the user's instruction: hench's gate refused the web suite in its sandbox (\"loopback unavailable\"), an accepted cause (runs aa8c7ace, which also lacked node_modules, and cee0ae5a). Outside the sandbox: web suite 9922 passed, 1 failed, 14 skipped. The failure is hub-admission.test.ts \"pressure\" warn vs normal; it reads this Mac's memory pressure, fails the same way on its own, and the branch touches no hub file. Required root tests cli-dev + scheduler-startup 14/0. The real Windows timing comes from CI (criterion 6)."
+    lastModified: "2026-12-17T05:16:57.409Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "82b9c301-02a1-4fc1-941c-1cf8b70909e4":
     createdAt: "2026-12-16T16:58:56.076Z"
-    lastModified: "2026-12-16T19:43:17.125Z"
+    lastModified: "2026-12-17T04:43:49.027Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

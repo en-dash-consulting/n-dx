@@ -8,7 +8,7 @@
  *
  * Uses raw fetch with JSON-RPC payloads to avoid SDK version coupling.
  *
- * @see packages/web/tests/unit/server/routes-mcp.test.ts — unit-level MCP tests
+ * @see packages/web/tests/integration/server/routes-mcp.test.ts — unit-level MCP tests
  * @see tests/e2e/cli-start.test.js — server lifecycle tests
  */
 
@@ -16,8 +16,10 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync, spawn } from "node:child_process";
 import { cp, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { MCP_CONTRACT, contractToolNames } from "../helpers/hench-mcp-contract.js";
 import {
   createTmpDir,
+  hermeticEnv,
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
@@ -70,6 +72,43 @@ describe("MCP HTTP transport (e2e)", { timeout: 120_000 }, () => {
   let serverProcess;
   let canBindPorts = true;
 
+  for (const server of Object.keys(MCP_CONTRACT)) {
+    it(`${server}: HTTP exposes the independent inventory and rejects invalid requests`, async (context) => {
+      if (!canBindPorts) return context.skip('HTTP binding is unavailable in this sandbox');
+      const url = `http://localhost:${port}/mcp/${server}`;
+      const init = await jsonRpc(url, "initialize", {
+        protocolVersion: "2024-11-05", capabilities: {},
+        clientInfo: { name: "contract", version: "1" },
+      });
+      const call = async (method, params = {}) => (await jsonRpc(url, method, params, init.sessionId)).body;
+      const tools = await call("tools/list");
+      expect(tools.result.tools.map(t => t.name).sort()).toEqual(contractToolNames(server));
+      // Unmanaged baseline only; managed HTTP must refuse before connection.
+      const extraArgument = await call("tools/call", {
+        name: server === "rex" ? "get_capabilities" : "get_overview",
+        arguments: { undeclaredAuthority: "hench" },
+      });
+      expect(extraArgument.error).toBeUndefined();
+      expect(extraArgument.result.isError).not.toBe(true);
+      const resources = await call("resources/list");
+      expect(resources.result.resources.map(r => r.uri).sort()).toEqual([...MCP_CONTRACT[server].resources].sort());
+      expect((await call("resources/templates/list")).result.resourceTemplates).toEqual([]);
+      for (const uri of MCP_CONTRACT[server].resources) {
+        expect((await call("resources/read", { uri })).result.contents[0].uri).toBe(uri);
+      }
+      for (const [method, params] of [
+        ["tools/call", { name: "unknown_tool", arguments: {} }],
+        ["tools/call", { name: server === "rex" ? "get_overview" : "get_item", arguments: {} }],
+        ["tools/call", { name: server === "rex" ? "get_item" : "get_zone", arguments: { id: 42 } }],
+        ["resources/read", { uri: server === "rex" ? "sourcevision://summary" : "rex://prd" }],
+        ["unsupported/operation", {}],
+      ]) {
+        const result = await call(method, params);
+        expect(Boolean(result.error || result.result?.isError)).toBe(true);
+      }
+    });
+  }
+
   beforeAll(async () => {
     tmpDir = await createTmpDir("ndx-mcp-e2e-");
     await setupRexDir(tmpDir);
@@ -101,7 +140,7 @@ describe("MCP HTTP transport (e2e)", { timeout: 120_000 }, () => {
     // endpoints. The hub-proxied ones are covered by mcp-transport-hub.test.js.
     serverProcess = spawn("node", [CLI_PATH, "start", "--here", "--no-auth", "--port=" + port, tmpDir], {
       stdio: "pipe",
-      env: { ...process.env },
+      env: hermeticEnv({ ...process.env }),
     });
 
     let stderr = "";

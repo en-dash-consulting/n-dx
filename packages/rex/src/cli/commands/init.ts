@@ -15,7 +15,7 @@ import { info } from "../output.js";
 /**
  * Set to `v1` to give a project with no PRD the v1 folder tree instead of an
  * empty v2 tree. A test hook, not a user option: the shared vitest setup
- * (tests/setup-session-env.js) sets it so fixtures built on `rex add epic` keep
+ * (tests/hermetic-harness.mjs) sets it so fixtures built on `rex add epic` keep
  * a v1 tree, and the tests of the v2 default clear it. Kept out of help.
  */
 export const INIT_LAYOUT_ENV = "NDX_INIT_LAYOUT";

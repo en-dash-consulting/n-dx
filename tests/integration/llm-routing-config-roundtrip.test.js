@@ -26,6 +26,7 @@ import {
   TIER_MODELS,
   resolveModel,
 } from "../../packages/llm-client/dist/public.js";
+import { hermeticEnv } from "../hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 
@@ -36,6 +37,7 @@ function config(...args) {
     encoding: "utf-8",
     stdio: "pipe",
     timeout: 60_000,
+    env: hermeticEnv(),
   });
 }
 
@@ -58,7 +60,7 @@ afterEach(async () => {
 
 describe("routing config reaches resolveTaskModel", () => {
   it("warns that review routes have no effect but accepts review effort", async () => {
-    const route = spawnSync(process.execPath, [CLI_PATH, "config", "llm.routes.agent.review", "light", projectDir], { encoding: "utf8", timeout: 60_000 });
+    const route = spawnSync(process.execPath, [CLI_PATH, "config", "llm.routes.agent.review", "light", projectDir], { encoding: "utf8", timeout: 60_000, env: hermeticEnv() });
     expect(route.status).toBe(0);
     expect(route.stderr).toContain("effort-only");
     expect(route.stderr).toContain("reviewModel");

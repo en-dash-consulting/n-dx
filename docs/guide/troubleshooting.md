@@ -2,6 +2,8 @@
 
 Common issues and how to fix them. If your issue isn't listed here, use the `/ndx-feedback` skill in your assistant (Claude Code or Codex) to report it — it'll file a GitHub issue with your environment details automatically.
 
+Problems you meet in the dashboard (sign-in links, trust, credentials, refused runs) are covered with screenshots in [Dashboard Failures and Fixes](./dashboard-failures); setting up keys and tokens is in [Keys and Tokens](./keys-and-tokens).
+
 ## `ERR_MODULE_NOT_FOUND` on every `ndx` command
 
 **Problem**: Any `ndx` command crashes immediately with a stack trace like:

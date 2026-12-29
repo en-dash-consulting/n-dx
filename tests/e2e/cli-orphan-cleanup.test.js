@@ -39,6 +39,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { hermeticEnv } from "../hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 const PRELOAD_PATH = join(
@@ -119,12 +120,12 @@ function spawnAnalyze(tmpDir) {
   const child = spawn(process.execPath, [CLI_PATH, "analyze", tmpDir], {
     cwd: tmpDir,
     stdio: ["ignore", "pipe", "pipe"],
-    env: {
+    env: hermeticEnv({
       ...process.env,
       NODE_OPTIONS: withImportedNodeOptions(PRELOAD_PATH),
       NDX_TEST_ORPHAN_REDIRECT_SCRIPT: ORPHAN_DOUBLE_PATH,
       NDX_TEST_ORPHAN_PID_FILE: pidFile,
-    },
+    }),
   });
 
   const stdout = [];

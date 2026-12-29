@@ -266,6 +266,52 @@ update back from a Mac that already has it.
    bump, with the fix or a revert) and offer that. The bad release can stay
    published or be deleted; deleting it breaks only its own download links.
 
+## Unsigned preview
+
+`.github/workflows/desktop-preview.yml` builds an Apple silicon preview
+without any Apple credential and drafts it as a prerelease. Start it by hand
+from `main` (**Actions → Desktop preview → Run workflow**). It reads no secret,
+but its jobs run in the `desktop-release` environment, so a reviewer approves
+them.
+
+1. It refuses a version whose `desktop-v<version>` tag or published release
+   exists, as the signed release does, and stops if either lookup fails. The
+   build job's read-only token cannot see draft releases, so an existing
+   draft is refused only by the publish step, after the build and the
+   attestation have run: delete a stale draft before you start a new run.
+2. It typechecks, tests and builds `@n-dx/desktop`, then runs
+   `package:mac --arch=arm64` ad-hoc signed (no `NDX_DESKTOP_SIGN_IDENTITY`,
+   not notarized).
+3. On the app in the zip and in the dmg it runs `sealed-runtime.mjs --check
+   --require-run`, `electron-fuses.mjs --check` and `codesign --verify --deep
+   --strict`, then `tests/smoke/desktop.smoke.mjs` on the zip's app.
+4. It names the files `n-dx-Desktop-<version>-arm64-unsigned.dmg|zip`, writes
+   `SHA256SUMS.txt`. A separate `attest` job, the only one that can sign and
+   one that runs no project code, downloads them, requires exactly those two
+   files, each listed once in `SHA256SUMS.txt` and nothing else beside it,
+   checks them and attests their build provenance. Anyone can check a download
+   with `gh attestation verify <file> --repo en-dash-consulting/n-dx
+   --signer-workflow en-dash-consulting/n-dx/.github/workflows/desktop-preview.yml
+   --source-ref refs/heads/main --deny-self-hosted-runners`. Leave none of the
+   flags out: `--repo` alone also accepts an attestation that any workflow on
+   any branch of the repository made, which anyone with push access can do.
+5. After the same file check, it creates a **draft** prerelease
+   `desktop-v<version>` of those two files and `SHA256SUMS.txt`, titled
+   "n-dx Desktop <version> (unsigned preview, Apple silicon)", never Latest.
+   The notes say it is unsigned and not notarized and link
+   https://docs.n-dx.dev/desktop/, which explains how to open it. Review the
+   draft and publish it only after an explicit yes.
+
+Do not run `update-feed.mjs` for a preview. The feed lists signed releases
+only: it names the signed zip, which a preview release does not have, and a
+signed copy would be offered an ad-hoc build Squirrel refuses. A preview
+therefore learns of signed releases through the feed, never of a newer
+preview; its **Check for Updates…** says so and points at
+https://docs.n-dx.dev/desktop/, where previews are listed.
+
+A preview takes the version's tag, so the signed release of that version needs
+a version bump first.
+
 ## Building without credentials
 
 `pnpm --filter @n-dx/desktop package:mac` builds an ad-hoc signed app that

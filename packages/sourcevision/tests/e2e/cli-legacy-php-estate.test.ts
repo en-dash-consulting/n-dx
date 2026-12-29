@@ -15,15 +15,14 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 import { skipUnlessPackRuns } from "../helpers/workspace-pack.js";
 
 const REPO_ROOT = join(import.meta.dirname, "../../../..");
 const CORE_CLI = join(REPO_ROOT, "packages/core/cli.js");
 const FIXTURE = join(import.meta.dirname, "../fixtures/php-legacy-estate");
-const FETCH_RECORDER = pathToFileURL(join(REPO_ROOT, "tests/fixtures/no-network/fetch-recorder.mjs")).href;
 
 /** Every secret-shaped value in the fixture; none may reach an output file. */
 const SECRETS = ["brk-define-7731-pass", "brk-config-0420-pass", "brk-ini-5598-pass", "brk-curl-3307-pass"];
@@ -85,7 +84,9 @@ describe("ndx init --no-llm + ndx analyze --fast over an invented legacy PHP est
     for (const name of VENDORS) writeFakeVendor(binDir, name, vendorLog);
 
     const { CLAUDE_CLI_PATH: _claude, CODEX_CLI_PATH: _codex, ...base } = process.env;
-    const env = {
+    // The harness puts the fake vendors ahead of its allow-listed PATH and
+    // adds the fetch recorder, which logs to this test's own fetchLog.
+    const env = hermeticEnv({
       ...base,
       PATH: `${binDir}${delimiter}${process.env["PATH"] ?? ""}`,
       TMPDIR: tmp,
@@ -94,9 +95,8 @@ describe("ndx init --no-llm + ndx analyze --fast over an invented legacy PHP est
       TYPESAFE_API_KEY: "tsk_legacy_estate_dummy",
       // A vendor-CLI call would be logged at the project root; none may be.
       NDX_CLI_LOG: "1",
-      NODE_OPTIONS: [process.env["NODE_OPTIONS"], `--import=${FETCH_RECORDER}`].filter(Boolean).join(" "),
       NDX_TEST_FETCH_LOG: fetchLog,
-    };
+    });
     const run = (args: string[]): Run => {
       const started = Date.now();
       const r = spawnSync(process.execPath, [CORE_CLI, ...args], { cwd: project, env, encoding: "utf-8", timeout: 240_000 });

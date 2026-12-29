@@ -1470,10 +1470,10 @@ function oneOf(...allowed) {
 }
 
 /** `sandbox.*` as resolveSandboxSetting (@n-dx/llm-client) reads it. */
-const SANDBOX_VALIDATORS = { mode: oneOf("on", "off"), network: oneOf("none", "allow") };
+const SANDBOX_VALIDATORS = { mode: oneOf("on", "off"), network: oneOf("loopback", "none", "allow") };
 
 function rejectUnknownSandboxSetting() {
-  throw new Error("the sandbox settings are sandbox.mode (on or off) and sandbox.network (none or allow)");
+  throw new Error("the sandbox settings are sandbox.mode (on or off) and sandbox.network (loopback, none or allow)");
 }
 
 /** A setting the reader takes only as true or false: `yes` or `1` would be stored and then ignored. */
@@ -3076,8 +3076,10 @@ Sandbox settings (.n-dx.local.json, this machine only):
                                     is usable, Windows included, until this is "off".
                                     Never read from a tracked file. NDX_SANDBOX=off
                                     does the same for one command
-  sandbox.network          string    "none" (default) or "allow": network reach for
-                                    sandboxed agent commands
+  sandbox.network          string    "loopback" (default), "none" or "allow": network
+                                    reach for sandboxed agent commands. "loopback"
+                                    is localhost only; on macOS it reaches every
+                                    local listener
 
 Web dashboard settings (.n-dx.json):
   web.port                 number    Dashboard server port (default: 3117)

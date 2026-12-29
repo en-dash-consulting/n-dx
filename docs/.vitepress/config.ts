@@ -44,6 +44,9 @@ export default defineConfig({
           text: "Guide",
           items: [
             { text: "Quickstart", link: "/guide/quickstart" },
+            { text: "Dashboard Walkthrough", link: "/guide/dashboard-walkthrough" },
+            { text: "Dashboard Failures and Fixes", link: "/guide/dashboard-failures" },
+            { text: "Keys and Tokens", link: "/guide/keys-and-tokens" },
             { text: "Existing Project Onboarding", link: "/guide/existing-project" },
             { text: "Getting Started", link: "/guide/getting-started" },
             { text: "Standalone Executable", link: "/guide/standalone-executable" },
