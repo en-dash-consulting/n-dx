@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { createServer, type Server } from "node:http";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleRexRoute } from "../../../src/server/routes-rex/index.js";
 import { closeRouteTestServer } from "../../helpers/server-route-test-support.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 /**
  * GET /api/rex/claims — the live claims in the repository's shared store, as
@@ -61,7 +62,7 @@ describe("GET /api/rex/claims", () => {
   afterEach(async () => {
     for (const c of children.splice(0)) c.kill();
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   /** A live process to hold a claim — a finished pid reads as a dead holder. */

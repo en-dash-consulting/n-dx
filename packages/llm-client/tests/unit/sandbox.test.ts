@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -24,6 +24,7 @@ import {
   wrapShellInSandbox,
   type SandboxPolicy,
 } from "../../src/sandbox.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const policy: SandboxPolicy = {
   kind: "tool",
@@ -999,7 +1000,7 @@ posixOnly("the validation slot inside ndx home", () => {
     // A missing root (a GOPATH nobody created) stays as given, as hench's
     // realOr does, and the confined child must still start.
     const missingParent = realTemp("sbx-missing-root-");
-    onTestFinished(() => rmSync(missingParent, { recursive: true, force: true }));
+    onTestFinished(() => removeTempDirSync(missingParent));
     const missingRoot = join(missingParent, "go");
     const readOnlyRoots = [...nodeToolchainRoots(), missingRoot].map((r) => (existsSync(r) ? realpathSync(r) : r));
     const p: SandboxPolicy = { ...policy, projectDir: project, tmpDir: realTemp("sbx-slot-live-tmp-"), ndxHome: home, readOnlyRoots };

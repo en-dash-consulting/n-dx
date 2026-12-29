@@ -272,7 +272,7 @@ node scripts/run-all-tests.mjs root-policy --no-slot # skip the host validation 
 - A change to a package's sources selects that package and every workspace package that depends on it. A change under `src/cli/` also selects `root`, whose e2e tests spawn the CLIs. Tests-only changes select that package; docs and Markdown select nothing, **except for the checked-in artifacts a root test validates** (next rule).
 - Some Markdown and JSON under `tests/` and `docs/` is not prose — a root test parses it and fails when it disagrees with the code. The files whose test runs in a root subset are listed in `VALIDATED_ARTIFACTS` (`scripts/lib/select-suites.mjs`) against that subset, and select only it: the inventories `tests/shell-spawn-inventory.md` and `tests/wall-clock-assertion-inventory.md` and the register `tests/unit-tier-register.md` select `root-policy`; `docs/analysis/prompt-token-baseline.md` and `.json` select `root-drift` (`prompt-census`). It is an explicit list, not a `tests/*-inventory.md` glob, so a unit test can check each entry against the test that actually reads it; `tests/unit-test-constant-inventory.md` is absent because no test reads it, and `tests/layout-literal-inventory.md` left the list when its `.n-dx*` ratchet became a wall — the policy test no longer parses it for ceilings, so it is prose now too. A unit test also fails when a root-policy test reads a `tests/*.md` file that has no entry. Before this, such a file changed on its own selected no suite at all and the gate went green on a change CI fails (#546 review finding F2).
 - Documentation pages that a root test reads select the `root-docs` subset (`ROOT_DOCS_TEST_FILES`, about 2 s: `command-docs-parity`, `docs-skill-refs`, `docs-command-refs`, `cli-ui-gap-drift`, `cli-smoke-parity`, `docs-skill-table-drift`), never full `root`. `VALIDATED_DOC_PAGES` maps them as groups, because a list of pages would go stale the day one is added: `README.md`, `packages/core/README.md` and `docs/guide/commands.md` (`command-docs-parity`); every `docs/guide/*.md` except `skills.md`, which it exempts (`docs-skill-refs`); `docs/index.md` and every page under `docs/guide/` and `docs/packages/`, `skills.md` and nested pages included (`docs-command-refs`); `docs/cli-ui-gap.md` (`cli-ui-gap-drift`); `docs/contributing/cli-smoke-parity.md` (`cli-smoke-parity`); `docs/guide/skills.md` (`docs-skill-table-drift`, whose Purpose cells must equal the manifest descriptions verbatim). Other `docs/` pages (architecture, analysis, archive, the rest of contributing) are prose. The groups are hand-written but checked: `tests/unit/select-suites.test.js` scans every root test for the docs pages and directories, and the root and package READMEs, it reads from the repository root (a `join`/`resolve` of a `const` whose name contains `ROOT` or `Root`, or of a path built from one, up to its first non-literal segment; a path constant imported by name from a relative module, as `DOC_PATH` from `scripts/build-cli-ui-gap.mjs`; or `new URL(…, import.meta.url)`; a path built inside a called helper is not seen) and fails on a read no group maps to a subset running that test, so a test that starts reading a new page must add a group. `docs/guide/troubleshooting.md` and `packages/web/README.md` also select `root-drift`, which runs `assistant-parity-smoke`, the test that reads them. `node scripts/run-all-tests.mjs root-docs` runs the subset alone.
-- Any change under `packages/<dir>/src/` or `packages/<dir>/tests/` also selects `root-policy`. `root-policy` is the ~2 s set of static root tests that police package sources and tests: `architecture-policy`, `domain-isolation`, `shell-spawn-inventory-policy`, `wall-clock-inventory-policy`, `layout-literal-policy`, `obfuscated-code-policy`, `integration-coverage-policy`, `windows-hide-policy`, `credential-isolation-setup-policy` and `unit-tier-register-policy` (`ROOT_POLICY_TEST_FILES` in `scripts/lib/select-suites.mjs`). Run it alone with `node scripts/run-all-tests.mjs root-policy`.
+- Any change under `packages/<dir>/src/` or `packages/<dir>/tests/` also selects `root-policy`. `root-policy` is the ~2 s set of static root tests that police package sources and tests: `architecture-policy`, `domain-isolation`, `shell-spawn-inventory-policy`, `wall-clock-inventory-policy`, `layout-literal-policy`, `obfuscated-code-policy`, `integration-coverage-policy`, `windows-hide-policy`, `credential-isolation-setup-policy`, `unit-tier-register-policy` and `temp-dir-removal-policy` (`ROOT_POLICY_TEST_FILES` in `scripts/lib/select-suites.mjs`). Run it alone with `node scripts/run-all-tests.mjs root-policy`.
 - A change under `packages/<dir>/src/` *also* selects `root-drift` — the ~14 s set of root tests a package-source change can break on its own, because they assert that two definitions agree rather than that code behaves (`ROOT_DRIFT_TEST_FILES`). Its members and the audit that chose them are in [Root-drift membership](#root-drift-membership) below. It is a separate label from `root-policy` because it costs seven times as much; keeping them apart means the cheap policy gate stays cheap and can still be run on its own with `node scripts/run-all-tests.mjs root-drift`. A `tests/`-only change does not select it: no checked-in artifact is generated from a test file.
 - A change to a web hub source that serves extensions — `proxy.ts`, `sidecars.ts`, `extensions.ts` under `packages/web/src/hub/` (`EXTENSION_HUB_FILES`) — also selects `root-extensions`, which runs `tests/e2e/extension-fixture.test.js`, a required test. Dispatch and discovery are core, which selects `root` and so runs it already.
 - The subsets are dropped when `root` is selected (root runs their files already, so they never run twice), and `all` and `packages` include none of them.
@@ -1382,6 +1382,28 @@ a list. Pass `windowsHide: true` for piped or ignored stdio,
 operator's terminal, or mark a deliberate exemption with
 `// windows-console: inherit <reason>`. The scanner is also runnable on its
 own: `node scripts/lib/windows-hide-scan.mjs`.
+
+### Temp-directory removal — tests that start processes retry
+
+On Windows a directory cannot be removed while any handle to it is open, and
+a child's handles outlive its reported exit by a moment, so a bare
+`rmSync(dir, { recursive: true })` after a spawn fails with EBUSY although
+every assertion passed. `tests/temp-dir.mjs` is the one implementation:
+`removeTempDir` / `removeTempDirSync` retry 10 times, 100 ms apart
+(`RM_RETRY`), then throw on POSIX and warn naming the path on Windows. Use them
+for teardown; spread `RM_RETRY` into the call instead when the removal sets up
+what the test checks and must fail if the directory stays. The package helpers
+`removeTempDir` (web), `removeTmpDir` (root e2e) and `cleanupProjectDir`
+(hench) delegate to it.
+
+A test that times out keeps running while vitest moves on to `afterEach`, so a
+teardown can also race the test's own commands. Route them through a tracker
+that teardown awaits first (`packages/web/tests/helpers/command-tracker.ts`).
+
+`tests/e2e/temp-dir-removal-policy.test.js` (in `root-policy`) fails on a
+recursive removal with neither, in a test file that starts a process directly
+or through a test helper it imports, and names the file and line. An exception
+names the call and its reason in the test.
 
 ### Family 5 — the suite leaking into the developer's environment
 

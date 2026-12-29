@@ -10,7 +10,7 @@
 
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -26,6 +26,7 @@ import type { RuntimeEvent } from "../../src/runtime-contract.js";
 import { codexSessionDriver } from "../../src/vendor-session-driver.js";
 import { spawnCli } from "../../src/exec.js";
 import { codexShellEnvFlags, compileCodexPolicyFlags } from "../../src/codex-cli-provider.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 function fakeScript(vendor: "claude" | "codex", log: string): string {
   return `
@@ -86,7 +87,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTempDirSync(dir);
 });
 
 function calls(): Array<{ argv: string[]; stdin: string }> {

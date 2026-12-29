@@ -7,7 +7,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -15,13 +15,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readPRDFromInstalledRex, readPRDViaRex } from "../../src/analyzers/branch-work-collector.js";
 import { resolveRexCli } from "../../src/analyzers/rex-cli.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const WORKSPACE_REX = resolve(import.meta.dirname, "../../../rex/dist/cli/index.js");
 
 let dirs: string[] = [];
 afterEach(() => {
   vi.unstubAllEnvs();
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs) removeTempDirSync(dir);
   dirs = [];
 });
 

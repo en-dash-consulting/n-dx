@@ -32,6 +32,7 @@ import {
   slugifyProjectId,
   writeLandingRedirect,
 } from "../../packages/core/web.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 /** TESTING.md, Family 2: every absolute time budget is scaled through this. */
 const BUDGET_MULTIPLIER = Number(process.env["NDX_TEST_TIME_MULTIPLIER"] ?? 20);
@@ -102,7 +103,7 @@ describe("deriveProjectId", () => {
 describe("hub home files", () => {
   let home;
   beforeAll(() => { home = mkdtempSync(join(tmpdir(), "ndx-hub-home-unit-")); });
-  afterAll(() => { rmSync(home, { recursive: true, force: true }); });
+  afterAll(() => { removeTempDirSync(home); });
 
   it("loadHubPort defaults to 3117 and honours config.json hub.port", async () => {
     expect(await loadHubPort(home)).toBe(3117);
@@ -138,7 +139,7 @@ describe("resolveRepo", () => {
     mkdirSync(plain);
   });
 
-  afterAll(() => { rmSync(tmpRoot, { recursive: true, force: true }); });
+  afterAll(() => { removeTempDirSync(tmpRoot); });
 
   it("from the main checkout: repoRoot and worktree coincide", () => {
     expect(resolveRepo(repo)).toEqual({
@@ -303,7 +304,7 @@ describe("listener query fallbacks (Linux without lsof)", () => {
       expect(queryPortListeners(3117, { platform: "linux", run, procRoot: proc }))
         .toEqual({ pids: [], unattributed: true, missing: ["lsof", "ss"] });
     } finally {
-      rmSync(proc, { recursive: true, force: true });
+      removeTempDirSync(proc);
     }
   });
 
@@ -408,7 +409,7 @@ describe("writeLandingRedirect", () => {
       writeLandingRedirect("http://127.0.0.1:3117/p/other/?ndx_nonce=x", home);
       expect(readFileSync(page, "utf-8")).toContain("/p/other/");
     } finally {
-      rmSync(home, { recursive: true, force: true });
+      removeTempDirSync(home);
     }
   });
 
@@ -448,7 +449,7 @@ describe("browserOpenCommand", () => {
 describe("ensureAuthTokenFile", () => {
   let home;
   beforeAll(() => { home = mkdtempSync(join(tmpdir(), "ndx-token-")); });
-  afterAll(() => { rmSync(home, { recursive: true, force: true }); });
+  afterAll(() => { removeTempDirSync(home); });
 
   it("creates the token once and never rotates it", () => {
     const path = join(home, "create.token");
@@ -490,8 +491,8 @@ describe("loadAuthEnabled", () => {
       expect(errors).not.toHaveBeenCalled();
     } finally {
       errors.mockRestore();
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(home, { recursive: true, force: true });
+      removeTempDirSync(dir);
+      removeTempDirSync(home);
     }
   });
 
@@ -512,8 +513,8 @@ describe("loadAuthEnabled", () => {
       expect(await loadAuthEnabled(dir, true, home)).toBe(false);
     } finally {
       errors.mockRestore();
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(home, { recursive: true, force: true });
+      removeTempDirSync(dir);
+      removeTempDirSync(home);
     }
   }, 60_000);
 });

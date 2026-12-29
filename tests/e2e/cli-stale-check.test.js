@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execSync } from "node:child_process";
-import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DEFAULT_TIMEOUT, withHarnessEnv } from "./e2e-helpers.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 /**
  * Integration tests for stale-setup notice detection.
@@ -120,7 +121,7 @@ describe("CLI stale-setup notice", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   describe("all three directories present", () => {
@@ -276,7 +277,7 @@ describe("CLI stale-setup notice", () => {
         const output = result.stdout + result.stderr;
         expect(output).not.toContain("Project setup incomplete");
       } finally {
-        await rm(binDir, { recursive: true, force: true });
+        await removeTempDir(binDir);
       }
     });
 

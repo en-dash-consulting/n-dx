@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { resolveLayout } from "../../src/llm-gateway.js";
@@ -8,10 +8,11 @@ import { canonicalJson } from "../../src/canonical.js";
 import { loadDocument, declaredEdges } from "../../src/document.js";
 import { COMPONENT_PREFIX, FILE_PREFIX } from "../../src/sources/code.js";
 import { makeProject, runRecord } from "../helpers/project.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const roots: string[] = [];
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) removeTempDirSync(root);
 });
 
 function project(options: Parameters<typeof makeProject>[0] = {}): string {

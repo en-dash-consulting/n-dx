@@ -34,6 +34,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { checkArchitecturePolicy, checkRestrictedImports, isNdxMonorepo } from "../../packages/core/ci.js";
 import { loadZoneTypeOverrides, zoneType } from "../helpers/zone-type.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 
@@ -813,7 +814,7 @@ describe("architecture policy: TypeScript compiler API", () => {
       expect(typescriptImporters(root)).toEqual(["packages/face/src/main.tsx"]);
       expect(compilerApiUsers(root)).toEqual({ users: ["face"], undeclared: ["face"] });
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeTempDirSync(root);
     }
   });
 });
@@ -1306,7 +1307,7 @@ describe("architecture policy: process execution", () => {
         expect(checkArchitecturePolicy(dir).violations).toEqual(["scripts/release.js"]);
         expect(isNdxMonorepo(dir)).toBe(false);
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        removeTempDirSync(dir);
       }
     });
 
@@ -1324,7 +1325,7 @@ describe("architecture policy: process execution", () => {
           expect(result.violations).toHaveLength(1);
           expect(result.violations[0]).toMatch(/^cannot read scripts\/release\.js: EACCES/);
         } finally {
-          rmSync(dir, { recursive: true, force: true });
+          removeTempDirSync(dir);
         }
       },
     );
@@ -1348,7 +1349,7 @@ describe("architecture policy: process execution", () => {
         expect(rogue.violations[0]).toContain("packages/core/rogue.js");
         expect(rogue.violations[0]).toContain("packages/core/child-process-allowlist.json");
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        removeTempDirSync(dir);
       }
     });
 
@@ -1374,7 +1375,7 @@ describe("architecture policy: process execution", () => {
         const flagged = step.violations.map((v) => v.split(" ")[0]).sort();
         expect(flagged).toEqual(files.map((f) => `src/${f}`).sort());
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        removeTempDirSync(dir);
       }
     });
 
@@ -1395,7 +1396,7 @@ describe("architecture policy: process execution", () => {
         const step = await checkRestrictedImports(dir);
         expect(step.violations.map((v) => v.split(" ")[0]).sort()).toEqual(["data/d.js", "src/a.js"]);
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        removeTempDirSync(dir);
       }
     });
 
@@ -1410,7 +1411,7 @@ describe("architecture policy: process execution", () => {
           expect(step.violations.join("\n")).toContain("ci.restrictedImports[0].excludeDirs");
         }
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        removeTempDirSync(dir);
       }
     });
   });

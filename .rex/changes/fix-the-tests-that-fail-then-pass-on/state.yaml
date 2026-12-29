@@ -31,9 +31,23 @@ items:
     lastModified: "2026-12-29T01:46:32.962Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7505896e-8236-421e-8d49-8b7a79b89855":
+    status: "completed"
+    startedAt: "2026-12-29T02:06:14.019Z"
+    completedAt: "2026-12-29T02:06:14.019Z"
+    endedAt: "2026-12-29T02:06:14.019Z"
+    activeIntervals: [{"end":"2026-12-29T02:06:14.019Z","start":"2026-12-29T02:06:14.019Z"}]
+    appliedAt: "2026-12-29T02:06:14.019Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-28T23:24:58.901Z"
-    lastModified: "2026-12-29T01:40:02.297Z"
+    lastModified: "2026-12-29T02:06:14.019Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e7831c97-cf8f-4180-8803-166ab410978f":
-    lastModified: "2026-12-29T01:40:04.789Z"
+    status: "completed"
+    startedAt: "2026-12-29T01:46:41.529Z"
+    completedAt: "2026-12-29T02:06:14.019Z"
+    endedAt: "2026-12-29T02:06:14.019Z"
+    activeIntervals: [{"end":"2026-12-29T02:06:14.019Z","start":"2026-12-29T01:46:41.529Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Shared tests/temp-dir.mjs (removeTempDir/Sync, RM_RETRY); 3 helpers delegate; branch-health tests await tracked commands before removal, hooks get TEST_TIMEOUT_MS; 241 files converted by script; temp-dir-removal-policy in root-policy."
+    lastModified: "2026-12-29T02:06:14.019Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -193,7 +193,7 @@ describe("v2 epic flags", () => {
   });
 
   it("leaves a v1 tree's epic flags alone", async () => {
-    await rm(join(rexDir, "product"), { recursive: true });
+    await rm(join(rexDir, "product"), { ...RM_RETRY, recursive: true });
     expect(await refuseEpicFlagsOnV2(rexDir, { "epic-by-epic": "true" })).toBeUndefined();
   });
 

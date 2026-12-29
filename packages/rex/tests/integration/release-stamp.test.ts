@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join, relative, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ import { gatherReleaseInputs } from "../../src/core/release-stamp.js";
 import type { V2Tree } from "../../src/schema/v2-rules.js";
 import { loadPrdModel } from "../../src/store/prd-model-reader.js";
 import { V2_FIXTURE, completeFixtureTask, editText } from "../helpers/v2-fixture.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 /** Every git command `change-landing.ts` runs, by its arguments. */
 const landingGit = vi.hoisted(() => [] as string[][]);
@@ -109,7 +110,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await rm(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 describe("v1 and no rex directory", () => {

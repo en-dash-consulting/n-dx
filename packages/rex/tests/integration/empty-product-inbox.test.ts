@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { cmdAddChange } from "../../src/cli/commands/add-change.js";
@@ -24,6 +24,7 @@ import { loadPrdModel } from "../../src/store/prd-model-reader.js";
 import { writePrdModel } from "../../src/store/prd-model-writer.js";
 import { withLock } from "../../src/store/file-lock.js";
 import { prdLockPath } from "../../src/store/paths.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const quiet = { env: {}, warn: () => {} };
 
@@ -46,7 +47,7 @@ describe("an Inbox change on an empty v2 product layer", () => {
 
   afterEach(async () => {
     logSpy.mockRestore();
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   const tree = async () => (await loadPrdModel(rexDir, quiet)).tree;

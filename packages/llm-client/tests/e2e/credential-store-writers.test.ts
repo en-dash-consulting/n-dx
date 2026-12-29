@@ -15,11 +15,12 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const DIST = join(import.meta.dirname, "../../dist");
 const PUBLIC_URL = pathToFileURL(join(DIST, "public.js")).href;
@@ -45,7 +46,7 @@ const DEAD_PID = 2 ** 30;
 
 let home: string;
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), "ndx-cred-e2e-")); });
-afterEach(() => { rmSync(home, { recursive: true, force: true }); });
+afterEach(() => { removeTempDirSync(home); });
 
 /**
  * The harness's environment with the ndx home at the temp directory. The

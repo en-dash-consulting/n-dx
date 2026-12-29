@@ -29,6 +29,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveStore } from "@n-dx/rex";
 import type { PRDDocument, PRDItem } from "../../src/server/rex-gateway.js";
 import { assertFreshServerBuild } from "../helpers/built-server-guard.js";
+import { RM_RETRY, removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const execFileAsync = promisify(execFile);
 const WEB_PKG = resolve(fileURLToPath(import.meta.url), "../../..");
@@ -168,7 +169,7 @@ beforeAll(async () => {
   git(repo, "worktree", "add", "--quiet", "-b", "feature", linked);
   // The checkout carries the anchor's tree; replace it so the two are
   // distinguishable and the branch task exists only here.
-  rmSync(join(linked, ".rex", "prd_tree"), { recursive: true, force: true });
+  rmSync(join(linked, ".rex", "prd_tree"), { ...RM_RETRY, recursive: true, force: true });
   await (await resolveStore(join(linked, ".rex"))).saveDocument(doc("Branch", BRANCH_TASK));
 
   before = { anchor: treeDigest(repo), branch: treeDigest(linked) };
@@ -204,7 +205,7 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(() => {
-  if (root) rmSync(root, { recursive: true, force: true });
+  if (root) removeTempDirSync(root);
 });
 
 describe("PRD writes go to the workspace the request addressed", () => {
