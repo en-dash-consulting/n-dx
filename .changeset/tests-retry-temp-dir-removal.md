@@ -8,7 +8,6 @@
 "@n-dx/graview-face": patch
 "@n-dx/lang-php": patch
 "@n-dx/lang-runtime": patch
-"@n-dx/desktop": patch
 ---
 
 Test-only: tests that start processes retry their temp-directory removal, so a Windows `EBUSY` at teardown no longer fails a passing test.

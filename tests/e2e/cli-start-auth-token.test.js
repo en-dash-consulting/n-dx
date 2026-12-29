@@ -29,9 +29,9 @@ import {
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
-  waitForPidExit,
   withHarnessEnv,
 } from "./e2e-helpers.js";
+import { stopSuiteHub } from "./hub-teardown.js";
 
 function git(cwd, ...args) {
   return execFileSync(
@@ -50,10 +50,6 @@ function findAvailablePort() {
     });
     srv.on("error", reject);
   });
-}
-
-function isAlive(pid) {
-  try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
 describe("ndx start — per-user token (e2e)", { timeout: 180_000 }, () => {
@@ -96,21 +92,7 @@ describe("ndx start — per-user token (e2e)", { timeout: 180_000 }, () => {
   }, 60_000);
 
   afterAll(async () => {
-    const pids = [];
-    try {
-      const pidFile = JSON.parse(await readFile(join(home, "hub.pid"), "utf-8"));
-      if (typeof pidFile?.pid === "number") pids.push(pidFile.pid);
-    } catch {
-      // no hub was started
-    }
-    for (const pid of pids) {
-      if (!isAlive(pid)) continue;
-      try { process.kill(pid, "SIGTERM"); } catch {}
-      if (!(await waitForPidExit(pid, 15_000))) {
-        try { process.kill(pid, "SIGKILL"); } catch {}
-        await waitForPidExit(pid, 2_000);
-      }
-    }
+    if (home) await stopSuiteHub({ home, port: hubPort });
     for (const dir of [home, tmpRoot]) if (dir) await removeTmpDir(dir);
   }, 60_000);
 
