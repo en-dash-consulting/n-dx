@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "7bb37f57-31c2-4412-8210-9e62814c6268":
+    status: "completed"
+    startedAt: "2026-12-29T17:54:35.995Z"
+    completedAt: "2026-12-29T17:55:08.799Z"
+    endedAt: "2026-12-29T17:55:08.799Z"
+    activeIntervals: [{"end":"2026-12-29T17:55:08.799Z","start":"2026-12-29T17:54:35.995Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Restored the space after `=` on the OK_CONCLUSIONS line; no other change."
+    appliedAt: "2026-12-29T17:55:08.799Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-29T17:54:15.138Z"
-    lastModified: "2026-12-29T17:54:15.138Z"
+    lastModified: "2026-12-29T17:55:08.799Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

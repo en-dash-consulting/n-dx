@@ -31,7 +31,7 @@ export const COVERED_WORKFLOWS = {
  */
 export const CI_GATE_NAME = "CI Gate";
 
-const OK_CONCLUSIONS =new Set(["success", "skipped", "neutral"]);
+const OK_CONCLUSIONS = new Set(["success", "skipped", "neutral"]);
 
 /** The hidden marker that ties a give-up comment to its run. */
 export const commentMarker = (runId) => `<!-- ndx-runner-retry run=${runId} -->`;
