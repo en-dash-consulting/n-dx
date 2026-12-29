@@ -134,7 +134,7 @@ Files pinned to eliminate phantom cross-zone edges from Louvain misclassificatio
 - `packages/web/src/server/routes-{cli-timeout,adaptive,config,data,features,hench,project,search,sourcevision,static,status,validation,workflow}.ts` → `web-server`
 - `packages/web/src/server/{concurrent-execution-metrics,index,port,prd-io,process-memory-tracker,search-index,start,types,websocket}.ts` → `web-server`
 - `packages/web/tests/helpers/server-route-test-support.ts` → `web-server` — Test helper; keeps server test metrics separate from viewer zone
-- `packages/web/tests/unit/server/routes-{hench-execute,sourcevision}.test.ts` → `web-server`
+- `packages/web/tests/integration/server/routes-{hench-execute,sourcevision}.test.ts` → `web-server`
 
 **web-viewer zone** — Viewer infrastructure and viewer-prd-interaction zone containment:
 - `packages/web/src/viewer/external.ts` → `web-viewer` — Intra-package gateway anchor

@@ -45,6 +45,10 @@ let home: string;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "ndx-vendor-auth-"));
+  // A codex source env below carries no CODEX_HOME, so the Codex config is
+  // read from `~/.codex` under the process's own home: make that the temp one.
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
 });
 afterEach(() => {
   vi.unstubAllEnvs();

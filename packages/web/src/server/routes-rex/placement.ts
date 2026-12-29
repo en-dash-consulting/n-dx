@@ -31,7 +31,7 @@
  *
  * A v1 tree answers 409, an unknown change 404, and any other rex refusal 422
  * `{ error, kind }`. The wire types mirror `viewer/views/product-model.ts`;
- * `tests/unit/server/routes-rex-product.test.ts` fails to compile if they drift.
+ * `tests/integration/server/routes-rex-product.test.ts` fails to compile if they drift.
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";

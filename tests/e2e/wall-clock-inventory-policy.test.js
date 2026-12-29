@@ -289,7 +289,7 @@ describe("wall-clock assertion inventory completeness", () => {
     // suites keep a multiplier-scaled hang guardrail beside the assertions that
     // were converted, and tree-hardened is an open scaled budget — so they are
     // expected to keep matching.
-    expect(flagged).toContain("packages/web/tests/unit/server/routes-search.test.ts");
+    expect(flagged).toContain("packages/web/tests/integration/server/routes-search.test.ts");
     expect(flagged).toContain("packages/web/tests/unit/server/search-index.test.ts");
     expect(flagged).toContain("packages/rex/tests/unit/core/tree-hardened.test.ts");
     // The in-place subtraction, once per clock: the layer-6 regex budget that
@@ -367,7 +367,7 @@ describe("wall-clock assertion inventory completeness", () => {
     // respectively — three different reasons, so a narrowing that breaks one
     // idiom is unlikely to break all three at once.
     expect(flagged).toContain("tests/e2e/cli-start.test.js");
-    expect(flagged).toContain("packages/web/tests/unit/server/websocket.test.ts");
+    expect(flagged).toContain("packages/web/tests/integration/server/websocket.test.ts");
     expect(flagged).toContain("packages/web/tests/unit/viewer/workspaces-view.test.ts");
   });
 
@@ -424,7 +424,7 @@ describe("wall-clock assertion inventory completeness", () => {
     // poll, and a detector that matched the arithmetic alone would flag most of
     // the repo and train people to add inventory rows without reading them.
     expect(flagged).not.toContain(
-      "packages/web/tests/unit/server/routes-hench-task-usage-rollup.test.ts",
+      "packages/web/tests/integration/server/routes-hench-task-usage-rollup.test.ts",
     );
   });
 

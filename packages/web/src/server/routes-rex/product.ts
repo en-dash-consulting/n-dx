@@ -18,7 +18,7 @@
  * Status, health, open and applied are rex's (`productReport`,
  * `capabilityReport`, `isOpenChange`, `isAppliedChange`); this module only
  * reshapes them into what the views render. The wire types mirror
- * `viewer/views/product-model.ts`; `tests/unit/server/routes-rex-product.test.ts`
+ * `viewer/views/product-model.ts`; `tests/integration/server/routes-rex-product.test.ts`
  * fails to compile if the two drift.
  */
 

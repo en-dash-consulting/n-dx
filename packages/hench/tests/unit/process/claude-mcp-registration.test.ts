@@ -6,9 +6,11 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import {
+  DEFAULT_REGISTRATION_PROBE,
   findShadowingRegistrations,
   formatShadowingWarning,
 } from "../../../src/process/claude-mcp-registration.js";
@@ -145,3 +147,18 @@ describe("formatShadowingWarning", () => {
     expect(occurrences).toBe(1);
   });
 });
+
+describe("DEFAULT_REGISTRATION_PROBE in a test worker", () => {
+  // tests/hermetic-harness.mjs gives every worker its own CLAUDE_CONFIG_DIR, so
+  // the default probe reads a throwaway config, never the real ~/.claude.json.
+  it("resolves Claude Code's config under the worker's temp directory, not the home directory", () => {
+    const configDir = realpathSync(dirname(DEFAULT_REGISTRATION_PROBE.configPath()));
+    expect(isInside(configDir, realpathSync(tmpdir()))).toBe(true);
+    expect(isInside(configDir, realpathSync(homedir()))).toBe(false);
+  });
+});
+
+function isInside(child: string, parent: string): boolean {
+  const rel = relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}

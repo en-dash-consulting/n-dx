@@ -23,6 +23,7 @@ import { join, relative } from "path";
 import { execFileSync } from "child_process";
 import { getOrchestratorCommands } from "../../packages/core/help.js";
 import { getManifest } from "../../packages/core/assistant-assets.js";
+import { hermeticEnv } from "../hermetic-harness.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const DOCS = join(ROOT, "docs");
@@ -58,7 +59,7 @@ export function codeText(markdown) {
 function helpCommands(pkg, binName) {
   const out = execFileSync(process.execPath, [join(ROOT, "packages", pkg, "dist/cli/index.js"), "--help"], {
     encoding: "utf-8",
-    env: { ...process.env, NO_COLOR: "1" },
+    env: hermeticEnv({ ...process.env, NO_COLOR: "1" }),
   });
   const section = out.split(/\n(?=[A-Z][A-Z ]+\n)/).find((s) => s.startsWith("COMMANDS"));
   if (!section) throw new Error(`${binName} --help has no COMMANDS section`);
