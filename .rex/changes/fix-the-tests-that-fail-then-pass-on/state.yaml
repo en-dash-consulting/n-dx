@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "03aca164-2430-4a46-a262-c23d611d9e5c":
-    lastModified: "2026-12-29T01:09:58.705Z"
+    status: "completed"
+    startedAt: "2026-12-29T01:10:30.129Z"
+    completedAt: "2026-12-29T01:18:30.927Z"
+    endedAt: "2026-12-29T01:18:30.927Z"
+    activeIntervals: [{"end":"2026-12-29T01:18:30.927Z","start":"2026-12-29T01:10:30.129Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "042e87258. The takeover test's writers now report round, writer, exit code, signal and stderr, and ready rejects when a writer exits first; a new test covers that. Process-tree tests that run on Windows stop their helpers by stop file, not by recorded PID."
+    lastModified: "2026-12-29T01:18:30.927Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "0ddc7416-286c-4da2-90e3-ee675ca94fe3":
     lastModified: "2026-12-29T01:10:01.684Z"
