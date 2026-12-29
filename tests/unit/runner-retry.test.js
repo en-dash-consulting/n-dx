@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  CI_GATE_NAME,
   LOST_TEXT,
   MAX_ATTEMPT,
   classifyJob,
@@ -89,6 +90,33 @@ describe("decide", () => {
       const d = decide(state({ jobs: [...lostJobs, { name: "Other", kind }] }));
       expect(d, kind).toMatchObject({ action: "skip", reason: "other-jobs-unsuccessful", blocking: [{ name: "Other", kind }] });
     }
+  });
+
+  describe("a failed CI Gate", () => {
+    const gate = (kind) => ({ name: CI_GATE_NAME, kind });
+
+    it("does not stop a retry beside lost jobs", () => {
+      expect(decide(state({ jobs: [...lostJobs, gate("failed")] }))).toMatchObject({ action: "retry", reason: "retry", blocking: [] });
+    });
+
+    it("does not hide a real failure, which blocks through its own job", () => {
+      const d = decide(state({ jobs: [...lostJobs, { name: "Other", kind: "failed" }, gate("failed")] }));
+      expect(d).toMatchObject({ action: "skip", reason: "other-jobs-unsuccessful", blocking: [{ name: "Other", kind: "failed" }] });
+    });
+
+    it("alone, with nothing lost, is not retried", () => {
+      expect(decide(state({ jobs: [{ name: "Build & Validate", kind: "ok" }, gate("failed")] }))).toMatchObject({
+        action: "none",
+        reason: "no-lost-jobs",
+      });
+    });
+
+    it("still blocks when it ended any other way than failed", () => {
+      for (const kind of ["cancelled-by-person", "superseded", "time-limit", "unknown"]) {
+        const d = decide(state({ jobs: [...lostJobs, gate(kind)] }));
+        expect(d, kind).toMatchObject({ action: "skip", reason: "other-jobs-unsuccessful", blocking: [{ name: CI_GATE_NAME, kind }] });
+      }
+    });
   });
 
   it("skips a run of a workflow it does not cover, and a non-PR Standalone executables run", () => {

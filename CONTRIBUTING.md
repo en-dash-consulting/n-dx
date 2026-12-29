@@ -321,6 +321,8 @@ and re-runs the failed jobs, up to run attempt 7 (manual re-runs count). It
 never re-runs a run that also has a real failure, a time-limit kill or a job
 cancelled by a person or a newer run, nor one whose PR is closed, whose branch
 has moved or is gone, or that a newer run of the same workflow replaced.
+A failed `CI Gate` does not stop a retry, because it only repeats other jobs'
+results.
 When it reaches attempt 7 it gives up and its own run fails. Only for a
 pull-request run does it also post (or update) one PR comment naming the lost
 jobs; for any other run, such as the macOS full suite, the failed Runner retry

@@ -5,8 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { block, jobScalar, meaningful, parseJobs, parseSteps } from "../helpers/github-workflow.js";
-import { COVERED_WORKFLOWS } from "../../scripts/lib/runner-retry.mjs";
+import { block, jobScalar, matrixCombinations, meaningful, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
+import { CI_GATE_NAME, COVERED_WORKFLOWS } from "../../scripts/lib/runner-retry.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const read = (path) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
@@ -91,6 +91,47 @@ describe("runner retry workflow", () => {
     expect(retry.DRY_RUN).toBe("${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || 'false' }}");
     expect(retry.GITHUB_TOKEN).toBe("${{ github.token }}");
     expect(workflow).not.toMatch(/secrets\./);
+  });
+
+  describe("the CI Gate check name", () => {
+    /** The resolved check names of a workflow's `ci-gate` job (null when it has none) and of every other job. */
+    const checkNames = (text) => {
+      const all = parseJobs(text);
+      const names = (id) => {
+        const name = jobScalar(all[id], "name") ?? id;
+        return matrixCombinations(all[id]).map((combo) => substitute(name, combo, id));
+      };
+      const others = Object.keys(all).filter((id) => id !== "ci-gate");
+      return { gate: all["ci-gate"] ? names("ci-gate") : null, others: others.flatMap(names) };
+    };
+    const sample = (gateName) =>
+      [
+        "jobs:",
+        "  build:",
+        "    name: Build & Validate",
+        "  ci-gate:",
+        "    name: ${{ matrix.name }}",
+        "    if: always()",
+        "    needs: [build]",
+        "    strategy:",
+        "      matrix:",
+        `        name: [${gateName}]`,
+        "    runs-on: ubuntu-latest",
+        "",
+      ].join("\n");
+
+    it("is read from a workflow's ci-gate job, and a renamed gate does not match", () => {
+      expect(checkNames(sample(CI_GATE_NAME))).toEqual({ gate: [CI_GATE_NAME], others: ["Build & Validate"] });
+      expect(checkNames(sample("Gate")).gate).toEqual(["Gate"]);
+      expect(checkNames("jobs:\n  build:\n    name: Build\n").gate).toBeNull();
+    });
+
+    const ci = checkNames(read(".github/workflows/ci.yml"));
+    // ci.yml gains the ci-gate job with #1264; until then only the second half applies.
+    it(ci.gate ? "matches ci.yml's ci-gate job, and no other job uses it" : "is used by no job in ci.yml, which has no ci-gate job yet", () => {
+      if (ci.gate) expect(ci.gate).toEqual([CI_GATE_NAME]);
+      expect(ci.others).not.toContain(CI_GATE_NAME);
+    });
   });
 
   it("pins actions by the SHAs ci.yml uses, with the version comment", () => {

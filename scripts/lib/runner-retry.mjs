@@ -23,7 +23,15 @@ export const COVERED_WORKFLOWS = {
   ".github/workflows/macos-full.yml": { name: "macOS full suite", events: null },
 };
 
-const OK_CONCLUSIONS = new Set(["success", "skipped", "neutral"]);
+/**
+ * The check name of ci.yml's summary job. A failed one does not block a retry:
+ * it only repeats the results of the jobs it needs, so a real failure still
+ * blocks through its own job, and rerun-failed-jobs re-runs the gate too. A
+ * gate that ended any other way still blocks.
+ */
+export const CI_GATE_NAME = "CI Gate";
+
+const OK_CONCLUSIONS =new Set(["success", "skipped", "neutral"]);
 
 /** The hidden marker that ties a give-up comment to its run. */
 export const commentMarker = (runId) => `<!-- ndx-runner-retry run=${runId} -->`;
@@ -75,6 +83,8 @@ export const kindText = (kind) => KIND_TEXT[kind] ?? kind;
 
 const result = (action, reason, message, extra = {}) => ({ action, reason, message, lost: [], blocking: [], ...extra });
 
+const isFailedGate = (job) => job.name === CI_GATE_NAME && job.kind === "failed";
+
 /**
  * The decision from the run and its classified jobs alone (`{ name, kind }`),
  * or null when it depends on the branch, the PR and newer runs.
@@ -88,7 +98,7 @@ export function decideFromJobs(run, jobs) {
   if (run.status !== "completed") return result("none", "not-completed", "The run has not completed.");
   const lost = jobs.filter((j) => j.kind === "lost").map((j) => j.name);
   if (lost.length === 0) return result("none", "no-lost-jobs", "No job was lost for lack of a runner.");
-  const blocking = jobs.filter((j) => j.kind !== "ok" && j.kind !== "lost").map(({ name, kind }) => ({ name, kind }));
+  const blocking = jobs.filter((j) => j.kind !== "ok" && j.kind !== "lost" && !isFailedGate(j)).map(({ name, kind }) => ({ name, kind }));
   if (blocking.length > 0) {
     return result("skip", "other-jobs-unsuccessful", "Other jobs did not succeed, so a person has to look at this run.", { lost, blocking });
   }

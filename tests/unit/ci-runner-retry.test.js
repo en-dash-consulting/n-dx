@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { main } from "../../scripts/ci-runner-retry.mjs";
-import { LOST_TEXT, WAIT_MS } from "../../scripts/lib/runner-retry.mjs";
+import { CI_GATE_NAME, LOST_TEXT, WAIT_MS } from "../../scripts/lib/runner-retry.mjs";
 
 const REPO = "owner/repo";
 const PERSON = "The run was canceled by @someone.";
@@ -96,6 +96,14 @@ describe("ci-runner-retry", () => {
     // Read twice: once before the wait, once after.
     expect(gh.calls.filter((c) => c.path === `/repos/${REPO}/actions/runs/100`)).toHaveLength(2);
     expect(gh.summaries.at(-1)).toContain("`retry`");
+  });
+
+  it("re-runs a run whose CI Gate failed only because a test job was lost", async () => {
+    const gate = { id: 3, name: CI_GATE_NAME, conclusion: "failure", runner_name: "GitHub Actions 3", steps: [{ name: "Check results" }] };
+    const gh = fakeGitHub(lostWorld({ jobs: { 1: [ok(1, "Build & Validate"), lost(2, "Tests (macOS, web)"), gate] } }));
+    expect(await main(gh.io)).toBe(0);
+    expect(gh.sleeps).toEqual([WAIT_MS]);
+    expect(gh.writes().map((c) => `${c.method} ${c.path}`)).toEqual([`POST /repos/${REPO}/actions/runs/100/rerun-failed-jobs`]);
   });
 
   it("finds the PR by head owner and branch", async () => {
