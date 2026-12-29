@@ -8,7 +8,14 @@ items:
     lastModified: "2026-12-23T23:26:16.244Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c19523f3-8ee0-4501-b15d-1fdce5897526":
-    lastModified: "2026-12-28T23:26:31.005Z"
+    status: "completed"
+    startedAt: "2026-12-29T00:35:01.494Z"
+    completedAt: "2026-12-29T00:38:12.679Z"
+    endedAt: "2026-12-29T00:38:12.679Z"
+    activeIntervals: [{"end":"2026-12-29T00:38:12.679Z","start":"2026-12-29T00:35:01.494Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added ci-gate job (CI Gate, matrix-derived name, always() && event gate, needs build+test, node script via env NEEDS); tests/e2e/ci-gate.test.js; TESTING.md \"Required CI check\" ruleset steps; corrected ruleset comments. Commit b77a364ce."
+    lastModified: "2026-12-29T00:38:12.679Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "cc2f8702-1b4f-47fa-871a-8aa728494602":
     lastModified: "2026-12-23T23:26:15.134Z"
