@@ -462,7 +462,12 @@ describe("Codex fork protocol", () => {
       fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: args, stdin: prompt }) + "\\n");
       const id = args[1] === "fork" ? ${JSON.stringify(mode)} : args[2];
       if (id !== "missing") console.log(JSON.stringify({ type: "thread.started", thread_id: id }));
-      console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } }));
+      // A fork that reuses the parent id makes the session kill the process tree
+      // without awaiting it. Exiting by itself would end the test while that kill
+      // still reads the process table, so it can spawn ps in the next file.
+      // Staying alive means the turn settles only once that kill has stopped us.
+      if (args[1] === "fork" && id === "parent") setInterval(() => {}, 1000);
+      else console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } }));
     ` });
   }
   function options(binary: string) {
