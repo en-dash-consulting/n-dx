@@ -20,10 +20,13 @@ items:
     resolutionDetail: "mcp-transport start wait and branch-health test limits scaled by BUDGET_MULTIPLIER; hub-update-restart waits now print last live-work, hub log and fake loop log; limits unchanged there."
     lastModified: "2026-12-29T01:39:35.090Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "503085cf-db60-4012-a0d7-34023f1c00ee":
+    lastModified: "2026-12-29T01:40:02.297Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7505896e-8236-421e-8d49-8b7a79b89855":
     createdAt: "2026-12-28T23:24:58.901Z"
-    lastModified: "2026-12-28T23:27:46.417Z"
+    lastModified: "2026-12-29T01:40:02.297Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e7831c97-cf8f-4180-8803-166ab410978f":
-    lastModified: "2026-12-29T01:10:04.726Z"
+    lastModified: "2026-12-29T01:40:04.789Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
