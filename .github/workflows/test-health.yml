@@ -1,0 +1,228 @@
+# Test health — nightly checks on main that pull request CI does not run.
+#
+# Today: every coverage floor (tests/vitest-coverage.mjs and root's
+# CORE_COVERAGE_FLOORS). The report is built from sections
+# (scripts/lib/test-health-report.mjs), so later checks add one each.
+#
+#   changed   decides whether coverage runs: a scheduled run skips it when a
+#             completed, not cancelled, run of this workflow already had this
+#             commit; a run by hand always runs it; a failed lookup runs it.
+#   coverage  one Linux, Node 22 leg per big suite and one for the rest.
+#             `run-all-tests.mjs <suites> --coverage` fails the leg below a
+#             floor; scripts/coverage-floors.mjs then writes each suite's
+#             floors and numbers, also after a failure, and they are uploaded.
+#   report    writes the report to the job summary and, on main only, keeps
+#             the one tracking issue up to date (see the script's header).
+#
+# tests/e2e/test-health-workflow.test.js holds this file to its contract: the
+# legs cover exactly the suites `run-all-tests.mjs all` selects, the triggers,
+# the permissions, and no other workflow runs --coverage. Pull request CI
+# (ci.yml) runs no coverage job.
+#
+# Every `uses:` is pinned to a commit SHA with its version in a comment, as in
+# ci.yml. Values reach `run:` only through `env:`.
+
+name: Test health
+
+on:
+  schedule:
+    # 04:23 UTC, off the hour: scheduled runs on the hour queue longest.
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+# Nothing by default; each job asks for what it needs.
+permissions: {}
+
+# One run at a time, none cancelled: a cancelled run reports nothing.
+concurrency:
+  group: test-health-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changed:
+    name: Decide whether coverage runs
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - name: Look for an earlier run of this commit
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT" != schedule ]; then
+            echo "Started by $EVENT: coverage runs."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          earlier=$(gh api "repos/$REPO/actions/workflows/test-health.yml/runs?head_sha=$SHA&status=completed&per_page=100" \
+            --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion != \"cancelled\")] | length") || earlier=""
+          case "$earlier" in
+            0) echo "No earlier run of $SHA: coverage runs."; echo "run=true" >> "$GITHUB_OUTPUT" ;;
+            [1-9]*) echo "$SHA was already checked: coverage skipped."; echo "run=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "The lookup failed: coverage runs."; echo "run=true" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  coverage:
+    name: Coverage (${{ matrix.leg }})
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 40
+    strategy:
+      # One leg below its floor must not cancel the others' numbers.
+      fail-fast: false
+      matrix:
+        include:
+          - leg: root
+            suites: root
+          - leg: rex
+            suites: rex
+          - leg: hench
+            suites: hench
+          - leg: web
+            suites: web
+          - leg: sourcevision
+            suites: sourcevision
+          - leg: llm-client
+            suites: llm-client
+          - leg: rest
+            suites: desktop,graview,graview-face,lang-go,lang-java,lang-kit,lang-php,lang-python,lang-runtime,lang-sql,lang-terraform
+
+    steps:
+      # First, so it is set whatever fails later: a coverage summary older than
+      # this (coverage/ outlives a run) is not this run's.
+      - name: Note the start time
+        id: start
+        run: echo "ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Install, build and grammars as in ci.yml's `test` job (see the comments there).
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Decide whether this leg needs grammars
+        id: grammars
+        shell: bash
+        env:
+          SUITES: ${{ matrix.suites }}
+        run: |
+          build=$(node scripts/grammar-suites.mjs "$SUITES")
+          case "$build" in true|false) ;; *) echo "grammar-suites.mjs printed '$build'"; exit 1 ;; esac
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - name: Cache grammar build downloads
+        if: steps.grammars.outputs.build == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/lang-runtime/build/cache
+          key: grammars-${{ runner.os }}-${{ hashFiles('packages/lang-runtime/scripts/build-grammars.mjs') }}
+
+      - name: Build tree-sitter grammars
+        if: steps.grammars.outputs.build == 'true'
+        run: pnpm -r --workspace-concurrency=1 run build:grammars
+
+      - name: Require built grammars in tests
+        if: steps.grammars.outputs.build == 'true'
+        shell: bash
+        run: echo "SV_REQUIRE_GRAMMARS=1" >> "$GITHUB_ENV"
+
+      - name: Run with coverage
+        env:
+          SUITES: ${{ matrix.suites }}
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
+        run: node scripts/run-all-tests.mjs "$SUITES" --coverage
+
+      - name: Write each suite's floors and numbers
+        if: ${{ !cancelled() }}
+        env:
+          SUITES: ${{ matrix.suites }}
+          SINCE: ${{ steps.start.outputs.ms }}
+          SHA: ${{ github.sha }}
+        run: node scripts/coverage-floors.mjs "$SUITES" --out coverage-results --since "$SINCE" --sha "$SHA"
+
+      - name: Upload the coverage results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.leg }}
+          path: coverage-results/
+          # A leg that wrote nothing is reported as not measured, not as an upload error.
+          if-no-files-found: warn
+          retention-days: 30
+
+  report:
+    name: Test health report
+    needs: [changed, coverage]
+    # After a failure too; a cancelled run changes nothing.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The report scripts import only Node built-ins: no install, no cache.
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Download the coverage results
+        if: needs.coverage.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: coverage-results
+          merge-multiple: true
+
+      # Also when the download failed (no leg uploaded anything): every suite
+      # is then reported as not measured.
+      - name: Write the report
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.changed.outputs.run }}
+          COVERAGE: ${{ needs.coverage.result }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # Skipped only counts as "already checked" when `changed` said so;
+          # skipped because `changed` failed means nothing was measured.
+          if [ "$COVERAGE" = skipped ] && [ "$RUN" != false ]; then COVERAGE=failure; fi
+          args=(--coverage-dir coverage-results --coverage-result "$COVERAGE" --sha "$SHA" --run-url "$RUN_URL")
+          if [ "$REF" = refs/heads/main ]; then args+=(--issue --repo "$REPO"); fi
+          node scripts/test-health-report.mjs "${args[@]}"

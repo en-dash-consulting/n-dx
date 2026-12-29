@@ -5,7 +5,14 @@ items:
     lastModified: "2026-12-28T23:26:09.990Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8a1512c5-8b7c-4dad-99af-7e95811e0411":
-    lastModified: "2026-12-29T19:42:06.351Z"
+    status: "completed"
+    startedAt: "2026-12-29T19:42:41.836Z"
+    completedAt: "2026-12-29T19:56:20.724Z"
+    endedAt: "2026-12-29T19:56:20.724Z"
+    activeIntervals: [{"end":"2026-12-29T19:56:20.724Z","start":"2026-12-29T19:42:41.836Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added .github/workflows/test-health.yml (changed/coverage/report), scripts/coverage-floors.mjs, scripts/test-health-report.mjs and their libs; runner writes .test-logs/results.json; unit, integration and policy tests; TESTING.md section. Root measured locally against its floor before the schedule."
+    lastModified: "2026-12-29T19:56:20.724Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9ff473c8-31c4-4dfb-82f7-26d22fd4da41":
     lastModified: "2026-12-29T19:42:11.698Z"

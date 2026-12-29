@@ -563,6 +563,37 @@ partial run cannot meet the floor. Coverage stays its own command —
 `pnpm test`, `run-all-tests.mjs` without `--coverage` and hench's test gate
 never enable it, and no vitest config sets `coverage.enabled`.
 
+### Nightly test health
+
+Pull request CI runs no coverage. `.github/workflows/test-health.yml` ("Test
+health") checks every floor on `main` each night at 04:23 UTC, and on the Run
+workflow button:
+
+- **`changed`** skips coverage on a scheduled run when a finished, not
+  cancelled run already checked the same commit. A run by hand always measures.
+- **`coverage`** runs one Linux, Node 22 leg each for root, rex, hench, web,
+  sourcevision and llm-client, and one for every other suite. Each leg runs
+  `run-all-tests.mjs <suites> --coverage`, which fails the leg below a floor.
+  Then `scripts/coverage-floors.mjs` writes one JSON file per suite with its
+  floors (read from its vitest config), its numbers, the metrics below, and
+  whether its tests passed. It reads the runner's `.test-logs/results.json`,
+  and it runs after a failure too. A suite without a coverage summary from
+  this run is *not measured*, never fine.
+- **`report`** writes the report to the job summary. On `main` it also keeps
+  one tracking issue current: the issue the workflow's bot opened, carrying a
+  hidden marker (`scripts/lib/test-health-report.mjs`). It comments only on
+  problems new since the last report. It opens no issue when nothing is
+  wrong, and reopens a closed one only for something new.
+
+`tests/e2e/test-health-workflow.test.js` fails when a suite `all` selects is
+left out of the legs, and when any other workflow runs coverage. To
+reproduce a leg locally:
+
+```sh
+node scripts/run-all-tests.mjs rex --coverage
+node scripts/coverage-floors.mjs rex --out coverage-results --since 0
+```
+
 ### Overlap between test files
 
 `pnpm coverage:overlap <package|root>` reports how much a suite's test files

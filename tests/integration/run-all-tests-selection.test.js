@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, ut
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { ROOT_DRIFT_TEST_FILES } from "../../scripts/lib/select-suites.mjs";
 import { acquireValidationSlot, resolveValidationSlotDir } from "../../scripts/lib/validation-slot.mjs";
 import { RM_RETRY, removeTempDirSync } from "../temp-dir.mjs";
 
@@ -136,6 +137,35 @@ describe("run-all-tests.mjs --coverage on a package without test:coverage", () =
     const result = runIn("a", "--coverage", "--list");
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe("test-gate: selected-suites=a");
+  });
+});
+
+describe("run-all-tests.mjs results file", () => {
+  let root;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "runner-results-"));
+    const write = (rel, content) => {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      writeFileSync(join(root, rel), content);
+    };
+    for (const rel of RUNNER_FILES) write(rel, readFileSync(join(REPO, rel), "utf-8"));
+    write("packages/a/package.json", JSON.stringify({ name: "@n-dx/a", scripts: { test: "vitest run" } }));
+    // Root subsets run this script with their files: root-drift's fail, root-policy's pass.
+    write("scripts/run-vitest-bind-aware.mjs", `process.exit(process.argv.includes(${JSON.stringify(ROOT_DRIFT_TEST_FILES[0])}) ? 1 : 0);\n`);
+  });
+  afterEach(() => {
+    removeTempDirSync(root);
+  });
+
+  it("records each suite's verdict and log for scripts", () => {
+    const result = spawnSync(process.execPath, [join(root, "scripts/run-all-tests.mjs"), "root-policy,root-drift", "--no-slot"], { cwd: root, encoding: "utf-8" });
+    expect(result.status).toBe(1);
+    const { suites } = JSON.parse(readFileSync(join(root, ".test-logs/results.json"), "utf-8"));
+    expect(suites.map(({ suite, passed }) => ({ suite, passed }))).toEqual([
+      { suite: "root-policy", passed: true },
+      { suite: "root-drift", passed: false },
+    ]);
+    for (const s of suites) expect(existsSync(join(root, s.log)), s.log).toBe(true);
   });
 });
 
