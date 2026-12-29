@@ -452,6 +452,11 @@ describe("unsupported vendors", () => {
 
 // Protocol fixtures, not installed-CLI evidence.
 describe("Codex fork protocol", () => {
+  // The 'parent' fake's watchdog must outlast the test: the distinct-child error
+  // is set before the kill starts, so a fake exiting within the test timeout
+  // would let the test pass although the kill failed.
+  const FORK_PARENT_TEST_TIMEOUT_MS = 15_000;
+  const FORK_PARENT_WATCHDOG_MS = 30_000;
   function forkBinary(mode = "child", version = "0.167.0-alpha.3.2") {
     return writeFakeCli(dir, { name: "selected-codex", script: `
       const args = process.argv.slice(2);
@@ -466,7 +471,9 @@ describe("Codex fork protocol", () => {
       // without awaiting it. Exiting by itself would end the test while that kill
       // still reads the process table, so it can spawn ps in the next file.
       // Staying alive means the turn settles only once that kill has stopped us.
-      if (args[1] === "fork" && id === "parent") setInterval(() => {}, 1000);
+      // The pending watchdog keeps us alive, and bounds our life if the kill
+      // fails (on Windows a failed taskkill stops only cmd.exe, not this node).
+      if (args[1] === "fork" && id === "parent") setTimeout(() => process.exit(1), ${FORK_PARENT_WATCHDOG_MS});
       else console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } }));
     ` });
   }
@@ -548,7 +555,7 @@ describe("Codex fork protocol", () => {
     const result = await session.sendTurn("task");
     expect(result.status).toBe("failed");
     expect(result.error).toMatch(/distinct child/);
-  });
+  }, FORK_PARENT_TEST_TIMEOUT_MS);
   it("refuses an older selected binary even if another Codex is installed", async () => {
     const session = resumeVendorSession("parent", options(forkBinary("child", "0.100.0")));
     await expect(session.sendTurn("task")).rejects.toThrow(/unsupported Codex version/);
