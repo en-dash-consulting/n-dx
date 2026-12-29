@@ -38,6 +38,7 @@ import {
   waitForPidExit,
   withHarnessEnv,
 } from "./e2e-helpers.js";
+import { getLoopbackJson, hubProjectServers, stopSuiteHub } from "./hub-teardown.js";
 
 const FIXTURE = join(import.meta.dirname, "fixture-extension");
 const PROJECT_ID = "fixture-app";
@@ -282,27 +283,17 @@ function upgradeThroughHub(port, path, headers) {
   });
 }
 
-function isAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
   let repo;
   let port;
   let token;
   let canBindPorts = true;
-  /** Every sidecar pid seen, for the sweep in afterAll. */
-  const sidecarPids = new Set();
   /**
-   * Every project-server pid seen while the hub was up, for the same sweep:
-   * the last test stops the hub, so afterAll cannot ask it any more.
+   * Every sidecar and project server seen, by pid, for afterAll: the last test
+   * stops the hub, so afterAll cannot ask it any more. Each carries the check
+   * that it still answers on its own port with that pid.
    */
-  const projectPids = new Set();
+  const recorded = new Map();
 
   const auth = () => ({ "X-Ndx-Token": token });
   const get = (path, headers = auth()) => hubRequest(port, path, { headers });
@@ -311,20 +302,29 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
     return { status: res.status, body: JSON.parse(res.text) };
   };
 
-  /** A request echoed by the sidecar; records its pid. */
+  /**
+   * A request echoed by the sidecar. Records it, confirmed by asking its own
+   * port directly with the secret the hub sent it.
+   */
   async function echo(path = "/x/fixture/echo", headers = auth()) {
     const res = await get(path, headers);
     expect(res.status, res.text).toBe(200);
     const body = JSON.parse(res.text);
-    sidecarPids.add(body.pid);
+    const { pid } = body;
+    const sidecarPort = Number(body.port);
+    const secret = { "X-Ndx-Sidecar-Secret": body.headers["x-ndx-sidecar-secret"] };
+    recorded.set(pid, {
+      pid,
+      label: `fixture sidecar (PID ${pid}, port ${sidecarPort})`,
+      confirm: async () => (await getLoopbackJson(sidecarPort, "/", secret))?.pid === pid,
+    });
     return body;
   }
 
-  /** Records the pid of every project server the running hub reports. */
+  /** Records every project server the running hub reports. */
   async function recordProjectPids() {
-    const { status, body } = await getJson("/api/hub/projects");
-    expect(status).toBe(200);
-    for (const p of body.projects) if (typeof p.pid === "number") projectPids.add(p.pid);
+    expect((await getJson("/api/hub/projects")).status).toBe(200);
+    for (const server of await hubProjectServers(home, port)) recorded.set(server.pid, server);
   }
 
   const fixtureView = async (query = "") =>
@@ -356,19 +356,10 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
 
   afterAll(async () => {
     if (!canBindPorts) return;
-    // Only pids this suite recorded: the hub's own, its sidecars' and its
-    // project servers'. The hub has usually stopped by now, so nothing is
-    // asked of it here.
-    const pids = [...sidecarPids, ...projectPids];
-    if (existsSync(join(home, "hub.pid"))) pids.unshift(readJson(join(home, "hub.pid")).pid);
-    for (const pid of pids) {
-      if (typeof pid !== "number" || !isAlive(pid)) continue;
-      try { process.kill(pid, "SIGTERM"); } catch { /* exited meanwhile */ }
-      if (!(await waitForPidExit(pid, 15_000))) {
-        try { process.kill(pid, "SIGKILL"); } catch { /* exited meanwhile */ }
-        await waitForPidExit(pid, 2_000);
-      }
-    }
+    // The last test stops the hub, and its sidecars and project servers go
+    // with it. This stops a hub a failed test left, then signals a recorded
+    // process that has not exited only while it still answers as itself.
+    await stopSuiteHub({ home, port, recorded: [...recorded.values()] });
   }, 60_000);
 
   it("refuses /x/fixture/ without the per-user token, before any sidecar starts", async () => {

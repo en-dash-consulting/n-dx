@@ -21,7 +21,14 @@ items:
     lastModified: "2026-12-29T01:39:35.090Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "503085cf-db60-4012-a0d7-34023f1c00ee":
-    lastModified: "2026-12-29T01:40:02.297Z"
+    status: "completed"
+    startedAt: "2026-12-29T01:40:24.551Z"
+    completedAt: "2026-12-29T01:46:32.962Z"
+    endedAt: "2026-12-29T01:46:32.962Z"
+    activeIntervals: [{"end":"2026-12-29T01:46:32.962Z","start":"2026-12-29T01:40:24.551Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Commit 2980232a9, tests only: cli-serve signals only while exit unseen; new tests/e2e/hub-teardown.js stopSuiteHub (hub stop when hub answers, unsignalled wait, confirm-by-port before signalling, else report) used by extension-fixture, cli-mcp-shim, cli-start-hub; stop-file.js comment fixed."
+    lastModified: "2026-12-29T01:46:32.962Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7505896e-8236-421e-8d49-8b7a79b89855":
     createdAt: "2026-12-28T23:24:58.901Z"

@@ -10,9 +10,8 @@
  * tick and exits when it appears. Cleanup writes the file and waits for the
  * helper's progress to stop changing; no process outside the test is reachable.
  *
- * Twin of packages/llm-client/tests/helpers/stop-file.ts. Kept separate rather
- * than imported across the boundary: a package's tests do not reach into the
- * repo-root test tree.
+ * Twin of packages/llm-client/tests/helpers/stop-file.ts; the two are kept in
+ * step.
  */
 
 import { existsSync } from "node:fs";
