@@ -1,0 +1,25 @@
+{
+  "id": "llm-client/src-cli/src",
+  "name": "Src",
+  "description": "6 files, primarily TypeScript",
+  "files": [
+    "packages/llm-client/src/anthropic-client-options.ts",
+    "packages/llm-client/src/budget-preflight.ts",
+    "packages/llm-client/src/config.ts",
+    "packages/llm-client/src/llm-config.ts",
+    "packages/llm-client/src/model-pricing.ts",
+    "packages/llm-client/src/openai-model-metadata.ts"
+  ],
+  "entryPoints": [
+    "packages/llm-client/src/anthropic-client-options.ts",
+    "packages/llm-client/src/budget-preflight.ts",
+    "packages/llm-client/src/config.ts",
+    "packages/llm-client/src/llm-config.ts",
+    "packages/llm-client/src/model-pricing.ts",
+    "packages/llm-client/src/openai-model-metadata.ts"
+  ],
+  "cohesion": 0.47,
+  "coupling": 0.53,
+  "fileCount": 6,
+  "lineCount": 1814
+}

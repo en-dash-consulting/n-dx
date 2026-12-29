@@ -1,0 +1,21 @@
+{
+  "id": "viewer/web-views/outcomes",
+  "name": "Outcomes",
+  "description": "4 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/views/outcomes-by-tier.ts",
+    "packages/web/src/viewer/views/outcomes-panel.ts",
+    "packages/web/src/viewer/views/shared-sources.ts",
+    "packages/web/src/viewer/views/spend-summary.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/views/outcomes-by-tier.ts",
+    "packages/web/src/viewer/views/outcomes-panel.ts",
+    "packages/web/src/viewer/views/shared-sources.ts",
+    "packages/web/src/viewer/views/spend-summary.ts"
+  ],
+  "cohesion": 0.67,
+  "coupling": 0.33,
+  "fileCount": 4,
+  "lineCount": 338
+}

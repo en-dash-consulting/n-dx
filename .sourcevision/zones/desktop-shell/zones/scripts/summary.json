@@ -1,0 +1,23 @@
+{
+  "id": "desktop/scripts",
+  "name": "Scripts",
+  "description": "8 files, primarily TypeScript, JavaScript",
+  "files": [
+    "packages/desktop/scripts/copy-assets.mjs",
+    "packages/desktop/scripts/electron-fuses.d.mts",
+    "packages/desktop/scripts/ensure-electron.d.mts",
+    "packages/desktop/scripts/ensure-electron.mjs",
+    "packages/desktop/scripts/fixture-workspace.d.mts",
+    "packages/desktop/scripts/fixture-workspace.mjs",
+    "packages/desktop/scripts/make-icon.d.mts",
+    "packages/desktop/scripts/package-mac-model.d.mts"
+  ],
+  "entryPoints": [
+    "packages/desktop/scripts/ensure-electron.mjs",
+    "packages/desktop/scripts/fixture-workspace.mjs"
+  ],
+  "cohesion": 0,
+  "coupling": 0,
+  "fileCount": 8,
+  "lineCount": 636
+}
