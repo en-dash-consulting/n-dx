@@ -40,9 +40,23 @@ items:
     lastModified: "2026-12-28T23:33:59.234Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b309987f-a0aa-4f7f-9f7a-7e1c6a152572":
-    lastModified: "2026-12-28T23:26:24.990Z"
+    status: "completed"
+    startedAt: "2026-12-29T00:05:13.368Z"
+    completedAt: "2026-12-29T00:07:00.051Z"
+    endedAt: "2026-12-29T00:07:00.051Z"
+    activeIntervals: [{"end":"2026-12-29T00:07:00.051Z","start":"2026-12-29T00:05:13.368Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Removed the stale rex COHESION_EXCEPTIONS entry; map and staleness test kept. architecture-policy 159/159, no skips."
+    lastModified: "2026-12-29T00:07:00.051Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ff6f4d5e-b4e6-40ba-8e2f-66a864229bfb":
+    status: "completed"
+    startedAt: "2026-12-29T00:07:00.051Z"
+    completedAt: "2026-12-29T00:07:00.051Z"
+    endedAt: "2026-12-29T00:07:00.051Z"
+    activeIntervals: [{"end":"2026-12-29T00:07:00.051Z","start":"2026-12-29T00:07:00.051Z"}]
+    appliedAt: "2026-12-29T00:07:00.051Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-28T23:24:57.463Z"
-    lastModified: "2026-12-28T23:26:24.990Z"
+    lastModified: "2026-12-29T00:07:00.051Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
