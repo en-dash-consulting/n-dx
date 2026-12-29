@@ -25,6 +25,17 @@ import {
   type BranchHealthExec,
 } from "../../src/server/branch-health/index.js";
 
+/**
+ * Per-test limit, scaled by the documented load allowance (TESTING.md, Flake
+ * Resistance): 120s at the default multiplier. These tests run real git, 2 to
+ * 3s each idle. In Windows CI job 154640775977 they went to 25 to 36s for a
+ * stretch and then recovered — a runner slowed about tenfold, not a hang —
+ * and the suite's 30s default failed them. Only these tests get it; the suite
+ * default stays.
+ */
+const BUDGET_MULTIPLIER = Number(process.env["NDX_TEST_TIME_MULTIPLIER"] ?? 20);
+const TEST_TIMEOUT_MS = 6_000 * BUDGET_MULTIPLIER;
+
 let root: string;
 let repo: string;
 
@@ -98,7 +109,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("predicted conflicts", () => {
+describe("predicted conflicts", { timeout: TEST_TIMEOUT_MS }, () => {
   /** feat edits a.txt's middle line and b.txt; main edits a.txt's middle line differently. */
   function divergeWithOneConflict(): void {
     git("checkout", "-q", "-b", "feat");
@@ -186,7 +197,7 @@ describe("predicted conflicts", () => {
   });
 });
 
-describe("offline", () => {
+describe("offline", { timeout: TEST_TIMEOUT_MS }, () => {
   beforeEach(() => {
     git("checkout", "-q", "-b", "feat");
     write("b.txt", "alpha\nbeta\ngamma\n");
@@ -216,7 +227,7 @@ describe("offline", () => {
   });
 });
 
-describe("stack containment", () => {
+describe("stack containment", { timeout: TEST_TIMEOUT_MS }, () => {
   /** main ← l1 ← l2 ← l3, each branch's upstream set to the one below it. */
   function buildStack(): void {
     let below = "main";
@@ -253,7 +264,7 @@ describe("stack containment", () => {
   });
 });
 
-describe("GitHub facts", () => {
+describe("GitHub facts", { timeout: TEST_TIMEOUT_MS }, () => {
   const RUN_URL = "https://github.com/acme/repo/actions/runs/111/job/222";
 
   function prJson(): string {
@@ -364,7 +375,7 @@ describe("GitHub facts", () => {
   });
 });
 
-describe("PR base cache", () => {
+describe("PR base cache", { timeout: TEST_TIMEOUT_MS }, () => {
   // R1 on PR #907: a stacked branch whose PR base is a lower layer, with no
   // upstream naming it, so a local-only read falls back to origin's default.
   beforeEach(() => {

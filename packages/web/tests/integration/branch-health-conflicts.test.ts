@@ -20,6 +20,17 @@ import { collectBranchHealth, WorktreeDiffCache, type PredictedConflict } from "
 const REX_CLI = resolve(dirname(fileURLToPath(import.meta.url)), "../../../rex/dist/cli/index.js");
 const V2_FIXTURE = resolve(dirname(fileURLToPath(import.meta.url)), "../../../rex/tests/fixtures/v2-tree");
 
+/**
+ * Per-test limit, scaled by the documented load allowance (TESTING.md, Flake
+ * Resistance): 120s at the default multiplier. Each test runs many real git
+ * and rex commands, a few seconds idle; the suite's 30s default ran out on
+ * Windows CI (jobs 143672056910, 150237229619, 154640775977) when the runner
+ * slowed about tenfold for a stretch (see branch-health-collect.test.ts).
+ * Only these tests get it; the suite default stays.
+ */
+const BUDGET_MULTIPLIER = Number(process.env["NDX_TEST_TIME_MULTIPLIER"] ?? 20);
+const TEST_TIMEOUT_MS = 6_000 * BUDGET_MULTIPLIER;
+
 let root: string;
 let repo: string;
 
@@ -88,7 +99,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("prd-children-table on a real v1 tree", () => {
+describe("prd-children-table on a real v1 tree", { timeout: TEST_TIMEOUT_MS }, () => {
   it("is predicted for two branches each adding a child under one parent, and its steps resolve the merge", async () => {
     rex("init", ".");
     rmSync(join(repo, ".rex", "product"), { recursive: true, force: true });
@@ -124,7 +135,7 @@ describe("prd-children-table on a real v1 tree", () => {
   });
 });
 
-describe("duplicate-capture on a real v2 tree", () => {
+describe("duplicate-capture on a real v2 tree", { timeout: TEST_TIMEOUT_MS }, () => {
   /**
    * main and feat each `rex add task "Add a widget"` under one change: the
    * same file path, different ids. Main's id is kept; returns feat's (dropped)
@@ -250,7 +261,7 @@ describe("duplicate-capture on a real v2 tree", () => {
   });
 });
 
-describe("allowlist-union on a real merge", () => {
+describe("allowlist-union on a real merge", { timeout: TEST_TIMEOUT_MS }, () => {
   // The shape of route-feature-gates.test.ts: both sides add one row after the same line.
   const gates = (...rows: string[]) => [
     "const GATED: ReadonlyArray<[path: string, feature: string]> = [",
@@ -343,7 +354,7 @@ describe("allowlist-union on a real merge", () => {
   });
 });
 
-describe("source conflicts and other worktrees", () => {
+describe("source conflicts and other worktrees", { timeout: TEST_TIMEOUT_MS }, () => {
   it("names the other local worktree whose branch changed the path, and not one that did not", async () => {
     write("src.ts", "one\ntwo\n");
     write("other.ts", "x\n");
@@ -462,7 +473,7 @@ describe("source conflicts and other worktrees", () => {
   });
 });
 
-describe("prd-state on a real merge", () => {
+describe("prd-state on a real merge", { timeout: TEST_TIMEOUT_MS }, () => {
   it("stops at the check step, before git add, when the redone merge leaves conflict markers", async () => {
     write(".rex/changes/c/state.yaml", "items:\n  a: pending\n");
     commitAll("base");
@@ -494,7 +505,7 @@ describe("prd-state on a real merge", () => {
   });
 });
 
-describe("generated on a real merge", () => {
+describe("generated on a real merge", { timeout: TEST_TIMEOUT_MS }, () => {
   it("is classed from web.generatedFiles and ordered after the other conflicts", async () => {
     write("gen/out.txt", "v1\n");
     write("a.txt", "a\n");
