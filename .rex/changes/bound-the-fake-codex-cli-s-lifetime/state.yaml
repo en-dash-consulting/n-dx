@@ -10,6 +10,7 @@ items:
     resolutionDetail: "'parent' fake uses a 30 s exit watchdog instead of setInterval; the identity test has a 15 s timeout."
     appliedAt: "2026-12-29T19:54:54.229Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.3"
     createdAt: "2026-12-29T19:53:29.139Z"
     lastModified: "2026-12-29T19:54:54.229Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
