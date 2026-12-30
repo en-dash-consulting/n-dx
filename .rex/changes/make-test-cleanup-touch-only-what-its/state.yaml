@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "85e94840-7b68-4623-a0e8-f2a97982cb96":
-    lastModified: "2026-12-30T20:10:22.036Z"
+    status: "completed"
+    startedAt: "2026-12-30T20:10:35.907Z"
+    completedAt: "2026-12-30T20:13:41.534Z"
+    endedAt: "2026-12-30T20:13:41.534Z"
+    activeIntervals: [{"end":"2026-12-30T20:13:41.534Z","start":"2026-12-30T20:10:35.907Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "hub-teardown.js proves ownership (hub.pid port/pid/startedAt + registryPath realpath inside home) before listing, stopping or signalling; re-proves before hub stop; tests/unit/hub-teardown.test.js covers each case with spies."
+    lastModified: "2026-12-30T20:13:41.534Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a09a99f2-e853-4884-87ce-4d6fb0095991":
     createdAt: "2026-12-30T20:09:50.420Z"
