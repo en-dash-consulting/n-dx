@@ -25,8 +25,9 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { cpSync, existsSync, mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync } from "fs";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { join } from "path";
+import { dirname, join } from "path";
 import { tmpdir } from "os";
 import {
   MANAGED_BLOCK_BEGIN,
@@ -493,25 +494,52 @@ describe("init writes only its managed block", () => {
  * Every package CLAUDE.md is held to this, with no grandfathering: a CLAUDE.md
  * without an AGENTS.md beside it is guidance Codex cannot reach, which is the
  * whole failure this pairing exists to prevent.
+ *
+ * It holds in both directions and at any depth. Claude Code does not read an
+ * AGENTS.md that no CLAUDE.md imports, so guidance split out of a package file
+ * into `src/<dir>/AGENTS.md` needs its own one-line CLAUDE.md there.
  */
 describe("package instruction surfaces", () => {
   const PACKAGES_DIR = join(ROOT, "packages");
 
-  const withClaude = readdirSync(PACKAGES_DIR, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => ({
-      pkg: entry.name,
-      claude: join(PACKAGES_DIR, entry.name, "CLAUDE.md"),
-      agents: join(PACKAGES_DIR, entry.name, "AGENTS.md"),
-    }))
-    .filter(({ claude }) => existsSync(claude));
+  // Ask git rather than walk the tree, which would read node_modules and dist.
+  // Untracked files count, so a new one is checked before it is staged. The
+  // index still lists a file deleted from the working tree, hence existsSync.
+  const dirsWith = (name) =>
+    execFileSync(
+      "git",
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", `:(glob)packages/*/**/${name}`],
+      { cwd: ROOT, encoding: "utf-8" },
+    )
+      .split("\0")
+      .filter((file) => file && existsSync(join(ROOT, file)))
+      .map((file) => ({
+        dir: dirname(file),
+        claude: join(ROOT, dirname(file), "CLAUDE.md"),
+        agents: join(ROOT, dirname(file), "AGENTS.md"),
+      }));
+
+  const withClaude = dirsWith("CLAUDE.md");
+  const withAgents = dirsWith("AGENTS.md");
 
   it("llm-client keeps its guidance in AGENTS.md", () => {
     // Also guarantees the it.each blocks below are not vacuously empty.
-    expect(withClaude.map(({ pkg }) => pkg)).toContain("llm-client");
+    expect(withClaude.map(({ dir }) => dir)).toContain("packages/llm-client");
   });
 
-  it.each(withClaude)("packages/$pkg/CLAUDE.md has an AGENTS.md beside it", ({ agents }) => {
+  it("finds guidance below the package root", () => {
+    expect(withAgents.map(({ dir }) => dir)).toContain("packages/web/src/server");
+  });
+
+  it.each(withAgents)("$dir/AGENTS.md has a CLAUDE.md beside it", ({ dir, claude }) => {
+    expect(
+      existsSync(claude),
+      `Claude Code does not read ${dir}/AGENTS.md without a CLAUDE.md that ` +
+        `imports it. Add ${dir}/CLAUDE.md containing the line @AGENTS.md.`,
+    ).toBe(true);
+  });
+
+  it.each(withClaude)("$dir/CLAUDE.md has an AGENTS.md beside it", ({ agents }) => {
     expect(
       existsSync(agents),
       `a package CLAUDE.md with no AGENTS.md beside it is guidance only Claude ` +
@@ -520,11 +548,11 @@ describe("package instruction surfaces", () => {
     ).toBe(true);
   });
 
-  it.each(withClaude)("packages/$pkg/CLAUDE.md imports AGENTS.md", ({ claude }) => {
+  it.each(withClaude)("$dir/CLAUDE.md imports AGENTS.md", ({ claude }) => {
     expect(readFileSync(claude, "utf-8")).toMatch(/^@AGENTS\.md$/m);
   });
 
-  it.each(withClaude)("packages/$pkg/CLAUDE.md holds no guidance of its own", ({ claude }) => {
+  it.each(withClaude)("$dir/CLAUDE.md holds no guidance of its own", ({ claude }) => {
     const contents = readFileSync(claude, "utf-8");
     // A heading or a table row is content that was copied rather than imported,
     // which is the drift this pairing exists to prevent.
