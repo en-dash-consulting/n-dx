@@ -188,6 +188,11 @@ h1,h2,h3,p{margin:0}
 .pi{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:8px 10px;color:inherit;font:inherit;cursor:pointer}
 .pi:hover{background:var(--hover)}.pi .su{display:block;color:var(--dim);font-size:12px}.pi .glyph{width:20px;text-align:center;color:var(--dim);font-weight:700}
 .land{border:1px solid var(--teal-dim);background:var(--teal-panel);border-radius:10px;padding:18px 20px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.zmap{width:100%;height:auto;display:block}
+.zmap [data-zone]{cursor:pointer}.zmap [data-zone]:hover rect,.zmap [data-zone]:focus rect{stroke:var(--teal)}.zmap [data-zone]{outline:none}
+.zmap text{fill:var(--text);font-size:13px;font-weight:600;pointer-events:none}.zmap text.sub{fill:var(--dim);font-size:11px;font-weight:400}
+.frow{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-top:1px solid var(--border)}
+.snum{width:26px;height:26px;border-radius:50%;background:var(--hover);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
 .okchip{border:0;cursor:pointer;font:inherit;font-size:11px;font-weight:600}
 .kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px}
 [hidden]{display:none!important}
@@ -242,6 +247,8 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
       <span class="logo">dx</span><span style="position:relative"><button class="pname" id="pbtn" data-act="pmenu" aria-haspopup="menu" aria-expanded="false" aria-controls="pmenu">my-shop <span aria-hidden="true" class="dim">▾</span></button>
         <div class="pmenu" id="pmenu" role="menu" hidden>
           <button role="menuitem" class="pi" data-go="about"><span class="glyph">?</span><span><b>About my-shop</b><span class="su">What this project is and what it does</span></span></button>
+          <button role="menuitem" class="pi" data-go="speed"><span class="glyph">→</span><span><b>Get up to speed</b><span class="su">A five-minute brief on this project</span></span></button>
+          <button role="menuitem" class="pi" data-go="health"><span class="glyph">♥</span><span><b>Code health</b><span class="su">How it is built and what is worth fixing</span></span></button>
           <div class="eyebrow" style="padding:8px 10px 4px">Projects</div>
           <button role="menuitem" class="pi" data-go="home"><span class="dot"></span><span><b>my-shop</b><span class="su">Open now</span></span><span class="tick" style="margin-left:auto">✓</span></button>
           <button role="menuitem" class="pi" data-go="welcome"><span class="dot off"></span><span><b>n-dx-sample</b><span class="su">Practice project</span></span></button>
@@ -363,6 +370,8 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
 
 <template id="v-cleanup"><div class="page" data-slot="cbody"></div></template>
 
+<template id="v-health"><div class="page" data-slot="health"></div></template>
+<template id="v-speed"><div class="page" style="max-width:820px" data-slot="speed"></div></template>
 <template id="v-about"><div class="page" data-slot="about"></div></template>
 
 <template id="v-result"><div class="page">
@@ -513,6 +522,83 @@ function renderCleanup(root){
     var f3=el('div','row');f3.style.justifyContent='flex-end';var b3=el('button','btn primary','Back to this computer');b3.dataset.act='cdone';f3.appendChild(b3);root.appendChild(f3);
   }
 }
+var ZONES={
+ storefront:{n:'Storefront',f:48,x:20,y:16,part:'Shop front',one:'The pages customers browse.'},
+ checkout:{n:'Checkout',f:31,x:210,y:16,part:'Checkout',one:'Basket, payment steps and receipts.'},
+ accounts:{n:'Accounts',f:22,x:400,y:16,part:'Accounts',one:'Sign-up, sign-in and order history.'},
+ admin:{n:'Admin',f:36,x:590,y:16,part:'Shop admin',one:'The owner\'s pages for products, orders and settings.'},
+ catalogue:{n:'Catalogue',f:27,x:115,y:116,part:'Shop front',one:'Products, categories and search.'},
+ payments:{n:'Payments',f:14,x:305,y:116,part:'Checkout',one:'Talks to the card payment service.'},
+ shared:{n:'Shared parts',f:38,x:210,y:216,part:'All parts',one:'Buttons, forms and helpers used everywhere.'},
+ data:{n:'Database access',f:19,x:400,y:216,part:'All parts',one:'Reads and writes the shop\'s data.'}
+};
+var ZEDGES=[['storefront','catalogue'],['storefront','shared'],['checkout','payments'],['checkout','catalogue'],['checkout','shared'],['accounts','data'],['accounts','shared'],['admin','catalogue'],['admin','data'],['admin','shared'],['catalogue','data'],['payments','data'],['payments','checkout',1]];
+var FINDINGS=[
+ {id:'loop',sev:'red',zone:'payments',t:'Checkout and Payments depend on each other in a loop',why:'A change to either one can break the other, which makes both risky to touch.',fix:'Untangle Payments from Checkout'},
+ {id:'grab',sev:'amber',zone:'shared',t:'Shared parts has become a catch-all',why:'38 files with little in common. A change here ripples into every part of the shop.',fix:'Split Shared parts by purpose'},
+ {id:'tests',sev:'amber',zone:'catalogue',t:'Product search has no automatic tests',why:'Nothing would catch it if search stopped working.',fix:'Add tests for product search'}
+];
+var READY=[['Automatic tests',1],['Checks run on every change',1],['One-step release',1],['A way to roll a release back',0],['Database changes are scripted',1],['Feature switches',0],['Quality checks before merging',1],['Error monitoring',1],['Limits on what the AI can touch',1]];
+function fState(f){return S.heal||S.fixed.indexOf(f.id)>=0?'fixing':'open'}
+function openF(){return FINDINGS.filter(function(f){return fState(f)==='open'})}
+function zSev(z){var r='';FINDINGS.forEach(function(f){if(f.zone===z||(f.id==='loop'&&z==='checkout'))r=(f.sev==='red'||r==='red')?'red':'amber'});return r}
+function healthLine(){var n=openF().length,b=FINDINGS.length-n;return (n?n+(n===1?' thing':' things')+' worth fixing':'Nothing to fix')+(b?' · '+b+' being fixed':'')}
+function svg(t,a){var e=document.createElementNS('http://www.w3.org/2000/svg',t);for(var k in a||{})e.setAttribute(k,a[k]);return e}
+function drawMap(root,sel){
+  var W=150,H=56,v=svg('svg',{viewBox:'0 0 760 290','class':'zmap',role:'group','aria-label':'How the code is organised'});
+  var defs=svg('defs');['dim','red'].forEach(function(c){var m=svg('marker',{id:'ar-'+c,viewBox:'0 0 8 8',refX:7,refY:4,markerWidth:7,markerHeight:7,orient:'auto'});m.appendChild(svg('path',{d:'M0 0L8 4L0 8z',fill:c==='red'?'var(--red)':'var(--border-strong)'}));defs.appendChild(m)});v.appendChild(defs);
+  ZEDGES.forEach(function(e){var a=ZONES[e[0]],b=ZONES[e[1]],up=a.y>b.y,off=e[2]?14:(e[0]==='checkout'&&e[1]==='payments'?-14:0);
+    var x1=a.x+W/2+off,y1=up?a.y:a.y+H,x2=b.x+W/2+off,y2=up?b.y+H:b.y;
+    var loop=e[2]||(e[0]==='checkout'&&e[1]==='payments');
+    v.appendChild(svg('line',{x1:x1,y1:y1,x2:x2,y2:y2,stroke:loop?'var(--red)':'var(--border-strong)','stroke-width':loop?1.6:1,'marker-end':'url(#ar-'+(loop?'red':'dim')+')',opacity:sel&&e[0]!==sel&&e[1]!==sel?0.2:1}))});
+  Object.keys(ZONES).forEach(function(id){var z=ZONES[id],sv=zSev(id),g=svg('g',{'data-zone':id,tabindex:0,role:'button','aria-label':z.n+', '+z.f+' files'+(sv?', has something worth fixing':'')});
+    g.appendChild(svg('rect',{x:z.x,y:z.y,width:W,height:H,rx:8,fill:id===sel?'var(--active)':'var(--surface)',stroke:id===sel?'var(--teal)':sv==='red'?'var(--red)':sv==='amber'?'var(--amber-border)':'var(--border)','stroke-width':id===sel||sv?1.5:1}));
+    var t=svg('text',{x:z.x+14,y:z.y+24});t.textContent=z.n;g.appendChild(t);var u=svg('text',{x:z.x+14,y:z.y+42,'class':'sub'});u.textContent=z.f+' files';g.appendChild(u);
+    if(sv)g.appendChild(svg('circle',{cx:z.x+W-16,cy:z.y+18,r:4,fill:sv==='red'?'var(--red)':'var(--orange)'}));
+    v.appendChild(g)});
+  root.appendChild(v);
+}
+function fRow(f,p){
+  var r=el('div','frow');r.appendChild(el('span','dot '+(f.sev==='red'?'red':'amber')));r.firstChild.style.marginTop='7px';
+  var w=el('div');w.style.flex='1';w.style.minWidth='0';w.appendChild(el('b',null,f.t));w.appendChild(el('div','dim',f.why));var wh=el('a','dim');wh.dataset.zone=f.zone;wh.textContent='In '+ZONES[f.zone].n+' →';wh.style.fontSize='12px';w.appendChild(wh);r.appendChild(w);
+  if(fState(f)==='fixing')r.appendChild(el('span','chip teal','being fixed'));
+  else{var b=el('button','btn sm','Fix this');b.dataset.fix=f.id;b.title='Starts a build: "'+f.fix+'"';r.appendChild(b)}
+  p.appendChild(r);
+}
+function renderHealth(root){
+  var cr=el('div','crumb');var h=el('a',null,'Home');h.dataset.go='home';cr.appendChild(h);cr.appendChild(document.createTextNode(' / Code health'));root.appendChild(cr);
+  var hd=el('div','row');hd.style.alignItems='flex-start';hd.style.flexWrap='wrap';var hl=el('div');var h1=el('h1',null,'Code health');h1.style.fontSize='20px';hl.appendChild(h1);
+  hl.appendChild(el('div','dim','How my-shop is built, and what is worth fixing. Analysed 2 hours ago: 235 files in 8 parts.'));hd.appendChild(hl);
+  var bs=el('div');bs.style.display='flex';bs.style.gap='8px';bs.appendChild(el('button','btn','Analyse again'));var full=el('a');full.appendChild(el('b',null,'Open full analysis →'));full.style.alignSelf='center';full.title='Opens today\'s analysis pages: zones, imports, findings and the 3D map';bs.appendChild(full);hd.appendChild(bs);root.appendChild(hd);
+  var n=openF().length;
+  var p=el('section','panel');p.style.padding='0';p.style.gap='0';
+  var ph=el('div','tierh');var pl=el('div');var t2=el('h2',null,n?'Worth fixing':'Nothing needs fixing right now');t2.style.fontSize='14px';pl.appendChild(t2);pl.appendChild(el('div','dim',S.heal?'n-dx is fixing these one at a time, checking each fix, then analysing again. You will be notified when it finishes.':'Most important first. Each fix runs as a normal build that you can keep or undo.'));ph.appendChild(pl);
+  if(n>1){var ha=el('button','btn primary','Fix all '+n+' automatically');ha.dataset.act='heal';ha.title='Fixes each in turn, checks it, analyses again, and repeats until clean or 3 rounds';ph.appendChild(ha)}
+  p.appendChild(ph);FINDINGS.forEach(function(f){fRow(f,p)});root.appendChild(p);
+  var m=el('section','panel');var mh=el('div','row');var ml=el('div');var t3=el('h2',null,'How it is built');t3.style.fontSize='14px';ml.appendChild(t3);ml.appendChild(el('div','dim','Each box is a group of files that work together. Arrows show what relies on what. Select a box for details.'));mh.appendChild(ml);m.appendChild(mh);
+  drawMap(m,S.zone);
+  if(S.zone&&ZONES[S.zone]){var z=ZONES[S.zone],d=el('div','kv');d.style.borderTop='1px solid var(--border)';d.style.paddingTop='12px';
+    var uses=ZEDGES.filter(function(e){return e[0]===S.zone}).map(function(e){return ZONES[e[1]].n}),used=ZEDGES.filter(function(e){return e[1]===S.zone}).map(function(e){return ZONES[e[0]].n});
+    [[z.n,z.one],['Part of the product',z.part],['Relies on',uses.join(', ')||'Nothing'],['Relied on by',used.join(', ')||'Nothing'],['Worth fixing',FINDINGS.filter(function(f){return f.zone===S.zone}).map(function(f){return f.t}).join('. ')||'Nothing']].forEach(function(x,i){var k=el('span',i?'dim':null,x[0]);if(!i)k.style.fontWeight='700';d.appendChild(k);d.appendChild(el('span',null,x[1]))});m.appendChild(d)}
+  root.appendChild(m);
+  var ok=READY.filter(function(x){return x[1]}).length,open=!!S.exp.ready;
+  var q=el('section','panel');var qr=el('div','row');var ql=el('div');ql.appendChild(el('b',null,'Ready to ship: '+ok+' of '+READY.length+' practices in place'));ql.appendChild(el('div','dim','Missing: '+READY.filter(function(x){return !x[1]}).map(function(x){return x[0].toLowerCase()}).join(', ')+'.'));qr.appendChild(ql);var qb=el('button','btn sm',open?'Hide':'Show all');qb.dataset.exp='ready';qb.setAttribute('aria-expanded',String(open));qr.appendChild(qb);q.appendChild(qr);
+  if(open)READY.forEach(function(x){var l=el('div');l.style.display='flex';l.style.gap='10px';l.appendChild(el('span',x[1]?'tick':'ring',x[1]?'✓':''));l.appendChild(el('span',x[1]?null:'dim',x[0]+(x[1]?'':' · not set up')));q.appendChild(l)});
+  root.appendChild(q);
+}
+function renderSpeed(root){
+  var cr=el('div','crumb');var h=el('a',null,'Home');h.dataset.go='home';cr.appendChild(h);cr.appendChild(document.createTextNode(' / Get up to speed'));root.appendChild(cr);
+  var h1=el('h1',null,'Up to speed on my-shop');h1.style.fontSize='22px';root.appendChild(h1);
+  root.appendChild(el('div','dim','A five-minute brief, written by n-dx from the code, the plan and recent work. Updated today.'));
+  var sec=function(n,t){var s=el('section','panel');var r=el('div');r.style.display='flex';r.style.gap='12px';r.style.alignItems='center';r.appendChild(el('span','snum',String(n)));var h2=el('h2',null,t);h2.style.fontSize='15px';r.appendChild(h2);s.appendChild(r);root.appendChild(s);return s};
+  var more=function(s,t,go,z){var a=el('a');a.appendChild(el('b',null,t+' →'));a.dataset.go=go;if(z)a.dataset.z=z;s.appendChild(a)};
+  var a=sec(1,'What it is');a.appendChild(el('div','lead','An online shop for a small bakery. Customers browse products, pay by card and get a receipt by email. The owner manages products and orders from an admin page.'));more(a,'What each part does','about');
+  var b=sec(2,'How it is built');b.appendChild(el('div',null,'235 files in 8 groups. The four along the top are what people see; the rest sit underneath and are shared.'));drawMap(b,'');more(b,'Explore the map','health');
+  var c=sec(3,'What changed lately');[['Contact page with a form that emails the owner','yesterday'],['New logo in the header','2 days ago'],['Opening hours on the home page','last Monday']].forEach(function(x){var l=el('div','row');l.appendChild(el('span',null,x[0]));l.appendChild(el('span','dim',x[1]));c.appendChild(l)});more(c,'See everything that is done','home');
+  var d=sec(4,'What is happening now');builds().forEach(function(x){var l=el('div','row');l.appendChild(el('span',null,x.t));l.appendChild(el('span','dim',x.paused?'paused':x.queued?'waiting':'step '+x.step+' of '+x.of+' · '+x.ai));d.appendChild(l)});
+  var e=sec(5,'Where to be careful');FINDINGS.slice(0,2).forEach(function(f){var l=el('div');l.style.display='flex';l.style.gap='10px';var dt=el('span','dot '+(f.sev==='red'?'red':'amber'));dt.style.marginTop='7px';l.appendChild(dt);var w=el('div');w.appendChild(el('b',null,f.t));w.appendChild(el('div','dim',f.why));l.appendChild(w);e.appendChild(l)});more(e,'Open Code health','health');
+  var f=el('div','row');f.style.justifyContent='flex-end';var g=el('button','btn','Ask the Guide a question');g.dataset.act='askabout';f.appendChild(g);var go=el('button','btn primary','Go to Home');go.dataset.act='first-done';f.appendChild(go);root.appendChild(f);
+}
 var ABOUT={
  shop:{n:'Shop front',one:'Customers browse products and read about the shop.',does:[['ok','Shows products with photos, prices and stock'],['ok','Lets customers search and filter by category'],['ok','Shows opening hours on the home page'],['build','Offers a dark mode'],['ok','Has a contact page that emails the owner']],rules:['Pages load in under 2 seconds on a phone','Prices always include tax'],zones:'storefront, catalogue',prd:'Shop front'},
  pay:{n:'Checkout',one:'Customers pay and get a receipt.',does:[['ok','Takes card payments'],['ok','Emails a receipt after every order'],['ok','Applies discount codes'],['plan','Accepts gift cards']],rules:['Card details never touch our servers','An order is never charged twice'],zones:'checkout, payments',prd:'Checkout'},
@@ -537,12 +623,12 @@ function renderAbout(root){
     lt.appendChild(el('div',null,own?'Does this look right? n-dx uses it to work out which part of the product each request belongs to, so it is worth a minute now.':'This page is the quickest way to learn what the product is. Open any part below to see what it does. Nothing here starts any work.'));
     L.appendChild(lt);var lb=el('div');lb.style.display='flex';lb.style.gap='8px';lb.style.flexWrap='wrap';
     if(own){lb.appendChild(el('button','btn','Something is wrong'));var ok=el('button','btn primary','Looks right');ok.dataset.act='first-done';lb.appendChild(ok)}
-    else{var tg=el('button','btn','Ask the Guide to walk me through');tg.dataset.act='askabout';lb.appendChild(tg);var go=el('button','btn primary','Go to Home');go.dataset.act='first-done';lb.appendChild(go)}
+    else{var tg=el('button','btn','Get up to speed');tg.dataset.go='speed';lb.appendChild(tg);var go=el('button','btn primary','Go to Home');go.dataset.act='first-done';lb.appendChild(go)}
     L.appendChild(lb);root.appendChild(L);
   }
   if(!A){
     var hd=el('div','row');hd.style.alignItems='flex-start';hd.style.flexWrap='wrap';var hl=el('div');var h1=el('h1',null,'my-shop');h1.style.fontSize='22px';hl.appendChild(h1);hl.appendChild(el('div','dim',S.first==='owner'?'Written by n-dx from the code just now · you can change any of it':S.first==='mate'?'Written by n-dx, checked by Dana on 2 Dec · updated today':'Written by n-dx from the code and the plan · updated today'));hd.appendChild(hl);
-    var bs=el('div');bs.style.display='flex';bs.style.gap='8px';var e1=el('button','btn','Edit');bs.appendChild(e1);var g=el('button','btn'+(S.first?'':' primary'),'Ask about this project');g.dataset.act='askabout';bs.appendChild(g);hd.appendChild(bs);root.appendChild(hd);
+    var bs=el('div');bs.style.display='flex';bs.style.gap='8px';var e1=el('button','btn','Edit');bs.appendChild(e1);var sp2=el('button','btn','Get up to speed');sp2.dataset.go='speed';bs.appendChild(sp2);var g=el('button','btn'+(S.first?'':' primary'),'Ask about this project');g.dataset.act='askabout';bs.appendChild(g);hd.appendChild(bs);root.appendChild(hd);
     root.appendChild(el('div','lead','An online shop for a small bakery. Customers browse products, pay by card and get a receipt by email. The owner manages products and orders from an admin page.'));
     var f=el('div','kv');[['Who uses it','Customers, and the shop owner'],['Where it runs','A website, with a database and an email service'],['Right now',countText()+(S.items.length?' · '+S.items.length+' waiting for you':'')]].forEach(function(x){f.appendChild(el('span','dim',x[0]));f.appendChild(el('span',null,x[1]))});root.appendChild(f);
     var h2=el('h2',null,'What it does');h2.style.fontSize='14px';root.appendChild(h2);
@@ -551,7 +637,8 @@ function renderAbout(root){
       var nb=a.does.filter(function(d){return d[0]==='build'}).length,np=a.does.filter(function(d){return d[0]==='plan'}).length;
       var m=el('span','dim',a.does.length+' things'+(nb?' · '+nb+' being built':'')+(np?' · '+np+' planned':''));m.style.fontSize='12px';c.appendChild(m);g2.appendChild(c)});
     root.appendChild(g2);
-    adv('adv',[['The plan (PRD)','4 areas, 16 things the product does, 6 rules it must keep, and every request made so far.','Open the plan'],['Product map','A picture of how the areas, the code and the builds connect.','Open the map'],['Code analysis','212 files in 9 groups, and which group each area lives in.','Open the analysis']]);
+    var hb=el('section','panel');var hr=el('div','row');hr.style.flexWrap='wrap';var hw=el('div');var hh=el('h2',null,'How it is built');hh.style.fontSize='14px';hw.appendChild(hh);hw.appendChild(el('div','dim','235 files in 8 groups · '+healthLine()));hr.appendChild(hw);var hk=el('a');hk.appendChild(el('b',null,'Code health →'));hk.dataset.go='health';hr.appendChild(hk);hb.appendChild(hr);drawMap(hb,'');root.appendChild(hb);
+    adv('adv',[['The plan (PRD)','4 areas, 16 things the product does, 6 rules it must keep, and every request made so far.','Open the plan'],['Product map','A picture of how the areas, the code and the builds connect.','Open the map'],['Code analysis','235 files in 8 groups, what relies on what, and every finding.','Open the analysis']]);
   }else{
     var h1b=el('h1',null,A.n);h1b.style.fontSize='22px';root.appendChild(h1b);root.appendChild(el('div','lead',A.one));
     var p=el('section','panel');p.style.padding='0';p.style.gap='0';
@@ -581,9 +668,10 @@ var SECTIONS={
   ai:{name:'AI connections',g:'A'},
   map:{name:'Product map',g:'M',ext:'graview'},
   team:{name:'Team activity',g:'T',ext:'team'},
-  machine:{name:'This computer',g:'C'}
+  machine:{name:'This computer',g:'C'},
+  health:{name:'Code health',g:'H'}
 };
-var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,wide:false,multi:false,log:[],said:'',picker:false,cstep:0,sel:{srv:true,an:true,wt1:true,holds:true},cleaned:[],last:[],exp:{un:true,hub:true,'hub/0':true},mtab:'tree',warn:false,area:'',pmenu:false,first:''};
+var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,wide:false,multi:false,log:[],said:'',picker:false,cstep:0,sel:{srv:true,an:true,wt1:true,holds:true},cleaned:[],last:[],exp:{un:true,hub:true,'hub/0':true},mtab:'tree',warn:false,area:'',pmenu:false,first:'',zone:'',fixed:[],heal:false};
 var S=load();
 function load(){try{var j=JSON.parse(localStorage.getItem(KEY));if(j&&j.shown)return Object.assign({},DEFAULTS,j)}catch(e){}return JSON.parse(JSON.stringify(DEFAULTS))}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -659,6 +747,8 @@ function secBody(id){
     item(has('codex')?'red':'', 'Codex', has('codex')?'Usage limit until 3:40 pm':'Connected · standby',has('codex')?{open:'codex'}:{});
   }else if(id==='map'){
     item('','Talking to customers','1 feature · new',{});item('','Checkout','4 features · all working',{});item('','Catalogue','6 features · all working',{});
+  }else if(id==='health'){
+    item(openF().some(function(f){return f.sev==='red'})?'red':openF().length?'amber':'',healthLine(),'235 files in 8 groups',{go:'health'});
   }else if(id==='machine'){
     var ms=mstats();item('',ms.procs+' processes · '+ms.mem+' GB',ms.ports+' ports · '+ms.copies+' working copies',{go:'machine'});
     if(leftN())item('amber',leftN()+' leftovers','Nothing owns them',{go:'cleanup'});
@@ -723,6 +813,8 @@ function renderMain(){
   $$('[data-if]',main).forEach(function(e){var c=e.dataset.if,v=c==='warn'?S.warn:c==='!warn'?!S.warn:!!S.exp[c.slice(4)];e.hidden=!v});
   var dl=slot('detlink');if(dl)dl.textContent=S.exp.checks?'Hide details':'Details';
   if(S.view==='about')renderAbout(slot('about'));
+  if(S.view==='health')renderHealth(slot('health'));
+  if(S.view==='speed')renderSpeed(slot('speed'));
   if(S.view==='machine')renderMachine(slot);
   if(S.view==='cleanup')renderCleanup(slot('cbody'));
   if(S.view==='builds'){
@@ -836,6 +928,10 @@ var TOUR=[
  {t:'What is this project?',c:'A plain overview for a new user or teammate: what it is, who uses it, and what it does in four parts.',s:{view:'about'}},
  {t:'One part, one level down',c:'What this part does in plain statements, marked only where something is being built or planned.',s:{view:'about',area:'acct'}},
  {t:'The n-dx records, on request',c:'The plan, the product map and the code analysis sit behind one disclosure for those who want them.',s:{view:'about',exp:{adv:true}}},
+ {t:'Get up to speed',c:'A five-minute brief for anyone new: what it is, how it is built, what changed, what is in flight and where to be careful.',s:{view:'speed'}},
+ {t:'Code health',c:'The analysis in plain words: what is worth fixing first, then a map of how the code is organised. The full analysis pages are one link away.',s:{view:'health'}},
+ {t:'One part of the code',c:'Selecting a box shows what it is, which part of the product it serves, and what relies on it.',s:{view:'health',zone:'payments'}},
+ {t:'Fixing it automatically',c:'One button starts the fix, check and re-analyse loop. Each fix is a normal build that can be kept or undone.',s:{view:'health',heal:true,exp:{ready:true}}},
  {t:'Everything running on this computer',c:'One tree: n-dx, each project, each working copy, each build and its processes. Whatever nothing owns sits at the top.',s:{view:'machine',multi:true,items:['leftovers']},b:['leftovers']},
  {t:'Ports',c:'The same information by port, which is the quickest way to spot two servers for one project.',s:{view:'machine',multi:true,items:['leftovers'],mtab:'ports'}},
  {t:'Cleanup: choose',c:'Three tiers. Safe is selected for you, Worth a look is your call, and anything holding the only copy of work cannot be selected.',s:{view:'cleanup',multi:true,items:['leftovers']}},
@@ -870,7 +966,8 @@ document.addEventListener('click',function(ev){
   if(d.area!=null&&ev.target.closest('[data-area]')){S.area=d.area;S.view='about';render();return}
   if(d.exp){S.exp[d.exp]=!S.exp[d.exp];ev.preventDefault();render();return}
   if(d.mtab){S.mtab=d.mtab;render();return}
-  if(d.go){S.pmenu=false;if(d.go!=='about')S.first='';if(d.go==='about')S.area='';if(d.go==='cleanup'&&S.cstep===2)S.cstep=0;S.view=d.go;render();return}
+  if(d.fix){S.fixed.push(d.fix);render();return}
+  if(d.go){S.pmenu=false;if(d.go==='health')S.zone=d.z||'';if(d.go!=='about'&&d.go!=='speed')S.first='';if(d.go==='about')S.area='';if(d.go==='cleanup'&&S.cstep===2)S.cstep=0;S.view=d.go;render();return}
   if(d.fold){if(S.sideW<110){S.sideW=270;S.closed[d.fold]=false}else S.closed[d.fold]=!S.closed[d.fold];render();return}
   if(d.hide){S.shown=S.shown.filter(function(x){return x!==d.hide});render();return}
   if(d.show){S.shown.push(d.show);render();return}
@@ -879,6 +976,7 @@ document.addEventListener('click',function(ev){
   if(d.gdo){var g2=d.gdo.split(':'),e2=S.log[+g2[1]];e2.used=g2[0];S.log.push({who:'guide',text:g2[0]==='build'?'Started. Your project was saved first. I\'ll tell you here, and with a notification, when it\'s ready to try.':'Saved to Ideas. Nothing will start until you say so.'});render();return}
   if(d.gact){var q=d.gact.split(':'),e=S.log[+q[0]],act=GUIDE[e.item].acts[+q[1]];e.used=true;S.log.push({who:'you',text:act.l});S.log.push({who:'guide',text:act.done});resolve(e.item);render();return}
   if(d.opt!==undefined){$$('[data-opt]',t.parentNode).forEach(function(o){o.setAttribute('aria-pressed',String(o===t))});return}
+  if(d.act==='heal'){S.heal=true;render();return}
   if(d.act==='pmenu'){S.pmenu=!S.pmenu;render();return}
   if(S.pmenu){S.pmenu=false}
   if(d.act==='first-owner'||d.act==='first-mate'){S.first=d.act==='first-owner'?'owner':'mate';S.view='about';S.area='';S.items=[];$('#banners').textContent='';render()}
@@ -904,6 +1002,9 @@ document.addEventListener('click',function(ev){
   else if(d.act==='clear'){S.items=[];$('#banners').textContent='';render()}
   else if(d.act==='reset'){try{localStorage.removeItem(KEY)}catch(e){}S=JSON.parse(JSON.stringify(DEFAULTS));$('#banners').textContent='';render()}
 });
+function pickZone(ev){var z=ev.target.closest&&ev.target.closest('[data-zone]');if(!z)return false;S.zone=z.dataset.zone;S.view='health';S.pmenu=false;render();return true}
+document.addEventListener('click',function(ev){pickZone(ev)});
+document.addEventListener('keydown',function(ev){if((ev.key==='Enter'||ev.key===' ')&&ev.target.closest&&ev.target.closest('svg [data-zone]')){ev.preventDefault();pickZone(ev)}});
 document.addEventListener('mousedown',function(ev){if(S.pmenu&&!ev.target.closest('#pmenu,#pbtn')){S.pmenu=false;render()}});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&S.pmenu){S.pmenu=false;render();$('#pbtn').focus()}});
 document.addEventListener('change',function(ev){var id=ev.target.dataset&&ev.target.dataset.sel;if(id){S.sel[id]=ev.target.checked;render()}});
