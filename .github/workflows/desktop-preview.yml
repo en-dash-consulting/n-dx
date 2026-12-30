@@ -121,7 +121,7 @@ jobs:
       # release does. No dependency cache: any workflow on main can write one,
       # and a restored pnpm store is not checked against the lockfile again.
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -255,7 +255,7 @@ jobs:
       # names both: `--repo` alone accepts an attestation any workflow on any
       # branch of the repository made. The release notes give the full command.
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             artifacts/${{ steps.files.outputs.dmg }}
