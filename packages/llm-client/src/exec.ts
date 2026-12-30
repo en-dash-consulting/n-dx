@@ -397,12 +397,45 @@ export function exec(
     child.stdout?.on("data", collect(stdoutChunks, "stdout"));
     child.stderr?.on("data", collect(stderrChunks, "stderr"));
 
-    child.once("error", (error: Error) => {
-      // Spawn failure (ENOENT and friends). execFile surfaced these as a non-null
-      // error with a non-numeric code, which mapped to exitCode 1 — kept, so
-      // exit-code branching is unchanged. `launched: false` is the field that
-      // tells a caller this exitCode describes a command that never started
-      // rather than one that ran and failed.
+    /**
+     * Settle a maxBuffer stop once the kill it started has finished, as the
+     * timeout and abort paths do: the pipes closing says nothing about the rest
+     * of the tree, and the kill must not outlive the call. Deferred a microtask
+     * so a kill error emitted from inside stopChild() joins that kill instead
+     * of starting a second one.
+     */
+    const finishOverflow = (stream: "stdout" | "stderr"): void => {
+      void Promise.resolve()
+        .then(stopChild)
+        .catch(() => undefined)
+        .then((treeKillResult) => {
+          finish({
+            stdout: text(stdoutChunks),
+            stderr: text(stderrChunks),
+            exitCode: null,
+            error: Object.assign(new Error(`${stream} maxBuffer length exceeded`), {
+              code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+              killed: true,
+            }),
+            launched: true,
+            ...(treeKillResult ? { treeKill: treeKillResult } : {}),
+          });
+        });
+    };
+
+    // `on`, not `once`: a failed child.kill() also emits "error", possibly more
+    // than once in one escalation, and an unheard one would be thrown.
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      const spawnFailed = error.syscall?.startsWith("spawn") === true;
+      if (!spawnFailed) {
+        // A stop of ours settles through its own path once the kill is done.
+        if (overflowed) return finishOverflow(overflowed);
+        if (timedOut || aborted) return;
+        // Someone else's kill failed; the command did launch, so "close" reports.
+        if (error.syscall === "kill") return;
+      }
+      // Spawn failure (ENOENT and friends): exitCode 1 as execFile gave, and
+      // `launched: false` says the command never started.
       finish({
         stdout: text(stdoutChunks),
         stderr: text(stderrChunks),
@@ -414,31 +447,9 @@ export function exec(
 
     child.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
       closed = true;
+      if (overflowed) return finishOverflow(overflowed);
       const stdout = text(stdoutChunks);
       const stderr = text(stderrChunks);
-
-      if (overflowed) {
-        const stream = overflowed;
-        // Settle only once the kill the overflow started has finished, as the
-        // timeout and abort paths do: the pipes closing says nothing about the
-        // rest of the tree, and the kill must not outlive the call.
-        void stopChild()
-          .catch(() => undefined)
-          .then((treeKillResult) => {
-            finish({
-              stdout,
-              stderr,
-              exitCode: null,
-              error: Object.assign(new Error(`${stream} maxBuffer length exceeded`), {
-                code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
-                killed: true,
-              }),
-              launched: true,
-              ...(treeKillResult ? { treeKill: treeKillResult } : {}),
-            });
-          });
-        return;
-      }
 
       // `exitCode: null` means "killed", per ExecResult. Our own timer is one way
       // that happens; a signal from outside this process is another, and it

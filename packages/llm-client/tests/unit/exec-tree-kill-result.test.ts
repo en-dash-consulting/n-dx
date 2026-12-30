@@ -123,3 +123,136 @@ describe("exec's treeKill result", () => {
     expect(terminateProcessTree).not.toHaveBeenCalled();
   });
 });
+
+/** The error Node emits on the child when `child.kill()` fails. */
+function killError(): Error {
+  return Object.assign(new Error("kill EPERM"), { code: "EPERM", errno: -1, syscall: "kill" });
+}
+
+/**
+ * Hold the tree kill open, emitting a kill error from inside it first —
+ * synchronously, before exec has stored the kill promise.
+ */
+function killHeldOpenAfterError(): { finishKill: (result: TreeKillResult) => void } {
+  const held = { finishKill: (_: TreeKillResult) => {} };
+  vi.mocked(terminateProcessTree).mockImplementation((child) => {
+    child.emit("error", killError());
+    return new Promise((resolve) => { held.finishKill = resolve; });
+  });
+  return held;
+}
+
+async function ticks(n = 5): Promise<void> {
+  for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
+}
+
+describe("exec when stopping the command fails", () => {
+  it("waits for the overflow kill and settles launched even when the child never closes", async () => {
+    const spawned = fakeSpawn({ stdout: "x".repeat(32), hang: true });
+    vi.mocked(spawn).mockImplementation(spawned.impl);
+    const held = killHeldOpenAfterError();
+
+    let settled = false;
+    const pending = exec("yes", [], { cwd: "/tmp", timeout: 600_000, maxBuffer: 8, _platform: "linux" });
+    void pending.then(() => { settled = true; });
+    await ticks();
+    spawned.children[0]!.emit("error", killError());
+    await ticks();
+
+    expect(settled).toBe(false);
+    held.finishKill(UNREAD);
+    const result = await pending;
+
+    expect(result.launched).toBe(true);
+    expect(result.exitCode).toBeNull();
+    expect(result.error).toMatchObject({ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", killed: true });
+    expect(result.error?.message).toBe("stdout maxBuffer length exceeded");
+    expect(result.treeKill).toEqual(UNREAD);
+    expect(terminateProcessTree).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the timeout kill, through repeated kill errors", async () => {
+    const spawned = fakeSpawn({ hang: true });
+    vi.mocked(spawn).mockImplementation(spawned.impl);
+    const held = killHeldOpenAfterError();
+
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const pending = exec("sleep", ["600"], { cwd: "/tmp", timeout: 5000, _platform: "linux" });
+      void pending.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(5000);
+      spawned.children[0]!.emit("error", killError());
+      spawned.children[0]!.emit("error", killError());
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(settled).toBe(false);
+      held.finishKill(UNREAD);
+      const result = await pending;
+
+      expect(result.launched).toBe(true);
+      expect(result.exitCode).toBeNull();
+      expect(result.error).toMatchObject({ code: "ETIMEDOUT", killed: true });
+      expect(result.treeKill).toEqual(UNREAD);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for the abort kill", async () => {
+    const spawned = fakeSpawn({ hang: true });
+    vi.mocked(spawn).mockImplementation(spawned.impl);
+    const held = killHeldOpenAfterError();
+    const controller = new AbortController();
+
+    let settled = false;
+    const pending = exec("sleep", ["600"], { cwd: "/tmp", timeout: 600_000, signal: controller.signal, _platform: "linux" });
+    void pending.then(() => { settled = true; });
+    controller.abort();
+    await ticks();
+
+    expect(settled).toBe(false);
+    held.finishKill(UNREAD);
+    const result = await pending;
+
+    expect(result.launched).toBe(true);
+    expect(result.exitCode).toBeNull();
+    expect(result.error).toMatchObject({ killed: true, signal: "SIGTERM" });
+    expect(result.treeKill).toEqual(UNREAD);
+  });
+
+  it("still reports a spawn failure as not launched when an abort raced it", async () => {
+    const enoent = Object.assign(new Error("spawn nope ENOENT"), { code: "ENOENT", syscall: "spawn nope" });
+    vi.mocked(spawn).mockImplementation(fakeSpawn({ spawnError: enoent }).impl);
+    vi.mocked(terminateProcessTree).mockImplementation(() => new Promise(() => {}));
+    const controller = new AbortController();
+
+    const pending = exec("nope", [], { cwd: "/tmp", timeout: 600_000, signal: controller.signal, _platform: "linux" });
+    controller.abort();
+    const result = await pending;
+
+    expect(result.launched).toBe(false);
+    expect(result.exitCode).toBe(1);
+    expect(result.error).toBe(enoent);
+  });
+
+  it("leaves a kill error with no stop of its own to close", async () => {
+    const spawned = fakeSpawn({ hang: true });
+    vi.mocked(spawn).mockImplementation(spawned.impl);
+
+    let settled = false;
+    const pending = exec("sleep", ["600"], { cwd: "/tmp", timeout: 600_000, _platform: "linux" });
+    void pending.then(() => { settled = true; });
+    await ticks();
+    spawned.children[0]!.emit("error", killError());
+    await ticks();
+
+    expect(settled).toBe(false);
+    spawned.children[0]!.emit("close", 0, null);
+    const result = await pending;
+
+    expect(result.launched).toBe(true);
+    expect(result.exitCode).toBe(0);
+    expect(terminateProcessTree).not.toHaveBeenCalled();
+  });
+});

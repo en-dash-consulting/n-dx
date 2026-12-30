@@ -5,7 +5,14 @@ items:
     lastModified: "2026-12-30T20:20:30.681Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5d3d9222-e6ae-4c5e-92cd-da29717fbb77":
-    lastModified: "2026-12-30T20:20:25.606Z"
+    status: "completed"
+    startedAt: "2026-12-30T20:21:09.726Z"
+    completedAt: "2026-12-30T20:24:20.197Z"
+    endedAt: "2026-12-30T20:24:20.197Z"
+    activeIntervals: [{"end":"2026-12-30T20:24:20.197Z","start":"2026-12-30T20:21:09.726Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "exec's child error listener is now `on` and decides by syscall and stop flags; overflow settles via shared finishOverflow from close or a kill error. Commit 494ec28fa."
+    lastModified: "2026-12-30T20:24:20.197Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1db4511-f8da-4412-9bfb-6a0bf77490d8":
     lastModified: "2026-12-30T20:20:41.511Z"
