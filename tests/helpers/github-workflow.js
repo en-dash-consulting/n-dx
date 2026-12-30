@@ -9,20 +9,32 @@ export const indentOf = (line) => line.length - line.trimStart().length;
 export const meaningful = (line) => line.trim() !== "" && !line.trimStart().startsWith("#");
 const unquote = (value) => value.trim().replace(/^(['"])(.*)\1$/, "$2");
 
-/** `{ name: lines }` for each job under the top-level `jobs:`. */
+/**
+ * `{ name: lines }` for each job under the top-level `jobs:`. A header may be
+ * quoted and may carry a trailing comment. Any other line indented less than
+ * a job's body throws, so a job this parser cannot read is never folded into
+ * the job above it in silence.
+ */
 export function parseJobs(text) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  const start = lines.findIndex((l) => /^jobs:\s*(#.*)?$/.test(l));
   if (start < 0) throw new Error("workflow has no top-level `jobs:`");
   const jobs = {};
   let current = null;
   for (const line of lines.slice(start + 1)) {
-    if (meaningful(line) && indentOf(line) === 0) break;
-    const header = /^ {2}([\w-]+):\s*$/.exec(line);
+    if (!meaningful(line)) {
+      if (current) jobs[current].push(line);
+      continue;
+    }
+    if (indentOf(line) === 0) break;
+    const header = /^ {2}(?:([\w-]+)|"([\w-]+)"|'([\w-]+)'):\s*(#.*)?$/.exec(line);
     if (header) {
-      current = header[1];
+      current = header[1] ?? header[2] ?? header[3];
+      if (current in jobs) throw new Error(`job ${current} is declared twice`);
       jobs[current] = [];
-    } else if (current) {
+    } else if (indentOf(line) < 4 || !current) {
+      throw new Error(`unrecognised line under jobs: ${JSON.stringify(line)}`);
+    } else {
       jobs[current].push(line);
     }
   }
@@ -40,7 +52,8 @@ export function jobScalar(jobLines, key) {
 
 /** The lines nested under `key:` at `indent` inside `lines`. */
 export function block(lines, key, indent) {
-  const at = lines.findIndex((l) => l === `${" ".repeat(indent)}${key}:` || l.startsWith(`${" ".repeat(indent)}${key}: #`));
+  const head = new RegExp(`^ {${indent}}${key}:\\s*(#.*)?$`);
+  const at = lines.findIndex((l) => head.test(l));
   if (at < 0) return null;
   const body = [];
   for (const line of lines.slice(at + 1)) {
@@ -52,15 +65,25 @@ export function block(lines, key, indent) {
 
 /**
  * Steps of a job: `{ name, id, if, run, index, ... }`, with block scalars
- * joined. A `with:` map is flattened into the step under its own keys.
+ * joined. A step's first key may be any key. A `with:` map is flattened into
+ * the step under its own keys. Steps not indented the way this parser reads
+ * them throw rather than go unseen.
  */
 export function parseSteps(jobLines) {
+  const at = jobLines.findIndex((l) => /^ {4}steps:\s*(#.*)?$/.test(l));
+  const next = jobLines.slice(at + 1).find(meaningful);
+  if (at >= 0 && next !== undefined && indentOf(next) <= 4 && /^\s*- /.test(next)) {
+    throw new Error(`steps must be indented under \`steps:\`: ${JSON.stringify(next)}`);
+  }
   const stepsBlock = block(jobLines, "steps", 4) ?? [];
   const steps = [];
   let current = null;
   let scalarKey = null;
   for (const line of stepsBlock) {
     const item = /^ {6}- (.*)$/.exec(line);
+    if (meaningful(line) && !item && indentOf(line) <= 6) {
+      throw new Error(`unrecognised line under steps: ${JSON.stringify(line)}`);
+    }
     if (item) {
       current = { index: steps.length, run: "" };
       steps.push(current);

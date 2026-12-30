@@ -303,7 +303,7 @@ Every test runs on Linux and Windows. On macOS, CI runs one job, `Tests (macOS)`
 
 ### Required CI check
 
-`CI Gate` (job `ci-gate` in `ci.yml`) succeeds only if `build` and every leg of `test` succeeded. A failed, cancelled or skipped leg fails it. A new test group is therefore covered with no ruleset edit. It leaves out `Tests (macOS)` (#1257: one lost Mac runner would block a merge) and `CLI Smoke Parity`, which needs the macOS job. On a run started by a label other than `ci:run`, every job is skipped and no check named `CI Gate` is reported. `tests/e2e/ci-gate.test.js` fails when a job is neither in the gate's `needs` nor excluded with a reason.
+`CI Gate` (job `ci-gate` in `ci.yml`) succeeds only if `build` and every leg of `test` succeeded. A failed, cancelled or skipped leg fails it. A new test group is therefore covered with no ruleset edit. It leaves out `Tests (macOS)` (#1257: one lost Mac runner would block a merge) and `CLI Smoke Parity`, which needs the macOS job. On a run started by a label other than `ci:run`, every job is skipped and no check named `CI Gate` is reported. `tests/e2e/ci-gate.test.js` fails when a job is neither in the gate's `needs` nor excluded with a reason, when a step of a needed job sets `continue-on-error` without being listed there with a reason, and when any workflow uses the name `CI Gate` outside that job.
 
 main's ruleset requires check names by string. Only a maintainer changes it, in this order:
 
@@ -318,6 +318,8 @@ main's ruleset requires check names by string. Only a maintainer changes it, in 
    - `Tests (Linux, web)`, `Tests (Windows, web)`
 
    Also remove `Tests (Linux, root+lang)` and `Tests (Windows, root+lang)`, which are present only if they were added before the switch.
+
+   The switch also makes legs block merges that do not today: the five `Linux, Node 26` legs and both `root+lang` legs, because CI Gate needs every leg of `test`.
 
 Open PRs need no special care, because the ruleset already makes them take main before merging. After the switch, renaming a job's check name needs no ruleset edit, except for `CI Gate` itself.
 
@@ -1329,9 +1331,15 @@ not have the same reach:
 | Gate | Input | Runs in CI? |
 |---|---|---|
 | Spawn-only enforcement, intra-package layering, gateway rules, export-count boundaries, dynamic-import declarations, analyzer/test pairing | committed source under `packages/` | ✅ always |
-| Zone import cycles, non-web family coupling, web zone load order, zone cohesion threshold, `COHESION_EXCEPTIONS` staleness | `.sourcevision/zones.json`, `.sourcevision/zones/` (committed baseline) | ✅ always, against the committed baseline |
+| Zone import cycles, non-web family coupling, web zone load order, zone cohesion threshold, `CYCLE_EXCEPTIONS` and `COHESION_EXCEPTIONS` staleness, zone pins naming current zones, zone folders matching zones.json | `.sourcevision/zones.json`, `.sourcevision/zones/` (committed baseline) | ✅ always, against the committed baseline |
 
-The five zone gates read analysis output, and that output is committed:
+The cycle, coupling and cohesion logic is in `tests/helpers/zone-gates.js`, so
+`tests/unit/zone-gates.test.js` can plant a violation and see each gate fail.
+The cohesion gate judges the top-level zones in zones.json and fails on one
+with no `summary.json`; a pin to a zone zones.json lacks fails, since the gates
+would remap that file to a zone they never judge.
+
+The zone gates read analysis output, and that output is committed:
 `.sourcevision/.gitignore` tracks `zones.json`, `zones/`, `manifest.json` and
 the other files sourcevision reads back, and leaves the rest (`callgraph.json`,
 `history/`, `.cache/`) local. No CI step runs `ndx analyze`; CI judges the
