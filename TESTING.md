@@ -1309,9 +1309,15 @@ not have the same reach:
 | Gate | Input | Runs in CI? |
 |---|---|---|
 | Spawn-only enforcement, intra-package layering, gateway rules, export-count boundaries, dynamic-import declarations, analyzer/test pairing | committed source under `packages/` | ✅ always |
-| Zone import cycles, non-web family coupling, web zone load order, zone cohesion threshold, `COHESION_EXCEPTIONS` staleness | `.sourcevision/zones.json`, `.sourcevision/zones/` (committed baseline) | ✅ always, against the committed baseline |
+| Zone import cycles, non-web family coupling, web zone load order, zone cohesion threshold, `CYCLE_EXCEPTIONS` and `COHESION_EXCEPTIONS` staleness, zone pins naming current zones, zone folders matching zones.json | `.sourcevision/zones.json`, `.sourcevision/zones/` (committed baseline) | ✅ always, against the committed baseline |
 
-The five zone gates read analysis output, and that output is committed:
+The cycle, coupling and cohesion logic is in `tests/helpers/zone-gates.js`, so
+`tests/unit/zone-gates.test.js` can plant a violation and see each gate fail.
+The cohesion gate judges the top-level zones in zones.json and fails on one
+with no `summary.json`; a pin to a zone zones.json lacks fails, since the gates
+would remap that file to a zone they never judge.
+
+The zone gates read analysis output, and that output is committed:
 `.sourcevision/.gitignore` tracks `zones.json`, `zones/`, `manifest.json` and
 the other files sourcevision reads back, and leaves the rest (`callgraph.json`,
 `history/`, `.cache/`) local. No CI step runs `ndx analyze`; CI judges the

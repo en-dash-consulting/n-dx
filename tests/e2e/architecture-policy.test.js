@@ -34,6 +34,16 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { checkArchitecturePolicy, checkRestrictedImports, isNdxMonorepo } from "../../packages/core/ci.js";
 import { loadZoneTypeOverrides, zoneType } from "../helpers/zone-type.js";
+import {
+  COHESION_THRESHOLD,
+  findCohesionViolations,
+  findCouplingViolations,
+  findZoneCycles,
+  pinsToMissingZones,
+  staleCohesionExceptions,
+  staleCycleExceptions,
+  zoneFolderName,
+} from "../helpers/zone-gates.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 
@@ -841,166 +851,81 @@ describe("architecture policy: CLAUDE.md coverage cross-reference", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Zone gate inputs
+// ---------------------------------------------------------------------------
+
+/** `sourcevision.zones.pins` from `.n-dx.json`, or `{}`. */
+function loadZonePins() {
+  const configPath = join(ROOT, ".n-dx.json");
+  if (!existsSync(configPath)) return {};
+  return JSON.parse(readFileSync(configPath, "utf-8"))?.sourcevision?.zones?.pins ?? {};
+}
+
+/**
+ * False when the crossing's import is gone from its source file: zones.json
+ * can lag the code, and an edge that no longer exists must not form a cycle.
+ */
+function crossingStillImported(c) {
+  const srcPath = join(ROOT, c.from);
+  if (!existsSync(srcPath)) return true;
+  const targetBase = c.to.split("/").pop().replace(/\.\w+$/, "");
+  return readFileSync(srcPath, "utf-8").includes(targetBase);
+}
+
+describe("architecture policy: zone pins name current zones", () => {
+  it("every pin in .n-dx.json names a top-level zone in zones.json", (ctx) => {
+    const zonesPath = join(ROOT, ".sourcevision/zones.json");
+    if (!existsSync(zonesPath)) ctx.skip(ANALYSIS_ABSENT);
+
+    const { zones } = JSON.parse(readFileSync(zonesPath, "utf-8"));
+    const orphans = pinsToMissingZones(zones, loadZonePins());
+    if (orphans.length > 0) {
+      expect.fail(
+        [
+          "Zone pins in .n-dx.json name zones that zones.json does not have:",
+          "",
+          ...orphans.map((o) => `  - ${o}`),
+          "",
+          "The scan skips such a pin, and the zone gates remap the file to a zone",
+          "they never judge, which hides its imports from the cycle and coupling checks.",
+          "Point the pin at a current zone, or delete it.",
+        ].join("\n"),
+      );
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Zone-level import cycle detection
 // ---------------------------------------------------------------------------
 
 /**
- * Detects cycles in the zone-level import graph by reading
- * .sourcevision/zones.json and running DFS on zone crossings.
+ * Detects cycles among production zones (not test or infrastructure) in the
+ * zone-level import graph from .sourcevision/zones.json. A cycle (A → B → A)
+ * prevents independent extraction or testing of any zone in it. Logic:
+ * `findZoneCycles` in tests/helpers/zone-gates.js.
  *
- * A cycle at the zone level (e.g. A → B → C → A) is a severe
- * architectural violation that prevents independent extraction or
- * testing of any zone in the cycle.
+ * Zones exempt from the cycle gate, each with a justification. Empty is the
+ * normal state; the staleness test below checks any entry added later.
  */
-/**
- * Zone types that are excluded from cycle detection. Test and
- * infrastructure zones naturally cross boundaries (test files import
- * production code from multiple zones) — cycles among them are expected.
- *
- * Only production zones (domain, integration, orchestration, and untyped)
- * are required to be acyclic.
- */
-const CYCLE_EXEMPT_ZONE_TYPES = new Set(["test", "infrastructure"]);
-const CYCLE_EXCEPTIONS = new Map([
-  ["incremental", "Small incremental analysis cluster; cycles with the multi-package 'web' zone due to packageFamily mismatch."],
-  ["mcp", "Rex MCP tools cluster; cycles with the duplicate-named 'web' zone (first file in rex package) making intra-rex edges appear cross-package to the cycle detector."],
-  ["refresh", "Small viewer refresh-throttle cluster in packages/web/; all observed cycle edges (refresh → web and web → refresh) are intra-packages/web imports, but the multi-package 'web' Louvain zone's first file is in packages/rex so packageFamily('web') resolves to 'rex', making these intra-package edges appear cross-package to the cycle detector."],
-  ["refresh-throttle-pipeline", "Louvain renamed the 'refresh' zone to 'refresh-throttle-pipeline'; same packageFamily mismatch root cause — all files are intra-packages/web but the 'web' zone's first file resolves to rex, making the edges appear cross-package."],
-  ["rex-core", "Small rex core cluster; cycles with the duplicate-named 'web' zone for the same packageFamily mismatch reason — both zones are in the rex package."],
-  ["rex-recommend", "Small rex recommendation cluster; cycles with the duplicate-named 'web' zone for the same packageFamily mismatch reason."],
-  ["rex-store", "Rex store/persistence cluster; cycles with the duplicate-named 'web' zone for the same packageFamily mismatch reason."],
-  ["rex-unit", "Small rex unit cluster (src/core/tree.ts); cycles with the duplicate-named 'web' zone for the same packageFamily mismatch reason."],
-  ["sync", "Small sync command cluster; cycles with the duplicate-named 'web' zone for the same packageFamily mismatch reason."],
-  ["use", "Small hooks/utilities cluster; cycles with the multi-package 'web' zone due to packageFamily mismatch."],
-  ["web-2", "Small viewer utility cluster; current SourceVision split still routes shared types through the web hub."],
-  ["web-4", "Small viewer data-loading cluster; cycles with the multi-package 'web' zone for the same packageFamily mismatch reason as 'polling'."],
-  ["web-server", "Web server cluster; cycles with the multi-package 'web' zone due to packageFamily mismatch."],
-  ["web-viewer-search-overlay", "Search overlay component zone; confirmed genuine cycle with web-viewer — search-overlay.ts imports the NavigateTo type from ../api.js while components/index.ts re-exports SearchOverlay back. Also described in ZONES.md."],
-  ["web-viewer", "Viewer facade cluster; cohesion now meets threshold but still cycles with the multi-package 'web' zone due to the packageFamily mismatch (web zone first file is rex)."],
-]);
+const CYCLE_EXCEPTIONS = new Map([]);
 
 describe("architecture policy: zone import cycle detection", () => {
+  function cycleInputs() {
+    return {
+      types: loadZoneTypeOverrides(ROOT),
+      pins: loadZonePins(),
+      exceptions: CYCLE_EXCEPTIONS,
+      isLiveCrossing: crossingStillImported,
+    };
+  }
+
   it("no cycles exist among production zones in the zone-level import graph", (ctx) => {
     const zonesPath = join(ROOT, ".sourcevision/zones.json");
     if (!existsSync(zonesPath)) ctx.skip(ANALYSIS_ABSENT);
 
     const data = JSON.parse(readFileSync(zonesPath, "utf-8"));
-    const crossings = data.crossings || [];
-
-    // Load zone types from .n-dx.json to identify test/infrastructure zones
-    const configPath = join(ROOT, ".n-dx.json");
-    const zoneTypes = loadZoneTypeOverrides(ROOT);
-
-    // Build set of production zone IDs (exclude test and infrastructure zones)
-    const productionZones = new Set();
-    for (const zone of data.zones || []) {
-      const type = zoneType(zone, zoneTypes);
-      if ((!type || !CYCLE_EXEMPT_ZONE_TYPES.has(type)) && !CYCLE_EXCEPTIONS.has(zone.id)) {
-        productionZones.add(zone.id);
-      }
-    }
-
-    // Derive package family from zone file paths (e.g. "packages/web/..." → "web")
-    // Zone IDs are plain kebab-case names — the package must be inferred from
-    // the files that belong to each zone, not from the zone ID itself.
-    const zoneToPackage = new Map();
-    for (const zone of data.zones || []) {
-      const firstFile = (zone.files || [])[0];
-      if (firstFile && firstFile.startsWith("packages/")) {
-        zoneToPackage.set(zone.id, firstFile.split("/")[1]);
-      }
-    }
-    function packageFamily(zoneId) {
-      return zoneToPackage.get(zoneId) ?? zoneId;
-    }
-
-    // Load zone pins from .n-dx.json to remap file→zone assignments
-    const zonePins = existsSync(configPath)
-      ? JSON.parse(readFileSync(configPath, "utf-8"))?.sourcevision?.zones?.pins ?? {}
-      : {};
-
-    // Build file-to-zone lookup with pins applied (pins override analyzed zones)
-    const fileToZone = new Map();
-    for (const zone of data.zones || []) {
-      for (const file of zone.files || []) {
-        fileToZone.set(file, zone.id);
-      }
-    }
-    for (const [file, zoneId] of Object.entries(zonePins)) {
-      fileToZone.set(file, zoneId);
-    }
-
-    // Rebuild crossings with pin-corrected zone assignments,
-    // filtering out stale edges where the import no longer exists
-    const correctedCrossings = [];
-    for (const c of crossings) {
-      // Verify the import still exists in the source file
-      const srcPath = join(ROOT, c.from);
-      if (existsSync(srcPath)) {
-        const srcContent = readFileSync(srcPath, "utf-8");
-        // Extract the target filename stem to check import presence
-        const targetBase = c.to.split("/").pop().replace(/\.\w+$/, "");
-        if (!srcContent.includes(targetBase)) continue; // import was removed
-      }
-      correctedCrossings.push({
-        ...c,
-        fromZone: fileToZone.get(c.from) ?? c.fromZone,
-        toZone: fileToZone.get(c.to) ?? c.toZone,
-      });
-    }
-
-    // Build directed adjacency list from zone crossings (production zones only,
-    // excluding intra-package edges — sub-zones within a single package naturally
-    // have bidirectional dependencies that are not architectural violations)
-    const graph = new Map();
-    for (const c of correctedCrossings) {
-      if (c.fromZone === c.toZone) continue; // skip self-edges
-      if (!productionZones.has(c.fromZone) || !productionZones.has(c.toZone)) continue;
-      if (packageFamily(c.fromZone) === packageFamily(c.toZone)) continue; // skip intra-package
-      if (!graph.has(c.fromZone)) graph.set(c.fromZone, new Set());
-      graph.get(c.fromZone).add(c.toZone);
-    }
-
-    // DFS cycle detection
-    const WHITE = 0, GRAY = 1, BLACK = 2;
-    const color = new Map();
-    const cycles = [];
-
-    for (const node of graph.keys()) {
-      if (!color.has(node)) color.set(node, WHITE);
-    }
-    // Also add nodes that are only targets
-    for (const [, targets] of graph) {
-      for (const t of targets) {
-        if (!color.has(t)) color.set(t, WHITE);
-      }
-    }
-
-    function dfs(node, path) {
-      color.set(node, GRAY);
-      path.push(node);
-
-      const neighbors = graph.get(node) || new Set();
-      for (const next of neighbors) {
-        if (color.get(next) === GRAY) {
-          // Found a cycle — extract it from the path
-          const cycleStart = path.indexOf(next);
-          const cycle = path.slice(cycleStart).concat(next);
-          cycles.push(cycle);
-        } else if (color.get(next) === WHITE) {
-          dfs(next, path);
-        }
-      }
-
-      path.pop();
-      color.set(node, BLACK);
-    }
-
-    for (const [node, c] of color) {
-      if (c === WHITE) {
-        dfs(node, []);
-      }
-    }
+    const cycles = findZoneCycles(data, cycleInputs());
 
     if (cycles.length > 0) {
       const descriptions = cycles.map(
@@ -1021,6 +946,25 @@ describe("architecture policy: zone import cycle detection", () => {
       );
     }
   });
+
+  it("CYCLE_EXCEPTIONS contains no stale entries", (ctx) => {
+    const zonesPath = join(ROOT, ".sourcevision/zones.json");
+    if (!existsSync(zonesPath)) ctx.skip(ANALYSIS_ABSENT);
+
+    const data = JSON.parse(readFileSync(zonesPath, "utf-8"));
+    const stale = staleCycleExceptions(data, cycleInputs());
+    if (stale.length > 0) {
+      expect.fail(
+        [
+          "CYCLE_EXCEPTIONS contains zones that no longer need exemption:",
+          "",
+          ...stale.map((s) => `  - ${s}`),
+          "",
+          "Remove the stale entry — the zone no longer exists or no cycle passes through it.",
+        ].join("\n"),
+      );
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1028,103 +972,22 @@ describe("architecture policy: zone import cycle detection", () => {
 // ---------------------------------------------------------------------------
 
 /**
- * Ensures non-web package families (hench, rex, sourcevision, root) maintain
- * zero inter-package coupling. Currently enforced indirectly by gateway and
- * spawn-only rules, but this test makes the invariant explicit so that new
- * packages cannot accumulate coupling without a test failure.
- *
- * This test reads zone crossings from zones.json and asserts that no
- * production zone in the listed package families has outbound edges to
- * zones in a different package family — confirming coupling === 0.
+ * Ensures the domain and execution families (hench, rex, sourcevision) keep
+ * zero coupling with each other. Gateway and spawn-only rules enforce it
+ * indirectly; this makes the invariant explicit. Imports into a foundation
+ * family (llm-client, lang-kit) are allowed. Logic: `findCouplingViolations`
+ * in tests/helpers/zone-gates.js.
  */
 describe("architecture policy: non-web zone coupling guard", () => {
   it("non-web package families have zero inter-family zone coupling", (ctx) => {
     const zonesPath = join(ROOT, ".sourcevision/zones.json");
     if (!existsSync(zonesPath)) ctx.skip(ANALYSIS_ABSENT);
 
-    const configPath = join(ROOT, ".n-dx.json");
-
     const data = JSON.parse(readFileSync(zonesPath, "utf-8"));
-    const crossings = data.crossings || [];
-
-    // Load zone types to exclude test/infrastructure zones
-    const zoneTypes = loadZoneTypeOverrides(ROOT);
-
-    const productionZones = new Set();
-    for (const zone of data.zones || []) {
-      const type = zoneType(zone, zoneTypes);
-      if (!type || !CYCLE_EXEMPT_ZONE_TYPES.has(type)) {
-        productionZones.add(zone.id);
-      }
-    }
-
-    // Load zone pins
-    const zonePins = existsSync(configPath)
-      ? JSON.parse(readFileSync(configPath, "utf-8"))?.sourcevision?.zones?.pins ?? {}
-      : {};
-
-    // Build file-to-zone with pins
-    const fileToZone = new Map();
-    for (const zone of data.zones || []) {
-      for (const file of zone.files || []) {
-        fileToZone.set(file, zone.id);
-      }
-    }
-    for (const [file, zoneId] of Object.entries(zonePins)) {
-      fileToZone.set(file, zoneId);
-    }
-
-    // Derive package family from zone file paths (same logic as cycle detection)
-    const zoneToPackage = new Map();
-    for (const zone of data.zones || []) {
-      const firstFile = (zone.files || [])[0];
-      if (firstFile && firstFile.startsWith("packages/")) {
-        zoneToPackage.set(zone.id, firstFile.split("/")[1]);
-      }
-    }
-    function packageFamily(zoneId) {
-      return zoneToPackage.get(zoneId) ?? zoneId;
-    }
-
-    // Domain package families that must remain coupling-free with each other.
-    // web is excluded (has legitimate cross-package coupling via gateways).
-    // llm-client (foundation) is excluded as a *target* — all tiers may import
-    // from foundation by design. But llm-client as a *source* must not import
-    // from domain packages (enforced separately by foundation tier boundary test).
-    const COUPLING_FREE_FAMILIES = new Set([
-      "packages-hench",
-      "packages-rex",
-      "packages-sourcevision",
-    ]);
-
-    // Foundation tier — imports *to* these families are always allowed
-    const FOUNDATION_FAMILIES = new Set([
-      "packages-llm-client",
-      "packages-lang-kit",
-    ]);
-
-    const violations = [];
-
-    for (const c of crossings) {
-      const fromZone = fileToZone.get(c.from) ?? c.fromZone;
-      const toZone = fileToZone.get(c.to) ?? c.toZone;
-
-      if (fromZone === toZone) continue;
-      if (!productionZones.has(fromZone) || !productionZones.has(toZone)) continue;
-
-      const fromFamily = packageFamily(fromZone);
-      const toFamily = packageFamily(toZone);
-
-      if (fromFamily === toFamily) continue; // intra-package, OK
-
-      // Imports to foundation tier are always allowed (by-design)
-      if (FOUNDATION_FAMILIES.has(toFamily)) continue;
-
-      // Only flag if both families are in the coupling-free set
-      if (COUPLING_FREE_FAMILIES.has(fromFamily) && COUPLING_FREE_FAMILIES.has(toFamily)) {
-        violations.push(`${fromZone} → ${toZone} (${c.from} → ${c.to})`);
-      }
-    }
+    const violations = findCouplingViolations(data, {
+      types: loadZoneTypeOverrides(ROOT),
+      pins: loadZonePins(),
+    });
 
     if (violations.length > 0) {
       expect.fail(
@@ -1448,21 +1311,21 @@ describe("architecture policy: process execution", () => {
 const ANALYSIS_ABSENT =
   "no .sourcevision analysis in this checkout — run `ndx analyze --deep .` to exercise this gate";
 
-const COHESION_THRESHOLD = 0.5;
-
 /**
- * Minimum file count for the cohesion gate to apply.
- *
- * Cohesion is the ratio of internal-to-total edges; for very small zones a
- * single missing edge swings the metric by 0.2+, producing false positives
- * that whack-a-mole between Louvain re-clusterings. The project already
- * documents 5 files as the reliability floor (see CLAUDE.md, web-shared
- * governance section). Zones below this size are skipped here and governed
- * by structural rules instead (two-consumer rule, boundary-check tests).
+ * The summary.json of a top-level zone in the committed baseline, or
+ * undefined when it has none.
  */
-const MIN_FILES_FOR_COHESION_GATE = 5;
+function readBaselineSummary(zone) {
+  const summaryPath = join(ROOT, ".sourcevision", "zones", zoneFolderName(zone.id), "summary.json");
+  if (!existsSync(summaryPath)) return undefined;
+  return JSON.parse(readFileSync(summaryPath, "utf-8"));
+}
 
 /**
+ * The threshold (COHESION_THRESHOLD) and the size floor below which a zone is
+ * skipped (MIN_FILES_FOR_COHESION_GATE: one edge swings a small zone's
+ * cohesion by 0.2+) live in tests/helpers/zone-gates.js with the gate logic.
+ *
  * Zones exempt from the cohesion gate with documented justifications.
  * Each entry must explain why the zone cannot meet the threshold and
  * what structural condition would allow removing the exemption.
@@ -1473,37 +1336,25 @@ const COHESION_EXCEPTIONS = new Map([]);
 
 describe("architecture policy: zone cohesion gate", () => {
   it(`all production zones meet minimum cohesion threshold (${COHESION_THRESHOLD})`, (ctx) => {
-    const zonesDir = join(ROOT, ".sourcevision/zones");
-    if (!existsSync(zonesDir)) ctx.skip(ANALYSIS_ABSENT);
+    const zonesPath = join(ROOT, ".sourcevision/zones.json");
+    if (!existsSync(zonesPath)) ctx.skip(ANALYSIS_ABSENT);
 
-    const zoneTypes = loadZoneTypeOverrides(ROOT);
+    const { zones } = JSON.parse(readFileSync(zonesPath, "utf-8"));
+    const { violations, missing } = findCohesionViolations(zones, readBaselineSummary, {
+      types: loadZoneTypeOverrides(ROOT),
+      exceptions: COHESION_EXCEPTIONS,
+    });
 
-    const violations = [];
-
-    for (const dir of readdirSync(zonesDir)) {
-      const summaryPath = join(zonesDir, dir, "summary.json");
-      if (!existsSync(summaryPath)) continue;
-
-      const summary = JSON.parse(readFileSync(summaryPath, "utf-8"));
-      const cohesion = summary.riskMetrics?.cohesion;
-
-      // Skip zones without cohesion metrics
-      if (cohesion === undefined || cohesion === null) continue;
-
-      // Skip statistically-noisy small zones (see MIN_FILES_FOR_COHESION_GATE)
-      const fileCount = summary.fileCount ?? summary.files?.length ?? 0;
-      if (fileCount < MIN_FILES_FOR_COHESION_GATE) continue;
-
-      // Skip test/infrastructure zones
-      const type = zoneType({ id: dir, files: summary.files }, zoneTypes);
-      if (type && CYCLE_EXEMPT_ZONE_TYPES.has(type)) continue;
-
-      // Skip exempted zones
-      if (COHESION_EXCEPTIONS.has(dir)) continue;
-
-      if (cohesion < COHESION_THRESHOLD) {
-        violations.push(`${dir}: cohesion ${cohesion} < ${COHESION_THRESHOLD}`);
-      }
+    if (missing.length > 0) {
+      expect.fail(
+        [
+          "Zones in zones.json have no summary.json, so the cohesion gate cannot judge them:",
+          "",
+          ...missing.map((m) => `  - ${m}`),
+          "",
+          "Re-run `ndx analyze --deep .` and commit the result.",
+        ].join("\n"),
+      );
     }
 
     if (violations.length > 0) {
@@ -1523,27 +1374,11 @@ describe("architecture policy: zone cohesion gate", () => {
   });
 
   it("COHESION_EXCEPTIONS contains no stale entries", (ctx) => {
-    const zonesDir = join(ROOT, ".sourcevision/zones");
-    if (!existsSync(zonesDir)) ctx.skip(ANALYSIS_ABSENT);
+    const zonesPath = join(ROOT, ".sourcevision/zones.json");
+    if (!existsSync(zonesPath)) ctx.skip(ANALYSIS_ABSENT);
 
-    const stale = [];
-    for (const [zoneId] of COHESION_EXCEPTIONS) {
-      const summaryPath = join(zonesDir, zoneId, "summary.json");
-      if (!existsSync(summaryPath)) {
-        stale.push(zoneId);
-        continue;
-      }
-      const summary = JSON.parse(readFileSync(summaryPath, "utf-8"));
-      const cohesion = summary.riskMetrics?.cohesion;
-      const fileCount = summary.fileCount ?? summary.files?.length ?? 0;
-      if (fileCount < MIN_FILES_FOR_COHESION_GATE) {
-        stale.push(`${zoneId} (zone has ${fileCount} files; auto-skipped by size threshold)`);
-        continue;
-      }
-      if (cohesion !== undefined && cohesion >= COHESION_THRESHOLD) {
-        stale.push(`${zoneId} (cohesion ${cohesion} now meets threshold)`);
-      }
-    }
+    const { zones } = JSON.parse(readFileSync(zonesPath, "utf-8"));
+    const stale = staleCohesionExceptions(zones, readBaselineSummary, COHESION_EXCEPTIONS);
 
     if (stale.length > 0) {
       expect.fail(
@@ -1566,8 +1401,7 @@ describe("architecture policy: zone cohesion gate", () => {
 /**
  * Compare a zones/ folder tree with the zones that should write to it, level
  * by level, the way sourcevision's emitter lays it out: a zone writes to the
- * last segment of its id with ":" → "-" (`zoneFolderName` in
- * packages/sourcevision/src/analyzers/zone-output.ts), and its sub-zones to
+ * folder `zoneFolderName` gives (tests/helpers/zone-gates.js), and its sub-zones to
  * `<folder>/zones/`. Returns folders no zone writes to (stale) and zones with
  * no summary.json (missing), as paths relative to `zonesDir`.
  */
@@ -1576,7 +1410,7 @@ function compareZoneFolders(zonesDir, zones, prefix = "") {
   const missing = [];
   const owners = new Map();
   for (const zone of zones) {
-    const name = zone.id.split("/").pop().replace(/:/g, "-");
+    const name = zoneFolderName(zone.id);
     owners.set(name, [...(owners.get(name) ?? []), zone]);
   }
   for (const [name, zonesHere] of owners) {
