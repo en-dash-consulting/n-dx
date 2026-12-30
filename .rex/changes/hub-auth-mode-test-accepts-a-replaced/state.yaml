@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "04e62888-f759-4e29-920a-f77bb0b30aca":
+    status: "completed"
+    startedAt: "2026-12-30T20:08:15.826Z"
+    completedAt: "2026-12-30T20:11:23.251Z"
+    endedAt: "2026-12-30T20:11:23.251Z"
+    activeIntervals: [{"end":"2026-12-30T20:11:23.251Z","start":"2026-12-30T20:08:15.826Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "New tests/e2e/process-exit-wait.js (recordProcess, waitForRecordedExit) reusing readProcessIdentity from web dist; three replaced-hub checks in cli-start-hub-auth-mode.test.js use it; helper tested with real children."
+    appliedAt: "2026-12-30T20:11:23.251Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-30T20:07:00.677Z"
-    lastModified: "2026-12-30T20:07:00.677Z"
+    lastModified: "2026-12-30T20:11:23.251Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
