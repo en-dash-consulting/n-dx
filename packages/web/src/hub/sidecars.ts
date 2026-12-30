@@ -15,13 +15,16 @@
  *   port (`PORT`) and holds until `health` answers 200, up to
  *   {@link SIDECAR_START_TIMEOUT_MS}; then 503 naming the log file. A bin that
  *   exits within {@link SIDECAR_SETTLE_MS} of that answer is never running.
+ *   A bin that exits before answering because its port was taken is started
+ *   again on another port, up to {@link SIDECAR_PORT_ATTEMPTS} starts.
  * - **Idle stop.** {@link SidecarManager.sweepIdle} stops a sidecar with no
  *   request in flight, no open WebSocket and no traffic for `idleStopMinutes`.
  * - **Crash handling.** An exit the hub did not ask for is a crash; the next
  *   request restarts it, except after {@link SIDECAR_CRASH_LIMIT} crashes in
  *   {@link SIDECAR_CRASH_WINDOW_MS}, when starts are refused until the oldest
  *   of them ages out. A start that never turns healthy counts as a crash, or a
- *   broken sidecar would be respawned by every request.
+ *   broken sidecar would be respawned by every request; a lost port retried
+ *   within the same request counts only when the last start loses it too.
  * - **Budget.** No sidecar starts while available memory is at or below the
  *   hub's memory floor (`hub.memoryFloorBytes`), the one the admission gate
  *   holds agent runs to, so a sidecar never starves the project servers.
@@ -33,8 +36,8 @@
  */
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { appendFileSync, mkdirSync } from "node:fs";
-import { createServer } from "node:net";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
+import { connect, createServer } from "node:net";
 import { dirname } from "node:path";
 import { exec, killWithFallback, spawnManaged } from "./exec-gateway.js";
 import type { ManagedChild } from "./exec-gateway.js";
@@ -49,6 +52,12 @@ export const SIDECAR_START_TIMEOUT_MS = 20_000;
  * caught — only a nonce the health endpoint echoes would be.
  */
 export const SIDECAR_SETTLE_MS = 250;
+/**
+ * Starts one request may make when the bin loses its port before answering:
+ * the port is free when the hub asks, not when the bin binds it. All of them
+ * share {@link SIDECAR_START_TIMEOUT_MS}; the last lost port is a crash.
+ */
+export const SIDECAR_PORT_ATTEMPTS = 3;
 /** Crashes within {@link SIDECAR_CRASH_WINDOW_MS} after which restarts back off. */
 export const SIDECAR_CRASH_LIMIT = 3;
 export const SIDECAR_CRASH_WINDOW_MS = 5 * 60_000;
@@ -176,6 +185,55 @@ function freePort(): Promise<number> {
       const port = typeof addr === "object" && addr ? addr.port : 0;
       server.close(() => resolve(port));
     });
+  });
+}
+
+/** A launch whose bin exited on its own before answering, having lost its port. */
+interface LostPort {
+  lostPort: true;
+  pid: number | undefined;
+  /** The sidecar's generation right after that exit; a stop since raises it. */
+  generation: number;
+}
+
+/**
+ * Whether `port` was lost to another process: something still listens on it,
+ * or the output written to `logFile` since `offset` reports EADDRINUSE for it.
+ */
+async function portLost(port: number, logFile: string, offset: number): Promise<boolean> {
+  return reportsAddressInUse(logFile, offset, port) || (await listening(port));
+}
+
+function reportsAddressInUse(logFile: string, offset: number, port: number): boolean {
+  let text: string;
+  try {
+    const fd = openSync(logFile, "r");
+    try {
+      const length = Math.max(0, fstatSync(fd).size - offset);
+      const buffer = Buffer.alloc(length);
+      readSync(fd, buffer, 0, length, offset);
+      text = buffer.toString("utf-8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return false; // no log to read: the listener check still decides
+  }
+  const forPort = new RegExp(`(?<![0-9])${port}(?![0-9])`);
+  return text.split("\n").some((line) => line.includes("EADDRINUSE") && forPort.test(line));
+}
+
+/** Whether anything accepts a connection on the loopback `port`. */
+function listening(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(port, LOOPBACK);
+    const done = (held: boolean): void => {
+      socket.destroy();
+      resolve(held);
+    };
+    socket.setTimeout(1_000, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
   });
 }
 
@@ -428,7 +486,7 @@ export class SidecarManager {
   }
 
   private async start(s: Sidecar): Promise<EnsureResult> {
-    const generation = s.generation;
+    let generation = s.generation;
     if (this.closed) return this.refuseClosed(s);
     const limit = this.opts.crashLimit ?? SIDECAR_CRASH_LIMIT;
     const crashes = this.recentCrashes(s);
@@ -459,16 +517,39 @@ export class SidecarManager {
     const planned = await this.opts.plan(s.name);
     if (!planned.ok) return this.refuse(s, statusForReason(planned.reason), planned.error, undefined, planned.reason);
     const plan = planned.plan;
-    const port = await freePort();
-    // stopAll may have run while the plan or the port was awaited; it saw no
-    // handle to stop, so spawning now would orphan the process.
-    if (this.closed) return this.refuseClosed(s);
-    if (generation !== s.generation) return this.refuse(s, 404, "The sidecar was stopped while planning its launch", undefined, "refused");
+    const startTimeoutMs = this.opts.startTimeoutMs ?? SIDECAR_START_TIMEOUT_MS;
+    let deadline: number | undefined;
+    for (let attempt = 1; ; attempt++) {
+      const port = await freePort();
+      // stopAll or stop may have run while the plan or the port was awaited; it
+      // saw no handle to stop, so spawning now would orphan the process.
+      if (this.closed) return this.refuseClosed(s);
+      if (generation !== s.generation) {
+        const when = attempt === 1 ? "planning its launch" : "starting it on another port";
+        return this.refuse(s, 404, `The sidecar was stopped while ${when}`, undefined, "refused");
+      }
+      deadline ??= Date.now() + startTimeoutMs;
+      const outcome = await this.launch(s, plan, port, deadline, attempt < SIDECAR_PORT_ATTEMPTS);
+      if (!("lostPort" in outcome)) return outcome;
+      this.log(`[hub] sidecar ${s.name}: lost port ${port} before answering (pid ${outcome.pid}); starting it on another port`);
+      // Its exit let the instance go and raised the generation; only a stop since then counts.
+      generation = outcome.generation;
+    }
+  }
+
+  /**
+   * One spawn of `plan` on `port`, waiting for health until `deadline`. When
+   * `mayRetry` and the bin exits on its own before answering because `port`
+   * was lost, the exit is no crash: the caller starts it again on another port.
+   */
+  private async launch(s: Sidecar, plan: SidecarPlan, port: number, deadline: number, mayRetry: boolean): Promise<EnsureResult | LostPort> {
     s.logFile = plan.logFile;
     s.idleStopMs = plan.idleStopMinutes * 60_000;
 
     mkdirSync(dirname(plan.logFile), { recursive: true });
     appendFileSync(plan.logFile, `\n[hub] ${new Date().toISOString()} starting ${plan.bin} on port ${port}\n`);
+    // The log is appended to: only output past here is this launch's.
+    const logOffset = statSync(plan.logFile).size;
     s.secret = randomBytes(32).toString("hex");
     const handle = spawnManaged(plan.execPath, [plan.bin], {
       cwd: plan.cwd,
@@ -486,30 +567,42 @@ export class SidecarManager {
     s.state = "starting";
     s.lastError = null;
 
-    let exitCode: number | null | undefined;
+    // While starting, an exit on its own is recorded here and judged below; after, it is a crash.
+    let starting = true;
+    let exit = null as { code: number | null; generation: number } | null;
     void handle.done.then((result) => {
-      exitCode = result.exitCode;
       // A handle the hub already let go of was stopped on purpose.
       if (s.handle !== handle) return;
       this.letGo(s);
+      if (starting) {
+        exit = { code: result.exitCode, generation: s.generation };
+        return;
+      }
       s.crashed = handle;
       this.recordCrash(s, `exited with code ${result.exitCode ?? "null"}`);
     });
 
-    const startTimeoutMs = this.opts.startTimeoutMs ?? SIDECAR_START_TIMEOUT_MS;
-    const deadline = Date.now() + startTimeoutMs;
     const url = `http://${LOOPBACK}:${port}${plan.health}`;
     const gone = (when: string): EnsureResult => {
-      const how = exitCode === undefined ? "was stopped" : `exited with code ${exitCode ?? "null"}`;
-      return this.refuse(s, 503, `The ${s.name} sidecar ${how} ${when} ${plan.health}.`);
+      if (!exit) return this.refuse(s, 503, `The ${s.name} sidecar was stopped ${when} ${plan.health}.`);
+      const exited = `exited with code ${exit.code ?? "null"}`;
+      s.crashed = handle;
+      this.recordCrash(s, exited);
+      return this.refuse(s, 503, `The ${s.name} sidecar ${exited} ${when} ${plan.health}.`);
     };
     while (Date.now() < deadline) {
-      if (s.handle !== handle) return gone("before answering");
+      if (s.handle !== handle) {
+        if (exit && mayRetry && Date.now() < deadline && (await portLost(port, plan.logFile, logOffset))) {
+          return { lostPort: true, pid: handle.pid, generation: exit.generation };
+        }
+        return gone("before answering");
+      }
       if (await this.healthy(url, s.secret!)) {
         // The port was free when asked, not when the bin bound it: another
         // server may have taken it and answered, while ours dies of EADDRINUSE.
         await this.settle(handle);
         if (s.handle !== handle) return gone("right after a 200 from");
+        starting = false;
         s.state = "running";
         s.lastActivity = this.now();
         this.log(`[hub] sidecar ${s.name} up (pid ${handle.pid}, port ${port})`);
@@ -518,7 +611,7 @@ export class SidecarManager {
       await sleep(this.opts.healthPollMs ?? 200);
     }
 
-    const seconds = Math.round(startTimeoutMs / 1000);
+    const seconds = Math.round((this.opts.startTimeoutMs ?? SIDECAR_START_TIMEOUT_MS) / 1000);
     await this.stopSidecar(s);
     this.recordCrash(s, `did not answer ${plan.health} within ${seconds}s`);
     return this.refuse(s, 503, `The ${s.name} sidecar did not answer ${plan.health} within ${seconds}s.`);
