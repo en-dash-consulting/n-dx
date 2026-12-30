@@ -17,6 +17,9 @@ const SOURCEVISION_DOUBLE_PATH = join(
 );
 const CHILD_FORCE_KILL_TIMEOUT_MS = 5_000;
 const SHUTDOWN_ASSERTION_BUFFER_MS = 1_500;
+// A stalled macOS runner took over 2 s to write the record. It polls, so a
+// passing run is no slower for the longer limit.
+const PID_RECORD_TIMEOUT_MS = 10_000;
 
 function isPidRunning(pid) {
   if (!Number.isInteger(pid)) return false;
@@ -40,7 +43,7 @@ async function waitForPidExit(pid, timeoutMs) {
   );
 }
 
-async function readPidRecord(pidFile, timeoutMs = 2_000) {
+async function readPidRecord(pidFile, timeoutMs = PID_RECORD_TIMEOUT_MS) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -145,7 +148,7 @@ describe("n-dx child-process cleanup regression coverage", () => {
 
   it(
     "force-kills the SourceVision child after SIGINT interruption",
-    { timeout: CHILD_FORCE_KILL_TIMEOUT_MS + SHUTDOWN_ASSERTION_BUFFER_MS + 5_000 },
+    { timeout: PID_RECORD_TIMEOUT_MS + CHILD_FORCE_KILL_TIMEOUT_MS + SHUTDOWN_ASSERTION_BUFFER_MS + 5_000 },
     async () => {
       const run = spawnAnalyze(tmpDir, "hang");
       const pidRecord = await readPidRecord(run.pidFile);
