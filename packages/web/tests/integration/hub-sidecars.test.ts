@@ -7,7 +7,7 @@
  * exercised against a fake CLI that prints what core prints.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { createServer as createHttpServer } from "node:http";
@@ -101,6 +101,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   while (hubs.length) await hubs.pop()!.close({ stopChildren: true });
   while (managers.length) await managers.pop()!.stopAll();
   await removeTempDir(dir);
@@ -121,6 +122,9 @@ function planFor(name: string, mode = "ok", idleStopMinutes = 15, env: Record<st
   };
 }
 
+/** The suite's start timeout: `manager`'s default. */
+const START_TIMEOUT_MS = 10_000;
+
 /** A manager whose plan is `mode` for every name, counting how often it was asked. */
 function manager(mode = "ok", overrides: Partial<SidecarManagerOptions> = {}): { m: SidecarManager; asked: () => number } {
   let asked = 0;
@@ -131,13 +135,23 @@ function manager(mode = "ok", overrides: Partial<SidecarManagerOptions> = {}): {
     },
     memoryFloorBytes: 0,
     freeMemory: () => null,
-    startTimeoutMs: 10_000,
+    startTimeoutMs: START_TIMEOUT_MS,
     healthPollMs: 50,
     stopGraceMs: 2_000,
     ...overrides,
   });
   managers.push(m);
   return { m, asked: () => asked };
+}
+
+/**
+ * Moves `Date.now` forward by `ms` from here on, so a start deadline (computed
+ * from it) passes at the exact point a test needs, not after a real wait.
+ * The suite's afterEach restores it, whether the test passed or not.
+ */
+function advanceClock(ms: number): void {
+  const realNow = Date.now.bind(Date);
+  vi.spyOn(Date, "now").mockImplementation(() => realNow() + ms);
 }
 
 /** A `log` option and a promise of the first line containing `text`: a gate on the event, not on a clock. */
@@ -368,10 +382,8 @@ describe("SidecarManager", () => {
     ["a first start", 1],
     ["a retry on another port", 2],
   ])("answers a stop during %s's last health poll, past the deadline, as a stop with no crash", async (_start, starts) => {
-    const startTimeoutMs = 2_000;
     let asked = 0;
     const { m } = manager("hang-health", {
-      startTimeoutMs,
       healthPollMs: 20,
       // The health request hangs; the deadline, not this, must end the poll.
       healthTimeoutMs: 60_000,
@@ -388,8 +400,8 @@ describe("SidecarManager", () => {
     while (!settled && !(existsSync(logFile) && readFileSync(logFile, "utf-8").includes("health asked"))) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    // The deadline was set before the first spawn, so it has passed once the whole budget has elapsed since.
-    await new Promise((resolve) => setTimeout(resolve, startTimeoutMs));
+    // Past the deadline, which was set before the first spawn, without waiting out the start time.
+    advanceClock(START_TIMEOUT_MS + 1);
     const stopped = await m.stop("recon");
     const result = await pending;
 
@@ -400,21 +412,19 @@ describe("SidecarManager", () => {
   });
 
   it("spawns no retry once the start time has run out, answering one timeout and recording one crash", async () => {
-    const startTimeoutMs = 2_000;
     let asked = 0;
     const { m } = manager("port-taken", {
-      startTimeoutMs,
       healthPollMs: 20,
       plan: async (name) => {
         asked++;
-        // The deadline was set before the first spawn, so it has passed once the whole budget has elapsed since this re-plan began.
-        if (asked === 2) await new Promise((resolve) => setTimeout(resolve, startTimeoutMs));
+        // The deadline was set before the first spawn: the re-plan moves the clock past it.
+        if (asked === 2) advanceClock(START_TIMEOUT_MS + 1);
         return { ok: true, plan: planFor(name, "port-taken") };
       },
     });
     const logFile = planFor("recon").logFile;
     const result = await m.ensure("recon");
-    expect(result).toMatchObject({ ok: false, status: 503, error: `The recon sidecar did not answer /healthz within 2s. See ${logFile}` });
+    expect(result).toMatchObject({ ok: false, status: 503, error: `The recon sidecar did not answer /healthz within ${START_TIMEOUT_MS / 1000}s. See ${logFile}` });
     expect(asked).toBe(2);
     expect(startedPorts(logFile)).toHaveLength(1);
     expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
