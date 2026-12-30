@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { hermeticEnv } from "../hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 const PRELOAD_PATH = join(
@@ -16,6 +17,9 @@ const SOURCEVISION_DOUBLE_PATH = join(
 );
 const CHILD_FORCE_KILL_TIMEOUT_MS = 5_000;
 const SHUTDOWN_ASSERTION_BUFFER_MS = 1_500;
+// A stalled macOS runner took over 2 s to write the record. It polls, so a
+// passing run is no slower for the longer limit.
+const PID_RECORD_TIMEOUT_MS = 10_000;
 
 function isPidRunning(pid) {
   if (!Number.isInteger(pid)) return false;
@@ -39,7 +43,7 @@ async function waitForPidExit(pid, timeoutMs) {
   );
 }
 
-async function readPidRecord(pidFile, timeoutMs = 2_000) {
+async function readPidRecord(pidFile, timeoutMs = PID_RECORD_TIMEOUT_MS) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -71,13 +75,13 @@ function spawnAnalyze(tmpDir, mode) {
   const child = spawn(process.execPath, [CLI_PATH, "analyze", tmpDir], {
     cwd: tmpDir,
     stdio: ["ignore", "pipe", "pipe"],
-    env: {
+    env: hermeticEnv({
       ...process.env,
       NODE_OPTIONS: withImportedNodeOptions(PRELOAD_PATH),
       NDX_TEST_SOURCEVISION_MODE: mode,
       NDX_TEST_SOURCEVISION_PID_FILE: pidFile,
       NDX_TEST_SOURCEVISION_REDIRECT_SCRIPT: SOURCEVISION_DOUBLE_PATH,
-    },
+    }),
   });
 
   const stdout = [];
@@ -144,7 +148,7 @@ describe("n-dx child-process cleanup regression coverage", () => {
 
   it(
     "force-kills the SourceVision child after SIGINT interruption",
-    { timeout: CHILD_FORCE_KILL_TIMEOUT_MS + SHUTDOWN_ASSERTION_BUFFER_MS + 5_000 },
+    { timeout: PID_RECORD_TIMEOUT_MS + CHILD_FORCE_KILL_TIMEOUT_MS + SHUTDOWN_ASSERTION_BUFFER_MS + 5_000 },
     async () => {
       const run = spawnAnalyze(tmpDir, "hang");
       const pidRecord = await readPidRecord(run.pidFile);

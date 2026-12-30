@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CLI_PATH = join(ROOT, "packages/core/cli.js");
@@ -49,6 +49,7 @@ describe("tool path resolution", () => {
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
         stdio: "pipe",
+        env: hermeticEnv(),
       });
       expect(output.length).toBeGreaterThan(0);
     }

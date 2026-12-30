@@ -10,6 +10,7 @@ items:
     resolutionDetail: "cmdWorkspace call sites in workspace-aggregate.test.ts pass the root as the trailing positional; assertions and src unchanged."
     appliedAt: "2026-12-14T20:16:07.856Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-14T19:19:52.189Z"
     lastModified: "2026-12-14T20:16:07.856Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

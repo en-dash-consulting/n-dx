@@ -7,7 +7,7 @@ import { spawnWithAdapter } from "../../src/agent/lifecycle/cli-loop.js";
 import { codexCliAdapter } from "../../src/agent/lifecycle/adapters/codex-cli-adapter.js";
 import type { SpawnConfig, VendorSpawnOptions } from "../../src/agent/lifecycle/vendor-adapter.js";
 import { DEFAULT_EXECUTION_POLICY } from "../../src/prd/llm-gateway.js";
-import { createMinimalEnvelope } from "../helpers/index.js";
+import { createMinimalEnvelope, RM_RETRY } from "../helpers/index.js";
 
 // Real child-process lifecycle and temp APIs; the child is a protocol fixture,
 // not proof of installed Codex sandbox enforcement.
@@ -25,7 +25,8 @@ describe("Codex spawn-owned scratch", () => {
   afterEach(async () => {
     const outside = join(dir, "permission-canary");
     if (existsSync(outside)) await chmod(outside, 0o700);
-    await rm(dir, { recursive: true, force: true });
+    // On Windows the exited child's handle can outlive the test (EBUSY); retry.
+    await rm(dir, { recursive: true, force: true, ...RM_RETRY });
   });
 
   function config(options: VendorSpawnOptions = {}): SpawnConfig {

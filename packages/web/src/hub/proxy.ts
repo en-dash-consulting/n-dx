@@ -291,9 +291,14 @@ function projectIds(hub: HubHost): string[] {
   return hub.listProjects().map((p) => p.id);
 }
 
-/** The 503 body for a registered project whose server is not running. */
+/**
+ * The 503 body for a registered project with no server the hub routes to: none
+ * is running, or the one running is withheld until it is replaced. The
+ * supervisor's last error says which, and why.
+ */
 function noRunningServer(project: ProjectView): { error: string; status: ProjectView["status"] } {
-  return { error: `Project "${project.id}" has no running server`, status: project.status };
+  const why = project.status.lastError ? `: ${project.status.lastError}` : "";
+  return { error: `Project "${project.id}" has no running server${why}`, status: project.status };
 }
 
 /**

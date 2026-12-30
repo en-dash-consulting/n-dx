@@ -59,7 +59,7 @@
 
 import { readFileSync, readdirSync, writeFileSync, existsSync, realpathSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
-import { join, basename, isAbsolute, relative } from "node:path";
+import { join, basename, isAbsolute, relative, resolve } from "node:path";
 import { henchDirIn } from "./paths.js";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -98,7 +98,7 @@ import {
   writeSandboxMode,
   type SandboxGateInfo,
 } from "./sandbox-gate.js";
-import { readConfigSnapshot, resolveEffectiveAgentConfigFrom } from "./effective-agent-config.js";
+import { readConfigSnapshot, resolveEffectiveAgentConfigFrom, resolveEffectiveHenchRexDir } from "./effective-agent-config.js";
 import { commitSettingsChange } from "./settings-commit.js";
 import { jsonResponse, errorResponse, readBody, readJsonBody, errorMessage, pageParams } from "./response-utils.js";
 import { refuseWhileRunHoldsConfig, respondIfConfigHeld, writeOwnConfig } from "./config-write-gate.js";
@@ -154,6 +154,8 @@ import {
   PRD_TREE_DIRNAME,
   walkTree,
   estimateCostFromTotals,
+  prdLayout,
+  rexDirHoldsPrd,
 } from "./rex-gateway.js";
 import { summarizeEstimates, type EstimateRun } from "./run-estimates.js";
 import type { V2Tree } from "./rex-gateway.js";
@@ -1602,10 +1604,14 @@ const PLAN_QUEUE_TIMEOUT_MS = 60_000;
  * Spawns `ndx work --plan-queue --format=json` through the same ndx path a run
  * uses, so the rules stay hench's and web never imports it. The command starts
  * nothing and writes nothing; its JSON is passed through as hench printed it.
+ * On a v1 PRD it answers `200 { layout: "v1" }`, as the product routes do:
+ * the planner plans v2 only, so v1 is a state to show, not a failure. With no
+ * PRD it answers `200 { layout: "none" }` the same way.
  */
 async function handlePlanQueue(res: ServerResponse, ctx: ServerContext): Promise<boolean> {
   const read = await readQueuePlan(ctx);
   if (read.ok) jsonResponse(res, 200, read.plan);
+  else if ("layout" in read) jsonResponse(res, 200, { layout: read.layout });
   else errorResponse(res, 500, read.failure);
   return true;
 }
@@ -1615,13 +1621,26 @@ async function handlePlanQueue(res: ServerResponse, ctx: ServerContext): Promise
  * `ndx work --plan-queue --format=json`, its JSON passed through as hench
  * printed it. The Sidecar Guide lens reads it through here too, so there is
  * one spawn and one parse. `signal` aborts the spawn.
+ *
+ * A v1 PRD, or no PRD, is answered here, before the spawn, rather than in the
+ * handler: the planner refuses both anyway, so neither caller should pay for a
+ * spawn, and the Guide lens's run-plan card gets the same reason as text.
+ * Only when hench plans from the layout's rex folder, compared as resolved
+ * paths: `ndx migrate` and `ndx init` act on that folder, so for any other
+ * folder, or one hench's config leaves undetermined, the planner answers.
  */
 export async function readQueuePlan(
   ctx: ServerContext,
   signal?: AbortSignal,
-): Promise<{ ok: true; plan: QueuePlan } | { ok: false; failure: string }> {
-  const { bin, args: prefixArgs } = resolveNdxBin(ctx);
+): Promise<{ ok: true; plan: QueuePlan } | { ok: false; layout: "v1" | "none"; failure: string } | { ok: false; failure: string }> {
   const cli = readCliName(ctx.projectDir);
+  const planned = resolveEffectiveHenchRexDir(ctx.projectDir);
+  if (planned !== undefined && resolve(planned) === resolve(ctx.rexDir) && (await prdLayout(ctx.rexDir)) !== "v2") {
+    return rexDirHoldsPrd(ctx.rexDir)
+      ? { ok: false, layout: "v1", failure: `the queue planner plans v2 PRDs (product/ and changes/); this project is still on v1. Run '${cli} migrate' to move it to v2` }
+      : { ok: false, layout: "none", failure: `the queue planner plans the project's PRD, and this project has no PRD yet. Run '${cli} init' to set one up` };
+  }
+  const { bin, args: prefixArgs } = resolveNdxBin(ctx);
   const result = await exec(
     bin,
     [...prefixArgs, "work", "--plan-queue", "--format=json", ctx.projectDir],

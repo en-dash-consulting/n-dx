@@ -2,11 +2,17 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm, readFile, access } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { HenchConfigSchema } from "../../src/schema/validate.js";
 import { DEFAULT_HENCH_CONFIG, HENCH_SCHEMA_VERSION } from "../../src/schema/v1.js";
+import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
+
+/** `hench init <dir>` through the built CLI; returns stdout. */
+function init(dir: string): string {
+  return execFileSync(process.execPath, [CLI_PATH, "init", dir], withHarnessEnv({ encoding: "utf-8" as const }));
+}
 
 describe("hench init", () => {
   let testDir: string;
@@ -20,16 +26,14 @@ describe("hench init", () => {
   });
 
   it("creates .hench/ directory with config and runs", () => {
-    const output = execSync(`node ${CLI_PATH} init ${testDir}`, {
-      encoding: "utf-8",
-    });
+    const output = init(testDir);
 
     expect(output).toContain("Initialized .hench/");
     expect(output).toContain("config.json");
   });
 
   it("creates valid config.json", async () => {
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
 
     const configPath = join(testDir, ".hench", "config.json");
     const raw = await readFile(configPath, "utf-8");
@@ -43,7 +47,7 @@ describe("hench init", () => {
   });
 
   it("creates config.json that passes schema validation", async () => {
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
 
     const configPath = join(testDir, ".hench", "config.json");
     const raw = await readFile(configPath, "utf-8");
@@ -57,7 +61,7 @@ describe("hench init", () => {
   });
 
   it("creates config.json matching DEFAULT_HENCH_CONFIG", async () => {
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
 
     const configPath = join(testDir, ".hench", "config.json");
     const raw = await readFile(configPath, "utf-8");
@@ -68,7 +72,7 @@ describe("hench init", () => {
   });
 
   it("creates config.json with correct schema version", async () => {
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
 
     const configPath = join(testDir, ".hench", "config.json");
     const raw = await readFile(configPath, "utf-8");
@@ -78,7 +82,7 @@ describe("hench init", () => {
   });
 
   it("creates config.json with all required guard fields", async () => {
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
 
     const configPath = join(testDir, ".hench", "config.json");
     const raw = await readFile(configPath, "utf-8");
@@ -92,7 +96,7 @@ describe("hench init", () => {
   });
 
   it("creates config.json with all required retry fields", async () => {
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
 
     const configPath = join(testDir, ".hench", "config.json");
     const raw = await readFile(configPath, "utf-8");
@@ -105,15 +109,13 @@ describe("hench init", () => {
   });
 
   it("creates runs/ directory", async () => {
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
     await access(join(testDir, ".hench", "runs"));
   });
 
   it("is idempotent", () => {
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
-    const output = execSync(`node ${CLI_PATH} init ${testDir}`, {
-      encoding: "utf-8",
-    });
+    init(testDir);
+    const output = init(testDir);
     expect(output).toContain("already initialized");
   });
 
@@ -124,7 +126,7 @@ describe("hench init", () => {
     // project — and hench's own git-dirty guard (agent/lifecycle/shared.ts)
     // then refuses to start, self-blocking on an artifact it just created.
     // Confirmed live against a real external project during this session.
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
 
     const gitignore = await readFile(join(testDir, ".gitignore"), "utf-8");
     expect(gitignore).toContain(".hench/locks/");
@@ -137,7 +139,7 @@ describe("hench init", () => {
     const { writeFile } = await import("node:fs/promises");
     await writeFile(join(testDir, ".gitignore"), "node_modules\n.env\n", "utf-8");
 
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
 
     const gitignore = await readFile(join(testDir, ".gitignore"), "utf-8");
     expect(gitignore).toContain("node_modules");
@@ -146,13 +148,13 @@ describe("hench init", () => {
   });
 
   it("does not duplicate .gitignore entries on re-init", async () => {
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
     const first = await readFile(join(testDir, ".gitignore"), "utf-8");
 
     // The gitignore write runs on every invocation (see below), but it is a
     // no-op once the entries are present — re-running leaves the file
     // byte-identical rather than appending a second copy.
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
     const second = await readFile(join(testDir, ".gitignore"), "utf-8");
 
     expect(second).toBe(first);
@@ -164,11 +166,11 @@ describe("hench init", () => {
     // to the self-blocking run, because init short-circuits on
     // ".hench/ already initialized, skipping". The gitignore write therefore
     // runs ahead of that early return.
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
     const { writeFile } = await import("node:fs/promises");
     await writeFile(join(testDir, ".gitignore"), "node_modules\n", "utf-8");
 
-    const output = execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    const output = init(testDir);
     expect(output).toContain("already initialized");
 
     const gitignore = await readFile(join(testDir, ".gitignore"), "utf-8");
@@ -180,12 +182,12 @@ describe("hench init", () => {
   });
 
   it("preserves valid config on re-run", async () => {
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
 
     const configPath = join(testDir, ".hench", "config.json");
     const firstRaw = await readFile(configPath, "utf-8");
 
-    execSync(`node ${CLI_PATH} init ${testDir}`, { encoding: "utf-8" });
+    init(testDir);
 
     const secondRaw = await readFile(configPath, "utf-8");
     expect(secondRaw).toBe(firstRaw);

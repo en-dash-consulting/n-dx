@@ -223,22 +223,27 @@ describeNeedsPosixShell("validation commands inside the host slot", () => {
     );
     probe = `node ${JSON.stringify(join(projectDir, "probe.cjs"))}`;
     // Exits 0 only when holder.json names the command this probe runs in: on
-    // POSIX its process group (the shell exec spawned leads it), on Windows a
-    // plain pid. The record is written just after the spawn, so it polls; a
-    // record that never comes is bounded by the command's own timeout.
+    // POSIX the leader of a live process group (the shell exec spawned, or
+    // this probe when the shell exec'd it), on Windows a plain pid. The record
+    // is written just after the spawn, so it polls; a record that never comes
+    // is bounded by the command's own timeout.
+    //
+    // No `ps`: macOS refuses it inside a sandbox. A pid that is alive (this
+    // process or its parent) and also names a group that `kill(-pid, 0)` finds
+    // is that group's leader, because a group's id is its leader's pid.
     await writeFile(
       join(projectDir, "child-probe.cjs"),
       [
         `const fs = require("fs");`,
-        `const { execFileSync } = require("child_process");`,
         `let child = null;`,
         `while (!child) {`,
         `  try { child = JSON.parse(fs.readFileSync(${holderFile}, "utf-8")).child; } catch (err) { child = null; }`,
         `  if (!child) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);`,
         `}`,
         `if (process.platform === "win32") process.exit(child.group === false ? 0 : 8);`,
-        `const pgid = Number(execFileSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { encoding: "utf-8" }).trim());`,
-        `process.exit(child.group === true && child.pid === pgid ? 0 : 9);`,
+        `if (child.group !== true || (child.pid !== process.pid && child.pid !== process.ppid)) process.exit(9);`,
+        `try { process.kill(-child.pid, 0); } catch (err) { process.exit(10); }`,
+        `process.exit(0);`,
       ].join("\n"),
     );
     childProbe = `node ${JSON.stringify(join(projectDir, "child-probe.cjs"))}`;

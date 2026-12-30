@@ -24,7 +24,7 @@ import {
   setupRexDir,
   setupSourcevisionDir,
   waitForPidExit,
-  withSandboxedClaudeConfig,
+  withHarnessEnv,
 } from "./e2e-helpers.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
@@ -58,7 +58,7 @@ function speakMcp(args, env, frames, timeoutMs = 60_000) {
   return new Promise((resolvePromise) => {
     const child = spawn("node", [CLI_PATH, "mcp", ...args], {
       cwd: REPO_ROOT,
-      env: { ...process.env, ...env },
+      ...withHarnessEnv({ env: { ...process.env, ...env } }),
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -192,7 +192,7 @@ describe("ndx mcp (bridging to a live hub)", { timeout: 300_000 }, () => {
         encoding: "utf-8",
         timeout: 120_000,
         stdio: "pipe",
-        ...withSandboxedClaudeConfig({ env: { ...process.env, N_DX_HOME: home } }),
+        ...withHarnessEnv({ env: { ...process.env, N_DX_HOME: home } }),
       });
       return { stdout, stderr: "", code: 0 };
     } catch (err) {

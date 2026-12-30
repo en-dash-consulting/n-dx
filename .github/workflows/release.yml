@@ -51,6 +51,8 @@ concurrency:
 jobs:
   # Independent runners avoid competing package test pools. Each group uses
   # the sequential suite runner and must pass before publishing can start.
+  # The groups are ci.yml's: root is split in two with vitest's --shard
+  # (root-shard-1, root-shard-2), each half in its own group.
   validate:
     name: Release tests (${{ matrix.group }})
     if: github.event_name == 'push' || inputs.mode == 'publish'
@@ -63,7 +65,9 @@ jobs:
       matrix:
         include:
           - group: root+llm-client
-            suites: root,llm-client,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
+            suites: root-shard-1,llm-client
+          - group: root+lang
+            suites: root-shard-2,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
           - group: rex+sourcevision
             suites: rex,sourcevision,graview,graview-face,desktop
           - group: hench
@@ -224,7 +228,7 @@ jobs:
         # chaining lives in the root `version-packages` script. The stamp never
         # blocks a release: if it fails, the script prints a warning and
         # versioning continues (release tags remain the shippedIn fallback).
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2 branch head, 2026-10-09 — upstream ships no v2 tag
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           version-script: pnpm run version-packages
           publish-script: pnpm exec changeset publish
