@@ -1,5 +1,19 @@
 # @n-dx/web
 
+## 1.0.3
+
+### Patch Changes
+
+- [#1256](https://github.com/en-dash-consulting/n-dx/pull/1256) [`ec02f6d`](https://github.com/en-dash-consulting/n-dx/commit/ec02f6dd9656a21e66ded3d48f2522e25c8b725c) Thanks [@dependabot](https://github.com/apps/dependabot)! - Dependency updates with no intended behavior change.
+  
+  `@anthropic-ai/sdk` ^1.20.0 → ^1.24.0 (llm-client, hench), `@modelcontextprotocol/sdk` ^1.32.2 → ^1.32.3 (rex, sourcevision, web), `web-tree-sitter` 0.27.2 → 0.27.3 (lang-runtime), and `react-router-dom` ^7.18.7 → ^7.18.8 and `vite` ^8.4.1 → ^8.4.5 (graview-face).
+
+- [#1255](https://github.com/en-dash-consulting/n-dx/pull/1255) [`367e742`](https://github.com/en-dash-consulting/n-dx/commit/367e74286faad5aca955b796463bd362c56622ac) Thanks [@Katta041](https://github.com/Katta041)! - Internal: Claude Code now loads the `AGENTS.md` guidance in the web package's hub, server, shared and viewer directories.
+- Updated dependencies [[`55dd59d`](https://github.com/en-dash-consulting/n-dx/commit/55dd59d81f50148dbad65b09101cafdeffd9a83e), [`ec02f6d`](https://github.com/en-dash-consulting/n-dx/commit/ec02f6dd9656a21e66ded3d48f2522e25c8b725c)]:
+  - @n-dx/llm-client@1.0.3
+  - @n-dx/rex@1.0.3
+  - @n-dx/sourcevision@1.0.3
+
 ## 1.0.2
 
 ### Patch Changes
