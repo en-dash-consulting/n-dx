@@ -23,6 +23,8 @@ const FIXTURE = [
   `const mode = process.env.SIDECAR_MODE;`,
   `process.stdin.resume(); process.stdin.on("end", () => process.exit(0));`,
   `const admitted = (req) => req.headers["x-ndx-sidecar-secret"] === process.env.NDX_SIDECAR_SECRET;`,
+  // With SIDECAR_EXITED, records its pid there as it exits on its own: proof of the exit that a reused pid cannot fake.
+  `if (process.env.SIDECAR_EXITED) process.on("exit", () => require("node:fs").appendFileSync(process.env.SIDECAR_EXITED, process.pid + "\\n"));`,
   // Ignores the stop request: only the force kill after the grace ends it.
   `if (mode === "stubborn") process.on("SIGTERM", () => console.log("ignoring SIGTERM"));`,
   `if (mode === "crash") { console.log("crashing"); process.exit(3); }`,
@@ -52,6 +54,10 @@ const FIXTURE = [
   `    server.on("error", (err) => { console.log("listen failed: " + err.message); process.exit(1); });`,
   `    server.listen(port, "127.0.0.1");`,
   `  });`,
+  `}`,
+  // Takes every health request and never answers it, so the hub stays inside that poll.
+  `else if (mode === "hang-health") {`,
+  `  http.createServer((req) => { if (req.url === "/healthz") console.log("health asked"); }).listen(Number(process.env.PORT), "127.0.0.1");`,
   `}`,
   `else {`,
   `  const serve = () => {`,
@@ -298,8 +304,10 @@ describe("SidecarManager", () => {
     let m!: SidecarManager;
     let stopped: Promise<boolean> | null = null;
     let retried = "";
+    const exited = join(dir, "exited");
     ({ m } = manager("port-taken", {
       healthPollMs: 20,
+      plan: async (name) => ({ ok: true, plan: planFor(name, "port-taken", 15, { SIDECAR_EXITED: exited }) }),
       log: (message) => {
         // Logged after the lost start's exit and before the next port is asked for.
         if (!message.includes("lost port")) return;
@@ -313,7 +321,103 @@ describe("SidecarManager", () => {
     expect(await stopped).toBe(true);
     expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 0 });
     expect(startedPorts(logFile)).toHaveLength(1);
-    expect(isPidAlive(Number(/\(pid (\d+)\)/.exec(retried)![1]))).toBe(false);
+    // The lost start's own exit record, written by that process as it exited.
+    expect(readFileSync(exited, "utf-8").split("\n")).toContain(/\(pid (\d+)\)/.exec(retried)![1]);
+  });
+
+  it("answers a plan refused after a lost port as on a first start, with one start and no crash", async () => {
+    let disabled = false;
+    let asked = 0;
+    const { m } = manager("port-taken", {
+      healthPollMs: 20,
+      // The extension is disabled once the first start has lost its port.
+      log: (message) => { if (message.includes("lost port")) disabled = true; },
+      plan: async (name): Promise<PlanResult> => {
+        asked++;
+        return disabled
+          ? { ok: false, reason: "refused", error: "Error: the sidecar of recon is not started: it is disabled" }
+          : { ok: true, plan: planFor(name, "port-taken") };
+      },
+    });
+    const logFile = planFor("recon").logFile;
+    const result = await m.ensure("recon");
+    expect(result).toMatchObject({ ok: false, status: 404, reason: "refused", error: "Error: the sidecar of recon is not started: it is disabled" });
+    expect(asked).toBe(2);
+    expect(startedPorts(logFile)).toHaveLength(1);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 0 });
+  });
+
+  it("starts no retry when available memory falls to the floor after a lost port, and records no crash", async () => {
+    let low = false;
+    const { m, asked } = manager("port-taken", {
+      healthPollMs: 20,
+      memoryFloorBytes: 2 * 1024 ** 3,
+      freeMemory: () => (low ? 2 * 1024 ** 3 : null),
+      log: (message) => { if (message.includes("lost port")) low = true; },
+    });
+    const logFile = planFor("recon").logFile;
+    const result = await m.ensure("recon");
+    expect(result).toMatchObject({ ok: false, status: 503 });
+    expect((result as { error: string }).error).toMatch(/^Not starting the recon sidecar: 2048 MB of memory is available, at or below the hub's memory floor of 2048 MB/);
+    expect(asked()).toBe(1);
+    expect(startedPorts(logFile)).toHaveLength(1);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 0 });
+  });
+
+  it.each([
+    ["a first start", 1],
+    ["a retry on another port", 2],
+  ])("answers a stop during %s's last health poll, past the deadline, as a stop with no crash", async (_start, starts) => {
+    const startTimeoutMs = 2_000;
+    let asked = 0;
+    const { m } = manager("hang-health", {
+      startTimeoutMs,
+      healthPollMs: 20,
+      // The health request hangs; the deadline, not this, must end the poll.
+      healthTimeoutMs: 60_000,
+      plan: async (name) => {
+        asked++;
+        return { ok: true, plan: planFor(name, asked < starts ? "port-taken" : "hang-health") };
+      },
+    });
+    const logFile = planFor("recon").logFile;
+    let settled = false;
+    const pending = m.ensure("recon").finally(() => { settled = true; });
+
+    // Logged by the fixture as it takes the health request it never answers: the hub is inside that poll.
+    while (!settled && !(existsSync(logFile) && readFileSync(logFile, "utf-8").includes("health asked"))) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    // The deadline was set before the first spawn, so it has passed once the whole budget has elapsed since.
+    await new Promise((resolve) => setTimeout(resolve, startTimeoutMs));
+    const stopped = await m.stop("recon");
+    const result = await pending;
+
+    expect(stopped).toBe(true);
+    expect(result).toMatchObject({ ok: false, status: 503, error: `The recon sidecar was stopped before answering /healthz. See ${logFile}` });
+    expect(startedPorts(logFile)).toHaveLength(starts);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 0, lastError: expect.stringContaining("stopped before answering") });
+  });
+
+  it("spawns no retry once the start time has run out, answering one timeout and recording one crash", async () => {
+    const startTimeoutMs = 2_000;
+    let asked = 0;
+    const { m } = manager("port-taken", {
+      startTimeoutMs,
+      healthPollMs: 20,
+      plan: async (name) => {
+        asked++;
+        // The deadline was set before the first spawn, so it has passed once the whole budget has elapsed since this re-plan began.
+        if (asked === 2) await new Promise((resolve) => setTimeout(resolve, startTimeoutMs));
+        return { ok: true, plan: planFor(name, "port-taken") };
+      },
+    });
+    const logFile = planFor("recon").logFile;
+    const result = await m.ensure("recon");
+    expect(result).toMatchObject({ ok: false, status: 503, error: `The recon sidecar did not answer /healthz within 2s. See ${logFile}` });
+    expect(asked).toBe(2);
+    expect(startedPorts(logFile)).toHaveLength(1);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
   });
 
   it("stops an idle sidecar after idleStopMinutes, but never one with a request in flight or an open WebSocket", async () => {

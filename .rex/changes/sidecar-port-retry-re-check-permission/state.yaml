@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "109e2e98-8dfb-4482-8b79-654beb78b592":
+    status: "completed"
+    startedAt: "2026-12-30T21:36:59.292Z"
+    completedAt: "2026-12-30T21:47:27.516Z"
+    endedAt: "2026-12-30T21:47:27.516Z"
+    activeIntervals: [{"end":"2026-12-30T21:47:27.516Z","start":"2026-12-30T21:36:59.292Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "sidecars.ts: every retry re-checks the memory floor and asks for a fresh plan (closed/generation checked before and after the await); deadline checked before each retry's spawn; the handle is looked at before the deadline, so a stop past the deadline is answered as a stop; listener probe capped by time left; log read async, last 64 KB after this launch's offset, cut first line dropped. Tests added for each; each fails with its fix reverted."
+    appliedAt: "2026-12-30T21:47:27.516Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-30T21:35:39.627Z"
-    lastModified: "2026-12-30T21:35:39.627Z"
+    lastModified: "2026-12-30T21:47:27.516Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
