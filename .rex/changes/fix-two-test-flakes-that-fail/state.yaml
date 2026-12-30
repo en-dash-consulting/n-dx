@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Fork 'parent' fake stays alive until the session's kill; readPidRecord waits 10 s via PID_RECORD_TIMEOUT_MS, included in the SIGINT test timeout; Test-only changeset for @n-dx/llm-client."
     appliedAt: "2026-12-29T18:00:33.799Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.3"
     createdAt: "2026-12-29T17:57:54.599Z"
     lastModified: "2026-12-29T18:00:33.799Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

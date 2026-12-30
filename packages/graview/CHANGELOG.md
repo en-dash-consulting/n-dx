@@ -1,5 +1,15 @@
 # @n-dx/graview
 
+## 1.0.3
+
+### Patch Changes
+
+- Updated dependencies [[`57dabb4`](https://github.com/en-dash-consulting/n-dx/commit/57dabb4ecd7deea508cf1e9f968d349026d6871d), [`55dd59d`](https://github.com/en-dash-consulting/n-dx/commit/55dd59d81f50148dbad65b09101cafdeffd9a83e), [`ec02f6d`](https://github.com/en-dash-consulting/n-dx/commit/ec02f6dd9656a21e66ded3d48f2522e25c8b725c)]:
+  - @n-dx/hench@1.0.3
+  - @n-dx/llm-client@1.0.3
+  - @n-dx/rex@1.0.3
+  - @n-dx/sourcevision@1.0.3
+
 ## 1.0.2
 
 ### Patch Changes
