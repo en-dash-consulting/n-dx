@@ -13,9 +13,10 @@
  *
  * So: retry ({@link RM_RETRY}: `fs.rm` re-attempts on EBUSY, EPERM and
  * ENOTEMPTY), and when the handle is still held after the budget, warn rather
- * than fail, on Windows only: the OS reaps the temp directory anyway, and the
- * test's verdict was already decided. On POSIX an un-removable temp directory
- * means something went wrong, so it throws.
+ * than fail, on Windows only and for those three lock codes only: the OS reaps
+ * the temp directory anyway, and the test's verdict was already decided. Any
+ * other error, and any error on POSIX, means something went wrong, so it
+ * throws.
  *
  * Not for directories whose removal is under test, and not for a removal that
  * sets up the state a test checks: those must fail when the directory stays.
@@ -34,10 +35,15 @@ export const RM_RETRY = Object.freeze({ maxRetries: 10, retryDelay: 100 });
 
 const OPTIONS = { recursive: true, force: true, ...RM_RETRY };
 
+/**
+ * The lock errors `fs.rm` retries that are worth only a warning on Windows.
+ * Node also retries EMFILE and ENFILE, but those are not locks, so they throw.
+ */
+export const WINDOWS_LOCK_CODES = Object.freeze(["EBUSY", "EPERM", "ENOTEMPTY"]);
+
 function outOfRetries(dir, err) {
-  if (process.platform !== "win32") throw err;
-  const message = err instanceof Error ? err.message : String(err);
-  console.warn(`[temp-dir] leaving ${dir} behind: ${message}`);
+  if (process.platform !== "win32" || !WINDOWS_LOCK_CODES.includes(err?.code)) throw err;
+  console.warn(`[temp-dir] leaving ${dir} behind: ${err.message}`);
 }
 
 /**

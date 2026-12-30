@@ -11,9 +11,23 @@ items:
     lastModified: "2026-12-30T20:13:41.534Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a09a99f2-e853-4884-87ce-4d6fb0095991":
+    status: "completed"
+    startedAt: "2026-12-30T20:18:34.615Z"
+    completedAt: "2026-12-30T20:18:34.615Z"
+    endedAt: "2026-12-30T20:18:34.615Z"
+    activeIntervals: [{"end":"2026-12-30T20:18:34.615Z","start":"2026-12-30T20:18:34.615Z"}]
+    appliedAt: "2026-12-30T20:18:34.615Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-30T20:09:50.420Z"
-    lastModified: "2026-12-30T20:10:18.126Z"
+    lastModified: "2026-12-30T20:18:34.615Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d593767c-72e6-4d8b-8cc8-093735e6ceaa":
-    lastModified: "2026-12-30T20:10:18.126Z"
+    status: "completed"
+    startedAt: "2026-12-30T20:13:50.147Z"
+    completedAt: "2026-12-30T20:18:34.615Z"
+    endedAt: "2026-12-30T20:18:34.615Z"
+    activeIntervals: [{"end":"2026-12-30T20:18:34.615Z","start":"2026-12-30T20:13:50.147Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Scan counts known process wrappers (PROCESS_WRAPPERS, export-checked); 15 removals converted; Windows warning limited to EBUSY/EPERM/ENOTEMPTY with a table test for both helpers."
+    lastModified: "2026-12-30T20:18:34.615Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

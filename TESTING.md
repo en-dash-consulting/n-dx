@@ -1398,7 +1398,8 @@ a child's handles outlive its reported exit by a moment, so a bare
 `rmSync(dir, { recursive: true })` after a spawn fails with EBUSY although
 every assertion passed. `tests/temp-dir.mjs` is the one implementation:
 `removeTempDir` / `removeTempDirSync` retry 10 times, 100 ms apart
-(`RM_RETRY`), then throw on POSIX and warn naming the path on Windows. Use them
+(`RM_RETRY`). Then they warn naming the path on Windows when the error is a lock
+(EBUSY, EPERM, ENOTEMPTY), and throw for any other error or on POSIX. Use them
 for teardown; spread `RM_RETRY` into the call instead when the removal sets up
 what the test checks and must fail if the directory stays. The package helpers
 `removeTempDir` (web), `removeTmpDir` (root e2e) and `cleanupProjectDir`
@@ -1409,9 +1410,12 @@ teardown can also race the test's own commands. Route them through a tracker
 that teardown awaits first (`packages/web/tests/helpers/command-tracker.ts`).
 
 `tests/e2e/temp-dir-removal-policy.test.js` (in `root-policy`) fails on a
-recursive removal with neither, in a test file that starts a process directly
-or through a test helper it imports, and names the file and line. An exception
-names the call and its reason in the test.
+recursive removal with neither, in a test file that starts a process, and names
+the file and line. A file starts one when it imports `child_process`, imports a
+known process wrapper (`exec`, `spawnCli` and the rest, listed with their
+modules as `PROCESS_WRAPPERS` in `tests/temp-dir-removal-scan.mjs`), or imports
+a test helper that does. A test checks that each listed module still exports
+each name. An exception names the call and its reason in the test.
 
 ### Family 5 — the suite leaking into the developer's environment
 
