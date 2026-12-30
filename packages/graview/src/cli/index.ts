@@ -54,7 +54,7 @@ only when graview.allowNpx is true or $NDX_GRAVIEW_NPX=1. Nothing is downloaded 
 /**
  * Flags that take the next token as their value, when it is not a flag: the
  * value flags of the graview subcommands this CLI passes on — check,
- * describe, serve and mcp (graview 0.1.67).
+ * describe, serve and mcp (graview 0.4.14).
  */
 const VALUE_FLAGS = ["--place", "--as", "--port", "--host", "--roles", "--header", "--data", "--sqlite", "--allow-origin", "--remote-url", "--views", "--face", "--previous", "--width", "--id", "--seed"];
 

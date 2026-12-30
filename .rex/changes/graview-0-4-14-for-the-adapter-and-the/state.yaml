@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "f3a47640-eaf0-4247-ad61-09ccb583feaa":
+    status: "completed"
+    startedAt: "2026-12-30T23:31:23.177Z"
+    completedAt: "2026-12-30T23:50:36.221Z"
+    endedAt: "2026-12-30T23:50:36.221Z"
+    activeIntervals: [{"end":"2026-12-30T23:50:36.221Z","start":"2026-12-30T23:31:23.177Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Graview 0.4.14 across the adapter and face; format 2 declaration; router from @graview/pages; message kind hidden; rail clear of control; workspace release-age gate; browser check + CI job. Browser check still to run outside the sandbox."
+    appliedAt: "2026-12-30T23:50:36.221Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-30T21:41:04.614Z"
-    lastModified: "2026-12-30T23:30:32.089Z"
+    lastModified: "2026-12-30T23:50:36.221Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

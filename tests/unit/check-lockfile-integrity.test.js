@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import {
   findSupplyChainIssues,
   MIN_RELEASE_AGE_FLOOR_MINUTES,
+  RELEASE_AGE_EXEMPTIONS,
 } from "../../scripts/check-lockfile-integrity.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -170,6 +171,87 @@ describe("findSupplyChainIssues", () => {
   it("leaves prepare alone, which is how the packages compile on publish", async () => {
     await scaffold(root, { packageScripts: { prepare: "tsc" }, rootScripts: { prepare: "tsc" } });
     expect(findSupplyChainIssues(root)).toEqual([]);
+  });
+});
+
+// pnpm 10 reads its release-age settings from pnpm-workspace.yaml and, where
+// that file sets them, ignores .npmrc's. So the wait and who is let past it
+// have to be held in both files, or a "*" in one of them waives the wait for
+// every package while the gate reads only the other.
+describe("release-age exemptions and pnpm-workspace.yaml", () => {
+  let root;
+  const workspace = (body) => writeFile(join(root, "pnpm-workspace.yaml"), body, "utf-8");
+  const npmrcWith = (extra) => `ignore-scripts=true\nminimum-release-age=${MIN_RELEASE_AGE_FLOOR_MINUTES}\n${extra}`;
+  const ALLOWED = `minimumReleaseAge: ${MIN_RELEASE_AGE_FLOOR_MINUTES}\nminimumReleaseAgeExclude:\n  - '@n-dx/*'\n  - 'graview'\n  - '@graview/*'\n`;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "supply-chain-ws-"));
+    await scaffold(root);
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("names exactly the exemptions it allows", () => {
+    expect([...RELEASE_AGE_EXEMPTIONS].sort()).toEqual(["@graview/*", "@n-dx/*", "graview"]);
+  });
+
+  it.each([
+    ["the allowed names, quoted", ALLOWED],
+    ["the allowed names, bare, with comments between", `packages:\n  - 'packages/*'\n\nminimumReleaseAgeStrict: true\nminimumReleaseAge: 4320 # three days\nminimumReleaseAgeExclude:\n  # ours\n  - "@n-dx/*"\n\n  - graview # the CLI\n  - "@graview/*"\n\ntrustPolicy: no-downgrade\n`],
+    ["a flow list of allowed names", `minimumReleaseAge: ${MIN_RELEASE_AGE_FLOOR_MINUTES}\nminimumReleaseAgeExclude: ['@n-dx/*', "graview"]\n`],
+    ["no release-age settings at all", "packages:\n  - 'packages/*'\n"],
+  ])("accepts %s", async (_label, body) => {
+    await workspace(body);
+    expect(findSupplyChainIssues(root)).toEqual([]);
+  });
+
+  it.each([
+    ["a quoted bare wildcard", `minimumReleaseAgeExclude:\n  - '*'\n`, "'*'"],
+    ["another package", `minimumReleaseAgeExclude:\n  - '@n-dx/*'\n  - left-pad\n`, "left-pad"],
+    ["a wider scope than ours", `minimumReleaseAgeExclude:\n  - '@graview*'\n`, "@graview*"],
+    ["a wildcard in a flow list", `minimumReleaseAgeExclude: ["graview", "*"]\n`, "*"],
+  ])("refuses %s exempted in pnpm-workspace.yaml", async (_label, body, name) => {
+    await workspace(body);
+    const findings = findSupplyChainIssues(root);
+    expect(findings.some((f) => f.file === "pnpm-workspace.yaml" && f.message.includes("exempts") && f.message.includes(name.replace(/'/g, "")))).toBe(true);
+  });
+
+  it.each([
+    ["below the floor", `minimumReleaseAge: ${MIN_RELEASE_AGE_FLOOR_MINUTES - 1}\n`],
+    ["zero", "minimumReleaseAge: 0\n"],
+    ["not a number", "minimumReleaseAge: soon\n"],
+  ])("refuses a minimumReleaseAge %s", async (_label, body) => {
+    await workspace(body);
+    expect(findSupplyChainIssues(root).some((f) => f.file === "pnpm-workspace.yaml" && f.message.includes("minimumReleaseAge must be at least"))).toBe(true);
+  });
+
+  // The file is read as text, so a shape the reader was not written for fails
+  // rather than passing with the exemption it may carry unread.
+  it.each([
+    ["an exemption list split over lines in flow style", "minimumReleaseAgeExclude: [\n  '*'\n]\n"],
+    ["an unquoted alias as an item", "minimumReleaseAgeExclude:\n  - *everything\n"],
+    ["an exemption list given as one scalar", "minimumReleaseAgeExclude: '*'\n"],
+    ["a release-age key set twice", `minimumReleaseAge: ${MIN_RELEASE_AGE_FLOOR_MINUTES}\nminimumReleaseAge: 0\n`],
+    ["a quoted key", `"minimumReleaseAge": 0\n`],
+    ["a release-age setting this check does not know", "minimumReleaseAgeIgnoreList:\n  - '*'\n"],
+    ["an item nested deeper than a list", "minimumReleaseAgeExclude:\n  - graview\n    extra: '*'\n"],
+  ])("fails closed on %s", async (_label, body) => {
+    await workspace(body);
+    expect(findSupplyChainIssues(root).some((f) => f.file === "pnpm-workspace.yaml" && f.message.includes("not a shape this check reads"))).toBe(true);
+  });
+
+  it.each([
+    ["the allowed names, one per entry", "minimum-release-age-exclude[]=@n-dx/*\nminimum-release-age-exclude[]=graview\nminimum-release-age-exclude[]=@graview/*\n", true],
+    ["the allowed names, comma-separated", "minimum-release-age-exclude=@n-dx/*,graview\n", true],
+    ["a bare wildcard", "minimum-release-age-exclude[]=*\n", false],
+    ["another package beside ours", "minimum-release-age-exclude=@n-dx/*, left-pad\n", false],
+  ])("in .npmrc, judges %s", async (_label, extra, allowed) => {
+    await scaffold(root, { npmrc: npmrcWith(extra) });
+    const findings = findSupplyChainIssues(root);
+    if (allowed) expect(findings).toEqual([]);
+    else expect(findings.some((f) => f.file === ".npmrc" && f.message.includes("exempts"))).toBe(true);
   });
 });
 

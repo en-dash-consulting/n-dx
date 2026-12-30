@@ -45,7 +45,7 @@
     "@n-dx/sourcevision": "workspace:*"
   },
   "devDependencies": {
-    "@graview/core": "0.1.67",
+    "@graview/core": "0.4.14",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
     "typescript": "^7.0.2",
