@@ -248,6 +248,7 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
         <div class="pmenu" id="pmenu" role="menu" hidden>
           <button role="menuitem" class="pi" data-go="about"><span class="glyph">?</span><span><b>About my-shop</b><span class="su">What this project is and what it does</span></span></button>
           <button role="menuitem" class="pi" data-go="speed"><span class="glyph">→</span><span><b>Get up to speed</b><span class="su">A five-minute brief on this project</span></span></button>
+          <button role="menuitem" class="pi" data-go="plan"><span class="glyph">≡</span><span><b>Plan</b><span class="su">Everything not built yet, in order</span></span></button>
           <button role="menuitem" class="pi" data-go="health"><span class="glyph">♥</span><span><b>Code health</b><span class="su">How it is built and what is worth fixing</span></span></button>
           <div class="eyebrow" style="padding:8px 10px 4px">Projects</div>
           <button role="menuitem" class="pi" data-go="home"><span class="dot"></span><span><b>my-shop</b><span class="su">Open now</span></span><span class="tick" style="margin-left:auto">✓</span></button>
@@ -371,6 +372,7 @@ body.tour #tourbar{display:flex}body.tour .demo{display:none}
 <template id="v-cleanup"><div class="page" data-slot="cbody"></div></template>
 
 <template id="v-health"><div class="page" data-slot="health"></div></template>
+<template id="v-plan"><div class="page" data-slot="plan"></div></template>
 <template id="v-speed"><div class="page" style="max-width:820px" data-slot="speed"></div></template>
 <template id="v-about"><div class="page" data-slot="about"></div></template>
 
@@ -586,6 +588,62 @@ function renderHealth(root){
   if(open)READY.forEach(function(x){var l=el('div');l.style.display='flex';l.style.gap='10px';l.appendChild(el('span',x[1]?'tick':'ring',x[1]?'✓':''));l.appendChild(el('span',x[1]?null:'dim',x[0]+(x[1]?'':' · not set up')));q.appendChild(l)});
   root.appendChild(q);
 }
+
+var PLAN=[
+ {id:'loyal',t:'Loyalty points for regulars',area:'',st:'sort',done:'Not written yet.',src:'You asked on Tuesday',prd:'In the Inbox · not placed in an area'},
+ {id:'dark',t:'Dark mode for the shop',area:'shop',st:'ready',done:'Visitors can switch themes and the choice is remembered.',src:'You asked yesterday',prd:'Change "Dark mode" · 2 tasks · medium priority',steps:2},
+ {id:'news',t:'Newsletter sign-up',area:'shop',st:'ready',done:'Visitors can join the list from the footer.',src:'You asked on Monday',prd:'Change "Newsletter sign-up" · 2 tasks · low priority',steps:2},
+ {id:'fast',t:'Faster checkout',area:'pay',st:'ask',done:'Not agreed yet.',why:'The assistant has one question before this can start.',src:'You asked today',prd:'Change "Faster checkout" · no tasks yet'},
+ {id:'gift',t:'Accept gift cards',area:'pay',st:'ready',done:'A customer can pay all or part of an order with a gift card code.',src:'From the plan',prd:'Change "Gift cards" · 4 tasks · high priority',steps:4},
+ {id:'loop',t:'Untangle Checkout and Payments',area:'pay',st:'ready',done:'Neither group of code relies on the other in a loop.',src:'Suggested by Code health',prd:'Change "Break the checkout and payments loop" · 1 task · medium priority',steps:1},
+ {id:'fixsu',t:'Fix the sign-up error',area:'acct',st:'building',done:'A new customer can sign up without seeing an error.',src:'You asked today',prd:'Change "Fix the sign-up error" · 3 tasks · critical priority'},
+ {id:'signup',t:'Let anyone sign up with an email address',area:'acct',st:'wait',on:'Fix the sign-up error',done:'A visitor can create an account with only an email address and a password.',src:'From the plan',prd:'Change "Open sign-up" · 3 tasks · high priority · blocked by "Fix the sign-up error"'},
+ {id:'sales',t:'Weekly sales summary by email',area:'admin',st:'ready',who:'Dana',done:'The owner gets an email every Monday with last week\'s orders and takings.',src:'From the plan',prd:'Change "Weekly sales summary" · 3 tasks · low priority · claimed by Dana',steps:3},
+ {id:'export',t:'Export orders as a spreadsheet',area:'admin',st:'idea',done:'Not written yet.',why:'Needs a clear finish line before it can be built.',src:'Dana asked last week',prd:'Change "Export orders" · no tasks yet'}
+];
+function pState(x){return x.st==='ready'&&S.started.indexOf(x.id)>=0?'building':x.st}
+function nextUp(){return PLAN.filter(function(x){return pState(x)==='ready'&&!x.who})[0]}
+function planLine(){var n=PLAN.filter(function(x){return pState(x)!=='building'}).length;return n+' things not built yet'}
+function renderPlan(root){
+  var cr=el('div','crumb');var h=el('a',null,'Home');h.dataset.go='home';cr.appendChild(h);cr.appendChild(document.createTextNode(' / Plan'));root.appendChild(cr);
+  var cnt=function(s){return PLAN.filter(function(x){return pState(x)===s}).length};
+  var hd=el('div','row');hd.style.alignItems='flex-start';hd.style.flexWrap='wrap';var hl=el('div');var h1=el('h1',null,'Plan');h1.style.fontSize='20px';hl.appendChild(h1);
+  hl.appendChild(el('div','dim','Everything for my-shop that is not built yet. Numbered items are ready, and build in that order unless you start one yourself.'));hd.appendChild(hl);
+  var nx=nextUp(),bs=el('div');bs.style.display='flex';bs.style.gap='8px';var add=el('button','btn','Add an idea');add.dataset.go='home';bs.appendChild(add);
+  if(nx){var bn=el('button','btn primary','Build next');bn.dataset.act='buildnext';bn.title='Starts "'+nx.t+'"';bs.appendChild(bn)}
+  hd.appendChild(bs);root.appendChild(hd);
+  var sm=el('div');sm.style.display='flex';sm.style.gap='8px';sm.style.flexWrap='wrap';
+  [[cnt('ready')-PLAN.filter(function(x){return x.who&&pState(x)==='ready'}).length,'ready to build',''],[PLAN.filter(function(x){return x.who&&pState(x)==='ready'}).length,'with a teammate',''],[cnt('building'),'being built','teal'],[cnt('ask')+cnt('idea')+cnt('sort'),'need something from you','amber'],[cnt('wait'),'waiting on other work','']].forEach(function(x){if(x[0])sm.appendChild(el('span','chip '+x[2],x[0]+' '+x[1]))});root.appendChild(sm);
+  var order=0,ranks={};PLAN.forEach(function(x){if(pState(x)==='ready'&&!x.who)ranks[x.id]=++order});
+  var groups=[['','Not sorted yet','n-dx could not tell which part of the product these belong to.']].concat(Object.keys(ABOUT).map(function(k){return [k,ABOUT[k].n,ABOUT[k].one]}));
+  groups.forEach(function(g){
+    var rows=PLAN.filter(function(x){return x.area===g[0]});if(!rows.length)return;
+    var p=el('section','panel');p.style.padding='0';p.style.gap='0';
+    var ph=el('div','tierh');var pl=el('div');var t2=el('h2',null,g[1]);t2.style.fontSize='14px';pl.appendChild(t2);pl.appendChild(el('div','dim',g[2]));ph.appendChild(pl);
+    if(g[0]){var al=el('a');al.dataset.area=g[0];al.appendChild(el('b',null,'About this part →'));ph.appendChild(al)}
+    p.appendChild(ph);
+    rows.forEach(function(x){
+      var st=pState(x),open=!!S.exp['pl:'+x.id],r=el('div','frow');
+      var n=el('span','mono dim',ranks[x.id]?String(ranks[x.id]):'');n.style.flex='none';n.style.width='18px';n.style.textAlign='right';n.style.marginTop='1px';r.appendChild(n);
+      var w=el('div');w.style.flex='1';w.style.minWidth='0';w.appendChild(el('b',null,x.t));
+      var sub=st==='ready'?'Done when: '+x.done:st==='building'?(x.st==='building'?'Step 2 of 3. ':'Starting now. ')+'You will be notified when it is ready to try.':st==='wait'?'Starts once "'+x.on+'" is kept.':st==='sort'?'Choose a part of the product so n-dx knows where it belongs.':x.why;
+      w.appendChild(el('div','dim',sub));
+      var dl=el('a','dim',open?'Hide details':'Details');dl.dataset.exp='pl:'+x.id;dl.setAttribute('role','button');dl.setAttribute('aria-expanded',String(open));dl.style.fontSize='12px';w.appendChild(dl);
+      if(open){var k=el('div','kv');k.style.marginTop='8px';k.style.fontSize='13px';[['Done when',x.done],['Where it came from',x.src],['Size',x.steps?'About '+x.steps+' step'+(x.steps>1?'s':''):'Not known yet'],['In the plan (PRD)',x.prd]].forEach(function(y){k.appendChild(el('span','dim',y[0]));k.appendChild(el('span',null,y[1]))});w.appendChild(k);var op=el('a');op.appendChild(el('b',null,'Open the record →'));op.style.fontSize='12px';op.title='Opens this item in today\'s PRD pages';w.appendChild(op)}
+      r.appendChild(w);
+      var a=el('div');a.style.display='flex';a.style.gap='8px';a.style.alignItems='center';a.style.flex='none';
+      if(x.who&&st==='ready')a.appendChild(el('span','chip',x.who+' has this'));
+      if(st==='building'){a.appendChild(el('span','chip teal','being built'));var wb=el('a');wb.dataset.go='building';wb.appendChild(el('b',null,'Watch →'));a.appendChild(wb)}
+      else if(st==='ready'&&!x.who){var b=el('button','btn sm','Build now');b.dataset.start=x.id;a.appendChild(b)}
+      else if(st==='ask'){a.appendChild(el('span','chip amber','needs an answer'));var ab=el('button','btn sm','Answer');ab.dataset.go='ask';a.appendChild(ab)}
+      else if(st==='idea'){a.appendChild(el('span','chip amber','needs shaping'));var sb=el('button','btn sm','Shape it');sb.dataset.go='ask';a.appendChild(sb)}
+      else if(st==='sort'){a.appendChild(el('span','chip amber','not sorted'));a.appendChild(el('button','btn sm','Choose a part'))}
+      else if(st==='wait')a.appendChild(el('span','chip','waiting'));
+      r.appendChild(a);p.appendChild(r);
+    });
+    root.appendChild(p);
+  });
+}
 function renderSpeed(root){
   var cr=el('div','crumb');var h=el('a',null,'Home');h.dataset.go='home';cr.appendChild(h);cr.appendChild(document.createTextNode(' / Get up to speed'));root.appendChild(cr);
   var h1=el('h1',null,'Up to speed on my-shop');h1.style.fontSize='22px';root.appendChild(h1);
@@ -646,7 +704,7 @@ function renderAbout(root){
     A.does.forEach(function(d){var r=el('div','trow');r.appendChild(el('span','dot '+ASTATE[d[0]][0]));var w=el('div',null,d[1]);w.style.flex='1';r.appendChild(w);if(d[0]!=='ok')r.appendChild(el('span','chip '+(d[0]==='build'?'amber':''),ASTATE[d[0]][1]));p.appendChild(r)});
     root.appendChild(p);
     var q=el('section','panel');var t3=el('h2',null,'Rules it always keeps');t3.style.fontSize='14px';q.appendChild(t3);A.rules.forEach(function(x){var l=el('div');l.style.display='flex';l.style.gap='10px';l.appendChild(el('span','tick','✓'));l.appendChild(el('div',null,x));q.appendChild(l)});root.appendChild(q);
-    var ar=el('div','row');ar.style.justifyContent='flex-start';var nb2=el('button','btn primary','Ask for a change here');nb2.dataset.go='home';ar.appendChild(nb2);root.appendChild(ar);
+    var ar=el('div','row');ar.style.justifyContent='flex-start';var nb2=el('button','btn primary','Ask for a change here');nb2.dataset.go='home';ar.appendChild(nb2);var np2=el('button','btn','See what is planned here');np2.dataset.go='plan';ar.style.gap='8px';ar.appendChild(np2);root.appendChild(ar);
     adv('adv2',[['In the plan (PRD)','Area "'+A.prd+'": '+A.does.length+' capabilities and '+A.rules.length+' constraints, each with its criteria.','Open this area'],['In the code','Lives in the code groups: '+A.zones+'.','Open in the map']]);
   }
 }
@@ -671,7 +729,7 @@ var SECTIONS={
   machine:{name:'This computer',g:'C'},
   health:{name:'Code health',g:'H'}
 };
-var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,wide:false,multi:false,log:[],said:'',picker:false,cstep:0,sel:{srv:true,an:true,wt1:true,holds:true},cleaned:[],last:[],exp:{un:true,hub:true,'hub/0':true},mtab:'tree',warn:false,area:'',pmenu:false,first:'',zone:'',fixed:[],heal:false};
+var DEFAULTS={view:'home',items:[],shown:['needs','projects','building'],closed:{},sideW:270,guide:false,wide:false,multi:false,log:[],said:'',picker:false,cstep:0,sel:{srv:true,an:true,wt1:true,holds:true},cleaned:[],last:[],exp:{un:true,hub:true,'hub/0':true},mtab:'tree',warn:false,area:'',pmenu:false,first:'',zone:'',fixed:[],heal:false,started:[]};
 var S=load();
 function load(){try{var j=JSON.parse(localStorage.getItem(KEY));if(j&&j.shown)return Object.assign({},DEFAULTS,j)}catch(e){}return JSON.parse(JSON.stringify(DEFAULTS))}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -736,7 +794,7 @@ function secBody(id){
   }else if(id==='building'){
     builds().forEach(function(b){item(b.paused?'red':b.queued?'off':'',b.t,b.paused?'Paused · '+b.ai:b.queued?'Waiting for a free slot':'Step '+b.step+' of '+b.of+' · '+b.ai,{go:S.multi?'builds':'building'})});
   }else if(id==='ideas'){
-    if(!S.multi)item('off','Dark mode for the shop','About 2 steps',{go:'home'});else item('off','Newsletter sign-up','About 2 steps',{go:'home'});item('amber','Faster checkout','Needs an answer',{go:'ask'});
+    if(!S.multi)item('off','Dark mode for the shop','About 2 steps',{go:'home'});else item('off','Newsletter sign-up','About 2 steps',{go:'home'});item('amber','Faster checkout','Needs an answer',{go:'ask'});item('','See the plan',planLine(),{go:'plan'});
   }else if(id==='results'){
     item('','New logo in the header','Kept yesterday',{go:'home'});item('','Opening hours on the home page','Kept on Monday',{go:'home'});
   }else if(id==='cost'){
@@ -802,17 +860,18 @@ function renderMain(){
       var t=el('div');t.style.flex='1 1 280px';t.appendChild(el('b',null,it.title+' '));t.appendChild(el('span','dim',it.body));d.appendChild(t);
       var b=el('button','btn primary',it.action);b.dataset.open=S.items[0];d.appendChild(b);s.appendChild(d)}
     var card=function(ti,su,chipText,chipCls,link,go){var c=el('div','card');c.appendChild(el('div','ti',ti));c.appendChild(el('div','dim',su));var r=el('div','row');r.appendChild(el('span','chip '+chipCls,chipText));var a=el('a');a.appendChild(el('b',null,link));a.dataset.go=go;r.appendChild(a);c.appendChild(r);return c};
-    var head=function(name,n,more){var r=el('div','row');r.appendChild(el('span','eyebrow',name));var x=el('span');if(more){var a=el('a');a.dataset.go='builds';a.appendChild(el('b',null,'See all →'));a.style.marginRight='10px';x.appendChild(a)}x.appendChild(el('span','mono dim',String(n)));r.appendChild(x);return r};
-    var ic=slot('ideas');ic.appendChild(head('Ideas',2));
+    var head=function(name,n,more){var r=el('div','row');r.appendChild(el('span','eyebrow',name));var x=el('span');if(more){var a=el('a');a.dataset.go=more;a.appendChild(el('b',null,'See all →'));a.style.marginRight='10px';x.appendChild(a)}x.appendChild(el('span','mono dim',String(n)));r.appendChild(x);return r};
+    var ic=slot('ideas');ic.appendChild(head('Ideas',2,'plan'));
     ic.appendChild(S.multi?card('Newsletter sign-up','Done when visitors can join the list from the footer.','about 2 steps','','Start →','builds'):card('Dark mode for the shop','Done when visitors can switch themes and the choice is remembered.','about 2 steps','','Start →','building'));
     ic.appendChild(card('Faster checkout','The assistant has one question before this can start.','needs an answer','amber','Answer →','ask'));
-    var bc=slot('buildcol'),bl=builds();bc.appendChild(head('Building',bl.length+1,S.multi));
+    var bc=slot('buildcol'),bl=builds();bc.appendChild(head('Building',bl.length+1,S.multi?'builds':''));
     bl.forEach(function(b){bc.appendChild(buildRow(b,false))});
     var rc=card('Contact page','Finished. Waiting for you to try it and keep or undo.','ready to try','amber','Try it →','result');rc.style.borderColor='var(--amber-border)';bc.appendChild(rc);
   }
   $$('[data-if]',main).forEach(function(e){var c=e.dataset.if,v=c==='warn'?S.warn:c==='!warn'?!S.warn:!!S.exp[c.slice(4)];e.hidden=!v});
   var dl=slot('detlink');if(dl)dl.textContent=S.exp.checks?'Hide details':'Details';
   if(S.view==='about')renderAbout(slot('about'));
+  if(S.view==='plan')renderPlan(slot('plan'));
   if(S.view==='health')renderHealth(slot('health'));
   if(S.view==='speed')renderSpeed(slot('speed'));
   if(S.view==='machine')renderMachine(slot);
@@ -928,6 +987,8 @@ var TOUR=[
  {t:'What is this project?',c:'A plain overview for a new user or teammate: what it is, who uses it, and what it does in four parts.',s:{view:'about'}},
  {t:'One part, one level down',c:'What this part does in plain statements, marked only where something is being built or planned.',s:{view:'about',area:'acct'}},
  {t:'The n-dx records, on request',c:'The plan, the product map and the code analysis sit behind one disclosure for those who want them.',s:{view:'about',exp:{adv:true}}},
+ {t:'The plan',c:'Everything not built yet, by part of the product. Numbered items are ready and build in that order. The rest say what they are waiting for.',s:{view:'plan'}},
+ {t:'One planned item',c:'Details show when it counts as done, where it came from, and the record behind it in the PRD.',s:{view:'plan',started:['gift'],exp:{'pl:signup':true}}},
  {t:'Get up to speed',c:'A five-minute brief for anyone new: what it is, how it is built, what changed, what is in flight and where to be careful.',s:{view:'speed'}},
  {t:'Code health',c:'The analysis in plain words: what is worth fixing first, then a map of how the code is organised. The full analysis pages are one link away.',s:{view:'health'}},
  {t:'One part of the code',c:'Selecting a box shows what it is, which part of the product it serves, and what relies on it.',s:{view:'health',zone:'payments'}},
@@ -977,6 +1038,8 @@ document.addEventListener('click',function(ev){
   if(d.gact){var q=d.gact.split(':'),e=S.log[+q[0]],act=GUIDE[e.item].acts[+q[1]];e.used=true;S.log.push({who:'you',text:act.l});S.log.push({who:'guide',text:act.done});resolve(e.item);render();return}
   if(d.opt!==undefined){$$('[data-opt]',t.parentNode).forEach(function(o){o.setAttribute('aria-pressed',String(o===t))});return}
   if(d.act==='heal'){S.heal=true;render();return}
+  if(d.start){S.started.push(d.start);render();return}
+  if(d.act==='buildnext'){var nx=nextUp();if(nx)S.started.push(nx.id);render();return}
   if(d.act==='pmenu'){S.pmenu=!S.pmenu;render();return}
   if(S.pmenu){S.pmenu=false}
   if(d.act==='first-owner'||d.act==='first-mate'){S.first=d.act==='first-owner'?'owner':'mate';S.view='about';S.area='';S.items=[];$('#banners').textContent='';render()}
