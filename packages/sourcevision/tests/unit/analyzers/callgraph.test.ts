@@ -508,6 +508,73 @@ export function a2() { }
   });
 });
 
+describe("analyzeCallGraph same-file resolution", () => {
+  let tmpDir: string;
+
+  afterEach(async () => {
+    if (tmpDir) await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  async function writeSameFileProject(): Promise<void> {
+    await mkdir(join(tmpDir, "src"), { recursive: true });
+    // a.ts is analysed before b.ts and defines a name b.ts calls without importing it.
+    await writeFile(join(tmpDir, "src", "a.ts"), `export function elsewhere() { return 1; }\n`);
+    await writeFile(
+      join(tmpDir, "src", "b.ts"),
+      `class Helper {
+  static run() { return 2; }
+}
+function local() { return 3; }
+export function caller() {
+  local();
+  Helper.run();
+  elsewhere();
+}
+`,
+    );
+  }
+
+  function calleeFileOf(cg: { edges: Array<{ callerFile: string; callee: string; calleeFile: string | null }> }, callee: string) {
+    const edge = cg.edges.find((e) => e.callerFile === "src/b.ts" && e.callee === callee);
+    expect(edge).toBeDefined();
+    return edge!.calleeFile;
+  }
+
+  it("resolves same-file calls by plain and qualified name, never to another file's function", async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), "sv-cg-local-"));
+    await writeSameFileProject();
+
+    const inventory = await analyzeInventory(tmpDir);
+    const imports = await analyzeImports(tmpDir, inventory);
+    const cg = await analyzeCallGraph(tmpDir, inventory, imports);
+
+    expect(cg.functions.some((f) => f.file === "src/a.ts" && f.name === "elsewhere")).toBe(true);
+    expect(cg.functions.some((f) => f.file === "src/b.ts" && f.qualifiedName === "Helper.run")).toBe(true);
+    expect(calleeFileOf(cg, "local")).toBe("src/b.ts");
+    expect(calleeFileOf(cg, "Helper.run")).toBe("src/b.ts");
+    expect(calleeFileOf(cg, "elsewhere")).toBeNull();
+  });
+
+  it("resolves the same way on an incremental run that re-parses only the caller", async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), "sv-cg-local-inc-"));
+    await writeSameFileProject();
+
+    const inventory = await analyzeInventory(tmpDir);
+    const imports = await analyzeImports(tmpDir, inventory);
+    const full = await analyzeCallGraph(tmpDir, inventory, imports);
+    const incremental = await analyzeCallGraph(tmpDir, inventory, imports, {
+      previousCallGraph: full,
+      changedFiles: new Set(["src/b.ts"]),
+      fileSetChanged: false,
+    });
+
+    expect(calleeFileOf(incremental, "local")).toBe("src/b.ts");
+    expect(calleeFileOf(incremental, "Helper.run")).toBe("src/b.ts");
+    expect(calleeFileOf(incremental, "elsewhere")).toBeNull();
+    expect(incremental.edges).toEqual(full.edges);
+  });
+});
+
 describe("analyzeCallGraph incremental carry-over (#744)", () => {
   let tmpDir: string;
 

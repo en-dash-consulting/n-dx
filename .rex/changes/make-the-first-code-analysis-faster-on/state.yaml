@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "10f38522-2b2c-4c62-81c5-1e875ee709ca":
-    lastModified: "2026-12-30T20:28:13.996Z"
+    status: "completed"
+    startedAt: "2026-12-30T20:30:21.480Z"
+    completedAt: "2026-12-30T20:34:55.850Z"
+    endedAt: "2026-12-30T20:34:55.850Z"
+    activeIntervals: [{"end":"2026-12-30T20:34:55.850Z","start":"2026-12-30T20:30:21.480Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Same-file callee check uses a per-file Set of name/qualifiedName built from the file's own extracted functions instead of allFunctions.find per call."
+    lastModified: "2026-12-30T20:34:55.850Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dbb540dc-6d9c-489d-81ce-e387291d2e60":
     lastModified: "2026-12-30T20:28:36.622Z"

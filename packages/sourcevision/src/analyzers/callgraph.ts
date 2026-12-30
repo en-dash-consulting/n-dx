@@ -643,6 +643,14 @@ export async function analyzeCallGraph(
 
     const rawCalls = extractCalls(sourceText, file.path, functions);
 
+    // Only this file's functions can be same-file callees; prior files' and
+    // kept (unchanged, unparsed) files' functions never match file.path.
+    const localNames = new Set<string>();
+    for (const fn of functions) {
+      localNames.add(fn.name);
+      localNames.add(fn.qualifiedName);
+    }
+
     // Resolve call targets using import map
     const fileImportMap = importSymbolMap.get(file.path);
 
@@ -668,13 +676,8 @@ export async function analyzeCallGraph(
       }
 
       // If callee is a local function in the same file, set calleeFile to current file
-      if (!calleeFile) {
-        const localMatch = allFunctions.find(
-          (f) => f.file === file.path && (f.name === calleeName || f.qualifiedName === calleeName)
-        );
-        if (localMatch) {
-          calleeFile = file.path;
-        }
+      if (!calleeFile && localNames.has(calleeName)) {
+        calleeFile = file.path;
       }
 
       allCalls.push({
