@@ -381,8 +381,9 @@ other assistants read nested `AGENTS.md` files but not `CLAUDE.md`, so a registr
 written only to `CLAUDE.md` is invisible to most of the agents it governs — and a
 registry copied into both drifts. `packages/llm-client/` is the reference pair,
 and `tests/e2e/instruction-alignment.test.js` fails any package that keeps the
-two files side by side without the import — or that has a `CLAUDE.md` with no
-`AGENTS.md` next to it at all.
+two files side by side without the import, or that has either file without the
+other next to it. That covers nested directories such as `packages/web/src/server/`
+as well as the package root.
 
 `.claude/rules/` is read by Claude Code and nothing else, so it is for
 path-scoped *pointers* into a package's `AGENTS.md`, never for the table itself.
