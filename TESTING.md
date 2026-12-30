@@ -54,7 +54,8 @@ fix. The running file's register rows do not excuse it and it never keeps one
 of them alive. Top-level code and imports run before the suite, so a call from
 there has no known owner, and the message says so. A recording
 (`NDX_UNIT_TIER_RECORD`) stores the owner, and `scripts/unit-tier-register.mjs`
-charges it.
+reports a call whose owner is another file as a leak, charged to neither file:
+it writes no row for one and exits 1, `--write` included.
 
 **What a sleep is.** A timer settles a promise when its callback is a
 promise's own resolve or reject (`new Promise((r) => setTimeout(r, ms))`), or
@@ -313,7 +314,7 @@ Every test runs on Linux and Windows. On macOS, CI runs one job, `Tests (macOS)`
 
 ### Required CI check
 
-`CI Gate` (job `ci-gate` in `ci.yml`) succeeds only if `build` and every leg of `test` succeeded. A failed, cancelled or skipped leg fails it. A new test group is therefore covered with no ruleset edit. It leaves out `Tests (macOS)` (#1257: one lost Mac runner would block a merge) and `CLI Smoke Parity`, which needs the macOS job. On a run started by a label other than `ci:run`, every job is skipped and no check named `CI Gate` is reported. `tests/e2e/ci-gate.test.js` fails when a job is neither in the gate's `needs` nor excluded with a reason.
+`CI Gate` (job `ci-gate` in `ci.yml`) succeeds only if `build` and every leg of `test` succeeded. A failed, cancelled or skipped leg fails it. A new test group is therefore covered with no ruleset edit. It leaves out `Tests (macOS)` (#1257: one lost Mac runner would block a merge) and `CLI Smoke Parity`, which needs the macOS job. On a run started by a label other than `ci:run`, every job is skipped and no check named `CI Gate` is reported. `tests/e2e/ci-gate.test.js` fails when a job is neither in the gate's `needs` nor excluded with a reason, when a step of a needed job sets `continue-on-error` without being listed there with a reason, and when any workflow uses the name `CI Gate` outside that job.
 
 main's ruleset requires check names by string. Only a maintainer changes it, in this order:
 
@@ -328,6 +329,8 @@ main's ruleset requires check names by string. Only a maintainer changes it, in 
    - `Tests (Linux, web)`, `Tests (Windows, web)`
 
    Also remove `Tests (Linux, root+lang)` and `Tests (Windows, root+lang)`, which are present only if they were added before the switch.
+
+   The switch also makes legs block merges that do not today: the five `Linux, Node 26` legs and both `root+lang` legs, because CI Gate needs every leg of `test`.
 
 Open PRs need no special care, because the ruleset already makes them take main before merging. After the switch, renaming a job's check name needs no ruleset edit, except for `CI Gate` itself.
 
@@ -1406,9 +1409,15 @@ not have the same reach:
 | Gate | Input | Runs in CI? |
 |---|---|---|
 | Spawn-only enforcement, intra-package layering, gateway rules, export-count boundaries, dynamic-import declarations, analyzer/test pairing | committed source under `packages/` | ✅ always |
-| Zone import cycles, non-web family coupling, web zone load order, zone cohesion threshold, `COHESION_EXCEPTIONS` staleness | `.sourcevision/zones.json`, `.sourcevision/zones/` (committed baseline) | ✅ always, against the committed baseline |
+| Zone import cycles, non-web family coupling, web zone load order, zone cohesion threshold, `CYCLE_EXCEPTIONS` and `COHESION_EXCEPTIONS` staleness, zone pins naming current zones, zone folders matching zones.json | `.sourcevision/zones.json`, `.sourcevision/zones/` (committed baseline) | ✅ always, against the committed baseline |
 
-The five zone gates read analysis output, and that output is committed:
+The cycle, coupling and cohesion logic is in `tests/helpers/zone-gates.js`, so
+`tests/unit/zone-gates.test.js` can plant a violation and see each gate fail.
+The cohesion gate judges the top-level zones in zones.json and fails on one
+with no `summary.json`; a pin to a zone zones.json lacks fails, since the gates
+would remap that file to a zone they never judge.
+
+The zone gates read analysis output, and that output is committed:
 `.sourcevision/.gitignore` tracks `zones.json`, `zones/`, `manifest.json` and
 the other files sourcevision reads back, and leaves the rest (`callgraph.json`,
 `history/`, `.cache/`) local. No CI step runs `ndx analyze`; CI judges the
@@ -1467,7 +1476,8 @@ a child's handles outlive its reported exit by a moment, so a bare
 `rmSync(dir, { recursive: true })` after a spawn fails with EBUSY although
 every assertion passed. `tests/temp-dir.mjs` is the one implementation:
 `removeTempDir` / `removeTempDirSync` retry 10 times, 100 ms apart
-(`RM_RETRY`), then throw on POSIX and warn naming the path on Windows. Use them
+(`RM_RETRY`). Then they warn naming the path on Windows when the error is a lock
+(EBUSY, EPERM, ENOTEMPTY), and throw for any other error or on POSIX. Use them
 for teardown; spread `RM_RETRY` into the call instead when the removal sets up
 what the test checks and must fail if the directory stays. The package helpers
 `removeTempDir` (web), `removeTmpDir` (root e2e) and `cleanupProjectDir`
@@ -1478,9 +1488,12 @@ teardown can also race the test's own commands. Route them through a tracker
 that teardown awaits first (`packages/web/tests/helpers/command-tracker.ts`).
 
 `tests/e2e/temp-dir-removal-policy.test.js` (in `root-policy`) fails on a
-recursive removal with neither, in a test file that starts a process directly
-or through a test helper it imports, and names the file and line. An exception
-names the call and its reason in the test.
+recursive removal with neither, in a test file that starts a process, and names
+the file and line. A file starts one when it imports `child_process`, imports a
+known process wrapper (`exec`, `spawnCli` and the rest, listed with their
+modules as `PROCESS_WRAPPERS` in `tests/temp-dir-removal-scan.mjs`), or imports
+a test helper that does. A test checks that each listed module still exports
+each name. An exception names the call and its reason in the test.
 
 ### Family 5 — the suite leaking into the developer's environment
 

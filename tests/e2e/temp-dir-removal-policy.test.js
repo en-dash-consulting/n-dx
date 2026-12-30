@@ -12,10 +12,17 @@
  * the test fails when one no longer matches, so the list can only shrink.
  */
 import { describe, it, expect } from "vitest";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { filesThatStartProcesses, findBareRecursiveRemovals, findBareRemovalsInSpawningTests, testSourceFiles } from "../temp-dir-removal-scan.mjs";
+import {
+  PROCESS_WRAPPERS,
+  exportedNames,
+  filesThatStartProcesses,
+  findBareRecursiveRemovals,
+  findBareRemovalsInSpawningTests,
+  testSourceFiles,
+} from "../temp-dir-removal-scan.mjs";
 import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -82,5 +89,60 @@ describe("the scanner", () => {
     } finally {
       removeTempDirSync(root);
     }
+  });
+
+  it("counts a file as starting a process through a known wrapper, and not through a type or an unrelated exec", () => {
+    const root = mkdtempSync(join(tmpdir(), "temp-dir-scan-"));
+    try {
+      mkdirSync(join(root, "packages", "llm-client", "src"), { recursive: true });
+      mkdirSync(join(root, "packages", "llm-client", "tests"), { recursive: true });
+      mkdirSync(join(root, "tests", "helpers"), { recursive: true });
+      writeFileSync(join(root, "packages", "llm-client", "src", "exec.ts"), "export function exec() {}\n");
+      writeFileSync(join(root, "tests", "helpers", "shell.mjs"), "export function exec() {}\n");
+      const cases = {
+        "tests/named.test.js": 'import { exec } from "@n-dx/llm-client";\n',
+        "tests/alias.test.ts": 'import { readFileSync } from "node:fs";\nimport { exec as foundationExec } from "@n-dx/llm-client";\n',
+        "tests/multi-line.test.js": 'import {\n  quoteWindowsToken,\n  spawnSyncCli,\n} from "../packages/core/win-spawn.js";\n',
+        "tests/dynamic.test.js": 'const { spawnCli: run } = await import("../packages/core/win-spawn.js");\n',
+        "packages/llm-client/tests/relative.test.ts": 'import { spawnTool } from "../src/exec.js";\n',
+        "tests/type-only.test.ts": 'import type { exec } from "@n-dx/llm-client";\nimport { type spawnCli } from "@n-dx/llm-client";\n',
+        "tests/unrelated.test.js": 'import { exec } from "./helpers/shell.mjs";\n',
+        "tests/comment.test.js": '// import { exec } from "@n-dx/llm-client";\nconst doc = \'import { exec } from "@n-dx/llm-client"\';\n',
+        "tests/other-name.test.js": 'import { getCurrentHead } from "@n-dx/llm-client";\n',
+      };
+      for (const [rel, source] of Object.entries(cases)) writeFileSync(join(root, rel), source);
+      const files = testSourceFiles(root);
+      const starts = [...filesThatStartProcesses(root, files)].map((file) => file.slice(root.length + 1).split("\\").join("/")).sort();
+      expect(starts).toEqual([
+        "packages/llm-client/tests/relative.test.ts",
+        "tests/alias.test.ts",
+        "tests/dynamic.test.js",
+        "tests/multi-line.test.js",
+        "tests/named.test.js",
+      ]);
+    } finally {
+      removeTempDirSync(root);
+    }
+  });
+
+  it("every listed wrapper is exported by the module it is listed for", () => {
+    const missing = [];
+    for (const { path, names } of PROCESS_WRAPPERS) {
+      const file = [".ts", ".js", ".mjs"].map((ext) => join(ROOT, path + ext)).find((candidate) => existsSync(candidate));
+      if (!file) {
+        missing.push(`${path}: module not found`);
+        continue;
+      }
+      const exported = exportedNames(readFileSync(file, "utf8"));
+      for (const name of names) if (!exported.has(name)) missing.push(`${path}: ${name}`);
+    }
+    expect(missing, "update PROCESS_WRAPPERS in tests/temp-dir-removal-scan.mjs").toEqual([]);
+  });
+
+  it("the @n-dx/llm-client entry is the package's import entry point", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "packages/llm-client/package.json"), "utf8"));
+    const entry = PROCESS_WRAPPERS.find((wrapper) => wrapper.specifier === "@n-dx/llm-client");
+    expect(pkg.name).toBe("@n-dx/llm-client");
+    expect(pkg.exports["."].import.replace(/^\.\/dist\//, "packages/llm-client/src/").replace(/\.js$/, "")).toBe(entry.path);
   });
 });
