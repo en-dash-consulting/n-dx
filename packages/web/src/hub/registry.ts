@@ -52,6 +52,13 @@ export interface ProjectRecord {
   pid: number | null;
   /** ISO timestamp of the last successful health check. */
   lastSeen: string | null;
+  /**
+   * Set when this record was saved with a binary other than the hub's own: the
+   * server that binary started is replaced, never adopted or served, and the
+   * marker stays until a server from the hub's own entry has been spawned.
+   * Never the old binary's path. Absent otherwise.
+   */
+  pendingReplacement?: true;
 }
 
 export interface HubRegistry {
@@ -225,9 +232,13 @@ export function loadRegistryHealing(path: string): { registry: HubRegistry; heal
     const projects: Record<string, ProjectRecord> = {};
     for (const [id, record] of Object.entries(parsed.projects as Record<string, unknown>)) {
       if (!isProjectRecord(record)) continue;
-      const { ndxBin, ...rest } = record as ProjectRecord & { ndxBin?: unknown };
+      const { ndxBin, pendingReplacement, ...rest } = record as Omit<ProjectRecord, "pendingReplacement"> & {
+        ndxBin?: unknown;
+        pendingReplacement?: unknown;
+      };
       if (ndxBin !== undefined) healed.push({ id, ndxBin: typeof ndxBin === "string" ? ndxBin : String(ndxBin) });
-      projects[id] = { ...rest, id };
+      // Only `true` is a marker; any other value is dropped like a stray field.
+      projects[id] = { ...rest, id, ...(pendingReplacement === true && { pendingReplacement: true }) };
     }
     return { registry: { version: HUB_REGISTRY_VERSION, projects }, healed };
   } catch {

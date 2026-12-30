@@ -35,6 +35,7 @@ import { getMcpServers } from "../../packages/core/assistant-assets.js";
 import { setupCodexIntegration } from "../../packages/core/codex-integration.js";
 import { MCP_CONTRACT, contractToolNames } from "../helpers/hench-mcp-contract.js";
 import {
+  hermeticEnv,
   setupRexDir,
   setupSourcevisionDir,
 } from "./e2e-helpers.js";
@@ -116,7 +117,7 @@ function stdioJsonRpc(command, args, method, params = {}, timeoutMs = 10000, cwd
   return new Promise((resolvePromise, reject) => {
     const proc = spawn(command, args, {
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env },
+      env: hermeticEnv({ ...process.env }),
       ...(cwd ? { cwd } : {}),
     });
 

@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { PRD_TREE_DIRNAME } from "../../src/store/index.js";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const PRD_TREE_PATH_PREFIX = new RegExp(`^\\.rex\\/${PRD_TREE_DIRNAME}\\/`);
 
@@ -34,6 +35,7 @@ const cliPath = join(
 
 function run(cwd: string, args: string[]): string {
   return execFileSync("node", [cliPath, ...args], {
+    env: hermeticEnv(),
     cwd,
     encoding: "utf-8",
     timeout: 10000,

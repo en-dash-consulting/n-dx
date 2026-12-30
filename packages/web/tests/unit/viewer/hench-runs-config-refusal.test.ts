@@ -6,7 +6,7 @@
  * under "Failed to start" (c5a4d4c3, decision D2).
  *
  * @see packages/web/src/viewer/views/hench-runs.ts — the empty state
- * @see packages/web/tests/unit/server/routes-hench-run-config-refusal.test.ts — where the state gets `configChanged`
+ * @see packages/web/tests/integration/server/routes-hench-run-config-refusal.test.ts — where the state gets `configChanged`
  */
 
 import { describe, it, expect, afterEach, vi } from "vitest";

@@ -36,7 +36,6 @@ import { mkdtemp, rm, writeFile, readdir } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { execFileSync } from "node:child_process";
 import { describeNeedsPosixShell } from "../helpers/posix-shell.js";
 
 const isWindows = process.platform === "win32";
@@ -104,6 +103,7 @@ describeNeedsPosixShell("exec forwards interrupts to detached children", () => {
       [
         "const fs = require('fs');",
         "const path = require('path');",
+        "fs.writeFileSync(path.join(__dirname, 'ppid.txt'), String(process.ppid));",
         "fs.writeFileSync(path.join(__dirname, 'pid.txt'), String(process.pid));",
         "let n = 0;",
         "setInterval(() => {",
@@ -129,9 +129,9 @@ describeNeedsPosixShell("exec forwards interrupts to detached children", () => {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
-  function readPid() {
+  function readPid(file = "pid.txt") {
     try {
-      const pid = Number.parseInt(readFileSync(join(dir, "pid.txt"), "utf-8").trim(), 10);
+      const pid = Number.parseInt(readFileSync(join(dir, file), "utf-8").trim(), 10);
       return Number.isInteger(pid) ? pid : null;
     } catch {
       return null;
@@ -148,14 +148,13 @@ describeNeedsPosixShell("exec forwards interrupts to detached children", () => {
     }
   }
 
-  /** A process's group id, or null if it is already gone. POSIX only. */
-  function groupOf(pid) {
+  /** Whether a process group with this id exists. Signal 0 to `-pgid`, as for a pid. */
+  function groupExists(pgid) {
     try {
-      const out = execFileSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf-8" });
-      const pgid = Number.parseInt(out.trim(), 10);
-      return Number.isInteger(pgid) ? pgid : null;
+      process.kill(-pgid, 0);
+      return true;
     } catch {
-      return null;
+      return false;
     }
   }
 
@@ -175,28 +174,54 @@ describeNeedsPosixShell("exec forwards interrupts to detached children", () => {
     throw new Error("grandchild never started");
   }
 
+  /**
+   * Runs `sh -c "node grandchild.js"` and reports the spawned shell through
+   * exec's `onSpawn`. No `ps` anywhere: macOS refuses it inside a sandbox.
+   */
   function runTree(timeout) {
-    return exec("sh", ["-c", "node grandchild.js"], { cwd: dir, timeout });
+    let spawned = null;
+    const pending = exec("sh", ["-c", "node grandchild.js"], {
+      cwd: dir,
+      timeout,
+      onSpawn: (child) => { spawned = child; },
+    });
+    return { pending, spawned: () => spawned };
+  }
+
+  /**
+   * The group the grandchild runs in, or null when it cannot be shown to be in
+   * one of its own. The group's id is its leader's pid, and the leader is the
+   * shell exec spawned detached. The grandchild is that shell (sh exec'd node)
+   * or the shell's direct child (node never calls setpgid, so it stays in its
+   * parent's group). A live group with that id proves the leader still leads it.
+   */
+  function grandchildGroup(spawned, grandchildPid) {
+    if (spawned?.group !== true) return null;
+    const leader = spawned.pid;
+    if (grandchildPid !== leader && readPid("ppid.txt") !== leader) return null;
+    return groupExists(leader) ? leader : null;
   }
 
   it.skipIf(isWindows)("puts the child in a group the terminal would miss", async () => {
-    const pending = runTree(3000);
+    const { pending, spawned } = runTree(3000);
     const grandchildPid = await waitForGrandchild();
 
     // Sharing the grandchild's group proves the detach took the whole tree with
-    // it; differing from ours is precisely why Ctrl-C needs forwarding.
-    const group = groupOf(grandchildPid);
+    // it; differing from ours is precisely why Ctrl-C needs forwarding. The
+    // leader is our new child, so its group cannot be the one we belong to,
+    // whose id is the pid of a process that was alive before we spawned it.
+    const group = grandchildGroup(spawned(), grandchildPid);
     expect(group).not.toBe(null);
-    expect(group).not.toBe(groupOf(process.pid));
+    expect(group).not.toBe(process.pid);
 
     await pending;
   });
 
   it.skipIf(isWindows)("a forwarded interrupt stops the child and its descendants", async () => {
     // Long enough that the interrupt, not the deadline, is what ends it.
-    const pending = runTree(30000);
+    const { pending, spawned } = runTree(30000);
     const grandchildPid = await waitForGrandchild();
-    const group = groupOf(grandchildPid);
+    const group = grandchildGroup(spawned(), grandchildPid);
     expect(group).not.toBe(null);
 
     // Real kill, faked delivery: the forwarder runs its production path against

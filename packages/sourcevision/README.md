@@ -42,6 +42,11 @@ sourcevision reset [dir]       Remove .sourcevision/ and start fresh
 sourcevision mcp [dir]         Start MCP server for AI tool integration
 ```
 
+`pr-markdown` lists PRD work only when it finds the rex of its own install:
+always through `@n-dx/core` (`ndx sv`, or core's `sv` and `sourcevision`
+commands), and for this package installed alone only when rex sits beside it,
+which pnpm's store never does.
+
 ### Options
 
 | Flag | Description |
