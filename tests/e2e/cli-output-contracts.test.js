@@ -20,7 +20,7 @@ import {
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
-  CLI_PATH, DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+  CLI_PATH, DEFAULT_TIMEOUT, withHarnessEnv } from "./e2e-helpers.js";
 
 /** Run an ndx command and return { stdout, stderr, code }. */
 function runResult(args, opts = {}) {
@@ -29,7 +29,7 @@ function runResult(args, opts = {}) {
       encoding: "utf-8",
       timeout: DEFAULT_TIMEOUT,
       stdio: "pipe",
-      ...opts,
+      ...withHarnessEnv(opts),
     });
     return { stdout, stderr: "", code: 0 };
   } catch (err) {

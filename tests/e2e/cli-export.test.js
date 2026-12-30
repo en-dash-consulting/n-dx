@@ -19,6 +19,7 @@ import {
   CLI_PATH,
   DEFAULT_TIMEOUT,
   createTmpDir,
+  hermeticEnv,
   removeTmpDir,
   setupSourcevisionDir,
 } from "./e2e-helpers.js";
@@ -33,6 +34,7 @@ function ndx(args, cwd) {
     timeout: DEFAULT_TIMEOUT,
     // stdin is a pipe, not a TTY — the shape of every unattended invocation.
     stdio: ["pipe", "pipe", "pipe"],
+    env: hermeticEnv(),
   });
 }
 
@@ -180,7 +182,7 @@ describe("ndx export", () => {
 
       const published = JSON.parse(await readFile(join(dir, "ndx-export", "api", "features.json"), "utf-8"));
       expect(Object.keys(published)).toEqual(["toggles"]);
-      const served = JSON.parse(execFileSync(process.execPath, [WEB_CLI, "features", dir], { encoding: "utf-8" }));
+      const served = JSON.parse(execFileSync(process.execPath, [WEB_CLI, "features", dir], { encoding: "utf-8", env: hermeticEnv() }));
       expect(published.toggles.map((t) => t.key)).toEqual(served.toggles.map((t) => t.key));
       for (const t of published.toggles) {
         expect(t, t.key).toMatchObject({ label: expect.any(String), package: expect.any(String), defaultValue: expect.any(Boolean), enabled: expect.any(Boolean) });

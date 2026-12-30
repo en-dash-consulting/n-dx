@@ -7,7 +7,9 @@
  * recipe without the refusal; the import is what keeps the two from drifting
  * again. Sourcevision depends on @n-dx/llm-client (see package.json).
  *
- * Used by branch-work-collector and analyze-progress to spawn `rex` and `ps`.
+ * Used by analyze-progress to spawn `ps`. rex is spawned through
+ * `analyzers/rex-cli.ts`, which runs this install's rex and never looks it up
+ * on PATH.
  */
 
 export { execFileSyncCli } from "@n-dx/llm-client";

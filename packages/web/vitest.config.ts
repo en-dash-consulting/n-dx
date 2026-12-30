@@ -50,6 +50,8 @@ export default defineConfig({
     include: [
       "tests/**/*.test.ts",
     ],
+    // Run id for the per-worker temp dirs, and their removal at the end. See tests/setup-hermetic-run.js.
+    globalSetup: ["../../tests/setup-hermetic-run.js"],
     setupFiles: [
       "tests/setup/local-storage.ts",
       "tests/setup/preact-frame-leak-guard.ts",
@@ -57,8 +59,7 @@ export default defineConfig({
       // Start routes answer for the sandbox gate; keep them host-independent.
       "tests/setup/sandbox-env.ts",
       "../../tests/setup-color-env.js",
-      "../../tests/setup-session-env.js", "../../tests/setup-exit-trace.js",
-      "../../tests/setup-ndx-home.js",
+      "../../tests/setup-hermetic-env.js", "../../tests/setup-exit-trace.js",
       // Clears TYPESAFE_API_KEY so no test resolves a live judgment route.
       "../../tests/setup-judgment-env.js",
     ],

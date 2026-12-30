@@ -29,6 +29,8 @@
  *                                   — unregister one worktree; the last one
  *                                     takes the project (and, with keepAlive
  *                                     off, the hub) with it
+ *                                     Both answer 409, removing nothing, when
+ *                                     the server could not be stopped.
  *   GET    /api/hub/extensions[?project=<id>]
  *                                   — installed extensions: manifest, state,
  *                                     compatibility, sidecar; with a project,
@@ -118,6 +120,22 @@ function error(res: ServerResponse, status: number, message: string): void {
 
 function noSuchProject(res: ServerResponse, id: string): void {
   error(res, 404, `No project registered as "${id}"`);
+}
+
+/**
+ * 409 for a removal refused because the project's server could not be
+ * stopped. The hub could not identify the pid, so by now it may name an
+ * unrelated program: the reader is told to check it before ending it.
+ */
+function serverStillRunning(res: ServerResponse, id: string, pid: number, body: Record<string, unknown>): void {
+  json(res, 409, {
+    error:
+      `The server for project "${id}" (pid ${pid}) is still running and could not be stopped, ` +
+      `so the project stays registered. Check that pid ${pid} is this project's n-dx server; ` +
+      `if it is, end it and try again.`,
+    pid,
+    ...body,
+  });
 }
 
 function noSuchExtension(res: ServerResponse, name: string): void {
@@ -675,9 +693,13 @@ export async function handleHubRoute(req: IncomingMessage, res: ServerResponse, 
       return true;
     }
     if (method === "DELETE") {
-      const removed = await hub.removeProject(id);
-      if (!removed) {
+      const removal = await hub.removeProject(id);
+      if (removal.outcome === "unknown") {
         noSuchProject(res, id);
+        return true;
+      }
+      if (removal.outcome === "still-running") {
+        serverStillRunning(res, id, removal.pid, { project: removal.project });
         return true;
       }
       json(res, 200, { removed: id, hubExiting: hub.projectCount === 0 && !hub.keepAlive });
@@ -695,6 +717,13 @@ export async function handleHubRoute(req: IncomingMessage, res: ServerResponse, 
     const result = await hub.removeWorktree(id, worktree);
     if (!result.projectKnown) {
       noSuchProject(res, id);
+      return true;
+    }
+    if (result.stillRunningPid !== null) {
+      serverStillRunning(res, id, result.stillRunningPid, {
+        project: result.project, projectId: id, worktree, worktreeKnown: result.worktreeKnown,
+        projectRemoved: false, remaining: result.remaining, hubExiting: false,
+      });
       return true;
     }
     json(res, 200, {

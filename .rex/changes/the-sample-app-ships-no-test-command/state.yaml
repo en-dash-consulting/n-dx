@@ -10,6 +10,7 @@ items:
     resolutionDetail: "install-sample ships sample-app/app.test.mjs (smoke test of app.js: passes before and after the counter fix, fails when app.js breaks) and, when the project has no test command or auto-detect marker, sets hench.fullTestCommand to `node --test sample-app/app.test.mjs` in the machine-local config through writeOwnConfigWhenFree; destroy-sample removes it while unchanged. Covered in tests/e2e/cli-install-sample.test.js. Not run: an actual dashboard Start against a fresh sample."
     appliedAt: "2026-12-16T19:12:02.199Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-16T19:00:24.580Z"
     lastModified: "2026-12-16T19:12:02.199Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

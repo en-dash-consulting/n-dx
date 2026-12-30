@@ -5,7 +5,7 @@
  * for `GET /api/iso-map`.
  *
  * The round trip against the route's own parser lives in
- * `tests/unit/server/routes-iso-map.test.ts`, next to `parseIsoParams` — this
+ * `tests/integration/server/routes-iso-map.test.ts`, next to `parseIsoParams` — this
  * file stays free of server imports so it runs in every environment.
  */
 import { describe, it, expect } from "vitest";

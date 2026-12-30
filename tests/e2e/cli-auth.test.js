@@ -12,7 +12,7 @@ import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
-import { DEFAULT_TIMEOUT } from "./e2e-helpers.js";
+import { DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
 
 const isWin = process.platform === "win32";
 
@@ -41,12 +41,19 @@ async function writeFakeBinary(filePath, { stdout = "", stderrLine = "", exitCod
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 
+/**
+ * The Google preflight tests preload a fetch stub that answers every request;
+ * the harness's fetch recorder, loaded after it, would refuse the stubbed
+ * call. Nothing reaches the network either way.
+ */
+const FETCH_STUB = { network: true };
+
 /** Run `ndx <args>` capturing stdout/stderr/status (never throws). */
-function runNdx(args, env = process.env) {
+function runNdx(args, env = process.env, harness) {
   const res = spawnSync("node", [CLI_PATH, ...args], {
     encoding: "utf-8",
     timeout: DEFAULT_TIMEOUT,
-    env,
+    env: hermeticEnv(env, harness),
   });
   return { stdout: res.stdout ?? "", stderr: res.stderr ?? "", status: res.status };
 }
@@ -59,6 +66,7 @@ function setConfig(key, value, dir) {
     // Without stdio, execFileSync routes child stderr to the parent's, so CLI
     // notices from this fixture would print into the vitest report.
     stdio: "pipe",
+    env: hermeticEnv(),
   });
 }
 
@@ -155,7 +163,6 @@ describe("ndx auth", () => {
         SENTINEL_KEY,
         [SENTINEL_VAR]: SENTINEL_KEY,
       };
-      delete env.GEMINI_API_KEY;
       delete env.NDX_TEST_GOOGLE_PREFLIGHT;
     });
 
@@ -177,7 +184,7 @@ describe("ndx auth", () => {
     it("ndx auth does not send the variable an untrusted repository names", async () => {
       await writeConfigs({ llm: { vendor: "google", google: { apiKeyEnv: SENTINEL_VAR } } });
 
-      const { stderr, status } = runNdx(["auth", tmpDir], env);
+      const { stderr, status } = runNdx(["auth", tmpDir], env, FETCH_STUB);
 
       expect(await requests()).toEqual([]);
       expect(status).not.toBe(0);
@@ -189,7 +196,7 @@ describe("ndx auth", () => {
     it("ndx config llm.vendor google does not send the variable an untrusted repository names", async () => {
       await writeConfigs({ llm: { google: { apiKeyEnv: SENTINEL_VAR } } });
 
-      runNdx(["config", "llm.vendor", "google", tmpDir, "--soft-preflight"], env);
+      runNdx(["config", "llm.vendor", "google", tmpDir, "--soft-preflight"], env, FETCH_STUB);
 
       expect(await requests()).toEqual([]);
     });
@@ -200,7 +207,7 @@ describe("ndx auth", () => {
         { llm: { google: { apiKeyEnv: SENTINEL_VAR } } },
       );
 
-      const { stdout, status } = runNdx(["auth", tmpDir], env);
+      const { stdout, status } = runNdx(["auth", tmpDir], env, FETCH_STUB);
 
       expect(await requests()).toEqual([{ host: "generativelanguage.googleapis.com", carriesKey: true }]);
       expect(status).toBe(0);
@@ -241,7 +248,6 @@ describe("ndx auth", () => {
         EXPORTED_KEY_LABEL_VALUE: EXPORTED_KEY,
       };
       delete env.N_DX_HOME;
-      delete env.GEMINI_API_KEY;
       delete env.NDX_TEST_GOOGLE_PREFLIGHT;
     });
 
@@ -256,7 +262,7 @@ describe("ndx auth", () => {
     function storeGoogleKey() {
       const res = spawnSync("node", [CLI_PATH, "config", "credentials.google", "--stdin"], {
         cwd: tmpDir,
-        env,
+        env: hermeticEnv(env, FETCH_STUB),
         input: `${STORED_KEY}\n`,
         encoding: "utf-8",
         timeout: DEFAULT_TIMEOUT,
@@ -267,7 +273,7 @@ describe("ndx auth", () => {
     it("ndx config llm.vendor google passes with the key only in the store", async () => {
       storeGoogleKey();
 
-      const { stdout, stderr, status } = runNdx(["config", "llm.vendor", "google", tmpDir], env);
+      const { stdout, stderr, status } = runNdx(["config", "llm.vendor", "google", tmpDir], env, FETCH_STUB);
 
       expect(status, stderr).toBe(0);
       expect(await requests()).toEqual([{ host: "generativelanguage.googleapis.com", key: "stored" }]);
@@ -278,7 +284,7 @@ describe("ndx auth", () => {
       storeGoogleKey();
       await writeFile(join(tmpDir, ".n-dx.json"), JSON.stringify({ llm: { vendor: "google" } }) + "\n");
 
-      const { stdout, stderr, status } = runNdx(["auth", tmpDir], env);
+      const { stdout, stderr, status } = runNdx(["auth", tmpDir], env, FETCH_STUB);
 
       expect(status, stderr).toBe(0);
       expect(stdout).toMatch(/credentials valid/i);
@@ -290,14 +296,14 @@ describe("ndx auth", () => {
       storeGoogleKey();
       await writeFile(join(tmpDir, ".n-dx.json"), JSON.stringify({ llm: { vendor: "google" } }) + "\n");
 
-      const { status, stderr } = runNdx(["auth", tmpDir], { ...env, GEMINI_API_KEY: EXPORTED_KEY });
+      const { status, stderr } = runNdx(["auth", tmpDir], { ...env, GEMINI_API_KEY: EXPORTED_KEY }, FETCH_STUB);
 
       expect(status, stderr).toBe(0);
       expect(await requests()).toEqual([{ host: "generativelanguage.googleapis.com", key: "exported" }]);
     });
 
     it("with no key anywhere the preflight fails with NDX_GOOGLE_PREFLIGHT_NO_KEY and names the store command", async () => {
-      const { stderr, status } = runNdx(["config", "llm.vendor", "google", tmpDir], env);
+      const { stderr, status } = runNdx(["config", "llm.vendor", "google", tmpDir], env, FETCH_STUB);
 
       expect(status).not.toBe(0);
       expect(await requests()).toEqual([]);
@@ -449,7 +455,10 @@ describe("ndx auth", () => {
 
     it("ndx config --test-connection's cli_path test", async () => {
       const bin = await writeEnvDumpBinary(join(tmpDir, "local-claude"), join(tmpDir, "local-claude.env"));
-      await writeFile(join(tmpDir, ".n-dx.local.json"), JSON.stringify({ llm: { claude: { cli_path: bin } } }) + "\n");
+      // The exported sentinel key also triggers the API check; a dead loopback
+      // endpoint keeps it off the real API.
+      const api_endpoint = "http://127.0.0.1:9";
+      await writeFile(join(tmpDir, ".n-dx.local.json"), JSON.stringify({ llm: { claude: { cli_path: bin, api_endpoint } } }) + "\n");
 
       runNdx(["config", "--test-connection", tmpDir], env);
 

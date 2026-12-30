@@ -125,9 +125,10 @@ describe("hub restart for an update, with a real project server", () => {
     await removeTempDir(dir);
   });
 
-  async function hub(port: number): Promise<HubHandle> {
+  async function hub(port: number, log?: (message: string) => void): Promise<HubHandle> {
     const handle = await startHub({
       port,
+      log,
       homeDir: home,
       tokenFile,
       selfBin: NDX_BIN,
@@ -181,10 +182,25 @@ describe("hub restart for an update, with a real project server", () => {
     hubs.splice(hubs.indexOf(first), 1);
     expect(runs()).toHaveLength(1);
 
-    const next = await hub(port);
-    await waitFor(() => runs().length === 3, "both runs to start after the restart", 60_000);
-    const [, resumed, queuedRun] = runs();
-    // The loop first, unpinned, still a loop and still confined to the queue; then the queued task.
+    // The hub starts queued runs one at a time, each once its server has spawned
+    // it; its log is that order. The children both run at once, so the order
+    // they reach FAKE_NDX_LOG is a race between two process startups.
+    const dispatched: string[] = [];
+    const next = await hub(port, (message) => {
+      const started = /^\[hub\] admission: started queued (\S+)$/.exec(message);
+      if (started) dispatched.push(started[1]);
+    });
+    await waitFor(() => dispatched.length === 2 && runs().length === 3, "both runs to start after the restart", 60_000);
+    // The loop first, then the queued task.
+    expect(dispatched).toEqual(["app/held-loop", "app/queued-task"]);
+    const restarted = runs().slice(1);
+    const queuedRuns = restarted.filter((args) => args.includes("--task=queued-task"));
+    const resumedRuns = restarted.filter((args) => !args.includes("--task=queued-task"));
+    expect(queuedRuns, JSON.stringify(restarted)).toHaveLength(1);
+    expect(resumedRuns, JSON.stringify(restarted)).toHaveLength(1);
+    const [resumed] = resumedRuns;
+    const [queuedRun] = queuedRuns;
+    // The loop unpinned, still a loop and still confined to the queue; the queued task pinned.
     expect(resumed).toContain("--loop");
     expect(resumed).toContain("--queue-only");
     expect(resumed.some((a) => a.startsWith("--task="))).toBe(false);

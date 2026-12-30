@@ -26,6 +26,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { hermeticEnv } from "../hermetic-harness.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const NO_CWD = "NODEFAULTCURRENTDIRECTORYINEXEPATH";
@@ -72,7 +73,7 @@ function valueAtExit(entry) {
   env.NDX_CWD_SEARCH_PROBE_OUT = out;
   const result = spawnSync(process.execPath, ["--import", pathToFileURL(probe).href, join(ROOT, entry), "--help"], {
     cwd: dir,
-    env,
+    env: hermeticEnv(env),
     encoding: "utf-8",
     timeout: 30_000,
   });

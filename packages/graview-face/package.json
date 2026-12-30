@@ -1,6 +1,6 @@
 {
   "name": "@n-dx/graview-face",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "description": "n-dx on Graview: the product layer, the changes, the code and the runs of an n-dx project as one graph, with a face in n-dx's own words. Depends on Graview and React; no other n-dx package depends on it.",
   "publishConfig": {
     "access": "public"
@@ -69,8 +69,8 @@
     "@graview/tools": "0.1.67",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
-    "vite": "^8.4.1"
+    "react-router-dom": "^7.18.8",
+    "vite": "^8.4.5"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
