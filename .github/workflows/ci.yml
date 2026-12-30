@@ -647,7 +647,9 @@ jobs:
   # `always()`: a needed job that failed, was skipped or was cancelled must
   # still produce a failing gate, never a skipped one. Anything but `success`
   # fails it. A needed job must not set job-level `continue-on-error`: its
-  # result would read success after a failure. Step-level uses are fine.
+  # result would read success after a failure. Nor may any of its steps,
+  # except those ci-gate.test.js lists with a reason (today build's
+  # Committed analysis age): a tolerated test step would pass every leg.
   #
   # The name comes from a one-entry matrix, as `build`'s does. GitHub counts a
   # skipped required check as passed, and any label other than ci:run starts a

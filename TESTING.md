@@ -303,7 +303,7 @@ Every test runs on Linux and Windows. On macOS, CI runs one job, `Tests (macOS)`
 
 ### Required CI check
 
-`CI Gate` (job `ci-gate` in `ci.yml`) succeeds only if `build` and every leg of `test` succeeded. A failed, cancelled or skipped leg fails it. A new test group is therefore covered with no ruleset edit. It leaves out `Tests (macOS)` (#1257: one lost Mac runner would block a merge) and `CLI Smoke Parity`, which needs the macOS job. On a run started by a label other than `ci:run`, every job is skipped and no check named `CI Gate` is reported. `tests/e2e/ci-gate.test.js` fails when a job is neither in the gate's `needs` nor excluded with a reason.
+`CI Gate` (job `ci-gate` in `ci.yml`) succeeds only if `build` and every leg of `test` succeeded. A failed, cancelled or skipped leg fails it. A new test group is therefore covered with no ruleset edit. It leaves out `Tests (macOS)` (#1257: one lost Mac runner would block a merge) and `CLI Smoke Parity`, which needs the macOS job. On a run started by a label other than `ci:run`, every job is skipped and no check named `CI Gate` is reported. `tests/e2e/ci-gate.test.js` fails when a job is neither in the gate's `needs` nor excluded with a reason, when a step of a needed job sets `continue-on-error` without being listed there with a reason, and when any workflow uses the name `CI Gate` outside that job.
 
 main's ruleset requires check names by string. Only a maintainer changes it, in this order:
 
@@ -318,6 +318,8 @@ main's ruleset requires check names by string. Only a maintainer changes it, in 
    - `Tests (Linux, web)`, `Tests (Windows, web)`
 
    Also remove `Tests (Linux, root+lang)` and `Tests (Windows, root+lang)`, which are present only if they were added before the switch.
+
+   The switch also makes legs block merges that do not today: the five `Linux, Node 26` legs and both `root+lang` legs, because CI Gate needs every leg of `test`.
 
 Open PRs need no special care, because the ruleset already makes them take main before merging. After the switch, renaming a job's check name needs no ruleset edit, except for `CI Gate` itself.
 

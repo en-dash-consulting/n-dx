@@ -15,7 +15,14 @@ items:
     lastModified: "2026-12-30T17:57:16.989Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "89368b98-0cb0-4190-b394-5b21bb36a54e":
-    lastModified: "2026-12-30T17:57:16.989Z"
+    status: "completed"
+    startedAt: "2026-12-30T20:05:22.617Z"
+    completedAt: "2026-12-30T20:09:05.456Z"
+    endedAt: "2026-12-30T20:09:05.456Z"
+    activeIntervals: [{"end":"2026-12-30T20:09:05.456Z","start":"2026-12-30T20:05:22.617Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Tolerated-step allowlist and CI Gate name check in ci-gate.test.js; parseJobs/parseSteps accept commented/quoted headers and throw on unknown lines; draft-gate test uses shared parser; TESTING.md and ci.yml comment updated; planted cases for each."
+    lastModified: "2026-12-30T20:09:05.456Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ab801c27-4b75-4aff-95cf-865752475ba1":
     lastModified: "2026-12-23T23:26:16.244Z"
