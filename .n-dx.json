@@ -170,11 +170,7 @@
         "packages/hench/tests/unit/tools/test-runner.test.ts": "hench",
         "packages/sourcevision/tests/fixtures/go-project/internal/service/user.go": "sourcevision",
         "packages/sourcevision/tests/fixtures/go-project/internal/service/user_test.go": "sourcevision",
-        "packages/sourcevision/vitest.config.ts": "sourcevision",
-        "packages/core/assistant-assets.js": "core",
-        "packages/core/assistant-integration.js": "core",
-        "packages/core/claude-integration.js": "core",
-        "packages/core/codex-integration.js": "core"
+        "packages/sourcevision/vitest.config.ts": "sourcevision"
       },
       "types": {
         ".local-testing": "infrastructure",
