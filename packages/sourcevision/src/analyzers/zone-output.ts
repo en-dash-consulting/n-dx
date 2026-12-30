@@ -3,7 +3,7 @@
  * to .sourcevision/zones/{zone-id}/.
  */
 
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
   Inventory,
@@ -247,28 +247,44 @@ export function emitZoneOutputs(
 }
 
 /**
- * Remove zone folders that no longer correspond to any active zone.
- * Prevents stale folders from accumulating when zone IDs change between runs.
+ * The folder a zone writes to inside its parent's `zones/` directory: the last
+ * segment of a nested id ("hench/agent" → "agent"), with ":" (sub-analysis
+ * ids, invalid on Windows) replaced by "-". Siblings may share a folder.
+ */
+export function zoneFolderName(zoneId: string): string {
+  return zoneId.split("/").pop()!.replace(/:/g, "-");
+}
+
+/**
+ * Remove zone folders that no longer correspond to any active zone, level by
+ * level: a folder in `zones/` stays only when a top-level zone writes to it,
+ * and a folder in `<zone>/zones/` only when a direct sub-zone of that zone
+ * does. A zone with no sub-zones keeps no `zones/` folder. Entries that are
+ * not directories are left alone.
  */
 export function pruneStaleZoneFolders(zonesDir: string, zones: Zones): void {
+  pruneZoneLevel(zonesDir, zones.zones);
+}
+
+function pruneZoneLevel(zonesDir: string, level: Zone[]): void {
   if (!existsSync(zonesDir)) return;
 
-  // Collect all active zone folder names (leaf segment of zone.id, colon→dash)
-  const activeNames = new Set<string>();
-  function collectNames(zoneList: Zone[]): void {
-    for (const zone of zoneList) {
-      const dirName = zone.id.includes("/")
-        ? zone.id.split("/").pop()!.replace(/:/g, "-")
-        : zone.id.replace(/:/g, "-");
-      activeNames.add(dirName);
-      if (zone.subZones) collectNames(zone.subZones);
-    }
-  }
-  collectNames(zones.zones);
+  const owners = groupBy(level, (zone) => zoneFolderName(zone.id));
 
   for (const entry of readdirSync(zonesDir, { withFileTypes: true })) {
-    if (entry.isDirectory() && !activeNames.has(entry.name)) {
-      rmSync(join(zonesDir, entry.name), { recursive: true });
+    if (!entry.isDirectory()) continue;
+    const folder = join(zonesDir, entry.name);
+    const zonesHere = owners.get(entry.name);
+    if (!zonesHere) {
+      rmSync(folder, { recursive: true });
+      continue;
+    }
+    const subZones = zonesHere.flatMap((zone) => zone.subZones ?? []);
+    const nested = join(folder, "zones");
+    if (subZones.length > 0) {
+      pruneZoneLevel(nested, subZones);
+    } else if (existsSync(nested) && statSync(nested).isDirectory()) {
+      rmSync(nested, { recursive: true });
     }
   }
 }
@@ -283,13 +299,7 @@ function emitSingleZoneOutput(
   imports: Imports,
   zones: Zones
 ): void {
-  // Zone ID may contain "/" for nested zones (e.g., "hench/agent")
-  // For nested zones, we use just the last segment as the directory name
-  // Zone ID may contain ":" for sub-analysis zones (e.g., "packages-rex:cli")
-  // Replace with "-" since ":" is not valid in Windows paths
-  let dirName = zone.id.includes("/") ? zone.id.split("/").pop()! : zone.id;
-  dirName = dirName.replace(/:/g, "-");
-  const zoneDir = join(parentDir, dirName);
+  const zoneDir = join(parentDir, zoneFolderName(zone.id));
   mkdirSync(zoneDir, { recursive: true });
 
   const contextMd = generateZoneContext(zone, inventory, imports, zones);

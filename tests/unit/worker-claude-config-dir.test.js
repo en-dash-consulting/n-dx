@@ -25,6 +25,7 @@ import { execFileSyncCli } from "../../packages/core/win-spawn.js";
 import { setupClaudeIntegration } from "../../packages/core/claude-integration.js";
 import { getMcpServers } from "../../packages/core/assistant-assets.js";
 import { claudeConfigDir, hermeticEnv } from "../hermetic-harness.mjs";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const isInside = (child, parent) => {
   const rel = relative(parent, child);
@@ -62,7 +63,7 @@ describe("setupClaudeIntegration in a test worker", () => {
   afterEach(() => {
     if (seeded) rmSync(seeded, { force: true });
     seeded = undefined;
-    rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDirSync(tmpDir);
     if (originalClaudeCliPath === undefined) delete process.env.CLAUDE_CLI_PATH;
     else process.env.CLAUDE_CLI_PATH = originalClaudeCliPath;
   });

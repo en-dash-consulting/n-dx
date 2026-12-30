@@ -8,14 +8,17 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { block, jobScalar, matrixCombinations, meaningful, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
+import { block, indentOf, jobScalar, matrixCombinations, meaningful, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
 
 const ROOT = join(import.meta.dirname, "../..");
-const text = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf-8").replace(/\r\n/g, "\n");
+const WORKFLOWS = join(ROOT, ".github/workflows");
+const readWorkflow = (file) => readFileSync(join(WORKFLOWS, file), "utf-8").replace(/\r\n/g, "\n");
+const text = readWorkflow("ci.yml");
 const jobs = parseJobs(text);
 const GATE = "ci-gate";
+const GATE_NAME = "CI Gate";
 const gate = jobs[GATE];
 
 // Jobs CI Gate does not need, each with the reason. ci.yml repeats these
@@ -26,9 +29,63 @@ const EXCLUDED = {
   "smoke-parity": "needs macos, so it fails or skips whenever macos does",
 };
 
-const needs = (block(gate ?? [], "needs", 4) ?? [])
-  .filter(meaningful)
-  .map((l) => /^\s+- ([\w-]+)\s*$/.exec(l)?.[1]);
+// Steps of a needed job allowed to set continue-on-error, by job and step
+// name, each with the reason. Any value counts, `false` included, so an
+// expression cannot slip one through.
+const TOLERATED_STEPS = {
+  build: {
+    "Committed analysis age": "advisory: the script exits 0, and continue-on-error covers a crash",
+  },
+};
+
+const needsOf = (gateLines) =>
+  (block(gateLines ?? [], "needs", 4) ?? []).filter(meaningful).map((l) => /^\s+- ([\w-]+)\s*$/.exec(l)?.[1]);
+const needs = needsOf(gate);
+
+/**
+ * Problems with step-level continue-on-error in `workflowText`: a step of a
+ * job CI Gate needs that sets it without an entry in `tolerated`, and an entry
+ * that no longer matches such a step. A tolerated step that fails reads as
+ * success, so its job, and CI Gate, pass.
+ */
+function toleratedStepProblems(workflowText, tolerated) {
+  const all = parseJobs(workflowText);
+  const needed = needsOf(all[GATE]);
+  const problems = [];
+  for (const job of needed) {
+    for (const step of parseSteps(all[job] ?? [])) {
+      if (!("continue-on-error" in step) || (step.name && tolerated[job]?.[step.name])) continue;
+      problems.push(`${job} / ${step.name ?? `step ${step.index + 1}`}: continue-on-error hides its failure from ${GATE_NAME}`);
+    }
+  }
+  for (const [job, steps] of Object.entries(tolerated)) {
+    for (const name of Object.keys(steps)) {
+      const step = needed.includes(job) && parseSteps(all[job] ?? []).find((s) => s.name === name);
+      if (!step || !("continue-on-error" in step)) problems.push(`stale TOLERATED_STEPS entry: ${job} / ${name}`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Lines outside comments that use the name CI Gate (any case), in
+ * `files` ({ file, text }), except inside ci.yml's ci-gate job. The ruleset
+ * matches a check by name and app, not by file, so any other job reporting
+ * that name could satisfy it.
+ */
+function gateNameUses(files) {
+  const uses = [];
+  for (const { file, text: body } of files) {
+    let inGate = false;
+    body.replace(/\r\n/g, "\n").split("\n").forEach((line, i) => {
+      if (!meaningful(line)) return;
+      if (indentOf(line) <= 2) inGate = file === "ci.yml" && new RegExp(`^ {2}["']?${GATE}["']?:`).test(line);
+      const code = line.replace(/\s+#.*$/, "");
+      if (!inGate && /ci gate/i.test(code)) uses.push(`${file}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  return uses;
+}
 
 describe("ci.yml CI Gate", () => {
   it("exists", () => {
@@ -55,12 +112,59 @@ describe("ci.yml CI Gate", () => {
   });
 
   // Job-level continue-on-error reports a failed job's result as success, so
-  // the gate would pass it. Step-level uses are fine: the job still fails if
-  // any other step does.
+  // the gate would pass it. Step-level hides that step's failure, which on the
+  // step that runs the tests passes every leg: only TOLERATED_STEPS may.
   it("no job it needs sets continue-on-error at job level", () => {
     for (const job of needs) {
       expect(jobScalar(jobs[job], "continue-on-error"), `${job}: job-level continue-on-error hides its failure from ${GATE}`).toBeNull();
     }
+  });
+
+  it("no step of a job it needs sets continue-on-error unless TOLERATED_STEPS lists it", () => {
+    expect(toleratedStepProblems(text, TOLERATED_STEPS)).toEqual([]);
+  });
+
+  it("the tolerated-step check catches a tolerated test step, an unnamed step and a stale entry", () => {
+    const testStep = "      - name: Run ${{ matrix.suites }}\n";
+    expect(text).toContain(testStep);
+    const tolerantTests = text.replace(testStep, `${testStep}        continue-on-error: false\n`);
+    expect(toleratedStepProblems(tolerantTests, TOLERATED_STEPS)).toEqual([
+      `test / Run \${{ matrix.suites }}: continue-on-error hides its failure from ${GATE_NAME}`,
+    ]);
+
+    const unnamed = text.replace(testStep, `      - uses: actions/cache@v4\n        continue-on-error: \${{ true }}\n${testStep}`);
+    expect(toleratedStepProblems(unnamed, TOLERATED_STEPS)).toEqual([
+      expect.stringMatching(/^test \/ step \d+: continue-on-error/),
+    ]);
+
+    const stale = { ...TOLERATED_STEPS, test: { Checkout: "planted" } };
+    expect(toleratedStepProblems(text, stale)).toEqual(["stale TOLERATED_STEPS entry: test / Checkout"]);
+  });
+
+  it("no workflow uses the name CI Gate outside ci.yml's ci-gate job", () => {
+    const files = readdirSync(WORKFLOWS)
+      .filter((f) => /\.ya?ml$/.test(f))
+      .map((file) => ({ file, text: readWorkflow(file) }));
+    expect(files.map((f) => f.file)).toContain("ci.yml");
+    for (const { text: body } of files) expect(() => parseJobs(body)).not.toThrow();
+    expect(gateNameUses(files)).toEqual([]);
+  });
+
+  it("the name check catches CI Gate as another job's name or matrix value, and ignores comments", () => {
+    const other = [
+      "jobs:",
+      "  lint: # CI Gate is not this",
+      "    name: ${{ matrix.name }}",
+      "    strategy:",
+      "      matrix:",
+      "        name: [ci gate]",
+      "    steps:",
+      "      - run: echo ok",
+    ].join("\n");
+    expect(gateNameUses([{ file: "lint.yml", text: other }])).toEqual(["lint.yml:6: name: [ci gate]"]);
+
+    const renamed = text.replace("\n  build:\n", "\n  build:\n    name: CI Gate\n");
+    expect(gateNameUses([{ file: "ci.yml", text: renamed }])).toEqual([expect.stringMatching(/^ci\.yml:\d+: name: CI Gate$/)]);
   });
 
   // A skipped matrix job reports under its unexpanded name, so a run that

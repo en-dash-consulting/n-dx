@@ -515,4 +515,89 @@ describe("pruneStaleZoneFolders", () => {
     // File should not be deleted (we only remove directories)
     expect(existsSync(join(tmpDir2, "not-a-dir.txt"))).toBe(true);
   });
+
+  function folder(...segments: string[]): string {
+    const dir = join(tmpDir2, ...segments);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "summary.json"), "{}");
+    return dir;
+  }
+
+  it("removes a renamed top-level folder whose old name survives only as a sub-zone", () => {
+    folder("core");
+    folder("orchestration-core", "zones", "core");
+    const zones = makeZones([
+      makeZone("orchestration-core", ["a.ts"], {
+        subZones: [makeZone("orchestration-core/core", ["a.ts"])],
+      }),
+    ]);
+
+    pruneStaleZoneFolders(tmpDir2, zones);
+
+    expect(existsSync(join(tmpDir2, "core"))).toBe(false);
+    expect(existsSync(join(tmpDir2, "orchestration-core", "zones", "core"))).toBe(true);
+  });
+
+  it("removes a nested sub-zone folder the scan no longer has", () => {
+    folder("parent", "zones", "child", "zones", "kept");
+    folder("parent", "zones", "child", "zones", "gone");
+    const zones = makeZones([
+      makeZone("parent", ["a.ts"], {
+        subZones: [
+          makeZone("parent/child", ["a.ts"], {
+            subZones: [makeZone("parent/child/kept", ["a.ts"])],
+          }),
+        ],
+      }),
+    ]);
+
+    pruneStaleZoneFolders(tmpDir2, zones);
+
+    const nested = join(tmpDir2, "parent", "zones", "child", "zones");
+    expect(existsSync(join(nested, "kept", "summary.json"))).toBe(true);
+    expect(existsSync(join(nested, "gone"))).toBe(false);
+  });
+
+  it("removes the zones folder of a zone that lost all its sub-zones", () => {
+    folder("parent");
+    folder("parent", "zones", "child");
+    const zones = makeZones([makeZone("parent", ["a.ts"])]);
+
+    pruneStaleZoneFolders(tmpDir2, zones);
+
+    expect(existsSync(join(tmpDir2, "parent", "summary.json"))).toBe(true);
+    expect(existsSync(join(tmpDir2, "parent", "zones"))).toBe(false);
+  });
+
+  it("keeps current folders at every level, sub-analysis ids and non-directory entries", () => {
+    folder("packages-rex-cli");
+    folder("parent", "zones", "child");
+    writeFileSync(join(tmpDir2, "parent", "zones", "notes.txt"), "keep");
+    const zones = makeZones([
+      makeZone("packages-rex:cli", ["a.ts"]),
+      makeZone("parent", ["a.ts"], {
+        subZones: [makeZone("parent/child", ["a.ts"])],
+      }),
+    ]);
+
+    pruneStaleZoneFolders(tmpDir2, zones);
+
+    expect(existsSync(join(tmpDir2, "packages-rex-cli", "summary.json"))).toBe(true);
+    expect(existsSync(join(tmpDir2, "parent", "zones", "child", "summary.json"))).toBe(true);
+    expect(existsSync(join(tmpDir2, "parent", "zones", "notes.txt"))).toBe(true);
+  });
+
+  it("keeps the sub-zones of siblings that share a folder name", () => {
+    folder("shared", "zones", "a");
+    folder("shared", "zones", "b");
+    const zones = makeZones([
+      makeZone("x/shared", ["a.ts"], { subZones: [makeZone("x/shared/a", ["a.ts"])] }),
+      makeZone("y/shared", ["b.ts"], { subZones: [makeZone("y/shared/b", ["b.ts"])] }),
+    ]);
+
+    pruneStaleZoneFolders(tmpDir2, zones);
+
+    expect(existsSync(join(tmpDir2, "shared", "zones", "a"))).toBe(true);
+    expect(existsSync(join(tmpDir2, "shared", "zones", "b"))).toBe(true);
+  });
 });
