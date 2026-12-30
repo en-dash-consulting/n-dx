@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { resolveLayout } from "../../src/llm-gateway.js";
 import { makeProject } from "../helpers/project.js";
+import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 
 const CORE_CLI = resolve(import.meta.dirname, "../../../core/cli.js");
 const GRAVIEW_CLI = resolve(import.meta.dirname, "../../dist/cli/index.js");
@@ -57,7 +58,7 @@ function devPaths(paths: string[]): void {
 }
 
 function ndx(args: string[], extraEnv: Record<string, string> = {}) {
-  const env: NodeJS.ProcessEnv = { ...process.env, N_DX_HOME: home, NDX_HOME: "", FACE_REPORT: report, ...extraEnv };
+  const env = hermeticEnv({ ...process.env, N_DX_HOME: home, NDX_HOME: "", FACE_REPORT: report, ...extraEnv });
   delete env["NDX_CLI_PATH"];
   const result = spawnSync(process.execPath, [CORE_CLI, ...args], { cwd: project, env, encoding: "utf-8", timeout: 60_000 });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };

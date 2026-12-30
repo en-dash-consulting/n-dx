@@ -10,6 +10,7 @@ items:
     resolutionDetail: "repo-trust judges .codex/config.toml by content: a file declaring only n-dx MCP servers (isNdxMcpServer) is no assistant-hooks finding; anything else still is. The file stays in the digest. tests/unit/repo-trust-digest.test.ts covers the init output, the npx form, CRLF, and eight shapes that still warn. Re-ran a fresh init: trust status reads \"matches the defaults\"."
     appliedAt: "2026-12-16T19:12:08.995Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-16T19:00:28.263Z"
     lastModified: "2026-12-16T19:12:08.995Z"
     lastModifiedBy: "Sterling H <sterling.h@endash.us>"

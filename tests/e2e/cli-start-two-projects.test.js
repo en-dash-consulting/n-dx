@@ -31,7 +31,7 @@ import {
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
-  withSandboxedClaudeConfig,
+  withHarnessEnv,
 } from "./e2e-helpers.js";
 
 const LOOPBACK_HOST = "127.0.0.1";
@@ -57,7 +57,7 @@ function runStart(args) {
       encoding: "utf-8",
       timeout: DEFAULT_TIMEOUT,
       stdio: "pipe",
-      ...withSandboxedClaudeConfig(),
+      ...withHarnessEnv(),
     });
     return { stdout, stderr: "", code: 0 };
   } catch (err) {

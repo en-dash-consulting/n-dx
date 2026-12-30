@@ -8,6 +8,7 @@ items:
     activeIntervals: [{"end":"2026-12-15T01:35:55.390Z","start":"2026-12-15T01:06:30.006Z"}]
     appliedAt: "2026-12-15T01:35:55.390Z"
     appliedAmendsHash: "85b943d365d2aa58c0807d781c013ca80e7fe08dd9e05b658e4d2ca9caf3f19d"
+    shippedIn: "1.0.2"
     createdAt: "2026-12-15T01:05:10.575Z"
     lastModified: "2026-12-15T01:35:55.390Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

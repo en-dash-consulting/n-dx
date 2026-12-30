@@ -452,6 +452,11 @@ describe("unsupported vendors", () => {
 
 // Protocol fixtures, not installed-CLI evidence.
 describe("Codex fork protocol", () => {
+  // The 'parent' fake's watchdog must outlast the test: the distinct-child error
+  // is set before the kill starts, so a fake exiting within the test timeout
+  // would let the test pass although the kill failed.
+  const FORK_PARENT_TEST_TIMEOUT_MS = 15_000;
+  const FORK_PARENT_WATCHDOG_MS = 30_000;
   function forkBinary(mode = "child", version = "0.167.0-alpha.3.2") {
     return writeFakeCli(dir, { name: "selected-codex", script: `
       const args = process.argv.slice(2);
@@ -462,29 +467,48 @@ describe("Codex fork protocol", () => {
       fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: args, stdin: prompt }) + "\\n");
       const id = args[1] === "fork" ? ${JSON.stringify(mode)} : args[2];
       if (id !== "missing") console.log(JSON.stringify({ type: "thread.started", thread_id: id }));
-      console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } }));
+      // A fork that reuses the parent id makes the session kill the process tree
+      // without awaiting it. Exiting by itself would end the test while that kill
+      // still reads the process table, so it can spawn ps in the next file.
+      // Staying alive means the turn settles only once that kill has stopped us.
+      // The pending watchdog keeps us alive, and bounds our life if the kill
+      // fails (on Windows a failed taskkill stops only cmd.exe, not this node).
+      if (args[1] === "fork" && id === "parent") setTimeout(() => process.exit(1), ${FORK_PARENT_WATCHDOG_MS});
+      else console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } }));
     ` });
   }
   function options(binary: string) {
     return { vendor: "codex" as const, binary, cwd: dir, fork: true, env: { ...process.env, CODEX_HOME: dir },
       codex: { resumePolicyFlags: compileCodexPolicyFlags(DEFAULT_EXECUTION_POLICY, { resume: true }) } };
   }
-  it("invalidates identity when credentials, config or child environment change", () => {
+  // Identity invalidation, split by input: every probe starts a program, and
+  // one test doing all of them took most of its limit on a slow Intel runner.
+  function identityProbe() {
     const binary = forkBinary();
     const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: dir };
     writeFileSync(join(dir, "auth.json"), JSON.stringify({ token: "fixture-a" }));
-    const probe = (e = env) => codexSessionDriver.probeFork!(binary, e, dir);
+    return { env, probe: (e = env) => codexSessionDriver.probeFork!(binary, e, dir) };
+  }
+  it("invalidates identity when credentials change", () => {
+    const { probe } = identityProbe();
     const first = probe();
     expect(first.supported).toBe(true);
     expect(probe().identity).toBe(first.identity);
     writeFileSync(join(dir, "auth.json"), JSON.stringify({ token: "fixture-b" }));
     const second = probe();
     expect(second.identity).not.toBe(first.identity);
-    writeFileSync(join(dir, "config.toml"), 'model="intentional-pin"');
-    expect(probe().identity).not.toBe(second.identity);
-    expect(probe().orientationFlags).toEqual(expect.arrayContaining(["--ignore-user-config", "features.apps=false", "features.shell_snapshot=false", 'model="intentional-pin"']));
-    expect(probe({ ...env, CODEX_API_KEY: "fixture-key" }).identity).not.toBe(probe().identity);
     expect(JSON.stringify(probe())).not.toContain("fixture-b");
+  });
+  it("invalidates identity when config changes", () => {
+    const { probe } = identityProbe();
+    const before = probe().identity;
+    writeFileSync(join(dir, "config.toml"), 'model="intentional-pin"');
+    expect(probe().identity).not.toBe(before);
+    expect(probe().orientationFlags).toEqual(expect.arrayContaining(["--ignore-user-config", "features.apps=false", "features.shell_snapshot=false", 'model="intentional-pin"']));
+  });
+  it("invalidates identity when the child environment or project config changes", () => {
+    const { env, probe } = identityProbe();
+    expect(probe({ ...env, CODEX_API_KEY: "fixture-key" }).identity).not.toBe(probe().identity);
     const beforeProject = probe().identity;
     mkdirSync(join(dir, ".codex"));
     writeFileSync(join(dir, ".codex", "config.toml"), 'model_reasoning_effort="high"');
@@ -531,7 +555,7 @@ describe("Codex fork protocol", () => {
     const result = await session.sendTurn("task");
     expect(result.status).toBe("failed");
     expect(result.error).toMatch(/distinct child/);
-  });
+  }, FORK_PARENT_TEST_TIMEOUT_MS);
   it("refuses an older selected binary even if another Codex is installed", async () => {
     const session = resumeVendorSession("parent", options(forkBinary("child", "0.100.0")));
     await expect(session.sendTurn("task")).rejects.toThrow(/unsupported Codex version/);

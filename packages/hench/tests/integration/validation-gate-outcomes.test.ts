@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { detectSandboxBackend, recordRepoTrust } from "../../src/prd/llm-gateway.js";
@@ -63,15 +63,21 @@ describe.skipIf(!host.available)("confined mandatory gate", () => {
     await saveConfig(henchDir, { ...await loadConfig(henchDir), fullTestCommand: command, testGate: { hostSlot: true } });
     writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ llm: { vendor } }));
     writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { test: "node check.cjs detected" } }));
+    mkdirSync(join(henchDir, "runs"), { recursive: true });
+    writeFileSync(join(henchDir, "runs", "hidden.txt"), "run state");
     writeFileSync(join(dir, "check.cjs"), `
       const assert = require("node:assert/strict");
+      const fs = require("node:fs");
       // The suite's synthetic global gitconfig lives outside this sandbox.
       process.env.GIT_CONFIG_GLOBAL = "/dev/null";
       const git = (...args) => require("node:child_process").execFileSync("git", args);
       git("ls-files", "--error-unmatch", "check.cjs");
-      // Check the task path. Protected Hench config is intentionally unreadable.
       git("diff", "HEAD~1", "HEAD", "--", "made.ts");
-      assert.throws(() => require("node:fs").readFileSync(".hench/config.json"), { code: /^(EPERM|EACCES|ENOENT)$/ });
+      // Hench config is readable to tool children but never writable; run
+      // state under .hench/runs/ stays hidden.
+      assert.equal(JSON.parse(fs.readFileSync(".hench/config.json", "utf8")).fullTestCommand, ${JSON.stringify(command)});
+      assert.throws(() => fs.openSync(".hench/config.json", "r+"), { code: /^(EPERM|EACCES|EROFS)$/ });
+      assert.throws(() => fs.readFileSync(".hench/runs/hidden.txt"), { code: /^(EPERM|EACCES|ENOENT)$/ });
       assert.equal(process.argv[2], "${trusted ? "configured" : "detected"}");
       if (${excluded}) {
         assert.equal(process.env.NDX_TEST_GATE_REQUIRED, "1");

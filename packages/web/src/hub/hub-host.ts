@@ -15,7 +15,7 @@ import type { AdmissionGate, PublicQueueSnapshot } from "./admission.js";
 import type { ListExtensions } from "./extensions.js";
 import type { HubLiveWork } from "./live-work.js";
 import type { FrameKeys } from "./frame-keys.js";
-import type { ProjectView, RegisterProjectInput, WorktreeRemoval } from "./project-view.js";
+import type { ProjectRemoval, ProjectView, RegisterProjectInput, WorktreeRemoval } from "./project-view.js";
 import type { HubSessionHostPicker } from "./session-host.js";
 import type { SidecarManager } from "./sidecars.js";
 
@@ -55,7 +55,7 @@ export interface HubHost {
   liveWork(): Promise<HubLiveWork>;
   queueSnapshot(projectId?: string): PublicQueueSnapshot;
   registerProject(input: RegisterProjectInput): Promise<{ created: boolean; project: ProjectView }>;
-  removeProject(id: string): Promise<boolean>;
+  removeProject(id: string): Promise<ProjectRemoval>;
   removeWorktree(id: string, worktree: string): Promise<WorktreeRemoval>;
   repairSelfBin(): boolean;
 }
