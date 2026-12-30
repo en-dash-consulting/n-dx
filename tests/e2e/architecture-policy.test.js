@@ -1560,6 +1560,100 @@ describe("architecture policy: zone cohesion gate", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Zone folders match zones.json
+// ---------------------------------------------------------------------------
+
+/**
+ * Compare a zones/ folder tree with the zones that should write to it, level
+ * by level, the way sourcevision's emitter lays it out: a zone writes to the
+ * last segment of its id with ":" → "-" (`zoneFolderName` in
+ * packages/sourcevision/src/analyzers/zone-output.ts), and its sub-zones to
+ * `<folder>/zones/`. Returns folders no zone writes to (stale) and zones with
+ * no summary.json (missing), as paths relative to `zonesDir`.
+ */
+function compareZoneFolders(zonesDir, zones, prefix = "") {
+  const stale = [];
+  const missing = [];
+  const owners = new Map();
+  for (const zone of zones) {
+    const name = zone.id.split("/").pop().replace(/:/g, "-");
+    owners.set(name, [...(owners.get(name) ?? []), zone]);
+  }
+  for (const [name, zonesHere] of owners) {
+    if (!existsSync(join(zonesDir, name, "summary.json"))) {
+      missing.push(...zonesHere.map((z) => `${prefix}${name} (${z.id})`));
+    }
+  }
+  if (!existsSync(zonesDir)) return { stale, missing };
+  for (const entry of readdirSync(zonesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const zonesHere = owners.get(entry.name);
+    if (!zonesHere) {
+      stale.push(`${prefix}${entry.name}`);
+      continue;
+    }
+    const nested = compareZoneFolders(
+      join(zonesDir, entry.name, "zones"),
+      zonesHere.flatMap((z) => z.subZones ?? []),
+      `${prefix}${entry.name}/zones/`,
+    );
+    if (existsSync(join(zonesDir, entry.name, "zones")) && !zonesHere.some((z) => z.subZones?.length)) {
+      stale.push(`${prefix}${entry.name}/zones`);
+    }
+    stale.push(...nested.stale);
+    missing.push(...nested.missing);
+  }
+  return { stale, missing };
+}
+
+describe("architecture policy: zone folders match zones.json", () => {
+  const zonesPath = join(ROOT, ".sourcevision/zones.json");
+  const zonesDir = join(ROOT, ".sourcevision/zones");
+
+  it("every folder under .sourcevision/zones, at every level, belongs to a zone in zones.json", (ctx) => {
+    if (!existsSync(zonesPath) || !existsSync(zonesDir)) ctx.skip(ANALYSIS_ABSENT);
+
+    const { zones } = JSON.parse(readFileSync(zonesPath, "utf-8"));
+    const { stale, missing } = compareZoneFolders(zonesDir, zones);
+
+    if (stale.length > 0 || missing.length > 0) {
+      expect.fail(
+        [
+          "The .sourcevision/zones folders do not match zones.json:",
+          "",
+          ...stale.map((s) => `  - stale folder: ${s}`),
+          ...missing.map((m) => `  - no summary.json: ${m}`),
+          "",
+          "A stale folder reads as a current zone to every consumer of the baseline.",
+          "Re-run `ndx analyze --deep .` (its prune removes stale folders) and commit the result.",
+        ].join("\n"),
+      );
+    }
+  });
+
+  it("reports a stale folder added back to a copy of the baseline", (ctx) => {
+    if (!existsSync(zonesPath) || !existsSync(zonesDir)) ctx.skip(ANALYSIS_ABSENT);
+
+    const { zones } = JSON.parse(readFileSync(zonesPath, "utf-8"));
+    const parent = zones.find((z) => z.subZones?.length);
+    const copy = mkdtempSync(join(tmpdir(), "ndx-zone-folders-"));
+    try {
+      cpSync(zonesDir, copy, { recursive: true });
+      mkdirSync(join(copy, "retired-zone"));
+      const parentFolder = parent.id.split("/").pop().replace(/:/g, "-");
+      mkdirSync(join(copy, parentFolder, "zones", "retired-sub-zone"));
+
+      const { stale } = compareZoneFolders(copy, zones);
+      expect(stale).toEqual(
+        expect.arrayContaining(["retired-zone", `${parentFolder}/zones/retired-sub-zone`]),
+      );
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Boundary file import-graph edge count assertions
 // ---------------------------------------------------------------------------
 

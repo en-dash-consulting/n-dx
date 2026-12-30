@@ -8,5 +8,12 @@ items:
     lastModified: "2026-12-30T17:47:18.577Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e53e4ab7-9ce7-4db3-991f-40487bbc5358":
-    lastModified: "2026-12-30T17:47:24.421Z"
+    status: "completed"
+    startedAt: "2026-12-30T17:47:45.032Z"
+    completedAt: "2026-12-30T17:50:46.554Z"
+    endedAt: "2026-12-30T17:50:46.554Z"
+    activeIntervals: [{"end":"2026-12-30T17:50:46.554Z","start":"2026-12-30T17:47:45.032Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Level-by-level prune with shared zoneFolderName; 61 stale baseline folders removed; policy check compares .sourcevision/zones with zones.json at every level."
+    lastModified: "2026-12-30T17:50:46.554Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
