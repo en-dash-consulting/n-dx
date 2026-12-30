@@ -19,7 +19,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { summarise } from "../../scripts/unit-tier-register.mjs";
+import { compare, rewriteRows, summarise } from "../../scripts/unit-tier-register.mjs";
 import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -180,16 +180,20 @@ describe("unit-tier guard: work one file leaves for the next in a shared worker"
     expect(r.text).not.toMatch(/KEPT-ALIVE/);
   });
 
-  it("records a leaked call with its owner, and the recorder charges the owner", () => {
+  it("records a leaked call with its owner, and the recorder reports it as a leak with no row", () => {
     const leaked = leakRecording.filter((rec) => rec.reason);
     expect(leaked.map(({ file, owner, reason }) => ({ file, owner, reason }))).toEqual([
       { file: owner("unit/b-runs.case.js"), owner: owner("integration/a-leaks.case.js"), reason: "spawns-process" },
       { file: owner("unit/d-runs.case.js"), owner: owner("unit/c-leaks.case.js"), reason: "spawns-process" },
       { file: owner("unit/d-runs.case.js"), owner: owner("unit/c-leaks.case.js"), reason: "sleeps" },
     ]);
-    const { files } = summarise(leakRecording.map((rec) => JSON.stringify(rec)).join("\n"));
-    expect([...(files.get(owner("unit/c-leaks.case.js"))?.reasons ?? [])].sort()).toEqual(["sleeps", "spawns-process"]);
-    expect([...(files.get(owner("unit/d-runs.case.js"))?.reasons ?? [])]).toEqual([]);
-    expect([...(files.get(owner("unit/b-runs.case.js"))?.reasons ?? [])]).toEqual([]);
+    const summary = summarise(leakRecording.map((rec) => JSON.stringify(rec)).join("\n"));
+    const fixtureFiles = ["integration/a-leaks.case.js", "unit/b-runs.case.js", "unit/c-leaks.case.js", "unit/d-runs.case.js"].map(owner);
+    for (const file of fixtureFiles) expect([...(summary.files.get(file)?.reasons ?? [])]).toEqual([]);
+    expect(summary.leaks).toHaveLength(3);
+    expect(summary.leaks.map(({ owner: o, file, reason }) => ({ file, owner: o, reason }))).toEqual(leaked.map(({ file, owner: o, reason }) => ({ file, owner: o, reason })));
+    const diff = compare(summary, [], process.platform);
+    expect(diff.unregistered).toEqual([]);
+    expect(rewriteRows([], diff, summary, process.platform)).toEqual([]);
   });
 });

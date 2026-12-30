@@ -54,7 +54,8 @@ fix. The running file's register rows do not excuse it and it never keeps one
 of them alive. Top-level code and imports run before the suite, so a call from
 there has no known owner, and the message says so. A recording
 (`NDX_UNIT_TIER_RECORD`) stores the owner, and `scripts/unit-tier-register.mjs`
-charges it.
+reports a call whose owner is another file as a leak, charged to neither file:
+it writes no row for one and exits 1, `--write` included.
 
 **What a sleep is.** A timer settles a promise when its callback is a
 promise's own resolve or reject (`new Promise((r) => setTimeout(r, ms))`), or
