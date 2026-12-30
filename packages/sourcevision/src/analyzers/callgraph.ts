@@ -43,9 +43,15 @@ const isCallGraphSource = (path: string) => {
 /**
  * Extract all function/method definitions from a source file.
  * Returns FunctionNode[] with qualified names for class/object methods.
+ * `parsed` is an already parsed tree of `sourceText` (with parent nodes); it is
+ * read, never modified. Omitted, the text is parsed here.
  */
-export function extractFunctions(sourceText: string, filePath: string): FunctionNode[] {
-  const sf = parseJsTsSource(filePath, sourceText);
+export function extractFunctions(
+  sourceText: string,
+  filePath: string,
+  parsed: ts.SourceFile = parseJsTsSource(filePath, sourceText),
+): FunctionNode[] {
+  const sf = parsed;
   const functions: FunctionNode[] = [];
 
   function getLineAndCol(pos: number): { line: number; column: number } {
@@ -256,13 +262,15 @@ interface RawCall {
  * Extract all function calls from a source file.
  * Uses FunctionNode[] to determine which enclosing function is the "caller".
  * Calls at module level use "<module>" as the caller.
+ * `parsed` is as for {@link extractFunctions}: read, never modified.
  */
 export function extractCalls(
   sourceText: string,
   filePath: string,
   functions: FunctionNode[],
+  parsed: ts.SourceFile = parseJsTsSource(filePath, sourceText),
 ): RawCall[] {
-  const sf = parseJsTsSource(filePath, sourceText);
+  const sf = parsed;
   const calls: RawCall[] = [];
 
   // Build a position-based lookup for enclosing function
@@ -638,10 +646,12 @@ export async function analyzeCallGraph(
       continue;
     }
 
-    const functions = extractFunctions(sourceText, file.path);
+    // One parse feeds both extractors.
+    const parsed = parseJsTsSource(file.path, sourceText);
+    const functions = extractFunctions(sourceText, file.path, parsed);
     allFunctions.push(...functions);
 
-    const rawCalls = extractCalls(sourceText, file.path, functions);
+    const rawCalls = extractCalls(sourceText, file.path, functions, parsed);
 
     // Only this file's functions can be same-file callees; prior files' and
     // kept (unchanged, unparsed) files' functions never match file.path.

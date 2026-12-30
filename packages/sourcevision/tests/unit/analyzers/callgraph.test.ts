@@ -7,6 +7,8 @@ import {
   extractCalls,
   analyzeCallGraph,
 } from "../../../src/analyzers/callgraph.js";
+import { parseJsTsSource } from "../../../src/analyzers/ts-source.js";
+import ts from "@typescript/typescript6";
 import { analyzeInventory } from "../../../src/analyzers/inventory.js";
 import { analyzeImports } from "../../../src/analyzers/imports.js";
 import type { InventoryResult } from "../../../src/analyzers/inventory.js";
@@ -290,6 +292,52 @@ describe("extractCalls", () => {
     // createBuilder() is direct, createBuilder().build() is method on return value
     expect(calls.length).toBeGreaterThanOrEqual(1);
     expect(calls.some((c) => c.callee === "createBuilder")).toBe(true);
+  });
+});
+
+// ── shared parsed source ────────────────────────────────────────────────────
+
+describe("extractFunctions and extractCalls with a shared parsed source", () => {
+  const source = `
+    import { helper } from "./helper";
+    export class Service {
+      run() { this.step(); helper(); }
+      step() { return [1].map((n) => n + 1); }
+    }
+    export const make = () => new Service().run();
+    function local() { make(); }
+    local();
+  `;
+
+  /** Every node's kind and span, in walk order: a change to the tree changes it. */
+  function treeShape(sf: ts.SourceFile): string {
+    const parts: string[] = [];
+    const visit = (node: ts.Node): void => {
+      parts.push(`${node.kind}:${node.pos}-${node.end}:${node.parent?.kind ?? "-"}`);
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    return parts.join(",");
+  }
+
+  it("gives the same functions and calls as extracting from text, and leaves the tree as it was", () => {
+    const fromTextFns = extractFunctions(source, "svc.ts");
+    const fromTextCalls = extractCalls(source, "svc.ts", fromTextFns);
+
+    const parsed = parseJsTsSource("svc.ts", source);
+    const before = treeShape(parsed);
+    const sharedFns = extractFunctions(source, "svc.ts", parsed);
+    const sharedCalls = extractCalls(source, "svc.ts", sharedFns, parsed);
+
+    expect(fromTextFns.length).toBeGreaterThan(0);
+    expect(fromTextCalls.length).toBeGreaterThan(0);
+    expect(sharedFns).toEqual(fromTextFns);
+    expect(sharedCalls).toEqual(fromTextCalls);
+    expect(treeShape(parsed)).toBe(before);
+
+    // Reusing the same tree again gives the same answer.
+    expect(extractFunctions(source, "svc.ts", parsed)).toEqual(fromTextFns);
+    expect(extractCalls(source, "svc.ts", sharedFns, parsed)).toEqual(fromTextCalls);
   });
 });
 
