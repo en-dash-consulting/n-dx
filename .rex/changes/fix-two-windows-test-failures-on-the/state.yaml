@@ -10,6 +10,7 @@ items:
     resolutionDetail: "ci-merge-queue-trigger test normalizes CRLF to LF on read; codex-scratch afterEach rm spreads RM_RETRY."
     appliedAt: "2026-12-28T15:49:53.749Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.3"
     createdAt: "2026-12-28T15:47:20.068Z"
     lastModified: "2026-12-28T15:49:53.749Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
