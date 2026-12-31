@@ -18,7 +18,7 @@ import type { LLMConfig } from "../../src/llm-types.js";
 
 describe("resolveReviewModel — precedence", () => {
   it("falls back to the vendor's recommended reviewer with no config", () => {
-    expect(resolveReviewModel("claude")).toBe("claude-opus-5-5");
+    expect(resolveReviewModel("claude")).toBe("claude-opus-5-6");
     expect(resolveReviewModel("codex")).toBe(NEWEST_MODELS.codex);
     expect(resolveReviewModel("google")).toBe(TIER_MODELS.google.heavy);
   });
@@ -48,7 +48,7 @@ describe("resolveReviewModel — precedence", () => {
   });
 
   it("expands a shorthand alias in the override", () => {
-    expect(resolveReviewModel("claude", undefined, "opus")).toBe("claude-opus-5-5");
+    expect(resolveReviewModel("claude", undefined, "opus")).toBe("claude-opus-5-6");
   });
 
   it("preserves an intentional older Codex review pin", () => {

@@ -1076,7 +1076,7 @@ async function testApiConnection(apiKey, endpoint, model) {
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        model: model || "claude-sonnet-5-5",
+        model: model || "claude-sonnet-5-6",
         max_tokens: 1,
         messages: [{ role: "user", content: "hi" }],
       }),
@@ -2830,8 +2830,8 @@ Claude settings (.n-dx.json / .n-dx.local.json — shared across all packages):
                                     value applies only once the repository is trusted.
   claude.model             string    Default Claude model for API calls (optional)
                                     Override the default model used by all packages.
-                                    Examples: claude-sonnet-5-5, claude-opus-5-5
-                                    Default: claude-sonnet-5-5
+                                    Examples: claude-sonnet-5-6, claude-opus-5-6
+                                    Default: claude-sonnet-5-6
   claude.lightModel        string    Model override for light-weight tasks (optional)
                                     When set, light-tier tasks use this model instead of
                                     the default haiku. Use for cost/latency optimization.
@@ -2943,6 +2943,9 @@ Task routing (which model serves which kind of call):
                                     "free" has no built-in model — a class routed free falls
                                     through to light until you set one here.
                                       n-dx config llm.tiers.claude.light claude-haiku-5-5
+                                    The claude heavy tier and review default, claude-opus-5-6,
+                                    need 30-day data retention. Zero-data-retention orgs pin
+                                    claude-opus-5-5 in llm.tiers.claude.heavy and llm.reviewModel.
   llm.routes.<class>       string    Tier a task class resolves to: light, standard, heavy, or
                                     free. Overrides the built-in default for that class.
                                     <class> may be exact ("prd.rename") or a glob prefix
@@ -3259,7 +3262,7 @@ Examples:
   n-dx config claude.cli_path /path --force    Set without validation
   n-dx config claude.api_endpoint https://proxy.example.com
                                                Set custom API endpoint
-  n-dx config claude.model claude-opus-5-5     Set default model for API calls
+  n-dx config claude.model claude-opus-5-6     Set default model for API calls
   n-dx config llm.vendor claude                Set active LLM vendor to Claude
   n-dx config llm.vendor codex                 Set active LLM vendor to Codex
   n-dx config llm.vendor google                Set active LLM vendor to Google (Gemini)
@@ -3275,7 +3278,7 @@ Examples:
   n-dx config credentials.claude               Store a Claude API key (hidden prompt)
   n-dx config llm.claude.auth api              Use the API key, from any source
   n-dx config llm.claude.auth cli              Use the claude CLI login only
-  n-dx config llm.claude.model claude-opus-5-5 Set Claude model (llm namespace)
+  n-dx config llm.claude.model claude-opus-5-6 Set Claude model (llm namespace)
   n-dx config llm.codex.cli_path /usr/local/bin/codex
                                                Set Codex CLI path
   n-dx config llm.autoFailover true            Enable automatic model/vendor failover
