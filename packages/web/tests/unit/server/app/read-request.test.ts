@@ -62,13 +62,18 @@ describe("reading what somebody typed", () => {
     ["seven lines of done", { ...DRAFT, done: Array(7).fill("x") }],
     ["no steps", { ...DRAFT, steps: [] }],
     ["six steps", { ...DRAFT, steps: Array(6).fill("x") }],
-    ["a label of nine words", { ...DRAFT, label: "one two three four five six seven eight nine" }],
     ["the words handed back as the finish line", { ...DRAFT, done: ["Let people pay with a gift card."] }],
     ["the words handed back as what changes", { ...DRAFT, plain: SAID }],
     ["a shape nobody asked for", { of: "run", command: "ls" }],
     ["a list", [DRAFT.label]],
   ])("refuses %s", (_, reply) => {
     expect(read(reply)).toBeNull();
+  });
+
+  it("keeps a good plan whose name is too long, and shortens the name", () => {
+    const named = (label: string) => read({ ...DRAFT, label });
+    expect(named("one two three four five six seven eight nine ten")).toMatchObject({ draft: { label: "one two three four five six seven eight nine ten" } });
+    expect(named("one two three four five six seven eight nine ten, eleven")).toMatchObject({ draft: { label: "one two three four five six seven eight nine ten…" } });
   });
 
   it("asks what would be different after nonsense or no answer, whatever was typed", async () => {
@@ -95,13 +100,13 @@ describe("after two answers", () => {
     const got = await reading(ANSWERED, { ...DRAFT, assumed: "Only cards from your own shop." }, prompts);
     expect(got).toMatchObject({ of: "draft", draft: { label: DRAFT.label, assumed: "Only cards from your own shop." } });
     expect(prompts).toHaveLength(1);
-    expect(prompts[0]).not.toContain('"of":"question"');
+    expect([...prompts[0]!.matchAll(/"of":"(\w+)"/g)].map((shape) => shape[1])).toEqual(["draft"]);
     expect(prompts[0]).toContain('"assumed"');
     for (const words of ["The usual ones", "Which ones are usual?", "You know"]) expect(prompts[0]).toContain(words);
   });
 
-  it("asks nothing more, whatever the model wants to know", async () => {
-    const err = await reading(ANSWERED, WHICH).then(() => null, (thrown: unknown) => thrown);
+  it.each([WHICH, { of: "already", id: "R1" }, { of: "answer", said: "Yes, it does." }])("takes nothing but a draft, so it can't go round again ($of)", async (reply) => {
+    const err = await reading(ANSWERED, reply).then(() => null, (thrown: unknown) => thrown);
     expect(err).toBeInstanceOf(ActRefused);
     expect((err as ActRefused).reply.ways).toEqual([
       { label: "Try again", act: "read", args: ANSWERED }, { label: "Save it as it is", act: "save", args: ANSWERED },
@@ -114,6 +119,13 @@ describe("after two answers", () => {
     expect(prompts[0]).toContain("Do not ask that again");
     expect(prompts[0]).not.toContain('"assumed"');
     expect(promptFor(SAID, [], FACTS)).not.toContain("Do not ask that again");
+  });
+
+  it("is told to take a person at their word who said it is something else, or something to build", () => {
+    for (const told of ["Never when they answered that it is something else", "Never when they answered that it is something to build"]) {
+      expect(promptFor(SAID, BEFORE, FACTS)).toContain(told);
+      expect(promptFor(SAID, [], FACTS)).not.toContain(told);
+    }
   });
 
   it("says nothing about what was taken for granted when the model did not", () => {

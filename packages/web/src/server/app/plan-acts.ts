@@ -83,11 +83,15 @@ export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanE
   return { tree: next, id, log: { event: "item_added", detail: `Added change: ${title} (via app)` } };
 }
 
-/** What was typed, each answer under what was asked, and what the plan took for granted. */
+/**
+ * What was typed, each answer under what was asked, and what the plan took for
+ * granted. That was written before the person changed any line, so the lines win.
+ */
 function wordsOf(args: AppActs["save"]): string {
   const answers = answersIn(args).map(({ question, answer }) => (question ? `${question}\n${answer}` : answer));
   const assumed = args.draft?.assumed;
-  return [args.said, ...answers, ...(assumed ? [`Taken for granted: ${assumed}`] : [])].join("\n\n");
+  const granted = assumed ? [`Taken for granted, unless what was agreed on says otherwise: ${assumed}`] : [];
+  return [args.said, ...answers, ...granted].join("\n\n");
 }
 
 /**

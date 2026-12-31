@@ -139,7 +139,7 @@ describe("read", () => {
     expect(again.reading.draft.assumed).toBe("You mean the first page.");
     idOf((await act("save", { ...args, draft: again.reading.draft })).reply);
     const saved = Object.values(planOnDisk()).find((text) => text.includes("Make it nicer"));
-    for (const words of ["You know", "Which one is that?", "Taken for granted: You mean the first page."]) expect(saved).toContain(words);
+    for (const words of ["You know", "Which one is that?", "says otherwise: You mean the first page."]) expect(saved).toContain(words);
   });
 
   it("makes one light call with no tools, in an empty folder, and records what it used", async () => {
@@ -244,11 +244,17 @@ describe("save", () => {
 
   it("asks whether it is new or a fix when nobody could tell, and either answer saves it once", async () => {
     const { fix: _, ...unsaid } = DRAFT;
-    const args = { said: SAID, draft: { ...unsaid, part: AREA } };
+    const args = {
+      said: SAID, before: [{ question: "Which cards?", answer: "Ours" }], question: "Which are yours?", answer: "The blue ones",
+      draft: { ...unsaid, part: AREA, assumed: "Only blue cards." },
+    };
     const before = planOnDisk();
     const { status, reply } = await act("save", args);
     expect(status).toBe(409);
-    expect(reply).toMatchObject({ ok: false, ways: [{ label: "It's something new", act: "save" }, { label: "It's a fix, sort it later", act: "save" }] });
+    expect(reply).toMatchObject({ ok: false, ways: [
+      { label: "It's something new", act: "save", args: { ...args, draft: { ...args.draft, fix: false } } },
+      { label: "It's a fix, sort it later", act: "save", args: { ...args, draft: { ...args.draft, fix: true } } },
+    ] });
     expect(planOnDisk()).toEqual(before);
     if (reply.ok || !("act" in reply.ways[0]!)) throw new Error("There is no way on");
     const id = idOf((await act(reply.ways[0].act, reply.ways[0].args)).reply);
