@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join, posix } from "node:path";
-import { DATA_FILES } from "../../shared/index.js";
+import { DATA_FILES, isRecord } from "../../shared/index.js";
 import type { AppEdge, AppGap, AppNode } from "../../shared/index.js";
 import { deriveNeedsWork } from "../domain-gateway.js";
 import type { Manifest, ReadinessScore, Zones } from "../domain-gateway.js";
@@ -48,14 +48,23 @@ export async function readCode(svDir: string, files: ReadFiles): Promise<Analysi
   } : null;
 }
 
+/** Null only when the file is not there. */
 async function jsonAt(path: string): Promise<unknown> {
+  let value: unknown;
   try {
-    return JSON.parse(await readFile(path, "utf-8"));
+    value = JSON.parse(await readFile(path, "utf-8"));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw err;
   }
+  if (!isRecord(value)) throw new Error("it does not hold an analysis");
+  return value;
 }
+
+/** Said beside the records of an analysis that was read before the last one could not be. */
+export const CODE_FROM_BEFORE: AppGap = {
+  about: "code", said: "What is known about the code could not be read again, so this is from before.",
+};
 
 /** What is said while there is no analysis to show. */
 export function codeGap(missing: Missing): AppGap {

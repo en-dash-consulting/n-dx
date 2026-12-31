@@ -8,7 +8,8 @@
 
 import { hostname } from "node:os";
 import { isRecord } from "../../shared/index.js";
-import { digestRun, type RunDigest } from "../routes-worktrees.js";
+import { CONFIG_FIELD_META } from "../hench-config-fields.js";
+import { digestRun,type RunDigest } from "../routes-worktrees.js";
 import { readDiagnosis } from "../run-diagnosis.js";
 import { planRowsOf, type PlanRow } from "./claude-week.js";
 import type { RecordedFinding } from "./findings.js";
@@ -53,8 +54,6 @@ export interface RunFacts extends Pick<
   quick?: QuickReviewFacts;
   /** The full test gate ran, and how it went. */
   gate?: { passed: boolean };
-  /** Test files a recorded, passing test run named. */
-  passedTests: string[];
   log: RunLog;
 }
 
@@ -80,7 +79,6 @@ export function runFactsOf(record: Record<string, unknown>): Omit<RunFacts, "log
       typeof c.sha === "string" && typeof c.subject === "string" ? [{ sha: c.sha, subject: c.subject }] : []),
     ...(quick ? { quick } : {}),
     ...(gate.ran === true ? { gate: { passed: gate.passed === true } } : {}),
-    passedTests: passedTestsOf(record),
   };
 }
 
@@ -92,11 +90,23 @@ export function ranHere(run: Pick<RunFacts, "host">): boolean {
   return !run.host || run.host === hostname();
 }
 
+/** The most reviewers hench starts. The field list is held to hench's own schema. */
+const MOST_REVIEWERS = CONFIG_FIELD_META.find((f) => f.path === "quickReview.reviews")!.max!;
+
+/** Its review names a number of reviewers there can't be, so that part of it is left out. */
+export function hasDamagedReview({ quickReview }: Record<string, unknown>): boolean {
+  return isRecord(quickReview) && !isReviewers(quickReview.reviews);
+}
+
+function isReviewers(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MOST_REVIEWERS;
+}
+
 function quickOf(value: unknown): QuickReviewFacts | undefined {
-  if (!isRecord(value)) return undefined;
+  if (!isRecord(value) || !isReviewers(value.reviews)) return undefined;
   const fix = recordOf(value.fix);
   return {
-    reviewers: typeof value.reviews === "number" ? value.reviews : 0,
+    reviewers: value.reviews,
     failed: strings(value.failures).flatMap((f) => Number(/^reviewer (\d+):/.exec(f)?.[1] ?? 0) || []),
     notRun: value.notRun !== undefined,
     findings: listOf(value.findings).flatMap(findingOf),
@@ -121,14 +131,6 @@ function findingOf(f: Record<string, unknown>): RecordedFinding[] {
     ...(typeof f.reason === "string" ? { reason: f.reason } : {}),
     ...(typeof f.sameAs === "string" ? { sameAs: f.sameAs } : {}),
   }];
-}
-
-/** None when the tests after the task did not pass, or the full gate after them did not. */
-function passedTestsOf(record: Record<string, unknown>): string[] {
-  const after = recordOf(recordOf(record.structuredSummary).postRunTests);
-  const gate = recordOf(record.testGate);
-  if (after.ran !== true || after.passed !== true || (gate.ran === true && gate.passed !== true)) return [];
-  return strings(after.targetedFiles);
 }
 
 function isQuickStage(value: unknown): value is QuickStage {

@@ -4,7 +4,7 @@
  * @see src/server/app/requests.ts
  */
 import { describe, it, expect } from "vitest";
-import type { V2Tree } from "../../../../src/server/rex-gateway.js";
+import { findActionableWork, type V2Tree } from "../../../../src/server/rex-gateway.js";
 import { planOf } from "../../../../src/server/app/plan.js";
 import { CLOSED_REQUESTS_SENT, composeRequests, readRequests } from "../../../../src/server/app/requests.js";
 
@@ -39,6 +39,7 @@ describe("a request", () => {
       priority: "High",
       size: 0,
       order: 0,
+      turn: 1,
     });
   });
 
@@ -163,5 +164,54 @@ describe("which requests are sent, in what order", () => {
 
   it("counts nothing when all of them are sent", () => {
     expect(compose([change("a")])).toMatchObject({ leftOut: 0 });
+  });
+
+  it("counts only kept ones among those left out", () => {
+    const at = (i: number) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString();
+    const closed = Array.from({ length: CLOSED_REQUESTS_SENT + 5 }, (_, i) =>
+      change(`k${i}`, i < 3 ? { status: "cancelled", endedAt: at(i) } : { status: "completed", completedAt: at(i) }));
+    expect(compose(closed).leftOut).toBe(2);
+  });
+});
+
+describe("when a request would be started", () => {
+  const product = [node("area", "pay", { children: [node("capability", "card")] })];
+  const whenOf = (changes: Fields[]) => Object.fromEntries(compose(changes, product).nodes.filter((n) => n.kind === "request")
+    .map((n) => [n.id, n.turn ?? n.held ?? null]));
+
+  it("has a turn in the order of rex's own selection, or says what holds it", () => {
+    const changes = [
+      change("low", { priority: "low" }),
+      change("later", { status: "deferred" }),
+      change("stopped", { status: "blocked" }),
+      change("inbox", { needsPlacement: true, priority: "critical" }),
+      change("waits", { priority: "critical", blockedBy: ["low"] }),
+      change("holds", { children: [change("inner", { priority: "high" }), change("inner-off", { status: "deferred" })] }),
+      change("off", { status: "deferred", children: [change("in-off"), change("in-off-too", { children: [node("task", "t0")] })] }),
+      change("again", { status: "failing", priority: "low" }),
+      change("steps", { children: [node("task", "t1", { status: "completed" }), node("task", "t2", { priority: "critical" }), node("task", "t3")] }),
+      change("step-off", { children: [node("task", "t4", { status: "deferred" }), node("task", "t5", { blockedBy: ["t4"] })] }),
+      change("step-stopped", { children: [node("task", "t6", { status: "blocked" })] }),
+      change("step-waits", { children: [node("task", "t7", { blockedBy: ["low"] })] }),
+      change("built", { children: [node("task", "t8", { status: "completed", blockedBy: ["low"] })] }),
+      change("both", { children: [change("inside", { priority: "low" }), node("task", "t9", { priority: "high" })] }),
+    ];
+    const when = whenOf(changes);
+    expect(when).toMatchObject({
+      later: "put off", stopped: "blocked", inbox: "no part", waits: "waits", "inner-off": "put off", "in-off": "put off", "in-off-too": "put off",
+      "step-off": "put off", "step-stopped": "blocked", "step-waits": "waits",
+      // They only hold others, or have nothing left to build.
+      holds: null, off: null, built: null,
+    });
+    const started = Object.keys(when).filter((id) => typeof when[id] === "number").sort((a, b) => (when[a] as number) - (when[b] as number));
+    const units = findActionableWork({ product, changes } as unknown as V2Tree).map((u) => u.change.id);
+    expect(started).toEqual([...new Set(units)]);
+    expect(started).toEqual(["again", "steps", "inner", "both", "low", "inside"]);
+    expect(started.map((id) => when[id])).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("has neither once it is closed", () => {
+    const { nodes } = compose([change("k", { status: "completed" }), change("x", { status: "cancelled" })]);
+    for (const n of nodes) for (const field of ["turn", "held"]) expect(n).not.toHaveProperty(field);
   });
 });

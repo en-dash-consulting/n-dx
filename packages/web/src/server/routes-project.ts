@@ -11,6 +11,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { join, basename } from "node:path";
 import { exec, parseGitRemoteUrl } from "@n-dx/llm-client";
+import { isRecord } from "../shared/index.js";
 import type { ServerContext } from "./types.js";
 import { WorkspaceScoped } from "./workspace-scoped.js";
 import { jsonResponse } from "./response-utils.js";
@@ -71,17 +72,20 @@ export function clearProjectMetadataCache(): void {
 // Extraction helpers
 // ---------------------------------------------------------------------------
 
-/** Read and parse package.json from the project directory. */
-function readPackageJson(
-  projectDir: string,
-): { name?: string; description?: string; version?: string } | null {
+/** Read and parse package.json from the project directory: empty when there is none, null when it cannot be read. */
+function readPackageJson(projectDir: string): Record<string, unknown> | null {
   const pkgPath = join(projectDir, "package.json");
-  if (!existsSync(pkgPath)) return null;
+  if (!existsSync(pkgPath)) return {};
   try {
-    return JSON.parse(readFileSync(pkgPath, "utf-8"));
+    const value: unknown = JSON.parse(readFileSync(pkgPath, "utf-8"));
+    return isRecord(value) ? value : null;
   } catch {
     return null;
   }
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
 }
 
 /** Run a git command in the project directory, returning trimmed stdout or null on failure. */
@@ -111,21 +115,28 @@ async function extractGitInfo(projectDir: string): Promise<GitInfo | null> {
   return { branch, sha, remoteUrl, repoName };
 }
 
-/** What the project calls itself, read without asking git. */
-export function projectNameOf(projectDir: string): Omit<ProjectMetadata, "git" | "cliName"> {
+/**
+ * What the project calls itself, read without asking git. `unread` when its
+ * package.json is damaged, or the name or description in it is not text.
+ */
+export function projectNameOf(projectDir: string): Omit<ProjectMetadata, "git" | "cliName"> & { unread: boolean } {
   const pkg = readPackageJson(projectDir);
+  const name = stringOrNull(pkg?.name);
+  const named = name !== null && name.trim() !== "";
   return {
-    name: pkg?.name || basename(projectDir),
-    description: pkg?.description ?? null,
-    version: pkg?.version ?? null,
-    nameSource: pkg?.name ? "package.json" : "directory",
+    name: named ? name : basename(projectDir),
+    description: stringOrNull(pkg?.description),
+    version: stringOrNull(pkg?.version),
+    nameSource: named ? "package.json" : "directory",
+    unread: !pkg || [pkg.name, pkg.description].some((v) => v !== undefined && typeof v !== "string"),
   };
 }
 
 /** Build project metadata for the given directory. */
 export async function extractProjectMetadata(projectDir: string): Promise<ProjectMetadata> {
+  const { unread: _, ...named } = projectNameOf(projectDir);
   return {
-    ...projectNameOf(projectDir),
+    ...named,
     git: await extractGitInfo(projectDir),
     cliName: readCliName(projectDir),
   };
