@@ -147,7 +147,7 @@ function SectionBody({ id, shop, waiting }: { id: string; shop: Shop; waiting: N
       const serious = shop.findings.some((f) => f["state"] === "open" && f["weight"] === "serious");
       const files = shop.code.reduce((n, c) => n + Number(c["files"]), 0);
       const sub = shop.code.length ? `${count(files, "file")} in ${count(shop.code.length, "group")}` : undefined;
-      return <Row to="/health" tone={shop.missing("code") ? "off" : serious ? "stop" : "go"} title={healthLine(shop)} sub={sub} />;
+      return <Row to="/health" tone={shop.codeUnread ? "off" : serious ? "stop" : "go"} title={healthLine(shop)} sub={sub} />;
     }
   }
 }

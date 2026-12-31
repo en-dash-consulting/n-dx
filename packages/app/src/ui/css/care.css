@@ -1,0 +1,104 @@
+/* Project health, Usage and This computer. Names wrap as text and are never cut. */
+
+/* what was found, beside the map of the code */
+.nx-atlas { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1rem; align-items: start; }
+/* Stays in sight while the map beside it is longer. */
+.nx-findings { position: sticky; top: 1rem; }
+.nx-findings h2 { min-width: 0; overflow-wrap: anywhere; }
+.nx-findings > .nx-more, .nx-panel > .nx-more { justify-self: start; }
+.nx-finding { display: flex; gap: .8rem; padding: .8rem 0; border-top: 1px solid var(--edge); }
+.nx-finding:first-child { border-top: 0; padding-top: 0; }
+.nx-finding > .nx-dot { margin-top: .45rem; }
+.nx-finding > div { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: .3rem; }
+.nx-finding p { color: var(--dim); overflow-wrap: anywhere; }
+.nx-finding .fix { color: var(--ink); }
+.nx-finding .places { display: flex; flex-wrap: wrap; gap: 0 .5rem; font-size: .8125rem; }
+.nx .nx-finding .places button { min-height: 1.5rem; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.nx-finding .nx-actions:empty { display: none; }
+
+/* the map of the code: cells of one width, in as many rows as they need */
+.nx-code { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+.nx-code section { display: grid; gap: .4rem; }
+.nx-page .nx-code h3 { font-size: .8125rem; color: var(--dim); }
+.nx-code ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: .5rem; }
+.nx-code li { display: grid; min-width: 0; }
+.nx .nx-code .stack {
+  position: relative;
+  display: block;
+  min-width: 0;
+  padding: .3rem .25rem .45rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  text-align: center;
+}
+.nx .nx-code .stack:hover { background: var(--lift); }
+.nx .nx-code .stack[aria-pressed="true"] {
+  border-color: var(--press);
+  background: color-mix(in oklab, var(--press) 9%, var(--panel));
+}
+.nx-code svg { display: block; width: 4.4rem; height: auto; margin-inline: auto; }
+/* The picture alone steps back: a name has to stay readable. */
+.nx-code .dim svg { opacity: .3; }
+.nx-code .dim b { color: var(--dim); }
+.nx-code .stack b { display: block; font-size: .8125rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.nx .nx-code .stack small { font-size: .75rem; }
+.nx-code .beacon circle { fill: var(--rising); stroke: var(--panel); stroke-width: 1.5; }
+.nx-code .beacon.bad circle { fill: var(--stop); }
+.nx-code .beacon text { fill: #080a14; font: 800 13px var(--graview-font-body); }
+.nx-legend .bad { background: var(--stop); }
+
+/* the release checklist */
+.nx-release { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: .5rem 1.4rem; }
+.nx-release li { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.nx-release svg { color: var(--ask); }
+.nx-release.in svg { color: var(--go); }
+
+/* the week's plan */
+.nx-page.narrow .nx-panel > .nx-bar, .nx-share { height: .8rem; border-radius: 6px; }
+.nx-panel > .nx-bar i { border-radius: 6px; }
+.nx-share { display: flex; gap: 2px; overflow: hidden; background: color-mix(in oklab, var(--dim) 22%, var(--panel)); }
+.nx-share i { flex: none; height: 100%; min-width: 2px; }
+.nx .nx-share + .nx-legend { justify-content: flex-start; }
+.nx-legend li { display: inline-flex; align-items: center; gap: .4rem; }
+.nx .nx-limit select { width: auto; }
+
+/* this computer */
+.nx-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .8rem; }
+.nx-tiles > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  padding: .9rem 1rem;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+.nx-tiles dd { font: 600 1.5rem/1.2 var(--graview-font-display); font-variant-numeric: tabular-nums; }
+.nx-tiles dt { color: var(--dim); font-size: .8125rem; }
+.nx-programs li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .2rem .8rem;
+  padding: .6rem 0;
+  border-top: 1px solid var(--edge);
+}
+.nx-programs:not(.nx-programs .nx-programs) > li:first-child > div { border-top: 0; }
+.nx .nx-programs .nx-programs { padding-inline-start: 1.6rem; }
+.nx-programs span:not(.nx-dot, .nx-chip) { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-programs b, .nx-copies b { font-weight: 600; }
+.nx-copies > li {
+  display: grid;
+  justify-items: start;
+  gap: .2rem;
+  padding: .75rem 0;
+  border-top: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.nx-copies > li:first-child { border-top: 0; }
+.nx-copies p, .nx-copies ul { color: var(--dim); font-size: .8125rem; }
+
+@container main (max-width: 46rem) {
+  .nx-atlas { grid-template-columns: minmax(0, 1fr); }
+  .nx-findings { position: static; }
+}

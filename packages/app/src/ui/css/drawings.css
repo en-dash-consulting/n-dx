@@ -6,6 +6,7 @@
 .hue-works { --c: var(--works); }
 .hue-building { --c: var(--rising); }
 .hue-trying { --c: var(--new); }
+.hue-bad { --c: var(--stop); }
 .iso polygon { stroke: color-mix(in oklab, var(--c) 30%, #000); stroke-width: .5; stroke-linejoin: round; }
 .iso .roof { fill: color-mix(in oklab, var(--c) 86%, #fff); }
 .iso .right { fill: color-mix(in oklab, var(--c) 72%, #0a0c1c); }

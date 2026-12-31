@@ -1,6 +1,6 @@
 import type { Rec } from "../domain/usage.js";
 import { isWrong, pathOf, type Req, type Shop } from "./model.js";
-import { list, sentence } from "./words.js";
+import { againAt, list, sentence } from "./words.js";
 
 /*
  * WHAT WAITS FOR THE PERSON. Derived from the records every time, so nothing
@@ -15,7 +15,7 @@ const heldBy = (shop: Shop, ai: Rec) => shop.inFlight.filter((r) => r.ai?.id ===
 function needOfAi(shop: Shop, ai: Rec, held: Req[]): Need {
   const out = ai["state"] === "signed out", names = list(held.map((r) => `“${r.label}”`));
   const how = held.every((r) => r.standing === "paused") ? "paused" : "waiting for it";
-  const until = !out && ai["until"] ? `It can be used again at ${String(ai["until"])}.` : "";
+  const until = out ? "" : againAt(ai["until"]);
   const nothing = shop.missing("runs") ? "" : "Nothing is waiting for it.";
   return {
     id: ai.id, tone: "stop", action: "See options", to: "/usage",

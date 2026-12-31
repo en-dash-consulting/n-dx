@@ -42,6 +42,14 @@ export function lasted(seconds: number): string {
 const written = (iso: string, now: string, how: Intl.DateTimeFormatOptions) => new Date(noon(iso)).toLocaleDateString(
   "en-US", { ...how, timeZone: "UTC", ...(iso.slice(0, 4) === now.slice(0, 4) ? {} : { year: "numeric" }) },
 );
+/** "tomorrow at 9:21 AM", "on Wednesday, January 6 at 9:21 AM", for a moment that is still to come. */
+export function comesAt(iso: string, now: string): string {
+  const day = dayHere(iso), days = Math.round((noon(day) - noon(dayHere(now))) / DAY);
+  const when = days <= 0 ? "today" : days === 1 ? "tomorrow" : `on ${weekdayOf(day, dayHere(now))}`;
+  return `${when} at ${new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+/** When an AI at its limit can work again. Empty when nobody said. */
+export const againAt = (until: unknown) => (until ? `It can be used again at ${String(until)}.` : "");
 /** "February 11" */
 export const dayOf = (iso: string, now: string) => written(iso, now, { month: "long", day: "numeric" });
 /** "Wednesday, February 11" */
@@ -127,16 +135,20 @@ export function countText(shop: Shop): string {
 }
 
 export function healthLine(shop: Shop): string {
-  if (shop.missing("code")) return "The code can't be read yet";
+  if (shop.codeUnread) return "The code can't be read yet";
   const inState = (state: string) => shop.findings.filter((f) => f["state"] === state).length;
   const open = inState("open"), fixing = inState("fixing");
-  return `${open ? `${count(open, "thing")} worth fixing` : "Nothing to fix"}${fixing ? ` · ${fixing} being fixed` : ""}`;
+  // The ones that were left out of the answer are worth fixing too.
+  const none = shop.more("finding") ? "Nothing listed to fix" : "Nothing to fix";
+  return `${open ? `${count(open, "thing")} worth fixing` : none}${fixing ? ` · ${fixing} being fixed` : ""}`;
 }
 
+/** Memory, never as zero while something uses it. */
+export const gigabytes = (n: number) => (n < 0.1 ? "under 0.1 GB" : `${n.toFixed(1)} GB`);
 export function machineLine(shop: Shop): string {
   const { programs, memory } = shop.machine;
   if (!programs) return shop.missing("computer") ? "This computer can't be read" : "Nothing running";
-  return `${count(programs, "program")}${memory === undefined ? "" : ` · ${memory.toFixed(1)} GB`}`;
+  return `${count(programs, "program")}${memory === undefined ? "" : ` · ${gigabytes(memory)}`}`;
 }
 
 /** When there is no AI to name. Which ones are connected is read from this computer. */

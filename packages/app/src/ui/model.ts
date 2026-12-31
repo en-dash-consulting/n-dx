@@ -2,7 +2,7 @@ import { useStoreTick, type PageContext } from "@graview/pages";
 import type { AppActName, WhereItIs } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { AppSchema, StageName } from "../domain/schema.js";
-import { weekOf, type Rec, type Records } from "../domain/usage.js";
+import { splitOf, weekOf, type Rec, type Records } from "../domain/usage.js";
 import type { Said } from "../source/store.js";
 import { useLive } from "./live-context.js";
 
@@ -85,6 +85,27 @@ export interface Does {
 }
 /** A part of the product, and how many of the things it is for work today. */
 export interface Part { id: string; label: string; one?: string; leftOut?: boolean; works: number; does: Does[]; rules: Rec[] }
+
+/** Something the analysis found worth fixing. */
+export interface Finding {
+  id: string; label: string; why?: string; fix?: string; weight: "serious" | "worth a look"; state: "open" | "fixing" | "fine";
+  /** The groups of code it was found in. */
+  where: Rec[];
+  /** The request that fixes it, once there is one. */
+  request?: Rec;
+}
+/** A group of files that work together. */
+export interface CodeGroup {
+  id: string; label: string; one?: string; files: number; tier?: "seen" | "underneath" | "shared";
+  relies: Rec[]; reliedOn: Rec[];
+  /** What is worth fixing in it, without what somebody said is fine. */
+  findings: Finding[];
+}
+/** Something n-dx has running on this computer, and what it started in turn. */
+export interface Program {
+  id: string; label: string; note?: string; state: "fine" | "idle" | "worth a look" | "left behind"; count: number;
+  memory?: number; port?: string; since?: string; mark?: string; started: Program[];
+}
 
 /** Something went wrong with it. A build on another computer has a sentence about that, and nothing wrong with it. */
 export const isWrong = (r: Pick<Req, "trouble" | "elsewhere">) => !!r.trouble && !r.elsewhere;
@@ -189,11 +210,32 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     return { ...p, does, rules: into(p.id, "rule-of"), works: does.filter((d) => d.state === "works").length };
   });
 
+  // The serious ones first, and the ones somebody said are fine last.
+  const place = (f: Finding) => (f.state === "fine" ? 2 : f.weight === "serious" ? 0 : 1);
+  const findings = all("finding").map((f): Finding => {
+    const request = into(f.id, "fixes").find((r) => r["stage"] !== "kept");
+    return { ...(f as unknown as Finding), where: out(f.id, "found-in"), ...(request ? { request } : {}) };
+  }).sort((a, b) => place(a) - place(b));
+  const code = all("code").sort(byOrder).map((c): CodeGroup => ({
+    ...(c as unknown as CodeGroup), relies: out(c.id, "relies-on"), reliedOn: into(c.id, "relies-on"),
+    findings: findings.filter((f) => f.state !== "fine" && f.where.some((w) => w.id === c.id)),
+  }));
+
+  const program = (r: Rec): Program => ({ ...(r as unknown as Program), started: into(r.id, "started-by").sort(byOrder).map(program) });
+  const leftovers = all("leftover").sort(byOrder), sum = (of: Rec[], field: string) => of.reduce((n, r) => n + Number(r[field] ?? 0), 0);
   const running = all("running").sort(byOrder), memory = running.map((r) => r["memory"] as number | undefined);
   const programs = (of: Rec[]) => of.reduce((n, r) => n + Number(r["count"]), 0);
   const plan = builder && weekOf(builder, said.now);
   return {
     project, assistants, builder, requests, running,
+    /** Every AI there is a record of, also one that is not on this computer. The one that builds comes first. */
+    ais: all("assistant").sort((a, b) => Number(b.id === builder?.id) - Number(a.id === builder?.id)),
+    /** An AI's plan this week, and what each project used of it when that is recorded. */
+    weekOf: (ai: Rec) => weekOf(ai, said.now),
+    splitOf: (ai: Rec) => splitOf(g, ai),
+    /** What nothing else here started, each with what it started. */
+    programs: running.filter((r) => !out(r.id, "started-by").length).map(program),
+    leftovers,
     parts: written.filter((p) => !p.leftOut),
     /** With the ones somebody said the project doesn't have, which only correcting shows. */
     written,
@@ -206,12 +248,16 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     trying: standing("trying").sort(byStart),
     kept: standing("kept").sort((a, b) => (b.keptOn ?? "").localeCompare(a.keptOn ?? "")),
     out: standing("out"),
-    findings: all("finding"),
-    code: all("code").sort(byOrder),
+    findings, code, checks: all("check").sort(byOrder),
+    /** Nothing is known about the code. A gap beside groups of code is about the release checklist alone. */
+    codeUnread: !code.length && said.gaps.some((gap) => gap.about === "code"),
     machine: {
       programs: programs(running),
       /** In GB, and only when every program's could be read: part of a sum reads as all of it. */
       memory: memory.every((m) => m !== undefined) ? memory.reduce((n, m) => n + m, 0) : undefined,
+      ports: sum(running, "ports"),
+      /** Copies of the project on disk, besides the main one. */
+      copies: sum(leftovers, "copies"),
       behind: programs(running.filter((r) => r["state"] === "left behind")),
     },
     now: said.now, heardAt: said.heardAt, gaps: said.gaps,

@@ -12,6 +12,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { schema } from "../../packages/app/src/domain/schema.ts";
+import { composeAssistants } from "../../packages/web/src/server/app/assistants.ts";
+import { composeCode } from "../../packages/web/src/server/app/code.ts";
+import { composeComputer } from "../../packages/web/src/server/app/computer.ts";
 import { runFactsOf } from "../../packages/web/src/server/app/run-facts.ts";
 import { readLog } from "../../packages/web/src/server/app/run-log.ts";
 import { composePlan, composeWork } from "../../packages/web/src/server/app/state.ts";
@@ -72,7 +75,42 @@ const work = composeWork({
   unreadRuns: 0,
   unreadLogs: 0,
 });
-const answer = { nodes: [...work.nodes, ...plan.product.nodes], edges: [...work.edges, ...plan.product.edges] };
+
+const zone = (id, files) => ({ id, name: id, description: "", files, entryPoints: [], cohesion: 1, coupling: 0 });
+const code = composeCode({
+  zones: {
+    zones: [zone("counter", ["src/counter/till.ts", "src/counter/bag.ts"]), zone("cellar", ["src/cellar/flour.ts"])],
+    crossings: [{ from: "src/counter/till.ts", to: "src/cellar/flour.ts", fromZone: "counter", toZone: "cellar" }],
+    unzoned: [],
+    findings: [{
+      type: "anti-pattern", pass: 0, scope: "global", severity: "critical", related: ["src/counter/till.ts"],
+      text: "God function: charge in src/counter/till.ts calls 95 unique functions — consider decomposing",
+    }],
+  },
+  manifest: null,
+  readiness: { dimensions: { testing: { score: 90, evidence: [], gaps: [] } } },
+});
+const NOW = Date.parse("2026-03-04T10:00:00.000Z"), later = (hours) => new Date(NOW + hours * 3_600_000).toISOString();
+const assistants = composeAssistants({
+  assistants: { here: { claude: true, codex: true }, builds: "claude" }, missing: null,
+  plans: {
+    codex: {
+      figure: { used: 1, usedAt: later(-1), began: later(-24), resets: later(144), window: { left: 0, resets: later(1) }, fullUntil: later(144) },
+      missing: null,
+    },
+  },
+  troubles: {},
+}, NOW);
+const computer = composeComputer({
+  self: { name: "bakery", port: 54082, startedAt: later(-2), memory: 0.21, registered: true },
+  hub: { port: 3117, startedAt: later(-3) }, servers: [{ pid: 7, port: 5001, name: "feat/scale", of: "copy", old: true }],
+  builds: [{ id: "ringing", title: "A timer", startedAt: later(-1), quiet: true, mine: true }], unclear: 0,
+  copies: [{ name: "feat/scale", inUse: true, unsaved: false }, { name: "feat/door", inUse: false, unsaved: false }],
+  missing: { programs: null, copies: null },
+});
+
+const groups = [work, plan.product, code, assistants, computer];
+const answer = { nodes: groups.flatMap((g) => g.nodes), edges: groups.flatMap((g) => g.edges) };
 
 const declared = new Map(schema.definitions.map((def) => [def.kind, def]));
 
@@ -126,9 +164,16 @@ describe("an answer made by a project's own server", () => {
       review: ["label", "order", "reads", "state"],
       problem: ["label", "order", "state", "where", "why"],
       save: ["label", "ref"],
+      code: ["files", "label", "one", "order", "tier"],
+      finding: ["fix", "label", "state", "weight", "why"],
+      check: ["inPlace", "label", "order"],
+      assistant: ["began", "label", "resets", "role", "state", "until", "used", "usedAt", "windowLeft"],
+      running: ["count", "label", "memory", "note", "order", "port", "ports", "since", "state"],
+      leftover: ["copies", "examples", "label", "order", "state", "tier", "why"],
     });
     expect([...new Set(answer.edges.map((e) => e.kind))].sort()).toEqual([
-      "ability-of", "about", "adds", "after", "raised-by", "review-of", "rule-of", "run-of", "saved-by", "step-of",
+      "ability-of", "about", "adds", "after", "found-in", "raised-by", "relies-on", "review-of", "rule-of", "run-of", "saved-by",
+      "started-by", "step-of",
     ]);
   });
 });

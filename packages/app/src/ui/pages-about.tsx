@@ -96,8 +96,7 @@ function Lately({ shop }: { shop: Shop }) {
 
 /** Only where the code was read: without that there is nothing to say about it, good or bad. */
 function Careful({ shop }: { shop: Shop }) {
-  // A gap beside groups of code is about something else, such as the release checklist, and is said on Project health.
-  const open = shop.findings.filter((f) => f["state"] === "open"), missing = shop.missing("code") && !shop.code.length;
+  const open = shop.findings.filter((f) => f.state === "open"), missing = shop.codeUnread;
   if (!missing && !shop.code.length && !open.length) return null;
   return (
     <Panel title="Where to be careful">
@@ -105,8 +104,8 @@ function Careful({ shop }: { shop: Shop }) {
         <ul className="nx-doors">
           {open.slice(0, 2).map((f) => (
             <li key={f.id}>
-              <Dot tone={f["weight"] === "serious" ? "stop" : "ask"} />
-              <span><b>{f.label}</b>{f["why"] ? <small>{String(f["why"])}</small> : null}</span>
+              <Dot tone={f.weight === "serious" ? "stop" : "ask"} />
+              <span><b>{f.label}</b>{f.why ? <small>{f.why}</small> : null}</span>
             </li>
           ))}
         </ul>

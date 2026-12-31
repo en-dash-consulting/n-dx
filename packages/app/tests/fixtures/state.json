@@ -33,9 +33,13 @@
     { "id": "pages-code", "kind": "code", "label": "Pages", "one": "What members see.", "files": 24, "tier": "seen", "order": 0 },
     { "id": "walks-code", "kind": "code", "label": "Walks", "one": "Keeps the walks.", "files": 11, "tier": "underneath", "order": 1 },
     { "id": "long-page", "kind": "finding", "label": "The logbook page does five jobs", "why": "A change to one can break the others.", "fix": "Split the logbook page", "weight": "worth a look", "state": "open" },
+    { "id": "walk-loop", "kind": "finding", "label": "Saving a walk and drawing it rely on each other", "why": "Neither can be changed or tested on its own.", "fix": "Take out one of the links", "weight": "serious", "state": "open" },
     { "id": "has-tests", "kind": "check", "label": "Automatic tests", "inPlace": true, "order": 0 },
+    { "id": "has-rollback", "kind": "check", "label": "A way to take a release back", "inPlace": false, "order": 1 },
 
-    { "id": "server", "kind": "running", "label": "This app's server", "state": "fine", "count": 1, "memory": 0.2, "order": 0 },
+    { "id": "server", "kind": "running", "label": "This app's server", "note": "Keeps this project open", "port": "4310", "ports": 1, "since": "2026-06-17T08:02:00Z", "state": "fine", "count": 1, "memory": 0.2, "order": 0 },
+    { "id": "saved-copies", "kind": "leftover", "label": "7 copies of trailnotes with every change saved", "why": "Nothing is running there. Whether the work in there is anywhere else was not checked.", "tier": "your call", "state": "there", "copies": 7, "examples": ["feat/photos", "feat/miles", "fix/dates", "fix/map", "try/gpx", "and 2 more"], "order": 0 },
+    { "id": "unsaved-copies", "kind": "leftover", "label": "1 copy of trailnotes with changes that are not saved", "why": "This could be the only place that work is.", "tier": "left alone", "state": "there", "copies": 1, "examples": ["feat/weather"], "order": 1 },
     { "id": "builder", "kind": "running", "label": "The build", "state": "fine", "count": 2, "memory": 0.7, "order": 1 }
   ],
   "edges": [
@@ -65,6 +69,8 @@
     { "kind": "about", "from": "weather", "to": "logbook" },
     { "kind": "about", "from": "sign-in", "to": "logbook" },
     { "kind": "found-in", "from": "long-page", "to": "pages-code" },
+    { "kind": "found-in", "from": "walk-loop", "to": "pages-code" },
+    { "kind": "found-in", "from": "walk-loop", "to": "walks-code" },
     { "kind": "started-by", "from": "builder", "to": "server" }
   ],
   "gaps": [],

@@ -347,17 +347,21 @@ export const leftover = defineNode("leftover", {
   fields: z.object({
     label,
     why: z.string().optional(),
+    /** What a page that cleans up would go by. No page says it: whether a copy's work is anywhere else is not known. */
     tier: z.enum(["safe", "your call", "left alone"]),
+    /** "there" is one that is still on the disk. */
+    state: z.enum(["there"]).optional(),
     count: z.number().int().optional(),
     copies: z.number().int().optional(),
     examples: z.array(z.string()).optional(),
     order,
   }),
   fixed: {
-    label: COMPUTER, why: COMPUTER, tier: COMPUTER, count: COMPUTER, copies: COMPUTER, examples: COMPUTER, order: COMPUTER,
+    label: COMPUTER, why: COMPUTER, tier: COMPUTER, state: COMPUTER, count: COMPUTER, copies: COMPUTER, examples: COMPUTER, order: COMPUTER,
   },
   plural: "Left on this computer",
-  display: { glance: ["tier", "why"] },
+  // Find opens Graview's own page of one, which must not call a copy safe or anybody's call to delete either.
+  display: { glance: ["why"], hide: ["tier", "state"] },
   noun: "leftover",
   label: (n) => n.label,
 });

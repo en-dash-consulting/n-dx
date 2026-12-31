@@ -149,9 +149,11 @@ function whoSeesIt({ kept: [last] }: Shop): Reply {
 }
 
 const health = (shop: Shop): Reply =>
-  unread(shop, "code") ?? { text: sentence(healthLine(shop)), ways: [{ label: "Open Project health", to: "/health" }] };
+  (shop.codeUnread && unread(shop, "code"))
+  || { text: sentence(healthLine(shop)), ways: [{ label: "Open Project health", to: "/health" }] };
 const computer = (shop: Shop): Reply =>
-  unread(shop, "computer") ?? { text: sentence(machineLine(shop)), ways: [{ label: "See this computer", to: "/computer" }] };
+  (!shop.running.length && unread(shop, "computer"))
+  || { text: sentence(machineLine(shop)), ways: [{ label: "See this computer", to: "/computer" }] };
 
 /** The first that fits answers. */
 const ASKED: [RegExp, (shop: Shop) => Reply][] = [

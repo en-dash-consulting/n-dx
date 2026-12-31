@@ -67,6 +67,12 @@ describe("what the Guide says", () => {
     expect(await answer(question, state)).toBe("I can't tell. It could not be read.");
   });
 
+  it("answers from what was read when only the release checklist or a copy could not be", async () => {
+    const gaps: AppState["gaps"] = [{ about: "code", said: "No checklist." }, { about: "computer", said: "No copies." }];
+    expect(await answer("How is the health of the code?", { ...fixture, gaps })).toBe("2 things worth fixing.");
+    expect(await answer("What programs run on this computer?", { ...fixture, gaps })).toBe("3 programs · 0.9 GB.");
+  });
+
   it("says of a build on another computer where it is, and not that it is stuck", async () => {
     const there = changed("photos", { elsewhere: true, trouble: "This build was started on another computer.", troubleWhy: "Nobody can tell" });
     expect(await answer("Is anything stuck?", there)).toBe("No build is stopped.");
