@@ -189,10 +189,12 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     const runs = runsOf(r.id), ai = runs[0]?.ai ?? builder;
     const part = out(r.id, "about")[0], waitsFor = out(r.id, "after").filter((x) => x["stage"] !== "kept"), after = waitsFor[0];
     const standing = standingOf(r, part, after, runs[0], ai), finished = steps.filter((s) => s.state === "done").length;
+    const working = steps.findIndex((s) => s.state === "working");
     return {
       ...(r as unknown as Req), standing, steps, runs, waitsFor, adds: out(r.id, "adds"), done: finishLines(r["done"]),
       ...(part ? { part } : {}), ...(after ? { after } : {}), ...(ai ? { ai } : {}), ...(standing === "ready" ? { rank: ++rank } : {}),
-      at: Math.min(finished + 1, Math.max(steps.length, 1)),
+      // Steps aren't always built in their order, so the one it is on is the one that says so.
+      at: working >= 0 ? working + 1 : Math.min(finished + 1, Math.max(steps.length, 1)),
       progress: standing === "trying" || standing === "kept" ? 1 : steps.length ? finished / steps.length : 0,
       now: nowOf(standing, steps, ai, r["trouble"]),
     };

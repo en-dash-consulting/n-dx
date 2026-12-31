@@ -4,7 +4,9 @@ import { count } from "./words.js";
 
 /*
  * HOW THE CODE IS ORGANIZED: a stack for each group of files, taller for more
- * files and colored by the worst thing found in it.
+ * files, with the worst thing found in it on its top slab. Whole stacks in
+ * that color would be most of the map: something was found in 17 of the 26
+ * groups of one real project.
  *
  * As on the product map, each stack is a picture of its own in a cell of a
  * grid and its name is text of the page under it. So 40 of them fit any width
@@ -52,7 +54,9 @@ function Stack({ g, on, dim, onPick }: { g: CodeGroup; on: boolean; dim: boolean
     <button type="button" className={`stack ${dim ? "dim" : ""}`} aria-pressed={on} onClick={onPick}>
       <svg viewBox={VIEW} aria-hidden="true">
         <Box x={-0.2} y={-0.2} w={S + 0.4} d={S + 0.4} z={4} from={-4} hue="ground" />
-        {Array.from({ length: slabs }, (_, n) => <Box key={n} x={0} y={0} w={S} d={S} z={SLAB - 1.5} from={n * SLAB} hue={look} />)}
+        {Array.from({ length: slabs }, (_, n) => (
+          <Box key={n} x={0} y={0} w={S} d={S} z={SLAB - 1.5} from={n * SLAB} hue={n === slabs - 1 ? look : "works"} />
+        ))}
         {look === "works" ? null : (
           <g className={`beacon ${look}`} transform={`translate(${x} ${top - 6})`}>
             <circle r="9" /><text y="4.5" textAnchor="middle">!</text>

@@ -12,7 +12,7 @@
 .nx-finding > div { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: .3rem; }
 .nx-finding p { color: var(--dim); overflow-wrap: anywhere; }
 .nx-finding .fix { color: var(--ink); }
-.nx-finding .places { display: flex; flex-wrap: wrap; gap: 0 .5rem; font-size: .8125rem; }
+.nx-finding .places { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; font-size: .8125rem; }
 .nx .nx-finding .places button { min-height: 1.5rem; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .nx-finding .nx-actions:empty { display: none; }
 
@@ -40,7 +40,7 @@
 /* The picture alone steps back: a name has to stay readable. */
 .nx-code .dim svg { opacity: .3; }
 .nx-code .dim b { color: var(--dim); }
-.nx-code .stack b { display: block; font-size: .8125rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.nx-code .stack b { display: block; font-size: .8125rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; hyphens: auto; }
 .nx .nx-code .stack small { font-size: .75rem; }
 .nx-code .beacon circle { fill: var(--rising); stroke: var(--panel); stroke-width: 1.5; }
 .nx-code .beacon.bad circle { fill: var(--stop); }

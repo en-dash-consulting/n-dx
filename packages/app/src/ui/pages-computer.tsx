@@ -82,7 +82,10 @@ function Copies({ shop }: { shop: Shop }) {
   // The server asks git about them only every ten minutes.
   const age = shop.leftovers.length ? " What is known about unsaved work in them can be ten minutes old." : "";
   return (
-    <Panel title="Copies of this project" sub={`Other folders on this computer that hold this project, each with its own work in it.${age}`}>
+    <Panel
+      title="Copies of this project"
+      sub={`Other folders on this computer that hold this project, each with its own work in it.${age}`}
+    >
       <Unread shop={shop} about={["computer"]} only={isAboutCopies} />
       {shop.leftovers.length ? <ul className="nx-copies">{shop.leftovers.map((l) => <Copy key={l.id} l={l} />)}</ul>
         : unread ? null : <p className="nx-empty">No other copy was found.</p>}

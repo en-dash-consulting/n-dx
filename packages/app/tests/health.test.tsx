@@ -109,6 +109,15 @@ describe("the map of the code", () => {
     expect(main().querySelector(".nx-code .nx-legend")!.textContent).toBe("Something seriousSomething worth a lookNothing listed");
   });
 
+  it("colors only the top of a stack by what was found in it", async () => {
+    await open(large());
+    const slabs = (n: number) => [...stacks()[n]!.querySelectorAll(".iso:not(.hue-ground)")];
+    const colors = (n: number) => slabs(n).map((slab) => /hue-(\w+)/.exec(slab.getAttribute("class")!)![1]);
+    expect(new Set(colors(3).slice(0, -1))).toEqual(new Set(["works"]));
+    expect(colors(3).at(-1)).toBe("bad");
+    expect(new Set(colors(30))).toEqual(new Set(["works"]));
+  });
+
   /*
    * jsdom lays nothing out. What keeps two names apart is that each is text of its own cell in a grid, in the page's
    * flow, and can wrap anywhere, so it can be no wider than its cell at any width.

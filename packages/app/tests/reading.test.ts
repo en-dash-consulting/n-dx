@@ -6,7 +6,7 @@ import { storeOf } from "../src/source/store.js";
 import { schema } from "../src/domain/schema.js";
 import { read } from "../src/ui/model.js";
 import { needs } from "../src/ui/needs.js";
-import { ago, countText, count, machineLine, planLine, sentence, whereOf } from "../src/ui/words.js";
+import { ago, comesAt, countText, count, machineLine, planLine, sentence, whereOf } from "../src/ui/words.js";
 
 const shopOf = async (state: AppState = fixture) => read(await storeOf(state), { ...state, heardAt: 0 });
 /** The fixture with some fields of one record changed. */
@@ -163,4 +163,24 @@ describe("how long ago", () => {
     ["2026-06-17", "today"], ["2026-06-16", "yesterday"], ["2026-06-14", "on Sunday"], ["2026-06-08", "last week"],
     ["2026-06-01", "2 weeks ago"], ["2026-05-02", "last month"], ["2026-02-02", "in February"], ["2025-02-02", "in February 2025"],
   ])("%s is %s", (day, said) => expect(ago(day, fixture.now)).toBe(said));
+});
+
+it("counts the step a build is on by its place, also when a later one was built first", async () => {
+  const shop = await shopOf({
+    ...fixture,
+    nodes: fixture.nodes.map((n) => {
+      if (n.id === "photos-1") return { ...n, state: "next", stage: undefined, stages: undefined };
+      return n.id === "photos-3" ? { ...n, state: "done" } : n;
+    }),
+  });
+  const r = shop.requests.find((x) => x.id === "photos")!;
+  expect(r.steps.map((s) => s.state)).toEqual(["next", "working", "done"]);
+  expect(whereOf(r)).toBe("step 2 of 3 · reviewing");
+});
+
+it.each([
+  ["2026-12-31T22:00:00Z", /^today at /], ["2027-01-01T22:00:00Z", /^tomorrow at /],
+  ["2027-01-06T22:00:00Z", /^on Wednesday, January 6 at /], ["2027-03-03T22:00:00Z", /^on Wednesday, March 3, 2027 at /],
+])("names the year of a day to come only when it is not close: %s", (iso, said) => {
+  expect(comesAt(iso, "2026-12-31T18:00:00Z")).toMatch(said);
 });

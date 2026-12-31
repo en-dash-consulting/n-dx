@@ -74,7 +74,8 @@ describe("what the Guide says", () => {
   });
 
   it("says of a build on another computer where it is, and not that it is stuck", async () => {
-    const there = changed("photos", { elsewhere: true, trouble: "This build was started on another computer.", troubleWhy: "Nobody can tell" });
+    const trouble = "This build was started on another computer.";
+    const there = changed("photos", { elsewhere: true, trouble, troubleWhy: "Nobody can tell" });
     expect(await answer("Is anything stuck?", there)).toBe("No build is stopped.");
     expect(await answer("photos on a walk", there)).toBe(
       "The build of “Photos on a walk” was started on another computer. Nobody can tell.",

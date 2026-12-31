@@ -45,7 +45,8 @@ const written = (iso: string, now: string, how: Intl.DateTimeFormatOptions) => n
 /** "tomorrow at 9:21 AM", "on Wednesday, January 6 at 9:21 AM", for a moment that is still to come. */
 export function comesAt(iso: string, now: string): string {
   const day = dayHere(iso), days = Math.round((noon(day) - noon(dayHere(now))) / DAY);
-  const when = days <= 0 ? "today" : days === 1 ? "tomorrow" : `on ${weekdayOf(day, dayHere(now))}`;
+  // A day this close needs no year, though it may be in the next one.
+  const when = days <= 0 ? "today" : days === 1 ? "tomorrow" : `on ${weekdayOf(day, days < 14 ? day : dayHere(now))}`;
   return `${when} at ${new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 }
 /** When an AI at its limit can work again. Empty when nobody said. */
