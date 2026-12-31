@@ -637,6 +637,26 @@ describe("runQuickReviewStep: testing the fix", () => {
     }
   });
 
+  it.each([true, false])("holds the fix when what its validation built cannot be told (validation passed: %s)", async (valid) => {
+    const undo = vi.fn(async () => [] as string[]);
+    const check = vi.fn(async () => reply([]));
+    const { record, standing } = await runQuickReviewStep(deps({
+      reviews: 1, review: async () => reply([finding("A", "must-fix")]), validate: async () => ({ valid }), check,
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], undo,
+        answer: '{"results":[{"n":1,"action":"fixed","reason":"r"}]}',
+        rebuilt: async () => { throw new Error("git status failed"); },
+      }),
+    }));
+    expect(record.fix?.held).toEqual({
+      reason: "was left as it is, because which files it changed cannot be told (git status failed)", files: ["src/a.ts"],
+    });
+    expect(record.findings[0]!.outcome).toBe("deferred");
+    expect(standing).toBeUndefined();
+    expect(undo).not.toHaveBeenCalled();
+    expect(check).not.toHaveBeenCalled();
+  });
+
   it("saves the diff before the undo writes anything, and holds the fix instead of undoing it when it cannot", async () => {
     const order: string[] = [];
     const run = (savePatch: () => Promise<string | undefined>) => runQuickReviewStep(deps({

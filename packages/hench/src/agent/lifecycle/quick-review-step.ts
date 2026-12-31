@@ -85,6 +85,12 @@ export interface QuickFixSessionResult {
    * resumed. Resolves to what the resumed session did, on its own.
    */
   resume?: (message: string) => Promise<QuickFixSessionResult>;
+  /**
+   * Files git tracks that something other than the session (validation, which
+   * may build) changed since it ended. They are the fix's from then on: in its
+   * diff, contents and undo. Rejects when they cannot be told.
+   */
+  rebuilt?: () => Promise<string[]>;
   /** This session's own diff, its resume included: from before it started to the tree now. */
   diff?: () => Promise<QuickReviewDiff>;
   /** A hash of what the files this session and its resume touched hold now. */
@@ -492,7 +498,8 @@ async function validationFailure(validate: NonNullable<QuickReviewStepDeps["vali
  * Validate the fix, then have it checked. A fix that made ignored files
  * visible to git has failed validation. The first failure of either goes back
  * to the fix session, which gets one repair for both; then validation and the
- * check run again. What still fails undoes the fix.
+ * check run again. What still fails undoes the fix. A tracked file validation
+ * built from the fix is the fix's too.
  *
  * @returns whether the fix stands.
  */
@@ -508,7 +515,17 @@ async function testFix(
   // At most twice round: the second time `fix.repair` is set, and a failure undoes.
   for (;;) {
     await step.enter("testing");
-    const failure = (await exposureFailure(session)) ?? (await validationFailure(validate));
+    let failure = await exposureFailure(session);
+    if (failure === undefined) {
+      failure = await validationFailure(validate);
+      // Passed or failed, it may have built a tracked file from the fix.
+      try {
+        addChangedFiles(fix, (await session.rebuilt?.()) ?? []);
+      } catch (err) {
+        await holdUnknownFix(step, fix, session, (err as Error).message);
+        return false;
+      }
+    }
     let mustFix: RunQuickReviewFinding[] = [];
     if (failure === undefined) {
       mustFix = await checkFix(step, fix, asked, session);
@@ -564,8 +581,12 @@ async function repairFix(
   addFixSpend(fix, repair);
   const problem = repair.notStarted ?? repair.error;
   fix.repair = { after, changedFiles: repair.changedFiles, ...(problem ? { error: problem } : {}) };
-  fix.changedFiles = [...new Set([...fix.changedFiles, ...repair.changedFiles])];
+  addChangedFiles(fix, repair.changedFiles);
   return repair;
+}
+
+function addChangedFiles(fix: RunQuickFixRecord, paths: readonly string[]): void {
+  fix.changedFiles = [...new Set([...fix.changedFiles, ...paths])];
 }
 
 /**

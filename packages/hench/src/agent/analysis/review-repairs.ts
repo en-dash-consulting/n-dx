@@ -134,6 +134,7 @@ export function repoPathspec(path: string): string {
  *
  * - `add`: paths on disk or in the index. A removed file git still tracks
  *   stays, so its deletion is staged.
+ * - `tracked`: those of `add` in the index, for {@link stageRepairs}.
  * - `commit`: those, plus paths only in `HEAD` (a deletion already staged).
  *
  * A path in none of them (an untracked file that was created and removed
@@ -144,20 +145,17 @@ export async function repairPathspecs(
   projectDir: string,
   paths: readonly string[],
   timeout = GIT_TIMEOUT,
-): Promise<{ add: string[]; commit: string[] }> {
-  if (paths.length === 0) return { add: [], commit: [] };
+): Promise<{ add: string[]; tracked: string[]; commit: string[] }> {
+  if (paths.length === 0) return { add: [], tracked: [], commit: [] };
   const root = (await execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout })).trim() || projectDir;
   const add: string[] = [];
+  const tracked: string[] = [];
   const commit: string[] = [];
   for (const path of paths) {
     const spec = repoPathspec(path);
-    if ((await hashEntry(join(root, path), false)) !== ABSENT) {
-      add.push(spec);
-      commit.push(spec);
-      continue;
-    }
-    const indexed = await execStdout("git", ["ls-files", "--", spec], { cwd: projectDir, timeout });
-    if (indexed.trim()) {
+    const indexed = (await execStdout("git", ["ls-files", "--", spec], { cwd: projectDir, timeout })).trim() !== "";
+    if (indexed) tracked.push(spec);
+    if (indexed || (await hashEntry(join(root, path), false)) !== ABSENT) {
       add.push(spec);
       commit.push(spec);
       continue;
@@ -166,9 +164,22 @@ export async function repairPathspecs(
       .then((out) => out.trim() !== "", () => false);
     if (inHead) commit.push(spec);
   }
-  return { add, commit };
+  return { add, tracked, commit };
 }
 
+/**
+ * Stage what {@link repairPathspecs} says to add. Tracked files go by `-u`:
+ * a plain `git add` refuses one in an ignored folder, such as a committed build.
+ */
+export async function stageRepairs(
+  projectDir: string,
+  specs: { add: readonly string[]; tracked: readonly string[] },
+  timeout = GIT_TIMEOUT,
+): Promise<void> {
+  const untracked = specs.add.filter((spec) => !specs.tracked.includes(spec));
+  if (specs.tracked.length > 0) await execGitMutation(projectDir, ["add", "-u", "--", ...specs.tracked], timeout);
+  if (untracked.length > 0) await execGitMutation(projectDir, ["add", "-A", "--", ...untracked], timeout);
+}
 
 /**
  * A working-tree entry as git stores it: a symlink by its target text, never
@@ -261,7 +272,7 @@ export async function commitReviewRepairs(
   // from the wrong place, and a removed untracked file matches nothing.
   const specs = await repairPathspecs(projectDir, paths, timeout);
   if (specs.commit.length === 0) return undefined;
-  if (specs.add.length > 0) await execGitMutation(projectDir, ["add", "-A", "--", ...specs.add], timeout);
+  await stageRepairs(projectDir, specs, timeout);
   const stagedPaths = await execCheckedGit(
     projectDir,
     ["diff", "--cached", "--name-only", "--", ...specs.commit],

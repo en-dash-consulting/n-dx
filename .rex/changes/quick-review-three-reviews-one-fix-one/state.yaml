@@ -44,7 +44,14 @@ items:
     lastModified: "2026-12-31T22:03:58.282Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5eefb715-7b8f-4671-baff-f7256255d784":
-    lastModified: "2026-12-31T21:53:56.705Z"
+    status: "completed"
+    startedAt: "2026-12-31T22:30:48.341Z"
+    completedAt: "2026-12-31T22:45:38.074Z"
+    endedAt: "2026-12-31T22:45:38.074Z"
+    activeIntervals: [{"end":"2026-12-31T22:45:38.074Z","start":"2026-12-31T22:30:48.341Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Tracked files that validation of a quick review fix changes join the fix's changedFiles, check diff, commit and undo; tracked files in ignored folders can be staged."
+    lastModified: "2026-12-31T22:45:38.074Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6040dd18-fb7d-464a-bf25-968dc5de03a3":
     status: "completed"

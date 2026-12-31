@@ -58,7 +58,7 @@ import { formatBudgetExceeded, type TokenBudgetResult } from "./token-budget.js"
 import { captureCommitChanges, extractPaths, formatChanges } from "../analysis/git-changed-files.js";
 export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/review.js";
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
-import { commitReviewRepairs, repairPathspecs } from "../analysis/review-repairs.js";
+import { commitReviewRepairs, repairPathspecs, stageRepairs } from "../analysis/review-repairs.js";
 import { formatHeldQuickFixRefusal, heldQuickFix } from "../analysis/quick-review.js";
 import {
   formatMissingReviewRefusal,
@@ -2005,8 +2005,7 @@ async function stageReviewRepairs(projectDir: string, run: RunRecord): Promise<E
   try {
     // Repository-relative paths, read from the root; a removed file git never
     // tracked has nothing to stage and is left out (it would fail the add).
-    const { add } = await repairPathspecs(projectDir, repairs);
-    if (add.length > 0) await execGitMutation(projectDir, ["add", "--", ...add], 10_000);
+    await stageRepairs(projectDir, await repairPathspecs(projectDir, repairs));
     detail(`Staged ${repairs.length} review repair(s)`);
   } catch (err) {
     const error = err as Error;

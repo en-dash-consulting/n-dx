@@ -643,6 +643,78 @@ describe("cliLoop — quick review", () => {
       expect(execFileSync("git", ["show", "HEAD:built.js"], { cwd: projectDir, encoding: "utf-8" })).toBe(`// built\n${WORK}`);
     });
 
+    describe("when validation builds a file from the fix", () => {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+      const read = (path: string) => readFileSync(join(projectDir, path), "utf-8");
+      const GOOD = "export const feature = 1;\n";
+      const checked = reviewerSays('{"findings":[],"summary":"checked"}');
+      /** Validation builds `path` from feature.ts while `when` holds, and fails on BROKEN. The run commits its work. */
+      const buildsInto = async (path: string, when = "true"): Promise<void> => {
+        mkdirSync(dirname(join(projectDir, path)), { recursive: true });
+        writeFileSync(join(projectDir, "validate.js"),
+          'const fs = require("node:fs");\n' +
+            'const source = fs.readFileSync("feature.ts", "utf-8");\n' +
+            `if (${when}) fs.writeFileSync(${JSON.stringify(path)}, "// built\\n" + source);\n` +
+            'if (source.includes("BROKEN")) process.exit(1);\n', "utf-8");
+        git("add", "validate.js");
+        await setAutoCommit();
+      };
+      /** The work session commits feature.ts and what is built from it. */
+      const workCommitsBuild = (path: string): ScriptedTurn => (call) => {
+        writeFileSync(join(projectDir, path), `// built\n${WORK}`, "utf-8");
+        git("add", "-f", path);
+        return workCommitsIt(call);
+      };
+
+      it.each(["built.js", "dist/built.js"])("gives the fix a tracked file: checked, committed and complete (%s)", async (path) => {
+        // A tracked file counts even in a folder git ignores.
+        writeFileSync(join(projectDir, ".git", "info", "exclude"), "dist/\n", "utf-8");
+        await buildsInto(path);
+        cli.script(workCommitsBuild(path), reviewerSays(FINDINGS), fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": GOOD }), checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(cli.invocations[3]!.stdin).toContain(`+++ b/${path}`);
+        const fix = run.quickReview!.fix!;
+        expect(fix.changedFiles).toEqual(["feature.ts", path]);
+        const committed = git("show", "--name-only", "--format=", fix.commit!).trim().split("\n");
+        expect(committed.filter((name) => !name.startsWith(".rex/")).sort()).toEqual(["feature.ts", path].sort());
+        expect(git("show", `HEAD:${path}`)).toBe(`// built\n${GOOD}`);
+        expect(git("status", "--porcelain", "--", "feature.ts", path)).toBe("");
+      });
+
+      it("leaves an untracked build output out of the check and the commit", async () => {
+        await buildsInto("built.js");
+        cli.script(workCommitsIt, reviewerSays(FINDINGS), fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": GOOD }), checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        // Nobody's file: the uncommitted-work gate names it, as it does without a fix.
+        expect(run.status).toBe("failed");
+        expect(run.error).toMatch(/1 path\(s\) of its work are still uncommitted\.\n\s*built\.js/);
+        expect(cli.invocations[3]!.stdin).toContain("+++ b/feature.ts");
+        expect(cli.invocations[3]!.stdin).not.toContain("built.js");
+        expect(run.quickReview!.fix!.changedFiles).toEqual(["feature.ts"]);
+        expect(git("log", "--all", "--format=%H", "--", "built.js")).toBe("");
+        expect(read("built.js")).toBe(`// built\n${GOOD}`);
+      });
+
+      it("puts a tracked file back with the undo, which validation does not build again", async () => {
+        await buildsInto("built.js", 'source.includes("BROKEN")');
+        cli.script(workCommitsBuild("built.js"), reviewerSays(FINDINGS), breaks, fixSession([]));
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        const fix = run.quickReview!.fix!;
+        expect(fix.undone).toBeDefined();
+        expect(readFileSync(fix.undonePatch!, "utf-8")).toContain("+++ b/built.js");
+        expect(read("built.js")).toBe(`// built\n${WORK}`);
+        expect(git("status", "--porcelain", "--", "feature.ts", "extra.ts", "built.js")).toBe("");
+      });
+    });
+
     describe("when the full test gate runs after it", () => {
       const goodFix = fixSession([{ n: 1, action: "fixed", reason: "a number now" }], { "feature.ts": "export const feature = 1;\n" });
       const checked = reviewerSays('{"findings":[],"summary":"checked"}');

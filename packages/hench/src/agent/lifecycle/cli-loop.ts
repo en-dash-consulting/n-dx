@@ -2112,7 +2112,9 @@ export interface QuickFixSessionContext {
  * shell. A Claude session cannot, so what is staged during one is somebody
  * else's and is left alone. So is a file git ignored before the session, even
  * when the fix made it visible ({@link QuickFixSessionResult.exposed}), and
- * everything once the checkout moved ({@link checkoutMoved}).
+ * everything once the checkout moved ({@link checkoutMoved}). A file git tracks
+ * that validation then builds from the fix joins it
+ * ({@link QuickFixSessionResult.rebuilt}).
  *
  * Never throws: whatever goes wrong is in the result, and any file the
  * session changed is still reported, so it is still handled as a fix.
@@ -2154,8 +2156,11 @@ async function runQuickFixSession(
   emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing ${findings} finding(s)`, { detail: "fresh session" });
   // Paths whose index entry the fix or its repair changed.
   const staged = new Set<string>();
+  // The tree as the last session left it, to tell what validation changes from there.
+  let left: TreeState | undefined;
   const spawnAndNoteStaged = async (text: string, before: IndexEntries, resumeId?: string): ReturnType<typeof spawnQuickFix> => {
     const spawned = await spawnQuickFix(ctx, run, start, text, resumeId);
+    left = spawned.left ?? left;
     if (!canStage) return spawned;
     try {
       for (const path of changedIndexPaths(before, await readIndex(copies.root))) staged.add(path);
@@ -2167,8 +2172,22 @@ async function runQuickFixSession(
   const first = await spawnAndNoteStaged(message, index);
   if (first.result.notStarted) return first.result;
 
-  // Every file the fix or its repair touched, for its diff and the undo.
+  // Every file the fix, its repair or a build from them touched, for its diff and the undo.
   const touched = new Set(first.result.changedFiles);
+  const rebuilt = async (): Promise<string[]> => {
+    const since = left;
+    if (!since) throw new Error("the tree was not read after the fix session");
+    const read = async (): Promise<string[]> => {
+      const { paths } = await changedSince(ctx, start, since);
+      if (paths.length === 0) return [];
+      const tracked = await readIndex(copies.root);
+      return paths.filter((path) => tracked.has(path));
+    };
+    // Once more after a failure, as after the session.
+    const paths = await read().catch(read);
+    for (const path of paths) touched.add(path);
+    return paths;
+  };
   const diff = () => collectQuickFixDiff(copies, [...touched]);
   const exposed = async (): Promise<string[]> => {
     const head = await readHead(ctx.projectDir);
@@ -2214,7 +2233,7 @@ async function runQuickFixSession(
     await refuseIfMoved();
     return writeQuickUndonePatch(ctx.henchDir, run.id, copies, [...touched]);
   };
-  return { ...first.result, diff, contents, exposed, savePatch, undo, unstage, ...(resume ? { resume } : {}) };
+  return { ...first.result, rebuilt, diff, contents, exposed, savePatch, undo, unstage, ...(resume ? { resume } : {}) };
 }
 
 /** What was there before the fix session, to tell its changes from anything else's. */
@@ -2245,11 +2264,47 @@ async function checkoutMoved(ctx: QuickFixSessionContext, start: QuickFixStart):
   return follows ? undefined : `${moved}, which does not follow it`;
 }
 
+/** The working tree at one moment, to compare a later one with. */
+interface TreeState {
+  dirty: DirtySnapshot;
+  /** HEAD then; undefined in a repository with no commit yet. */
+  head?: string;
+}
+
+async function readTree(projectDir: string): Promise<TreeState> {
+  const head = await readHead(projectDir);
+  return { dirty: await snapshotDirtyState(projectDir), ...(head ? { head } : {}) };
+}
+
+/**
+ * Repository-relative files that changed since `before`, dirty or committed,
+ * outside hench's and rex's records, and the tree now. Throws when they
+ * cannot be told: the tree cannot be read, or the checkout moved.
+ */
+async function changedSince(
+  ctx: QuickFixSessionContext,
+  start: QuickFixStart,
+  before: TreeState,
+): Promise<{ paths: string[]; now: TreeState }> {
+  const now = await readTree(ctx.projectDir);
+  // Asked after the snapshot, so it was not taken on another branch.
+  const moved = await checkoutMoved(ctx, start);
+  if (moved) throw new Error(moved);
+  const committed = before.head && now.head && before.head !== now.head
+    ? await committedPaths(ctx.projectDir, before.head, now.head)
+    : [];
+  // Snapshot keys are repository-relative; the bookkeeping paths are the project's.
+  const repoPrefix = await repoRelativePrefix(ctx.projectDir);
+  const paths = [...new Set([...diffDirtyState(before.dirty, now.dirty), ...committed])]
+    .filter((path) => !matchesProjectPath(path, BOOKKEEPING_PATHS, repoPrefix));
+  return { paths, now };
+}
+
 /**
  * One fix session spawn: fresh, or the fix session resumed with `resumeSessionId`
  * for its repair, with the same tools. What it changed is read from snapshots
  * taken around it, plus what it committed when HEAD moved. When that cannot be
- * told, `unknown` says why.
+ * told, `unknown` says why; otherwise `left` is the tree it left.
  */
 async function spawnQuickFix(
   ctx: QuickFixSessionContext,
@@ -2257,17 +2312,15 @@ async function spawnQuickFix(
   start: QuickFixStart,
   message: string,
   resumeSessionId?: string,
-): Promise<{ result: QuickFixSessionResult; sessionId?: string }> {
+): Promise<{ result: QuickFixSessionResult; sessionId?: string; left?: TreeState }> {
   const base: QuickFixSessionResult = { vendor: ctx.vendor, model: ctx.model, changedFiles: [] };
   const abort = ctx.spawnBounds?.abortSignal;
   if (abort?.aborted) return { result: { ...base, notStarted: describeAbortReason(abort.reason) } };
   const overBudget = ctx.budgetReached?.();
   if (overBudget) return { result: { ...base, notStarted: overBudget } };
-  let before: DirtySnapshot;
-  let headBefore: string | undefined;
+  let before: TreeState;
   try {
-    before = await snapshotDirtyState(ctx.projectDir);
-    headBefore = await readHead(ctx.projectDir);
+    before = await readTree(ctx.projectDir);
   } catch (err) {
     return { result: { ...base, notStarted: `could not take the working-tree snapshot: ${(err as Error).message}` } };
   }
@@ -2316,25 +2369,16 @@ async function spawnQuickFix(
   let changed: string[] = [];
   let ownCommit: string | undefined;
   let unknown: string | undefined;
-  const readChanges = async (): Promise<void> => {
-    const headAfter = await readHead(ctx.projectDir);
-    const after = await snapshotDirtyState(ctx.projectDir);
-    // Asked after the snapshot, so it was not taken on another branch.
-    unknown = await checkoutMoved(ctx, start);
-    if (unknown) return;
-    let committed: string[] = [];
-    if (headBefore && headAfter && headBefore !== headAfter) {
-      ownCommit = `it committed (HEAD moved from ${headBefore.slice(0, 8)} to ${headAfter.slice(0, 8)}); that commit is left as it is`;
-      committed = await committedPaths(ctx.projectDir, headBefore, headAfter);
-    }
-    // Snapshot keys are repository-relative; the bookkeeping paths are the project's.
-    const repoPrefix = await repoRelativePrefix(ctx.projectDir);
-    changed = [...new Set([...diffDirtyState(before, after), ...committed])]
-      .filter((path) => !matchesProjectPath(path, BOOKKEEPING_PATHS, repoPrefix) && !start.wasIgnored(path));
-  };
+  let left: TreeState | undefined;
+  const readChanges = () => changedSince(ctx, start, before);
   try {
     // Once more after a failure: not knowing costs the task its completion.
-    await readChanges().catch(readChanges);
+    const { paths, now } = await readChanges().catch(readChanges);
+    left = now;
+    if (before.head && now.head && before.head !== now.head) {
+      ownCommit = `it committed (HEAD moved from ${before.head.slice(0, 8)} to ${now.head.slice(0, 8)}); that commit is left as it is`;
+    }
+    changed = paths.filter((path) => !start.wasIgnored(path));
   } catch (err) {
     unknown = (err as Error).message;
   }
@@ -2385,6 +2429,7 @@ async function spawnQuickFix(
       ...(spawned ? { tokenUsage: spawned.tokenUsage, turns: Math.max(1, spawned.turns) } : {}),
     },
     sessionId: spawned?.sessionId ?? resumeSessionId,
+    ...(left ? { left } : {}),
   };
 }
 

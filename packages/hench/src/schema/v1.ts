@@ -1765,7 +1765,8 @@ export interface RunQuickFixRecord {
   error?: string;
   /**
    * Repo-relative files the session changed, from working-tree snapshots taken
-   * around it; hench's and rex's own records are left out. The fix is
+   * around it, and files git tracks that validating the fix changed; hench's
+   * and rex's own records are left out. The fix is
    * committed with the task's work, or on its own with run-scoped trailers
    * when the executor had already committed.
    */
