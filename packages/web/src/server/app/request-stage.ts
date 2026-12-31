@@ -118,6 +118,11 @@ function explain({ status, diagnosis, planLimit }: Failed): Trouble {
 /** A build that is still there but has not recorded anything for some minutes. */
 export const QUIET: Trouble = said("The build has gone quiet.", "It is still running, but it has not reported anything for a while.");
 
+/** A build another computer recorded and has not ended. Its processes can't be seen from here. */
+export const ELSEWHERE: Trouble = said(
+  "This build was started on another computer.", "n-dx can't tell from here whether it is still running.",
+);
+
 function said(trouble: string, troubleWhy: string): Trouble {
   return { trouble, troubleWhy };
 }

@@ -49,7 +49,15 @@ const TOOL = new RegExp("(?:^|[^\\w./-])(?:ndx|hench|rex|sourcevision|git|gh|npm
   + "|kubectl|helm|terraform|ansible|cargo|rustup|pip3?|pipx|uv|rake|mvn|gradlew?|dotnet|cmake|sudo|brew|curl|wget|ssh|scp|rsync"
   + "|bash|zsh|sh|chmod|chown|mkdir|rm|mv|cp|grep"
   + "|awk|sed|xargs|vitest|jest|mocha|playwright|cypress|pytest|eslint|prettier|tsc|tsx|vite|webpack|psql|mysql|sqlite3|xcodebuild|adb"
-  + ")(?![\\w-]|\\.\\w)", "i");
+  + "|systemctl|launchctl)(?![\\w-]|\\.\\w)", "i");
+/** A program whose name is also a word, with what it is given. */
+const TOOL_GIVEN = new RegExp([
+  `\\b(?:us(?:e|es|ed|ing)|call(?:s|ed|ing)?|with|via)\\s+${PROGRAM}\\s+(?!(?:and|or|is|in|on|for|to|as)\\b)[a-z]`,
+  "\\b(?:node|python3?|ruby|perl|php|java|go)\\s+[\\w-]+\\.\\w",
+  "\\bmake\\s+(?:build|install|test|clean)\\b",
+  "\\b(?:claude|codex)\\s+(?:login|logout|auth|mcp|update|doctor|config|exec|resume)\\b",
+  "\\b\\w+=\\S",
+].join("|"), "i");
 /** Told to run something: what follows "run" is not one of the words that go on with a sentence. */
 const TOLD_TO_RUN = new RegExp("(?:^|[.:;,(]\\s*|\\b(?:to|can|could|should|must|may|will|then|and|or|you|first|please)\\s+)"
   + "(?:re-?)?(?:run|execute|invoke|type)\\s+"
@@ -59,8 +67,9 @@ const TOLD_TO_RUN = new RegExp("(?:^|[.:;,(]\\s*|\\b(?:to|can|could|should|must|
 const SENTENCE_START = new RegExp("^[\"“(]?(?:\\p{Lu}|`|[\\w$]*(?:[A-Z_][\\w$]*|\\(\\)|\\.\\w)"
   + "|(?:the|an?|it|its|this|that|these|those|there|no|not|nothing|same|already|only|when|if|because|both|all|each)\\s)", "u");
 const SHELL_MARK = /&&|\|\||\s\|\s|\$[\w({]|\s>{1,2}\s/;
-/** "src/a.ts" and "packages/web/src", but not "and/or" or "1/2". */
-const ANY_PATH = /[\w.-]+\/[\w.-]+\/|[\w-]+\/[\w-]+\.\w|(?:^|[^\w.])\.{1,2}\//;
+const NO_PATH = /\b(?:and\/or|either\/or|i\/o|n\/a|\d+\/\d+)\b/gi;
+/** "src/a.ts", "packages/web" and "src\a.ts", once what is no path is out. */
+const ANY_PATH = /\/\S|\\\w/;
 
 /**
  * Whether what an AI wrote reads as plain prose. No list has every program, so
@@ -72,7 +81,7 @@ export function readsAsProse(text: string): boolean {
   const pieces = text.split(/`+/);
   const unclearSpan = pieces.length % 2 === 0 || pieces.some((piece, at) => at % 2 === 1 && /\s/.test(piece));
   return SENTENCE_START.test(text) && !unclearSpan && !namesHowTo(text)
-    && ![TOOL, TOLD_TO_RUN, SHELL_MARK, ANY_PATH].some((sign) => sign.test(text));
+    && ![TOOL, TOOL_GIVEN, TOLD_TO_RUN, SHELL_MARK].some((sign) => sign.test(text)) && !ANY_PATH.test(text.replace(NO_PATH, ""));
 }
 
 /** Words for what is inside n-dx, which a person never reads. */

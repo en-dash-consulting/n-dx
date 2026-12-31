@@ -13,7 +13,7 @@ import { isHardFailure } from "../stuck-tasks.js";
 import { fileNameOf, withoutRepeats, type RecordedFinding } from "./findings.js";
 import { readsAsProse } from "./plain.js";
 import { clip, type Composed } from "./plan.js";
-import { hasFailed, QUIET, troubleOf, type Trouble } from "./request-stage.js";
+import { hasFailed, ELSEWHERE, QUIET, troubleOf, type Trouble } from "./request-stage.js";
 import type { QuickReviewFacts, RunFacts } from "./run-facts.js";
 import { furthest, STAGES, type Stage } from "./run-log.js";
 
@@ -50,9 +50,9 @@ export function buildsByRequest(runs: readonly JudgedRun[], owners: ReadonlyMap<
   return out;
 }
 
-/** Something is still building it. One that has gone quiet might be. */
+/** Something is still building it. One that has gone quiet might be, and so might one on another computer. */
 export function isLive(run: JudgedRun): boolean {
-  return run.liveness === "live" || run.liveness === "unknown";
+  return run.liveness !== undefined && run.liveness !== "orphaned";
 }
 
 /**
@@ -63,6 +63,7 @@ export function isLive(run: JudgedRun): boolean {
 export function troubleWith(builds: RequestBuilds, isDone: (step: string | null) => boolean, stuckAfter: number): Trouble | undefined {
   if (builds.runs.some((r) => r.liveness === "live")) return undefined;
   if (builds.runs.some((r) => r.liveness === "unknown")) return QUIET;
+  if (builds.runs.some((r) => r.liveness === "foreign")) return ELSEWHERE;
   const bad = [...builds.newest].find(([step, r]) => !isDone(step) && (hasFailed(r) || r.liveness === "orphaned"))?.[1];
   return bad && troubleOf(bad, isStuck(builds.runs.filter((r) => r.taskId === bad.taskId), stuckAfter) ? stuckAfter : null);
 }

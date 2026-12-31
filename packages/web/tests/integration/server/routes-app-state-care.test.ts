@@ -219,6 +219,16 @@ describe("GET /api/app/state with the code, the AIs and this computer", () => {
     await copiesAre([["your call", ["four", "one"]], ["left alone", ["two"]]]);
   }, 30_000);
 
+  it("stops telling of a copy whose folder somebody deleted", async () => {
+    makeCopies();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const from = Date.now();
+    await copiesAre([["your call", ["one"]], ["left alone", ["two"]]]);
+    rmSync(join(home, "one"), { recursive: true });
+    vi.setSystemTime(from + 61_000);
+    await copiesAre([["left alone", ["two"]]]);
+  }, 30_000);
+
   it("sees a new copy at once when git keeps its records outside the project", async () => {
     git("init", "--quiet", "--initial-branch=main", `--separate-git-dir=${join(home, "records")}`);
     git("commit", "--quiet", "--allow-empty", "-m", "start");

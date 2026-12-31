@@ -263,6 +263,32 @@ describe("a build that went wrong", () => {
     expect(request).toMatchObject({ trouble: "The build stopped before it finished.", troubleWhy: "n-dx could not tell why." });
   });
 
+  it.each(["reviewing", "fixing", "testing", "checking"])("says a build whose process is gone while %s stopped, and nobody reads it anymore", (stage) => {
+    const { request, step, of } = compose([running("r1", quick({ stage }), "orphaned")], open);
+    expect(request).toMatchObject({ stage: "ready", trouble: "The build stopped before it finished." });
+    expect(step.state).not.toBe("working");
+    expect(of("run").map((r) => [r.state, r.failed])).toEqual([["finished", true]]);
+    expect(of("review").map((r) => r.state)).toEqual(stage === "reviewing" ? ["failed", "failed"] : ["finished", "finished"]);
+  });
+
+  it("keeps a build on another computer as it was recorded, and says it can't tell whether it is still going", () => {
+    const { request, step, of } = compose([running("r1", quick({ stage: "reviewing" }), "foreign")], open);
+    expect(request).toMatchObject({
+      stage: "building", trouble: "This build was started on another computer.", troubleWhy: "n-dx can't tell from here whether it is still running.",
+    });
+    expect(step).toMatchObject({ state: "working", stage: "reviewing" });
+    expect([...of("run"), ...of("review")].map((n) => n.state)).toEqual(["working", "reading", "reading"]);
+  });
+
+  it("says nothing of which files a fix changed, whether that is empty or was not recorded", () => {
+    const fix = { vendor: "v", model: "m", findings: ["q1"], checks: [] };
+    const [missing, none] = [fix, { ...fix, changedFiles: [] }].map((its) => {
+      const { nodes, edges } = compose([run("r1", quick({ findings: [finding("q1", "fixed")], fix: its }))]);
+      return JSON.stringify([nodes, edges]);
+    });
+    expect(missing).toBe(none);
+  });
+
   it("says a build whose process is gone stopped", () => {
     expect(compose([running("r1", {}, "orphaned")], open).request).toMatchObject({ stage: "ready", trouble: "The build stopped before it finished." });
   });

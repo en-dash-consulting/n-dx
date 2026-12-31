@@ -204,7 +204,8 @@ async function listCopies(projectDir: string, files: ReadFiles): Promise<Worktre
 }
 
 function copiesIn(listed: readonly WorktreeEntry[]): CopiesFacts {
-  const entries = listed.map(withRunsNow);
+  // Git goes on listing a copy whose folder somebody deleted.
+  const entries = listed.filter((e) => existsSync(e.path)).map(withRunsNow);
   const others = entries.filter((e) => !e.bare && !e.isServed);
   const running = buildsIn(others.filter((e) => e.runs.running > 0).flatMap(runningIn), new Set());
   return {

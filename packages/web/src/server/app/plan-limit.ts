@@ -39,14 +39,14 @@ export function planLimitOf(message: string, at: number): PlanLimit | undefined 
   const latest = at + (/\bweek(?:ly)?\b/i.test(message) ? WEEK : 5 * HOUR);
   const ends = endSaid(message, at);
   // A moment outside the window was not read right.
-  const longest = /\b(?:5|five)[- ]hour\b/i.test(message) ? 5 * HOUR : WEEK;
+  const longest = /\b(?:(?:5|five)[- ]hour|session)\b/i.test(message) ? 5 * HOUR : WEEK;
   return ends !== undefined && ends <= at + longest ? { ends, latest } : { latest };
 }
 
-/** "resets 3:40am (America/New_York)", or with a day, "resets Jan 5, 3pm (America/New_York)". */
+/** "resets 3:40am (America/New_York)", or with a day, "resets Jan 5, 3pm (…)", or a year too when it is another. */
 const END = new RegExp([
   /\bresets?\s+(?:at\s+)?/,
-  /(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,|\s+at|,\s+at)?\s+)?/,
+  /(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,\s+(\d{4}))?(?:,|\s+at|,\s+at)?\s+)?/,
   /(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s*/,
   /\(([A-Za-z]+(?:[/_+-][A-Za-z0-9]+)*)\)/,
 ].map((part) => part.source).join(""), "i");
@@ -56,7 +56,7 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 function endSaid(message: string, at: number): number | undefined {
   const match = END.exec(message);
   if (!match) return undefined;
-  const [, monthName, day, hourSaid, minute, half, zone] = match;
+  const [, monthName, day, year, hourSaid, minute, half, zone] = match;
   const month = monthName ? MONTHS.indexOf(monthName.toLowerCase()) : undefined;
   const hour = Number(hourSaid);
   if (month === -1 || hour < 1 || hour > 12 || Number(minute ?? 0) > 59) return undefined;
@@ -67,7 +67,7 @@ function endSaid(message: string, at: number): number | undefined {
   const time = ((hour % 12) + (half!.toLowerCase() === "p" ? 12 : 0)) * HOUR + Number(minute ?? 0) * 60_000;
   const days = month === undefined
     ? [0, 1].map((n) => Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + n))
-    : [0, 1].map((n) => Date.UTC(today.getUTCFullYear() + n, month, Number(day)));
+    : (year ? [Number(year)] : [0, 1].map((n) => today.getUTCFullYear() + n)).map((y) => Date.UTC(y, month, Number(day)));
   for (const date of days) {
     const said = date + time;
     // Where the wall clock says so: the offset is a whole number of quarter hours, at most 14 hours.

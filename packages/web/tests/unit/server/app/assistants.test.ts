@@ -167,6 +167,8 @@ describe("planLimitOf", () => {
     ["5-hour limit · resets 3:40am (America/New_York)", "2026-12-31T06:00:00Z", "2026-12-31T08:40:00.000Z"],
     ["5-hour limit · resets 1am (America/New_York)", "2026-12-31T03:00:00Z", "2026-12-31T06:00:00.000Z"],
     ["weekly limit · resets Jan 5, 3pm (Europe/Paris)", "2026-12-31T03:00:00Z", "2027-01-05T14:00:00.000Z"],
+    ["Opus limit · resets Jan 3, 2027, 3pm (America/New_York)", "2026-12-31T12:00:00Z", "2027-01-03T20:00:00.000Z"],
+    ["weekly limit · resets Jan 3, 2027 at 3pm (America/New_York)", "2026-12-31T12:00:00Z", "2027-01-03T20:00:00.000Z"],
     ["limit · resets 12:30pm (UTC)", "2026-12-31T03:00:00Z", "2026-12-31T12:30:00.000Z"],
   ])("reads %s", (message, now, end) => {
     expect(ends(message, now)).toBe(end);
@@ -176,6 +178,8 @@ describe("planLimitOf", () => {
     ["no moment", "5-hour limit", "2026-12-31T03:00:00Z"],
     ["no time zone", "5-hour limit · resets 3:40am", "2026-12-31T03:00:00Z"],
     ["a time zone nobody knows", "5-hour limit · resets 3:40am (Mars/Base)", "2026-12-31T03:00:00Z"],
+    ["a year that is over", "Opus limit · resets Jan 3, 2026, 3pm (UTC)", "2026-12-31T04:00:00Z"],
+    ["the moment the session's window has just started again", "session limit · resets 3am (UTC)", "2026-12-31T03:00:04Z"],
     ["a moment past the window", "5-hour limit · resets 3:40am (UTC)", "2026-12-31T04:00:00Z"],
     ["a time that comes twice that night", "5-hour limit · resets 1:30am (America/New_York)", "2026-11-01T04:00:00Z"],
     ["a time that night does not have", "5-hour limit · resets 2:30am (America/New_York)", "2026-03-08T05:00:00Z"],
