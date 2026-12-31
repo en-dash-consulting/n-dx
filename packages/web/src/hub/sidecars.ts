@@ -13,8 +13,12 @@
  *
  * - **Lazy start.** The first request starts the bin on an ephemeral loopback
  *   port (`PORT`) and holds until `health` answers 200, up to
- *   {@link SIDECAR_START_TIMEOUT_MS}; then 503 naming the log file. A bin that
- *   exits within {@link SIDECAR_SETTLE_MS} of that answer is never running.
+ *   {@link SIDECAR_START_TIMEOUT_MS}; then 503 naming the log file. A 200
+ *   counts only from a server that also refuses a wrong launch secret, as the
+ *   contract requires of every sidecar: another server on the port, however
+ *   slow the bin is to bind it, answers both alike. That catches a port taken
+ *   by accident, not a program written to imitate a sidecar. A bin that exits
+ *   within {@link SIDECAR_SETTLE_MS} of a counted 200 is never running.
  *   A bin that exits before answering because its port was taken is started
  *   again on another port, up to {@link SIDECAR_PORT_ATTEMPTS} starts. Each
  *   start passes the memory floor and a fresh plan, and none is spawned once
@@ -49,10 +53,9 @@ import type { ManagedChild } from "./exec-gateway.js";
 export const SIDECAR_START_TIMEOUT_MS = 20_000;
 /**
  * How long a sidecar must stay alive after its first healthy answer before it
- * is marked running. The hub picks the port before the bin binds it, so a
- * server that took the port in between answers health while ours exits with
- * EADDRINUSE; this catches that exit. A bin slower to bind than this is not
- * caught — only a nonce the health endpoint echoes would be.
+ * is marked running, so one that dies as it comes up is a failed start. It is
+ * not what tells our sidecar from another server on its port:
+ * {@link SidecarManager.poll} does, however slow the bin is to bind.
  */
 export const SIDECAR_SETTLE_MS = 250;
 /**
@@ -263,6 +266,9 @@ function listening(port: number, timeoutMs: number): Promise<boolean> {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A fresh `X-Ndx-Sidecar-Secret` value. A launch's decoy is one too, so the two look alike. */
+const launchSecret = (): string => randomBytes(32).toString("hex");
 
 function megabytes(bytes: number): string {
   return `${Math.round(bytes / (1024 * 1024))} MB`;
@@ -577,11 +583,18 @@ export class SidecarManager {
     return this.refuse(s, 404, `The sidecar was stopped while ${when}`, undefined, "refused");
   }
 
-  /** A start that ran out of {@link SIDECAR_START_TIMEOUT_MS}: one crash, so a broken sidecar backs off. */
-  private timedOut(s: Sidecar, plan: SidecarPlan): EnsureResult {
+  /**
+   * A start that ran out of {@link SIDECAR_START_TIMEOUT_MS}: one crash, so a
+   * broken sidecar backs off. `unprovenPort` is the port when something on it
+   * answered 200 to a wrong secret.
+   */
+  private timedOut(s: Sidecar, plan: SidecarPlan, unprovenPort?: number): EnsureResult {
     const seconds = Math.round((this.opts.startTimeoutMs ?? SIDECAR_START_TIMEOUT_MS) / 1000);
-    this.recordCrash(s, `did not answer ${plan.health} within ${seconds}s`);
-    return this.refuse(s, 503, `The ${s.name} sidecar did not answer ${plan.health} within ${seconds}s.`);
+    const failure = unprovenPort === undefined
+      ? `did not answer ${plan.health} within ${seconds}s`
+      : `did not start within ${seconds}s: something on port ${unprovenPort} answered ${plan.health} with 200 to a wrong X-Ndx-Sidecar-Secret. Either another server holds the port, or the sidecar does not check the secret on its health path`;
+    this.recordCrash(s, failure);
+    return this.refuse(s, 503, `The ${s.name} sidecar ${failure}.`);
   }
 
   /**
@@ -597,10 +610,12 @@ export class SidecarManager {
     appendFileSync(plan.logFile, `\n[hub] ${new Date().toISOString()} starting ${plan.bin} on port ${port}\n`);
     // The log is appended to: only output past here is this launch's.
     const logOffset = statSync(plan.logFile).size;
-    s.secret = randomBytes(32).toString("hex");
+    const secret = launchSecret();
+    const decoy = launchSecret();
+    s.secret = secret;
     const handle = spawnManaged(plan.execPath, [plan.bin], {
       cwd: plan.cwd,
-      env: { ...plan.env, PORT: String(port), NDX_SIDECAR_SECRET: s.secret, NDX_BASE_PATH: this.mountBase(s.name) },
+      env: { ...plan.env, PORT: String(port), NDX_SIDECAR_SECRET: secret, NDX_BASE_PATH: this.mountBase(s.name) },
       keepStdinOpen: true,
       logFile: plan.logFile,
       windowsHide: true,
@@ -637,19 +652,22 @@ export class SidecarManager {
       this.recordCrash(s, exited);
       return this.refuse(s, 503, `The ${s.name} sidecar ${exited} ${when} ${plan.health}.`);
     };
+    // Whether anything answered 200 to the decoy during this launch.
+    let unproven = false;
     for (;;) {
       // Looked at before the deadline: a stop or exit during the last poll is
       // answered as what it was, not as a timeout.
       if (s.handle !== handle) {
+        if (unproven) return gone("right after a 200 from");
         if (exit && mayRetry && Date.now() < deadline && (await portLost(port, plan.logFile, logOffset, deadline))) {
           return { lostPort: true, pid: handle.pid, generation: exit.generation };
         }
         return gone("before answering");
       }
       if (Date.now() >= deadline) break;
-      if (await this.healthy(url, s.secret!)) {
-        // The port was free when asked, not when the bin bound it: another
-        // server may have taken it and answered, while ours dies of EADDRINUSE.
+      const answer = await this.poll(url, secret, decoy, deadline);
+      if (answer === "unproven") unproven = true;
+      if (answer === "healthy") {
         await this.settle(handle);
         if (s.handle !== handle) return gone("right after a 200 from");
         starting = false;
@@ -662,7 +680,7 @@ export class SidecarManager {
     }
 
     await this.stopSidecar(s);
-    return this.timedOut(s, plan);
+    return this.timedOut(s, plan, unproven ? port : undefined);
   }
 
   /** Wait out {@link SIDECAR_SETTLE_MS}, or until `handle` exits, whichever is first. */
@@ -676,13 +694,33 @@ export class SidecarManager {
     clearTimeout(timer);
   }
 
-  private async healthy(url: string, secret: string): Promise<boolean> {
+  /**
+   * One health poll. A sidecar rejects a wrong secret on every route, so a 200
+   * to `decoy` is not from ours, and the real secret is then not sent. After a
+   * 200 to the real one the decoy is asked again: a server still warming up
+   * may have refused the first.
+   */
+  private async poll(url: string, secret: string, decoy: string, deadline: number): Promise<"down" | "unproven" | "healthy"> {
+    const first = await this.probe(url, decoy, deadline);
+    if (first === null) return "down";
+    if (first === 200) return "unproven";
+    if ((await this.probe(url, secret, deadline)) !== 200) return "down";
+    const last = await this.probe(url, decoy, deadline);
+    if (last === null) return "down";
+    return last === 200 ? "unproven" : "healthy";
+  }
+
+  /** The status `url` answers to `secret`, or null when nothing answers in time. */
+  private async probe(url: string, secret: string, deadline: number): Promise<number | null> {
+    const left = deadline - Date.now();
+    if (left <= 0) return null;
     try {
-      const res = await fetch(url, { headers: { "X-Ndx-Sidecar-Secret": secret }, signal: AbortSignal.timeout(this.opts.healthTimeoutMs ?? 2_000) });
+      const signal = AbortSignal.timeout(Math.min(this.opts.healthTimeoutMs ?? 2_000, left));
+      const res = await fetch(url, { headers: { "X-Ndx-Sidecar-Secret": secret }, signal });
       await res.body?.cancel();
-      return res.status === 200;
+      return res.status;
     } catch {
-      return false; // not listening yet
+      return null; // not listening yet
     }
   }
 
