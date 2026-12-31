@@ -13,15 +13,17 @@ import { sentence } from "./words.js";
  */
 /** What is shown before the rest is asked for. */
 const FILES = 5;
+const backNote = (them: string) => `What you changed in ${them} yourself since the build began goes out of the folder too. `
+  + "n-dx keeps that version as well, on this computer.";
+const FINE_NOTE = "n-dx lets go of its copy then.";
 const WAYS = [
   {
     act: "files-back", busy: "Putting them back…", said: "Put them back as they were", one: "Put it back as it was",
-    note: "What you changed in them yourself since the build began goes out of the folder too. "
-      + "n-dx keeps that version as well, on this computer.",
+    note: backNote("them"), oneNote: backNote("it"),
   },
   {
     act: "files-fine", busy: "Letting go of the copy…", said: "They are fine as they are", one: "It is fine as it is",
-    note: "n-dx lets go of its copy then.",
+    note: FINE_NOTE, oneNote: FINE_NOTE,
   },
 ] as const;
 
@@ -34,6 +36,9 @@ export function OwnFiles({ shop, r, gone = false }: { shop: Shop; r: Req; gone?:
   /** What was pressed stays while it has something to say, though the files are gone from the record. */
   const says = WAYS.some(({ act }) => sending?.slot === act || (!!refused[act] && !refused[act].refusal.unanswered));
   if (!saysOwn(r) && !says) return null;
+  /** A refusal of the other one has it already, with what to know about it then. Twice, with two notes, it reads like two things. */
+  const told = (act: string) => WAYS.filter((other) => other.act !== act)
+    .some((other) => refused[other.act]?.refusal.ways.some((w) => "act" in w && w.act === act));
   const builds = shop.inFlight.some((x) => x.id === r.id), settles = files.length > 0 && !builds && !gone;
   return (
     <Panel title="Your own files">
@@ -45,10 +50,11 @@ export function OwnFiles({ shop, r, gone = false }: { shop: Shop; r: Req; gone?:
       {files.length && builds ? <p className="nx-dim">You can settle this when the build has ended.</p> : null}
       {files.length || says ? (
         <div className="nx-actions">
-          {WAYS.map(({ act, busy, said, one, note }) => (
+          {WAYS.map(({ act, busy, said, one, note, oneNote }) => (
             <ActButton
-              key={act} act={act} args={{ id: r.id }} busy={busy} note={note} entry={building(r.id)} slot={act}
-              offered={settles || (sending?.slot === act && sending.from === act)}
+              key={act} act={act} args={{ id: r.id }} busy={busy} note={last.current === 1 ? oneNote : note}
+              entry={building(r.id)} slot={act}
+              offered={(settles && !told(act)) || (sending?.slot === act && sending.from === act)}
             >
               {last.current === 1 ? one : said}
             </ActButton>

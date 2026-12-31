@@ -87,6 +87,7 @@ describe("the panel", () => {
   it("speaks of one file as one", async () => {
     await open(at({ stage: "trying", filesKept: ["notes.txt"] }), "/result/tides");
     expect(buttons(panel()!)).toEqual(["Put it back as it was", "It is fine as it is"]);
+    expect(noteOf(await tabTo("Put it back as it was"))).toBe(BACK_NOTE.replace("in them", "in it"));
   });
 
   it.each([["files-back", BACK], ["files-fine", FINE]] as const)("has only %s where the server can do only that", async (name, said) => {
@@ -171,6 +172,21 @@ describe("settling it", () => {
     drawn.server.replies["files-back"] = REFUSED;
     await pressKey(BACK);
     await pressKey(FINE);
+    expect(panel()).toBeUndefined();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  it.each(PAGES)("has the other one once when the refusal offers it, with what to know about it then: %s", async (path) => {
+    await open(at({ stage: "trying" }), path);
+    const note = "This also deletes what was there before you put your files back.";
+    drawn.server.replies["files-back"] = {
+      ok: false, said: "notes.txt is saved in the project too.", ways: [{ label: FINE, act: "files-fine", args: { id: "tides" }, note }],
+    };
+    await pressKey(BACK);
+    expect(buttons(panel()!)).toEqual([BACK, FINE]);
+    expect(noteOf(await tabTo(FINE))).toBe(note);
+    await pressKey(FINE);
+    expect(posts().map((one) => one.act)).toEqual(["files-back", "files-fine"]);
     expect(panel()).toBeUndefined();
     expect(document.activeElement).toBe(heading());
   });
