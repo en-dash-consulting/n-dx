@@ -80,9 +80,24 @@ function freePort(): Promise<number> {
   });
 }
 
-/** Waits for the event itself; vi.waitFor's timeout is only a hang guardrail, named by `what`. */
-async function waitFor(check: () => boolean | Promise<boolean>, what: string, timeoutMs = 30_000): Promise<void> {
-  await vi.waitFor(async () => expect(await check(), `waiting for ${what}`).toBe(true), { timeout: timeoutMs, interval: 100 });
+/**
+ * Waits for the event itself; vi.waitFor's timeout is only a hang guardrail,
+ * named by `what`. When it runs out, `lastSeen` says what the wait last saw,
+ * so a stuck hub is named rather than only timed. The limits are not scaled:
+ * these waits normally finish in seconds, and the one CI failure (job
+ * 158039153242) looked stuck, not slow.
+ */
+async function waitFor(
+  check: () => boolean | Promise<boolean>,
+  what: string,
+  lastSeen: () => string,
+  timeoutMs = 30_000,
+): Promise<void> {
+  try {
+    await vi.waitFor(async () => expect(await check(), `waiting for ${what}`).toBe(true), { timeout: timeoutMs, interval: 100 });
+  } catch (error) {
+    throw new Error(`${(error as Error).message}\n${lastSeen()}`, { cause: error });
+  }
 }
 
 describe("hub restart for an update, with a real project server", () => {
@@ -125,10 +140,27 @@ describe("hub restart for an update, with a real project server", () => {
     await removeTempDir(dir);
   });
 
-  async function hub(port: number, log?: (message: string) => void): Promise<HubHandle> {
+  /** Every line this test's hubs logged, oldest first; printed when a wait runs out. */
+  const hubLog: string[] = [];
+  /** The last answer (or fetch error) per `METHOD path`, for a wait that runs out. */
+  const lastAnswer = new Map<string, unknown>();
+
+  /** What a wait last saw: the named endpoints' last answers, the fake loop's log and the hub's. */
+  function lastSeen(...requests: string[]): () => string {
+    return () => [
+      ...requests.map((request) => `last ${request}: ${lastAnswer.has(request) ? JSON.stringify(lastAnswer.get(request)) : "never answered"}`),
+      `fake ndx work log:\n${readFileSync(log, "utf-8") || "(empty)"}`,
+      `hub log:\n${hubLog.join("\n") || "(empty)"}`,
+    ].join("\n");
+  }
+
+  async function hub(port: number, onLog?: (message: string) => void): Promise<HubHandle> {
     const handle = await startHub({
       port,
-      log,
+      log: (message) => {
+        hubLog.push(message);
+        onLog?.(message);
+      },
       homeDir: home,
       tokenFile,
       selfBin: NDX_BIN,
@@ -145,13 +177,21 @@ describe("hub restart for an update, with a real project server", () => {
   }
 
   async function call(port: number, method: string, path: string, body?: unknown) {
-    const res = await fetch(`http://127.0.0.1:${port}${path}`, {
-      method,
-      headers: { "Content-Type": "application/json", "X-Ndx-Token": readFileSync(tokenFile, "utf-8").trim(), Connection: "close" },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : null };
+    const request = `${method} ${path}`;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method,
+        headers: { "Content-Type": "application/json", "X-Ndx-Token": readFileSync(tokenFile, "utf-8").trim(), Connection: "close" },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+      const text = await res.text();
+      const answer = { status: res.status, body: text ? JSON.parse(text) : null };
+      lastAnswer.set(request, answer);
+      return answer;
+    } catch (error) {
+      lastAnswer.set(request, { error: (error as Error).message });
+      throw error;
+    }
   }
 
   const runs = (): string[][] => readFileSync(log, "utf-8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as string[]);
@@ -165,13 +205,13 @@ describe("hub restart for an update, with a real project server", () => {
     // A queue run's loop starts, and stops after its current task once the hold is taken.
     const started = await call(port, "POST", "/p/app/api/hench/execute", { taskId: "held-loop", mode: "loop", queueOnly: true });
     expect(started.status, JSON.stringify(started.body)).toBe(202);
-    await waitFor(() => runs().length === 1, "the loop to start");
+    await waitFor(() => runs().length === 1, "the loop to start", lastSeen());
     expect((await call(port, "POST", "/api/hub/hold", { holder: "desktop", ttlMs: 120_000 })).status).toBe(200);
     const queued = await call(port, "POST", "/p/app/api/hench/execute", { taskId: "queued-task" });
     expect(queued.body).toMatchObject({ queued: true, reason: "held" });
 
     // Quiet only once the loop has stopped and reached the hub's queue.
-    await waitFor(async () => (await call(port, "GET", "/api/hub/live-work")).body.quiet === true, "quiet");
+    await waitFor(async () => (await call(port, "GET", "/api/hub/live-work")).body.quiet === true, "quiet", lastSeen("GET /api/hub/live-work"));
     const granted = await call(port, "POST", "/api/hub/handover", { forUpdate: true, holder: "desktop" });
     expect(granted.status, JSON.stringify(granted.body)).toBe(200);
     expect(granted.body.queued).toBe(2);
@@ -190,7 +230,12 @@ describe("hub restart for an update, with a real project server", () => {
       const started = /^\[hub\] admission: started queued (\S+)$/.exec(message);
       if (started) dispatched.push(started[1]);
     });
-    await waitFor(() => dispatched.length === 2 && runs().length === 3, "both runs to start after the restart", 60_000);
+    await waitFor(
+      () => dispatched.length === 2 && runs().length === 3,
+      "both runs to start after the restart",
+      () => `dispatched: ${JSON.stringify(dispatched)}\n${lastSeen()()}`,
+      60_000,
+    );
     // The loop first, then the queued task.
     expect(dispatched).toEqual(["app/held-loop", "app/queued-task"]);
     const restarted = runs().slice(1);
@@ -213,15 +258,17 @@ describe("hub restart for an update, with a real project server", () => {
 
   it("does not resume a loop stopped after the hub queued it, once the hub restarts", async () => {
     writeFileSync(log, "");
+    hubLog.length = 0;
+    lastAnswer.clear();
     const port = await freePort();
     const first = await hub(port);
-    await waitFor(async () => (await call(port, "GET", "/api/hub/projects")).body.projects?.[0]?.status?.state === "healthy", "the project server");
+    await waitFor(async () => (await call(port, "GET", "/api/hub/projects")).body.projects?.[0]?.status?.state === "healthy", "the project server", lastSeen("GET /api/hub/projects"));
 
     expect((await call(port, "POST", "/p/app/api/hench/execute", { taskId: "held-stopped", mode: "loop" })).status).toBe(202);
-    await waitFor(() => runs().length === 1, "the loop to start");
+    await waitFor(() => runs().length === 1, "the loop to start", lastSeen());
     expect((await call(port, "POST", "/api/hub/hold", { holder: "desktop", ttlMs: 120_000 })).status).toBe(200);
     // Quiet once the hub has swept the paused loop into its queue and its server has the acknowledgment.
-    await waitFor(async () => (await call(port, "GET", "/api/hub/live-work")).body.quiet === true, "quiet");
+    await waitFor(async () => (await call(port, "GET", "/api/hub/live-work")).body.quiet === true, "quiet", lastSeen("GET /api/hub/live-work"));
     expect((await call(port, "GET", "/api/hub/queue")).body.entries).toEqual([expect.objectContaining({ taskId: "held-stopped", resume: true })]);
 
     // Stop, after the sweep and before the restart.
@@ -235,7 +282,7 @@ describe("hub restart for an update, with a real project server", () => {
     hubs.splice(hubs.indexOf(first), 1);
 
     const next = await hub(port);
-    await waitFor(async () => (await call(port, "GET", "/api/hub/projects")).body.projects?.[0]?.status?.state === "healthy", "the project server after the restart");
+    await waitFor(async () => (await call(port, "GET", "/api/hub/projects")).body.projects?.[0]?.status?.state === "healthy", "the project server after the restart", lastSeen("GET /api/hub/projects"));
     expect((await call(next.port, "GET", "/p/app/api/hench/execute/status")).body.executions).toEqual([]);
     expect((await call(next.port, "GET", "/api/hub/queue")).body).toMatchObject({ entries: [], dropped: [] });
     expect(runs()).toHaveLength(1);

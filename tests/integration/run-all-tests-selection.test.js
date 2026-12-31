@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { acquireValidationSlot, resolveValidationSlotDir } from "../../scripts/lib/validation-slot.mjs";
+import { RM_RETRY, removeTempDirSync } from "../temp-dir.mjs";
 
 const SCRIPT = join(import.meta.dirname, "../../scripts/run-all-tests.mjs");
 
@@ -116,7 +117,7 @@ describe("run-all-tests.mjs --coverage on a package without test:coverage", () =
     write("packages/b/package.json", JSON.stringify({ name: "@n-dx/b", scripts: { test: "vitest run" } }));
   });
   afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
+    removeTempDirSync(root);
   });
 
   const runIn = (...args) => spawnSync(process.execPath, [join(root, "scripts/run-all-tests.mjs"), ...args], { encoding: "utf-8" });
@@ -170,7 +171,7 @@ describe("run-all-tests.mjs affected gate on a stale build", () => {
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base");
   });
   afterEach(() => {
-    rmSync(tmp, { recursive: true, force: true });
+    removeTempDirSync(tmp);
   });
 
   /**
@@ -307,7 +308,7 @@ if (process.env.FAKE_PNPM === "build") {
     afterEach(async () => {
       await held?.release();
       held = undefined;
-      rmSync(home, { recursive: true, force: true });
+      removeTempDirSync(home);
     });
 
     /** Hold the slot from this test process, as a hench gate or another runner would. */
@@ -453,7 +454,7 @@ if (process.env.FAKE_PNPM === "build") {
       expect(gate("noop", ["--list"], homeEnv()).status).toBe(0);
       await held.release();
 
-      rmSync(slotDir, { recursive: true, force: true });
+      rmSync(slotDir, { ...RM_RETRY, recursive: true, force: true });
       expect(gate("noop", ["--list"], homeEnv()).status).toBe(0);
       expect(existsSync(slotDir)).toBe(false);
     });

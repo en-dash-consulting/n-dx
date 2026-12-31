@@ -9,11 +9,12 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { mkdtemp, mkdir, realpath, rm, writeFile, readFile } from "node:fs/promises";
+import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtemp, mkdir, realpath, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir, hostname } from "node:os";
 import { cmdCheckRuns, RUN_END_ERROR_PREFIX } from "../../../../src/cli/commands/check-runs.js";
+import { removeTempDir, removeTempDirSync } from "../../../../../../tests/temp-dir.mjs";
 
 /** A pid that belonged to a process that has already exited. */
 function deadPid(): number {
@@ -33,7 +34,7 @@ function caseInsensitiveFs(): boolean {
     writeFileSync(join(root, "probe"), "");
     return existsSync(join(root, "PROBE"));
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeTempDirSync(root);
   }
 }
 
@@ -98,7 +99,7 @@ describe("hench check-runs", () => {
   afterEach(async () => {
     logSpy.mockRestore();
     process.exitCode = undefined;
-    await rm(base, { recursive: true, force: true });
+    await removeTempDir(base);
   });
 
   it("reports when nothing is recorded as running", async () => {
@@ -236,7 +237,7 @@ describe("hench check-runs", () => {
       expect(report.worktrees).toHaveLength(1);
       expect(report.liveness.orphaned).toBe(1);
     } finally {
-      await rm(plain, { recursive: true, force: true });
+      await removeTempDir(plain);
     }
   });
 });

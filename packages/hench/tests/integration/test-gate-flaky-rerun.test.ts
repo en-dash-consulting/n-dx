@@ -10,7 +10,7 @@
 
 import { describe, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -21,6 +21,7 @@ import { finalizeRun } from "../../src/agent/lifecycle/shared.js";
 import { TEST_MAX_WORKERS_ENV } from "../../src/process/test-workers.js";
 import { initGitFixtureRepo, cleanupProjectDir } from "../helpers/index.js";
 import { itNeedsPosixShell } from "../helpers/posix-shell.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
@@ -107,7 +108,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   Object.defineProperty(process.stdin, "isTTY", { value: originalIsTTY, configurable: true });
   await cleanupProjectDir(projectDir);
-  await rm(gateDir, { recursive: true, force: true });
+  await removeTempDir(gateDir);
 });
 
 function buildRun(): RunRecord {

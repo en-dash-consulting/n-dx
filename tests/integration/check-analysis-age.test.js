@@ -8,11 +8,12 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { countCommitsSince } from "../../scripts/check-analysis-age.mjs";
+import { removeTempDir } from "../temp-dir.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "check-analysis-age.mjs");
 const git = (cwd, ...args) =>
@@ -54,7 +55,7 @@ describe("check-analysis-age against git history", () => {
   });
 
   afterAll(async () => {
-    await rm(root, { recursive: true, force: true });
+    await removeTempDir(root);
   });
 
   it("counts commits from the baseline in a full checkout", () => {

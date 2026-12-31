@@ -12,10 +12,11 @@
  * @see TESTING.md#unit-tier-guard
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "unit-tier-guard");
@@ -49,7 +50,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  if (out) rmSync(out, { recursive: true, force: true });
+  if (out) removeTempDirSync(out);
 });
 
 const result = (name) => {

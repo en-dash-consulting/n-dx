@@ -27,6 +27,7 @@ import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { buildIsoSkill } from "../../scripts/build-iso-skill.mjs";
+import { RM_RETRY, removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const SKILL_DIR = join(ROOT, ".claude/skills/iso-map");
@@ -83,7 +84,7 @@ describe("iso-map skill", { timeout: 120_000 }, () => {
     try {
       symlinkSync(ROOT, linked, "dir");
     } catch {
-      rmSync(box, { recursive: true, force: true });
+      rmSync(box, { ...RM_RETRY, recursive: true, force: true });
       return; // no symlink permission (some CI sandboxes) — nothing to assert
     }
     try {
@@ -94,7 +95,7 @@ describe("iso-map skill", { timeout: 120_000 }, () => {
       );
       expect(out).toContain("iso-skill: up to date.");
     } finally {
-      rmSync(box, { recursive: true, force: true });
+      removeTempDirSync(box);
     }
   });
 
@@ -176,7 +177,7 @@ describe("iso-map skill execution", { timeout: 120_000 }, () => {
   });
 
   afterAll(() => {
-    if (dir) rmSync(dir, { recursive: true, force: true });
+    if (dir) removeTempDirSync(dir);
   });
 
   it("scans a project with no analysis and writes a standalone page", () => {
@@ -240,6 +241,6 @@ describe("iso-map skill execution", { timeout: 120_000 }, () => {
     const { status, output } = runFailing([empty]);
     expect(status).not.toBe(0);
     expect(output).toContain("No source files found");
-    rmSync(empty, { recursive: true, force: true });
+    rmSync(empty, { ...RM_RETRY, recursive: true, force: true });
   });
 });

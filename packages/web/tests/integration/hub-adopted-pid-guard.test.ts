@@ -18,6 +18,8 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import type { Server as NetServer, Socket } from "node:net";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -155,7 +157,7 @@ async function startStandIn(dir: string, serverPid?: number): Promise<StandIn> {
 }
 
 /** Listen on an ephemeral loopback port; rejects at once when listening fails (loopback denied, say). */
-function listenOnLoopback(server: Server): Promise<number> {
+function listenOnLoopback(server: NetServer): Promise<number> {
   return new Promise<number>((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
@@ -201,13 +203,6 @@ function killAndWait(child: ChildProcess): Promise<void> {
     child.once("exit", () => resolve());
     child.kill("SIGKILL");
   });
-}
-
-/** SIGKILL a process this file holds no handle to, and resolve once it is gone. */
-async function killPidAndWait(pid: number): Promise<void> {
-  if (!isPidAlive(pid)) return;
-  process.kill(pid, "SIGKILL");
-  while (isPidAlive(pid)) await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
 async function standInFor(dir: string, serverPid?: number): Promise<StandIn> {
@@ -753,20 +748,28 @@ describe("hub adopted-pid confirmation", () => {
   });
 });
 
+/** Written beside the {@link serveScript} stand-ins to make every one of them exit. */
+const STOP_FILE = "stop";
+
 /**
- * A stand-in for `serve`: it reports its pid to `beaconPort` once running,
- * then, with `publish`, serves `/api/status` and writes the port marker the
- * supervisor waits for; without it, it never does.
+ * A stand-in for `serve`: it reports its pid to `beaconPort` once running, on
+ * a connection it holds open until it exits, then, with `publish`, serves
+ * `/api/status` and writes the port marker the supervisor waits for; without
+ * it, it never does. It exits once {@link STOP_FILE} appears in `dir`.
  */
 function serveScript(dir: string, beaconPort: number, publish: boolean): string {
   const path = join(dir, publish ? "serve-ready.mjs" : "serve-stuck.mjs");
   writeFileSync(path, `
     import { createServer } from "node:http";
-    import { renameSync, writeFileSync } from "node:fs";
+    import { connect } from "node:net";
+    import { existsSync, renameSync, writeFileSync } from "node:fs";
     import { join } from "node:path";
     const repoRoot = process.argv[4]; // <script> serve --port=0 <repoRoot>
-    setInterval(() => {}, 1e9);
-    await fetch("http://127.0.0.1:${beaconPort}/" + process.pid);
+    setInterval(() => { if (existsSync(join(import.meta.dirname, ${JSON.stringify(STOP_FILE)}))) process.exit(0); }, 25);
+    await new Promise((resolve, reject) => {
+      const beacon = connect(${beaconPort}, "127.0.0.1", () => beacon.write(process.pid + "\\n", resolve));
+      beacon.on("error", reject);
+    });
     if (${publish}) {
       const server = createServer((req, res) => {
         res.setHeader("Content-Type", "application/json");
@@ -783,30 +786,43 @@ function serveScript(dir: string, beaconPort: number, publish: boolean): string 
 }
 
 /**
- * A loopback server the {@link serveScript} stand-ins report their pids to.
- * Every one started is killed, and the beacon closed, on cleanup.
+ * A loopback server the {@link serveScript} stand-ins in `scripts` report their
+ * pids to. Each holds its connection open while it runs, so a closed
+ * connection is that stand-in's exit, whoever ended it, and no recorded pid is
+ * signalled: on cleanup the stop file ends every stand-in still connected.
  */
-async function serveBeacon(): Promise<{ port: number; started: number[]; onStart: (fn: (pid: number) => void) => void }> {
+async function serveBeacon(scripts: string): Promise<{ port: number; started: number[]; onStart: (fn: (pid: number) => void) => void }> {
   const started: number[] = [];
+  const running = new Map<Socket, number | undefined>();
   let notify: (pid: number) => void = () => {};
-  const beacon = createServer((req, res) => {
-    const pid = Number(req.url!.slice(1));
-    started.push(pid);
-    res.end();
-    notify(pid);
+  const beacon = createNetServer((socket) => {
+    running.set(socket, undefined);
+    let line = "";
+    socket.setEncoding("utf-8");
+    socket.on("data", (chunk: string) => {
+      line += chunk;
+      if (running.get(socket) !== undefined || !line.includes("\n")) return;
+      const pid = Number(line.slice(0, line.indexOf("\n")));
+      running.set(socket, pid);
+      started.push(pid);
+      notify(pid);
+    });
+    socket.on("close", () => running.delete(socket));
+    socket.on("error", () => socket.destroy());
   });
   const port = await listenOnLoopback(beacon);
   // The serve stand-ins run with their cwd in the repository: gone before it is removed.
   cleanups.push(async () => {
-    for (const pid of started) await killPidAndWait(pid);
+    writeFileSync(join(scripts, STOP_FILE), "");
+    const deadline = Date.now() + 10_000;
+    while (running.size > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+    const left = [...running.values()];
+    await new Promise<void>((resolve) => {
+      for (const socket of running.keys()) socket.destroy();
+      beacon.close(() => resolve());
+    });
+    if (left.length > 0) throw new Error(`serve stand-ins still running 10 s after their stop file: ${left.join(", ")}`);
   });
-  cleanups.push(
-    () =>
-      new Promise<void>((resolve) => {
-        beacon.closeAllConnections();
-        beacon.close(() => resolve());
-      }),
-  );
   return { port, started, onStart: (fn) => { notify = fn; } };
 }
 
@@ -818,7 +834,7 @@ describe("a withheld record attached while the hub has no binary", () => {
     const decoy = await decoyIn(repo);
     const standIn = await standInFor(repo, decoy.pid);
     standIn.mode = "down";
-    const beacon = await serveBeacon();
+    const beacon = await serveBeacon(scripts);
     const sent = recordSignals(true);
     const bin = { path: "" };
     const record = { ...adoptedRecord("withheld", repo, decoy.pid, standIn.port), pendingReplacement: true as const };
@@ -951,7 +967,7 @@ describe("hub handover of a child still starting", () => {
   it("stops, on a close that leaves servers running, a child that has not published its port", async () => {
     const scripts = scratchDir("hub-pid-guard-serve-");
     const repo = scratchDir("hub-pid-guard-repo-");
-    const beacon = await serveBeacon();
+    const beacon = await serveBeacon(scripts);
     const { started } = beacon;
     const beaconPort = beacon.port;
     let onStart: (pid: number) => void = () => {};

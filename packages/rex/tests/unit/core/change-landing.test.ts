@@ -6,12 +6,13 @@
  * commit's subject.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { firstReleaseContaining, listReleaseTags, releasesContaining } from "../../../src/core/change-landing.js";
 import { scanTrailerCommits } from "../../../src/core/change-commits.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 let repo: string;
 let clock = 0;
@@ -42,7 +43,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(join(repo, ".."), { recursive: true, force: true });
+  await removeTempDir(join(repo, ".."));
 });
 
 describe("listReleaseTags", () => {

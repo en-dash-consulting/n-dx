@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runPhpGuardsIfNeeded } from "../../../src/agent/lifecycle/shared.js";
@@ -10,6 +10,7 @@ import { setActiveRunEvents, type RunEvent, type RunEventWriter } from "../../..
 import type { ExecResult } from "../../../src/process/exec.js";
 import { initGitFixtureRepo } from "../../helpers/index.js";
 import { symlinksSupported } from "../../helpers/symlinks.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 let projectDir: string;
 
@@ -18,7 +19,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(projectDir, { recursive: true, force: true });
+  await removeTempDir(projectDir);
 });
 
 function completedRun(filesChanged: string[]): RunRecord {

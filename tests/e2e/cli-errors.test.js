@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { run, runFail } from "./e2e-helpers.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const CLI_ERROR_CODES = Object.freeze({
   NOT_INITIALIZED: "NDX_CLI_NOT_INITIALIZED",
@@ -39,7 +40,7 @@ describe("n-dx CLI error handling", () => {
         expect(stderr).toContain("Hint:");
         expect(stderr).toContain("ndx init");
       } finally {
-        rmSync(tmp, { recursive: true });
+        removeTempDirSync(tmp);
       }
     });
 
@@ -52,7 +53,7 @@ describe("n-dx CLI error handling", () => {
         expect(stderr).toContain("Hint:");
         expect(stderr).toContain("ndx init");
       } finally {
-        rmSync(tmp, { recursive: true });
+        removeTempDirSync(tmp);
       }
     });
   });

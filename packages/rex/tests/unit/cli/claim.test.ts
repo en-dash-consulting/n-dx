@@ -21,6 +21,7 @@ import {
   formatClaims,
   type ClaimReport,
 } from "../../../src/cli/commands/claim.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync(
@@ -48,7 +49,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 afterEach(() => {

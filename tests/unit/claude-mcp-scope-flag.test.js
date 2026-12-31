@@ -19,7 +19,7 @@
  * @see packages/core/claude-integration.js — registerMcpServers, localEntryTargetsProject
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -31,6 +31,7 @@ vi.mock("../../packages/core/win-spawn.js", async (importOriginal) => {
 import { execFileSyncCli } from "../../packages/core/win-spawn.js";
 import { setupClaudeIntegration } from "../../packages/core/claude-integration.js";
 import { getMcpServers } from "../../packages/core/assistant-assets.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const serverNames = Object.keys(getMcpServers());
 
@@ -58,7 +59,7 @@ describe("registerMcpServers — default (tracked) vs --mcp-scope=local", () => 
   });
 
   afterEach(() => {
-    rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDirSync(tmpDir);
     if (originalClaudeCliPath === undefined) delete process.env.CLAUDE_CLI_PATH;
     else process.env.CLAUDE_CLI_PATH = originalClaudeCliPath;
     if (originalConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;

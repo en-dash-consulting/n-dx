@@ -13,7 +13,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -24,6 +24,7 @@ import {
   spawnCli,
   assertNoWindowsEnvExpansion,
 } from "../../packages/core/win-spawn.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 // ---------------------------------------------------------------------------
 // quoteWindowsToken
@@ -294,7 +295,7 @@ describe.runIf(process.platform === "win32")("PATH-only lookup on Windows (core 
   });
 
   afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
+    removeTempDirSync(root);
   });
 
   it("spawnCli runs the copy on PATH by default, and the project's copy only when opted out", async () => {

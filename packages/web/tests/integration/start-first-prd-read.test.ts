@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertFreshServerBuild } from "../helpers/built-server-guard.js";
 import { removeTempDir } from "../helpers/temp-dir.js";
+import { RM_RETRY } from "../../../../tests/temp-dir.mjs";
 
 const WEB_PKG = resolve(fileURLToPath(import.meta.url), "../../..");
 const SERVER_ENTRY_URL = pathToFileURL(join(WEB_PKG, "dist/server/start.js")).href;
@@ -188,7 +189,7 @@ describe("first /api/rex/prd read after start, no boot cache on disk", () => {
       git(repo, "commit", "--quiet", "-m", "init");
       const linked = join(root, "app-feature");
       git(repo, "worktree", "add", "--quiet", "-b", "feature", linked);
-      rmSync(join(linked, ".rex", ".cache"), { recursive: true, force: true });
+      rmSync(join(linked, ".rex", ".cache"), { ...RM_RETRY, recursive: true, force: true });
 
       const resultPath = join(root, "result.json");
       const scriptPath = join(root, "driver.mjs");

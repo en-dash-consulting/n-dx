@@ -8,7 +8,7 @@
 
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -23,6 +23,7 @@ import {
 } from "../../../src/server/sidecar/session-registry.js";
 import { liveWorkReport } from "../../../src/server/routes-live-work.js";
 import { resolveSidecarSessionEnv } from "../../../src/server/sidecar/session-env.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 interface Spawned {
   args: string[];
@@ -42,7 +43,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 /** A Claude stand-in: resumes `--resume <id>`, else mints `vendor-<n>`. */

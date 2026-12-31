@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ManagedChild, SpawnToolResult } from "@n-dx/llm-client";
@@ -64,6 +64,7 @@ import {
 import type { ServerContext } from "../../../src/server/types.js";
 import { createServer, type Server } from "node:http";
 import { closeRouteTestServer } from "../../helpers/server-route-test-support.js";
+import { removeTempDir } from "../../helpers/temp-dir.js";
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -154,7 +155,7 @@ describe("shutdownActiveExecutions — with active executions", () => {
     await closeRouteTestServer(server);
     // Clean up any stale executions left by the test
     await shutdownActiveExecutions(200).catch(() => {});
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("sends SIGTERM to a running child process", async () => {
@@ -298,7 +299,7 @@ describe("shutdownActiveExecutions — logging", () => {
   afterEach(async () => {
     await closeRouteTestServer(server);
     await shutdownActiveExecutions(200).catch(() => {});
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("logs start and completion messages when executions are present", async () => {
