@@ -33,6 +33,12 @@ const SAID = {
   building: "n-dx is building here. You can allow this when it's done.",
 };
 
+/** What the page shows once the settings changed, or that it can't show it. */
+function nowShown(trust: Trust | undefined, changes: Changes | undefined) {
+  if (!trust || (!isAsked(trust) && !changes)) return "What is different now can't be read yet.";
+  return !isAsked(trust) && isOpen(changes) ? "This is what changed by now." : "This is how they are now.";
+}
+
 export function useTrust() {
   const { call } = useLive(), go = useNavigate(), { key } = useLocation();
   const [shown, setShown] = useState<Shown>({ round: 0 }), [sending, setSending] = useState(false);
@@ -41,9 +47,10 @@ export function useTrust() {
 
   /** Puts something new on the page. */
   const show = (next: Omit<Shown, "round">) => setShown(({ round }) => ({ ...next, round: round + 1 }));
-  const read = async (said?: string) => {
-    const [trust, changes] = await Promise.all([readTrust(call), readChanges(call)]);
-    show({ trust, changes, ...(said ? { said } : {}) });
+  /** `refused` is what came of a press, and `listed` the new list when its reply had one. */
+  const read = async (refused?: string, listed?: Changes) => {
+    const [trust, changes] = await Promise.all([readTrust(call), listed ?? readChanges(call)]);
+    show({ trust, changes, ...(refused ? { said: `${refused} ${nowShown(trust, changes)}` } : {}) });
   };
   /** One thing at a time. */
   const during = async (work: () => Promise<void>) => {
@@ -71,7 +78,7 @@ export function useTrust() {
     readAgain: () => during(read),
     allowProject: ({ digest }: Trust) => during(async () => {
       const reply = await allow(call, digest);
-      if (reply.of === "changed") return read(`${CHANGED} Nothing was allowed. This is how they are now.`);
+      if (reply.of === "changed") return read(`${CHANGED} Nothing was allowed.`);
       if (reply.of === "failed" || reply.of === "unanswered") return stay(reply.of);
       const changes = await readChanges(call), { trust } = reply;
       if (reply.of === "others") {
@@ -84,10 +91,8 @@ export function useTrust() {
       const reply = await acceptChanges(call, changes);
       if (reply.of === "accepted") return leave();
       if (reply.of !== "changed") return stay(reply.of);
-      const said = `${CHANGED} This is what changed by now.`;
-      if (!reply.changes) return read(said);
-      const next = reply.changes;
-      setShown(({ round, trust }) => ({ round: round + 1, trust, changes: next, said }));
+      // What the project may do can have changed along with them, and is asked first.
+      return read(CHANGED, reply.changes);
     }),
   };
 }

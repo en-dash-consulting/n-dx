@@ -11,10 +11,14 @@ items:
     lastModified: "2026-12-31T10:22:24.264Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "149e8b0f-3f1d-4acd-bb90-d0172dade133":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T14:18:32.090Z"
-    activeIntervals: [{"start":"2026-12-31T14:18:32.090Z"}]
-    lastModified: "2026-12-31T14:18:32.820Z"
+    completedAt: "2026-12-31T14:30:33.922Z"
+    endedAt: "2026-12-31T14:30:33.922Z"
+    activeIntervals: [{"end":"2026-12-31T14:30:33.922Z","start":"2026-12-31T14:18:32.090Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "/trust built in packages/app, with tests against the fake server. The browser check and the look at both sizes and themes were not run: the command needed an approval this run could not get."
+    lastModified: "2026-12-31T14:30:33.922Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1fceb2b6-cbe4-423f-a12c-f61d090d0d79":
     status: "completed"

@@ -33,7 +33,7 @@ export function TrustPage({ context }: { context: Ctx }) {
   }
   if (isAsked(trust)) return <MayIt {...all} trust={trust} now={now} onAllow={() => void press.allowProject(trust)} />;
   if (isOpen(changes)) return <WhatChanged {...all} changes={changes} onAllow={() => void press.allowChanges(changes)} />;
-  return <Settled {...all} trust={trust} known={!!changes} now={now} />;
+  return <Settled {...all} trust={trust} known={!!changes} now={now} onRead={() => void press.readAgain()} />;
 }
 
 interface Asked { shown: Shown; sending: boolean; onBack: () => void }
@@ -112,7 +112,7 @@ function WhatChanged({ changes: { paths, lost }, onAllow, ...asked }: Asked & { 
 }
 
 /** Nothing is asked. */
-function Settled({ trust, known, now, ...asked }: Asked & { trust: Trust; known: boolean; now: string }) {
+function Settled({ trust, known, now, onRead, ...asked }: Asked & { trust: Trust; known: boolean; now: string; onRead: () => void }) {
   const sub = trust.state === "baseline" ? "Nothing in this project's settings is wider than normal, so there is nothing to allow."
     : `You allowed this project${whenOf(trust, now)}. ${HOW_FAR}`;
   return (
@@ -124,7 +124,9 @@ function Settled({ trust, known, now, ...asked }: Asked & { trust: Trust; known:
           {trust.state === "trusted" ? <Wider trust={trust} title="What you allowed" /> : null}
         </>
       )}
-    />
+    >
+      {known ? null : <Press sending={asked.sending} busy="Reading…" onPress={onRead}>Try again</Press>}
+    </Standing>
   );
 }
 
