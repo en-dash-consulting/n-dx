@@ -108,18 +108,30 @@ const fail = (where, what) => {
   console.log(`✗ ${where}: ${what}`);
 };
 
-/** Open a page and wait for the face to draw: its errors, and the heading its main area shows. */
+/**
+ * Open a page and wait for the face to draw: its errors, and the heading its
+ * main area shows. The first page error ends every wait: the face still sets
+ * __graviewReady on a page that threw, and waiting out the heading's limit on
+ * each such page made a broken build take minutes to report.
+ */
 async function open(browser, route, viewport) {
   const page = await browser.newPage({ viewport });
   const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message.split("\n")[0]));
+  let threw;
+  const thrown = new Promise((settle) => { threw = () => settle(false); });
+  page.on("pageerror", (error) => {
+    errors.push(error.message.split("\n")[0]);
+    threw();
+  });
+  /** True when `wait` settles first; false when it fails or the page throws first. */
+  const until = (wait) => Promise.race([wait.then(() => true, () => false), thrown]);
   await page.goto(`${SITE}/pages${route === "/" ? "" : route}`, { waitUntil: "load" });
-  const ready = await page.waitForFunction(() => Boolean(window.__graviewReady), undefined, { timeout: 20_000 }).then(() => true, () => false);
+  const ready = await until(page.waitForFunction(() => Boolean(window.__graviewReady), undefined, { timeout: 20_000 }));
   const heading = page.locator("main").getByRole("heading").first();
-  const drawn = ready && (await heading.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false));
+  const drawn = ready && errors.length === 0 && (await until(heading.waitFor({ state: "visible", timeout: 10_000 })));
   const text = drawn ? ((await heading.textContent()) ?? "").trim() : "";
-  // Let a late render error surface before judging.
-  await page.waitForLoadState("networkidle").catch(() => undefined);
+  // Let a late render error surface before judging; a page that threw is judged already.
+  if (errors.length === 0) await until(page.waitForLoadState("networkidle"));
   return { page, errors, ready, text };
 }
 

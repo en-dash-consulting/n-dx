@@ -202,6 +202,7 @@ describe("release-age exemptions and pnpm-workspace.yaml", () => {
     ["the allowed names, bare, with comments between", `packages:\n  - 'packages/*'\n\nminimumReleaseAgeStrict: true\nminimumReleaseAge: 4320 # three days\nminimumReleaseAgeExclude:\n  # ours\n  - "@n-dx/*"\n\n  - graview # the CLI\n  - "@graview/*"\n\ntrustPolicy: no-downgrade\n`],
     ["a flow list of allowed names", `minimumReleaseAge: ${MIN_RELEASE_AGE_FLOOR_MINUTES}\nminimumReleaseAgeExclude: ['@n-dx/*', "graview"]\n`],
     ["no release-age settings at all", "packages:\n  - 'packages/*'\n"],
+    ["an unindented list of the allowed names", `minimumReleaseAge: ${MIN_RELEASE_AGE_FLOOR_MINUTES}\nminimumReleaseAgeExclude:\n- '@n-dx/*'\n# the CLI\n- graview\n- "@graview/*"\ntrustPolicy: no-downgrade\n`],
   ])("accepts %s", async (_label, body) => {
     await workspace(body);
     expect(findSupplyChainIssues(root)).toEqual([]);
@@ -212,6 +213,9 @@ describe("release-age exemptions and pnpm-workspace.yaml", () => {
     ["another package", `minimumReleaseAgeExclude:\n  - '@n-dx/*'\n  - left-pad\n`, "left-pad"],
     ["a wider scope than ours", `minimumReleaseAgeExclude:\n  - '@graview*'\n`, "@graview*"],
     ["a wildcard in a flow list", `minimumReleaseAgeExclude: ["graview", "*"]\n`, "*"],
+    // YAML lets a block list sit at its key's indent; pnpm 10.33.0 reads this as ["*"].
+    ["a wildcard in an unindented list", `minimumReleaseAgeExclude:\n- '*'\n`, "'*'"],
+    ["another package in an unindented list", `minimumReleaseAgeExclude:\n- '@n-dx/*'\n- left-pad\ntrustPolicy: no-downgrade\n`, "left-pad"],
   ])("refuses %s exempted in pnpm-workspace.yaml", async (_label, body, name) => {
     await workspace(body);
     const findings = findSupplyChainIssues(root);
@@ -237,6 +241,8 @@ describe("release-age exemptions and pnpm-workspace.yaml", () => {
     ["a quoted key", `"minimumReleaseAge": 0\n`],
     ["a release-age setting this check does not know", "minimumReleaseAgeIgnoreList:\n  - '*'\n"],
     ["an item nested deeper than a list", "minimumReleaseAgeExclude:\n  - graview\n    extra: '*'\n"],
+    ["an unindented list whose items change indent", "minimumReleaseAgeExclude:\n- graview\n  - '*'\n"],
+    ["an unindented alias as an item", "minimumReleaseAgeExclude:\n- *everything\n"],
   ])("fails closed on %s", async (_label, body) => {
     await workspace(body);
     expect(findSupplyChainIssues(root).some((f) => f.file === "pnpm-workspace.yaml" && f.message.includes("not a shape this check reads"))).toBe(true);

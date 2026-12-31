@@ -290,15 +290,18 @@ function checkWorkspace(rootDir, fail) {
     } else if (key === "minimumReleaseAgeStrict") {
       if (!["true", "false"].includes(value)) unreadable(i);
     } else if (value === "") {
-      // A block list: `- name` items, indented alike, with blank and comment lines between.
+      // A block list: `- name` items, indented alike, with blank and comment
+      // lines between. YAML lets the items sit at the key's own indent
+      // (column 0), and pnpm reads them so, so only a column-0 line that is
+      // not a `-` item ends the list.
       const names = [];
       let indent;
       let j = i + 1;
       for (; j < lines.length; j++) {
         const item = withoutComment(lines[j]);
         if (!item.trim()) continue;
-        if (/^\S/.test(item)) break;
-        const entry = item.match(/^(\s+)-\s+(.+)$/);
+        if (/^[^\s-]/.test(item)) break;
+        const entry = item.match(/^(\s*)-\s+(.+)$/);
         const name = entry ? plainScalar(entry[2]) : undefined;
         if (!entry || name === undefined || (indent !== undefined && entry[1] !== indent)) {
           unreadable(j);
