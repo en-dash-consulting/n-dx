@@ -5,9 +5,10 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
+import { symlinkSync } from "node:fs";
 import type { ServerContext } from "../../../src/server/types.js";
 import { buildLiveTaskSnapshot, handleLiveTaskRoute } from "../../../src/server/routes-live-task.js";
 import { handleHenchRoute } from "../../../src/server/routes-hench.js";
