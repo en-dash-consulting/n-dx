@@ -164,6 +164,7 @@ import { summarizeEstimates, type EstimateRun } from "./run-estimates.js";
 import type { V2Tree } from "./rex-gateway.js";
 import { runsAsOneTask, unitRefusal } from "./runnable-units.js";
 import { runnableRowText, withPlannedRowText } from "./runnable-row.js";
+import { stepHooks } from "./step-hooks.js";
 import { worktreeRemovalInProgress } from "./worktree-removal-guard.js";
 import type {
   PRDItem,
@@ -1222,7 +1223,7 @@ function routeExecute(rc: RouteContext): boolean | Promise<boolean> | null {
   }
   if (rc.path === "execute" && rc.method === "POST") {
     // Runs the agent under this repository's execution config (see trust-gate.ts).
-    if (refuseWhileRestricted(rc.res, rc.ctx.projectDir)) return true;
+    if (refuseWhileRestricted(rc.res, rc.ctx.projectDir)) return tellStepRestricted(rc.req, rc.ctx).then(() => true);
     return handleExecute(rc.req, rc.res, rc.ctx, rc.broadcast);
   }
   if (rc.path === "execute/check" && rc.method === "POST") {
@@ -2683,6 +2684,30 @@ async function readExecuteBody(req: IncomingMessage, res: ServerResponse): Promi
   return body;
 }
 
+/**
+ * The hub's replay of a step the desktop app asked for can meet a repository
+ * that was restricted while it waited. That is refused before the body is read,
+ * so it is read here, only to say which step it was. The answer is out already.
+ */
+async function tellStepRestricted(req: IncomingMessage, ctx: ServerContext): Promise<void> {
+  const hooks = stepHooks();
+  if (!hooks) return;
+  try {
+    const { taskId } = JSON.parse(await readBody(req)) as Record<string, unknown>;
+    if (typeof taskId === "string") hooks.refused(ctx, taskId, 403, { restricted: true });
+  } catch (err) {
+    console.warn(`[hench] a refused start did not say which task it was for: ${errorMessage(err)}`);
+  }
+}
+
+/** What a start of `taskId` would be refused with, as {@link handleExecuteCheck} says it, or null. For a caller inside this server. */
+export async function taskExecutionRefusal(
+  ctx: ServerContext, request: { taskId: string; options?: unknown },
+): Promise<{ status: number; body: Record<string, unknown> } | null> {
+  const verdict = await judgeExecuteRequest(ctx, { ...request });
+  return verdict.kind === "refused" ? { status: verdict.status, body: verdict.body } : null;
+}
+
 async function handleExecuteCheck(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<boolean> {
   const body = await readExecuteBody(req, res);
   if (body === undefined) return true;
@@ -2930,7 +2955,12 @@ async function reserveAndStart(
   const runsDir = runsDirOf(ctx);
   startsInFlight.set(runsDir, (startsInFlight.get(runsDir) ?? 0) + 1);
   try {
-    return await startExecution(ctx, body, broadcast, startingPhaseMs);
+    const outcome = await startExecution(ctx, body, broadcast, startingPhaseMs);
+    if (taskId && outcome.kind === "answer") {
+      if (outcome.run) stepHooks()?.started(ctx, taskId, broadcast, outcome.run.ended);
+      else stepHooks()?.refused(ctx, taskId, outcome.status, outcome.body);
+    }
+    return outcome;
   } finally {
     if (taskId) startingTasks.delete(taskId);
     const left = (startsInFlight.get(runsDir) ?? 1) - 1;
@@ -3084,6 +3114,16 @@ async function startExecution(
       return { kind: "answer", status: written.status, body: written.body };
     }
     savedVersion = written.version;
+  }
+
+  // The desktop app's own part of a step it asked for: its save point, made
+  // only now because a start can have waited in the hub's queue for hours.
+  // From its answer to the spawn below nothing is awaited.
+  const heldBack = await stepHooks()?.beforeStart(ctx, taskId);
+  if (heldBack) {
+    removeContextFile(contextFile);
+    if (savedVersion !== null) await revertSavedRun(ctx, taskId, savedVersion, broadcast);
+    return { kind: "answer", ...heldBack };
   }
 
   // Spawn hench process with streaming stdout so the UI can show live output.
@@ -4526,6 +4566,24 @@ async function handleTerminate(
   broadcast?: WebSocketBroadcaster,
   onStatusInvalidate?: () => void,
 ): Promise<boolean> {
+  const { status, body } = await terminateIn(runsDir, taskId, broadcast);
+  if (status === 200) onStatusInvalidate?.();
+  jsonResponse(res, status, body);
+  return true;
+}
+
+/** Stop a task's run exactly as `POST /api/hench/execute/:taskId/terminate` would, for a caller inside this server. */
+export function terminateTaskExecution(ctx: ServerContext, taskId: string, broadcast?: WebSocketBroadcaster): Promise<Terminated> {
+  return terminateIn(runsDirOf(ctx), taskId, broadcast);
+}
+
+interface Terminated {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+async function terminateIn(runsDir: string, taskId: string, broadcast?: WebSocketBroadcaster): Promise<Terminated> {
+  const notFound: Terminated = { status: 404, body: { error: `No active execution found for task "${taskId}"` } };
   const { activeExecutions, executionMetrics, processMemoryTracker, heldExecutions } = stateFor(runsDir);
   const entry = activeExecutions.get(taskId);
 
@@ -4541,9 +4599,7 @@ async function handleTerminate(
       error: "Stopped while paused for an update",
     };
     broadcastExecState(broadcast, stopped);
-    onStatusInvalidate?.();
-    jsonResponse(res, 200, { taskId, runId: held.state.runId, terminated: true, method: "held-removed", message: "Paused run removed" });
-    return true;
+    return { status: 200, body: { taskId, runId: held.state.runId, terminated: true, method: "held-removed", message: "Paused run removed" } };
   }
 
   if (!entry) {
@@ -4552,8 +4608,7 @@ async function handleTerminate(
     try {
       files = readdirSync(runsDir);
     } catch {
-      errorResponse(res, 404, `No active execution found for task "${taskId}"`);
-      return true;
+      return notFound;
     }
 
     for (const file of files) {
@@ -4574,25 +4629,24 @@ async function handleTerminate(
           try {
             writeFileSync(runPath, JSON.stringify(run, null, 2) + "\n", "utf-8");
           } catch (err) {
-            errorResponse(res, 500, `Failed to update run: ${errorMessage(err)}`);
-            return true;
+            return { status: 500, body: { error: `Failed to update run: ${errorMessage(err)}` } };
           }
         }
-        onStatusInvalidate?.();
-        jsonResponse(res, 200, {
-          taskId,
-          runId: id,
-          terminated: true,
-          ...(signalled
-            ? { pid: found.pid, signalSent: true, method: "pid-signal", message: "Process terminated by its recorded pid" }
-            : { method: "disk-mark", message: "Run marked as terminated (process not managed by dashboard)" }),
-        });
-        return true;
+        return {
+          status: 200,
+          body: {
+            taskId,
+            runId: id,
+            terminated: true,
+            ...(signalled
+              ? { pid: found.pid, signalSent: true, method: "pid-signal", message: "Process terminated by its recorded pid" }
+              : { method: "disk-mark", message: "Run marked as terminated (process not managed by dashboard)" }),
+          },
+        };
       }
     }
 
-    errorResponse(res, 404, `No active execution found for task "${taskId}"`);
-    return true;
+    return notFound;
   }
 
   // Kill the managed process and wait for it to actually exit (escalating to
@@ -4616,18 +4670,19 @@ async function handleTerminate(
   processMemoryTracker.markCompleted(taskId);
   executionMetrics.taskCompleted(taskId);
   activeExecutions.delete(taskId);
-  onStatusInvalidate?.();
 
-  jsonResponse(res, 200, {
-    taskId,
-    runId: entry.state.runId,
-    pid,
-    terminated: true,
-    signalSent: killed,
-    method: "sigterm-or-sigkill",
-    message: "Process terminated",
-  });
-  return true;
+  return {
+    status: 200,
+    body: {
+      taskId,
+      runId: entry.state.runId,
+      pid,
+      terminated: true,
+      signalSent: killed,
+      method: "sigterm-or-sigkill",
+      message: "Process terminated",
+    },
+  };
 }
 
 // ── Graceful shutdown ─────────────────────────────────────────────────────

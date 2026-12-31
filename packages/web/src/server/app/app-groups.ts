@@ -14,6 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveLayout } from "@n-dx/llm-client";
 import { isRecord } from "../../shared/index.js";
+import type { AppNode, HubAdmissionHeader } from "../../shared/index.js";
 import { loadPRDSync, prdCopyPath } from "../prd-io.js";
 import { errorMessage } from "../response-utils.js";
 import { loadPrdModel, prdLayout, resolveActor, rexDirHoldsPrd } from "../rex-gateway.js";
@@ -24,6 +25,7 @@ import { collectLiveLocks, judgeRunLiveness, livenessInputOf, locksDirOf, type L
 import { maxFailedAttemptsOf } from "../stuck-tasks.js";
 import type { ServerContext } from "../types.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
+import { askedBuilds } from "./build-state.js";
 import type { JudgedRun } from "./builds.js";
 import { CodeGroup, ComputerGroup, UsageGroup } from "./care-groups.js";
 import { groupOf, type Group } from "./group.js";
@@ -61,8 +63,23 @@ export function keptWorkspaceCount(): number {
   return slots.size;
 }
 
-/** `now` says which day it is, whether a build still reports, and what is due to be looked at again. */
-export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]> {
+/** Every run recorded in the project, and whether those that say they are going really are. */
+export async function runsNow(ctx: ServerContext, now: Date): Promise<JudgedRun[]> {
+  const { projectDir } = ctx, { henchDir } = resolveLayout(projectDir);
+  return judge((await slots.get(ctx).runs.read(join(henchDir, "runs"), projectDir)).runs, henchDir, projectDir, now);
+}
+
+/** The AIs as the pages are shown them. */
+export async function assistantsNow(ctx: ServerContext, now: Date): Promise<AppNode[]> {
+  const records = (await groupsFor(ctx, now)).flatMap((group) => JSON.parse(`[${group.nodes}]`) as AppNode[]);
+  return records.filter((node) => node.kind === "assistant");
+}
+
+/**
+ * `now` says which day it is, whether a build still reports, and what is due to
+ * be looked at again. `admission` is what the hub said of its queue.
+ */
+export async function groupsFor(ctx: ServerContext, now: Date, admission: HubAdmissionHeader | null = null): Promise<Group[]> {
   const slot = slots.get(ctx);
   const { projectDir } = ctx;
   const plan = await planFor(ctx);
@@ -81,14 +98,16 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
 
   const today = now.toISOString().slice(0, 10);
   const trying = slot.trying.get(ctx, now.getTime());
+  const asked = askedBuilds(ctx, admission, now.getTime());
   const key = [
     plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today, trying,
+    [...asked],
   ];
   const work = await slot.work.get(JSON.stringify(key), () => {
     const records = composeWork({
       project: project.value,
       plan: plan.value,
-      building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
+      building: { runs: judged, asked, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
       unreadRuns: broken,
       unreadLogs: silent,
       trying,

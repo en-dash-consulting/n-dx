@@ -1,0 +1,11 @@
+---
+"@n-dx/web": patch
+---
+
+Internal: the early preview at `/app/` can start, stop and carry on a build, and every refusal says what is in the way and what to do about it.
+
+`build-now` builds all steps of a request in order, one at a time, over the same start route as the dashboard. Behind the hub it goes through the hub's limits and its queue, and the request says its place in line. Only one build runs in a folder at a time. A save point is made right before each step starts. `without` holds for the steps of that build and is never saved. Trust and changed settings are never accepted by it, and both are looked at again before each step.
+
+`stop-build` takes a waiting build out of the queue, or ends the run and its AI and then sets aside what the unfinished step did. When that can't be done cleanly, the folder is left as it is, the request says why, and sending `stop-build` again tries once more, also after a restart. `carry-on` goes on at the first unfinished step. `files-back` and `files-fine` settle what becomes of a person's own files that a build changed. `save` with `build` saves first and then builds.
+
+`GET /api/app/state` says when a build waits, was stopped or did not start, and why.

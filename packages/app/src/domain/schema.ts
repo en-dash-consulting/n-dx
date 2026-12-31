@@ -124,6 +124,10 @@ export const request = defineNode("request", {
     stuck: z.boolean().optional(),
     /** Its trouble is only that another computer builds it, so nothing went wrong and nobody can do anything about it here. */
     elsewhere: z.boolean().optional(),
+    /** What its last build did is still in the folder, and `stop-build` can try again to set it aside. */
+    stillInFolder: z.boolean().optional(),
+    /** The person's own files that a build changed. A copy of them as they were is kept until `files-back` or `files-fine`. */
+    filesKept: z.array(z.string()).optional(),
   }),
   edges: {
     about: { to: ["part"], cardinality: "one", description: "the part it changes", inverse: "requests about this part" },
@@ -206,6 +210,8 @@ export const run = defineNode("run", {
     took: z.string().optional(),
     /** "finished" says only that it ended. ui/model.ts reads it together with `failed`. */
     state: z.enum(["working", "waiting", "finished"]),
+    /** Its place in line across this computer, from 1, while it waits. */
+    place: z.number().int().optional(),
     startedAt: z.string().optional(),
     seconds: z.number().min(0).optional(),
     /** It ended without doing its work. */

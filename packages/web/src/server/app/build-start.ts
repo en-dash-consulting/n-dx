@@ -1,0 +1,245 @@
+/**
+ * Starting the steps of a request, one after the other.
+ *
+ * A step is started by the one route there is for it: through the hub when the
+ * page came through it, so its limits and its queue hold, and otherwise by the
+ * start inside this server. What belongs to a step right before its process
+ * starts, and what follows when it ends, is hooked into that start
+ * (`../step-hooks.ts`), because one that waited in the queue arrives there with
+ * nobody asking.
+ *
+ * What `build-store.ts` holds for a request is replaced and never edited. So
+ * whoever waited for something can tell by it whether the person stopped the
+ * build meanwhile.
+ *
+ * @module web/server/app/build-start
+ */
+
+import { errorMessage } from "../response-utils.js";
+import { dashboardExecutionsFor, SERVER_INSTANCE_ID, startTaskExecution, type RunEnd } from "../routes-hench.js";
+import { setStepHooks, type StepHooks } from "../step-hooks.js";
+import { isProjectRestricted } from "../trust-gate.js";
+import type { ServerContext } from "../types.js";
+import { aheadRefusal, optionsOf, readAnswer, routeRefusal } from "./build-check.js";
+import { inTheWay, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
+import { newestRunOf } from "./build-processes.js";
+import {
+  busyWith, fromRunEnd, halfSetAside, noSavePoint, notStarted, ownRefusal, restricted, type Asked,
+} from "./build-refusals.js";
+import { buildOf, buildOfStep, endBuild, putBuild, type Build } from "./build-store.js";
+import { startThroughHub, takeOutOfQueue, waitingHere, type HubAnswer, type Through } from "./hub-link.js";
+import { leftInFolder, readKept } from "./own-files.js";
+import { ActRefused } from "./refusal.js";
+import { halfDoneSteps, savePoint, setStepAside, type NotDone } from "./save-points.js";
+
+/** Starts that have not been answered yet, by the request's id. Stopping one waits for its answer. */
+const sending = new Map<string, Promise<unknown>>();
+
+export const sendingOf = (request: string): Promise<unknown> | undefined => sending.get(request);
+
+/** Set once the server ends: it ends its builds itself, and the next one takes it from there. */
+let ending = false;
+
+export function leaveBuildsToTheNextServer(): void {
+  ending = true;
+}
+
+/** @internal for tests */
+export function resetBuildStarts(): void {
+  ending = false;
+  sending.clear();
+}
+
+/**
+ * Start `step` of a request. A refusal comes back once the record is as it was
+ * before (`previous`). Null: it started, it waits, or somebody stopped it.
+ */
+export async function startStep(
+  ctx: ServerContext, through: Through, asked: Asked, step: string, previous: Build | undefined,
+): Promise<ActRefused | null> {
+  const build = putBuild(ctx, {
+    request: asked.id, step, without: [...asked.without], phase: "asked", askedAt: new Date().toISOString(),
+    server: SERVER_INSTANCE_ID, prefix: through.prefix, workspace: through.workspace, kept: previous?.kept ?? [],
+  });
+  const answering = send(ctx, through, build);
+  sending.set(asked.id, answering);
+  const answer = await answering.finally(() => sending.delete(asked.id));
+  const now = buildOf(ctx, asked.id);
+  if (now?.phase === "stopping" || now?.askedAt !== build.askedAt) {
+    // Stopped while it was sent. One that got in line meanwhile is taken out again.
+    if (answer?.body.queued === true) await takeOutOfQueue(through, step);
+    return null;
+  }
+  if (answer?.status === 202 && answer.body.queued === true) {
+    if (now.phase === "asked") putBuild(ctx, { ...now, phase: "waiting" });
+    return null;
+  }
+  // Also without an answer: it can have started all the same.
+  if (now.phase === "running") return null;
+  const refusal = answer ? await readAnswer(ctx, asked, answer.status, answer.body) : notStarted(asked);
+  if (buildOf(ctx, asked.id) !== now) return null;
+  if (previous) putBuild(ctx, previous);
+  else endBuild(ctx, now);
+  return refusal;
+}
+
+async function send(ctx: ServerContext, through: Through, { step, without }: Build): Promise<HubAnswer | null> {
+  const request = { taskId: step, options: optionsOf(without) };
+  if (through.prefix) return startThroughHub(through, request);
+  try {
+    return await startTaskExecution(ctx, request, through.broadcast, { exclusiveCheckout: true });
+  } catch (err) {
+    console.error(`[app-build] a build could not be started: ${errorMessage(err)}`);
+    return null;
+  }
+}
+
+/* ------------------------------------------------ right before the process */
+
+/** Finish what was being set aside when n-dx or the computer ended. The refusal when that does not work. */
+export async function finishHalfDone(ctx: ServerContext, asked: Asked): Promise<ActRefused | null> {
+  const listed = await halfDoneSteps(ctx.projectDir);
+  if (!listed.ok) {
+    console.warn(`[app-build] the save points could not be listed (${listed.code}): ${listed.said}`);
+    return null;
+  }
+  for (const { before, request } of listed.steps) {
+    const done = await setStepAside(ctx.projectDir, before);
+    if (!done.ok) {
+      console.warn(`[app-build] a step could not be set aside the rest of the way (${done.code}): ${done.said}`);
+      return halfSetAside(asked.requestOf(request) ?? { id: request, label: "something else" });
+    }
+    const build = buildOf(ctx, request);
+    if (build?.before?.id === before) putBuild(ctx, withoutTrouble(build));
+  }
+  return null;
+}
+
+/** What a request's record is once nothing of its step is in the folder anymore. */
+export function withoutTrouble(build: Build): Build {
+  const { trouble: _trouble, troubleWhy: _why, stillInFolder: _still, before: _before, pids: _pids, leftAt: _at, ...left } = build;
+  return left;
+}
+
+async function pointBefore(ctx: ServerContext, asked: Asked): Promise<{ id: string; files: string[] } | ActRefused> {
+  const refused = (not: NotDone): ActRefused => {
+    console.warn(`[app-build] no save point was made (${not.code}): ${not.said}`);
+    return noSavePoint(asked, not);
+  };
+  const first = await savePoint(ctx.projectDir, asked.id);
+  if (first.ok) return first;
+  if (first.code !== "half-done") return refused(first);
+  const half = await finishHalfDone(ctx, asked);
+  if (half) return half;
+  const second = await savePoint(ctx.projectDir, asked.id);
+  return second.ok ? second : refused(second);
+}
+
+const notAllowed = (ctx: ServerContext, now: Wanted): ActRefused | null =>
+  (isProjectRestricted(ctx.projectDir) ? restricted() : notBuildable(now));
+
+const CALLED_OFF ={ status: 409, body: { error: "The build was stopped before it started." } };
+const isStarting = ({ phase }: Build): boolean => phase === "asked" || phase === "waiting" || phase === "starting";
+
+const hooks: StepHooks = {
+  async beforeStart(ctx, step) {
+    const build = buildOfStep(ctx, step);
+    if (!build) return null;
+    if (build.phase === "stopping") return CALLED_OFF;
+    if (!isStarting(build)) return null;
+    const starting = putBuild(ctx, { ...build, phase: "starting" });
+    const no = (refusal: ActRefused) => ({ status: 409, body: ownRefusal(refusal) });
+
+    const now = await wanted(ctx, { id: build.request, without: build.without });
+    if (now instanceof ActRefused) return no(now);
+    // Either can have changed since the button was pressed, and the start below knows of neither.
+    const cant = notAllowed(ctx, now);
+    if (cant) return no(cant);
+    // The queue lets two builds of one folder through when there is room for both.
+    const other = await inTheWay(ctx, { prefix: null, workspace: null }, now, step);
+    if (other) return no(other);
+    const before = await pointBefore(ctx, now.asked);
+    if (buildOf(ctx, build.request) !== starting) return CALLED_OFF;
+    if (before instanceof ActRefused) return no(before);
+    const meanwhile = dashboardExecutionsFor(ctx.projectDir).find((e) => e.taskId !== step);
+    if (meanwhile) return no(busyWith(now.asked, now.asked.requestOf(meanwhile.taskId) ?? null));
+    putBuild(ctx, { ...starting, before: { id: before.id, files: before.files }, startedAt: new Date().toISOString() });
+    return null;
+  },
+
+  started(ctx, step, broadcast, ended) {
+    const build = buildOfStep(ctx, step);
+    if (!build || !isStarting(build)) return;
+    const running = putBuild(ctx, { ...build, phase: "running" });
+    ended.then((end) => afterRun(ctx, broadcast, running, end))
+      .catch((err: unknown) => console.error(`[app-build] what follows a build failed: ${errorMessage(err)}`));
+  },
+
+  refused(ctx, step, status, body) {
+    const build = buildOfStep(ctx, step);
+    // While somebody waits for the answer, it says so. One that waited for its turn has only the request to say it on.
+    if (!build || !isStarting(build) || sending.has(build.request)) return;
+    refusedAtItsTurn(ctx, build, status, body)
+      .catch((err: unknown) => console.error(`[app-build] why a build did not start could not be said: ${errorMessage(err)}`));
+  },
+};
+setStepHooks(hooks);
+
+async function refusedAtItsTurn(ctx: ServerContext, build: Build, status: number, body: Record<string, unknown>): Promise<void> {
+  // Somebody else's start of the same step was refused, and ours still has its place.
+  if (build.phase === "waiting" && (await waitingHere(build))?.includes(build.step)) return;
+  const now = await wanted(ctx, { id: build.request, without: build.without });
+  const refusal = now instanceof ActRefused ? now : await readAnswer(ctx, now.asked, status, body);
+  if (refusal) await failed(ctx, build, build, refusal);
+}
+
+/* ------------------------------------------------------- after the process */
+
+/** A step ended by itself: start the next one, or say why it is not finished. */
+async function afterRun(ctx: ServerContext, broadcast: Through["broadcast"], running: Build, end: RunEnd): Promise<void> {
+  const isOver = (): boolean => ending || buildOf(ctx, running.request) !== running;
+  if (isOver()) return;
+  const { projectDir } = ctx;
+  const run = newestRunOf(projectDir, running.step, running.startedAt)?.id;
+  const kept = await readKept(projectDir, running.kept, running.startedAt) ?? running.kept;
+  const now = await wanted(ctx, { id: running.request, without: running.without });
+  if (isOver()) return;
+  const build: Build = { ...running, kept, ...(run ? { run } : {}) };
+  if (now instanceof ActRefused) return failed(ctx, running, build, now);
+
+  const step = now.plan.index.resolve(running.step), next = nextStep(now);
+  if (next.of !== "built" && step?.status !== "completed") {
+    if (!end.ok) console.warn(`[app-build] a build ended without finishing its step (exit ${end.exitCode}): ${end.output}`);
+    // One that recorded itself says why on its own record.
+    return failed(ctx, running, build, fromRunEnd(now.asked, end.output) ?? (run ? undefined : notStarted(now.asked)));
+  }
+  if (next.of === "built") return endBuild(ctx, putBuild(ctx, build));
+  const between = putBuild(ctx, { ...withoutTrouble(build), phase: "asked" });
+  if (next.of === "waits") return failed(ctx, between, between, next.refusal);
+  await goOn(ctx, { prefix: running.prefix, workspace: running.workspace, broadcast }, now, next.id, between);
+}
+
+async function goOn(ctx: ServerContext, through: Through, now: Wanted, step: string, between: Build): Promise<void> {
+  // The step that just ended can have changed what the project lets the AI do. Nothing is asked of hench before that.
+  const ahead = notAllowed(ctx, now) ?? await routeRefusal(ctx, now.asked, step) ?? await aheadRefusal(ctx, now.asked, step);
+  if (ending || buildOf(ctx, between.request) !== between) return;
+  if (ahead) return failed(ctx, between, between, ahead);
+  const refusal = await startStep(ctx, through, now.asked, step, between);
+  if (refusal) await failed(ctx, between, between, refusal);
+}
+
+/** Say on the request why its build is not going on. `known` is what the store holds, unless somebody stopped it. */
+async function failed(ctx: ServerContext, known: Build, build: Build, refusal: ActRefused | undefined): Promise<void> {
+  const left = build.before ? await leftInFolder(ctx.projectDir, build.before.files) : [];
+  if (ending || buildOf(ctx, known.request) !== known) return;
+  putBuild(ctx, {
+    ...withoutTrouble(build), phase: "failed", ...(refusal ? troubleFrom(refusal) : {}),
+    ...(build.before && left?.length !== 0 ? { before: build.before, stillInFolder: true } : {}),
+  });
+}
+
+/** A refusal's first sentence is what is wrong, and the rest says more of it. */
+export function troubleFrom({ reply: { said } }: ActRefused): Pick<Build, "trouble" | "troubleWhy"> {
+  const [trouble, ...more] = said.split(/(?<=[.?]) (?=[A-Z])/);
+  return { trouble, ...(more.length > 0 ? { troubleWhy: more.join(" ") } : {}) };
+}

@@ -94,7 +94,7 @@ export async function handleTrustRoute(
         return true;
       }
       try {
-        recordRepoTrust(ctx.projectDir, shown === undefined ? {} : { expectDigest: shown.digest });
+        recordRepoTrust(ctx.projectDir, ...(shown === undefined ? [] : [{ expectDigest: shown.digest }]));
       } catch (err) {
         if (!(err instanceof RepoTrustMovedError)) throw err;
         jsonResponse(res, 409, toTrustResponse(evaluateRepoTrust(ctx.projectDir)));

@@ -8,6 +8,9 @@
  * server's parsed copy is replaced before the answer goes out, so the next
  * read of the state has what was saved, or what the act was refused over.
  *
+ * Building is in `build-acts.ts` and `build-stop.ts`: they start and end runs
+ * the way the dashboard does, and hold no lock while they do.
+ *
  * To add an act: its arguments in `act-args.ts`, a case in {@link perform},
  * and when it is possible in `state.ts`.
  *
@@ -30,7 +33,11 @@ import type { WebSocketBroadcaster } from "../websocket.js";
 import { argsOf, isServed, type ServedAct } from "./act-args.js";
 import { planFor } from "./app-groups.js";
 import { modelFor, type AskModelOptions } from "./ask-model.js";
+import { buildNow, buildSaved, type Write } from "./build-acts.js";
+import { stopBuild } from "./build-stop.js";
 import { CantReadHere } from "./cant-read.js";
+import { filesBack, filesFine } from "./file-acts.js";
+import { prefixOf, type Through } from "./hub-link.js";
 import { agree, buildSooner, saveDraft, sortInto, type PlanEdit } from "./plan-acts.js";
 import { factsOf, readTyped } from "./read-request.js";
 import { ActRefused, SEE_PENDING, saveAsItIs, type Refusal } from "./refusal.js";
@@ -39,6 +46,8 @@ import { stopTrying, tryIt } from "./try-acts.js";
 
 export interface AppActOptions {
   broadcast?: WebSocketBroadcaster;
+  /** The worktree's key as the hub knows it. Null or left out for the project's own folder. */
+  workspace?: string | null;
   model?: AskModelOptions;
   /** How long to wait for the plan; rex's own default otherwise. */
   lock?: NonNullable<Parameters<typeof withPrdModelTransaction>[2]>["lock"];
@@ -53,7 +62,9 @@ export async function handleAppActRoute(
 
   const name = path.slice(APP_ACT_PATH.length);
   const sent = await readJsonObject(req, res);
-  const { status, reply } = await answer(name, sent, ctx, options);
+  const { broadcast, workspace = null } = options;
+  const through: Through = { prefix: prefixOf(req), workspace, ...(broadcast ? { broadcast } : {}) };
+  const { status, reply } = await answer(name, sent, ctx, through, options);
   jsonResponse(res, status, reply);
   return true;
 }
@@ -63,7 +74,7 @@ interface Answer {
   reply: ActReply;
 }
 
-async function answer(name: string, sent: unknown, ctx: ServerContext, options: AppActOptions): Promise<Answer> {
+async function answer(name: string, sent: unknown, ctx: ServerContext, through: Through, options: AppActOptions): Promise<Answer> {
   if (!isServed(name)) return refusal(404, "This project's server can't do that yet.", [SEE_PENDING]);
   const checked = argsOf(name, sent);
   if ("refused" in checked) return refusal(400, checked.refused, [SEE_PENDING]);
@@ -72,10 +83,12 @@ async function answer(name: string, sent: unknown, ctx: ServerContext, options: 
   try {
     // What runs can be stopped whatever became of the plan.
     if (name === "stop-trying") return { status: 200, reply: await stopTrying(ctx) };
+    const act = { name, args: checked.args } as OneOf<ServedAct>;
+    if (isBuildAct(act)) return { status: 200, reply: await performBuild(act, ctx, through, options) };
     const stops = stopsAskedIn(ctx), plan = (await planFor(ctx)).value;
     const unusable = planRefusal(plan, again);
     if (unusable) return { status: 409, reply: unusable };
-    return { status: 200, reply: await perform({ name, args: checked.args } as AnyAct, plan, ctx, options, stops) };
+    return { status: 200, reply: await perform(act as OneOf<PlanAct>, plan, ctx, through, options, stops) };
   } catch (err) {
     if (err instanceof ActRefused) return { status: err.status, reply: err.reply };
     const message = errorMessage(err);
@@ -99,11 +112,32 @@ function planRefusal({ of, product }: ReadPlan, again: WayOn): Refusal | null {
   return { ok: false, said, ways: [of === "broken" ? again : { label: "About this project", open: "/about" }] };
 }
 
-type PlanAct = Exclude<ServedAct, "stop-trying">;
-type AnyAct = { [K in PlanAct]: { name: K; args: AppActs[K] } }[PlanAct];
+/** What builds and what comes of it. Each says itself what is wrong with the plan, when that is in its way. */
+type BuildAct = "build-now" | "carry-on" | "stop-build" | "files-back" | "files-fine";
+type PlanAct = Exclude<ServedAct, "stop-trying" | BuildAct>;
+type OneOf<Name extends ServedAct> = { [K in Name]: { name: K; args: AppActs[K] } }[Name];
 
-async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options: AppActOptions, stops: number): Promise<ActReply> {
-  const write = (edit: (tree: V2Tree, now: Date) => PlanEdit): Promise<string> => writePlan(ctx, options, edit);
+const BUILD_ACTS: Record<BuildAct, true> = {
+  "build-now": true, "carry-on": true, "stop-build": true, "files-back": true, "files-fine": true,
+};
+const isBuildAct = (act: OneOf<ServedAct>): act is OneOf<BuildAct> => Object.hasOwn(BUILD_ACTS, act.name);
+
+async function performBuild(act: OneOf<BuildAct>, ctx: ServerContext, through: Through, options: AppActOptions): Promise<ActReply> {
+  const write: Write = (edit) => writePlan(ctx, options, edit);
+  switch (act.name) {
+    case "build-now": return buildNow(ctx, through, act.args, write);
+    // What was accepted for the last build is not taken for granted: when something is in the way, it is asked again.
+    case "carry-on": return buildNow(ctx, through, { id: act.args.id }, write);
+    case "stop-build": return stopBuild(ctx, through, act.args);
+    case "files-back": return filesBack(ctx, through, act.args.id);
+    case "files-fine": return filesFine(ctx, through, act.args.id);
+  }
+}
+
+async function perform(
+  act: OneOf<PlanAct>, plan: ReadPlan, ctx: ServerContext, through: Through, options: AppActOptions, stops: number,
+): Promise<ActReply> {
+  const write: Write = (edit) => writePlan(ctx, options, edit);
   switch (act.name) {
     case "read": {
       const ask = modelFor(ctx.projectDir, options.model);
@@ -111,13 +145,8 @@ async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options:
     }
     case "save": {
       const { build, ...unbuilt } = act.args;
-      // Building is `build-now`, which this server does not have yet. Refused before the write, so sending it again saves it once.
-      if (build) {
-        throw new ActRefused(409, "This app can't build a request yet, so nothing was saved. You can save it without building it.", [
-          { label: "Save without building", act: "save", args: unbuilt }, SEE_PENDING,
-        ]);
-      }
-      return { ok: true, id: await write((tree, now) => saveDraft(tree, unbuilt, now)) };
+      const id = await write((tree, now) => saveDraft(tree, unbuilt, now));
+      return build ? buildSaved(ctx, through, id, write) : { ok: true, id };
     }
     case "agree":
       return { ok: true, id: await write((tree) => agree(tree, act.args)) };

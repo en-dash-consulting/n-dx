@@ -11,7 +11,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { APP_STATE_PATH } from "../../shared/index.js";
+import { APP_STATE_PATH, HUB_ADMISSION_HEADER, parseHubAdmissionHeader } from "../../shared/index.js";
 import type { ServerContext } from "../types.js";
 import { groupsFor } from "./app-groups.js";
 import { answerOf, versionOf } from "./group.js";
@@ -21,7 +21,7 @@ export async function handleAppStateRoute(req: IncomingMessage, res: ServerRespo
   if (req.method !== "GET" || (req.url ?? "/").split("?")[0] !== APP_STATE_PATH) return false;
 
   const now = new Date();
-  const groups = await groupsFor(ctx, now);
+  const groups = await groupsFor(ctx, now, parseHubAdmissionHeader(req.headers[HUB_ADMISSION_HEADER]));
   const etag = `"${versionOf(groups)}"`;
   res.setHeader("ETag", etag);
   res.setHeader("Cache-Control", "no-cache");

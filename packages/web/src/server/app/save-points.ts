@@ -53,6 +53,12 @@ export interface BroughtBack {
   kept: string[];
 }
 
+export interface HalfDone {
+  /** The save point from before the step: setting it aside again finishes it. */
+  before: string;
+  request: string;
+}
+
 type Fields = Record<string, unknown>;
 
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
@@ -103,6 +109,20 @@ export function setStepAside(projectDir: string, before: string, run?: string, c
   return ask(projectDir, ["set-aside", before, ...(run ? [`--run=${run}`] : [])], ({ aside, files, unnamed }) => (
     (aside === null || isText(aside)) && isNames(files) && isNames(unnamed)
   ), cli);
+}
+
+/** Steps of this folder that were being set aside when n-dx or the computer ended, and are only partly out of it. */
+export async function halfDoneSteps(projectDir: string, cli = hench()): Promise<{ ok: true; steps: HalfDone[] } | NotDone> {
+  const isPoint = (point: unknown): point is Fields => typeof point === "object" && point !== null;
+  const answer = await ask<{ ok: true; savePoints: Fields[] }>(projectDir, ["list"], ({ savePoints }) => (
+    Array.isArray(savePoints) && savePoints.every(isPoint)
+  ), cli);
+  if (!answer.ok) return answer;
+  return {
+    ok: true,
+    steps: answer.savePoints.flatMap(({ unfinished, here, before, request }) => (
+      unfinished === true && here === true && isText(before) && isText(request) ? [{ before, request }] : [])),
+  };
 }
 
 /** Put what was set aside in the save point `aside` in the folder again. */

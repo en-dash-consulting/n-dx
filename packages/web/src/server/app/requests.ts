@@ -55,8 +55,31 @@ export interface PlanRequests {
   owners: ReadonlyMap<string, Owner>;
 }
 
+/** A build this app asked for, where no run's record says it, or not all of it. */
+export interface AskedBuild {
+  /** "going" from the press until it ended. "done" is one that left only its copy of the person's files. */
+  is: "waiting" | "going" | "stopped" | "failed" | "done";
+  /** The task that was sent. */
+  step: string;
+  since: string;
+  /** The run it came to. */
+  run?: string;
+  /** Its place in line, from 1. */
+  place?: number;
+  trouble?: string;
+  troubleWhy?: string;
+  /** What it did is still in the folder, and it can be tried again to set it aside. */
+  stillInFolder?: true;
+  /** The person's own files that are not as they were. */
+  filesKept?: string[];
+  /** What there is to say of them. */
+  filesSaid?: string;
+}
+
 /** What building came to, and the day it is read on. */
 export interface Building {
+  /** By the request's id. */
+  asked?: ReadonlyMap<string, AskedBuild>;
   runs: readonly JudgedRun[];
   /** `YYYY-MM-DD`. */
   today: string;
@@ -110,8 +133,8 @@ function own(owners: Map<string, Owner>, node: RuleNode, request: string, step: 
 export function composeRequests({ requests, owners }: PlanRequests, building: Building): ComposedRequests {
   const builds = buildsByRequest(building.runs, owners);
   const staged = requests.map((request) => {
-    const its = builds.get(request.node.id);
-    return { request, its, stage: requestStage(request, its, building.today) };
+    const its = builds.get(request.node.id), asked = building.asked?.get(request.node.id);
+    return { request, its, asked, stage: askedStage(request, its, asked) ?? requestStage(request, its, building.today) };
   });
   // A result nobody has decided on is never one of those left out.
   const isShut = (stage: RequestStage): boolean => stage === "kept" || stage === "out";
@@ -122,10 +145,18 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
 
   const nodes: AppNode[] = [];
   const edges: AppEdge[] = [];
-  sent.forEach(({ request, its, stage }, order) => {
-    const steps = stepsOf(request, its);
-    nodes.push({ ...request.node, stage, order, size: steps.length, ...builtFields(request, its, stage, building) });
+  sent.forEach(({ request, its, asked, stage }, order) => {
+    const steps = stepsOf(request, its), isComing = stage === "building" && !its?.runs.some(isLive);
+    nodes.push({
+      ...request.node, stage, order, size: steps.length,
+      ...builtFields(request, its, stage, building), ...askedFields(asked, stage, isComing),
+    });
     edges.push(...request.edges);
+    if (asked && isComing) {
+      const run = comingRun(request.node.id, asked);
+      nodes.push(run);
+      edges.push({ kind: "run-of", from: run.id, to: request.node.id });
+    }
     for (const step of steps) {
       const run = its?.newest.get(step.id) ?? (request.steps.length === 0 ? its?.newest.get(null) : undefined);
       nodes.push(run ? { ...step, ...stepProgress(run) } : step);
@@ -134,7 +165,9 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
     if (!its) return;
     const records = buildRecords(request.node.id, its, makers, (run) =>
       owners.get(run.taskId)?.step ?? (request.steps.length === 0 ? steps[0]?.id : undefined));
-    nodes.push(...records.nodes);
+    // A build the person stopped did not go wrong, though its record says it failed.
+    const wasStopped = asked?.is === "stopped" ? asked.run : undefined;
+    nodes.push(...records.nodes.map((n) => (n.id === wasStopped && n.failed ? withoutFailure(n) : n)));
     edges.push(...records.edges);
   });
 
@@ -151,6 +184,44 @@ function requestStage(request: PlanRequest, builds: RequestBuilds | undefined, t
     live: builds?.runs.some(isLive) ?? false,
     ...(last ? { last: { completed: last.status === "completed", committed: last.commits.length > 0, finishedAt: last.finishedAt } } : {}),
   }, today);
+}
+
+/**
+ * What this app knows of a build before a run records it and after a person
+ * stopped it. The plan and a run that is going know better.
+ */
+function askedStage(request: PlanRequest, builds: RequestBuilds | undefined, asked: AskedBuild | undefined): RequestStage | undefined {
+  if (!asked || request.applied || request.completed || request.calledOff || builds?.runs.some(isLive)) return undefined;
+  return asked.is === "waiting" || asked.is === "going" ? "building" : asked.is === "stopped" ? "out" : undefined;
+}
+
+/** It takes the place of what the runs say went wrong, except of why a build that has a record of its own failed. */
+function askedFields(asked: AskedBuild | undefined, stage: RequestStage, isComing: boolean): Partial<AppNode> {
+  if (!asked) return {};
+  const { is, filesKept, filesSaid, trouble, troubleWhy, stillInFolder } = asked;
+  const names = filesKept ? { filesKept } : {};
+  if (stage === "building") return { ...(isComing ? NO_TROUBLE : {}), ...names };
+  // Setting a step aside is refused while the person's own files differ, so those are said first.
+  const files = { ...(filesSaid ? { troubleWhy: filesSaid } : {}), ...names };
+  const why = { ...(troubleWhy ? { troubleWhy } : {}), ...(stillInFolder && !filesKept ? { stillInFolder } : {}) };
+  if (stage === "out" && is === "stopped") return { outWas: "building", ...NO_TROUBLE, ...(trouble ? { trouble } : {}), ...why, ...files };
+  const isOpen = stage === "idea" || stage === "ready";
+  return { ...(is === "failed" && isOpen ? { ...(trouble ? { ...NO_TROUBLE, trouble } : {}), ...why } : {}), ...files };
+}
+
+/** Takes the place of what the runs said, and is not sent. */
+const NO_TROUBLE = { trouble: undefined, troubleWhy: undefined, stuck: undefined, elsewhere: undefined };
+
+/** A build that has no record yet: it waits for its turn, or is starting, or goes on with the next step. */
+function comingRun(request: string, { is, since, place }: AskedBuild): AppNode {
+  return {
+    id: `${request}:waiting`, kind: "run", label: "Build", state: is === "waiting" ? "waiting" : "working", startedAt: since,
+    ...(is === "waiting" && place !== undefined ? { place } : {}),
+  };
+}
+
+function withoutFailure({ failed: _failed, ...run }: AppNode): AppNode {
+  return run as AppNode;
 }
 
 /** What a request only has once something was built for it. */
@@ -192,7 +263,7 @@ export function pendingInOrder(plan: Plan): RuleNode[] {
 }
 
 /** Steps as they are built: one that waits on another comes after it. The plan's files list them by name. */
-function inBuildOrder(plan: Plan, steps: RuleNode[]): RuleNode[] {
+export function inBuildOrder(plan: Plan, steps: RuleNode[]): RuleNode[] {
   const seen = new Set<RuleNode>();
   const out: RuleNode[] = [];
   const add = (step: RuleNode): void => {
@@ -295,7 +366,7 @@ function requestEdges(plan: Plan, node: RuleNode): AppEdge[] {
 }
 
 /** The change a blocker belongs to: itself, or the one its task is in. */
-function requestOf(plan: Plan, node: RuleNode | undefined): RuleNode | undefined {
+export function requestOf(plan: Plan, node: RuleNode | undefined): RuleNode | undefined {
   let current = node;
   while (current && current.type !== "change") current = plan.parentOf.get(current);
   return current;

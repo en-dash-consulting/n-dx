@@ -43,7 +43,7 @@ function actsOn(product: Composed, { requests }: PlanRequests): AppActName[] {
   const open = requests.filter((r) => !r.completed && !r.applied && !r.calledOff).length;
   const hasParts = product.nodes.some((n) => n.kind === "part");
   const can: AppActName[] = ["read", "save"];
-  if (open > 0) can.push("agree");
+  if (open > 0) can.push("agree", "build-now", "stop-build", "carry-on");
   if (open > 0 && hasParts) can.push("sort-into");
   if (open > 1) can.push("build-sooner");
   return can;
@@ -76,7 +76,7 @@ export function composeWork({ project, plan, building, unreadRuns, unreadLogs, t
       ...(unreadLogs > 0 ? [{ about: "logs" as const, said: logsGap(unreadLogs) }] : []),
     ],
     more: leftOut > 0 ? { request: leftOut } : {},
-    can,
+    can: nodes.some((n) => n.filesKept !== undefined) ? [...can, "files-back", "files-fine"] : can,
   };
 }
 

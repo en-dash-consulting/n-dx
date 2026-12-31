@@ -47,7 +47,11 @@ const draft: z.ZodType<Draft> = z.strictObject({
 }, { error: MIXED_UP });
 
 /** The acts this server has. */
-export type ServedAct = "read" | "save" | "agree" | "sort-into" | "build-sooner" | "try-it" | "stop-trying";
+export type ServedAct =
+  | "read" | "save" | "agree" | "sort-into" | "build-sooner" | "build-now" | "stop-build" | "carry-on" | "files-back" | "files-fine"
+  | "try-it" | "stop-trying";
+
+const named = z.strictObject({ id }, { error: MIXED_UP });
 
 const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
   read: z.strictObject({ said: words(MAX_SAID, NO_WORDS), before, question, answer }, { error: MIXED_UP }),
@@ -62,8 +66,15 @@ const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
     .refine((args) => args.done !== undefined || args.answer !== undefined, NO_FINISH),
   "sort-into": z.strictObject({ id, part: id, fix: yesOrNo, fixes: id.optional() }, { error: MIXED_UP })
     .refine(({ fix, fixes }) => fix !== false || fixes === undefined, MIXED_UP),
-  "build-sooner": z.strictObject({ id }, { error: MIXED_UP }),
-  "try-it": z.strictObject({ id }, { error: MIXED_UP }),
+  "build-sooner": named,
+  "build-now": z.strictObject({
+    id, without: z.array(z.enum(["unsaved-work", "no-tests"], { error: MIXED_UP }), { error: MIXED_UP }).max(2, MIXED_UP).optional(),
+  }, { error: MIXED_UP }),
+  "stop-build": named,
+  "carry-on": named,
+  "files-back": named,
+  "files-fine": named,
+  "try-it": named,
   "stop-trying": z.strictObject({}, { error: MIXED_UP }),
 };
 

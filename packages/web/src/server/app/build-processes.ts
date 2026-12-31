@@ -1,0 +1,88 @@
+/**
+ * The processes of a stopped build: the build itself and the AI it started.
+ * After an ordinary stop both are gone. After the build was killed the AI can go
+ * on writing into the folder, so nothing is set aside before it is known that
+ * nobody is left.
+ *
+ * @module web/server/app/build-processes
+ */
+
+import { readFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import { exec, resolveLayout } from "@n-dx/llm-client";
+import { isRecord } from "../../shared/index.js";
+import { errorMessage } from "../response-utils.js";
+import { readRunDigests, type RunDigest } from "../routes-worktrees.js";
+import { endGroup, groupHasMembers } from "../run-group.js";
+import { isPidAlive } from "../run-staleness.js";
+
+const GONE_WITHIN_MS = 5_000;
+const LOOK_MS = 50;
+const PS_MS = 5_000;
+
+/** The newest run of a step that started at `since` or later. */
+export function newestRunOf(projectDir: string, step: string, since = ""): RunDigest | undefined {
+  return readRunDigests(projectDir)
+    .filter((run) => run.id !== null && run.taskId === step && (run.startedAt ?? "") >= since)
+    .sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""))[0];
+}
+
+/** The numbers a run's record names, when it was made on this computer. hench takes the AI's out when that has ended. */
+export function processesOf(projectDir: string, run: RunDigest | undefined): number[] {
+  if (!run?.id || (run.host !== null && run.host !== hostname())) return [];
+  try {
+    const record: unknown = JSON.parse(readFileSync(join(resolveLayout(projectDir).henchDir, "runs", `${run.id}.json`), "utf-8"));
+    const named = isRecord(record) ? [record.pid, record.vendorPid] : [];
+    return named.filter((pid): pid is number => Number.isInteger(pid) && (pid as number) > 1 && pid !== process.pid);
+  } catch (err) {
+    console.warn(`[app-build] the record of a build could not be read: ${errorMessage(err)}`);
+    return [];
+  }
+}
+
+const isThere = (pid: number): boolean => isPidAlive(pid) || groupHasMembers(pid);
+
+/** End what is left of a build that was just stopped. The numbers of those that could not be ended. */
+export async function endAll(pids: readonly number[]): Promise<number[]> {
+  const left: number[] = [];
+  for (const pid of new Set(pids)) if (!await endOne(pid)) left.push(pid);
+  return left;
+}
+
+async function endOne(pid: number): Promise<boolean> {
+  if (!isThere(pid)) return true;
+  await endGroup(pid);
+  if (!isThere(pid)) return true;
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch (err) {
+    // It ended just now, or it is another user's. The wait tells which.
+    console.warn(`[app-build] a process of a stopped build could not be ended: ${errorMessage(err)}`);
+  }
+  for (const until = Date.now() + GONE_WITHIN_MS; Date.now() < until;) {
+    if (!isThere(pid)) return true;
+    await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+  }
+  return false;
+}
+
+/**
+ * Those of `pids`, written down at `leftAt`, that are still the build's. Long
+ * after a stop a number can be another program's, so nothing is ended here.
+ */
+export async function stillThere(pids: readonly number[], leftAt: string): Promise<number[]> {
+  const left: number[] = [];
+  for (const pid of pids) if (isThere(pid) && !await startedAfter(pid, Date.parse(leftAt))) left.push(pid);
+  return left;
+}
+
+/** False when that can't be told: then it counts as the build's. */
+async function startedAfter(pid: number, moment: number): Promise<boolean> {
+  if (process.platform === "win32") return false;
+  const { stdout, exitCode } = await exec("ps", ["-o", "lstart=", "-p", String(pid)], {
+    cwd: "/", timeout: PS_MS, env: { ...process.env, LC_ALL: "C" },
+  });
+  // The answer is in whole seconds.
+  return exitCode === 0 && Date.parse(stdout.trim()) > moment + 1_000;
+}

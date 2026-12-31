@@ -1,0 +1,73 @@
+/**
+ * The acts `files-back` and `files-fine`: a person's own files that a build
+ * changed, put back as they were, or left as they are now. Nothing is lost by
+ * the first: what stood there is kept in the same copy.
+ *
+ * @module web/server/app/file-acts
+ */
+
+import type { ActReply } from "../../shared/index.js";
+import type { ServerContext } from "../types.js";
+import { inTheWay, wanted } from "./build-folder.js";
+import { buildOf, endBuild, putBuild, type Build, type KeptFiles } from "./build-store.js";
+import type { Through } from "./hub-link.js";
+import { letGo, putFilesBack, readKept } from "./own-files.js";
+import { listed } from "./plain.js";
+import { ActRefused } from "./refusal.js";
+import { filesOf, leaveThem, putThemBack } from "./stop-refusals.js";
+
+/** Refused as busy while anything is built in this folder: it would be changed under the build's hands. */
+async function keptBy(ctx: ServerContext, through: Through, id: string): Promise<Build | undefined> {
+  const now = await wanted(ctx, { id });
+  // Without a plan nothing can be built here either.
+  const busy = now instanceof ActRefused ? null : await inTheWay(ctx, through, now);
+  if (busy) throw busy;
+  const build = buildOf(ctx, id);
+  return build && build.kept.length > 0 ? build : undefined;
+}
+
+export async function filesBack(ctx: ServerContext, through: Through, id: string): Promise<ActReply> {
+  const build = await keptBy(ctx, through, id);
+  if (!build) return { ok: true, id };
+  const failed: string[] = [], newer = new Map<string, string[]>();
+  // The oldest copy first, so the newest one decides about a file that is in both.
+  for (const { run } of build.kept.filter((k) => k.files.length > 0)) {
+    const result = await putFilesBack(ctx.projectDir, run);
+    if (!result) {
+      const ways = [putThemBack(id), leaveThem(id, build.kept)];
+      throw new ActRefused(409, "n-dx could not put your files back. The copy of them is still kept.", ways);
+    }
+    failed.push(...result.failed);
+    newer.set(run, result.newer);
+  }
+  const known = build.kept.map((k) => ({ ...k, newer: newer.get(k.run) ?? k.newer }));
+  const kept = await readKept(ctx.projectDir, known) ?? known;
+  settle(ctx, build, kept);
+  if (failed.length > 0) {
+    const said = `n-dx could not put ${listed([...new Set(failed)])} back. The copy is still kept.`;
+    throw new ActRefused(409, said, [putThemBack(id), leaveThem(id, kept)]);
+  }
+  return { ok: true, id };
+}
+
+export async function filesFine(ctx: ServerContext, through: Through, id: string): Promise<ActReply> {
+  const build = await keptBy(ctx, through, id);
+  if (!build) return { ok: true, id };
+  const left: KeptFiles[] = [];
+  for (const copy of build.kept) if (!await letGo(ctx.projectDir, copy.run)) left.push(copy);
+  settle(ctx, build, left);
+  if (left.length > 0) {
+    const files = filesOf(left).length > 0 ? listed(filesOf(left)) : "your files";
+    throw new ActRefused(409, `n-dx could not let go of the copy of ${files}. Nothing was lost.`,
+      [leaveThem(id, left)]);
+  }
+  return { ok: true, id };
+}
+
+/** A record that was only there for its copy goes with it. */
+function settle(ctx: ServerContext, { request }: Build, kept: KeptFiles[]): void {
+  const now = buildOf(ctx, request);
+  if (!now) return;
+  const build = putBuild(ctx, { ...now, kept });
+  if (build.phase === "done") endBuild(ctx, build);
+}

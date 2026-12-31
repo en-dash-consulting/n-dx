@@ -290,12 +290,12 @@ describe("save", () => {
     expect((await state()).edges).toContainEqual({ kind: "about", from: id, to: AREA });
   });
 
-  it("saves nothing when asked to build while this server can't, and offers to save it without", async () => {
-    const { status, reply } = await act("save", { said: SAID, draft: DRAFT, build: true });
-    expect(status).toBe(409);
-    expect(reply).toMatchObject({ ok: false, ways: [{ act: "save", args: { said: SAID, draft: DRAFT } }, { open: "/pending" }] });
-    expect((await state()).nodes.filter((n) => n.kind === "request")).toHaveLength(1);
-    expect((await state()).can).not.toContain("build-now");
+  it("saves the words even when what they ask to be built can't be yet, and says which request that is", async () => {
+    const { reply } = await act("save", { said: SAID, draft: DRAFT, build: true });
+    const id = (reply as { id?: string }).id!;
+    expect(reply).toMatchObject({ ok: false, ways: [{ open: `/ask/${id}` }] });
+    expect(await request(id)).toMatchObject({ label: DRAFT.label });
+    expect((await state()).nodes.filter((n) => n.kind === "request")).toHaveLength(2);
   });
 
   it("tells the open dashboards, and logs it", async () => {
@@ -380,12 +380,8 @@ describe("a refused act", () => {
     expect(await act("agree", { id: "gone", done: ["x"] })).toMatchObject({
       status: 404, reply: { ok: false, said: "This request is not in the plan anymore.", ways: [{ open: "/pending" }] },
     });
-    for (const name of ["files-back", "files-fine"] as const) {
-      expect(await act(name, { id: CHANGE })).toMatchObject({
-        status: 404, reply: { ok: false, said: "This project's server can't do that yet." },
-      });
-      expect((await state()).can).not.toContain(name);
-    }
+    // Nobody's files are kept, so there is nothing to do and no button for it.
+    for (const name of ["files-back", "files-fine"] as const) expect((await state()).can).not.toContain(name);
     for (const name of ["keep", "toString", "__proto__", "save/x", ""]) expect((await act(name, {})).status).toBe(404);
   });
 
