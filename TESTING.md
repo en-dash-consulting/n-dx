@@ -607,14 +607,21 @@ workflow button:
     updated, the job summary is still written, and then the job fails.
 
 The flaky-test section (`scripts/lib/flaky-tests.mjs`) recomputes ci.yml's
-last 30 days from GitHub's runs, jobs and annotations each night. It keeps
-nothing but the time of the last report.
+last 30 days from GitHub's runs, jobs and annotations each night.
 
 - **Counted, in two columns never added together:**
   - **Passed on rerun:** a job failed, then passed on a later attempt of the
     same run.
   - **Failed on main only:** a push to main failed where the tree matched its
     PR head's and the same job had passed on that head, and no rerun passed.
+    It was not seen to pass again, so the headline counts it apart.
+- **News once per failed job:** it keeps only the ids of the failed jobs
+  already reported, by the day each failed, for the 30-day window. A failure
+  is news when its job's id is not kept, whenever its rerun finished, so a
+  run still finishing at report time is news the next night. A failure that
+  later passes on rerun keeps its id and is not news again. A complete
+  collection adds to the kept ids, so a run being rerun that night keeps
+  its; an incomplete one sends no news and keeps them as they are.
 - **How executions are counted:** each failed execution counts once per test
   it names. Failures are read from the attempt that failed, and a job GitHub
   copied into a later attempt counts as its original.

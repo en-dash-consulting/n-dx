@@ -1,8 +1,8 @@
 /**
- * The flaky-test section of the nightly Test health report: which tests failed
- * and then passed on the same code in ci.yml over the last 30 days. Nothing is
- * kept between runs but the time of the last report; every run recomputes the
- * window from GitHub's own records.
+ * The flaky-test section of the nightly Test health report: which tests in
+ * ci.yml over the last 30 days passed only on rerun, or failed on main only.
+ * Every run recomputes the window from GitHub's own records; nothing is kept
+ * between runs but the ids of the failed jobs already reported, by day.
  *
  * Two categories, never added together:
  *   rerun  a job failed on attempt N and the same-named job succeeded on a
@@ -114,8 +114,8 @@ export function findEvents(runs, jobsByRun, mainByRun) {
         .sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at))[0];
       const mainSameTree = Boolean(main?.sameTree && main.passedOnHead.has(job.name));
       const base = { runId: run.id, attempt, job, os: jobOs(job), failAt: job.completed_at };
-      if (pass) events.push({ ...base, category: "rerun", passAt: pass.completed_at, mainSameTree });
-      else if (mainSameTree && job.conclusion !== "cancelled") events.push({ ...base, category: "main", mainSameTree });
+      if (pass) events.push({ ...base, category: "rerun", passAt: pass.completed_at });
+      else if (mainSameTree && job.conclusion !== "cancelled") events.push({ ...base, category: "main" });
     }
   }
   return events;
@@ -252,20 +252,48 @@ export function summarize(events) {
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const day = (iso) => String(iso).slice(0, 10);
-const after = (iso, since) => since === null || Date.parse(iso) > Date.parse(since);
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The kept failed-job ids, by the day each failed: `Map<day, Set<id>>`. Only
+ * well-formed days and positive integer ids are read; an older `{ since }`
+ * state, or anything else, reads as none kept.
+ */
+export function readReported(previous) {
+  const out = new Map();
+  const reported = previous?.reported;
+  if (!reported || typeof reported !== "object" || Array.isArray(reported)) return out;
+  for (const [d, ids] of Object.entries(reported)) {
+    if (!DAY_RE.test(d) || !Array.isArray(ids)) continue;
+    const kept = ids.filter((id) => Number.isSafeInteger(id) && id > 0);
+    if (kept.length) out.set(d, new Set(kept));
+  }
+  return out;
+}
+
+/** `Map<day, Set<id>>` as kept state: days in order, ids ascending. */
+const reportedState = (byDay) => ({
+  reported: Object.fromEntries(
+    [...byDay].sort(([a], [b]) => (a < b ? -1 : 1)).map(([d, ids]) => [d, [...ids].sort((a, b) => a - b)]),
+  ),
+});
 
 /**
  * The section. `result` is collectFlakes's answer; `previous` the section's
- * kept state (`{ since }`, the last complete collection). A test is news when
- * it flaked after `since`: a rerun by when the passing job finished, a main
- * failure by when it failed. A main failure reported before and since passed
- * on rerun is not news. An incomplete collection sends no news and keeps
- * `since`, so the next complete one reports what this one missed. Each line
- * of news is keyed by its failed job's id; the comment shows `maxNews` of
- * them and counts the rest with `moreNews`.
+ * kept state, `{ reported: { day: [failed job id, …] } }`: the failed
+ * executions already sent as news, by the day each failed. An event that
+ * names tests is news when its failed job's id is not kept. That id is the
+ * original execution's, so a job that failed on main only and later passed
+ * on rerun keeps it and is news once. A complete collection keeps the union
+ * of the kept ids and this night's, without the days before its window,
+ * which no listed run can reach; a run being rerun at report time is not
+ * listed that night, so its ids must survive. An incomplete collection sends
+ * no news and keeps the ids as they are. Each line of news is keyed by its
+ * failed job's id; the comment shows `maxNews` of them and counts the rest
+ * with `moreNews`.
  */
 export function flakySection({ result, previous = null, repoUrl, maxRows = MAX_ROWS, maxNews = MAX_NEWS, days = WINDOW_DAYS }) {
-  const since = previous?.since ?? null;
+  const reported = readReported(previous);
   const complete = result.incomplete.length === 0;
   const { rows, counts } = summarize(result.events);
   const jobUrl = (e) => `${repoUrl}/actions/runs/${Number(e.runId)}/job/${Number(e.job.id)}`;
@@ -277,7 +305,7 @@ export function flakySection({ result, previous = null, repoUrl, maxRows = MAX_R
     );
   }
   parts.push(
-    `Tests that failed and then passed on the same code in ci.yml over the last ${days} days. **Passed on rerun**: failed, then passed on a later attempt of the same run. **Failed on main only**: failed on a push to main whose tree equals its PR head's, where the same job passed, and was not re-run to a pass. GitHub keeps at most 10 failure annotations per step, so a job with more names only 10.`,
+    `Tests that failed in ci.yml over the last ${days} days in one of two ways. **Passed on rerun**: failed, then passed on a later attempt of the same run. **Failed on main only**: failed on a push to main whose tree equals its PR head's, where the same job passed, and was not seen to pass again. GitHub keeps at most 10 failure annotations per step, so a job with more names only 10.`,
   );
   if (rows.length) {
     const table = ["| Test | Passed on rerun | Failed on main only | OS | Last | Job |", "|---|---|---|---|---|---|"];
@@ -287,7 +315,7 @@ export function flakySection({ result, previous = null, repoUrl, maxRows = MAX_R
     parts.push(table.join("\n"));
     if (rows.length > maxRows) parts.push(`${plural(rows.length - maxRows, "more test")} not shown.`);
   } else if (complete) {
-    parts.push(`No test failed and then passed on the same code in the last ${days} days.`);
+    parts.push(`No test passed only on rerun or failed on main only in the last ${days} days.`);
   }
   parts.push(
     [
@@ -298,26 +326,34 @@ export function flakySection({ result, previous = null, repoUrl, maxRows = MAX_R
   );
 
   const news = [];
+  const kept = new Map([...reported].map(([d, ids]) => [d, new Set(ids)]));
   if (complete) {
+    const wasReported = (id) => [...reported.values()].some((ids) => ids.has(id));
     for (const e of result.events) {
       if (e.kind !== "tests") continue;
-      const fresh = e.category === "main" ? after(e.failAt, since) : after(e.passAt, since) && !(e.mainSameTree && !after(e.failAt, since));
-      if (!fresh) continue;
-      const what = e.category === "main" ? "failed on main after passing on its PR" : "passed on rerun";
       // The failed job's id, numeric: never text from a test name.
-      const key = `flaky:${Number(e.job.id)}`;
-      for (const title of e.tests) news.push({ key, text: `${codeSpan(title)} ${what} (${e.os}, ${day(e.failAt)})` });
+      const id = Number(e.job.id);
+      const failDay = day(e.failAt);
+      if (!kept.has(failDay)) kept.set(failDay, new Set());
+      kept.get(failDay).add(id);
+      if (wasReported(id)) continue;
+      const what = e.category === "main" ? "failed on main after passing on its PR" : "passed on rerun";
+      for (const title of e.tests) news.push({ key: `flaky:${id}`, text: `${codeSpan(title)} ${what} (${e.os}, ${failDay})` });
     }
+    const first = day(new Date(Date.parse(result.collectedAt) - days * DAY_MS).toISOString());
+    for (const d of kept.keys()) if (d < first) kept.delete(d);
   }
 
-  const headline = !complete
-    ? "**Flaky-test collection incomplete.**"
-    : rows.length
-      ? `**${plural(rows.length, "test")} failed and then passed on the same code in ${days} days.**`
-      : null;
+  const rerunTests = rows.filter((r) => r.rerun > 0).length;
+  const mainTests = rows.filter((r) => r.main > 0).length;
+  const kinds = [
+    rerunTests ? `${plural(rerunTests, "test")} passed only on rerun` : null,
+    mainTests ? `${rerunTests ? mainTests : plural(mainTests, "test")} failed on main only` : null,
+  ].filter(Boolean);
+  const headline = !complete ? "**Flaky-test collection incomplete.**" : kinds.length ? `**${kinds.join(" and ")}, in ${days} days.**` : null;
   return {
     id: "flaky",
-    title: "Tests that pass only on rerun",
+    title: "Flaky tests",
     markdown: parts.join("\n\n"),
     problems: [],
     news,
@@ -325,6 +361,6 @@ export function flakySection({ result, previous = null, repoUrl, maxRows = MAX_R
     moreNews: (n) => `${plural(n, "more flaky test")} in the report`,
     headline,
     incomplete: !complete,
-    state: { since: complete ? result.collectedAt : since },
+    state: reportedState(kept),
   };
 }

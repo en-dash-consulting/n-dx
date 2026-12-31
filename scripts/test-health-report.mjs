@@ -1,7 +1,7 @@
 /**
  * The `report` job of .github/workflows/test-health.yml: reads the coverage
  * files scripts/coverage-floors.mjs wrote, with --flaky reads ci.yml's last
- * 30 days of runs for tests that passed only on rerun
+ * 30 days of runs for tests that passed only on rerun or failed on main only
  * (scripts/lib/flaky-tests.mjs), with --cache reads the repository's Actions
  * cache size, writes the report to the job summary and, with --issue, keeps
  * the one tracking issue up to date (scripts/lib/test-health-report.mjs holds

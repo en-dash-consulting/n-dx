@@ -1,8 +1,8 @@
 # Test health — nightly checks on main that pull request CI does not run.
 #
 # Today: every coverage floor (tests/vitest-coverage.mjs and root's
-# CORE_COVERAGE_FLOORS), and the tests that failed and then passed on the
-# same code in ci.yml over 30 days (scripts/lib/flaky-tests.mjs), and the
+# CORE_COVERAGE_FLOORS), the tests in ci.yml over 30 days that passed only
+# on rerun or failed on main only (scripts/lib/flaky-tests.mjs), and the
 # repository's Actions cache size against GitHub's 10 GB limit. The report
 # is built from sections (scripts/lib/test-health-report.mjs), so later
 # checks add one each.

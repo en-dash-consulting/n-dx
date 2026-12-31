@@ -105,7 +105,7 @@ describe("collecting from GitHub", () => {
     const main = result.events.filter((e) => e.category === "main");
     expect(main.map((e) => e.job.id)).toEqual([6101]);
     const rerun = result.events.find((e) => e.job.id === 7101);
-    expect(rerun).toMatchObject({ category: "rerun", mainSameTree: true });
+    expect(rerun).toMatchObject({ category: "rerun" });
     // Two executions, one per category, never added together.
     expect(rowOf(summarize(result.events).rows, MCP)).toMatchObject({ rerun: 1, main: 1, os: new Set(["macOS"]) });
   });
@@ -155,7 +155,9 @@ describe("the flaky section", () => {
     expect(lines[1]).toContain("| `[hench] tests/unit/loop.test.ts › loop › stops on the budget` | 2 | 0 | Windows | 2026-12-20 |");
     expect(lines).toHaveLength(5);
     expect(section.markdown).toContain("- Lost their runner: 1 job\n- Ran out of time: 1 job\n- Failed without naming a test: 1 job");
-    expect(section.headline).toBe("**5 tests failed and then passed on the same code in 30 days.**");
+    // A test seen both ways counts in both.
+    expect(section.headline).toBe("**5 tests passed only on rerun and 1 failed on main only, in 30 days.**");
+    expect(section.title).toBe("Flaky tests");
   });
 
   it("caps the rows and says how many are left out", async () => {
@@ -178,7 +180,8 @@ describe("the flaky section", () => {
     // The hidden state never carries a test name, and still reads back.
     const state = body.split("\n").find((l) => l.startsWith("<!-- test-health-state:"));
     expect(state).not.toContain("tests/");
-    expect(readState(body).sections.flaky).toEqual({ since: "2026-12-29T04:23:00.000Z" });
+    expect(readState(body).sections.flaky).toEqual(section.state);
+    expect(section.state.reported["2026-12-26"]).toEqual([9101]);
     for (const { key, text } of section.news) {
       expect(text.split("`")).toHaveLength(3);
       expect(key).toMatch(/^flaky:\d+$/);
@@ -194,14 +197,24 @@ describe("the flaky section", () => {
     expect(cell).toContain("…");
   });
 
-  it("reports news by when the pass finished, or when the main failure failed, and not a main failure that later passed", async () => {
-    const section = flakySection({ result: await collect(), previous: { since: "2026-12-20T12:00:00Z" }, repoUrl: REPO_URL });
+  it("reports as news each failed job whose id is not kept, and keeps every id it read by the day it failed", async () => {
+    const previous = { reported: { "2026-12-17": [2102], "2026-12-20": [1101, 1201, 7101] } };
+    const section = flakySection({ result: await collect(), previous, repoUrl: REPO_URL });
     const lines = section.news.map((n) => n.text);
     expect(lines).toHaveLength(3);
     expect(lines[0]).toBe(`\`${PROVIDER.replace(/>/g, "›")}\` passed on rerun (Linux, 2026-12-28)`);
     expect(lines.filter((l) => l.includes("mcp-transport"))).toEqual(["`tests/e2e/mcp-transport.test.js › MCP over HTTP › serves rex` failed on main after passing on its PR (macOS, 2026-12-24)"]);
     expect(lines.some((l) => l.includes("loop.test.ts"))).toBe(false);
-    expect(section.state).toEqual({ since: "2026-12-29T04:23:00.000Z" });
+    expect(section.state).toEqual({
+      reported: { "2026-12-17": [2102], "2026-12-20": [1101, 1201, 7101], "2026-12-24": [6101], "2026-12-26": [9101], "2026-12-28": [162087850478] },
+    });
+  });
+
+  it("reports every event, without failing, from an older { since } state or none", async () => {
+    const result = await collect();
+    for (const previous of [null, { since: "2026-12-20T12:00:00Z" }, { reported: "x" }, { reported: { bad: [1], "2026-12-20": ["1101", -1] } }]) {
+      expect(flakySection({ result, previous, repoUrl: REPO_URL }).news).toHaveLength(7);
+    }
   });
 
   it("sends no news for lost runners alone", () => {
@@ -211,13 +224,14 @@ describe("the flaky section", () => {
     expect(section.markdown).toContain("Lost their runner: 1 job");
   });
 
-  it("never reads as no flaky tests when incomplete, sends no news and keeps the last time", async () => {
+  it("never reads as no flaky tests when incomplete, sends no news and keeps the ids as they are", async () => {
     const result = await collect({ fail: { "/actions/workflows/ci.yml/runs": 500 } });
-    const section = flakySection({ result, previous: { since: "2026-12-20T12:00:00Z" }, repoUrl: REPO_URL });
+    const previous = { reported: { "2026-10-01": [1], "2026-12-20": [1101] } };
+    const section = flakySection({ result, previous, repoUrl: REPO_URL });
     expect(section.markdown).toContain("**Incomplete:**");
-    expect(section.markdown).not.toContain("No test failed");
+    expect(section.markdown).not.toContain("No test");
     expect(section.news).toEqual([]);
-    expect(section.state).toEqual({ since: "2026-12-20T12:00:00Z" });
+    expect(section.state).toEqual(previous);
     const body = renderReport({ sections: [section], date: "d" });
     expect(body).toContain("**Flaky-test collection incomplete.**");
     expect(body).not.toContain("Nothing wrong");
@@ -225,8 +239,83 @@ describe("the flaky section", () => {
 
   it("says no test flaked only after a complete collection that found none", () => {
     const section = flakySection({ result: { events: [], incomplete: [], collectedAt: NOW.toISOString() }, repoUrl: REPO_URL });
-    expect(section.markdown).toContain("No test failed and then passed on the same code in the last 30 days.");
+    expect(section.markdown).toContain("No test passed only on rerun or failed on main only in the last 30 days.");
     expect(renderReport({ sections: [section], date: "d" })).toContain("**Nothing wrong.**");
+  });
+
+  it("never says a test seen failing on main only passed on rerun", async () => {
+    const main = (await collect()).events.filter((e) => e.category === "main");
+    const section = flakySection({ result: { events: main, incomplete: [], collectedAt: NOW.toISOString() }, repoUrl: REPO_URL });
+    expect(section.title).toBe("Flaky tests");
+    expect(section.headline).toBe("**1 test failed on main only, in 30 days.**");
+    const intro = section.markdown.split("\n\n")[0];
+    for (const text of [section.title, section.headline, intro, renderReport({ sections: [section], date: "d" })]) {
+      expect(text).not.toMatch(/failed and then passed|passed on the same code|pass only on rerun/i);
+    }
+    expect(section.headline).not.toMatch(/rerun/i);
+    expect(intro).toContain("not seen to pass again");
+  });
+});
+
+describe("news across nights", () => {
+  const event = (id, category, failAt, passAt = null) => ({
+    runId: 1,
+    attempt: 1,
+    job: { id },
+    os: "Linux",
+    failAt,
+    ...(passAt ? { passAt } : {}),
+    category,
+    kind: "tests",
+    tests: [PROVIDER],
+  });
+  /** One report a night from `start`, each fed the state the one before kept. */
+  function nights(start, eventsByNight) {
+    let previous = null;
+    return eventsByNight.map((events, i) => {
+      const collectedAt = new Date(Date.parse(start) + i * 86_400_000).toISOString();
+      const section = flakySection({ result: { events, incomplete: [], collectedAt }, previous, repoUrl: REPO_URL });
+      previous = section.state;
+      return section;
+    });
+  }
+
+  it("reports a rerun that passed before one report in a run that ended after it the next night, once", () => {
+    // Failed 03:00, passed on rerun 04:20; the run ended 04:30, after the 04:23 report.
+    const late = event(900, "rerun", "2026-12-29T03:00:00Z", "2026-12-29T04:20:00Z");
+    const [first, second, third] = nights("2026-12-29T04:23:00Z", [[], [late], [late]]);
+    expect(first.news).toEqual([]);
+    expect(second.news.map((n) => n.key)).toEqual(["flaky:900"]);
+    expect(third.news).toEqual([]);
+  });
+
+  it("does not report a reported run again after a night it was not listed because it was being rerun", () => {
+    const failed = event(901, "rerun", "2026-12-20T03:00:00Z", "2026-12-20T05:00:00Z");
+    const [first, second, third] = nights("2026-12-21T04:23:00Z", [[failed], [], [failed]]);
+    expect(first.news).toHaveLength(1);
+    expect(second.state.reported["2026-12-20"]).toEqual([901]);
+    expect(third.news).toEqual([]);
+  });
+
+  it("reports a main-only failure that later passes on rerun once", () => {
+    const [first, second] = nights("2026-12-21T04:23:00Z", [
+      [event(902, "main", "2026-12-20T03:00:00Z")],
+      [event(902, "rerun", "2026-12-20T03:00:00Z", "2026-12-21T09:00:00Z")],
+    ]);
+    expect(first.news.map((n) => n.text)).toEqual([expect.stringContaining("failed on main")]);
+    expect(second.news).toEqual([]);
+  });
+
+  it("drops the ids of days before the window, and keeps no test title", () => {
+    const previous = { reported: { "2026-11-28": [5], "2026-11-29": [6] } };
+    const result = { events: [event(903, "rerun", "2026-12-28T03:00:00Z", "2026-12-28T04:00:00Z")], incomplete: [], collectedAt: "2026-12-29T04:23:00.000Z" };
+    const section = flakySection({ result, previous, repoUrl: REPO_URL });
+    expect(section.state).toEqual({ reported: { "2026-11-29": [6], "2026-12-28": [903] } });
+    expect(JSON.stringify(section.state)).not.toContain("tests/");
+    // An incomplete night changes nothing.
+    const incomplete = flakySection({ result: { ...result, incomplete: ["x"] }, previous, repoUrl: REPO_URL });
+    expect(incomplete.state).toEqual(previous);
+    expect(incomplete.news).toEqual([]);
   });
 });
 
@@ -255,17 +344,18 @@ describe("the issue", () => {
     // The same window the next night: nothing new, closed and quiet.
     await sync({ ...result, collectedAt: "2026-12-30T04:23:00.000Z" });
     expect(calls).toEqual([["update", null]]);
-    // A new pass on rerun after that: reopened, with a comment naming it.
+    // A new failed job after that, passing on rerun: reopened, with a comment naming it.
     const later = structuredClone(result);
-    const event = later.events.find((e) => e.job.id === 162087850478);
-    event.passAt = "2026-12-30T10:00:00Z";
+    const event = structuredClone(later.events.find((e) => e.job.id === 162087850478));
+    Object.assign(event, { job: { ...event.job, id: 162087859999 }, failAt: "2026-12-30T09:00:00Z", passAt: "2026-12-30T10:00:00Z" });
+    later.events.push(event);
     await sync({ ...later, collectedAt: "2026-12-31T04:23:00.000Z" });
     expect(calls.slice(1)).toEqual([["comment", expect.stringContaining("provider-session.test.ts")], ["update", "open"]]);
     const comment = calls[1][1];
     expect(comment.split("\n").filter((l) => l.startsWith("- "))).toHaveLength(1);
     // The marker holds the failed job's id, never the test's name.
     const markerLine = comment.split("\n").find((l) => l.startsWith("<!-- test-health-comment:"));
-    expect(markerLine).toContain('"keys":["flaky:162087850478"]');
+    expect(markerLine).toContain('"keys":["flaky:162087859999"]');
     expect(markerLine).not.toContain("provider-session");
   });
 });

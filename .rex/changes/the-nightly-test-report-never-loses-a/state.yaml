@@ -5,7 +5,14 @@ items:
     lastModified: "2026-12-31T01:10:25.684Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4e7592cf-1677-40a2-9e47-ee4c0a846896":
-    lastModified: "2026-12-31T01:10:11.623Z"
+    status: "completed"
+    startedAt: "2026-12-31T01:15:47.339Z"
+    completedAt: "2026-12-31T01:18:52.851Z"
+    endedAt: "2026-12-31T01:18:52.851Z"
+    activeIntervals: [{"end":"2026-12-31T01:18:52.851Z","start":"2026-12-31T01:15:47.339Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "flakySection keeps reported failed-job ids by failure day (union, pruned to the window) instead of `since`; title \"Flaky tests\", headline counts rerun and main-only apart; wording fixed in intro, empty message, headers, workflow comment, TESTING.md."
+    lastModified: "2026-12-31T01:18:52.851Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "854a25c6-c648-44de-af47-f6bf85e1ac26":
     lastModified: "2026-12-31T01:10:37.673Z"
