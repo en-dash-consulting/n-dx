@@ -1028,6 +1028,12 @@ interface FetchingServer {
   port: number;
   /** Make the process's first outgoing fetch (to itself, on loopback); resolves once it has been answered. */
   fetchOnce(): Promise<void>;
+  /**
+   * Whether the process has exited, by its own child handle: its pid may
+   * already name another process. The exit event can trail the hub's stop, so
+   * this waits up to `ms` for it, then answers false.
+   */
+  exitsWithin(ms: number): Promise<boolean>;
 }
 
 /** A real project server stand-in, in its own process, that answers `/api/status` for `dir` and fetches on request. */
@@ -1045,6 +1051,7 @@ async function fetchingServerIn(dir: string): Promise<FetchingServer> {
   `;
   const child = spawn(process.execPath, ["-e", script], { cwd: dir, stdio: ["pipe", "pipe", "inherit"] });
   cleanups.push(() => killAndWait(child));
+  const exited = new Promise<true>((resolve) => child.once("exit", () => resolve(true)));
   const nextLine = () =>
     new Promise<string>((resolve, reject) => {
       const onExit = () => reject(new Error("fetching server exited early"));
@@ -1062,6 +1069,17 @@ async function fetchingServerIn(dir: string): Promise<FetchingServer> {
       const answered = nextLine();
       child.stdin!.write("fetch\n");
       expect(await answered).toBe("fetched");
+    },
+    async exitsWithin(ms) {
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), ms);
+      });
+      try {
+        return await Promise.race([exited, limit]);
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }
@@ -1092,7 +1110,7 @@ describe("a process that loads more files while it runs", () => {
     await server.fetchOnce();
 
     expect(await sup.stop()).toEqual({ stopped: true });
-    expect(isPidAlive(server.pid)).toBe(false);
+    expect(await server.exitsWithin(5_000)).toBe(true);
     expect(sup.status()).toMatchObject({ state: "stopped", pid: null, port: null });
   });
 });
