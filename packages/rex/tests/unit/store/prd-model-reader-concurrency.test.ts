@@ -14,7 +14,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { PRD_READ_CONCURRENCY, loadPrdModel, type FolderStateKeys, type PrdModel } from "../../../src/store/prd-model-reader.js";
+import { PRD_READ_CONCURRENCY, assertV2TreeWritable, loadPrdModel, prdLayout, type FolderStateKeys, type PrdModel } from "../../../src/store/prd-model-reader.js";
 import type { ItemState } from "../../../src/schema/v2.js";
 import { copyV2Fixture, editText } from "../../helpers/v2-fixture.js";
 
@@ -150,8 +150,8 @@ interface Load {
   folderState: FolderStateKeys;
 }
 
-/** Load with reads finishing in an order drawn from `seed`. */
-async function load(seed: number): Promise<Load> {
+/** Run `op` with reads tracked and finishing in an order drawn from `seed`. */
+async function withSeed<T>(seed: number, op: () => Promise<T>): Promise<T> {
   let s = seed >>> 0;
   fsControl.random = () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -159,16 +159,27 @@ async function load(seed: number): Promise<Load> {
     t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const stateRows = new Map<string, ItemState>();
-  const folders = new Map<string, string>();
-  const folderState: FolderStateKeys = { layers: {}, nodes: new Map() };
   try {
-    const model = await loadPrdModel(rexDir, { ...quiet, stateRows, folders, folderState });
-    return { model, stateRows, folders, folderState };
+    return await op();
   } finally {
     fsControl.random = undefined;
   }
 }
+
+async function loadAll(): Promise<Load> {
+  const stateRows = new Map<string, ItemState>();
+  const folders = new Map<string, string>();
+  const folderState: FolderStateKeys = { layers: {}, nodes: new Map() };
+  const model = await loadPrdModel(rexDir, { ...quiet, stateRows, folders, folderState });
+  return { model, stateRows, folders, folderState };
+}
+
+/** Load with reads finishing in an order drawn from `seed`. */
+const load = (seed: number): Promise<Load> => withSeed(seed, loadAll);
+
+/** Start `op` twice as many times as reads may be in flight, all at once. */
+const overlap = <T>(op: () => Promise<T>): Promise<PromiseSettledResult<T>[]> =>
+  withSeed(11, () => Promise.allSettled(Array.from({ length: PRD_READ_CONCURRENCY * 2 }, op)));
 
 const SEEDS = [1, 2, 3, 42, 1234];
 const invalid = (path: string) => ({ path, message: expect.stringContaining("Invalid node intent"), skipped: true });
@@ -261,5 +272,34 @@ describe("concurrent v2 reads", () => {
   ])("reject the load when %s cannot be read for a reason other than its absence", async (_, file) => {
     fsControl.deny = join(rexDir, file);
     await expect(load(5)).rejects.toMatchObject({ code: "EACCES" });
+  });
+});
+
+describe("overlapping calls share one read limit", () => {
+  it("across loads, which all finish with a single load's model and collections", async () => {
+    const single = await load(1);
+    fsControl.maxInFlight = 0;
+    const loads = await overlap(loadAll);
+    expect(fsControl.maxInFlight).toBe(PRD_READ_CONCURRENCY);
+    for (const result of loads) expect(result).toEqual({ status: "fulfilled", value: single });
+  });
+
+  it("across prdLayout calls", async () => {
+    const layouts = await overlap(() => prdLayout(rexDir));
+    expect(fsControl.maxInFlight).toBe(PRD_READ_CONCURRENCY);
+    for (const result of layouts) expect(result).toEqual({ status: "fulfilled", value: "v2" });
+  });
+
+  it("across assertV2TreeWritable calls, and a failed read gives its slot back", async () => {
+    fsControl.deny = join(rexDir, "product/index.md");
+    const refused = await overlap(() => assertV2TreeWritable(rexDir));
+    expect(fsControl.maxInFlight).toBe(PRD_READ_CONCURRENCY);
+    for (const result of refused) expect(result).toMatchObject({ status: "rejected", reason: { code: "EACCES" } });
+
+    fsControl.deny = undefined;
+    fsControl.maxInFlight = 0;
+    const passed = await overlap(() => assertV2TreeWritable(rexDir));
+    expect(fsControl.maxInFlight).toBe(PRD_READ_CONCURRENCY);
+    for (const result of passed) expect(result).toEqual({ status: "fulfilled", value: undefined });
   });
 });

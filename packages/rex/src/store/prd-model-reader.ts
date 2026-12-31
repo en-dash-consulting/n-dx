@@ -80,9 +80,10 @@ export const IGNORE_SCHEMA_SKEW_ENV = "NDX_IGNORE_SCHEMA_SKEW";
 export const IGNORE_SCHEMA_SKEW_FLAG = "--ignore-schema-skew";
 
 /**
- * Most v2 tree reads (files and directory listings) in flight at once, across
- * every load in the process. macOS allows 256 open files per process by
- * default, and hench and the servers that load the PRD hold files of their own.
+ * Most reads this module has in flight at once (files and directory listings),
+ * across every call in the process. The v1 tree parser reads outside it. macOS
+ * allows 256 open files per process by default, and hench and the servers that
+ * load the PRD hold files of their own.
  */
 export const PRD_READ_CONCURRENCY = 32;
 
@@ -395,7 +396,12 @@ function concurrencyLimit(max: number): <T>(op: () => Promise<T>) => Promise<T> 
   };
 }
 
-/** Every v2 tree read goes through this, so the process never holds more than {@link PRD_READ_CONCURRENCY} at once. */
+/**
+ * Every read here goes through this, so the process never holds more than
+ * {@link PRD_READ_CONCURRENCY} at once. Wrap one file operation, never a step
+ * that calls it again: waiting for a second slot while holding one can deadlock.
+ * {@link isDirectory} and {@link readIfExists} take their own slot.
+ */
 const treeRead = concurrencyLimit(PRD_READ_CONCURRENCY);
 
 /** Both layers, read concurrently. */
@@ -410,7 +416,7 @@ async function readLayers(rexDir: string, productDir: string, ctx: ReadContext):
 }
 
 async function readLayer(layerDir: string, layer: Layer, ctx: ReadContext): Promise<RuleNode[]> {
-  if (!(await treeRead(() => isDirectory(layerDir)))) return [];
+  if (!(await isDirectory(layerDir))) return [];
   const folder = await readFolder(layerDir, ctx, layer === "changes" ? INBOX_DIRNAME : undefined);
   warnOrphanRows(layerDir, folder, ctx.warnings);
   const extra = extraTopLevelKeys(folder.state);
@@ -474,13 +480,13 @@ async function readEntry(dir: string, entry: Dirent, state: StateFile, ctx: Read
   }
   if (!entry.isFile() || !entry.name.endsWith(".md") || entry.name === "index.md") return { named: [] };
   const name = entry.name.slice(0, -".md".length);
-  const node = readNode(path, name, (await treeRead(() => readIfExists(path))) ?? "", state, ctx);
+  const node = readNode(path, name, (await readIfExists(path)) ?? "", state, ctx);
   return node ? { named: [{ name, node }], claimed: node.id } : { named: [] };
 }
 
 async function readFolderNode(dir: string, ctx: ReadContext): Promise<RuleNode | null> {
   const indexPath = join(dir, "index.md");
-  const text = await treeRead(() => readIfExists(indexPath));
+  const text = await readIfExists(indexPath);
   if (text === null) {
     ctx.warnings.push({ path: dir, message: "Folder has no index.md; skipped with its contents", skipped: true });
     return null;
@@ -588,7 +594,7 @@ function issues(list: ReadonlyArray<{ path: PropertyKey[]; message: string }>): 
 
 async function isDirectory(path: string): Promise<boolean> {
   try {
-    await readdir(path);
+    await treeRead(() => readdir(path));
     return true;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
@@ -604,7 +610,7 @@ async function isDirectory(path: string): Promise<boolean> {
  */
 async function readIfExists(path: string): Promise<string | null> {
   try {
-    return (await readFile(path, "utf-8")).replace(/\r\n/g, "\n");
+    return (await treeRead(() => readFile(path, "utf-8"))).replace(/\r\n/g, "\n");
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "EISDIR") return null;
