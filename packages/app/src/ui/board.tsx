@@ -63,10 +63,10 @@ function nextStep(shop: Shop): string {
   return ways ? sentence(ways[0]!.toUpperCase() + ways.slice(1)) : "A build shows up here while it runs.";
 }
 
-/** What needs the person first: a question, then a build that failed, then the ones in line, then the ones that aren't. */
+/** What needs the person first: a question, then a build that failed, then the ones in line by their turn, then the ones that aren't. */
 function inOrder({ pending }: Shop): Req[] {
   const place = (r: Req) => (r.standing === "question" ? 0 : r.trouble && canBuild(r) ? 1 : r.rank ? 2 : 3);
-  return [...pending].sort((a, b) => place(a) - place(b));
+  return [...pending].sort((a, b) => place(a) - place(b) || (place(a) === 2 ? a.rank! - b.rank! : 0));
 }
 
 function readyLine({ pending }: Shop): string {

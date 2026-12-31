@@ -168,11 +168,12 @@ const NOT_IN_LINE: Record<NonNullable<Req["held"]>, string> = {
 };
 /** Why a request that was agreed on has no number in line. Empty when it has one, or when its page says all there is to say already. */
 export function whyNotInLine({ standing, held, stuck }: Pick<Req, "standing" | "held" | "stuck">): string {
-  // One that waits for another starts after it, unless something else holds it too.
-  if (standing !== "parked" && !(standing === "waiting" && held && held !== "waits")) return "";
-  // One that failed too often can still have a turn in the plan.
-  if (stuck) return NOT_IN_LINE.failed;
-  return held ? NOT_IN_LINE[held] : "It has no place in line.";
+  // One that waits for another starts after it, unless it failed too often or something else holds it too.
+  if (standing !== "parked" && !(standing === "waiting" && (stuck || (held && held !== "waits")))) return "";
+  if (!stuck) return held ? NOT_IN_LINE[held] : "It has no place in line.";
+  // One that failed too often can still have a turn in the plan. What keeps a person from building it is said too.
+  if (held === "blocked" || (held === "waits" && standing === "parked")) return `${NOT_IN_LINE.failed} ${NOT_IN_LINE[held]}`;
+  return NOT_IN_LINE.failed;
 }
 
 /** What a request's chip says. A build says where it is instead (`whereOf`). */

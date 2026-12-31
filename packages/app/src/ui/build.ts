@@ -50,8 +50,12 @@ export function titleOf(r: Req): string {
 export function whyOf(r: Req, unread = false): string {
   switch (howOf(r)) {
     case "failed": return [r.trouble, r.troubleWhy, whyNotInLine(r)].filter(Boolean).map((x) => sentence(x!)).join(" ");
-    // The records of one that is stuck say themselves that it won't start again.
-    case "stuck": case "quiet": case "elsewhere": return [r.trouble, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ");
+    // The records of one that is stuck say themselves that it won't start again, but not why a person can't build it.
+    case "stuck": {
+      const barred = isStartable(r) ? "" : whyNotInLine({ ...r, stuck: false });
+      return [r.trouble, r.troubleWhy, barred].filter(Boolean).map((x) => sentence(x!)).join(" ");
+    }
+    case "quiet": case "elsewhere": return [r.trouble, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ");
     case "paused": return sentence(cantWork(r.ai));
     case "queued": return "It hasn't started yet. It starts when its turn comes.";
     case "idle":
@@ -102,7 +106,8 @@ export function wayOn(r: Req, shop: Shop): WayOn | undefined {
   if (r.after) {
     const first = shop.requests.find((x) => x.id === r.after!.id);
     return {
-      said: `It can be built again once “${r.after.label}” is kept.`,
+      // A blocked one still can't be built once that one is kept.
+      said: r.held === "blocked" ? `It also waits for “${r.after.label}”.` : `It can be built again once “${r.after.label}” is kept.`,
       ...(first ? { to: { path: pathOf(first), label: "Open that one" } } : {}),
     };
   }

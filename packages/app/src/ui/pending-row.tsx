@@ -63,8 +63,11 @@ function Why({ shop, r }: { shop: Shop; r: Req }) {
   const first = r.standing === "waiting" && shop.requests.find((x) => x.id === r.after?.id), more = r.waitsFor.length - 1;
   const why = whyNotInLine(r);
   if (!first) return why ? <p>{why}</p> : null;
+  const link = <Link to={pathOf(first)}>{brief(first.label, 100)}</Link>;
+  // A blocked one still can't be built once the others are kept.
+  if (r.held === "blocked") return <p>{why} It also waits for {link}{more ? ` and ${figure(more)} more` : ""}.</p>;
   const lead = why ? `${why} It can be built once` : "Starts once";
-  return <p>{lead} <Link to={pathOf(first)}>{brief(first.label, 100)}</Link> {more ? `and ${figure(more)} more are` : "is"} kept.</p>;
+  return <p>{lead} {link} {more ? `and ${figure(more)} more are` : "is"} kept.</p>;
 }
 
 function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | undefined) => void }) {
