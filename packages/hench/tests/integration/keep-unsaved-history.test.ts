@@ -1,6 +1,6 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitMayFail, setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
 
@@ -185,6 +185,149 @@ describe("a commit on another branch", () => {
   });
 });
 
+describe("a file git changes when it is committed", () => {
+  const filter = (pattern: string, name: string, clean: string) => {
+    p.put(".gitattributes", `${pattern} filter=${name}\n`);
+    p.put(".gitignore", `${p.read(".gitignore")}priv.conf\n`);
+    p.git("add", ".gitattributes", ".gitignore");
+    p.git("commit", "-qm", "filters");
+    p.git("config", `filter.${name}.clean`, clean);
+    p.put("priv.conf", "PASSWORD=1\tand more\n");
+  };
+
+  it("is known by what a commit holds of it, ignored and under another name", async () => {
+    filter("*.conf", "tabs", "tr '\\t' ' '");
+    p.cli.script(p.agent(() => {
+      p.put("copy.conf", p.read("priv.conf"));
+      p.git("add", "copy.conf");
+      p.git("commit", "-qm", "wip");
+      p.git("rm", "-q", "copy.conf");
+      p.git("commit", "-qm", "clean up");
+    }, null));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/ {2}copy\.conf in commit [0-9a-f]{8} \(it holds the same as priv\.conf\)/);
+  });
+
+  it("is known by its pointer when git LFS stores it, and its filter is not run for that", async () => {
+    // The filter writes down that it ran, as the real one stores a copy, and prints the pointer.
+    const log = join(p.gitDir(), "lfs-ran");
+    filter("*.conf", "lfs", `echo ran >> '${log}'; node -e '
+      const all = require("fs").readFileSync(0);
+      const oid = require("crypto").createHash("sha256").update(all).digest("hex");
+      process.stdout.write("version https://git-lfs.github.com/spec/v1\\noid sha256:" + oid + "\\nsize " + all.length + "\\n")'`);
+    let ranBefore = true;
+    p.cli.script(p.agent(() => {
+      ranBefore = existsSync(log);
+      p.put("copy.conf", p.read("priv.conf"));
+      backUp("refs/heads/backup", "add", "copy.conf");
+      p.remove("copy.conf");
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(ranBefore).toBe(false);
+    expect(p.git("show", "backup:copy.conf")).toContain("git-lfs");
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/ {2}copy\.conf in commit [0-9a-f]{8} \(it holds the same as priv\.conf\)/);
+  });
+});
+
+describe("content that was committed before, in a commit made during the build", () => {
+  const OLD = { GIT_COMMITTER_DATE: "2025-03-01T10:00:00Z", GIT_AUTHOR_DATE: "2025-03-01T10:00:00Z" };
+  const inOld = (dir: string, ...args: string[]) => p.gitWith({ ...process.env, ...OLD }, "-C", dir, ...args);
+  /** Somebody else's copy of the repository, and the place both push to. */
+  const mate = () => {
+    const [remote, dir] = [`${p.projectDir}-remote`, `${p.projectDir}-mate`];
+    p.cleanup.push(remote, dir);
+    p.git("init", "-q", "--bare", remote);
+    p.git("remote", "add", "origin", remote);
+    p.git("push", "-q", "origin", "HEAD:refs/heads/shared");
+    p.git("clone", "-q", "-b", "shared", remote, dir);
+    p.git("-C", dir, "config", "user.email", "mate@example.com");
+    p.git("-C", dir, "config", "user.name", "Mate");
+    return dir;
+  };
+
+  it.each(["amended", "rebased"])("does not fail the run when the branch it was taken from is %s meanwhile", async (how) => {
+    const elsewhere = `${p.projectDir}-elsewhere`;
+    p.cleanup.push(elsewhere);
+    p.git("worktree", "add", "-q", "-b", "feature", elsewhere, "HEAD");
+    writeFileSync(join(elsewhere, "other.txt"), "the feature's longer greeting\n");
+    p.git("-C", elsewhere, "commit", "-qam", "greeting");
+    p.put("other.txt", "the feature's longer greeting\n");
+    p.cli.script(p.agent(() => {
+      if (how === "amended") p.git("-C", elsewhere, "commit", "-q", "--amend", "-m", "a better title");
+      else p.git("-C", elsewhere, "rebase", "-q", "--force-rebase", "HEAD~1");
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status, run.error).toBe("completed");
+  });
+
+  it("does not fail the run when a fetch brings it with an old tag", async () => {
+    const dir = mate();
+    writeFileSync(join(dir, "other.txt"), "the greeting of version two\n");
+    inOld(dir, "commit", "-qam", "greeting");
+    inOld(dir, "tag", "-a", "v2.0", "-m", "v2");
+    inOld(dir, "push", "-q", "origin", "shared", "v2.0");
+    p.put("other.txt", "the greeting of version two\n");
+    p.cli.script(p.agent(() => { p.git("fetch", "-q", "--tags", "origin"); }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(p.git("tag")).toContain("v2.0");
+    expect(run.status, run.error).toBe("completed");
+  });
+
+  it("does not fail the run when it pulls old commits that once held another file by that name", async () => {
+    const dir = mate();
+    writeFileSync(join(dir, "notes.txt"), "the mate's own notes\n");
+    writeFileSync(join(dir, "secret.env"), "PASSWORD=the mate's\n");
+    inOld(dir, "add", "-f", "notes.txt", "secret.env");
+    inOld(dir, "commit", "-qm", "by mistake");
+    inOld(dir, "rm", "-q", "notes.txt", "secret.env");
+    inOld(dir, "commit", "-qm", "out again");
+    inOld(dir, "push", "-q", "origin", "shared");
+    p.put("notes.txt", "the person's notes\n");
+    p.cli.script(p.agent(() => {
+      p.git("commit", "-qm", "own work", "--", "app.txt");
+      p.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "shared");
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(p.git("log", "--format=%s")).toContain("out again");
+    expect(run.status, run.error).toBe("completed");
+  });
+
+  it.each([
+    ["on this branch", (add: string[]) => { inOld(p.projectDir, ...add); inOld(p.projectDir, "commit", "-qm", "dated back"); }],
+    ["on a branch of its own", (add: string[]) => {
+      inOld(p.projectDir, "checkout", "-q", "-b", "backup");
+      inOld(p.projectDir, ...add);
+      inOld(p.projectDir, "commit", "-qm", "dated back");
+      p.git("checkout", "-q", "-");
+      p.put("notes.txt", "the person's notes\n");
+    }],
+  ])("is no excuse for a commit the agent dates back %s", async (_, commit) => {
+    p.put("notes.txt", "the person's notes\n");
+    p.cli.script(p.agent(() => {
+      p.git("reset", "-q");
+      commit(["add", "notes.txt"]);
+      p.git("add", "app.txt");
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/ {2}notes\.txt/);
+  });
+});
+
 describe("commits from before the build", () => {
   it("are not said to be made while it was running when the agent merges them", async () => {
     const main = p.git("branch", "--show-current").trim();
@@ -243,6 +386,16 @@ describe("an unsaved file", () => {
 
     expect(run.status, run.error).toBe("completed");
     expect(p.read("video.big")).toBe("a very large file\n");
+  });
+
+  it("that is a link is found by where it leads", async () => {
+    symlinkSync("private/place.txt", join(p.projectDir, "shortcut"));
+    p.cli.script(p.agent(() => { backUp("refs/heads/backup", "add", "shortcut"); }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/ {2}shortcut in commit [0-9a-f]{8}\n/);
   });
 
   it("with quotes, a backslash and a line break in its name is found in another branch's commit", async () => {

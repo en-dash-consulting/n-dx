@@ -84,15 +84,17 @@ export class KeepUnsavedChecks {
   }
 
   /** Commits that are not this run's: one that was on another branch at the start can be merged. */
-  private get before(): string[] {
+  private get before(): { tips: string[]; time?: number } {
     const { run, projectDir } = this.opts;
-    return [...run.startHead ? [run.startHead] : [], ...keepUnsavedStart(projectDir)?.history.tips ?? []];
+    const history = keepUnsavedStart(projectDir)?.history;
+    return { ...history, tips: [...run.startHead ? [run.startHead] : [], ...history?.tips ?? []] };
   }
 
   /** The recorded files a commit of this run holds. The agent can commit for itself, so the commits are read. */
   async committed(): Promise<string[]> {
     const { run, projectDir } = this.opts;
-    return (await this.read(() => committedUnsavedFiles(projectDir, this.before, run.unsavedBefore ?? []))) ?? [];
+    const theirs = keepUnsavedStart(projectDir)?.theirs;
+    return (await this.read(() => committedUnsavedFiles(projectDir, this.before, run.unsavedBefore ?? [], theirs))) ?? [];
   }
 
   /** Fail the run when another branch or a tag got a commit that holds what the person had unsaved, or git ignored. */
@@ -100,11 +102,10 @@ export class KeepUnsavedChecks {
     const { projectDir } = this.opts;
     const start = keepUnsavedStart(projectDir);
     if (!start || start.theirs.size + start.ignored.held.size === 0) return;
-    const found = new Set<string>();
-    for (const { commit, path, object } of (await this.read(() => objectsCommittedElsewhere(projectDir, start.history))) ?? []) {
-      const original = start.theirs.get(object) ?? start.ignored.held.get(object);
-      if (original !== undefined) found.add(inCommit(commit, path, original));
-    }
+    const originalOf = (object: string): string | undefined => start.theirs.get(object) ?? start.ignored.held.get(object);
+    const committed = await this.read(() =>
+      objectsCommittedElsewhere(projectDir, start.history, (object) => originalOf(object) !== undefined));
+    const found = new Set((committed ?? []).map(({ commit, path, object }) => inCommit(commit, path, originalOf(object)!)));
     const untold = [...found].filter((name) => !start.toldElsewhere.has(name));
     for (const name of untold) start.toldElsewhere.add(name);
     if (untold.length > 0) await this.fail(formatCommittedElsewhere(untold));
@@ -145,10 +146,10 @@ export class KeepUnsavedChecks {
     if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
     const isTheirs = recordedPaths(run.unsavedBefore ?? []);
     const found = new Set<string>();
-    for (const { commit, path, object } of (await this.read(() => objectsCommittedSince(projectDir, this.before))) ?? []) {
+    for (const { commit, path, object, old } of (await this.read(() => objectsCommittedSince(projectDir, this.before))) ?? []) {
       if (object === "" || isTheirs(path)) continue;
       const original = ignored.held.get(object);
-      if (wasIgnored(ignored, path)) found.add(path);
+      if (!old && wasIgnored(ignored, path)) found.add(path);
       else if (original !== undefined) found.add(inCommit(commit, path, original));
     }
     const untold = [...found].filter((name) => !this.toldIgnored.has(name));

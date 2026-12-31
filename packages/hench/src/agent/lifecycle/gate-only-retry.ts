@@ -150,7 +150,7 @@ export async function readGateOnlyGitFacts(
   // From every attempt's start, so whichever one the gate would diff from is covered.
   const unsavedCommitted = new Set<string>();
   for (const sha of unsavedBefore?.length ? reachable : []) {
-    for (const path of await committedUnsavedFiles(projectDir, [sha], unsavedBefore!)) unsavedCommitted.add(path);
+    for (const path of await committedUnsavedFiles(projectDir, { tips: [sha] }, unsavedBefore!)) unsavedCommitted.add(path);
   }
   return {
     reachable,
