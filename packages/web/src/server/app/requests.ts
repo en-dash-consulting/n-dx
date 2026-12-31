@@ -20,6 +20,7 @@ import type { AgreedLine, AppEdge, AppNode, WhereItIs } from "../../shared/index
 import {
   buildRecords, buildsByRequest, isLive, makersOf, stepProgress, troubleWith, type JudgedRun, type Owner, type RequestBuilds,
 } from "./builds.js";
+import { dayHere } from "./day-here.js";
 import { areaOf, clip, textOf, type Composed, type Plan } from "./plan.js";
 import { addedAbilities } from "./product.js";
 import { stageOf, type RequestStage } from "./request-stage.js";
@@ -96,7 +97,7 @@ export function readRequests(plan: Plan, me: string | null): PlanRequests {
     const done = finishLine(change);
     const applied = isAppliedChange(change);
     const completed = change.status === "completed";
-    const closedOn = closedAt(change)?.slice(0, 10);
+    const closedOn = dayHere(closedAt(change) ?? "");
     const turn = turns.get(change);
     owners.set(change.id, { request: change.id });
     for (const child of change.children ?? []) {

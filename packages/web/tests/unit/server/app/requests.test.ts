@@ -147,7 +147,7 @@ describe("which requests are sent, in what order", () => {
   });
 
   it("sends every open one and the newest closed ones, and counts the rest", () => {
-    const day = (i: number) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString();
+    const day = (i: number) => new Date(Date.UTC(2026, 0, 1 + i, 12)).toISOString();
     const closed = Array.from({ length: CLOSED_REQUESTS_SENT + 5 }, (_, i) =>
       change(`k${i}`, { status: "completed", completedAt: day(i), children: [node("task", `t${i}`, { status: "completed" })] }));
     const open = Array.from({ length: 250 }, (_, i) => change(`o${i}`));

@@ -26,6 +26,7 @@ import type { ServerContext } from "../types.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
 import type { JudgedRun } from "./builds.js";
 import { CodeGroup, ComputerGroup, UsageGroup } from "./care-groups.js";
+import { dayHere } from "./day-here.js";
 import { groupOf, type Group } from "./group.js";
 import { Kept, type ReadFiles } from "./kept.js";
 import type { ProjectFacts } from "./product.js";
@@ -83,7 +84,7 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
   const newestFirst = [...runs].sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
   slot.where.check(projectDir, newestFirst.flatMap((r) => r.commits.map((c) => c.sha)));
 
-  const today = now.toISOString().slice(0, 10);
+  const today = dayHere(now);
   const key = [plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today];
   const work = await slot.work.get(JSON.stringify(key), () => groupOf(composeWork({
     project: project.value.facts,

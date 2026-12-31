@@ -40,7 +40,7 @@ describe("the plan and its builds, answered", () => {
 
   it("counts closed requests left out, and drops an edge to one", () => {
     const closed = Array.from({ length: 201 }, (_, i) =>
-      change(`k${i}`, { status: "completed", completedAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString() }));
+      change(`k${i}`, { status: "completed", completedAt: new Date(Date.UTC(2026, 0, 1 + i, 12)).toISOString() }));
     const { more, edges, nodes } = state(plan([change("a", { blockedBy: ["k0", "k200"] }), ...closed]));
     expect(more).toEqual({ request: 1 });
     expect(edges).toEqual([{ kind: "after", from: "a", to: "k200" }]);

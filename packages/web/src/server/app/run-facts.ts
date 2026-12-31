@@ -9,7 +9,7 @@
 import { hostname } from "node:os";
 import { isRecord } from "../../shared/index.js";
 import { CONFIG_FIELD_META } from "../hench-config-fields.js";
-import { digestRun,type RunDigest } from "../routes-worktrees.js";
+import { digestRun, type RunDigest } from "../routes-worktrees.js";
 import { readDiagnosis } from "../run-diagnosis.js";
 import { planRowsOf, type PlanRow } from "./claude-week.js";
 import type { RecordedFinding } from "./findings.js";
