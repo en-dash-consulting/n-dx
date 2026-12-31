@@ -16,6 +16,9 @@ items:
   "4391fb11-096a-40cb-9b7b-5a2d2fa6374d":
     lastModified: "2026-12-16T19:42:56.636Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "536e114b-28e3-487c-8cfb-4708af67b23a":
+    lastModified: "2026-12-31T03:12:40.400Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "624fde87-1f30-47b9-953f-16348cdae96c":
     status: "completed"
     startedAt: "2026-12-18T19:01:17.851Z"
@@ -27,7 +30,14 @@ items:
     lastModified: "2026-12-18T20:00:23.641Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "64257fca-ac05-404f-be6d-f142a44922ec":
-    lastModified: "2026-12-31T02:53:30.037Z"
+    status: "completed"
+    startedAt: "2026-12-31T02:57:07.071Z"
+    completedAt: "2026-12-31T03:00:01.309Z"
+    endedAt: "2026-12-31T03:00:01.309Z"
+    activeIntervals: [{"end":"2026-12-31T03:00:01.309Z","start":"2026-12-31T02:57:07.071Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "serve-parent-watch.test.ts: port-file assertion only off Windows (taskkill /T /F force-stop, commented); unwatched/foreign-pid servers spawned detached+windowsHide on Windows only. Changeset and cli/index.ts comment name the Windows force-stop."
+    lastModified: "2026-12-31T03:00:01.309Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "69c8a73f-6b78-49b3-82b2-ae02f1d6b7bf":
     status: "completed"
@@ -42,7 +52,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "82b9c301-02a1-4fc1-941c-1cf8b70909e4":
     createdAt: "2026-12-16T16:58:56.076Z"
-    lastModified: "2026-12-31T02:53:30.037Z"
+    lastModified: "2026-12-31T03:12:40.400Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ba1a60fe-9903-4306-9679-68fc03c9e499":
     status: "completed"
