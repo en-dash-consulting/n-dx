@@ -1,0 +1,20 @@
+---
+id: "247130f9-8d07-4e3b-83f1-bfac1eb6b1e9"
+type: "task"
+title: "Save points keep to their own folder and drop nothing staged"
+slug: "save-points-keep-to-their-own-folder"
+summary: "Setting a step aside and bringing it back never touches staged work, ignored files, another copy of the project or anything outside it."
+description: "Starts from pull request 1294 (`feat/desktop-ui-save-points`), with the two tasks before it merged in. In `packages/hench`.\n\n1. Bringing back a staged `fresh` when the person has staged `fresh/new` and removed it from disk answered `ok` and dropped it from the index; the reverse too. In `swapIndex` (`folder-walk.ts`), after `putEntries`, compare the new index with the one before and refuse when an entry no move is about is missing or different. The same check for `unsaved put-back`, which writes the index itself.\n2. A file that was tracked, then untracked and ignored, is copied into the save point, and setting aside puts the committed placeholder over the person's settings. In `readFolder` (`save-points.ts`), a file that is out of the index, ignored now and different from the last commit counts as gone, with a mark; `writeCopies` skips it and setting aside refuses with `in-the-way`. When its content is still what git has, it goes on as today (`set-aside-edges.test.ts` has that case). The record of `--keep-unsaved` follows the same rule.\n3. Git reuses the name of a removed worktree, so an old save point counts as this folder's, and a half-done step of the removed one blocks every build in the new one. In `worktreeName` (`unsaved-copy.ts`), add a random mark kept in a file in the worktree's own git folder. Don't compare the recorded folder: `git worktree move`, a move with `git worktree repair` and a renamed main folder must go on working, and the same path can be made anew. Save points from before the mark count as this folder's only when the recorded folder is this one.\n4. A project folder named `..scratch` is taken for the whole repository, and so is any project when git fails to answer. In `store/artifacts.ts`, look for a real `..` part of the path. Add a form that answers `undefined` when the place is not known, and use it in the three files of save points, which then refuse. The shared helper keeps answering `\"\"` outside a repository.\n5. Files named `constructor`, `toString` or `__proto__` at the root are refused, and a folder of that name can be set aside and never brought back. Make the lists keyed by path without a prototype, when they are written and when they are read.\n6. `save-points frob --format=json` answers by where it was called from. Check the subcommand first, and answer a folder that is not set up in the same form as every other refusal.\n\nA trial of 1 to 5 and half of 6 passed the existing 75 tests; the failed lookup in 4, the folder in 5 and the half-done step in 3 were not tried.\n\nFor every point: write the test that fails first, then the smallest change that makes it pass. Keep to the points; note anything else in the run's summary. A patch changeset for each published package that changes. In a test file that starts processes, also through a helper, every recursive removal is written `{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 }`. Everything a person reads is plain American English with no internal names."
+acceptanceCriteria:
+  - "After any refusal or bringing back, every index entry the step is not about is the same as before"
+  - "An ignored file is neither copied nor replaced, whichever order it was untracked in"
+  - "A save point is used only in the worktree it was made in, and that one may be moved or renamed"
+  - "With git failing at any of its lookups, nothing outside the project's folder is touched"
+  - "Every name git allows can be set aside and brought back"
+  - "Every refusal with --format=json is JSON, from any folder"
+priority: "high"
+source: "ndx-capture"
+blockedBy:
+  - "8ee2c8a4-9446-46f4-8357-004e115891b4"
+  - "66d60e9f-3d1b-4317-8d6d-dfd2f012f2c0"
+---
