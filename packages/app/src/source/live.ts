@@ -89,7 +89,7 @@ export function follow({ store, take }: Records, door: Door): Live {
   /** Nothing changed, but a day may have passed, and the pages count days from the server's clock. */
   const unchanged = (date: string | null) => {
     const { said } = seen, now = date ? new Date(date).toISOString() : undefined;
-    show("following", said && now && dayOf(now) !== dayOf(said.now) ? { ...said, now } : said);
+    show("following", said && now && dayOf(now) !== dayOf(said.now) ? { ...said, now, heardAt: Date.now() } : said);
   };
 
   const put = (answer: AppState, etag: string | null) => {
@@ -98,7 +98,7 @@ export function follow({ store, take }: Records, door: Door): Live {
     take(answer);
     tag = etag ?? undefined;
     building = answer.nodes.some((n) => n.kind === "request" && n["stage"] === "building");
-    show("following", { now: answer.now, gaps: answer.gaps, can: answer.can, more: answer.more });
+    show("following", { now: answer.now, gaps: answer.gaps, can: answer.can, more: answer.more, heardAt: Date.now() });
   };
 
   const read = async () => {

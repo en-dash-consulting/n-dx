@@ -116,6 +116,8 @@ export const request = defineNode("request", {
     /** What went wrong when it was last built. A request whose build failed is back in line, with this on it. */
     trouble: z.string().optional(),
     troubleWhy: z.string().optional(),
+    /** It went wrong so many times in a row that it won't be started again on its own. */
+    stuck: z.boolean().optional(),
   }),
   edges: {
     about: { to: ["part"], cardinality: "one", description: "the part it changes", inverse: "requests about this part" },

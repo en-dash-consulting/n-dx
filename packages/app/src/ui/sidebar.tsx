@@ -86,7 +86,7 @@ function Projects({ shop, waiting }: { shop: Shop; waiting: Need[] }) {
 }
 
 function BuildLine({ r }: { r: Req }) {
-  const paused = r.standing === "paused", where = whereOf(r);
+  const paused = r.standing === "paused" || !!r.trouble, where = whereOf(r);
   return (
     <Row
       to={pathOf(r)} tone={paused ? "stop" : r.standing === "queued" ? "off" : "go"} title={r.label}

@@ -67,7 +67,9 @@ function aboutRequest(r: Req, shop: Shop): Reply {
       return say(`${name} is ready to build${r.size ? `, in ${count(r.size, "step")}` : ""}.`);
     case "waiting": return say(`${name} waits for ${quoted(r.after!)}, which has to be kept first.`);
     case "held": return say(`${r.holder} has ${name}.`);
-    case "building": case "queued": case "paused": return say(`${name} is being built: ${whereOf(r)}.`, sentence(r.now));
+    case "building": case "queued": case "paused":
+      if (r.trouble) return say(`There is no word from the build of ${name}.`, sentence(r.trouble), sentence(r.troubleWhy ?? ""));
+      return say(`${name} is being built: ${whereOf(r)}.`, sentence(r.now));
     case "trying": return say(`${name} is built and waiting for you to try it.`, sentence(r.trouble ?? ""));
     case "kept": return say(`${name} was kept${r.keptOn ? ` ${ago(r.keptOn, shop.now)}` : ""}.`, whereItIs(r));
     case "out": return say(`${name} is set aside, as it was.`);
@@ -119,7 +121,7 @@ function planUsed(shop: Shop): Reply {
 }
 
 function whatStopped(shop: Shop): Reply {
-  const stuck = [...shop.inFlight.filter((r) => r.standing === "paused"), ...shop.pending.filter((r) => r.trouble)];
+  const stuck = [...shop.inFlight.filter((r) => r.standing === "paused" || r.trouble), ...shop.pending.filter((r) => r.trouble)];
   if (!stuck.length) return unread(shop, "runs") ?? { text: "No build is stopped." };
   const why = (r: Req) => `${quoted(r)}: ${[r.trouble ?? r.now, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ")}`;
   return { text: stuck.map(why).join("\n\n"), ways: stuck.slice(0, 3).map((r) => ({ label: r.label, to: pathOf(r) })) };

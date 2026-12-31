@@ -24,13 +24,15 @@ export interface Session {
   notices: string[];
   /** They would rather find their own way to a first change. */
   alone: boolean;
+  /** They asked for the pictures of a build to hold still. */
+  calm: boolean;
   /** Which disclosures are open, by their id. */
   showing: Record<string, boolean>;
 }
 
 export const START: Session = {
   narrow: false, open: false, rail: false, shown: ["needs", "building", "projects", "computer"], closed: [], picking: false,
-  scheme: "dark", guide: false, log: [], notices: [], alone: false, showing: {},
+  scheme: "dark", guide: false, log: [], notices: [], alone: false, calm: false, showing: {},
 };
 
 let state: Session = START;

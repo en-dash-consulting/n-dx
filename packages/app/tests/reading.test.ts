@@ -8,7 +8,7 @@ import { read } from "../src/ui/model.js";
 import { needs } from "../src/ui/needs.js";
 import { ago, countText, count, machineLine, planLine, sentence, whereOf } from "../src/ui/words.js";
 
-const shopOf = async (state: AppState = fixture) => read(await storeOf(state), state);
+const shopOf = async (state: AppState = fixture) => read(await storeOf(state), { ...state, heardAt: 0 });
 /** The fixture with some fields of one record changed. */
 const changed = (id: string, fields: Partial<AppNode>): AppState => ({
   ...fixture, nodes: fixture.nodes.map((n) => (n.id === id ? { ...n, ...fields } : n)),

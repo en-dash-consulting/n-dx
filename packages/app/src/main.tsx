@@ -12,6 +12,7 @@ import "./ui/css/parts.css";
 import "./ui/css/home.css";
 import "./ui/css/product.css";
 import "./ui/css/pending.css";
+import "./ui/css/build.css";
 import "./ui/css/guide.css";
 import "./ui/css/drawings.css";
 import { AppWindow } from "./ui/window.js";

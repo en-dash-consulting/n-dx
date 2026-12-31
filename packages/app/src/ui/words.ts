@@ -20,6 +20,24 @@ export function ago(iso: string, now: string): string {
   return `in ${then.toLocaleDateString("en-US", { month: "long", ...(months < 12 ? {} : { year: "numeric" }), timeZone: "UTC" })}`;
 }
 
+/** The day it was on this computer, which is where a time of day is read. */
+const dayHere = (iso: string) => new Date(iso).toLocaleDateString("en-CA");
+/** "today at 9:21 AM" */
+export const momentOf = (iso: string, now: string) =>
+  `${ago(dayHere(iso), dayHere(now))} at ${new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+/** "9 minutes so far", for a build that is going on. */
+export function soFar(seconds: number): string {
+  const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60), rest = minutes % 60;
+  if (minutes < 1) return "less than a minute so far";
+  return `${[hours ? count(hours, "hour") : "", rest ? count(rest, "minute") : ""].filter(Boolean).join(" ")} so far`;
+}
+/** "40 seconds", "about 12 minutes", "about 2 hours" */
+export function lasted(seconds: number): string {
+  const minutes = Math.round(seconds / 60), hours = Math.floor(minutes / 60), rest = minutes % 60;
+  if (seconds < 90) return count(Math.round(seconds), "second");
+  return `about ${[hours ? count(hours, "hour") : "", rest ? count(rest, "minute") : ""].filter(Boolean).join(" ")}`;
+}
+
 /** A day as it is written, with the year when that is not this one. */
 const written = (iso: string, now: string, how: Intl.DateTimeFormatOptions) => new Date(noon(iso)).toLocaleDateString(
   "en-US", { ...how, timeZone: "UTC", ...(iso.slice(0, 4) === now.slice(0, 4) ? {} : { year: "numeric" }) },
@@ -85,6 +103,7 @@ export function stageWord(r: Req): string {
 
 /** Where a build is: "step 2 of 4 · testing". */
 export const whereOf = (r: Req) => {
+  if (r.trouble) return "no word from it";
   if (r.standing === "paused") return "paused";
   if (r.standing === "queued") return "waiting";
   return r.steps.length ? `step ${r.at} of ${r.steps.length} · ${stageWord(r)}` : "starting";
@@ -95,9 +114,12 @@ export function countText(shop: Shop): string {
     if (shop.trying.length) return `${shop.trying.length} ready to try`;
     return shop.missing("runs") ? "Builds can't be read" : "Nothing building";
   }
-  const is = (s: Standing) => shop.inFlight.filter((r) => r.standing === s).length;
-  const kinds: [Standing, string][] = [["building", "building"], ["paused", "paused"], ["queued", "waiting"]];
-  return kinds.filter(([s]) => is(s)).map(([s, said]) => `${is(s)} ${said}`).join(" · ");
+  const heard = shop.inFlight.filter((r) => !r.trouble), is = (s: Standing) => heard.filter((r) => r.standing === s).length;
+  const kinds: [number, string][] = [
+    [is("building"), "building"], [is("paused"), "paused"], [is("queued"), "waiting"],
+    [shop.inFlight.length - heard.length, "with no word"],
+  ];
+  return kinds.filter(([n]) => n).map(([n, said]) => `${n} ${said}`).join(" · ");
 }
 
 export function healthLine(shop: Shop): string {

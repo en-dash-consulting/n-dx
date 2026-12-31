@@ -181,15 +181,15 @@ function Idea({ shop, r, hold, dismissible, dropped }: IdeaProps) {
 }
 
 /** One build, the same wherever builds are listed. */
-function Build({ r }: { r: Req }) {
-  const paused = r.standing === "paused", said = r.trouble ?? r.done[0];
+export function Build({ r }: { r: Req }) {
+  const paused = r.standing === "paused" || !!r.trouble, said = r.trouble ?? r.done[0];
   return (
     <article className={`nx-card nx-build ${paused ? "paused" : ""}`}>
       <h3><Link to={pathOf(r)}>{r.label}</Link></h3>
-      <span>{r.ai ? <Chip>{r.ai.label}</Chip> : null}<Chip tone={STANDING[r.standing].tone}>{whereOf(r)}</Chip></span>
+      <span>{r.ai ? <Chip>{r.ai.label}</Chip> : null}<Chip tone={paused ? "stop" : STANDING[r.standing].tone}>{whereOf(r)}</Chip></span>
       <Bar value={r.progress} tone={paused ? "stop" : "go"} label={`${r.label}, finished steps`} />
       {said ? <p>{said}</p> : null}
-      <p className="now">{r.now}</p>
+      {r.now ? <p className="now">{r.now}</p> : null}
     </article>
   );
 }

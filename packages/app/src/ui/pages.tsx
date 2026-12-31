@@ -6,6 +6,7 @@ import { Changes } from "./changes.js";
 import { Page } from "./kit.js";
 import type { Ctx } from "./model.js";
 import { About, PartPage } from "./pages-about.js";
+import { Building, Builds } from "./pages-build.js";
 import { Home } from "./pages-home.js";
 import { Pending } from "./pages-pending.js";
 import { RequestPage } from "./request-page.js";
@@ -21,8 +22,6 @@ const later = (title: string) => page(() => <Page narrow trail={[{ label: title 
 const LATER: Record<string, string> = {
   "/ask": "Ask for something",
   "/ask/:id": "Answer a question",
-  "/building": "Builds",
-  "/building/:id": "Building now",
   "/result/:id": "Result",
   "/health": "Project health",
   "/usage": "Usage this week",
@@ -43,6 +42,8 @@ export function pages() {
     .route("/about", page(About))
     .route("/about/:part", page(PartPage))
     .route("/pending", page(Pending))
+    .route("/building", page(Builds))
+    .route("/building/:id", page(Building))
     .section(["part", "ability", "rule"], "About this project", { path: "/about" })
     .section(["request", "step", "review", "problem", "run", "save"], "Pending work", { path: "/pending" })
     .section(["code", "finding", "check"], "Project health", { path: "/health" });

@@ -19,7 +19,7 @@ NDX_APP_STATE=.local_testing/real-state.json pnpm --filter @n-dx/app dev
 ```
 
 The frame, Home, a request's own page, About and its parts, What changed,
-Pending work and the Guide are drawn so far; the other pages have a title. A
+Pending work, the builds with a page for each, and the Guide are drawn so far; the other pages have a title. A
 built site reads the project it is served for and keeps in step with it. That server
 can't do any of the acts yet, so a built site draws no button for one; under
 `pnpm dev` a fake server does them.

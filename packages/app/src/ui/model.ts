@@ -19,19 +19,39 @@ export type Standing =
   | "building" | "paused" | "queued" | "trying" | "kept"
   /** Undone or stopped, and set aside whole. */
   | "out";
+export type Outcome = "open" | "fixing" | "fixed" | "later" | "not a problem";
+/** Something a reviewer raised. `where` is a file's name. */
+export interface Problem { id: string; label: string; where?: string; state: Outcome; why?: string }
+export interface Review {
+  id: string; label: string; reads: "the change" | "the fix" | "everything";
+  /** "failed" is one that never answered. */
+  state: "reading" | "finished" | "failed";
+  problems: Problem[];
+}
 export interface Line { at: string; stage: string; said: string }
 export interface Step {
-  id: string; label: string; state: "next" | "working" | "done"; undone?: string; log: Line[];
+  id: string; label: string; state: "next" | "working" | "done"; undone?: string; note?: string; log: Line[];
+  /** Everybody who read its change, in order. Empty when nobody did. */
+  reviews: Review[];
   /** Where it is, and every stage it recorded. */
   stage?: StageName; stages?: StageName[];
   /** When its build began while that is going, and how long it took after. */
   startedAt?: string; seconds?: number;
 }
 /** One build of a request. "finished" is one that did its work: a record that ended and failed is "failed" here. */
-export interface Run { id: string; state: "working" | "waiting" | "finished" | "failed"; startedAt?: string; seconds?: number; ai?: Rec }
+export interface Run {
+  id: string; state: "working" | "waiting" | "finished" | "failed"; startedAt?: string; seconds?: number; ai?: Rec;
+  /** What it wrote to the project's history. */
+  saves: { id: string; label: string; ref: string }[];
+}
 export interface Req {
   id: string; label: string; stage: string; standing: Standing;
-  done: string[]; question?: string; trouble?: string; troubleWhy?: string; size?: number; keptOn?: string; holder?: string;
+  done: string[]; question?: string; trouble?: string; troubleWhy?: string; stuck?: boolean;
+  size?: number; keptOn?: string; holder?: string;
+  /** The words it was asked for in. */
+  said?: string;
+  /** What it was when it was set aside. */
+  outWas?: "building" | "trying" | "kept";
   /** What will be different, in a sentence or two. */
   plain?: string;
   /** The steps it would be built in, before it has any of its own. */
@@ -53,7 +73,7 @@ export interface Req {
   progress: number;
   /** The assistant that builds it, when that is known. */
   ai?: Rec;
-  /** What it is doing, in one line. */
+  /** What it is doing, in one line. Empty when nobody can tell. */
   now: string;
 }
 
@@ -95,12 +115,16 @@ function standingOf(r: Rec, part: Rec | undefined, after: Rec | undefined, run: 
   return r["holder"] ? "held" : "ready";
 }
 
-function nowOf(standing: Standing, steps: Step[], ai: Rec | undefined): string {
-  if (standing === "paused") {
-    const state = ai?.["state"];
-    const why = state === "signed out" ? "was signed out" : state === "not here" ? "isn't on this computer" : "is at its limit";
-    return `Paused: ${ai?.label} ${why}`;
-  }
+/** Why an AI can't work: "Claude was signed out". */
+export function cantWork(ai: Rec | undefined): string {
+  const state = ai?.["state"];
+  return `${ai?.label} ${state === "signed out" ? "was signed out" : state === "not here" ? "isn't on this computer" : "is at its limit"}`;
+}
+
+function nowOf(standing: Standing, steps: Step[], ai: Rec | undefined, trouble: unknown): string {
+  // A build nobody hears from is not said to be doing anything.
+  if (trouble) return "";
+  if (standing === "paused") return `Paused: ${cantWork(ai)}`;
   if (standing === "queued") return "Waiting for its turn";
   if (standing !== "building") return "";
   const working = steps.find((s) => s.state === "working");
@@ -122,13 +146,18 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
 
   const runsOf = (request: string) => into(request, "run-of").map((run): Run => {
     const ai = out(run.id, "run-by")[0];
-    return { ...(run as unknown as Run), ...(run["failed"] ? { state: "failed" as const } : {}), ...(ai ? { ai } : {}) };
+    const saves = into(run.id, "saved-by") as unknown as Run["saves"];
+    return { ...(run as unknown as Run), ...(run["failed"] ? { state: "failed" as const } : {}), ...(ai ? { ai } : {}), saves };
   }).sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
+
+  const reviewsOf = (step: string) => into(step, "review-of").sort(byOrder)
+    .map((v) => ({ ...v, problems: into(v.id, "raised-by").sort(byOrder) }) as unknown as Review);
+  const stepOf = (s: Rec) =>
+    ({ ...s, log: ((s["log"] as string[] | undefined) ?? []).map(lineOf), reviews: reviewsOf(s.id) }) as unknown as Step;
 
   let rank = 0;
   const requests = all("request").sort(byOrder).map((r): Req => {
-    const steps = into(r.id, "step-of").sort(byOrder)
-      .map((s) => ({ ...s, log: ((s["log"] as string[] | undefined) ?? []).map(lineOf) }) as unknown as Step);
+    const steps = into(r.id, "step-of").sort(byOrder).map(stepOf);
     const runs = runsOf(r.id), ai = runs[0]?.ai ?? builder;
     const part = out(r.id, "about")[0], waitsFor = out(r.id, "after").filter((x) => x["stage"] !== "kept"), after = waitsFor[0];
     const standing = standingOf(r, part, after, runs[0], ai), finished = steps.filter((s) => s.state === "done").length;
@@ -137,7 +166,7 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
       ...(part ? { part } : {}), ...(after ? { after } : {}), ...(ai ? { ai } : {}), ...(standing === "ready" ? { rank: ++rank } : {}),
       at: Math.min(finished + 1, Math.max(steps.length, 1)),
       progress: standing === "trying" || standing === "kept" ? 1 : steps.length ? finished / steps.length : 0,
-      now: nowOf(standing, steps, ai),
+      now: nowOf(standing, steps, ai, r["trouble"]),
     };
   });
   const standing = (...of: Standing[]) => requests.filter((r) => of.includes(r.standing));
@@ -178,7 +207,7 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
       memory: memory.every((m) => m !== undefined) ? memory.reduce((n, m) => n + m, 0) : undefined,
       behind: programs(running.filter((r) => r["state"] === "left behind")),
     },
-    now: said.now, gaps: said.gaps,
+    now: said.now, heardAt: said.heardAt, gaps: said.gaps,
     /** What could not be read at all, so an empty list is not said to be good news. */
     missing: (about: Said["gaps"][number]["about"]) => said.gaps.some((x) => x.about === about),
     /** Records of a kind that were left out of the answer, on top of the ones here. */

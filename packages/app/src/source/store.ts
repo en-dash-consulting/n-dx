@@ -8,7 +8,10 @@ import { policy } from "../domain/policy.js";
 export const YOU: Principal = { kind: "human", id: "you", roles: ["owner"] };
 
 /** What an answer says besides its records: the clock, what could not be read, and what this server can do. */
-export type Said = Pick<AppState, "now" | "gaps" | "can" | "more">;
+export type Said = Pick<AppState, "now" | "gaps" | "can" | "more"> & {
+  /** When `now` was read, by this computer's clock, so the time since can be told without trusting that the two agree. */
+  heardAt: number;
+};
 
 export interface Records {
   store: AppStore;

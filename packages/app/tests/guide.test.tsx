@@ -10,7 +10,7 @@ import { read } from "../src/ui/model.js";
 import { reply, suggested } from "../src/ui/replies.js";
 import { changed, draw, type Drawn } from "./draw.js";
 
-const shopOf = async (state: AppState = fixture) => read(await storeOf(state), state);
+const shopOf = async (state: AppState = fixture) => read(await storeOf(state), { ...state, heardAt: 0 });
 const answer = async (question: string, state?: AppState) => reply(question, await shopOf(state)).text;
 const UNKNOWN = "I don't know that one.";
 const nothing: AppState = {

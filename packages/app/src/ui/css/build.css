@@ -1,0 +1,167 @@
+/* The builds, and the page of one. */
+.nx-split { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 1.2rem; align-items: start; }
+.nx-split > .nx-panel:only-child { grid-column: 1 / -1; }
+.nx-page-part:empty { display: none; }
+
+/* Rex, or where he can't be drawn, his logo */
+.nx-rex { display: block; width: 100%; height: 100%; }
+span.nx-rex { display: grid; place-items: center; }
+span.nx-rex svg { height: 70%; }
+.nx-sign { display: grid; place-items: center; flex: none; width: 3.25rem; height: 3.25rem; }
+
+/* the open step */
+.nx-watch { min-width: 0; overflow: hidden; border-radius: 16px; background: var(--panel); border: 1px solid var(--edge); }
+.nx-watch > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .6rem 1rem;
+  padding: 1rem 1.15rem .4rem;
+}
+.nx-watch > header > div { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-watch h2 { font-size: 1.375rem; line-height: 1.25; letter-spacing: -.01em; margin-block: .15rem .1rem; }
+.nx-clock { font-variant-numeric: tabular-nums; }
+.nx .still {
+  min-height: 1.75rem;
+  font-size: .75rem;
+  color: var(--dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.nx .still:hover { color: var(--ink); }
+.nx-watch .box {
+  height: clamp(15rem, 42cqw, 24rem);
+  background: radial-gradient(60% 75% at 50% 45%, color-mix(in oklab, var(--press) 16%, transparent), transparent 75%);
+}
+
+/* its stages: as many as were recorded, so they share the row and wrap */
+.nx-stages { display: flex; flex-wrap: wrap; gap: 1px; border-block: 1px solid var(--edge); background: var(--edge); }
+.nx-stages > li {
+  flex: 1 1 9rem;
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-width: 0;
+  padding: .5rem .7rem;
+  border-top: 3px solid transparent;
+  background: var(--panel);
+}
+.nx-stages .done { border-color: var(--go); }
+.nx-stages .now { border-color: var(--press); }
+.nx-stages .here { border-color: var(--stop); }
+.nx-stages b { display: block; font-weight: 600; }
+.nx-stages small { font-size: .75rem; color: var(--dim); }
+.nx-stages .done small { color: var(--go); }
+.nx-stages .now small { color: var(--press); }
+.nx-stages .here small { color: var(--stop); }
+
+.nx-watch .told { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; padding: 1rem 1.15rem 1.15rem; }
+.nx-watch .told:empty { display: none; }
+.nx-log { display: grid; gap: .3rem; }
+.nx-log li { display: flex; gap: .9rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-log time { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
+
+/* who read it, and what they raised */
+.nx-readers, .nx-problems { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: .55rem; }
+.nx-readers ul { display: flex; flex-wrap: wrap; gap: .5rem; width: 100%; }
+.nx-readers li {
+  flex: 1 1 12rem;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-width: 0;
+  padding: .55rem .75rem;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: var(--ground);
+}
+.nx-readers i { flex: none; width: .6rem; height: .6rem; border-radius: 50%; background: var(--go); }
+.nx-readers .reading i { background: var(--ask); }
+.nx-readers .failed i { background: var(--stop); }
+.nx-readers small, .nx-problems small { display: block; font-size: .8125rem; color: var(--dim); }
+.nx-readers b, .nx-problems b { font-weight: 600; }
+.nx-problems ul { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
+.nx-problems li + li { border-top: 1px solid var(--edge); }
+.nx-problems .line { display: flex; align-items: center; gap: .8rem; padding: .5rem 0; list-style: none; }
+.nx-problems .line::-webkit-details-marker { display: none; }
+.nx-problems .line > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nx-problems .nx-chip { flex: none; }
+.nx-problems summary { cursor: pointer; }
+.nx-problems details[open] .nx-more svg { transform: rotate(180deg); }
+.nx-problems details > p { max-width: 66ch; padding-bottom: .7rem; color: var(--dim); overflow-wrap: anywhere; }
+
+/* the steps, one line each */
+.nx-plan { display: grid; gap: .1rem; }
+.nx .nx-plan > li > * {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  gap: .65rem;
+  width: 100%;
+  padding: .4rem .45rem;
+  border-radius: 10px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.nx-plan button:hover { background: var(--lift); }
+.nx-plan button[aria-pressed="true"] { background: color-mix(in oklab, var(--press) 12%, var(--panel)); }
+.nx-plan i {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  border: 2px solid var(--edge);
+  font-style: normal;
+  font-size: .8125rem;
+  font-weight: 600;
+  color: var(--dim);
+}
+.nx-plan .done i { border-color: var(--go); color: var(--go); }
+.nx-plan .working i { border-color: var(--press); color: var(--press); }
+.nx-plan b { display: block; font-weight: 600; }
+.nx-plan small { display: block; font-size: .8125rem; color: var(--dim); }
+
+/* its builds, one line each */
+.nx-past { display: grid; }
+.nx-past li {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .2rem 1rem;
+  padding: .5rem 0;
+}
+.nx-past li + li { border-top: 1px solid var(--edge); }
+.nx-past details { grid-column: 1 / -1; font-size: .8125rem; color: var(--dim); }
+.nx-past summary { width: fit-content; cursor: pointer; }
+.nx-past details p { padding: .2rem 0 .3rem 1rem; color: var(--ink); overflow-wrap: anywhere; }
+
+/* how it came together */
+.nx-story { display: grid; gap: .6rem; }
+.nx-story li { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); align-items: center; gap: 1rem; }
+.nx-story p { max-width: 66ch; color: var(--dim); text-wrap: pretty; overflow-wrap: anywhere; }
+.nx-story p b { font-weight: 600; color: var(--ink); }
+
+/* the list of builds */
+.nx-builds { display: grid; gap: .8rem; }
+.nx-builds li { display: grid; grid-template-columns: 13rem minmax(0, 1fr); align-items: center; gap: 1.1rem; }
+.nx-builds .nx-rex { height: 7.5rem; }
+.nx-rows { display: grid; }
+.nx-rows li { padding: .5rem 0; overflow-wrap: anywhere; }
+.nx-rows li + li { border-top: 1px solid var(--edge); }
+.nx-rows a { font-weight: 600; }
+.nx-rows a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+@container main (max-width: 58rem) {
+  .nx-split { grid-template-columns: minmax(0, 1fr); }
+}
+@container main (max-width: 46rem) {
+  .nx-builds li { grid-template-columns: minmax(0, 1fr); }
+  .nx-past li { grid-template-columns: minmax(0, 1fr) auto; }
+  .nx-past li > .nx-dim { grid-row: 2; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx-plan .working i { animation: nx-glow 1.8s infinite ease-in-out alternate; }
+  @keyframes nx-glow { to { box-shadow: 0 0 0 5px color-mix(in oklab, var(--press) 22%, transparent); } }
+}
