@@ -17,7 +17,8 @@ import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
 import { aheadRefusal, routeRefusal } from "./build-check.js";
 import { inTheWay, isGoingOn, nextStep, notBuildable, retry, wanted, type Wanted } from "./build-folder.js";
-import { builtAlready, busyWith, lastTryInFolder, notStarted, restricted } from "./build-refusals.js";
+import { leftInTheWay } from "./build-left.js";
+import { builtAlready, busyWith, notStarted, restricted } from "./build-refusals.js";
 import { finishHalfDone, startStep } from "./build-start.js";
 import { buildOf, isBusy } from "./build-store.js";
 import type { Through } from "./hub-link.js";
@@ -64,14 +65,13 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, write: W
   const { asked } = now, { id } = asked;
   const known = buildOf(ctx, id);
   if (known && isBusy(known) && await isGoingOn(ctx, known)) return { ok: true, id };
-  // One that was lost from the queue is not busy anymore, and still knows of the person's own files.
-  const previous = buildOf(ctx, id);
 
   const next = nextStep(now);
   if (next.of === "built") throw builtAlready(id);
   const busy = await inTheWay(ctx, through, now, next.of === "step" ? next.id : undefined);
   if (busy) throw busy;
-  if (previous?.stillInFolder) throw lastTryInFolder(id);
+  const left = await leftInTheWay(ctx, now);
+  if (left) throw left;
   const half = await finishHalfDone(ctx, asked);
   if (half) throw half;
   if (next.of === "waits") throw next.refusal;
@@ -84,7 +84,8 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, write: W
   const failing = (now.request.children ?? []).filter((step) => isStep(step) && step.status === "failing").map((step) => step.id);
   if (isRetry && !failing.includes(next.id)) failing.push(next.id);
   if (failing.length > 0) await write((tree) => retry(tree, id, failing));
-  const refusal = await startStep(ctx, through, asked, next.id, previous);
+  // One that was lost from the queue is not busy anymore, and still knows of the person's own files.
+  const refusal = await startStep(ctx, through, asked, next.id, buildOf(ctx, id));
   if (refusal) throw refusal;
   return { ok: true, id };
 }

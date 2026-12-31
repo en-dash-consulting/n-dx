@@ -15,16 +15,16 @@ import { dashboardExecutionsFor, SERVER_INSTANCE_ID, terminateTaskExecution } fr
 import { runStatusOf } from "../run-slot.js";
 import type { ServerContext } from "../types.js";
 import { liveRunOf, nextStep, wanted, type Wanted } from "./build-folder.js";
-import { endAll, newestRunOf, processesOf, stillThere, writtenAt } from "./build-processes.js";
-import { sendingOf, withoutTrouble } from "./build-start.js";
-import { buildOf, callOff, endBuild, isBusy, putBuild, type Build } from "./build-store.js";
+import { endAll, newestRunOf, processesOf, theBuilds, writtenAt } from "./build-processes.js";
+import { sendingOf } from "./build-start.js";
+import { buildOf, callOff, endBuild, isBusy, putBuild, withoutReason, withoutTrouble, type Build } from "./build-store.js";
 import { takeOutOfQueue, waitingHere, type Through } from "./hub-link.js";
 import { leftInFolder, readKept } from "./own-files.js";
 import { listed } from "./plain.js";
 import { ActRefused } from "./refusal.js";
 import { isStep, requestOf } from "./requests.js";
-import { halfDoneSteps, setStepAside } from "./save-points.js";
-import { filesFirst, filesOf, NO_COPY, NOT_ENDED, notSetAside, recordOf, type StillThere } from "./stop-refusals.js";
+import { bringBackStep, halfDoneSteps, setStepAside } from "./save-points.js";
+import { filesFirst, filesOf, isStuck, NO_COPY, NOT_ENDED, notSetAside, recordOf, type StillThere } from "./stop-refusals.js";
 
 /** A build the hub just took out of its queue to start arrives here within moments, and is then refused. */
 const ARRIVES_WITHIN_MS = 1_000;
@@ -115,13 +115,16 @@ async function stopRunning(ctx: ServerContext, through: Through, build: Build): 
   putBuild(ctx, { ...build, phase: "stopping" });
   // Read first: a build that ends takes its AI's number out of the record.
   const run = newestRunOf(projectDir, step, startedAt), before = processesOf(projectDir, run);
+  const certain = await theBuilds(before, writtenAt(run)), others = before.filter((pid) => !certain.includes(pid));
   const { status, body } = await terminateTaskExecution(ctx, step, through.broadcast);
   if (status !== 200) console.warn(`[app-build] stopping a build answered ${status}: ${String(body.error)}`);
   const wrote = newestRunOf(projectDir, step, startedAt);
   const since = processesOf(projectDir, wrote).filter((pid) => !before.includes(pid));
   // The one number that is not from a record is that of the process this server itself just ended.
   const own = typeof body.pid === "number" && ![...before, ...since].includes(body.pid) ? [body.pid] : [];
-  const left = [...await endAll(before, writtenAt(run)), ...await endAll(since, writtenAt(wrote)), ...await endAll(own)];
+  const left = [
+    ...await endAll(certain), ...await endAll(others, writtenAt(run)), ...await endAll(since, writtenAt(wrote)), ...await endAll(own),
+  ];
 
   const known: Build = { ...build, ...(wrote?.id ? { run: wrote.id } : {}) };
   if (left.length > 0) {
@@ -133,11 +136,11 @@ async function stopRunning(ctx: ServerContext, through: Through, build: Build): 
 /** Only ever for a record that says trying again can work. */
 async function tryAgain(ctx: ServerContext, build: Build): Promise<ActReply> {
   // A build that ended by itself, or with its server, can have left its AI behind. Only its record names that.
+  // What is surely the build's is ended like in any stop.
   const last = newestRunOf(ctx.projectDir, build.step, build.startedAt);
   const { pids = processesOf(ctx.projectDir, last), leftAt = writtenAt(last) } = build;
-  if ((await stillThere(pids, leftAt)).length > 0) {
-    return stays(ctx, { ...build, pids, leftAt }, { code: NOT_ENDED, files: [] });
-  }
+  const left = await endAll(pids, leftAt);
+  if (left.length > 0) return stays(ctx, { ...build, pids: left, leftAt }, { code: NOT_ENDED, files: [] });
   return setAside(ctx, build, false);
 }
 
@@ -159,14 +162,28 @@ async function setAside(ctx: ServerContext, build: Build, isFirst: boolean): Pro
 
 type Tried = { ok: true; unnamed: string[] } | ({ ok: false } & StillThere);
 
-/** Asking again is safe, and gives the same answer when it had worked. */
+/**
+ * Asking again is safe, and gives the same answer when it had worked. A step
+ * that is only partly in the folder, with files changed since, is made whole
+ * first. Only ever for somebody who pressed for it: it takes those along.
+ */
 async function askTwice(projectDir: string, before: string, run: string | undefined): Promise<Tried> {
   let answer = await setStepAside(projectDir, before, run);
   if (!answer.ok && (answer.code === "not-noted" || answer.code === "no-answer")) answer = await setStepAside(projectDir, before, run);
   // Without the build's record nothing names the files, but they are the same.
   if (!answer.ok && answer.code === "not-found" && run) answer = await setStepAside(projectDir, before);
-  if (!answer.ok) console.warn(`[app-build] a stopped step was not set aside (${answer.code}): ${answer.said}`);
-  return answer;
+  if (answer.ok) return answer;
+  const notDone: StillThere = answer;
+  console.warn(`[app-build] a stopped step was not set aside (${answer.code}): ${answer.said}`);
+  if (answer.code !== "changed-meanwhile" && !isStuck(notDone)) return answer;
+  const listed = await halfDoneSteps(projectDir), half = listed.ok && listed.steps.find((step) => step.before === before);
+  if (!half) return answer;
+  const back = await bringBackStep(projectDir, half.aside);
+  if (!back.ok) {
+    console.warn(`[app-build] a step that is partly set aside could not be brought back (${back.code}): ${back.said}`);
+    return { ...answer, isHalf: true };
+  }
+  return setStepAside(projectDir, before, run);
 }
 
 async function withoutCopy(projectDir: string): Promise<Tried> {
@@ -176,14 +193,10 @@ async function withoutCopy(projectDir: string): Promise<Tried> {
 
 /** The folder is left as it is, and both the request and the answer say so. */
 function stays(ctx: ServerContext, build: Build, still: StillThere): never {
-  putBuild(ctx, { ...withoutStill(build), phase: build.phase === "failed" ? "failed" : "stopped", ...recordOf(still) });
+  putBuild(ctx, { ...withoutReason(build), phase: build.phase === "failed" ? "failed" : "stopped", ...recordOf(still) });
   if (filesOf(build.kept).length > 0 && still.code !== NOT_ENDED) throw filesFirst(build.request, build.kept);
   const { running, kind } = runStatusOf(ctx);
   throw notSetAside(build.request, still, running ? kind : null);
-}
-
-function withoutStill({ trouble: _trouble, troubleWhy: _why, stillInFolder: _still, ...left }: Build): Build {
-  return left;
 }
 
 /** A step of this request that was being set aside when n-dx ended, which another request's build ran into. */

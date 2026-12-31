@@ -54,6 +54,8 @@ export interface BroughtBack {
 }
 
 export interface HalfDone {
+  /** The save point that holds the step: bringing it back makes the step whole again. */
+  aside: string;
   /** The save point from before the step: setting it aside again finishes it. */
   before: string;
   request: string;
@@ -120,8 +122,8 @@ export async function halfDoneSteps(projectDir: string, cli = hench()): Promise<
   if (!answer.ok) return answer;
   return {
     ok: true,
-    steps: answer.savePoints.flatMap(({ unfinished, here, before, request }) => (
-      unfinished === true && here === true && isText(before) && isText(request) ? [{ before, request }] : [])),
+    steps: answer.savePoints.flatMap(({ unfinished, here, id, before, request }) => (
+      unfinished === true && here === true && isText(id) && isText(before) && isText(request) ? [{ aside: id, before, request }] : [])),
   };
 }
 

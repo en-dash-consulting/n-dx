@@ -150,7 +150,7 @@ describe("between two steps", () => {
 describe("a step that was set aside only in part", () => {
   const halfDone = (request: string) => {
     vi.spyOn(savePoints, "savePoint").mockResolvedValueOnce({ ok: false, code: "half-done", files: [], said: "hench save-points …" });
-    vi.spyOn(savePoints, "halfDoneSteps").mockResolvedValueOnce({ ok: true, steps: [{ before: "b1", request }] });
+    vi.spyOn(savePoints, "halfDoneSteps").mockResolvedValueOnce({ ok: true, steps: [{ aside: "a1", before: "b1", request }] });
   };
 
   it("is finished first, and then the build starts", async () => {

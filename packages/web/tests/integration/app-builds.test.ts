@@ -8,13 +8,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActReply } from "../../src/shared/index.js";
 import { asSeen, leaveUnsavedWork, lines } from "../../../hench/tests/helpers/request-repo.js";
+import * as processes from "../../src/server/app/build-processes.js";
 import { takeUpBuilds } from "../../src/server/app/build-recover.js";
 import { buildOf, buildsPath, putBuild } from "../../src/server/app/build-store.js";
 import { BuildProject } from "../helpers/build-project.js";
 
 let p: BuildProject;
 beforeEach(async () => { p = await BuildProject.start(); });
-afterEach(async () => { await p.stop(); });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await p.stop();
+});
 
 const no = (reply: ActReply): Extract<ActReply, { ok: false }> => {
   if (reply.ok) throw new Error("It was not refused.");
@@ -234,7 +238,7 @@ describe("stop-build and carry-on", () => {
     expect(theirs()).toEqual(own);
   });
 
-  it("sets nothing aside while the AI of a killed build can still write, and does later", async () => {
+  it("ends the AI of a killed build first, and sets nothing aside while that did not work", async () => {
     const { id, steps } = await p.ask("Gift cards", ["Only"]);
     p.says({ steps: { [steps[0]!]: { ai: "made.txt", then: "waits" } } });
     await p.act("build-now", { id });
@@ -242,15 +246,15 @@ describe("stop-build and carry-on", () => {
     const { pid, vendorPid } = p.runRecords()[0] as { pid: number; vendorPid: number };
     process.kill(pid, "SIGKILL");
     await p.until(id, (r) => r.stillInFolder === true);
-    // It wrote on all the while, so what a stop has to do first is end it.
-    putBuild(p.ctx, { ...buildOf(p.ctx, id)!, pids: [vendorPid], leftAt: new Date().toISOString() });
+    vi.spyOn(processes, "endAll").mockResolvedValueOnce([vendorPid]);
     expect(no(await p.act("stop-build", { id }))).toEqual({
       ok: false, said: "The build is stopped, but the AI has not ended yet. What it had done is still in the folder.",
       ways: [expect.objectContaining({ label: "Try again", act: "stop-build", args: { id }, note: expect.stringContaining("not thrown away") })],
     });
     expect(p.repo.has("made.txt")).toBe(true);
-    process.kill(vendorPid, "SIGKILL");
-    await vi.waitFor(async () => expect(await p.act("stop-build", { id })).toEqual({ ok: true, id }), { timeout: 10_000 });
+    expect(() => process.kill(vendorPid, 0)).not.toThrow();
+    expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });
+    expect(() => process.kill(vendorPid, 0)).toThrow();
     expect(p.repo.has("made.txt")).toBe(false);
   });
 

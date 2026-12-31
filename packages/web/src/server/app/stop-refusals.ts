@@ -10,14 +10,17 @@
  */
 
 import type { WayOn } from "../../shared/index.js";
-import { ALL_OF_IT } from "./build-refusals.js";
+import { ALL_OF_IT, buildOver } from "./build-refusals.js";
 import type { Build, KeptFiles } from "./build-store.js";
 import { listed } from "./plain.js";
 import { ActRefused, SEE_PENDING } from "./refusal.js";
 import type { NotDone } from "./save-points.js";
 
 /** Why a step's work stayed in the folder: a code of the save points, or one of ours. */
-export type StillThere = Pick<NotDone, "code" | "files">;
+export interface StillThere extends Pick<NotDone, "code" | "files"> {
+  /** Only a part of it is in the folder: nothing new can start before the rest is out as well. */
+  isHalf?: true;
+}
 
 /** The step started without a save point, so nothing tells its work from the person's. */
 export const NO_COPY = "no-copy";
@@ -28,6 +31,14 @@ const IN_FOLDER = "What it had done is still in the folder.";
 const NOT_KNOWN = "n-dx could not find out whether what it had done was set aside.";
 /** The copy itself is the trouble, so trying again never works. */
 const FOR_GOOD: ReadonlySet<string> = new Set(["copy-damaged", "not-found", "other-folder", "no-repository", NO_COPY]);
+
+/** What can be over by the next try, without the person doing anything about their own files. */
+const PASSES: ReadonlySet<string> = new Set([
+  "changed-meanwhile", "not-saved", "git-busy", "half-done", "not-undone", "not-written", "not-noted", "no-answer", NOT_ENDED,
+]);
+
+/** Whether trying again changes nothing as long as the folder is as it is. Then the person can also build over it. */
+export const isStuck = ({ code, isHalf }: StillThere): boolean => !isHalf && !PASSES.has(code) && !FOR_GOOD.has(code);
 
 const some = (files: readonly string[], other: string): string => (files.length > 0 ? listed(files) : other);
 const verb = (files: readonly string[], one: string, many: string): string => (files.length > 1 ? many : one);
@@ -62,8 +73,9 @@ const isUnknown = (code: string): boolean => code === "not-noted" || code === "n
 const capital = (text: string): string => (/^(?:git|a|the|something)\b/.test(text) ? text[0]!.toUpperCase() + text.slice(1) : text);
 
 /** What the request's record says while the work is in the folder. */
-export function recordOf(still: StillThere): Pick<Build, "trouble" | "troubleWhy" | "stillInFolder"> {
-  const { code, files } = still, again = FOR_GOOD.has(code) ? {} : { stillInFolder: true as const };
+export function recordOf(still: StillThere): Pick<Build, "trouble" | "troubleWhy" | "stillInFolder" | "cantSetAside"> {
+  const { code, files } = still;
+  const again = FOR_GOOD.has(code) ? {} : { stillInFolder: true as const, ...(isStuck(still) ? { cantSetAside: true as const } : {}) };
   if (code === NOT_ENDED) return { trouble: IN_FOLDER, troubleWhy: "The AI has not ended yet.", ...again };
   if (isUnknown(code)) return { trouble: NOT_KNOWN, ...again };
   if (isPartly(code)) {
@@ -94,7 +106,7 @@ export function notSetAside(id: string, still: StillThere, running: "run" | "bui
     if (running === "run") return new ActRefused(409, said, [stopApp, again]);
     if (running === "build") return new ActRefused(409, `${said} The dashboard is running something in this folder.`, [again]);
   }
-  return new ActRefused(409, said, [again]);
+  return new ActRefused(409, said, isStuck(still) ? [again, buildOver(id, [])] : [again]);
 }
 
 /* ------------------------------------------------- the person's own files */

@@ -49,7 +49,8 @@ async function ask({ prefix, workspace }: Through, method: string, path: string,
   const slot = workspace === null ? "" : `/w/${encodeURIComponent(workspace)}`;
   try {
     const headers = { "Content-Type": "application/json", ...(hub.token ? { "X-Ndx-Token": hub.token } : {}) };
-    return await send(`${hub.baseUrl}${prefix}${slot}${path}`, { method, headers, limit }, body === undefined ? undefined : JSON.stringify(body));
+    const text = body === undefined ? undefined : JSON.stringify(body);
+    return await send(`${hub.baseUrl}${prefix}${slot}${path}`, { method, headers, limit }, text);
   } catch (err) {
     console.warn(`[app-build] the hub did not answer ${method} ${path}: ${errorMessage(err)}`);
     return null;

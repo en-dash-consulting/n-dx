@@ -62,6 +62,17 @@ export async function endAll(pids: readonly number[], at?: string): Promise<numb
   return left;
 }
 
+/**
+ * Those of `pids`, from a record written at `at`, that are the build's for
+ * certain. Asked right before a stop, while who leads each group can still be
+ * seen: what is left of it afterwards may all have started later.
+ */
+export async function theBuilds(pids: readonly number[], at: string): Promise<number[]> {
+  const its: number[] = [];
+  for (const pid of new Set(pids)) if (isThere(pid) && await whoseIs(pid, Date.parse(at)) === "build") its.push(pid);
+  return its;
+}
+
 async function endOne(pid: number): Promise<boolean> {
   if (!isThere(pid)) return true;
   await endGroup(pid);
@@ -77,16 +88,6 @@ async function endOne(pid: number): Promise<boolean> {
     await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
   }
   return false;
-}
-
-/**
- * Those of `pids`, written down at `leftAt`, that are still the build's. Long
- * after a stop a number can be another program's, so nothing is ended here.
- */
-export async function stillThere(pids: readonly number[], leftAt: string): Promise<number[]> {
-  const left: number[] = [];
-  for (const pid of pids) if (isThere(pid) && await whoseIs(pid, Date.parse(leftAt)) !== "other") left.push(pid);
-  return left;
 }
 
 /**

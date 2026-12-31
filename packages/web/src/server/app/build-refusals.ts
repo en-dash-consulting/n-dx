@@ -65,7 +65,7 @@ const settingsChanged = (): ActRefused => refuse(
 export const notStarted = (asked: Asked): ActRefused =>
   refuse("n-dx could not start this, and nothing was changed.", [again(asked)]);
 export const notInPlan = (): ActRefused => refuse("This request is not in the plan anymore.", [SEE_PENDING], undefined, 404);
-export const planUnreadable =(asked: Asked): ActRefused =>
+export const planUnreadable = (asked: Asked): ActRefused =>
   refuse("This project's plan could not be read, so nothing was started.", [again(asked)]);
 export const inTheProject = (): ActRefused =>
   refuse("This is already in the project.", [open("See what changed", "/about/changes")]);
@@ -103,18 +103,29 @@ export const planUsedUp = (ai: string, until: string): ActRefused => refuse(
 
 export const setAsideWay = (id: string, label: string): WayOn => ({ label, act: "stop-build", args: { id }, note: ALL_OF_IT });
 
-export const lastTryInFolder = (id: string): ActRefused =>
-  refuse("What the last build of this had done is still in the folder.", [setAsideWay(id, "Set it aside")], "unsaved-work");
+/** Build over what a stopped or failed build left, which can't be set aside: from then on it is the person's. */
+export const buildOver = (id: string, without: readonly BuildRisk[]): WayOn => buildAgain(
+  id, [...new Set<BuildRisk>([...without, "unsaved-work"])], "Build anyway",
+  `What it had done stays in the folder, and counts as your own work from then on. ${KEEPS_A_COPY}`,
+);
+
+/** What the build of `request` left is in the folder still. `canStay` once it is known that it can't be set aside. */
+export function leftBehind(asked: Asked, request: string, canStay: boolean): ActRefused {
+  const other = request === asked.id ? undefined : asked.requestOf(request)?.label;
+  const whose = request === asked.id ? "the last build of this" : other ? `the build of "${other}"` : "another build";
+  return refuse(`What ${whose} had done is still in the folder.`, [
+    setAsideWay(request, "Set it aside"), ...(canStay ? [buildOver(asked.id, asked.without)] : []),
+  ], "unsaved-work");
+}
 export const halfSetAside = ({ id, label }: Named): ActRefused => refuse(
   `A build of "${label}" was stopped, and part of what it had done is still in this folder.`, [setAsideWay(id, "Set it aside")],
 );
 
 function unsavedWork(asked: Asked, files: readonly string[]): ActRefused {
-  const [who, have, are, them] = files.length > 0
-    ? [listed(files), files.length === 1 ? "has" : "have", "are", "them"]
-    : ["Some files", "have", "are", "them"];
+  const who = files.length > 0 ? listed(files) : "Some files";
   return refuse(
-    `${who} ${have} changes that ${are} not saved yet. The build would work on top of ${them} and leave ${them} as they are.`,
+    `${who} ${files.length === 1 ? "has" : "have"} changes that are not saved yet. `
+      + "The build would work on top of them and leave them as they are.",
     [buildAgain(asked.id, [...asked.without, "unsaved-work"], "Build anyway", KEEPS_A_COPY)], "unsaved-work",
   );
 }
@@ -213,7 +224,7 @@ function oneChecked(asked: Asked, { code, message, files }: Checked, ai: string)
 
 /* ------------------------------------------------- what the start route says */
 
-export const oldPlan =(): ActRefused => refuse(
+export const oldPlan = (): ActRefused => refuse(
   "This project's plan was saved by another version of n-dx. It has to be brought up to date before anything is built.",
   [open("About this project", "/about")],
 );

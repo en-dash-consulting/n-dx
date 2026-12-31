@@ -8,8 +8,8 @@
 import { describe, expect, it } from "vitest";
 import type { ActReply } from "../../../../src/shared/index.js";
 import {
-  busyWith, checkedOf, fromCheck, fromRoute, fromRunEnd, halfSetAside, KEEPS_A_COPY, noSavePoint, noTests, ownRefusal, planUsedUp, signedOut,
-  type Asked,
+  busyWith, checkedOf, fromCheck, fromRoute, fromRunEnd, halfSetAside, KEEPS_A_COPY, leftBehind, noSavePoint, noTests, ownRefusal,
+  planUsedUp, signedOut, type Asked,
 } from "../../../../src/server/app/build-refusals.js";
 import type { ActRefused } from "../../../../src/server/app/refusal.js";
 import { filesFirst, keptSaid, leaveThem, notSetAside, recordOf } from "../../../../src/server/app/stop-refusals.js";
@@ -195,6 +195,20 @@ describe("no save point before a step", () => {
   });
 });
 
+describe("what an earlier build left in the folder", () => {
+  it.each([
+    ["R", "What the last build of this had done is still in the folder."],
+    ["other", "What the build of \"Vouchers\" had done is still in the folder."],
+    ["one that is not in the plan anymore", "What another build had done is still in the folder."],
+  ])("of %s", (request, said) => {
+    const way = { label: "Set it aside", act: "stop-build", args: { id: request } };
+    expect(refused(leftBehind(asked, request, false))).toMatchObject({ needs: "unsaved-work", said, ways: [way] });
+    expect(refused(leftBehind(asked, request, true)).ways).toMatchObject([
+      way, { label: "Build anyway", act: "build-now", args: { id: "R", without: ["no-tests", "unsaved-work"] } },
+    ]);
+  });
+});
+
 describe("a stopped step that can't be set aside", () => {
   const START = "The build is stopped. What it had done is still in the folder, because ";
   it.each<[string, string[], string, boolean]>([
@@ -221,10 +235,16 @@ describe("a stopped step that can't be set aside", () => {
   ])("%s with %j", (code, files, said, canTryAgain) => {
     const reply = refused(notSetAside("R", { code, files }, null));
     expect(reply.said).toBe(said);
-    expect(reply.ways).toEqual(canTryAgain
-      ? [{ label: "Try again", act: "stop-build", args: { id: "R" }, note: expect.stringMatching(/^Everything that changed in this folder/) }]
-      : [pending]);
+    const taken = expect.stringMatching(/^Everything that changed in this folder/);
+    const tryAgain = { label: "Try again", act: "stop-build", args: { id: "R" }, note: taken };
+    // As long as only the person can change it, there has to be a way past it.
+    const isStuck = ["files-differ", "in-the-way", "repository-changed", "unreadable", "failed", "one-to-come"].includes(code);
+    const args = { id: "R", without: ["unsaved-work"] };
+    const over = { label: "Build anyway", act: "build-now", args, note: expect.stringContaining(KEEPS_A_COPY) };
+    expect(reply.ways).toEqual(canTryAgain ? [tryAgain, ...(isStuck ? [over] : [])] : [pending]);
     const record = recordOf({ code, files });
+    expect(record.cantSetAside).toBe(isStuck ? true : undefined);
+    expect(recordOf({ code, files, isHalf: true }).cantSetAside).toBeUndefined();
     expect(record.stillInFolder).toBe(canTryAgain ? true : undefined);
     expect(record.trouble).toMatch(/^(What|Part of what) it had done is still in the folder\.$|^n-dx could not find out/);
   });

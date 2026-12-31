@@ -90,7 +90,9 @@ export function retry(tree: V2Tree, request: string, steps: readonly string[]): 
   const next = structuredClone(tree), { index } = planOf(next);
   for (const step of steps) {
     const node = index.resolve(step);
-    if (node) Object.assign(node, computeTimestampUpdates(node.status as ItemStatus, "pending", node as unknown as PRDItem), { status: "pending" });
+    if (!node) continue;
+    const times = computeTimestampUpdates(node.status as ItemStatus, "pending", node as unknown as PRDItem);
+    Object.assign(node, times, { status: "pending" });
   }
   return { tree: next, id: request, log: { event: "item_edited", detail: "Set back to pending to build it again (via app)" } };
 }

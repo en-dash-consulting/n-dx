@@ -16,8 +16,8 @@ import { runsNow } from "./app-groups.js";
 import { nextStep, wanted } from "./build-folder.js";
 import { newestRunOf } from "./build-processes.js";
 import { notStarted } from "./build-refusals.js";
-import { finishHalfDone, troubleFrom, withoutTrouble } from "./build-start.js";
-import { buildOf, buildsIn, endBuild, isBusy, putBuild, type Build } from "./build-store.js";
+import { finishHalfDone, troubleFrom } from "./build-start.js";
+import { buildOf, buildsIn, endBuild, isBusy, putBuild, withoutTrouble, type Build } from "./build-store.js";
 import { isLive } from "./builds.js";
 import { leftInFolder, readKept } from "./own-files.js";
 import { ActRefused } from "./refusal.js";
@@ -61,13 +61,16 @@ async function takeUp(ctx: ServerContext, build: Build): Promise<void> {
   await whenGone(ctx, mine);
 }
 
-/** Not a build of ours to end: it is looked at until it ended, unless the person stops it first. */
-async function whenGone(ctx: ServerContext, build: Build): Promise<void> {
+/**
+ * Not a build of ours to end: it is looked at until it ended, unless the person
+ * stops it first. `wasGoing` once this server saw it work, so its end is its own.
+ */
+async function whenGone(ctx: ServerContext, build: Build, wasGoing = false): Promise<void> {
   if (buildOf(ctx, build.request) !== build) return;
   const its = (await runsNow(ctx, new Date())).find((run) => run.taskId === build.step && isLive(run));
   if (its) {
     setTimeout(() => {
-      whenGone(ctx, build).catch((err: unknown) => console.error(`[app-build] a build could not be looked at: ${errorMessage(err)}`));
+      whenGone(ctx, build, true).catch((err: unknown) => console.error(`[app-build] a build could not be looked at: ${errorMessage(err)}`));
     }, LOOK_MS).unref();
     return;
   }
@@ -85,11 +88,16 @@ async function whenGone(ctx: ServerContext, build: Build): Promise<void> {
     else putBuild(ctx, { ...known, phase: "stopped" });
     return;
   }
+  const isLeft = before !== undefined && left?.length !== 0;
+  if (wasGoing && run && run.status !== "running" && run.status !== "cancelled") {
+    // It went wrong, and its own record says why.
+    return void putBuild(ctx, { ...known, phase: "failed", ...(isLeft ? { before, stillInFolder: true } : {}) });
+  }
   putBuild(ctx, {
     ...known, phase: "stopped",
-    ...(before && left?.length !== 0 ? {
+    ...(isLeft ? {
       before, stillInFolder: true, trouble: "What it had done is still in the folder.",
-      troubleWhy:"n-dx ended while this was being built.",
+      troubleWhy: "n-dx ended while this was being built.",
     } : {}),
   });
 }

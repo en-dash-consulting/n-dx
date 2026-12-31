@@ -67,6 +67,8 @@ export interface Build {
   troubleWhy?: string;
   /** What the step did is still in the folder, and trying again to set it aside can work. */
   stillInFolder?: true;
+  /** It was tried, and only the person can change that it does not work: their own files are different now, for example. */
+  cantSetAside?: true;
   kept: KeptFiles[];
 }
 
@@ -135,14 +137,25 @@ export function putBuild(ctx: Where, build: Build): Build {
   return build;
 }
 
+/** What a request's record is once nothing of its step is in the folder anymore. */
+export function withoutTrouble(build: Build): Build {
+  const { before: _before, pids: _pids, leftAt: _at, ...left } = withoutReason(build);
+  return left;
+}
+
+/** A record that says nothing of what is in the folder and why, before it says something else. */
+export function withoutReason(build: Build): Build {
+  const { trouble: _trouble, troubleWhy: _why, stillInFolder: _still, cantSetAside: _cant, ...left } = build;
+  return left;
+}
+
 /** Forget a build, unless a copy of the person's files is still to be decided on. */
 export function endBuild(ctx: Where, { request }: Pick<Build, "request">): void {
   const store = storeOf(ctx);
   const build = store.builds.get(request);
   if (!build) return;
   if (build.kept.length > 0) {
-    const { trouble: _trouble, troubleWhy: _why, stillInFolder: _still, before: _before, ...left } = build;
-    store.builds.set(request, { ...left, phase: "done" });
+    store.builds.set(request, { ...withoutTrouble(build), phase: "done" });
   } else {
     store.builds.delete(request);
   }

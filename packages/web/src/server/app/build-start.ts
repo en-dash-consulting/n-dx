@@ -26,7 +26,7 @@ import { newestRunOf } from "./build-processes.js";
 import {
   busyWith, fromRunEnd, halfSetAside, noSavePoint, notStarted, ownRefusal, restricted, type Asked,
 } from "./build-refusals.js";
-import { buildOf, buildOfStep, callOff, endBuild, putBuild, takeCallOff, type Build } from "./build-store.js";
+import { buildOf, buildOfStep, callOff, endBuild, putBuild, takeCallOff, withoutTrouble, type Build } from "./build-store.js";
 import { startThroughHub, takeOutOfQueue, waitingHere, type HubAnswer, type Through } from "./hub-link.js";
 import { leftInFolder, readKept } from "./own-files.js";
 import { ActRefused } from "./refusal.js";
@@ -115,12 +115,6 @@ export async function finishHalfDone(ctx: ServerContext, asked: Asked): Promise<
   return null;
 }
 
-/** What a request's record is once nothing of its step is in the folder anymore. */
-export function withoutTrouble(build: Build): Build {
-  const { trouble: _trouble, troubleWhy: _why, stillInFolder: _still, before: _before, pids: _pids, leftAt: _at, ...left } = build;
-  return left;
-}
-
 async function pointBefore(ctx: ServerContext, asked: Asked): Promise<{ id: string; files: string[] } | ActRefused> {
   const refused = (not: NotDone): ActRefused => {
     console.warn(`[app-build] no save point was made (${not.code}): ${not.said}`);
@@ -138,7 +132,7 @@ async function pointBefore(ctx: ServerContext, asked: Asked): Promise<{ id: stri
 const notAllowed = (ctx: ServerContext, now: Wanted): ActRefused | null =>
   (isProjectRestricted(ctx.projectDir) ? restricted() : notBuildable(now));
 
-const CALLED_OFF ={ status: 409, body: { error: "The build was stopped before it started." } };
+const CALLED_OFF = { status: 409, body: { error: "The build was stopped before it started." } };
 const isStarting = ({ phase }: Build): boolean => phase === "asked" || phase === "waiting" || phase === "starting";
 
 const hooks: StepHooks = {
