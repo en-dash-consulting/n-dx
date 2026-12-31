@@ -26,10 +26,10 @@ import {
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
-  waitForPidExit,
   withHarnessEnv,
 } from "./e2e-helpers.js";
 import { stopSuiteHub } from "./hub-teardown.js";
+import { recordProcess, waitForRecordedExit } from "./process-exit-wait.js";
 
 function git(cwd, ...args) {
   return execFileSync(
@@ -333,6 +333,7 @@ describe("ndx start --hub (e2e)", { timeout: 180_000 }, () => {
   it("stop in the last worktree unregisters the project, and the hub exits with its last project", async () => {
     if (!canBindPorts) return;
     const hubPid = (await getJson(`http://127.0.0.1:${hubPort}/api/hub/health`)).body.pid;
+    const hubProcess = await recordProcess(hubPid);
     // Beta is still registered from an earlier test; drop it so alpha is last.
     const dropBeta = await fetch(`http://127.0.0.1:${hubPort}/api/hub/projects/beta-app`, { method: "DELETE" });
     expect(dropBeta.status).toBe(200);
@@ -343,7 +344,7 @@ describe("ndx start --hub (e2e)", { timeout: 180_000 }, () => {
     expect(stop.stdout).toContain("the hub exited too");
 
     // keepAlive is unset, so the hub really goes — pid gone, pid file gone.
-    expect(await waitForPidExit(hubPid, 20_000)).toBe(true);
+    expect(await waitForRecordedExit(hubProcess, 20_000)).toBe(true);
     await expect(readFile(join(home, "hub.pid"), "utf-8")).rejects.toThrow();
     expect(runCli(["hub", "status", `--port=${hubPort}`]).stdout).toContain("not running");
   });
