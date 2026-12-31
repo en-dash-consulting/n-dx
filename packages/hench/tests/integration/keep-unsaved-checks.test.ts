@@ -1,3 +1,4 @@
+// @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -238,16 +239,30 @@ describe("a folder that is large or cannot be read", () => {
     expect(await loadRun(p.henchDir, run.id)).toMatchObject({ status: "failed", error: run.error });
   });
 
-  it.skipIf(!posix || canRead)("does not take an unreadable file for a missing one", async () => {
-    p.put("secret.txt", "cannot be read\n");
-    chmodSync(join(p.projectDir, "secret.txt"), 0o000);
-    p.cli.script(p.agent(() => p.remove("secret.txt")));
+  it.skipIf(!posix || canRead).each([
+    ["a file", "secret.txt"],
+    ["a folder", "locked"],
+    ["what is in a folder of its own", "sub/secret.txt"],
+  ])("does not start when %s cannot be read, and says so in --resolve", async (what, path) => {
+    if (what === "a folder") p.put("locked/inside.txt", "inside\n");
+    else p.put(path, "cannot be read\n");
+    if (path.startsWith("sub/")) p.git("init", "-q", "sub");
+    p.put(".rex/pending-proposals.json", "[]\n");
+    const locked = join(p.projectDir, path);
+    chmodSync(locked, 0o000);
+    const from = p.head();
+    try {
+      const { resolveRun } = await import("../../src/cli/commands/run-resolve.js");
+      const { refusals } = await resolveRun(p.projectDir, { task: "task-1", auto: "true", "keep-unsaved": "true" });
+      const { error, runs } = await p.cmd();
 
-    const run = await p.run({ keepUnsaved: true });
-
-    expect(run.unsavedBefore!.find((f) => f.path === "secret.txt")!.file).toMatch(/^unread:15:/);
-    expect(run.status).toBe("failed");
-    expect(run.unsavedTouched).toEqual(["secret.txt"]);
+      expect(error!.message).toContain(path.split("/")[0]);
+      expect(error!.message).toContain("Nothing was changed.");
+      expect(refusals.find((r) => r.code === "unsaved-unreadable")?.message).toBe(error!.message);
+      expect([runs, p.cli.invocations, p.copies(), p.head()]).toEqual([[], [], [], from]);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
   });
 });
 

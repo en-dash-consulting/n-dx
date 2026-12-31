@@ -1980,6 +1980,11 @@ export interface UnsavedFile {
   file: string;
   /** Mode and object id git's index held; empty when git did not track it. */
   index: string;
+  /**
+   * Set when git was told not to look at the file: `git ls-files -v`'s letter,
+   * lower case for assume-unchanged, `S` for skip-worktree, `s` for both.
+   */
+  flag?: string;
 }
 
 export interface RunRecord {
@@ -2412,14 +2417,22 @@ export interface RunRecord {
   unsavedBefore?: UnsavedFile[];
   /**
    * Those of {@link unsavedBefore} that are no longer as they were when the run
-   * ended, paths only. On a completed run a commit hook, or someone, changed
-   * them after the last check; on a failed one they are part of why it failed,
-   * or a hook changed them during its last commit. The first run of an
-   * invocation also names those the pre-run planning commit's hook changed.
+   * ended, paths only. The run is failed, also when a commit hook changed one
+   * during a commit that went through.
    *
    * v1 additive field — old records without this field load normally.
    */
   unsavedTouched?: string[];
+  /**
+   * The copy of the unsaved files made before a `--keep-unsaved` run, on the
+   * computer it ran on: the paths in it. It is there until every file is as it
+   * was when the build ends, or the person is done with it; `hench unsaved list`
+   * says. `run` names the run it was made for when that is not this one: the
+   * tasks of one loop share a copy.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  unsavedCopy?: { files: string[]; run?: string };
   /**
    * Set when another worktree took this run's task over while it was still
    * running — the renewal timer's refresh was refused. The run continues by

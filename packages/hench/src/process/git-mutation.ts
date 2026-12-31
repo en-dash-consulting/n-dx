@@ -33,6 +33,8 @@ export interface CheckedGitOptions {
   hooksPath?: string;
   /** Output limit in bytes, for a list that can pass exec's default. */
   maxBuffer?: number;
+  /** Text for the command's stdin. */
+  input?: string;
 }
 
 /**
@@ -57,7 +59,9 @@ export async function execCheckedGit(
   try {
     const argv = hooksPath === undefined ? args : ["-c", `core.hooksPath=${hooksPath}`, ...args];
     const result = await exec("git", argv, {
-      cwd: projectDir, timeout, env, ...(opts.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
+      cwd: projectDir, timeout, env,
+      ...(opts.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
+      ...(opts.input === undefined ? {} : { input: opts.input }),
     });
     if (!result.launched || result.exitCode !== 0) {
       throw gitMutationError(result);

@@ -24,7 +24,7 @@ import { watch as fsWatch, type FSWatcher } from "node:fs";
 import { readFileSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { UnsavedFile } from "../../schema/index.js";
-import { commitStagedWork } from "../../process/unsaved-files.js";
+import { commitStagedWork } from "../../process/unsaved-commits.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { detail, info } from "../../types/output.js";
 import { appendTrailerBlock } from "./commit-trailers.js";

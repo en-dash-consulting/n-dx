@@ -14,17 +14,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_CHECKPOINT_THRESHOLD, DEFAULT_GIT_COMMIT_MESSAGE_SOURCE } from "../../schema/index.js";
-import type { GitCommitMessageSource } from "../../schema/index.js";
+import type { GitCommitMessageSource, UnsavedFile } from "../../schema/index.js";
 import { measureChangeMagnitude } from "../analysis/change-magnitude.js";
 import type { ChangeMagnitude } from "../analysis/change-magnitude.js";
 import { collectReviewDiff, type ReviewDiff } from "../analysis/review.js";
 import { execStdout, getCurrentHead } from "../../process/exec.js";
-import {
-  changedUnsavedFiles,
-  formatUnsavedFilesTouched,
-  recordUnsavedFiles,
-  settleOwnCommit,
-} from "../../process/unsaved-files.js";
+import { settleOwnCommit } from "../../process/unsaved-commits.js";
+import { recordUnsavedFiles } from "../../process/unsaved-files.js";
+import { commitTimeout } from "../../process/unsaved-start.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { beginOwnConfigWrite, defaultRegistry, resolveVendorModel, resolveTaskModel } from "../../prd/llm-gateway.js";
@@ -38,7 +35,7 @@ import { loadLLMConfig, resolveLLMVendor } from "../../store/project-config.js";
 import { section, subsection, detail, info } from "../../types/output.js";
 import { extractCommitSubject } from "./commit-subject.js";
 import { buildPreRunCommitSubject } from "./pre-run-commit-subject.js";
-import { listAllDirtyPaths, listDirtyPaths, withoutNeverCommitted } from "./uncommitted-work-gate.js";
+import { listAllDirtyPaths, listDirtyPaths } from "./uncommitted-work-gate.js";
 import {
   askYesNoWithSuspendedSigint,
   buildCoAuthoredByTrailerLine,
@@ -261,32 +258,28 @@ async function commitPlanningChanges(projectDir: string, paths: string[], itemId
   await execGitMutation(
     projectDir,
     ["commit", "-m", PLANNING_COMMIT_SUBJECT, "-m", trailers, "--", ...pathspecs],
-    30_000,
+    commitTimeout(projectDir),
   );
 }
 
 /**
  * The planning commit beside a person's other unsaved files (`--keep-unsaved`):
- * none of those stays in it, whatever a commit hook adds, and one a hook
- * changes on disk is named and handed to `onTouched`.
+ * none of those stays in it, whatever a commit hook adds. One a hook changes on
+ * disk is found right after (`checkBeforeRun`, keep-unsaved-start.ts), and the
+ * run does not start.
  */
 async function commitPlanningBesideUnsaved(
   projectDir: string,
   paths: string[],
   itemId: string | undefined,
   commitPlanning: (dir: string, paths: string[], itemId?: string) => Promise<void>,
-  onTouched: ((paths: string[]) => void) | undefined,
+  unsavedBefore: readonly UnsavedFile[] | undefined,
 ): Promise<void> {
   const planning = new Set(paths);
-  const others = (await recordUnsavedFiles(projectDir)).filter((file) => !planning.has(file.path));
+  const others = unsavedBefore ?? (await recordUnsavedFiles(projectDir)).filter((file) => !planning.has(file.path));
   const before = getCurrentHead(projectDir);
   await commitPlanning(projectDir, paths, itemId);
   await settleOwnCommit(projectDir, before, others);
-  const touched = await withoutNeverCommitted(projectDir, await changedUnsavedFiles(projectDir, others));
-  if (touched.length > 0) {
-    info(`\n${formatUnsavedFilesTouched(touched, [])}`);
-    onTouched?.(touched);
-  }
 }
 
 /**
@@ -381,8 +374,8 @@ export interface PreRunCommitGateOptions {
    * others is `RunRecord.unsavedBefore`'s business.
    */
   keepUnsaved?: boolean;
-  /** Given the unsaved files a hook of the planning commit changed, for `RunRecord.unsavedTouched`. */
-  onUnsavedTouched?: (paths: string[]) => void;
+  /** With {@link keepUnsaved}: the files already recorded. Read here when not given. */
+  unsavedBefore?: readonly UnsavedFile[];
   dryRun?: boolean;
   /**
    * Lines-changed threshold at/above which an interactive gate escalates
@@ -513,7 +506,7 @@ export async function performPreRunCommitGateIfNeeded(
         opts,
         split.other.length === 0
           ? commitPlanning
-          : (dir, paths, itemId) => commitPlanningBesideUnsaved(dir, paths, itemId, commitPlanning, opts.onUnsavedTouched),
+          : (dir, paths, itemId) => commitPlanningBesideUnsaved(dir, paths, itemId, commitPlanning, opts.unsavedBefore),
         checkOrigin,
       );
       if (result === "stop") return "stop";

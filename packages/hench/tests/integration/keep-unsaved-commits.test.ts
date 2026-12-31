@@ -1,3 +1,4 @@
+// @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -195,7 +196,7 @@ describe("a pre-commit hook that formats", () => {
     expect(run.uncommittedPaths).toEqual([]);
   });
 
-  it("a person's file is told, and the run stays completed", async () => {
+  it("a person's file ends the run as failed, also when the commit went through", async () => {
     p.hook("pre-commit", "echo formatted >> other.txt");
     p.leaveUnsavedFiles();
     const from = p.head();
@@ -203,24 +204,29 @@ describe("a pre-commit hook that formats", () => {
 
     const run = await p.run({ keepUnsaved: true });
 
-    expect(outcome(run)).toEqual(["completed", undefined]);
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/are not as they were\. They changed while it was running:\n {2}other\.txt/);
+    expect(run.error).toContain("n-dx kept a copy of them as they were before the build, on this computer.");
     expect(run.unsavedTouched).toEqual(["other.txt"]);
-    expect(run.uncommittedPaths).toEqual([]);
+    expect(p.copies()).toEqual([run.id]);
     expect(p.committedSince(from)).toEqual(["app.txt", "new.txt"]);
     expect(p.output()).toMatch(/are not as they were\. They changed while it was running:\n\s+other\.txt/);
     const { loadRun } = await import("../../src/store/runs.js");
     expect((await loadRun(p.henchDir, run.id)).unsavedTouched).toEqual(["other.txt"]);
   });
 
-  it("a person's file during the planning commit is told too", async () => {
+  it("a person's file during the planning commit keeps the run from starting", async () => {
     p.hook("pre-commit", "echo formatted >> other.txt");
     p.leaveUnsavedFiles();
     p.put(".rex/pending-proposals.json", "[]\n");
 
-    await p.start();
+    const { error, runs } = await p.cmd();
 
-    expect(p.output()).toMatch(/other\.txt/);
-    expect(p.output()).not.toMatch(/notes\.txt/);
+    expect(error!.message).toMatch(/did not start[^]*other\.txt[^]*n-dx kept a copy of them/);
+    expect(error!.message).not.toMatch(/notes\.txt/);
+    expect(p.cli.invocations).toHaveLength(0);
+    expect(runs).toEqual([]);
+    expect(p.copies()).toHaveLength(1);
   });
 });
 
@@ -228,7 +234,8 @@ describe("the commit from a copy of the index", () => {
   /** Stage a change of the run's own and write its message. */
   async function ready() {
     p.leaveUnsavedFiles();
-    const { recordUnsavedFiles, commitStagedWork } = await import("../../src/process/unsaved-files.js");
+    const { recordUnsavedFiles } = await import("../../src/process/unsaved-files.js");
+    const { commitStagedWork } = await import("../../src/process/unsaved-commits.js");
     const recorded = await recordUnsavedFiles(p.projectDir);
     p.put("app.txt", "the run's change\n");
     p.git("add", "app.txt");

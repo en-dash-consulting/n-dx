@@ -1,0 +1,144 @@
+/**
+ * The checks `finalizeRun` makes for a `--keep-unsaved` run: before its first
+ * commit, after every commit it tried, and once more at the end. All of them do
+ * nothing for a run without the option.
+ *
+ * @module hench/agent/lifecycle/keep-unsaved-checks
+ */
+
+import type { RunRecord } from "../../schema/index.js";
+import { stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
+import {
+  committedUnsavedFiles, listDirtyEntries, pathsCommittedSince, recordedPaths, UnsavedFilesUncheckedError,
+} from "../../process/unsaved-files.js";
+import { takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
+import {
+  formatIgnoredFilesChanged, formatIgnoredFilesRefusal, formatUnsavedFilesTouched, withPutBackHint,
+} from "../../process/unsaved-messages.js";
+import { keepUnsavedStart } from "../../process/unsaved-start.js";
+import { detail, info } from "../../types/output.js";
+import { findUncommittedWork } from "./uncommitted-work-gate.js";
+
+export interface KeepUnsavedChecksOptions {
+  run: RunRecord;
+  projectDir: string;
+  /** Take the task's completion back; called when a check fails a run that was completed. */
+  withdraw: (reason: string) => Promise<void>;
+}
+
+export class KeepUnsavedChecks {
+  /** Recorded files already named in this run's error, so a later check names only new ones. */
+  private readonly told = new Set<string>();
+
+  constructor(private readonly opts: KeepUnsavedChecksOptions) {}
+
+  /**
+   * Run `read`. When git cannot read the folder, nobody can say whether the
+   * person's files are as they were, so the run ends failed and says that once.
+   * It must still end: a throw here would leave the record "running".
+   */
+  async read<T>(read: () => Promise<T>): Promise<T | undefined> {
+    const { run, projectDir } = this.opts;
+    try {
+      return await read();
+    } catch (err) {
+      const isOn = run.unsavedBefore !== undefined || keepUnsavedStart(projectDir) !== undefined;
+      if (!isOn || !(err instanceof UnsavedFilesUncheckedError)) throw err;
+      detail(`Git: ${(err.cause as Error | undefined)?.message ?? "no answer"}`);
+      if (!run.error?.includes(err.message)) await this.fail(err.message);
+      return undefined;
+    }
+  }
+
+  /** End the run as failed for `reason`, beside any reason it already has, and say it. */
+  private async fail(reason: string): Promise<void> {
+    const { run, projectDir, withdraw } = this.opts;
+    const completed = run.status === "completed";
+    run.error = !completed && run.error ? `${run.error}\n${reason}` : reason;
+    info(`\n${withPutBackHint(projectDir, reason)}`);
+    if (!completed) return;
+    run.status = "failed";
+    await withdraw(reason);
+  }
+
+  /** Put recorded files that are not as they were on the run's record, as told. */
+  record(paths: readonly string[]): void {
+    const { run } = this.opts;
+    for (const path of paths) this.told.add(path);
+    run.unsavedTouched = [...new Set([...(run.unsavedTouched ?? []), ...paths])];
+  }
+
+  /** Whether git's stash got an entry since the start, for the words of a refusal. */
+  async stashed(): Promise<boolean> {
+    return stashedSinceStart(this.opts.projectDir);
+  }
+
+  /** The recorded files a commit of this run holds. The agent can commit for itself, so the commits are read. */
+  async committed(): Promise<string[]> {
+    const { run, projectDir } = this.opts;
+    return (await this.read(() => committedUnsavedFiles(projectDir, run.startHead, run.unsavedBefore ?? []))) ?? [];
+  }
+
+  /**
+   * Before anything is staged or committed: a file git ignored at the start and
+   * would now take fails the run, and nothing is committed.
+   */
+  async refuseIgnored(): Promise<void> {
+    const { run, projectDir } = this.opts;
+    const ignored = keepUnsavedStart(projectDir)?.ignored;
+    if (!ignored || run.status !== "completed") return;
+    const isTheirs = recordedPaths(run.unsavedBefore ?? []);
+    const entries = await this.read(() => listDirtyEntries(projectDir));
+    const found = (entries ?? []).map((entry) => entry.path).filter((path) => !isTheirs(path) && wasIgnored(ignored, path));
+    const committed = await this.committedIgnored();
+    if (found.length > 0 || committed.length > 0) {
+      await this.fail(formatIgnoredFilesRefusal(found.filter((path) => !committed.includes(path)), committed));
+    }
+  }
+
+  /** Files git ignored at the start that a commit of this run holds, each told once. */
+  private async committedIgnored(): Promise<string[]> {
+    const { run, projectDir } = this.opts;
+    const ignored = keepUnsavedStart(projectDir)?.ignored;
+    if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
+    const isTheirs = recordedPaths(run.unsavedBefore ?? []);
+    const found = ((await this.read(() => pathsCommittedSince(projectDir, run.startHead))) ?? [])
+      .filter((path) => !isTheirs(path) && !this.told.has(path) && wasIgnored(ignored, path));
+    for (const path of found) this.told.add(path);
+    return found;
+  }
+
+  /**
+   * After a commit was tried, whether it went through or not: its hooks may
+   * have changed the person's files either way. One that is not as it was ends
+   * the run as failed.
+   */
+  async afterCommit(): Promise<void> {
+    const { run, projectDir } = this.opts;
+    if (run.unsavedBefore) {
+      const left = await this.read(() => findUncommittedWork({ projectDir, unsavedBefore: run.unsavedBefore }));
+      const committed = (await this.committed()).filter((path) => !this.told.has(path));
+      const changed = (left?.unsavedBefore ?? []).filter((path) => !this.told.has(path) && !committed.includes(path));
+      if (changed.length > 0 || committed.length > 0) {
+        this.record([...changed, ...committed]);
+        await this.fail(formatUnsavedFilesTouched({ changed, committed, stashed: await this.stashed() }));
+      }
+    }
+    const ignored = await this.committedIgnored();
+    if (ignored.length > 0) await this.fail(formatIgnoredFilesRefusal([], ignored));
+  }
+
+  /** At the end: what the run staged and did not commit is unstaged, and ignored files it wrote are named. */
+  async atTheEnd(): Promise<void> {
+    const { run, projectDir } = this.opts;
+    const start = keepUnsavedStart(projectDir);
+    if (!start) return;
+    try {
+      await this.read(() => unstageOwnWork(projectDir, run.unsavedBefore ?? []));
+    } catch (err) {
+      info(`⚠ Git's index could not be put back to what it was before the build: ${(err as Error).message}`);
+    }
+    const written = await takeChangedIgnored(projectDir, start.ignored);
+    if (written.length > 0) info(`\n${formatIgnoredFilesChanged(written)}`);
+  }
+}

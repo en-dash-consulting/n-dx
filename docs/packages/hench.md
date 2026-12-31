@@ -30,6 +30,7 @@ hench template apply <name> .        # apply a saved template
 hench status .                       # show recent runs
 hench show <run-id> .                # detailed run transcript
 hench runs diagnose <run-id> .       # why a run failed, and what to do next
+hench unsaved list .                 # copies kept of files that were unsaved before a run
 ```
 
 Or through the orchestrator:
@@ -250,6 +251,34 @@ Two fields on `run.json` say which model ran and why:
   `vendor-default`), in the same vocabulary `ndx work --resolve` reports. It
   answers "why did this run use that model" without re-deriving the chain
   against config that may since have changed.
+
+### Runs over unsaved files
+
+`--keep-unsaved` starts over uncommitted files and commits none of them. Before
+anything else it copies each one, as it is in the folder and as it is staged, to
+`<git common dir>/ndx/unsaved/<run-id>/`. Only you can read that folder, and it
+is in no commit or ref. Files git ignores are not copied, because they can hold
+passwords.
+
+- The run fails and names the file when one of them is not as it was, also when
+  a commit hook changed it during a commit that went through. A loop ends there.
+- A run that ends without its commit unstages its own work; its files stay.
+- A file git ignored before the run is never committed: the run fails and names it.
+- The run does not start when a file cannot be read or copied
+  (`unsaved-unreadable` in `--resolve`).
+
+The copy goes away when every file is as it was at the end. Otherwise it stays
+until you are done with it, also after later runs:
+
+```sh
+hench unsaved list .                              # which copies there are, and what changed
+hench unsaved put-back <run-id> --path=src/a.ts . # one file; leave --path out for all
+hench unsaved done <run-id> .                     # delete the copy; --yes outside a terminal
+```
+
+`put-back` restores the content, mode and staged version, and first keeps what
+stands there under `replaced/` in the same copy. Each command takes
+`--format=json`, and none runs while a build runs in the folder.
 
 ### Run verdict
 

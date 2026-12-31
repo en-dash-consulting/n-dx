@@ -1,0 +1,189 @@
+/**
+ * The start and the end of a `--keep-unsaved` invocation: what is recorded and
+ * copied before anything is written, whether the run may start, and when the
+ * copy goes away again.
+ *
+ * The rule it keeps: a person's file is byte for byte as it was, or the run
+ * stops and names it; when n-dx cannot be sure, it does not start.
+ *
+ * @module hench/agent/lifecycle/keep-unsaved-start
+ */
+
+import { randomUUID } from "node:crypto";
+import type { UnsavedFile } from "../../schema/index.js";
+import { matchesProjectPath, repoRelativePrefix, splitPlanningPaths } from "../../store/artifacts.js";
+import { isPidAlive } from "../../process/run-liveness.js";
+import { clearScratchLeftovers } from "../../process/scratch-index.js";
+import { readTreeFacts } from "../../process/tree-files.js";
+import {
+  clearUnfinishedCopies, copyRefusal, createCopy, dropFromCopy, gitDirOf, readCopies, removeCopy, UnsavedCopyError, worktreeName, type CopyList,
+} from "../../process/unsaved-copy.js";
+import { readStash, stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
+import {
+  changedUnsavedFiles, recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, type RecordedEntry,
+} from "../../process/unsaved-files.js";
+import { readIgnored } from "../../process/unsaved-ignored.js";
+import { formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
+import { clearKeepUnsavedStart, setKeepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
+import { info, warn } from "../../types/output.js";
+import { listAllDirtyPaths, PRD_COMMIT_PATHS, withoutNeverCommitted } from "./uncommitted-work-gate.js";
+
+/** Why a `--keep-unsaved` run does not start. The folder is as the person left it. */
+export class KeepUnsavedRefusal extends Error {
+  constructor(message: string, cause?: unknown) {
+    super(message, { cause });
+    this.name = "KeepUnsavedRefusal";
+  }
+}
+
+const NOTHING_CHANGED = "Nothing was changed.";
+
+const named = (paths: readonly string[]): string => paths.map((path) => `  ${path}`).join("\n");
+
+/** Turn a failed reading or copying into the words of a refusal; undefined for any other error. */
+function asRefusal(err: unknown): KeepUnsavedRefusal | undefined {
+  if (err instanceof UnsavedFilesUnreadableError) {
+    return new KeepUnsavedRefusal(
+      `The build did not start, because n-dx could not read these files and could not keep a copy of them:\n${named(err.paths)}\n${NOTHING_CHANGED}`, err,
+    );
+  }
+  if (err instanceof UnsavedFilesUncheckedError) {
+    return new KeepUnsavedRefusal(
+      `The build did not start, because git could not say which files are unsaved in this folder: ${(err.cause as Error | undefined)?.message ?? "no answer"}\n${NOTHING_CHANGED}`, err,
+    );
+  }
+  if (err instanceof UnsavedCopyError) {
+    const files = err.paths.length > 0 ? `:\n${named(err.paths)}\n` : ". ";
+    return new KeepUnsavedRefusal(
+      `The build did not start, because n-dx could not keep a copy of the unsaved files${files}The reason: ${err.message}\n${NOTHING_CHANGED}`, err,
+    );
+  }
+  return undefined;
+}
+
+/**
+ * Whether the run could start, for `--resolve`: reads what the start reads and
+ * writes nothing. Gives back the refusal, or undefined.
+ */
+export async function keepUnsavedRefusal(projectDir: string): Promise<KeepUnsavedRefusal | undefined> {
+  try {
+    const recorded = await recordUnsavedEntries(projectDir);
+    const reason = recorded.length > 0 ? await copyRefusal(projectDir) : undefined;
+    return reason === undefined ? undefined : asRefusal(new UnsavedCopyError([], new Error(reason)));
+  } catch (err) {
+    const refusal = asRefusal(err);
+    if (!refusal) throw err;
+    return refusal;
+  }
+}
+
+/** Say which older copies of this folder are still there. They are never touched here. */
+async function tellOlderCopies(projectDir: string): Promise<void> {
+  const here = worktreeName(projectDir, await gitDirOf(projectDir));
+  // One whose process lives belongs to a build that is running beside this one.
+  const older = (await readCopies(projectDir))
+    .filter((copy) => copy.worktree === here && (copy.pid === process.pid || !isPidAlive(copy.pid)));
+  if (older.length === 0) return;
+  const count = older.reduce((sum, copy) => sum + copy.files.length, 0);
+  info(`n-dx still has a copy of ${count} file(s) as they were before an earlier build, on this computer.`);
+  if (process.stdout.isTTY) info("To see what is in it: ndx hench unsaved list");
+}
+
+/** What the invocation is held to, and the steps around it. */
+export interface KeepUnsavedInvocation {
+  /** The files that were unsaved, the plan's own left out: those are committed first. */
+  unsavedBefore: UnsavedFile[];
+  /**
+   * After the plan's files were committed, or that failed. Throws a
+   * {@link KeepUnsavedRefusal} naming a file that is no longer as it was.
+   */
+  checkBeforeRun(planCommitted: boolean): Promise<void>;
+}
+
+/** How to end the invocation that runs in a folder. */
+const endings = new Map<string, () => Promise<void>>();
+
+/**
+ * At the very end of an invocation, whatever way it ends: the index as it was,
+ * and the copy gone when every file is as it was. Nothing without the option.
+ */
+export async function endKeepUnsaved(projectDir: string): Promise<void> {
+  const end = endings.get(projectDir);
+  endings.delete(projectDir);
+  await end?.();
+}
+
+/**
+ * Record and copy the unsaved files, before the first write of the invocation.
+ * Throws a {@link KeepUnsavedRefusal} when that cannot be done for all of them.
+ */
+export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedInvocation> {
+  if (!(await readTreeFacts(projectDir)).inRepository) {
+    try {
+      await recordUnsavedEntries(projectDir);
+    } catch (err) {
+      throw asRefusal(err) ?? err;
+    }
+    return { unsavedBefore: [], checkBeforeRun: async () => {} };
+  }
+
+  const runId = randomUUID();
+  let theirs: RecordedEntry[];
+  let plan: Set<string>;
+  let copy: CopyList | undefined;
+  try {
+    const entries = await recordUnsavedEntries(projectDir);
+    await clearScratchLeftovers(projectDir);
+    await clearUnfinishedCopies(projectDir);
+    await tellOlderCopies(projectDir);
+    plan = new Set((await splitPlanningPaths(await listAllDirtyPaths(projectDir), projectDir)).planning);
+    theirs = entries.filter((entry) => !plan.has(entry.path));
+    // n-dx's own tools write the files no commit takes, so a copy of them would never match again.
+    const copied = new Set(await withoutNeverCommitted(projectDir, entries.map((entry) => entry.path)));
+    const toCopy = entries.filter((entry) => copied.has(entry.path));
+    if (toCopy.length > 0) copy = await createCopy(projectDir, runId, toCopy);
+  } catch (err) {
+    throw asRefusal(err) ?? err;
+  }
+
+  const unsavedBefore = theirs.map(({ path, file, index, flag }) => ({ path, file, index, ...(flag ? { flag } : {}) }));
+
+  endings.set(projectDir, async () => {
+    try {
+      await unstageOwnWork(projectDir, unsavedBefore);
+      if (copy && copy.files.length > 0 && (await changedUnsavedFiles(projectDir, copy.files)).length === 0) {
+        await removeCopy(projectDir, runId);
+      }
+    } catch (err) {
+      // The copy stays: nobody could say the files are as they were.
+      warn(`The unsaved files could not be checked at the end, so n-dx keeps its copy of them: ${(err as Error).message}`);
+    } finally {
+      clearKeepUnsavedStart(projectDir);
+    }
+  });
+
+  const prefix = await repoRelativePrefix(projectDir);
+  const start: KeepUnsavedStart = {
+    runId,
+    runIdTaken: false,
+    copied: copy?.files.map((file) => file.path) ?? [],
+    ignored: await readIgnored(projectDir, (path) => matchesProjectPath(path, PRD_COMMIT_PATHS, prefix)),
+    stash: await readStash(projectDir),
+  };
+  setKeepUnsavedStart(projectDir, start);
+
+  return {
+    unsavedBefore,
+    async checkBeforeRun(planCommitted) {
+      // The commit holds the plan's files now, as the person's hooks left them.
+      if (planCommitted && copy && plan.size > 0) {
+        copy = await dropFromCopy(projectDir, copy, plan);
+        start.copied = copy.files.map((file) => file.path);
+      }
+      const changed = copy ? await changedUnsavedFiles(projectDir, copy.files) : [];
+      if (changed.length === 0) return;
+      const note = formatUnsavedFilesTouched({ changed, stashed: await stashedSinceStart(projectDir) });
+      throw new KeepUnsavedRefusal(`The build did not start.\n${withPutBackHint(projectDir, note)}`);
+    },
+  };
+}

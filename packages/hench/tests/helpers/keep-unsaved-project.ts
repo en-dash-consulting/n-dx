@@ -5,7 +5,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { vi } from "vitest";
 import { cleanupProjectDir, commitGitFixtureBaseline } from "./index.js";
@@ -93,35 +93,73 @@ export class KeepUnsavedProject {
   /** A session that changes nothing. */
   idle: ScriptedTurn = () => ({ lines: [initLine(SESSION), resultLine(SESSION, "Done.")] });
 
-  /** What `cmdRun` does before the first task with the option: the pre-run step, then the record. */
+  /** What `cmdRun` does before the first task with the option: the copy, the pre-run step, then the check. */
   async start() {
     const { performPreRunCommitGateIfNeeded } = await import("../../src/agent/lifecycle/pre-run-commit-gate.js");
-    const { recordUnsavedFiles } = await import("../../src/process/unsaved-files.js");
+    const { beginKeepUnsaved } = await import("../../src/agent/lifecycle/keep-unsaved-start.js");
+    const { unsavedBefore, checkBeforeRun } = await beginKeepUnsaved(this.projectDir);
     const gate = await performPreRunCommitGateIfNeeded({
       projectDir: this.projectDir, henchDir: this.henchDir, autonomous: true, yes: true, keepUnsaved: true,
-      itemId: this.taskId, deps: { isTTY: false },
+      itemId: this.taskId, unsavedBefore, deps: { isTTY: false },
     });
+    await checkBeforeRun(gate === "proceed");
     if (gate !== "proceed") throw new Error("the pre-run step stopped");
-    return recordUnsavedFiles(this.projectDir);
+    return unsavedBefore;
   }
+
+  /** What `cmdRun` does at the end, whatever way the run ended. */
+  async end(): Promise<void> {
+    const { endKeepUnsaved } = await import("../../src/agent/lifecycle/keep-unsaved-start.js");
+    await endKeepUnsaved(this.projectDir);
+  }
+
+  /** A whole `hench run`. Gives back its error and the runs it recorded, oldest first. */
+  async cmd(flags: Record<string, string> = {}): Promise<{ error?: Error; runs: RunRecord[] }> {
+    const { cmdRun } = await import("../../src/cli/commands/run.js");
+    const { listRuns } = await import("../../src/store/runs.js");
+    const binary = join(this.henchDir, "runs", "claude");
+    mkdirSync(dirname(binary), { recursive: true });
+    writeFileSync(binary, "#!/bin/sh\n");
+    chmodSync(binary, 0o755);
+    vi.stubEnv("CLAUDE_CLI_PATH", binary);
+    const priorExitCode = process.exitCode;
+    const task: Record<string, string> = flags.loop || flags.iterations ? {} : { task: this.taskId };
+    const error = await cmdRun(this.projectDir, {
+      auto: "true", yes: "true", "keep-unsaved": "true", "skip-test-gate": "true", ...task, ...flags,
+    }).then(() => undefined, (err: Error) => err);
+    process.exitCode = priorExitCode;
+    const runs = (await listRuns(this.henchDir)).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    return { ...(error ? { error } : {}), runs };
+  }
+
+  /** Every copy of unsaved files in this repository, by run id. */
+  copies(): string[] {
+    const dir = this.copiesDir();
+    return existsSync(dir) ? readdirSync(dir).sort() : [];
+  }
+  copiesDir = (): string => join(resolve(this.projectDir, this.git("rev-parse", "--git-common-dir").trim()), "ndx", "unsaved");
 
   async run(opts: { keepUnsaved?: boolean; [key: string]: unknown } = {}): Promise<RunRecord> {
     const { keepUnsaved, ...extra } = opts;
     const { resolveStore } = await import("@n-dx/rex");
     const { cliLoop } = await import("../../src/agent/lifecycle/cli-loop.js");
     const unsavedBefore = keepUnsaved ? await this.start() : undefined;
-    const result = await cliLoop({
-      config: (await loadConfig(this.henchDir)) as never,
-      store: await resolveStore(this.rexDir),
-      projectDir: this.projectDir,
-      henchDir: this.henchDir,
-      taskId: this.taskId,
-      autonomous: true,
-      yes: true,
-      ...(unsavedBefore ? { unsavedBefore } : {}),
-      ...extra,
-    });
-    return result.run;
+    try {
+      const result = await cliLoop({
+        config: (await loadConfig(this.henchDir)) as never,
+        store: await resolveStore(this.rexDir),
+        projectDir: this.projectDir,
+        henchDir: this.henchDir,
+        taskId: this.taskId,
+        autonomous: true,
+        yes: true,
+        ...(unsavedBefore ? { unsavedBefore } : {}),
+        ...extra,
+      });
+      return result.run;
+    } finally {
+      await this.end();
+    }
   }
 
   /** Paths of every commit since `from`, the plan's own left out. */
@@ -137,6 +175,7 @@ export class KeepUnsavedProject {
   async dispose(): Promise<void> {
     vi.doUnmock("node:child_process");
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     for (const dir of this.cleanup) await cleanupProjectDir(dir);
   }
 }

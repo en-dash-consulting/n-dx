@@ -52,7 +52,7 @@ import {
 import type { UnsavedFile } from "../../schema/index.js";
 import { execCheckedGit } from "../../process/git-mutation.js";
 import { readTreeFacts } from "../../process/tree-files.js";
-import { changedUnsavedFiles, LIST_BUFFER, listDirtyEntries } from "../../process/unsaved-files.js";
+import { changedUnsavedFiles, LIST_BUFFER, listDirtyEntries, recordedPaths } from "../../process/unsaved-files.js";
 
 /**
  * The folder the review pass lists to check whether a finding is already
@@ -389,10 +389,10 @@ async function findUncommittedBeside(
   const { projectDir, discountPaths = [], stagedCommitFollows = false } = opts;
   const entries = await listDirtyEntries(projectDir);
   const repoPrefix = await repoRelativePrefix(projectDir);
-  const theirs = new Set(recorded.map((file) => file.path));
+  const isTheirs = recordedPaths(recorded);
 
   const own = entries
-    .filter((entry) => !theirs.has(entry.path))
+    .filter((entry) => !isTheirs(entry.path))
     .filter((entry) => !(stagedCommitFollows && entry.staged && !entry.unstaged))
     .map((entry) => entry.path)
     .filter((path) => !matchesProjectPath(path, discountPaths, repoPrefix));

@@ -25,7 +25,8 @@ import { execStdout } from "../../process/exec.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { hashEntry, readTreeFacts, repairPathspecs } from "../../process/tree-files.js";
-import { settleOwnCommit } from "../../process/unsaved-files.js";
+import { settleOwnCommit } from "../../process/unsaved-commits.js";
+import { commitTimeout } from "../../process/unsaved-start.js";
 import type { UnsavedFile } from "../../schema/index.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -164,7 +165,7 @@ export async function commitReviewRepairs(
       "--",
       ...specs.commit,
     ],
-    timeout,
+    opts.timeout ?? commitTimeout(projectDir),
   );
   await settleOwnCommit(projectDir, head || undefined, opts.unsavedBefore ?? []);
 

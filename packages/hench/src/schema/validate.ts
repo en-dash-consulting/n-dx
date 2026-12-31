@@ -575,6 +575,7 @@ export const RunRecordSchema = z.object({
   // Passthrough so a field a later build adds survives this one's load.
   unsavedBefore: z.array(z.object({ path: z.string(), file: z.string(), index: z.string() }).passthrough()).optional(),
   unsavedTouched: z.array(z.string()).optional(),
+  unsavedCopy: z.object({ files: z.array(z.string()), run: z.string().optional() }).passthrough().optional(),
   claimLost: z
     .object({ at: z.string(), taskId: z.string(), holderWorktree: z.string() })
     .optional(),

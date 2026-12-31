@@ -36,6 +36,7 @@ import { explicitTaskRefusal, openBlockersRefusal } from "../../agent/planning/b
 import { changeTasksRefusal, findV2Entry, inboxRefusal, loadV2Tree, namedChangeEntry, notRunnableRefusal, readTreeAsReset } from "../../agent/planning/work-selection.js";
 import { gitOperationRefusal } from "../../process/git-operation.js";
 import { recordUnsavedFiles } from "../../process/unsaved-files.js";
+import { keepUnsavedRefusal } from "../../agent/lifecycle/keep-unsaved-start.js";
 import { getCurrentHead } from "../../process/exec.js";
 import { findTestCommand } from "../../tools/test-command-resolver.js";
 import { captureRunGitOrigin } from "../../process/git-origin.js";
@@ -76,7 +77,8 @@ export type RunRefusalCode =
   | "provider-unsupported"
   | "model-vendor-mismatch"
   | "dirty-tree"
-  | "git-in-progress";
+  | "git-in-progress"
+  | "unsaved-unreadable";
 
 /**
  * A condition worth showing before the run that does not stop it.
@@ -261,7 +263,7 @@ const RUN_OPTIONS: readonly RunOption[] = [
   { key: "tokenBudget", flag: "token-budget", type: "integer", scope: "task", description: "Token budget for the run; 0 means unlimited." },
   { key: "fresh", flag: "fresh", type: "boolean", scope: "launch", description: "Discard the cached orientation session so the run re-orients." },
   { key: "allowDirty", flag: "allow-dirty", type: "boolean", scope: "launch", description: "Start even though the working tree has uncommitted changes." },
-  { key: "keepUnsaved", flag: "keep-unsaved", type: "boolean", scope: "launch", description: "Start over unsaved files and leave them alone: the run commits none of them and fails if it changed one." },
+  { key: "keepUnsaved", flag: "keep-unsaved", type: "boolean", scope: "launch", description: "Start over unsaved files and leave them alone: the run commits none of them, keeps a copy of them on this computer, and fails if one changed." },
   { key: "requireUnblocked", flag: "require-unblocked", type: "boolean", scope: "launch", description: "With --task: refuse to start the task while any of its blockers is not completed." },
   { key: "resetDeferred", flag: "reset-deferred", type: "boolean", scope: "launch", description: "Reset deferred and failing tasks to pending before the run." },
 ];
@@ -477,6 +479,9 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
 
   // ── Provider ──────────────────────────────────────────
   const keepUnsaved = flags["keep-unsaved"] === "true";
+  // Every unsaved file must be readable, and a copy of it possible.
+  const unsavedRefusal = keepUnsaved ? await keepUnsavedRefusal(dir) : undefined;
+  if (unsavedRefusal) refuse("unsaved-unreadable", new CLIError(unsavedRefusal.message));
   const provider = settings.provider;
   const policyLimitations = codexGuardLimitations(vendor, provider.value,
     settings.reviewMode.value, settings.reviewVendor.value ?? undefined);
@@ -486,7 +491,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
     const runs = taskRunsNewestFirst(entry?.item.id ?? taskId, history);
     const gateOnly = runs[0]?.completionHold?.outcome === "not-applied" &&
       decideGateOnlyRetry(runs, await readGateOnlyGitFacts(
-        dir, gateOnlyProbeCommits(runs), keepUnsaved ? await recordUnsavedFiles(dir) : undefined,
+        dir, gateOnlyProbeCommits(runs), keepUnsaved && !unsavedRefusal ? await recordUnsavedFiles(dir) : undefined,
       )).eligible;
     if (!gateOnly) {
       refuse("provider-unsupported", new CLIError(`OpenAI model "${settings.model.value}" has no verified agent-turn support.`));
@@ -513,7 +518,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   // The run's pre-run gate, previewed: n-dx's own planning files alone are
   // committed and the run starts; anything else refuses, naming only those.
   // --keep-unsaved commits the planning files beside the others too.
-  const dirtyLines = await excludeHenchRuntimeArtifacts(await (keepUnsaved ? listAllDirtyPaths : listDirtyPaths)(dir), dir);
+  const dirtyLines = await excludeHenchRuntimeArtifacts(await (keepUnsaved && !unsavedRefusal ? listAllDirtyPaths : listDirtyPaths)(dir), dir);
   const dirty = dirtyLines.length > 0;
   const allowDirty = flags["allow-dirty"] === "true" || keepUnsaved;
   const split = await splitPlanningPaths(dirtyLines, dir);

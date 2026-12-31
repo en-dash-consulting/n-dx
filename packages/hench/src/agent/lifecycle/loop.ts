@@ -564,7 +564,6 @@ function initApiRunRecord(
     ...(opts.loop ? { loop: opts.loop } : {}),
     ...(opts.escalation ? { escalation: opts.escalation } : {}),
     unsavedBefore: opts.unsavedBefore,
-    unsavedTouched: opts.unsavedTouched,
   });
 }
 
