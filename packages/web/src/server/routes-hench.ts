@@ -2819,6 +2819,7 @@ export interface RunEnd {
 
 /** A spawned run's two moments: `started` settles with null once it passes its starting phase, or with its end if it exits first. */
 interface SpawnedRun {
+  pid?: number;
   started: Promise<RunEnd | null>;
   ended: Promise<RunEnd>;
 }
@@ -2957,7 +2958,7 @@ async function reserveAndStart(
   try {
     const outcome = await startExecution(ctx, body, broadcast, startingPhaseMs);
     if (taskId && outcome.kind === "answer") {
-      if (outcome.run) stepHooks()?.started(ctx, taskId, broadcast, outcome.run.ended);
+      if (outcome.run) stepHooks()?.started(ctx, taskId, broadcast, outcome.run);
       else stepHooks()?.refused(ctx, taskId, outcome.status, outcome.body);
     }
     return outcome;
@@ -3204,6 +3205,7 @@ async function startExecution(
   let settleStarted!: (end: RunEnd | null) => void;
   let settleEnded!: (end: RunEnd) => void;
   const run: SpawnedRun = {
+    pid: handle.pid,
     started: new Promise((resolve) => { settleStarted = resolve; }),
     ended: new Promise((resolve) => { settleEnded = resolve; }),
   };

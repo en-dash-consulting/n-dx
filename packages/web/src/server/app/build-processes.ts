@@ -57,6 +57,24 @@ export const writtenAt = (run: RunDigest | undefined): string => run?.lastActivi
 
 const isThere = (pid: number): boolean => isPidAlive(pid) || groupHasMembers(pid);
 
+/** Whether process `pid` or one of its group may still be there, when the number was the build's at `at`. True when nobody can tell. */
+export async function mayBeThere(pid: number, at: string): Promise<boolean> {
+  return isThere(pid) && await whoseIs(pid, Date.parse(at)) !== "other";
+}
+
+/**
+ * Whether run `id` is known to have ended, and what it was started by as well:
+ * a loop goes on with the next run. One without a record may only be starting.
+ */
+export async function hasEnded(projectDir: string, id: string): Promise<boolean> {
+  const run = readRunDigests(projectDir).find((r) => r.id === id);
+  if (!run) return false;
+  const pids = processesOf(projectDir, run);
+  if (pids.length === 0) return run.status !== null && run.status !== "running";
+  for (const pid of pids) if (await mayBeThere(pid, writtenAt(run))) return false;
+  return true;
+}
+
 /**
  * End what is left of a build that was just stopped. The numbers of those that
  * could not be ended. With `at`, the numbers are from a record written then: one

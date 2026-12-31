@@ -7,7 +7,7 @@
  * Used by the tests of the desktop app's builds. rex and hench have to be built.
  */
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,7 +17,8 @@ import { registryPath, resolveHubHome, startHub, type HubHandle } from "../../sr
 import type { ActReply, AppNode, AppState } from "../../src/shared/index.js";
 import { dropAppGroups } from "../../src/server/app/app-groups.js";
 import { resetBuildStarts } from "../../src/server/app/build-start.js";
-import { resetBuildStore } from "../../src/server/app/build-store.js";
+import { takeUpBuilds } from "../../src/server/app/build-recover.js";
+import { buildOf, putBuild, resetBuildStore } from "../../src/server/app/build-store.js";
 import { handleAppActRoute } from "../../src/server/app/routes-app-act.js";
 import { handleAppStateRoute } from "../../src/server/app/routes-app-state.js";
 import { withPrdModelTransaction } from "../../src/server/rex-gateway.js";
@@ -32,6 +33,8 @@ const dist = (path: string): string => pathToFileURL(resolve(import.meta.dirname
 
 /** What the stand-in does with one step, in this order. */
 export interface StepWork {
+  /** After its copy of the person's files and before it recorded or wrote anything, it waits for this ({@link BuildProject.goOn}). */
+  waitsFor?: string;
   /** Files it writes. */
   writes?: Record<string, string>;
   /** Of what is in the folder now, it commits these: an AI may, long before its step is finished. */
@@ -55,11 +58,12 @@ const STAND_IN = `
 import { spawn } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { withPrdModelTransaction } from "REX";
-import { beginKeepUnsaved } from "HENCH";
+import { beginKeepUnsaved } from "HENCH/agent/lifecycle/keep-unsaved-start.js";
+import { keepUnsavedStart } from "HENCH/process/unsaved-start.js";
 
 const args = process.argv.slice(2), here = import.meta.dirname, dir = args.at(-1);
 const told = JSON.parse(readFileSync(join(here, "told.json"), "utf-8"));
@@ -74,7 +78,9 @@ if (args.includes("--resolve")) {
 const work = told.steps[step] ?? { then: "done" };
 if (work.refuses) { console.error(work.refuses); process.exit(1); }
 if (args.includes("--keep-unsaved")) await beginKeepUnsaved(dir);
-const id = randomUUID(), startedAt = new Date().toISOString();
+while (work.waitsFor && !existsSync(join(here, work.waitsFor))) await new Promise((resolve) => setTimeout(resolve, 20));
+// The copy has the name of the run it was made for.
+const id = keepUnsavedStart(dir)?.runId ?? randomUUID(), startedAt = new Date().toISOString();
 const record = (more) => put(".hench/runs/" + id + ".json", JSON.stringify({
   id, taskId: step, taskTitle: "T", startedAt, lastActivityAt: new Date().toISOString(), host: hostname(), pid: process.pid,
   vendor: "claude", model: "m", turns: 1, toolCalls: [], tokenUsage: { input: 1, output: 1 }, ...more,
@@ -142,7 +148,7 @@ export class BuildProject {
     const project = new BuildProject();
     const script = join(project.away, "ndx.mjs");
     writeFileSync(script, STAND_IN.replace("REX", dist("rex/dist/public.js"))
-      .replace("HENCH", dist("hench/dist/agent/lifecycle/keep-unsaved-start.js")));
+      .replaceAll("HENCH", dist("hench/dist")));
     project.says({});
     vi.stubEnv("NDX_CLI_PATH", script);
     resetHenchRouteStateForTests();
@@ -217,11 +223,30 @@ export class BuildProject {
     dropAppGroups(this.ctx);
   }
 
+  /** As the next server, after one that was killed: its builds go on without it. */
+  async restart(request: string): Promise<void> {
+    putBuild(this.ctx, { ...buildOf(this.ctx, request)!, server: "an earlier one" });
+    resetHenchRouteStateForTests();
+    this.forget();
+    await takeUpBuilds(this.ctx);
+  }
+
   /** What the stand-in answers `--resolve` with, and does with each step. */
   says({ resolve: answer, steps }: Partial<Told>): void {
     if (answer) this.told.resolve = answer;
     Object.assign(this.told.steps, steps);
     writeFileSync(join(this.away, "told.json"), JSON.stringify(this.told));
+  }
+
+  /** Let a step go on that `waitsFor` this. */
+  goOn(name: string): void {
+    writeFileSync(join(this.away, name), "");
+  }
+
+  /** The runs a copy of the person's files is kept for. */
+  copies(): string[] {
+    const kept = this.repo.at(".git/ndx/unsaved");
+    return existsSync(kept) ? readdirSync(kept).filter((name) => !name.startsWith(".")) : [];
   }
 
   /** The arguments of every build that was started, without those of `--resolve`. */

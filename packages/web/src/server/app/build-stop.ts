@@ -121,11 +121,13 @@ async function stopped(ctx: ServerContext, build: Build, unnamed: readonly strin
 }
 
 async function stopRunning(ctx: ServerContext, through: Through, build: Build): Promise<ActReply> {
-  const { projectDir } = ctx, { step, startedAt } = build;
+  const { projectDir } = ctx, { step, startedAt, child } = build;
   putBuild(ctx, { ...build, phase: "stopping" });
   // Read first: a build that ends takes its AI's number out of the record.
   const run = newestRunOf(projectDir, step, startedAt), before = processesOf(projectDir, run);
-  const certain = await theBuilds(before, writtenAt(run)), others = before.filter((pid) => !certain.includes(pid));
+  const started = child && !before.includes(child.pid) ? [child.pid] : [];
+  const certain = [...await theBuilds(before, writtenAt(run)), ...await theBuilds(started, child?.at ?? "")];
+  const others = before.filter((pid) => !certain.includes(pid));
   const { status, body } = await terminateTaskExecution(ctx, step, through.broadcast);
   if (status !== 200) console.warn(`[app-build] stopping a build answered ${status}: ${String(body.error)}`);
   const wrote = newestRunOf(projectDir, step, startedAt);
@@ -134,6 +136,8 @@ async function stopRunning(ctx: ServerContext, through: Through, build: Build): 
   const own = typeof body.pid === "number" && ![...before, ...since].includes(body.pid) ? [body.pid] : [];
   const left = [
     ...await endAll(certain), ...await endAll(others, writtenAt(run)), ...await endAll(since, writtenAt(wrote)), ...await endAll(own),
+    // It may not have recorded a run yet, and an earlier server's is not this one's to end otherwise.
+    ...await endAll(started.filter((pid) => !certain.includes(pid)), child?.at),
   ];
 
   const known: Build = { ...build, ...(wrote?.id ? { run: wrote.id } : {}), saved: await savedSince(projectDir, build) };

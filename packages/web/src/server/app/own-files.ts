@@ -12,6 +12,7 @@
 import { exec } from "@n-dx/llm-client";
 import { isRecord } from "../../shared/index.js";
 import { resolveOwnPackageCli } from "../own-cli.js";
+import { hasEnded } from "./build-processes.js";
 import type { KeptFiles } from "./build-store.js";
 
 /** Reading and copying very many files takes minutes. */
@@ -67,9 +68,10 @@ async function copiesOf(projectDir: string): Promise<Copy[] | null> {
 /**
  * What is kept of the builds in `known`, and of any started since `since`, oldest first. A
  * copy that holds nothing but files that are as they were is let go of, so
- * nobody is told of one they don't need. `saved` is what was saved in the project
- * meanwhile: such a file can look the same, and is not what the person left.
- * Null when that could not be read.
+ * nobody is told of one they don't need, but only once the run it is named after
+ * is known to have ended: until then the build may still write over them. `saved`
+ * is what was saved in the project meanwhile: such a file can look the same, and
+ * is not what the person left. Null when that could not be read.
  */
 export async function readKept(
   projectDir: string, known: readonly KeptFiles[], since?: string, saved: readonly string[] = [],
@@ -81,7 +83,8 @@ export async function readKept(
     const before = known.find((k) => k.run === copy.run);
     if (!before && !(since !== undefined && createdAt >= since)) continue;
     const theirs = before?.saved ?? all.filter((path) => saved.includes(path));
-    if (same && theirs.length === 0 && !copy.replaced && await letGo(projectDir, copy.run)) continue;
+    const isNeeded = !same || theirs.length > 0 || copy.replaced;
+    if (!isNeeded && await hasEnded(projectDir, copy.run) && await letGo(projectDir, copy.run)) continue;
     // Once its files were all put back, what differs from it is what the person did since.
     const isSettled = before !== undefined && before.replaced && before.files.length === 0;
     kept.push({

@@ -9,12 +9,15 @@
 import type { ActReply } from "../../shared/index.js";
 import type { ServerContext } from "../types.js";
 import { inTheWay, wanted } from "./build-folder.js";
-import { buildOf, endBuild, putBuild, type Build, type KeptFiles } from "./build-store.js";
+import { mayStillWork } from "./build-refusals.js";
+import { buildOf, endBuild, putBuild, type Build, type BuildPhase, type KeptFiles } from "./build-store.js";
 import type { Through } from "./hub-link.js";
 import { letGo, putFilesBack, readKept } from "./own-files.js";
 import { listed } from "./plain.js";
 import { ActRefused } from "./refusal.js";
 import { filesOf, IN_FOLDER, leaveThem, putThemBack, savedAsWell, savedOf } from "./stop-refusals.js";
+
+const AT_WORK: ReadonlySet<BuildPhase> = new Set(["starting", "running", "stopping"]);
 
 /** Refused as busy while anything is built in this folder: it would be changed under the build's hands. */
 async function keptBy(ctx: ServerContext, through: Through, id: string): Promise<Build | undefined> {
@@ -23,6 +26,8 @@ async function keptBy(ctx: ServerContext, through: Through, id: string): Promise
   const busy = now instanceof ActRefused ? null : await inTheWay(ctx, through, now);
   if (busy) throw busy;
   const build = buildOf(ctx, id);
+  // One that has recorded no run yet is known here alone.
+  if (build && AT_WORK.has(build.phase)) throw mayStillWork(id, undefined);
   return build && build.kept.length > 0 ? build : undefined;
 }
 
@@ -59,8 +64,10 @@ export async function filesFine(ctx: ServerContext, through: Through, id: string
   const build = await keptBy(ctx, through, id);
   if (!build) return { ok: true, id };
   const left: KeptFiles[] = [];
-  for (const copy of build.kept) if (!await letGo(ctx.projectDir, copy.run)) left.push(copy);
-  settle(ctx, build, left);
+  // A copy with nothing changed was not told of, so it is not what the person decides about.
+  const isTold = (copy: KeptFiles): boolean => copy.files.length > 0 || copy.saved !== undefined || copy.replaced;
+  for (const copy of build.kept.filter(isTold)) if (!await letGo(ctx.projectDir, copy.run)) left.push(copy);
+  settle(ctx, build, [...build.kept.filter((copy) => !isTold(copy)), ...left]);
   if (left.length > 0) {
     const files = filesOf(left).length > 0 ? listed(filesOf(left)) : "your files";
     throw new ActRefused(409, `n-dx could not let go of the copy of ${files}. Nothing was lost.`,
