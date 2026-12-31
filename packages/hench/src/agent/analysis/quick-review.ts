@@ -17,7 +17,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { exec } from "../../process/exec.js";
-import { matchesProjectPath } from "../../store/artifacts.js";
+import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import { isTestFilePath } from "../../tools/cleanup-transformations.js";
 import type { RunQuickReviewFinding, RunQuickReviewRecord } from "../../schema/index.js";
 import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js";
@@ -64,6 +64,8 @@ export interface QuickReviewDiffEntry {
   test: boolean;
   /** The file's diff text; absent when it is too large to show at all. */
   text?: string;
+  /** Git listed the file, but its diff could not be told apart from the others'. */
+  unread?: boolean;
 }
 
 /** What the reviewers are shown of the change. */
@@ -76,6 +78,8 @@ export interface QuickReviewDiff {
   testFiles: string[];
   /** Files left out because the diff would have run past the limit. */
   omittedFiles: string[];
+  /** Files git listed as changed whose diff could not be read. */
+  unreadFiles?: string[];
 }
 
 /**
@@ -92,10 +96,15 @@ export function assembleQuickReviewDiff(
   const files: string[] = [];
   const testFiles: string[] = [];
   const omittedFiles: string[] = [];
+  const unreadFiles: string[] = [];
   let used = 0;
   for (const entry of sorted) {
     if (entry.test) {
       testFiles.push(entry.path);
+      continue;
+    }
+    if (entry.unread) {
+      unreadFiles.push(entry.path);
       continue;
     }
     const text = entry.text?.endsWith("\n") ? entry.text : entry.text !== undefined ? `${entry.text}\n` : undefined;
@@ -107,48 +116,60 @@ export function assembleQuickReviewDiff(
     files.push(entry.path);
     used += text.length;
   }
-  return { diff: parts.join(""), files, testFiles, omittedFiles };
+  return { diff: parts.join(""), files, testFiles, omittedFiles, ...(unreadFiles.length > 0 ? { unreadFiles } : {}) };
 }
 
 /**
- * Split `git diff` output into one entry per file. The path comes from the
- * header lines before the first hunk (`rename to`, `+++ b/`, `--- a/`), so a
- * content line can never be read as one.
+ * Options every quick review `git diff` runs with, so the repository's and the
+ * user's git settings cannot change what the reviewers see: no colour codes
+ * (`color.ui`), no external or text-converting diff tool (`diff.external`,
+ * `GIT_EXTERNAL_DIFF`, textconv drivers), paths from the repository root
+ * (`diff.relative`), `a/` and `b/` prefixes (`diff.noprefix`,
+ * `diff.mnemonicPrefix`), a `diff --git` header for a submodule too
+ * (`diff.submodule=log` prints none), and renames found the same way in the
+ * listing and the patch.
  */
-export function splitGitDiff(diff: string): Array<{ path: string; text: string }> {
-  const files: Array<{ path: string; text: string }> = [];
-  let current: string[] | undefined;
-  const flush = () => {
-    if (current) files.push({ path: diffFilePath(current), text: current.join("\n") });
-  };
+export const QUICK_REVIEW_GIT_DIFF_ARGS: readonly string[] = [
+  "--no-color",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-relative",
+  "--src-prefix=a/",
+  "--dst-prefix=b/",
+  "--submodule=short",
+  "--find-renames",
+];
+
+/**
+ * Split `git diff` output into one text per file, at each `diff --git ` line.
+ * The file names are not read from it: git quotes a name holding a quote or a
+ * control character there, and ends one holding a space with a tab. They come
+ * from a NUL-separated listing instead, see {@link pairDiffWithNames}.
+ */
+export function splitGitDiff(diff: string): string[] {
+  const files: string[][] = [];
   for (const line of diff.split("\n")) {
-    if (line.startsWith("diff --git ")) {
-      flush();
-      current = [line];
-    } else if (current) {
-      current.push(line);
-    }
+    if (line.startsWith("diff --git ")) files.push([line]);
+    else files.at(-1)?.push(line);
   }
-  flush();
   // The last file carries the output's trailing newline as an empty line.
-  for (const file of files) file.text = file.text.replace(/\n+$/, "\n");
-  return files;
+  return files.map((lines) => lines.join("\n").replace(/\n+$/, "\n"));
 }
 
-function diffFilePath(lines: readonly string[]): string {
-  let minus: string | undefined;
-  for (const line of lines.slice(1)) {
-    if (line.startsWith("@@")) break;
-    if (line.startsWith("rename to ")) return line.slice("rename to ".length);
-    if (line.startsWith("+++ b/")) return line.slice("+++ b/".length);
-    if (line.startsWith("--- a/")) minus = line.slice("--- a/".length);
-  }
-  if (minus !== undefined) return minus;
-  // A binary or mode-only change has no ---/+++ lines: `diff --git a/P b/P`.
-  const rest = lines[0].slice("diff --git a/".length);
-  const half = (rest.length - 3) / 2;
-  if (Number.isInteger(half) && rest.slice(half, half + 3) === " b/") return rest.slice(0, half);
-  return rest;
+/**
+ * Give each file's diff text its name. `git diff --name-only -z` and the
+ * patch list the same files in the same order when run with the same options,
+ * so they pair by position. When the counts differ, no text can be trusted to
+ * belong to a name: every file is marked unread rather than shown under the
+ * wrong one.
+ */
+export function pairDiffWithNames(texts: readonly string[], names: readonly string[]): QuickReviewDiffEntry[] {
+  const paired = texts.length === names.length;
+  return names.map((path, index) => {
+    const test = isTestFilePath(path);
+    if (test) return { path, test };
+    return paired ? { path, test, text: texts[index] } : { path, test, unread: true };
+  });
 }
 
 /** A new file shown as a diff against nothing, so it reads like the rest. */
@@ -194,22 +215,24 @@ export async function collectQuickReviewDiff(
     }
     return result.stdout;
   };
+  // Pathspecs are relative to the project; the names git prints are relative
+  // to the repository, as listUntrackedPaths' are.
   const exclude = opts.bookkeepingPaths.map((path) => `:(exclude)${path.replace(/\/$/, "")}`);
-  const [top, diff, untracked] = await Promise.all([
+  const diffArgs = (...extra: string[]) =>
+    ["-c", "core.quotePath=false", "diff", ...QUICK_REVIEW_GIT_DIFF_ARGS, ...extra, base ?? "HEAD", "--", ".", ...exclude];
+  const [top, repoPrefix, diff, names, untracked] = await Promise.all([
     git(["rev-parse", "--show-toplevel"]),
-    git(["-c", "core.quotePath=false", "diff", base ?? "HEAD", "--", ".", ...exclude]),
+    repoRelativePrefix(projectDir),
+    git(diffArgs()),
+    git(diffArgs("--name-only", "-z")),
     listUntrackedPaths(projectDir, GIT_TIMEOUT_MS),
   ]);
   const root = top.trim();
   const baseline = new Set(opts.baselineUntracked ?? []);
 
-  const entries: QuickReviewDiffEntry[] = splitGitDiff(diff).map(({ path, text }) => ({
-    path,
-    test: isTestFilePath(path),
-    text,
-  }));
+  const entries = pairDiffWithNames(splitGitDiff(diff), names.split("\0").filter(Boolean));
   for (const path of untracked) {
-    if (baseline.has(path) || matchesProjectPath(path, opts.bookkeepingPaths)) continue;
+    if (baseline.has(path) || matchesProjectPath(path, opts.bookkeepingPaths, repoPrefix)) continue;
     if (isTestFilePath(path)) {
       entries.push({ path, test: true });
       continue;
@@ -233,7 +256,7 @@ async function untrackedFileDiff(abs: string, path: string, limit: number): Prom
 
 // ── The prompt ───────────────────────────────────────────────────────────
 
-export interface QuickReviewPromptInput {
+export interface QuickReviewMessageInput {
   taskTitle: string;
   /** The task's description and acceptance criteria. */
   taskBrief: string;
@@ -243,14 +266,13 @@ export interface QuickReviewPromptInput {
 }
 
 /**
- * The whole prompt one reviewer gets: the trial prompt, the task and the
- * diff. Every reviewer gets the same text, and none of it is about the others.
+ * The message one reviewer gets: the task and the diff. The trial prompt is
+ * not in it; the call adds it (`quick-reviewer-call.ts`). Every reviewer gets
+ * the same text, and none of it is about the others.
  */
-export function buildQuickReviewPrompt(input: QuickReviewPromptInput): string {
+export function buildQuickReviewMessage(input: QuickReviewMessageInput): string {
   const { scope } = input;
   const parts = [
-    QUICK_REVIEW_PROMPT,
-    "",
     `## Task: ${input.taskTitle}`,
     "",
     input.taskBrief.trim() || "(no description)",
@@ -265,6 +287,13 @@ export function buildQuickReviewPrompt(input: QuickReviewPromptInput): string {
       "",
       "Changed files left out because the diff is too long (you cannot see them; do not guess at their contents):",
       ...scope.omittedFiles.map((p) => `- ${p}`),
+    );
+  }
+  if (scope.unreadFiles?.length) {
+    parts.push(
+      "",
+      "Changed files whose diff could not be read (you cannot see them; do not guess at their contents):",
+      ...scope.unreadFiles.map((p) => `- ${p}`),
     );
   }
   parts.push("", scope.diff.trim() || "(no changes to show)");
@@ -392,6 +421,19 @@ export async function writeQuickReviewReport(henchDir: string, report: QuickRevi
   const path = quickReviewReportPath(henchDir, report.runId);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(report, null, 2)}\n`, "utf-8");
+  return path;
+}
+
+/** `.hench/reviews/<run-id>-quick-reviewer-<n>.txt`: a reply that held no usable report. */
+export function quickReviewReplyPath(henchDir: string, runId: string, reviewer: number): string {
+  return join(henchDir, REVIEW_REPORT_SUBDIR, `${runId}-quick-reviewer-${reviewer}.txt`);
+}
+
+/** Save one reviewer's unusable reply as it came. Returns the path written. */
+export async function writeQuickReviewReply(henchDir: string, runId: string, reviewer: number, text: string): Promise<string> {
+  const path = quickReviewReplyPath(henchDir, runId, reviewer);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, text, "utf-8");
   return path;
 }
 

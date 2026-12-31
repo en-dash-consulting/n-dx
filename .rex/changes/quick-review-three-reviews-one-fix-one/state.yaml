@@ -49,7 +49,14 @@ items:
     lastModified: "2026-12-31T00:26:09.931Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f81a26ba-b013-4f38-aaf9-bd0edf743c44":
-    lastModified: "2026-12-31T01:26:04.124Z"
+    status: "completed"
+    startedAt: "2026-12-31T01:26:36.429Z"
+    completedAt: "2026-12-31T01:35:25.921Z"
+    endedAt: "2026-12-31T01:35:25.921Z"
+    activeIntervals: [{"end":"2026-12-31T01:35:25.921Z","start":"2026-12-31T01:26:36.429Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Claude reviewers get QUICK_REVIEW_PROMPT as --system-prompt (file on Windows) with --no-session-persistence; diff collected with pinned git flags and names from --name-only -z; subfolder bookkeeping filter uses repoPrefix; Codex caller timeout not retried; unusable replies saved; pre-check throw recorded as not run."
+    lastModified: "2026-12-31T01:35:25.921Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f9a02bd3-0b9f-4fcd-bd56-62fc8867b4da":
     status: "completed"

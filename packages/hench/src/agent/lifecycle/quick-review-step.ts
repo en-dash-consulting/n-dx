@@ -17,7 +17,7 @@
  */
 
 import {
-  buildQuickReviewPrompt,
+  buildQuickReviewMessage,
   countQuickReviewers,
   formatQuickReviewFindings,
   numberQuickFindings,
@@ -74,6 +74,11 @@ export interface QuickReviewStepDeps {
    * return the path. A throw is printed; the findings stay on the run.
    */
   writeReport?: (findings: RunQuickReviewFinding[]) => Promise<string>;
+  /**
+   * Save the text of a reply that held no usable report and return the path,
+   * which the failure line names. A throw is named in the failure line instead.
+   */
+  saveReply?: (reviewer: number, text: string) => Promise<string>;
   /** Clock for the step's duration. */
   now?: () => number;
 }
@@ -124,7 +129,12 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
     deps.charge?.(tokens);
   };
 
-  const refused = await deps.preflight?.();
+  let refused: string | undefined;
+  try {
+    refused = await deps.preflight?.();
+  } catch (err) {
+    refused = `its pre-check failed: ${(err as Error).message}`;
+  }
   if (refused) {
     record.notRun = refused;
     return done();
@@ -138,14 +148,22 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
     return done();
   }
   if (scope.omittedFiles.length > 0) record.omittedFiles = scope.omittedFiles;
+  const unread = scope.unreadFiles ?? [];
+  const failures: string[] = [];
+  if (unread.length > 0) {
+    failures.push(`git listed ${unread.length} changed file(s) whose diff could not be read: ${unread.join(", ")}`);
+    record.failures = failures;
+  }
   if (scope.files.length === 0 && scope.omittedFiles.length === 0) {
-    record.notRun = scope.testFiles.length > 0
-      ? "only test files changed, and quick reviewers are shown no test file contents"
-      : "no change to review";
+    record.notRun = unread.length > 0
+      ? `git reported ${unread.length} changed file(s), but none could be read from its diff`
+      : scope.testFiles.length > 0
+        ? "only test files changed, and quick reviewers are shown no test file contents"
+        : "no change to review";
     return done();
   }
 
-  const prompt = buildQuickReviewPrompt({
+  const prompt = buildQuickReviewMessage({
     taskTitle: deps.taskTitle,
     taskBrief: deps.taskBrief,
     base: deps.base,
@@ -161,23 +179,25 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
     }));
   const settled = await Promise.allSettled(calls);
 
-  const failures: string[] = [];
   const findings: UnnumberedQuickFinding[] = [];
-  settled.forEach((outcome, index) => {
+  for (const [index, outcome] of settled.entries()) {
     const reviewer = index + 1;
     if (outcome.status === "rejected") {
       const reason = outcome.reason as { message?: unknown } | undefined;
       failures.push(`reviewer ${reviewer}: ${typeof reason?.message === "string" ? reason.message : String(outcome.reason)}`);
-      return;
+      continue;
     }
     const read = readQuickReviewReply(outcome.value.text, reviewer);
     if (!read) {
-      failures.push(`reviewer ${reviewer}: the reply held no usable report (expected one JSON object with a findings array)`);
-      return;
+      failures.push(
+        `reviewer ${reviewer}: the reply held no usable report (expected one JSON object with a findings array)` +
+          await keepReply(deps, reviewer, outcome.value.text),
+      );
+      continue;
     }
     record.usable++;
     findings.push(...read);
-  });
+  }
   record.findings = numberQuickFindings(findings);
   if (findings.length > 0) {
     const counts = countQuickReviewers(findings);
@@ -187,4 +207,14 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
   if (failures.length > 0) record.failures = failures;
   if (record.usable === 0) record.notRun = `none of the ${reviews} reviewer(s) returned a usable report`;
   return done();
+}
+
+/** Save an unusable reply, so its cause can be found; returns what to add to the failure line. */
+async function keepReply(deps: QuickReviewStepDeps, reviewer: number, text: string): Promise<string> {
+  if (!deps.saveReply) return "";
+  try {
+    return `; the reply is saved at ${await deps.saveReply(reviewer, text)}`;
+  } catch (err) {
+    return `; the reply could not be saved: ${(err as Error).message}`;
+  }
 }

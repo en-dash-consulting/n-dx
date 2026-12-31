@@ -179,4 +179,24 @@ describe("Codex CLI provider: per-call options", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it("ends the call at request.timeoutMs as a timeout, without a retry", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ndx-codex-req-timeout-"));
+    const starts = join(dir, "starts");
+    try {
+      const binary = writeFakeCli(dir, { name: "codex", codexConfigRead: {}, script: hangingScript(starts) });
+      const client = createCodexCliClient({
+        codexConfig: { cli_path: binary },
+        maxRetries: 2,
+        baseDelayMs: 1,
+        policy: { ...DEFAULT_EXECUTION_POLICY, sandbox: "read-only", writableRoots: [] },
+      });
+      const err = await client.complete({ prompt: "hi", model: "gpt-test", timeoutMs: 300 }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ClaudeClientError);
+      expect((err as ClaudeClientError).reason).toBe("timeout");
+      expect(await startCount(starts)).toBe(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

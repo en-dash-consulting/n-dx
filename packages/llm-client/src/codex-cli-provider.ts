@@ -535,7 +535,8 @@ async function spawnOnce(
           return;
         }
         if (timedOut) {
-          reject(new ClaudeClientError(`codex exec timed out after ${timeoutMs}ms`, "timeout", true));
+          // The caller's own limit is final: a retry would run past it.
+          reject(new ClaudeClientError(`codex exec timed out after ${timeoutMs}ms`, "timeout", false));
           return;
         }
         if (code === 0) {

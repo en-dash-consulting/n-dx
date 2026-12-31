@@ -101,8 +101,8 @@ export interface CompletionRequest {
   cliFlags?: string[];
   /**
    * Timeout in milliseconds (CLI mode and OpenAI blocking text completions).
-   * The Claude CLI uses it in place of its per-call default and does not
-   * retry a call that runs past it.
+   * The Claude CLI uses it in place of its per-call default. Neither CLI
+   * provider retries a call that runs past it.
    */
   timeoutMs?: number;
   /**

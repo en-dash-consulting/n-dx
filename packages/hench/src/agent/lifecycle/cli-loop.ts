@@ -71,7 +71,7 @@ import type { ReviewFinding } from "../analysis/adversarial-review.js";
 import { runPairReviewRounds } from "./pair-review-rounds.js";
 import { runQuickReviewStep } from "./quick-review-step.js";
 import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
-import { collectQuickReviewDiff, writeQuickReviewReport } from "../analysis/quick-review.js";
+import { collectQuickReviewDiff, writeQuickReviewReply, writeQuickReviewReport } from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
   ReviewPassOutcome,
@@ -3059,6 +3059,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
             price: (spend) => priceRunUsd({ tokenUsage: spend, model }),
             writeReport: (findings) =>
               writeQuickReviewReport(henchDir, { runId: run.id, taskId: run.taskId, model, findings }),
+            saveReply: (reviewerNumber, text) => writeQuickReviewReply(henchDir, run.id, reviewerNumber, text),
           });
         };
       })()

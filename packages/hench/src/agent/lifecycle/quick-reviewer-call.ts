@@ -9,20 +9,29 @@
  * trust-checked environment (`resolveSessionCliEnv`), interrupt and session
  * time limit.
  *
+ * As in the trials, Claude gets the reviewer prompt as its whole system prompt
+ * and only the task and the diff as the message. With Claude Code's own system
+ * prompt left on, the model believes it has tools: one reviewer invented
+ * terminal commands and looped until it had written 64,934 tokens and no
+ * report. Codex has no system prompt flag here, so it gets the two together.
+ *
  * @module hench/agent/lifecycle/quick-reviewer-call
  */
 
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_EXECUTION_POLICY, LLM_VENDOR, defaultRegistry } from "../../prd/llm-gateway.js";
 import type { ExecutionPolicy, LLMConfig, LLMVendor } from "../../prd/llm-gateway.js";
+import { QUICK_REVIEW_PROMPT } from "../analysis/quick-review.js";
 import type { QuickReviewReply } from "./quick-review-step.js";
 
 /**
  * Claude CLI flags for a reviewer that may only read its prompt: no tools, no
  * MCP servers (none configured, and `--strict-mcp-config` ignores the rest),
- * no user, project or local settings, no slash commands.
+ * no user, project or local settings, no slash commands, and no saved session
+ * holding the diff. The system prompt is added per call, see
+ * {@link quickReviewClaudeFlags}.
  */
 export const QUICK_REVIEW_CLAUDE_FLAGS: readonly string[] = [
   "--tools",
@@ -30,7 +39,20 @@ export const QUICK_REVIEW_CLAUDE_FLAGS: readonly string[] = [
   "--strict-mcp-config",
   "--setting-sources=",
   "--disable-slash-commands",
+  "--no-session-persistence",
 ];
+
+/**
+ * Every Claude flag of one reviewer call. The trial prompt travels as
+ * `--system-prompt`; on Windows, where cmd.exe cannot carry a multi-line
+ * argument through a `.cmd` shim, as `--system-prompt-file`.
+ */
+export function quickReviewClaudeFlags(systemPrompt: { text: string } | { file: string }): string[] {
+  const system = "file" in systemPrompt
+    ? ["--system-prompt-file", systemPrompt.file]
+    : ["--system-prompt", systemPrompt.text];
+  return [...system, ...QUICK_REVIEW_CLAUDE_FLAGS];
+}
 
 /** Codex's policy for a reviewer: read-only, no network, nothing writable. */
 export const QUICK_REVIEW_CODEX_POLICY: ExecutionPolicy = {
@@ -61,32 +83,50 @@ export interface QuickReviewerOptions {
   timeoutMs?: number;
   /** The run's interrupt. */
   signal?: AbortSignal;
+  /** For tests: decides how Claude's system prompt is passed. */
+  platform?: NodeJS.Platform;
 }
 
 /**
- * Build the call one reviewer makes. Each call gets a fresh empty folder,
- * removed when it ends.
+ * Build the call one reviewer makes. It takes the message (the task and the
+ * diff, from `buildQuickReviewMessage`). Each call runs in a fresh empty
+ * folder, removed when it ends.
  */
-export function createQuickReviewer(opts: QuickReviewerOptions): (prompt: string) => Promise<QuickReviewReply> {
+export function createQuickReviewer(opts: QuickReviewerOptions): (message: string) => Promise<QuickReviewReply> {
   const claude = opts.vendor === LLM_VENDOR.CLAUDE;
+  const windows = (opts.platform ?? process.platform) === "win32";
   const config: LLMConfig = claude
     ? { ...opts.llmConfig, vendor: opts.vendor, claude: { ...opts.llmConfig.claude, auth: "cli", cli_path: opts.cliBinary } }
     : { ...opts.llmConfig, vendor: opts.vendor, codex: { ...opts.llmConfig.codex, auth: "cli", cli_path: opts.cliBinary } };
   const provider = defaultRegistry.create(opts.vendor, config);
 
-  return async (prompt) => {
+  return async (message) => {
+    // The call runs in `cwd`, which stays empty; a Windows system prompt file
+    // sits beside it, outside the reviewer's folder.
     const folder = await mkdtemp(join(tmpdir(), "ndx-quick-review-"));
     try {
+      const cwd = join(folder, "cwd");
+      await mkdir(cwd);
+      let vendorOptions: { cliFlags: string[] } | { policy: ExecutionPolicy };
+      if (!claude) {
+        vendorOptions = { policy: QUICK_REVIEW_CODEX_POLICY };
+      } else if (windows) {
+        const file = join(folder, "system-prompt.md");
+        await writeFile(file, QUICK_REVIEW_PROMPT, "utf-8");
+        vendorOptions = { cliFlags: quickReviewClaudeFlags({ file }) };
+      } else {
+        vendorOptions = { cliFlags: quickReviewClaudeFlags({ text: QUICK_REVIEW_PROMPT }) };
+      }
       const result = await provider.complete({
-        prompt,
+        prompt: claude ? message : `${QUICK_REVIEW_PROMPT}\n\n${message}`,
         model: opts.model,
         ...(opts.effort ? { effort: opts.effort } : {}),
         taskClass: "agent.review",
-        cwd: folder,
+        cwd,
         env: opts.cliEnv,
         ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
         ...(opts.signal ? { signal: opts.signal } : {}),
-        ...(claude ? { cliFlags: [...QUICK_REVIEW_CLAUDE_FLAGS] } : { policy: QUICK_REVIEW_CODEX_POLICY }),
+        ...vendorOptions,
       });
       return { text: result.text, ...(result.tokenUsage ? { tokenUsage: result.tokenUsage } : {}) };
     } finally {

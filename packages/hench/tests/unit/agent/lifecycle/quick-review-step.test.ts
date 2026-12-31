@@ -59,7 +59,7 @@ describe("runQuickReviewStep", () => {
     expect(record.usable).toBe(3);
   });
 
-  it("gives every reviewer the same prompt: brief and diff, nothing about the others", async () => {
+  it("gives every reviewer the same message: brief and diff, nothing about the others", async () => {
     const prompts: string[] = [];
     await runQuickReviewStep(deps({
       reviews: 2,
@@ -71,8 +71,9 @@ describe("runQuickReviewStep", () => {
     expect(prompts).toHaveLength(2);
     expect(prompts[0]).toBe(prompts[1]);
     const prompt = prompts[0]!;
-    expect(prompt).toContain("You are running an adversarial review pass.");
-    expect(prompt).toContain("## Task: Add a");
+    // The trial prompt is the call's to add: a system prompt on Claude.
+    expect(prompt).not.toContain("You are running an adversarial review pass.");
+    expect(prompt.startsWith("## Task: Add a")).toBe(true);
     expect(prompt).toContain("- a is 1");
     expect(prompt).toContain("+export const a = 1;");
     expect(prompt).toContain("- tests/a.test.ts");
@@ -113,6 +114,63 @@ describe("runQuickReviewStep", () => {
       expect.stringMatching(/^reviewer 2: the reply held no usable report/),
     ]);
     expect(record.notRun).toBeUndefined();
+  });
+
+  it("saves an unusable reply and names the file in the failure", async () => {
+    const saved: Array<[number, string]> = [];
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 2,
+      review: async (_prompt, reviewer) => (reviewer === 2 ? { text: "$ git diff\n(looping)" } : reply([])),
+      saveReply: async (reviewer, text) => {
+        saved.push([reviewer, text]);
+        return `/p/.hench/reviews/run-1-quick-reviewer-${reviewer}.txt`;
+      },
+    }));
+    expect(saved).toEqual([[2, "$ git diff\n(looping)"]]);
+    expect(record.failures).toEqual([
+      expect.stringMatching(/^reviewer 2: the reply held no usable report.*; the reply is saved at \/p\/\.hench\/reviews\/run-1-quick-reviewer-2\.txt$/),
+    ]);
+  });
+
+  it("says so when an unusable reply cannot be saved", async () => {
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => ({ text: "no json" }),
+      saveReply: async () => { throw new Error("EACCES"); },
+    }));
+    expect(record.failures).toEqual([expect.stringMatching(/; the reply could not be saved: EACCES$/)]);
+  });
+
+  it("records a pre-check that throws as the step not running, and starts no reviewer", async () => {
+    const review = vi.fn();
+    const { record } = await runQuickReviewStep(deps({
+      review,
+      preflight: async () => { throw new Error("cannot read the spend ledger"); },
+    }));
+    expect(review).not.toHaveBeenCalled();
+    expect(record.notRun).toBe("its pre-check failed: cannot read the spend ledger");
+  });
+
+  it("says git reported changes it could not read, not that nothing changed", async () => {
+    const review = vi.fn();
+    const { record } = await runQuickReviewStep(deps({
+      review,
+      collect: async () => ({ ...SCOPE, diff: "", files: [], testFiles: [], unreadFiles: ["src/a.ts", "src/b.ts"] }),
+    }));
+    expect(review).not.toHaveBeenCalled();
+    expect(record.notRun).toBe("git reported 2 changed file(s), but none could be read from its diff");
+    expect(record.failures).toEqual(["git listed 2 changed file(s) whose diff could not be read: src/a.ts, src/b.ts"]);
+  });
+
+  it("names unread files to the reviewers when others could be read", async () => {
+    const prompts: string[] = [];
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 1,
+      collect: async () => ({ ...SCOPE, unreadFiles: ["src/b.ts"] }),
+      review: async (prompt) => { prompts.push(prompt); return reply([]); },
+    }));
+    expect(record.notRun).toBeUndefined();
+    expect(prompts[0]).toMatch(/diff could not be read[\s\S]*- src\/b\.ts/);
   });
 
   it("records that the quick review did not run when every reviewer fails", async () => {

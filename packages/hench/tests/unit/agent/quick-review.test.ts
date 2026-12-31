@@ -6,39 +6,58 @@ import {
   assembleQuickReviewDiff,
   extractReplyJson,
   formatRunQuickReviewStatus,
+  pairDiffWithNames,
   readQuickReviewReply,
   splitGitDiff,
 } from "../../../src/agent/analysis/quick-review.js";
 import type { RunQuickReviewRecord } from "../../../src/schema/index.js";
 
-describe("splitGitDiff", () => {
-  it("splits per file and names each from its header, never from content", () => {
-    const diff = [
-      "diff --git a/src/a.ts b/src/a.ts",
-      "index 1..2 100644",
-      "--- a/src/a.ts",
-      "+++ b/src/a.ts",
-      "@@ -1 +1,2 @@",
-      " a",
-      "++++ b/not-a-file.ts",
-      "diff --git a/old.ts b/new.ts",
-      "similarity index 90%",
-      "rename from old.ts",
-      "rename to new.ts",
-      "diff --git a/gone.ts b/gone.ts",
-      "deleted file mode 100644",
-      "--- a/gone.ts",
-      "+++ /dev/null",
-      "@@ -1 +0,0 @@",
-      "-x",
-      "diff --git a/logo.png b/logo.png",
-      "Binary files a/logo.png and b/logo.png differ",
-      "",
-    ].join("\n");
-    const files = splitGitDiff(diff);
-    expect(files.map((f) => f.path)).toEqual(["src/a.ts", "new.ts", "gone.ts", "logo.png"]);
-    expect(files[0]!.text).toContain("++++ b/not-a-file.ts");
-    expect(files[3]!.text.endsWith("differ\n")).toBe(true);
+describe("splitGitDiff / pairDiffWithNames", () => {
+  const diff = [
+    "diff --git a/src/a.ts b/src/a.ts",
+    "index 1..2 100644",
+    "--- a/src/a.ts",
+    "+++ b/src/a.ts",
+    "@@ -1 +1,2 @@",
+    " a",
+    "+diff --git a/not-a-file.ts b/not-a-file.ts",
+    "diff --git \"a/say \\\"hi\\\".ts\" \"b/say \\\"hi\\\".ts\"",
+    "deleted file mode 100644",
+    "--- \"a/say \\\"hi\\\".ts\"",
+    "+++ /dev/null",
+    "@@ -1 +0,0 @@",
+    "-x",
+    "diff --git a/my spec.test.ts b/my spec.test.ts",
+    "--- a/my spec.test.ts\t",
+    "+++ b/my spec.test.ts\t",
+    "@@ -1 +1 @@",
+    "-SECRET",
+    "+SECRET 2",
+    "",
+  ].join("\n");
+
+  it("splits at each header line, never at a content line", () => {
+    const texts = splitGitDiff(diff);
+    expect(texts).toHaveLength(3);
+    expect(texts[0]).toContain("+diff --git a/not-a-file.ts");
+    expect(texts[2]!.endsWith("+SECRET 2\n")).toBe(true);
+  });
+
+  it("takes each name from the listing as it is, so a test file with a space is named and not shown", () => {
+    const entries = pairDiffWithNames(splitGitDiff(diff), ["src/a.ts", 'say "hi".ts', "my spec.test.ts"]);
+    expect(entries.map((e) => [e.path, e.test])).toEqual([
+      ["src/a.ts", false], ['say "hi".ts', false], ["my spec.test.ts", true],
+    ]);
+    expect(entries[2]).not.toHaveProperty("text");
+  });
+
+  it("marks every file unread when the listing and the patch disagree, rather than misname one", () => {
+    const entries = pairDiffWithNames(splitGitDiff(diff), ["src/a.ts", "b.ts"]);
+    expect(entries).toEqual([
+      { path: "src/a.ts", test: false, unread: true },
+      { path: "b.ts", test: false, unread: true },
+    ]);
+    expect(assembleQuickReviewDiff(entries).unreadFiles).toEqual(["b.ts", "src/a.ts"]);
   });
 });
 

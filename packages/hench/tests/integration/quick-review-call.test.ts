@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collectQuickReviewDiff } from "../../src/agent/analysis/quick-review.js";
+import { QUICK_REVIEW_PROMPT, collectQuickReviewDiff, writeQuickReviewReply } from "../../src/agent/analysis/quick-review.js";
 import { createQuickReviewer, QUICK_REVIEW_CLAUDE_FLAGS } from "../../src/agent/lifecycle/quick-reviewer-call.js";
 import { BOOKKEEPING_PATHS } from "../../src/store/paths.js";
 
@@ -75,6 +75,100 @@ describe("collectQuickReviewDiff", () => {
     expect(scope.files).toEqual(["small.ts"]);
     expect(scope.diff).not.toContain("xxxx");
   });
+
+  /** A tracked change, a rename and a new file, collected with whatever config the repository has. */
+  async function collectStandardChange(): Promise<Awaited<ReturnType<typeof collectQuickReviewDiff>>> {
+    writeFileSync(join(repo, "old.ts"), "export const old = 1;\nexport const keep = 2;\nexport const more = 3;\n");
+    git(repo, "add", "old.ts");
+    git(repo, "commit", "-q", "-m", "old");
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    writeFileSync(join(repo, "a.ts"), "export const a = 2;\n");
+    git(repo, "mv", "old.ts", "new.ts");
+    writeFileSync(join(repo, "b.ts"), "export const b = 'new';\n");
+    return collectQuickReviewDiff(repo, base, { bookkeepingPaths: BOOKKEEPING_PATHS, baselineUntracked: ["operator-notes.txt"] });
+  }
+
+  it.each([
+    ["color.ui=always", [["color.ui", "always"]]],
+    ["color.diff=always", [["color.diff", "always"]]],
+    ["diff.external", [["diff.external", "false"]]],
+    ["diff.noprefix", [["diff.noprefix", "true"]]],
+    ["diff.mnemonicPrefix", [["diff.mnemonicPrefix", "true"]]],
+    ["diff.relative and diff.submodule=log", [["diff.relative", "true"], ["diff.submodule", "log"]]],
+  ])("shows the same diff and names with %s set", async (_label, settings) => {
+    const plain = await collectStandardChange();
+    git(repo, "reset", "-q", "--hard");
+    rmSync(join(repo, "b.ts"));
+    git(repo, "reset", "-q", "--hard", "HEAD~1");
+    for (const [key, value] of settings) git(repo, "config", key!, value!);
+
+    const configured = await collectStandardChange();
+    expect(plain.files).toEqual(["a.ts", "b.ts", "new.ts"]);
+    expect(configured).toEqual(plain);
+    expect(configured.diff).not.toContain("\u001b[");
+    expect(configured.diff).toContain("+++ b/a.ts");
+  });
+
+  it("names a changed test file with a space without showing it, and a name with a quote as it is", async () => {
+    writeFileSync(join(repo, "my spec.test.ts"), "TEST BODY\n");
+    writeFileSync(join(repo, 'say "hi".ts'), "export const hi = 1;\n");
+    git(repo, "add", "my spec.test.ts", 'say "hi".ts');
+    git(repo, "commit", "-q", "-m", "names");
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    writeFileSync(join(repo, "my spec.test.ts"), "TEST BODY 2\n");
+    writeFileSync(join(repo, 'say "hi".ts'), "export const hi = 2;\n");
+
+    const scope = await collectQuickReviewDiff(repo, base, {
+      bookkeepingPaths: BOOKKEEPING_PATHS,
+      baselineUntracked: ["operator-notes.txt"],
+    });
+
+    expect(scope.testFiles).toEqual(["my spec.test.ts"]);
+    expect(scope.diff).not.toContain("TEST BODY");
+    expect(scope.files).toEqual(['say "hi".ts']);
+    expect(scope.diff).toContain("+export const hi = 2;");
+    expect(scope.unreadFiles).toBeUndefined();
+  });
+
+  it("in a project in a subfolder, shows a new file with its contents and leaves hench's and rex's files out", async () => {
+    const project = join(repo, "app");
+    mkdirSync(join(project, ".hench"), { recursive: true });
+    mkdirSync(join(project, ".rex"), { recursive: true });
+    writeFileSync(join(project, "main.ts"), "export const main = 1;\n");
+    git(repo, "add", "app/main.ts");
+    git(repo, "commit", "-q", "-m", "app");
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    writeFileSync(join(project, "main.ts"), "export const main = 2;\n");
+    writeFileSync(join(project, "added.ts"), "export const added = 'shown';\n");
+    writeFileSync(join(project, ".hench", "state.json"), "{}\n");
+    writeFileSync(join(project, ".rex", "execution-log.jsonl"), "{}\n");
+    writeFileSync(join(repo, "outside.ts"), "not this project\n");
+
+    const scope = await collectQuickReviewDiff(project, base, {
+      bookkeepingPaths: BOOKKEEPING_PATHS,
+      baselineUntracked: ["operator-notes.txt"],
+    });
+
+    expect(scope.files).toEqual(["app/added.ts", "app/main.ts"]);
+    expect(scope.diff).toContain("+export const added = 'shown';");
+    expect(scope.diff).toContain("+export const main = 2;");
+    expect(scope.diff).not.toContain(".hench");
+    expect(scope.diff).not.toContain(".rex");
+    expect(scope.diff).not.toContain("outside.ts");
+  });
+});
+
+describe("writeQuickReviewReply", () => {
+  it("saves the reply as it came, beside the report", async () => {
+    const henchDir = mkdtempSync(join(tmpdir(), "hench-quick-reply-"));
+    try {
+      const path = await writeQuickReviewReply(henchDir, "run-1", 2, "$ ls\nno report");
+      expect(path).toBe(join(henchDir, "reviews", "run-1-quick-reviewer-2.txt"));
+      expect(readFileSync(path, "utf-8")).toBe("$ ls\nno report");
+    } finally {
+      rmSync(henchDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("createQuickReviewer (Claude CLI)", () => {
@@ -109,13 +203,37 @@ describe("createQuickReviewer (Claude CLI)", () => {
 
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  const reviewer = (extra: { signal?: AbortSignal; timeoutMs?: number } = {}) => createQuickReviewer({
+  const reviewer = (extra: { signal?: AbortSignal; timeoutMs?: number; platform?: NodeJS.Platform } = {}) => createQuickReviewer({
     vendor: "claude",
     llmConfig: { vendor: "claude" },
     cliBinary: binary,
     cliEnv: { PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}), NDX_QUICK_MARK: "trust-checked" },
     model: "claude-opus-5",
     ...extra,
+  });
+
+  it("passes the trial prompt as the system prompt, only the task and diff as the message, and saves no session", async () => {
+    await reviewer()("## Task: T\n\ndiff");
+    const seen = JSON.parse(readFileSync(record, "utf-8")) as { args: string[]; prompt: string };
+    const system = seen.args.indexOf("--system-prompt");
+    expect(system).toBeGreaterThan(-1);
+    expect(seen.args[system + 1]).toBe(QUICK_REVIEW_PROMPT);
+    expect(seen.args).toContain("--no-session-persistence");
+    expect(seen.prompt).toBe("## Task: T\n\ndiff");
+  });
+
+  it("on Windows passes the system prompt as a file outside the reviewer's folder", async () => {
+    const impl = join(dir, "claude-impl.mjs");
+    // Read the file while the call runs: it is removed after.
+    writeFileSync(impl, readFileSync(impl, "utf-8").replace(
+      "mark: process.env.NDX_QUICK_MARK ?? null,",
+      "mark: process.env.NDX_QUICK_MARK ?? null, systemFile: fs.readFileSync(process.argv[process.argv.indexOf('--system-prompt-file') + 1], 'utf-8'),",
+    ));
+    await reviewer({ platform: "win32" })("message");
+    const seen = JSON.parse(readFileSync(record, "utf-8")) as { args: string[]; cwd: string; systemFile: string; cwdEntries: string[] };
+    expect(seen.args).not.toContain("--system-prompt");
+    expect(seen.systemFile).toBe(QUICK_REVIEW_PROMPT);
+    expect(seen.cwdEntries).toEqual([]);
   });
 
   it("turns off tools, settings, MCP servers and slash commands, in an empty folder", async () => {
