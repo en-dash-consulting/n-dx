@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runPostTaskTests, runTestGate } from "../../src/tools/test-runner.js";
@@ -11,6 +11,7 @@ import { DEFAULT_HENCH_CONFIG } from "../../src/schema/v1.js";
 import { TEST_MAX_WORKERS_ENV } from "../../src/process/test-workers.js";
 import { describeNeedsPosixShell } from "../helpers/posix-shell.js";
 import { mockStore } from "../helpers/index.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 /**
  * The leaf functions hench runs test commands through apply a given cap as
@@ -50,7 +51,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(projectDir, { recursive: true, force: true });
+  removeTempDirSync(projectDir);
 });
 
 /** Commits the project, then changes a file, so the completion check sees work. */

@@ -1,0 +1,23 @@
+{
+  "id": "graview-face/src",
+  "name": "Src",
+  "description": "7 files, primarily TypeScript",
+  "files": [
+    "packages/graview-face/src/app.ts",
+    "packages/graview-face/src/base.ts",
+    "packages/graview-face/src/faces/pages.tsx",
+    "packages/graview-face/src/faces/scene.tsx",
+    "packages/graview-face/src/main.tsx",
+    "packages/graview-face/src/ui/scheme.ts",
+    "packages/graview-face/src/ui/views.tsx"
+  ],
+  "entryPoints": [
+    "packages/graview-face/src/app.ts",
+    "packages/graview-face/src/base.ts",
+    "packages/graview-face/src/ui/views.tsx"
+  ],
+  "cohesion": 0.6,
+  "coupling": 0.4,
+  "fileCount": 7,
+  "lineCount": 246
+}

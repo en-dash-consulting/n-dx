@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   boundaryObserved, boundaryScript, checkDraftPhase, checkThread, probeCommand,
 } from "../../packages/web/scripts/codex-hub-probe-evidence.mjs";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 describe("host fixture evidence", () => {
   it.skipIf(process.platform === "win32")("does not classify a missing file as a denied read", () => {
@@ -17,7 +18,7 @@ describe("host fixture evidence", () => {
       expect(run.status).toBe(1);
       expect(run.stdout).toBe("marker\n");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 

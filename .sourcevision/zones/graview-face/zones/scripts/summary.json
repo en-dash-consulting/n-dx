@@ -1,0 +1,16 @@
+{
+  "id": "graview-face/scripts",
+  "name": "Scripts",
+  "description": "4 files, primarily JavaScript",
+  "files": [
+    "packages/graview-face/scripts/a11y.mjs",
+    "packages/graview-face/scripts/graview.mjs",
+    "packages/graview-face/scripts/make-fixture.mjs",
+    "packages/graview-face/scripts/sync-data.mjs"
+  ],
+  "entryPoints": [],
+  "cohesion": 0,
+  "coupling": 0,
+  "fileCount": 4,
+  "lineCount": 216
+}

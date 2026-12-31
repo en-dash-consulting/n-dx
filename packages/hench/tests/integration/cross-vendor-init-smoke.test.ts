@@ -21,7 +21,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execSync } from "node:child_process";
@@ -46,6 +46,7 @@ import {
   parseStreamTokenUsageWithDiagnostic,
   mapCodexUsageToTokenUsage,
 } from "../../src/prd/llm-gateway.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -71,7 +72,7 @@ describe("cross-vendor init-to-run smoke", () => {
 
   afterAll(async () => {
     if (projectDir) {
-      await rm(projectDir, { recursive: true, force: true });
+      await removeTempDir(projectDir);
     }
   });
 

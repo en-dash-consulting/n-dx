@@ -27,6 +27,7 @@ import {
 } from "../../src/store/index.js";
 import { openClaimsStore } from "../../src/store/claims.js";
 import { DEFAULT_CONFIG, type PRDDocument } from "../../src/schema/index.js";
+import { RM_RETRY, removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const REX_CLI = resolve(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -85,7 +86,7 @@ beforeAll(async () => {
   git(wtA, "worktree", "add", "--quiet", "-b", "c", wtC);
   wtD = join(root, "d");
   git(wtA, "worktree", "add", "--quiet", "-b", "d", wtD);
-  rmSync(join(wtD, ".rex"), { recursive: true, force: true });
+  rmSync(join(wtD, ".rex"), { ...RM_RETRY, recursive: true, force: true });
 });
 
 const open: Client[] = [];
@@ -100,7 +101,7 @@ afterEach(async () => {
 });
 
 afterAll(() => {
-  if (root) rmSync(root, { recursive: true, force: true });
+  if (root) removeTempDirSync(root);
 });
 
 interface Connected {

@@ -6,12 +6,13 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, rm, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -29,7 +30,7 @@ describe("sv workspace root argument (built CLI)", () => {
   });
 
   afterEach(async () => {
-    await rm(cwd, { recursive: true, force: true });
+    await removeTempDir(cwd);
   });
 
   function run(args: string[]) {

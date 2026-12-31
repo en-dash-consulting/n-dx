@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -56,7 +56,7 @@ describe("cleanupProjectDir", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  it("surfaces a lock it cannot wait out instead of swallowing it", async () => {
+  it("reports a lock it cannot wait out as a warning, in bounded time", async () => {
     const dir = await mkdtemp(join(tmpdir(), "hench-cleanup-fail-"));
 
     // The lock is this process's own cwd, not a child's. A child is the realistic
@@ -65,23 +65,36 @@ describe("cleanupProjectDir", () => {
     // one run in ten. Windows never lets a process delete its own cwd, so this
     // holds the lock for exactly as long as the assertion needs it.
     const origin = process.cwd();
-    process.chdir(dir);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     try {
+      process.chdir(dir);
+
+      // Resolving at all shows teardown gives up in bounded time: an unbounded
+      // wait would hang here until the test timeout.
+      await expect(cleanupProjectDir(dir)).resolves.toBeUndefined();
+
       if (process.platform === "win32") {
-        // Teardown that cannot succeed must say so, and must give up in bounded
-        // time: swallowing the error is what turned a leaked temp directory into
-        // an invisible problem, and an unbounded wait would hang the suite.
-        await expect(cleanupProjectDir(dir)).rejects.toThrow(/EBUSY|EPERM|ENOTEMPTY/);
+        // Teardown that cannot succeed must say so, but not fail a test whose
+        // verdict is already decided: one warning, naming what was left behind.
+        expect(warn).toHaveBeenCalledTimes(1);
+        const message = String(warn.mock.calls[0][0]);
+        expect(message).toContain(dir);
+        expect(message).toMatch(/EBUSY|EPERM|ENOTEMPTY/);
+        expect(existsSync(dir)).toBe(true);
       } else {
         // POSIX can unlink a directory that is still a process's cwd, so there is
-        // nothing to wait out and removal simply succeeds. Asserting the platform
-        // contract rather than pretending both behave the same.
-        await expect(cleanupProjectDir(dir)).resolves.toBeUndefined();
+        // nothing to wait out: removal succeeds and there is nothing to report.
+        expect(warn).not.toHaveBeenCalled();
+        expect(existsSync(dir)).toBe(false);
       }
     } finally {
       process.chdir(origin);
+      warn.mockRestore();
       await cleanupProjectDir(dir);
     }
+
+    // With the lock released, the same call removes the directory.
+    expect(existsSync(dir)).toBe(false);
   });
 });

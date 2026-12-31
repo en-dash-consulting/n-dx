@@ -1,6 +1,6 @@
 {
   "id": "web-landing",
-  "name": "Landing Page",
+  "name": "Web Landing",
   "description": "2 files, mostly pages; entry points landing.ts; imports Tests; imported by Packages.",
   "files": [
     "packages/web/src/landing/landing.ts",
@@ -12,7 +12,7 @@
   "cohesion": 0,
   "coupling": 0,
   "fileCount": 2,
-  "lineCount": 689,
+  "lineCount": 715,
   "riskMetrics": {
     "cohesion": 0,
     "coupling": 0,

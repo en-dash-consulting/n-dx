@@ -28,6 +28,7 @@ import { readSessionCache, writeSessionCache } from "../../src/agent/lifecycle/s
 import { TaskClaims } from "../../src/process/task-claims.js";
 import { resolveStore, PRD_TREE_DIRNAME, TREE_META_FILENAME } from "../../src/prd/rex-gateway.js";
 import { cleanupProjectDir, commitGitFixtureBaseline, setupProjectDir } from "../helpers/index.js";
+import { RM_RETRY, removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const DOC = {
   schema: "rex/v1",
@@ -355,7 +356,7 @@ describe("the resolution report", () => {
 
     afterEach(async () => {
       vi.unstubAllEnvs();
-      await rm(trustHome, { recursive: true, force: true });
+      await removeTempDir(trustHome);
     });
 
     it("reports bypassPermissions as written on a trusted repository", async () => {
@@ -519,7 +520,7 @@ describe("refusals are reported, not thrown", () => {
   });
 
   it("prd-unreadable when the legacy prd.json is corrupt", async () => {
-    await rm(join(rexDir, PRD_TREE_DIRNAME), { recursive: true, force: true });
+    await rm(join(rexDir, PRD_TREE_DIRNAME), { ...RM_RETRY, recursive: true, force: true });
     await writeFile(join(rexDir, "prd.json"), '{"schema": "rex/v1", "items": [}', "utf-8");
 
     const r = await resolve({ task: "t-pending" });
@@ -629,7 +630,7 @@ describe("on a v2 tree", () => {
   const WIRE_ID = "c0000000-0000-4000-8000-000000000002";
 
   beforeEach(async () => {
-    await rm(join(rexDir, PRD_TREE_DIRNAME), { recursive: true, force: true });
+    await rm(join(rexDir, PRD_TREE_DIRNAME), { ...RM_RETRY, recursive: true, force: true });
     await cp(FIXTURE, rexDir, { recursive: true });
     git(projectDir, "add", "-A");
     git(projectDir, "commit", "-q", "-m", "v2 tree");

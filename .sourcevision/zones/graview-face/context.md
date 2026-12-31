@@ -5,66 +5,77 @@
 <zone>
 
 Zone: Graview Face (`graview-face`)
-Files: 35, Cohesion: 1.00, Coupling: 0.00
+Files: 40, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: 35 files, mostly components and models; entry points ndx-door.ts, app.ts, spend.ts; imports Tests; imported by Packages.
-Entry points: packages/graview-face/dev/ndx-door.ts, packages/graview-face/src/app.ts, packages/graview-face/src/model/spend.ts, packages/graview-face/src/model/work.ts, packages/graview-face/src/sync/engine.ts, packages/graview-face/src/sync/mapping.ts, packages/graview-face/src/sync/ndx-system.ts, packages/graview-face/src/ui/pages.tsx, packages/graview-face/src/ui/views.tsx
-Lines: 3496
+Entry points: packages/graview-face/dev/hub-mount.ts, packages/graview-face/dev/ndx-door.ts, packages/graview-face/src/app.ts, packages/graview-face/src/model/code.ts, packages/graview-face/src/model/graph.ts, packages/graview-face/src/model/spend.ts, packages/graview-face/src/model/work.ts, packages/graview-face/src/sync/engine.ts, packages/graview-face/src/sync/mapping.ts, packages/graview-face/src/sync/ndx-system.ts, packages/graview-face/src/ui/kit.tsx, packages/graview-face/src/ui/pages.tsx, packages/graview-face/src/ui/screens/zone.tsx, packages/graview-face/src/ui/views.tsx
+Lines: 4057
 
 </zone>
 
 <files>
 
-packages/graview-face/bin/serve.js (JavaScript, 36 lines, source)
-packages/graview-face/dev/ndx-door.ts (TypeScript, 230 lines, source)
+packages/graview-face/bin/serve.js (JavaScript, 85 lines, source)
+packages/graview-face/dev/hub-mount.ts (TypeScript, 45 lines, source)
+packages/graview-face/dev/ndx-door.ts (TypeScript, 268 lines, source)
 packages/graview-face/scripts/a11y.mjs (JavaScript, 91 lines, build)
 packages/graview-face/scripts/graview.mjs (JavaScript, 53 lines, build)
 packages/graview-face/scripts/make-fixture.mjs (JavaScript, 39 lines, build)
-packages/graview-face/scripts/sync-data.mjs (JavaScript, 28 lines, build)
-packages/graview-face/src/app.ts (TypeScript, 42 lines, source)
-packages/graview-face/src/faces/pages.tsx (TypeScript, 56 lines, source)
-packages/graview-face/src/faces/scene.tsx (TypeScript, 37 lines, source)
-packages/graview-face/src/main.tsx (TypeScript, 79 lines, source)
-packages/graview-face/src/model/code.ts (TypeScript, 56 lines, source)
-packages/graview-face/src/model/graph.ts (TypeScript, 196 lines, source)
+packages/graview-face/scripts/sync-data.mjs (JavaScript, 33 lines, build)
+packages/graview-face/src/app.ts (TypeScript, 43 lines, source)
+packages/graview-face/src/base.ts (TypeScript, 7 lines, source)
+packages/graview-face/src/faces/pages.tsx (TypeScript, 58 lines, source)
+packages/graview-face/src/faces/scene.tsx (TypeScript, 38 lines, source)
+packages/graview-face/src/main.tsx (TypeScript, 82 lines, source)
+packages/graview-face/src/model/code.ts (TypeScript, 71 lines, source)
+packages/graview-face/src/model/graph.ts (TypeScript, 199 lines, source)
 packages/graview-face/src/model/spend.ts (TypeScript, 34 lines, source)
-packages/graview-face/src/model/types.ts (TypeScript, 309 lines, source)
-packages/graview-face/src/model/work.ts (TypeScript, 68 lines, source)
-packages/graview-face/src/sync/engine.ts (TypeScript, 180 lines, source)
-packages/graview-face/src/sync/mapping.ts (TypeScript, 62 lines, source)
-packages/graview-face/src/sync/ndx-system.ts (TypeScript, 145 lines, source)
-packages/graview-face/src/ui/css.ts (TypeScript, 250 lines, source)
+packages/graview-face/src/model/types.ts (TypeScript, 315 lines, source)
+packages/graview-face/src/model/work.ts (TypeScript, 107 lines, source)
+packages/graview-face/src/sync/door.ts (TypeScript, 24 lines, source)
+packages/graview-face/src/sync/engine.ts (TypeScript, 260 lines, source)
+packages/graview-face/src/sync/mapping.ts (TypeScript, 85 lines, source)
+packages/graview-face/src/sync/ndx-system.ts (TypeScript, 147 lines, source)
+packages/graview-face/src/ui/css.ts (TypeScript, 267 lines, source)
 packages/graview-face/src/ui/declared.tsx (TypeScript, 165 lines, source)
-packages/graview-face/src/ui/kit.tsx (TypeScript, 210 lines, source)
-packages/graview-face/src/ui/pages.tsx (TypeScript, 52 lines, source)
+packages/graview-face/src/ui/iso-frame.tsx (TypeScript, 93 lines, source)
+packages/graview-face/src/ui/kit.tsx (TypeScript, 251 lines, source)
+packages/graview-face/src/ui/pages.tsx (TypeScript, 54 lines, source)
 packages/graview-face/src/ui/scheme.ts (TypeScript, 5 lines, source)
-packages/graview-face/src/ui/screens/attention.tsx (TypeScript, 83 lines, source)
-packages/graview-face/src/ui/screens/capability.tsx (TypeScript, 96 lines, source)
-packages/graview-face/src/ui/screens/change.tsx (TypeScript, 216 lines, source)
+packages/graview-face/src/ui/screens/attention.tsx (TypeScript, 92 lines, source)
+packages/graview-face/src/ui/screens/capability.tsx (TypeScript, 97 lines, source)
+packages/graview-face/src/ui/screens/change.tsx (TypeScript, 217 lines, source)
+packages/graview-face/src/ui/screens/code-map.tsx (TypeScript, 12 lines, source)
 packages/graview-face/src/ui/screens/generic.tsx (TypeScript, 162 lines, source)
-packages/graview-face/src/ui/screens/home.tsx (TypeScript, 101 lines, source)
+packages/graview-face/src/ui/screens/home.tsx (TypeScript, 102 lines, source)
 packages/graview-face/src/ui/screens/run.tsx (TypeScript, 68 lines, source)
-packages/graview-face/src/ui/screens/zone.tsx (TypeScript, 100 lines, source)
-packages/graview-face/src/ui/shell.tsx (TypeScript, 115 lines, source)
+packages/graview-face/src/ui/screens/zone.tsx (TypeScript, 120 lines, source)
+packages/graview-face/src/ui/shell.tsx (TypeScript, 119 lines, source)
 packages/graview-face/src/ui/sync-status.tsx (TypeScript, 79 lines, source)
 packages/graview-face/src/ui/views.tsx (TypeScript, 13 lines, source)
-packages/graview-face/vite.config.ts (TypeScript, 32 lines, config)
-packages/graview-face/vitest.config.ts (TypeScript, 8 lines, config)
+packages/graview-face/vite.config.ts (TypeScript, 34 lines, config)
+packages/graview-face/vitest.config.ts (TypeScript, 23 lines, config)
 
 </files>
 
 <imports>
 
 Internal:
+  packages/graview-face/dev/ndx-door.ts → packages/graview-face/src/sync/door.ts {DOOR_EMIT_PATH, DOOR_KEY_HEADER, DOOR_KEY_META, DOOR_MCP_PATH, DOOR_SYNC_INFO_PATH}
+  packages/graview-face/src/app.ts → packages/graview-face/src/base.ts {BASE}
   packages/graview-face/src/faces/pages.tsx → packages/graview-face/src/app.ts {App}
+  packages/graview-face/src/faces/pages.tsx → packages/graview-face/src/base.ts {BASE}
+  packages/graview-face/src/faces/pages.tsx → packages/graview-face/src/sync/door.ts {DOOR_SYNC_INFO_PATH}
   packages/graview-face/src/faces/pages.tsx → packages/graview-face/src/sync/engine.ts {startSync}
   packages/graview-face/src/faces/pages.tsx → packages/graview-face/src/ui/pages.tsx {pages}
   packages/graview-face/src/faces/pages.tsx → packages/graview-face/src/ui/scheme.ts {SchemeContext}
   packages/graview-face/src/faces/pages.tsx → packages/graview-face/src/ui/sync-status.tsx {setSync}
   packages/graview-face/src/faces/pages.tsx → packages/graview-face/src/ui/views.tsx {views}
+  packages/graview-face/src/faces/scene.tsx → packages/graview-face/src/base.ts {BASE}
   packages/graview-face/src/faces/scene.tsx → packages/graview-face/src/faces/pages.tsx {Mount}
   packages/graview-face/src/faces/scene.tsx → packages/graview-face/src/ui/views.tsx {views}
   packages/graview-face/src/main.tsx → packages/graview-face/src/app.ts {loadProjection}
+  packages/graview-face/src/main.tsx → packages/graview-face/src/base.ts {BASE}
   packages/graview-face/src/main.tsx → packages/graview-face/src/faces/pages.tsx {*}
   packages/graview-face/src/main.tsx → packages/graview-face/src/faces/scene.tsx {*}
   packages/graview-face/src/model/code.ts → packages/graview-face/src/model/graph.ts {edgesOf, inward, nodesOf, out}
@@ -74,21 +85,28 @@ Internal:
   packages/graview-face/src/model/spend.ts → packages/graview-face/src/model/graph.ts {Of, Reader}
   packages/graview-face/src/model/work.ts → packages/graview-face/src/model/graph.ts {byChoice, inward, inwardOf, isOpen, nodesOf, PRIORITY_ORDER, STATUS_ORDER}
   packages/graview-face/src/model/work.ts → packages/graview-face/src/model/graph.ts {Node, Of, Reader}
-  packages/graview-face/src/sync/engine.ts → packages/graview-face/src/sync/mapping.ts {applyInbound, isSyncedKind, mapping, SYNC_FIELDS, SYSTEM, VERSION_FIELD}
+  packages/graview-face/src/sync/engine.ts → packages/graview-face/src/sync/mapping.ts {applyInbound, because, isSyncedKind, linkBecause, mapping, SYNC_FIELDS, SYSTEM, VERSION_FIELD}
   packages/graview-face/src/sync/engine.ts → packages/graview-face/src/sync/ndx-system.ts {ndxRemote}
   packages/graview-face/src/sync/engine.ts → packages/graview-face/src/sync/ndx-system.ts {EmitOutcome, NdxRemote, NdxRemoteOptions}
+  packages/graview-face/src/sync/ndx-system.ts → packages/graview-face/src/base.ts {BASE}
+  packages/graview-face/src/sync/ndx-system.ts → packages/graview-face/src/sync/door.ts {DOOR_EMIT_PATH, DOOR_KEY_HEADER, DOOR_KEY_META, DOOR_MCP_PATH, DOOR_PATH_PREFIX}
   packages/graview-face/src/sync/ndx-system.ts → packages/graview-face/src/sync/mapping.ts {isSyncedKind, SYNC_FIELDS, SYNCED_KINDS, SYSTEM, VERSION_FIELD}
   packages/graview-face/src/ui/declared.tsx → packages/graview-face/src/app.ts {App}
   packages/graview-face/src/ui/declared.tsx → packages/graview-face/src/model/graph.ts {Node, Tone}
   packages/graview-face/src/ui/declared.tsx → packages/graview-face/src/ui/kit.tsx {Badge, Empty, Grid, Meter, RecordCard, RecordRow, Rows, Section, Stat, Stats}
   packages/graview-face/src/ui/declared.tsx → packages/graview-face/src/ui/kit.tsx {Ctx}
+  packages/graview-face/src/ui/iso-frame.tsx → packages/graview-face/src/base.ts {BASE}
+  packages/graview-face/src/ui/iso-frame.tsx → packages/graview-face/src/ui/kit.tsx {Empty}
+  packages/graview-face/src/ui/kit.tsx → packages/graview-face/src/model/code.ts {markOf}
   packages/graview-face/src/ui/kit.tsx → packages/graview-face/src/model/graph.ts {current, glance, label, raw, said, statusOf, tokens, toneOfStatus, when}
-  packages/graview-face/src/ui/kit.tsx → packages/graview-face/src/model/graph.ts {Node, Tone}
+  packages/graview-face/src/ui/kit.tsx → packages/graview-face/src/model/graph.ts {Node, Of, Tone}
+  packages/graview-face/src/ui/kit.tsx → packages/graview-face/src/model/work.ts {areaStanding}
   packages/graview-face/src/ui/pages.tsx → packages/graview-face/src/app.ts {App}
   packages/graview-face/src/ui/pages.tsx → packages/graview-face/src/ui/kit.tsx {Ctx}
   packages/graview-face/src/ui/pages.tsx → packages/graview-face/src/ui/screens/attention.tsx {AttentionScreen, InboxScreen, SpendScreen}
   packages/graview-face/src/ui/pages.tsx → packages/graview-face/src/ui/screens/capability.tsx {CapabilityScreen}
   packages/graview-face/src/ui/pages.tsx → packages/graview-face/src/ui/screens/change.tsx {ChangeScreen, ChangesScreen}
+  packages/graview-face/src/ui/pages.tsx → packages/graview-face/src/ui/screens/code-map.tsx {CodeMapScreen}
   packages/graview-face/src/ui/pages.tsx → packages/graview-face/src/ui/screens/generic.tsx {KindList, KindRecord}
   packages/graview-face/src/ui/pages.tsx → packages/graview-face/src/ui/screens/home.tsx {HomeScreen}
   packages/graview-face/src/ui/pages.tsx → packages/graview-face/src/ui/screens/run.tsx {RunScreen}
@@ -100,19 +118,23 @@ Internal:
   packages/graview-face/src/ui/screens/attention.tsx → packages/graview-face/src/ui/kit.tsx {Badge, Empty, Hero, Meter, Page, RecordRow, Rows, Section, Stat, Stats}
   packages/graview-face/src/ui/screens/attention.tsx → packages/graview-face/src/ui/kit.tsx {Ctx}
   packages/graview-face/src/ui/screens/capability.tsx → packages/graview-face/src/app.ts {App}
+  packages/graview-face/src/ui/screens/capability.tsx → packages/graview-face/src/base.ts {BASE}
   packages/graview-face/src/ui/screens/capability.tsx → packages/graview-face/src/model/graph.ts {edgesOf, inward, label, nodeOf, said, toneOfStatus}
   packages/graview-face/src/ui/screens/capability.tsx → packages/graview-face/src/ui/declared.tsx {DeclaredBlocks, declaredPage, opening}
   packages/graview-face/src/ui/screens/capability.tsx → packages/graview-face/src/ui/kit.tsx {Badge, Empty, Facts, Hero, KindIcon, Page, RecordRow, Rows, Section, Stat, Stats}
   packages/graview-face/src/ui/screens/capability.tsx → packages/graview-face/src/ui/kit.tsx {Ctx}
   packages/graview-face/src/ui/screens/capability.tsx → packages/graview-face/src/ui/screens/generic.tsx {Missing, Problems, Under}
   packages/graview-face/src/ui/screens/change.tsx → packages/graview-face/src/app.ts {App}
-  packages/graview-face/src/ui/screens/change.tsx → packages/graview-face/src/model/graph.ts {inward, inwardOf, isOpen, label, nodeOf, nodesOf, out, said, STATUS_ORDER, statusOf, toneOfStatus, tokens, when}
+  packages/graview-face/src/ui/screens/change.tsx → packages/graview-face/src/model/graph.ts {inward, inwardOf, isOpen, label, nodeOf, nodesOf, out, said, STATUS_ORDER, toneOfStatus, tokens, when}
   packages/graview-face/src/ui/screens/change.tsx → packages/graview-face/src/model/graph.ts {Node, Of}
   packages/graview-face/src/ui/screens/change.tsx → packages/graview-face/src/model/work.ts {orderChanges, runsFor, workUnder}
   packages/graview-face/src/ui/screens/change.tsx → packages/graview-face/src/ui/declared.tsx {DeclaredBlocks, declaredPage, opening}
   packages/graview-face/src/ui/screens/change.tsx → packages/graview-face/src/ui/kit.tsx {Badge, Empty, Facts, Hero, Icon, Page, RecordRow, Rows, Section, Stat, Stats, StatusBadge}
   packages/graview-face/src/ui/screens/change.tsx → packages/graview-face/src/ui/kit.tsx {Ctx}
   packages/graview-face/src/ui/screens/change.tsx → packages/graview-face/src/ui/screens/generic.tsx {Missing, Problems, Under}
+  packages/graview-face/src/ui/screens/code-map.tsx → packages/graview-face/src/ui/iso-frame.tsx {IsoFrame}
+  packages/graview-face/src/ui/screens/code-map.tsx → packages/graview-face/src/ui/kit.tsx {Hero, Page}
+  packages/graview-face/src/ui/screens/code-map.tsx → packages/graview-face/src/ui/kit.tsx {Ctx}
   packages/graview-face/src/ui/screens/generic.tsx → packages/graview-face/src/app.ts {App}
   packages/graview-face/src/ui/screens/generic.tsx → packages/graview-face/src/model/graph.ts {asKind, current, label, nodeOf, nodesOf, noun, out, plural}
   packages/graview-face/src/ui/screens/generic.tsx → packages/graview-face/src/model/graph.ts {Node}
@@ -120,6 +142,7 @@ Internal:
   packages/graview-face/src/ui/screens/generic.tsx → packages/graview-face/src/ui/kit.tsx {Empty, Facts, Grid, Hero, Icon, KindIcon, Page, RecordCard, RecordRow, Rows, Section}
   packages/graview-face/src/ui/screens/generic.tsx → packages/graview-face/src/ui/kit.tsx {Ctx}
   packages/graview-face/src/ui/screens/home.tsx → packages/graview-face/src/app.ts {App}
+  packages/graview-face/src/ui/screens/home.tsx → packages/graview-face/src/base.ts {BASE}
   packages/graview-face/src/ui/screens/home.tsx → packages/graview-face/src/model/code.ts {fragileZones}
   packages/graview-face/src/ui/screens/home.tsx → packages/graview-face/src/model/graph.ts {tokens}
   packages/graview-face/src/ui/screens/home.tsx → packages/graview-face/src/model/spend.ts {spend}
@@ -137,7 +160,8 @@ Internal:
   packages/graview-face/src/ui/screens/zone.tsx → packages/graview-face/src/model/code.ts {crossings, isFragile}
   packages/graview-face/src/ui/screens/zone.tsx → packages/graview-face/src/model/graph.ts {inward, inwardOf, nodeOf, out}
   packages/graview-face/src/ui/screens/zone.tsx → packages/graview-face/src/model/graph.ts {Of}
-  packages/graview-face/src/ui/screens/zone.tsx → packages/graview-face/src/ui/kit.tsx {Badge, Empty, Facts, Hero, Meter, Page, RecordRow, Rows, Section, Stat, Stats}
+  packages/graview-face/src/ui/screens/zone.tsx → packages/graview-face/src/ui/iso-frame.tsx {IsoFrame}
+  packages/graview-face/src/ui/screens/zone.tsx → packages/graview-face/src/ui/kit.tsx {Badge, Empty, Facts, Hero, Mark, Meter, Page, RecordRow, Rows, Section, Stat, Stats}
   packages/graview-face/src/ui/screens/zone.tsx → packages/graview-face/src/ui/kit.tsx {Ctx}
   packages/graview-face/src/ui/screens/zone.tsx → packages/graview-face/src/ui/screens/generic.tsx {Missing, Under}
   packages/graview-face/src/ui/shell.tsx → packages/graview-face/src/app.ts {App}
@@ -150,29 +174,64 @@ Internal:
   packages/graview-face/src/ui/sync-status.tsx → packages/graview-face/src/sync/engine.ts {SyncHandle, SyncStatus}
   packages/graview-face/src/ui/sync-status.tsx → packages/graview-face/src/ui/kit.tsx {Icon}
   packages/graview-face/src/ui/views.tsx → packages/graview-face/src/app.ts {App}
+  packages/graview-face/vite.config.ts → packages/graview-face/dev/hub-mount.ts {hubMount}
   packages/graview-face/vite.config.ts → packages/graview-face/dev/ndx-door.ts {ndxDoor}
 
 Outgoing (this zone → other zones):
-  → tests-2: packages/graview-face/vitest.config.ts → tests/hidden-child-process-alias.mjs
+  → tests-2: packages/graview-face/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/graview-face/vitest.config.ts → tests/test-max-workers.mjs; packages/graview-face/vitest.config.ts → tests/vitest-coverage.mjs
 
 Incoming (other zones → this zone):
-  ← tests: packages/graview-face/tests/door.test.ts → packages/graview-face/dev/ndx-door.ts; packages/graview-face/tests/places.test.ts → packages/graview-face/src/app.ts; packages/graview-face/tests/places.test.ts → packages/graview-face/src/model/spend.ts; packages/graview-face/tests/places.test.ts → packages/graview-face/src/model/work.ts; packages/graview-face/tests/places.test.ts → packages/graview-face/src/ui/pages.tsx; packages/graview-face/tests/places.test.ts → packages/graview-face/src/ui/views.tsx; packages/graview-face/tests/sync.test.ts → packages/graview-face/src/sync/engine.ts; packages/graview-face/tests/sync.test.ts → packages/graview-face/src/sync/mapping.ts; packages/graview-face/tests/sync.test.ts → packages/graview-face/src/sync/ndx-system.ts
+  ← tests: packages/graview-face/tests/door.test.ts → packages/graview-face/dev/ndx-door.ts; packages/graview-face/tests/marks.test.ts → packages/graview-face/src/app.ts; packages/graview-face/tests/marks.test.ts → packages/graview-face/src/model/code.ts; packages/graview-face/tests/marks.test.ts → packages/graview-face/src/model/graph.ts; packages/graview-face/tests/marks.test.ts → packages/graview-face/src/model/graph.ts; packages/graview-face/tests/marks.test.ts → packages/graview-face/src/ui/kit.tsx; packages/graview-face/tests/marks.test.ts → packages/graview-face/src/ui/kit.tsx; packages/graview-face/tests/marks.test.ts → packages/graview-face/src/ui/screens/zone.tsx; packages/graview-face/tests/places.test.ts → packages/graview-face/src/app.ts; packages/graview-face/tests/places.test.ts → packages/graview-face/src/model/spend.ts; packages/graview-face/tests/places.test.ts → packages/graview-face/src/model/work.ts; packages/graview-face/tests/places.test.ts → packages/graview-face/src/ui/pages.tsx; packages/graview-face/tests/places.test.ts → packages/graview-face/src/ui/views.tsx; packages/graview-face/tests/serve.test.ts → packages/graview-face/dev/hub-mount.ts; packages/graview-face/tests/sync.test.ts → packages/graview-face/src/sync/engine.ts; packages/graview-face/tests/sync.test.ts → packages/graview-face/src/sync/mapping.ts; packages/graview-face/tests/sync.test.ts → packages/graview-face/src/sync/ndx-system.ts; packages/graview-face/tests/work.test.ts → packages/graview-face/src/model/graph.ts; packages/graview-face/tests/work.test.ts → packages/graview-face/src/model/work.ts
 
 </imports>
 
 <findings>
 
-[observation] [info] 9 entry points — wide API surface, consider consolidating exports
+[observation] [info] 14 entry points — wide API surface, consider consolidating exports
 [observation] [info] High cohesion (1) — files are tightly interconnected
 [suggestion] [info] Zone "graview-face" has files across 10 directories — consider consolidating under a dedicated directory
+[anti-pattern] [info] Test-helper and fixture-generation files (dev/ndx-door.ts, scripts/make-fixture.mjs, scripts/sync-data.mjs) sit in the graview-face production zone. Pin dev/ and scripts/ to a separate tooling zone so the entry-point count reflects only the app.
 
 </findings>
 
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- 9 entry points — wide API surface, consider consolidating exports
+- 14 entry points — wide API surface, consider consolidating exports
+- High cohesion (1) — files are tightly interconnected
+- 14 entry points — wide API surface, consider consolidating exports
 - Zone "graview-face" has files across 10 directories — consider consolidating under a dedicated directory
-- [call graph] 269 internal calls, 0 outgoing, 25 incoming (cohesion: 1, coupling: 0)
+- The production zone includes dev/ndx-door.ts, which is classified as a test helper, and data and fixture generators (scripts/make-fixture.mjs, scripts/sync-data.mjs, scripts/a11y.mjs). The face's runtime surface and its dev tooling are counted as one module.
+- Test-helper and fixture-generation files (dev/ndx-door.ts, scripts/make-fixture.mjs, scripts/sync-data.mjs) sit in the graview-face production zone. Pin dev/ and scripts/ to a separate tooling zone so the entry-point count reflects only the app.
+- [call graph] 301 internal calls, 2 outgoing, 42 incoming (cohesion: 0.99, coupling: 0.01)
 
 </insights>
+
+<sub-crossings>
+
+Cross-dependencies between sub-zones:
+  graview-face/dev → graview-face/src: 1
+  graview-face/dev → graview-face/sync: 1
+  graview-face/src → graview-face/dev: 1
+  graview-face/src → graview-face/sync: 2
+  graview-face/src → graview-face/ui: 1
+  graview-face/sync → graview-face/dev: 2
+  graview-face/sync → graview-face/ui: 1
+  graview-face/ui → graview-face/src: 12
+  graview-face/ui → graview-face/sync: 1
+
+</sub-crossings>
+
+<sub-zones>
+
+This zone has 5 sub-zone(s):
+
+- **Dev** (`graview-face/dev`): 5 files, cohesion 0.67, coupling 0.33
+- **Scripts** (`graview-face/scripts`): 4 files, cohesion 0, coupling 0
+- **Src** (`graview-face/src`): 7 files, cohesion 0.6, coupling 0.4
+- **Sync** (`graview-face/sync`): 3 files, cohesion 0.4, coupling 0.6
+- **Ui** (`graview-face/ui`): 21 files, cohesion 0.88, coupling 0.12
+
+Detailed sub-zone context available in `zones/{sub-zone-id}/context.md`
+
+</sub-zones>

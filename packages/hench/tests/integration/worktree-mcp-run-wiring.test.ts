@@ -18,7 +18,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { EventEmitter } from "node:events";
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,7 @@ import { initConfig } from "../../src/store/config.js";
 import { serializeDocument } from "@n-dx/rex";
 import { cliSpawnsOnly } from "../helpers/index.js";
 import { decodeWindowsCommandLine } from "../helpers/scripted-claude-cli.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 /** The launcher a real `ndx work` exports; must resolve back to this hench. */
 const REAL_CORE_CLI = resolve(
@@ -146,7 +147,7 @@ afterEach(async () => {
     if (saved[key] === undefined) delete process.env[key];
     else process.env[key] = saved[key]!;
   }
-  await rm(sandbox, { recursive: true, force: true });
+  await removeTempDir(sandbox);
 });
 
 /**

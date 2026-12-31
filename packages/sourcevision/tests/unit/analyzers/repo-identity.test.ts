@@ -17,7 +17,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, mkdir } from "node:fs/promises";
+import { mkdtemp, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -30,6 +30,7 @@ import {
 import { readManifest } from "../../../src/analyzers/manifest.js";
 import { ManifestSchema } from "../../../src/schema/validate.js";
 import { validate } from "../../../src/schema/validate.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 let root: string;
 /** A git repo whose origin is an ssh remote. */
@@ -82,7 +83,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (root) await rm(root, { recursive: true, force: true });
+  if (root) await removeTempDir(root);
 });
 
 describe("readRepoIdentity — remote present", () => {

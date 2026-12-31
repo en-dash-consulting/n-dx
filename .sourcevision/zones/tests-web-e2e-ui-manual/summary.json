@@ -1,0 +1,31 @@
+{
+  "id": "tests-web-e2e-ui-manual",
+  "name": "Tests Web E2e Ui Manual",
+  "description": "Non-source files in packages: analyze-add-complete.spec.ts, caption.ts, preconditions.ts (+5 more)",
+  "files": [
+    "packages/web/tests/e2e-ui-manual/analyze-add-complete.spec.ts",
+    "packages/web/tests/e2e-ui-manual/helpers/caption.ts",
+    "packages/web/tests/e2e-ui-manual/helpers/preconditions.ts",
+    "packages/web/tests/e2e-ui-manual/helpers/real-vendor-project.ts",
+    "packages/web/tests/e2e-ui-manual/helpers/run-watch.ts",
+    "packages/web/tests/e2e-ui-manual/helpers/stop-dashboard.ts",
+    "packages/web/tests/e2e-ui-manual/prompt-to-completion.spec.ts",
+    "packages/web/tests/e2e-ui-manual/vendor-switch-iterations.spec.ts"
+  ],
+  "entryPoints": [
+    "packages/web/tests/e2e-ui-manual/helpers/real-vendor-project.ts",
+    "packages/web/tests/e2e-ui-manual/helpers/run-watch.ts",
+    "packages/web/tests/e2e-ui-manual/helpers/stop-dashboard.ts"
+  ],
+  "cohesion": 1,
+  "coupling": 0,
+  "fileCount": 8,
+  "lineCount": 1070,
+  "riskMetrics": {
+    "cohesion": 1,
+    "coupling": 0,
+    "riskScore": 0,
+    "riskLevel": "healthy",
+    "failsThreshold": false
+  }
+}

@@ -1021,7 +1021,9 @@ export async function generateOutputFiles(ctx: AnalyzeContext): Promise<void> {
 
     // Emit per-zone output files
     if (zonesData.zones.length > 0) {
-      emitZoneOutputs(ctx.svDir, inventory, importsData, zonesData);
+      for (const link of emitZoneOutputs(ctx.svDir, inventory, importsData, zonesData)) {
+        warn(`${dim("[output]")} skipped linked folder ${link}: zone output is not read, removed or written through a link`);
+      }
       manifest.zoneOutputs = true;
       writeManifest(ctx.absDir, manifest);
       info(`${dim("[output]")} llms.txt + CONTEXT.md + zones/ → ${dim(ctx.svDir)}`);

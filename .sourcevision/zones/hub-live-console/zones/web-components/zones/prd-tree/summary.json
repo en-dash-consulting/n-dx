@@ -1,0 +1,21 @@
+{
+  "id": "viewer/web-components/prd-tree",
+  "name": "Prd Tree",
+  "description": "4 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/components/prd-tree/completion-timeline.ts",
+    "packages/web/src/viewer/components/prd-tree/timeline-graph-model.ts",
+    "packages/web/src/viewer/components/prd-tree/timeline-graph.ts",
+    "packages/web/src/viewer/views/shipped-timeline.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/components/prd-tree/completion-timeline.ts",
+    "packages/web/src/viewer/components/prd-tree/timeline-graph-model.ts",
+    "packages/web/src/viewer/components/prd-tree/timeline-graph.ts",
+    "packages/web/src/viewer/views/shipped-timeline.ts"
+  ],
+  "cohesion": 0.73,
+  "coupling": 0.27,
+  "fileCount": 4,
+  "lineCount": 735
+}

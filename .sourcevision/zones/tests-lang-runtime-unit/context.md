@@ -5,23 +5,24 @@
 <zone>
 
 Zone: Tests Lang Runtime Unit (`tests-lang-runtime-unit`)
-Files: 8, Cohesion: 1.00, Coupling: 0.00
+Files: 9, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in packages: build-grammars.test.ts, index.test.ts, pack-calls.test.ts (+5 more)
-Lines: 901
+Lines: 1268
 
 </zone>
 
 <files>
 
-packages/lang-runtime/tests/unit/build-grammars.test.ts (TypeScript, 103 lines, test)
+packages/lang-runtime/tests/unit/build-grammars.test.ts (TypeScript, 169 lines, test)
 packages/lang-runtime/tests/unit/index.test.ts (TypeScript, 22 lines, test)
-packages/lang-runtime/tests/unit/pack-calls.test.ts (TypeScript, 114 lines, test)
-packages/lang-runtime/tests/unit/pack-entry.test.ts (TypeScript, 176 lines, test)
+packages/lang-runtime/tests/unit/pack-calls.test.ts (TypeScript, 213 lines, test)
+packages/lang-runtime/tests/unit/pack-entry.test.ts (TypeScript, 238 lines, test)
 packages/lang-runtime/tests/unit/pack.test.ts (TypeScript, 77 lines, test)
-packages/lang-runtime/tests/unit/runner.test.ts (TypeScript, 296 lines, test)
-packages/lang-runtime/tests/unit/testing/grammar.test.ts (TypeScript, 39 lines, test)
+packages/lang-runtime/tests/unit/runner.test.ts (TypeScript, 319 lines, test)
+packages/lang-runtime/tests/unit/testing/grammar.test.ts (TypeScript, 45 lines, test)
 packages/lang-runtime/tests/unit/testing/pack-golden.test.ts (TypeScript, 74 lines, test)
+packages/lang-runtime/tests/unit/toolchain-cache.test.ts (TypeScript, 111 lines, test)
 
 </files>
 
@@ -29,7 +30,7 @@ packages/lang-runtime/tests/unit/testing/pack-golden.test.ts (TypeScript, 74 lin
 
 
 Outgoing (this zone → other zones):
-  → lang-runtime: packages/lang-runtime/tests/unit/build-grammars.test.ts → packages/lang-runtime/scripts/build-grammars.mjs; packages/lang-runtime/tests/unit/index.test.ts → packages/lang-runtime/src/index.ts; packages/lang-runtime/tests/unit/pack-calls.test.ts → packages/lang-runtime/src/pack-calls.ts; packages/lang-runtime/tests/unit/pack-calls.test.ts → packages/lang-runtime/src/pack.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack-entry.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack-facts.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack-facts.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack-package.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack-package.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack.ts; packages/lang-runtime/tests/unit/pack.test.ts → packages/lang-runtime/src/pack.ts; packages/lang-runtime/tests/unit/pack.test.ts → packages/lang-runtime/src/pack.ts; packages/lang-runtime/tests/unit/runner.test.ts → packages/lang-runtime/scripts/build-grammars.mjs; packages/lang-runtime/tests/unit/runner.test.ts → packages/lang-runtime/src/pack.ts; packages/lang-runtime/tests/unit/runner.test.ts → packages/lang-runtime/src/runner.ts; packages/lang-runtime/tests/unit/runner.test.ts → packages/lang-runtime/src/runner.ts; packages/lang-runtime/tests/unit/runner.test.ts → packages/lang-runtime/src/testing/grammar.ts; packages/lang-runtime/tests/unit/testing/grammar.test.ts → packages/lang-runtime/src/testing/grammar.ts; packages/lang-runtime/tests/unit/testing/pack-golden.test.ts → packages/lang-runtime/src/testing/pack-golden.ts; packages/lang-runtime/tests/unit/testing/pack-golden.test.ts → packages/lang-runtime/src/testing/pack-golden.ts
+  → lang-runtime: packages/lang-runtime/tests/unit/build-grammars.test.ts → packages/lang-runtime/scripts/build-grammars.mjs; packages/lang-runtime/tests/unit/index.test.ts → packages/lang-runtime/src/index.ts; packages/lang-runtime/tests/unit/pack-calls.test.ts → packages/lang-runtime/src/pack-calls.ts; packages/lang-runtime/tests/unit/pack-calls.test.ts → packages/lang-runtime/src/pack.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack-entry.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack-facts.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack-facts.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack-package.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack-package.ts; packages/lang-runtime/tests/unit/pack-entry.test.ts → packages/lang-runtime/src/pack.ts; packages/lang-runtime/tests/unit/pack.test.ts → packages/lang-runtime/src/pack.ts; packages/lang-runtime/tests/unit/pack.test.ts → packages/lang-runtime/src/pack.ts; packages/lang-runtime/tests/unit/runner.test.ts → packages/lang-runtime/scripts/build-grammars.mjs; packages/lang-runtime/tests/unit/runner.test.ts → packages/lang-runtime/src/pack.ts; packages/lang-runtime/tests/unit/runner.test.ts → packages/lang-runtime/src/runner.ts; packages/lang-runtime/tests/unit/runner.test.ts → packages/lang-runtime/src/runner.ts; packages/lang-runtime/tests/unit/runner.test.ts → packages/lang-runtime/src/testing/grammar.ts; packages/lang-runtime/tests/unit/testing/grammar.test.ts → packages/lang-runtime/src/testing/grammar.ts; packages/lang-runtime/tests/unit/testing/pack-golden.test.ts → packages/lang-runtime/src/testing/pack-golden.ts; packages/lang-runtime/tests/unit/testing/pack-golden.test.ts → packages/lang-runtime/src/testing/pack-golden.ts; packages/lang-runtime/tests/unit/toolchain-cache.test.ts → packages/lang-runtime/scripts/build-grammars.mjs
 
 </imports>
 
@@ -42,6 +43,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 26 internal calls, 73 outgoing, 0 incoming (cohesion: 0.26, coupling: 0.74)
+- [call graph] 95 internal calls, 98 outgoing, 0 incoming (cohesion: 0.49, coupling: 0.51)
 
 </insights>

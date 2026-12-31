@@ -5,74 +5,119 @@
 <zone>
 
 Zone: Tests Unit (`tests-unit`)
-Files: 59, Cohesion: 1.00, Coupling: 0.00
+Files: 104, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in tests: architecture-gate-reporting.test.js, check-dependency-drift.test.js, check-lockfile-integrity.test.js (+56 more)
-Lines: 13861
+Lines: 23251
 
 </zone>
 
 <files>
 
-tests/unit/architecture-gate-reporting.test.js (JavaScript, 119 lines, test)
+tests/unit/architecture-gate-reporting.test.js (JavaScript, 118 lines, test)
+tests/unit/assistant-guidance-selection.test.js (JavaScript, 87 lines, test)
+tests/unit/assistant-managed-block.test.js (JavaScript, 89 lines, test)
+tests/unit/build-exe.test.js (JavaScript, 296 lines, test)
+tests/unit/check-analysis-age.test.js (JavaScript, 111 lines, test)
 tests/unit/check-dependency-drift.test.js (JavaScript, 149 lines, test)
 tests/unit/check-lockfile-integrity.test.js (JavaScript, 180 lines, test)
-tests/unit/child-lifecycle.test.js (JavaScript, 667 lines, test)
-tests/unit/claude-discovery.test.js (JavaScript, 253 lines, test)
+tests/unit/child-lifecycle.test.js (JavaScript, 726 lines, test)
+tests/unit/claude-discovery-hench-migration.test.js (JavaScript, 133 lines, test)
+tests/unit/claude-discovery-tracked-local.test.js (JavaScript, 101 lines, test)
+tests/unit/claude-discovery.test.js (JavaScript, 313 lines, test)
 tests/unit/claude-mcp-pinned-registration.test.js (JavaScript, 169 lines, test)
 tests/unit/claude-mcp-scope-flag.test.js (JavaScript, 172 lines, test)
-tests/unit/cli-identity.test.js (JavaScript, 145 lines, test)
-tests/unit/cli-log.test.js (JavaScript, 184 lines, test)
+tests/unit/cli-identity.test.js (JavaScript, 173 lines, test)
+tests/unit/cli-log.test.js (JavaScript, 223 lines, test)
 tests/unit/cli-smoke-parity.test.js (JavaScript, 1044 lines, test)
+tests/unit/cli-timeout-default-parity.test.js (JavaScript, 19 lines, test)
 tests/unit/cli-timeout-schema.test.js (JavaScript, 38 lines, test)
-tests/unit/cli-timeout.test.js (JavaScript, 178 lines, test)
+tests/unit/cli-timeout.test.js (JavaScript, 246 lines, test)
+tests/unit/codex-hub-read-boundary.test.js (JavaScript, 45 lines, test)
 tests/unit/color-env-neutralized.test.js (JavaScript, 97 lines, test)
-tests/unit/command-effects.test.js (JavaScript, 296 lines, test)
+tests/unit/command-effects.test.js (JavaScript, 303 lines, test)
 tests/unit/commit-trailers.test.js (JavaScript, 203 lines, test)
+tests/unit/config-language-parity.test.js (JavaScript, 26 lines, test)
 tests/unit/config-repair.test.js (JavaScript, 91 lines, test)
-tests/unit/core-layout-routing.test.js (JavaScript, 252 lines, test)
+tests/unit/core-layout-routing.test.js (JavaScript, 266 lines, test)
+tests/unit/core-rex-resolution.test.js (JavaScript, 114 lines, test)
+tests/unit/coverage-lines.test.js (JavaScript, 38 lines, test)
+tests/unit/coverage-overlap.test.js (JavaScript, 112 lines, test)
+tests/unit/desktop-release-workflow.test.js (JavaScript, 298 lines, test)
 tests/unit/experimental-flags.test.js (JavaScript, 52 lines, test)
-tests/unit/export-sanitize.test.js (JavaScript, 415 lines, test)
-tests/unit/file-permissions.test.js (JavaScript, 334 lines, test)
-tests/unit/git-preflight.test.js (JavaScript, 245 lines, test)
-tests/unit/help.test.js (JavaScript, 271 lines, test)
+tests/unit/export-sanitize.test.js (JavaScript, 424 lines, test)
+tests/unit/extension-config-schema.test.js (JavaScript, 122 lines, test)
+tests/unit/extension-discovery.test.js (JavaScript, 684 lines, test)
+tests/unit/extension-dispatch.test.js (JavaScript, 392 lines, test)
+tests/unit/extension-env.test.js (JavaScript, 155 lines, test)
+tests/unit/extension-manifest.test.js (JavaScript, 385 lines, test)
+tests/unit/extensions-command.test.js (JavaScript, 660 lines, test)
+tests/unit/file-permissions.test.js (JavaScript, 345 lines, test)
+tests/unit/git-preflight.test.js (JavaScript, 590 lines, test)
+tests/unit/help.test.js (JavaScript, 288 lines, test)
+tests/unit/helper-command-parse.test.js (JavaScript, 49 lines, test)
+tests/unit/hench-boolean-settings-parity.test.js (JavaScript, 48 lines, test)
+tests/unit/hench-mcp-contract.test.js (JavaScript, 441 lines, test)
+tests/unit/hermetic-env-credentials.test.js (JavaScript, 49 lines, test)
+tests/unit/hermetic-worker-env.test.js (JavaScript, 125 lines, test)
 tests/unit/hidden-child-process.test.js (JavaScript, 82 lines, test)
+tests/unit/hub-faults.test.js (JavaScript, 116 lines, test)
+tests/unit/hub-replacement.test.js (JavaScript, 254 lines, test)
+tests/unit/ignored-root-config.test.js (JavaScript, 73 lines, test)
 tests/unit/init-dir-labels.test.js (JavaScript, 68 lines, test)
-tests/unit/init-llm.test.js (JavaScript, 1413 lines, test)
-tests/unit/install-identity.test.js (JavaScript, 399 lines, test)
+tests/unit/init-llm.test.js (JavaScript, 1461 lines, test)
+tests/unit/init-model-confirmation.test.js (JavaScript, 92 lines, test)
+tests/unit/install-identity.test.js (JavaScript, 420 lines, test)
+tests/unit/listen-loopback.test.js (JavaScript, 26 lines, test)
+tests/unit/local-config-status.test.js (JavaScript, 54 lines, test)
+tests/unit/local-endpoint-parity.test.js (JavaScript, 84 lines, test)
 tests/unit/mcp-shim-roots.test.js (JavaScript, 288 lines, test)
 tests/unit/migrate-chain.test.js (JavaScript, 159 lines, test)
-tests/unit/migrate-layout.test.js (JavaScript, 423 lines, test)
+tests/unit/migrate-layout.test.js (JavaScript, 472 lines, test)
 tests/unit/narration-status.test.js (JavaScript, 96 lines, test)
-tests/unit/ndx-gitignore-template.test.js (JavaScript, 122 lines, test)
-tests/unit/ndx-home-isolated.test.js (JavaScript, 19 lines, test)
+tests/unit/ndx-gitignore-template.test.js (JavaScript, 133 lines, test)
+tests/unit/ndx-home-isolated.test.js (JavaScript, 20 lines, test)
+tests/unit/notice-color.test.js (JavaScript, 32 lines, test)
 tests/unit/primer-preference.test.js (JavaScript, 201 lines, test)
-tests/unit/project-config-strict.test.js (JavaScript, 44 lines, test)
+tests/unit/project-config-strict.test.js (JavaScript, 73 lines, test)
 tests/unit/refresh-artifacts.test.js (JavaScript, 32 lines, test)
 tests/unit/refresh-plan.test.js (JavaScript, 108 lines, test)
 tests/unit/refresh-validate.test.js (JavaScript, 335 lines, test)
-tests/unit/release-version-script.test.js (JavaScript, 78 lines, test)
+tests/unit/release-validation.test.js (JavaScript, 64 lines, test)
+tests/unit/release-version-script.test.js (JavaScript, 81 lines, test)
 tests/unit/resolve-existing-dir.test.js (JavaScript, 119 lines, test)
 tests/unit/run-summary.test.js (JavaScript, 315 lines, test)
-tests/unit/select-suites.test.js (JavaScript, 434 lines, test)
+tests/unit/run-vitest-bind-aware.test.js (JavaScript, 144 lines, test)
+tests/unit/select-suites.test.js (JavaScript, 787 lines, test)
 tests/unit/self-heal-confirm.test.js (JavaScript, 505 lines, test)
-tests/unit/setup-session-env.test.js (JavaScript, 25 lines, test)
+tests/unit/setup-exit-trace.test.js (JavaScript, 75 lines, test)
 tests/unit/slug-drift-message.test.js (JavaScript, 96 lines, test)
+tests/unit/source-build.test.js (JavaScript, 334 lines, test)
+tests/unit/spawn-credentials-cli.test.js (JavaScript, 28 lines, test)
 tests/unit/stale-check.test.js (JavaScript, 150 lines, test)
-tests/unit/stale-dist-declaration.test.js (JavaScript, 78 lines, test)
+tests/unit/stale-dist-declaration.test.js (JavaScript, 82 lines, test)
 tests/unit/stale-dist.test.js (JavaScript, 127 lines, test)
 tests/unit/terminate-by-pid-result-unused.test.js (JavaScript, 85 lines, test)
-tests/unit/token-pricing-parity.test.js (JavaScript, 118 lines, test)
-tests/unit/tree-kill-parity.test.js (JavaScript, 69 lines, test)
-tests/unit/update-check.test.js (JavaScript, 271 lines, test)
+tests/unit/test-max-workers.test.js (JavaScript, 42 lines, test)
+tests/unit/token-pricing-parity.test.js (JavaScript, 131 lines, test)
+tests/unit/tree-kill-parity.test.js (JavaScript, 75 lines, test)
+tests/unit/unit-tier-guard.test.js (JavaScript, 414 lines, test)
+tests/unit/unit-tier-register-script.test.js (JavaScript, 49 lines, test)
+tests/unit/update-check.test.js (JavaScript, 294 lines, test)
+tests/unit/validation-bench.test.js (JavaScript, 574 lines, test)
 tests/unit/verify-release-sync.test.js (JavaScript, 92 lines, test)
 tests/unit/vitest-timeout-policy.test.js (JavaScript, 160 lines, test)
-tests/unit/web-hub-mode.test.js (JavaScript, 251 lines, test)
+tests/unit/web-hub-mode.test.js (JavaScript, 519 lines, test)
 tests/unit/web-hub-status.test.js (JavaScript, 190 lines, test)
 tests/unit/web-port-occupant.test.js (JavaScript, 944 lines, test)
-tests/unit/win-spawn.test.js (JavaScript, 168 lines, test)
-tests/unit/windows-quoting-parity.test.js (JavaScript, 158 lines, test)
-tests/unit/windows-spawn-compat.test.js (JavaScript, 85 lines, test)
+tests/unit/web-preview-removed.test.js (JavaScript, 23 lines, test)
+tests/unit/web-stale-server.test.js (JavaScript, 290 lines, test)
+tests/unit/web-stop-permission.test.js (JavaScript, 126 lines, test)
+tests/unit/win-spawn.test.js (JavaScript, 330 lines, test)
+tests/unit/windows-quoting-parity.test.js (JavaScript, 308 lines, test)
+tests/unit/windows-spawn-compat.test.js (JavaScript, 88 lines, test)
+tests/unit/worker-claude-config-dir.test.js (JavaScript, 87 lines, test)
+tests/unit/zone-type.test.js (JavaScript, 55 lines, test)
 
 </files>
 
@@ -80,12 +125,11 @@ tests/unit/windows-spawn-compat.test.js (JavaScript, 85 lines, test)
 
 
 Outgoing (this zone → other zones):
-  → core: tests/unit/child-lifecycle.test.js → packages/core/child-lifecycle.js; tests/unit/claude-discovery.test.js → packages/core/claude-integration.js; tests/unit/claude-discovery.test.js → packages/core/win-spawn.js; tests/unit/claude-mcp-pinned-registration.test.js → packages/core/assistant-assets.js; tests/unit/claude-mcp-pinned-registration.test.js → packages/core/assistant-integration.js; tests/unit/claude-mcp-pinned-registration.test.js → packages/core/claude-integration.js; tests/unit/claude-mcp-pinned-registration.test.js → packages/core/win-spawn.js; tests/unit/claude-mcp-scope-flag.test.js → packages/core/assistant-assets.js; tests/unit/claude-mcp-scope-flag.test.js → packages/core/claude-integration.js; tests/unit/claude-mcp-scope-flag.test.js → packages/core/win-spawn.js; tests/unit/cli-identity.test.js → packages/core/cli-identity.js; tests/unit/cli-log.test.js → packages/core/cli-log.js; tests/unit/cli-timeout-schema.test.js → packages/core/config.js; tests/unit/cli-timeout.test.js → packages/core/cli-timeout.js; tests/unit/command-effects.test.js → packages/core/command-effects.js; tests/unit/command-effects.test.js → packages/core/help.js; tests/unit/commit-trailers.test.js → packages/core/commit-trailers.js; tests/unit/config-repair.test.js → packages/core/config.js; tests/unit/core-layout-routing.test.js → packages/core/assistant-assets.js; tests/unit/core-layout-routing.test.js → packages/core/export.js; tests/unit/core-layout-routing.test.js → packages/core/pair-programming.js; tests/unit/core-layout-routing.test.js → packages/core/refresh-artifacts.js; tests/unit/core-layout-routing.test.js → packages/core/refresh-validate.js; tests/unit/core-layout-routing.test.js → packages/core/self-heal-confirm.js; tests/unit/core-layout-routing.test.js → packages/core/web.js; tests/unit/experimental-flags.test.js → packages/core/config.js; tests/unit/export-sanitize.test.js → packages/core/export.js; tests/unit/file-permissions.test.js → packages/core/file-permissions.js; tests/unit/git-preflight.test.js → packages/core/git-preflight.js; tests/unit/help.test.js → packages/core/help.js; tests/unit/init-dir-labels.test.js → packages/core/init-summary.js; tests/unit/init-dir-labels.test.js → packages/core/layout.js; tests/unit/init-llm.test.js → packages/core/init-llm.js; tests/unit/install-identity.test.js → packages/core/install-identity.js; tests/unit/mcp-shim-roots.test.js → packages/core/mcp-shim.js; tests/unit/migrate-chain.test.js → packages/core/migrate-chain.js; tests/unit/migrate-layout.test.js → packages/core/layout.js; tests/unit/migrate-layout.test.js → packages/core/migrate-layout.js; tests/unit/narration-status.test.js → packages/core/narration-status.js; tests/unit/primer-preference.test.js → packages/core/pair-programming.js; tests/unit/project-config-strict.test.js → packages/core/config.js; tests/unit/refresh-artifacts.test.js → packages/core/refresh-artifacts.js; tests/unit/refresh-plan.test.js → packages/core/refresh-plan.js; tests/unit/refresh-validate.test.js → packages/core/refresh-validate.js; tests/unit/resolve-existing-dir.test.js → packages/core/resolve-existing-dir.js; tests/unit/run-summary.test.js → packages/core/run-summary.js; tests/unit/select-suites.test.js → scripts/lib/select-suites.mjs; tests/unit/self-heal-confirm.test.js → packages/core/self-heal-confirm.js; tests/unit/stale-check.test.js → packages/core/stale-check.js; tests/unit/stale-dist.test.js → scripts/lib/stale-dist.mjs; tests/unit/tree-kill-parity.test.js → packages/core/child-lifecycle.js; tests/unit/update-check.test.js → packages/core/update-check.js; tests/unit/web-hub-mode.test.js → packages/core/web.js; tests/unit/web-hub-status.test.js → packages/core/web.js; tests/unit/web-port-occupant.test.js → packages/core/web.js; tests/unit/win-spawn.test.js → packages/core/win-spawn.js; tests/unit/windows-quoting-parity.test.js → packages/core/config.js; tests/unit/windows-quoting-parity.test.js → packages/core/win-spawn.js
-  → hench: tests/unit/ndx-gitignore-template.test.js → packages/hench/src/store/artifacts.ts
-  → llm-client: tests/unit/cli-log.test.js → packages/llm-client/src/cli-log.ts; tests/unit/tree-kill-parity.test.js → packages/llm-client/src/process-tree.ts; tests/unit/windows-quoting-parity.test.js → packages/llm-client/src/exec.ts
-  → scripts: tests/unit/check-dependency-drift.test.js → scripts/check-dependency-drift.mjs; tests/unit/check-lockfile-integrity.test.js → scripts/check-lockfile-integrity.mjs; tests/unit/cli-smoke-parity.test.js → scripts/cli-smoke-parity.mjs; tests/unit/verify-release-sync.test.js → scripts/verify-release-sync.mjs
-  → tests-2: tests/unit/hidden-child-process.test.js → tests/hidden-child-process.js
-  → tests-helpers: tests/unit/release-version-script.test.js → tests/helpers/posix-shell.js; tests/unit/slug-drift-message.test.js → tests/helpers/slug-drift-message.js; tests/unit/web-port-occupant.test.js → tests/helpers/symlink-support.js
+  → hench: tests/unit/hench-boolean-settings-parity.test.js → packages/hench/src/schema/validate.ts; tests/unit/ndx-gitignore-template.test.js → packages/hench/src/store/artifacts.ts
+  → llm-client: tests/unit/cli-log.test.js → packages/llm-client/src/cli-log.ts; tests/unit/cli-log.test.js → packages/llm-client/src/exec.ts; tests/unit/local-endpoint-parity.test.js → packages/llm-client/src/local-endpoint.ts; tests/unit/tree-kill-parity.test.js → packages/llm-client/src/parent-watch.ts; tests/unit/tree-kill-parity.test.js → packages/llm-client/src/process-tree.ts; tests/unit/windows-quoting-parity.test.js → packages/llm-client/src/command-path.ts; tests/unit/windows-quoting-parity.test.js → packages/llm-client/src/exec.ts
+  → orchestration-core: tests/unit/assistant-guidance-selection.test.js → packages/core/assistant-assets.js; tests/unit/assistant-managed-block.test.js → packages/core/assistant-assets.js; tests/unit/build-exe.test.js → scripts/build-exe.mjs; tests/unit/check-analysis-age.test.js → scripts/check-analysis-age.mjs; tests/unit/check-dependency-drift.test.js → scripts/check-dependency-drift.mjs; tests/unit/check-lockfile-integrity.test.js → scripts/check-lockfile-integrity.mjs; tests/unit/child-lifecycle.test.js → packages/core/child-lifecycle.js; tests/unit/claude-discovery-hench-migration.test.js → packages/core/claude-integration.js; tests/unit/claude-discovery-hench-migration.test.js → packages/core/win-spawn.js; tests/unit/claude-discovery-tracked-local.test.js → packages/core/claude-integration.js; tests/unit/claude-discovery.test.js → packages/core/claude-integration.js; tests/unit/claude-discovery.test.js → packages/core/win-spawn.js; tests/unit/claude-mcp-pinned-registration.test.js → packages/core/assistant-assets.js; tests/unit/claude-mcp-pinned-registration.test.js → packages/core/assistant-integration.js; tests/unit/claude-mcp-pinned-registration.test.js → packages/core/claude-integration.js; tests/unit/claude-mcp-pinned-registration.test.js → packages/core/win-spawn.js; tests/unit/claude-mcp-scope-flag.test.js → packages/core/assistant-assets.js; tests/unit/claude-mcp-scope-flag.test.js → packages/core/claude-integration.js; tests/unit/claude-mcp-scope-flag.test.js → packages/core/win-spawn.js; tests/unit/cli-identity.test.js → packages/core/cli-identity.js; tests/unit/cli-log.test.js → packages/core/cli-log.js; tests/unit/cli-log.test.js → packages/core/win-spawn.js; tests/unit/cli-smoke-parity.test.js → scripts/cli-smoke-parity.mjs; tests/unit/cli-timeout-default-parity.test.js → packages/core/cli-timeout.js; tests/unit/cli-timeout-default-parity.test.js → packages/core/config.js; tests/unit/cli-timeout-schema.test.js → packages/core/config.js; tests/unit/cli-timeout.test.js → packages/core/cli-timeout.js; tests/unit/codex-hub-read-boundary.test.js → scripts/probe-codex-hub-read-boundary.mjs; tests/unit/command-effects.test.js → packages/core/command-effects.js; tests/unit/command-effects.test.js → packages/core/help.js; tests/unit/commit-trailers.test.js → packages/core/commit-trailers.js; tests/unit/config-repair.test.js → packages/core/config.js; tests/unit/core-layout-routing.test.js → packages/core/assistant-assets.js; tests/unit/core-layout-routing.test.js → packages/core/export.js; tests/unit/core-layout-routing.test.js → packages/core/pair-programming.js; tests/unit/core-layout-routing.test.js → packages/core/refresh-artifacts.js; tests/unit/core-layout-routing.test.js → packages/core/refresh-validate.js; tests/unit/core-layout-routing.test.js → packages/core/self-heal-confirm.js; tests/unit/core-layout-routing.test.js → packages/core/web.js; tests/unit/core-rex-resolution.test.js → packages/core/pair-programming.js; tests/unit/coverage-lines.test.js → scripts/coverage-lines.mjs; tests/unit/coverage-overlap.test.js → scripts/coverage-overlap.mjs; tests/unit/experimental-flags.test.js → packages/core/config.js; tests/unit/export-sanitize.test.js → packages/core/export.js; tests/unit/extension-config-schema.test.js → packages/core/extension-config-schema.js; tests/unit/extension-discovery.test.js → packages/core/extension-discovery.js; tests/unit/extension-discovery.test.js → packages/core/extension-state.js; tests/unit/extension-dispatch.test.js → packages/core/extension-dispatch.js; tests/unit/extension-dispatch.test.js → packages/core/extension-state.js; tests/unit/extension-dispatch.test.js → packages/core/extensions-command.js; tests/unit/extension-env.test.js → packages/core/extension-env.js; tests/unit/extension-manifest.test.js → packages/core/extension-manifest.js; tests/unit/extensions-command.test.js → packages/core/extension-state.js; tests/unit/extensions-command.test.js → packages/core/extensions-command.js; tests/unit/file-permissions.test.js → packages/core/file-permissions.js; tests/unit/git-preflight.test.js → packages/core/git-preflight.js; tests/unit/help.test.js → packages/core/help.js; tests/unit/helper-command-parse.test.js → packages/core/config.js; tests/unit/hench-boolean-settings-parity.test.js → packages/core/config.js; tests/unit/hench-mcp-contract.test.js → packages/core/assistant-assets.js; tests/unit/hub-faults.test.js → packages/core/extension-env.js; tests/unit/hub-faults.test.js → packages/core/hub-replacement.js; tests/unit/hub-replacement.test.js → packages/core/hub-replacement.js; tests/unit/ignored-root-config.test.js → packages/core/config.js; tests/unit/init-dir-labels.test.js → packages/core/init-summary.js; tests/unit/init-dir-labels.test.js → packages/core/layout.js; tests/unit/init-llm.test.js → packages/core/init-llm.js; tests/unit/install-identity.test.js → packages/core/install-identity.js; tests/unit/local-config-status.test.js → packages/core/local-config-status.js; tests/unit/local-endpoint-parity.test.js → packages/core/config.js; tests/unit/mcp-shim-roots.test.js → packages/core/mcp-shim.js; tests/unit/migrate-chain.test.js → packages/core/migrate-chain.js; tests/unit/migrate-layout.test.js → packages/core/layout.js; tests/unit/migrate-layout.test.js → packages/core/migrate-layout.js; tests/unit/narration-status.test.js → packages/core/narration-status.js; tests/unit/notice-color.test.js → packages/core/cli-brand.js; tests/unit/notice-color.test.js → packages/core/stale-check.js; tests/unit/notice-color.test.js → packages/core/update-check.js; tests/unit/primer-preference.test.js → packages/core/pair-programming.js; tests/unit/project-config-strict.test.js → packages/core/config.js; tests/unit/refresh-artifacts.test.js → packages/core/refresh-artifacts.js; tests/unit/refresh-plan.test.js → packages/core/refresh-plan.js; tests/unit/refresh-validate.test.js → packages/core/refresh-validate.js; tests/unit/release-validation.test.js → scripts/lib/select-suites.mjs; tests/unit/resolve-existing-dir.test.js → packages/core/resolve-existing-dir.js; tests/unit/run-summary.test.js → packages/core/run-summary.js; tests/unit/select-suites.test.js → scripts/lib/select-suites.mjs; tests/unit/select-suites.test.js → scripts/lib/workspace-manifests.mjs; tests/unit/self-heal-confirm.test.js → packages/core/self-heal-confirm.js; tests/unit/source-build.test.js → packages/core/source-build.js; tests/unit/source-build.test.js → packages/core/win-spawn.js; tests/unit/spawn-credentials-cli.test.js → packages/core/config.js; tests/unit/spawn-credentials-cli.test.js → packages/core/win-spawn.js; tests/unit/stale-check.test.js → packages/core/stale-check.js; tests/unit/stale-dist.test.js → scripts/lib/stale-dist.mjs; tests/unit/tree-kill-parity.test.js → packages/core/child-lifecycle.js; tests/unit/unit-tier-guard.test.js → packages/core/win-spawn.js; tests/unit/unit-tier-register-script.test.js → scripts/unit-tier-register.mjs; tests/unit/update-check.test.js → packages/core/update-check.js; tests/unit/validation-bench.test.js → scripts/bench/lib/batch.mjs; tests/unit/validation-bench.test.js → scripts/bench/lib/gate-output.mjs; tests/unit/validation-bench.test.js → scripts/bench/lib/plan.mjs; tests/unit/validation-bench.test.js → scripts/bench/lib/samples.mjs; tests/unit/validation-bench.test.js → scripts/bench/lib/settle.mjs; tests/unit/validation-bench.test.js → scripts/bench/lib/stop.mjs; tests/unit/validation-bench.test.js → scripts/bench/lib/summary.mjs; tests/unit/validation-bench.test.js → scripts/lib/workspace-manifests.mjs; tests/unit/verify-release-sync.test.js → scripts/verify-release-sync.mjs; tests/unit/web-hub-mode.test.js → packages/core/web.js; tests/unit/web-hub-status.test.js → packages/core/web.js; tests/unit/web-port-occupant.test.js → packages/core/web.js; tests/unit/web-preview-removed.test.js → packages/core/web.js; tests/unit/web-stale-server.test.js → packages/core/build-identity.mjs; tests/unit/web-stale-server.test.js → packages/core/web.js; tests/unit/web-stale-server.test.js → scripts/lib/stale-dist.mjs; tests/unit/web-stop-permission.test.js → packages/core/layout.js; tests/unit/web-stop-permission.test.js → packages/core/web.js; tests/unit/win-spawn.test.js → packages/core/win-spawn.js; tests/unit/windows-quoting-parity.test.js → packages/core/config.js; tests/unit/windows-quoting-parity.test.js → packages/core/win-spawn.js; tests/unit/worker-claude-config-dir.test.js → packages/core/assistant-assets.js; tests/unit/worker-claude-config-dir.test.js → packages/core/claude-integration.js; tests/unit/worker-claude-config-dir.test.js → packages/core/win-spawn.js
+  → tests-2: tests/unit/coverage-overlap.test.js → tests/vitest-isolation.mjs; tests/unit/hermetic-env-credentials.test.js → tests/hermetic-harness.mjs; tests/unit/hermetic-worker-env.test.js → tests/hermetic-harness.mjs; tests/unit/hidden-child-process.test.js → tests/hidden-child-process.js; tests/unit/test-max-workers.test.js → tests/test-max-workers.mjs; tests/unit/unit-tier-guard.test.js → tests/unit-tier-guard.mjs; tests/unit/unit-tier-guard.test.js → tests/unit-tier-wait-scan.mjs; tests/unit/worker-claude-config-dir.test.js → tests/hermetic-harness.mjs
+  → tests-helpers: tests/unit/hench-mcp-contract.test.js → tests/helpers/hench-mcp-contract.js; tests/unit/hub-faults.test.js → tests/helpers/listen-loopback.js; tests/unit/listen-loopback.test.js → tests/helpers/listen-loopback.js; tests/unit/release-version-script.test.js → tests/helpers/posix-shell.js; tests/unit/slug-drift-message.test.js → tests/helpers/slug-drift-message.js; tests/unit/web-port-occupant.test.js → tests/helpers/symlink-support.js; tests/unit/web-stop-permission.test.js → tests/helpers/listen-loopback.js; tests/unit/zone-type.test.js → tests/helpers/zone-type.js
 
 </imports>
 
@@ -98,6 +142,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 550 internal calls, 1060 outgoing, 0 incoming (cohesion: 0.34, coupling: 0.66)
+- [call graph] 1780 internal calls, 1895 outgoing, 0 incoming (cohesion: 0.48, coupling: 0.52)
 
 </insights>

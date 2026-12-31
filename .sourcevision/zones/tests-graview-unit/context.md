@@ -5,21 +5,24 @@
 <zone>
 
 Zone: Tests Graview Unit (`tests-graview-unit`)
-Files: 6, Cohesion: 1.00, Coupling: 0.00
+Files: 9, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in packages: declaration.test.ts, document.test.ts, graview-bin.test.ts (+3 more)
-Lines: 685
+Lines: 1185
 
 </zone>
 
 <files>
 
+packages/graview/tests/unit/code.test.ts (TypeScript, 110 lines, test)
 packages/graview/tests/unit/declaration.test.ts (TypeScript, 28 lines, test)
-packages/graview/tests/unit/document.test.ts (TypeScript, 122 lines, test)
-packages/graview/tests/unit/graview-bin.test.ts (TypeScript, 88 lines, test)
+packages/graview/tests/unit/document.test.ts (TypeScript, 143 lines, test)
+packages/graview/tests/unit/face.test.ts (TypeScript, 49 lines, test)
+packages/graview/tests/unit/fit.test.ts (TypeScript, 213 lines, test)
+packages/graview/tests/unit/graview-bin.test.ts (TypeScript, 174 lines, test)
 packages/graview/tests/unit/hub.test.ts (TypeScript, 65 lines, test)
 packages/graview/tests/unit/snapshot-file.test.ts (TypeScript, 56 lines, test)
-packages/graview/tests/unit/snapshot.test.ts (TypeScript, 326 lines, test)
+packages/graview/tests/unit/snapshot.test.ts (TypeScript, 347 lines, test)
 
 </files>
 
@@ -27,8 +30,8 @@ packages/graview/tests/unit/snapshot.test.ts (TypeScript, 326 lines, test)
 
 
 Outgoing (this zone → other zones):
-  → graview: packages/graview/tests/unit/declaration.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/document.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/document.test.ts → packages/graview/src/rex-gateway.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/graview-bin.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/hub.test.ts → packages/graview/src/hub.ts; packages/graview/tests/unit/hub.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/canonical.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/snapshot-file.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/types.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/canonical.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/snapshot.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/sources/code.ts
-  → tests-packages: packages/graview/tests/unit/snapshot.test.ts → packages/graview/tests/helpers/project.ts
+  → graview: packages/graview/tests/unit/code.test.ts → packages/graview/src/sources/code.ts; packages/graview/tests/unit/code.test.ts → packages/graview/src/sourcevision-gateway.ts; packages/graview/tests/unit/declaration.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/document.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/document.test.ts → packages/graview/src/rex-gateway.ts; packages/graview/tests/unit/face.test.ts → packages/graview/src/face.ts; packages/graview/tests/unit/face.test.ts → packages/graview/src/face.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/emit.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/fit.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/snapshot.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/types.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/graview-bin.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/hub.test.ts → packages/graview/src/hub.ts; packages/graview/tests/unit/hub.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/canonical.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/snapshot-file.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/types.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/canonical.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/snapshot.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/sources/code.ts
+  → tests-packages: packages/graview/tests/unit/fit.test.ts → packages/graview/tests/helpers/project.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/tests/helpers/project.ts
 
 </imports>
 
@@ -41,6 +44,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 27 internal calls, 95 outgoing, 0 incoming (cohesion: 0.22, coupling: 0.78)
+- [call graph] 54 internal calls, 167 outgoing, 0 incoming (cohesion: 0.24, coupling: 0.76)
 
 </insights>

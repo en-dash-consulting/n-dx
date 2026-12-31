@@ -1,7 +1,8 @@
 /**
- * The merge queue only merges once main's four required checks report on the
+ * The merge queue only merges once main's required checks report on the
  * merge_group run it builds. ci.yml must therefore trigger on merge_group and
- * keep the required check names. Read as text: no YAML dependency.
+ * keep the check names below stable (TESTING.md, "Required CI check", says
+ * which ones the ruleset requires). Read as text: no YAML dependency.
  */
 
 import { describe, it, expect } from "vitest";

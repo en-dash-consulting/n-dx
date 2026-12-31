@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { commitPlacements, placementMessage, placementPathspec, placementSubject } from "../../../src/server/placement-commit.js";
+import { RM_RETRY, removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 const one = { change: "c-1", changeTitle: "Fix the slider", targetTitle: "Dashboard on the v2 model" };
 const two = { change: "c-2", changeTitle: "Stop the PUT spam", targetTitle: "Run controls" };
@@ -71,11 +72,11 @@ describe("commitPlacements against a real repository", () => {
     git("commit", "-q", "-m", "init");
   });
 
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => removeTempDirSync(dir));
 
   it("commits the move out of the Inbox and nothing else, staged work included", async () => {
     // The placement: a leaves the Inbox.
-    rmSync(join(dir, ".rex/changes/inbox/a"), { recursive: true });
+    rmSync(join(dir, ".rex/changes/inbox/a"), { ...RM_RETRY, recursive: true });
     write(".rex/changes/a/index.md", "a\n");
     // The operator's own work: an edit, a staged edit, and an unrelated PRD edit.
     write("src.ts", "v2\n");
@@ -110,7 +111,7 @@ describe("commitPlacements against a real repository", () => {
       const outcome = await commitPlacements(plain, join(plain, ".rex"), { written: ["changes/a/index.md"], deletedFiles: [] }, [one]);
       expect(outcome).toEqual({ skipped: "the project is not a git repository" });
     } finally {
-      rmSync(plain, { recursive: true, force: true });
+      removeTempDirSync(plain);
     }
   });
 

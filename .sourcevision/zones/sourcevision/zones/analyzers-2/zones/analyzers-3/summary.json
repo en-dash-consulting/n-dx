@@ -1,0 +1,21 @@
+{
+  "id": "sourcevision/analyzers-2/analyzers-3",
+  "name": "Analyzers 3",
+  "description": "4 files, primarily TypeScript",
+  "files": [
+    "packages/sourcevision/src/analyzers/context.ts",
+    "packages/sourcevision/src/analyzers/llms-txt.ts",
+    "packages/sourcevision/src/analyzers/risk-scoring.ts",
+    "packages/sourcevision/src/util/redact-literals.ts"
+  ],
+  "entryPoints": [
+    "packages/sourcevision/src/analyzers/context.ts",
+    "packages/sourcevision/src/analyzers/llms-txt.ts",
+    "packages/sourcevision/src/analyzers/risk-scoring.ts",
+    "packages/sourcevision/src/util/redact-literals.ts"
+  ],
+  "cohesion": 0.53,
+  "coupling": 0.47,
+  "fileCount": 4,
+  "lineCount": 1181
+}

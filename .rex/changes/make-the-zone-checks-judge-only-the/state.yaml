@@ -1,0 +1,31 @@
+schema: "rex/v2"
+items:
+  "a1750d4d-484e-44b9-b18d-5d85164f1756":
+    status: "completed"
+    startedAt: "2026-12-30T17:55:45.939Z"
+    completedAt: "2026-12-30T17:55:45.939Z"
+    endedAt: "2026-12-30T17:55:45.939Z"
+    activeIntervals: [{"end":"2026-12-30T17:55:45.939Z","start":"2026-12-30T17:55:45.939Z"}]
+    appliedAt: "2026-12-30T17:55:45.939Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-30T17:46:54.836Z"
+    lastModified: "2026-12-30T17:55:45.939Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c6599d5d-b294-4c04-842d-fff58792e3dd":
+    status: "completed"
+    startedAt: "2026-12-30T17:50:55.545Z"
+    completedAt: "2026-12-30T17:55:45.939Z"
+    endedAt: "2026-12-30T17:55:45.939Z"
+    activeIntervals: [{"end":"2026-12-30T17:55:18.896Z","start":"2026-12-30T17:50:55.545Z"},{"end":"2026-12-30T17:55:45.939Z","start":"2026-12-30T17:55:45.939Z"}]
+    lastModified: "2026-12-30T17:55:45.939Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "e53e4ab7-9ce7-4db3-991f-40487bbc5358":
+    status: "completed"
+    startedAt: "2026-12-30T17:47:45.032Z"
+    completedAt: "2026-12-30T17:50:46.554Z"
+    endedAt: "2026-12-30T17:50:46.554Z"
+    activeIntervals: [{"end":"2026-12-30T17:50:46.554Z","start":"2026-12-30T17:47:45.032Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Level-by-level prune with shared zoneFolderName; 61 stale baseline folders removed; policy check compares .sourcevision/zones with zones.json at every level."
+    lastModified: "2026-12-30T17:50:46.554Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -8,6 +8,7 @@ import { parseFolderTree } from "../../src/store/folder-tree-parser.js";
 import type { PRDItem } from "../../src/schema/index.js";
 import { PRD_TREE_DIRNAME } from "../../src/store/index.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -51,7 +52,7 @@ describe("rex CLI workflow", { timeout: 120_000 }, () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("full cycle: add epic → feature → task → next → update → status", async () => {

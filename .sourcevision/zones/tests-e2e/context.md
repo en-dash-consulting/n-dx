@@ -5,109 +5,139 @@
 <zone>
 
 Zone: Tests (`tests-e2e`)
-Files: 109, Cohesion: 1.00, Coupling: 0.00
+Files: 145, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in tests: agents-md-size-budget.test.js, architecture-policy.test.js, assistant-body-drift.test.js (+106 more)
 Entry points: tests/e2e/e2e-helpers.js
-Lines: 29906
+Lines: 39800
 
 </zone>
 
 <files>
 
-tests/e2e/agents-md-size-budget.test.js (JavaScript, 159 lines, test)
-tests/e2e/architecture-policy.test.js (JavaScript, 2466 lines, test)
-tests/e2e/assistant-body-drift.test.js (JavaScript, 114 lines, test)
+tests/e2e/agents-md-size-budget.test.js (JavaScript, 193 lines, test)
+tests/e2e/architecture-policy.test.js (JavaScript, 2862 lines, test)
+tests/e2e/assistant-body-drift.test.js (JavaScript, 118 lines, test)
 tests/e2e/assistant-integration.test.js (JavaScript, 679 lines, test)
 tests/e2e/assistant-parity-smoke.test.js (JavaScript, 348 lines, test)
-tests/e2e/build-stamp-unpublished.test.js (JavaScript, 57 lines, test)
-tests/e2e/catalog-runtime-contract.test.js (JavaScript, 70 lines, test)
+tests/e2e/build-stamp-unpublished.test.js (JavaScript, 86 lines, test)
+tests/e2e/catalog-runtime-contract.test.js (JavaScript, 114 lines, test)
+tests/e2e/changeset-body-policy.test.js (JavaScript, 159 lines, test)
+tests/e2e/ci-audit-gate.test.js (JavaScript, 44 lines, test)
 tests/e2e/ci-draft-pr-gate.test.js (JavaScript, 190 lines, test)
-tests/e2e/ci-grammar-steps.test.js (JavaScript, 349 lines, test)
-tests/e2e/ci-merge-queue-trigger.test.js (JavaScript, 51 lines, test)
+tests/e2e/ci-grammar-steps.test.js (JavaScript, 311 lines, test)
+tests/e2e/ci-merge-queue-trigger.test.js (JavaScript, 63 lines, test)
+tests/e2e/ci-node-versions.test.js (JavaScript, 125 lines, test)
 tests/e2e/cli-add.test.js (JavaScript, 118 lines, test)
-tests/e2e/cli-agent-run-env.test.js (JavaScript, 173 lines, test)
-tests/e2e/cli-arg-contracts.test.js (JavaScript, 424 lines, test)
-tests/e2e/cli-auth.test.js (JavaScript, 135 lines, test)
+tests/e2e/cli-agent-run-env.test.js (JavaScript, 176 lines, test)
+tests/e2e/cli-arg-contracts.test.js (JavaScript, 428 lines, test)
+tests/e2e/cli-auth.test.js (JavaScript, 649 lines, test)
 tests/e2e/cli-brand.test.js (JavaScript, 101 lines, test)
-tests/e2e/cli-child-cleanup.test.js (JavaScript, 162 lines, test)
-tests/e2e/cli-ci-child-cleanup.test.js (JavaScript, 537 lines, test)
-tests/e2e/cli-ci.test.js (JavaScript, 782 lines, test)
-tests/e2e/cli-config.test.js (JavaScript, 2029 lines, test)
-tests/e2e/cli-contract.test.js (JavaScript, 103 lines, test)
+tests/e2e/cli-child-cleanup.test.js (JavaScript, 163 lines, test)
+tests/e2e/cli-ci-child-cleanup.test.js (JavaScript, 538 lines, test)
+tests/e2e/cli-ci.test.js (JavaScript, 1058 lines, test)
+tests/e2e/cli-config-credentials.test.js (JavaScript, 530 lines, test)
+tests/e2e/cli-config.test.js (JavaScript, 2673 lines, test)
+tests/e2e/cli-contract.test.js (JavaScript, 105 lines, test)
+tests/e2e/cli-cwd-command-search.test.js (JavaScript, 91 lines, test)
 tests/e2e/cli-delegation.test.js (JavaScript, 67 lines, test)
-tests/e2e/cli-deprecation-filter.test.js (JavaScript, 101 lines, test)
+tests/e2e/cli-deprecation-filter.test.js (JavaScript, 102 lines, test)
 tests/e2e/cli-dev.test.js (JavaScript, 48 lines, test)
 tests/e2e/cli-errors.test.js (JavaScript, 135 lines, test)
-tests/e2e/cli-export.test.js (JavaScript, 215 lines, test)
+tests/e2e/cli-export.test.js (JavaScript, 264 lines, test)
+tests/e2e/cli-extensions.test.js (JavaScript, 538 lines, test)
+tests/e2e/cli-help-runs-nothing.test.js (JavaScript, 63 lines, test)
 tests/e2e/cli-hints.test.js (JavaScript, 127 lines, test)
-tests/e2e/cli-init-git-preflight.test.js (JavaScript, 132 lines, test)
-tests/e2e/cli-init-readme.test.js (JavaScript, 362 lines, test)
-tests/e2e/cli-init.test.js (JavaScript, 839 lines, test)
-tests/e2e/cli-install-sample.test.js (JavaScript, 98 lines, test)
+tests/e2e/cli-hub-update-stop.test.js (JavaScript, 186 lines, test)
+tests/e2e/cli-init-git-preflight.test.js (JavaScript, 164 lines, test)
+tests/e2e/cli-init-readme.test.js (JavaScript, 421 lines, test)
+tests/e2e/cli-init.test.js (JavaScript, 1218 lines, test)
+tests/e2e/cli-install-sample.test.js (JavaScript, 269 lines, test)
 tests/e2e/cli-legacy-notice-once.test.js (JavaScript, 66 lines, test)
 tests/e2e/cli-mcp-shim.test.js (JavaScript, 311 lines, test)
 tests/e2e/cli-migrate-apply.test.js (JavaScript, 147 lines, test)
-tests/e2e/cli-migrate-layout.test.js (JavaScript, 110 lines, test)
-tests/e2e/cli-migrate-plan.test.js (JavaScript, 192 lines, test)
-tests/e2e/cli-orchestration.test.js (JavaScript, 429 lines, test)
-tests/e2e/cli-orphan-cleanup.test.js (JavaScript, 189 lines, test)
+tests/e2e/cli-migrate-layout.test.js (JavaScript, 111 lines, test)
+tests/e2e/cli-migrate-plan.test.js (JavaScript, 190 lines, test)
+tests/e2e/cli-orchestration.test.js (JavaScript, 430 lines, test)
+tests/e2e/cli-orphan-cleanup.test.js (JavaScript, 190 lines, test)
 tests/e2e/cli-output-contracts.test.js (JavaScript, 84 lines, test)
-tests/e2e/cli-pr-check.test.js (JavaScript, 325 lines, test)
+tests/e2e/cli-pr-check.test.js (JavaScript, 336 lines, test)
 tests/e2e/cli-prd-args.test.js (JavaScript, 200 lines, test)
-tests/e2e/cli-prd-no-json-writes.test.js (JavaScript, 196 lines, test)
+tests/e2e/cli-prd-no-json-writes.test.js (JavaScript, 198 lines, test)
 tests/e2e/cli-preflight-banner.test.js (JavaScript, 237 lines, test)
-tests/e2e/cli-refresh.test.js (JavaScript, 348 lines, test)
-tests/e2e/cli-spawn-boundary.test.js (JavaScript, 169 lines, test)
+tests/e2e/cli-refresh.test.js (JavaScript, 463 lines, test)
+tests/e2e/cli-spawn-boundary.test.js (JavaScript, 170 lines, test)
 tests/e2e/cli-stale-check.test.js (JavaScript, 303 lines, test)
-tests/e2e/cli-start-auth-token.test.js (JavaScript, 155 lines, test)
-tests/e2e/cli-start-hub.test.js (JavaScript, 379 lines, test)
+tests/e2e/cli-start-auth-token.test.js (JavaScript, 189 lines, test)
+tests/e2e/cli-start-hub-auth-mode.test.js (JavaScript, 206 lines, test)
+tests/e2e/cli-start-hub.test.js (JavaScript, 383 lines, test)
+tests/e2e/cli-start-stale-hub.test.js (JavaScript, 734 lines, test)
 tests/e2e/cli-start-two-projects.test.js (JavaScript, 375 lines, test)
-tests/e2e/cli-start.test.js (JavaScript, 373 lines, test)
-tests/e2e/cli-tool-resolution.test.js (JavaScript, 56 lines, test)
+tests/e2e/cli-start.test.js (JavaScript, 375 lines, test)
+tests/e2e/cli-status-jev.test.js (JavaScript, 89 lines, test)
+tests/e2e/cli-tool-resolution.test.js (JavaScript, 57 lines, test)
 tests/e2e/cli-trailing-dir.test.js (JavaScript, 128 lines, test)
-tests/e2e/cli-tty-color.test.js (JavaScript, 214 lines, test)
-tests/e2e/cli-ui-gap-drift.test.js (JavaScript, 86 lines, test)
+tests/e2e/cli-tty-color.test.js (JavaScript, 215 lines, test)
+tests/e2e/cli-ui-gap-drift.test.js (JavaScript, 93 lines, test)
 tests/e2e/cli-update-criteria.test.js (JavaScript, 73 lines, test)
 tests/e2e/cli-v2-project.test.js (JavaScript, 54 lines, test)
 tests/e2e/cli-vendor-model-header.test.js (JavaScript, 93 lines, test)
-tests/e2e/cli-version.test.js (JavaScript, 115 lines, test)
-tests/e2e/cli-web.test.js (JavaScript, 373 lines, test)
-tests/e2e/cli-which.test.js (JavaScript, 157 lines, test)
-tests/e2e/cli-work-identity.test.js (JavaScript, 111 lines, test)
-tests/e2e/cli-work-resolve.test.js (JavaScript, 123 lines, test)
-tests/e2e/codex-artifact-validation.test.js (JavaScript, 477 lines, test)
-tests/e2e/codex-integration.test.js (JavaScript, 467 lines, test)
-tests/e2e/codex-mcp-contract.test.js (JavaScript, 443 lines, test)
+tests/e2e/cli-version.test.js (JavaScript, 116 lines, test)
+tests/e2e/cli-web.test.js (JavaScript, 375 lines, test)
+tests/e2e/cli-which.test.js (JavaScript, 158 lines, test)
+tests/e2e/cli-work-identity.test.js (JavaScript, 141 lines, test)
+tests/e2e/cli-work-plan-queue.test.js (JavaScript, 114 lines, test)
+tests/e2e/cli-work-resolve.test.js (JavaScript, 127 lines, test)
+tests/e2e/codex-artifact-validation.test.js (JavaScript, 516 lines, test)
+tests/e2e/codex-integration.test.js (JavaScript, 640 lines, test)
+tests/e2e/codex-mcp-contract.test.js (JavaScript, 491 lines, test)
 tests/e2e/command-docs-parity.test.js (JavaScript, 116 lines, test)
-tests/e2e/docs-command-refs.test.js (JavaScript, 224 lines, test)
+tests/e2e/config-help-features.test.js (JavaScript, 66 lines, test)
+tests/e2e/config-own-write-record.test.js (JavaScript, 204 lines, test)
+tests/e2e/credential-isolation-setup-policy.test.js (JavaScript, 91 lines, test)
+tests/e2e/docs-command-refs.test.js (JavaScript, 232 lines, test)
 tests/e2e/docs-skill-refs.test.js (JavaScript, 88 lines, test)
-tests/e2e/domain-isolation.test.js (JavaScript, 1200 lines, test)
-tests/e2e/e2e-helpers.js (JavaScript, 421 lines, test)
+tests/e2e/docs-skill-table-drift.test.js (JavaScript, 39 lines, test)
+tests/e2e/domain-isolation.test.js (JavaScript, 1215 lines, test)
+tests/e2e/e2e-helpers.js (JavaScript, 406 lines, test)
+tests/e2e/extension-api-version-parity.test.js (JavaScript, 27 lines, test)
+tests/e2e/extension-fixture.test.js (JavaScript, 615 lines, test)
 tests/e2e/fixed-group-versions.test.js (JavaScript, 87 lines, test)
-tests/e2e/hench-config-gate-contract.test.js (JavaScript, 521 lines, test)
-tests/e2e/instruction-alignment.test.js (JavaScript, 606 lines, test)
+tests/e2e/fixture-extension/bin/cli.js (JavaScript, 33 lines, test)
+tests/e2e/fixture-extension/bin/serve.js (JavaScript, 60 lines, test)
+tests/e2e/fixture-extension/index.js (JavaScript, 5 lines, test)
+tests/e2e/fixture-extension/loaded.js (JavaScript, 7 lines, test)
+tests/e2e/hench-config-gate-contract.test.js (JavaScript, 534 lines, test)
+tests/e2e/hermetic-harness.test.js (JavaScript, 368 lines, test)
+tests/e2e/hermetic-spawn-policy.test.js (JavaScript, 343 lines, test)
+tests/e2e/instruction-alignment.test.js (JavaScript, 715 lines, test)
 tests/e2e/integration-coverage-policy.test.js (JavaScript, 159 lines, test)
 tests/e2e/iso-skill-drift.test.js (JavaScript, 245 lines, test)
-tests/e2e/layout-literal-policy.test.js (JavaScript, 462 lines, test)
+tests/e2e/key-argv-message-policy.test.js (JavaScript, 69 lines, test)
+tests/e2e/layout-literal-policy.test.js (JavaScript, 466 lines, test)
 tests/e2e/mcp-json-tracked.test.js (JavaScript, 134 lines, test)
-tests/e2e/mcp-registration-scope.test.js (JavaScript, 201 lines, test)
+tests/e2e/mcp-registration-scope.test.js (JavaScript, 208 lines, test)
 tests/e2e/mcp-registration.test.js (JavaScript, 407 lines, test)
-tests/e2e/mcp-transport-hub.test.js (JavaScript, 253 lines, test)
-tests/e2e/mcp-transport.test.js (JavaScript, 265 lines, test)
+tests/e2e/mcp-transport-hub.test.js (JavaScript, 254 lines, test)
+tests/e2e/mcp-transport.test.js (JavaScript, 304 lines, test)
 tests/e2e/obfuscated-code-policy.test.js (JavaScript, 110 lines, test)
+tests/e2e/open-source-scope.test.js (JavaScript, 25 lines, test)
 tests/e2e/pair-programming-timeout-tree-kill.test.js (JavaScript, 213 lines, test)
-tests/e2e/prd-line-endings.test.js (JavaScript, 304 lines, test)
+tests/e2e/per-test-coverage-provider.test.js (JavaScript, 60 lines, test)
+tests/e2e/prd-line-endings.test.js (JavaScript, 388 lines, test)
 tests/e2e/prd-slug-conformance.test.js (JavaScript, 169 lines, test)
-tests/e2e/prompt-census.test.js (JavaScript, 671 lines, test)
+tests/e2e/prompt-census.test.js (JavaScript, 692 lines, test)
 tests/e2e/prompt-section-parity.test.js (JavaScript, 339 lines, test)
-tests/e2e/published-assets-bundled.test.js (JavaScript, 67 lines, test)
+tests/e2e/prototype-command-names.test.js (JavaScript, 18 lines, test)
+tests/e2e/published-assets-bundled.test.js (JavaScript, 71 lines, test)
 tests/e2e/published-imports-resolved.test.js (JavaScript, 127 lines, test)
-tests/e2e/published-package-loadability.test.js (JavaScript, 307 lines, test)
+tests/e2e/published-package-loadability.test.js (JavaScript, 317 lines, test)
+tests/e2e/restart-advice-policy.test.js (JavaScript, 316 lines, test)
+tests/e2e/root-shards.test.js (JavaScript, 71 lines, test)
 tests/e2e/run-liveness-parity.test.js (JavaScript, 181 lines, test)
-tests/e2e/run-options-contract.test.js (JavaScript, 254 lines, test)
+tests/e2e/run-options-contract.test.js (JavaScript, 262 lines, test)
 tests/e2e/shell-spawn-inventory-policy.test.js (JavaScript, 116 lines, test)
-tests/e2e/skill-commit-isolation.test.js (JavaScript, 412 lines, test)
+tests/e2e/skill-commit-isolation.test.js (JavaScript, 418 lines, test)
 tests/e2e/skill-item-fields.test.js (JavaScript, 54 lines, test)
 tests/e2e/skill-portability.test.js (JavaScript, 165 lines, test)
 tests/e2e/skill-prd-layout.test.js (JavaScript, 157 lines, test)
@@ -116,14 +146,20 @@ tests/e2e/skill-sync.test.js (JavaScript, 165 lines, test)
 tests/e2e/skill-termination.test.js (JavaScript, 221 lines, test)
 tests/e2e/skill-tracking-parity.test.js (JavaScript, 108 lines, test)
 tests/e2e/source-nul-bytes.test.js (JavaScript, 80 lines, test)
-tests/e2e/stop-orphan-children.test.js (JavaScript, 318 lines, test)
-tests/e2e/sv-pr-markdown-folder-tree.test.js (JavaScript, 334 lines, test)
+tests/e2e/stop-orphan-children.test.js (JavaScript, 350 lines, test)
+tests/e2e/sv-pr-markdown-folder-tree.test.js (JavaScript, 199 lines, test)
 tests/e2e/token-cost-parity.test.js (JavaScript, 125 lines, test)
+tests/e2e/unit-tier-guard.test.js (JavaScript, 112 lines, test)
+tests/e2e/unit-tier-register-policy.test.js (JavaScript, 159 lines, test)
+tests/e2e/validation-slot-parity.test.js (JavaScript, 789 lines, test)
 tests/e2e/verify-build.js (JavaScript, 84 lines, test)
-tests/e2e/verify-script-ci-step.test.js (JavaScript, 69 lines, test)
+tests/e2e/verify-script-ci-step.test.js (JavaScript, 71 lines, test)
 tests/e2e/vitest-hidden-spawn-policy.test.js (JavaScript, 49 lines, test)
+tests/e2e/vitest-max-workers-policy.test.js (JavaScript, 41 lines, test)
 tests/e2e/vitest-timeout-failure.test.js (JavaScript, 127 lines, test)
-tests/e2e/wall-clock-inventory-policy.test.js (JavaScript, 393 lines, test)
+tests/e2e/wall-clock-inventory-policy.test.js (JavaScript, 449 lines, test)
+tests/e2e/watched-child-console.test.js (JavaScript, 74 lines, test)
+tests/e2e/windows-hide-policy.test.js (JavaScript, 60 lines, test)
 
 </files>
 
@@ -132,63 +168,78 @@ tests/e2e/wall-clock-inventory-policy.test.js (JavaScript, 393 lines, test)
 Internal:
   tests/e2e/assistant-parity-smoke.test.js → tests/e2e/e2e-helpers.js {run, runResult, createTmpDir, removeTmpDir}
   tests/e2e/cli-add.test.js → tests/e2e/e2e-helpers.js {runResult, createTmpDir, removeTmpDir, setupRexDir}
-  tests/e2e/cli-agent-run-env.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, setupHenchDir, setupSourcevisionDir, withSandboxedClaudeConfig}
+  tests/e2e/cli-agent-run-env.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, setupHenchDir, setupSourcevisionDir, withHarnessEnv}
   tests/e2e/cli-arg-contracts.test.js → tests/e2e/e2e-helpers.js {run, runFail}
-  tests/e2e/cli-auth.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT}
+  tests/e2e/cli-auth.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, hermeticEnv}
   tests/e2e/cli-ci.test.js → tests/e2e/e2e-helpers.js {runBase, runResultBase, createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir}
-  tests/e2e/cli-config.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT}
+  tests/e2e/cli-config-credentials.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, DEFAULT_TIMEOUT, hermeticEnv}
+  tests/e2e/cli-config.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, hermeticEnv, withHarnessEnv}
   tests/e2e/cli-delegation.test.js → tests/e2e/e2e-helpers.js {run, runFail}
-  tests/e2e/cli-deprecation-filter.test.js → tests/e2e/e2e-helpers.js {CLI_PATH}
+  tests/e2e/cli-deprecation-filter.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, hermeticEnv}
   tests/e2e/cli-dev.test.js → tests/e2e/e2e-helpers.js {run, runResult, createTmpDir, removeTmpDir}
   tests/e2e/cli-errors.test.js → tests/e2e/e2e-helpers.js {run, runFail}
-  tests/e2e/cli-export.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, DEFAULT_TIMEOUT, createTmpDir, removeTmpDir, setupSourcevisionDir}
+  tests/e2e/cli-export.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, DEFAULT_TIMEOUT, createTmpDir, hermeticEnv, removeTmpDir, setupSourcevisionDir}
+  tests/e2e/cli-extensions.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, hermeticEnv, removeTmpDir, run, runResult}
+  tests/e2e/cli-help-runs-nothing.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, runResult}
   tests/e2e/cli-hints.test.js → tests/e2e/e2e-helpers.js {runFail, runResult, createTmpDir, removeTmpDir, setupRexDir}
+  tests/e2e/cli-hub-update-stop.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, waitForPidExit, withSandboxedClaudeConfig}
   tests/e2e/cli-init.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, withSandboxedClaudeConfig}
   tests/e2e/cli-install-sample.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, run, runFail, setupRexDir}
-  tests/e2e/cli-legacy-notice-once.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, setupSourcevisionDir, withSandboxedClaudeConfig}
-  tests/e2e/cli-mcp-shim.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, runResult, setupRexDir, setupSourcevisionDir, waitForPidExit, withSandboxedClaudeConfig}
+  tests/e2e/cli-legacy-notice-once.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, setupSourcevisionDir, withHarnessEnv}
+  tests/e2e/cli-mcp-shim.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, runResult, setupRexDir, setupSourcevisionDir, waitForPidExit, withHarnessEnv}
   tests/e2e/cli-migrate-apply.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, run, runResult, setupHenchDir, setupRexDir, setupSourcevisionDir}
   tests/e2e/cli-migrate-layout.test.js → tests/e2e/e2e-helpers.js {run, runResult, setupFullProject}
-  tests/e2e/cli-migrate-plan.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, run, runResult, setupHenchDir, setupRexDir, setupSourcevisionDir}
-  tests/e2e/cli-orchestration.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT}
-  tests/e2e/cli-output-contracts.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, CLI_PATH, DEFAULT_TIMEOUT}
+  tests/e2e/cli-migrate-plan.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, hermeticEnv, removeTmpDir, run, runResult, setupHenchDir, setupRexDir, setupSourcevisionDir}
+  tests/e2e/cli-orchestration.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, hermeticEnv}
+  tests/e2e/cli-output-contracts.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, CLI_PATH, DEFAULT_TIMEOUT, withHarnessEnv}
   tests/e2e/cli-prd-args.test.js → tests/e2e/e2e-helpers.js {run, runFail, createTmpDir, removeTmpDir}
-  tests/e2e/cli-preflight-banner.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, setupFullProject, withSandboxedClaudeConfig, DEFAULT_TIMEOUT}
-  tests/e2e/cli-spawn-boundary.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT}
-  tests/e2e/cli-stale-check.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT}
-  tests/e2e/cli-start-auth-token.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, waitForPidExit, withSandboxedClaudeConfig}
-  tests/e2e/cli-start-hub.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, DEFAULT_TIMEOUT, createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, waitForPidExit, withSandboxedClaudeConfig}
-  tests/e2e/cli-start-two-projects.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, DEFAULT_TIMEOUT, createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, withSandboxedClaudeConfig}
-  tests/e2e/cli-start.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, removeTmpDir, waitForPidExit}
-  tests/e2e/cli-tool-resolution.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT}
+  tests/e2e/cli-preflight-banner.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, setupFullProject, withHarnessEnv, DEFAULT_TIMEOUT}
+  tests/e2e/cli-spawn-boundary.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, hermeticEnv}
+  tests/e2e/cli-stale-check.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, withHarnessEnv}
+  tests/e2e/cli-start-auth-token.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, waitForPidExit, withHarnessEnv}
+  tests/e2e/cli-start-hub-auth-mode.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, setupRexDir, waitForPidExit, withHarnessEnv}
+  tests/e2e/cli-start-hub.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, DEFAULT_TIMEOUT, createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, waitForPidExit, withHarnessEnv}
+  tests/e2e/cli-start-stale-hub.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, setupRexDir, waitForPidExit, withHarnessEnv}
+  tests/e2e/cli-start-two-projects.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, DEFAULT_TIMEOUT, createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, withHarnessEnv}
+  tests/e2e/cli-start.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, hermeticEnv, removeTmpDir, waitForPidExit}
+  tests/e2e/cli-status-jev.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, runResult, setupRexDir}
+  tests/e2e/cli-tool-resolution.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, hermeticEnv}
   tests/e2e/cli-trailing-dir.test.js → tests/e2e/e2e-helpers.js {run, runFail, createTmpDir, removeTmpDir, setupRexDir}
-  tests/e2e/cli-tty-color.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir}
+  tests/e2e/cli-tty-color.test.js → tests/e2e/e2e-helpers.js {createTmpDir, hermeticEnv, removeTmpDir, setupRexDir, setupSourcevisionDir}
   tests/e2e/cli-update-criteria.test.js → tests/e2e/e2e-helpers.js {runResult, createTmpDir, removeTmpDir, setupRexDir}
   tests/e2e/cli-v2-project.test.js → tests/e2e/e2e-helpers.js {run, runResult, createTmpDir, removeTmpDir, setupSourcevisionDir}
   tests/e2e/cli-vendor-model-header.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, runResult, setupRexDir, setupHenchDir, setupSourcevisionDir}
-  tests/e2e/cli-version.test.js → tests/e2e/e2e-helpers.js {run, runResult, DEFAULT_TIMEOUT}
-  tests/e2e/cli-web.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, removeTmpDir, waitForPidExit}
-  tests/e2e/cli-which.test.js → tests/e2e/e2e-helpers.js {run, runResult, CLI_PATH, DEFAULT_TIMEOUT}
+  tests/e2e/cli-version.test.js → tests/e2e/e2e-helpers.js {run, runResult, DEFAULT_TIMEOUT, hermeticEnv}
+  tests/e2e/cli-web.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, hermeticEnv, removeTmpDir, waitForPidExit}
+  tests/e2e/cli-which.test.js → tests/e2e/e2e-helpers.js {run, runResult, CLI_PATH, DEFAULT_TIMEOUT, hermeticEnv}
   tests/e2e/cli-work-identity.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, removeTmpDir, runResult, setupFullProject}
+  tests/e2e/cli-work-plan-queue.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, runResult, setupHenchDir}
   tests/e2e/cli-work-resolve.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, runResult, setupFullProject}
-  tests/e2e/codex-integration.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT}
-  tests/e2e/codex-mcp-contract.test.js → tests/e2e/e2e-helpers.js {setupRexDir, setupSourcevisionDir}
-  tests/e2e/mcp-registration-scope.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, DEFAULT_TIMEOUT}
-  tests/e2e/mcp-transport-hub.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, jsonRpc}
-  tests/e2e/mcp-transport.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, jsonRpc}
+  tests/e2e/codex-integration.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, withHarnessEnv}
+  tests/e2e/codex-mcp-contract.test.js → tests/e2e/e2e-helpers.js {hermeticEnv, setupRexDir, setupSourcevisionDir}
+  tests/e2e/config-own-write-record.test.js → tests/e2e/e2e-helpers.js {DEFAULT_TIMEOUT, hermeticEnv}
+  tests/e2e/extension-fixture.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, DEFAULT_TIMEOUT, createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, waitForPidExit, withHarnessEnv}
+  tests/e2e/fixture-extension/bin/cli.js → tests/e2e/fixture-extension/loaded.js {recordLoad}
+  tests/e2e/fixture-extension/bin/serve.js → tests/e2e/fixture-extension/loaded.js {recordLoad}
+  tests/e2e/fixture-extension/index.js → tests/e2e/fixture-extension/loaded.js {recordLoad}
+  tests/e2e/hermetic-harness.test.js → tests/e2e/e2e-helpers.js {runScript}
+  tests/e2e/mcp-registration-scope.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, DEFAULT_TIMEOUT, hermeticEnv}
+  tests/e2e/mcp-transport-hub.test.js → tests/e2e/e2e-helpers.js {createTmpDir, hermeticEnv, removeTmpDir, setupRexDir, setupSourcevisionDir, jsonRpc}
+  tests/e2e/mcp-transport.test.js → tests/e2e/e2e-helpers.js {createTmpDir, hermeticEnv, removeTmpDir, setupRexDir, setupSourcevisionDir, jsonRpc}
   tests/e2e/run-options-contract.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, runResult, setupFullProject}
   tests/e2e/sv-pr-markdown-folder-tree.test.js → tests/e2e/e2e-helpers.js {run, createTmpDir, removeTmpDir}
-  tests/e2e/verify-script-ci-step.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, DEFAULT_TIMEOUT}
+  tests/e2e/verify-script-ci-step.test.js → tests/e2e/e2e-helpers.js {createTmpDir, removeTmpDir, setupRexDir, setupSourcevisionDir, DEFAULT_TIMEOUT, hermeticEnv}
+  tests/e2e/watched-child-console.test.js → tests/e2e/e2e-helpers.js {CLI_PATH, createTmpDir, hermeticEnv, removeTmpDir}
 
 Outgoing (this zone → other zones):
-  → core: tests/e2e/agents-md-size-budget.test.js → packages/core/assistant-assets.js; tests/e2e/architecture-policy.test.js → packages/core/ci.js; tests/e2e/assistant-body-drift.test.js → packages/core/assistant-assets.js; tests/e2e/assistant-integration.test.js → packages/core/assistant-assets.js; tests/e2e/assistant-integration.test.js → packages/core/assistant-integration.js; tests/e2e/assistant-integration.test.js → packages/core/claude-integration.js; tests/e2e/assistant-integration.test.js → packages/core/codex-integration.js; tests/e2e/build-stamp-unpublished.test.js → packages/core/win-spawn.js; tests/e2e/catalog-runtime-contract.test.js → packages/core/llm-model-catalog.js; tests/e2e/cli-brand.test.js → packages/core/cli-brand.js; tests/e2e/cli-start-two-projects.test.js → packages/core/child-lifecycle.js; tests/e2e/cli-ui-gap-drift.test.js → packages/core/help.js; tests/e2e/cli-ui-gap-drift.test.js → scripts/build-cli-ui-gap.mjs; tests/e2e/codex-artifact-validation.test.js → packages/core/assistant-assets.js; tests/e2e/codex-artifact-validation.test.js → packages/core/codex-integration.js; tests/e2e/codex-integration.test.js → packages/core/assistant-assets.js; tests/e2e/codex-integration.test.js → packages/core/codex-integration.js; tests/e2e/codex-mcp-contract.test.js → packages/core/assistant-assets.js; tests/e2e/codex-mcp-contract.test.js → packages/core/codex-integration.js; tests/e2e/command-docs-parity.test.js → packages/core/help.js; tests/e2e/docs-command-refs.test.js → packages/core/assistant-assets.js; tests/e2e/docs-command-refs.test.js → packages/core/help.js; tests/e2e/docs-skill-refs.test.js → packages/core/assistant-assets.js; tests/e2e/instruction-alignment.test.js → packages/core/assistant-assets.js; tests/e2e/instruction-alignment.test.js → packages/core/assistant-integration.js; tests/e2e/mcp-json-tracked.test.js → packages/core/assistant-assets.js; tests/e2e/mcp-json-tracked.test.js → packages/core/claude-integration.js; tests/e2e/mcp-registration.test.js → packages/core/assistant-assets.js; tests/e2e/mcp-registration.test.js → packages/core/claude-integration.js; tests/e2e/pair-programming-timeout-tree-kill.test.js → packages/core/pair-programming.js; tests/e2e/prd-line-endings.test.js → packages/core/gitattributes-pins.js; tests/e2e/prd-line-endings.test.js → packages/core/layout.js; tests/e2e/prompt-section-parity.test.js → packages/core/assistant-assets.js; tests/e2e/published-assets-bundled.test.js → packages/core/win-spawn.js; tests/e2e/published-package-loadability.test.js → packages/core/win-spawn.js; tests/e2e/skill-commit-isolation.test.js → packages/core/assistant-assets.js; tests/e2e/skill-commit-isolation.test.js → packages/core/commit-trailers.js; tests/e2e/skill-item-fields.test.js → packages/core/assistant-assets.js; tests/e2e/skill-prd-layout.test.js → packages/core/assistant-assets.js; tests/e2e/skill-run-recording.test.js → packages/core/assistant-assets.js; tests/e2e/skill-sync.test.js → packages/core/assistant-assets.js; tests/e2e/skill-tracking-parity.test.js → packages/core/assistant-assets.js; tests/e2e/skill-tracking-parity.test.js → packages/core/assistant-integration.js; tests/e2e/stop-orphan-children.test.js → packages/core/child-lifecycle.js; tests/e2e/verify-build.js → scripts/lib/stale-dist.mjs
+  → orchestration-core: tests/e2e/agents-md-size-budget.test.js → packages/core/assistant-assets.js; tests/e2e/architecture-policy.test.js → packages/core/ci.js; tests/e2e/assistant-body-drift.test.js → packages/core/assistant-assets.js; tests/e2e/assistant-integration.test.js → packages/core/assistant-assets.js; tests/e2e/assistant-integration.test.js → packages/core/assistant-integration.js; tests/e2e/assistant-integration.test.js → packages/core/claude-integration.js; tests/e2e/assistant-integration.test.js → packages/core/codex-integration.js; tests/e2e/build-stamp-unpublished.test.js → packages/core/win-spawn.js; tests/e2e/catalog-runtime-contract.test.js → packages/core/assistant-assets.js; tests/e2e/catalog-runtime-contract.test.js → packages/core/llm-model-catalog.js; tests/e2e/ci-grammar-steps.test.js → scripts/grammar-suites.mjs; tests/e2e/cli-brand.test.js → packages/core/cli-brand.js; tests/e2e/cli-config-credentials.test.js → packages/core/config.js; tests/e2e/cli-hub-update-stop.test.js → packages/core/child-lifecycle.js; tests/e2e/cli-refresh.test.js → packages/core/layout.js; tests/e2e/cli-start-hub-auth-mode.test.js → packages/core/child-lifecycle.js; tests/e2e/cli-start-stale-hub.test.js → packages/core/child-lifecycle.js; tests/e2e/cli-start-two-projects.test.js → packages/core/child-lifecycle.js; tests/e2e/cli-ui-gap-drift.test.js → packages/core/help.js; tests/e2e/cli-ui-gap-drift.test.js → scripts/build-cli-ui-gap.mjs; tests/e2e/codex-artifact-validation.test.js → packages/core/assistant-assets.js; tests/e2e/codex-artifact-validation.test.js → packages/core/codex-integration.js; tests/e2e/codex-integration.test.js → packages/core/assistant-assets.js; tests/e2e/codex-integration.test.js → packages/core/assistant-integration.js; tests/e2e/codex-integration.test.js → packages/core/codex-integration.js; tests/e2e/codex-mcp-contract.test.js → packages/core/assistant-assets.js; tests/e2e/codex-mcp-contract.test.js → packages/core/codex-integration.js; tests/e2e/command-docs-parity.test.js → packages/core/help.js; tests/e2e/docs-command-refs.test.js → packages/core/assistant-assets.js; tests/e2e/docs-command-refs.test.js → packages/core/help.js; tests/e2e/docs-skill-refs.test.js → packages/core/assistant-assets.js; tests/e2e/docs-skill-table-drift.test.js → packages/core/assistant-assets.js; tests/e2e/extension-api-version-parity.test.js → packages/core/extension-dispatch.js; tests/e2e/extension-api-version-parity.test.js → packages/core/extension-env.js; tests/e2e/hermetic-spawn-policy.test.js → scripts/lib/windows-hide-scan.mjs; tests/e2e/instruction-alignment.test.js → packages/core/assistant-assets.js; tests/e2e/instruction-alignment.test.js → packages/core/assistant-integration.js; tests/e2e/iso-skill-drift.test.js → scripts/build-iso-skill.mjs; tests/e2e/mcp-json-tracked.test.js → packages/core/assistant-assets.js; tests/e2e/mcp-json-tracked.test.js → packages/core/claude-integration.js; tests/e2e/mcp-registration.test.js → packages/core/assistant-assets.js; tests/e2e/mcp-registration.test.js → packages/core/claude-integration.js; tests/e2e/obfuscated-code-policy.test.js → scripts/check-obfuscated-code.mjs; tests/e2e/pair-programming-timeout-tree-kill.test.js → packages/core/pair-programming.js; tests/e2e/prd-line-endings.test.js → packages/core/gitattributes-pins.js; tests/e2e/prd-line-endings.test.js → packages/core/layout.js; tests/e2e/prompt-census.test.js → scripts/prompt-census.mjs; tests/e2e/prompt-section-parity.test.js → packages/core/assistant-assets.js; tests/e2e/published-assets-bundled.test.js → packages/core/win-spawn.js; tests/e2e/published-package-loadability.test.js → packages/core/win-spawn.js; tests/e2e/root-shards.test.js → scripts/lib/evals-exclude.mjs; tests/e2e/root-shards.test.js → scripts/lib/select-suites.mjs; tests/e2e/skill-commit-isolation.test.js → packages/core/assistant-assets.js; tests/e2e/skill-commit-isolation.test.js → packages/core/commit-trailers.js; tests/e2e/skill-item-fields.test.js → packages/core/assistant-assets.js; tests/e2e/skill-prd-layout.test.js → packages/core/assistant-assets.js; tests/e2e/skill-run-recording.test.js → packages/core/assistant-assets.js; tests/e2e/skill-sync.test.js → packages/core/assistant-assets.js; tests/e2e/skill-tracking-parity.test.js → packages/core/assistant-assets.js; tests/e2e/skill-tracking-parity.test.js → packages/core/assistant-integration.js; tests/e2e/stop-orphan-children.test.js → packages/core/child-lifecycle.js; tests/e2e/validation-slot-parity.test.js → scripts/lib/validation-slot.mjs; tests/e2e/verify-build.js → scripts/lib/stale-dist.mjs; tests/e2e/windows-hide-policy.test.js → scripts/lib/windows-hide-scan.mjs
   → rex-cli: tests/e2e/prd-slug-conformance.test.js → packages/rex/src/store/folder-tree-parser.ts; tests/e2e/prd-slug-conformance.test.js → packages/rex/src/store/folder-tree-serializer.ts; tests/e2e/prd-slug-conformance.test.js → packages/rex/src/store/slug-rule-guard.ts
-  → scripts: tests/e2e/ci-grammar-steps.test.js → scripts/grammar-suites.mjs; tests/e2e/iso-skill-drift.test.js → scripts/build-iso-skill.mjs; tests/e2e/obfuscated-code-policy.test.js → scripts/check-obfuscated-code.mjs; tests/e2e/prompt-census.test.js → scripts/prompt-census.mjs
-  → tests-helpers: tests/e2e/cli-which.test.js → tests/helpers/symlink-support.js; tests/e2e/prd-slug-conformance.test.js → tests/helpers/slug-drift-message.js; tests/e2e/skill-portability.test.js → tests/helpers/all-skills.js; tests/e2e/skill-termination.test.js → tests/helpers/all-skills.js; tests/e2e/stop-orphan-children.test.js → tests/helpers/posix-shell.js
+  → tests-2: tests/e2e/cli-child-cleanup.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-ci-child-cleanup.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-ci.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-contract.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-cwd-command-search.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-init-git-preflight.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-init-readme.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-orphan-cleanup.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-prd-no-json-writes.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-refresh.test.js → tests/hermetic-harness.mjs; tests/e2e/docs-command-refs.test.js → tests/hermetic-harness.mjs; tests/e2e/e2e-helpers.js → tests/hermetic-harness.mjs; tests/e2e/e2e-helpers.js → tests/hermetic-harness.mjs; tests/e2e/hermetic-harness.test.js → tests/hermetic-harness.mjs; tests/e2e/hermetic-spawn-policy.test.js → tests/unit-tier-wait-scan.mjs; tests/e2e/prototype-command-names.test.js → tests/hermetic-harness.mjs; tests/e2e/unit-tier-register-policy.test.js → tests/unit-tier-guard.mjs; tests/e2e/unit-tier-register-policy.test.js → tests/unit-tier-wait-scan.mjs; tests/e2e/unit-tier-register-policy.test.js → tests/vitest-isolation.mjs
+  → tests-helpers: tests/e2e/architecture-policy.test.js → tests/helpers/zone-type.js; tests/e2e/ci-audit-gate.test.js → tests/helpers/github-workflow.js; tests/e2e/ci-grammar-steps.test.js → tests/helpers/github-workflow.js; tests/e2e/ci-node-versions.test.js → tests/helpers/github-workflow.js; tests/e2e/cli-refresh.test.js → tests/helpers/listen-loopback.js; tests/e2e/cli-which.test.js → tests/helpers/symlink-support.js; tests/e2e/codex-mcp-contract.test.js → tests/helpers/hench-mcp-contract.js; tests/e2e/mcp-transport.test.js → tests/helpers/hench-mcp-contract.js; tests/e2e/prd-slug-conformance.test.js → tests/helpers/slug-drift-message.js; tests/e2e/skill-portability.test.js → tests/helpers/all-skills.js; tests/e2e/skill-termination.test.js → tests/helpers/all-skills.js; tests/e2e/stop-orphan-children.test.js → tests/helpers/posix-shell.js
 
 Incoming (other zones → this zone):
-  ← scripts: scripts/cli-smoke-parity.mjs → tests/e2e/e2e-helpers.js
-  ← tests-integration: tests/integration/self-heal-capture-only.test.js → tests/e2e/e2e-helpers.js
+  ← orchestration-core: scripts/cli-smoke-parity.mjs → tests/e2e/e2e-helpers.js
+  ← tests-integration: tests/integration/hub-port-identification.test.js → tests/e2e/e2e-helpers.js; tests/integration/mcp-shim-token-hub.test.js → tests/e2e/e2e-helpers.js; tests/integration/self-heal-capture-only.test.js → tests/e2e/e2e-helpers.js; tests/integration/start-stop-hub-refusal.test.js → tests/e2e/e2e-helpers.js
 
 </imports>
 
@@ -201,6 +252,6 @@ Incoming (other zones → this zone):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 2006 internal calls, 306 outgoing, 21 incoming (cohesion: 0.87, coupling: 0.13)
+- [call graph] 3438 internal calls, 467 outgoing, 36 incoming (cohesion: 0.88, coupling: 0.12)
 
 </insights>

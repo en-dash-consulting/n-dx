@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { existsSync } from "node:fs";
@@ -26,6 +26,7 @@ vi.mock("@anthropic-ai/sdk", () => ({
 
 import { commitGitFixtureBaseline, disableMemoryGuard } from "../helpers/index.js";
 import { initConfig } from "../../src/store/config.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 /** One scripted Messages API response. */
 function toolTurn(id: string, name: string, input: Record<string, unknown>): Record<string, unknown> {
@@ -94,7 +95,7 @@ describe("Claude API completion check inside the validation slot", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   it("ends a completion check queued behind another holder when the run's signal aborts, without running the test", async () => {
