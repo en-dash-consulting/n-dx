@@ -19,6 +19,14 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "script
 const git = (cwd, ...args) =>
   execFileSync("git", args, { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true }).trim();
 
+// The script's wording depends on GITHUB_ACTIONS, so every run states it rather than inheriting it.
+const runScript = (dir, { githubActions }) =>
+  execFileSync(process.execPath, [SCRIPT, dir], {
+    encoding: "utf-8",
+    env: { ...process.env, GITHUB_ACTIONS: githubActions ? "true" : "" },
+    windowsHide: true,
+  });
+
 describe("check-analysis-age against git history", () => {
   let root;
   let full;
@@ -59,11 +67,7 @@ describe("check-analysis-age against git history", () => {
   });
 
   it("warns by date alone in a shallow checkout and exits 0", () => {
-    const out = execFileSync(process.execPath, [SCRIPT, shallow], {
-      encoding: "utf-8",
-      env: { ...process.env, GITHUB_ACTIONS: "true" },
-      windowsHide: true,
-    });
+    const out = runScript(shallow, { githubActions: true });
     expect(out).toMatch(/^::warning /);
     expect(out).toContain("judged by date alone");
   });
@@ -71,7 +75,9 @@ describe("check-analysis-age against git history", () => {
   it("exits 0 with a warning when the manifest is missing", async () => {
     const empty = join(root, "empty");
     await mkdir(empty);
-    const out = execFileSync(process.execPath, [SCRIPT, empty], { encoding: "utf-8", windowsHide: true });
-    expect(out).toMatch(/^warning: No committed analysis/);
+    expect(runScript(empty, { githubActions: false })).toMatch(/^warning: No committed analysis/);
+    const annotation = runScript(empty, { githubActions: true });
+    expect(annotation).toMatch(/^::warning /);
+    expect(annotation).toContain("No committed analysis");
   });
 });
