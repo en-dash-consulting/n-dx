@@ -69,7 +69,9 @@ function Board({ shop }: { shop: Shop }) {
         {[...moved, ...first.filter((r) => !moved.some((h) => h.id === r.id))].map((r) => (
           <Idea key={r.id} shop={shop} r={r} moved={moved.includes(r)} hold={hold} />
         ))}
-        {shop.pending.length || moved.length ? null : <None unread={shop.missing("plan") && "The plan can't be read right now."}>Nothing is waiting.</None>}
+        {shop.pending.length || moved.length ? null : (
+          <None unread={shop.missing("plan") && "The plan can't be read right now."}>Nothing is waiting.</None>
+        )}
       </Column>
       <Column
         kind="building" name="Building" said="It runs on its own." count={under.length} progress={progress}

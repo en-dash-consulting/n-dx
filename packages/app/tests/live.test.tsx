@@ -275,6 +275,43 @@ describe("a button that asks for an act", () => {
     expect([...refusal.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Try again"]);
   });
 
+  it("keeps a refused card in Ideas when the request has moved on, until it is dismissed", async () => {
+    const { page, server, press } = drawn = await draw(fixture), ideas = () => page.querySelector('section[aria-label="Ideas"]')!;
+    server.replies["build-now"] = { ok: false, said: "Someone started this already.", ways: [] };
+    // Another window started it, so the read after the refusal finds it in Building.
+    server.change(changed("search", { stage: "building" }));
+    await press(BUILD);
+    await vi.waitFor(() => expect(page.querySelector('section[aria-label="Building"]')!.textContent).toContain("Search the logbook"));
+    expect(ideas().querySelector('[role="alert"]')!.textContent).toContain("Someone started this already.");
+    await press("Dismiss Search the logbook");
+    expect(ideas().textContent).not.toContain("Search the logbook");
+  });
+
+  it("stays on its way after its act was done until a read is answered", async () => {
+    const { server, press, look } = drawn = await draw(fixture);
+    server.before = async ({ method }) => { server.down = method === "GET"; };
+    await press(BUILD);
+    await look();
+    expect(card(drawn).querySelector("button")!.textContent).toBe("Starting…");
+    expect(drawn.page.querySelector('[role="alert"]')).toBeNull();
+    server.before = async () => { server.down = false; };
+    await look();
+    await vi.waitFor(() => expect(drawn!.buttons()).not.toContain(BUILD));
+    expect(server.asked.filter((a) => a.method === "POST")).toHaveLength(1);
+  });
+
+  it("gives up on an act that is never answered, and offers to try again", async () => {
+    const limits: number[] = [], late = new AbortController(), { server, press } = drawn = await draw(fixture);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => (limits.push(ms), late.signal));
+    const hung = new Promise<void>((_, no) => late.signal.addEventListener("abort", () => no(late.signal.reason)));
+    server.before = ({ method }) => (method === "POST" ? hung : Promise.resolve());
+    await press(BUILD);
+    expect(card(drawn).querySelector("button")!.textContent).toBe("Starting…");
+    expect(limits).toEqual([180_000]);
+    await act(async () => late.abort());
+    await vi.waitFor(() => expect(card(drawn!).querySelector('[role="alert"]')!.textContent).toContain("may not have been done"));
+  });
+
   it("goes away when the server can't do it any more", async () => {
     const { server, look, buttons } = drawn = await draw(fixture);
     expect(buttons()).toContain(BUILD);
