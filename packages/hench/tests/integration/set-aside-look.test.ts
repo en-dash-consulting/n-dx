@@ -441,6 +441,8 @@ it("11. with other line ends git calls no moved file changed, and the next step 
   r.put("crlf.txt", "one\ntwo\n");
   r.put("app.txt", "the step's\n");
   r.git("add", "crlf.txt", "app.txt");
+  // The entry of `crlf.txt` is the one it had, and now remembers the size without the line ends.
+  r.put("crlf.txt", "one\ntwo\nthe step's\n");
   const stopped = r.git("status", "--porcelain");
   const aside = await setAside(r.dir, id);
   expect(r.git("status", "--porcelain")).toBe("");
