@@ -37,6 +37,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
@@ -205,21 +206,83 @@ function readIfPresent(path) {
   }
 }
 
+/** Waits between download attempts, in milliseconds. */
+const RETRY_DELAYS_MS = [2000, 4000, 8000];
+const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
+
+function isRetryableStatus(status) {
+  return status === 408 || status === 429 || status >= 500;
+}
+
 /**
- * Download `url` once into the cache, refusing bytes whose SHA-256 differs from `expected`.
+ * `error` as text: its message, preceded by its code when the message omits it.
+ * Node's AggregateError for a host whose every address failed has an empty
+ * message, so its members are described instead.
+ */
+function describeError(error) {
+  if (!(error instanceof Error)) return String(error);
+  const members = error instanceof AggregateError ? error.errors.map(describeError).join("; ") : "";
+  const message = error.message || members || error.name;
+  return error.code && !message.includes(error.code) ? `${error.code}: ${message}` : message;
+}
+
+/**
+ * One download attempt: `{ bytes }`, or `{ error, reason }` for a failure worth
+ * retrying. Throws on a refusal that another attempt would not change.
+ */
+async function attemptDownload(url, fetch) {
+  // Node reports any network failure as "fetch failed" or "terminated"; the reason is in `cause`.
+  const networkFailure = (error) => ({ error, reason: describeError(error?.cause ?? error) });
+  let response;
+  try {
+    response = await fetch(url);
+  } catch (error) {
+    return networkFailure(error);
+  }
+  if (!response.ok) {
+    const reason = `${response.status} ${response.statusText}`.trim();
+    const error = new Error(`GET ${url} failed: ${reason}`);
+    if (!isRetryableStatus(response.status)) throw error;
+    // Only frees the connection early, so a failure to cancel does not matter.
+    response.body?.cancel().catch(() => {});
+    return { error, reason };
+  }
+  try {
+    return { bytes: Buffer.from(await response.arrayBuffer()) };
+  } catch (error) {
+    return networkFailure(error);
+  }
+}
+
+/** The bytes at `url`, retrying brief failures up to {@link MAX_ATTEMPTS} attempts in all. */
+async function download(url, { fetch, wait }) {
+  for (let attempt = 1; ; attempt++) {
+    const { bytes, error, reason } = await attemptDownload(url, fetch);
+    if (bytes) return bytes;
+    if (attempt === MAX_ATTEMPTS) {
+      throw new Error(`GET ${url} failed after ${MAX_ATTEMPTS} attempts: ${reason}`, { cause: error });
+    }
+    const delay = RETRY_DELAYS_MS[attempt - 1];
+    console.error(`GET ${url} failed: ${reason}; retrying in ${delay / 1000}s`);
+    await wait(delay);
+  }
+}
+
+/**
+ * Download `url` into the cache, refusing bytes whose SHA-256 differs from `expected`.
+ * Only the {@link download} is retried, never a checksum mismatch or a disk error.
  * The cached copy is written under a per-process name and renamed into place, so
  * a build running beside this one never reads half a file.
+ * Tests pass their own `fetch` and `wait`.
  */
-async function fetchVerified(url, expected, cacheName, cacheDir = CACHE_DIR) {
+export async function fetchVerified(url, expected, cacheName, cacheDir = CACHE_DIR, { fetch = globalThis.fetch, wait = sleep } = {}) {
   const cached = join(cacheDir, cacheName);
   const bytes = readIfPresent(cached);
   if (bytes) {
     if (sha256(bytes) === expected) return bytes;
     rmSync(cached, { force: true });
   }
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`GET ${url} failed: ${response.status} ${response.statusText}`);
-  const downloaded = Buffer.from(await response.arrayBuffer());
+  const downloaded = await download(url, { fetch, wait });
   const actual = sha256(downloaded);
   if (actual !== expected) {
     throw new Error(`Checksum mismatch for ${url}\n  expected ${expected}\n  actual   ${actual}`);
