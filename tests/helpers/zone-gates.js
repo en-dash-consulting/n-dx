@@ -142,17 +142,23 @@ export function staleCycleExceptions(data, opts = {}) {
  * Crossings between two coupling-free families (hench, rex, sourcevision) in
  * production zones, as `fromZone → toZone (from → to)`. Imports into a
  * foundation family are allowed.
+ *
+ * Each end's family is its own file's package: a zone can mix packages, so
+ * its first file says nothing about the others. The zone's family is the
+ * fallback for a file outside packages/. There is no same-zone skip: a pin
+ * can move both ends into one zone, and same-package pairs are skipped anyway.
  */
 export function findCouplingViolations(data, { types = {}, pins = {} } = {}) {
   const zones = data.zones ?? [];
   const production = productionZoneIds(zones, types);
   const family = packageFamilies(zones);
+  const fileFamily = (file, zoneId) =>
+    file?.startsWith("packages/") ? file.split("/")[1] : family(zoneId);
   const violations = [];
   for (const c of pinnedCrossings(data.crossings ?? [], pins)) {
-    if (c.fromZone === c.toZone) continue;
     if (!production.has(c.fromZone) || !production.has(c.toZone)) continue;
-    const fromFamily = family(c.fromZone);
-    const toFamily = family(c.toZone);
+    const fromFamily = fileFamily(c.from, c.fromZone);
+    const toFamily = fileFamily(c.to, c.toZone);
     if (fromFamily === toFamily) continue;
     if (FOUNDATION_FAMILIES.has(toFamily)) continue;
     if (COUPLING_FREE_FAMILIES.has(fromFamily) && COUPLING_FREE_FAMILIES.has(toFamily)) {
