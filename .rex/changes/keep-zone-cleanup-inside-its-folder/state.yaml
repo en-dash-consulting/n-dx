@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "da4c4694-3ce7-45c4-9051-4ed380f8963b":
-    lastModified: "2026-12-31T00:46:50.519Z"
+    status: "completed"
+    startedAt: "2026-12-31T00:47:20.707Z"
+    completedAt: "2026-12-31T00:49:45.016Z"
+    endedAt: "2026-12-31T00:49:45.016Z"
+    activeIntervals: [{"end":"2026-12-31T00:49:45.016Z","start":"2026-12-31T00:47:20.707Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "zone-output.ts lstat-checks zones root, zone folders and nested zones folders in both prune and emit; links skipped, returned and warned by analyze. Commit df444228e."
+    lastModified: "2026-12-31T00:49:45.016Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dd778a17-c3e7-44dc-87e9-897a0c23cc24":
     lastModified: "2026-12-31T00:46:57.759Z"
