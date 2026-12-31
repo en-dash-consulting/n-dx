@@ -9,9 +9,10 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const PKG = join(import.meta.dirname, "../..");
 const FIXTURE = join(PKG, "tests/fixtures/run-file-guard");
@@ -19,7 +20,7 @@ const VITEST = join(PKG, "node_modules/vitest/vitest.mjs");
 
 const dirs: string[] = [];
 afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) removeTempDirSync(d);
 });
 
 function runFixture(mode: "close" | "late-close" | "leak" | "module-leak") {

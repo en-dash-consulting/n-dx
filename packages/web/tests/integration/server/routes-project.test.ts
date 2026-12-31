@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, execSync } from "node:child_process";
@@ -12,6 +12,7 @@ import {
 } from "../../../src/server/routes-project.js";
 import { parseGitRemoteUrl } from "@n-dx/llm-client";
 import { closeRouteTestServer } from "../../helpers/server-route-test-support.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 /** Start a test server that only runs project routes. */
 function startTestServer(ctx: ServerContext): Promise<{ server: Server; port: number }> {
@@ -61,7 +62,7 @@ describe("extractProjectMetadata", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("reads name and description from package.json", async () => {
@@ -204,7 +205,7 @@ describe("Project API routes", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("GET /api/project returns project metadata", async () => {
@@ -287,7 +288,7 @@ describe("Project API — resolved CLI name", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("returns cliName 'n-dx' when cli.name is absent from config", async () => {

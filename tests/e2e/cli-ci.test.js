@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir, symlink, rename, chmod } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, symlink, rename, chmod } from "node:fs/promises";
 import { existsSync, readdirSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -13,6 +13,7 @@ import {
   setupSourcevisionDir,
 } from "./e2e-helpers.js";
 import { hermeticPathEntries, withHarnessEnv } from "../hermetic-harness.mjs";
+import { removeTempDir } from "../temp-dir.mjs";
 
 /**
  * Every `ndx ci` run here spawns sourcevision analyze, sourcevision validate,
@@ -886,8 +887,8 @@ describe("n-dx ci", () => {
     });
 
     afterAll(async () => {
-      await rm(emptyDir, { recursive: true, force: true });
-      await rm(svOnlyDir, { recursive: true, force: true });
+      await removeTempDir(emptyDir);
+      await removeTempDir(svOnlyDir);
     });
 
     it("exits 1 when .rex is missing", () => {

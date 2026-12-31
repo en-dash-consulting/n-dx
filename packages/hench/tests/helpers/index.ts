@@ -5,7 +5,8 @@
 
 import { vi } from "vitest";
 import { configReadChild, decodeWindowsCommandLine } from "./cli-process-fixtures.js";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 import { join, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { execFile, execFileSync } from "node:child_process";
@@ -261,19 +262,15 @@ export async function sleep(ms: number): Promise<void> {
 
 /**
  * Retry settings for removing a temp directory that a child process may still be
- * holding. Node's fs.rm retries only the codes that signal exactly this — EBUSY,
- * EPERM, ENOTEMPTY, EMFILE, ENFILE — so a real error (a bad path, a permission
- * problem that will not clear) still fails immediately rather than stalling for
- * the whole window.
+ * holding, shared by every suite (tests/temp-dir.mjs). Node's fs.rm retries only
+ * the codes that signal exactly this — EBUSY, EPERM, ENOTEMPTY, EMFILE, ENFILE —
+ * so a real error (a bad path, a permission problem that will not clear) still
+ * fails immediately rather than stalling for the whole window.
  *
- * Node backs off linearly, so the window is retryDelay * n(n+1)/2 — roughly 5.5s
- * here. That is sized to outlast a child that exits on its own within a few
- * seconds while still failing in bounded time when a lock will never clear.
- *
- * Spread this into an fs.rm call when the directory is not a setupProjectDir
- * project; use cleanupProjectDir when it is.
+ * Spread this into an fs.rm call whose failure must fail the test; use
+ * cleanupProjectDir for teardown.
  */
-export const RM_RETRY = { maxRetries: 10, retryDelay: 100 } as const;
+export { RM_RETRY } from "../../../../tests/temp-dir.mjs";
 
 // ── Spawn mocks ───────────────────────────────────────────────────────────────
 
@@ -458,7 +455,7 @@ export async function disableMemoryGuard(henchDir: string): Promise<void> {
 /**
  * Sets up a temporary project directory with hench and rex configuration.
  * Returns the paths to the project, hench, and rex directories.
- * Remember to clean up with `rm(projectDir, { recursive: true })`.
+ * Remember to clean up with `cleanupProjectDir(projectDir)`.
  */
 export async function setupProjectDir(prefix: string = "hench-test-"): Promise<{
   projectDir: string;
@@ -493,15 +490,11 @@ export async function setupProjectDir(prefix: string = "hench-test-"): Promise<{
  * Retries rather than giving up. On Windows a directory cannot be removed while
  * any process holds a handle inside it — most often as its current working
  * directory — and a child that has just been signalled has not necessarily let go
- * by the time teardown runs. POSIX allows unlinking an open file, so the retry
- * only ever engages on Windows.
- *
- * Failures propagate deliberately. Swallowing them turns a leaked temp directory
- * into an invisible problem, and the retry means a transient lock no longer
- * reaches the caller as an error in the first place.
+ * by the time teardown runs. Out of retries it throws on POSIX and warns, naming
+ * the directory, on Windows (tests/temp-dir.mjs gives the reason).
  */
 export async function cleanupProjectDir(projectDir: string): Promise<void> {
-  await rm(projectDir, { recursive: true, force: true, ...RM_RETRY });
+  await removeTempDir(projectDir);
 }
 
 // ── Path expectations ─────────────────────────────────────────────────────────

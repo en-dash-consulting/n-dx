@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 // Exercise the real default prompt, replacing only terminal I/O in a disposable
 // process so neither TTY state nor Enquirer's CommonJS cache leaks to other tests.
@@ -72,7 +73,7 @@ describe("interactive model confirmation", () => {
       expect(output).toContain("not compatible with claude");
       expect(output).toMatch(/Model +not set/);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 

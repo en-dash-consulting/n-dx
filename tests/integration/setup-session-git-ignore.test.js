@@ -13,9 +13,10 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 describe("the harness's fixture git config", () => {
   let root;
@@ -35,7 +36,7 @@ describe("the harness's fixture git config", () => {
   });
 
   afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
+    removeTempDirSync(root);
   });
 
   it("runs with the setupFile's GIT_CONFIG_GLOBAL in place", () => {

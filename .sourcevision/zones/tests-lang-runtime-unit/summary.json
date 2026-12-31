@@ -10,13 +10,14 @@
     "packages/lang-runtime/tests/unit/pack.test.ts",
     "packages/lang-runtime/tests/unit/runner.test.ts",
     "packages/lang-runtime/tests/unit/testing/grammar.test.ts",
-    "packages/lang-runtime/tests/unit/testing/pack-golden.test.ts"
+    "packages/lang-runtime/tests/unit/testing/pack-golden.test.ts",
+    "packages/lang-runtime/tests/unit/toolchain-cache.test.ts"
   ],
   "entryPoints": [],
   "cohesion": 1,
   "coupling": 0,
-  "fileCount": 8,
-  "lineCount": 901,
+  "fileCount": 9,
+  "lineCount": 1268,
   "riskMetrics": {
     "cohesion": 1,
     "coupling": 0,

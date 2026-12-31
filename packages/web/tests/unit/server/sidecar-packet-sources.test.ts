@@ -19,6 +19,7 @@ import { buildDescribePacket } from "../../../src/server/sidecar/packet-builders
 import { createPacketSources, type SpawnedReads } from "../../../src/server/sidecar/packet-sources.js";
 import type { SidecarSessionRecord } from "../../../src/server/sidecar/session-registry.js";
 import type { ServerContext } from "../../../src/server/types.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 let dir: string;
 
@@ -38,7 +39,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "sidecar-packet-sources-"));
 });
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTempDirSync(dir);
 });
 
 function contextFor(projectDir: string, stateDir: (name: string) => string): ServerContext {

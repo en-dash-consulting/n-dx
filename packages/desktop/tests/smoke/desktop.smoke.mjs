@@ -36,6 +36,7 @@ import { fileURLToPath } from "node:url";
 
 import { APP_EXECUTABLE } from "../../scripts/package-mac-model.mjs";
 import { packagedExecutable } from "../../scripts/package-win-model.mjs";
+import { RM_RETRY } from "../../../../tests/temp-dir.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG = resolve(HERE, "../..");
@@ -475,12 +476,12 @@ async function main() {
       console.error(`[smoke] fixture teardown failed: ${err.message}. Remove ${dir} by hand after \`down\`.`);
       process.exitCode = 1;
     }
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { ...RM_RETRY, recursive: true, force: true });
   };
   process.on("exit", teardown); // last resort: runs even when the event loop drains mid-await
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { teardown(); process.exit(130); });
 
-  rmSync(OUTPUT, { recursive: true, force: true });
+  rmSync(OUTPUT, { ...RM_RETRY, recursive: true, force: true });
   try {
     log("bringing up the fixture");
     runFixture("up", `--dir=${dir}`);

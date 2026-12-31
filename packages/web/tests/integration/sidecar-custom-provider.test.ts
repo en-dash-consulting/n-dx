@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { codexConfigAssignments, type VendorSessionOptions } from "@n-dx/llm-client";
 import { readSidecarCodexProvider, sidecarProviderFailure } from "../../src/server/sidecar/codex-provider.js";
 import { SidecarSessionRegistry, sidecarSessionConnect } from "../../src/server/sidecar/session-registry.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const fixture = vi.hoisted(() => ({ model: undefined as string | undefined, binary: "selected-codex", version: "codex-cli 0.167.0-alpha.3.2", spawn: vi.fn(), probe: vi.fn() }));
 vi.mock("../../src/server/sidecar/session-env.js", () => ({
@@ -63,7 +64,7 @@ beforeEach(() => {
   });
   write();
 });
-afterEach(() => { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); removeTempDirSync(root); });
 
 it("scans quoted/dotted/inline settings without evaluating helpers", () => {
   const values = codexConfigAssignments('model_providers = { fixture = { env_http_headers = { "X-Test" = "KEY" } } }');

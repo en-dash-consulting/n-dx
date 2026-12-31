@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +9,7 @@ import type { ItemLevel, ItemStatus, PRDItem } from "../../../../src/schema/v1.j
 import { classifyV1Tree } from "../../../../src/migrations/v1-to-v2/migration-plan.js";
 import { draftCapabilitySpecs } from "../../../../src/migrations/v1-to-v2/capability-spec.js";
 import { readCapabilityCodeFiles, readCodeEvidence, readCommitCodeFiles } from "../../../../src/migrations/v1-to-v2/code-files.js";
+import { removeTempDir } from "../../../../../../tests/temp-dir.mjs";
 
 let seq = 0;
 function item(level: ItemLevel, title: string, children: PRDItem[] = [], status: ItemStatus = "completed", extra: Partial<PRDItem> = {}): PRDItem {
@@ -95,7 +96,7 @@ describe("readCapabilityCodeFiles", () => {
   });
 
   afterEach(async () => {
-    await rm(tempDir, { recursive: true, force: true });
+    await removeTempDir(tempDir);
   });
 
   it("collects trailer and compressed run commits without dropping evidence for an unavailable SHA", async () => {

@@ -5,11 +5,12 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const PACKAGE_JSON = join(import.meta.dirname, "../../package.json");
@@ -29,7 +30,7 @@ describe("sv pack (built CLI)", () => {
   });
 
   afterEach(async () => {
-    await rm(ndxHome, { recursive: true, force: true });
+    await removeTempDir(ndxHome);
   });
 
   function runPack(args: string[]): { stdout: string; stderr: string; status: number | null } {

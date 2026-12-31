@@ -1,0 +1,19 @@
+{
+  "id": "sourcevision/analyzers-2/sourcevision",
+  "name": "Sourcevision",
+  "description": "3 files, primarily TypeScript",
+  "files": [
+    "packages/sourcevision/src/analyzers/branch-work-collector.ts",
+    "packages/sourcevision/src/analyzers/rex-cli.ts",
+    "packages/sourcevision/src/cli/commands/prd-epic-resolver.ts"
+  ],
+  "entryPoints": [
+    "packages/sourcevision/src/analyzers/branch-work-collector.ts",
+    "packages/sourcevision/src/analyzers/rex-cli.ts",
+    "packages/sourcevision/src/cli/commands/prd-epic-resolver.ts"
+  ],
+  "cohesion": 0.8,
+  "coupling": 0.2,
+  "fileCount": 3,
+  "lineCount": 1121
+}

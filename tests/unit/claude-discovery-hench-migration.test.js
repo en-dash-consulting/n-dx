@@ -30,6 +30,7 @@ vi.mock("../../packages/core/win-spawn.js", async (importOriginal) => {
 import { execFileSyncCli } from "../../packages/core/win-spawn.js";
 import { discoverClaudeCli, moveDiscoveredClaudePath } from "../../packages/core/claude-integration.js";
 import { evaluateRepoTrust } from "../../packages/llm-client/dist/public.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const posix = process.platform !== "win32";
 let root;
@@ -66,7 +67,7 @@ beforeEach(() => {
 
 afterEach(() => {
   state.home = "";
-  rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 describe.skipIf(!posix)("moveDiscoveredClaudePath — a claudePath an older init wrote into .hench/config.json", () => {

@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ import {
   type CommitFacts,
   type CommitHost,
 } from "../../src/core/repoint-commits.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const ITEM = "9f1c2a3b-0000-4000-8000-0000000000c1";
 
@@ -109,7 +110,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 describe("repointCommits patch-id scan over a backdated commit", () => {

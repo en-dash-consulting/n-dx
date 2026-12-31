@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ensureLegacyPrdMigrated } from "../../src/store/ensure-legacy-prd-migrated.js";
@@ -18,6 +18,7 @@ import { resolveStore, serializeFolderTree } from "../../src/store/index.js";
 import { walkTree } from "../../src/core/tree.js";
 import { DEFAULT_CONFIG, SCHEMA_VERSION, type PRDItem } from "../../src/schema/index.js";
 import { copyV2Fixture } from "../helpers/v2-fixture.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CHANGE = "c0000000-0000-4000-8000-000000000001";
 const TASK = "c0000000-0000-4000-8000-000000000002";
@@ -44,7 +45,7 @@ beforeEach(async () => {
   await writeFile(join(rexDir, "config.json"), JSON.stringify(DEFAULT_CONFIG("shop")));
 });
 afterEach(async () => {
-  await rm(tmp, { recursive: true, force: true });
+  await removeTempDir(tmp);
 });
 
 const titles = (items: PRDItem[]) => [...walkTree(items)].map(({ item }) => `${item.title}:${item.status}`);

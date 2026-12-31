@@ -1,0 +1,24 @@
+{
+  "id": "desktop/main",
+  "name": "Main",
+  "description": "6 files, primarily TypeScript",
+  "files": [
+    "packages/desktop/src/main.ts",
+    "packages/desktop/src/main/connection.ts",
+    "packages/desktop/src/main/dock-icon.ts",
+    "packages/desktop/src/main/home.ts",
+    "packages/desktop/src/main/hub-client.ts",
+    "packages/desktop/src/main/launch-options.ts"
+  ],
+  "entryPoints": [
+    "packages/desktop/src/main/connection.ts",
+    "packages/desktop/src/main/dock-icon.ts",
+    "packages/desktop/src/main/home.ts",
+    "packages/desktop/src/main/hub-client.ts",
+    "packages/desktop/src/main/launch-options.ts"
+  ],
+  "cohesion": 0.55,
+  "coupling": 0.45,
+  "fileCount": 6,
+  "lineCount": 439
+}

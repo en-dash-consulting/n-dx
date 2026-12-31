@@ -37,6 +37,7 @@ import { createVendorCliSandbox } from "../../src/guard/index.js";
 import { exec } from "../../src/process/exec.js";
 import { acquireValidationSlot, readValidationSlotHolder, VALIDATION_SLOT_ENV } from "../../src/process/validation-slot.js";
 import { resolveValidationSlotDir } from "../../src/process/validation-slot-dir.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const REPO = join(import.meta.dirname, "../../../..");
 const GATE_URL = pathToFileURL(join(import.meta.dirname, "../../dist/tools/test-runner.js")).href;
@@ -101,7 +102,7 @@ describe.skipIf(!live)("the test runner's validation slot inside hench's sandbox
 
   afterEach(() => {
     for (const p of planted.splice(0)) rmSync(p, { force: true });
-    rmSync(project, { recursive: true, force: true });
+    removeTempDirSync(project);
   });
 
   it("runs a gate whose command takes the runner's slot nested inside the gate's own slot", () => {

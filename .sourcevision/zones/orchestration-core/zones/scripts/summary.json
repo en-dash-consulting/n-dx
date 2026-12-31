@@ -1,0 +1,42 @@
+{
+  "id": "core/scripts",
+  "name": "Scripts",
+  "description": "16 files, primarily JavaScript",
+  "files": [
+    "packages/core/build-identity.mjs",
+    "scripts/bench/lib/batch.mjs",
+    "scripts/bench/lib/gate-output.mjs",
+    "scripts/bench/lib/plan.mjs",
+    "scripts/bench/lib/samples.mjs",
+    "scripts/bench/lib/settle.mjs",
+    "scripts/bench/lib/stop.mjs",
+    "scripts/bench/lib/summary.mjs",
+    "scripts/bench/validation-bench.mjs",
+    "scripts/lib/macos-tests.mjs",
+    "scripts/lib/select-suites.mjs",
+    "scripts/lib/stale-dist.mjs",
+    "scripts/lib/validation-slot.mjs",
+    "scripts/lib/workspace-manifests.mjs",
+    "scripts/run-all-tests.mjs",
+    "scripts/write-build-stamp.mjs"
+  ],
+  "entryPoints": [
+    "packages/core/build-identity.mjs",
+    "scripts/bench/lib/batch.mjs",
+    "scripts/bench/lib/gate-output.mjs",
+    "scripts/bench/lib/plan.mjs",
+    "scripts/bench/lib/samples.mjs",
+    "scripts/bench/lib/settle.mjs",
+    "scripts/bench/lib/stop.mjs",
+    "scripts/bench/lib/summary.mjs",
+    "scripts/lib/macos-tests.mjs",
+    "scripts/lib/select-suites.mjs",
+    "scripts/lib/stale-dist.mjs",
+    "scripts/lib/validation-slot.mjs",
+    "scripts/lib/workspace-manifests.mjs"
+  ],
+  "cohesion": 0.88,
+  "coupling": 0.12,
+  "fileCount": 16,
+  "lineCount": 3892
+}

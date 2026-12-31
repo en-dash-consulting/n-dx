@@ -1,0 +1,33 @@
+{
+  "id": "tests-hench-helpers",
+  "name": "Tests Hench Helpers",
+  "description": "Non-source files in packages: cli-process-fixtures.ts, index.ts, posix-shell.ts (+4 more)",
+  "files": [
+    "packages/hench/tests/helpers/cli-process-fixtures.ts",
+    "packages/hench/tests/helpers/index.ts",
+    "packages/hench/tests/helpers/posix-shell.ts",
+    "packages/hench/tests/helpers/run-lifecycle.ts",
+    "packages/hench/tests/helpers/scripted-claude-cli.ts",
+    "packages/hench/tests/helpers/symlinks.ts",
+    "packages/hench/tests/helpers/until-started.ts"
+  ],
+  "entryPoints": [
+    "packages/hench/tests/helpers/index.ts",
+    "packages/hench/tests/helpers/posix-shell.ts",
+    "packages/hench/tests/helpers/run-lifecycle.ts",
+    "packages/hench/tests/helpers/scripted-claude-cli.ts",
+    "packages/hench/tests/helpers/symlinks.ts",
+    "packages/hench/tests/helpers/until-started.ts"
+  ],
+  "cohesion": 1,
+  "coupling": 0,
+  "fileCount": 7,
+  "lineCount": 1120,
+  "riskMetrics": {
+    "cohesion": 1,
+    "coupling": 0,
+    "riskScore": 0,
+    "riskLevel": "healthy",
+    "failsThreshold": false
+  }
+}

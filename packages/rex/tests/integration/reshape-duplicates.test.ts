@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { join } from "node:path";
-import { mkdir, rm, writeFile, readFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { exec as foundationExec } from "@n-dx/llm-client";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 import { cmdReshape } from "../../src/cli/commands/reshape.js";
 import { resolveStore } from "../../src/store/index.js";
 import { toCanonicalJSON } from "../../src/core/canonical.js";
@@ -35,13 +36,7 @@ describe("reshape with cross-PRD duplicate detection", () => {
   });
 
   afterEach(async () => {
-    if (testDir) {
-      try {
-        await rm(testDir, { recursive: true, force: true });
-      } catch {
-        // best-effort cleanup
-      }
-    }
+    if (testDir) await removeTempDir(testDir);
   });
 
   it("loads file ownership map from multiple PRD files", async () => {

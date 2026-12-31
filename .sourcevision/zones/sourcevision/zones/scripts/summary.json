@@ -1,19 +1,21 @@
 {
   "id": "sourcevision/scripts",
   "name": "Scripts",
-  "description": "23 files, primarily JavaScript",
+  "description": "25 files, primarily JavaScript",
   "files": [
     "packages/sourcevision/scripts/bench-java-parse.mjs",
     "packages/sourcevision/scripts/corpus-sample.mjs",
     "packages/sourcevision/scripts/database-corpus-report.mjs",
-    "packages/sourcevision/scripts/go-corpus-clone.mjs",
-    "packages/sourcevision/scripts/go-corpus-report.mjs",
-    "packages/sourcevision/scripts/go-corpus.mjs",
     "packages/sourcevision/scripts/java-corpus-clone.mjs",
     "packages/sourcevision/scripts/java-corpus-report.mjs",
     "packages/sourcevision/scripts/java-corpus.mjs",
     "packages/sourcevision/scripts/java-scip-compare.mjs",
     "packages/sourcevision/scripts/java-scip.mjs",
+    "packages/sourcevision/scripts/php-corpus-clone.mjs",
+    "packages/sourcevision/scripts/php-corpus-report.mjs",
+    "packages/sourcevision/scripts/php-corpus.mjs",
+    "packages/sourcevision/scripts/php-resolve-counts.mjs",
+    "packages/sourcevision/scripts/php-resolve-report.mjs",
     "packages/sourcevision/scripts/python-build-report.mjs",
     "packages/sourcevision/scripts/python-corpus-clone.mjs",
     "packages/sourcevision/scripts/python-corpus-report.mjs",
@@ -28,11 +30,13 @@
     "packages/sourcevision/scripts/workspace-pack.mjs"
   ],
   "entryPoints": [
+    "packages/sourcevision/scripts/java-corpus.mjs",
     "packages/sourcevision/scripts/java-scip.mjs",
+    "packages/sourcevision/scripts/php-resolve-counts.mjs",
     "packages/sourcevision/scripts/workspace-pack.mjs"
   ],
-  "cohesion": 1,
-  "coupling": 0,
-  "fileCount": 23,
-  "lineCount": 2603
+  "cohesion": 0.95,
+  "coupling": 0.05,
+  "fileCount": 25,
+  "lineCount": 2877
 }
