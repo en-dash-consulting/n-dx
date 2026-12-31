@@ -53,7 +53,14 @@ items:
     lastModified: "2026-12-31T05:54:29.190Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "af30d030-b6f8-4c09-ac3c-157b290fe804":
-    lastModified: "2026-12-31T13:49:17.542Z"
+    status: "completed"
+    startedAt: "2026-12-31T15:18:26.153Z"
+    completedAt: "2026-12-31T15:31:56.312Z"
+    endedAt: "2026-12-31T15:31:56.312Z"
+    activeIntervals: [{"end":"2026-12-31T15:31:56.312Z","start":"2026-12-31T15:18:26.153Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Contract words added in both copies; agree saves an answer only under the question it was given to."
+    lastModified: "2026-12-31T15:31:56.312Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b07358ce-35d1-4627-8215-29cb4e9bff91":
     status: "completed"

@@ -145,12 +145,16 @@ export interface AppActs {
    */
   read: { said: string; before?: Answered[]; question?: string; answer?: string };
   /**
-   * Saves a draft as a request, and starts it when `build` is true. Without a draft, what was typed is kept as an
-   * idea nobody has agreed on yet. `before`, `question` and `answer` are as in `read`.
+   * Saves a draft as a request, and starts it when `build` is true. When it is saved and can't be built, the refusal
+   * has its `id`, and its ways are those of `build-now` for it. Without a draft, what was typed is kept as an idea
+   * nobody has agreed on yet. `before`, `question` and `answer` are as in `read`.
    */
   save: { said: string; before?: Answered[]; question?: string; answer?: string; draft?: Draft; build?: boolean };
-  /** Answers the open question, or says how anybody will know an idea is finished. */
-  agree: { id: string; done?: string[]; answer?: string };
+  /**
+   * Answers the open question, or says how anybody will know an idea is finished. `question` is the one `answer`
+   * answers, as the page showed it; when another one is open by now, nothing is saved.
+   */
+  agree: { id: string; done?: string[]; question?: string; answer?: string };
   /**
    * Puts a request in a part. `fix` is as in a draft: the refusal asks for it when it matters and nobody said.
    * `fixes` is the ability or rule kept in that part that it repairs. The refusal offers the likeliest; any of them is taken.
@@ -168,6 +172,10 @@ export interface AppActs {
   "put-back": { id: string };
   /** Brings what was set aside back, as it was. */
   "bring-back": { id: string };
+  /** Puts the person's own files that a build changed back as they were. What stands there now is kept as well. */
+  "files-back": { id: string };
+  /** Says those files are fine as they are now, and lets go of the copy. */
+  "files-fine": { id: string };
   "ask-tweak": { id: string; said: string };
   "try-it": { id: string };
   "stop-trying": Record<string, never>;
@@ -186,13 +194,21 @@ export type Need = BuildRisk | "trust" | "sign-in" | "plan-limit" | "busy" | "ch
 
 /** A way on. `act` is offered as a button; `open` is a page of the app. */
 export type WayOn =
-  | { label: string; act: AppActName; args: Record<string, unknown> }
+  | {
+      label: string;
+      act: AppActName;
+      args: Record<string, unknown>;
+      /** What the person should know before pressing it. The page shows it beside the button as it is. */
+      note?: string;
+    }
   | { label: string; open: string };
 
 export type ActReply =
   | { ok: true; /** The request it made or changed. */ id?: string; reading?: Reading }
   | {
       ok: false;
+      /** What was sent is saved as this request; only its build did not start. Without it, nothing was changed. */
+      id?: string;
       /** Why not, in one or two sentences a newcomer understands. Never a command to run. */
       said: string;
       needs?: Need;

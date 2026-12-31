@@ -89,6 +89,16 @@ const idOf = (reply: ActReply): string => {
   return reply.id;
 };
 
+/** Makes `question` the open one of {@link CHANGE}, as somebody else editing the plan would. */
+async function ask(question: string): Promise<void> {
+  await withPrdModelTransaction(rexDir, ({ tree }) => {
+    const next = structuredClone(tree);
+    next.changes.find((c) => c.id === CHANGE)!.question = question;
+    return { tree: next, result: null };
+  });
+  await refreshPRDCache(rexDir);
+}
+
 /** Every file of the plan with its text. */
 function planOnDisk(): Record<string, string> {
   const files: Record<string, string> = {};
@@ -307,6 +317,29 @@ describe("agree and build-sooner", () => {
     expect((await act("build-sooner", { id })).reply).toEqual({ ok: true, id });
     expect((await request(id)).order).toBe(0);
   });
+
+  it("saves an answer only under the question it was given to", async () => {
+    // Longer than a line anybody types: the plan's own question is taken as it is.
+    const open = `Which cards? ${"Say every one you mean. ".repeat(20)}`.trim();
+    await ask(open);
+    const question = (await request(CHANGE)).question;
+    expect(question).toBe(open);
+
+    await ask("Which shops?");
+    const before = planOnDisk();
+    expect(await act("agree", { id: CHANGE, question, answer: "Ours", done: ["A phone can pay"] })).toEqual({
+      status: 409,
+      reply: {
+        ok: false, needs: "changed-since", said: "The question changed while you were answering, so nothing was saved.",
+        ways: [{ label: "See the question", open: `/ask/${CHANGE}` }],
+      },
+    });
+    expect(planOnDisk()).toEqual(before);
+
+    await ask(open);
+    expect((await act("agree", { id: CHANGE, question, answer: "Ours" })).reply).toEqual({ ok: true, id: CHANGE });
+    expect(await request(CHANGE)).not.toHaveProperty("question");
+  });
 });
 
 describe("a refused act", () => {
@@ -319,6 +352,8 @@ describe("a refused act", () => {
     ["a fix that is neither yes nor no", "save", { said: SAID, draft: { ...DRAFT, fix: "unsure" } }],
     ["a key nobody declared", "save", { said: SAID, draft: DRAFT, run: { model: "opus" } }],
     ["nothing agreed", "agree", { id: CHANGE }],
+    ["a question with no answer", "agree", { id: CHANGE, question: "Which cards?" }],
+    ["a question with no answer beside a finish line", "agree", { id: CHANGE, question: "Which cards?", done: ["It pays"] }],
     ["no part", "sort-into", { id: CHANGE }],
     ["something new that fixes something", "sort-into", { id: CHANGE, part: AREA, fix: false, fixes: AREA }],
     ["no request", "build-sooner", {}],
@@ -336,6 +371,12 @@ describe("a refused act", () => {
     expect(await act("agree", { id: "gone", done: ["x"] })).toMatchObject({
       status: 404, reply: { ok: false, said: "This request is not in the plan anymore.", ways: [{ open: "/pending" }] },
     });
+    for (const name of ["files-back", "files-fine"] as const) {
+      expect(await act(name, { id: CHANGE })).toMatchObject({
+        status: 404, reply: { ok: false, said: "This project's server can't do that yet." },
+      });
+      expect((await state()).can).not.toContain(name);
+    }
     for (const name of ["keep", "toString", "__proto__", "save/x", ""]) expect((await act(name, {})).status).toBe(404);
   });
 

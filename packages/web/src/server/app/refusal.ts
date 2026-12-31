@@ -20,9 +20,11 @@ export function saveAsItIs({ said, before, question, answer }: AppActs["read"]):
 export class ActRefused extends Error {
   readonly reply: Refusal;
 
-  constructor(readonly status: 400 | 404 | 409, said: string, ways: WayOn[] = [SEE_PENDING]) {
+  constructor(
+    readonly status: 400 | 404 | 409, said: string, ways: WayOn[] = [SEE_PENDING], more: Pick<Refusal, "needs" | "id"> = {},
+  ) {
     super(said);
     this.name = "ActRefused";
-    this.reply = { ok: false, said, ways };
+    this.reply = { ok: false, ...more, said, ways };
   }
 }

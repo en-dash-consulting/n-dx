@@ -13,7 +13,7 @@ import { addChangeNode, findNameCollision, recordPlacement, recordProposal, sugg
 import type { ChangeNode, RuleNode, V2Tree } from "../rex-gateway.js";
 import type { AppActName, AppActs, Draft, WayOn } from "../../shared/index.js";
 import { answersIn } from "./act-args.js";
-import { areaOf, clip, planOf, textOf, type Plan } from "./plan.js";
+import { areaOf, clip, oneLine, planOf, textOf, type Plan } from "./plan.js";
 import { ActRefused } from "./refusal.js";
 import { isClosed, isStep, partOfRequest, pendingInOrder, PRIORITIES } from "./requests.js";
 
@@ -116,13 +116,20 @@ function savedJustNow(plan: Plan, id: string, label: string | undefined, now: Da
   })?.id;
 }
 
-/** Answer a request's open question, or set how anybody will know it is finished. */
-export function agree(tree: V2Tree, { id, done, answer }: AppActs["agree"]): PlanEdit {
+/**
+ * Answer a request's open question, or set how anybody will know it is
+ * finished. An answer to a question that is no longer the open one is refused.
+ */
+export function agree(tree: V2Tree, { id, done, question: answered, answer }: AppActs["agree"]): PlanEdit {
   const next = structuredClone(tree);
   const request = openRequest(planOf(next), id);
   if (answer !== undefined) {
     const question = textOf(request.question);
     if (!question) throw new ActRefused(409, "This request has no question waiting for an answer.");
+    if (answered !== undefined && oneLine(answered) !== oneLine(question)) {
+      throw new ActRefused(409, "The question changed while you were answering, so nothing was saved.",
+        [{ label: "See the question", open: `/ask/${request.id}` }], { needs: "changed-since" });
+    }
     request.intent = [textOf(request.intent), `${question}\n${answer}`].filter(Boolean).join("\n\n");
     delete request.question;
   }

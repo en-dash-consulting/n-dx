@@ -317,6 +317,18 @@ describe("agreeing", () => {
     expect(answered).not.toHaveProperty("question");
   });
 
+  it("takes an answer sent with the open question, whatever its spaces and line breaks", () => {
+    const asked = change("a", { question: "Which cards\n  do you mean?" });
+    const answered = find(agree(plan(asked), { id: "a", question: " Which  cards do\nyou mean? ", answer: "Ours" }).tree, "a");
+    expect(answered.intent).toBe("Which cards\n  do you mean?\nOurs");
+    expect(answered).not.toHaveProperty("question");
+  });
+
+  it("refuses an answer sent with a question when none is open anymore", () => {
+    expect(refusal(() => agree(plan(change("a")), { id: "a", question: "Which cards?", answer: "Ours" })).reply.said)
+      .toBe("This request has no question waiting for an answer.");
+  });
+
   it("leaves an open question open when only the finish line is agreed", () => {
     expect(find(agree(plan(change("a", { question: "Which?" })), { id: "a", done: ["x"] }).tree, "a").question).toBe("Which?");
   });
