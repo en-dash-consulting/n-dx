@@ -11,12 +11,23 @@ items:
     lastModified: "2026-12-31T09:18:01.175Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4b17827f-df45-401c-a67f-40a2e234a98a":
+    status: "completed"
+    startedAt: "2026-12-31T10:53:06.666Z"
+    completedAt: "2026-12-31T10:53:06.666Z"
+    endedAt: "2026-12-31T10:53:06.666Z"
+    activeIntervals: [{"end":"2026-12-31T10:53:06.666Z","start":"2026-12-31T10:53:06.666Z"}]
+    appliedAt: "2026-12-31T10:53:06.666Z"
+    appliedAmendsHash: "7f7c8be19f9599a9565f52f8da2c7024088c684e9897081aa8e7e9ca170ba0bc"
     createdAt: "2026-12-31T05:54:33.070Z"
-    lastModified: "2026-12-31T05:54:56.358Z"
+    lastModified: "2026-12-31T10:53:06.666Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ad4fdb65-1b63-4b2a-8a7c-1065758f78d3":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T10:40:11.592Z"
-    activeIntervals: [{"start":"2026-12-31T10:40:11.592Z"}]
-    lastModified: "2026-12-31T10:40:12.246Z"
+    completedAt: "2026-12-31T10:53:06.666Z"
+    endedAt: "2026-12-31T10:53:06.666Z"
+    activeIntervals: [{"end":"2026-12-31T10:53:06.666Z","start":"2026-12-31T10:40:11.592Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Desktop raises one notification per build ready, wrong, quiet or AI signed out, and shows the Needs you count on the Dock; new look only."
+    lastModified: "2026-12-31T10:53:06.666Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

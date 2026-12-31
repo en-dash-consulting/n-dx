@@ -29,6 +29,8 @@ export interface AppAnswer {
   edges: { kind: string; from: string; to: string }[];
   /** False when the plan or the builds could not all be read, so what is not in it may still be so. */
   complete: boolean;
+  /** False when some builds could not be read, so what is said of a request or an AI may lack what they came to. */
+  runsRead: boolean;
 }
 
 /** One entry under "Needs you". */
@@ -70,11 +72,13 @@ export function parseAppAnswer(body: unknown): AppAnswer | null {
   const nodes = body.nodes.filter((n): n is Rec => isRecord(n) && isText(n.id) && isText(n.kind) && typeof n.label === "string");
   const edges = body.edges.filter((e): e is AppAnswer["edges"][number] => isRecord(e) && isText(e.kind) && isText(e.from) && isText(e.to));
   const gaps = Array.isArray(body.gaps) ? body.gaps : [];
+  const runsRead = !gaps.some((gap) => isRecord(gap) && gap.about === "runs");
   return {
     now: typeof body.now === "string" ? body.now : "",
     nodes,
     edges,
-    complete: !gaps.some((gap) => isRecord(gap) && (gap.about === "plan" || gap.about === "runs")),
+    complete: runsRead && !gaps.some((gap) => isRecord(gap) && gap.about === "plan"),
+    runsRead,
   };
 }
 
@@ -201,14 +205,22 @@ const sentence = (text: string): string => (!text || /[.!?…]["”’)]*$/.test
  * The first complete answer is what was already waiting, so it raises nothing.
  * An incomplete one raises nothing either, and the next complete answer is
  * still compared with the last complete one. What an incomplete answer leaves
- * out stays counted.
+ * out stays counted, and so does what may only be gone because the builds could
+ * not be read.
  */
 export function takeAnswer(before: Known | null, answer: AppAnswer): { known: Known; notices: Notice[] } {
   const needs = needsOf(answer);
   const last = before?.last ?? null;
   if (!answer.complete) {
-    const here = new Set(answer.nodes.map((n) => n.id));
-    const missing = (before?.needs ?? []).filter((need) => !here.has(need.about));
+    const here = new Map(answer.nodes.map((n) => [n.id, n]));
+    const counted = new Set(needs.map((need) => need.about));
+    const missing = (before?.needs ?? []).filter((need) => {
+      const node = here.get(need.about);
+      if (!node) return true;
+      // A question, and that a request was called off, are in the plan. The rest is told by the builds:
+      // without them a result to try can even read as kept.
+      return !answer.runsRead && !counted.has(need.about) && !need.id.startsWith("ask-") && node.stage !== "out";
+    });
     return { known: { last, needs: [...needs, ...missing] }, notices: [] };
   }
 

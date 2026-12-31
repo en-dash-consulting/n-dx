@@ -39,9 +39,11 @@ interface Followed {
   nextAt: number;
   /** Its server has no new pages (404): left alone until that server was away or the hub is another. */
   without: boolean;
+  /** The AIs it said are signed out, until any project tells that one was signed in again. */
+  signedOut: Set<string>;
 }
 
-const fresh = (at: Selection): Followed => ({ at, etag: null, known: null, failures: 0, nextAt: 0, without: false });
+const fresh = (at: Selection): Followed => ({ at, etag: null, known: null, failures: 0, nextAt: 0, without: false, signedOut: new Set() });
 
 export class WaitingWatch {
   readonly #opts: WaitingOptions;
@@ -51,6 +53,8 @@ export class WaitingWatch {
   #followed = new Map<string, Followed>();
   #timer: NodeJS.Timeout | null = null;
   #inFlight: Promise<void> | null = null;
+  /** Something new is followed since the round in flight began: another round comes right after it. */
+  #again = false;
   #count = 0;
 
   constructor(opts: WaitingOptions) {
@@ -83,7 +87,10 @@ export class WaitingWatch {
     this.#followed = followed;
     this.#tell();
     if (!source) this.#clearTimer();
-    else if (readNow) void this.poll();
+    else if (readNow) {
+      this.#again = this.#inFlight !== null;
+      void this.poll();
+    }
   }
 
   /** The new look went off, or the app is closing: forget everything. Turned on again, it starts anew. */
@@ -100,7 +107,10 @@ export class WaitingWatch {
     this.#clearTimer();
     this.#inFlight = this.#round().finally(() => {
       this.#inFlight = null;
-      this.#schedule();
+      const again = this.#again && this.#source !== null;
+      this.#again = false;
+      if (again) void this.poll();
+      else this.#schedule();
     });
     return this.#inFlight;
   }
@@ -135,13 +145,31 @@ export class WaitingWatch {
     const { known, notices } = takeAnswer(one.known, answer);
     // Every project says it of the same AI on this computer: the first one to say so is enough.
     const news = notices.filter((notice) => notice.kind !== "signed-out" || !this.#saysSignedOut(one, notice.about));
+    this.#noteSignIns(one, known);
     Object.assign(one, { known, etag: response.etag ?? null, failures: 0, nextAt: 0 });
     this.#tell();
     for (const notice of news) this.#opts.onNotice(one.at, notice);
   }
 
+  /** Another project that is being read said so already, and nobody signed in since. */
   #saysSignedOut(except: Followed, ai: string): boolean {
-    return [...this.#followed.values()].some((one) => one !== except && one.known?.last?.ais.get(ai) === "signed out");
+    return [...this.#followed.values()].some(
+      (one) => one !== except && one.signedOut.has(ai) && one.failures === 0 && this.#healthy.has(one.at.projectId),
+    );
+  }
+
+  /**
+   * A project tells of an AI what its own builds met, so one that builds
+   * nothing goes on saying what it said. Only a change is news: signed out
+   * before and not now means that somebody signed in, for every project.
+   */
+  #noteSignIns(one: Followed, known: Known): void {
+    for (const [ai, state] of known.last?.ais ?? []) {
+      const was = one.known?.last?.ais.get(ai);
+      if (state === was) continue;
+      if (state === "signed out") one.signedOut.add(ai);
+      else if (was === "signed out") for (const other of this.#followed.values()) other.signedOut.delete(ai);
+    }
   }
 
   #tell(): void {
