@@ -111,20 +111,22 @@ async function extractGitInfo(projectDir: string): Promise<GitInfo | null> {
   return { branch, sha, remoteUrl, repoName };
 }
 
-/** Build project metadata for the given directory. */
-export async function extractProjectMetadata(projectDir: string): Promise<ProjectMetadata> {
+/** What the project calls itself, read without asking git. */
+export function projectNameOf(projectDir: string): Omit<ProjectMetadata, "git" | "cliName"> {
   const pkg = readPackageJson(projectDir);
-  const git = await extractGitInfo(projectDir);
-
-  const pkgName = pkg?.name;
-  const hasPackageName = pkgName != null && pkgName.length > 0;
-
   return {
-    name: hasPackageName ? pkgName : basename(projectDir),
+    name: pkg?.name || basename(projectDir),
     description: pkg?.description ?? null,
     version: pkg?.version ?? null,
-    git,
-    nameSource: hasPackageName ? "package.json" : "directory",
+    nameSource: pkg?.name ? "package.json" : "directory",
+  };
+}
+
+/** Build project metadata for the given directory. */
+export async function extractProjectMetadata(projectDir: string): Promise<ProjectMetadata> {
+  return {
+    ...projectNameOf(projectDir),
+    git: await extractGitInfo(projectDir),
     cliName: readCliName(projectDir),
   };
 }

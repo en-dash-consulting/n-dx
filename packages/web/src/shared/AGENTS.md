@@ -16,7 +16,10 @@ The rules hold regardless:
   that needs framework APIs belongs in the consuming zone.
 - **Barrel imports** — consumers import `shared/index.ts`, never a leaf file.
 - **Two-consumer rule** — every module here needs at least two distinct consumer
-  zones. Both are asserted by `boundary-check.test.ts`.
+  zones. Both are asserted by `boundary-check.test.ts`. One module is exempt:
+  `app-contract.ts` is the server's copy of what it exchanges with the desktop
+  app's pages. Its second consumer is `packages/app`, which imports no `@n-dx/*`
+  package and holds an identical copy, so change both in the same commit.
 
 ## `shared/item-type.ts` is the only reader of v1's `level`
 

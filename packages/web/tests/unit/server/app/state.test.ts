@@ -1,0 +1,50 @@
+/**
+ * The desktop app's answer as a whole: its version, its gaps and what it leaves out.
+ *
+ * @see src/server/app/state.ts
+ */
+import { describe, it, expect } from "vitest";
+import type { V2Tree } from "../../../../src/server/rex-gateway.js";
+import { composeState, type PlanRead } from "../../../../src/server/app/state.js";
+
+const NOW = new Date("2026-12-31T00:00:00.000Z");
+const LATER = new Date("2026-12-31T01:00:00.000Z");
+const change = (id: string, fields: Record<string, unknown> = {}) => ({ type: "change", id, title: id, slug: id, ...fields });
+const plan = (changes: unknown[], unread = 0): PlanRead => ({ of: "plan", title: "Shop", tree: { product: [], changes } as unknown as V2Tree, unread });
+const state = (read: PlanRead, now = NOW) => composeState({ project: { name: "shop" }, plan: read, me: null }, now);
+
+describe("composeState", () => {
+  it("keeps its version while only the clock moves, and changes it with a record", () => {
+    const first = state(plan([change("a")]));
+    const later = state(plan([change("a")]), LATER);
+    expect(later.now).not.toBe(first.now);
+    expect(later.version).toBe(first.version);
+    expect(state(plan([change("a", { status: "completed" })])).version).not.toBe(first.version);
+  });
+
+  it("offers no act, and leaves nothing out of a small plan", () => {
+    expect(state(plan([change("a")]))).toMatchObject({ contract: 1, can: [], more: {}, gaps: [] });
+  });
+
+  it("counts closed requests left out, and drops an edge to one", () => {
+    const closed = Array.from({ length: 201 }, (_, i) =>
+      change(`k${i}`, { status: "completed", completedAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString() }));
+    const { more, edges, nodes } = state(plan([change("a", { blockedBy: ["k0", "k200"] }), ...closed]));
+    expect(more).toEqual({ request: 1 });
+    expect(edges).toEqual([{ kind: "after", from: "a", to: "k200" }]);
+    expect(nodes[0]).toMatchObject({ kind: "project", label: "Shop", firstKept: "2026-01-01" });
+  });
+
+  it.each<[string, PlanRead, string]>([
+    ["no plan", { of: "none" }, "This project has no plan yet."],
+    ["an old plan", { of: "old" }, "This project's plan is in an older format that this app can't show."],
+    ["an unreadable plan", { of: "broken" }, "This project's plan could not be read."],
+    ["an empty plan", plan([]), "This project's plan is empty so far."],
+    ["one unread record", plan([change("a")], 1), "One record in this project's plan could not be read."],
+    ["several unread records", plan([], 3), "3 records in this project's plan could not be read."],
+  ])("says so in one sentence for %s, and still names the project", (_, read, said) => {
+    const answer = state(read);
+    expect(answer.gaps).toEqual([{ about: "plan", said }]);
+    expect(answer.nodes[0]!.kind).toBe("project");
+  });
+});
