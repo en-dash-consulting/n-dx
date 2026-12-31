@@ -4,12 +4,16 @@
  * esbuild bundles, so a short command loads a few files instead of hundreds.
  *
  *   node scripts/bundle-clis.mjs <node_modules dir>
+ *   node scripts/bundle-clis.mjs --checkout
  *
- * scripts/build-exe.mjs runs it on its staged install. It is a release step,
- * never part of `pnpm build`: a hench bundle carries its own copy of rex and
- * llm-client, so in a checkout rebuilding rex alone would leave hench on old
- * rex code. It refuses a directory that resolves into the checkout's
- * `packages/`.
+ * scripts/build-exe.mjs runs it on its staged install; the release workflow
+ * runs `--checkout` on its built packages/rex and packages/hench before
+ * publishing. It is a release step, never part of `pnpm build`: a hench
+ * bundle carries its own copy of rex and llm-client, so in a checkout
+ * rebuilding rex alone would leave hench on old rex code. So it refuses a
+ * directory that resolves into the checkout's `packages/` unless asked with
+ * `--checkout` (`allowCheckout`), meant only for a checkout that is thrown
+ * away afterwards.
  *
  * Layout per package:
  *   dist/cli/index.js   the bundled entry, at the path every launcher spawns
@@ -76,14 +80,13 @@ function isInside(child, parent) {
   return rel === "" || (!rel.startsWith("..") && !rel.startsWith(sep) && !/^[a-zA-Z]:/.test(rel));
 }
 
-/** The package directory for `name`, refused when it is the checkout's own. */
-function packageDir(modulesDir, name) {
-  const dir = join(modulesDir, "@n-dx", name);
+/** `dir` resolved, refused when it is in the checkout unless `allowCheckout`. */
+function packageDir(dir, allowCheckout) {
   const entry = join(dir, "dist", "cli", "index.js");
   if (!existsSync(entry)) throw new Error(`${relative(process.cwd(), entry) || entry} does not exist`);
   const real = realpathSync(dir);
-  if (isInside(real, realpathSync(join(ROOT, "packages")))) {
-    throw new Error(`refusing to bundle into the checkout: ${join(modulesDir, "@n-dx", name)} resolves to ${real}`);
+  if (!allowCheckout && isInside(real, realpathSync(join(ROOT, "packages")))) {
+    throw new Error(`refusing to bundle into the checkout: ${dir} resolves to ${real} (only --checkout allows that)`);
   }
   if (existsSync(join(real, "dist", CHUNK_DIR))) {
     throw new Error(`${join(real, "dist", CHUNK_DIR)} already exists; is this install bundled already?`);
@@ -129,20 +132,43 @@ function listJs(dir) {
 }
 
 /**
+ * @typedef {object} BundleOptions
+ * @property {object} [esbuild]
+ * @property {boolean} [smoke]  false skips the `--help` run (tests that check it themselves).
+ * @property {(m: string) => void} [log]
+ * @property {boolean} [allowCheckout]  Let a directory in this checkout's `packages/` be bundled.
+ */
+
+/**
  * Bundle each CLI in {@link BUNDLED_CLIS} inside `modulesDir`.
  *
  * @param {string} modulesDir  An installed `node_modules` holding `@n-dx/<name>`.
- * @param {{ esbuild?: object, smoke?: boolean, log?: (m: string) => void }} [opts]
- *   `smoke: false` skips the `--help` run (tests that check it themselves).
+ * @param {BundleOptions} [opts]
+ */
+export function bundleClis(modulesDir, opts) {
+  return bundlePackages(Object.fromEntries(BUNDLED_CLIS.map((name) => [name, join(modulesDir, "@n-dx", name)])), opts);
+}
+
+/** This checkout's package directory for each CLI in {@link BUNDLED_CLIS}. */
+export function checkoutPackageDirs() {
+  return Object.fromEntries(BUNDLED_CLIS.map((name) => [name, join(ROOT, "packages", name)]));
+}
+
+/**
+ * Bundle each CLI in {@link BUNDLED_CLIS} in its package directory.
+ *
+ * @param {Record<string, string>} dirs  The package directory of each CLI, by name.
+ * @param {BundleOptions} [opts]
  * @returns {Promise<{ name: string, bytes: number, chunks: number }[]>}
  */
-export async function bundleClis(modulesDir, { esbuild = loadEsbuild(), smoke = true, log: say = log } = {}) {
+export async function bundlePackages(dirs, { esbuild = loadEsbuild(), smoke = true, log: say = log, allowCheckout = false } = {}) {
   const work = mkdtempSync(join(tmpdir(), "ndx-bundle-clis-"));
   const installed = [];
   try {
     const built = [];
     for (const name of BUNDLED_CLIS) {
-      const dir = packageDir(modulesDir, name);
+      if (!dirs[name]) throw new Error(`no package directory for @n-dx/${name}`);
+      const dir = packageDir(dirs[name], allowCheckout);
       const outdir = join(work, name);
       try {
         await esbuild.build(esbuildOptions(join(dir, "dist", "cli", "index.js"), outdir));
@@ -210,12 +236,16 @@ function smokeTest(name, entry) {
 }
 
 if (invokedDirectly(import.meta.url)) {
-  const [modulesDir] = process.argv.slice(2);
-  if (!modulesDir) {
-    process.stderr.write("usage: node scripts/bundle-clis.mjs <node_modules dir>\n");
+  const args = process.argv.slice(2);
+  const checkout = args[0] === "--checkout";
+  if (args.length !== 1 || (!checkout && args[0].startsWith("-"))) {
+    process.stderr.write("usage: node scripts/bundle-clis.mjs <node_modules dir> | --checkout\n");
     process.exit(2);
   }
-  bundleClis(resolve(modulesDir)).catch((err) => {
+  const bundling = checkout
+    ? bundlePackages(checkoutPackageDirs(), { allowCheckout: true })
+    : bundleClis(resolve(args[0]));
+  bundling.catch((err) => {
     process.stderr.write(`bundle-clis: ${err.message}\n`);
     process.exit(1);
   });

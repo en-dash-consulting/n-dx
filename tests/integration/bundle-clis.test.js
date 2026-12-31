@@ -4,7 +4,9 @@
  *
  * The install here is a copy of the built packages (package.json + dist) with
  * their third-party dependencies linked from the workspace, so a bundle is
- * checked against the same CLIs unbundled.
+ * checked against the same CLIs unbundled. A second install holds rex and
+ * hench bundled as the release workflow's `--checkout` step does, packed with
+ * pnpm and extracted, since publishing cannot be tried before a release.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -24,9 +26,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-import { spawnSyncCli } from "../../packages/core/win-spawn.js";
-import { BUNDLED_CLIS, CHUNK_DIR, bundleClis, esbuildOptions, loadEsbuild } from "../../scripts/bundle-clis.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { execFileSyncCli, spawnSyncCli } from "../../packages/core/win-spawn.js";
+import {
+  BUNDLED_CLIS,
+  CHUNK_DIR,
+  bundleClis,
+  bundlePackages,
+  checkoutPackageDirs,
+  esbuildOptions,
+  loadEsbuild,
+} from "../../scripts/bundle-clis.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 /** The @n-dx packages rex and hench load at run time. */
@@ -57,14 +67,20 @@ function makeInstall(base) {
     cpSync(join(src, "package.json"), join(source, "package.json"));
     cpSync(join(src, "dist"), join(source, "dist"), { recursive: true, filter: (f) => !f.endsWith(".map") && !/\.d\.ts$/.test(f) });
     linkTree(source, join(modules, "@n-dx", pkg));
-    const deps = JSON.parse(readFileSync(join(src, "package.json"), "utf8")).dependencies ?? {};
-    for (const dep of Object.keys(deps)) {
-      if (dep.startsWith("@n-dx/") || existsSync(join(modules, dep))) continue;
-      mkdirSync(dirname(join(modules, dep)), { recursive: true });
-      symlinkSync(realpathSync(join(src, "node_modules", dep)), join(modules, dep), "junction");
-    }
+    linkThirdPartyDeps(modules, pkg);
   }
   return modules;
+}
+
+/** Link the third-party dependencies of packages/`pkg` from the workspace into `modules`. */
+function linkThirdPartyDeps(modules, pkg) {
+  const src = join(ROOT, "packages", pkg);
+  const deps = JSON.parse(readFileSync(join(src, "package.json"), "utf8")).dependencies ?? {};
+  for (const dep of Object.keys(deps)) {
+    if (dep.startsWith("@n-dx/") || existsSync(join(modules, dep))) continue;
+    mkdirSync(dirname(join(modules, dep)), { recursive: true });
+    symlinkSync(realpathSync(join(src, "node_modules", dep)), join(modules, dep), "junction");
+  }
 }
 
 function cli(modules, name) {
@@ -232,10 +248,176 @@ describe("bundleClis on a temporary install", () => {
   });
 });
 
-describe("bundleClis refusals and failures", () => {
+/** git in `cwd` with fixed identity and dates, so two copies of a repository stay identical. */
+function git(cwd, ...args) {
+  return execFileSyncCli("git", ["-c", "user.email=dev@example.com", "-c", "user.name=Dev", ...args], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, GIT_AUTHOR_DATE: "2026-10-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-10-01T00:00:00Z" },
+  });
+}
+
+/**
+ * A git repository whose v2 PRD has one finished change merged into main
+ * with its trailer, so `rex release stamp` has something to stamp.
+ */
+function landedChangeRepo(repo) {
+  const change = "c0000000-0000-4000-8000-000000000001";
+  const task = "c0000000-0000-4000-8000-000000000002";
+  mkdirSync(repo, { recursive: true });
+  git(repo, "init", "-q", "-b", "main");
+  cpSync(join(ROOT, "packages/rex/tests/fixtures/v2-tree"), join(repo, ".rex"), { recursive: true });
+  const state = join(repo, ".rex/changes/add-apple-pay/state.yaml");
+  const text = readFileSync(state, "utf8").replace(/\r\n/g, "\n").replace('status: "in_progress"', 'status: "completed"');
+  writeFileSync(
+    state,
+    `${text.trimEnd()}\n  "${task}":\n    status: "completed"\n    startedAt: "2026-10-01T09:00:00.000Z"\n    completedAt: "2026-10-02T09:00:00.000Z"\n`,
+  );
+  writeFileSync(join(repo, "base.txt"), "base\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", "Initial commit");
+  git(repo, "checkout", "-q", "-b", "feature");
+  writeFileSync(join(repo, "work.txt"), "work\n");
+  git(repo, "add", "work.txt");
+  git(repo, "commit", "-q", "-m", `Add Apple Pay\n\nN-DX-Item: ${change}`);
+  git(repo, "checkout", "-q", "main");
+  git(repo, "merge", "--no-ff", "-q", "-m", "Merge feature", "feature");
+  return change;
+}
+
+describe("rex and hench packed with bundles", () => {
   let base;
+  let modules;
+  let project;
+  const packed = {};
+
+  beforeAll(async () => {
+    base = mkdtempSync(join(tmpdir(), "ndx-bundle-clis-pack-"));
+    // A workspace like the release runner's checkout: the built packages, the
+    // repository's .npmrc (ignore-scripts), and each package's dependencies.
+    const ws = join(base, "workspace");
+    mkdirSync(join(ws, "packages"), { recursive: true });
+    cpSync(join(ROOT, ".npmrc"), join(ws, ".npmrc"));
+    writeFileSync(join(ws, "pnpm-workspace.yaml"), "packages:\n  - 'packages/*'\n");
+    writeFileSync(join(ws, "package.json"), '{"name":"bundle-pack-test","private":true}\n');
+    for (const pkg of PACKAGES) {
+      const dir = join(ws, "packages", pkg);
+      mkdirSync(dir);
+      cpSync(join(ROOT, "packages", pkg, "package.json"), join(dir, "package.json"));
+      if (!BUNDLED_CLIS.includes(pkg)) continue;
+      // Source maps and the build stamp included, so `files` has to leave them out.
+      cpSync(join(ROOT, "packages", pkg, "dist"), join(dir, "dist"), { recursive: true });
+      symlinkSync(join(ROOT, "packages", pkg, "node_modules"), join(dir, "node_modules"), "junction");
+    }
+    await bundlePackages(Object.fromEntries(BUNDLED_CLIS.map((n) => [n, join(ws, "packages", n)])), { log: quiet });
+
+    // Pack as `changeset publish` does (pnpm), then extract each tarball the
+    // way an install lays it out; the other @n-dx packages and third-party
+    // dependencies come from the workspace.
+    modules = join(base, "install", "node_modules");
+    for (const pkg of PACKAGES) {
+      const dest = join(modules, "@n-dx", pkg);
+      mkdirSync(dest, { recursive: true });
+      linkThirdPartyDeps(modules, pkg);
+      if (!BUNDLED_CLIS.includes(pkg)) {
+        cpSync(join(ROOT, "packages", pkg, "package.json"), join(dest, "package.json"));
+        cpSync(join(ROOT, "packages", pkg, "dist"), join(dest, "dist"), { recursive: true });
+        continue;
+      }
+      const out = execFileSyncCli("pnpm", ["pack", "--json", "--pack-destination", base], {
+        cwd: join(ws, "packages", pkg),
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const report = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
+      packed[pkg] = report.files.map((f) => f.path);
+      execFileSyncCli("tar", ["-xzf", report.filename, "-C", dest, "--strip-components=1"], { cwd: base });
+    }
+    project = join(base, "project");
+    mkdirSync(project);
+    const init = run(cli(modules, "rex"), ["init", "."], { cwd: project });
+    expect(init.status, init.stderr).toBe(0);
+  }, 240_000);
+
   afterAll(() => {
     if (base) rmSync(base, { recursive: true, force: true });
+  });
+
+  it("ships dist/bundle and the bundled entry, and no source map or build stamp", () => {
+    for (const name of BUNDLED_CLIS) {
+      const files = packed[name];
+      expect(files.some((f) => f.startsWith(`dist/${CHUNK_DIR}/`) && f.endsWith(".js")), name).toBe(true);
+      expect(files).toContain("dist/public.js");
+      expect(files.filter((f) => f.endsWith(".map")), name).toEqual([]);
+      expect(files).not.toContain("dist/.build-stamp.json");
+      expect(readFileSync(cli(modules, name), "utf8")).toContain(`../${CHUNK_DIR}/`);
+    }
+  });
+
+  it("runs rex --help, rex status and hench --help from the install as the unbundled CLIs do", () => {
+    const checkout = (name) => join(ROOT, "packages", name, "dist", "cli", "index.js");
+    for (const [name, args] of [["rex", ["--help"]], ["rex", ["status", "."]], ["hench", ["--help"]]]) {
+      const unbundled = run(checkout(name), args, { cwd: project });
+      expect(unbundled.status, `${name} ${args[0]} unbundled: ${unbundled.stderr}`).toBe(0);
+      expect(run(cli(modules, name), args, { cwd: project }), `${name} ${args[0]}`).toEqual(unbundled);
+    }
+  });
+
+  it("still imports @n-dx/rex and @n-dx/hench as libraries, with the checkout's exports", async () => {
+    const script = [
+      "const names = async (s) => Object.keys(await import(s)).sort();",
+      'console.log(JSON.stringify({ rex: await names("@n-dx/rex"), hench: await names("@n-dx/hench") }));',
+    ].join("\n");
+    const res = spawnSyncCli(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: dirname(modules),
+      encoding: "utf8",
+      timeout: 60_000,
+      windowsHide: true,
+    });
+    expect(res.status, res.stderr).toBe(0);
+    const found = JSON.parse(res.stdout);
+    for (const name of BUNDLED_CLIS) {
+      const expected = Object.keys(await import(pathToFileURL(join(ROOT, "packages", name, "dist", "public.js")).href)).sort();
+      expect(expected.length, name).toBeGreaterThan(0);
+      expect(found[name], name).toEqual(expected);
+    }
+  });
+
+  it("stamps a release with rex release stamp as the unbundled CLI does", () => {
+    const original = join(base, "stamp", "original");
+    const change = landedChangeRepo(original);
+    const results = {};
+    for (const [label, entry] of [["unbundled", join(ROOT, "packages/rex/dist/cli/index.js")], ["bundled", cli(modules, "rex")]]) {
+      const repo = join(base, "stamp", label);
+      cpSync(original, repo, { recursive: true });
+      // As the release job's version script runs it: from the repository root.
+      const res = run(entry, ["release", "stamp", "1.0.0", ".", "--format=json"], { cwd: repo });
+      const prd = join(repo, ".rex");
+      const files = Object.fromEntries(
+        filesUnder(prd)
+          .map((f) => relative(prd, f).split(sep).join("/"))
+          .filter((f) => !f.startsWith(".cache/"))
+          .map((f) => [f, readFileSync(join(prd, f), "utf8")]),
+      );
+      results[label] = { ...res, files };
+    }
+    const { unbundled, bundled } = results;
+    expect(unbundled.status, unbundled.stderr).toBe(0);
+    expect(JSON.parse(unbundled.stdout).stamped).toEqual([change]);
+    expect(unbundled.files["changes/add-apple-pay/state.yaml"]).toMatch(/shippedIn: "?1\.0\.0"?/);
+    expect(bundled).toEqual(unbundled);
+  });
+});
+
+describe("bundleClis refusals and failures", () => {
+  const temps = [];
+  const temp = (prefix) => {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    temps.push(dir);
+    return dir;
+  };
+  afterAll(() => {
+    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
   });
 
   /** A minimal install: each CLI prints its name. */
@@ -249,17 +431,52 @@ describe("bundleClis refusals and failures", () => {
   }
 
   it("refuses an install that resolves into the checkout's packages/", async () => {
-    base = mkdtempSync(join(tmpdir(), "ndx-bundle-clis-refuse-"));
-    const modules = join(base, "node_modules");
+    const modules = join(temp("ndx-bundle-clis-refuse-"), "node_modules");
     mkdirSync(join(modules, "@n-dx"), { recursive: true });
     for (const name of BUNDLED_CLIS) symlinkSync(join(ROOT, "packages", name), join(modules, "@n-dx", name), "junction");
     const esbuild = { build: () => { throw new Error("must not build"); } };
     await expect(bundleClis(modules, { esbuild, log: quiet })).rejects.toThrow(/refusing to bundle into the checkout/);
   });
 
+  it("bundles the checkout's packages only when allowCheckout is given", async () => {
+    // The build throws, so the checkout is never written either way.
+    const esbuild = { build: () => { throw new Error("stopped before writing"); } };
+    await expect(bundlePackages(checkoutPackageDirs(), { esbuild, log: quiet })).rejects.toThrow(
+      /refusing to bundle into the checkout: .* \(only --checkout allows that\)/,
+    );
+    await expect(bundlePackages(checkoutPackageDirs(), { esbuild, log: quiet, allowCheckout: true })).rejects.toThrow(
+      "could not bundle @n-dx/rex: stopped before writing",
+    );
+  });
+
+  it("is never part of a package's build: no package.json script runs it", () => {
+    const manifests = [join(ROOT, "package.json"), ...readdirSync(join(ROOT, "packages")).map((d) => join(ROOT, "packages", d, "package.json"))];
+    for (const file of manifests.filter((f) => existsSync(f))) {
+      const scripts = JSON.parse(readFileSync(file, "utf8")).scripts ?? {};
+      for (const [name, command] of Object.entries(scripts)) {
+        expect(command, `${relative(ROOT, file)} scripts.${name}`).not.toMatch(/bundle-clis/);
+      }
+    }
+  });
+
+  it("is a release workflow step after the build and before publishing", () => {
+    const workflow = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
+    const job = workflow.slice(workflow.indexOf("\n  release:\n"), workflow.indexOf("\n  validate-oidc:\n"));
+    const at = (text) => {
+      const i = job.indexOf(text);
+      expect(i, text).toBeGreaterThan(-1);
+      return i;
+    };
+    const bundle = at("run: node scripts/bundle-clis.mjs --checkout");
+    expect(at("run: pnpm build")).toBeLessThan(bundle);
+    expect(bundle).toBeLessThan(at("uses: changesets/action@"));
+    // A failing step must stop the job.
+    const step = job.slice(job.lastIndexOf("- name:", bundle), bundle);
+    expect(step).not.toMatch(/continue-on-error/);
+  });
+
   it("installs nothing when one bundle cannot be made", async () => {
-    base = mkdtempSync(join(tmpdir(), "ndx-bundle-clis-fail-"));
-    const modules = fakeInstall(base);
+    const modules = fakeInstall(temp("ndx-bundle-clis-fail-"));
     const originals = BUNDLED_CLIS.map((name) => readFileSync(cli(modules, name), "utf8"));
     const esbuild = {
       build: async (opts) => {
@@ -281,8 +498,7 @@ describe("bundleClis refusals and failures", () => {
   });
 
   it("restores the originals when an installed bundle does not start", async () => {
-    base = mkdtempSync(join(tmpdir(), "ndx-bundle-clis-smoke-"));
-    const modules = fakeInstall(base);
+    const modules = fakeInstall(temp("ndx-bundle-clis-smoke-"));
     const originals = BUNDLED_CLIS.map((name) => readFileSync(cli(modules, name), "utf8"));
     const esbuild = {
       build: async (opts) => {

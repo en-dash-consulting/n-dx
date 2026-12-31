@@ -205,6 +205,17 @@ jobs:
         if: github.event_name == 'push' || inputs.mode == 'publish'
         run: pnpm -r --workspace-concurrency=1 run build:grammars
 
+      # Publish rex and hench with esbuild-bundled CLI entries, so a short
+      # command loads a few files instead of hundreds. An explicit step, since
+      # .npmrc sets ignore-scripts and a prepack hook would never run; never in
+      # `pnpm build`, since a hench bundle carries its own copy of rex.
+      # `--checkout` lets it rewrite this runner's packages/, which is thrown
+      # away afterwards. A failed or unstartable bundle fails the release. The
+      # version script's `rex release stamp` then runs the bundled rex.
+      - name: Bundle the rex and hench CLIs
+        if: github.event_name == 'push' || inputs.mode == 'publish'
+        run: node scripts/bundle-clis.mjs --checkout
+
       - name: Create Release PR or Publish
         if: github.event_name == 'push' || inputs.mode == 'publish'
         id: changesets
