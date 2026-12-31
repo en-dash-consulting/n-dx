@@ -567,6 +567,111 @@ partial run cannot meet the floor. Coverage stays its own command —
 `pnpm test`, `run-all-tests.mjs` without `--coverage` and hench's test gate
 never enable it, and no vitest config sets `coverage.enabled`.
 
+### Nightly test health
+
+Pull request CI runs no coverage. `.github/workflows/test-health.yml` ("Test
+health") checks every floor on `main` each night at 04:23 UTC, and on the Run
+workflow button:
+
+- **`changed`** skips coverage on a scheduled run only when another run of the
+  workflow on `main` succeeded for the same commit. A failed run, or one
+  started by hand on another branch, does not count, so while a floor is
+  missed or a leg fails, coverage runs again every night for the same commit;
+  that is intended. A run by hand, or a failed lookup, always measures. When
+  coverage is skipped and no numbers were saved, the report says coverage was
+  not measured, never "Nothing wrong", and opens no issue and sends no comment
+  for that alone.
+- **`coverage`** runs one Linux, Node 22 leg each for root, rex, hench, web,
+  sourcevision and llm-client, and one for every other suite. Each leg runs
+  `run-all-tests.mjs <suites> --coverage`, which fails the leg below a floor.
+  Then `scripts/coverage-floors.mjs` writes one JSON file per suite with its
+  floors (read from its vitest config), its numbers, the metrics below, and
+  whether its tests passed. It reads the runner's `.test-logs/results.json`,
+  and it runs after a failure too. A suite without a coverage summary from
+  this run is *not measured*, never fine.
+- **`report`** collects flaky tests every night, also when coverage was
+  skipped, and writes the report to the job summary. On `main` it also keeps
+  one tracking issue current: the issue the workflow's bot opened, carrying a
+  hidden marker (`scripts/lib/test-health-report.mjs`). It rewrites the body
+  every night, also when the issue is closed, so a fixed problem that comes
+  back is new again. It comments only on what is new since the last report.
+  It opens no issue when there is nothing to say, and reopens a closed one
+  only for something new.
+  - **Comment first, then save.** It posts the comment before it saves the
+    body or reopens, so a failed post saves nothing and the next night sends
+    it again.
+  - **No second comment after a failed save.** Each comment carries a hidden
+    marker. The marker names the saved state the comment was planned from
+    (its `savedAt`) and the keys of every line it covers, including the lines
+    counted in "N more". Before posting, the job reads the bot's comments
+    since that `savedAt` and drops the lines they already cover.
+  - **A fixed problem that comes back is new.** A key that a comment covered
+    under an older state never suppresses it.
+  - **An alert that could not be checked stays on record.** A section names
+    what it could not check that night: the cache total when its lookup
+    failed, and for a suite that was not measured its floors and, when its
+    tests did not run, its tests (all coverage when coverage was skipped with
+    no earlier numbers). An earlier alert there stays reported, so it is not
+    new again when the check next runs. Only a check that ran and found
+    nothing clears it. The report names each such alert as reported before
+    and not checked this time, and never counts it as a problem that night.
+    Keys are compared by whole parts, so `web` never covers `web-x`.
+  - **Only keys are hidden.** The markers and the hidden state hold our own
+    keys, never a test name. For a flaky test the key is the failed job's id.
+  - **A failed update still writes the summary.** When the issue cannot be
+    updated, the job summary is still written, and then the job fails.
+
+The flaky-test section (`scripts/lib/flaky-tests.mjs`) recomputes ci.yml's
+last 30 days from GitHub's runs, jobs and annotations each night.
+
+- **Counted, in two columns never added together:**
+  - **Passed on rerun:** a job failed, then passed on a later attempt of the
+    same run.
+  - **Failed on main only:** a push to main failed where the tree matched its
+    PR head's and the same job had passed on that head, and no rerun passed.
+    It was not seen to pass again, so the headline counts it apart.
+- **News once per failed job:** it keeps only the ids of the failed jobs
+  already reported, by the day each failed, for the 30-day window. A failure
+  is news when its job's id is not kept, whenever its rerun finished, so a
+  run still finishing at report time is news the next night. A failure that
+  later passes on rerun keeps its id and is not news again. A complete
+  collection adds to the kept ids, so a run being rerun that night keeps
+  its; an incomplete one sends no news and keeps them as they are.
+- **How executions are counted:** each failed execution counts once per test
+  it names. Failures are read from the attempt that failed, and a job GitHub
+  copied into a later attempt counts as its original.
+- **Kept apart:** jobs that lost their runner, ran out of time, or failed
+  without naming a test are counted apart from the tests.
+- **Not counted:**
+  - jobs cancelled by a person or a newer run;
+  - a pass on another run of the same PR head;
+  - `CI Gate` and `CLI Smoke Parity`, which only repeat other jobs' results.
+- **Limits:** GitHub keeps at most 10 failure annotations per step, so a
+  count can be low. A failed request or the request budget marks the
+  section incomplete, never "no flaky tests".
+
+The Actions cache section reads the repository's cache total from GitHub
+each night. Over GitHub's 10 GB limit it is a problem, so the first report
+over it comments; a failed lookup marks the section incomplete and keeps an
+earlier over-limit alert, which only a total read at or under the limit
+clears. Caches are
+saved only from `main` and restored everywhere, since a cache saved on a pull
+request can be read only by that pull request: the pnpm store through
+`.github/actions/pnpm-install`, the grammar downloads through
+`actions/cache/restore` and a main-only `actions/cache/save`.
+`tests/e2e/ci-cache-saves.test.js` fails any workflow or local action that
+saves a cache another way. Release, desktop and CodeQL workflows keep their own
+rules.
+
+`tests/e2e/test-health-workflow.test.js` fails when a suite `all` selects is
+left out of the legs, and when any other workflow runs coverage. To
+reproduce a leg locally:
+
+```sh
+node scripts/run-all-tests.mjs rex --coverage
+node scripts/coverage-floors.mjs rex --out coverage-results --since 0
+```
+
 ### Overlap between test files
 
 `pnpm coverage:overlap <package|root>` reports how much a suite's test files

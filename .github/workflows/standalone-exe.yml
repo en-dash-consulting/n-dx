@@ -79,21 +79,38 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
+          package-manager-cache: false
 
+      # Caches are restored on every ref and saved only from main
+      # (tests/e2e/ci-cache-saves.test.js). This workflow runs on PRs and by
+      # hand, so it saves only when run by hand on main.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
-      - name: Cache grammar build downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Falls back to the key ci.yml saves for the same OS: build-grammars.mjs
+      # checks every archive's SHA-256 on use, names each by platform and
+      # architecture, and downloads what is missing.
+      - name: Restore grammar build downloads
+        id: grammar-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/lang-runtime/build/cache
           key: grammars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/lang-runtime/scripts/build-grammars.mjs') }}
+          restore-keys: |
+            grammars-${{ runner.os }}-${{ hashFiles('packages/lang-runtime/scripts/build-grammars.mjs') }}
 
+      # Builds the grammars into the download cache above.
       - name: Build executable
         env:
           TARGET: ${{ matrix.target }}
         run: node scripts/build-exe.mjs --target="$TARGET"
+
+      - name: Save grammar build downloads
+        if: github.ref == 'refs/heads/main' && steps.grammar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/lang-runtime/build/cache
+          key: ${{ steps.grammar-cache.outputs.cache-primary-key }}
 
       - name: Smoke test
         if: matrix.target != 'darwin-arm64'

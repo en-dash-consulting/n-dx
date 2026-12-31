@@ -116,12 +116,13 @@ export function block(lines, key, indent) {
 /**
  * Steps of a job: `{ name, id, if, run, index, ... }`, with block scalars
  * joined. A step's first key may be any key. A `with:` map is flattened into
- * the step under its own keys. Steps not indented the way this parser reads
- * them throw rather than go unseen, and so does a line at a step's key indent
- * (its first line after `- ` included) that readKey cannot read.
+ * the step under its own keys. `indent` is the indent of the `steps:` key: a
+ * job's in a workflow, 2 under a composite action's `runs:`. Steps not indented
+ * the way this parser reads them throw rather than go unseen, and so does a
+ * line at a step's key indent (its first line after `- ` included) that
+ * readKey cannot read.
  */
-export function parseSteps(jobLines) {
-  const indent = JOB_KEY_INDENT;
+export function parseSteps(jobLines, indent = JOB_KEY_INDENT) {
   const itemIndent = indent + 2;
   const keyIndent = indent + 4;
   const nestedIndent = indent + 6;

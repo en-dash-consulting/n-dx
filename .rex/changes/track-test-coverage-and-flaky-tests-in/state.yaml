@@ -1,15 +1,43 @@
 schema: "rex/v2"
 items:
   "489a9f2c-ca86-44d4-b97b-f2d47246cda8":
+    status: "completed"
+    startedAt: "2026-12-29T20:12:34.320Z"
+    completedAt: "2026-12-29T20:12:34.320Z"
+    endedAt: "2026-12-29T20:12:34.320Z"
+    activeIntervals: [{"end":"2026-12-29T20:12:34.320Z","start":"2026-12-29T20:12:34.320Z"}]
+    appliedAt: "2026-12-29T20:12:34.320Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-28T23:25:01.798Z"
-    lastModified: "2026-12-28T23:26:09.990Z"
+    lastModified: "2026-12-29T20:12:34.320Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8a1512c5-8b7c-4dad-99af-7e95811e0411":
-    lastModified: "2026-12-28T23:26:07.174Z"
+    status: "completed"
+    startedAt: "2026-12-29T19:42:41.836Z"
+    completedAt: "2026-12-29T19:56:20.724Z"
+    endedAt: "2026-12-29T19:56:20.724Z"
+    activeIntervals: [{"end":"2026-12-29T19:56:20.724Z","start":"2026-12-29T19:42:41.836Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added .github/workflows/test-health.yml (changed/coverage/report), scripts/coverage-floors.mjs, scripts/test-health-report.mjs and their libs; runner writes .test-logs/results.json; unit, integration and policy tests; TESTING.md section. Root measured locally against its floor before the schedule."
+    lastModified: "2026-12-29T19:56:20.724Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9ff473c8-31c4-4dfb-82f7-26d22fd4da41":
-    lastModified: "2026-12-28T23:26:08.582Z"
+    status: "completed"
+    startedAt: "2026-12-29T19:57:17.701Z"
+    completedAt: "2026-12-29T20:06:00.147Z"
+    endedAt: "2026-12-29T20:06:00.147Z"
+    activeIntervals: [{"end":"2026-12-29T20:06:00.147Z","start":"2026-12-29T19:57:17.701Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Flaky-test section in the nightly Test health report (scripts/lib/flaky-tests.mjs); closed tracking issue body now rewritten so a returning problem reopens it."
+    lastModified: "2026-12-29T20:06:00.147Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c83292f7-733d-46c0-95b6-5707fac39aca":
-    lastModified: "2026-12-28T23:26:09.990Z"
+    status: "completed"
+    startedAt: "2026-12-29T20:06:08.666Z"
+    completedAt: "2026-12-29T20:12:34.320Z"
+    endedAt: "2026-12-29T20:12:34.320Z"
+    activeIntervals: [{"end":"2026-12-29T20:12:34.320Z","start":"2026-12-29T20:06:08.666Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Caches restored everywhere, saved only from main (pnpm-install composite + split grammar restore/save); policy test; cache size section in Test health report."
+    lastModified: "2026-12-29T20:12:34.320Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

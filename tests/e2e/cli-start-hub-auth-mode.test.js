@@ -34,6 +34,7 @@ import {
   waitForPidExit,
   withHarnessEnv,
 } from "./e2e-helpers.js";
+import { recordProcess, waitForRecordedExit } from "./process-exit-wait.js";
 
 function git(cwd, ...args) {
   return execFileSync(
@@ -127,12 +128,12 @@ describe("ndx start — a hub in the other authentication mode (e2e)", { timeout
     const open = await runStart(["--no-auth", alpha]);
     expect(open.code, open.stderr + open.stdout).toBe(0);
     expect((await get("/api/hub/health", false)).status).toBe(200);
-    const openPid = hubPid();
+    const openHub = await recordProcess(hubPid());
 
     const result = await runStart([beta]);
     expect(result.code, result.stderr + result.stdout).toBe(0);
     expect(result.stderr).toContain(`Replacing the n-dx hub on port ${port}: it runs without authentication, and this project requires the per-user token.`);
-    expect(await waitForPidExit(openPid, 15_000)).toBe(true);
+    expect(await waitForRecordedExit(openHub, 15_000)).toBe(true);
     expect(result.stdout).toContain("ndx_nonce=");
     expectNoManualRestart(result.stdout + result.stderr);
 
@@ -160,12 +161,12 @@ describe("ndx start — a hub in the other authentication mode (e2e)", { timeout
 
   it("a token hub is replaced by an open one only because --no-auth and --replace-hub asked, and the notice says so", async () => {
     if (!canBindPorts) return;
-    const tokenPid = hubPid();
+    const tokenHub = await recordProcess(hubPid());
     const result = await runStart(["--no-auth", "--replace-hub", beta]);
     expect(result.code, result.stderr + result.stdout).toBe(0);
     expect(result.stderr).toContain("it requires the per-user token, and this command asked for no authentication");
     expect(result.stderr).toContain("Because this command asked for no authentication (--no-auth, or web.auth=false) and passed --replace-hub, the new hub serves every project on it without the token.");
-    expect(await waitForPidExit(tokenPid, 15_000)).toBe(true);
+    expect(await waitForRecordedExit(tokenHub, 15_000)).toBe(true);
     expectNoManualRestart(result.stdout + result.stderr);
 
     expect((await get("/api/hub/health", false)).status).toBe(200);
@@ -175,6 +176,7 @@ describe("ndx start — a hub in the other authentication mode (e2e)", { timeout
   it("with an agent run live on the open hub, a token command defers, does not register, and never says ndx hub stop", async () => {
     if (!canBindPorts) return;
     const openPid = hubPid();
+    const openHub = await recordProcess(openPid);
     // A live hench run in alpha: its lock names a process that is alive (this one).
     const locks = join(alpha, ".hench", "locks");
     mkdirSync(locks, { recursive: true });
@@ -196,7 +198,7 @@ describe("ndx start — a hub in the other authentication mode (e2e)", { timeout
       const forced = await runStart(["--replace-hub", beta]);
       expect(forced.code, forced.stderr + forced.stdout).toBe(0);
       expect(forced.stderr).toContain("This interrupts 1 agent run (alpha-app), as --replace-hub asked.");
-      expect(await waitForPidExit(openPid, 15_000)).toBe(true);
+      expect(await waitForRecordedExit(openHub, 15_000)).toBe(true);
       expect((await get("/api/hub/health", false)).status).toBe(401);
       expect(await states()).toMatchObject({ "alpha-app": "healthy", "beta-app": "healthy" });
     } finally {
