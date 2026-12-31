@@ -123,6 +123,27 @@ describe("reading a quick review", () => {
     ]);
   });
 
+  it("shows a problem by its highest severity, then strongest verdict, then first report", () => {
+    const shown = (...ratings: Array<[string?, string?]>) => {
+      const quick = read({ findings: ratings.map(([severity, verdict], i) =>
+        ({ id: `q${i + 1}`, title: "T", severity, verdict, outcome: "fixed", ...(i > 0 ? { sameAs: "q1" } : {}) })) });
+      const [problem] = quickProblems(quick);
+      return [problem!.finding.id, problem!.repeats.map((f) => f.id)];
+    };
+    expect(shown(["low", "must-fix"], ["high", "should-fix"], ["critical", "should-fix"])).toEqual(["q3", ["q1", "q2"]]);
+    expect(shown(["high", "should-fix"], ["high", "must-fix"], ["high", "must-fix"])).toEqual(["q2", ["q1", "q3"]]);
+    expect(shown([undefined, undefined], ["odd", "odd"], ["low", "out-of-scope"])).toEqual(["q3", ["q1", "q2"]]);
+    // Problems keep the order they were first reported in.
+    const two = read({ findings: [{ id: "q1", severity: "low" }, { id: "q2", severity: "high" }, { id: "q3", severity: "critical", sameAs: "q1" }] });
+    expect(quickProblems(two).map((p) => p.finding.id)).toEqual(["q3", "q2"]);
+  });
+
+  it("does not call an unrecorded list of changed files empty", () => {
+    const line = (fix: Quick) => quickResult(read(withFix({ changedFiles: undefined, ...fix }))).line;
+    expect(line({ checks: undefined })).toBe("What the fix changed was not recorded.");
+    expect(line({})).toBe("The fix was kept. It passed the tests and the check.");
+  });
+
   it("reads a sameAs that names no earlier finding as absent", () => {
     const odd = read({ findings: ["q1", "q9", "q4", 4].map((sameAs, i) => ({ id: `q${i + 1}`, title: "T", outcome: "fixed", sameAs })) });
     expect(quickProblems(odd)).toHaveLength(4);
@@ -161,8 +182,11 @@ describe("reading a quick review", () => {
 describe("the page of a run with a quick review", () => {
   let root: HTMLDivElement;
   let current: LiveTaskRun;
+  /** The live feed's verdict on the run, or null when the feed does not list it. */
+  let liveness: string | null;
 
   beforeEach(() => {
+    liveness = null;
     vi.useFakeTimers();
     root = document.createElement("div");
     document.body.appendChild(root);
@@ -174,6 +198,9 @@ describe("the page of a run with a quick review", () => {
       if (u.startsWith("/api/live/task/")) {
         const snapshot: LiveTaskSnapshot = { generatedAt: "", taskId: "t1", task: null, runs: [current], maxTurns: null, prdLayout: "v2" };
         return answer(snapshot);
+      }
+      if (u === "/api/live" && liveness) {
+        return answer({ runs: [{ runId: "r1", taskId: "t1", liveness }], jobs: [], counts: { running: 1, stale: 0, jobs: 0 } });
       }
       if (u.includes("/events")) return answer({ available: true, events: [FIX_EVENT], next: 1, more: false });
       return answer({});
@@ -287,6 +314,42 @@ describe("the page of a run with a quick review", () => {
     await open(run({ stage: "testing", reviews: 3, usable: 3, findings: FINDINGS }, { ...FINISHED, status: "failed" }));
     expect(section()!.textContent).toContain("The run ended during quick review, at: Testing the fix.");
     expect(now()).toBeUndefined();
+  });
+
+  it("says the run ended during the step when its process has died, though the record says running", async () => {
+    liveness = "orphaned";
+    await open(run({ stage: "testing", reviews: 3, usable: 3, findings: FINDINGS }, { reviewPlan: PLAN }));
+    expect(root.querySelector(".live-task-status")!.textContent).toContain("Not running");
+    expect(tabs().map((t) => t.textContent)).toContain("Review");
+    expect(section()!.textContent).toContain("The run ended during quick review, at: Testing the fix.");
+    expect(root.querySelector("[aria-labelledby=lt-after-h]")!.textContent).toContain("The run ended during quick review");
+    expect(root.querySelector("[aria-current=step]")).toBeNull();
+  });
+
+  it("keeps the stage of a run nobody can verify", async () => {
+    liveness = "unknown";
+    await open(run({ stage: "testing", reviews: 3, usable: 3, findings: FINDINGS }));
+    expect(root.querySelector(".live-task-status")!.textContent).toContain("Unverified");
+    expect(now()).toBe("Testing the fix (current)");
+    expect(tabs().map((t) => t.textContent)).toContain("Review · running");
+  });
+
+  it("shows a critical repeat of a low finding as critical, with the low one under it", async () => {
+    await open(run({ usable: 2, findings: [
+      { id: "q1", reviewer: 1, title: "Minor", severity: "low", outcome: "deferred" },
+      { id: "q2", reviewer: 2, title: "Data loss", severity: "critical", outcome: "deferred", sameAs: "q1" },
+    ] }, FINISHED));
+    const card = section()!.querySelector(".live-finding")!;
+    expect(card.querySelector("header .live-sev")!.textContent).toBe("critical");
+    expect(card.querySelector("h4")!.textContent).toBe("Data loss");
+    expect(card.querySelector("details li")!.textContent).toBe("lowMinor");
+  });
+
+  it("keeps a severity label on one line beside a long outcome", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../../../src/viewer/styles/live.css"), "utf-8");
+    const rule = /^\.live-sev \{([^}]*)\}/m.exec(css)![1];
+    expect(rule).toMatch(/flex:\s*none/);
+    expect(rule).toMatch(/white-space:\s*nowrap/);
   });
 
   it.each<[string, Quick]>([

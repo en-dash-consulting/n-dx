@@ -199,8 +199,12 @@ function lastOf(events: readonly RunEventLine[], kinds: readonly string[]): RunE
   return null;
 }
 
-/** What happens once the agent stops: the gates, then the quick review and the review pass when there are any. */
-export function afterRunItems(run: LiveTaskRun, events: readonly RunEventLine[]): AfterRunItem[] {
+/**
+ * What happens once the agent stops: the gates, then the quick review and the
+ * review pass when there are any. `dead`: the live feed says no process is
+ * executing the run, so its quick review was cut short.
+ */
+export function afterRunItems(run: LiveTaskRun, events: readonly RunEventLine[], dead = false): AfterRunItem[] {
   const gate = lastOf(events, ["gate", "tests_run"]);
   const items: AfterRunItem[] = [{
     key: "gates",
@@ -210,12 +214,12 @@ export function afterRunItems(run: LiveTaskRun, events: readonly RunEventLine[])
   }];
   const quick = quickReviewOf(run);
   if (quick) {
-    const phase = quickReviewPhase(run, quick);
+    const phase = quickReviewPhase(run, quick, dead);
     items.push({
       key: "quick-review",
       label: "Quick review",
       state: phase === "running" ? "running" : phase === "interrupted" || quickResult(quick).warn ? "fail" : "ok",
-      detail: quickReviewLine(run, quick),
+      detail: quickReviewLine(run, quick, dead),
     });
   }
   if (hasReviewPass(run, events)) {

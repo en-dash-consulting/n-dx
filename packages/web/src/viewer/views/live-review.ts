@@ -41,8 +41,8 @@ type ReviewView = "findings" | "log";
 // ── Stage strip ──────────────────────────────────────────────────────
 
 /** Work → Validate → Review → Commit, with the run's current stage. */
-export function StageStrip({ run, events }: { run: LiveTaskRun; events: RunEventLine[] }) {
-  const stages = reviewStages(run, events);
+export function StageStrip({ run, events, dead }: { run: LiveTaskRun; events: RunEventLine[]; dead: boolean }) {
+  const stages = reviewStages(run, events, dead);
   return h("ol", { class: "live-stages", "aria-label": "Stages" },
     stages.map((stage) => h("li", {
       key: stage.key,
@@ -147,9 +147,9 @@ interface ReviewTabProps {
   navigateTo: NavigateTo;
 }
 
-export function ReviewTab(props: ReviewTabProps) {
+export function ReviewTab({ dead, ...props }: ReviewTabProps & { dead: boolean }) {
   return h("div", { class: "live-work live-review" },
-    h(QuickReviewSection, { run: props.run }),
+    h(QuickReviewSection, { run: props.run, dead }),
     hasReviewPass(props.run, props.events) ? h(ReviewPass, props) : null,
   );
 }

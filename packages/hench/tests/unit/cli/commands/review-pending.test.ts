@@ -305,10 +305,15 @@ describe("hench review pending", () => {
       expect(out).toContain('"capture q1 from run run-001"');
     });
 
-    it("lists a problem several reviewers reported once, naming its other ids", async () => {
-      const first = quickFindings()[0]!;
+    it("lists a problem several reviewers reported once, by its worst rating, naming the others", async () => {
+      const first = { ...quickFindings()[0]!, severity: "low", title: "Stale claim" };
+      const worst = { ...first, sameAs: "q1", severity: "critical", title: "Claim refresh races" };
       const findings: RunQuickReviewFinding[] = [
-        first, { ...first, id: "q2", sameAs: "q1" }, { ...first, id: "q3", sameAs: "q1", outcome: "dropped" },
+        first,
+        { ...worst, id: "q2", verdict: "should-fix", title: "Claim revived" },
+        { ...worst, id: "q3" },
+        { ...worst, id: "q4", title: "Equally bad" },
+        { ...worst, id: "q5", outcome: "dropped" },
       ];
       await saveQuickRun(quickRecord({ findings }));
       await writeQuickReport(findings);
@@ -318,7 +323,8 @@ describe("hench review pending", () => {
       const out = printed();
       expect(out).toContain("1 deferred quick review problem(s) from run run-001");
       expect(out.match(/Claim refresh races/g)).toHaveLength(1);
-      expect(out).toMatch(/also reported as: q2$/m);
+      expect(out).toContain("q3  [critical/must-fix] Claim refresh races");
+      expect(out).toMatch(/also reported as: q1 "Stale claim", q2 "Claim revived", q4 "Equally bad"$/m);
     });
 
     it("gives each deferred quick finding what a PRD capture needs in JSON mode", async () => {

@@ -121,7 +121,7 @@ export interface LiveTaskRun {
   /**
    * The run's quick review as hench saved it (`RunQuickReviewRecord` in hench's
    * `schema/v1.ts`), unknown fields included, so readers must expect any of it
-   * to be missing. Only its file paths are changed: see {@link quickReviewOf}.
+   * to be missing. Only paths under the repository are changed: see {@link quickReviewOf}.
    * Null when the run has none.
    */
   quickReview: Record<string, unknown> | null;
@@ -259,11 +259,46 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** The saved `quickReview` block, whole, with its two file paths repo-relative. */
+/** A character that ends a path in a message. */
+const PATH_DELIMITER = /[\s"'`()<>[\]{}=,;:|]/;
+/** Text after the repository's path that makes it another directory's name: `-other`, `.bak`. */
+const NAME_CONTINUES = /^[.-]*[\p{L}\p{N}_@+~]/u;
+
+/**
+ * A function that makes every path under the repository relative in a message.
+ * A path that only contains the repository's (`/backup/repo/a` for `/repo`),
+ * or starts like it (`/repo-other/a`), is another place and stays.
+ */
+function repoPathStripper(projectDir: string): (text: string) => string {
+  const patterns = [...new Set([projectDir, realpathOrNull(projectDir) ?? projectDir])].map((root) => {
+    const parts = root.split(/[\\/]+/).map((part) => part.replace(/[.*+?^${}()|[\]]/g, "\\$&"));
+    return new RegExp(`(?:file:[\\\\/]{2,})?${parts.join("[\\\\/]+")}([\\\\/]*)`, process.platform === "win32" ? "gi" : "g");
+  });
+  const strip = (match: string, separator: string, at: number, whole: string): string => {
+    let start = at;
+    while (start > 0 && !PATH_DELIMITER.test(whole[start - 1]!)) start--;
+    if (whole.slice(start, at).includes("/")) return match;
+    const after = whole.slice(at + match.length);
+    if (separator === "") return NAME_CONTINUES.test(after) ? match : ".";
+    return after === "" || PATH_DELIMITER.test(after[0]!) ? "." : "";
+  };
+  return (text) => patterns.reduce((out, pattern) => out.replace(pattern, strip), text);
+}
+
+/** `value` with `change` applied to every text in it. */
+function mapTexts(value: unknown, change: (text: string) => string): unknown {
+  if (typeof value === "string") return change(value);
+  if (Array.isArray(value)) return value.map((v) => mapTexts(v, change));
+  if (!isObject(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, mapTexts(v, change)]));
+}
+
+/** The saved `quickReview` block, whole, with every path under the repository made relative. */
 function quickReviewOf(record: Record<string, unknown>, projectDir: string): Record<string, unknown> | null {
   if (!isObject(record.quickReview)) return null;
   const quick = withRepoPath(record.quickReview, "reportPath", projectDir);
-  return isObject(quick.fix) ? { ...quick, fix: withRepoPath(quick.fix, "undonePatch", projectDir) } : quick;
+  if (isObject(quick.fix)) quick.fix = withRepoPath(quick.fix, "undonePatch", projectDir);
+  return mapTexts(quick, repoPathStripper(projectDir)) as Record<string, unknown>;
 }
 
 function maxTurnsOf(projectDir: string): number | null {

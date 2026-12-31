@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerContext } from "../../../src/server/types.js";
@@ -173,6 +173,37 @@ describe("buildLiveTaskSnapshot", () => {
     it("leaves out a path outside the repository, or one that is not text", () => {
       expect(quickOf({ reviews: 1, reportPath: `${dir}-other/x.json`, fix: { undonePatch: "../x.patch" } })).toEqual({ reviews: 1, fix: {} });
       expect(quickOf({ reportPath: 7, fix: { undonePatch: null } })).toEqual({ fix: {} });
+    });
+
+    it("makes a path under the repository relative wherever a text holds one", () => {
+      const say = (text: string) => (quickOf({ failures: [text] }) as { failures: string[] }).failures[0];
+      const reply = join(dir, ".hench", "reviews", "r1-quick-reviewer-3.txt");
+      expect(say(`reviewer 3: no JSON; the reply is saved at ${reply}`))
+        .toBe(`reviewer 3: no JSON; the reply is saved at ${join(".hench", "reviews", "r1-quick-reviewer-3.txt")}`);
+      expect(say(`ran in ${dir}. See "${dir}/a.ts:3", (file://${dir}/b.ts) and cwd=${dir}/`))
+        .toBe(`ran in .. See "a.ts:3", (b.ts) and cwd=.`);
+      // Other places whose path starts with the repository's, or contains it.
+      for (const other of [`${dir}-other/x`, `${dir}.bak/x`, `/backup${dir}/x`]) expect(say(`at ${other}`)).toBe(`at ${other}`);
+
+      const block = quickOf({
+        notRun: `EACCES ${dir}/a`, findings: [{ location: `${dir}/a.ts:3`, reason: `see ${dir}/b` }],
+        fix: { error: `git -C ${dir} failed`, checks: [{ notRun: `no ${dir}/c` }] },
+      });
+      expect(JSON.stringify(block)).not.toContain(dir);
+    });
+
+    it("strips the resolved form of a repository opened through a link", () => {
+      const real = join(dir, "real");
+      mkdirSync(join(real, ".hench"), { recursive: true });
+      const link = join(dir, "link");
+      symlinkSync(real, link, "junction");
+      const outer = dir;
+      dir = link;
+      try {
+        expect(quickOf({ notRun: `${real}/a and ${link}/b` })).toEqual({ notRun: "a and b" });
+      } finally {
+        dir = outer;
+      }
     });
 
     it("is null without one, and survives a block of another shape", () => {

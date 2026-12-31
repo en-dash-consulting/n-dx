@@ -25,10 +25,12 @@ import { h } from "preact";
 import { useState, useCallback, useEffect, useRef } from "preact/hooks";
 import type { NavigateTo } from "../types.js";
 import {
+  isDeadRun,
   useLive,
   useLiveTask,
   useRunRecord,
   useTick,
+  type LiveRunSummary,
   type LiveTaskRun,
   type LiveTaskSnapshot,
   type RunEventLine,
@@ -94,12 +96,14 @@ interface HeaderProps {
   taskId: string;
   snapshot: LiveTaskSnapshot;
   run: LiveTaskRun | null;
+  /** The live feed's entry for the run; null once it has finished. */
+  verdict: LiveRunSummary | null;
   onPick: (runId: string) => void;
   navigateTo: NavigateTo;
   refresh: () => Promise<void>;
 }
 
-function Header({ taskId, snapshot, run, onPick, navigateTo, refresh }: HeaderProps) {
+function Header({ taskId, snapshot, run, verdict, onPick, navigateTo, refresh }: HeaderProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<"stop" | "stuck" | null>(null);
   const running = run?.status === "running";
@@ -179,15 +183,12 @@ function Header({ taskId, snapshot, run, onPick, navigateTo, refresh }: HeaderPr
         notice ? h("span", { class: "live-notice", role: "status" }, notice) : null,
       ),
     ),
-    run ? h(Chips, { run, snapshot }) : null,
+    run ? h(Chips, { run, snapshot, verdict }) : null,
   );
 }
 
-function Chips({ run, snapshot }: { run: LiveTaskRun; snapshot: LiveTaskSnapshot }) {
+function Chips({ run, snapshot, verdict }: { run: LiveTaskRun; snapshot: LiveTaskSnapshot; verdict: LiveRunSummary | null }) {
   const running = run.status === "running";
-  // The task snapshot knows this worktree's record; whether anything is
-  // executing it is the repository-wide feed's verdict.
-  const verdict = useLive()?.runs.find((r) => r.runId === run.runId) ?? null;
   const status = runStatus(run, verdict);
   return h("div", { class: "live-card-meta live-task-chips" },
     h("span", {
@@ -336,9 +337,9 @@ function SpendSection({ run }: { run: LiveTaskRun }) {
   );
 }
 
-function AfterSection({ run, events }: { run: LiveTaskRun; events: RunEventLine[] }) {
+function AfterSection({ run, events, dead }: { run: LiveTaskRun; events: RunEventLine[]; dead: boolean }) {
   return h(SideSection, { id: "lt-after-h", title: "After the run" },
-    h("ul", { class: "live-recent" }, afterRunItems(run, events).map((item) =>
+    h("ul", { class: "live-recent" }, afterRunItems(run, events, dead).map((item) =>
       h("li", { key: item.key, class: "live-after-item" },
         h("span", { class: `live-step-dot live-step-dot-${item.state === "running" ? "active" : item.state === "pending" ? "info" : item.state}`, "aria-hidden": "true" }),
         h("span", { class: "live-step-text" },
@@ -361,6 +362,10 @@ export function LiveTaskView({ taskId, navigateTo }: LiveTaskViewProps) {
   const pick = useCallback((s: LiveTaskSnapshot) => selectRun(s.runs, requested), [requested]);
   const { snapshot, run, error, events, eventsAvailable, refresh } = useLiveTask(taskId, pick);
   const finished = run !== null && run.status !== "running";
+  // The task snapshot knows this worktree's record; whether anything is
+  // executing it is the repository-wide feed's verdict.
+  const verdict = useLive()?.runs.find((r) => r.runId === run?.runId) ?? null;
+  const dead = verdict !== null && isDeadRun(verdict);
   const { record, loading: recordLoading, error: recordError } = useRunRecord(finished ? run.runId : null);
 
   // The URL records the run on show, so a copied link opens this run even
@@ -404,7 +409,7 @@ export function LiveTaskView({ taskId, navigateTo }: LiveTaskViewProps) {
   // With a review, the tabs say where the run is: Work done once it has
   // moved on, Review waiting until the reviewer starts.
   const workDone = run !== null && review && run.status === "running" && reviewStages(run, events)[0].state === "done";
-  const reviewMarker = run !== null && review ? reviewTabMarker(run, events) : null;
+  const reviewMarker = run !== null && review ? reviewTabMarker(run, events, dead) : null;
   const tabs: Array<{ id: TabId; label: string; marker: string | null }> = [
     ...(finished ? [{ id: "summary" as const, label: "Summary", marker: null }] : []),
     { id: "work", label: "Work", marker: workDone ? "done" : null },
@@ -417,7 +422,7 @@ export function LiveTaskView({ taskId, navigateTo }: LiveTaskViewProps) {
     snapshot === null
       ? h("p", { class: "live-muted", role: "status" }, error ?? "Loading…")
       : [
-        h(Header, { key: "header", taskId, snapshot, run, onPick, navigateTo, refresh }),
+        h(Header, { key: "header", taskId, snapshot, run, verdict, onPick, navigateTo, refresh }),
         run && run.status !== "running"
           ? h("p", { key: "done", class: "live-task-finished", role: "status" },
             `This run ${run.status === "completed" ? "finished" : `ended: ${run.status}`}${run.finishedAt ? ` ${formatSince(run.finishedAt) ?? ""}` : ""}. `,
@@ -430,7 +435,7 @@ export function LiveTaskView({ taskId, navigateTo }: LiveTaskViewProps) {
           ? h("p", { key: "none", class: "live-muted" }, "This task has no runs in this worktree.")
           : h("div", { key: "body", class: "live-body" },
             h("section", { class: "live-main live-task-card", "aria-label": "Run" },
-              review ? h(StageStrip, { run, events }) : null,
+              review ? h(StageStrip, { run, events, dead }) : null,
               h("div", { class: "live-tabs", role: "tablist" }, tabs.map((t) => h("button", {
                 key: t.id,
                 type: "button",
@@ -453,7 +458,7 @@ export function LiveTaskView({ taskId, navigateTo }: LiveTaskViewProps) {
                     ? h(WorkTab, { run, events, eventsAvailable, onOpenLog: () => setTab("log") })
                     : activeTab === "log"
                       ? h(LogTab, { run, taskId })
-                      : h(ReviewTab, { run, events, taskId, navigateTo }),
+                      : h(ReviewTab, { run, events, dead, taskId, navigateTo }),
               ),
             ),
             h("aside", { class: "live-side", "aria-label": "Task and run" },
@@ -462,7 +467,7 @@ export function LiveTaskView({ taskId, navigateTo }: LiveTaskViewProps) {
               h(WhereSection, { run, events }),
               h(SpendSection, { run }),
               hasReviewPass(run, events) ? h(ReviewSection, { run, events }) : null,
-              h(AfterSection, { run, events }),
+              h(AfterSection, { run, events, dead }),
             ),
           ),
       ],

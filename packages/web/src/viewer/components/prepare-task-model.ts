@@ -401,6 +401,9 @@ export function runOptionsOf(defaults: PrepDefaults, edits: PrepEdits): RunOptio
   if (reviewModeOf(defaults, edits) !== "pair") delete options.reviewVendor;
   if (!maxTurnsApplies(defaults, edits)) delete options.maxTurns;
   if (!quickReviewApplies(defaults, edits)) delete options.quickReview;
+  // Hench checks --quick-review against the project's provider, not the one
+  // the task saved, so the provider shown travels with it.
+  if (options.quickReview === true) options.provider = effective(defaults, edits, "provider");
   // Notes cleared by hand: a Save drops them, but there is no "no notes" a
   // run can be told, so an empty context file is not sent.
   if (options.contextNotes === "") delete options.contextNotes;
@@ -626,7 +629,8 @@ export function saveCount(prep: PrepResponse, defaults: PrepDefaults, edits: Pre
 
 /** Changed fields that still reach the run — the footer's "N changes". */
 export function changeCount(defaults: PrepDefaults, edits: PrepEdits): number {
-  return Object.keys(runOptionsOf(defaults, edits)).length;
+  // An option can bring along another, which the reader did not change.
+  return Object.keys(runOptionsOf(defaults, edits)).filter((key) => isChanged(edits, key as RunOptionKey)).length;
 }
 
 /** A field's problem with the current edits, or null. Shape checks are the shared table's. */

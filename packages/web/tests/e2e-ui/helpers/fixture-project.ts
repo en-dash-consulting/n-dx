@@ -130,14 +130,16 @@ export async function createFixtureProject(options: FixtureOptions = {}): Promis
   );
   const epicId = extractId(epicOut);
 
-  const taskOut = execFileSync(
-    "node",
-    [REX_BIN, "add", "task", "--title=E2E Fixture Task", `--parent=${epicId}`, dir],
-    { encoding: "utf-8" },
-  );
-  const taskId = extractId(taskOut);
+  return { dir, epicId, taskId: addFixtureTask(dir, epicId, "E2E Fixture Task") };
+}
 
-  return { dir, epicId, taskId };
+/** Add a task to a v1 fixture's epic and return its id. */
+export function addFixtureTask(dir: string, epicId: string, title: string): string {
+  return extractId(execFileSync(
+    "node",
+    [REX_BIN, "add", "task", `--title=${title}`, `--parent=${epicId}`, dir],
+    { encoding: "utf-8" },
+  ));
 }
 
 /**

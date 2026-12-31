@@ -53,6 +53,7 @@ function Repeats({ problem: { repeats, mixed } }: { problem: QuickProblem }) {
   return h("details", { class: "live-finding-repeats", open: mixed },
     h("summary", null, `${repeats.length} more ${repeats.length === 1 ? "report" : "reports"} of this problem`),
     h("ul", null, repeats.map((f, i) => h("li", { key: i },
+      h(Severity, { value: f.severity }),
       mixed ? h("span", { class: outcomeClass(f.outcome) }, quickOutcomeLabel(f.outcome)) : null,
       h("p", { class: "live-finding-item" }, f.title),
       h(FindingText, { finding: f })))));
@@ -126,11 +127,11 @@ function Result({ quick }: { quick: QuickReview }) {
     h("strong", null, line), reason ? ` ${reason}` : null);
 }
 
-/** The Review tab's Quick review section; nothing for a run without the step. */
-export function QuickReviewSection({ run }: { run: LiveTaskRun }) {
+/** The Review tab's Quick review section; nothing for a run without the step. `dead`: see {@link quickReviewPhase}. */
+export function QuickReviewSection({ run, dead }: { run: LiveTaskRun; dead: boolean }) {
   const quick = quickReviewOf(run);
   if (!quick) return null;
-  const phase = quickReviewPhase(run, quick);
+  const phase = quickReviewPhase(run, quick, dead);
   // The count is only known once every reviewer has answered.
   const reporters = quick.stage === "reviewing" ? null : quickReportersLine(quick);
   const counted = quickProblemsLine(quick);

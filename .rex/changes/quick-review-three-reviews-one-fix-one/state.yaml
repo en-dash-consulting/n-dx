@@ -31,10 +31,14 @@ items:
     lastModified: "2026-12-31T04:58:38.490Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4b2add16-3c45-4087-8904-b012de663aa9":
+    status: "completed"
     startedAt: "2026-12-31T06:44:35.030Z"
-    activeIntervals: [{"end":"2026-12-31T06:44:43.541Z","start":"2026-12-31T06:44:35.030Z"}]
-    failureReason: "No recorded signal explains this run's failure."
-    lastModified: "2026-12-31T07:33:49.988Z"
+    completedAt: "2026-12-31T08:53:12.664Z"
+    endedAt: "2026-12-31T08:53:12.664Z"
+    activeIntervals: [{"end":"2026-12-31T06:44:43.541Z","start":"2026-12-31T06:44:35.030Z"},{"end":"2026-12-31T08:53:12.664Z","start":"2026-12-31T08:43:55.141Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Fixed the nine items in the places named, each with a test; the browser spec was corrected but not run (no Chromium in the sandbox)."
+    lastModified: "2026-12-31T08:53:15.804Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6040dd18-fb7d-464a-bf25-968dc5de03a3":
     status: "completed"

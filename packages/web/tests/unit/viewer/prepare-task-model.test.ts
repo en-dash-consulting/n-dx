@@ -326,6 +326,15 @@ describe("quick review", () => {
     expect(commandLine(on, "task-1", d, {})).not.toContain("quick-review");
   });
 
+  it("sends the provider the window shows with an On, and counts one change", () => {
+    // The project is on api; the task saved cli, which hench does not check the flag against.
+    const prep = quickReviewFixture("cli", OFF, { provider: "cli" });
+    const d = defaultsOf(prep);
+    const edits = setField(d, {}, "quickReview", true);
+    expect(runOptionsOf(d, edits)).toEqual({ quickReview: true, provider: "cli" });
+    expect(changeCount(d, edits)).toBe(1);
+  });
+
   it("never reaches an api run, where hench refuses it", () => {
     const prep = quickReviewFixture("cli", OFF);
     const d = defaultsOf(prep);

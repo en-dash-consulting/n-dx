@@ -25,7 +25,7 @@ import { exec } from "../../process/exec.js";
 import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import { isTestFilePath } from "../../tools/cleanup-transformations.js";
 import type { RunQuickCheckRecord, RunQuickReviewFinding, RunQuickReviewRecord, RunReviewSpend } from "../../schema/index.js";
-import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js";
+import { REVIEW_REPORT_SUBDIR, REVIEW_SEVERITIES, REVIEW_VERDICTS, parseReviewReport } from "./adversarial-review.js";
 import type { ReviewFinding } from "./adversarial-review.js";
 import { diffSinceCopies, writePatchSinceCopies } from "./file-copies.js";
 import type { FileCopies } from "./file-copies.js";
@@ -750,12 +750,24 @@ function groupQuickProblems(findings: readonly RunQuickReviewFinding[]): RunQuic
 /** A deferred finding, with the ids of the other deferred ones reporting the same problem. */
 export type DeferredQuickProblem = RunQuickReviewFinding & { repeats?: string[] };
 
-/** The problems with a deferred finding, each once, as the first such finding. */
+/**
+ * The worst severity first, then the strongest verdict; findings rated alike
+ * keep their order. A value this build does not know comes last.
+ */
+function byRating(a: RunQuickReviewFinding, b: RunQuickReviewFinding): number {
+  const rank = (order: readonly string[], value: string) => order.includes(value) ? order.indexOf(value) : order.length;
+  return rank(REVIEW_SEVERITIES, a.severity) - rank(REVIEW_SEVERITIES, b.severity)
+    || rank(REVIEW_VERDICTS, a.verdict) - rank(REVIEW_VERDICTS, b.verdict);
+}
+
+/** The problems with a deferred finding, each once, as the worst rated such finding. */
 export function deferredQuickProblems(findings: readonly RunQuickReviewFinding[]): DeferredQuickProblem[] {
   return groupQuickProblems(findings).flatMap((problem) => {
-    const [first, ...repeats] = problem.filter((f) => f.outcome === "deferred");
-    if (!first) return [];
-    return [{ ...first, ...(repeats.length > 0 ? { repeats: repeats.map((f) => f.id) } : {}) }];
+    const deferred = problem.filter((f) => f.outcome === "deferred");
+    const [worst] = [...deferred].sort(byRating);
+    if (!worst) return [];
+    const repeats = deferred.filter((f) => f !== worst).map((f) => f.id);
+    return [{ ...worst, ...(repeats.length > 0 ? { repeats } : {}) }];
   });
 }
 
@@ -920,6 +932,7 @@ export function formatDeferredQuickFindings(
   if (deferred.length === 0) {
     return [`No deferred quick review findings for run ${runId}.`, `Quick review record: ${recordLabel}`];
   }
+  const titles = new Map(findings.map((f) => [f.id, f.title]));
   const noun = deferred.some((f) => f.repeats) ? "problem(s)" : "finding(s)";
   const lines = [
     `${deferred.length} deferred quick review ${noun} from run ${runId}:`,
@@ -932,7 +945,7 @@ export function formatDeferredQuickFindings(
     lines.push(`      ${f.scenario}`);
     if (f.expected) lines.push(`      expected: ${f.expected}`);
     lines.push(`      reason: ${f.reason}`);
-    if (f.repeats) lines.push(`      also reported as: ${f.repeats.join(", ")}`);
+    if (f.repeats) lines.push(`      also reported as: ${f.repeats.map((id) => `${id} "${titles.get(id)}"`).join(", ")}`);
     lines.push("");
   }
   lines.push(

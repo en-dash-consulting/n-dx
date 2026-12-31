@@ -45,7 +45,7 @@ const DASHBOARD_ONLY = new Set(["contextNotes"]);
 const LAUNCH_ONLY = new Set(["fresh", "allowDirty", "requireUnblocked"]);
 /** Launch-time model options and the portable keys a saved block holds instead. */
 const SAVED_MODEL_KEYS = { model: ["tier", "models"], reviewModel: ["reviewTier", "reviewModels"] };
-const savedKeys =(keys) => keys.flatMap((k) => SAVED_MODEL_KEYS[k] ?? [k]);
+const savedKeys = (keys) => keys.flatMap((k) => SAVED_MODEL_KEYS[k] ?? [k]);
 const EXCLUDED_VALUES = { permissionMode: ["plan"] };
 /**
  * Values one launch may send but a saved block may not hold. A launch is the
@@ -180,12 +180,12 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
     it("holds hench's task-scope options (model → tier + models, reviewModel → reviewTier + reviewModels) plus contextNotes", () => {
       const taskScope = henchOptions.filter((o) => o.scope === "task").map((o) => o.key);
       expect(taskScope.length).toBeGreaterThan(0);
-      expect(RUN_SETTING_KEYS).toEqual([...savedKeys(taskScope), "contextNotes"]);
+      expect([...RUN_SETTING_KEYS]).toEqual([...savedKeys(taskScope), "contextNotes"]);
     });
 
     it("holds the dashboard's options apart from launch-time ones", () => {
       const dashboard = RUN_OPTION_SPECS.map((s) => s.key).filter((k) => !LAUNCH_ONLY.has(k));
-      expect(RUN_SETTING_KEYS).toEqual(savedKeys(dashboard));
+      expect([...RUN_SETTING_KEYS]).toEqual(savedKeys(dashboard));
     });
 
     it("accepts and refuses exactly what the dashboard does at each bound", () => {

@@ -2269,6 +2269,8 @@ export function RobotWranglerView() {
         }
         setHenchProvider(provider.value);
         announceSettingsSaved("hench", "robot-wrangler");
+        // What the settings resolve to, and which reviews can run, follow the provider.
+        await loadConfig();
         setEditValues((prev) => {
           const { [PROVIDER_KEY]: _saved, ...rest } = prev;
           return rest;
@@ -2279,7 +2281,7 @@ export function RobotWranglerView() {
     } finally {
       setSaving(false);
     }
-  }, [vendorDirty, pendingVendor, dirtyKeys, dirtyToggles, editValues, editToggles, provider.dirty, provider.value]);
+  }, [vendorDirty, pendingVendor, dirtyKeys, dirtyToggles, editValues, editToggles, provider.dirty, provider.value, loadConfig]);
 
   const handleDiscard = useCallback(() => {
     setEditValues({});

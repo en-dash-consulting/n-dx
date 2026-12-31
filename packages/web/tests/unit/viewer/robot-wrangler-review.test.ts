@@ -295,6 +295,32 @@ describe("Robot Wrangler review section", () => {
       expect(puts).toEqual([{ changes: { "hench.review.mode": "self" } }]);
     });
 
+    it("can be turned on once a change from API to CLI is saved, without a reload", async () => {
+      let provider = "api";
+      const current = () => config({
+        effective: { vendor: "claude", provider, model: "claude-sonnet-5", modelSource: "default" },
+        quickReview: quickReview(provider === "api" ? { available: false, unavailableReason: "Quick review needs the CLI connection." } : {}),
+      });
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+        const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+        if (String(url).includes("/api/llm/catalog")) return answer(CATALOG);
+        if (String(url).includes("/api/hench/config")) {
+          if (init?.method === "PUT") provider = (JSON.parse(init.body!) as { changes: { provider: string } }).changes.provider;
+          return answer({ config: { provider } });
+        }
+        return answer(String(url).includes("/api/llm/config") ? current() : {});
+      }));
+      act(() => { render(h(RobotWranglerView, null), root); });
+      await settle();
+      expect(toggle().disabled).toBe(true);
+
+      await click(root.querySelector(".llm-connection-card-cli")!);
+      await save();
+      expect(provider).toBe("cli");
+      expect(toggle().disabled).toBe(false);
+      expect(root.querySelector(".settings-frame-indicator")?.textContent).toBe("All changes saved");
+    });
+
     it("is absent when the server reports no quick review block", async () => {
       await mount(config());
       expect(root.querySelector(".llm-quick-review")).toBeNull();

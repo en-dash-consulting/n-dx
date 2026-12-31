@@ -9,6 +9,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect } from "@playwright/test";
 import {
+  addFixtureTask,
   createFixtureProject,
   cleanupFixtureProject,
   startDashboard,
@@ -33,6 +34,8 @@ const QUICK_REVIEW = {
 
 let fixture: FixtureProject;
 let dashboard: RunningDashboard;
+/** Each run has a task of its own, so the page shows it without being told which. */
+let taskOf: Record<"done" | "going", string>;
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
@@ -40,13 +43,18 @@ test.beforeAll(async () => {
   // The fixture project uses the current directory layout.
   const runs = join(fixture.dir, ".ndx", "hench", "runs");
   await mkdir(runs, { recursive: true });
+  taskOf = { done: fixture.taskId, going: addFixtureTask(fixture.dir, fixture.epicId, "E2E Running Task") };
   const base = {
-    taskId: fixture.taskId, taskTitle: "E2E Fixture Task", turns: 3, model: "m",
-    tokenUsage: { input: 1, output: 1 }, startedAt: "2026-10-01T10:00:00.000Z",
+    turns: 3, model: "m", tokenUsage: { input: 1, output: 1 }, startedAt: "2026-10-01T10:00:00.000Z",
   };
-  await writeFile(join(runs, "done.json"), JSON.stringify({ ...base, id: "done", status: "completed", finishedAt: "2026-10-01T10:05:00.000Z", quickReview: QUICK_REVIEW }));
+  await writeFile(join(runs, "done.json"), JSON.stringify({
+    ...base, id: "done", taskId: taskOf.done, taskTitle: "E2E Fixture Task",
+    status: "completed", finishedAt: "2026-10-01T10:05:00.000Z", quickReview: QUICK_REVIEW,
+  }));
   await writeFile(join(runs, "going.json"), JSON.stringify({
-    ...base, id: "going", status: "running", lastActivityAt: new Date().toISOString(),
+    ...base, id: "going", taskId: taskOf.going, taskTitle: "E2E Running Task",
+    // This process stands in for hench: a run with a dead one reads as cut short.
+    status: "running", pid: process.pid, lastActivityAt: new Date().toISOString(),
     quickReview: { model: "m", reviews: 3, usable: 0, findings: [], stage: "reviewing" },
   }));
   dashboard = await startDashboard(fixture.dir);
@@ -61,7 +69,7 @@ for (const colorScheme of ["light", "dark"] as const) for (const run of ["done",
   test(`the quick review of a ${run} run fits a phone and is readable (${colorScheme})`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`${dashboard.baseUrl}/live/task/${fixture.taskId}?run=${run}`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${dashboard.baseUrl}/live/task/${taskOf[run]}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("tab", { name: /^Review/ }).click();
     const section = page.getByRole("region", { name: "Quick review" });
     await expect(section).toBeVisible();

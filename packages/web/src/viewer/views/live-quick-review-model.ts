@@ -41,7 +41,8 @@ export interface QuickFinding {
 export interface QuickFix {
   notStarted: string | null;
   error: string | null;
-  changedFiles: string[];
+  /** Null when the record does not say; empty when the fix changed nothing. */
+  changedFiles: string[] | null;
   /** The last check of the fix; null when none was recorded. */
   check: { notRun: string | null; passed: boolean | null } | null;
   undone: string | null;
@@ -109,7 +110,7 @@ function fixOf(raw: Fields): QuickFix {
   return {
     notStarted: text(raw.notStarted),
     error: text(raw.error),
-    changedFiles: texts(raw.changedFiles),
+    changedFiles: Array.isArray(raw.changedFiles) ? texts(raw.changedFiles) : null,
     check: check
       ? { notRun: text(check.notRun), passed: typeof check.passed === "boolean" ? check.passed : null }
       : null,
@@ -155,9 +156,13 @@ export function isQuickReviewEvent(event: RunEventLine): boolean {
 /** Running, over, or cut short because the run ended during the step. */
 export type QuickReviewPhase = "running" | "ended" | "interrupted";
 
-export function quickReviewPhase(run: LiveTaskRun, quick: QuickReview): QuickReviewPhase {
+/**
+ * `dead` is the live feed's verdict that no process is executing the run
+ * (`isDeadRun`), whose record then still says "running".
+ */
+export function quickReviewPhase(run: LiveTaskRun, quick: QuickReview, dead = false): QuickReviewPhase {
   if (quick.stage === null) return "ended";
-  return run.status === "running" ? "running" : "interrupted";
+  return run.status === "running" && !dead ? "running" : "interrupted";
 }
 
 const NUMBER_WORDS: readonly string[] = ["No", "One", "Two", "Three", "Four", "Five"];
@@ -216,7 +221,23 @@ export function quickOutcomeLabel(outcome: string | null): string {
   return OUTCOME_ORDER.includes(outcome) ? OUTCOME_LABEL[outcome]! : outcome;
 }
 
-/** One problem: the first finding reporting it, and the ones that repeat it. */
+export const SEVERITY_ORDER: readonly string[] = ["critical", "high", "medium", "low"];
+const VERDICT_ORDER: readonly string[] = ["must-fix", "should-fix", "not-worth-fixing", "out-of-scope"];
+
+/** The value's place in `order`; missing and unknown values come last. */
+export function rankIn(order: readonly string[], value: string | null): number {
+  const i = value === null ? -1 : order.indexOf(value);
+  return i < 0 ? order.length : i;
+}
+
+/** The finding with the highest severity, then the strongest verdict, then the first reported. */
+function worstOf(findings: readonly QuickFinding[]): QuickFinding {
+  return findings.reduce((worst, f) =>
+    (rankIn(SEVERITY_ORDER, f.severity) - rankIn(SEVERITY_ORDER, worst.severity)
+      || rankIn(VERDICT_ORDER, f.verdict) - rankIn(VERDICT_ORDER, worst.verdict)) < 0 ? f : worst);
+}
+
+/** One problem: the worst rated finding reporting it, and its other reports in the order they came. */
 export interface QuickProblem {
   finding: QuickFinding;
   repeats: QuickFinding[];
@@ -250,12 +271,15 @@ export function quickProblems(quick: QuickReview): QuickProblem[] {
     }
     if (f.id !== null) byId.set(f.id, group);
   }
-  return groups.map((group) => ({
-    finding: group[0]!,
-    repeats: group.slice(1),
-    outcome: problemOutcome(group),
-    mixed: group.some((f) => f.outcome !== group[0]!.outcome),
-  }));
+  return groups.map((group) => {
+    const finding = worstOf(group);
+    return {
+      finding,
+      repeats: group.filter((f) => f !== finding),
+      outcome: problemOutcome(group),
+      mixed: group.some((f) => f.outcome !== finding.outcome),
+    };
+  });
 }
 
 /** "2 problems in 6 findings", or null when no finding repeats another. */
@@ -282,12 +306,8 @@ export interface QuickOutcomeCount {
 export function quickOutcomeCounts(quick: QuickReview): QuickOutcomeCount[] {
   const counts = new Map<string | null, number>();
   for (const p of quickProblems(quick)) counts.set(p.outcome, (counts.get(p.outcome) ?? 0) + 1);
-  const rank = (outcome: string | null) => {
-    const i = outcome === null ? -1 : OUTCOME_ORDER.indexOf(outcome);
-    return i < 0 ? OUTCOME_ORDER.length : i;
-  };
   return [...counts.entries()]
-    .sort(([a], [b]) => rank(a) - rank(b))
+    .sort(([a], [b]) => rankIn(OUTCOME_ORDER, a) - rankIn(OUTCOME_ORDER, b))
     .map(([outcome, count]) => ({ outcome, label: quickOutcomeLabel(outcome), count }));
 }
 
@@ -322,11 +342,14 @@ function resultOf(quick: QuickReview): QuickResult {
   if (fix.check?.passed === false || fix.error?.includes("could not be undone")) {
     return { line: "The fix failed and is still in the change.", reason: fix.error, warn: true };
   }
-  if (fix.changedFiles.length === 0) {
+  if (fix.changedFiles?.length === 0) {
     return { line: "The fix session changed no file.", reason: fix.error, warn: fix.error !== null };
   }
   if (fix.check?.passed) {
     return { line: "The fix was kept. It passed the tests and the check.", reason: fix.error, warn: fix.error !== null };
+  }
+  if (fix.changedFiles === null) {
+    return { line: "What the fix changed was not recorded.", reason: fix.check?.notRun ?? fix.error, warn: true };
   }
   return {
     line: "Kept, but nobody checked the fix.",
@@ -351,8 +374,8 @@ export function quickCostLine(quick: QuickReview): string {
 }
 
 /** One line for a list: the stage while it runs, else what became of it. */
-export function quickReviewLine(run: LiveTaskRun, quick: QuickReview): string {
-  switch (quickReviewPhase(run, quick)) {
+export function quickReviewLine(run: LiveTaskRun, quick: QuickReview, dead = false): string {
+  switch (quickReviewPhase(run, quick, dead)) {
     case "running": return quickStageLabel(quick);
     case "interrupted": return quickInterruptedLine(quick);
     case "ended": {
