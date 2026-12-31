@@ -601,6 +601,15 @@ workflow button:
     since that `savedAt` and drops the lines they already cover.
   - **A fixed problem that comes back is new.** A key that a comment covered
     under an older state never suppresses it.
+  - **An alert that could not be checked stays on record.** A section names
+    what it could not check that night: the cache total when its lookup
+    failed, and for a suite that was not measured its floors and, when its
+    tests did not run, its tests (all coverage when coverage was skipped with
+    no earlier numbers). An earlier alert there stays reported, so it is not
+    new again when the check next runs. Only a check that ran and found
+    nothing clears it. The report names each such alert as reported before
+    and not checked this time, and never counts it as a problem that night.
+    Keys are compared by whole parts, so `web` never covers `web-x`.
   - **Only keys are hidden.** The markers and the hidden state hold our own
     keys, never a test name. For a flaky test the key is the failed job's id.
   - **A failed update still writes the summary.** When the issue cannot be
@@ -637,7 +646,9 @@ last 30 days from GitHub's runs, jobs and annotations each night.
 
 The Actions cache section reads the repository's cache total from GitHub
 each night. Over GitHub's 10 GB limit it is a problem, so the first report
-over it comments; a failed lookup marks the section incomplete. Caches are
+over it comments; a failed lookup marks the section incomplete and keeps an
+earlier over-limit alert, which only a total read at or under the limit
+clears. Caches are
 saved only from `main` and restored everywhere, since a cache saved on a pull
 request can be read only by that pull request: the pnpm store through
 `.github/actions/pnpm-install`, the grammar downloads through

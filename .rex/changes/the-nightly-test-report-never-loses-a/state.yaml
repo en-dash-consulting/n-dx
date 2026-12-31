@@ -28,5 +28,12 @@ items:
     lastModified: "2026-12-31T01:15:33.955Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecb5b4b4-170e-4df5-97d7-0e87e32fc0ed":
-    lastModified: "2026-12-31T01:10:31.823Z"
+    status: "completed"
+    startedAt: "2026-12-31T01:19:07.490Z"
+    completedAt: "2026-12-31T01:22:04.315Z"
+    endedAt: "2026-12-31T01:22:04.315Z"
+    activeIntervals: [{"end":"2026-12-31T01:22:04.315Z","start":"2026-12-31T01:19:07.490Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Sections list unchecked key prefixes; renderReport keeps earlier reported keys under them, names them in the report, and does not count them as problems."
+    lastModified: "2026-12-31T01:22:04.315Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -7,11 +7,13 @@ import {
   cacheSection,
   coverageSection,
   findTrackingIssue,
+  keptKeys,
   markerKeys,
   publishReport,
   readState,
   renderReport,
   syncIssue,
+  underPrefix,
 } from "../../scripts/lib/test-health-report.mjs";
 
 const FLOORS = { statements: 80, branches: 70, functions: 75, lines: 80 };
@@ -142,6 +144,87 @@ describe("Actions cache section", () => {
     expect(s.problems).toEqual([]);
     expect(s.incomplete).toBe(true);
     expect(renderReport({ sections: [s], runUrl: null, date: "d" })).not.toContain("Nothing wrong");
+  });
+
+  describe("an alert whose lookup failed", () => {
+    const failed = { error: new Error("503") };
+    const night = (api, input) => syncIssue({ api, now: api.now(), buildSections: () => [cacheSection(input)], runUrl: null, date: "d" });
+    const notified = (api) => api.calls.filter((c) => c[0] === "create" || c[0] === "comment").length;
+
+    it("is kept through a failed lookup, so going over again notifies nobody", async () => {
+      const api = fakeApi();
+      await night(api, { usage: usage(10.69) });
+      await night(api, failed);
+      expect(readState(api.issues[0].body).reported).toEqual(["cache:over-limit"]);
+      await night(api, { usage: usage(10.7) });
+      expect(notified(api)).toBe(1);
+      expect(api.calls.map((c) => c[0])).toEqual(["create", "update", "update"]);
+    });
+
+    it("is not new again when a person closed the issue in between", async () => {
+      const api = fakeApi();
+      await night(api, { usage: usage(10.69) });
+      api.issues[0].state = "closed";
+      await night(api, failed);
+      await night(api, { usage: usage(10.7) });
+      expect(notified(api)).toBe(1);
+      expect(api.issues[0].state).toBe("closed");
+    });
+
+    it("clears only on a size read at or under the limit, so going over after that is new", async () => {
+      const api = fakeApi();
+      await night(api, { usage: usage(10.69) });
+      await night(api, failed);
+      await night(api, { usage: usage(10) });
+      expect(readState(api.issues[0].body).reported).toEqual([]);
+      await night(api, { usage: usage(10.7) });
+      expect(notified(api)).toBe(2);
+    });
+
+    it("is named in the report, which never reads as nothing wrong", () => {
+      const body = renderReport({ sections: [cacheSection(failed)], runUrl: null, date: "d", reported: ["cache:over-limit"] });
+      expect(body).not.toContain("Nothing wrong");
+      expect(body).toContain("**1 earlier alert not checked.**");
+      expect(body).toContain("Reported before and not checked this time: `cache:over-limit`.");
+      expect(body).not.toContain("problem");
+    });
+  });
+});
+
+describe("a suite that was not measured", () => {
+  const night = (api, records) =>
+    syncIssue({
+      api,
+      now: api.now(),
+      date: "d",
+      buildSections: (previous) => [coverageSection({ records, expected: ["rex", "web"], sha: "abc123", previous: previous.coverage ?? null })],
+    });
+
+  it("keeps its earlier alerts, so it is not newly below the next night", async () => {
+    const api = fakeApi();
+    await night(api, [record("rex", { below: BELOW, tests: "failed" }), record("web")]);
+    await night(api, [record("web")]);
+    expect(readState(api.issues[0].body).reported).toEqual(["coverage:unmeasured:rex", "coverage:tests:rex", "coverage:below:rex:all:lines"]);
+    expect(api.issues[0].body).toContain("Reported before and not checked this time: `coverage:tests:rex`, `coverage:below:rex:all:lines`.");
+    await night(api, [record("rex", { below: BELOW, tests: "failed" }), record("web")]);
+    expect(postedLines(api)).toEqual(["- rex: coverage not measured (no coverage result was uploaded)"]);
+  });
+
+  it("keeps the tests alert only when its tests did not run", () => {
+    const sections = [coverageSection({ records: [record("rex", { measured: false, tests: "passed" })], expected: ["rex"], sha: "abc123" })];
+    expect(keptKeys(sections, ["coverage:below:rex:all:lines", "coverage:tests:rex"])).toEqual([["coverage:below:rex:all:lines"]]);
+  });
+
+  it("never covers another suite whose name starts the same", () => {
+    const sections = [coverageSection({ records: [record("web", { measured: false }), record("web-x")], expected: ["web", "web-x"], sha: "abc123" })];
+    expect(keptKeys(sections, ["coverage:below:web-x:all:lines", "coverage:tests:web-x", "coverage:below:web:all:lines"])).toEqual([["coverage:below:web:all:lines"]]);
+    expect(underPrefix("coverage:below:rexx:all:lines", "coverage:below:rex")).toBe(false);
+    expect(underPrefix("coverage:below:rex", "coverage:below:rex")).toBe(true);
+  });
+
+  it("keeps every coverage alert when coverage was skipped with no earlier numbers", () => {
+    const section = coverageSection({ records: [], expected: ["rex"], skipped: true, previous: null, sha: "abc123" });
+    expect(keptKeys([section], ["coverage:below:rex:all:lines", "coverage:unmeasured:web", "cache:over-limit"])).toEqual([["coverage:below:rex:all:lines", "coverage:unmeasured:web"]]);
   });
 });
 

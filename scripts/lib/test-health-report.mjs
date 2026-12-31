@@ -5,8 +5,9 @@
  * The report is a list of sections. Each section gives its Markdown, the
  * problems it found (a stable key and a line of text), optional `news` (lines
  * to comment once, such as a test that flaked since the last report), an
- * optional `headline` and `incomplete` flag for the report's first line, and
- * a state to keep for the next run. Coverage is first, flaky tests
+ * optional `headline` and `incomplete` flag for the report's first line,
+ * optional `unchecked` key prefixes (see below), and a state to keep for the
+ * next run. Coverage is first, flaky tests
  * (scripts/lib/flaky-tests.mjs) second, the Actions cache's size third.
  *
  * THE ISSUE. One issue carries the report, found by a hidden marker in its
@@ -32,6 +33,14 @@
  * and the lines they account for are dropped. A key accounted for under an
  * older `savedAt` suppresses nothing, so a problem that was fixed and came
  * back is new. An unreadable marker accounts for nothing.
+ *
+ * UNCHECKED. A section lists in `unchecked` the key prefixes it could not
+ * check tonight: a failed cache lookup, a suite that was not measured. An
+ * earlier reported key under one of them stays reported (a "kept" key), so
+ * the alert is not new again when the check next runs; only a check that ran
+ * and found nothing clears it. A kept key is not one of tonight's problems:
+ * the section says it was reported before and could not be checked. Prefixes
+ * match whole key parts, so `coverage:below:rex` never covers `rex-x`.
  *
  * Text from outside (test names) reaches Markdown only through codeSpan, and
  * never the hidden JSON or a comment's marker: those hold only our own keys.
@@ -96,8 +105,24 @@ export function codeSpan(text, max = 120) {
   return `\`${capped || "(no name)"}\``;
 }
 
+const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 const scopeName = (scope) => (scope === "all" ? "" : ` (${scope})`);
+
+/** Whether `key` is `prefix` or lies under it, comparing whole `:` parts. */
+export function underPrefix(key, prefix) {
+  const k = key.split(":");
+  const p = prefix.split(":");
+  return p.length <= k.length && p.every((part, i) => part === k[i]);
+}
+
+/** Key prefixes a coverage record leaves unchecked: its floors when not measured, its tests when they did not run. */
+function recordUnchecked(r) {
+  const unchecked = [];
+  if (!r.measured) unchecked.push(`coverage:below:${r.suite}`);
+  if (r.tests !== "passed" && r.tests !== "failed") unchecked.push(`coverage:tests:${r.suite}`);
+  return unchecked;
+}
 
 /** Problems of one coverage record. */
 function recordProblems(r) {
@@ -145,11 +170,18 @@ function coverageTable(records) {
 export function coverageSection({ records, expected, skipped = false, previous = null, sha }) {
   if (skipped) {
     if (!previous?.records) {
-      return { id: "coverage", title: "Coverage floors", markdown: "Coverage did not run: this commit was already checked. No earlier numbers are recorded.", problems: [], state: previous ?? null };
+      return {
+        id: "coverage",
+        title: "Coverage floors",
+        markdown: "Coverage did not run: this commit was already checked. No earlier numbers are recorded.",
+        problems: [],
+        unchecked: ["coverage"],
+        state: previous ?? null,
+      };
     }
     const problems = previous.records.flatMap(recordProblems);
     const markdown = `Coverage did not run: this commit was already checked. Last numbers, from ${previous.sha ?? "an unknown commit"}:${problemList(problems)}\n\n${coverageTable(previous.records)}`;
-    return { id: "coverage", title: "Coverage floors", markdown, problems, state: previous };
+    return { id: "coverage", title: "Coverage floors", markdown, problems, unchecked: previous.records.flatMap(recordUnchecked), state: previous };
   }
   const bySuite = new Map(records.map((r) => [r.suite, r]));
   const all = expected.map(
@@ -160,7 +192,7 @@ export function coverageSection({ records, expected, skipped = false, previous =
   const lead = problems.length
     ? `${problems.length} problem${problems.length === 1 ? "" : "s"} at ${sha}:${problemList(problems)}`
     : `Every suite at or above its floors at ${sha}.`;
-  return { id: "coverage", title: "Coverage floors", markdown: `${lead}\n\n${coverageTable(all)}`, problems, state: { sha, records: all } };
+  return { id: "coverage", title: "Coverage floors", markdown: `${lead}\n\n${coverageTable(all)}`, problems, unchecked: all.flatMap(recordUnchecked), state: { sha, records: all } };
 }
 
 /** GitHub's per-repository Actions cache limit, which it states as 10 GB; read here as 10 GiB. */
@@ -170,13 +202,15 @@ export const CACHE_LIMIT_BYTES = 10 * 1024 ** 3;
  * The Actions cache section, from GitHub's `/actions/cache/usage` answer
  * (`usage`) or the `error` that lookup threw. Over the limit is a problem, so
  * the first report over it comments and later ones do not. A failed lookup
- * marks the section incomplete, so the report never reads "Nothing wrong".
+ * marks the section incomplete, so the report never reads "Nothing wrong",
+ * and leaves `cache:over-limit` unchecked: only a size read at or under the
+ * limit clears an earlier alert.
  */
 export function cacheSection({ usage = null, error = null }) {
   const base = { id: "cache", title: "Actions cache", state: null };
   const bytes = usage?.active_caches_size_in_bytes;
   if (error || typeof bytes !== "number") {
-    return { ...base, markdown: `Cache size not read: ${codeSpan(error?.message ?? error ?? "no size in GitHub's answer")}`, problems: [], incomplete: true };
+    return { ...base, markdown: `Cache size not read: ${codeSpan(error?.message ?? error ?? "no size in GitHub's answer")}`, problems: [], unchecked: ["cache:over-limit"], incomplete: true };
   }
   const size = `${(bytes / 1024 ** 3).toFixed(2)} GB`;
   const count = usage.active_caches_count;
@@ -189,18 +223,45 @@ export function cacheSection({ usage = null, error = null }) {
   };
 }
 
-/** The issue body (and job summary): every section, then the hidden marker and state, saved at `savedAt`. */
-export function renderReport({ sections, runUrl, date, savedAt = null }) {
+/** Per section, the keys of `reported` it keeps: under one of its `unchecked` prefixes and not among tonight's problems. */
+export function keptKeys(sections, reported) {
+  const tonight = new Set(sections.flatMap((s) => s.problems.map((p) => p.key)));
+  const taken = new Set();
+  return sections.map((s) => {
+    const kept = reported.filter((k) => !tonight.has(k) && !taken.has(k) && (s.unchecked ?? []).some((prefix) => underPrefix(k, prefix)));
+    for (const k of kept) taken.add(k);
+    return kept;
+  });
+}
+
+/**
+ * The issue body (and job summary): every section, then the hidden marker and
+ * state, saved at `savedAt`. `reported`: the keys the last report saved, so a
+ * section that could not check one keeps it.
+ */
+export function renderReport({ sections, runUrl, date, savedAt = null, reported = [] }) {
   const problems = sections.flatMap((s) => s.problems);
-  const state = { version: 1, savedAt, reported: problems.map((p) => p.key), sections: Object.fromEntries(sections.map((s) => [s.id, s.state])) };
+  const kept = keptKeys(sections, reported);
+  const state = {
+    version: 1,
+    savedAt,
+    reported: [...problems.map((p) => p.key), ...kept.flat()],
+    sections: Object.fromEntries(sections.map((s) => [s.id, s.state])),
+  };
   const json = hiddenJson(state);
-  const lead = [problems.length ? `**${problems.length} problem${problems.length === 1 ? "" : "s"}.**` : null, ...sections.map((s) => s.headline)].filter(Boolean);
+  const unchecked = kept.flat().length;
+  const lead = [
+    problems.length ? `**${plural(problems.length, "problem")}.**` : null,
+    unchecked ? `**${plural(unchecked, "earlier alert")} not checked.**` : null,
+    ...sections.map((s) => s.headline),
+  ].filter(Boolean);
   // Never "nothing wrong" when a section could not look.
   if (!lead.length && !sections.some((s) => s.incomplete)) lead.push("**Nothing wrong.**");
+  const keptNote = (keys) => (keys.length ? `\n\nReported before and not checked this time: ${keys.map((k) => codeSpan(k)).join(", ")}.` : "");
   const parts = [
     `# Test health`,
     [...lead, `Updated ${date}${runUrl ? ` by [this run](${runUrl})` : ""}.`].join(" "),
-    ...sections.map((s) => `## ${s.title}\n\n${s.markdown}`),
+    ...sections.map((s, i) => `## ${s.title}\n\n${s.markdown}${keptNote(kept[i])}`),
     MARKER,
     `<!-- test-health-state: ${json} -->`,
   ];
@@ -226,14 +287,13 @@ export function accountedKeys(comments, savedAt, botLogin = BOT_LOGIN) {
   return new Set(comments.filter((c) => byBot(c, botLogin)).flatMap((c) => markerKeys(c.body, savedAt)));
 }
 
-const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
-
 /**
  * What to do with the issue: `{ action: "none" | "create" | "update" | "reopen", number?, body?, comment? }`.
  * `issue` is findTrackingIssue's answer; "update" leaves a closed issue closed.
  * `accounted`: keys an earlier post planned from the same saved state already
  * sent. They leave the comment but not the action, so a reopen whose comment
- * was already posted still reopens.
+ * was already posted still reopens. A key the body keeps unchecked is not
+ * among tonight's problems, so it is never new.
  */
 export function planIssue({ issue, sections, body, accounted = new Set() }) {
   const problems = sections.flatMap((s) => s.problems);
@@ -283,7 +343,7 @@ export async function syncIssue({ api, buildSections, runUrl, date, now = new Da
   const issue = findTrackingIssue(await api.listIssues(), botLogin);
   const kept = readState(issue?.body);
   const sections = buildSections(kept.sections);
-  const body = renderReport({ sections, runUrl, date, savedAt: now });
+  const body = renderReport({ sections, runUrl, date, savedAt: now, reported: kept.reported });
   try {
     let plan = planIssue({ issue, sections, body });
     if (plan.action === "create") await api.createIssue({ title: ISSUE_TITLE, body });
