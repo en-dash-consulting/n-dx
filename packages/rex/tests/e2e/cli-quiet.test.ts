@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { RM_RETRY, removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -33,7 +34,7 @@ describe("rex --quiet", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("suppresses init output with --quiet", () => {
@@ -46,14 +47,14 @@ describe("rex --quiet", () => {
     expect(quiet).toBe("");
 
     // Clean up — rmSync, not `rm`: there is no rm binary on Windows.
-    rmSync(tmpDir2, { recursive: true, force: true });
+    rmSync(tmpDir2, { ...RM_RETRY, recursive: true, force: true });
   });
 
   it("suppresses init output with -q shorthand", () => {
     const tmpDir2 = tmpDir + "-q2";
     const quiet = run(["init", "-q", tmpDir2]);
     expect(quiet).toBe("");
-    rmSync(tmpDir2, { recursive: true, force: true });
+    rmSync(tmpDir2, { ...RM_RETRY, recursive: true, force: true });
   });
 
   it("shows minimal status output with --quiet", () => {

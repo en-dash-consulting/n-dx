@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { COMMIT_FILES_CACHE_FILENAME, loadCommitFiles } from "../../src/core/change-commits.js";
 import { computeEdges, computeRealizedBy } from "../../src/core/product-edges.js";
 import type { RuleNode, V2Tree } from "../../src/schema/v2-rules.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 let repo: string;
 let cacheDir: string;
@@ -59,7 +60,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(join(repo, ".."), { recursive: true, force: true });
+  await removeTempDir(join(repo, ".."));
 });
 
 describe("computeRealizedBy", () => {

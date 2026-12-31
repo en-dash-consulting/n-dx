@@ -1,0 +1,26 @@
+{
+  "id": "llm-client/src-cli/src-cli",
+  "name": "Src Cli",
+  "description": "7 files, primarily TypeScript",
+  "files": [
+    "packages/llm-client/src/auth.ts",
+    "packages/llm-client/src/cli/credentials.ts",
+    "packages/llm-client/src/credential-store.ts",
+    "packages/llm-client/src/jev-client.ts",
+    "packages/llm-client/src/jev-types.ts",
+    "packages/llm-client/src/judgment-cache.ts",
+    "packages/llm-client/src/vendor-auth.ts"
+  ],
+  "entryPoints": [
+    "packages/llm-client/src/auth.ts",
+    "packages/llm-client/src/cli/credentials.ts",
+    "packages/llm-client/src/credential-store.ts",
+    "packages/llm-client/src/jev-client.ts",
+    "packages/llm-client/src/judgment-cache.ts",
+    "packages/llm-client/src/vendor-auth.ts"
+  ],
+  "cohesion": 0.5,
+  "coupling": 0.5,
+  "fileCount": 7,
+  "lineCount": 2915
+}

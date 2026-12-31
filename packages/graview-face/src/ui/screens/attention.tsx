@@ -1,5 +1,4 @@
-import { pluralSlug, useStoreTick } from "@graview/pages";
-import { Link } from "react-router-dom";
+import { Link, pluralSlug, useStoreTick } from "@graview/pages";
 import { said, tokens, when } from "../../model/graph.js";
 import { spend } from "../../model/spend.js";
 import { attention } from "../../model/work.js";

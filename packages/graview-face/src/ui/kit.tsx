@@ -4,9 +4,8 @@
  * except the icon table, which is the one place a kind's picture lives.
  */
 import type { AnySchema } from "@graview/core";
-import { recordPath, type PageContext } from "@graview/pages";
+import { Link, recordPath, type PageContext } from "@graview/pages";
 import type { CSSProperties, ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { current, glance, label, raw, said, statusOf, tokens, toneOfStatus, when, type Node, type Of, type Tone } from "../model/graph.js";
 import { areaStanding } from "../model/work.js";
 import { markOf } from "../model/code.js";

@@ -7,11 +7,12 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, realpathSync, symlinkSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync, symlinkSync, chmodSync } from "node:fs";
 import { join, delimiter } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -72,7 +73,7 @@ describe("sv workspace --discover (built CLI)", () => {
   }, TEST_TIMEOUT);
 
   afterAll(() => {
-    for (const d of [base, outside, fakeBin]) rmSync(d, { recursive: true, force: true });
+    for (const d of [base, outside, fakeBin]) removeTempDirSync(d);
   });
 
   function discover(...extra: string[]) {

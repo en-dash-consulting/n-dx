@@ -17,7 +17,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -26,6 +26,7 @@ import {
   getSkillNames,
 } from "../../packages/core/assistant-assets.js";
 import { checkSkillTracking } from "../../packages/core/assistant-integration.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const VENDORS = Object.keys(getVendors());
@@ -71,7 +72,7 @@ describe("checkSkillTracking()", () => {
     // machine-wide `.claude/` ignore) so only the fixture's .gitignore applies.
     execFileSync("git", ["config", "core.excludesFile", "/dev/null"], { cwd: dir });
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => removeTempDirSync(dir));
 
   it("returns no hints when no skill directory is gitignored (healthy state)", () => {
     expect(checkSkillTracking(dir)).toEqual([]);
@@ -102,7 +103,7 @@ describe("checkSkillTracking()", () => {
     try {
       expect(checkSkillTracking(nonRepo)).toEqual([]);
     } finally {
-      rmSync(nonRepo, { recursive: true, force: true });
+      removeTempDirSync(nonRepo);
     }
   });
 });

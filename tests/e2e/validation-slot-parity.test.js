@@ -22,7 +22,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -31,6 +31,7 @@ import * as hench from "../../packages/hench/dist/process/validation-slot.js";
 import * as henchDir from "../../packages/hench/dist/process/validation-slot-dir.js";
 import * as scripts from "../../scripts/lib/validation-slot.mjs";
 import * as sandbox from "../../packages/llm-client/dist/sandbox.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const HENCH_MODULE = pathToFileURL(join(import.meta.dirname, "../../packages/hench/dist/process/validation-slot.js")).href;
 const HENCH_DIR_MODULE = pathToFileURL(join(import.meta.dirname, "../../packages/hench/dist/process/validation-slot-dir.js")).href;
@@ -236,7 +237,7 @@ describe("validation slot parity: the per-host slot directory", () => {
       expect(scripts.LOOKUP_TIMEOUT_MS).toBe(henchDir.LOOKUP_TIMEOUT_MS);
       expect(scripts.LINUX_MACHINE_ID_FILES).toEqual([...henchDir.LINUX_MACHINE_ID_FILES]);
     } finally {
-      rmSync(home, { recursive: true, force: true });
+      removeTempDirSync(home);
     }
   });
 
@@ -288,7 +289,7 @@ describe.each(DIRECTIONS)("validation slot parity: $name", ({ holderModule, cont
     holder?.child.kill("SIGKILL");
     holder = undefined;
     for (const h of laneHolders.splice(0)) h.child.kill("SIGKILL");
-    rmSync(home, { recursive: true, force: true });
+    removeTempDirSync(home);
   });
 
   /** Start the holder process; resolves once it holds the slot. */

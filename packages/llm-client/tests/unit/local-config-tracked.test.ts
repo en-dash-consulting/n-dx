@@ -14,6 +14,7 @@ import {
   isLocalConfigTracked,
   recordRepoTrust,
 } from "../../src/repo-trust.js";
+import { RM_RETRY, removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 /**
  * A `.n-dx.local.json` the repository commits is repository config, not the
@@ -84,8 +85,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  rmSync(repo, { recursive: true, force: true });
-  rmSync(home, { recursive: true, force: true });
+  removeTempDirSync(repo);
+  removeTempDirSync(home);
 });
 
 /**
@@ -232,7 +233,7 @@ describe("a local config file the repository ships under another name or path", 
       writeFileSync(join(probe, "A"), "");
       return existsSync(join(probe, "a"));
     } finally {
-      rmSync(probe, { recursive: true, force: true });
+      removeTempDirSync(probe);
     }
   }
 
@@ -310,7 +311,7 @@ describe("a local config inside a submodule or nested work tree", () => {
       git("init", "-q");
       git("-c", "protocol.file.allow=always", "submodule", "add", "-q", upstream, ".ndx");
     } finally {
-      rmSync(upstream, { recursive: true, force: true });
+      removeTempDirSync(upstream);
     }
   }
 
@@ -338,7 +339,7 @@ describe("a local config inside a submodule or nested work tree", () => {
 
   it("a submodule directory whose .git entry is gone is still a gitlink", () => {
     addNdxSubmodule();
-    rmSync(join(repo, ".ndx", ".git"), { recursive: true, force: true });
+    rmSync(join(repo, ".ndx", ".git"), { ...RM_RETRY, recursive: true, force: true });
     expectNested(".ndx", ".ndx/config.local.json");
   });
 

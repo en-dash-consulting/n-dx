@@ -21,18 +21,13 @@ function Harness({ active, onTick }: { active: boolean; onTick: (t: number) => v
 }
 
 describe("useLiveTick", () => {
-  let setIntervalSpy: ReturnType<typeof vi.spyOn>;
-  let clearIntervalSpy: ReturnType<typeof vi.spyOn>;
-
+  // Timers are counted, not spied: a spy on a fake timer outlives this file
+  // (tests/setup/real-interval-guard.ts).
   beforeEach(() => {
     vi.useFakeTimers();
-    setIntervalSpy = vi.spyOn(globalThis, "setInterval");
-    clearIntervalSpy = vi.spyOn(globalThis, "clearInterval");
   });
 
   afterEach(() => {
-    setIntervalSpy.mockRestore();
-    clearIntervalSpy.mockRestore();
     vi.useRealTimers();
   });
 
@@ -52,7 +47,7 @@ describe("useLiveTick", () => {
     act(() => {
       render(h(Harness, { active: false, onTick: () => {} }), root);
     });
-    expect(setIntervalSpy).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("advances the tick value while active", () => {
@@ -79,11 +74,11 @@ describe("useLiveTick", () => {
     act(() => {
       render(h(Harness, { active: true, onTick: () => {} }), root);
     });
-    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
 
     act(() => {
       render(h(Harness, { active: false, onTick: () => {} }), root);
     });
-    expect(clearIntervalSpy).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

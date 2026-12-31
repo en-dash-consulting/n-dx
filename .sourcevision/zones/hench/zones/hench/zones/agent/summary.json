@@ -1,0 +1,33 @@
+{
+  "id": "hench/hench/agent",
+  "name": "Agent",
+  "description": "10 files, primarily TypeScript",
+  "files": [
+    "packages/hench/src/agent/analysis/change-magnitude.ts",
+    "packages/hench/src/agent/analysis/review-repairs.ts",
+    "packages/hench/src/agent/lifecycle/commit-msg-watcher.ts",
+    "packages/hench/src/agent/lifecycle/commit-subject.ts",
+    "packages/hench/src/agent/lifecycle/fail-forward.ts",
+    "packages/hench/src/agent/lifecycle/git-operation.ts",
+    "packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts",
+    "packages/hench/src/agent/lifecycle/pre-run-commit-subject.ts",
+    "packages/hench/src/process/git-mutation.ts",
+    "packages/hench/src/process/git-origin.ts"
+  ],
+  "entryPoints": [
+    "packages/hench/src/agent/analysis/change-magnitude.ts",
+    "packages/hench/src/agent/analysis/review-repairs.ts",
+    "packages/hench/src/agent/lifecycle/commit-msg-watcher.ts",
+    "packages/hench/src/agent/lifecycle/commit-subject.ts",
+    "packages/hench/src/agent/lifecycle/fail-forward.ts",
+    "packages/hench/src/agent/lifecycle/git-operation.ts",
+    "packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts",
+    "packages/hench/src/agent/lifecycle/pre-run-commit-subject.ts",
+    "packages/hench/src/process/git-mutation.ts",
+    "packages/hench/src/process/git-origin.ts"
+  ],
+  "cohesion": 0.63,
+  "coupling": 0.37,
+  "fileCount": 10,
+  "lineCount": 1934
+}

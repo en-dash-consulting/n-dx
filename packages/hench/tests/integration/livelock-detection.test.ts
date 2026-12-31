@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { commitGitFixtureBaseline, disableMemoryGuard } from "../helpers/index.js";
@@ -22,6 +22,7 @@ import type {
   GeminiContent,
   GeminiGenerateResult,
 } from "../../src/prd/llm-gateway.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 describe("livelock detection in the agent loop", () => {
   let projectDir: string;
@@ -67,7 +68,7 @@ describe("livelock detection in the agent loop", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   /** A provider that answers every turn with `nextTurn(callCount)`. */

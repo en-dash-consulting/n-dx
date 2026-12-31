@@ -9,7 +9,7 @@
 
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
@@ -41,6 +41,7 @@ import {
   SidecarSessionRegistry,
   type SidecarFrame,
 } from "../../../src/server/sidecar/session-registry.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 interface Spawn {
   args: string[];
@@ -68,7 +69,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 /**

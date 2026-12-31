@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { openRexWorkspace, type RexWorkspace } from "../../src/cli/mcp-workspace.js";
@@ -17,6 +17,7 @@ import { resolveActor } from "../../src/core/identity.js";
 import { loadPrdModel } from "../../src/store/prd-model-reader.js";
 import { indexTree } from "../../src/schema/v2-rules.js";
 import { copyV2Fixture, FIXTURE_CHANGE as CHANGE, FIXTURE_TASK as TASK } from "../helpers/v2-fixture.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CAPABILITY = "a0000000-0000-4000-8000-000000000002";
 const OLD_STAMP = "2026-10-15T16:13:00.000Z";
@@ -40,7 +41,7 @@ beforeEach(async () => {
   await stampOld(TASK);
 });
 afterEach(async () => {
-  await rm(tmp, { recursive: true, force: true });
+  await removeTempDir(tmp);
 });
 
 async function call(name: string, args: Record<string, unknown>) {

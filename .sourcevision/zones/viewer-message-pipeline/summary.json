@@ -1,6 +1,6 @@
 {
   "id": "viewer-message-pipeline",
-  "name": "Message Pipeline",
+  "name": "Viewer Message Pipeline",
   "description": "7 files, mostly utilities and services; entry points call-rate-limiter.ts, fetch-pipeline.ts, index.ts; imported by Packages and Packages.",
   "files": [
     "packages/web/src/viewer/messaging/call-rate-limiter.ts",
@@ -23,7 +23,7 @@
   "cohesion": 1,
   "coupling": 0,
   "fileCount": 7,
-  "lineCount": 1001,
+  "lineCount": 1003,
   "riskMetrics": {
     "cohesion": 1,
     "coupling": 0,

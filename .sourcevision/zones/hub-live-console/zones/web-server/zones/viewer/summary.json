@@ -1,0 +1,21 @@
+{
+  "id": "viewer/web-server/viewer",
+  "name": "Viewer",
+  "description": "4 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/components/commands-sheet.ts",
+    "packages/web/src/viewer/components/decorations.ts",
+    "packages/web/src/viewer/components/describe-in-sidecar.ts",
+    "packages/web/src/viewer/components/floating-notice.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/components/commands-sheet.ts",
+    "packages/web/src/viewer/components/decorations.ts",
+    "packages/web/src/viewer/components/describe-in-sidecar.ts",
+    "packages/web/src/viewer/components/floating-notice.ts"
+  ],
+  "cohesion": 0,
+  "coupling": 1,
+  "fileCount": 4,
+  "lineCount": 378
+}

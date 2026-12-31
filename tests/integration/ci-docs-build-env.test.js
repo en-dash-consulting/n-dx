@@ -10,9 +10,10 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const { runCI } = await import("../../packages/core/ci.js");
 
@@ -32,7 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env[SECRET_NAME];
-  rmSync(projectDir, { recursive: true, force: true });
+  removeTempDirSync(projectDir);
 });
 
 /** Runs `ndx ci` in-process and returns what the docs-build child saw. */

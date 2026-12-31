@@ -5,6 +5,7 @@ import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { RM_RETRY, removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const FIXTURE_DIR = join(import.meta.dirname, "../fixtures/small-ts-project");
@@ -46,7 +47,7 @@ describe("sourcevision iso (e2e)", { timeout: 180_000 }, () => {
   });
 
   afterAll(async () => {
-    if (tmpDir) await rm(tmpDir, { recursive: true, force: true });
+    if (tmpDir) await removeTempDir(tmpDir);
   });
 
   it("writes iso-map.html into .sourcevision/", () => {
@@ -134,7 +135,7 @@ describe("sourcevision iso (e2e)", { timeout: 180_000 }, () => {
     const { status, output } = runExpectingFailure(["iso", empty]);
     expect(status).not.toBe(0);
     expect(output).toMatch(/manifest\.json is missing|No analysis data/);
-    await rm(empty, { recursive: true, force: true });
+    await rm(empty, { ...RM_RETRY, recursive: true, force: true });
   });
 
   it("is not produced by analyze on its own", async () => {
@@ -142,7 +143,7 @@ describe("sourcevision iso (e2e)", { timeout: 180_000 }, () => {
     await cp(FIXTURE_DIR, fresh, { recursive: true });
     run(["analyze", fresh, "--fast"]);
     expect(existsSync(join(fresh, ".sourcevision", "iso-map.html"))).toBe(false);
-    await rm(fresh, { recursive: true, force: true });
+    await rm(fresh, { ...RM_RETRY, recursive: true, force: true });
   });
 
   it("appears in CLI help", () => {
@@ -172,7 +173,7 @@ describe("sourcevision iso (e2e)", { timeout: 180_000 }, () => {
     const out = join(bare, "map.html");
     run(["iso", bare, "--source=scan", "-o=" + out]);
     expect(existsSync(out)).toBe(true);
-    await rm(bare, { recursive: true, force: true });
+    await rm(bare, { ...RM_RETRY, recursive: true, force: true });
   });
 
   it("stamps a caller-supplied timestamp for reproducible output", () => {

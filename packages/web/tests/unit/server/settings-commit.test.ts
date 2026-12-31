@@ -7,7 +7,7 @@
  * work nobody asked it to touch.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execSync, execFileSync } from "node:child_process";
@@ -16,6 +16,7 @@ import {
   commitSettingsChange,
   settingsSubject,
 } from "../../../src/server/settings-commit.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 function git(dir: string, args: string[]): string {
   return execFileSync("git", args, { cwd: dir, encoding: "utf-8" });
@@ -53,7 +54,7 @@ describe("commitSettingsChange", () => {
   });
 
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    removeTempDirSync(dir);
   });
 
   it("does nothing while the mode is off", async () => {
@@ -174,7 +175,7 @@ describe("commitSettingsChange", () => {
       writeFileSync(p, JSON.stringify({ features: { git: { failForward: true } } }), "utf-8");
       expect(await commitSettingsChange(bare, p, "project")).toBe(false);
     } finally {
-      rmSync(bare, { recursive: true, force: true });
+      removeTempDirSync(bare);
     }
   });
 });

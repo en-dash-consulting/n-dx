@@ -1,0 +1,16 @@
+{
+  "id": "desktop/scripts-2",
+  "name": "Scripts 2",
+  "description": "4 files, primarily TypeScript",
+  "files": [
+    "packages/desktop/scripts/package-win-model.d.mts",
+    "packages/desktop/scripts/sealed-runtime.d.mts",
+    "packages/desktop/scripts/standalone-ndx.d.mts",
+    "packages/desktop/scripts/update-feed.d.mts"
+  ],
+  "entryPoints": [],
+  "cohesion": 0,
+  "coupling": 0,
+  "fileCount": 4,
+  "lineCount": 92
+}

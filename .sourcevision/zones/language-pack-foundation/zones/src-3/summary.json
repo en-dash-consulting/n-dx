@@ -1,0 +1,22 @@
+{
+  "id": "language-pack-foundation/src-3",
+  "name": "Src 3",
+  "description": "5 files, primarily TypeScript",
+  "files": [
+    "packages/lang-kit/src/iac-kinds.ts",
+    "packages/lang-kit/src/index.ts",
+    "packages/lang-kit/src/sql-references.ts",
+    "packages/lang-kit/src/url-userinfo.ts",
+    "packages/lang-kit/src/yaml-subset.ts"
+  ],
+  "entryPoints": [
+    "packages/lang-kit/src/index.ts",
+    "packages/lang-kit/src/sql-references.ts",
+    "packages/lang-kit/src/url-userinfo.ts",
+    "packages/lang-kit/src/yaml-subset.ts"
+  ],
+  "cohesion": 0.23,
+  "coupling": 0.77,
+  "fileCount": 5,
+  "lineCount": 872
+}

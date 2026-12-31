@@ -1,23 +1,31 @@
 {
   "id": "llm-client/src-2",
   "name": "Src 2",
-  "description": "5 files, primarily TypeScript",
+  "description": "9 files, primarily TypeScript",
   "files": [
-    "packages/llm-client/src/claude-effort.ts",
-    "packages/llm-client/src/cli-brand.ts",
-    "packages/llm-client/src/help-format.ts",
-    "packages/llm-client/src/output.ts",
-    "packages/llm-client/src/vendor-header.ts"
+    "packages/llm-client/src/cli-log.ts",
+    "packages/llm-client/src/codex-model-list.ts",
+    "packages/llm-client/src/codex-scratch-env.ts",
+    "packages/llm-client/src/command-path.ts",
+    "packages/llm-client/src/exec.ts",
+    "packages/llm-client/src/interrupt-forwarding.ts",
+    "packages/llm-client/src/parent-watch.ts",
+    "packages/llm-client/src/process-tree.ts",
+    "packages/llm-client/src/workspace-roots.ts"
   ],
   "entryPoints": [
-    "packages/llm-client/src/claude-effort.ts",
-    "packages/llm-client/src/cli-brand.ts",
-    "packages/llm-client/src/help-format.ts",
-    "packages/llm-client/src/output.ts",
-    "packages/llm-client/src/vendor-header.ts"
+    "packages/llm-client/src/cli-log.ts",
+    "packages/llm-client/src/codex-model-list.ts",
+    "packages/llm-client/src/codex-scratch-env.ts",
+    "packages/llm-client/src/command-path.ts",
+    "packages/llm-client/src/exec.ts",
+    "packages/llm-client/src/interrupt-forwarding.ts",
+    "packages/llm-client/src/parent-watch.ts",
+    "packages/llm-client/src/process-tree.ts",
+    "packages/llm-client/src/workspace-roots.ts"
   ],
-  "cohesion": 0.53,
-  "coupling": 0.47,
-  "fileCount": 5,
-  "lineCount": 1060
+  "cohesion": 0.49,
+  "coupling": 0.51,
+  "fileCount": 9,
+  "lineCount": 4735
 }

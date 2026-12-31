@@ -6,9 +6,10 @@
  */
 import { describe, expect, it, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const SCRIPT = join(ROOT, "packages/core/init-subprocess.js");
@@ -16,7 +17,7 @@ const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encodi
 
 const dirs = [];
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs.splice(0)) removeTempDirSync(dir);
 });
 
 describe("init-subprocess.js", () => {
