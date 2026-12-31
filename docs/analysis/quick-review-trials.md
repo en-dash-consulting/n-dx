@@ -127,4 +127,4 @@ The bar was set in the plan before the build:
 - Claude did the grading. The 47 bugs with a test were settled by the test. A separate reader who did not know the bar settled the other 6 by reading, and found all 6 still there.
 - New mistakes a fix may have brought in were looked for only by the check and the related tests.
 - Codex as the vendor, and Windows, were not tried.
-- The n-dx repository sets no `rex.test` command. So in the pilot a quick fix is tested only by the full test gate, and when a run skips the gate, nothing but the last reviewer checks it.
+- The n-dx repository sets no `rex.test` command. So in the pilot only the full test gate tests a quick fix, and with `--skip-test-gate` only the last reviewer checks it. If that check cannot run either (a cost limit, the token budget, a failed call), the fix is still committed, with neither a test nor a finished check. The run summary then says "The fix was not checked", and the run record has the reason in `quickReview.fix.checks[].notRun`. Read that fix's commit yourself before you rely on it.

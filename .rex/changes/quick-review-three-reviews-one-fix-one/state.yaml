@@ -51,7 +51,14 @@ items:
     lastModified: "2026-12-31T23:26:45.455Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "24a1694e-cd8c-425f-976f-614a8f8dd7ed":
-    lastModified: "2026-12-31T23:28:47.167Z"
+    status: "completed"
+    startedAt: "2026-12-31T23:29:20.016Z"
+    completedAt: "2026-12-31T23:30:21.675Z"
+    endedAt: "2026-12-31T23:30:21.675Z"
+    activeIntervals: [{"end":"2026-12-31T23:30:21.675Z","start":"2026-12-31T23:29:20.016Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Rewrote the last Limits point in docs/analysis/quick-review-trials.md"
+    lastModified: "2026-12-31T23:30:21.675Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "27960e29-e0c2-47ba-8033-a7b3d76d123d":
     status: "completed"
