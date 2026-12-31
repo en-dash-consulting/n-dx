@@ -138,28 +138,30 @@ function NotRead({ shop, typed, kept, keep, onHold, acting }: StateProps & { act
 /** The one thing to know before it can be planned. An answer is read together with what was typed. */
 function Question({ shop, typed, kept, keep, onHold, asking }: StateProps & { asking: Asking }) {
   const go = useNavigate(), tab = useTab(), id = useId(), { answer: own = "" } = kept;
+  // An answer goes on with the words as they were, and saving those would let go of the new ones.
+  const changing = isChanging(kept, typed);
   const say = (words: string) => go(addressOf(answered(typed, asking.ask, words), tab));
   // An answer that is typed and not sent is saved too.
   const all = own.trim() ? answered(typed, asking.ask, own) : typed;
   const send = (e: FormEvent) => {
     sendNothing(e);
-    if (own.trim()) say(own);
+    if (own.trim() && !changing) say(own);
   };
   return (
     <Page {...NEW} title={<Title>{asking.ask}</Title>} sub={asking.why}>
       <TypedWords shop={shop} typed={typed} kept={kept} keep={keep} />
       {asking.picks.length ? (
         <div className="nx-options" role="group" aria-label="Pick an answer">
-          {asking.picks.map((pick) => <button type="button" key={pick} onClick={() => say(pick)}>{pick}</button>)}
+          {asking.picks.map((pick) => <button type="button" key={pick} disabled={changing} onClick={() => say(pick)}>{pick}</button>)}
         </div>
       ) : null}
       <form className="nx-panel" onSubmit={send}>
         <label htmlFor={id}>{asking.picks.length ? "Or say it in your own words" : "Say it in your own words"}</label>
         <textarea id={id} className="nx-field" rows={3} value={own} onChange={(e) => keep({ answer: e.target.value })} />
-        <div className="nx-actions"><Button look="primary" type="submit" disabled={!own.trim()}>Answer</Button></div>
+        <div className="nx-actions"><Button look="primary" type="submit" disabled={!own.trim() || changing}>Answer</Button></div>
       </form>
-      {shop.can("save") ? (
-        <Decide said="Not sure yet? You can answer this later." changing={isChanging(kept, typed)}>
+      {shop.can("save") || changing ? (
+        <Decide said="Not sure yet? You can answer this later." changing={changing}>
           <div className="nx-actions"><SaveAsItIs typed={all} onHold={onHold} /></div>
         </Decide>
       ) : null}

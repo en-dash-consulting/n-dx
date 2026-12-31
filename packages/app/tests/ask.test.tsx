@@ -143,6 +143,20 @@ describe("what was typed", () => {
     expect(sent("read")).toEqual([{ said: "Let me put a map on a walk" }]);
   });
 
+  it("isn't left behind by an answer while other words are still being typed", async () => {
+    await ask("Something nicer");
+    await drawn.press("Change it");
+    await write("Say it another way", "A nicer page for visitors");
+    const answers = () => [...main().querySelectorAll<HTMLButtonElement>(".nx-options button")];
+    expect(answers().map((b) => b.disabled)).toEqual([true, true, true]);
+    await write("Or say it in your own words", "Visitors");
+    await expect(tabTo("Answer")).rejects.toThrow("Tab never reaches");
+    expect(text()).toContain("You're still changing your words.");
+    await drawn.press("Cancel");
+    expect(answers().map((b) => b.disabled)).toEqual([false, false, false]);
+    await tabTo("Answer");
+  });
+
   it("works where this browser keeps nothing", async () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
     await ask(DRAWING);

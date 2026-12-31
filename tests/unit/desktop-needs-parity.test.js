@@ -67,6 +67,19 @@ describe("what waits for the person", () => {
     expect(onDock(state)).toEqual(listed);
   });
 
+  it("counts a request that is in no part as one that can't be built yet, on both sides", async () => {
+    const spent = { photos: { stage: "kept" }, claude: { used: 1 } }, whole = changed(spent);
+    const loose = { ...whole, edges: whole.edges.filter((e) => e.kind !== "about") }, listed = await onPages(loose);
+    expect(listed.map((n) => n.id)).not.toContain("limit");
+    expect(onDock(loose)).toEqual(listed);
+    // With no parts at all there is nowhere to put it, so it can be built.
+    const nodes = loose.nodes.filter((n) => n.kind !== "part"), there = new Set(nodes.map((n) => n.id));
+    const bare = { nodes, edges: loose.edges.filter((e) => there.has(e.from) && there.has(e.to)) };
+    const all = await onPages({ ...loose, ...bare });
+    expect(all.map((n) => n.id)).toContain("limit");
+    expect(onDock({ ...loose, ...bare })).toEqual(all);
+  });
+
   it("has no build wait for an AI that nobody recorded for it", async () => {
     const builds = [run("unknown", { state: "working", startedAt: "2026-06-17T09:39:00Z" })];
     const limited = { claude: { state: "at its limit" } }, link = { kind: "run-of", from: "unknown", to: "photos" };
