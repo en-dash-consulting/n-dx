@@ -14,6 +14,9 @@ import {
   quickInterruptedLine,
   quickOutcomeCounts,
   quickOutcomeLabel,
+  quickProblems,
+  quickProblemsLine,
+  quickReportedBy,
   quickReportersLine,
   quickResult,
   quickReviewOf,
@@ -21,6 +24,7 @@ import {
   quickStageLabel,
   quickStages,
   type QuickFinding,
+  type QuickProblem,
   type QuickReview,
 } from "./live-quick-review-model.js";
 import { severityClass } from "./live-review-model.js";
@@ -35,33 +39,55 @@ function outcomeClass(outcome: string | null): string {
   return outcome === "fixed" ? "live-chip live-finding-action-fixed" : "live-chip";
 }
 
-function FindingCard({ finding }: { finding: QuickFinding }) {
-  return h("article", { class: "live-finding" },
-    h("header", { class: "live-finding-head" },
-      h(Severity, { value: finding.severity }),
-      h("span", { class: outcomeClass(finding.outcome) }, quickOutcomeLabel(finding.outcome)),
-      finding.fromCheck ? h("span", { class: "live-chip" }, "from the check of the fix") : null,
-    ),
-    h("h4", { class: "live-finding-title" }, finding.title),
+function FindingText({ finding }: { finding: QuickFinding }) {
+  return h(Fragment, null,
     finding.location ? h("p", { class: "live-finding-location live-mono" }, finding.location) : null,
     finding.scenario ? h("p", { class: "live-finding-scenario" }, finding.scenario) : null,
     finding.reason ? h("p", { class: "live-finding-note live-muted live-quick-text" }, finding.reason) : null,
   );
 }
 
-function FindingCards({ findings }: { findings: QuickFinding[] }) {
-  return h("div", { class: "live-findings" }, findings.map((f, i) => h(FindingCard, { key: i, finding: f })));
+/** The other reports of a problem, open from the start when they ended differently. */
+function Repeats({ problem: { repeats, mixed } }: { problem: QuickProblem }) {
+  if (repeats.length === 0) return null;
+  return h("details", { class: "live-finding-repeats", open: mixed },
+    h("summary", null, `${repeats.length} more ${repeats.length === 1 ? "report" : "reports"} of this problem`),
+    h("ul", null, repeats.map((f, i) => h("li", { key: i },
+      mixed ? h("span", { class: outcomeClass(f.outcome) }, quickOutcomeLabel(f.outcome)) : null,
+      h("p", { class: "live-finding-item" }, f.title),
+      h(FindingText, { finding: f })))));
 }
 
-function Findings({ findings }: { findings: QuickFinding[] }) {
-  const dropped = findings.filter((f) => f.outcome === "dropped");
-  const active = findings.filter((f) => f.outcome !== "dropped");
+function ProblemCard({ problem }: { problem: QuickProblem }) {
+  const { finding } = problem;
+  const reportedBy = quickReportedBy(problem);
+  return h("article", { class: "live-finding" },
+    h("header", { class: "live-finding-head" },
+      h(Severity, { value: finding.severity }),
+      h("span", { class: outcomeClass(finding.outcome) }, quickOutcomeLabel(finding.outcome)),
+      finding.fromCheck ? h("span", { class: "live-chip" }, "from the check of the fix") : null,
+      reportedBy ? h("span", { class: "live-muted" }, reportedBy) : null,
+    ),
+    h("h4", { class: "live-finding-title" }, finding.title),
+    h(FindingText, { finding }),
+    h(Repeats, { problem }),
+  );
+}
+
+function ProblemCards({ problems }: { problems: QuickProblem[] }) {
+  return h("div", { class: "live-findings" }, problems.map((p, i) => h(ProblemCard, { key: i, problem: p })));
+}
+
+function Findings({ quick }: { quick: QuickReview }) {
+  const problems = quickProblems(quick);
+  const dropped = problems.filter((p) => p.outcome === "dropped");
+  const active = problems.filter((p) => p.outcome !== "dropped");
   return h(Fragment, null,
-    active.length > 0 ? h(FindingCards, { findings: active }) : null,
+    active.length > 0 ? h(ProblemCards, { problems: active }) : null,
     dropped.length > 0
       ? h("details", { class: "live-findings-dropped" },
         h("summary", null, `${dropped.length} ${quickOutcomeLabel("dropped")}`),
-        h(FindingCards, { findings: dropped }))
+        h(ProblemCards, { problems: dropped }))
       : null,
   );
 }
@@ -107,6 +133,7 @@ export function QuickReviewSection({ run }: { run: LiveTaskRun }) {
   const phase = quickReviewPhase(run, quick);
   // The count is only known once every reviewer has answered.
   const reporters = quick.stage === "reviewing" ? null : quickReportersLine(quick);
+  const counted = quickProblemsLine(quick);
   return h("section", { class: "live-quick", "aria-labelledby": "lt-quick-h" },
     h("h3", { id: "lt-quick-h", class: "live-side-title" }, "Quick review"),
     phase === "running"
@@ -120,31 +147,43 @@ export function QuickReviewSection({ run }: { run: LiveTaskRun }) {
       ? null
       : h(Fragment, null,
         h(Notes, { quick }),
+        counted ? h("p", { class: "live-muted" }, `${counted}.`) : null,
         quick.findings.length > 0
-          ? h(Findings, { findings: quick.findings })
+          ? h(Findings, { quick })
           : quick.usable ? h("p", { class: "live-muted" }, "The reviewers found nothing.") : null,
         h("p", { class: "live-muted" }, quickCostLine(quick))),
   );
+}
+
+/** A problem's outcome, or each of its findings' when they differ, and who reported it. */
+function summaryDetail(problem: QuickProblem): string {
+  const outcomes = problem.mixed
+    ? [problem.finding, ...problem.repeats].map((f) => quickOutcomeLabel(f.outcome)).join(", ")
+    : quickOutcomeLabel(problem.outcome);
+  const reportedBy = quickReportedBy(problem);
+  return reportedBy ? `${outcomes} · ${reportedBy}` : outcomes;
 }
 
 /** Quick review in the finished run's "What the review found". */
 export function QuickReviewSummary({ run, quick }: { run: LiveTaskRun; quick: QuickReview }) {
   const interrupted = quickReviewPhase(run, quick) === "interrupted";
   const { line, reason } = interrupted ? { line: quickInterruptedLine(quick), reason: null } : quickResult(quick);
-  const active = quick.findings.filter((f) => f.outcome !== "dropped");
+  const active = quickProblems(quick).filter((p) => p.outcome !== "dropped");
+  const counted = quickProblemsLine(quick);
   return h("div", { class: "live-quick" },
     h("p", { class: "live-review-summary live-quick-text" },
       h("strong", null, "Quick review: "), line, reason ? ` ${reason}` : null),
+    counted ? h("p", { class: "live-review-summary live-muted" }, `${counted}.`) : null,
     quick.findings.length > 0
       ? h("p", { class: "live-summary-counts" }, quickOutcomeCounts(quick).map((c) =>
         h("span", { key: c.label, class: outcomeClass(c.outcome) }, `${c.count} ${c.label}`)))
       : null,
     active.length > 0
-      ? h("ul", { class: "live-summary-findings", "aria-label": "Quick review findings" }, active.map((f, i) =>
+      ? h("ul", { class: "live-summary-findings", "aria-label": "Quick review findings" }, active.map((p, i) =>
         h("li", { key: i },
-          h(Severity, { value: f.severity }),
-          h("span", { class: "live-step-summary" }, f.title),
-          h("span", { class: "live-step-detail" }, quickOutcomeLabel(f.outcome)))))
+          h(Severity, { value: p.finding.severity }),
+          h("span", { class: "live-step-summary" }, p.finding.title),
+          h("span", { class: "live-step-detail" }, summaryDetail(p)))))
       : null,
   );
 }

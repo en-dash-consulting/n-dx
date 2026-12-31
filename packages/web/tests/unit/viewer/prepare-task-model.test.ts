@@ -352,7 +352,9 @@ describe("quick review", () => {
     expect(workspaceWarnings(prep, "cli")).toEqual([]);
   });
 
-  it("is written down by Start Working on a cli run, and left out on an api one", () => {
+  it("is written down by Start Working only when it is on and the run is a cli one", () => {
+    // Off is nobody's choice here, and saved it would outrank the project turning it on.
+    expect(defaultsRunBlockOf(quickReviewFixture("cli", OFF))).not.toHaveProperty("quickReview");
     expect(defaultsRunBlockOf(quickReviewFixture("cli", CONFIGURED_ON))).toMatchObject({ quickReview: true });
     expect(defaultsRunBlockOf(quickReviewFixture("api", CONFIGURED_ON))).not.toHaveProperty("quickReview");
   });

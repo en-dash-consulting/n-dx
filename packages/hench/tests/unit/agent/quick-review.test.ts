@@ -7,6 +7,7 @@ import {
   buildQuickFixMessage,
   QUICK_FIX_PROMPT,
   extractReplyJson,
+  formatQuickReviewFindings,
   formatRunQuickReviewStatus,
   pairDiffWithNames,
   readQuickFixAnswer,
@@ -205,6 +206,41 @@ describe("formatRunQuickReviewStatus", () => {
     ]);
   });
 
+  const reported = (
+    id: string, outcome: RunQuickReviewFinding["outcome"], sameAs?: string, check?: number,
+  ): RunQuickReviewFinding => ({
+    id, ...(check ? { check } : { reviewer: 1 }), title: id, severity: "high", verdict: "must-fix", scenario: "s",
+    outcome, reason: "r", ...(sameAs ? { sameAs } : {}),
+  });
+
+  it("counts six findings that are two problems as two, and still prints all six", () => {
+    const record: RunQuickReviewRecord = {
+      ...base,
+      findings: [
+        reported("q1", "fixed"), reported("q2", "fixed"), reported("q3", "fixed", "q1"),
+        reported("q4", "dropped", "q2"), reported("q5", "fixed", "q1"), reported("q6", "fixed", "q2"),
+      ],
+    };
+    const counts = "2 problem(s) in 6 finding(s) from 3 of 3 reviewer(s)";
+    expect(formatRunQuickReviewStatus(record)[0]).toBe(`Quick review: ${counts} (m) — 2 fixed, 0 deferred, 0 dropped`);
+    const lines = formatQuickReviewFindings(record);
+    expect(lines[0]).toBe(`${counts}: 2 fixed, 0 deferred, 0 dropped`);
+    expect(lines.filter((l) => l.startsWith("•"))).toHaveLength(6);
+    expect(lines.join("\n")).toContain("q4 — reviewer 1, same problem as q2");
+  });
+
+  it("counts a problem as deferred when any report of it is, and the check's repeats apart", () => {
+    const [line] = formatRunQuickReviewStatus({
+      ...base,
+      findings: [
+        reported("q1", "fixed"), reported("q2", "deferred", "q1"), reported("q3", "dropped", "q9"),
+        reported("q4", "fixed", undefined, 1), reported("q5", "fixed", "q4", 1),
+      ],
+    });
+    expect(line).toBe("Quick review: 2 problem(s) in 3 finding(s) from 3 of 3 reviewer(s), " +
+      "1 problem(s) in 2 finding(s) from the check of the fix (m) — 1 fixed, 1 deferred, 1 dropped");
+  });
+
   it("says when the fix session could not start", () => {
     const lines = formatRunQuickReviewStatus({
       ...base,
@@ -236,12 +272,30 @@ describe("the fix session's prompt, message and answer", () => {
     outcome: "deferred", reason: "no fix session settled it", ...extra,
   });
 
-  it("is the trial prompt, unchanged", () => {
+  it("is the trial prompt, plus sameAs", () => {
     const prompt = QUICK_FIX_PROMPT;
     expect(prompt).toMatch(/^You are the engineer who wrote this change\. Reviewers sent you findings\. Fix the ones that are right\./);
-    expect(prompt).toContain("When two findings describe the same problem, fix it once.");
+    expect(prompt).toContain('When two findings describe the same problem, fix it once and give the later one the number of the earlier one as "sameAs".');
     expect(prompt).toContain("You can read, search and edit files in the current folder. You cannot run commands.");
-    expect(prompt).toMatch(/When done, answer with one JSON object and nothing else:\n\{"results":\[\{"n":<finding number>,"action":"fixed"\|"skipped","reason":"<one sentence>"\}\]\}$/);
+    expect(prompt).toMatch(/When done, answer with one JSON object and nothing else:\n\{"results":\[\{"n":<finding number>,"action":"fixed"\|"skipped","reason":"<one sentence>","sameAs":<number of the earlier finding[^>]*>\}\]\}$/);
+  });
+
+  it("reads sameAs, and ignores one that is not an earlier finding's number", () => {
+    const entries = [undefined, 1, 3, 9, 0, 1.5, "1", -1].map((sameAs, i) => ({ n: i + 1, action: "fixed", sameAs }));
+    const answer = readQuickFixAnswer(JSON.stringify({ results: entries }))!;
+    expect(answer.size).toBe(8);
+    expect([...answer].filter(([, r]) => "sameAs" in r)).toEqual([[2, { action: "fixed", sameAs: 1 }]]);
+  });
+
+  it("records the first finding of a chain, and keeps it when a repair answers again", () => {
+    const given = [finding("q2"), finding("q4"), finding("q5")];
+    const settle = (resettle: boolean, ...results: object[]) => settleQuickFix({
+      given, resettle, changedFiles: ["a.ts"], answer: readQuickFixAnswer(JSON.stringify({ results })),
+    });
+    settle(false, { n: 3, action: "skipped", reason: "as 2", sameAs: 2 }, { n: 1, action: "fixed" }, { n: 2, action: "fixed", sameAs: 1 });
+    expect(given.map((f) => [f.sameAs, f.outcome])).toEqual([[undefined, "fixed"], ["q2", "fixed"], ["q2", "dropped"]]);
+    settle(true, { n: 2, action: "skipped", reason: "taken out" }, { n: 3, action: "fixed", sameAs: 1 });
+    expect(given.map((f) => [f.sameAs, f.outcome])).toEqual([[undefined, "fixed"], ["q2", "dropped"], ["q2", "fixed"]]);
   });
 
   it("numbers the findings from 1 and sends nothing else", () => {

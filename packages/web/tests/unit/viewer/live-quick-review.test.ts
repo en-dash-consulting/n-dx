@@ -16,6 +16,10 @@ import { hasReview, hasReviewPass, reviewStages, reviewTabMarker } from "../../.
 import {
   QUICK_REVIEW_EVENT_PREFIX,
   quickCostLine,
+  quickOutcomeCounts,
+  quickProblems,
+  quickProblemsLine,
+  quickReportedBy,
   quickReportersLine,
   quickResult,
   quickReviewOf,
@@ -51,7 +55,16 @@ const KEPT: Quick = {
   model: "m", reviews: 3, usable: 2, failures: ["reviewer 3: timed out"], findings: FINDINGS, durationMs: 200_000, costUsd: 1.16,
   fix: { vendor: "claude", model: "m", findings: ["q1", "q2"], changedFiles: ["a.ts"], checks: [{ passed: true, findings: [] }] },
 };
-const withFix = (fix: Quick): Quick => ({ ...KEPT, fix: { ...(KEPT.fix as Quick), ...fix } });
+/** Two problems in six findings; the reports of the second did not all end the same way. */
+const REPEATED: Quick = {
+  ...KEPT,
+  findings: [
+    ["q1", 1, "Race"], ["q2", 1, "Leak"], ["q3", 1, "Race again", "q1"], ["q4", 2, "Race too", "q1"],
+    ["q5", 2, "Leak too", "q2"], ["q6", 3, "Leak skipped", "q2", "dropped"],
+  ].map(([id, reviewer, title, sameAs, outcome = "fixed"]) =>
+    ({ id, reviewer, title, verdict: "must-fix", outcome, reason: `why ${id}`, sameAs })),
+};
+const withFix =(fix: Quick): Quick => ({ ...KEPT, fix: { ...(KEPT.fix as Quick), ...fix } });
 const read = (quick: Quick) => quickReviewOf(run(quick))!;
 
 describe("reading a quick review", () => {
@@ -72,22 +85,22 @@ describe("reading a quick review", () => {
     const line = (quick: Quick) => { const r = quickResult(read(quick)); return [r.line, r.reason]; };
     expect(line(KEPT)).toEqual(["The fix was kept. It passed the tests and the check.", null]);
     expect(line(withFix({ checks: [{ notRun: "cost limit reached", findings: [] }] })))
-      .toEqual(["Kept, but nobody checked the fix.", "cost limit reached"]);
+      .toEqual(["Kept, but nobody checked the fix.", "Cost limit reached"]);
     expect(line(withFix({ checks: undefined }))).toEqual(["Kept, but nobody checked the fix.", "The run recorded no check."]);
     expect(line(withFix({ undone: "validation failed", checks: [{ passed: true, findings: [] }] })))
-      .toEqual(["The fix was undone. The change itself is as it was.", "validation failed"]);
+      .toEqual(["The fix was undone. The change itself is as it was.", "Validation failed"]);
     expect(line(withFix({ notStarted: "the tree was changed before the run" })))
-      .toEqual(["No fix session ran.", "the tree was changed before the run"]);
+      .toEqual(["No fix session ran.", "The tree was changed before the run"]);
     expect(line({ usable: 3, findings: [FINDINGS[2]] })).toEqual(["Nothing to fix.", null]);
     expect(line({ usable: 3, findings: [FINDINGS[0]] })[0]).toBe("No fix session ran.");
-    expect(line({ notRun: "no change to review" })).toEqual(["Quick review did not run.", "no change to review"]);
+    expect(line({ notRun: "no change to review" })).toEqual(["Quick review did not run.", "No change to review"]);
     expect(line(withFix({ changedFiles: [] }))[0]).toBe("The fix session changed no file.");
   });
 
   it("never calls a fix that could not be undone kept", () => {
     const error = "validation failed, and the fix could not be undone: EACCES";
     for (const fix of [{ error, checks: undefined }, { error, checks: [{ passed: true }] }, { error, checks: [{ passed: false }] }]) {
-      expect(quickResult(read(withFix(fix)))).toEqual({ line: "The fix failed and is still in the change.", reason: error, warn: true });
+      expect(quickResult(read(withFix(fix)))).toEqual({ line: "The fix failed and is still in the change.", reason: error.replace("v", "V"), warn: true });
     }
   });
 
@@ -96,6 +109,26 @@ describe("reading a quick review", () => {
     expect(quickReportersLine(read({}))).toBeNull();
     expect(quickCostLine(read(KEPT))).toMatch(/^Cost \$1\.16 · took 3m 20s$/);
     expect(quickCostLine(read({}))).toBe("Cost not recorded · time not recorded");
+  });
+
+  it("groups the findings the fix session says are one problem", () => {
+    const quick = read(REPEATED);
+    expect(quick.findings).toHaveLength(6);
+    expect(quickProblemsLine(quick)).toBe("2 problems in 6 findings");
+    expect(quickOutcomeCounts(quick).map((c) => [c.outcome, c.count])).toEqual([["fixed", 2]]);
+    expect(quickProblems(quick).map((p) => [p.finding.id, p.repeats.map((f) => f.id), quickReportedBy(p), p.mixed])).toEqual([
+      // One reviewer reported the first problem twice.
+      ["q1", ["q3", "q4"], "reported by 2 reviewers", false],
+      ["q2", ["q5", "q6"], "reported by 3 reviewers", true],
+    ]);
+  });
+
+  it("reads a sameAs that names no earlier finding as absent", () => {
+    const odd = read({ findings: ["q1", "q9", "q4", 4].map((sameAs, i) => ({ id: `q${i + 1}`, title: "T", outcome: "fixed", sameAs })) });
+    expect(quickProblems(odd)).toHaveLength(4);
+    expect(quickProblemsLine(odd)).toBeNull();
+    expect(quickProblemsLine(read(KEPT))).toBeNull();
+    expect(quickReportedBy(quickProblems(read(KEPT))[0]!)).toBeNull();
   });
 
   it("does not mistake the fix session's events for a review pass", () => {
@@ -200,6 +233,29 @@ describe("the page of a run with a quick review", () => {
     expect(cards[2]).toContain("a matter of taste");
     expect(section()!.textContent).toContain("Cost $1.16 · took 3m 20s");
     expect(section()!.textContent).toContain("reviewer 3: timed out");
+  });
+
+  it("lists a problem once with its other reports under it, and each outcome when they differ", async () => {
+    await open(run(REPEATED, FINISHED));
+    expect(section()!.textContent).toContain("2 problems in 6 findings.");
+    const cards = [...section()!.querySelectorAll(".live-finding")];
+    expect(cards.map((c) => c.querySelector("h4")!.textContent)).toEqual(["Race", "Leak"]);
+    expect(cards[0]!.textContent).toContain("reported by 2 reviewers");
+    const repeats = cards.map((c) => c.querySelector("details")!);
+    expect(repeats.map((d) => [d.open, d.querySelector("summary")!.textContent])).toEqual([
+      [false, "2 more reports of this problem"], [true, "2 more reports of this problem"],
+    ]);
+    const chips = (d: Element) => [...d.querySelectorAll(".live-chip")].map((c) => c.textContent);
+    expect(repeats.map(chips)).toEqual([[], ["fixed", "not worth fixing"]]);
+    expect(repeats[1]!.textContent).toContain("Leak skippedwhy q6");
+
+    await act(async () => { tabs().find((t) => t.textContent === "Summary")!.click(); });
+    const block = root.querySelector("[aria-labelledby=lt-sum-review-h]")!;
+    expect(block.querySelector(".live-summary-counts")!.textContent).toBe("2 fixed");
+    expect([...block.querySelectorAll(".live-summary-findings li")].map((l) => l.textContent)).toEqual([
+      "Racefixed · reported by 2 reviewers",
+      "Leakfixed, fixed, not worth fixing · reported by 3 reviewers",
+    ]);
   });
 
   it("says nothing about an adversarial review when only the quick review ran", async () => {

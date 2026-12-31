@@ -571,7 +571,8 @@ const SAVEABLE_MAX_TURNS = { min: 1, max: 500 } as const;
  * - `permissionMode: bypassPermissions`, which rex refuses on an item, and a
  *   mode the vendor has none of (`null`);
  * - `maxTurns` on a CLI run, which ignores it, or outside rex's bounds;
- * - `quickReview` on an API run, which cannot run it;
+ * - `quickReview` on an API run, which cannot run it, or when it is off: a
+ *   saved `false` would outrank the project turning it on later;
  * - a reviewer model or reviewer vendor when no review / no pair review runs.
  *
  * Models are written as pins for the vendor that resolves them — the agent
@@ -599,7 +600,7 @@ export function defaultsRunBlockOf(prep: PrepResponse): Record<string, unknown> 
     block["reviewOptional"] = d.reviewOptional;
   }
 
-  if (quickReviewApplies(d, {})) block["quickReview"] = d.quickReview;
+  if (d.quickReview && quickReviewApplies(d, {})) block["quickReview"] = true;
   block["skipTestGate"] = d.skipTestGate;
   if (
     maxTurnsApplies(d, {})

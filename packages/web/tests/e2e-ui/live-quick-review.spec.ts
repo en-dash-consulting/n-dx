@@ -37,7 +37,8 @@ let dashboard: RunningDashboard;
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   fixture = await createFixtureProject();
-  const runs = join(fixture.dir, ".hench", "runs");
+  // The fixture project uses the current directory layout.
+  const runs = join(fixture.dir, ".ndx", "hench", "runs");
   await mkdir(runs, { recursive: true });
   const base = {
     taskId: fixture.taskId, taskTitle: "E2E Fixture Task", turns: 3, model: "m",

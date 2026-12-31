@@ -30,11 +30,13 @@ import {
   formatDeferredFindings,
 } from "../../agent/analysis/adversarial-review.js";
 import {
+  deferredQuickProblems,
   formatDeferredQuickFindings,
   quickReviewReportPath,
   readQuickReviewReport,
 } from "../../agent/analysis/quick-review.js";
-import type { RunQuickReviewFinding, RunQuickReviewRecord, RunRecord } from "../../schema/index.js";
+import type { DeferredQuickProblem } from "../../agent/analysis/quick-review.js";
+import type { RunQuickReviewRecord, RunRecord } from "../../schema/index.js";
 
 /** Subcommands `hench review` understands. */
 const REVIEW_SUBCOMMANDS = ["pending"] as const;
@@ -148,7 +150,7 @@ interface ReviewPending {
 
 interface QuickPending {
   lines: string[];
-  json: { reportPath?: string; notRun?: string; source: "report" | "run-record"; deferred: RunQuickReviewFinding[] };
+  json: { reportPath?: string; notRun?: string; source: "report" | "run-record"; deferred: DeferredQuickProblem[] };
 }
 
 /**
@@ -171,7 +173,7 @@ async function readQuickPending(
     }
   }
   const findings = outcome.ok ? outcome.report.findings : record.findings ?? [];
-  const deferred = findings.filter((f) => f.outcome === "deferred");
+  const deferred = deferredQuickProblems(findings);
   const json: QuickPending["json"] = {
     // Only a file that was read is named: a step that found nothing writes none.
     ...(outcome.ok ? { reportPath } : {}),

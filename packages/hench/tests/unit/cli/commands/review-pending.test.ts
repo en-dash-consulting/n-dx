@@ -305,6 +305,22 @@ describe("hench review pending", () => {
       expect(out).toContain('"capture q1 from run run-001"');
     });
 
+    it("lists a problem several reviewers reported once, naming its other ids", async () => {
+      const first = quickFindings()[0]!;
+      const findings: RunQuickReviewFinding[] = [
+        first, { ...first, id: "q2", sameAs: "q1" }, { ...first, id: "q3", sameAs: "q1", outcome: "dropped" },
+      ];
+      await saveQuickRun(quickRecord({ findings }));
+      await writeQuickReport(findings);
+
+      const { cmdReview } = await import("../../../../src/cli/commands/review.js");
+      await cmdReview(projectDir, ["pending", "run-001"], {});
+      const out = printed();
+      expect(out).toContain("1 deferred quick review problem(s) from run run-001");
+      expect(out.match(/Claim refresh races/g)).toHaveLength(1);
+      expect(out).toMatch(/also reported as: q2$/m);
+    });
+
     it("gives each deferred quick finding what a PRD capture needs in JSON mode", async () => {
       await saveQuickRun(quickRecord());
       await writeQuickReport();

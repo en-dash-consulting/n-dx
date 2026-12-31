@@ -514,6 +514,9 @@
 .live-finding-title { margin: 0; font-size: var(--font-base); overflow-wrap: anywhere; }
 .live-finding-location, .live-finding-scenario, .live-finding-note, .live-finding-item { margin: 0; font-size: var(--font-sm); overflow-wrap: anywhere; }
 .live-finding-item a { color: var(--accent); }
+.live-finding-repeats { font-size: var(--font-sm); }
+.live-finding-repeats > summary { cursor: pointer; color: var(--text-dim); }
+.live-finding-repeats ul { margin: var(--space-2) 0 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
 .live-sev { padding: 0 var(--space-2); border-radius: var(--radius-sm); border: 1px solid currentColor; font-size: var(--font-sm); font-weight: var(--weight-semibold); text-transform: uppercase; }
 .live-sev-critical { color: var(--red); }
 .live-sev-high { color: var(--orange); }

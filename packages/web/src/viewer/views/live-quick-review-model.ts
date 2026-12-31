@@ -21,6 +21,11 @@ import { formatUsd } from "./live-model.js";
 // ── The record ───────────────────────────────────────────────────────
 
 export interface QuickFinding {
+  id: string | null;
+  /** Which reviewer reported it; null when it was the check, or was not recorded. */
+  reviewer: number | null;
+  /** The id of the finding whose problem this one repeats, as the fix session said. */
+  sameAs: string | null;
   title: string;
   location: string | null;
   severity: string | null;
@@ -84,6 +89,9 @@ function findingOf(raw: Fields): QuickFinding {
   const scenario = text(raw.scenario);
   const title = text(raw.title);
   return {
+    id: text(raw.id),
+    reviewer: amount(raw.reviewer),
+    sameAs: text(raw.sameAs),
     title: title ?? scenario ?? text(raw.location) ?? "Untitled finding",
     location: text(raw.location),
     severity: text(raw.severity),
@@ -208,16 +216,72 @@ export function quickOutcomeLabel(outcome: string | null): string {
   return OUTCOME_ORDER.includes(outcome) ? OUTCOME_LABEL[outcome]! : outcome;
 }
 
+/** One problem: the first finding reporting it, and the ones that repeat it. */
+export interface QuickProblem {
+  finding: QuickFinding;
+  repeats: QuickFinding[];
+  /** What became of the problem; see {@link problemOutcome}. */
+  outcome: string | null;
+  /** Its findings did not all end the same way, so each needs its own outcome shown. */
+  mixed: boolean;
+}
+
+/** Left for later when any report of it is, then fixed, then the first other one that was not dropped. */
+function problemOutcome(findings: readonly QuickFinding[]): string | null {
+  const open = findings.map((f) => f.outcome).filter((o) => o !== "dropped");
+  if (open.length === 0) return "dropped";
+  return ["deferred", "fixed"].find((o) => open.includes(o)) ?? open[0]!;
+}
+
+/**
+ * The findings by problem, in the order first reported. A `sameAs` naming no
+ * earlier finding of the record reads as absent.
+ */
+export function quickProblems(quick: QuickReview): QuickProblem[] {
+  const groups: QuickFinding[][] = [];
+  const byId = new Map<string, QuickFinding[]>();
+  for (const f of quick.findings) {
+    let group = f.sameAs === null ? undefined : byId.get(f.sameAs);
+    if (group) {
+      group.push(f);
+    } else {
+      group = [f];
+      groups.push(group);
+    }
+    if (f.id !== null) byId.set(f.id, group);
+  }
+  return groups.map((group) => ({
+    finding: group[0]!,
+    repeats: group.slice(1),
+    outcome: problemOutcome(group),
+    mixed: group.some((f) => f.outcome !== group[0]!.outcome),
+  }));
+}
+
+/** "2 problems in 6 findings", or null when no finding repeats another. */
+export function quickProblemsLine(quick: QuickReview): string | null {
+  const problems = quickProblems(quick).length;
+  return problems === quick.findings.length
+    ? null
+    : `${plural(problems, "problem", "problems")} in ${plural(quick.findings.length, "finding", "findings")}`;
+}
+
+/** "reported by 3 reviewers" for a repeated problem; null for any other, or when no reviewer was recorded. */
+export function quickReportedBy({ finding, repeats }: QuickProblem): string | null {
+  const reviewers = new Set([finding, ...repeats].map((f) => f.reviewer).filter((r) => r !== null)).size;
+  return repeats.length > 0 && reviewers > 0 ? `reported by ${plural(reviewers, "reviewer", "reviewers")}` : null;
+}
+
 export interface QuickOutcomeCount {
   outcome: string | null;
   label: string;
   count: number;
 }
 
-/** Findings per outcome, the known ones first in a fixed order. */
+/** Problems per outcome, the known ones first in a fixed order. */
 export function quickOutcomeCounts(quick: QuickReview): QuickOutcomeCount[] {
   const counts = new Map<string | null, number>();
-  for (const f of quick.findings) counts.set(f.outcome, (counts.get(f.outcome) ?? 0) + 1);
+  for (const p of quickProblems(quick)) counts.set(p.outcome, (counts.get(p.outcome) ?? 0) + 1);
   const rank = (outcome: string | null) => {
     const i = outcome === null ? -1 : OUTCOME_ORDER.indexOf(outcome);
     return i < 0 ? OUTCOME_ORDER.length : i;
@@ -230,6 +294,7 @@ export function quickOutcomeCounts(quick: QuickReview): QuickOutcomeCount[] {
 export interface QuickResult {
   /** One plain sentence or two. */
   line: string;
+  /** Shown after `line`, so it starts with a capital whatever hench recorded. */
   reason: string | null;
   /** The fix, or the whole step, did not do what it set out to. */
   warn: boolean;
@@ -237,6 +302,12 @@ export interface QuickResult {
 
 /** What became of the fix, once the step is over. */
 export function quickResult(quick: QuickReview): QuickResult {
+  const result = resultOf(quick);
+  const reason = result.reason?.trimStart() ?? null;
+  return { ...result, reason: reason && reason.charAt(0).toUpperCase() + reason.slice(1) };
+}
+
+function resultOf(quick: QuickReview): QuickResult {
   if (quick.notRun) return { line: "Quick review did not run.", reason: quick.notRun, warn: true };
   const fix = quick.fix;
   if (!fix) {
