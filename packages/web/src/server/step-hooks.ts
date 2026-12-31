@@ -19,7 +19,9 @@ export interface StepHooks {
   /** After every check, right before the process: a refusal, or null to go on. Nothing is awaited between null and the start. */
   beforeStart(ctx: ServerContext, taskId: string): Promise<{ status: number; body: Record<string, unknown> } | null>;
   /** The process started. `ended` settles once it is gone. */
-  started(ctx: ServerContext, taskId: string, broadcast: WebSocketBroadcaster | undefined, ended: Promise<RunEnd>): void;
+  started(
+    ctx: ServerContext, taskId: string, broadcast: WebSocketBroadcaster | undefined, run: { pid?: number; ended: Promise<RunEnd> },
+  ): void;
   /** The start was refused, by a check or by `beforeStart`. */
   refused(ctx: ServerContext, taskId: string, status: number, body: Record<string, unknown>): void;
 }

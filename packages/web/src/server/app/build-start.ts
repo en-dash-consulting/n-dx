@@ -166,10 +166,11 @@ const hooks: StepHooks = {
     return null;
   },
 
-  started(ctx, step, broadcast, ended) {
+  started(ctx, step, broadcast, { pid, ended }) {
     const build = buildOfStep(ctx, step);
     if (!build || !isStarting(build)) return;
-    const running = putBuild(ctx, { ...build, phase: "running" });
+    const child = pid === undefined ? {} : { child: { pid, at: new Date().toISOString() } };
+    const running = putBuild(ctx, { ...build, phase: "running", ...child });
     ended.then((end) => afterRun(ctx, broadcast, running, end))
       .catch((err: unknown) => console.error(`[app-build] what follows a build failed: ${errorMessage(err)}`));
   },

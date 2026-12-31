@@ -14,7 +14,7 @@ import { SERVER_INSTANCE_ID } from "../routes-hench.js";
 import type { ServerContext } from "../types.js";
 import { runsNow } from "./app-groups.js";
 import { nextStep, wanted } from "./build-folder.js";
-import { newestRunOf } from "./build-processes.js";
+import { mayBeThere, newestRunOf } from "./build-processes.js";
 import { notStarted } from "./build-refusals.js";
 import { finishHalfDone, troubleFrom } from "./build-start.js";
 import { savedSaid, savedSince } from "./build-saved.js";
@@ -68,8 +68,10 @@ async function takeUp(ctx: ServerContext, build: Build): Promise<void> {
  */
 async function whenGone(ctx: ServerContext, build: Build, wasGoing = false): Promise<void> {
   if (buildOf(ctx, build.request) !== build) return;
-  const its = (await runsNow(ctx, new Date())).find((run) => run.taskId === build.step && isLive(run));
-  if (its) {
+  const { child } = build;
+  // It works for minutes before it records a run when it waits for free memory.
+  const works = (await runsNow(ctx, new Date())).some((run) => run.taskId === build.step && isLive(run));
+  if (works || (child && await mayBeThere(child.pid, child.at))) {
     setTimeout(() => {
       whenGone(ctx, build, true).catch((err: unknown) => console.error(`[app-build] a build could not be looked at: ${errorMessage(err)}`));
     }, LOOK_MS).unref();
