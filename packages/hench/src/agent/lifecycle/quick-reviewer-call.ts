@@ -42,6 +42,12 @@ export const QUICK_REVIEW_CLAUDE_FLAGS: readonly string[] = [
   "--no-session-persistence",
 ];
 
+/** One call never reads back the prompt cache it writes, so a reviewer writes none. */
+export const QUICK_REVIEW_CLAUDE_ENV: Readonly<Record<string, string>> = { DISABLE_PROMPT_CACHING: "1" };
+
+/** A fix session reads its cache within minutes, so it skips the dearer one-hour cache. */
+export const QUICK_FIX_CLAUDE_ENV: Readonly<Record<string, string>> = { FORCE_PROMPT_CACHING_5M: "1" };
+
 /**
  * Every Claude flag of one reviewer call. The trial prompt travels as
  * `--system-prompt`; on Windows, where cmd.exe cannot carry a multi-line
@@ -126,7 +132,7 @@ export function createQuickReviewer(opts: QuickReviewerOptions): (message: strin
         ...(opts.effort ? { effort: opts.effort } : {}),
         taskClass: "agent.review",
         cwd,
-        env: opts.cliEnv,
+        env: claude ? { ...opts.cliEnv, ...QUICK_REVIEW_CLAUDE_ENV } : opts.cliEnv,
         ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
         ...(opts.signal ? { signal: opts.signal } : {}),
         ...vendorOptions,

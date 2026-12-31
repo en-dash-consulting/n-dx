@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 /**
  * The quick reviewers' two contacts with the outside world, against real
@@ -25,6 +25,7 @@ import {
   captureBaselineUntracked,
 } from "../../src/agent/lifecycle/shared.js";
 import { createQuickReviewer, QUICK_REVIEW_CLAUDE_FLAGS } from "../../src/agent/lifecycle/quick-reviewer-call.js";
+import { defaultRegistry } from "../../src/prd/llm-gateway.js";
 import { BOOKKEEPING_PATHS } from "../../src/store/paths.js";
 
 function git(cwd: string, ...args: string[]): string {
@@ -399,7 +400,8 @@ describe("createQuickReviewer (Claude CLI)", () => {
       for await (const chunk of process.stdin) prompt += chunk;
       fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({
         args: process.argv.slice(2), cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()),
-        mark: process.env.NDX_QUICK_MARK ?? null, prompt }));
+        mark: process.env.NDX_QUICK_MARK ?? null,
+        cacheOff: process.env.DISABLE_PROMPT_CACHING ?? null, cache5m: process.env.FORCE_PROMPT_CACHING_5M ?? null, prompt }));
       if (prompt.includes('HANG')) setTimeout(() => {}, 60_000);
       else process.stdout.write(JSON.stringify({ type: 'result', result: '{"findings":[],"summary":"ok"}',
         usage: { input_tokens: 12, output_tokens: 3 } }));
@@ -416,11 +418,12 @@ describe("createQuickReviewer (Claude CLI)", () => {
 
   afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
+  const cliEnv = { PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}), NDX_QUICK_MARK: "trust-checked" };
   const reviewer = (extra: { signal?: AbortSignal; timeoutMs?: number; platform?: NodeJS.Platform } = {}) => createQuickReviewer({
     vendor: "claude",
     llmConfig: { vendor: "claude" },
     cliBinary: binary,
-    cliEnv: { PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}), NDX_QUICK_MARK: "trust-checked" },
+    cliEnv,
     model: "claude-opus-5",
     ...extra,
   });
@@ -466,6 +469,13 @@ describe("createQuickReviewer (Claude CLI)", () => {
     expect(reply.tokenUsage).toMatchObject({ input: 12, output: 3 });
   });
 
+  it("turns the prompt cache off for its own call only", async () => {
+    const before = { ...cliEnv };
+    await reviewer()("review this");
+    expect(JSON.parse(readFileSync(record, "utf-8"))).toMatchObject({ cacheOff: "1", cache5m: null });
+    expect(cliEnv).toEqual(before);
+  });
+
   it("stops the call on the run's interrupt", async () => {
     const controller = new AbortController();
     const call = reviewer({ signal: controller.signal })("HANG");
@@ -475,5 +485,17 @@ describe("createQuickReviewer (Claude CLI)", () => {
 
   it("stops the call at the session time limit", async () => {
     await expect(reviewer({ timeoutMs: 300 })("HANG")).rejects.toThrow(/timed out/);
+  });
+});
+
+describe("createQuickReviewer (Codex CLI)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("passes the run's environment as it is", async () => {
+    const complete = vi.fn().mockResolvedValue({ text: "ok" });
+    vi.spyOn(defaultRegistry, "create").mockReturnValue({ complete } as unknown as ReturnType<typeof defaultRegistry.create>);
+    const cliEnv = { NDX_QUICK_MARK: "trust-checked" };
+    await createQuickReviewer({ vendor: "codex", llmConfig: { vendor: "codex" }, cliBinary: "codex", cliEnv, model: "m" })("review this");
+    expect(complete.mock.calls[0]![0].env).toEqual({ NDX_QUICK_MARK: "trust-checked" });
   });
 });

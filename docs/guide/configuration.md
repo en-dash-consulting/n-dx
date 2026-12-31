@@ -424,7 +424,7 @@ Quick review is experimental while it is piloted in the n-dx repository, and its
 
 **When to use it.** Quick review is a first pass and does not replace an adversarial review. Use it alone for small, everyday tasks that would otherwise get no review. Add a [self or pair review](#review-modes) when a missed bug would be costly, such as in security, data or shared code: quick review runs first, and the review pass then reads the result.
 
-**What it adds.** When the finished step was replayed on six past n-dx pull requests, it added about $1.60 and three minutes a change, from $0.72 to $2.54. It removed 18 of 53 known bugs and missed its bar of 20. That is a measurement on one repository and one model, not a promise; [Quick Review Trials](../analysis/quick-review-trials.md) has the method, results and limits.
+**What it adds.** When the finished step was replayed on six past n-dx pull requests, it added about $1.60 and three minutes a change, from $0.72 to $2.54. It removed 18 of 53 known bugs and missed its bar of 20. That is a measurement on one repository and one model, not a promise; [Quick Review Trials](../analysis/quick-review-trials.md) has the method, results and limits. hench has since stopped caching the one-call reviewers and shortened the fix session's cache, which would bring [the same calls to about $1.15](../analysis/quick-review-trials.md#what-a-shorter-cache-would-have-cost).
 
 **Claude or Codex.** Quick review runs on the executor's vendor, and hench can enforce less on Codex:
 
@@ -450,6 +450,8 @@ The fix gets one repair, for a failed validation or for a must-fix finding of th
 If the fix cannot be undone, or its changes cannot be saved first, the run ends as failed: it commits none of the fix's files, the task is not completed, and the error names the files and any saved patch. The same happens when the checkout moved to another branch after the fix started.
 
 A should-fix finding of the check is deferred and starts no further fix. When the check cannot run (a cost limit, the token budget, an interrupt, a failed call), the fix is kept because validation passed, and the summary says it was not checked. Read such a fix yourself before you rely on it.
+
+On the Claude CLI, hench sets `DISABLE_PROMPT_CACHING=1` for the reviewers and the check, and `FORCE_PROMPT_CACHING_5M=1` for the fix session and its repair.
 
 While the step runs, `quickReview.stage` on the saved run record is `reviewing`, `fixing`, `testing` or `checking`.
 

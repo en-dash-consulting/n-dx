@@ -34,6 +34,8 @@ export interface CliInvocation {
    */
   args: string[];
   stdin: string;
+  /** The environment the spawn was given. */
+  env: NodeJS.ProcessEnv;
 }
 
 /**
@@ -98,7 +100,7 @@ export function createScriptedClaudeCli(actualSpawn: typeof nodeSpawn): Scripted
   const invocations: CliInvocation[] = [];
   const queue: ScriptedTurn[] = [];
 
-  function cliChild(args: string[]): EventEmitter {
+  function cliChild(args: string[], env: NodeJS.ProcessEnv): EventEmitter {
     const proc = new EventEmitter() as EventEmitter & Record<string, unknown>;
     const stdout = new EventEmitter();
     const stderr = new EventEmitter();
@@ -108,7 +110,7 @@ export function createScriptedClaudeCli(actualSpawn: typeof nodeSpawn): Scripted
     const run = (): void => {
       if (started) return;
       started = true;
-      const call: CliInvocation = { args: [...args], stdin };
+      const call: CliInvocation = { args: [...args], stdin, env };
       invocations.push(call);
       const turn = queue.shift();
       setImmediate(() => {
@@ -172,7 +174,7 @@ export function createScriptedClaudeCli(actualSpawn: typeof nodeSpawn): Scripted
       }
       if (vendor.args.length === 1 && vendor.args[0] === "--version") return emptyChild();
       if (vendor.args.includes("app-server")) return configReadChild(vendor.args);
-      return cliChild(vendor.args);
+      return cliChild(vendor.args, (opts as { env?: NodeJS.ProcessEnv } | undefined)?.env ?? process.env);
     },
   };
 }

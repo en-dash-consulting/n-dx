@@ -100,6 +100,16 @@ items:
     resolutionDetail: "Fixed the nine items in the places named, each with a test; the browser spec was corrected but not run (no Chromium in the sandbox)."
     lastModified: "2026-12-31T08:53:15.804Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4dc8a6fe-f313-4926-b2de-91588c147de3":
+    status: "completed"
+    startedAt: "2026-12-31T20:14:30.570Z"
+    completedAt: "2026-12-31T20:15:45.892Z"
+    endedAt: "2026-12-31T20:15:45.892Z"
+    activeIntervals: [{"end":"2026-12-31T20:15:45.892Z","start":"2026-12-31T20:14:30.570Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Documented the cache settings on the trials page, in the configuration guide and in hench's AGENTS.md."
+    lastModified: "2026-12-31T20:15:45.892Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5147a340-468e-4eb0-8493-f23c3629d330":
     status: "completed"
     startedAt: "2026-12-31T18:56:31.114Z"
@@ -163,6 +173,16 @@ items:
   "81cf549c-2480-4065-9abf-b746ebe99899":
     status: "deferred"
     lastModified: "2026-12-31T18:54:08.500Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "90f5d0bd-475d-42bb-9863-884632bbf055":
+    status: "completed"
+    startedAt: "2026-12-31T20:02:06.543Z"
+    completedAt: "2026-12-31T20:08:30.710Z"
+    endedAt: "2026-12-31T20:08:30.710Z"
+    activeIntervals: [{"end":"2026-12-31T20:08:30.710Z","start":"2026-12-31T20:02:06.543Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Claude quick reviewers and the check run with DISABLE_PROMPT_CACHING=1; the fix session and its repair with FORCE_PROMPT_CACHING_5M=1."
+    lastModified: "2026-12-31T20:08:30.710Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "915706d2-afb3-4e94-8c35-0ba4b3fea635":
     status: "completed"
