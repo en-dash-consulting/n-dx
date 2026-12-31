@@ -14,6 +14,6 @@ Before anything else, each unsaved file is copied to a folder inside git's own, 
 
 A file git ignored before the run is never committed, also when the run takes it out of `.gitignore`: the run fails and names it. Such files are not copied; one the run changed is named. Files marked `assume-unchanged` or `skip-worktree` that differ from git's index are recorded and copied like the others.
 
-The run does not start, and `--resolve` answers `git-in-progress`, while a merge, rebase, revert, cherry-pick or patch is under way; nor when an unsaved file cannot be read or copied, which it answers as `unsaved-unreadable`. Ctrl-C asks nothing and reverts nothing.
+The run does not start, and `--resolve` answers `git-in-progress`, while a merge, rebase, revert, cherry-pick or patch is under way; nor when an unsaved file cannot be read or copied, or an unsaved folder is a git repository of its own, which it answers as `unsaved-unreadable`. Ctrl-C asks nothing and reverts nothing.
 
 The option is for one run: a task cannot save it, no setting turns it on, and `POST /api/hench/execute` accepts it as `keepUnsaved`. Without it, `--allow-dirty` included, runs behave as before.

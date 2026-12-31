@@ -22,7 +22,7 @@ import {
 import { getCurrentHead } from "../../process/exec.js";
 import { readStash, stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
 import {
-  committedUnsavedFiles, recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, type RecordedEntry,
+  committedUnsavedFiles, recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, unsavedRepositories, type RecordedEntry,
 } from "../../process/unsaved-files.js";
 import { readIgnored } from "../../process/unsaved-ignored.js";
 import { formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
@@ -43,8 +43,20 @@ const NOTHING_CHANGED = "Nothing was changed.";
 
 const named = (paths: readonly string[]): string => paths.map((path) => `  ${path}`).join("\n");
 
+/** The refusal for unsaved folders that are repositories of their own, which no copy here could hold whole. */
+async function refuseRepositories(projectDir: string, recorded: readonly UnsavedFile[]): Promise<void> {
+  const folders = await unsavedRepositories(projectDir, recorded);
+  if (folders.length === 0) return;
+  throw new KeepUnsavedRefusal(
+    "The build did not start, because these unsaved folders are git repositories of their own, " +
+      `and n-dx could not be sure to keep everything in them:\n${named(folders)}\n${NOTHING_CHANGED} ` +
+      "If git tracks the folder, commit what changed in it. If not, move it out of the project.",
+  );
+}
+
 /** Turn a failed reading or copying into the words of a refusal; undefined for any other error. */
 function asRefusal(err: unknown): KeepUnsavedRefusal | undefined {
+  if (err instanceof KeepUnsavedRefusal) return err;
   if (err instanceof UnsavedFilesUnreadableError) {
     return new KeepUnsavedRefusal(
       `The build did not start, because n-dx could not read these files and could not keep a copy of them:\n${named(err.paths)}\n${NOTHING_CHANGED}`, err,
@@ -71,6 +83,7 @@ function asRefusal(err: unknown): KeepUnsavedRefusal | undefined {
 export async function keepUnsavedRefusal(projectDir: string): Promise<KeepUnsavedRefusal | undefined> {
   try {
     const recorded = await recordUnsavedEntries(projectDir);
+    if ((await readTreeFacts(projectDir)).inRepository) await refuseRepositories(projectDir, recorded);
     const reason = recorded.length > 0 ? await copyRefusal(projectDir) : undefined;
     return reason === undefined ? undefined : asRefusal(new UnsavedCopyError([], new Error(reason)));
   } catch (err) {
@@ -142,6 +155,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   let copy: CopyList | undefined;
   try {
     const entries = await recordUnsavedEntries(projectDir);
+    await refuseRepositories(projectDir, entries);
     await clearScratchLeftovers(projectDir);
     await clearUnfinishedCopies(projectDir);
     await tellOlderCopies(projectDir);

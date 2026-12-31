@@ -24,12 +24,12 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
 import { warn } from "../types/output.js";
-import { execStdout, getCurrentHead } from "./exec.js";
+import { execStdout } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
 import { isPidAlive } from "./run-liveness.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
 import {
-  changedUnsavedFiles, hashFile, hashUnsaved, INTENT_TO_ADD, isInnerRepository, listInnerFiles, type RecordedEntry,
+  changedUnsavedFiles, hashFile, hashUnsaved, INTENT_TO_ADD, type RecordedEntry,
 } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -46,8 +46,6 @@ export interface CopiedFile extends UnsavedFile {
   mode: number | null;
   /** Object ids saved under `index/`. */
   objects?: string[];
-  /** For a repository whose git directory is elsewhere: the commit its HEAD was at. */
-  head?: string;
 }
 
 export interface CopyList {
@@ -114,42 +112,11 @@ export async function copyTree(from: string, to: string): Promise<void> {
   }
 }
 
-/**
- * Copy a repository of its own: its `.git` and every file it does not ignore.
- * A submodule's git directory is elsewhere, so its HEAD and index go to `gitdir/`.
- */
-async function copyInnerRepository(from: string, to: string, aside: string): Promise<void> {
-  const dotGit = await lstat(join(from, ".git"));
-  await mkdir(to, { recursive: true });
-  if (dotGit.isDirectory()) await copyTree(join(from, ".git"), join(to, ".git"));
-  else {
-    await copyLeaf(join(from, ".git"), join(to, ".git"));
-    const gitDir = await gitDirOf(from);
-    for (const name of ["HEAD", "index"]) {
-      if (await lstat(join(gitDir, name)).then(() => true, () => false)) await copyLeaf(join(gitDir, name), join(aside, name));
-    }
-  }
-  for (const { path } of (await listInnerFiles(from)) ?? []) {
-    const entry = await lstat(join(from, path)).catch(() => undefined);
-    if (!entry) continue;
-    if (entry.isDirectory()) {
-      if (await listInnerFiles(join(from, path))) await copyInnerRepository(join(from, path), join(to, path), join(aside, path));
-    } else await copyLeaf(join(from, path), join(to, path));
-  }
-}
-
-/** Where a submodule's HEAD and index are kept in a copy. */
-export const gitdirAside = (dir: string, path: string): string => join(dir, "gitdir", path);
-
-async function describe(absPath: string, file: UnsavedFile): Promise<Pick<CopiedFile, "kind" | "mode" | "head">> {
+async function describe(absPath: string, file: UnsavedFile): Promise<Pick<CopiedFile, "kind" | "mode">> {
   const entry = await lstat(absPath).catch(() => undefined);
   if (!entry || (file.file === ABSENT && entry.isDirectory())) return { kind: "missing", mode: null };
   if (entry.isSymbolicLink()) return { kind: "link", mode: null };
-  const mode = entry.mode & 0o7777;
-  if (!entry.isDirectory()) return { kind: "file", mode };
-  const outside = isInnerRepository(file) && !(await lstat(join(absPath, ".git"))).isDirectory();
-  const head = outside ? getCurrentHead(absPath) : undefined;
-  return { kind: "folder", mode, ...(head ? { head } : {}) };
+  return { kind: entry.isDirectory() ? "folder" : "file", mode: entry.mode & 0o7777 };
 }
 
 /** Object ids an index entry names, submodule commits and empty ones left out. */
@@ -184,9 +151,9 @@ export async function writeCopies(projectDir: string, dir: string, entries: read
     const to = join(dir, "files", file.path);
     try {
       const facts = await describe(from, file);
-      if (facts.kind === "folder") await copyInnerRepository(from, to, gitdirAside(dir, file.path));
+      if (facts.kind === "folder") await copyTree(from, to);
       else if (facts.kind !== "missing") await copyLeaf(from, to);
-      // A repository's copy was checked file by file, so its record is held against the folder.
+      // A run does not start over a repository of its own, so this is one that stands in a file's place now.
       const now = facts.kind === "folder" ? await hashUnsaved(from, trackMode) : await hashFile(to, trackMode);
       if (now !== file.file) throw new Error("it changed while n-dx was copying it");
       const objects = staged && unstaged ? entryObjects(file.index) : [];

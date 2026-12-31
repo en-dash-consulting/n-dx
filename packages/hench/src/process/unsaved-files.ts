@@ -190,6 +190,8 @@ export async function hashFile(absPath: string, trackMode: boolean): Promise<str
       // The target's bytes, as git stores them.
       return `link:${hash.update(await readlink(absPath, { encoding: "buffer" })).digest("hex")}`;
     }
+    // Reading a named pipe would wait for ever.
+    if (!entry.isFile()) throw new Error("it is not an ordinary file");
     for await (const chunk of createReadStream(absPath)) hash.update(chunk as Buffer);
     return `${hash.digest("hex")}${trackMode && (entry.mode & 0o100) !== 0 ? "+x" : ""}`;
   } catch (err) {
@@ -240,6 +242,21 @@ export async function hashUnsaved(absPath: string, trackMode: boolean): Promise<
 
 /** Whether a record is of a folder that is a repository of its own. */
 export const isInnerRepository = (file: Partial<UnsavedFile>): boolean => file.file?.startsWith("repo:") ?? false;
+
+/**
+ * The unsaved folders that are repositories of their own: untracked ones, and
+ * submodules that moved or hold unsaved work. Their branches, stash and ignored
+ * files are on no list here, so nobody could say they are as they were.
+ */
+export async function unsavedRepositories(projectDir: string, recorded: readonly UnsavedFile[]): Promise<string[]> {
+  // A submodule's own settings can keep its unsaved files out of `git status`.
+  const lines = await readList(
+    projectDir, ["status", "--porcelain=v2", "-z", "--untracked-files=no", "--no-renames", "--ignore-submodules=none"],
+  );
+  const submodules = lines.map((line) => splitFields(line, line.startsWith("u ") ? 10 : 8))
+    .filter((fields) => fields[2]!.startsWith("S")).map((fields) => fields.at(-1)!);
+  return [...new Set([...recorded.filter(isInnerRepository).map((file) => file.path), ...submodules])].sort();
+}
 
 /** What the functions below need of a record; a bare path is one of a file. */
 type RecordedPath = Pick<UnsavedFile, "path"> & Partial<UnsavedFile>;

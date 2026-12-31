@@ -10,15 +10,14 @@
 import { constants } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
-import { getCurrentHead } from "./exec.js";
+import { dirname, join } from "node:path";
 import { execCheckedGit } from "./git-mutation.js";
 import { ABSENT, readTreeFacts, repoPathspec } from "./tree-files.js";
 import {
-  copyDir, copyTree, entryObjects, gitDirOf, gitdirAside, otherModes, writeCopies, writeList, type CopiedFile, type CopyList,
+  copyDir, copyTree, entryObjects, otherModes, writeCopies, writeList, type CopiedFile, type CopyList,
 } from "./unsaved-copy.js";
 import {
-  hashFile, hashUnsaved, INTENT_TO_ADD, isInnerRepository, listDirtyEntries, listInnerFiles, readIndexEntries, type RecordedEntry,
+  hashFile, hashUnsaved, INTENT_TO_ADD, listDirtyEntries, listInnerFiles, readIndexEntries, type RecordedEntry,
 } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -36,14 +35,8 @@ export interface CopyState {
 
 const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, () => false);
 
-/**
- * Mode and commit of a submodule's entry; what git says about its content is in
- * its hash. `""` for no entry: git gives zeros for one while HEAD has the file.
- */
-const bareEntry = (index: string): string => {
-  if (/^0+ 0+( S\S*)?$/.test(index)) return "";
-  return index.startsWith("160000 ") ? index.split(" ").slice(0, 2).join(" ") : index;
-};
+/** An index entry, `""` for none: git gives zeros for one while HEAD has the file. */
+const bareEntry = (index: string): string => (/^0+ 0+( S\S*)?$/.test(index) ? "" : index);
 
 /** The records of `files` as they stand in the folder now. */
 async function readNow(projectDir: string, files: readonly CopiedFile[]): Promise<Map<string, RecordedEntry>> {
@@ -123,44 +116,6 @@ async function putLeaf(from: string, to: string, mode: number | null): Promise<v
   await rename(beside, to);
 }
 
-/** Files under `dir`, relative; its own git directory left out. */
-async function filesBelow(dir: string, at = dir): Promise<string[]> {
-  const found: string[] = [];
-  for (const entry of await readdir(at, { withFileTypes: true })) {
-    if (at === dir && entry.name === ".git") continue;
-    const path = join(at, entry.name);
-    if (entry.isDirectory()) found.push(...await filesBelow(dir, path));
-    else found.push(relative(dir, path));
-  }
-  return found;
-}
-
-/** Put a repository of its own back: its git directory, its files, and nothing git lists that it did not hold. */
-async function putInnerRepository(dir: string, root: string, file: CopiedFile): Promise<void> {
-  const from = join(dir, "files", file.path);
-  const to = join(root, file.path);
-  await mkdir(to, { recursive: true });
-  await rm(join(to, ".git"), REMOVAL);
-  if ((await lstat(join(from, ".git"))).isDirectory()) await copyTree(join(from, ".git"), join(to, ".git"));
-  else {
-    await putLeaf(join(from, ".git"), join(to, ".git"), null);
-    const gitDir = await gitDirOf(to);
-    const aside = gitdirAside(dir, file.path);
-    for (const name of ["HEAD", "index"]) if (await exists(join(aside, name))) await putLeaf(join(aside, name), join(gitDir, name), null);
-    // HEAD names a branch, and the branch may have moved.
-    if (file.head && getCurrentHead(to) !== file.head) {
-      await withoutHooks((hooksPath) => execCheckedGit(to, ["update-ref", "HEAD", file.head!], GIT_TIMEOUT, undefined, { hooksPath }));
-    }
-  }
-  const held = await filesBelow(from);
-  const kept = new Set(held.map((path) => path.replaceAll("\\", "/")));
-  for (const { path } of (await listInnerFiles(to)) ?? []) {
-    const isKept = kept.has(path) || held.some((other) => other.replaceAll("\\", "/").startsWith(`${path}/`));
-    if (!isKept) await rm(join(to, path), REMOVAL);
-  }
-  for (const path of held) await putLeaf(join(from, path), join(to, path), null);
-}
-
 /** Run a git command that runs none of the repository's hooks. */
 async function withoutHooks<T>(use: (hooksPath: string) => Promise<T>): Promise<T> {
   const empty = await mkdtemp(join(tmpdir(), "ndx-no-hooks-"));
@@ -219,10 +174,6 @@ async function putFile(dir: string, root: string, replaced: string, file: Copied
   if (file.kind === "missing") {
     // A plain folder there is no file of theirs, and was there or does not matter.
     if (stands && (!stands.isDirectory() || await listInnerFiles(to))) await rm(to, REMOVAL);
-  } else if (file.kind === "folder") {
-    if (stands && !stands.isDirectory()) await rm(to, REMOVAL);
-    else if (stands && !(await listInnerFiles(to))) await moveAside(root, replaced, file.path);
-    await putInnerRepository(dir, root, file);
   } else {
     if (stands?.isDirectory()) await moveAside(root, replaced, file.path);
     await putLeaf(join(dir, "files", file.path), to, file.mode);
@@ -262,7 +213,7 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
 
   for (const file of differ) {
     try {
-      if (!isInnerRepository(file) && await hashFile(join(dir, "files", file.path), trackMode) !== file.file) {
+      if (await hashFile(join(dir, "files", file.path), trackMode) !== file.file) {
         throw new Error("the copy of it was changed since it was made");
       }
       if (!sameFile(file)) await putFile(dir, root, replaced, file);

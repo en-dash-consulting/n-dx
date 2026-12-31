@@ -1,5 +1,6 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
@@ -125,6 +126,16 @@ describe("the copy", () => {
     } finally {
       chmodSync(ndx, 0o700);
     }
+  });
+
+  it.skipIf(!posix)("is not started for a named pipe, which reading would wait on for ever", async () => {
+    p.remove("other.txt");
+    execFileSync("mkfifo", [join(p.projectDir, "other.txt")]);
+
+    const { error, runs } = await p.cmd();
+
+    expect(error!.message).toMatch(/could not read these files[^]*other\.txt\nNothing was changed\./);
+    expect([runs, p.cli.invocations, p.copies()]).toEqual([[], [], []]);
   });
 
   it("stays after a killed build and after later ones, and the next start says so", async () => {
