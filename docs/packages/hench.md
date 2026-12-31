@@ -19,7 +19,7 @@ hench run --auto .                   # highest-priority task
 hench run --task=abc123 .            # specific task
 hench run --auto --iterations=4 .    # run 4 tasks sequentially
 hench run --dry-run .                # preview brief without executing
-hench run --model=claude-opus-5-5 .        # override model
+hench run --model=claude-opus-5-6 .        # override model
 hench run --task=abc123 --no-review .      # skip a review the task saved
 hench run --task=abc123 --review-mode=pair --reviewer=codex .  # pair review by codex
 hench run --task=abc123 --resolve .        # print the settings a run would use
