@@ -20,4 +20,6 @@ childProcess.spawn = function patchedSpawn(command, args = [], options) {
 };
 syncBuiltinESMExports();
 
-globalThis.fetch = () => new Promise(() => {});
+// The harness's network guard is loaded after this and sets `fetch` too, so an ordinary assignment would not last.
+const unanswered = () => new Promise(() => {});
+Object.defineProperty(globalThis, "fetch", { get: () => unanswered, set() {} });
