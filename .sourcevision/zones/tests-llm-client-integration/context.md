@@ -5,19 +5,28 @@
 <zone>
 
 Zone: Tests Llm Client Integration (`tests-llm-client-integration`)
-Files: 6, Cohesion: 1.00, Coupling: 0.00
+Files: 15, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
-Description: Non-source files in packages: exec-shell-windows.test.ts, exec-stdin-input.test.ts, exec-timeout-tree-kill.test.ts (+3 more)
-Lines: 973
+Description: Non-source files in packages: codex-resume-live.test.ts, codex-shell-env-policy.test.ts, exec-exited-child-output-open-windows.test.ts (+12 more)
+Lines: 2618
 
 </zone>
 
 <files>
 
+packages/llm-client/tests/integration/codex-resume-live.test.ts (TypeScript, 58 lines, test)
+packages/llm-client/tests/integration/codex-shell-env-policy.test.ts (TypeScript, 156 lines, test)
+packages/llm-client/tests/integration/exec-exited-child-output-open-windows.test.ts (TypeScript, 85 lines, test)
+packages/llm-client/tests/integration/exec-exited-leader-tree-kill.test.ts (TypeScript, 206 lines, test)
 packages/llm-client/tests/integration/exec-shell-windows.test.ts (TypeScript, 133 lines, test)
 packages/llm-client/tests/integration/exec-stdin-input.test.ts (TypeScript, 31 lines, test)
-packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts (TypeScript, 201 lines, test)
-packages/llm-client/tests/integration/git-worktree-helpers.test.ts (TypeScript, 191 lines, test)
+packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts (TypeScript, 247 lines, test)
+packages/llm-client/tests/integration/git-worktree-helpers.test.ts (TypeScript, 343 lines, test)
+packages/llm-client/tests/integration/process-tree-freeze-detached.test.ts (TypeScript, 82 lines, test)
+packages/llm-client/tests/integration/process-tree-ps-refused.test.ts (TypeScript, 77 lines, test)
+packages/llm-client/tests/integration/process-tree-taskkill-spawn-failure.test.ts (TypeScript, 49 lines, test)
+packages/llm-client/tests/integration/spawn-cli-path-only-windows.test.ts (TypeScript, 154 lines, test)
+packages/llm-client/tests/integration/vendor-session.test.ts (TypeScript, 580 lines, test)
 packages/llm-client/tests/integration/weight-aware-model-resolution.test.ts (TypeScript, 302 lines, test)
 packages/llm-client/tests/integration/workspace-roots.test.ts (TypeScript, 115 lines, test)
 
@@ -27,8 +36,8 @@ packages/llm-client/tests/integration/workspace-roots.test.ts (TypeScript, 115 l
 
 
 Outgoing (this zone → other zones):
-  → llm-client: packages/llm-client/tests/integration/exec-shell-windows.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-stdin-input.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/git-worktree-helpers.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/weight-aware-model-resolution.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/integration/weight-aware-model-resolution.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/integration/workspace-roots.test.ts → packages/llm-client/src/workspace-roots.ts
-  → tests-packages: packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts → packages/llm-client/tests/helpers/posix-shell.ts
+  → llm-client: packages/llm-client/tests/integration/codex-resume-live.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/integration/codex-resume-live.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/codex-resume-live.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/integration/codex-resume-live.test.ts → packages/llm-client/src/vendor-session-driver.ts; packages/llm-client/tests/integration/codex-shell-env-policy.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/integration/exec-exited-child-output-open-windows.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-exited-child-output-open-windows.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/integration/exec-exited-leader-tree-kill.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-exited-leader-tree-kill.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/integration/exec-shell-windows.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-stdin-input.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/git-worktree-helpers.test.ts → packages/llm-client/src/command-path.ts; packages/llm-client/tests/integration/git-worktree-helpers.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/process-tree-freeze-detached.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/integration/process-tree-ps-refused.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/integration/process-tree-taskkill-spawn-failure.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/integration/spawn-cli-path-only-windows.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/integration/spawn-cli-path-only-windows.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/vendor-session-driver.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/vendor-session.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/vendor-session.ts; packages/llm-client/tests/integration/weight-aware-model-resolution.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/integration/weight-aware-model-resolution.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/integration/workspace-roots.test.ts → packages/llm-client/src/workspace-roots.ts
+  → tests-llm-client: packages/llm-client/tests/integration/exec-exited-leader-tree-kill.test.ts → packages/llm-client/tests/helpers/posix-shell.ts; packages/llm-client/tests/integration/exec-exited-leader-tree-kill.test.ts → packages/llm-client/tests/helpers/until-started.ts; packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts → packages/llm-client/tests/helpers/posix-shell.ts; packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts → packages/llm-client/tests/helpers/until-started.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/tests/helpers/fake-cli.ts
 
 </imports>
 
@@ -41,6 +50,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 53 internal calls, 69 outgoing, 0 incoming (cohesion: 0.43, coupling: 0.57)
+- [call graph] 189 internal calls, 143 outgoing, 0 incoming (cohesion: 0.57, coupling: 0.43)
 
 </insights>

@@ -4,17 +4,17 @@
   "description": "Non-source files in packages: door.test.ts, places.test.ts, sync.test.ts (+1 more)",
   "files": [
     "packages/graview-face/tests/door.test.ts",
+    "packages/graview-face/tests/marks.test.ts",
     "packages/graview-face/tests/places.test.ts",
+    "packages/graview-face/tests/serve.test.ts",
     "packages/graview-face/tests/sync.test.ts",
-    "packages/sourcevision/tests/setup-ndx-home.ts"
+    "packages/graview-face/tests/work.test.ts"
   ],
-  "entryPoints": [
-    "packages/sourcevision/tests/setup-ndx-home.ts"
-  ],
+  "entryPoints": [],
   "cohesion": 1,
   "coupling": 0,
-  "fileCount": 4,
-  "lineCount": 414,
+  "fileCount": 6,
+  "lineCount": 1025,
   "riskMetrics": {
     "cohesion": 1,
     "coupling": 0,

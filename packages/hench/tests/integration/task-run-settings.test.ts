@@ -802,11 +802,19 @@ describe("literal Codex execution and review precedence", () => {
 describe("Codex default upgrade preserves saved intent", () => {
   const base = { vendor: "codex" as const, llm: { vendor: "codex" as const } };
   it.each([
-    ["light", "gpt-6-luna"], ["standard", "gpt-6.2-sol"], ["heavy", "gpt-6.2-astra"],
+    ["light", "gpt-6-luna"], ["standard", "gpt-6.2-sol"], ["heavy", "gpt-6.3-astra"],
   ])("resolves saved %s execution and review tiers", (tier, model) => {
     const r = resolveFor({ ...base, item: task({ tier, review: true, reviewTier: tier }) });
     expect(r.model.value).toBe(model);
     expect(r.reviewModel.value).toBe(model);
+  });
+
+  it("keeps an explicit 6.2 Astra heavy pin for execution and review", () => {
+    const llm = { ...base.llm, tiers: { codex: { heavy: "gpt-6.2-astra" } } };
+    const item = task({ tier: "heavy", review: true, reviewTier: "heavy" });
+    const r = resolveFor({ ...base, llm, item });
+    expect(r.model.value).toBe("gpt-6.2-astra");
+    expect(r.reviewModel.value).toBe("gpt-6.2-astra");
   });
 
   it("uses Sol for ordinary execution and review", () => {

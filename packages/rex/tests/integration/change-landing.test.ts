@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -17,6 +17,7 @@ import {
   firstReleaseContaining,
   resolveShippedIn,
 } from "../../src/core/change-landing.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const MERGED = "9f1c2a3b-0000-4000-8000-0000000000a1";
 const MERGED_TASK = "9f1c2a3b-0000-4000-8000-0000000000a2";
@@ -69,7 +70,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(join(repo, ".."), { recursive: true, force: true });
+  await removeTempDir(join(repo, ".."));
 });
 
 describe("computeLanding", () => {

@@ -10,13 +10,14 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
-import { cp, mkdtemp, rm, readdir, readFile, stat } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { PRD_TREE_DIRNAME } from "../../src/store/index.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -182,7 +183,7 @@ describe("rex CLI — folder-tree state after write commands", { timeout: 60_000
   });
 
   afterAll(async () => {
-    await rm(templateDir, { recursive: true, force: true });
+    await removeTempDir(templateDir);
   });
 
   beforeEach(async () => {
@@ -192,7 +193,7 @@ describe("rex CLI — folder-tree state after write commands", { timeout: 60_000
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("add epic creates an epic entry in .rex/prd_tree/", async () => {
@@ -363,7 +364,7 @@ describe("rex CLI — status and next read from folder tree", { timeout: 60_000 
   });
 
   afterAll(async () => {
-    await rm(templateDir, { recursive: true, force: true });
+    await removeTempDir(templateDir);
   });
 
   beforeEach(async () => {
@@ -372,7 +373,7 @@ describe("rex CLI — status and next read from folder tree", { timeout: 60_000 
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("full pipeline: add items → status reads tree → next selects pending task", () => {

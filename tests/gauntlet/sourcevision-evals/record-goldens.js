@@ -21,6 +21,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { RM_RETRY } from "../../temp-dir.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const FIXTURES_DIR = join(REPO_ROOT, "tests/fixtures/sv-evals");
@@ -29,7 +30,7 @@ const FIXTURES = ["toy-app", "medium-app"];
 
 function runAnalyze(fixtureDir, mode) {
   const svDir = join(fixtureDir, ".sourcevision");
-  if (existsSync(svDir)) rmSync(svDir, { recursive: true, force: true });
+  if (existsSync(svDir)) rmSync(svDir, { ...RM_RETRY, recursive: true, force: true });
 
   const args = [SV_CLI, "analyze", fixtureDir];
   if (mode === "fast") args.push("--fast");

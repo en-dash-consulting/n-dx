@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { formatPlanFile, type PlanFile } from "../../src/migrations/plan-file.js";
 import { v1ToV2, v1TreeSource } from "../../src/migrations/v1-to-v2/index.js";
 import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cli = fileURLToPath(new URL("../../dist/cli/index.js", import.meta.url));
 
@@ -28,7 +29,7 @@ describe("rex migrate-diff", () => {
     await writeFile(join(dir, "before plan.json"), formatPlanFile(before));
     await writeFile(join(dir, "after plan.json"), formatPlanFile(after));
   });
-  afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
+  afterEach(async () => { await removeTempDir(dir); });
 
   it.each(["equals", "separate"])("compares real pipeline files without a project or any writes (%s flags)", async (style) => {
     const names = await readdir(dir);

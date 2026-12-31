@@ -32,6 +32,7 @@ import {
   waitForPidExit,
   withHarnessEnv,
 } from "./e2e-helpers.js";
+import { stopSuiteHub } from "./hub-teardown.js";
 
 function git(cwd, ...args) {
   return execFileSync(
@@ -50,10 +51,6 @@ function findAvailablePort() {
     });
     srv.on("error", reject);
   });
-}
-
-function isAlive(pid) {
-  try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
 describe("ndx start — per-user token (e2e)", { timeout: 180_000 }, () => {
@@ -96,21 +93,7 @@ describe("ndx start — per-user token (e2e)", { timeout: 180_000 }, () => {
   }, 60_000);
 
   afterAll(async () => {
-    const pids = [];
-    try {
-      const pidFile = JSON.parse(await readFile(join(home, "hub.pid"), "utf-8"));
-      if (typeof pidFile?.pid === "number") pids.push(pidFile.pid);
-    } catch {
-      // no hub was started
-    }
-    for (const pid of pids) {
-      if (!isAlive(pid)) continue;
-      try { process.kill(pid, "SIGTERM"); } catch {}
-      if (!(await waitForPidExit(pid, 15_000))) {
-        try { process.kill(pid, "SIGKILL"); } catch {}
-        await waitForPidExit(pid, 2_000);
-      }
-    }
+    if (home) await stopSuiteHub({ home, port: hubPort });
     for (const dir of [home, tmpRoot]) if (dir) await removeTmpDir(dir);
   }, 60_000);
 
@@ -185,5 +168,23 @@ describe("ndx start — per-user token (e2e)", { timeout: 180_000 }, () => {
 
     const stop = runStart(["stop", repo]);
     expect(stop.code, stop.stderr + stop.stdout).toBe(0);
+  });
+
+  it("the suite teardown stops the token-protected hub and the project server still registered", async () => {
+    if (!canBindPorts) return;
+    const token = (await readFile(join(home, "auth.token"), "utf-8")).trim();
+    const ask = async (path) => {
+      const res = await fetch(`http://127.0.0.1:${hubPort}${path}`, { headers: { "X-Ndx-Token": token } });
+      expect(res.status, path).toBe(200);
+      return res.json();
+    };
+    const hubPid = (await ask("/api/hub/health")).pid;
+    const projects = (await ask("/api/hub/projects")).projects;
+    expect(projects.map((p) => p.id)).toContain("delta-app");
+    const serverPids = projects.map((p) => p.pid).filter((pid) => Number.isInteger(pid));
+    expect(serverPids.length, JSON.stringify(projects)).toBeGreaterThan(0);
+
+    expect(await stopSuiteHub({ home, port: hubPort })).toEqual([]);
+    for (const pid of [hubPid, ...serverPids]) expect(await waitForPidExit(pid, 1_000), `PID ${pid} still running`).toBe(true);
   });
 });

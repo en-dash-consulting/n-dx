@@ -1,12 +1,13 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitConfigReadRoots } from "../../../src/guard/git-config-roots.js";
 import { createToolSandbox, createVendorCliSandbox } from "../../../src/guard/index.js";
 import { prepareConfinedHooks } from "../../../src/guard/git-hooks.js";
 import { detectSandboxBackend, wrapInSandbox } from "../../../src/prd/llm-gateway.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 const made: string[] = [];
 function tempDir(prefix: string): string {
@@ -17,7 +18,7 @@ function tempDir(prefix: string): string {
 const savedHome = process.env.HOME;
 afterEach(() => {
   process.env.HOME = savedHome;
-  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of made.splice(0)) removeTempDirSync(d);
 });
 
 /** A temp home whose git config files are symlinks into a separate dotfiles directory. */

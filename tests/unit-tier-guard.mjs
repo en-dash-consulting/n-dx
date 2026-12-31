@@ -60,14 +60,27 @@
  * never called stale; see `leaveFile`.)
  * `tests/e2e/unit-tier-register-policy.test.js` checks the rows themselves.
  *
- * RECORDING. With `NDX_UNIT_TIER_RECORD=<file>` nothing throws; every attempt
- * and each file's completion are appended to that file as JSON lines, before
- * the call reaches the operating system. `scripts/unit-tier-register.mjs`
- * runs the unit tiers that way and compares the result with the register.
+ * THE OWNER. In a shared worker (`isolate: false`) work one file leaves
+ * running — a kill, a child's close handler, a timer — can make its call while
+ * the next file is active. Each file's suite runs inside an AsyncLocalStorage
+ * holding the file's path (`aroundAll`, which times only its own setup and
+ * teardown, never the suite), so a call knows the file that started it. A
+ * timer keeps the owner it was set under. A call owned by another file still
+ * fails, but the message names that file as the one to fix; the running
+ * file's register rows do not excuse it and it is not counted in that file's
+ * `observed`. A file's top-level code and imports run outside `aroundAll`, so
+ * a call from there has no owner and the message says so.
+ *
+ * RECORDING. With `NDX_UNIT_TIER_RECORD=<file>` nothing throws; every attempt,
+ * with its owner, and each file's completion are appended to that file as
+ * JSON lines, before the call reaches the operating system.
+ * `scripts/unit-tier-register.mjs` runs the unit tiers that way, charges each
+ * attempt to its owner, and compares the result with the register.
  *
  * @see TESTING.md#unit-tier-guard
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync, readFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { basename, join, relative, sep } from "node:path";
@@ -181,19 +194,51 @@ export function staleReasons(allowed, observed) {
   return [...allowed].filter((reason) => !observed.has(reason)).sort();
 }
 
-/** The error a unit-tier violation throws. */
-export function violationMessage(rel, reason, detail) {
-  const way =
-    reason === "sleeps"
-      ? "A timer that settles a promise must be cancelled by the end of the test: cancel a time limit when the " +
+const REGISTER_TEXT =
+  "The files that broke this rule before it was enforced are listed in tests/unit-tier-register.md, " +
+  "which only shrinks (TESTING.md#unit-tier-guard).";
+
+/** How to remove a violation of `reason` from a unit test. */
+function wayOut(reason) {
+  return reason === "sleeps"
+    ? "A timer that settles a promise must be cancelled by the end of the test: cancel a time limit when the " +
         "work finishes, use fake timers, or move the test to tests/integration/ if the wait is real. "
-      : "Move the test to tests/integration/, or inject a fake for the dependency. ";
+    : "Move the test to tests/integration/, or inject a fake for the dependency. ";
+}
+
+/**
+ * The error a unit-tier violation throws.
+ *
+ * @param {string} rel  The file running when the call was made.
+ * @param {string} reason  One of REASONS.
+ * @param {string} detail  What was attempted.
+ * @param {string | null} [owner]  The file whose work made the call: `rel`
+ *   (the default) for the running file's own, another path for work it left
+ *   behind, `null` when no file is known (top-level code and imports).
+ */
+export function violationMessage(rel, reason, detail, owner = rel) {
+  const rule = `Unit-tier rule: a test in tests/unit/ must not ${RULE_TEXT[reason]} (${reason}: ${detail}).\n`;
+  if (owner === rel) {
+    return (
+      rule +
+      `${rel} is a unit test, and TESTING.md defines the unit tier as no I/O and no network. ` +
+      wayOut(reason) +
+      `Temp-directory file access is allowed. ${REGISTER_TEXT}`
+    );
+  }
+  if (owner === null) {
+    return (
+      rule +
+      `It happened while ${rel} was running, and the file that started it is not known: it may be ${rel}'s own ` +
+      "top-level code or imports, which run before any test, or work an earlier file in the same worker left " +
+      `running. Find the code that makes this call. If it is in a unit test: ${wayOut(reason)}${REGISTER_TEXT}`
+    );
+  }
   return (
-    `Unit-tier rule: a test in tests/unit/ must not ${RULE_TEXT[reason]} (${reason}: ${detail}).\n` +
-    `${rel} is a unit test, and TESTING.md defines the unit tier as no I/O and no network. ` +
-    way +
-    "Temp-directory file access is allowed. The files that broke this rule before it was enforced " +
-    "are listed in tests/unit-tier-register.md, which only shrinks (TESTING.md#unit-tier-guard)."
+    rule +
+    `${owner} started it, and it ran while ${rel} was running in the same worker. Fix ${owner}: wait for, or ` +
+    "cancel, what its test starts (a child process, a kill, a timer) before the test ends. " +
+    `The register's rows for the running file do not cover this call (TESTING.md#unit-tier-guard).`
   );
 }
 
@@ -262,8 +307,18 @@ export function isPromiseSettler(fn) {
 
 /** @returns {Record<string, any>} */
 function state() {
-  globalThis[GUARD] ??= { installed: false, active: false };
+  globalThis[GUARD] ??= { installed: false, active: false, owner: new AsyncLocalStorage() };
   return globalThis[GUARD];
+}
+
+/**
+ * The file whose suite started the current async work, or `null` outside every
+ * file's `aroundAll` (top-level code and imports).
+ *
+ * @returns {string | null}
+ */
+function currentOwner() {
+  return state().owner.getStore() ?? null;
 }
 
 function loadRegister() {
@@ -282,23 +337,27 @@ function record(entry) {
 }
 
 /**
- * Note an attempt by the active file. Throws (and queues) a violation unless
- * the register allows it or the run is recording.
+ * Note an attempt while a unit-tier file is active. Throws (and queues) a
+ * violation unless the run is recording or the register allows it. Only the
+ * running file's own calls, or calls with no known owner, count towards its
+ * `observed` and its register rows; work another file left running does not.
  *
  * @param {string} reason  One of REASONS.
  * @param {string} detail  What was attempted, for the message.
- * @param {{ throws?: boolean, delay?: number }} [options]
+ * @param {{ throws?: boolean, delay?: number, owner?: string | null }} [options]
+ *   `owner` defaults to the file whose suite started the current async work.
  */
-function attempt(reason, detail, { throws = true, delay } = {}) {
+function attempt(reason, detail, { throws = true, delay, owner = currentOwner() } = {}) {
   const s = state();
   if (!s.active) return;
-  s.observed.add(reason);
+  const leaked = owner !== null && owner !== s.file;
+  if (!leaked) s.observed.add(reason);
   if (s.recordPath) {
-    record({ file: s.file, reason, detail, ...(delay === undefined ? {} : { delay }), platform: process.platform });
+    record({ file: s.file, owner, reason, detail, ...(delay === undefined ? {} : { delay }), platform: process.platform });
     return;
   }
-  if (s.allowed.has(reason)) return;
-  const error = new Error(violationMessage(s.file, reason, detail));
+  if (!leaked && s.allowed.has(reason)) return;
+  const error = new Error(violationMessage(s.file, reason, detail, owner));
   error.name = "UnitTierViolation";
   s.pending.push(error);
   if (throws) throw error;
@@ -374,7 +433,7 @@ export function judgeTimers(scope = "all") {
     if (scope === "test" && !timer.inTest) continue;
     s.timers.delete(handle);
     if (timer.signal?.aborted) continue;
-    attempt("sleeps", `${timer.delay} ms, never cancelled`, { throws: false, delay: timer.delay });
+    attempt("sleeps", `${timer.delay} ms, never cancelled`, { throws: false, delay: timer.delay, owner: timer.owner });
   }
 }
 
@@ -422,12 +481,13 @@ export function leaveFile(suite) {
 
 /**
  * Remember a promise-settling timer with a delay above 0, to be judged at the
- * end of the test (`judgeTimers`). `handle` is what a clear call names.
+ * end of the test (`judgeTimers`) and charged to the file that set it.
+ * `handle` is what a clear call names.
  */
 function track(handle, delay, signal) {
   const s = state();
   if (!s.active || !(Number(delay) > 0)) return;
-  s.timers.set(handle, { delay: Number(delay), signal, inTest: s.inTest });
+  s.timers.set(handle, { delay: Number(delay), signal, inTest: s.inTest, owner: currentOwner() });
 }
 
 /** Forget a timer the code cleared: a cancelled timer is never a sleep. */
@@ -481,7 +541,7 @@ function guardPromiseTimer(real) {
 }
 
 /** Install the patches (once per worker) and the per-file hooks. */
-export function installUnitTierGuard({ beforeEach, afterEach, afterAll, testPath }) {
+export function installUnitTierGuard({ aroundAll, beforeEach, afterEach, afterAll, testPath }) {
   const s = state();
   if (!s.installed) {
     s.installed = true;
@@ -560,13 +620,22 @@ export function installUnitTierGuard({ beforeEach, afterEach, afterAll, testPath
     timers.clearTimeout = guardClear(timers.clearTimeout);
     timers.clearInterval = guardClear(timers.clearInterval);
     globalThis.setTimeout = guardTimer(globalThis.setTimeout, timersPromises.setTimeout);
-    globalThis.setInterval = guardTimer(globalThis.setInterval);
+    // Kept so packages/web/tests/setup/real-interval-guard.ts can tell it from a leaked fake.
+    s.setInterval = globalThis.setInterval = guardTimer(globalThis.setInterval);
     globalThis.clearTimeout = guardClear(globalThis.clearTimeout);
     globalThis.clearInterval = guardClear(globalThis.clearInterval);
     syncBuiltinESMExports();
   }
 
   enterFile(testPath);
+  // Every file, unit tier or not, runs as the owner of the work it starts, so
+  // a leak from any file into a unit-tier file names the file to fix. Not
+  // `enterWith` at the top level: it reaches the file's imports on some Node
+  // versions and nothing on others.
+  const owner = s.file;
+  aroundAll(async (runSuite) => {
+    await s.owner.run(owner, runSuite);
+  });
   // Registered first, so it runs before the file's own beforeEach and (hooks
   // run as a stack) this afterEach after the file's own: a limit the file's
   // afterEach cancels is cancelled when the test is judged.

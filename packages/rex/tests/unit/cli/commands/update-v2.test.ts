@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { cmdUpdate } from "../../../../src/cli/commands/update.js";
@@ -17,6 +17,7 @@ import { indexTree } from "../../../../src/schema/v2-rules.js";
 import { resolveStore } from "../../../../src/store/index.js";
 import { loadPrdModel } from "../../../../src/store/prd-model-reader.js";
 import { copyV2Fixture, editText } from "../../../helpers/v2-fixture.js";
+import { removeTempDir } from "../../../../../../tests/temp-dir.mjs";
 
 const CHANGE = "c0000000-0000-4000-8000-000000000001";
 const TASK = "c0000000-0000-4000-8000-000000000002";
@@ -60,8 +61,8 @@ describe("rex update --status on a v2 tree", () => {
 
   afterEach(async () => {
     logSpy.mockRestore();
-    await rm(cliDir, { recursive: true, force: true });
-    await rm(mcpDir, { recursive: true, force: true });
+    await removeTempDir(cliDir);
+    await removeTempDir(mcpDir);
   });
 
   const output = (): string => logSpy.mock.calls.map((c) => c[0] ?? "").join("\n");

@@ -8,7 +8,7 @@ Zone: Tests Lang Python Integration (`tests-lang-python-integration`)
 Files: 7, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in packages: optional-readers.test.ts, pack-facts.test.ts, pack-golden.test.ts (+4 more)
-Lines: 1673
+Lines: 1784
 
 </zone>
 
@@ -18,7 +18,7 @@ packages/lang-python/tests/integration/optional-readers.test.ts (TypeScript, 100
 packages/lang-python/tests/integration/pack-facts.test.ts (TypeScript, 278 lines, test)
 packages/lang-python/tests/integration/pack-golden.test.ts (TypeScript, 134 lines, test)
 packages/lang-python/tests/integration/python-clients.test.ts (TypeScript, 227 lines, test)
-packages/lang-python/tests/integration/python-frameworks.test.ts (TypeScript, 568 lines, test)
+packages/lang-python/tests/integration/python-frameworks.test.ts (TypeScript, 679 lines, test)
 packages/lang-python/tests/integration/python-resolver.test.ts (TypeScript, 315 lines, test)
 packages/lang-python/tests/integration/tree-sitter-python-grammar.test.ts (TypeScript, 51 lines, test)
 
@@ -42,6 +42,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 232 internal calls, 35 outgoing, 0 incoming (cohesion: 0.87, coupling: 0.13)
+- [call graph] 275 internal calls, 35 outgoing, 0 incoming (cohesion: 0.89, coupling: 0.11)
 
 </insights>

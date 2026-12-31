@@ -1,0 +1,19 @@
+{
+  "id": "viewer/web-views/web",
+  "name": "Web",
+  "description": "3 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/components/active-operations-tray.ts",
+    "packages/web/src/viewer/components/active-tasks-panel.ts",
+    "packages/web/src/viewer/components/elapsed-time.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/components/active-operations-tray.ts",
+    "packages/web/src/viewer/components/active-tasks-panel.ts",
+    "packages/web/src/viewer/components/elapsed-time.ts"
+  ],
+  "cohesion": 0.44,
+  "coupling": 0.56,
+  "fileCount": 3,
+  "lineCount": 634
+}

@@ -1,0 +1,22 @@
+{
+  "id": "sourcevision/analyzers-2/cli/cli",
+  "name": "Cli",
+  "description": "5 files, primarily TypeScript",
+  "files": [
+    "packages/sourcevision/src/analyzers/manifest.ts",
+    "packages/sourcevision/src/cli/help.ts",
+    "packages/sourcevision/src/cli/index.ts",
+    "packages/sourcevision/src/cli/serve.ts",
+    "packages/sourcevision/src/constants.ts"
+  ],
+  "entryPoints": [
+    "packages/sourcevision/src/analyzers/manifest.ts",
+    "packages/sourcevision/src/cli/help.ts",
+    "packages/sourcevision/src/cli/serve.ts",
+    "packages/sourcevision/src/constants.ts"
+  ],
+  "cohesion": 0.39,
+  "coupling": 0.61,
+  "fileCount": 5,
+  "lineCount": 912
+}

@@ -18,7 +18,6 @@ import { execFileSync, spawnSync } from "child_process";
 import { execFileSyncCli } from "../../packages/core/win-spawn.js";
 import {
   mkdtempSync,
-  rmSync,
   mkdirSync,
   symlinkSync,
   existsSync,
@@ -29,6 +28,7 @@ import {
 import { join, resolve, dirname, basename } from "path";
 import { tmpdir } from "os";
 import { pathToFileURL } from "url";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 /**
  * Render a path as a `file://` URL literal for embedding in generated `import()`
@@ -156,7 +156,7 @@ describe("published-package loadability (pack + extract + import)", () => {
       }, 120_000);
 
       afterAll(() => {
-        if (tmpRoot) rmSync(tmpRoot, { recursive: true, force: true });
+        if (tmpRoot) removeTempDirSync(tmpRoot);
       });
 
       const entry = getEsmEntry(pkg);
@@ -247,7 +247,7 @@ describe("published-package loadability (pack + extract + import)", () => {
     }, 120_000);
 
     afterAll(() => {
-      if (tmpRoot) rmSync(tmpRoot, { recursive: true, force: true });
+      if (tmpRoot) removeTempDirSync(tmpRoot);
     });
 
     it("assistant-assets.js getManifest() reads the bundled manifest", () => {

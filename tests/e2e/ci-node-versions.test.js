@@ -62,19 +62,20 @@ describe("ci.yml test job", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  // The exact check names CI must report. main's ruleset requires check names
-  // by string, so adding, removing or renaming a group here means editing that
-  // ruleset too.
+  // The exact check names CI must report. Until main's ruleset requires CI
+  // Gate in their place (TESTING.md, "Required CI check"), it requires check
+  // names by string, so adding, removing or renaming a group here means
+  // editing that ruleset too. Afterwards CI Gate covers every group.
   const GROUPS = ["root+llm-client", "root+lang", "rex+sourcevision", "hench", "web"];
   const namesOn = (node) => checks.filter((c) => String(c.combo.node) === node).map((c) => c.name).sort();
 
-  it("reports exactly these Node 22 check names; changing them means changing main's ruleset", () => {
+  it("reports exactly these Node 22 check names; changing them may mean changing main's ruleset", () => {
     const expected = ["Linux", "Windows"].flatMap((os) => GROUPS.map((group) => `Tests (${os}, ${group})`));
     expect(expected).toHaveLength(10);
     expect(namesOn(FLOOR)).toEqual(expected.sort());
   });
 
-  it("reports exactly these Node 26 check names; changing them means changing main's ruleset", () => {
+  it("reports exactly these Node 26 check names; changing them may mean changing main's ruleset", () => {
     const expected = GROUPS.map((group) => `Tests (Linux, Node 26, ${group})`);
     expect(namesOn(CURRENT)).toEqual(expected.sort());
   });

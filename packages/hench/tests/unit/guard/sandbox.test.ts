@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -20,6 +20,7 @@ import { detectSandboxBackend } from "../../../src/prd/llm-gateway.js";
 import { execRepoShellCmd } from "../../../src/guard/sandbox.js";
 import { exec } from "../../../src/process/exec.js";
 import { execArgv } from "../../../src/tools/exec-shell.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 const seatbelt = { name: "seatbelt" as const, available: true };
 const missing = { name: "bwrap" as const, available: false, reason: "bwrap is not on PATH" };
@@ -33,7 +34,7 @@ function tempProject(): string {
   return dir;
 }
 afterEach(() => {
-  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of made.splice(0)) removeTempDirSync(d);
 });
 
 /**

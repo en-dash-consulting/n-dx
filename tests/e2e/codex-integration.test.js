@@ -11,9 +11,9 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync, rmSync, symlinkSync } from "fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync, symlinkSync } from "fs";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, writeFile, chmod } from "node:fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 import { setupAssistantIntegrations, formatInitReport } from "../../packages/core/assistant-integration.js";
@@ -29,6 +29,7 @@ import {
   setupCodexIntegration,
   printCodexSetupSummary,
 } from "../../packages/core/codex-integration.js";
+import { removeTempDir, removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const isWin = process.platform === "win32";
@@ -273,7 +274,7 @@ describe("setupCodexIntegration", () => {
   });
 
   afterEach(() => {
-    rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDirSync(tmpDir);
   });
 
   it("creates .codex/config.toml", () => {
@@ -513,7 +514,7 @@ describe("ndx init --no-codex", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("skips Codex artifacts when --no-codex is passed", async () => {
@@ -540,7 +541,7 @@ describe("ndx init --no-codex", () => {
       expect(existsSync(join(tmpDir, ".codex", "config.toml"))).toBe(false);
       expect(existsSync(join(tmpDir, "AGENTS.md"))).toBe(false);
     } finally {
-      await rm(binDir, { recursive: true, force: true });
+      await removeTempDir(binDir);
     }
   });
 
@@ -569,7 +570,7 @@ describe("ndx init --no-codex", () => {
       // Summary line should show AGENTS.md and MCP server count
       expect(output).toMatch(/Codex\s+AGENTS\.md, \d+ skills, \d+ MCP servers/);
     } finally {
-      await rm(binDir, { recursive: true, force: true });
+      await removeTempDir(binDir);
     }
   });
 
@@ -607,7 +608,7 @@ describe("ndx init --no-codex", () => {
         if (command === "init") expect(result.stdout).toMatch(/Model +not set/);
       }
     } finally {
-      await rm(binDir, { recursive: true, force: true });
+      await removeTempDir(binDir);
     }
   });
 
@@ -634,7 +635,7 @@ describe("ndx init --no-codex", () => {
       expect(readFileSync(join(tmpDir, ".agents/skills/ndx-work/SKILL.md"), "utf8")).not.toBe("stale skill");
       if (inline) expect(output).toContain("cannot safely merge");
     } finally {
-      await rm(binDir, { recursive: true, force: true });
+      await removeTempDir(binDir);
     }
   });
 });

@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { existsSync } from "node:fs";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createTmpDir, removeTmpDir, runResult, setupRexDir } from "./e2e-helpers.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 // Placeholder only: a real-looking key would trip secret scanners.
 const SECRET = "tsk-placeholder-status-0123456789";
@@ -17,7 +18,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await removeTmpDir(project);
-  await rm(home, { recursive: true, force: true });
+  await removeTempDir(home);
 });
 
 function status(extraEnv = {}) {

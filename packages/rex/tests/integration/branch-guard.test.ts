@@ -11,7 +11,7 @@
  * fixtures.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -27,6 +27,7 @@ import { cmdMigrateSlugs } from "../../src/cli/commands/migrate-slugs.js";
 import { cmdMigrateFolderTreeFilenames } from "../../src/cli/commands/migrate-folder-tree-filenames.js";
 import { cmdMigrateToMd } from "../../src/cli/commands/migrate-to-md.js";
 import { writePRD } from "../helpers/rex-dir-test-support.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const FEATURE_BRANCH = "feature/branch-guard-test";
 
@@ -63,7 +64,7 @@ describe("branch guard: whole-tree rewrite commands", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   it("guards MCP applies, accepts an explicit opt-in, and permits previews", async () => {

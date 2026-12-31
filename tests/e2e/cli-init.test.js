@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, readFile, writeFile, chmod } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile, chmod } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir, homedir } from "node:os";
 import { DEFAULT_TIMEOUT, withSandboxedClaudeConfig } from "./e2e-helpers.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 /**
  * A full `ndx init` spawns rex, hench and sourcevision init in turn and tries
@@ -142,7 +143,7 @@ async function codexFixture(prefix, { captureArgs = false } = {}) {
 }
 
 async function removeDirs(...dirs) {
-  for (const dir of dirs) await rm(dir, { recursive: true, force: true });
+  for (const dir of dirs) await removeTempDir(dir);
 }
 
 describe("fake-CLI fixture hygiene", () => {
@@ -882,7 +883,7 @@ describe("claude CLI discovery diagnostics", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   /**
@@ -937,7 +938,7 @@ describe("claude CLI discovery diagnostics", () => {
       // The removed hard-fail diagnostic must not resurface.
       expect(result.stdout).not.toContain("claude CLI not found");
     } finally {
-      await rm(binDir, { recursive: true, force: true });
+      await removeTempDir(binDir);
     }
   }, 60_000);
 
@@ -1085,7 +1086,7 @@ describe("claude CLI discovery diagnostics", () => {
       expect(result.stderr).toContain("CLAUDE_CLI_PATH");
       expect(result.stderr).toMatch(/brew install claude|npm install -g claude/);
     } finally {
-      await rm(binDir, { recursive: true, force: true });
+      await removeTempDir(binDir);
     }
   });
 });

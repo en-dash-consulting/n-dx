@@ -1,0 +1,53 @@
+schema: "rex/v2"
+items:
+  "1543c75f-3ad9-4816-bb89-7f73a5f57447":
+    status: "completed"
+    startedAt: "2026-12-31T01:25:36.618Z"
+    completedAt: "2026-12-31T01:25:36.618Z"
+    endedAt: "2026-12-31T01:25:36.618Z"
+    activeIntervals: [{"end":"2026-12-31T01:25:36.618Z","start":"2026-12-31T01:25:36.618Z"}]
+    appliedAt: "2026-12-31T01:25:36.618Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T01:09:26.070Z"
+    lastModified: "2026-12-31T01:25:36.618Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4e7592cf-1677-40a2-9e47-ee4c0a846896":
+    status: "completed"
+    startedAt: "2026-12-31T01:15:47.339Z"
+    completedAt: "2026-12-31T01:18:52.851Z"
+    endedAt: "2026-12-31T01:18:52.851Z"
+    activeIntervals: [{"end":"2026-12-31T01:18:52.851Z","start":"2026-12-31T01:15:47.339Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "flakySection keeps reported failed-job ids by failure day (union, pruned to the window) instead of `since`; title \"Flaky tests\", headline counts rerun and main-only apart; wording fixed in intro, empty message, headers, workflow comment, TESTING.md."
+    lastModified: "2026-12-31T01:18:52.851Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "854a25c6-c648-44de-af47-f6bf85e1ac26":
+    status: "completed"
+    startedAt: "2026-12-31T01:22:30.559Z"
+    completedAt: "2026-12-31T01:25:36.618Z"
+    endedAt: "2026-12-31T01:25:36.618Z"
+    activeIntervals: [{"end":"2026-12-31T01:25:36.618Z","start":"2026-12-31T01:22:30.559Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "decide step counts only successful runs on main (query + jq); skipped coverage with no numbers is incomplete with a \"Coverage not measured\" headline; tests added."
+    lastModified: "2026-12-31T01:25:36.618Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "cd90b481-d447-4d11-a73b-3061ed9274d4":
+    status: "completed"
+    startedAt: "2026-12-31T01:10:59.458Z"
+    completedAt: "2026-12-31T01:15:33.955Z"
+    endedAt: "2026-12-31T01:15:33.955Z"
+    activeIntervals: [{"end":"2026-12-31T01:15:33.955Z","start":"2026-12-31T01:10:59.458Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "syncIssue posts the comment before the PATCH; savedAt in hidden state plus a per-comment marker dedupes a post whose save failed; keyed news; publishReport writes the summary even on failure and rethrows."
+    lastModified: "2026-12-31T01:15:33.955Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ecb5b4b4-170e-4df5-97d7-0e87e32fc0ed":
+    status: "completed"
+    startedAt: "2026-12-31T01:19:07.490Z"
+    completedAt: "2026-12-31T01:22:04.315Z"
+    endedAt: "2026-12-31T01:22:04.315Z"
+    activeIntervals: [{"end":"2026-12-31T01:22:04.315Z","start":"2026-12-31T01:19:07.490Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Sections list unchecked key prefixes; renderReport keeps earlier reported keys under them, names them in the report, and does not count them as problems."
+    lastModified: "2026-12-31T01:22:04.315Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

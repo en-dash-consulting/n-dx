@@ -1,0 +1,35 @@
+{
+  "id": "tests-lang-php-unit",
+  "name": "Tests Lang Php Unit",
+  "description": "Non-source files in packages: index.test.ts, php-assignments.test.ts, php-builtins.test.ts (+13 more)",
+  "files": [
+    "packages/lang-php/tests/unit/index.test.ts",
+    "packages/lang-php/tests/unit/php-assignments.test.ts",
+    "packages/lang-php/tests/unit/php-builtins.test.ts",
+    "packages/lang-php/tests/unit/php-compat.test.ts",
+    "packages/lang-php/tests/unit/php-config.test.ts",
+    "packages/lang-php/tests/unit/php-cron.test.ts",
+    "packages/lang-php/tests/unit/php-docroot.test.ts",
+    "packages/lang-php/tests/unit/php-grammar-pin.test.ts",
+    "packages/lang-php/tests/unit/php-include-config.test.ts",
+    "packages/lang-php/tests/unit/php-legacy-syntax.test.ts",
+    "packages/lang-php/tests/unit/php-legacy.test.ts",
+    "packages/lang-php/tests/unit/php-linear-scans.test.ts",
+    "packages/lang-php/tests/unit/php-outbound.test.ts",
+    "packages/lang-php/tests/unit/php-sql.test.ts",
+    "packages/lang-php/tests/unit/php-symbols.test.ts",
+    "packages/lang-php/tests/unit/php-version-sources.test.ts"
+  ],
+  "entryPoints": [],
+  "cohesion": 1,
+  "coupling": 0,
+  "fileCount": 16,
+  "lineCount": 1210,
+  "riskMetrics": {
+    "cohesion": 1,
+    "coupling": 0,
+    "riskScore": 0,
+    "riskLevel": "healthy",
+    "failsThreshold": false
+  }
+}

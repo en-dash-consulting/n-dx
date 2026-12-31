@@ -16,6 +16,7 @@ import { detectSandboxBackend } from "../../../src/prd/llm-gateway.js";
 // tooling; the injection cases below run everywhere, since their whole point is
 // that no shell is involved.
 import { itNeedsPosixShell } from "../../helpers/posix-shell.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 function createGitGuard(allowedGitSubcommands: string[]): ToolGuard {
   return {
@@ -159,7 +160,7 @@ describe("toolGit", () => {
           expect(existsSync(join(real, "hook-ran.txt"))).toBe(true);
           expect(existsSync(join(outside, "escaped"))).toBe(false);
         } finally {
-          await rm(outside, { recursive: true, force: true });
+          await removeTempDir(outside);
         }
       });
     });

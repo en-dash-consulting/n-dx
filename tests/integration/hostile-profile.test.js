@@ -4,7 +4,7 @@
  * macOS and Linux only (its decoys are shell scripts).
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -16,6 +16,7 @@ import {
   buildHostileProfile,
   hostileVitestArgs,
 } from "../../scripts/hostile-profile.mjs";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 describe("hostile profile vitest arguments", () => {
   it("excludes the sourcevision evals, as the root runner does", () => {
@@ -44,8 +45,8 @@ describe.runIf(process.platform !== "win32")("hostile profile", () => {
   });
 
   afterAll(() => {
-    rmSync(profile.dir, { recursive: true, force: true });
-    rmSync(repo, { recursive: true, force: true });
+    removeTempDirSync(profile.dir);
+    removeTempDirSync(repo);
   });
 
   it("puts decoys first on PATH that log and exit 97", () => {

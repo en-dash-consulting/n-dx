@@ -1,0 +1,27 @@
+{
+  "id": "tests-graview-integration",
+  "name": "Tests Graview Integration",
+  "description": "Non-source files in packages: cli-args.test.ts, emit.test.ts, fit-check.test.ts (+5 more)",
+  "files": [
+    "packages/graview/tests/integration/cli-args.test.ts",
+    "packages/graview/tests/integration/emit.test.ts",
+    "packages/graview/tests/integration/fit-check.test.ts",
+    "packages/graview/tests/integration/graview-app-trust.test.ts",
+    "packages/graview/tests/integration/graview-bin-trust.test.ts",
+    "packages/graview/tests/integration/graview-child-env.test.ts",
+    "packages/graview/tests/integration/graview-none.test.ts",
+    "packages/graview/tests/integration/graview-npx-cwd.test.ts"
+  ],
+  "entryPoints": [],
+  "cohesion": 1,
+  "coupling": 0,
+  "fileCount": 8,
+  "lineCount": 608,
+  "riskMetrics": {
+    "cohesion": 1,
+    "coupling": 0,
+    "riskScore": 0,
+    "riskLevel": "healthy",
+    "failsThreshold": false
+  }
+}

@@ -5,13 +5,14 @@
   "files": [
     "packages/web/build.js",
     "packages/web/dev.js",
-    "packages/web/playwright.config.ts"
+    "packages/web/playwright.config.ts",
+    "packages/web/playwright.manual.config.ts"
   ],
   "entryPoints": [],
   "cohesion": 0,
   "coupling": 0,
-  "fileCount": 3,
-  "lineCount": 407,
+  "fileCount": 4,
+  "lineCount": 494,
   "riskMetrics": {
     "cohesion": 0,
     "coupling": 0,

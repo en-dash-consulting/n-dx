@@ -4,7 +4,7 @@
       "file": "packages/graview-face/src/faces/scene.tsx",
       "name": "SceneApp",
       "kind": "function",
-      "line": 15,
+      "line": 16,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -41,72 +41,8 @@
       "conventionExports": []
     },
     {
-      "file": "packages/graview-face/src/ui/kit.tsx",
-      "name": "Badge",
-      "kind": "function",
-      "line": 103,
-      "isDefaultExport": false,
-      "conventionExports": []
-    },
-    {
-      "file": "packages/graview-face/src/ui/kit.tsx",
-      "name": "Empty",
-      "kind": "function",
-      "line": 128,
-      "isDefaultExport": false,
-      "conventionExports": []
-    },
-    {
-      "file": "packages/graview-face/src/ui/kit.tsx",
-      "name": "Facts",
-      "kind": "function",
-      "line": 198,
-      "isDefaultExport": false,
-      "conventionExports": []
-    },
-    {
-      "file": "packages/graview-face/src/ui/kit.tsx",
-      "name": "Grid",
-      "kind": "function",
-      "line": 141,
-      "isDefaultExport": false,
-      "conventionExports": []
-    },
-    {
-      "file": "packages/graview-face/src/ui/kit.tsx",
-      "name": "Hero",
-      "kind": "function",
-      "line": 62,
-      "isDefaultExport": false,
-      "conventionExports": []
-    },
-    {
-      "file": "packages/graview-face/src/ui/kit.tsx",
-      "name": "Icon",
-      "kind": "function",
-      "line": 40,
-      "isDefaultExport": false,
-      "conventionExports": []
-    },
-    {
-      "file": "packages/graview-face/src/ui/kit.tsx",
-      "name": "KindIcon",
-      "kind": "function",
-      "line": 49,
-      "isDefaultExport": false,
-      "conventionExports": []
-    },
-    {
-      "file": "packages/graview-face/src/ui/kit.tsx",
-      "name": "Meter",
-      "kind": "function",
-      "line": 112,
-      "isDefaultExport": false,
-      "conventionExports": []
-    },
-    {
-      "file": "packages/graview-face/src/ui/kit.tsx",
-      "name": "Page",
+      "file": "packages/graview-face/src/ui/iso-frame.tsx",
+      "name": "IsoFrame",
       "kind": "function",
       "line": 54,
       "isDefaultExport": false,
@@ -114,9 +50,97 @@
     },
     {
       "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "AreaBadges",
+      "kind": "function",
+      "line": 229,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "Badge",
+      "kind": "function",
+      "line": 105,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "Empty",
+      "kind": "function",
+      "line": 130,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "Facts",
+      "kind": "function",
+      "line": 239,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "Grid",
+      "kind": "function",
+      "line": 143,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "Hero",
+      "kind": "function",
+      "line": 64,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "Icon",
+      "kind": "function",
+      "line": 42,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "KindIcon",
+      "kind": "function",
+      "line": 51,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "Mark",
+      "kind": "function",
+      "line": 159,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "Meter",
+      "kind": "function",
+      "line": 114,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
+      "name": "Page",
+      "kind": "function",
+      "line": 56,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/kit.tsx",
       "name": "RecordCard",
       "kind": "function",
-      "line": 173,
+      "line": 199,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -124,7 +148,7 @@
       "file": "packages/graview-face/src/ui/kit.tsx",
       "name": "RecordRow",
       "kind": "function",
-      "line": 150,
+      "line": 173,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -132,7 +156,7 @@
       "file": "packages/graview-face/src/ui/kit.tsx",
       "name": "Rows",
       "kind": "function",
-      "line": 145,
+      "line": 147,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -140,7 +164,7 @@
       "file": "packages/graview-face/src/ui/kit.tsx",
       "name": "Section",
       "kind": "function",
-      "line": 87,
+      "line": 89,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -148,7 +172,7 @@
       "file": "packages/graview-face/src/ui/kit.tsx",
       "name": "Stat",
       "kind": "function",
-      "line": 77,
+      "line": 79,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -156,7 +180,7 @@
       "file": "packages/graview-face/src/ui/kit.tsx",
       "name": "Stats",
       "kind": "function",
-      "line": 73,
+      "line": 75,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -164,7 +188,7 @@
       "file": "packages/graview-face/src/ui/kit.tsx",
       "name": "StatusBadge",
       "kind": "function",
-      "line": 107,
+      "line": 109,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -188,7 +212,7 @@
       "file": "packages/graview-face/src/ui/screens/attention.tsx",
       "name": "SpendScreen",
       "kind": "function",
-      "line": 55,
+      "line": 64,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -196,7 +220,7 @@
       "file": "packages/graview-face/src/ui/screens/capability.tsx",
       "name": "CapabilityScreen",
       "kind": "function",
-      "line": 16,
+      "line": 17,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -212,7 +236,15 @@
       "file": "packages/graview-face/src/ui/screens/change.tsx",
       "name": "ChangesScreen",
       "kind": "function",
-      "line": 150,
+      "line": 151,
+      "isDefaultExport": false,
+      "conventionExports": []
+    },
+    {
+      "file": "packages/graview-face/src/ui/screens/code-map.tsx",
+      "name": "CodeMapScreen",
+      "kind": "function",
+      "line": 5,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -260,7 +292,7 @@
       "file": "packages/graview-face/src/ui/screens/home.tsx",
       "name": "HomeScreen",
       "kind": "function",
-      "line": 20,
+      "line": 21,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -276,7 +308,7 @@
       "file": "packages/graview-face/src/ui/screens/zone.tsx",
       "name": "ZoneScreen",
       "kind": "function",
-      "line": 12,
+      "line": 13,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -284,7 +316,7 @@
       "file": "packages/graview-face/src/ui/shell.tsx",
       "name": "Group",
       "kind": "function",
-      "line": 32,
+      "line": 33,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -292,7 +324,7 @@
       "file": "packages/graview-face/src/ui/shell.tsx",
       "name": "Item",
       "kind": "function",
-      "line": 21,
+      "line": 22,
       "isDefaultExport": false,
       "conventionExports": []
     },
@@ -479,6 +511,12 @@
       "usageCount": 2
     },
     {
+      "from": "packages/graview-face/src/ui/iso-frame.tsx",
+      "to": "packages/graview-face/src/ui/kit.tsx",
+      "componentName": "Empty",
+      "usageCount": 1
+    },
+    {
       "from": "packages/graview-face/src/ui/pages.tsx",
       "to": "packages/graview-face/src/ui/screens/attention.tsx",
       "componentName": "AttentionScreen",
@@ -512,6 +550,12 @@
       "from": "packages/graview-face/src/ui/pages.tsx",
       "to": "packages/graview-face/src/ui/screens/change.tsx",
       "componentName": "ChangesScreen",
+      "usageCount": 1
+    },
+    {
+      "from": "packages/graview-face/src/ui/pages.tsx",
+      "to": "packages/graview-face/src/ui/screens/code-map.tsx",
+      "componentName": "CodeMapScreen",
       "usageCount": 1
     },
     {
@@ -578,19 +622,19 @@
       "from": "packages/graview-face/src/ui/screens/attention.tsx",
       "to": "packages/graview-face/src/ui/kit.tsx",
       "componentName": "RecordRow",
-      "usageCount": 6
+      "usageCount": 7
     },
     {
       "from": "packages/graview-face/src/ui/screens/attention.tsx",
       "to": "packages/graview-face/src/ui/kit.tsx",
       "componentName": "Rows",
-      "usageCount": 6
+      "usageCount": 7
     },
     {
       "from": "packages/graview-face/src/ui/screens/attention.tsx",
       "to": "packages/graview-face/src/ui/kit.tsx",
       "componentName": "Section",
-      "usageCount": 7
+      "usageCount": 8
     },
     {
       "from": "packages/graview-face/src/ui/screens/attention.tsx",
@@ -791,6 +835,24 @@
       "usageCount": 1
     },
     {
+      "from": "packages/graview-face/src/ui/screens/code-map.tsx",
+      "to": "packages/graview-face/src/ui/iso-frame.tsx",
+      "componentName": "IsoFrame",
+      "usageCount": 1
+    },
+    {
+      "from": "packages/graview-face/src/ui/screens/code-map.tsx",
+      "to": "packages/graview-face/src/ui/kit.tsx",
+      "componentName": "Hero",
+      "usageCount": 1
+    },
+    {
+      "from": "packages/graview-face/src/ui/screens/code-map.tsx",
+      "to": "packages/graview-face/src/ui/kit.tsx",
+      "componentName": "Page",
+      "usageCount": 1
+    },
+    {
       "from": "packages/graview-face/src/ui/screens/generic.tsx",
       "to": "packages/graview-face/src/ui/declared.tsx",
       "componentName": "DeclaredBlocks",
@@ -1008,15 +1070,21 @@
     },
     {
       "from": "packages/graview-face/src/ui/screens/zone.tsx",
+      "to": "packages/graview-face/src/ui/iso-frame.tsx",
+      "componentName": "IsoFrame",
+      "usageCount": 1
+    },
+    {
+      "from": "packages/graview-face/src/ui/screens/zone.tsx",
       "to": "packages/graview-face/src/ui/kit.tsx",
       "componentName": "Badge",
-      "usageCount": 8
+      "usageCount": 10
     },
     {
       "from": "packages/graview-face/src/ui/screens/zone.tsx",
       "to": "packages/graview-face/src/ui/kit.tsx",
       "componentName": "Empty",
-      "usageCount": 4
+      "usageCount": 3
     },
     {
       "from": "packages/graview-face/src/ui/screens/zone.tsx",
@@ -1029,6 +1097,12 @@
       "to": "packages/graview-face/src/ui/kit.tsx",
       "componentName": "Hero",
       "usageCount": 1
+    },
+    {
+      "from": "packages/graview-face/src/ui/screens/zone.tsx",
+      "to": "packages/graview-face/src/ui/kit.tsx",
+      "componentName": "Mark",
+      "usageCount": 2
     },
     {
       "from": "packages/graview-face/src/ui/screens/zone.tsx",
@@ -1058,7 +1132,7 @@
       "from": "packages/graview-face/src/ui/screens/zone.tsx",
       "to": "packages/graview-face/src/ui/kit.tsx",
       "componentName": "Section",
-      "usageCount": 8
+      "usageCount": 9
     },
     {
       "from": "packages/graview-face/src/ui/screens/zone.tsx",
@@ -1168,6 +1242,11 @@
         {
           "file": "packages/web/src/hub/routes.ts",
           "method": "DELETE",
+          "path": "/api/hub/hold"
+        },
+        {
+          "file": "packages/web/src/hub/routes.ts",
+          "method": "DELETE",
           "path": "/api/hub/projects/:id"
         },
         {
@@ -1178,7 +1257,17 @@
         {
           "file": "packages/web/src/hub/routes.ts",
           "method": "GET",
+          "path": "/api/hub/extensions[?project=<id>]"
+        },
+        {
+          "file": "packages/web/src/hub/routes.ts",
+          "method": "GET",
           "path": "/api/hub/health"
+        },
+        {
+          "file": "packages/web/src/hub/routes.ts",
+          "method": "GET",
+          "path": "/api/hub/live-work"
         },
         {
           "file": "packages/web/src/hub/routes.ts",
@@ -1204,6 +1293,31 @@
           "file": "packages/web/src/hub/routes.ts",
           "method": "GET",
           "path": "/api/hub/queue"
+        },
+        {
+          "file": "packages/web/src/hub/routes.ts",
+          "method": "POST",
+          "path": "/api/hub/extensions/:name/frame?project=<id>"
+        },
+        {
+          "file": "packages/web/src/hub/routes.ts",
+          "method": "POST",
+          "path": "/api/hub/extensions/:name/stop"
+        },
+        {
+          "file": "packages/web/src/hub/routes.ts",
+          "method": "POST",
+          "path": "/api/hub/handover"
+        },
+        {
+          "file": "packages/web/src/hub/routes.ts",
+          "method": "POST",
+          "path": "/api/hub/hold"
+        },
+        {
+          "file": "packages/web/src/hub/routes.ts",
+          "method": "POST",
+          "path": "/api/hub/mounts/:name"
         },
         {
           "file": "packages/web/src/hub/routes.ts",
@@ -1275,6 +1389,47 @@
       ]
     },
     {
+      "file": "packages/web/src/server/routes-agent-prompt.ts",
+      "prefix": "/api/",
+      "handler": "handleAgentPromptRoute",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-agent-prompt.ts",
+          "method": "GET",
+          "path": "/api/agent-prompt"
+        },
+        {
+          "file": "packages/web/src/server/routes-agent-prompt.ts",
+          "method": "PUT",
+          "path": "/api/agent-prompt"
+        }
+      ]
+    },
+    {
+      "file": "packages/web/src/server/routes-branch-health.ts",
+      "prefix": "/api/",
+      "handler": "handleBranchHealthRoute",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-branch-health.ts",
+          "method": "GET",
+          "path": "/api/branch-health"
+        }
+      ]
+    },
+    {
+      "file": "packages/web/src/server/routes-changesets.ts",
+      "prefix": "/api/",
+      "handler": "handleChangesetsRoute",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-changesets.ts",
+          "method": "GET",
+          "path": "/api/changesets"
+        }
+      ]
+    },
+    {
       "file": "packages/web/src/server/routes-cli-timeout.ts",
       "prefix": "/api/cli/timeouts",
       "handler": "handleCliTimeoutRoute",
@@ -1299,7 +1454,7 @@
         {
           "file": "packages/web/src/server/routes-commands.ts",
           "method": "GET",
-          "path": "/api/commands/auth"
+          "path": "/api/commands/auth/cached"
         },
         {
           "file": "packages/web/src/server/routes-commands.ts",
@@ -1344,6 +1499,11 @@
         {
           "file": "packages/web/src/server/routes-commands.ts",
           "method": "GET",
+          "path": "/api/commands/sidecar-command/status"
+        },
+        {
+          "file": "packages/web/src/server/routes-commands.ts",
+          "method": "GET",
           "path": "/api/commands/sv-analyze/status"
         },
         {
@@ -1354,12 +1514,22 @@
         {
           "file": "packages/web/src/server/routes-commands.ts",
           "method": "POST",
+          "path": "/api/commands/auth"
+        },
+        {
+          "file": "packages/web/src/server/routes-commands.ts",
+          "method": "POST",
           "path": "/api/commands/ci"
         },
         {
           "file": "packages/web/src/server/routes-commands.ts",
           "method": "POST",
           "path": "/api/commands/ci/stop"
+        },
+        {
+          "file": "packages/web/src/server/routes-commands.ts",
+          "method": "POST",
+          "path": "/api/commands/destroy-sample"
         },
         {
           "file": "packages/web/src/server/routes-commands.ts",
@@ -1380,6 +1550,11 @@
           "file": "packages/web/src/server/routes-commands.ts",
           "method": "POST",
           "path": "/api/commands/init"
+        },
+        {
+          "file": "packages/web/src/server/routes-commands.ts",
+          "method": "POST",
+          "path": "/api/commands/install-sample"
         },
         {
           "file": "packages/web/src/server/routes-commands.ts",
@@ -1424,6 +1599,11 @@
         {
           "file": "packages/web/src/server/routes-commands.ts",
           "method": "POST",
+          "path": "/api/commands/sidecar-command/stop"
+        },
+        {
+          "file": "packages/web/src/server/routes-commands.ts",
+          "method": "POST",
           "path": "/api/commands/sv-analyze"
         },
         {
@@ -1447,6 +1627,108 @@
           "file": "packages/web/src/server/routes-config.ts",
           "method": "GET",
           "path": "/api/ndx-config"
+        }
+      ]
+    },
+    {
+      "file": "packages/web/src/server/routes-connections.ts",
+      "prefix": "/api/connections",
+      "handler": "signInRoute",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "DELETE",
+          "path": "/api/connections/:id[?credential=REDACTED"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "DELETE",
+          "path": "/api/connections/credentials/:name"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "GET",
+          "path": "/api/connections"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "GET",
+          "path": "/api/connections/:id/tools"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "GET",
+          "path": "/api/connections/credentials"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "GET",
+          "path": "/api/connections/profiles"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "GET",
+          "path": "/api/connections/sync"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "GET",
+          "path": "/api/connections/tracker"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "POST",
+          "path": "/api/connections"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "POST",
+          "path": "/api/connections/:id/oauth/finish"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "POST",
+          "path": "/api/connections/:id/oauth/start"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "POST",
+          "path": "/api/connections/:id/sign-out"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "POST",
+          "path": "/api/connections/:id/test"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "POST",
+          "path": "/api/connections/credentials/delete-unused"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "POST",
+          "path": "/api/connections/test"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "PUT",
+          "path": "/api/connections/:id/profile"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "PUT",
+          "path": "/api/connections/:id/token"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "PUT",
+          "path": "/api/connections/:id/tools/:tool"
+        },
+        {
+          "file": "packages/web/src/server/routes-connections.ts",
+          "method": "PUT",
+          "path": "/api/connections/sync"
         }
       ]
     },
@@ -1512,7 +1794,7 @@
         {
           "file": "packages/web/src/server/routes-hench-prep.ts",
           "method": "GET",
-          "path": "/api/hench/ready?limit=N"
+          "path": "/api/hench/ready?limit=N&offset=M"
         },
         {
           "file": "packages/web/src/server/routes-hench-prep.ts",
@@ -1523,6 +1805,23 @@
           "file": "packages/web/src/server/routes-hench-prep.ts",
           "method": "PUT",
           "path": "/api/hench/prep/:taskId"
+        }
+      ]
+    },
+    {
+      "file": "packages/web/src/server/routes-hench-queue.ts",
+      "prefix": "/api/hench/",
+      "handler": "handleHenchQueueRoute",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-hench-queue.ts",
+          "method": "GET",
+          "path": "/api/hench/queue"
+        },
+        {
+          "file": "packages/web/src/server/routes-hench-queue.ts",
+          "method": "PUT",
+          "path": "/api/hench/queue"
         }
       ]
     },
@@ -1550,6 +1849,11 @@
           "file": "packages/web/src/server/routes-hench.ts",
           "method": "GET",
           "path": "/api/hench/config"
+        },
+        {
+          "file": "packages/web/src/server/routes-hench.ts",
+          "method": "GET",
+          "path": "/api/hench/estimates"
         },
         {
           "file": "packages/web/src/server/routes-hench.ts",
@@ -1590,6 +1894,11 @@
           "file": "packages/web/src/server/routes-hench.ts",
           "method": "GET",
           "path": "/api/hench/metrics/snapshots"
+        },
+        {
+          "file": "packages/web/src/server/routes-hench.ts",
+          "method": "GET",
+          "path": "/api/hench/plan-queue"
         },
         {
           "file": "packages/web/src/server/routes-hench.ts",
@@ -1649,6 +1958,11 @@
         {
           "file": "packages/web/src/server/routes-hench.ts",
           "method": "POST",
+          "path": "/api/hench/config/accept"
+        },
+        {
+          "file": "packages/web/src/server/routes-hench.ts",
+          "method": "POST",
           "path": "/api/hench/execute"
         },
         {
@@ -1664,12 +1978,32 @@
         {
           "file": "packages/web/src/server/routes-hench.ts",
           "method": "POST",
+          "path": "/api/hench/execute/held/ack"
+        },
+        {
+          "file": "packages/web/src/server/routes-hench.ts",
+          "method": "POST",
+          "path": "/api/hench/execute/held/restore"
+        },
+        {
+          "file": "packages/web/src/server/routes-hench.ts",
+          "method": "POST",
+          "path": "/api/hench/execute/held/take"
+        },
+        {
+          "file": "packages/web/src/server/routes-hench.ts",
+          "method": "POST",
           "path": "/api/hench/runs/:id/mark-stuck"
         },
         {
           "file": "packages/web/src/server/routes-hench.ts",
           "method": "POST",
           "path": "/api/hench/runs/reconcile"
+        },
+        {
+          "file": "packages/web/src/server/routes-hench.ts",
+          "method": "POST",
+          "path": "/api/hench/sandbox/off"
         },
         {
           "file": "packages/web/src/server/routes-hench.ts",
@@ -1869,6 +2203,59 @@
       ]
     },
     {
+      "file": "packages/web/src/server/routes-rex/apply.ts",
+      "prefix": "/api/rex/changes/",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-rex/apply.ts",
+          "method": "POST",
+          "path": "/api/rex/changes/:id/apply"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/apply.ts",
+          "method": "POST",
+          "path": "/api/rex/changes/:id/apply/preview"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/apply.ts",
+          "method": "POST",
+          "path": "/api/rex/changes/apply-all"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/apply.ts",
+          "method": "POST",
+          "path": "/api/rex/changes/apply-all/preview"
+        }
+      ]
+    },
+    {
+      "file": "packages/web/src/server/routes-rex/execution.ts",
+      "prefix": "/api/rex/execute/handover/",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-rex/execution.ts",
+          "method": "POST",
+          "path": "/api/rex/execute/handover/restore"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/execution.ts",
+          "method": "POST",
+          "path": "/api/rex/execute/handover/resume-held"
+        }
+      ]
+    },
+    {
+      "file": "packages/web/src/server/routes-rex/impact.ts",
+      "prefix": "/api/rex/",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-rex/impact.ts",
+          "method": "GET",
+          "path": "/api/rex/impact"
+        }
+      ]
+    },
+    {
       "file": "packages/web/src/server/routes-rex/index-markdown.ts",
       "prefix": "/api/rex/items/:id/",
       "routes": [
@@ -1876,6 +2263,73 @@
           "file": "packages/web/src/server/routes-rex/index-markdown.ts",
           "method": "GET",
           "path": "/api/rex/items/:id/index-md"
+        }
+      ]
+    },
+    {
+      "file": "packages/web/src/server/routes-rex/placement.ts",
+      "prefix": "/api/rex/changes/",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-rex/placement.ts",
+          "method": "GET",
+          "path": "/api/rex/changes/:id/placement"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/placement.ts",
+          "method": "GET",
+          "path": "/api/rex/changes/placements"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/placement.ts",
+          "method": "POST",
+          "path": "/api/rex/changes/:id/place"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/placement.ts",
+          "method": "POST",
+          "path": "/api/rex/changes/:id/placement/check"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/placement.ts",
+          "method": "POST",
+          "path": "/api/rex/changes/:id/placement/draft"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/placement.ts",
+          "method": "POST",
+          "path": "/api/rex/changes/:id/propose"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/placement.ts",
+          "method": "POST",
+          "path": "/api/rex/changes/:id/unplace"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/placement.ts",
+          "method": "POST",
+          "path": "/api/rex/changes/place-best"
+        }
+      ]
+    },
+    {
+      "file": "packages/web/src/server/routes-rex/product-areas.ts",
+      "prefix": "/api/rex/product/",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-rex/product-areas.ts",
+          "method": "GET",
+          "path": "/api/rex/product/areas/scan?offset=10"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/product-areas.ts",
+          "method": "POST",
+          "path": "/api/rex/product/areas"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/product-areas.ts",
+          "method": "POST",
+          "path": "/api/rex/product/areas/scan"
         }
       ]
     },
@@ -1891,7 +2345,17 @@
         {
           "file": "packages/web/src/server/routes-rex/product.ts",
           "method": "GET",
+          "path": "/api/rex/changes/summary"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/product.ts",
+          "method": "GET",
           "path": "/api/rex/product"
+        },
+        {
+          "file": "packages/web/src/server/routes-rex/product.ts",
+          "method": "GET",
+          "path": "/api/rex/product/area/<slug-or-id>"
         },
         {
           "file": "packages/web/src/server/routes-rex/product.ts",
@@ -1948,6 +2412,11 @@
         {
           "file": "packages/web/src/server/routes-sourcevision.ts",
           "method": "GET",
+          "path": "/api/sv/<path>"
+        },
+        {
+          "file": "packages/web/src/server/routes-sourcevision.ts",
+          "method": "GET",
           "path": "/api/sv/components"
         },
         {
@@ -1973,7 +2442,7 @@
         {
           "file": "packages/web/src/server/routes-sourcevision.ts",
           "method": "GET",
-          "path": "/api/sv/pr-markdown"
+          "path": "/api/sv/needs-work"
         },
         {
           "file": "packages/web/src/server/routes-sourcevision.ts",
@@ -2042,6 +2511,48 @@
       ]
     },
     {
+      "file": "packages/web/src/server/routes-tracker.ts",
+      "prefix": "/api/tracker",
+      "handler": "handleTrackerRoute",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-tracker.ts",
+          "method": "GET",
+          "path": "/api/tracker/activity"
+        },
+        {
+          "file": "packages/web/src/server/routes-tracker.ts",
+          "method": "GET",
+          "path": "/api/tracker/cards/form?requestId="
+        },
+        {
+          "file": "packages/web/src/server/routes-tracker.ts",
+          "method": "GET",
+          "path": "/api/tracker/changes"
+        },
+        {
+          "file": "packages/web/src/server/routes-tracker.ts",
+          "method": "GET",
+          "path": "/api/tracker/changes/:id/state"
+        },
+        {
+          "file": "packages/web/src/server/routes-tracker.ts",
+          "method": "POST",
+          "path": "/api/tracker/cards/decide"
+        },
+        {
+          "file": "packages/web/src/server/routes-tracker.ts",
+          "method": "POST",
+          "path": "/api/tracker/changes/:id/create"
+        },
+        {
+          "file": "packages/web/src/server/routes-tracker.ts",
+          "method": "POST",
+          "path": "/api/tracker/sync/tick"
+        }
+      ]
+    },
+    {
       "file": "packages/web/src/server/routes-trust.ts",
       "prefix": "/api/",
       "handler": "handleTrustRoute",
@@ -2077,6 +2588,18 @@
           "file": "packages/web/src/server/routes-validation.ts",
           "method": "GET",
           "path": "/api/rex/validate"
+        }
+      ]
+    },
+    {
+      "file": "packages/web/src/server/routes-work-trends.ts",
+      "prefix": "/api/hench/",
+      "handler": "handleWorkTrendsRoute",
+      "routes": [
+        {
+          "file": "packages/web/src/server/routes-work-trends.ts",
+          "method": "GET",
+          "path": "/api/hench/trends?days=N"
         }
       ]
     },
@@ -2138,26 +2661,31 @@
           "file": "packages/web/src/server/routes-worktrees.ts",
           "method": "GET",
           "path": "/api/worktrees"
+        },
+        {
+          "file": "packages/web/src/server/routes-worktrees.ts",
+          "method": "POST",
+          "path": "/api/worktrees/remove"
         }
       ]
     }
   ],
   "summary": {
-    "totalComponents": 52,
+    "totalComponents": 56,
     "totalRouteModules": 0,
-    "totalUsageEdges": 123,
-    "totalServerRoutes": 152,
+    "totalUsageEdges": 130,
+    "totalServerRoutes": 227,
     "routeConventions": {},
     "mostUsedComponents": [
       {
         "name": "Section",
         "file": "packages/graview-face/src/ui/kit.tsx",
-        "usageCount": 34
+        "usageCount": 36
       },
       {
         "name": "Badge",
         "file": "packages/graview-face/src/ui/kit.tsx",
-        "usageCount": 33
+        "usageCount": 35
       },
       {
         "name": "Stat",
@@ -2167,12 +2695,12 @@
       {
         "name": "Rows",
         "file": "packages/graview-face/src/ui/kit.tsx",
-        "usageCount": 27
+        "usageCount": 28
       },
       {
         "name": "RecordRow",
         "file": "packages/graview-face/src/ui/kit.tsx",
-        "usageCount": 27
+        "usageCount": 28
       },
       {
         "name": "Empty",
@@ -2182,12 +2710,12 @@
       {
         "name": "Page",
         "file": "packages/graview-face/src/ui/kit.tsx",
-        "usageCount": 12
+        "usageCount": 13
       },
       {
         "name": "Hero",
         "file": "packages/graview-face/src/ui/kit.tsx",
-        "usageCount": 12
+        "usageCount": 13
       },
       {
         "name": "Stats",
@@ -2251,5 +2779,6 @@
       }
     ],
     "layoutDepth": 0
-  }
+  },
+  "schemaVersion": "1.0.0"
 }

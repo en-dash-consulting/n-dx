@@ -12,13 +12,14 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, access, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, access, stat, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 // ---------------------------------------------------------------------------
 // CLI helpers
@@ -73,7 +74,7 @@ describe("rex CLI mutations do not write prd.json", { timeout: 120_000 }, () => 
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   // ---- rex add -----------------------------------------------------------
