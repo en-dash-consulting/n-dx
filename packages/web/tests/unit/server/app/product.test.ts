@@ -71,6 +71,22 @@ describe("composeProduct", () => {
     expect(edges).toEqual([{ kind: "ability-of", from: "gift", to: "pay" }]);
   });
 
+  it("says works once a change is finished, applied or not, but not for what the change takes away", () => {
+    const done = (delta: string) => node("change", "c", { status: "completed", amends: [{ target: "x", delta }] });
+    const stateOf = (delta: string) => compose([node("capability", "x")], [done(delta)]).nodes[0]!.state;
+    expect(stateOf("modified")).toBe("works");
+    expect(stateOf("removed")).toBe("planned");
+  });
+
+  it("says works for an ability a finished change added, whatever other changes say of it", () => {
+    const adds = [{ target: "gift", delta: "added", title: "Gift cards" }];
+    const by = (...statuses: string[]) =>
+      compose([], statuses.map((status, i) => node("change", `c${i}`, { amends: adds, status }))).nodes.map((n) => n.state);
+    expect(by("completed")).toEqual(["works"]);
+    expect(by("pending", "completed", "in_progress")).toEqual(["works"]);
+    expect(by("in_progress", "pending")).toEqual(["building"]);
+  });
+
   it("ties a rule outside any area to a part only when it holds exactly one", () => {
     const areas = [node("area", "a", { children: [node("capability", "x")] }), node("area", "b")];
     const ruleEdges = (appliesTo: unknown) => compose([...areas, node("constraint", "r", { appliesTo })]).edges.filter((e) => e.kind === "rule-of");

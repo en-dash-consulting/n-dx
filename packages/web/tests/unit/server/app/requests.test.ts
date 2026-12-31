@@ -54,6 +54,13 @@ describe("a request", () => {
     expect(one({ children })).toMatchObject({ stage: "ready", done: "One\nTwo", size: 2 });
   });
 
+  it("takes no finish line from a change inside it that was called off", () => {
+    const inside = (status: string) => one({ children: [change("in", { status, acceptanceCriteria: ["Exports a PDF"] })] });
+    expect(inside("pending")).toMatchObject({ stage: "ready", done: "Exports a PDF" });
+    expect(inside("cancelled")).toMatchObject({ stage: "idea", done: "" });
+    expect(inside("deleted")).toMatchObject({ stage: "idea", done: "" });
+  });
+
   it("is kept once completed or applied, and out when it was called off", () => {
     expect(one({ status: "completed", completedAt: "2026-12-01T10:00:00.000Z" })).toMatchObject({ stage: "kept", keptOn: "2026-12-01" });
     expect(one({ status: "completed", appliedAt: "2026-12-02T10:00:00.000Z" })).toMatchObject({ stage: "kept", keptOn: "2026-12-02" });
