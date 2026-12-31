@@ -33,7 +33,7 @@ describe("collectQuickReviewDiff", () => {
     git(repo, "commit", "-q", "-m", "base");
   });
 
-  afterEach(() => rmSync(repo, { recursive: true, force: true }));
+  afterEach(() => rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   it("shows a new uncommitted file with its contents, and names test files only", async () => {
     const base = git(repo, "rev-parse", "HEAD").trim();
@@ -166,7 +166,7 @@ describe("writeQuickReviewReply", () => {
       expect(path).toBe(join(henchDir, "reviews", "run-1-quick-reviewer-2.txt"));
       expect(readFileSync(path, "utf-8")).toBe("$ ls\nno report");
     } finally {
-      rmSync(henchDir, { recursive: true, force: true });
+      rmSync(henchDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -201,7 +201,7 @@ describe("createQuickReviewer (Claude CLI)", () => {
     }
   });
 
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   const reviewer = (extra: { signal?: AbortSignal; timeoutMs?: number; platform?: NodeJS.Platform } = {}) => createQuickReviewer({
     vendor: "claude",
