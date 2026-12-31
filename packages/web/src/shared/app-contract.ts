@@ -52,7 +52,7 @@ export interface AppEdge {
 
 /** Something the server could not read. The pages say so, so an empty list never reads as good news. */
 export interface AppGap {
-  about: "plan" | "runs" | "usage" | "code" | "computer" | "history";
+  about: "plan" | "runs" | "logs" | "usage" | "code" | "computer" | "history";
   /** One sentence: what is missing and why. */
   said: string;
 }

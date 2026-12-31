@@ -47,7 +47,7 @@ describe("troubleOf", () => {
   });
 
   it("says the plan ran out before anything the diagnosis says", () => {
-    const limited = troubleOf({ status: "failed", planLimit: true, diagnosis: { class: "unclassified" } }, null);
+    const limited = troubleOf({ status: "failed", planLimit: { latest: 0 },diagnosis: { class: "unclassified" } }, null);
     expect(limited.trouble).toBe("The AI reached its plan's limit, so the build stopped.");
   });
 

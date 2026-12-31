@@ -10,10 +10,9 @@ import { isRecord } from "../../shared/index.js";
 import { digestRun, type RunDigest } from "../routes-worktrees.js";
 import { readDiagnosis } from "../run-diagnosis.js";
 import type { RecordedFinding } from "./findings.js";
+import { planLimitOf, type PlanLimit } from "./plan-limit.js";
 import type { RunLog } from "./run-log.js";
 
-/** What an AI says when its plan has no room left. Hench's diagnosis has no class for it. */
-const PLAN_LIMIT = /\bhit your\b.{0,30}\blimit\b|\busage limit reached\b/i;
 /** The AI's own message comes first in an error. What follows can be a command's output. */
 const MESSAGE_CHARS = 200;
 
@@ -38,13 +37,13 @@ export interface QuickReviewFacts {
 
 export interface RunFacts extends Pick<
   RunDigest,
-  "status" | "startedAt" | "finishedAt" | "lastActivityAt" | "host" | "pid" | "worktreeRoot"
+  "status" | "startedAt" | "finishedAt" | "lastActivityAt" | "host" | "pid" | "worktreeRoot" | "vendor" | "taskTitle"
 > {
   id: string;
   taskId: string;
   diagnosis?: { class: string; action?: string };
   /** It failed because the AI's plan had no room left. */
-  planLimit?: true;
+  planLimit?: PlanLimit;
   reviewGated: boolean;
   commits: Array<{ sha: string; subject: string }>;
   quick?: QuickReviewFacts;
@@ -59,14 +58,16 @@ export interface RunFacts extends Pick<
 export function runFactsOf(record: Record<string, unknown>): Omit<RunFacts, "log"> | null {
   const digest = digestRun(record);
   if (!digest.id || !digest.taskId || !digest.status) return null;
-  const { id, taskId, status, startedAt, finishedAt, lastActivityAt, host, pid, worktreeRoot } = digest;
+  const { id, taskId, status, startedAt, finishedAt, lastActivityAt, host, pid, worktreeRoot, vendor, taskTitle } = digest;
   const diagnosis = readDiagnosis(record.diagnosis);
+  const failedAt = Date.parse(finishedAt ?? lastActivityAt ?? startedAt ?? "") || 0;
+  const planLimit = typeof record.error === "string" ? planLimitOf(record.error.slice(0, MESSAGE_CHARS), failedAt) : undefined;
   const quick = quickOf(record.quickReview);
   const gate = recordOf(record.testGate);
   return {
-    id, taskId, status, startedAt, finishedAt, lastActivityAt, host, pid, worktreeRoot,
+    id, taskId, status, startedAt, finishedAt, lastActivityAt, host, pid, worktreeRoot, vendor, taskTitle,
     ...(diagnosis ? { diagnosis: { class: diagnosis.class, action: diagnosis.actions[0]?.kind } } : {}),
-    ...(typeof record.error === "string" && PLAN_LIMIT.test(record.error.slice(0, MESSAGE_CHARS)) ? { planLimit: true } : {}),
+    ...(planLimit ? { planLimit } : {}),
     reviewGated: recordOf(record.review).gated === true,
     commits: listOf(record.commits).flatMap((c) =>
       typeof c.sha === "string" && typeof c.subject === "string" ? [{ sha: c.sha, subject: c.subject }] : []),

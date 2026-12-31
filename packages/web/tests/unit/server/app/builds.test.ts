@@ -26,7 +26,7 @@ const run = (id: string, record: Record<string, unknown> = {}, liveness?: RunLiv
 const running = (id: string, record: Record<string, unknown> = {}, liveness: RunLiveness = "live", events: Record<string, unknown>[] = []) =>
   run(id, { status: "running", finishedAt: undefined, commits: undefined, ...record }, liveness, events);
 const finding = (id: string, outcome: string, more: Record<string, unknown> = {}) =>
-  ({ id, reviewer: 1, title: `${id} title`, location: `src/${id}.ts:thing`, outcome, reason: `${id} reason`, ...more });
+  ({ id, reviewer: 1, title: `${id} title`, location: `src/${id}.ts:thing`, outcome, reason: `The reason of ${id}`, ...more });
 const quick = (more: Record<string, unknown> = {}) => ({ quickReview: { model: "m", reviews: 2, usable: 2, findings: [], ...more } });
 
 const task = (id: string, status: string) => ({ type: "task", id, title: id, slug: id, status });
@@ -39,6 +39,25 @@ function compose(runs: JudgedRun[], fields: Record<string, unknown> = {}) {
   const of = (kind: string) => composed.nodes.filter((n) => n.kind === kind);
   return { ...composed, of, request: of("request")[0]!, step: of("step")[0]! };
 }
+
+describe("why a problem ended as it did", () => {
+  const why = (reason: string) => compose([run("r1", quick({ findings: [finding("q1", "fixed", { reason })] }))]).of("problem")[0]!.why;
+
+  it.each([
+    ["the fix session said it fixed it, but changed no file", "It was said to be fixed, but no file was changed."],
+    ["the fix session's answer could not be read", "What became of it could not be read."],
+    ["the fix session's answer left it out", "Nothing was said about it when the others were fixed."],
+    ["the fix session skipped it without giving a reason", "It was skipped, and no reason was given."],
+    ["fixed (the fix session gave no reason)", undefined],
+    ["the fix session skipped it: the caller already checks it", "the caller already checks it"],
+    ["the fix session skipped it: run npm test first", undefined],
+    ["the tree held changes from before the run (--allow-dirty)", undefined],
+    ["In packages/web/src/a.ts it returns", undefined],
+    ["In a.ts it returns", "In a.ts it returns"],
+  ])("says %s in plain words, or not at all", (reason, said) => {
+    expect(why(reason)).toBe(said);
+  });
+});
 
 describe("a request that is being built", () => {
   const events = [{ kind: "brief_loaded", at: "2026-12-30T09:00:01.000Z", summary: "" }];
@@ -62,7 +81,7 @@ describe("a request that is being built", () => {
     expect(reading.of("review").map((r) => [r.label, r.state])).toEqual([["Reviewer 1", "reading"], ["Reviewer 2", "reading"]]);
 
     const fixing = compose([running("r1", quick({ stage: "fixing", findings: [finding("q1", "deferred"), finding("q2", "dropped")] }))]);
-    expect(fixing.of("problem").map((p) => [p.state, p.why])).toEqual([["fixing", undefined], ["not a problem", "q2 reason"]]);
+    expect(fixing.of("problem").map((p) => [p.state, p.why])).toEqual([["fixing", undefined], ["not a problem", "The reason of q2"]]);
   });
 
   it("is at the stage it is in now, also when it went back to an earlier one", () => {
@@ -173,10 +192,10 @@ describe("the reviews of a step", () => {
       ["r1:check-1", "Check of the fix", "the fix", "finished"],
     ]);
     expect(of("problem").map((p) => [p.id, p.label, p.where, p.state, p.why])).toEqual([
-      ["r1:q1", "q1 title", "q1.ts", "fixed", "q1 reason"],
-      ["r1:q2", "q2 title", "q2.ts", "later", "q2 reason"],
-      ["r1:q3", "q3 title", "q3.ts", "not a problem", "q3 reason"],
-      ["r1:q4", "q4 title", "q4.ts", "later", "q4 reason"],
+      ["r1:q1", "q1 title", "q1.ts", "fixed", "The reason of q1"],
+      ["r1:q2", "q2 title", "q2.ts", "later", "The reason of q2"],
+      ["r1:q3", "q3 title", "q3.ts", "not a problem", "The reason of q3"],
+      ["r1:q4", "q4 title", "q4.ts", "later", "The reason of q4"],
     ]);
     expect(edges.filter((e) => e.kind === "raised-by").map((e) => e.to)).toEqual(["r1:reviewer-1", "r1:reviewer-1", "r1:reviewer-1", "r1:check-1"]);
     expect(edges.filter((e) => e.kind === "review-of").every((e) => e.to === "t1")).toBe(true);
@@ -203,7 +222,7 @@ describe("the reviews of a step", () => {
 
   it("say a problem is left for later once the build that was fixing it is gone", () => {
     const record = quick({ stage: "fixing", findings: [finding("q1", "deferred")] });
-    expect(compose([running("r1", record, "orphaned")]).of("problem").map((p) => [p.state, p.why])).toEqual([["later", "q1 reason"]]);
+    expect(compose([running("r1", record, "orphaned")]).of("problem").map((p) => [p.state, p.why])).toEqual([["later", "The reason of q1"]]);
   });
 
   it("show nobody when no reviewer read anything", () => {
@@ -242,6 +261,32 @@ describe("a build that went wrong", () => {
   it("does not take a limit in a command's output for the plan's", () => {
     const { request } = compose([failed("r1", 30, { error: `${"x".repeat(300)} hit your rate limit`, diagnosis: undefined })], open);
     expect(request).toMatchObject({ trouble: "The build stopped before it finished.", troubleWhy: "n-dx could not tell why." });
+  });
+
+  it.each(["reviewing", "fixing", "testing", "checking"])("says a build whose process is gone while %s stopped, and nobody reads it anymore", (stage) => {
+    const { request, step, of } = compose([running("r1", quick({ stage }), "orphaned")], open);
+    expect(request).toMatchObject({ stage: "ready", trouble: "The build stopped before it finished." });
+    expect(step.state).not.toBe("working");
+    expect(of("run").map((r) => [r.state, r.failed])).toEqual([["finished", true]]);
+    expect(of("review").map((r) => r.state)).toEqual(stage === "reviewing" ? ["failed", "failed"] : ["finished", "finished"]);
+  });
+
+  it("keeps a build on another computer as it was recorded, and says it can't tell whether it is still going", () => {
+    const { request, step, of } = compose([running("r1", quick({ stage: "reviewing" }), "foreign")], open);
+    expect(request).toMatchObject({
+      stage: "building", trouble: "This build was started on another computer.", troubleWhy: "n-dx can't tell from here whether it is still running.",
+    });
+    expect(step).toMatchObject({ state: "working", stage: "reviewing" });
+    expect([...of("run"), ...of("review")].map((n) => n.state)).toEqual(["working", "reading", "reading"]);
+  });
+
+  it("says nothing of which files a fix changed, whether that is empty or was not recorded", () => {
+    const fix = { vendor: "v", model: "m", findings: ["q1"], checks: [] };
+    const [missing, none] = [fix, { ...fix, changedFiles: [] }].map((its) => {
+      const { nodes, edges } = compose([run("r1", quick({ findings: [finding("q1", "fixed")], fix: its }))]);
+      return JSON.stringify([nodes, edges]);
+    });
+    expect(missing).toBe(none);
   });
 
   it("says a build whose process is gone stopped", () => {
