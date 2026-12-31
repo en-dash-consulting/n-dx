@@ -290,6 +290,8 @@ not staged afterwards either, and `newer` names the files the project got
 another version of since: a commit of yours would undo that one. `list` and
 `done` say how much is under `replaced/`, which `done` deletes too. Each command
 takes `--format=json`, and none runs while a build runs in the folder.
+`put-back` does not run during a merge, a rebase or the like either: the next
+commit would settle a conflict nobody looked at.
 
 ### Run verdict
 

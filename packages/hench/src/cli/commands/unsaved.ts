@@ -12,6 +12,7 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { askYesNoWithSuspendedSigint } from "../../agent/lifecycle/shared.js";
+import { operationName } from "../../process/git-operation.js";
 import { collectLiveLocks, locksDirOf } from "../../process/run-liveness.js";
 import { gitDirOf, readCopies, removeCopy, worktreeName, type CopyList } from "../../process/unsaved-copy.js";
 import { countReplaced, putBack, readCopyStates, type CopyState } from "../../process/unsaved-put-back.js";
@@ -97,6 +98,9 @@ async function list(dir: string, copies: readonly CopyList[], json: boolean): Pr
 }
 
 async function putFilesBack(dir: string, copy: CopyList, path: string | undefined, json: boolean): Promise<void> {
+  // Git's marks of what is not settled yet would go, and the next commit would settle it unseen.
+  const operation = await operationName(dir);
+  if (operation) throw new CLIError(`Git is in the middle of a ${operation} in this folder. Finish it or cancel it, then put the files back.`);
   const files = path === undefined ? copy.files : copy.files.filter((file) => file.path === path);
   if (files.length === 0) {
     throw new CLIError(`The copy for run ${copy.run} has no file ${path}.`, `It has: ${copy.files.map((file) => file.path).join(", ")}`);
@@ -108,7 +112,7 @@ async function putFilesBack(dir: string, copy: CopyList, path: string | undefine
   for (const file of outcome.alreadySame) result(`Already as it was: ${file}`);
   for (const { path: file, reason } of outcome.failed) result(`Not put back: ${file} (${reason})`);
   if (outcome.newer.length > 0) {
-    result("The project got another version of these since. Compare before you commit yours, or the commit undoes it:");
+    result("The project moved on since, and may have another version of these. Compare before you commit yours, or the commit undoes it:");
     for (const file of outcome.newer) result(`  ${file}`);
   }
   if (outcome.putBack.length > 0) result("What stood there is kept in the same copy, until you are done with it.");

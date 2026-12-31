@@ -281,8 +281,9 @@ export async function lostFromCopy(projectDir: string, run: string, paths: reado
   const lost: string[] = [];
   for (const path of paths) {
     const file = files?.get(path);
+    const objects = await Promise.all((file?.objects ?? []).map((id) => access(join(dir, "index", id)).then(() => true, () => false)));
     const holds = file && (file.kind === "missing" || await hashFile(join(dir, "files", path), trackMode).catch(() => "") === file.file);
-    if (!holds) lost.push(path);
+    if (!holds || objects.includes(false)) lost.push(path);
   }
   return lost;
 }

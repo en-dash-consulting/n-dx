@@ -193,6 +193,60 @@ describe("a commit made after put-back undoes nobody's work", () => {
     expect(p.git("ls-files", "-s", "other.txt").split("\t")[0]).toBe(staged);
   });
 
+  it("nothing is put back in the middle of a merge, which a commit would then finish unseen", async () => {
+    p.leaveUnsavedFiles();
+    await buildThat(resetAndClean);
+    const on = p.git("rev-parse", "--abbrev-ref", "HEAD").trim();
+    p.git("checkout", "-qb", "theirs");
+    p.put("other.txt", "theirs\n");
+    p.git("commit", "-qm", "theirs", "--", "other.txt");
+    p.git("checkout", "-q", on);
+    p.put("other.txt", "ours\n");
+    p.git("commit", "-qm", "ours", "--", "other.txt");
+    expect(() => p.git("merge", "-q", "theirs")).toThrow();
+    const before = p.git("status", "--porcelain", "--", "other.txt");
+    expect(before).toBe("UU other.txt\n");
+
+    await expect(unsaved("put-back")).rejects.toThrow(/in the middle of a merge/);
+
+    expect(p.git("status", "--porcelain", "--", "other.txt")).toBe(before);
+  });
+
+  it("a staged file is told when the commit from the start is gone from git", async () => {
+    p.leaveUnsavedFiles();
+    const id = await buildThat(() => p.put("keep.txt", "the build's\n"));
+    const file = join(p.copiesDir(), id, "list.json");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf-8")), head: "1".repeat(40) }));
+
+    expect((await unsaved("put-back")).newer).toContain("keep.txt");
+  });
+
+  it("a file is told when a newer commit has a folder in its place", async () => {
+    p.leaveUnsavedFiles();
+    p.git("add", "notes.txt");
+    await buildThat(() => p.remove("notes.txt"));
+    p.git("reset", "-q");
+    p.put("notes.txt/x", "somebody else's\n");
+    p.git("add", "notes.txt");
+    p.git("commit", "-qm", "a folder", "--", "notes.txt");
+
+    expect(await unsaved("put-back")).toMatchObject({ newer: ["notes.txt"], failed: [] });
+    expect(p.read("notes.txt")).toBe("the person's notes\n");
+  });
+
+  it("a file git was told not to look at comes back also when a newer commit deleted it", async () => {
+    p.leaveUnsavedFiles();
+    p.git("reset", "-q");
+    p.git("update-index", "--skip-worktree", "other.txt");
+    await buildThat(() => p.put("other.txt", "the build's\n"));
+    p.git("update-index", "--no-skip-worktree", "other.txt");
+    p.git("rm", "-q", "-f", "other.txt");
+    p.git("commit", "-qm", "gone", "--", "other.txt");
+
+    expect(await unsaved("put-back")).toMatchObject({ putBack: ["other.txt"], newer: ["other.txt"], failed: [] });
+    expect(p.read("other.txt")).toBe("the person's edit\n");
+  });
+
   it("nothing is told when the project did not move on", async () => {
     p.leaveUnsavedFiles();
     await buildThat(() => p.put("other.txt", "the build's\n"));
@@ -218,6 +272,19 @@ describe("a run says it kept a copy only when the copy is still what it was", ()
     expect(run.error).toContain("  other.txt");
     expect(run.error).not.toContain(COPY_KEPT);
     expect(run.error).toMatch(/it was changed or deleted while the build was running, so it can't give them back/);
+  });
+
+  it("not of a file whose staged version the build deleted from it", async () => {
+    p.leaveUnsavedFiles();
+    p.put("keep.txt", "edited after staging\n");
+    p.cli.script(p.agent(() => {
+      p.put("keep.txt", "the build's\n");
+      rmSync(join(p.copiesDir(), readdirSync(p.copiesDir())[0]!, "index"), { recursive: true });
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.error).toMatch(/it can't give them back/);
   });
 
   it("and names the ones the build changed in it", async () => {

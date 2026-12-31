@@ -89,7 +89,9 @@ async function readNow(projectDir: string, files: readonly CopiedFile[]): Promis
 }
 
 const sameEntry = (was: CopiedFile, is: RecordedEntry, committed: ReadonlyMap<string, string>): boolean =>
-  entryBack(was, committed) === bareEntry(is.index) && was.flag === is.flag;
+  entryBack(was, committed) === bareEntry(is.index)
+  // A file the index does not have can't be marked in it.
+  && (entryBack(was, committed) === "" ? undefined : was.flag) === is.flag;
 
 /** Each copied file against the folder as it is now. Only reads. */
 export async function readCopyStates(projectDir: string, files: readonly CopiedFile[]): Promise<CopyState[]> {
@@ -187,8 +189,9 @@ async function putIndexEntry(dir: string, root: string, file: CopiedFile, index:
     } else if (index !== "" && !/^0+ /.test(index)) {
       await git(["update-index", "--add", "--replace", "-z", "--index-info"], `${index} 0\t${path}\0`);
     }
-    if (flag && /[a-z]/.test(flag)) await git(["update-index", "--assume-unchanged", "-z", "--stdin"], `${path}\0`);
-    if (flag && /s/i.test(flag)) await git(["update-index", "--skip-worktree", "-z", "--stdin"], `${path}\0`);
+    if (index === "" || !flag) return;
+    if (/[a-z]/.test(flag)) await git(["update-index", "--assume-unchanged", "-z", "--stdin"], `${path}\0`);
+    if (/s/i.test(flag)) await git(["update-index", "--skip-worktree", "-z", "--stdin"], `${path}\0`);
   });
 }
 
@@ -237,9 +240,23 @@ export interface PutBackResult {
   putBack: string[];
   /** Nothing to do. */
   alreadySame: string[];
-  /** Of those two, the ones the project has another version of than when they were copied: a commit of theirs would undo it. */
+  /**
+   * Of those two, the ones the project has another version of than when they
+   * were copied, or may have: a commit of theirs would undo it.
+   */
   newer: string[];
   failed: Array<{ path: string; reason: string }>;
+}
+
+/** Which paths the project may have another version of than the commit the folder was at when `list` was made. */
+async function readNewer(root: string, list: CopyList, committed: ReadonlyMap<string, string>): Promise<(path: string) => boolean> {
+  if (list.head === getCurrentHead(root)) return () => false;
+  const before = await readCommitEntries(root, list.head).catch(() => undefined);
+  // Git no longer has that commit, so nobody can say it is the same.
+  if (!before) return () => true;
+  const moved = [...new Set([...before.keys(), ...committed.keys()])].filter((path) => before.get(path) !== committed.get(path));
+  // A file where a folder was, or the other way round, takes the place of all in it.
+  return (path) => moved.some((other) => other === path || other.startsWith(`${path}/`) || path.startsWith(`${other}/`));
 }
 
 /**
@@ -251,9 +268,7 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
   const { root, trackMode } = await readTreeFacts(projectDir);
   const result: PutBackResult = { putBack: [], alreadySame: [], newer: [], failed: [] };
   const committed = await readHead(root);
-  // One git no longer has can't be compared with, so nothing is said then.
-  const before = await readCommitEntries(root, list.head).catch(() => undefined);
-  const isNewer = (path: string): boolean => before !== undefined && before.get(path) !== committed.get(path);
+  const isNewer = await readNewer(root, list, committed);
   const now = await readNow(projectDir, files);
   const otherMode = await otherModes(root, files);
   const sameFile = (file: CopiedFile): boolean => now.get(file.path)!.file === file.file && !otherMode.has(file.path);
