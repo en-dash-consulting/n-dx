@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolveStore, findNextTask, findActionableTasks as findActionable, findItem, collectCompletedIds, isRootLevel, isWorkItem, checkTreeConformance, takeSaveFileReport, matchesAssignee, PRD_TREE_DIRNAME, SCHEMA_VERSION, SELF_HEAL_TAG, resolveActor, traversalBlock, prdLayout } from "../../prd/rex-gateway.js";
 import type { PRDItem, PRDStore, TraversalBlock } from "../../prd/rex-gateway.js";
 import { collectEpicTaskIds as collectEpicTasks, selectTaskEntry, TaskNotActionableError } from "../../agent/planning/brief.js";
-import type { EscalationConfig, PermissionMode, RunEscalation, RunLoopPosition, RunRecord, ToolCallRecord } from "../../schema/index.js";
+import type { EscalationConfig, HenchConfig, PermissionMode, RunEscalation, RunLoopPosition, RunRecord, ToolCallRecord } from "../../schema/index.js";
 import { classifyChangedFiles } from "../../store/file-classifier.js";
 import type { FileCategory } from "../../store/file-classifier.js";
 import { loadConfig, loadConfiguredHenchKeys } from "../../store/config.js";
@@ -1544,6 +1544,73 @@ function printTaskSettings(taskTitle: string, settings: TaskRunSettings): void {
   for (const line of formatTaskSettingsLines(taskTitle, settings)) info(line);
 }
 
+/**
+ * What `item` runs with: its saved settings over the invocation's, on the
+ * escalation vendor when its history owes it such an attempt.
+ */
+function resolveSelectedTask(
+  dir: string,
+  config: HenchConfig,
+  ctx: TaskRunContext,
+  item: PRDItem,
+  runs: RunRecord[],
+): { settings: TaskRunSettings; escalation: ReturnType<typeof planEscalation> } {
+  // A task that keeps failing may be owed an attempt on a stronger vendor or
+  // model before it is skipped as stuck (hench.escalation). Decided from the
+  // run history, so a later invocation reaches the same answer as this loop.
+  const escalation = planEscalation({
+    decision: decideEscalation(item.id, runs, config.escalation, config.maxFailedAttempts),
+    flags: ctx.flags,
+    vendor: ctx.vendor,
+    llmConfig: ctx.llmConfig,
+  });
+  const { plan } = escalation;
+  const settings = resolveTaskRunSettings({
+    flags: ctx.flags,
+    config,
+    configuredHenchKeys: ctx.configuredHenchKeys,
+    llmConfig: plan?.llmConfig ?? ctx.llmConfig,
+    vendor: plan?.vendor ?? ctx.vendor,
+    ...(plan ? { escalation: { ...(plan.model ? { model: plan.model } : {}) } } : {}),
+    autonomous: ctx.autonomous,
+    item,
+    clampPermissionMode: (mode) => applyRepoTrust(config, dir, mode).permissionMode,
+    ...(ctx.contextFileText !== undefined ? { contextFileText: ctx.contextFileText } : {}),
+  });
+  return { settings, escalation };
+}
+
+/**
+ * Refuse `--quick-review` for the task `--task` names before the invocation
+ * writes anything (`--reset-deferred`, the planning commit). `runOne` makes the
+ * same check for every task, but only after those writes.
+ */
+async function refuseQuickReviewForNamedTask(
+  dir: string,
+  henchDir: string,
+  rexDir: string,
+  config: HenchConfig,
+  ctx: TaskRunContext,
+  assignee: string | undefined,
+): Promise<void> {
+  const { flags } = ctx;
+  if (flags["quick-review"] !== "true" || !flags.task || flags["epic-by-epic"] === "true") return;
+  const store = await resolveStore(rexDir);
+  const { items } = await store.loadDocument();
+  const tree = await loadV2Tree(store);
+  const { item } = await selectTaskEntry(items, {
+    taskId: flags.task,
+    ...(tree ? { tree } : {}),
+    ...(flags["reset-deferred"] === "true"
+      ? { wouldResetIds: new Set(collectResettableTasks(items, assignee).map((t) => t.id)) }
+      : {}),
+    ...(flags["require-unblocked"] === "true" ? { requireUnblocked: true } : {}),
+    claims: TaskClaims.forProject(dir, { readOnly: true }),
+  });
+  const { settings } = resolveSelectedTask(dir, config, ctx, item, await listRuns(henchDir));
+  if (settings.quickReviewError) throw settings.quickReviewError;
+}
+
 async function runOne(
   dir: string,
   henchDir: string,
@@ -1648,6 +1715,15 @@ async function runOne(
   // Its "No actionable tasks" error is the sentinel `--loop` reads as "done",
   // and is deliberately left to propagate exactly as it did from the brief.
   const selectionTree = await loadV2Tree(store);
+  // --quick-review on a task that resolves to the API provider refuses the
+  // whole invocation, before the task is claimed or taken off the queue.
+  let quickReviewRefusal: CLIError | undefined;
+  const beforeClaim = settingsCtx?.flags["quick-review"] === "true" && !dryRun
+    ? (item: PRDItem): void => {
+        quickReviewRefusal = resolveSelectedTask(dir, config, settingsCtx, item, runs).settings.quickReviewError;
+        if (quickReviewRefusal) throw quickReviewRefusal;
+      }
+    : undefined;
   // The planned run queue (the dashboard's Queue panel) steers plain
   // autoselection: its first item that can run goes next, before rex's own
   // pick. A filter the person asked for (--task, --epic, --tags, --mine) wins
@@ -1673,10 +1749,12 @@ async function runOne(
         taskId: id,
         requireUnblocked: true,
         ...(wouldResetIds ? { wouldResetIds } : {}),
+        ...(beforeClaim ? { beforeClaim } : {}),
         claims,
       }),
       {
         dryRun,
+        stop: (err) => quickReviewRefusal !== undefined && err === quickReviewRefusal,
         // Finished or gone is final; blocked and deferred are statuses a task leaves again, so it waits.
         final: (_id, err) =>
           (err instanceof TaskNotActionableError && QUEUE_FINAL_STATUSES.has(err.status)) || err instanceof TaskNotFoundError,
@@ -1708,6 +1786,7 @@ async function runOne(
     // A queue-plan lane step: refuse the explicit task while a blocker is open,
     // so `&&` stops even when the step before exited 0 without completing.
     ...(taskId && settingsCtx?.flags["require-unblocked"] === "true" ? { requireUnblocked: true } : {}),
+    ...(beforeClaim ? { beforeClaim } : {}),
     claims,
   });
   // --queue-only with an explicit task: it starts, so it leaves the queue, as
@@ -1723,37 +1802,12 @@ async function runOne(
   // The task's own settings, resolved by the same function `cmdRun` resolved
   // the invocation's defaults with. Without a context (a caller that has not
   // been taught to pass one) the arguments stand as they were.
-  // A task that keeps failing may be owed an attempt on a stronger vendor or
-  // model before it is skipped as stuck (hench.escalation). Decided from the
-  // run history, so a later invocation reaches the same answer as this loop.
-  const escalation = settingsCtx
-    ? planEscalation({
-        decision: decideEscalation(selected.item.id, runs, config.escalation, config.maxFailedAttempts),
-        flags: settingsCtx.flags,
-        vendor: settingsCtx.vendor,
-        llmConfig: settingsCtx.llmConfig,
-      })
-    : {};
-  if (escalation.skipped) info(colorWarn(escalation.skipped));
-  const escalationPlan = escalation.plan;
+  const resolved = settingsCtx ? resolveSelectedTask(dir, config, settingsCtx, selected.item, runs) : undefined;
+  const settings = resolved?.settings;
+  if (resolved?.escalation.skipped) info(colorWarn(resolved.escalation.skipped));
+  const escalationPlan = resolved?.escalation.plan;
   const taskVendor = escalationPlan?.vendor ?? settingsCtx?.vendor;
 
-  const settings = settingsCtx
-    ? resolveTaskRunSettings({
-        flags: settingsCtx.flags,
-        config,
-        configuredHenchKeys: settingsCtx.configuredHenchKeys,
-        llmConfig: escalationPlan?.llmConfig ?? settingsCtx.llmConfig,
-        vendor: escalationPlan?.vendor ?? settingsCtx.vendor,
-        ...(escalationPlan ? { escalation: { ...(escalationPlan.model ? { model: escalationPlan.model } : {}) } } : {}),
-        autonomous: autonomous === true,
-        item: selected.item,
-        clampPermissionMode: (mode) => applyRepoTrust(config, dir, mode).permissionMode,
-        ...(settingsCtx.contextFileText !== undefined
-          ? { contextFileText: settingsCtx.contextFileText }
-          : {}),
-      })
-    : undefined;
   if (settings && settingsCtx) {
     for (const warning of settings.warnings) warn(warning.message);
     if (settings.model.mismatch) throw settings.model.mismatch;
@@ -1763,7 +1817,6 @@ async function runOne(
     if (!dryRun) {
       if (settings.provider.error) throw settings.provider.error;
       if (settings.reviewPairError) throw settings.reviewPairError;
-      if (settings.quickReviewError) throw settings.quickReviewError;
       if (reviewPass) {
         const reviewError = reviewProviderError(taskVendor ?? settingsCtx.vendor, settings.provider.value);
         if (reviewError) throw reviewError;
@@ -2230,7 +2283,12 @@ export async function cmdRun(
   if (!dryRun) {
     if (invocationSettings.provider.error) throw invocationSettings.provider.error;
     if (invocationSettings.reviewPairError) throw invocationSettings.reviewPairError;
-    if (invocationSettings.quickReviewError) throw invocationSettings.quickReviewError;
+    // A task's saved provider can lift this refusal, so it stands here only when
+    // --provider, which outranks a saved one, chose the API. Otherwise it is made
+    // per task: below for --task, and in runOne before the claim.
+    if (invocationSettings.quickReviewError && invocationSettings.provider.source === "cli-flag") {
+      throw invocationSettings.quickReviewError;
+    }
     const reviewError = reviewOpts.reviewPass ? reviewProviderError(llmVendor, provider) : undefined;
     if (reviewError) throw reviewError;
   }
@@ -2289,6 +2347,14 @@ export async function cmdRun(
     );
   }
   const gateTree = createPerTaskTreeGate(rexDir);
+
+  if (!dryRun) {
+    await refuseQuickReviewForNamedTask(
+      dir, henchDir, rexDir, config,
+      { flags, configuredHenchKeys, llmConfig, vendor: llmVendor, autonomous: autonomousInvocation },
+      assignee,
+    );
+  }
 
   // Warn when a local-scope Claude MCP registration pins this repository's
   // servers to a different checkout — the shape that sent run 0b919f4f's

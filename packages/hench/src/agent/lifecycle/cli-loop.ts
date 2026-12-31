@@ -80,6 +80,7 @@ import {
   QUICK_FIX_TOOLS,
   collectQuickFixDiff,
   collectQuickReviewDiff,
+  pathsOnDisk,
   writeQuickReviewReply,
   writeQuickReviewReport,
   writeQuickUndonePatch,
@@ -170,6 +171,7 @@ import {
   type DirectoryBaseline,
   captureBaselineDirty,
   hasPreRunWorkOutsidePrd,
+  captureBaselineRenameSources,
   runReviewGate,
   finalizeRun,
   recordClaimLoss,
@@ -3402,6 +3404,13 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // Taken before the executor runs: changes already in the tree keep the fix
   // session from starting (see QuickFixSessionContext.preRunWork).
   const preRunWork = quickReviewOpts && !dryRun ? await hasPreRunWorkOutsidePrd(projectDir) : false;
+  const quickReviewBaseline = quickReviewOpts
+    ? {
+        baselineUntracked,
+        baselineDirty: [...baselineDirty, ...await captureBaselineRenameSources(projectDir)],
+        baselineOnDisk: await pathsOnDisk(projectDir, [...new Set([...baselineUntracked, ...baselineDirty])]),
+      }
+    : undefined;
   const quickReview = quickReviewOpts
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);
@@ -3444,7 +3453,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
               if (opts.abortSignal?.aborted) return describeAbortReason(opts.abortSignal.reason);
               return budgetReached() ?? (await spendGate?.())?.message;
             },
-            collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, baselineUntracked }),
+            collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, ...quickReviewBaseline }),
             review: (prompt) => reviewer!(prompt),
             ...(checker ? { check: checker } : {}),
             save: () => saveRun(henchDir, run),

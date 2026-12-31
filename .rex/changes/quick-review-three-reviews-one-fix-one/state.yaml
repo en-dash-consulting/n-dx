@@ -1,7 +1,27 @@
 schema: "rex/v2"
 items:
+  "0cc2269c-1040-4184-b669-601aff34778c":
+    status: "completed"
+    startedAt: "2026-12-31T21:42:37.051Z"
+    completedAt: "2026-12-31T21:46:43.454Z"
+    endedAt: "2026-12-31T21:46:43.454Z"
+    activeIntervals: [{"end":"2026-12-31T21:46:43.454Z","start":"2026-12-31T21:42:37.051Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "When a file from before the run is gone after it, quick reviewers get the names of the files the run added, not their contents."
+    lastModified: "2026-12-31T21:46:43.454Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "181e4f01-676a-4b70-bd75-2c3c9aab28b8":
     lastModified: "2026-12-31T00:25:57.569Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "27960e29-e0c2-47ba-8033-a7b3d76d123d":
+    status: "completed"
+    startedAt: "2026-12-31T21:35:50.043Z"
+    completedAt: "2026-12-31T21:41:08.523Z"
+    endedAt: "2026-12-31T21:41:08.523Z"
+    activeIntervals: [{"end":"2026-12-31T21:41:08.523Z","start":"2026-12-31T21:35:50.043Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Codex timeout and abort use terminateProcessTree (2 s grace); closeSoonAfterExit bounds held pipes for both CLI providers; timeout tests start the limit once the child is ready."
+    lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "48d4d1d7-6e39-4429-ba8f-4d0d34a24367":
     status: "completed"
@@ -33,9 +53,29 @@ items:
     resolutionDetail: "The undo restores index entries, renames and file/folder swaps, saves a patch first and validates again; a failed full gate undoes the fix and runs once more; findings are resettled after a repair; the fix honours the turn cap and token budget."
     lastModified: "2026-12-31T05:28:08.852Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "612a8b31-6bb2-4f19-91c8-58bb3ff1d3ef":
+    status: "completed"
+    startedAt: "2026-12-31T21:20:28.770Z"
+    completedAt: "2026-12-31T21:28:31.160Z"
+    endedAt: "2026-12-31T21:28:31.160Z"
+    activeIntervals: [{"end":"2026-12-31T21:28:31.160Z","start":"2026-12-31T21:20:28.770Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Symlinks shown as link text, files dirty before the run named and never shown, malformed findings count as a failed reviewer."
+    lastModified: "2026-12-31T21:28:31.160Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "707637a9-d6fa-4077-a1d1-9c23d3581518":
+    status: "completed"
+    startedAt: "2026-12-31T21:29:28.282Z"
+    completedAt: "2026-12-31T21:34:50.234Z"
+    endedAt: "2026-12-31T21:34:50.234Z"
+    activeIntervals: [{"end":"2026-12-31T21:34:50.234Z","start":"2026-12-31T21:29:28.282Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The quick review refusal uses the task's own provider and is made before the claim."
+    lastModified: "2026-12-31T21:34:50.234Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2026-12-31T05:08:09.854Z"
+    lastModified: "2026-12-31T21:41:44.985Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"

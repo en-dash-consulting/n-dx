@@ -533,6 +533,7 @@ export const RunRecordSchema = z.object({
       usable: z.number().optional(),
       failures: z.array(z.string()).optional(),
       omittedFiles: z.array(z.string()).optional(),
+      preRunFiles: z.array(z.string()).optional(),
       notRun: z.string().optional(),
       findings: z.array(z.object({}).passthrough()).optional(),
       reviewersByFile: z.record(z.string(), z.number()).optional(),

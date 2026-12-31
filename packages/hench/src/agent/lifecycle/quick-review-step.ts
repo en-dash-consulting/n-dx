@@ -32,6 +32,7 @@ import {
   buildQuickRepairMessage,
   buildQuickReviewMessage,
   countQuickReviewers,
+  describeUnusableReply,
   formatQuickReviewFindings,
   isQuickFixable,
   numberQuickFindings,
@@ -280,6 +281,8 @@ async function runStages(deps: QuickReviewStepDeps, record: RunQuickReviewRecord
     return done();
   }
   if (scope.omittedFiles.length > 0) record.omittedFiles = scope.omittedFiles;
+  const preRun = scope.preRunFiles ?? [];
+  if (preRun.length > 0) record.preRunFiles = preRun;
   const unread = scope.unreadFiles ?? [];
   const failures: string[] = [];
   if (unread.length > 0) {
@@ -289,9 +292,12 @@ async function runStages(deps: QuickReviewStepDeps, record: RunQuickReviewRecord
   if (scope.files.length === 0 && scope.omittedFiles.length === 0) {
     record.notRun = unread.length > 0
       ? `git reported ${unread.length} changed file(s), but none could be read from its diff`
-      : scope.testFiles.length > 0
-        ? "only test files changed, and quick reviewers are shown no test file contents"
-        : "no change to review";
+      : preRun.length > 0
+        ? `every changed file ${scope.testFiles.length > 0 ? "is a test file or " : ""}may hold changes from before the run, ` +
+          "and quick reviewers are shown no contents of such files"
+        : scope.testFiles.length > 0
+          ? "only test files changed, and quick reviewers are shown no test file contents"
+          : "no change to review";
     return done();
   }
 
@@ -322,7 +328,7 @@ async function runStages(deps: QuickReviewStepDeps, record: RunQuickReviewRecord
     const read = readQuickReviewReply(outcome.value.text, reviewer);
     if (!read) {
       failures.push(
-        `reviewer ${reviewer}: the reply held no usable report (expected one JSON object with a findings array)` +
+        `reviewer ${reviewer}: ${describeUnusableReply(outcome.value.text)}` +
           await keepReply(deps, `reviewer-${reviewer}`, outcome.value.text),
       );
       continue;
