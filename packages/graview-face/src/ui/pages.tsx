@@ -10,6 +10,7 @@ import type { AnySchema } from "@graview/core";
 import { createPageRegistry, type PageComponent } from "@graview/pages";
 import type { ReactNode } from "react";
 import type { App } from "../app.js";
+import { declaredKinds } from "../model/graph.js";
 import type { Ctx } from "./kit.js";
 import { shell } from "./shell.js";
 import { HomeScreen } from "./screens/home.js";
@@ -19,13 +20,13 @@ import { ZoneScreen } from "./screens/zone.js";
 import { RunScreen } from "./screens/run.js";
 import { AttentionScreen, InboxScreen, SpendScreen } from "./screens/attention.js";
 import { CodeMapScreen } from "./screens/code-map.js";
-import { KindList, KindRecord } from "./screens/generic.js";
+import { KindList, KindRecord, Missing } from "./screens/generic.js";
 
 type P = PageComponent<AnySchema>;
 
 export function pages(app: App) {
   const schema = app.schema;
-  const kinds = schema.kinds as readonly string[];
+  const kinds = declaredKinds(schema);
   const page = (component: (props: { context: Ctx }) => ReactNode) => component as P;
   const own = { list: new Set(["change"]), record: new Set(["capability", "change", "zone", "run"]) };
 
@@ -33,6 +34,10 @@ export function pages(app: App) {
   for (const kind of kinds) {
     if (!own.list.has(kind)) registry = registry.register(kind, "list", page(({ context }) => <KindList context={context} app={app} kind={kind} />));
     if (!own.record.has(kind)) registry = registry.register(kind, "record", page(({ context }) => <KindRecord context={context} app={app} kind={kind} />));
+  }
+  // The framework's own kinds (Graview's `message`, for rooms n-dx does not keep) get no page: their address is not found.
+  for (const kind of (schema.kinds as readonly string[]).filter((k) => !kinds.includes(k))) {
+    registry = registry.register(kind, "list", page(Missing)).register(kind, "record", page(Missing));
   }
   registry = registry
     // Our rail lists the places; the bar keeps Find, the standing and the person (the face switch sits in the app name's menu since Graview 0.1.66).
