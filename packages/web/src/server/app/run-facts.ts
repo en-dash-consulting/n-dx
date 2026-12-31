@@ -6,6 +6,7 @@
  * @module web/server/app/run-facts
  */
 
+import { hostname } from "node:os";
 import { isRecord } from "../../shared/index.js";
 import { digestRun, type RunDigest } from "../routes-worktrees.js";
 import { readDiagnosis } from "../run-diagnosis.js";
@@ -80,6 +81,14 @@ export function runFactsOf(record: Record<string, unknown>): Omit<RunFacts, "log
     ...(gate.ran === true ? { gate: { passed: gate.passed === true } } : {}),
     passedTests: passedTestsOf(record),
   };
+}
+
+/**
+ * Whether it ran on this computer, or does not say where. A project can share
+ * its runs, and what somebody else's says of their AI is not so here.
+ */
+export function ranHere(run: Pick<RunFacts, "host">): boolean {
+  return !run.host || run.host === hostname();
 }
 
 function quickOf(value: unknown): QuickReviewFacts | undefined {

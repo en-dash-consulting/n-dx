@@ -3,6 +3,7 @@
  *
  * @see src/server/app/assistants.ts
  */
+import { hostname } from "node:os";
 import { describe, it, expect } from "vitest";
 import { composeAssistants, momentsOf, troublesOf, type AssistantFacts } from "../../../../src/server/app/assistants.js";
 import { momentSaid, planLimitOf, type PlanFigure } from "../../../../src/server/app/plan-limit.js";
@@ -131,6 +132,17 @@ describe("troublesOf", () => {
     expect(at(f).claude).toMatchObject({ state: "at its limit" });
     expect(at(f).claude).not.toHaveProperty("until");
     expect(at(f, NOW + 4 * HOUR).claude.state).toBe("connected");
+  });
+
+  it("is nobody's here when a run on another computer met it, and neither is a sign-in", () => {
+    for (const more of [{ error: "You've hit your weekly limit" }, SIGNED_OUT]) {
+      expect(Object.keys(troublesOf([run(more)]))).toEqual(["claude"]);
+      expect(Object.keys(troublesOf([run({ ...more, host: hostname() })]))).toEqual(["claude"]);
+      expect(troublesOf([run({ ...more, host: "somebody-elses" })])).toEqual({});
+    }
+    // And one that got work done there does not end it here.
+    const [here, there] = [run({ error: "You've hit your weekly limit" }), run({ status: "completed", host: "somebody-elses", finishedAt: iso(NOW + HOUR) })];
+    expect(Object.keys(troublesOf([here, there]))).toEqual(["claude"]);
   });
 
   it("lasts no longer than the shortest window when the message names none, for either AI", () => {

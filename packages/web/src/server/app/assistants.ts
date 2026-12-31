@@ -13,7 +13,7 @@ import type { AppGap, AppNode } from "../../shared/index.js";
 import type { GroupRecords } from "./group.js";
 import { momentSaid, type PlanFigure } from "./plan-limit.js";
 import type { Missing } from "./reading.js";
-import type { RunFacts } from "./run-facts.js";
+import { ranHere, type RunFacts } from "./run-facts.js";
 
 export const ASSISTANTS = [["claude", "Claude"], ["codex", "Codex"]] as const;
 export type AssistantId = (typeof ASSISTANTS)[number][0];
@@ -40,10 +40,10 @@ export interface AssistantFacts {
 
 const FAILED = new Set(["failed", "timeout", "budget_exceeded", "error_transient"]);
 
-/** The newest thing that stopped each AI, from the project's runs. */
+/** The newest thing that stopped each AI, from the project's runs on this computer. */
 export function troublesOf(runs: readonly RunFacts[]): AssistantFacts["troubles"] {
   const troubles: AssistantFacts["troubles"] = {};
-  const newestFirst = runs.filter((r) => r.status !== "running").map((run) => ({ run, at: endOf(run) })).sort((a, b) => b.at - a.at);
+  const newestFirst = runs.filter((r) => r.status !== "running" && ranHere(r)).map((run) => ({ run, at: endOf(run) })).sort((a, b) => b.at - a.at);
   for (const [id] of ASSISTANTS) {
     for (const { run, at } of newestFirst) {
       if (run.vendor !== id) continue;
