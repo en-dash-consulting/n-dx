@@ -6,7 +6,7 @@
  * plan's lock on the workspace the request addressed. Everything that can
  * refuse it runs before the write, so a refused act has changed nothing. The
  * server's parsed copy is replaced before the answer goes out, so the next
- * read of the state has what was saved.
+ * read of the state has what was saved, or what the act was refused over.
  *
  * To add an act: its arguments in `act-args.ts`, a case in {@link perform},
  * and when it is possible in `state.ts`.
@@ -145,18 +145,27 @@ async function writePlan(
   const { result } = await withPrdModelTransaction(ctx.rexDir, (model) => {
     const { tree, id, log } = edit(model.tree, now);
     return { tree, result: { id, log, product: tree.product, unread: model.warnings.filter((w) => w.skipped).length } };
-  }, { now: () => now, ...(lock ? { lock } : {}) });
+  }, { now: () => now, ...(lock ? { lock } : {}) }).catch(async (err: unknown) => {
+    // The page may show an older plan than the one it was refused over, and its way on opens the newer.
+    if (err instanceof ActRefused) await replaceCopy(ctx);
+    throw err;
+  });
 
   const { id, log, product, unread } = result;
   const timestamp = now.toISOString();
-  try {
-    refreshPRDCache(ctx.rexDir, { ...await (await resolveStore(ctx.rexDir)).loadDocument(), product, ...(unread > 0 ? { unread } : {}) });
-  } catch (err) {
-    console.warn(`[app-act] saved, but the plan could not be read back: ${errorMessage(err)}`);
-    // Without the old copy, the next read of the state is from the plan's files.
-    await rm(prdCopyPath(ctx.rexDir), { force: true }).catch(() => {});
-  }
+  await replaceCopy(ctx, { product, ...(unread > 0 ? { unread } : {}) });
   appendLog(ctx, { timestamp, event: log.event, itemId: id, detail: log.detail });
   broadcast?.({ type: "rex:prd-changed", timestamp });
   return id;
+}
+
+/** Replace the server's parsed copy of the plan with what its files hold now. `beside` is what the store does not read. */
+async function replaceCopy({ rexDir }: ServerContext, beside: Partial<Parameters<typeof refreshPRDCache>[1]> = {}): Promise<void> {
+  try {
+    refreshPRDCache(rexDir, { ...await (await resolveStore(rexDir)).loadDocument(), ...beside });
+  } catch (err) {
+    console.warn(`[app-act] the plan could not be read back: ${errorMessage(err)}`);
+    // Without the old copy, the next read of the state is from the plan's files.
+    await rm(prdCopyPath(rexDir), { force: true }).catch(() => {});
+  }
 }

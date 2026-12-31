@@ -89,14 +89,14 @@ const idOf = (reply: ActReply): string => {
   return reply.id;
 };
 
-/** Makes `question` the open one of {@link CHANGE}, as somebody else editing the plan would. */
-async function ask(question: string): Promise<void> {
+/** Makes `question` the open one of {@link CHANGE}, as somebody else editing the plan would. `seen` once the server noticed. */
+async function ask(question: string, { seen = true } = {}): Promise<void> {
   await withPrdModelTransaction(rexDir, ({ tree }) => {
     const next = structuredClone(tree);
     next.changes.find((c) => c.id === CHANGE)!.question = question;
     return { tree: next, result: null };
   });
-  await refreshPRDCache(rexDir);
+  if (seen) await refreshPRDCache(rexDir);
 }
 
 /** Every file of the plan with its text. */
@@ -340,6 +340,14 @@ describe("agree and build-sooner", () => {
     expect((await act("agree", { id: CHANGE, question, answer: "Ours" })).reply).toEqual({ ok: true, id: CHANGE });
     expect(await request(CHANGE)).not.toHaveProperty("question");
   });
+
+  it("shows the question that is open now right after refusing an answer to the one before", async () => {
+    await ask("Which cards?");
+    const { question } = await request(CHANGE);
+    await ask("Which shops?", { seen: false });
+    expect((await act("agree", { id: CHANGE, question, answer: "Ours" })).reply).toMatchObject({ ok: false, needs: "changed-since" });
+    expect(await request(CHANGE)).toMatchObject({ question: "Which shops?" });
+  });
 });
 
 describe("a refused act", () => {
@@ -353,6 +361,7 @@ describe("a refused act", () => {
     ["a key nobody declared", "save", { said: SAID, draft: DRAFT, run: { model: "opus" } }],
     ["nothing agreed", "agree", { id: CHANGE }],
     ["a question with no answer", "agree", { id: CHANGE, question: "Which cards?" }],
+    ["an answer to an empty question", "agree", { id: CHANGE, question: " \n", answer: "Ours" }],
     ["a question with no answer beside a finish line", "agree", { id: CHANGE, question: "Which cards?", done: ["It pays"] }],
     ["no part", "sort-into", { id: CHANGE }],
     ["something new that fixes something", "sort-into", { id: CHANGE, part: AREA, fix: false, fixes: AREA }],

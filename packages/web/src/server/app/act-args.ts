@@ -54,8 +54,10 @@ const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
   save: z.strictObject({
     said: words(MAX_SAID, NO_WORDS), before, question, answer, draft: draft.optional(), build: yesOrNo,
   }, { error: MIXED_UP }),
-  // The plan's own question comes back as it was shown, however long it is.
-  agree: z.strictObject({ id, done: done.optional(), question: z.string({ error: MIXED_UP }).optional(), answer }, { error: MIXED_UP })
+  // The plan's own question comes back as it was shown, however long it is. An empty one is never shown.
+  agree: z.strictObject({
+    id, done: done.optional(), question: z.string({ error: MIXED_UP }).refine((sent) => sent.trim() !== "", MIXED_UP).optional(), answer,
+  }, { error: MIXED_UP })
     .refine((args) => args.question === undefined || args.answer !== undefined, MIXED_UP)
     .refine((args) => args.done !== undefined || args.answer !== undefined, NO_FINISH),
   "sort-into": z.strictObject({ id, part: id, fix: yesOrNo, fixes: id.optional() }, { error: MIXED_UP })
