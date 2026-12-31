@@ -47,6 +47,8 @@ import {
   splitPorcelainLines,
 } from "../store/artifacts.js";
 import { BOOKKEEPING_PATHS } from "../store/paths.js";
+import type { UnsavedFile } from "../schema/index.js";
+import { changedUnsavedFiles } from "../process/unsaved-files.js";
 
 const GIT_TIMEOUT = 10_000;
 
@@ -164,6 +166,11 @@ export interface DiscoverChangedFilesOptions {
   startingHead?: string;
   /** Untracked paths present before the run; excluded from the result. */
   baselineUntracked?: string[];
+  /**
+   * Files that were unsaved before the run. One still as it was is not the
+   * run's change; one that is not, is.
+   */
+  unsavedBefore?: readonly UnsavedFile[];
   timeout?: number;
 }
 
@@ -236,6 +243,13 @@ export async function discoverChangedFiles(
     }
   } catch {
     // Keep the diff-derived set.
+  }
+
+  if (opts.unsavedBefore?.length) {
+    for (const { path } of opts.unsavedBefore) changed.delete(path);
+    for (const path of await changedUnsavedFiles(projectDir, opts.unsavedBefore)) {
+      if (!isBookkeepingPath(path)) changed.add(path);
+    }
   }
 
   return [...changed];

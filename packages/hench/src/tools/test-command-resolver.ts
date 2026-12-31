@@ -298,6 +298,22 @@ async function persistTestCommand(
 // Main resolver
 // ---------------------------------------------------------------------------
 
+/** What {@link lookUpTestCommand} read: a command, or why there is none to use. */
+interface TestCommandLookup {
+  found?: TestCommandResolveResult;
+  scopeFallback?: string;
+}
+
+/**
+ * The command {@link resolveTestCommand} would use without asking, or
+ * undefined when it would have to ask. Asks nothing and writes nothing.
+ */
+export async function findTestCommand(
+  options: TestCommandResolverOptions,
+): Promise<TestCommandResolveResult | undefined> {
+  return (await lookUpTestCommand(options)).found;
+}
+
 /**
  * Resolve the test command with config fallback and interactive prompt.
  *
@@ -308,6 +324,13 @@ export async function resolveTestCommand(
   options: TestCommandResolverOptions,
   autonomous?: boolean,
 ): Promise<TestCommandResolveResult> {
+  const { found, scopeFallback } = await lookUpTestCommand(options);
+  if (found) return found;
+  const asked = await askForTestCommand(options, autonomous);
+  return scopeFallback ? { ...asked, scopeFallback } : asked;
+}
+
+async function lookUpTestCommand(options: TestCommandResolverOptions): Promise<TestCommandLookup> {
   // 0. hench.testGate.command template — outranks everything below. Its
   // .n-dx.json form reaches here already merged into `options.config`.
   const template = options.config?.testGate?.command;
@@ -316,22 +339,24 @@ export async function resolveTestCommand(
     const applied = applyGateTemplate(template, options.base);
     if (applied.ok) {
       return {
-        command: applied.command,
-        source: "test-gate-template",
-        ...(applied.base ? { base: applied.base } : {}),
+        found: {
+          command: applied.command,
+          source: "test-gate-template",
+          ...(applied.base ? { base: applied.base } : {}),
+        },
       };
     }
     scopeFallback = applied.reason;
   }
 
-  const resolved = await resolveUntemplatedTestCommand(options, autonomous);
-  return scopeFallback ? { ...resolved, scopeFallback } : resolved;
+  const found = await findUntemplatedTestCommand(options);
+  if (!scopeFallback) return { found };
+  return { found: found && { ...found, scopeFallback }, scopeFallback };
 }
 
-async function resolveUntemplatedTestCommand(
+async function findUntemplatedTestCommand(
   options: TestCommandResolverOptions,
-  autonomous?: boolean,
-): Promise<TestCommandResolveResult> {
+): Promise<TestCommandResolveResult | undefined> {
   // 1. Check .hench/config.json
   if (options.config?.fullTestCommand) {
     return {
@@ -361,7 +386,14 @@ async function resolveUntemplatedTestCommand(
     };
   }
 
-  // 4. No command found — prompt or error
+  return undefined;
+}
+
+/** 4. No command found: prompt, or fail when nobody can answer. */
+async function askForTestCommand(
+  options: TestCommandResolverOptions,
+  autonomous?: boolean,
+): Promise<TestCommandResolveResult> {
   if (autonomous) {
     throw new Error(
       `No test command configured and none could be auto-detected.\n` +

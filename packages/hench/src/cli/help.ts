@@ -71,6 +71,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       { flag: "--permission-mode=<mode>", description: "Claude permission posture: default | acceptEdits | bypassPermissions | plan (autonomous runs default to acceptEdits)" },
       { flag: "--queue-only", description: "Run only what is on the planned run queue (the dashboard's Queue panel): each autoselected task comes from the queue and the run ends when none of its items can run, never falling back to the PRD's own next task; a --task that is on the queue is taken off as it starts. The dashboard's Run button on the queue passes it" },
       { flag: "--allow-dirty", description: "Start with an uncommitted working tree: autonomous runs (--auto/--loop/--epic-by-epic) prompt to commit/stash/discard on a TTY and abort without one, and this flag also overrides hench.git.requireCleanTree and hench.git.checkpointThreshold escalation" },
+      { flag: "--keep-unsaved", description: "Start over unsaved files without asking and leave them alone: the run commits none of them, and fails naming the file if it changed or committed one. For one run only; it cannot be saved on a task or in the settings" },
       { flag: "--skip-test-gate", description: "Skip the mandatory full test suite gate before commit for this invocation (persistent equivalent: hench.skipFullTestGate config)" },
       { flag: "--no-skip-test-gate", description: "Run the full test suite gate even when the task saved skipTestGate:true or hench.skipFullTestGate is set. Refused with --skip-test-gate" },
       { flag: "--accept-config-changes", description: "Take n-dx's own config files as reviewed when one changed after the last run ended and no n-dx command wrote it (the run is refused otherwise). `ndx config accept` does the same without starting a run" },
@@ -116,13 +117,14 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
           "folders under .rex/ or .ndx/rex/, and .n-dx.json or .ndx/config.json),\n" +
           "the gate commits exactly those as \"chore(prd): commit planning changes\n" +
           "before run\" and starts. Any other uncommitted file is handled as below,\n" +
-          "and a refusal lists only those files. --allow-dirty skips the commit.\n" +
+          "and a refusal lists only those files. --allow-dirty and\n" +
+          "--keep-unsaved skip the commit.\n" +
           "\n" +
           "The gate is size-aware: when uncommitted changes reach\n" +
           "hench.git.checkpointThreshold lines changed (default: 200, 0 disables),\n" +
           "the interactive prompt defaults to committing a checkpoint first. With\n" +
           "hench.git.requireCleanTree=true, dirty runs must commit or stop.\n" +
-          "Precedence: --allow-dirty flag > hench.git.* config > defaults.",
+          "Precedence: --allow-dirty or --keep-unsaved flag > hench.git.* config > defaults.",
       },
       {
         title: "Settings saved on a task",
@@ -165,8 +167,8 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
           "  resolved   vendor, model, provider, permissionMode, review,\n" +
           "             reviewMode, reviewVendor, reviewModel, skipTestGate,\n" +
           "             maxTurns, tokenBudget, fresh,\n" +
-          "             allowDirty, requireUnblocked, resetDeferred — each\n" +
-          "             {value, source}, where\n" +
+          "             allowDirty, keepUnsaved, requireUnblocked,\n" +
+          "             resetDeferred — each {value, source}, where\n" +
           "             source is the key that supplied it (cli-flag, task.run\n" +
           "             and its task.run.tier / task.run.models /\n" +
           "             task.run.reviewTier / task.run.reviewModels forms,\n" +
@@ -183,8 +185,9 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
           "             tree-not-conformant, vendor-unset, vendor-cli-missing,\n" +
           "             provider-unsupported, model-vendor-mismatch, dirty-tree\n" +
           "  warnings   [{code, message}] for a condition that does not stop the\n" +
-          "             run: untrusted-repository, or a saved setting that could\n" +
-          "             not be applied as written (saved-settings-ignored,\n" +
+          "             run: untrusted-repository, no-test-command (the full test\n" +
+          "             gate would find nothing to run), or a saved setting that\n" +
+          "             could not be applied as written (saved-settings-ignored,\n" +
           "             saved-model-incompatible, saved-provider-unavailable,\n" +
           "             saved-provider-overridden, saved-review-unsupported,\n" +
           "             saved-permission-mode-dropped)\n" +

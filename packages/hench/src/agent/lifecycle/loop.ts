@@ -16,7 +16,7 @@ import { section, subsection, stream, detail, info, withHeartbeat } from "../../
 import { validateCompletion, formatValidationResult } from "../../validation/completion.js";
 import { startHostIdentityLookup, validationSlotFromConfig, type ValidationSlotRunOptions } from "../../process/validation-run.js";
 import { isFinalizeReadyParent } from "../../validation/finalize-ready.js";
-import { discoverChangedFiles } from "../../validation/changed-files.js";
+import { discoverChangedFiles, type DiscoverChangedFilesOptions } from "../../validation/changed-files.js";
 import { SystemMemoryMonitor } from "../../process/memory-monitor.js";
 import {
   loadClaudeConfig,
@@ -147,6 +147,7 @@ async function rejectUnvalidatedCompletion(args: {
     testMaxWorkers: args.testMaxWorkers,
     validationSlot: args.validationSlot,
     baselineUntracked: args.baselineUntracked,
+    unsavedBefore: run.unsavedBefore,
     finalizeReadyParent: await isFinalizeReadyParent(store, taskId),
   });
   if (validation.valid) return;
@@ -562,6 +563,7 @@ function initApiRunRecord(
     ...(opts.modelSource !== undefined ? { modelSource: opts.modelSource } : {}),
     ...(opts.loop ? { loop: opts.loop } : {}),
     ...(opts.escalation ? { escalation: opts.escalation } : {}),
+    unsavedBefore: opts.unsavedBefore,
   });
 }
 
@@ -572,7 +574,7 @@ function initApiRunRecord(
  */
 async function shouldRepromptNoWork(
   retriesSoFar: number,
-  baseline: { projectDir: string; startingHead: string | undefined; baselineUntracked: string[] },
+  baseline: Pick<DiscoverChangedFilesOptions, "projectDir" | "startingHead" | "baselineUntracked" | "unsavedBefore">,
 ): Promise<boolean> {
   if (retriesSoFar >= MAX_NO_WORK_RETRIES) return false;
   const changed = await discoverChangedFiles(baseline);
@@ -1091,7 +1093,7 @@ async function runGeminiToolLoop(params: ApiToolLoopParams<GeminiToolProvider>):
         if (result.functionCalls.length === 0) {
           // Same second chance the local loop gives: a completion claim with
           // no changes gets an execution reminder before it stands.
-          if (await shouldRepromptNoWork(geminiNoWorkRetryCount, { projectDir, startingHead, baselineUntracked })) {
+          if (await shouldRepromptNoWork(geminiNoWorkRetryCount, { projectDir, startingHead, baselineUntracked, unsavedBefore: run.unsavedBefore })) {
             geminiNoWorkRetryCount++;
             contents.push({ role: "user", parts: [{ text: NO_WORK_REMINDER }] });
             await saveProgress(henchDir, run);
@@ -1769,7 +1771,7 @@ async function runLocalToolLoop(params: ApiToolLoopParams): Promise<AgentLoopRes
         // Completion is a claim, and validateCompletion will reject it if
         // nothing changed — but first give the model the same second chance
         // the Claude loop gives plan-only turns: tell it to execute.
-        if (await shouldRepromptNoWork(noWorkRetryCount, { projectDir, startingHead, baselineUntracked })) {
+        if (await shouldRepromptNoWork(noWorkRetryCount, { projectDir, startingHead, baselineUntracked, unsavedBefore: run.unsavedBefore })) {
           noWorkRetryCount++;
           messages.push({ role: "user", content: NO_WORK_REMINDER });
           await saveProgress(henchDir, run);
@@ -1946,7 +1948,7 @@ export async function agentLoop(opts: AgentLoopOptions): Promise<AgentLoopResult
   // re-run the gate instead of an agent loop (#539). Placed before provider
   // resolution, so it covers every API vendor and needs no API client. The API
   // loop has no review pass, so there is no review to inherit or run.
-  const gateOnly = await planGateOnlyRetry({ projectDir, taskId, runHistory: opts.runHistory, claims: opts.claims });
+  const gateOnly = await planGateOnlyRetry({ projectDir, taskId, runHistory: opts.runHistory, claims: opts.claims, unsavedBefore: opts.unsavedBefore });
   if (gateOnly) {
     await transitionToInProgress(store, taskId, brief.task.status);
     const { run, memoryCtx } = await initApiRunRecord(opts, {

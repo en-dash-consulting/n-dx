@@ -645,6 +645,24 @@ function commitTrailersBlock(brief: TaskBrief): string | undefined {
   ].join("\n");
 }
 
+/** How many of the person's files the brief names before it says how to see the rest. */
+const MAX_NOT_YOURS = 200;
+
+/** The files a person had unsaved when a `--keep-unsaved` run started. */
+function notYoursBlock(brief: TaskBrief): string | undefined {
+  const files = brief.notYours;
+  if (!files?.length) return undefined;
+  const more = files.length - MAX_NOT_YOURS;
+  return [
+    "## Files That Are Not Yours",
+    "Someone had not committed these files when this run started. Do not change, delete, restore, stage, unstage or commit any of them; " +
+      "the run fails if one is no longer as it was. If you make a commit, name your own files (`git commit ... -- <path...>`), " +
+      "because a plain `git commit` also takes what was already staged.",
+    ...files.slice(0, MAX_NOT_YOURS).map((path) => `- ${path}`),
+    ...(more > 0 ? [`- and ${more} more: every file \`git status\` lists before your first edit`] : []),
+  ].join("\n");
+}
+
 /** The images attached to the change, which no text section can carry. */
 function attachmentsBlock(brief: TaskBrief): string | undefined {
   if (!brief.attachments?.length) return undefined;
@@ -680,13 +698,14 @@ function workflowBlock(brief: TaskBrief): string | undefined {
 
 /**
  * The v2 brief: rex's change brief, with hench's own blocks inserted — the
- * attached images, commit trailers and session filters right after the task section (rex
+ * attached images, commit trailers, the files that are not the agent's and
+ * session filters right after the task section (rex
  * never drops it), and workflow.md before the log and the trimmed note.
  * Rex bounded and budgeted every section of its own; workflow is outside that
  * budget, as on v1, because the project's execution rules must always arrive.
  */
 function formatChangeBrief(brief: TaskBrief, changeBrief: readonly TaskBriefChangeSection[]): string {
-  const own = [attachmentsBlock(brief), commitTrailersBlock(brief), sessionFiltersBlock(brief)].filter((b): b is string => b !== undefined);
+  const own = [attachmentsBlock(brief), commitTrailersBlock(brief), notYoursBlock(brief), sessionFiltersBlock(brief)].filter((b): b is string => b !== undefined);
   const blocks = changeBrief.flatMap((section) => (section.name === "task" ? [section.text, ...own] : [section.text]));
   const workflow = workflowBlock(brief);
   if (workflow) {
@@ -738,6 +757,8 @@ export function formatTaskBrief(brief: TaskBrief): string {
 
   const trailers = commitTrailersBlock(brief);
   if (trailers) sections.push(`\n${trailers}`);
+  const notYours = notYoursBlock(brief);
+  if (notYours) sections.push(`\n${notYours}`);
 
   // Parent chain
   if (brief.parentChain.length > 0) {

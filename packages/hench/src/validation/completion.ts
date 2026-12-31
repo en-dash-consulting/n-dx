@@ -5,6 +5,7 @@ import { withTestMaxWorkers } from "../process/test-workers.js";
 import { runInValidationSlot, type ValidationSlotRunOptions } from "../process/validation-run.js";
 import { BOOKKEEPING_PATHS } from "../store/paths.js";
 import { discoverChangedFiles } from "./changed-files.js";
+import type { UnsavedFile } from "../schema/index.js";
 
 /**
  * Result of completion validation.
@@ -33,6 +34,8 @@ export interface CompletionValidationOptions {
   selfHeal?: boolean;
   /** Untracked paths present before the run; not counted as the run's changes. */
   baselineUntracked?: string[];
+  /** Files that were unsaved before the run; not its changes while they stay as they were. */
+  unsavedBefore?: readonly UnsavedFile[];
   /**
    * The task is a parent whose children are all completed (see
    * `isFinalizeReadyParent`). Its work landed with its children, so an empty
@@ -96,6 +99,7 @@ export async function validateCompletion(
       projectDir,
       startingHead: options?.startingHead,
       baselineUntracked: options?.baselineUntracked,
+      unsavedBefore: options?.unsavedBefore,
       timeout,
     })) ?? [];
 

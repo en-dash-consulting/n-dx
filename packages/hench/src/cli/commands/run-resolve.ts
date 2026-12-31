@@ -34,6 +34,9 @@ import { PLANNING_COMMIT_SUBJECT } from "../../agent/lifecycle/pre-run-commit-ga
 import { listDirtyPaths } from "../../agent/lifecycle/uncommitted-work-gate.js";
 import { explicitTaskRefusal, openBlockersRefusal } from "../../agent/planning/brief.js";
 import { changeTasksRefusal, findV2Entry, inboxRefusal, loadV2Tree, namedChangeEntry, notRunnableRefusal, readTreeAsReset } from "../../agent/planning/work-selection.js";
+import { recordUnsavedFiles } from "../../process/unsaved-files.js";
+import { getCurrentHead } from "../../process/exec.js";
+import { findTestCommand } from "../../tools/test-command-resolver.js";
 import { captureRunGitOrigin } from "../../process/git-origin.js";
 import { TaskClaims, TaskClaimedElsewhereError } from "../../process/task-claims.js";
 import { CLIError, requireLLMCLI } from "../errors.js";
@@ -76,14 +79,15 @@ export type RunRefusalCode =
 /**
  * A condition worth showing before the run that does not stop it.
  *
- * `untrusted-repository` is the run's own; the rest come from the task's saved
+ * `untrusted-repository` is the run's own. `no-test-command` says the run would
+ * do its work and then stop at the full test gate. The `saved-*` codes come from the task's saved
  * `run` block — a value that could not be applied as written. They are
  * warnings rather than refusals because none of them stops the run, and they
  * are reported here rather than only on stderr because a run started from the
  * dashboard has no stderr anyone reads.
  */
 export interface RunWarning {
-  code: "untrusted-repository" | "planning-commit" | "policy-unsupported" | SettingWarningCode;
+  code: "untrusted-repository" | "planning-commit" | "policy-unsupported" | "no-test-command" | SettingWarningCode;
   message: string;
 }
 
@@ -138,6 +142,7 @@ export interface ResolvedSettings {
   tokenBudget: Resolved<number>;
   fresh: Resolved<boolean>;
   allowDirty: Resolved<boolean>;
+  keepUnsaved: Resolved<boolean>;
   requireUnblocked: Resolved<boolean>;
   resetDeferred: Resolved<boolean>;
 }
@@ -160,7 +165,8 @@ export interface RunResolution {
     /**
      * Repository-relative n-dx planning files the run would commit on their
      * own before starting; empty when there are none, when other files are
-     * dirty too (then `dirty-tree` refuses) or under `--allow-dirty`.
+     * dirty too (then `dirty-tree` refuses) or under `--allow-dirty` or
+     * `--keep-unsaved`.
      */
     planningCommit: string[];
   };
@@ -253,6 +259,7 @@ const RUN_OPTIONS: readonly RunOption[] = [
   { key: "tokenBudget", flag: "token-budget", type: "integer", scope: "task", description: "Token budget for the run; 0 means unlimited." },
   { key: "fresh", flag: "fresh", type: "boolean", scope: "launch", description: "Discard the cached orientation session so the run re-orients." },
   { key: "allowDirty", flag: "allow-dirty", type: "boolean", scope: "launch", description: "Start even though the working tree has uncommitted changes." },
+  { key: "keepUnsaved", flag: "keep-unsaved", type: "boolean", scope: "launch", description: "Start over unsaved files and leave them alone: the run commits none of them and fails if it changed one." },
   { key: "requireUnblocked", flag: "require-unblocked", type: "boolean", scope: "launch", description: "With --task: refuse to start the task while any of its blockers is not completed." },
   { key: "resetDeferred", flag: "reset-deferred", type: "boolean", scope: "launch", description: "Reset deferred and failing tasks to pending before the run." },
 ];
@@ -467,6 +474,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   if (settings.model.mismatch) refuse("model-vendor-mismatch", settings.model.mismatch);
 
   // ── Provider ──────────────────────────────────────────
+  const keepUnsaved = flags["keep-unsaved"] === "true";
   const provider = settings.provider;
   const policyLimitations = codexGuardLimitations(vendor, provider.value,
     settings.reviewMode.value, settings.reviewVendor.value ?? undefined);
@@ -475,7 +483,9 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
       vendor === LLM_VENDOR.CODEX && !supportsOpenAiTurns(settings.model.value)) {
     const runs = taskRunsNewestFirst(entry?.item.id ?? taskId, history);
     const gateOnly = runs[0]?.completionHold?.outcome === "not-applied" &&
-      decideGateOnlyRetry(runs, await readGateOnlyGitFacts(dir, gateOnlyProbeCommits(runs))).eligible;
+      decideGateOnlyRetry(runs, await readGateOnlyGitFacts(
+        dir, gateOnlyProbeCommits(runs), keepUnsaved ? await recordUnsavedFiles(dir) : undefined,
+      )).eligible;
     if (!gateOnly) {
       refuse("provider-unsupported", new CLIError(`OpenAI model "${settings.model.value}" has no verified agent-turn support.`));
     }
@@ -502,7 +512,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   // committed and the run starts; anything else refuses, naming only those.
   const dirtyLines = await excludeHenchRuntimeArtifacts(await listDirtyPaths(dir), dir);
   const dirty = dirtyLines.length > 0;
-  const allowDirty = flags["allow-dirty"] === "true";
+  const allowDirty = flags["allow-dirty"] === "true" || keepUnsaved;
   const split = await splitPlanningPaths(dirtyLines, dir);
   const planningCommit = !allowDirty && split.other.length === 0 ? split.planning : [];
   if (dirty && !allowDirty && split.other.length > 0) {
@@ -519,7 +529,9 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   // ── Launch-time flags ─────────────────────────────────────
   // Chosen per launch, so they are the report's own rather than the shared
   // resolver's: nothing may save them on a task.
-  const trustEvaluation = applyRepoTrust(config, dir, undefined).evaluation;
+  const { evaluation: trustEvaluation, config: trustedConfig } = applyRepoTrust(config, dir, undefined);
+  const testCommandMissing = !settings.skipTestGate.value &&
+    !(await findTestCommand({ projectDir: dir, henchDir, config: trustedConfig, base: getCurrentHead(dir) }));
   const warnings: RunWarning[] = [
     ...(policyLimitations ? [{ code: "policy-unsupported" as const, message: policyLimitations }] : []),
     ...(trustEvaluation.restricted
@@ -534,6 +546,18 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
           message:
             `The run first commits ${planningCommit.length} n-dx planning file(s) on their own ` +
             `(${PLANNING_COMMIT_SUBJECT}): ${planningCommit.join(", ")}`,
+        }]
+      : []),
+    ...(testCommandMissing
+      ? [{
+          code: "no-test-command" as const,
+          message:
+            "n-dx could not find a command that runs this project's tests, so the build would do its work and then stop " +
+            "before finishing. Set one with `ndx config hench.fullTestCommand \"npm test\"` (use your own command), or " +
+            "start the build without the test step." +
+            (trustedConfig.repositoryTestCommandsWithheld
+              ? " A command set in the repository's own settings is not used until you trust it with `ndx trust accept`."
+              : ""),
         }]
       : []),
     ...settings.warnings,
@@ -561,6 +585,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
     tokenBudget: withFallback(settings.tokenBudget, "tokenBudget"),
     fresh: flagged("fresh"),
     allowDirty: flagged("allow-dirty"),
+    keepUnsaved: flagged("keep-unsaved"),
     requireUnblocked: flagged("require-unblocked"),
     resetDeferred: flagged("reset-deferred"),
   };

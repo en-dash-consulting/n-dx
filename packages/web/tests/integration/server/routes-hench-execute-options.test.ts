@@ -103,6 +103,7 @@ describe("POST /api/hench/execute — run options", () => {
       tokenBudget: 0,
       fresh: true,
       allowDirty: true,
+      keepUnsaved: true,
       requireUnblocked: true,
       contextNotes: "Prefer the existing helper.",
     };
@@ -130,6 +131,7 @@ describe("POST /api/hench/execute — run options", () => {
       "--token-budget=0",
       "--fresh",
       "--allow-dirty",
+      "--keep-unsaved",
       "--require-unblocked",
       contextFlag,
     ]);

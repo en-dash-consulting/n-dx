@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolveStore, findNextTask, findActionableTasks as findActionable, findItem, collectCompletedIds, isRootLevel, isWorkItem, checkTreeConformance, takeSaveFileReport, matchesAssignee, PRD_TREE_DIRNAME, SCHEMA_VERSION, SELF_HEAL_TAG, resolveActor, traversalBlock, prdLayout } from "../../prd/rex-gateway.js";
 import type { PRDItem, PRDStore, TraversalBlock } from "../../prd/rex-gateway.js";
 import { collectEpicTaskIds as collectEpicTasks, selectTaskEntry, TaskNotActionableError } from "../../agent/planning/brief.js";
-import type { EscalationConfig, PermissionMode, RunEscalation, RunLoopPosition, RunRecord, ToolCallRecord } from "../../schema/index.js";
+import type { EscalationConfig, PermissionMode, RunEscalation, RunLoopPosition, RunRecord, ToolCallRecord, UnsavedFile } from "../../schema/index.js";
 import { classifyChangedFiles } from "../../store/file-classifier.js";
 import type { FileCategory } from "../../store/file-classifier.js";
 import { loadConfig, loadConfiguredHenchKeys } from "../../store/config.js";
@@ -16,6 +16,7 @@ import { cliLoop } from "../../agent/lifecycle/cli-loop.js";
 import { commitResetDeferredChanges } from "../../agent/lifecycle/shared.js";
 import { performPreRunCommitGateIfNeeded } from "../../agent/lifecycle/pre-run-commit-gate.js";
 import { commitFailForward } from "../../agent/lifecycle/fail-forward.js";
+import { formatUnsavedFilesTouched, recordUnsavedFiles } from "../../process/unsaved-files.js";
 import {
   PRD_COMMIT_PATHS,
   deletedAmong,
@@ -1574,6 +1575,8 @@ async function runOne(
   settingsCtx?: TaskRunContext,
   /** The invocation's interrupt signal: aborting it stops the vendor CLI in flight. */
   abortSignal?: AbortSignal,
+  /** `--keep-unsaved`: what was unsaved when the invocation started. */
+  unsavedBefore?: UnsavedFile[],
 ): Promise<{ status: string; taskTitle: string; selectedTaskId?: string; model?: string }> {
   // First statement in the task: a tree this build would re-slug stops the task
   // before the claim below is taken and before any token is spent. The tree can
@@ -1855,6 +1858,7 @@ async function runOne(
         wouldResetIds,
         ...(maxTurns !== undefined ? { maxTurns } : {}),
         ...(abortSignal ? { abortSignal } : {}),
+        ...(unsavedBefore ? { unsavedBefore } : {}),
         configBackstop,
         ...(runEscalation ? { vendorOverride: escalationPlan!.vendor, escalation: runEscalation } : {}),
       })
@@ -1885,6 +1889,7 @@ async function runOne(
         claims,
         wouldResetIds,
         ...(abortSignal ? { abortSignal } : {}),
+        ...(unsavedBefore ? { unsavedBefore } : {}),
         configBackstop,
         ...(runEscalation ? { vendorOverride: escalationPlan!.vendor, escalation: runEscalation } : {}),
       });
@@ -2176,7 +2181,12 @@ export async function cmdRun(
   // Note: the failure rollback is prompt-only — it never runs without an
   // interactive confirmation, so this flag only governs whether that prompt
   // is offered at all.
-  const rollbackOnFailure = flags["no-rollback"] === "true" ? false : (config.rollbackOnFailure ?? true);
+  // --keep-unsaved starts over a person's unsaved files, commits none of them
+  // and fails when one was touched. No rollback either: it would put the plan
+  // files back to what git has, their edits included.
+  const keepUnsaved = flags["keep-unsaved"] === "true";
+  const rollbackOnFailure =
+    flags["no-rollback"] === "true" || keepUnsaved ? false : (config.rollbackOnFailure ?? true);
   // --yes runs non-interactively, so no rollback prompt is shown (and thus no
   // revert occurs on failure).
   const yes = flags["yes"] === "true";
@@ -2604,6 +2614,7 @@ export async function cmdRun(
       yes,
       autonomous,
       allowDirty,
+      keepUnsaved,
       dryRun,
       origin: invocationGitOrigin,
       ...(planningItemId ? { itemId: planningItemId } : {}),
@@ -2621,6 +2632,10 @@ export async function cmdRun(
       process.exitCode = 1;
       return;
     }
+
+    // Taken once, before the first task writes anything: every task of the
+    // invocation is held to the files as they were when it was started.
+    const unsavedBefore = keepUnsaved && !dryRun ? await recordUnsavedFiles(dir) : undefined;
 
     // --fresh: drop the cached orientation session exactly once, here, before
     // any task runs. Clearing per task instead would make every task in a
@@ -2651,7 +2666,7 @@ export async function cmdRun(
     };
 
     if (epicByEpic) {
-      await runEpicByEpic(dir, henchDir, rexDir, gateTree, provider, dryRun, model, spawnModel, maxTurns, tokenBudget, pauseMs, config.maxFailedAttempts, reviewOpts, queue, priorityOverride, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, wouldResetIds, settingsCtx, allowDirty);
+      await runEpicByEpic(dir, henchDir, rexDir, gateTree, provider, dryRun, model, spawnModel, maxTurns, tokenBudget, pauseMs, config.maxFailedAttempts, reviewOpts, queue, priorityOverride, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, wouldResetIds, settingsCtx, allowDirty, unsavedBefore);
       return;
     }
 
@@ -2665,9 +2680,9 @@ export async function cmdRun(
     // If --auto, --loop, or non-TTY, taskId stays undefined → assembleTaskBrief autoselects
 
     if (loop) {
-      await runLoop(dir, henchDir, rexDir, gateTree, provider, taskId, dryRun, model, spawnModel, maxTurns, tokenBudget, pauseMs, config.maxFailedAttempts, reviewOpts, epicId, tagsFilter, queue, priorityOverride, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, assignee, wouldResetIds, settingsCtx, allowDirty);
+      await runLoop(dir, henchDir, rexDir, gateTree, provider, taskId, dryRun, model, spawnModel, maxTurns, tokenBudget, pauseMs, config.maxFailedAttempts, reviewOpts, epicId, tagsFilter, queue, priorityOverride, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, assignee, wouldResetIds, settingsCtx, allowDirty, unsavedBefore);
     } else {
-      await runIterations(dir, henchDir, rexDir, gateTree, provider, taskId, dryRun, model, spawnModel, maxTurns, tokenBudget, iterations, config.maxFailedAttempts, reviewOpts, epicId, tagsFilter, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, assignee, wouldResetIds, settingsCtx, allowDirty);
+      await runIterations(dir, henchDir, rexDir, gateTree, provider, taskId, dryRun, model, spawnModel, maxTurns, tokenBudget, iterations, config.maxFailedAttempts, reviewOpts, epicId, tagsFilter, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, assignee, wouldResetIds, settingsCtx, allowDirty, unsavedBefore);
     }
   } finally {
     await limiter.release();
@@ -2710,13 +2725,29 @@ export async function shouldStopForUncommittedWork(
   projectDir: string,
   autonomous: boolean | undefined,
   allowDirty = false,
+  /** `--keep-unsaved`: files that were unsaved when the invocation started. */
+  unsavedBefore?: readonly UnsavedFile[],
 ): Promise<boolean> {
   if (!autonomous) return false;
   const leftover = await findUncommittedWork({
     projectDir,
     discountPaths: PRD_COMMIT_PATHS,
+    unsavedBefore,
   });
   if (leftover.clean) return false;
+
+  if (unsavedBefore?.length) {
+    // Nothing here is committed for them, and the ordinary refusal's commands
+    // must never list a file that was unsaved before the run.
+    const touched = leftover.unsavedBefore ?? [];
+    if (touched.length > 0) info(`\n${colorWarn(formatUnsavedFilesTouched(touched, []))}`);
+    leftover.paths = leftover.paths.filter((path) => !touched.includes(path));
+    if (leftover.paths.length === 0) {
+      info(colorWarn("Stopping before the next task."));
+      process.exitCode = 1;
+      return true;
+    }
+  }
 
   // Fail-forward turns this refusal into a commit. The leftover is staged and
   // committed under a constant message, scoped to exactly these paths, and the
@@ -2731,7 +2762,7 @@ export async function shouldStopForUncommittedWork(
   // the first boundary the very work they told it to leave alone.
   // A rename lands only with both endpoints, so its pair is handed on: a
   // commit of the display path alone would land just the deletion.
-  if (!allowDirty && isFailForwardEnabled(projectDir)) {
+  if (!allowDirty && unsavedBefore === undefined && isFailForwardEnabled(projectDir)) {
     const result = await commitFailForward(projectDir, leftover.paths, "loop-leftover", undefined, leftover.renames);
     if (result.committed) {
       info(colorSuccess(
@@ -2792,6 +2823,8 @@ async function runIterations(
   /** `--allow-dirty`: the operator asked for their tree to be left alone,
    *  which suppresses fail-forward at the iteration boundary. */
   allowDirty = false,
+  /** `--keep-unsaved`: what was unsaved when the invocation started. */
+  unsavedBefore?: UnsavedFile[],
 ): Promise<void> {
   // Track attempt counts per task ID within this run invocation
   const attemptTracker = createAttemptTracker();
@@ -2812,7 +2845,7 @@ async function runIterations(
     // Not emitted before the first iteration (i === 0).
     if (i > 0) {
       info(`\n${formatIterationBanner(i + 1, iterations)}`);
-      if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty)) break;
+      if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty, unsavedBefore)) break;
       if (stopForUpdateHold(iterations - i)) break;
     }
 
@@ -2852,6 +2885,7 @@ async function runIterations(
       wouldResetIds,
       settingsCtx,
       interrupt.signal,
+      unsavedBefore,
     ).catch((err: unknown) => {
       // --queue-only: nothing queued can run. A clean end, not a failure.
       if (err instanceof RunQueueDrainedError) return err;
@@ -2942,6 +2976,8 @@ async function runLoop(
   /** `--allow-dirty`: the operator asked for their tree to be left alone,
    *  which suppresses fail-forward at the iteration boundary. */
   allowDirty = false,
+  /** `--keep-unsaved`: what was unsaved when the invocation started. */
+  unsavedBefore?: UnsavedFile[],
 ): Promise<void> {
   // SIGINT (Ctrl-C) and SIGTERM (the dashboard's Stop button, a server
   // shutdown) stop the task in flight: the vendor CLI's process tree is
@@ -2984,7 +3020,7 @@ async function runLoop(
       // Banner between iterations: not emitted before the first iteration.
       if (completed > 1) {
         info(`\n${formatIterationBanner(completed)}`);
-        if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty)) break;
+        if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty, unsavedBefore)) break;
         if (stopForUpdateHold(null)) break;
       }
 
@@ -3040,6 +3076,7 @@ async function runLoop(
             wouldResetIds,
             settingsCtx,
             interrupt.signal,
+            unsavedBefore,
           );
           status = result.status;
 
@@ -3240,6 +3277,8 @@ async function runEpicByEpic(
   /** `--allow-dirty`: the operator asked for their tree to be left alone,
    *  which suppresses fail-forward at the iteration boundary. */
   allowDirty = false,
+  /** `--keep-unsaved`: what was unsaved when the invocation started. */
+  unsavedBefore?: UnsavedFile[],
 ): Promise<void> {
   // SIGINT (Ctrl-C) and SIGTERM (the dashboard's Stop button, a server
   // shutdown) stop the task in flight: the vendor CLI's process tree is
@@ -3355,7 +3394,7 @@ async function runEpicByEpic(
         // Same between-task guard the fixed-iteration and loop modes run
         // (#363). `stopping` ends the outer epic loop too, so the refusal
         // stops the invocation rather than just this epic.
-        if (tasksStarted > 0 && await shouldStopForUncommittedWork(dir, autonomous, allowDirty)) {
+        if (tasksStarted > 0 && await shouldStopForUncommittedWork(dir, autonomous, allowDirty, unsavedBefore)) {
           stopping = true;
           break;
         }
@@ -3404,6 +3443,7 @@ async function runEpicByEpic(
               wouldResetIds,
               settingsCtx,
               interrupt.signal,
+              unsavedBefore,
             );
             status = result.status;
             tasksStarted++;

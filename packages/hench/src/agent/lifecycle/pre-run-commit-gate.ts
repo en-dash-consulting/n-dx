@@ -345,6 +345,11 @@ export interface PreRunCommitGateOptions {
    * of silently folding them into hench's own commits.
    */
   allowDirty?: boolean;
+  /**
+   * Set by `--keep-unsaved`: go on without asking and commit nothing. What the
+   * run may then do with the files is `RunRecord.unsavedBefore`'s business.
+   */
+  keepUnsaved?: boolean;
   dryRun?: boolean;
   /**
    * Lines-changed threshold at/above which an interactive gate escalates
@@ -440,7 +445,7 @@ export interface PreRunCommitGateOptions {
 export async function performPreRunCommitGateIfNeeded(
   opts: PreRunCommitGateOptions,
 ): Promise<PreRunCommitGateResult> {
-  const { projectDir, henchDir, model, yes, autonomous, allowDirty, dryRun } = opts;
+  const { projectDir, henchDir, model, yes, autonomous, allowDirty, keepUnsaved, dryRun } = opts;
   const deps = opts.deps ?? {};
   const listDirty = deps.listDirty ?? listDirtyPaths;
   const measureMagnitude = deps.measureMagnitude ?? measureChangeMagnitude;
@@ -464,6 +469,11 @@ export async function performPreRunCommitGateIfNeeded(
 
   const allDirty = await excludeHenchRuntimeArtifacts(await listDirty(projectDir), projectDir);
   if (allDirty.length === 0) return "proceed"; // Clean tree → start immediately, no prompt.
+  // Whoever started the run already answered the question below.
+  if (keepUnsaved) {
+    info(`Proceeding with ${allDirty.length} unsaved file(s) in the working tree; this run leaves them as they are.`);
+    return "proceed";
+  }
 
   // n-dx's own planning files (PRD roots, project config) are not someone
   // else's work: when they are all that is dirty, they get a commit of their

@@ -572,6 +572,8 @@ export const RunRecordSchema = z.object({
     .union([z.boolean(), z.object({ paths: z.array(z.string()), error: z.string() })])
     .optional(),
   uncommittedPaths: z.array(z.string()).optional(),
+  // Passthrough so a field a later build adds survives this one's load.
+  unsavedBefore: z.array(z.object({ path: z.string(), file: z.string(), index: z.string() }).passthrough()).optional(),
   claimLost: z
     .object({ at: z.string(), taskId: z.string(), holderWorktree: z.string() })
     .optional(),

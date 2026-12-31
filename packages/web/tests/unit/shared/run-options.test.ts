@@ -171,6 +171,7 @@ describe("run options: values the command line must never carry", () => {
     ["review", "true"],
     ["fresh", "false"],
     ["allowDirty", 1],
+    ["keepUnsaved", "true"],
     ["skipTestGate", "yes"],
     ["maxTurns", null],
     ["model", 5],

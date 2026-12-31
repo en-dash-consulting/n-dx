@@ -2844,6 +2844,7 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
     testMaxWorkers: ctx.testMaxWorkers,
     validationSlot: ctx.validationSlot,
     baselineUntracked: ctx.baselineUntracked,
+    unsavedBefore: run.unsavedBefore,
     finalizeReadyParent,
   });
 
@@ -2874,6 +2875,7 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
         testMaxWorkers: ctx.testMaxWorkers,
         validationSlot: ctx.validationSlot,
         baselineUntracked: ctx.baselineUntracked,
+        unsavedBefore: run.unsavedBefore,
         finalizeReadyParent,
       });
 
@@ -3248,6 +3250,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     permissionMode: opts.permissionMode,
     ...(opts.loop ? { loop: opts.loop } : {}),
     ...(opts.escalation ? { escalation: opts.escalation } : {}),
+    unsavedBefore: opts.unsavedBefore,
   });
 
   if (policyLimitations) {
@@ -3482,7 +3485,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // The previous run failed only at the test gate with its work committed:
   // re-run the gate instead of an agent session (#539). No heartbeat, warm
   // parent or spawn — there is nothing for an agent to do.
-  const gateOnly = await planGateOnlyRetry({ projectDir, taskId, runHistory: opts.runHistory, claims: opts.claims });
+  const gateOnly = await planGateOnlyRetry({ projectDir, taskId, runHistory: opts.runHistory, claims: opts.claims, unsavedBefore: run.unsavedBefore });
   if (gateOnly) {
     await executeGateOnlyRetry({
       plan: gateOnly,
@@ -3500,6 +3503,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
                   testMaxWorkers: config.testGate?.maxWorkers,
                   validationSlot: validationSlotFromConfig(config, projectDir, { signal: opts.abortSignal, print: info }),
                   baselineUntracked,
+                  unsavedBefore: run.unsavedBefore,
                 }),
             });
           }
@@ -4080,7 +4084,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
         // truncated stream. Only uncommitted work needs a continuation.
         if (
           result.backgroundWait && !result.error && !result.planModeIntercept &&
-          (await hasUnfinishedWork({ projectDir, autoCommit: config.autoCommit === true }))
+          (await hasUnfinishedWork({ projectDir, autoCommit: config.autoCommit === true, unsavedBefore: run.unsavedBefore }))
         ) {
           const signal = result.backgroundWait;
           const resumeId = adapter.resumesUnfinishedSessions && (vendor !== "codex" ||

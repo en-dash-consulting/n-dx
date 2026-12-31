@@ -1972,6 +1972,16 @@ export interface RunPlanUsage {
   recordedAt: string;
 }
 
+/** One file a person had not committed when a `--keep-unsaved` run started. */
+export interface UnsavedFile {
+  /** Repository-relative; a rename is recorded as both of its paths. */
+  path: string;
+  /** Hash of the bytes plus the execute bit, a link's hashed target, or a marker for a missing file. */
+  file: string;
+  /** Mode and object id git's index held; empty when git did not track it. */
+  index: string;
+}
+
 export interface RunRecord {
   id: string;
   taskId: string;
@@ -2392,6 +2402,15 @@ export interface RunRecord {
    */
   uncommittedPaths?: string[];
   /**
+   * The files that were unsaved before a `--keep-unsaved` run, as they were:
+   * paths and hashes, never content. The run commits none of them and fails
+   * when one is no longer the same. Absent without the option, and when
+   * nothing was unsaved.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  unsavedBefore?: UnsavedFile[];
+  /**
    * Set when another worktree took this run's task over while it was still
    * running — the renewal timer's refresh was refused. The run continues by
    * design (abandoning work in progress would be worse than the overlap), so
@@ -2748,4 +2767,6 @@ export interface TaskBrief {
    * stay task-independent.
    */
   commitTrailers?: string[];
+  /** Files that were unsaved before the run ({@link RunRecord.unsavedBefore}) and are not the agent's. */
+  notYours?: string[];
 }

@@ -51,7 +51,7 @@ describe("validateRunSettings", () => {
   });
 
   it("rejects unknown keys, including launch-time options", () => {
-    for (const key of ["colour", "fresh", "allowDirty", "resetDeferred", "workspace"]) {
+    for (const key of ["colour", "fresh", "allowDirty", "keepUnsaved", "resetDeferred", "workspace"]) {
       const r = validateRunSettings({ [key]: true });
       expect(r.ok, key).toBe(false);
     }
