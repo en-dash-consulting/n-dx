@@ -176,7 +176,7 @@ describe("claude sessions", () => {
 
     const first = await session.sendTurn("hello");
     expect(first).toMatchObject({ turn: 1, status: "completed", sessionId: "claude-1", text: "done hello" });
-    // The repeated message is counted once; the result total stands in for nothing.
+    // The repeated message is counted once; the result line adds nothing to it.
     expect(first.tokenUsage).toEqual({ input: 10, output: 5, cacheReadInput: 3 });
     expect(first.events.filter((e) => e.type === "token_usage")).toHaveLength(1);
     expect(events).toEqual(first.events);

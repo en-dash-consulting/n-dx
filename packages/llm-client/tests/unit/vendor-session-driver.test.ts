@@ -192,14 +192,22 @@ describe("usage events", () => {
 
   it("counts a repeated Claude message once", () => {
     const seen = new UsageMessageFilter();
-    expect(claudeSessionDriver.usageEvent(message, 1, seen, false)?.tokenUsage).toEqual({ input: 4, output: 2 });
-    expect(claudeSessionDriver.usageEvent(message, 1, seen, true)).toBeNull();
+    expect(claudeSessionDriver.usageEvent(message, 1, seen)?.tokenUsage).toEqual({ input: 4, output: 2 });
+    expect(claudeSessionDriver.usageEvent(message, 1, seen)).toBeNull();
   });
 
-  it("uses the Claude result total only when no message reported usage", () => {
+  it("counts only what the Claude result line adds to its messages", () => {
     const seen = new UsageMessageFilter();
-    expect(claudeSessionDriver.usageEvent(result, 1, seen, true)).toBeNull();
-    expect(claudeSessionDriver.usageEvent(result, 1, seen, false)?.tokenUsage).toEqual({ input: 9, output: 9 });
+    claudeSessionDriver.usageEvent(message, 1, seen);
+    expect(claudeSessionDriver.usageEvent(result, 1, seen)?.tokenUsage).toEqual({ input: 5, output: 7 });
+  });
+
+  it("emits nothing for a Claude result line that adds nothing or reports nothing", () => {
+    const seen = new UsageMessageFilter();
+    claudeSessionDriver.usageEvent(message, 1, seen);
+    expect(claudeSessionDriver.usageEvent({ type: "result", usage: message.message.usage }, 1, seen)).toBeNull();
+    expect(claudeSessionDriver.usageEvent({ type: "result", usage: {} }, 1, seen)).toBeNull();
+    expect(claudeSessionDriver.usageEvent({ type: "result" }, 1, seen)).toBeNull();
   });
 
   it("reads Codex turn.completed usage", () => {
@@ -207,10 +215,9 @@ describe("usage events", () => {
       { type: "turn.completed", usage: { input_tokens: 10, output_tokens: 3 } },
       2,
       new UsageMessageFilter(),
-      false,
     );
     expect(event).toMatchObject({ type: "token_usage", vendor: "codex", turn: 2, tokenUsage: { input: 10, output: 3 } });
-    expect(codexSessionDriver.usageEvent({ type: "item.completed" }, 2, new UsageMessageFilter(), false)).toBeNull();
+    expect(codexSessionDriver.usageEvent({ type: "item.completed" }, 2, new UsageMessageFilter())).toBeNull();
   });
 });
 

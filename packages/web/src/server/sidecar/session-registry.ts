@@ -597,11 +597,12 @@ export class SidecarSessionRegistry {
       live = await this.liveSession(ranAs, signal);
       if (!live || signal.aborted) return interrupted();
 
-      // The context the turn ended with: what its last call sent in.
+      // The context the turn ended with: what its last call sent in. Claude's
+      // closing usage event adds only output tokens, so it measures no context.
       let ended = 0;
       const guard = this.mcpGuard(record, append);
       live.sink = (event) => {
-        if (event.type === "token_usage" && event.tokenUsage) ended = contextTokens(event.tokenUsage);
+        if (event.type === "token_usage" && event.tokenUsage) ended = contextTokens(event.tokenUsage) || ended;
         append({ seq: record.cursor + 1, at: this.iso(), type: "event", event });
         guard.observe(event);
       };

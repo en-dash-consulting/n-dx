@@ -177,9 +177,6 @@ function createSession(
   const baseEnv = opts.env
     ?? resolveVendorCliEnv({ ...opts.llmConfig, vendor: driver.vendor }, opts.envPolicy);
   const env = opts.extraEnv ? { ...baseEnv, ...opts.extraEnv } : baseEnv;
-  // One filter for the whole session: message ids are unique per
-  // conversation, and a resumed turn may replay none of them.
-  const usageFilter = new UsageMessageFilter();
   let pending: SessionResume | undefined = initial;
   let sessionId: string | undefined = initial?.sessionId;
   let state: VendorSessionState = "idle";
@@ -214,6 +211,10 @@ function createSession(
   function runTurn(spawnSpec: SessionTurnSpawn, turn: number): Promise<SessionTurnResult> {
     return new Promise((resolve) => {
       const events: RuntimeEvent[] = [];
+      // One filter per turn: each turn is its own CLI process, and Claude's
+      // `result` line totals that process only. A turn stopped before its
+      // `result` line must not leave its messages to be subtracted from the next.
+      const usageFilter = new UsageMessageFilter();
       let tokenUsage: TokenUsage = { input: 0, output: 0 };
       let turnSessionId: string | undefined;
       let completion: string | undefined;
@@ -273,8 +274,7 @@ function createSession(
           }
           turnSessionId = id;
         }
-        const hasUsage = tokenUsage.input > 0 || tokenUsage.output > 0;
-        const usage = driver.usageEvent(raw, turn, usageFilter, hasUsage);
+        const usage = driver.usageEvent(raw, turn, usageFilter);
         if (usage) emit(usage);
       };
 

@@ -40,7 +40,10 @@ export interface SidecarRuntimeEvent {
   /** `isError` is the vendor's verdict when it gave one; absent on older frames and when unknown. */
   toolResult?: { tool: string; output: string; durationMs: number; id?: string; isError?: boolean };
   failure?: { message?: string };
-  /** On `token_usage`: what the call sent in and got back. */
+  /**
+   * On `token_usage`: usage not counted by an earlier event of the turn. Usually
+   * one call's; Claude's last event of a turn often adds only output tokens.
+   */
   tokenUsage?: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
 }
 export type SidecarFrame =

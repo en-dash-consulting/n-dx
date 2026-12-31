@@ -53,6 +53,10 @@ let dir: string;
 let spawns: Spawn[];
 /** Context tokens the next vendor call reports. */
 let contextSize: number;
+/** Context tokens of the calls the turn makes before its last one. */
+let earlierCalls: number[];
+/** The messages carry no usage, so only the result line reports any. */
+let usageOnlyOnResult: boolean;
 let sessionId: string;
 /** The checkpoint turn calls a tool on an MCP server other than the broker. */
 let checkpointStray: boolean;
@@ -64,6 +68,8 @@ beforeEach(() => {
   dir = join(root, ".hench", "sidecar");
   spawns = [];
   contextSize = 10;
+  earlierCalls = [];
+  usageOnlyOnResult = false;
   checkpointStray = false;
   checkpointHeld = undefined;
 });
@@ -109,12 +115,23 @@ const fakeSpawn: NonNullable<VendorSessionOptions["spawn"]> = (_binary, args) =>
         message: { id: "m-stray", content: [{ type: "tool_use", id: "t-stray", name: "mcp__other__lookup", input: {} }] },
       }) + "\n");
     }
-    stdout.write(JSON.stringify({
-      type: "assistant",
-      session_id: id,
-      message: { id: `m-${spawns.length}`, content: [{ type: "text", text: reply }], usage: { input_tokens: contextSize, output_tokens: 4 } },
-    }) + "\n");
-    stdout.write(JSON.stringify({ type: "result", session_id: id, result: reply }) + "\n");
+    // Like the CLI: a message's output count is a placeholder, and the result
+    // line totals the turn's calls with the real one.
+    const contexts = [...earlierCalls, contextSize];
+    contexts.forEach((input, call) => {
+      const last = call === contexts.length - 1;
+      stdout.write(JSON.stringify({
+        type: "assistant",
+        session_id: id,
+        message: {
+          id: `m-${spawns.length}-${call}`,
+          content: last ? [{ type: "text", text: reply }] : [],
+          ...(!usageOnlyOnResult && { usage: { input_tokens: input, output_tokens: 1 } }),
+        },
+      }) + "\n");
+    });
+    const total = contexts.reduce((sum, input) => sum + input, 0);
+    stdout.write(JSON.stringify({ type: "result", session_id: id, result: reply, usage: { input_tokens: total, output_tokens: 400 } }) + "\n");
     stdout.end();
     const held = checkpoint ? checkpointHeld : undefined;
     void (held ?? Promise.resolve()).then(() => setImmediate(() => child.emit("close", 0)));
@@ -153,6 +170,28 @@ describe("checkpoint at the ceiling", () => {
     await turn(reg, id, "small", 1000);
     expect(spawns).toHaveLength(1);
     expect(reg.get(id)?.refresh).toBeUndefined();
+  });
+
+  it("measures the last call, not the result line that adds only output", async () => {
+    const reg = registry(1000);
+    const id = open(reg);
+    earlierCalls = [600];
+    await turn(reg, id, "both calls are below the ceiling", 900);
+    expect(reg.get(id)?.refresh).toBeUndefined();
+
+    await turn(reg, id, "the last call is above it", 1200);
+    const usage = reg.readFrames(id).flatMap((f) =>
+      f.type === "event" && !f.checkpoint && f.event.type === "token_usage" ? [f.event.tokenUsage] : []);
+    expect(usage.at(-1)).toEqual({ input: 0, output: 398 });
+    expect(reg.get(id)?.refresh).toEqual({ contextTokens: 1200, ceiling: 1000 });
+  });
+
+  it("measures the result line when it is the only one with usage", async () => {
+    const reg = registry(1000);
+    const id = open(reg);
+    usageOnlyOnResult = true;
+    await turn(reg, id, "big", 5000);
+    expect(reg.get(id)?.refresh).toEqual({ contextTokens: 5000, ceiling: 1000 });
   });
 
   it("runs a ledger turn in the same vendor session and marks the session for a cold start", async () => {

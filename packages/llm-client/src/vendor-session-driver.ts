@@ -202,17 +202,13 @@ export interface VendorSessionDriver {
   /**
    * A `token_usage` event for one parsed line, or `null`.
    *
-   * @param seen Drops a message already counted (Claude repeats a message's
-   *   usage on every content block).
-   * @param turnHasUsage Whether this turn already counted usage; a
-   *   turn-total line (Claude `result`) is only a fallback for that case.
+   * The event holds only usage not counted yet, so a turn's events add up to
+   * what it used. Claude's `result` line usually adds just output tokens.
+   *
+   * @param seen What this CLI process has reported so far. Use one per spawn:
+   *   Claude's `result` line totals its own process only.
    */
-  usageEvent(
-    rawJson: unknown,
-    turn: number,
-    seen: UsageMessageFilter,
-    turnHasUsage: boolean,
-  ): RuntimeEvent | null;
+  usageEvent(rawJson: unknown, turn: number, seen: UsageMessageFilter): RuntimeEvent | null;
 }
 
 // ── Claude ───────────────────────────────────────────────────────────────
@@ -532,24 +528,17 @@ function claudeUsageEvent(
   rawJson: unknown,
   turn: number,
   seen: UsageMessageFilter,
-  turnHasUsage: boolean,
 ): RuntimeEvent | null {
   const raw = asRecord(rawJson);
   if (!raw) return null;
 
-  let usage: Record<string, unknown> | undefined;
-  if (raw.type === "result") {
-    // The turn's total. Counting it beside the per-message usage would count
-    // the turn twice, so it only stands in when no message reported any.
-    if (turnHasUsage) return null;
-    usage = asRecord(raw.usage);
-  } else {
-    usage = asRecord(asRecord(raw.message)?.usage);
-  }
-  if (!usage) return null;
-  if (!seen.accept(rawJson)) return null;
+  const payload = asRecord(raw.type === "result" ? raw.usage : asRecord(raw.message)?.usage);
+  if (!payload) return null;
+  const parsed = parseStreamTokenUsageWithDiagnostic(payload);
+  if (parsed.diagnosticStatus === "unavailable") return null;
 
-  return tokenUsageEvent(LLM_VENDOR.CLAUDE, turn, parseStreamTokenUsageWithDiagnostic(usage));
+  const usage = seen.take(raw, parsed.usage);
+  return usage && tokenUsageEvent(LLM_VENDOR.CLAUDE, turn, { ...parsed, usage });
 }
 
 /** The `token_usage` event for a turn's parsed usage; null when none was reported. */
