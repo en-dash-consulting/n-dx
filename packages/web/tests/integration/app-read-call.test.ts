@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createLLMClient } from "@n-dx/llm-client";
 import { writeFakeCli } from "../../../llm-client/tests/helpers/fake-cli.js";
 import { modelFor } from "../../src/server/app/ask-model.js";
 import { CantReadHere } from "../../src/server/app/cant-read.js";
@@ -82,8 +83,7 @@ const file = (path: string, text: string | object): void => {
   mkdirSync(dirname(join(dir, path)), { recursive: true });
   writeFileSync(join(dir, path), typeof text === "string" ? text : JSON.stringify(text));
 };
-const reading = (timeoutMs?: number) =>
-  modelFor(dir, { machine: join(dir, "machine"), ...(timeoutMs ? { timeoutMs } : {}) })("What was typed");
+const reading = () => modelFor(dir, { machine: join(dir, "machine") })("What was typed");
 
 async function isNeverAsked(): Promise<void> {
   await expect(reading()).rejects.toThrow(CantReadHere);
@@ -233,11 +233,19 @@ describe("Codex", () => {
 
 it.each(["claude", "codex"] as const)("%s is not sent the text again once the person was told there is no answer", async (vendor) => {
   standIn(vendor, { fails: "Error: 503 Service Unavailable, stream disconnected", takesMs: 700 });
-  expect(await reading(1_000)).toBeNull();
-  const sent = calls().length;
-  await new Promise((done) => setTimeout(done, 3_000));
-  expect(calls()).toHaveLength(sent);
-}, 15_000);
+  let ended!: Promise<unknown>;
+  const createClient: typeof createLLMClient = (options) => {
+    const client = createLLMClient(options);
+    return { ...client, complete: (request) => {
+      const call = client.complete(request);
+      ended = call.then(() => "answered", (err: Error) => err.message);
+      return call;
+    } };
+  };
+  expect(await modelFor(dir, { machine: join(dir, "machine"), timeoutMs: 1_000, createClient })("What was typed")).toBeNull();
+  // Without a stop it goes on trying, and ends with the last failure.
+  expect(await ended).toMatch(/aborted/);
+}, 30_000);
 
 it("looks for the person's settings where each command does", async () => {
   // Only the places: nothing in them is read here.
