@@ -29,11 +29,14 @@ items:
     lastModified: "2026-12-31T05:54:29.190Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ca886ac0-8d00-4218-aeb1-13f5300fabdd":
+    status: "completed"
     startedAt: "2026-12-31T12:10:32.704Z"
-    activeIntervals: [{"end":"2026-12-31T12:35:25.840Z","start":"2026-12-31T12:10:32.704Z"}]
+    completedAt: "2026-12-31T13:26:30.772Z"
+    endedAt: "2026-12-31T13:26:30.772Z"
+    activeIntervals: [{"end":"2026-12-31T12:35:25.840Z","start":"2026-12-31T12:10:32.704Z"},{"end":"2026-12-31T13:26:30.772Z","start":"2026-12-31T13:12:37.693Z"}]
     resolutionType: "code-change"
-    resolutionDetail: "Typed words are kept as entries and pieces (unsaved.ts), acts on their way belong to the entry (on-its-way.ts), and /ask lists what isn't saved. Two browser walks were added but not run here."
-    lastModified: "2026-12-31T13:12:02.003Z"
+    resolutionDetail: "All eight second-round corrections, each with a test that failed on the old source (tests/ask-along, ask-stays, ask-settle-lost). Pieces that go along count only where they went; an open page keeps what it last had; the same words are saved one time at once."
+    lastModified: "2026-12-31T13:26:30.772Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f6e7d3e0-c489-4a6e-9a66-18637eea67e7":
     lastModified: "2026-12-31T07:32:30.353Z"

@@ -46,7 +46,7 @@ interface Saved { id?: string; key: string; root: string; said: string; pieces: 
 const SAVES = "saves";
 /** What is typed on Home or on an empty Ask. */
 const TYPING = "typing";
-/** The words that field was last asked with, as they were changed since. */
+/** The words that field was last asked with, as they were changed since, and the key of their entry, which can have answers. */
 const LAST = "last";
 
 const rootOf = (e: Entry) => e.root ?? e.typed.said;
@@ -184,13 +184,16 @@ export function goOn(from: Entry, to: Typed, tab: Tab): void {
   // One that went there before isn't taken a second time, since it can have been changed there.
   const own = ownLines(from).filter((text) => !(took.includes(text) && went.includes(wentAs(from, { of: "line", text }))));
   const and = (lines: string[]) => [...lines, ...own.filter((line) => !lines.includes(line))];
+  const along = piecesOf(from).filter(({ of, text, about }) => of === "line" || (of === "part" && takesPart)
+    || (of === "answer" && to.answers.some((a) => a.question === about && a.answer === text)));
+  // What arrives counts there, also when it had gone along from there before.
+  const arrived = along.filter(({ of, text }) => of !== "line" || own.includes(text)).map((p) => wentAs(from, p));
   tab.set(key, {
     root: rootOf(from), ...(there ? { ...there, root: rootOf(there) } : entryOf(to, tab)), at: Date.now(), replaced: false,
     ...(there?.done ? { done: and(there.done) } : { lines: and(there?.lines ?? []) }), took: [...new Set([...took, ...own])],
     ...(takesPart ? { part, chosen } : {}),
+    ...(there?.went ? { went: there.went.filter((name) => !arrived.includes(name)) } : {}),
   } satisfies Entry);
-  const along = piecesOf(from).filter(({ of, text, about }) => of === "line" || (of === "part" && takesPart)
-    || (of === "answer" && to.answers.some((a) => a.question === about && a.answer === text)));
   const source = keyOf(from.typed), left = tab.get<Entry>(source);
   if (left) {
     const used = left.again?.trim() === to.said ? { again: "" } : {};
@@ -202,7 +205,7 @@ export function goOn(from: Entry, to: Typed, tab: Tab): void {
   }
   // What was typed on Home follows the words as they change, so it isn't asked for a second time from there.
   for (const field of changed ? [TYPING, LAST] : []) {
-    if (tab.get<{ said: string }>(field)?.said.trim() === said) tab.set(field, { said: to.said });
+    if (tab.get<{ said: string }>(field)?.said.trim() === said) tab.set(field, { said: to.said, ...(field === LAST ? { key } : {}) });
   }
 }
 
@@ -233,11 +236,11 @@ function extend(old: string, said: string): boolean {
  * that. Other words are another idea. Ones that were replaced before are wanted after all, so they are listed again.
  */
 export function askNew(said: string, tab: Tab): string {
-  const typed: Typed = { said, answers: [] }, key = keyOf(typed), there = tab.get<Entry>(key), last = tab.get<{ said: string }>(LAST)?.said;
-  const from = last && last !== said && extend(last, said) ? tab.get<Entry>(keyOf({ said: last, answers: [] })) : undefined;
-  tab.set(LAST, { said });
+  const typed: Typed = { said, answers: [] }, key = keyOf(typed), there = tab.get<Entry>(key), last = tab.get<{ said: string; key: string }>(LAST);
+  const from = last && last.said !== said && extend(last.said, said) ? tab.get<Entry>(last.key) : undefined;
+  const to = from ? { ...withOwn(from), said } : typed;
+  tab.set(LAST, { said, key: keyOf(to) });
   if (from) {
-    const to = { ...withOwn(from), said };
     goOn(from, to, tab);
     return addressOf(to, tab);
   }
