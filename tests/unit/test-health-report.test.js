@@ -355,8 +355,37 @@ describe("syncing the issue", () => {
     await sync(api, [record("rex", { below: BELOW })]);
     await sync(api, [], { skipped: true });
     expect(api.calls).toEqual([["create", ISSUE_TITLE], ["update", 100, null]]);
-    expect(api.issues[0].body).toContain("this commit was already checked");
+    expect(api.issues[0].body).toContain("an earlier run of abc123 on main succeeded");
     expect(api.issues[0].body).toContain("71.50 / 80");
+  });
+
+  it("says coverage was not measured when skipped with no numbers, and opens no issue for that alone", async () => {
+    const api = fakeApi();
+    const result = await sync(api, [], { skipped: true });
+    expect(result.action).toBe("none");
+    expect(api.calls).toEqual([]);
+    const firstLine = result.body.split("\n\n")[1];
+    expect(firstLine).toMatch(/^\*\*Coverage not measured\.\*\* Updated /);
+    expect(result.body).not.toContain("Nothing wrong");
+    expect(result.body).toContain("an earlier run of abc123 on main succeeded. No numbers from it are recorded here.");
+  });
+
+  it("rewrites an existing issue without a comment when skipped with no numbers", async () => {
+    const api = fakeApi([{ number: 7, state: "open", user: BOT, body: `old\n${MARKER}` }]);
+    await sync(api, [], { skipped: true });
+    expect(api.calls).toEqual([["update", 7, null]]);
+    expect(api.issues[0].body).toContain("**Coverage not measured.**");
+    expect(api.issues[0].body).not.toContain("Nothing wrong");
+  });
+
+  it("measures and notifies on the night after a failed publication of the same commit", async () => {
+    const api = fakeApi([{ number: 7, state: "open", user: BOT, body: MARKER }]);
+    api.failNext("comment");
+    await expect(sync(api, [record("rex", { below: BELOW })])).rejects.toThrow(IssueNotUpdatedError);
+    // That run failed, so `changed` does not skip the next one: coverage runs again and the alert is still new.
+    await sync(api, [record("rex", { below: BELOW })]);
+    expect(api.calls).toEqual([["failed", "comment"], ["comment", 7, expect.stringContaining("rex: lines 71.50 below its floor 80")], ["update", 7, null]]);
+    expect(api.issues[0].body).not.toContain("Coverage did not run");
   });
 });
 

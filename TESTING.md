@@ -573,8 +573,14 @@ Pull request CI runs no coverage. `.github/workflows/test-health.yml` ("Test
 health") checks every floor on `main` each night at 04:23 UTC, and on the Run
 workflow button:
 
-- **`changed`** skips coverage on a scheduled run when a finished, not
-  cancelled run already checked the same commit. A run by hand always measures.
+- **`changed`** skips coverage on a scheduled run only when another run of the
+  workflow on `main` succeeded for the same commit. A failed run, or one
+  started by hand on another branch, does not count, so while a floor is
+  missed or a leg fails, coverage runs again every night for the same commit;
+  that is intended. A run by hand, or a failed lookup, always measures. When
+  coverage is skipped and no numbers were saved, the report says coverage was
+  not measured, never "Nothing wrong", and opens no issue and sends no comment
+  for that alone.
 - **`coverage`** runs one Linux, Node 22 leg each for root, rex, hench, web,
   sourcevision and llm-client, and one for every other suite. Each leg runs
   `run-all-tests.mjs <suites> --coverage`, which fails the leg below a floor.

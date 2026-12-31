@@ -4,9 +4,12 @@
  * Read as text through tests/helpers/github-workflow.js.
  */
 
-import { describe, it, expect } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { afterEach, describe, it, expect } from "vitest";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { removeTempDirSync } from "../temp-dir.mjs";
 import { resolveLabels } from "../../scripts/lib/select-suites.mjs";
 import { readWorkspaceManifests } from "../../scripts/lib/workspace-manifests.mjs";
 import { block, jobScalar, matrixCombinations, meaningful, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
@@ -122,5 +125,128 @@ describe("test-health.yml", () => {
     expect(others).toContain("ci.yml");
     const withCoverage = others.filter((f) => /--coverage\b|test:coverage|test-health\.yml/.test(read(f)));
     expect(withCoverage).toEqual([]);
+  });
+});
+
+/**
+ * The `decide` step's own script, run the way GitHub runs a step with no
+ * `shell:` on Linux (`bash -e`), with a fake `gh` first on PATH. The fake
+ * serves a recorded run list, unfiltered as if the query's filters were
+ * ignored, through the step's own --jq filter: the real jq when present,
+ * otherwise the same conditions in node, whose text the last case asserts.
+ * The workflow runs on Linux, so Windows (whose `bash` may be WSL's) skips.
+ */
+describe.skipIf(process.platform === "win32")("the `decide` step under bash", () => {
+  const DECIDE = parseSteps(JOBS.changed).find((s) => s.id === "decide");
+  const SHA = "0123456789abcdef0123456789abcdef01234567";
+  const RUN_ID = 900;
+  const JQ = spawnSync("jq", ["--version"]).status === 0;
+  const FALLBACK = [
+    'import { readFileSync } from "node:fs";',
+    "const [filter, file] = process.argv.slice(2);",
+    "const id = Number(/\\.id != (\\d+)/.exec(filter)[1]);",
+    'const runs = JSON.parse(readFileSync(file, "utf8")).workflow_runs;',
+    'console.log(runs.filter((r) => r.id !== id && r.conclusion === "success" && r.head_branch === "main").length);',
+  ].join("\n");
+  const GH = [
+    "#!/usr/bin/env bash",
+    `printf '%s\\n' "$@" >> "$GH_LOG"`,
+    'if [ -n "$GH_FAIL" ]; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi',
+    '[ "$1" = api ] && [ "$3" = --jq ] || exit 2',
+    JQ ? 'jq -r "$4" "$GH_RUNS"' : '"$GH_NODE" "$GH_FALLBACK" "$4" "$GH_RUNS"',
+    "",
+  ].join("\n");
+  const run = (id, conclusion, head_branch = "main") => ({ id, head_sha: SHA, status: "completed", conclusion, head_branch });
+
+  const temps = [];
+  afterEach(() => {
+    for (const dir of temps.splice(0)) removeTempDirSync(dir);
+  });
+
+  /** Runs the step with `runs` served (or the lookup failing) under `event`; returns its output, its log and gh's arguments. */
+  function decide({ runs = [], fail = false, event = "schedule" } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), "test-health-decide-"));
+    temps.push(dir);
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    const file = (name, content) => {
+      const path = join(dir, name);
+      writeFileSync(path, content);
+      return path;
+    };
+    const output = file("github-output", "");
+    const args = file("gh-args", "");
+    writeFileSync(join(bin, "gh"), GH);
+    chmodSync(join(bin, "gh"), 0o755);
+    const result = spawnSync("bash", ["--noprofile", "--norc", "-e", file("step.sh", DECIDE.run)], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${bin}${delimiter}${process.env.PATH}`,
+        GITHUB_OUTPUT: output,
+        GH_LOG: args,
+        GH_RUNS: file("runs.json", JSON.stringify({ total_count: runs.length, workflow_runs: runs })),
+        GH_FALLBACK: file("fallback.mjs", FALLBACK),
+        GH_NODE: process.execPath,
+        GH_FAIL: fail ? "1" : "",
+        EVENT: event,
+        REPO: "owner/repo",
+        SHA,
+        RUN_ID: String(RUN_ID),
+      },
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
+    return { output: readFileSync(output, "utf8"), log: result.stdout, args: readFileSync(args, "utf8").split("\n").filter(Boolean) };
+  }
+
+  it("asks only for successful runs of this commit on main", () => {
+    const { args } = decide();
+    expect(args[0]).toBe("api");
+    const url = new URL(args[1], "https://api.github.com/");
+    expect(url.pathname).toBe("/repos/owner/repo/actions/workflows/test-health.yml/runs");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ head_sha: SHA, branch: "main", status: "success", per_page: "100" });
+  });
+
+  it("measures when there is no earlier run", () => {
+    expect(decide().output).toBe("run=true\n");
+  });
+
+  it("measures after a failed run on main, such as one whose publication failed", () => {
+    const { output, log } = decide({ runs: [run(1, "failure"), run(2, "cancelled")] });
+    expect(output).toBe("run=true\n");
+    expect(log).toContain("No earlier successful run");
+  });
+
+  it("measures after a successful run on another branch", () => {
+    expect(decide({ runs: [run(1, "success", "fix/coverage")] }).output).toBe("run=true\n");
+  });
+
+  it("skips after a successful run on main", () => {
+    const { output, log } = decide({ runs: [run(1, "failure"), run(2, "success")] });
+    expect(output).toBe("run=false\n");
+    expect(log).toContain("coverage skipped");
+  });
+
+  it("measures when the only run is this one", () => {
+    expect(decide({ runs: [run(RUN_ID, "success")] }).output).toBe("run=true\n");
+  });
+
+  it("measures when the lookup fails", () => {
+    const { output, log } = decide({ runs: [run(1, "success")], fail: true });
+    expect(output).toBe("run=true\n");
+    expect(log).toContain("The lookup failed");
+  });
+
+  it("measures when started by hand, without a lookup", () => {
+    const { output, args } = decide({ runs: [run(1, "success")], event: "workflow_dispatch" });
+    expect(output).toBe("run=true\n");
+    expect(args).toEqual([]);
+  });
+
+  it("filters in the jq too, by the conditions the fallback applies", () => {
+    const [, , flag, filter] = decide().args;
+    expect(flag).toBe("--jq");
+    expect(filter).toBe(`[.workflow_runs[] | select(.id != ${RUN_ID} and .conclusion == "success" and .head_branch == "main")] | length`);
   });
 });

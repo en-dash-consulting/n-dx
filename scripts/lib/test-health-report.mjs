@@ -164,8 +164,11 @@ function coverageTable(records) {
 /**
  * The coverage section. `records` are scripts/coverage-floors.mjs's files; an
  * expected suite without one is not measured. `skipped`: coverage did not run
- * (this commit was already checked), so the last numbers are shown with their
- * commit from `previous`, the section's kept state.
+ * because an earlier run of this commit on main succeeded, so the last numbers
+ * are shown with their commit from `previous`, the section's kept state. With
+ * no numbers kept the section is incomplete and its headline says coverage
+ * was not measured, so the report never reads "Nothing wrong"; it has no
+ * problem, so alone it opens no issue and sends no comment.
  */
 export function coverageSection({ records, expected, skipped = false, previous = null, sha }) {
   if (skipped) {
@@ -173,14 +176,16 @@ export function coverageSection({ records, expected, skipped = false, previous =
       return {
         id: "coverage",
         title: "Coverage floors",
-        markdown: "Coverage did not run: this commit was already checked. No earlier numbers are recorded.",
+        markdown: `Coverage did not run: an earlier run of ${sha} on main succeeded. No numbers from it are recorded here.`,
+        headline: "**Coverage not measured.**",
+        incomplete: true,
         problems: [],
         unchecked: ["coverage"],
         state: previous ?? null,
       };
     }
     const problems = previous.records.flatMap(recordProblems);
-    const markdown = `Coverage did not run: this commit was already checked. Last numbers, from ${previous.sha ?? "an unknown commit"}:${problemList(problems)}\n\n${coverageTable(previous.records)}`;
+    const markdown = `Coverage did not run: an earlier run of ${sha} on main succeeded. Last numbers, from ${previous.sha ?? "an unknown commit"}:${problemList(problems)}\n\n${coverageTable(previous.records)}`;
     return { id: "coverage", title: "Coverage floors", markdown, problems, unchecked: previous.records.flatMap(recordUnchecked), state: previous };
   }
   const bySuite = new Map(records.map((r) => [r.suite, r]));

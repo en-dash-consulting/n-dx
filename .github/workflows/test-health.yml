@@ -7,9 +7,13 @@
 # is built from sections (scripts/lib/test-health-report.mjs), so later
 # checks add one each.
 #
-#   changed   decides whether coverage runs: a scheduled run skips it when a
-#             completed, not cancelled, run of this workflow already had this
-#             commit; a run by hand always runs it; a failed lookup runs it.
+#   changed   decides whether coverage runs: a scheduled run skips it only
+#             when another run of this workflow on main succeeded for this
+#             commit (one that skipped coverage counts: it skipped because an
+#             earlier one succeeded). A failed run, or one on another branch,
+#             does not count, so while a floor is missed or a leg fails,
+#             coverage runs again every night for the same commit. A run by
+#             hand always runs it; a failed lookup runs it.
 #   coverage  one Linux, Node 22 leg per big suite and one for the rest.
 #             `run-all-tests.mjs <suites> --coverage` fails the leg below a
 #             floor; scripts/coverage-floors.mjs then writes each suite's
@@ -54,7 +58,7 @@ jobs:
     outputs:
       run: ${{ steps.decide.outputs.run }}
     steps:
-      - name: Look for an earlier run of this commit
+      - name: Look for an earlier successful run of this commit on main
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,11 +72,15 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          earlier=$(gh api "repos/$REPO/actions/workflows/test-health.yml/runs?head_sha=$SHA&status=completed&per_page=100" \
-            --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion != \"cancelled\")] | length") || earlier=""
+          # Only a run on main that succeeded counts, filtered here and again
+          # in the jq: a failed one may not have saved its report, and one on
+          # another branch never writes the issue. So while a floor is missed
+          # or a leg fails, coverage runs again every night for the same commit.
+          earlier=$(gh api "repos/$REPO/actions/workflows/test-health.yml/runs?head_sha=$SHA&branch=main&status=success&per_page=100" \
+            --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion == \"success\" and .head_branch == \"main\")] | length") || earlier=""
           case "$earlier" in
-            0) echo "No earlier run of $SHA: coverage runs."; echo "run=true" >> "$GITHUB_OUTPUT" ;;
-            [1-9]*) echo "$SHA was already checked: coverage skipped."; echo "run=false" >> "$GITHUB_OUTPUT" ;;
+            0) echo "No earlier successful run of $SHA on main: coverage runs."; echo "run=true" >> "$GITHUB_OUTPUT" ;;
+            [1-9]*) echo "An earlier run of $SHA on main succeeded: coverage skipped."; echo "run=false" >> "$GITHUB_OUTPUT" ;;
             *) echo "The lookup failed: coverage runs."; echo "run=true" >> "$GITHUB_OUTPUT" ;;
           esac
 
@@ -240,7 +248,7 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # Skipped only counts as "already checked" when `changed` said so;
+          # Skipped only means "an earlier run succeeded" when `changed` said so;
           # skipped because `changed` failed means nothing was measured.
           if [ "$COVERAGE" = skipped ] && [ "$RUN" != false ]; then COVERAGE=failure; fi
           args=(--coverage-dir coverage-results --coverage-result "$COVERAGE" --sha "$SHA" --run-url "$RUN_URL" --repo "$REPO" --flaky --cache)
