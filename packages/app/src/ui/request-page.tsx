@@ -4,7 +4,7 @@ import { ActButton, type Hold } from "./act-button.js";
 import { Icon } from "./icon.js";
 import { Chip, Facts, Go, Page, Panel, useFew } from "./kit.js";
 import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
-import { ago, count, figure, sentence, STANDING, whereItIs } from "./words.js";
+import { ago, count, figure, sentence, STANDING, whereItIs, whereOf } from "./words.js";
 
 /*
  * A REQUEST'S OWN PAGE: what it is, when it is finished, and what stands
@@ -31,14 +31,15 @@ export function RequestPage({ context }: { context: Ctx }) {
 }
 
 function Request({ shop, r }: { shop: Shop; r: Req }) {
-  const { said, tone } = STANDING[r.standing], trouble = r.standing === "out" ? undefined : r.trouble;
+  const { said, tone } = STANDING[r.standing], trouble = r.standing === "out" || r.elsewhere ? undefined : r.trouble;
   /** Back in line after a build that failed. Anywhere else, trouble doesn't change where it stands. */
   const failed = r.rank && trouble;
   const facts = factsOf(shop, r);
   return (
     <Page
       narrow trail={[r.standing === "kept" ? CHANGED : PENDING, { label: r.label }]} title={r.label} sub={r.plain}
-      chips={<Chip tone={failed ? "stop" : tone}>{failed ? "build failed" : said}</Chip>} actions={<Acts shop={shop} r={r} />}
+      chips={r.elsewhere ? <Chip>{whereOf(r)}</Chip> : <Chip tone={failed ? "stop" : tone}>{failed ? "build failed" : said}</Chip>}
+      actions={<Acts shop={shop} r={r} />}
     >
       {trouble ? <Settle tone="stop" said={trouble} to={pathOf(r)} action="Look at it" /> : null}
       {r.standing === "question" ? <Settle tone="ask" said={r.question!} to={pathOf(r)} action="Answer" /> : null}
@@ -81,7 +82,7 @@ function Acts({ shop, r }: { shop: Shop; r: Req }) {
     );
   }
   if (r.standing === "trying" || r.standing === "kept") return <Go to={pathOf(r)}>See the result</Go>;
-  if (shop.inFlight.includes(r)) return <Go to={pathOf(r)}>Watch it</Go>;
+  if (shop.inFlight.includes(r)) return <Go to={pathOf(r)}>{r.trouble ? "See its build" : "Watch it"}</Go>;
   return r.standing === "out" ? <ActButton act="bring-back" args={{ id: r.id }} busy="Putting it back…">Put it back</ActButton> : null;
 }
 

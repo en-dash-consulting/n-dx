@@ -3,9 +3,9 @@ import type { MouseEvent, ReactNode, Ref, RefObject } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { useDrops, useHeld, usePlace } from "./held.js";
 import { Bar, Button, Chip, More } from "./kit.js";
-import { pathOf, type Req, type Shop } from "./model.js";
+import { isWrong, pathOf, type Req, type Shop } from "./model.js";
 import { StageIcon, type Stage } from "./stage-icon.js";
-import { ago, count, figure, sentence, STANDING, whereOf } from "./words.js";
+import { ago, count, figure, sentence, STANDING, toneOf, whereOf } from "./words.js";
 
 /*
  * THE WORK IN THREE COLUMNS. A card shows a name, one line about it and what
@@ -182,11 +182,11 @@ function Idea({ shop, r, hold, dismissible, dropped }: IdeaProps) {
 
 /** One build, the same wherever builds are listed. */
 export function Build({ r }: { r: Req }) {
-  const paused = r.standing === "paused" || !!r.trouble, said = r.trouble ?? r.done[0];
+  const paused = r.standing === "paused" || isWrong(r), said = r.trouble ?? r.done[0];
   return (
     <article className={`nx-card nx-build ${paused ? "paused" : ""}`}>
       <h3><Link to={pathOf(r)}>{r.label}</Link></h3>
-      <span>{r.ai ? <Chip>{r.ai.label}</Chip> : null}<Chip tone={paused ? "stop" : STANDING[r.standing].tone}>{whereOf(r)}</Chip></span>
+      <span>{r.ai ? <Chip>{r.ai.label}</Chip> : null}<Chip tone={toneOf(r)}>{whereOf(r)}</Chip></span>
       <Bar value={r.progress} tone={paused ? "stop" : "go"} label={`${r.label}, finished steps`} />
       {said ? <p>{said}</p> : null}
       {r.now ? <p className="now">{r.now}</p> : null}

@@ -14,6 +14,8 @@ export type How =
   | "going" | "queued" | "paused"
   /** It may still be running, and nobody can tell from here. */
   | "quiet"
+  /** The same, because another computer builds it. Nothing is wrong with that. */
+  | "elsewhere"
   | "failed" | "stuck"
   /** Not being built, with nothing wrong. */
   | "idle"
@@ -22,12 +24,16 @@ export type How =
 export function howOf(r: Req): How {
   switch (r.standing) {
     case "building": case "paused": case "queued":
-      return r.trouble ? "quiet" : r.standing === "building" ? "going" : r.standing;
+      if (r.trouble) return r.elsewhere ? "elsewhere" : "quiet";
+      return r.standing === "building" ? "going" : r.standing;
     case "trying": case "kept": return "finished";
     case "out": return "out";
     default: return r.trouble ? (r.stuck ? "stuck" : "failed") : "idle";
   }
 }
+
+/** Whatever it does, it does out of sight. */
+const isUnheard = (r: Req) => howOf(r) === "quiet" || howOf(r) === "elsewhere";
 
 const SAID: Partial<Record<How, string>> = {
   failed: "the build failed", stuck: "the build is stuck", quiet: "no word from the build", paused: "the build is paused",
@@ -42,7 +48,8 @@ export function titleOf(r: Req): string {
 /** Why it is not going on, in the records' own words where they have some. `unread` is when builds could not be read. */
 export function whyOf(r: Req, unread = false): string {
   switch (howOf(r)) {
-    case "failed": case "stuck": case "quiet": return [r.trouble, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ");
+    case "failed": case "stuck": case "quiet": case "elsewhere":
+      return [r.trouble, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ");
     case "paused": return sentence(cantWork(r.ai));
     case "queued": return "It hasn't started yet. It starts when its turn comes.";
     case "idle":
@@ -117,14 +124,14 @@ export const isGoing = (r: Req, s: Step) => s.state === "working" && howOf(r) ==
 /** The stages that were recorded, and the one a build is in, which it has not recorded yet when it just got there. */
 export const stagesOf = (s: Step): StageName[] => STAGE.filter((x) => s.stages?.includes(x) || (s.state !== "done" && s.stage === x));
 
-export type Mark = "now" | "here" | "done";
+export type Mark = "now" | "here" | "last" | "done";
 /** How a stage of a step is marked, and what its mark says. The one it was last in is never drawn as going on when that is not known. */
 export function markOf(r: Req, s: Step, stage: StageName): { mark: Mark; said: string } {
   // A build leaves a stage when it is through with it, however it ended later.
   if (s.state === "done" || stage !== s.stage) return { mark: "done", said: "done" };
   if (isGoing(r, s)) return { mark: "now", said: "now" };
   if (s.state === "next") return { mark: "here", said: "stopped here" };
-  return { mark: "here", said: howOf(r) === "quiet" ? "last heard here" : "paused here" };
+  return { mark: howOf(r) === "elsewhere" ? "last" : "here", said: isUnheard(r) ? "last heard here" : "paused here" };
 }
 
 const NUMBER = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
@@ -144,13 +151,13 @@ export function headline(r: Req, s: Step): string {
     if (s.state !== "working") return "Not started yet";
     switch (howOf(r)) {
       case "going": return "Starting";
-      case "quiet": return "Nothing heard from this step";
+      case "quiet": case "elsewhere": return "Nothing heard from this step";
       case "queued": return "Waiting for its turn";
       default: return "Paused";
     }
   }
   if (!isGoing(r, s)) {
-    const how = s.state === "next" ? "Stopped" : howOf(r) === "quiet" ? "Last heard" : howOf(r) === "queued" ? "Waiting" : "Paused";
+    const how = s.state === "next" ? "Stopped" : isUnheard(r) ? "Last heard" : howOf(r) === "queued" ? "Waiting" : "Paused";
     return `${how} while ${WHILE[s.stage]}`;
   }
   switch (s.stage) {
@@ -173,7 +180,7 @@ export function stepWord(r: Req, s: Step): string {
   }
   if (s.state === "next") return s.stage ? `stopped while ${WHILE[s.stage]}` : "to come";
   switch (howOf(r)) {
-    case "quiet": return "last heard here";
+    case "quiet": case "elsewhere": return "last heard here";
     case "paused": return "paused here";
     case "queued": return "waiting";
     default: return stageWord(r);

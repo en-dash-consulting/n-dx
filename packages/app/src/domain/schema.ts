@@ -118,6 +118,8 @@ export const request = defineNode("request", {
     troubleWhy: z.string().optional(),
     /** It went wrong so many times in a row that it won't be started again on its own. */
     stuck: z.boolean().optional(),
+    /** Its trouble is only that another computer builds it, so nothing went wrong and nobody can do anything about it here. */
+    elsewhere: z.boolean().optional(),
   }),
   edges: {
     about: { to: ["part"], cardinality: "one", description: "the part it changes", inverse: "requests about this part" },

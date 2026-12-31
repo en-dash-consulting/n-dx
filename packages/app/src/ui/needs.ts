@@ -1,5 +1,5 @@
 import type { Rec } from "../domain/usage.js";
-import { pathOf, type Req, type Shop } from "./model.js";
+import { isWrong, pathOf, type Req, type Shop } from "./model.js";
 import { list, sentence } from "./words.js";
 
 /*
@@ -54,7 +54,7 @@ export function needs(shop: Shop): Need[] {
     ...shop.trying.map(toTry),
     ...shop.pending.filter((r) => r.standing === "question").map(toAnswer),
     // A request whose build failed is back in line, where nothing else would say that somebody has to look at it.
-    ...[...shop.inFlight, ...shop.pending].filter((r) => r.trouble && r.standing !== "question").map(stuck),
+    ...[...shop.inFlight, ...shop.pending].filter((r) => isWrong(r) && r.standing !== "question").map(stuck),
     ...last,
   ];
 }

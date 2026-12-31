@@ -50,6 +50,7 @@ span.nx-rex svg { height: 70%; }
 .nx-stages .done { border-color: var(--go); }
 .nx-stages .now { border-color: var(--press); }
 .nx-stages .here { border-color: var(--stop); }
+.nx-stages .last { border-color: var(--dim); }
 .nx-stages .nx-sign { width: 2.5rem; height: 2.5rem; }
 .nx-stages b { display: block; font-weight: 600; line-height: 1.25; }
 .nx-stages small { font-size: .75rem; color: var(--dim); }

@@ -5,7 +5,7 @@ import { Icon, type IconName } from "./icon.js";
 import { Bar, Dot, type Tone } from "./kit.js";
 import type { Neighbor } from "../source/hub.js";
 import { useLive } from "./live-context.js";
-import { pathOf, type Req, type Shop } from "./model.js";
+import { isWrong, pathOf, type Req, type Shop } from "./model.js";
 import type { Need } from "./needs.js";
 import { isRail, session, useSession } from "./session.js";
 import { count, countText, healthLine, machineLine, noAiLine, planLine, share, whereOf } from "./words.js";
@@ -86,10 +86,10 @@ function Projects({ shop, waiting }: { shop: Shop; waiting: Need[] }) {
 }
 
 function BuildLine({ r }: { r: Req }) {
-  const paused = r.standing === "paused" || !!r.trouble, where = whereOf(r);
+  const paused = r.standing === "paused" || isWrong(r), where = whereOf(r);
   return (
     <Row
-      to={pathOf(r)} tone={paused ? "stop" : r.standing === "queued" ? "off" : "go"} title={r.label}
+      to={pathOf(r)} tone={paused ? "stop" : r.standing === "queued" || r.elsewhere ? "off" : "go"} title={r.label}
       sub={`${where[0]!.toUpperCase()}${where.slice(1)}`}
     >
       <Bar value={r.progress} tone={paused ? "stop" : "go"} label={`${r.label}, finished steps`} />

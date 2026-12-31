@@ -78,7 +78,9 @@ function StatusBar({ shop, rail }: { shop: Shop; rail: boolean }) {
   return (
     <footer className="nx-status">
       <AiStanding shop={shop} />
-      {seen("building") ? null : <Link to="/building"><Dot tone={shop.inFlight.length ? "go" : "off"} />{countText(shop)}</Link>}
+      {seen("building") ? null : (
+        <Link to="/building"><Dot tone={shop.inFlight.some((r) => !r.trouble) ? "go" : "off"} />{countText(shop)}</Link>
+      )}
       <i />
       <PlanStanding shop={shop} />
       <button

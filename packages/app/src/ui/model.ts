@@ -46,7 +46,7 @@ export interface Run {
 }
 export interface Req {
   id: string; label: string; stage: string; standing: Standing;
-  done: string[]; question?: string; trouble?: string; troubleWhy?: string; stuck?: boolean;
+  done: string[]; question?: string; trouble?: string; troubleWhy?: string; stuck?: boolean; elsewhere?: boolean;
   size?: number; keptOn?: string; holder?: string;
   /** The words it was asked for in. */
   said?: string;
@@ -86,6 +86,9 @@ export interface Does {
 /** A part of the product, and how many of the things it is for work today. */
 export interface Part { id: string; label: string; one?: string; leftOut?: boolean; works: number; does: Does[]; rules: Rec[] }
 
+/** Something went wrong with it. A build on another computer has a sentence about that, and nothing wrong with it. */
+export const isWrong = (r: Pick<Req, "trouble" | "elsewhere">) => !!r.trouble && !r.elsewhere;
+
 /** Where a request opens, wherever its name is pressed: where it is settled, or its own page when there is nothing to settle. */
 export function pathOf({ id, standing, trouble }: Pick<Req, "id" | "standing" | "trouble">): string {
   if (standing === "question") return `/ask/${id}`;
@@ -107,7 +110,11 @@ const byOrder = (a: Rec, b: Rec) => Number(a["order"] ?? 0) - Number(b["order"] 
 /** Where a request stands, from its own fields and what it is linked to. */
 function standingOf(r: Rec, part: Rec | undefined, after: Rec | undefined, run: Run | undefined, ai: Rec | undefined): Standing {
   const stage = String(r["stage"]);
-  if (stage === "building") return run?.state === "waiting" ? "queued" : ai && ai["state"] !== "connected" ? "paused" : "building";
+  if (stage === "building") {
+    // What an AI can do on this computer says nothing about a build on another one.
+    if (r["elsewhere"]) return "building";
+    return run?.state === "waiting" ? "queued" : ai && ai["state"] !== "connected" ? "paused" : "building";
+  }
   if (stage === "trying" || stage === "kept" || stage === "out") return stage;
   if (r["question"]) return "question";
   if (stage === "idea") return part ? "shape" : "sort";

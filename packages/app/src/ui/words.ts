@@ -1,5 +1,5 @@
 import type { Week } from "../domain/usage.js";
-import type { Req, Shop, Standing } from "./model.js";
+import { isWrong, type Req, type Shop, type Standing } from "./model.js";
 
 /* The sentences more than one page says, so they are said the same way. */
 
@@ -103,11 +103,15 @@ export function stageWord(r: Req): string {
 
 /** Where a build is: "step 2 of 4 · testing". */
 export const whereOf = (r: Req) => {
+  if (r.elsewhere) return "on another computer";
   if (r.trouble) return "no word from it";
   if (r.standing === "paused") return "paused";
   if (r.standing === "queued") return "waiting";
   return r.steps.length ? `step ${r.at} of ${r.steps.length} · ${stageWord(r)}` : "starting";
 };
+
+/** The color of that. A build on another computer is neither going well nor badly as far as anybody can tell. */
+export const toneOf = (r: Req) => (isWrong(r) ? "stop" : r.elsewhere ? "" : STANDING[r.standing].tone);
 
 export function countText(shop: Shop): string {
   if (!shop.inFlight.length) {
@@ -117,7 +121,7 @@ export function countText(shop: Shop): string {
   const heard = shop.inFlight.filter((r) => !r.trouble), is = (s: Standing) => heard.filter((r) => r.standing === s).length;
   const kinds: [number, string][] = [
     [is("building"), "building"], [is("paused"), "paused"], [is("queued"), "waiting"],
-    [shop.inFlight.length - heard.length, "with no word"],
+    [shop.inFlight.filter(isWrong).length, "with no word"], [shop.inFlight.filter((r) => r.elsewhere).length, "on another computer"],
   ];
   return kinds.filter(([n]) => n).map(([n, said]) => `${n} ${said}`).join(" · ");
 }

@@ -73,6 +73,7 @@ export const TROUBLED: Record<string, AppState> = {
   elsewhere: buildOf({
     request: {
       trouble: "This build was started on another computer.", troubleWhy: "n-dx can't tell from here whether it is still running.",
+      elsewhere: true,
     },
     steps: [WORKING], runs: [LOST],
   }),

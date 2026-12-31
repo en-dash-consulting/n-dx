@@ -14,7 +14,7 @@ import { useSession } from "./session.js";
 import { StepView, Still } from "./step-view.js";
 import { Story, storyOf } from "./story.js";
 import { Unread } from "./unread.js";
-import { count, countText, figure, lasted, momentOf, sentence, STANDING, whereOf } from "./words.js";
+import { count, countText, figure, lasted, momentOf, sentence, STANDING, toneOf, whereOf } from "./words.js";
 
 /*
  * THE BUILDS, AND THE PAGE OF ONE. That page takes any request, whatever
@@ -97,7 +97,7 @@ function One({ shop, r }: { shop: Shop; r: Req }) {
   return (
     <Page
       trail={[BUILDS, { label: r.label }]} title={titleOf(r)} sub={why || r.plain} actions={<Acts shop={shop} r={r} />}
-      chips={flying ? <><Chip tone={STANDING[r.standing].tone}>{whereOf(r)}</Chip>{r.ai ? <Chip>{r.ai.label}</Chip> : null}</>
+      chips={flying || how === "elsewhere" ? <><Chip tone={toneOf(r)}>{whereOf(r)}</Chip>{r.ai ? <Chip>{r.ai.label}</Chip> : null}</>
         : how === "finished" ? <Chip tone={STANDING[r.standing].tone}>{STANDING[r.standing].said}</Chip> : null}
     >
       <Next shop={shop} r={r} />

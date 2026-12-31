@@ -142,10 +142,10 @@ describe("a build that isn't going on", () => {
     ["failed", "Tide times: the build failed", "Some tests do not pass with this change. They fail in files the build changed."],
     ["stuck", "Tide times: the build is stuck", "It has gone wrong 3 times in a row"],
     ["quiet", "Tide times: no word from the build", "The build has gone quiet. It is still running, but"],
-    ["elsewhere", "Tide times: no word from the build", "This build was started on another computer. n-dx can't tell from here"],
+    ["elsewhere", "Tide times", "This build was started on another computer. n-dx can't tell from here"],
     ["paused", "Tide times: the build is paused", "Claude was signed out."],
     ["queued", "Tide times: the build is waiting for its turn", "It hasn't started yet. It starts when its turn comes."],
-  ])("says it is %s in the title, and why once", async (which, said, why) => {
+  ])("says it is %s in the title when that is a trouble, and why once", async (which, said, why) => {
     await open(TROUBLED[which]);
     expect(title()).toBe(said);
     expect(main().querySelector(".nx-sub")!.textContent).toContain(why);
@@ -194,6 +194,26 @@ describe("a build that isn't going on", () => {
     expect(drawn!.page.querySelector(".nx-side")!.textContent).toContain("No word from it");
     expect(drawn!.page.textContent).not.toContain("1 building");
     expect(main().querySelector(".nx-build")!.textContent).not.toContain("Changed 3 files");
+  });
+
+  it("is nothing for the person to settle when another computer builds it", async () => {
+    // Its own AI being signed out here says nothing about a build there.
+    const there = withAi({ state: "signed out" }, { ...TROUBLED["elsewhere"]!, can: ["build-now", "stop-build", "carry-on"] });
+    await open(there, "/");
+    const card = main().querySelector(".nx-build")!, side = drawn!.page.querySelector(".nx-side")!.textContent!;
+    expect(card.textContent).toContain("This build was started on another computer.");
+    expect(card.matches(".paused, :has(.stop)")).toBe(false);
+    expect(side).toContain("On another computer");
+    expect(side).not.toContain("This build was started");
+    await open(there);
+    expect(drawn!.buttons("main .nx-head")).toEqual([]);
+    expect(main().querySelectorAll(".nx-strip, .stop, .nx-stages .here")).toHaveLength(0);
+    expect(main().querySelector(".nx-head .nx-chip")!.textContent).toBe("on another computer");
+    await open(there, "/requests/tides");
+    expect(main().querySelectorAll(".nx-strip")).toHaveLength(0);
+    expect(drawn!.buttons("main .nx-head")).toEqual(["See its build"]);
+    await open(there, "/building");
+    expect(main().querySelector(".nx-sub")!.textContent).toBe("1 on another computer.");
   });
 
   it("stays to say why it could not be started again", async () => {

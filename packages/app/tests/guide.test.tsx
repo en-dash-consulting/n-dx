@@ -67,6 +67,14 @@ describe("what the Guide says", () => {
     expect(await answer(question, state)).toBe("I can't tell. It could not be read.");
   });
 
+  it("says of a build on another computer where it is, and not that it is stuck", async () => {
+    const there = changed("photos", { elsewhere: true, trouble: "This build was started on another computer.", troubleWhy: "Nobody can tell" });
+    expect(await answer("Is anything stuck?", there)).toBe("No build is stopped.");
+    expect(await answer("photos on a walk", there)).toBe(
+      "The build of “Photos on a walk” was started on another computer. Nobody can tell.",
+    );
+  });
+
   it("says why something needs the person, and not only its name", async () => {
     const said = await answer("Does anything need me?", changed("export", { trouble: "The build stopped." }));
     expect(said.split("\n\n")).toContain("Print a year of walks. The build stopped.");

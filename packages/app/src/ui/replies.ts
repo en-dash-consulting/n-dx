@@ -1,5 +1,5 @@
 import type { AppGap } from "../contract.js";
-import { pathOf, type Part, type Req, type Shop } from "./model.js";
+import { isWrong, pathOf, type Part, type Req, type Shop } from "./model.js";
 import { needs } from "./needs.js";
 import { ago, count, countText, healthLine, list, machineLine, noAiLine, planLine, sentence, whereItIs, whereOf } from "./words.js";
 
@@ -68,6 +68,7 @@ function aboutRequest(r: Req, shop: Shop): Reply {
     case "waiting": return say(`${name} waits for ${quoted(r.after!)}, which has to be kept first.`);
     case "held": return say(`${r.holder} has ${name}.`);
     case "building": case "queued": case "paused":
+      if (r.elsewhere) return say(`The build of ${name} was started on another computer.`, sentence(r.troubleWhy ?? ""));
       if (r.trouble) return say(`There is no word from the build of ${name}.`, sentence(r.trouble), sentence(r.troubleWhy ?? ""));
       return say(`${name} is being built: ${whereOf(r)}.`, sentence(r.now));
     case "trying": return say(`${name} is built and waiting for you to try it.`, sentence(r.trouble ?? ""));
@@ -121,7 +122,7 @@ function planUsed(shop: Shop): Reply {
 }
 
 function whatStopped(shop: Shop): Reply {
-  const stuck = [...shop.inFlight.filter((r) => r.standing === "paused" || r.trouble), ...shop.pending.filter((r) => r.trouble)];
+  const stuck = [...shop.inFlight.filter((r) => r.standing === "paused" || isWrong(r)), ...shop.pending.filter(isWrong)];
   if (!stuck.length) return unread(shop, "runs") ?? { text: "No build is stopped." };
   const why = (r: Req) => `${quoted(r)}: ${[r.trouble ?? r.now, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ")}`;
   return { text: stuck.map(why).join("\n\n"), ways: stuck.slice(0, 3).map((r) => ({ label: r.label, to: pathOf(r) })) };
