@@ -7,6 +7,7 @@ import { app } from "../../src/domain/app.js";
 import { fixture } from "../../src/source/fixture.js";
 import { HUB_PROJECTS_PATH, HUB_QUEUE_PATH } from "../../src/source/hub.js";
 import { YOU } from "../../src/source/store.js";
+import { insteadOf } from "./asking.js";
 
 /*
  * A PROJECT'S SERVER WITH NO PROJECT BEHIND IT, for the tests and `pnpm dev`.
@@ -70,6 +71,12 @@ export function fakeServer(first: AppState = fixture) {
       state = { ...state, ...patch };
       version += 1;
     },
+    /** Answers everything as it did at the start. */
+    reset() {
+      server.change(first);
+      server.down = false;
+      server.replies = {};
+    },
     fetch: (async (input, init): Promise<Response> => {
       const path = String(input), headers = new Headers(init?.headers), method = init?.method ?? "GET";
       const body = init?.body ? { body: JSON.parse(String(init.body)) as unknown } : {};
@@ -91,10 +98,13 @@ export function fakeServer(first: AppState = fixture) {
     }) as typeof fetch,
   };
   async function reply<Name extends AppActName>(name: Name, args: AppActs[Name]): Promise<ActReply> {
-    const after = await actOn(state, name, args);
+    const instead = insteadOf(state, name, args);
+    if (instead) return instead;
+    const before = new Set(state.nodes.map((n) => n.id)), after = await actOn(state, name, args);
     if (typeof after === "string") return { ok: false, said: after, ways: [{ label: "See pending work", open: "/pending" }] };
     server.change(after);
-    return { ok: true };
+    const id = after.nodes.find((n) => n.kind === "request" && !before.has(n.id))?.id ?? (args as { id?: string }).id;
+    return { ok: true, ...(id ? { id } : {}) };
   }
   return server;
 }

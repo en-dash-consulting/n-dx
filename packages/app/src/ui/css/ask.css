@@ -1,0 +1,48 @@
+/* Asking: what was typed, what was understood, and what can be done about it. */
+.nx .nx-heading:focus-visible { outline: 0; }
+
+.nx-said {
+  display: grid;
+  justify-items: start;
+  gap: .4rem;
+  margin: 0;
+  padding: .2rem 0 .2rem 1rem;
+  border-inline-start: 3px solid var(--works);
+}
+.nx-said > p { font-size: 1.0625rem; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.nx-would { display: grid; gap: .3rem; }
+.nx-would > p { font-size: 1.25rem; line-height: 1.45; max-width: 46rem; overflow-wrap: anywhere; }
+.nx-page .nx-would h2 { font: 600 .75rem/1.5 var(--graview-font-body); }
+
+form.nx-panel > label { font-weight: 600; }
+
+/* finish lines, each as tall as what is in it where the browser can do that */
+.nx-finish { display: grid; gap: .45rem; }
+.nx-finish li { display: grid; grid-template-columns: minmax(0, 1fr) 2rem; gap: .4rem; align-items: start; }
+.nx-finish textarea { field-sizing: content; }
+
+.nx-choice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.nx-choice label { font-weight: 600; }
+.nx .nx-choice select { width: auto; max-width: min(24rem, 100%); }
+
+.nx-options { display: grid; gap: .5rem; }
+.nx .nx-options button {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .6rem 1rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--dim) 45%, var(--edge));
+  background: var(--panel);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nx .nx-options button:hover { border-color: var(--press); }
+
+.nx-decide { display: grid; gap: .6rem; padding-top: 1rem; border-top: 1px solid var(--edge); }
+
+/* A way on can be the name of something, which can be long: it wraps and is never cut. */
+.nx :is(.nx-ways, .nx-strip) .nx-btn { max-width: 100%; padding-block: .3rem; white-space: normal; overflow-wrap: anywhere; }
+
+.nx-strip.saved { border-color: color-mix(in oklab, var(--go) 45%, var(--edge)); }
+.nx-strip.saved > div { flex: 1 1 18rem; display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-strip.saved a:not(.nx-btn) { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }

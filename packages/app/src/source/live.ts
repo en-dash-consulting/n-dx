@@ -1,5 +1,5 @@
 import { APP_ACT_PATH, APP_CONTRACT, APP_STATE_PATH } from "../contract.js";
-import type { ActReply, AppActName, AppActs, AppState } from "../contract.js";
+import type { ActReply, AppActName, AppActs, AppState, WayOn } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { Records, Said } from "./store.js";
 
@@ -64,6 +64,16 @@ function replyIn(body: unknown): ActReply {
   if (reply?.ok === true) return reply;
   if (reply?.ok === false && typeof reply.said === "string") return { ...reply, ways: Array.isArray(reply.ways) ? reply.ways : [] };
   throw new Error("The answer to an act was not a reply.");
+}
+
+/** What is said when no reply came. Saving can have worked all the same, and a second time would ask for the same thing twice. */
+function unansweredTo(again: Extract<WayOn, { act: AppActName }>): Refusal {
+  const none = { ok: false, unanswered: true } as const;
+  if (again.act !== "save") return { ...none, said: "Your project didn't answer, so this may not have been done.", ways: [again] };
+  return {
+    ...none, said: "Your project didn't answer, so this may be saved already. Look at pending work before you try again.",
+    ways: [{ label: "See pending work", open: "/pending" }, again],
+  };
 }
 
 export function follow({ store, take }: Records, door: Door): Live {
@@ -152,14 +162,11 @@ export function follow({ store, take }: Records, door: Door): Live {
       reply = replyIn(await res.json());
     } catch (why) {
       console.warn(`"${name}" got no answer:`, why);
-      reply = {
-        ok: false, unanswered: true, said: "Your project didn't answer, so this may not have been done.",
-        ways: [{ label: "Try again", act: name, args: args as Record<string, unknown> }],
-      };
+      reply = unansweredTo({ label: "Try again", act: name, args: args as Record<string, unknown> });
     }
     // The button stays on its way until the page shows what it did, so it never offers the same thing again.
-    // A read that fails shows nothing, so it waits for one that is answered.
-    const shown = reply.ok && going ? new Promise<void>((resolve) => void owed.add(resolve)) : undefined;
+    // A read that fails shows nothing, so it waits for one that is answered. Reading what was typed changes no record.
+    const shown = reply.ok && going && name !== "read" ? new Promise<void>((resolve) => void owed.add(resolve)) : undefined;
     void look();
     await shown;
     return reply;

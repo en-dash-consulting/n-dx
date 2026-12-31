@@ -128,8 +128,13 @@ const lineOf = (raw: string): Line => {
 const finishLines = (done: unknown) => (typeof done === "string" ? done.split("\n").map((l) => l.trim()).filter(Boolean) : []);
 const byOrder = (a: Rec, b: Rec) => Number(a["order"] ?? 0) - Number(b["order"] ?? 0);
 
+interface Around {
+  part: Rec | undefined; after: Rec | undefined; run: Run | undefined; ai: Rec | undefined;
+  /** Whether the project has parts to sort into. */
+  sorted: boolean;
+}
 /** Where a request stands, from its own fields and what it is linked to. */
-function standingOf(r: Rec, part: Rec | undefined, after: Rec | undefined, run: Run | undefined, ai: Rec | undefined): Standing {
+function standingOf(r: Rec, { part, after, run, ai, sorted }: Around): Standing {
   const stage = String(r["stage"]);
   if (stage === "building") {
     // What an AI can do on this computer says nothing about a build on another one.
@@ -140,7 +145,9 @@ function standingOf(r: Rec, part: Rec | undefined, after: Rec | undefined, run: 
   if (r["question"]) return "question";
   if (stage === "idea") return part ? "shape" : "sort";
   if (after) return "waiting";
-  return r["holder"] ? "held" : "ready";
+  if (r["holder"]) return "held";
+  // One that was agreed on and is in no part still has to be sorted. One that was built before was past that.
+  return part || run || !sorted ? "ready" : "sort";
 }
 
 /** Why an AI can't work: "Claude was signed out". */
@@ -183,13 +190,14 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
   const stepOf = (s: Rec) =>
     ({ ...s, log: ((s["log"] as string[] | undefined) ?? []).map(lineOf), reviews: reviewsOf(s.id) }) as unknown as Step;
 
+  const sorted = all("part").some((p) => !p["leftOut"]);
   let rank = 0;
   const requests = all("request").sort(byOrder).map((r): Req => {
     const steps = into(r.id, "step-of").sort(byOrder).map(stepOf);
     // A build whose AI isn't recorded may be another one's than the project's, so it has no name and waits for none.
     const runs = runsOf(r.id), ai = runs[0] ? runs[0].ai : builder;
     const part = out(r.id, "about")[0], waitsFor = out(r.id, "after").filter((x) => x["stage"] !== "kept"), after = waitsFor[0];
-    const standing = standingOf(r, part, after, runs[0], ai), finished = steps.filter((s) => s.state === "done").length;
+    const standing = standingOf(r, { part, after, run: runs[0], ai, sorted }), finished = steps.filter((s) => s.state === "done").length;
     const working = steps.findIndex((s) => s.state === "working");
     return {
       ...(r as unknown as Req), standing, steps, runs, waitsFor, adds: out(r.id, "adds"), done: finishLines(r["done"]),

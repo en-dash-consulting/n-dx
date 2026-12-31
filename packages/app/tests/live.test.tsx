@@ -103,7 +103,7 @@ describe("when it reads the project", () => {
     const reply = live.send("build-now", { id: "search" });
     await vi.advanceTimersByTimeAsync(0);
     held.open();
-    expect(await reply).toEqual({ ok: true });
+    expect(await reply).toEqual({ ok: true, id: "search" });
     expect(server.asked.map((a) => a.method)).toEqual(["GET", "GET", "POST", "GET"]);
     expect(live.store.graph.getNode("search")).toMatchObject({ stage: "building" });
   });

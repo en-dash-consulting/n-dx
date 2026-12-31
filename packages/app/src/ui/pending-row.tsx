@@ -4,6 +4,7 @@ import { ActButton, type Hold } from "./act-button.js";
 import { useDrops } from "./held.js";
 import { Button, Chip, Go } from "./kit.js";
 import { pathOf, type Req, type Shop } from "./model.js";
+import { lackOf } from "./settle.js";
 import { brief, figure, sentence, STANDING } from "./words.js";
 
 /*
@@ -57,7 +58,11 @@ export function StandingChip({ r, offered = false }: { r: Req; offered?: boolean
 
 /** What stands between it and a build, when the line above doesn't say it. */
 function Why({ shop, r }: { shop: Shop; r: Req }) {
-  if (r.standing === "sort") return <p>It can be built once it is in a part of the project.</p>;
+  if (r.standing === "sort") {
+    // The button beside it settles only the part, so what else is missing is said too.
+    const also = r.done.length ? "" : " Nobody has said yet how to tell when it's finished.";
+    return <p>It can be built once it is in a part of the project.{also}</p>;
+  }
   if (r.standing === "shape") return <p>Nobody has said yet how to tell when it's finished.</p>;
   if (r.standing === "held" && r.trouble) return <p>{sentence(`${r.holder} has this`)}</p>;
   const first = r.standing === "waiting" && shop.requests.find((x) => x.id === r.after?.id), more = r.waitsFor.length - 1;
@@ -74,6 +79,10 @@ function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | und
         Put it back
       </ActButton>
     );
+  }
+  if (r.standing === "shape") {
+    const way = lackOf(shop, r)?.way;
+    return way ? <Go small to={way.to}>{way.action}</Go> : null;
   }
   if (r.standing !== "ready") return null;
   return (

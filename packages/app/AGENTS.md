@@ -22,6 +22,9 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
 - **An act is an `ActButton`** (`src/ui/act-button.tsx`). It sends the act, says
   it is on its way, and says a refusal with its ways on. What the act did
   arrives with the next answer; never change the page ahead of it.
+- **What somebody typed is kept until it is saved** (`src/ui/kept.ts`), and what
+  was read from it with it: a reading is a model call, so none is done twice.
+- **What a request still lacks is in `src/ui/settle.ts`** and settled on `/ask/<id>`.
 - **`tests/fake/server.ts` answers `pnpm dev` and the tests**, with
   `src/domain/acts.ts` and the invented project of `src/source/fixture.ts`.
   `main.tsx` loads it in a branch Vite drops from a build;

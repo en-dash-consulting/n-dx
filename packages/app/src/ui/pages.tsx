@@ -2,6 +2,8 @@ import { createPageRegistry, type PageComponent } from "@graview/pages";
 import { registerDefaultViews } from "@graview/primitives";
 import { createViews } from "@graview/react";
 import { schema, type AppSchema } from "../domain/schema.js";
+import { AskAbout } from "./ask-settle.js";
+import { Ask } from "./ask.js";
 import { Changes } from "./changes.js";
 import { Page } from "./kit.js";
 import type { Ctx } from "./model.js";
@@ -23,9 +25,8 @@ const later = (title: string) => page(() => <Page narrow trail={[{ label: title 
 
 /** The pages that come after this one, by address. Each is replaced whole when it is built. */
 export const LATER: Record<string, string> = {
-  "/ask": "Ask for something",
-  "/ask/:id": "Answer a question",
   "/result/:id": "Result",
+  "/trust": "What your project may do",
 };
 
 /**
@@ -38,6 +39,8 @@ export function pages() {
     .surface("shell", Shell as never, { without: ["bar", "places", "undo"] })
     .surface("home", page(Home))
     .register("request", "record", page(RequestPage))
+    .route("/ask", page(Ask))
+    .route("/ask/:id", page(AskAbout))
     .route("/about/changes", page(Changes))
     .route("/about", page(About))
     .route("/about/:part", page(PartPage))

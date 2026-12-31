@@ -1,6 +1,8 @@
 import { useNavigate } from "@graview/pages";
-import { useState, type FormEvent } from "react";
+import type { FormEvent } from "react";
+import { addressOf, TYPING } from "./asking.js";
 import { Board } from "./board.js";
+import { useKept, useTab } from "./kept.js";
 import { Button, Go } from "./kit.js";
 import { useShop, type Ctx, type Shop } from "./model.js";
 import { needs } from "./needs.js";
@@ -30,12 +32,12 @@ export function Home({ context }: { context: Ctx }) {
 }
 
 function Ask({ shop }: { shop: Shop }) {
-  const [said, setSaid] = useState(""), go = useNavigate();
+  const [{ said }, keep] = useKept(TYPING, { said: "" }), go = useNavigate(), tab = useTab();
   if (!shop.can("read")) return <header className="nx-ask"><h1>{shop.project?.label ?? "Your project"}</h1></header>;
   const fresh = !shop.requests.length && !shop.more("request") && !shop.missing("plan");
   const ask = (e: FormEvent) => {
     e.preventDefault();
-    if (said.trim()) go(`/ask?say=${encodeURIComponent(said.trim())}`);
+    if (said.trim()) go(addressOf({ said: said.trim() }, tab));
   };
   return (
     <header className="nx-ask">
@@ -44,7 +46,7 @@ function Ask({ shop }: { shop: Shop }) {
         <label className="sr" htmlFor="ask">Describe your request</label>
         <input
           id="ask" value={said} autoComplete="off" placeholder="Say what you want, in your own words"
-          onChange={(e) => setSaid(e.target.value)}
+          onChange={(e) => keep({ said: e.target.value })}
         />
         <Button look="primary" type="submit">Ask</Button>
       </form>
