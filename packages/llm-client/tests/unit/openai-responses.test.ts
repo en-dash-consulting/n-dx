@@ -122,12 +122,12 @@ describe("Responses agent turns", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("keeps configured endpoints and explicit model pins", async () => {
+  it.each(["gpt-6-astra", "gpt-6.2-astra", "gpt-6.3-astra"])("keeps configured endpoints and the explicit %s pin", async model => {
     const fetch = mockFetch().mockResolvedValue(Response.json(response()));
     await provider({ codexConfig: { api_key: "fixture-secret", api_endpoint: "https://trusted.example/v1" } })
-      .completeTurn!({ ...request, model: "gpt-6-astra" });
+      .completeTurn!({ ...request, model });
     expect(fetch.mock.calls[0][0]).toBe("https://trusted.example/v1/responses");
-    expect(JSON.parse(fetch.mock.calls[0][1]!.body as string).model).toBe("gpt-6-astra");
+    expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toMatchObject({ model, reasoning: { effort: "high" } });
   });
 
   it.each([401, 403])("classifies authentication %s without echoing secrets or retrying", async status => {
