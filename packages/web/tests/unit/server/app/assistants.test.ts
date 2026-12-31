@@ -59,6 +59,28 @@ describe("composeAssistants", () => {
     expect(at(f, Date.parse(FIGURE.resets)).codex.state).toBe("connected");
   });
 
+  it("is over for a run's limit without an end when its own record says so, also after its week ended", () => {
+    const met = { of: "limit", at: NOW, latest: NOW + 168 * HOUR } as const;
+    const met5h = (more: Partial<PlanFigure>) => facts({ plans: { codex: { figure: { ...FIGURE, ...more }, missing: null } }, troubles: { codex: met } });
+    const state = (f: AssistantFacts, now: number) => at(f, now).codex.state;
+    // The window that was full starts again long before a week has gone by.
+    const full = met5h({ fullUntil: iso(NOW + 2 * HOUR) });
+    expect([state(full, NOW + HOUR), state(full, NOW + 2 * HOUR), state(full, NOW + 150 * HOUR)]).toEqual(["at its limit", "connected", "connected"]);
+    // Codex was used since, and had room.
+    expect(state(met5h({ usedAt: iso(NOW + HOUR) }), NOW + HOUR)).toBe("connected");
+    // Which window was full is not known, but none outlasts the week.
+    expect([state(met5h({}), NOW + 143 * HOUR), state(met5h({}), NOW + 144 * HOUR)]).toEqual(["at its limit", "connected"]);
+  });
+
+  it("goes by the end a run's own message says, when an older record names an earlier one", () => {
+    const f = facts({
+      plans: { codex: { figure: { ...FIGURE, fullUntil: iso(NOW + HOUR) }, missing: null } },
+      troubles: { codex: { of: "limit", at: NOW, ends: NOW + 50 * HOUR, latest: NOW + 168 * HOUR } },
+    });
+    expect(at(f, NOW + 2 * HOUR).codex).toMatchObject({ state: "at its limit", until: momentSaid(NOW + 50 * HOUR, NOW) });
+    expect(at(f, NOW + 50 * HOUR).codex.state).toBe("connected");
+  });
+
   it("says an AI is not on this computer, and tells not read yet from could not be read", () => {
     const missing = facts({ assistants: { here: { claude: true, codex: false }, builds: "claude" }, plans: { codex: { figure: null, missing: null } } });
     expect(at(missing).codex).toMatchObject({ state: "not here", role: "Not on this computer" });

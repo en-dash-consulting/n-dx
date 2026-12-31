@@ -18,6 +18,13 @@ describe("namesHowTo", () => {
     "Run `vitest` again",
     "git push was never made",
     "npx vite is missing",
+    "pnpm typecheck already fails on this file",
+    "yarn lint reports the same error",
+    "node scripts/build.mjs makes it again",
+    "sourcevision analyze has to be done first",
+    "ndx work does it",
+    "it needs `terraform apply` first",
+    "`./gradlew test` fails",
     "an odd mark `git push origin",
     "/Users/ann/shop/a.ts is gone",
     "see `/etc/hosts`",
@@ -40,6 +47,9 @@ describe("namesHowTo", () => {
     "`node` is the wrong name, so make sure it goes",
     "It has a closing </b> and 1/2 of the rest",
     "a failed first rev-parse no longer yields an empty list",
+    "an npm package and the pnpm registry",
+    "`readLog()` and `const a = 1` stay",
+    "n-dx keeps it",
   ])("is false for %s", (text) => {
     expect(namesHowTo(text)).toBe(false);
   });

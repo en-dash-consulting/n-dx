@@ -31,7 +31,8 @@ export interface SaidFinding {
 /** Gives a group's name, or undefined for one that is not shown. */
 export type NameOf = (group: string) => string | undefined;
 
-type Say = (match: RegExpExecArray, finding: FoundInCode, nameOf: NameOf) => Omit<SaidFinding, "key"> | null;
+/** `name` is the function it is about, when a file can have several such findings. */
+type Say = (match: RegExpExecArray, finding: FoundInCode, nameOf: NameOf) => (Omit<SaidFinding, "key"> & { name?: string }) | null;
 
 /** A file's name, with the folder that tells it from the others when many files are called that. */
 function base(path: string): string {
@@ -42,8 +43,10 @@ function base(path: string): string {
 }
 const quoted = (name: string): string => `“${name}”`;
 
-/** Said of two groups, when both are shown. */
-function between(from: string | undefined, to: string | undefined, nameOf: NameOf, say: (a: string, b: string) => [string, string, string]): Omit<SaidFinding, "key"> | null {
+/** Said of two groups, when both are shown. `say` gives the label, the reason and the way to fix it. */
+function between(
+  from: string | undefined, to: string | undefined, nameOf: NameOf, say: (a: string, b: string) => [string, string, string],
+): Omit<SaidFinding, "key"> | null {
   const [a, b] = [from && nameOf(from), to && nameOf(to)];
   if (!a || !b) return null;
   const [label, why, fix] = say(quoted(a), quoted(b));
@@ -57,7 +60,7 @@ const SAID: ReadonlyArray<[string, RegExp, Say]> = [
     label: `One function in ${base(file!)} does too much`,
     why: `${quoted(name!)} uses ${calls} other functions, so it is hard to change it without breaking something.`,
     fix: "Split it into smaller functions that each do one thing.",
-    files: [file!], groups: [],
+    files: [file!], groups: [], name: name!,
   })],
   ["loop", /^(\d+) files import each other in a cycle: (.+)$/, ([, , chain]) => {
     const files = [...new Set(chain!.split(" → "))];
@@ -71,7 +74,8 @@ const SAID: ReadonlyArray<[string, RegExp, Say]> = [
   ["both-ways", /^Bidirectional coupling: "([^"]+)" ↔ "([^"]+)" \((\d+)\+(\d+) crossings\)/, ([, from, to, there, back], _, nameOf) =>
     between(from, to, nameOf, (a, b) => [
       `${a} and ${b} rely on each other`,
-      `Files of the one use files of the other ${counted(Number(there) + Number(back), "time")}, in both directions, so a change in either can break both.`,
+      `Files of the one use files of the other ${counted(Number(there) + Number(back), "time")}, in both directions, `
+        + "so a change in either can break both.",
       "Move what they share into one place that both can rely on.",
     ])],
   ["own-rule", /^"[^"]+" imports "[^"]+" on \d+ edge\(s\), against the project's own rule/, (_, { scope, related }, nameOf) =>
@@ -110,7 +114,8 @@ const SAID: ReadonlyArray<[string, RegExp, Say]> = [
   })],
   ["unused", /^"([^"]+)" exports (\d+) declaration\(s\)/, ([, file, count]) => ({
     label: `Nothing uses ${base(file!)}`,
-    why: `It offers ${counted(Number(count), "thing")} to the rest of the project, and nothing was seen using ${count === "1" ? "it" : "them"}.`,
+    why: `It offers ${counted(Number(count), "thing")} to the rest of the project, `
+      + `and nothing was seen using ${count === "1" ? "it" : "them"}.`,
     fix: UNUSED_FIX, files: [file!], groups: [],
   })],
   ["partly-unused", /^(\d+) potentially unused exports in (\S+) have no incoming calls/, ([, count, file]) => ({
@@ -122,7 +127,7 @@ const SAID: ReadonlyArray<[string, RegExp, Say]> = [
     label: `${callers} files rely on one function in ${base(file!)}`,
     why: `A change to ${quoted(name!)} reaches all of them.`,
     fix: "Make sure tests cover it, and split it if it does more than one thing.",
-    files: [file!], groups: [],
+    files: [file!], groups: [], name: name!,
   })],
   ["busy-file", /^Fan-in hotspot: (\S+) receives calls from (\d+) files/, ([, file, callers]) => ({
     label: `${callers} files rely on ${base(file!)}`,
@@ -152,8 +157,10 @@ export function sayFinding(finding: FoundInCode, nameOf: NameOf): SaidFinding | 
   for (const [kind, pattern, say] of SAID) {
     const match = pattern.exec(finding.text);
     if (!match) continue;
-    const said = say(match, finding, nameOf);
-    return said && { key: JSON.stringify([kind, said.files.length > 0 ? said.files : said.groups]), ...said };
+    const found = say(match, finding, nameOf);
+    if (!found) return null;
+    const { name, ...said } = found;
+    return { key: JSON.stringify([kind, said.files.length > 0 ? said.files : said.groups, ...(name ? [name] : [])]), ...said };
   }
   return null;
 }

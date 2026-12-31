@@ -68,7 +68,8 @@ export function codeGap(missing: Missing): AppGap {
 }
 
 export function composeCode({ zones, manifest, readiness }: Analysis): GroupRecords {
-  const shown = zones.zones.filter((z) => z.files.length > 0 && !z.files.every(isTest)).sort((a, b) => b.files.length - a.files.length || a.id.localeCompare(b.id));
+  const shown = zones.zones.filter((z) => z.files.length > 0 && !z.files.every(isTest))
+    .sort((a, b) => b.files.length - a.files.length || a.id.localeCompare(b.id));
   const names = new Map(shown.map((z) => [z.id, nameOf(z)]));
   const sent = shown.slice(0, MOST_GROUPS);
   const ids = new Set(sent.map((z) => z.id));
@@ -76,7 +77,9 @@ export function composeCode({ zones, manifest, readiness }: Analysis): GroupReco
   const tiers = new Map(sent.map((z) => [z.id, tierOf(z, links)]));
   const nodes: AppNode[] = [...sent]
     .sort((a, b) => TIERS.indexOf(tiers.get(a.id)!) - TIERS.indexOf(tiers.get(b.id)!))
-    .map((z, order) => ({ id: codeId(z.id), kind: "code", label: names.get(z.id)!, one: aboutOf(z), files: z.files.length, tier: tiers.get(z.id), order }));
+    .map((z, order) => ({
+      id: codeId(z.id), kind: "code", label: names.get(z.id)!, one: aboutOf(z), files: z.files.length, tier: tiers.get(z.id), order,
+    }));
   const edges: AppEdge[] = links.map(({ from, to }) => ({ kind: "relies-on", from: codeId(from), to: codeId(to) }));
 
   const found = findingsIn(zones, manifest, sent, (id) => names.get(id));
@@ -168,7 +171,9 @@ function tierOf(zone: Zone, links: readonly Link[]): (typeof TIERS)[number] {
 /* ---------------------------------------------------------- findings */
 
 /** The findings that need work by the dashboard's own rule, worst first. `leftOut` counts those not sent. */
-function findingsIn(zones: Zones, manifest: Manifest | null, sent: readonly Zone[], nameOf: NameOf): { nodes: AppNode[]; edges: AppEdge[]; leftOut: number } {
+function findingsIn(
+  zones: Zones, manifest: Manifest | null, sent: readonly Zone[], nameOf: NameOf,
+): { nodes: AppNode[]; edges: AppEdge[]; leftOut: number } {
   const all = zones.findings ?? [];
   const groupOfFile = new Map(sent.flatMap((z) => z.files.map((f) => [f, z.id] as const)));
   const ids = new Set(sent.map((z) => z.id));
@@ -180,7 +185,8 @@ function findingsIn(zones: Zones, manifest: Manifest | null, sent: readonly Zone
   let leftOut = 0;
   for (const finding of [...bad.filter((f) => f.severity === "critical"), ...bad.filter((f) => f.severity !== "critical")]) {
     const said = sayFinding(finding, nameOf);
-    const groups = new Set(said ? [...said.files.map((f) => groupOfFile.get(f)), ...said.groups].filter((g) => g !== undefined && ids.has(g)) as string[] : []);
+    const places = said ? [...said.files.map((f) => groupOfFile.get(f)), ...said.groups] : [];
+    const groups = new Set(places.filter((g): g is string => g !== undefined && ids.has(g)));
     const id = said && `finding:${createHash("sha256").update(said.key).digest("hex").slice(0, 12)}`;
     if (id && nodes.has(id)) continue;
     // Without a place to show it in, nobody could find it.

@@ -71,7 +71,9 @@ export function composeComputer(facts: ComputerFacts): GroupRecords {
   };
   const { self, hub } = facts;
   if (hub) add(HUB, "n-dx", "Keeps your projects open", { ...portOf(hub.port), ...sinceOf(hub.startedAt) });
-  add(SELF, self.name, "Keeps this project open", { memory: self.memory, ...portOf(self.port), ...sinceOf(self.startedAt) }, hub && self.registered ? HUB : undefined);
+  add(SELF, self.name, "Keeps this project open", {
+    memory: self.memory, ...portOf(self.port), ...sinceOf(self.startedAt),
+  }, hub && self.registered ? HUB : undefined);
   for (const server of facts.servers) {
     const note = server.of === "project" ? "Keeps this project open" : "Keeps another copy of this project open";
     add(`running:server-${server.pid}`, server.name, server.old ? "An older n-dx started it, and it has not been replaced yet" : note, {
@@ -111,7 +113,8 @@ function leftovers(copies: readonly CopyFacts[]): AppNode[] {
       "n-dx could not tell whether there are changes in there that are not saved."],
   ];
   return rows.filter(([, , of]) => of.length > 0).map(([id, tier, of, label, why], order) => ({
-    id: `leftover:${id}`, kind: "leftover", label: label(of.length), why, tier, state: "there", copies: of.length, examples: examplesOf(of), order,
+    id: `leftover:${id}`, kind: "leftover", label: label(of.length), why, tier, state: "there",
+    copies: of.length, examples: examplesOf(of), order,
   }));
 }
 

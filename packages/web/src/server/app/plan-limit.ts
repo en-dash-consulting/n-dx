@@ -42,7 +42,12 @@ export function planLimitOf(message: string, at: number): PlanLimit | undefined 
 }
 
 /** "resets 3:40am (America/New_York)", or with a day, "resets Jan 5, 3pm (America/New_York)". */
-const END = /\bresets?\s+(?:at\s+)?(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,|\s+at|,\s+at)?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s*\(([A-Za-z]+(?:[/_+-][A-Za-z0-9]+)*)\)/i;
+const END = new RegExp([
+  /\bresets?\s+(?:at\s+)?/,
+  /(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,|\s+at|,\s+at)?\s+)?/,
+  /(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s*/,
+  /\(([A-Za-z]+(?:[/_+-][A-Za-z0-9]+)*)\)/,
+].map((part) => part.source).join(""), "i");
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /** The first such moment after `at`. Undefined when none is said, or a clock change makes it two moments or none. */
@@ -64,7 +69,8 @@ function endSaid(message: string, at: number): number | undefined {
   for (const date of days) {
     const said = date + time;
     // Where the wall clock says so: the offset is a whole number of quarter hours, at most 14 hours.
-    const moments = new Set([-1, 1].map((side) => said - (wall(said + side * 24 * HOUR) - (said + side * 24 * HOUR))).filter((t) => wall(t) === said));
+    const [before, after] = [said - 24 * HOUR, said + 24 * HOUR];
+    const moments = new Set([before, after].map((near) => said - (wall(near) - near)).filter((t) => wall(t) === said));
     if (moments.size !== 1) return undefined;
     const [moment] = moments;
     if (moment! > at) return moment;
@@ -91,7 +97,8 @@ function wallClock(timeZone: string): ((at: number) => number) | undefined {
 
 /** "Monday at 9:00 am", or with the date once the day of the week could be another week's. In this computer's own time. */
 export function momentSaid(moment: number, recordedAt: number): string {
-  const day = new Intl.DateTimeFormat("en-US", moment - recordedAt < 6 * 24 * HOUR ? { weekday: "long" } : { month: "long", day: "numeric" });
+  const soon = moment - recordedAt < 6 * 24 * HOUR;
+  const day = new Intl.DateTimeFormat("en-US", soon ? { weekday: "long" } : { month: "long", day: "numeric" });
   const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
   return `${day.format(moment)} at ${time.format(moment).replace(/\s/g, " ").toLowerCase()}`;
 }

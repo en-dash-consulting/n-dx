@@ -80,6 +80,15 @@ describe("composeCode", () => {
     expect(id(95)).toBe(id(96));
   });
 
+  it("tells two functions of one file apart", () => {
+    const texts = ["God function: charge in src/pay/a.ts calls 40 unique functions", "God function: refund in src/pay/a.ts calls 35 unique functions",
+      "Hub function: money in src/pay/b.ts is called from 30 files", "Hub function: cents in src/pay/b.ts is called from 25 files"];
+    const { of, more } = compose(SHOP, { findings: texts.map((text) => finding(text)) });
+    expect(new Set(of("finding").map((f) => f.id)).size).toBe(4);
+    expect(of("finding").map((f) => /“(\w+)”/.exec(f.why as string)![1])).toEqual(["charge", "refund", "money", "cents"]);
+    expect(more).toEqual({});
+  });
+
   it("says what is in place for a release only when what the words claim was found", () => {
     const dimension = (score: number, gaps: string[] = []) => ({ score, evidence: [], gaps: gaps.map((summary) => ({ summary })) });
     const { of, gaps } = compose(SHOP, { readiness: { dimensions: {

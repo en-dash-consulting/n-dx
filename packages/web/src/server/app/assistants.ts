@@ -51,7 +51,9 @@ export function troublesOf(runs: readonly RunFacts[]): AssistantFacts["troubles"
       if (!FAILED.has(run.status!)) continue;
       // A sandbox that could not see the sign-in is not a person who signed out.
       if (run.planLimit) troubles[id] = { of: "limit", at, ...run.planLimit };
-      else if (run.diagnosis?.class === "vendor-transient" && run.diagnosis.action === "re-authenticate") troubles[id] = { of: "signed out" };
+      else if (run.diagnosis?.class === "vendor-transient" && run.diagnosis.action === "re-authenticate") {
+        troubles[id] = { of: "signed out" };
+      }
       // One that saved a change before it failed did get work done.
       if (troubles[id] || run.commits.length > 0) break;
     }
@@ -90,7 +92,8 @@ export function composeAssistants(facts: AssistantFacts, now: number): GroupReco
       ...(window ? { windowLeft: window.left } : {}),
     };
   });
-  return { nodes, edges: [], gaps: [...(assistants ? [] : [notLookedFor(facts.missing)]), ...ASSISTANTS.flatMap(([id, label]) => usageGap(facts, id, label, now))] };
+  const gaps = ASSISTANTS.flatMap(([id, label]) => usageGap(facts, id, label, now));
+  return { nodes, edges: [], gaps: [...(assistants ? [] : [notLookedFor(facts.missing)]), ...gaps] };
 }
 
 function stateOf(here: boolean, figure: PlanFigure | null, trouble: Trouble | undefined, now: number): { state: string; until?: string } {
@@ -98,14 +101,29 @@ function stateOf(here: boolean, figure: PlanFigure | null, trouble: Trouble | un
   const full = figure?.fullUntil ? Date.parse(figure.fullUntil) : 0;
   if (full > now) return { state: "at its limit", until: momentSaid(full, Date.parse(figure!.usedAt)) };
   if (trouble?.of === "signed out") return { state: "signed out" };
-  if (trouble?.of === "limit" && (trouble.ends ?? trouble.latest) > now) {
+  if (trouble?.of === "limit" && limitOver(trouble, figure, full) > now) {
     return { state: "at its limit", ...(trouble.ends ? { until: momentSaid(trouble.ends, trouble.at) } : {}) };
   }
   return { state: "connected" };
 }
 
+/** When the limit a run met is over, at the latest. `figure` counts also when its week has ended. */
+function limitOver(met: Trouble & { of: "limit" }, figure: PlanFigure | null, full: number): number {
+  // Recorded after the run, so it knows better.
+  if (figure && Date.parse(figure.usedAt) > met.at) return full;
+  if (met.ends !== undefined) return met.ends;
+  if (full > met.at) return full;
+  // Which window was full is not known. None outlasts the week.
+  const week = figure ? Date.parse(figure.resets) : 0;
+  return week > met.at ? Math.min(week, met.latest) : met.latest;
+}
+
 function notLookedFor(missing: Missing): AppGap {
-  return { about: "computer", said: missing === "failed" ? "The AIs on this computer could not be looked for." : "The AIs on this computer have not been looked for yet." };
+  return {
+    about: "computer",
+    said: missing === "failed" ? "The AIs on this computer could not be looked for."
+      : "The AIs on this computer have not been looked for yet.",
+  };
 }
 
 /** What a person is told when there is no share. */

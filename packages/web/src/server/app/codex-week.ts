@@ -110,7 +110,7 @@ function figureOf(timestamp: unknown, limits: unknown): PlanFigure | null {
     usedAt: iso(at),
     began: iso(week.began),
     resets: iso(week.resets),
-    ...(short ? { window: { left: Math.round((1 - short.used) * 1000) / 1000,resets: iso(short.resets) } } : {}),
+    ...(short ? { window: { left: Math.round((1 - short.used) * 1000) / 1000, resets: iso(short.resets) } } : {}),
     ...(full.length > 0 ? { fullUntil: iso(Math.max(...full)) } : {}),
   };
 }

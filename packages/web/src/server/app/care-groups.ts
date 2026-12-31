@@ -8,7 +8,9 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { DEFAULT_LLM_VENDOR, isBareCommandName, parseLLMConfig, resolveCommandOnPath, resolveLayout, resolveVendorAuth, type LLMConfig } from "@n-dx/llm-client";
+import {
+  DEFAULT_LLM_VENDOR, isBareCommandName, parseLLMConfig, resolveCommandOnPath, resolveLayout, resolveVendorAuth, type LLMConfig,
+} from "@n-dx/llm-client";
 import { hubPidPath, loadRegistry, readHubPidFile, registryPath, resolveHubHome } from "../../hub/index.js";
 import { readEffectiveNdxConfig } from "../effective-agent-config.js";
 import { dashboardExecutionsFor } from "../routes-hench.js";
@@ -16,11 +18,15 @@ import { readRunDigests, readWorktrees, removalRefusal, type WorktreeEntry } fro
 import { collectLiveLocks, judgeRunLiveness, livenessInputOf, locksDirOf } from "../run-liveness.js";
 import { isPidAlive } from "../run-staleness.js";
 import type { ServerContext } from "../types.js";
-import { ASSISTANTS, composeAssistants, momentsOf, troublesOf, type AssistantFacts, type AssistantId, type AssistantsHere } from "./assistants.js";
+import {
+  ASSISTANTS, composeAssistants, momentsOf, troublesOf, type AssistantFacts, type AssistantId, type AssistantsHere,
+} from "./assistants.js";
 import type { JudgedRun } from "./builds.js";
 import { codeGap, composeCode, readCode } from "./code.js";
 import { codexSessionsDir, readCodexWeek } from "./codex-week.js";
-import { composeComputer, copyName, MemoryInUse, type BuildFacts, type ComputerFacts, type CopyFacts, type ServerFacts } from "./computer.js";
+import {
+  composeComputer, copyName, MemoryInUse, type BuildFacts, type ComputerFacts, type CopyFacts, type ServerFacts,
+} from "./computer.js";
 import { groupOf, type Group, type GroupRecords } from "./group.js";
 import { Kept, type ReadFiles } from "./kept.js";
 import type { PlanFigure } from "./plan-limit.js";
@@ -69,7 +75,8 @@ export class UsageGroup {
       this.troubles.get(runsId, () => troublesOf(runs)),
     ]);
     const facts: AssistantFacts = {
-      assistants: here.value, missing: here.missing, plans: { codex: { figure: codex.value, missing: codex.missing } }, troubles: troubles.value,
+      assistants: here.value, missing: here.missing,
+      plans: { codex: { figure: codex.value, missing: codex.missing } }, troubles: troubles.value,
     };
     const passed = momentsOf(facts).map((moment) => moment <= now);
     return (await this.group.get(JSON.stringify([here.id, codex.id, runsId, passed]), () => groupOf(composeAssistants(facts, now)))).value;
@@ -86,7 +93,9 @@ function watchSettings(projectDir: string, files: ReadFiles): void {
 function lookForAssistants(projectDir: string, config: LLMConfig): AssistantsHere {
   const isHere = (id: AssistantId): boolean => {
     const program = config[id]?.cli_path || id;
-    if (isBareCommandName(program) ? resolveCommandOnPath(program, { projectDir }) !== null : isAbsolute(program) && existsSync(program)) return true;
+    const found = isBareCommandName(program) ? resolveCommandOnPath(program, { projectDir }) !== null
+      : isAbsolute(program) && existsSync(program);
+    if (found) return true;
     const auth = resolveVendorAuth(id, config, { runHelpers: false });
     return auth.mode === "api" && (auth.key !== undefined || auth.storedKeyHeld);
   };
@@ -148,8 +157,10 @@ export class ComputerGroup {
   }
 }
 
+type SeenRun = Pick<JudgedRun, "id" | "taskId" | "taskTitle" | "startedAt" | "pid" | "liveness">;
+
 /** One that has no process to its name and might be running is only counted. */
-function buildsIn(runs: ReadonlyArray<Pick<JudgedRun, "id" | "taskId" | "taskTitle" | "startedAt" | "pid" | "liveness">>, mine: ReadonlySet<string>): Pick<CopiesFacts, "builds" | "unclear"> {
+function buildsIn(runs: readonly SeenRun[], mine: ReadonlySet<string>): Pick<CopiesFacts, "builds" | "unclear"> {
   const quiet = runs.filter((r) => r.liveness === "unknown");
   return {
     builds: [...runs.filter((r) => r.liveness === "live"), ...quiet.filter((r) => r.pid !== null)]
@@ -167,7 +178,10 @@ function readHub(home: string, files: ReadFiles): HubFacts {
   return {
     hub: readHubPidFile(pidFile),
     servers: Object.values(loadRegistry(registry).projects).flatMap((p): ServerFacts[] => (typeof p.pid === "number"
-      ? [{ pid: p.pid, port: p.port ?? null, name: p.name || copyName(null, p.repoRoot), of: "project", ...(p.pendingReplacement ? { old: true } : {}) }]
+      ? [{
+        pid: p.pid, port: p.port ?? null, name: p.name || copyName(null, p.repoRoot), of: "project",
+        ...(p.pendingReplacement ? { old: true } : {}),
+      }]
       : [])),
   };
 }
@@ -180,16 +194,18 @@ async function readCopies(projectDir: string): Promise<CopiesFacts> {
   const running = buildsIn(others.filter((e) => e.runs.running > 0).flatMap(runningIn), new Set());
   return {
     ...running,
-    copies: entries.filter((e) => !e.bare && !e.isAnchor).map((e) => ({ name: copyName(e.branch, e.path), inUse: removalRefusal(e) !== null, unsaved: e.dirty })),
+    copies: entries.filter((e) => !e.bare && !e.isAnchor)
+      .map((e) => ({ name: copyName(e.branch, e.path), inUse: removalRefusal(e) !== null, unsaved: e.dirty })),
     servers: others.flatMap((e): ServerFacts[] => (e.server.pid === null ? []
       : [{ pid: e.server.pid, port: e.server.port, name: copyName(e.branch, e.path), of: "copy" }])),
   };
 }
 
-function runningIn(entry: WorktreeEntry): Parameters<typeof buildsIn>[0] {
+function runningIn(entry: WorktreeEntry): SeenRun[] {
   const liveLocks = collectLiveLocks(locksDirOf(resolveLayout(entry.path).henchDir));
+  const started = dashboardExecutionsFor(entry.path);
   return readRunDigests(entry.path).flatMap((run) => (run.status === "running" && run.id && run.taskId
-    ? [{ ...run, id: run.id, taskId: run.taskId, liveness: judgeRunLiveness(livenessInputOf(run), { liveLocks }, dashboardExecutionsFor(entry.path)).liveness }]
+    ? [{ ...run, id: run.id, taskId: run.taskId, liveness: judgeRunLiveness(livenessInputOf(run), { liveLocks }, started).liveness }]
     : []));
 }
 

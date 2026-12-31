@@ -9,12 +9,21 @@
 const PROGRAM = "(?:n-?dx|npx|npm|pnpm|yarn|bunx?|deno|node|git|gh|docker|podman|python3?|pip3?|uv|cargo|go|make|cmake|mvn|gradle|dotnet"
   + "|brew|apt|sudo|curl|wget|ssh|bash|zsh|sh|cd|ls|cat|rm|mv|cp|mkdir|chmod|grep|sed|kill|claude|codex|hench|rex|sourcevision|sv"
   + "|vitest|jest|playwright|pytest|eslint|prettier|tsc|tsx|vite|turbo)";
-/** In a code span: a program and what it is given, with or without variables before it. */
-const COMMAND_SPAN = new RegExp(`^\\s*(?:\\$\\s+)?(?:\\w+=\\S*\\s+)*${PROGRAM}\\s+\\S`, "i");
+/**
+ * In a code span, with or without variables before it: a program and what it is
+ * given, a script by its path, or nothing but bare words, as a program not
+ * listed is written.
+ */
+const COMMAND_SPAN = new RegExp(
+  `^\\s*(?:\\$\\s+)?(?:\\w+=\\S*\\s+)*(?:${PROGRAM}\\s+\\S|\\.{1,2}/\\S+\\s+\\S|[a-z][\\w-]*(?:\\s+[a-z][\\w:./-]*)+\\s*$)`, "i",
+);
 /** In a sentence, where "git call", "make sure" and "node" are only words. */
 const COMMAND_SAID = new RegExp([
   `\\b(?:re)?run(?:ning)?\\s+${PROGRAM}(?![\\w-])`,
-  "\\b(?:npm|pnpm|yarn)\\s+(?:test|run|install|i|ci|add|start|build|exec|dlx|publish|pack|audit|update|remove|link)\\b",
+  // What follows can be any script of the project's own.
+  "\\b(?:npm|pnpm|yarn)\\s+(?!(?:is|was|and|or|packages?|scripts?|registry|workspaces?)\\b)[a-z]",
+  "\\b(?:ndx|hench|rex|sourcevision|sv)\\s+[a-z]",
+  "\\b(?:node|deno|bun|tsx|python3?|bash|zsh|sh)\\s+\\S+\\.(?:[cm]?[jt]sx?|py|sh)\\b",
   "\\bgit\\s+(?:add|apply|bisect|branch|checkout|cherry-pick|clean|clone|commit|config|diff|fetch|init|log|ls-files|merge|pull|push"
     + "|rebase|reset|restore|rev-list|rev-parse|revert|rm|show|stash|status|switch|tag|worktree)\\b",
   "\\bn-?dx\\s+(?:add|analyze|ci|config|export|init|plan|refresh|rex|hench|sv|start|status|trust|usage|work)\\b",
