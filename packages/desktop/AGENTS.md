@@ -20,7 +20,7 @@ Private workspace package (`"private": true`, no `bin`, never published).
 
 ## Electron binary
 
-`electron` is pinned exactly (`45.7.0`) as a devDependency and is **not** in any
+`electron` is pinned exactly (`45.8.2`) as a devDependency and is **not** in any
 pnpm `onlyBuiltDependencies` / `allowBuilds` list, so `pnpm install` and CI
 never download the binary. `pnpm dev` runs `scripts/ensure-electron.mjs`, which
 runs electron's own `install.js` only when the binary is missing. Do not add
