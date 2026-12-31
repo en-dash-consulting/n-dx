@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "./browser.js";
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixture } from "../src/source/fixture.js";
 import { drawOver, gate, named, type Drawn } from "./draw.js";
 import { fakeServer, type FakeServer } from "./fake/server.js";
@@ -97,7 +97,7 @@ describe("a request that was saved and isn't being built", () => {
     const before = heading();
     await act(async () => {
       open();
-      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      await vi.waitFor(() => expect(made()).toHaveLength(1));
     });
     expect(heading()).toBe(before);
     expect(drawn.page.textContent).not.toContain(WHY);

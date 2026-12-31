@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "./browser.js";
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActReply, AppNode, AppState } from "../src/contract.js";
 import { read } from "../src/ui/model.js";
 import { reply } from "../src/ui/replies.js";
@@ -149,7 +149,7 @@ describe("stopping a build whose work can't be set aside", () => {
     await drawn.follow("Home");
     await act(async () => {
       answer();
-      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      await vi.waitFor(() => expect(drawn.store.graph.getNode("tides")).toMatchObject({ stage: "out" }));
     });
     await drawn.look();
     await drawn.follow("Pending work");
