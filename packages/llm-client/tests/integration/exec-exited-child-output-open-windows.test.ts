@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 import { exec } from "../../src/exec.js";
 import { describeIncompleteTreeKill } from "../../src/process-tree.js";
 import { exitOnStopFile, stopHelpers } from "../helpers/stop-file.js";
@@ -70,16 +71,19 @@ describe("exec timeout after the command exited, output still open — Windows p
   });
 
   afterEach(async () => {
-    // A failure in one directory must not leave the others running; the first
-    // is reported once all of them are stopped and removed.
+    // Every directory gets a stop and then a removal attempt, whatever failed
+    // before; the first failure is reported at the end.
     const failures: unknown[] = [];
     for (const each of dirs) {
       try {
         await stopHelpers(each, () => readBeat(each), { quietMs: 3 * TICK_MS });
       } catch (error) {
         failures.push(error);
-      } finally {
-        await rm(each, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      }
+      try {
+        await removeTempDir(each);
+      } catch (error) {
+        failures.push(error);
       }
     }
     if (failures.length > 0) throw failures[0];
