@@ -583,14 +583,13 @@ describe("refusals are reported, not thrown", () => {
     expect(codes(await resolve({ task: "t-pending", "allow-dirty": "true" }))).toEqual([]);
   });
 
-  it("neither refuses nor commits anything first with --keep-unsaved, which no setting turns on", async () => {
+  it("does not refuse with --keep-unsaved, commits the plan files first beside others, and no setting turns it on", async () => {
     await projectConfig({ llm: CLAUDE, hench: { keepUnsaved: true } });
     await writeFile(join(rexDir, "pending-proposals.json"), "[]\n", "utf-8");
-    const planOnly = await resolve({ task: "t-pending", "keep-unsaved": "true" });
-    expect(planOnly.workspace.planningCommit).toEqual([]);
-
     await writeFile(join(projectDir, "scratch.txt"), "work in progress", "utf-8");
     const r = await resolve({ task: "t-pending", "keep-unsaved": "true" });
+    expect(r.workspace.planningCommit).toEqual([".rex/pending-proposals.json"]);
+    expect(r.warnings.find((w) => w.code === "planning-commit")?.message).toContain(".rex/pending-proposals.json");
     expect(codes(r)).toEqual([]);
     expect(r.workspace.dirty).toBe(true);
 

@@ -18,7 +18,13 @@ import type { GitCommitMessageSource } from "../../schema/index.js";
 import { measureChangeMagnitude } from "../analysis/change-magnitude.js";
 import type { ChangeMagnitude } from "../analysis/change-magnitude.js";
 import { collectReviewDiff, type ReviewDiff } from "../analysis/review.js";
-import { execStdout } from "../../process/exec.js";
+import { execStdout, getCurrentHead } from "../../process/exec.js";
+import {
+  changedUnsavedFiles,
+  formatUnsavedFilesTouched,
+  recordUnsavedFiles,
+  settleOwnCommit,
+} from "../../process/unsaved-files.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { beginOwnConfigWrite, defaultRegistry, resolveVendorModel, resolveTaskModel } from "../../prd/llm-gateway.js";
@@ -32,7 +38,7 @@ import { loadLLMConfig, resolveLLMVendor } from "../../store/project-config.js";
 import { section, subsection, detail, info } from "../../types/output.js";
 import { extractCommitSubject } from "./commit-subject.js";
 import { buildPreRunCommitSubject } from "./pre-run-commit-subject.js";
-import { listDirtyPaths } from "./uncommitted-work-gate.js";
+import { listAllDirtyPaths, listDirtyPaths, withoutNeverCommitted } from "./uncommitted-work-gate.js";
 import {
   askYesNoWithSuspendedSigint,
   buildCoAuthoredByTrailerLine,
@@ -260,6 +266,26 @@ async function commitPlanningChanges(projectDir: string, paths: string[], itemId
 }
 
 /**
+ * The planning commit beside a person's other unsaved files (`--keep-unsaved`):
+ * none of those stays in it, whatever a commit hook adds, and one a hook
+ * changes on disk is named.
+ */
+async function commitPlanningBesideUnsaved(
+  projectDir: string,
+  paths: string[],
+  itemId: string | undefined,
+  commitPlanning: (dir: string, paths: string[], itemId?: string) => Promise<void>,
+): Promise<void> {
+  const planning = new Set(paths);
+  const others = (await recordUnsavedFiles(projectDir)).filter((file) => !planning.has(file.path));
+  const before = getCurrentHead(projectDir);
+  await commitPlanning(projectDir, paths, itemId);
+  await settleOwnCommit(projectDir, before, others);
+  const touched = await withoutNeverCommitted(projectDir, await changedUnsavedFiles(projectDir, others));
+  if (touched.length > 0) info(`\n${formatUnsavedFilesTouched(touched, [])}`);
+}
+
+/**
  * Set the pre-existing changes aside under the same generated message the
  * commit option would have used, prefixed so `git stash list` says where the
  * entry came from.
@@ -346,8 +372,9 @@ export interface PreRunCommitGateOptions {
    */
   allowDirty?: boolean;
   /**
-   * Set by `--keep-unsaved`: go on without asking and commit nothing. What the
-   * run may then do with the files is `RunRecord.unsavedBefore`'s business.
+   * Set by `--keep-unsaved`: go on without asking and commit only n-dx's
+   * planning files, also beside others. What the run may then do with the
+   * others is `RunRecord.unsavedBefore`'s business.
    */
   keepUnsaved?: boolean;
   dryRun?: boolean;
@@ -447,7 +474,7 @@ export async function performPreRunCommitGateIfNeeded(
 ): Promise<PreRunCommitGateResult> {
   const { projectDir, henchDir, model, yes, autonomous, allowDirty, keepUnsaved, dryRun } = opts;
   const deps = opts.deps ?? {};
-  const listDirty = deps.listDirty ?? listDirtyPaths;
+  const listDirty = deps.listDirty ?? (keepUnsaved ? listAllDirtyPaths : listDirtyPaths);
   const measureMagnitude = deps.measureMagnitude ?? measureChangeMagnitude;
   const collectDiff = deps.collectDiff ?? ((dir: string) => collectReviewDiff(dir));
   const proposeMessage = deps.proposeMessage ?? proposePreRunCommitMessage;
@@ -471,7 +498,23 @@ export async function performPreRunCommitGateIfNeeded(
   if (allDirty.length === 0) return "proceed"; // Clean tree → start immediately, no prompt.
   // Whoever started the run already answered the question below.
   if (keepUnsaved) {
-    info(`Proceeding with ${allDirty.length} unsaved file(s) in the working tree; this run leaves them as they are.`);
+    const split = await (deps.splitPlanning ?? splitPlanningPaths)(allDirty, projectDir);
+    if (split.planning.length > 0) {
+      const commitPlanning = deps.commitPlanning ?? commitPlanningChanges;
+      const result = await commitPlanningBeforeRun(
+        projectDir,
+        split.planning,
+        opts,
+        split.other.length === 0
+          ? commitPlanning
+          : (dir, paths, itemId) => commitPlanningBesideUnsaved(dir, paths, itemId, commitPlanning),
+        checkOrigin,
+      );
+      if (result === "stop") return "stop";
+    }
+    if (split.other.length > 0) {
+      info(`Proceeding with ${split.other.length} unsaved file(s) in the working tree; this run leaves them as they are.`);
+    }
     return "proceed";
   }
 

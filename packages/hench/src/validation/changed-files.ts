@@ -42,13 +42,11 @@ import { exec } from "../process/exec.js";
 import {
   isHenchRuntimeArtifact,
   matchesProjectPath,
-  parsePorcelainPath,
   repoRelativePrefix,
-  splitPorcelainLines,
 } from "../store/artifacts.js";
 import { BOOKKEEPING_PATHS } from "../store/paths.js";
 import type { UnsavedFile } from "../schema/index.js";
-import { changedUnsavedFiles } from "../process/unsaved-files.js";
+import { changedUnsavedFiles, LIST_BUFFER, UnsavedFilesUncheckedError } from "../process/unsaved-files.js";
 
 const GIT_TIMEOUT = 10_000;
 
@@ -120,13 +118,20 @@ interface StatusEntry {
 async function listStatusEntries(projectDir: string, timeout: number): Promise<StatusEntry[]> {
   const result = await exec(
     "git",
-    ["-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=all"],
-    { cwd: projectDir, timeout },
+    ["status", "--porcelain", "-z", "--untracked-files=all"],
+    { cwd: projectDir, timeout, maxBuffer: LIST_BUFFER },
   );
   if (result.exitCode !== 0) return [];
-  return splitPorcelainLines(result.stdout)
-    .map((line) => ({ path: parsePorcelainPath(line), untracked: line.startsWith("??") }))
-    .filter((entry) => entry.path.length > 0);
+  const entries: StatusEntry[] = [];
+  const fields = result.stdout.split("\0");
+  for (let i = 0; i < fields.length; i++) {
+    const status = fields[i]!.slice(0, 2);
+    const path = fields[i]!.slice(3);
+    if (path) entries.push({ path, untracked: status === "??" });
+    // A rename or copy gives its source as a field of its own.
+    if (/[RC]/.test(status)) i++;
+  }
+  return entries;
 }
 
 /**
@@ -189,15 +194,18 @@ export async function discoverChangedFiles(
   const { projectDir, startingHead, baselineUntracked, timeout = GIT_TIMEOUT } = opts;
   const baseline = startingHead?.trim() || "HEAD";
 
-  // `core.quotepath=false`: without it git prints a non-ASCII path C-quoted
-  // ("src/caf\303\251.php"), which names no file, so every consumer that stats
-  // the path skips it. Porcelain lines are unquoted by parsePorcelainPath;
-  // `--name-only` lines are not, so this flag is what keeps them real paths.
-  const diff = await exec("git", ["-c", "core.quotepath=false", "diff", "--name-only", baseline], {
-    cwd: projectDir,
-    timeout,
-  }).catch(() => undefined);
-  const diffOutput = diff !== undefined && diff.exitCode === 0 ? diff.stdout : undefined;
+  // `-z`: without it git prints a path with a non-ASCII letter, a quote or a
+  // line break C-quoted ("src/caf\303\251.php"), which names no file, so every
+  // consumer that stats the path skips it.
+  const listChanged = async (...args: string[]): Promise<string[] | undefined> => {
+    const diff = await exec("git", ["diff", "--name-only", "-z", ...args], {
+      cwd: projectDir,
+      timeout,
+      maxBuffer: LIST_BUFFER,
+    }).catch(() => undefined);
+    return diff !== undefined && diff.exitCode === 0 ? diff.stdout.split("\0").filter((path) => path.trim() !== "") : undefined;
+  };
+  const diffPaths = await listChanged(baseline);
 
   // A non-zero exit usually means the question could not be answered — not a
   // git repo, or a baseline commit this repo does not have (e.g. the run
@@ -207,17 +215,19 @@ export async function discoverChangedFiles(
   // no starting head having been captured, because a caller that named a
   // commit named one this repository does not have — still unanswerable.
   const unborn =
-    diffOutput === undefined &&
+    diffPaths === undefined &&
     !startingHead?.trim() &&
     (await hasUnbornHead(projectDir, timeout));
-  if (diffOutput === undefined && !unborn) return undefined;
+  if (diffPaths === undefined && !unborn) {
+    if (opts.unsavedBefore?.length) throw new UnsavedFilesUncheckedError(new Error(`git diff ${baseline} gave no answer`));
+    return undefined;
+  }
 
   const isBookkeepingPath = makeBookkeepingFilter(await repoRelativePrefix(projectDir));
 
   const changed = new Set<string>();
-  for (const line of (diffOutput ?? "").split("\n")) {
-    const path = line.trim();
-    if (path && !isBookkeepingPath(path)) changed.add(path);
+  for (const path of diffPaths ?? []) {
+    if (!isBookkeepingPath(path)) changed.add(path);
   }
 
   // Untracked files never appear in a diff, so add them explicitly. On an
@@ -246,7 +256,13 @@ export async function discoverChangedFiles(
   }
 
   if (opts.unsavedBefore?.length) {
-    for (const { path } of opts.unsavedBefore) changed.delete(path);
+    // Only what the working tree adds is the person's. A recorded file that
+    // commits since the start changed is work to test, whoever edited it later.
+    const committed = new Set(unborn ? [] : await listChanged("--no-renames", baseline, "HEAD"));
+    for (const { path } of opts.unsavedBefore) {
+      if (!committed.has(path)) changed.delete(path);
+      else if (!isBookkeepingPath(path)) changed.add(path);
+    }
     for (const path of await changedUnsavedFiles(projectDir, opts.unsavedBefore)) {
       if (!isBookkeepingPath(path)) changed.add(path);
     }

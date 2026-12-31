@@ -24,6 +24,7 @@ import type { RunCommitRecord, RunCompletionHold, RunRecord, RunReviewRecord, Un
 import type { TaskClaims } from "../../process/task-claims.js";
 import { getCurrentBranch, getCurrentHead } from "../../process/exec.js";
 import { isAncestorOfHead } from "../../process/git-ancestry.js";
+import { committedUnsavedFiles } from "../../process/unsaved-files.js";
 import { detail, info, subsection } from "../../types/output.js";
 import { findUncommittedWork, PRD_COMMIT_PATHS } from "./uncommitted-work-gate.js";
 import { finalizeRun, recordClaimLoss, type FinalizeRunOptions, type MemoryContext } from "./shared.js";
@@ -39,6 +40,11 @@ export interface GateOnlyGitFacts {
   clean: boolean;
   /** Checked-out branch; undefined when HEAD is detached or git cannot say. */
   branch: string | undefined;
+  /**
+   * `--keep-unsaved`: files unsaved now that commits since an attempt's start
+   * changed. The gate would test the person's version and not the committed one.
+   */
+  unsavedCommitted?: readonly string[];
 }
 
 export type GateOnlyRetryDecision =
@@ -115,6 +121,9 @@ export function decideGateOnlyRetry(
     return refuse(`it ran on ${source.branch}, and this checkout is on ${facts.branch ?? "a detached HEAD"}`);
   }
   if (!facts.clean) return refuse("the working tree has uncommitted changes");
+  if (facts.unsavedCommitted?.length) {
+    return refuse(`its commits changed files that hold unsaved changes now (${facts.unsavedCommitted.join(", ")})`);
+  }
 
   // The oldest start commit still in HEAD covers every attempt's work, not just
   // the last one's: an earlier attempt may have committed part of the task.
@@ -138,7 +147,17 @@ export async function readGateOnlyGitFacts(
   // moment ago, and finalizeRun commits that bookkeeping itself.
   const { clean } = await findUncommittedWork({ projectDir, discountPaths: PRD_COMMIT_PATHS, unsavedBefore });
   const branch = getCurrentBranch(projectDir);
-  return { reachable, clean, branch: branch === "HEAD" ? undefined : branch };
+  // From every attempt's start, so whichever one the gate would diff from is covered.
+  const unsavedCommitted = new Set<string>();
+  for (const sha of unsavedBefore?.length ? reachable : []) {
+    for (const path of await committedUnsavedFiles(projectDir, sha, unsavedBefore!)) unsavedCommitted.add(path);
+  }
+  return {
+    reachable,
+    clean,
+    branch: branch === "HEAD" ? undefined : branch,
+    ...(unsavedCommitted.size > 0 ? { unsavedCommitted: [...unsavedCommitted] } : {}),
+  };
 }
 
 export type GateOnlyRetryPlan = Extract<GateOnlyRetryDecision, { eligible: true }>;

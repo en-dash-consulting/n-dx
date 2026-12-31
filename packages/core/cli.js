@@ -2437,10 +2437,14 @@ function revertUncommittedChanges(dir) {
  * - First SIGINT: stops hench, prompts the user to revert uncommitted changes, then exits.
  * - Second SIGINT (during prompt): force-exits immediately, leaving changes on disk.
  *
+ * With `--keep-unsaved` nothing is asked or reverted: the revert would take the
+ * person's own unsaved files with it.
+ *
  * @param {string} dir Project directory used for the git revert.
+ * @param {{ keepUnsaved: boolean }} options
  * @returns {() => void} Dispose function to remove both stages.
  */
-function installWorkInterruptHandler(dir) {
+function installWorkInterruptHandler(dir, { keepUnsaved }) {
   let handledFirst = false;
 
   const forceExit = () => {
@@ -2460,7 +2464,12 @@ function installWorkInterruptHandler(dir) {
 
     void (async () => {
       process.stderr.write("\n\n⚠ Interrupt received. Stopping hench...\n");
+      // Said before hench stops: its exit can end this process first.
+      if (keepUnsaved) {
+        process.stderr.write("Nothing was reverted. Your files and what the run wrote are still in the folder.\n");
+      }
       try { await childTracker.cleanup(); } catch { /* ignore */ }
+      if (keepUnsaved) process.exit(130);
 
       const count = countUncommittedFiles(dir);
       let shouldRevert = false;
@@ -2554,7 +2563,8 @@ async function handleWork(rest) {
     }
   }
 
-  const disposeInterrupt = isDryRun ? () => {} : installWorkInterruptHandler(dir);
+  const keepUnsaved = flags.includes("--keep-unsaved") || flags.includes("--keep-unsaved=true");
+  const disposeInterrupt = isDryRun ? () => {} : installWorkInterruptHandler(dir, { keepUnsaved });
   try {
     await runAgentOrDie(["run", ...flags, dir]);
   } finally {

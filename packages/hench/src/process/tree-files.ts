@@ -15,7 +15,7 @@ import { execStdout } from "./exec.js";
 const GIT_TIMEOUT = 30_000;
 
 /** Sentinel hash for a path that is listed as dirty but unreadable (deleted). */
-const ABSENT = "<absent>";
+export const ABSENT = "<absent>";
 
 /** Where a repository's files are read from, and whether git tracks their execute bit. */
 export async function readTreeFacts(

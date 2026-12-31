@@ -1066,7 +1066,7 @@ const ORCHESTRATOR_HELP_DEFS = {
       { flag: "--yes", description: "Auto-confirm the proposed commit and skip rollback prompts" },
       { flag: "--queue-only", description: "Run only what is on the planned run queue (the dashboard's Queue panel): each autoselected task comes from the queue and the run ends when none of its items can run, never falling back to the PRD's own next task; a --task that is on the queue is taken off as it starts. The dashboard's Run button on the queue passes it" },
       { flag: "--allow-dirty", description: "Let autonomous runs (--auto/--loop/--epic-by-epic) start with an uncommitted working tree (they abort by default)" },
-      { flag: "--keep-unsaved", description: "Start over unsaved files without asking and leave them alone: the run commits none of them, and fails naming the file if it changed or committed one. For one run only; it cannot be saved on a task or in the settings" },
+      { flag: "--keep-unsaved", description: "Start over unsaved files without asking and leave them alone: the run commits none of them, and fails naming the file if one changed or was committed while it ran. n-dx's planning files are committed first. For one run only; it cannot be saved on a task or in the settings" },
       { flag: "--fresh", description: "Discard the cached orientation session so this run re-orients before forking task spawns (see hench.sessionStrategy)" },
     ],
     examples: [

@@ -254,7 +254,7 @@ describe("a run over a person's unsaved files", () => {
 
     expect(record.status).toBe("failed");
     expect(record.error).toContain(path);
-    expect(record.error).toMatch(/unsaved before the run/);
+    expect(record.error).toMatch(/unsaved before the build and are not as they were/);
     expect(record.error).not.toMatch(/git (add|stash|commit)/);
     expect(committedSince(from)).toEqual([]);
     expect(record.uncommittedPaths).toContain(path);
@@ -270,7 +270,7 @@ describe("a run over a person's unsaved files", () => {
     const record = await run({ keepUnsaved: true });
 
     expect(record.status).toBe("failed");
-    expect(record.error).toMatch(/committed 1 file\(s\) that were unsaved before the run/);
+    expect(record.error).toMatch(/unsaved before the build and were committed while it was running/);
     expect(record.error).toContain("keep.txt");
     expect(committedSince(from)).toContain("keep.txt");
   });
@@ -340,19 +340,21 @@ describe("a run over a person's unsaved files", () => {
     expect(record.structuredSummary!.filesChanged).toEqual([]);
   });
 
-  it("leaves an unsaved plan file out of its commits and does not refuse over it", async () => {
+  it("commits an unsaved plan file before the run, and leaves the legacy one n-dx never writes alone", async () => {
     commitBaseline(repo);
     writeFileSync(join(rexDir, "prd.md"), readFileSync(join(rexDir, "prd.md"), "utf-8") + "\n", "utf-8");
     writeFileSync(join(rexDir, "tree-meta.json"), '{ "title": "Test" }\n', "utf-8");
     const from = head();
     cli.script(agent());
 
+    const { performPreRunCommitGateIfNeeded } = await import("../../src/agent/lifecycle/pre-run-commit-gate.js");
+    await performPreRunCommitGateIfNeeded({ projectDir, henchDir, keepUnsaved: true, deps: { isTTY: false } });
+    expect(git("show", "--name-only", "--format=", "HEAD").trim()).toBe(".rex/tree-meta.json");
     const record = await run({ keepUnsaved: true });
 
     expect([record.status, record.error]).toEqual(["completed", undefined]);
     const committed = git("log", "--name-only", "--format=", `${from}..HEAD`);
     expect(committed).not.toContain("prd.md");
-    expect(committed).not.toContain("tree-meta.json");
     expect(committed).toContain(".rex/prd_tree/");
     expect(record.uncommittedPaths).toEqual([]);
   });

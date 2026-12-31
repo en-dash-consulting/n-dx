@@ -80,12 +80,12 @@ export async function collectPairReviewScope(
   const pathspec = ["--", ".", ...exclude];
   const [diff, names, untracked] = await Promise.all([
     execStdout("git", ["diff", ref, ...pathspec], { cwd: projectDir, timeout }),
-    execStdout("git", ["diff", "--name-only", ref, ...pathspec], { cwd: projectDir, timeout }),
+    execStdout("git", ["diff", "--name-only", "-z", ref, ...pathspec], { cwd: projectDir, timeout }),
     listUntrackedPaths(projectDir, timeout),
   ]);
   const isBookkeeping = (path: string): boolean => matchesProjectPath(path, bookkeepingPaths);
   const changedFiles = [
-    ...new Set([...names.split("\n").map((l) => l.trim()).filter(Boolean), ...untracked.filter((p) => !isBookkeeping(p))]),
+    ...new Set([...names.split("\0").filter(Boolean), ...untracked.filter((p) => !isBookkeeping(p))]),
   ].sort();
   return { diff, changedFiles };
 }

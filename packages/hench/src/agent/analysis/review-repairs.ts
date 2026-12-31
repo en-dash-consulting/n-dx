@@ -25,6 +25,8 @@ import { execStdout } from "../../process/exec.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { hashEntry, readTreeFacts, repairPathspecs } from "../../process/tree-files.js";
+import { settleOwnCommit } from "../../process/unsaved-files.js";
+import type { UnsavedFile } from "../../schema/index.js";
 
 const GIT_TIMEOUT = 30_000;
 
@@ -106,6 +108,8 @@ export interface CommitReviewRepairsOptions {
    * nothing to enforce (non-git project, or a run record predating the field).
    */
   origin?: RunGitOrigin;
+  /** Files that were unsaved before the run: one a commit hook adds is taken out again. */
+  unsavedBefore?: readonly UnsavedFile[];
   timeout?: number;
 }
 
@@ -162,6 +166,7 @@ export async function commitReviewRepairs(
     ],
     timeout,
   );
+  await settleOwnCommit(projectDir, head || undefined, opts.unsavedBefore ?? []);
 
   const newHead = (
     await execStdout("git", ["rev-parse", "HEAD"], { cwd: projectDir, timeout })

@@ -28,6 +28,13 @@ function gitMutationError(result: ExecResult): Error {
   return wrapped;
 }
 
+export interface CheckedGitOptions {
+  /** Hooks directory to use instead of the repository's; an empty one runs none. */
+  hooksPath?: string;
+  /** Output limit in bytes, for a list that can pass exec's default. */
+  maxBuffer?: number;
+}
+
 /**
  * Execute Git and reject when the command did not complete successfully.
  *
@@ -43,11 +50,15 @@ export async function execCheckedGit(
   args: string[],
   timeout: number,
   env?: NodeJS.ProcessEnv,
+  opts: CheckedGitOptions = {},
 ): Promise<ExecResult> {
-  const hooks = await prepareConfinedHooks(projectDir);
+  const hooks = opts.hooksPath === undefined ? await prepareConfinedHooks(projectDir) : undefined;
+  const hooksPath = opts.hooksPath ?? hooks?.hooksPath;
   try {
-    const argv = hooks ? ["-c", `core.hooksPath=${hooks.hooksPath}`, ...args] : args;
-    const result = await exec("git", argv, { cwd: projectDir, timeout, env });
+    const argv = hooksPath === undefined ? args : ["-c", `core.hooksPath=${hooksPath}`, ...args];
+    const result = await exec("git", argv, {
+      cwd: projectDir, timeout, env, ...(opts.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
+    });
     if (!result.launched || result.exitCode !== 0) {
       throw gitMutationError(result);
     }
@@ -63,6 +74,7 @@ export async function execGitMutation(
   args: string[],
   timeout: number,
   env?: NodeJS.ProcessEnv,
+  opts?: CheckedGitOptions,
 ): Promise<void> {
-  await execCheckedGit(projectDir, args, timeout, env);
+  await execCheckedGit(projectDir, args, timeout, env, opts);
 }

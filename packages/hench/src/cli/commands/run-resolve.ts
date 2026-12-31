@@ -31,9 +31,10 @@ import { resolveHenchPaths, resolveHenchRexDir } from "../../store/paths.js";
 import { missingPrdFolderError } from "./prd-folder.js";
 import { excludeHenchRuntimeArtifacts, formatPorcelainPath, splitPlanningPaths } from "../../store/artifacts.js";
 import { PLANNING_COMMIT_SUBJECT } from "../../agent/lifecycle/pre-run-commit-gate.js";
-import { listDirtyPaths } from "../../agent/lifecycle/uncommitted-work-gate.js";
+import { listAllDirtyPaths, listDirtyPaths } from "../../agent/lifecycle/uncommitted-work-gate.js";
 import { explicitTaskRefusal, openBlockersRefusal } from "../../agent/planning/brief.js";
 import { changeTasksRefusal, findV2Entry, inboxRefusal, loadV2Tree, namedChangeEntry, notRunnableRefusal, readTreeAsReset } from "../../agent/planning/work-selection.js";
+import { gitOperationRefusal } from "../../process/git-operation.js";
 import { recordUnsavedFiles } from "../../process/unsaved-files.js";
 import { getCurrentHead } from "../../process/exec.js";
 import { findTestCommand } from "../../tools/test-command-resolver.js";
@@ -74,7 +75,8 @@ export type RunRefusalCode =
   | "vendor-cli-missing"
   | "provider-unsupported"
   | "model-vendor-mismatch"
-  | "dirty-tree";
+  | "dirty-tree"
+  | "git-in-progress";
 
 /**
  * A condition worth showing before the run that does not stop it.
@@ -165,8 +167,8 @@ export interface RunResolution {
     /**
      * Repository-relative n-dx planning files the run would commit on their
      * own before starting; empty when there are none, when other files are
-     * dirty too (then `dirty-tree` refuses) or under `--allow-dirty` or
-     * `--keep-unsaved`.
+     * dirty too (then `dirty-tree` refuses, except under `--keep-unsaved`,
+     * which commits them all the same) or under `--allow-dirty`.
      */
     planningCommit: string[];
   };
@@ -510,11 +512,14 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   const commonDir = getGitCommonDir(dir);
   // The run's pre-run gate, previewed: n-dx's own planning files alone are
   // committed and the run starts; anything else refuses, naming only those.
-  const dirtyLines = await excludeHenchRuntimeArtifacts(await listDirtyPaths(dir), dir);
+  // --keep-unsaved commits the planning files beside the others too.
+  const dirtyLines = await excludeHenchRuntimeArtifacts(await (keepUnsaved ? listAllDirtyPaths : listDirtyPaths)(dir), dir);
   const dirty = dirtyLines.length > 0;
   const allowDirty = flags["allow-dirty"] === "true" || keepUnsaved;
   const split = await splitPlanningPaths(dirtyLines, dir);
-  const planningCommit = !allowDirty && split.other.length === 0 ? split.planning : [];
+  const planningCommit = keepUnsaved || (!allowDirty && split.other.length === 0) ? split.planning : [];
+  const gitRefusal = keepUnsaved ? await gitOperationRefusal(dir) : undefined;
+  if (gitRefusal) refuse("git-in-progress", new CLIError(gitRefusal));
   if (dirty && !allowDirty && split.other.length > 0) {
     const others = split.other.map(formatPorcelainPath);
     refuse(

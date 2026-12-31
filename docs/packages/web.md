@@ -338,7 +338,9 @@ equal to the default is omitted rather than frozen, so a later change to
 `llm.*` or `hench.*` still reaches the task. Launch-time options (`fresh`,
 `allowDirty`, `keepUnsaved`) are never saved — they describe how one run
 starts. The window does not offer `keepUnsaved` (`--keep-unsaved`), which the
-desktop app sends when someone builds over unsaved files. The two
+desktop app sends when someone builds over unsaved files; with it `--resolve`
+can refuse with `git-in-progress`, and names in `workspace.planningCommit` the
+plan files committed first. The two
 model fields are the exception to "rebuild from what is shown": a saved block
 is vendor-agnostic and may later be run under another vendor, so an untouched
 model keeps its saved `tier` and per-vendor `models` exactly as they were (the

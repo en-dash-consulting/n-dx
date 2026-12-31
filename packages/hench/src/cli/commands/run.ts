@@ -16,6 +16,7 @@ import { cliLoop } from "../../agent/lifecycle/cli-loop.js";
 import { commitResetDeferredChanges } from "../../agent/lifecycle/shared.js";
 import { performPreRunCommitGateIfNeeded } from "../../agent/lifecycle/pre-run-commit-gate.js";
 import { commitFailForward } from "../../agent/lifecycle/fail-forward.js";
+import { gitOperationRefusal } from "../../process/git-operation.js";
 import { formatUnsavedFilesTouched, recordUnsavedFiles } from "../../process/unsaved-files.js";
 import {
   PRD_COMMIT_PATHS,
@@ -740,6 +741,8 @@ export interface ResetDeferredOptions {
    * shown must narrow what you act on.
    */
   assignee?: string;
+  /** `--keep-unsaved`: the files unsaved before the reset; its commit holds none of them. */
+  unsavedBefore?: readonly UnsavedFile[];
 }
 
 /**
@@ -856,6 +859,7 @@ export async function resetDeferredAndCommit(
     projectDir,
     resetCount,
     takeSaveFileReport(store),
+    opts.unsavedBefore,
   );
   if (commitResult.error) {
     throw commitResult.error;
@@ -2111,6 +2115,12 @@ export async function cmdRun(
   // Argument errors come before environment errors (config, PRD folder, git
   // config): a contradictory invocation fails on its arguments alone.
   const reviewOpts = validateRunFlags(flags);
+  // --keep-unsaved: a commit would conclude a merge without the person's side
+  // of it, so nothing starts, and nothing is written, while one is under way.
+  if (flags["keep-unsaved"] === "true" && flags["dry-run"] !== "true") {
+    const refusal = await gitOperationRefusal(dir);
+    if (refusal) throw new CLIError(refusal);
+  }
   // Before anything is spawned, so no child inherits it (process/update-hold.ts).
   takeUpdateHoldFile();
   // Before any of n-dx's config is read: a write that landed after the last
@@ -2182,8 +2192,8 @@ export async function cmdRun(
   // interactive confirmation, so this flag only governs whether that prompt
   // is offered at all.
   // --keep-unsaved starts over a person's unsaved files, commits none of them
-  // and fails when one was touched. No rollback either: it would put the plan
-  // files back to what git has, their edits included.
+  // and fails when one was touched. No rollback either: what a failed run left
+  // stays for the person to look at.
   const keepUnsaved = flags["keep-unsaved"] === "true";
   const rollbackOnFailure =
     flags["no-rollback"] === "true" || keepUnsaved ? false : (config.rollbackOnFailure ?? true);
@@ -2323,7 +2333,11 @@ export async function cmdRun(
   let wouldResetIds: ReadonlySet<string> | undefined;
   if (flags["reset-deferred"] === "true") {
     const store = await resolveStore(rexDir);
-    await resetDeferredAndCommit(store, dir, { dryRun, ...(assignee ? { assignee } : {}) });
+    await resetDeferredAndCommit(store, dir, {
+      dryRun,
+      ...(assignee ? { assignee } : {}),
+      ...(keepUnsaved && !dryRun ? { unsavedBefore: await recordUnsavedFiles(dir) } : {}),
+    });
     if (dryRun) {
       wouldResetIds = new Set(collectResettableTasks((await store.loadDocument()).items, assignee).map((t) => t.id));
     }
@@ -2633,8 +2647,8 @@ export async function cmdRun(
       return;
     }
 
-    // Taken once, before the first task writes anything: every task of the
-    // invocation is held to the files as they were when it was started.
+    // Taken once, after the gate committed the plan files and before the first
+    // task writes anything: every task of the invocation is held to the files as they were when it was started.
     const unsavedBefore = keepUnsaved && !dryRun ? await recordUnsavedFiles(dir) : undefined;
 
     // --fresh: drop the cached orientation session exactly once, here, before

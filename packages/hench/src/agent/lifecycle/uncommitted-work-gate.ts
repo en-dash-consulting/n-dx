@@ -36,6 +36,7 @@ import {
   V2_CHANGES_DIRNAME,
   V2_INBOX_DIRNAME,
   V2_PRODUCT_DIRNAME,
+  REX_MACHINE_LOCAL_PATHS,
   resolveHenchPaths,
   stateDirNameUnder,
 } from "../../store/paths.js";
@@ -49,7 +50,9 @@ import {
   splitPorcelainLines,
 } from "../../store/artifacts.js";
 import type { UnsavedFile } from "../../schema/index.js";
-import { changedUnsavedFiles, listDirtyEntries } from "../../process/unsaved-files.js";
+import { execCheckedGit } from "../../process/git-mutation.js";
+import { readTreeFacts } from "../../process/tree-files.js";
+import { changedUnsavedFiles, LIST_BUFFER, listDirtyEntries } from "../../process/unsaved-files.js";
 
 /**
  * The folder the review pass lists to check whether a finding is already
@@ -205,6 +208,20 @@ export const PRD_COMMIT_PATHS: readonly string[] = [
   ...prdPathsUnder("ndx", () => true, { trailingSlash: true }),
 ];
 
+/**
+ * What no commit of n-dx takes: the execution log and rex's machine-local
+ * files, its derived cache among them. n-dx's own tools write them while a run
+ * works, so one recorded as unsaved is not held to what it was. Every other
+ * plan file is: the pre-run step commits those before anything is recorded.
+ */
+const NEVER_COMMITTED_PATHS: readonly string[] = [...OPERATOR_PRD_PATHS, ...REX_MACHINE_LOCAL_PATHS];
+
+/** `paths` (repository-relative) less {@link NEVER_COMMITTED_PATHS}. */
+export async function withoutNeverCommitted(projectDir: string, paths: readonly string[]): Promise<string[]> {
+  const repoPrefix = await repoRelativePrefix(projectDir);
+  return paths.filter((path) => !matchesProjectPath(path, NEVER_COMMITTED_PATHS, repoPrefix));
+}
+
 /** How many paths the refusal message lists before it truncates. */
 const MAX_REPORTED_PATHS = 20;
 
@@ -239,6 +256,19 @@ export async function listDirtyPaths(projectDir: string): Promise<string[]> {
   }
 }
 
+/**
+ * {@link listDirtyPaths} for a `--keep-unsaved` run: whole however many files
+ * there are, and thrown when git cannot answer, since a list cut short would
+ * miss some of the person's. Empty outside a repository.
+ */
+export async function listAllDirtyPaths(projectDir: string): Promise<string[]> {
+  if (!(await readTreeFacts(projectDir)).inRepository) return [];
+  const { stdout } = await execCheckedGit(
+    projectDir, ["status", "--porcelain", "--untracked-files=all"], 30_000, undefined, { maxBuffer: LIST_BUFFER },
+  );
+  return splitPorcelainLines(stdout);
+}
+
 export interface UncommittedWorkOptions {
   /** The directory hench is operating on. */
   projectDir: string;
@@ -261,8 +291,8 @@ export interface UncommittedWorkOptions {
   /**
    * Files that were unsaved before the run (`RunRecord.unsavedBefore`). One
    * still as it was is left out. One that is not counts whatever the other
-   * options say: no later step may commit it. PRD files among them are always
-   * left out, because n-dx's own tools write those while a run works.
+   * options say: no later step may commit it. Only the files no commit takes
+   * (the execution log, rex's cache) are always left out.
    */
   unsavedBefore?: readonly UnsavedFile[];
   /** Test seam — defaults to the real {@link listDirtyPaths}. */
@@ -366,8 +396,7 @@ async function findUncommittedBeside(
     .filter((entry) => !(stagedCommitFollows && entry.staged && !entry.unstaged))
     .map((entry) => entry.path)
     .filter((path) => !matchesProjectPath(path, discountPaths, repoPrefix));
-  const touched = (await changedUnsavedFiles(projectDir, recorded, entries))
-    .filter((path) => !matchesProjectPath(path, PRD_COMMIT_PATHS, repoPrefix));
+  const touched = await withoutNeverCommitted(projectDir, await changedUnsavedFiles(projectDir, recorded, entries));
 
   const paths = [...own, ...touched];
   return { clean: paths.length === 0, paths, ...(touched.length > 0 ? { unsavedBefore: touched } : {}) };
