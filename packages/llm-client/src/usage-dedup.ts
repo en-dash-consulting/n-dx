@@ -6,8 +6,8 @@
  * Claude's `--output-format stream-json` emits one `assistant` line per
  * *content block*, not per message. A turn that writes a sentence and then
  * calls three tools arrives as four lines — and every one of them carries the
- * complete `message` object, `usage` included. The same is true of the session
- * transcripts Claude Code writes under `~/.claude/projects/`.
+ * message's `usage`. The same is true of the session transcripts Claude Code
+ * writes under `~/.claude/projects/`.
  *
  * Every consumer that summed `message.usage` line by line therefore charged
  * each turn once per content block. Measured on a real session in this
@@ -18,12 +18,24 @@
  *
  * ## Why first-wins
  *
- * The duplicates are byte-identical: the CLI repeats the finished message's
- * usage on each block rather than streaming a partial that grows. Verified
- * across a full transcript — zero ids carried differing payloads. So the first
- * sighting is the whole truth and later sightings are pure repetition. Taking
- * the last would be equally correct and strictly more expensive, since it
- * would mean retracting usage already accumulated.
+ * The duplicates are byte-identical: the CLI repeats the same usage on each
+ * block rather than streaming a partial that grows. Verified across a full
+ * transcript — zero ids carried differing payloads. So later sightings are
+ * pure repetition, and taking the last would gain nothing and mean retracting
+ * usage already accumulated.
+ *
+ * ## What a message leaves out, and the `result` line completes
+ *
+ * A stream message's input and cache counts are final, but its `output_tokens`
+ * is a placeholder from the start of the message. The true output count is only
+ * on the `result` line, whose `usage` covers every main-conversation message
+ * since the previous `result` line (measured on Claude Code 2.1.336). So
+ * {@link UsageMessageFilter.take} counts only what that line adds to those
+ * messages: adding it whole counts input and cache twice, and ignoring it loses
+ * nearly all output.
+ *
+ * Subagent messages (`parent_tool_use_id` set) are not in `result.usage`, so
+ * they count on their own and are never subtracted from it.
  *
  * ## Why a filter object rather than a pure function
  *
@@ -39,6 +51,9 @@
  *
  * @module llm-client/usage-dedup
  */
+
+import { addTokenUsage } from "./token-usage.js";
+import type { TokenUsage } from "./types.js";
 
 /**
  * Read the vendor's message identity from a raw stream or transcript payload.
@@ -71,11 +86,23 @@ export function usageMessageId(rawJson: unknown): string | undefined {
   return undefined;
 }
 
+/** `total` less `counted`, never below zero; cache fields appear only when non-zero. */
+function subtractTokenUsage(total: TokenUsage, counted: TokenUsage): TokenUsage {
+  const left = (a = 0, b = 0): number => Math.max(0, a - b);
+  const rest: TokenUsage = { input: left(total.input, counted.input), output: left(total.output, counted.output) };
+  const creation = left(total.cacheCreationInput, counted.cacheCreationInput);
+  const read = left(total.cacheReadInput, counted.cacheReadInput);
+  if (creation) rest.cacheCreationInput = creation;
+  if (read) rest.cacheReadInput = read;
+  return rest;
+}
+
 /**
  * Accepts each vendor message's usage exactly once.
  *
- * Construct one per run (or per transcript read) and call {@link accept}
- * before accumulating any `usage` payload:
+ * Construct one per run (or per transcript read). To count a Claude stream
+ * including its `result` lines, use {@link take}. Otherwise call
+ * {@link accept} before accumulating any `usage` payload:
  *
  * ```ts
  * const seen = new UsageMessageFilter();
@@ -88,6 +115,8 @@ export function usageMessageId(rawJson: unknown): string | undefined {
  */
 export class UsageMessageFilter {
   private readonly seen = new Set<string>();
+  /** Main-conversation usage {@link take} counted since the last `result` line. */
+  private sinceResult: TokenUsage = { input: 0, output: 0 };
 
   /**
    * True when this payload's usage has not been counted yet — and records it
@@ -102,6 +131,26 @@ export class UsageMessageFilter {
     if (this.seen.has(id)) return false;
     this.seen.add(id);
     return true;
+  }
+
+  /**
+   * The part of a Claude stream line's usage not counted yet, or null when
+   * there is none. `usage` is the line's own usage, already parsed.
+   *
+   * A message counts in full the first time. A `result` line counts only what
+   * it adds to the main-conversation messages since the previous one; see the
+   * module note.
+   */
+  take(rawJson: Record<string, unknown>, usage: TokenUsage): TokenUsage | null {
+    if (rawJson.type === "result") {
+      const remainder = subtractTokenUsage(usage, this.sinceResult);
+      this.sinceResult = { input: 0, output: 0 };
+      return Object.values(remainder).some((count) => count > 0) ? remainder : null;
+    }
+    if (!this.accept(rawJson)) return null;
+    const fromSubagent = rawJson.parent_tool_use_id !== null && rawJson.parent_tool_use_id !== undefined;
+    if (!fromSubagent) this.sinceResult = addTokenUsage(this.sinceResult, usage);
+    return usage;
   }
 
   /** Whether `id` has already been counted. Does not record it. */
