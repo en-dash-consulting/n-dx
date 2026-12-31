@@ -12,6 +12,7 @@ acceptanceCriteria:
   - "A should-fix finding from the check is deferred and starts no session"
   - "If the check cannot run, the fix is kept because its tests passed, and the summary and the run record say it was not checked"
   - "A task with a planted should-fix bug ends with the bug fixed and the check recorded as passed, in an integration test with a fake vendor CLI"
+  - "While the step runs, the saved run record names its current stage (reviewing, fixing, testing or checking) and is saved at each change of stage, so a screen can show it; once the step ends, no stage is left on the record"
 priority: "high"
 run: {"tier":"heavy","reviewMode":"pair"}
 tags:

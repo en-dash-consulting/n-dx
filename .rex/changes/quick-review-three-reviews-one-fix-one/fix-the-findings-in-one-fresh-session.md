@@ -13,6 +13,9 @@ acceptanceCriteria:
   - "Files that were already changed before the run are not committed with the fix"
   - "A self-mode review that follows is told which files the fix changed"
   - "If the session cannot start, the task completes, the findings are deferred and the summary says so"
+  - "If the session's final answer cannot be read, or leaves a finding out, that finding is deferred with that reason and never recorded as fixed, and any files the session changed are still handled as a fix"
+  - "The fix session's tokens and cost are counted on the run, in the quick review's own cost and by the spend gate, as the reviewers' are"
+  - "The help, the configuration guide and the run's output no longer say that quick review only reports findings"
 priority: "high"
 run: {"tier":"heavy","reviewMode":"pair"}
 tags:
