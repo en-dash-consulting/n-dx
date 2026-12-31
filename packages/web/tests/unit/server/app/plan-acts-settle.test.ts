@@ -125,6 +125,18 @@ describe("the ability a request adds", () => {
     expect(added(partFirst, id)[0]!.criteria!.add!.map((c) => c.text)).toEqual(DONE);
   });
 
+  it("has them also when a question is answered between choosing the part and saying how it is finished", () => {
+    const { tree, id } = saveDraft(plan(), { said: SAID, question: "Which cards?" }, NOW), part = { id, part: "account", fix: false };
+    const answer = { id, question: "Which cards?", answer: "Only paper ones" }, sorted = sortInto(tree, part, NOW).tree;
+    const oneByOne = agree(agree(sorted, answer).tree, { id, done: DONE }).tree, atOnce = agree(sorted, { ...answer, done: DONE }).tree;
+    const partLast = sortInto(agree(tree, { ...answer, done: DONE }).tree, part, NOW).tree;
+    for (const settled of [oneByOne, atOnce, partLast]) {
+      expect(added(settled, id)[0]!.criteria!.add!.map((c) => c.text)).toEqual(DONE);
+      expect(added(settled, id)).toEqual(added(partLast, id));
+      expect(picked(settled)).toEqual([id]);
+    }
+  });
+
   it("keeps criteria of its own", () => {
     const criteria = { add: [{ id: "c1", text: "A card pays" }] };
     const amend = { target: "new", delta: "added", type: "capability", under: "account", title: "Gift cards", proposed: "a", criteria };
