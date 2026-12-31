@@ -43,7 +43,8 @@ const FAILED = new Set(["failed", "timeout", "budget_exceeded", "error_transient
 /** The newest thing that stopped each AI, from the project's runs on this computer. */
 export function troublesOf(runs: readonly RunFacts[]): AssistantFacts["troubles"] {
   const troubles: AssistantFacts["troubles"] = {};
-  const newestFirst = runs.filter((r) => r.status !== "running" && ranHere(r)).map((run) => ({ run, at: endOf(run) })).sort((a, b) => b.at - a.at);
+  const newestFirst = runs.filter((r) => r.status !== "running" && ranHere(r))
+    .map((run) => ({ run, at: endOf(run) })).sort((a, b) => b.at - a.at);
   for (const [id] of ASSISTANTS) {
     for (const { run, at } of newestFirst) {
       if (run.vendor !== id) continue;

@@ -290,7 +290,12 @@ describe("a build that went wrong", () => {
     const { request, step, of } = compose([running("r1", quick({ stage: "reviewing" }), "foreign")], open);
     expect(request).toMatchObject({
       stage: "building", trouble: "This build was started on another computer.", troubleWhy: "n-dx can't tell from here whether it is still running.",
+      elsewhere: true,
     });
+    // Any other trouble is one a person can do something about.
+    for (const liveness of ["live", "unknown", "orphaned"] as const) {
+      expect(compose([running("r1", {}, liveness), running("r2", {}, liveness === "orphaned" ? undefined : "foreign")], open).request).not.toHaveProperty("elsewhere");
+    }
     expect(step).toMatchObject({ state: "working", stage: "reviewing" });
     expect([...of("run"), ...of("review")].map((n) => n.state)).toEqual(["working", "reading", "reading"]);
   });

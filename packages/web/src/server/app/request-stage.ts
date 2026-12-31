@@ -50,6 +50,8 @@ function isTrying({ last, workLeft }: RequestFacts, today: string): boolean {
 export interface Trouble {
   trouble: string;
   troubleWhy: string;
+  /** It is about another computer, so nobody can do anything about it here. */
+  elsewhere?: true;
 }
 
 const FAILED = new Set(["failed", "timeout", "budget_exceeded", "error_transient"]);
@@ -119,9 +121,10 @@ function explain({ status, diagnosis, planLimit }: Failed): Trouble {
 export const QUIET: Trouble = said("The build has gone quiet.", "It is still running, but it has not reported anything for a while.");
 
 /** A build another computer recorded and has not ended. Its processes can't be seen from here. */
-export const ELSEWHERE: Trouble = said(
-  "This build was started on another computer.", "n-dx can't tell from here whether it is still running.",
-);
+export const ELSEWHERE: Trouble = {
+  ...said("This build was started on another computer.", "n-dx can't tell from here whether it is still running."),
+  elsewhere: true,
+};
 
 function said(trouble: string, troubleWhy: string): Trouble {
   return { trouble, troubleWhy };
